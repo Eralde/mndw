@@ -32,7 +32,8 @@ A part with nothing in it is left out.
   code each.
 - Fixed (security): the Terminal page runs ttyd on a private socket file instead of TCP ports 7681 and 7682.
   While a terminal was open, any program on the router could get a root shell through those ports without a
-  password, and a ttyd of your own on port 7681 made the page fail with "terminal is not running".
+  password, and a ttyd of your own on port 7681 made the page fail with "terminal is not running". When ttyd
+  cannot start, the page now says so in your language and shows ttyd's last error lines.
 
 ### For plugin authors
 

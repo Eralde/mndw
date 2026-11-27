@@ -37,6 +37,7 @@ const TERMINAL_CONNECT_TIMEOUT_MS = 3000;
 
 let state = $state<PageState>('idle');
 let errorMessage = $state('');
+let errorDetail = $state('');
 let errorCode = $state<string | null>(null);
 let disconnectReason = $state<'connection-lost' | 'update-ended'>(
   'connection-lost',
@@ -117,6 +118,7 @@ async function startTerminal(): Promise<void> {
   activeRun = run;
   state = 'starting';
   errorMessage = '';
+  errorDetail = '';
   errorCode = null;
   let connectionTimedOut = false;
 
@@ -140,6 +142,7 @@ async function startTerminal(): Promise<void> {
 
       errorCode = spawnResult.errorCode ?? null;
       errorMessage = spawnResult.error || t('error.start-failed');
+      errorDetail = spawnResult.detail ?? '';
       state = 'error';
 
       return;
@@ -151,6 +154,7 @@ async function startTerminal(): Promise<void> {
       connectionTimedOut = true;
       errorCode = 'TERMINAL_CONNECT_TIMEOUT';
       errorMessage = '';
+      errorDetail = '';
       state = 'error';
       run.abort();
       disposeTerminal();
@@ -188,6 +192,7 @@ async function startTerminal(): Promise<void> {
           errorMessage = disconnectReason === 'update-ended'
             ? t('status.update-ended')
             : t('status.connection-lost');
+          errorDetail = '';
           state = 'disconnected';
 
           if (wasConnecting) {
@@ -227,6 +232,7 @@ async function startTerminal(): Promise<void> {
     state = 'error';
     errorCode = null;
     errorMessage = error instanceof Error ? error.message : t('error.unknown');
+    errorDetail = '';
     console.error('[terminal-page] Failed to start terminal:', error);
   } finally {
     unlink();
@@ -346,8 +352,11 @@ onMount(() => {
           <code>opkg install ttyd</code>
         {:else}
           <strong>{terminalErrorSummary()}</strong>
-          {#if errorMessage}
+          {#if errorMessage && !terminalErrorCopy[errorCode ?? '']}
             <span class="terminal-error-detail">{errorMessage}</span>
+          {/if}
+          {#if errorDetail}
+            <pre class="terminal-error-log">{errorDetail}</pre>
           {/if}
         {/if}
       </div>
@@ -413,6 +422,15 @@ onMount(() => {
 
 .terminal-error-detail {
   overflow-wrap: anywhere;
+}
+
+.terminal-error-log {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: var(--mndw-type-caption);
+  font-family: var(--mndw-font-mono);
 }
 
 .console-choice {

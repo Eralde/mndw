@@ -83,13 +83,50 @@ function backend(fetch: ReturnType<typeof vi.fn>): BackendClient {
 }
 
 describe('cli.service', () => {
-  it('spawnCli returns success + port and sends the console on the body', async () => {
-    const fetch = vi.fn().mockResolvedValue(jsonResponse({success: true, port: 7681}));
+  it('spawnCli returns success and sends the console on the body', async () => {
+    const fetch = vi.fn().mockResolvedValue(jsonResponse({success: true}));
 
     const result = await spawnCli(backend(fetch), 'router');
 
-    expect(result).toEqual({success: true, port: 7681});
+    expect(result).toEqual({success: true});
     expect(fetch).toHaveBeenCalledWith('spawn', expect.objectContaining({body: {console: 'router'}}));
+  });
+
+  it('maps ttyd start failure and forwards stderr detail', async () => {
+    const fetch = vi.fn().mockResolvedValue(jsonResponse({
+      error: 'TTYD_START_FAILED',
+      message: 'failed to start terminal',
+      detail: 'lws: ERROR on binding',
+    }, 502));
+
+    const result = await spawnCli(backend(fetch), 'router');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'failed to start terminal',
+      errorType: 'SPAWN_FAILED',
+      errorCode: 'TTYD_START_FAILED',
+      detail: 'lws: ERROR on binding',
+    });
+  });
+
+  it('maps ttyd unavailable from the backend error field', async () => {
+    const fetch = vi.fn().mockResolvedValue(jsonResponse({
+      error: 'TTYD_UNAVAILABLE',
+      message: 'terminal did not start listening',
+    }, 502));
+
+    const result = await spawnCli(backend(fetch), 'router');
+
+    expect(result.errorCode).toBe('TTYD_UNAVAILABLE');
+  });
+
+  it('does not treat an already-running message as spawn success', async () => {
+    const fetch = vi.fn().mockResolvedValue(jsonResponse({success: false, error: 'ttyd is already running'}));
+
+    const result = await spawnCli(backend(fetch), 'router');
+
+    expect(result.success).toBe(false);
   });
 
   it('spawnCli classifies the backend TTYD_NOT_INSTALLED error', async () => {

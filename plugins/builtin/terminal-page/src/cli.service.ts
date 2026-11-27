@@ -21,10 +21,10 @@ export type ConsoleChoice = 'router' | 'entware';
 
 export interface SpawnResult {
   success: boolean;
-  port?: number;
   error?: string;
   errorType?: ConnectionError;
   errorCode?: string;
+  detail?: string;
   cancelled?: boolean;
 }
 
@@ -40,11 +40,11 @@ export interface ConnectOptions {
 
 interface SpawnApiResponse {
   success: boolean;
-  port?: number;
   error?: string;
   message?: string;
   code?: string;
   errorCode?: string;
+  detail?: string;
 }
 
 const SPAWN_TIMEOUT_MS = 10000;
@@ -146,26 +146,20 @@ function classifyFetchError(error: unknown): ConnectionError {
 }
 
 function buildSpawnError(result: SpawnApiResponse): SpawnResult {
-  const directErrorCode = result.error === 'TTYD_NOT_INSTALLED' ? result.error : undefined;
-  const error = directErrorCode === undefined
+  const ttydErrorCode = typeof result.error === 'string' && /^TTYD_[A-Z_]+$/.test(result.error)
+    ? result.error
+    : undefined;
+  const error = ttydErrorCode === undefined
     ? result.error || result.message || 'Failed to spawn ttyd'
-    : result.message || result.error || 'Failed to spawn ttyd';
-  const lower = error.toLowerCase();
-
-  const backendErrorCode = result.code ?? result.errorCode ?? directErrorCode;
-
-  if (backendErrorCode === undefined && lower.includes('already')) {
-    return {
-      success: true,
-      port: result.port || 7681,
-    };
-  }
+    : result.message || result.error;
+  const backendErrorCode = ttydErrorCode ?? result.code ?? result.errorCode;
 
   return {
     success: false,
     error,
     errorType: 'SPAWN_FAILED',
     errorCode: backendErrorCode,
+    ...(typeof result.detail === 'string' && result.detail.length > 0 ? {detail: result.detail} : {}),
   };
 }
 
@@ -214,10 +208,7 @@ export async function spawnCli(
     }
 
     if (result.success) {
-      return {
-        success: true,
-        port: result.port || 7681,
-      };
+      return {success: true};
     }
 
     return buildSpawnError(result);

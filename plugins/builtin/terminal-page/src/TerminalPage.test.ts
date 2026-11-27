@@ -23,6 +23,24 @@ function notInstalledBackend(): {backend: BackendClient; fetch: ReturnType<typeo
   return {backend: {fetch, socket: vi.fn()} as unknown as BackendClient, fetch};
 }
 
+function startFailureBackend(detail?: string): BackendClient {
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        error: 'TTYD_START_FAILED',
+        message: 'failed to start terminal',
+        ...(detail === undefined ? {} : {detail}),
+      }),
+      {
+        status: 502,
+        headers: {'content-type': 'application/json'},
+      },
+    ),
+  );
+
+  return {fetch, socket: vi.fn()} as unknown as BackendClient;
+}
+
 function clickButton(host: HTMLElement, label: RegExp): void {
   const button = [...host.querySelectorAll('mndw-button')].find((b) => label.test(b.textContent ?? ''));
 
@@ -137,6 +155,46 @@ describe('TerminalPage (dev path)', () => {
       )
     );
     expect(host.querySelector('code')?.textContent).toBe('opkg install ttyd');
+
+    void unmount(app);
+    host.remove();
+  });
+
+  it('shows localized ttyd start summary and stderr detail without raw backend text', async () => {
+    const backend = startFailureBackend('lws: ERROR on binding');
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
+
+    flushSync();
+    clickButton(host, /router cli/i);
+
+    await vi.waitFor(() =>
+      expect(host.querySelector('.terminal-error-log')?.textContent).toBe('lws: ERROR on binding')
+    );
+    expect(host.textContent).toContain('The terminal service could not be started.');
+    expect(host.textContent).not.toContain('TTYD_START_FAILED');
+    expect(host.textContent).not.toContain('failed to start terminal');
+
+    void unmount(app);
+    host.remove();
+  });
+
+  it('does not render an error log when ttyd detail is absent', async () => {
+    const backend = startFailureBackend();
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
+
+    flushSync();
+    clickButton(host, /router cli/i);
+
+    await vi.waitFor(() => expect(host.textContent).toContain('The terminal service could not be started.'));
+    expect(host.querySelector('.terminal-error-log')).toBeNull();
 
     void unmount(app);
     host.remove();

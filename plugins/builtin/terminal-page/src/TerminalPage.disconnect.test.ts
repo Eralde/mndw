@@ -51,7 +51,7 @@ describe('TerminalPage disconnect reason', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     onDisconnect = undefined;
-    mocks.spawnCli.mockResolvedValue({success: true, port: 7681});
+    mocks.spawnCli.mockResolvedValue({success: true});
     mocks.connectToCli.mockImplementation((...args: unknown[]) => {
       const options = args[4] as {onDisconnect?: (event: CloseEvent) => void} | undefined;
 
@@ -405,7 +405,7 @@ describe('TerminalPage disconnect reason', () => {
   it('keeps the console choice available while starting and cancels the old spawn', async () => {
     vi.useFakeTimers();
 
-    let resolveFirstSpawn = (_result: {success: boolean; port: number}): void => {};
+    let resolveFirstSpawn = (_result: {success: boolean}): void => {};
 
     mocks.spawnCli.mockImplementationOnce(() =>
       new Promise((resolve) => {
@@ -428,11 +428,11 @@ describe('TerminalPage disconnect reason', () => {
     expect([...host.querySelectorAll('mndw-button')].some((button) => /entware shell/i.test(button.textContent ?? '')))
       .toBe(true);
 
-    mocks.spawnCli.mockResolvedValueOnce({success: true, port: 7681});
+    mocks.spawnCli.mockResolvedValueOnce({success: true});
     clickButton(host, /entware shell/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
-    resolveFirstSpawn({success: true, port: 7681});
+    resolveFirstSpawn({success: true});
     await flushPromises();
 
     expect(mocks.spawnCli).toHaveBeenCalledTimes(2);

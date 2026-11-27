@@ -298,10 +298,6 @@ module.exports = tseslint.config(
   {
     files: ['**/*.ts', 'docs/plugin-author/.vitepress/config.mts'],
     ignores: [
-      // Their `vite` types differ from the vite that vitest uses, so they fail the package typecheck; see the
-      // untyped block below.
-      'frontend/ui-svelte/vitest.config.ts',
-      'frontend/ui-vue/vitest.config.ts',
       '**/*.vue',
       '**/*.svelte.ts',
     ],
@@ -338,24 +334,6 @@ module.exports = tseslint.config(
     rules: {
       ...JS_RULE_OVERRIDES,
       ...TS_RULE_OVERRIDES,
-    },
-  },
-  // Configs that no package typecheck can include: parse them with the TypeScript parser, without type info.
-  {
-    files: ['frontend/ui-svelte/vitest.config.ts', 'frontend/ui-vue/vitest.config.ts'],
-    extends: [
-      eslint.configs.recommended,
-      ...tseslint.configs.recommended,
-      ...tseslint.configs.stylistic,
-    ],
-    plugins: {
-      import: fixupPluginRules(_import),
-      jsdoc,
-      'prefer-arrow': preferArrow,
-      '@stylistic': stylistic,
-    },
-    rules: {
-      ...JS_RULE_OVERRIDES,
     },
   },
   // Example plugins: relax type-aware strictness for D3 and Vue h() patterns

@@ -4,5 +4,5 @@
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "src/**/*.svelte", "src/**/*.svelte.ts"]
+  "include": ["src", "src/**/*.svelte", "src/**/*.svelte.ts", "vitest.config.ts"]
 }

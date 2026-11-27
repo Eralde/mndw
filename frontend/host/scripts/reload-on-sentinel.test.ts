@@ -56,6 +56,7 @@ describe('reloadOnSentinel', () => {
 
   it('sends one full reload for a sentinel change', async () => {
     vi.useFakeTimers();
+
     const sentinelPath = path.resolve('/repo/.dev-data/mndw-dev-reload/session-one/sentinel');
     const server = fakeServer();
 
@@ -69,6 +70,7 @@ describe('reloadOnSentinel', () => {
 
   it('accepts sentinel add events as a safety net', async () => {
     vi.useFakeTimers();
+
     const sentinelPath = path.resolve('/repo/.dev-data/mndw-dev-reload/session-one/sentinel');
     const server = fakeServer();
 
@@ -81,6 +83,7 @@ describe('reloadOnSentinel', () => {
 
   it('ignores changes for every other path', async () => {
     vi.useFakeTimers();
+
     const sentinelPath = path.resolve('/repo/.dev-data/mndw-dev-reload/session-one/sentinel');
     const server = fakeServer();
 
@@ -93,6 +96,7 @@ describe('reloadOnSentinel', () => {
 
   it('coalesces rapid sentinel events', async () => {
     vi.useFakeTimers();
+
     const sentinelPath = path.resolve('/repo/.dev-data/mndw-dev-reload/session-one/sentinel');
     const server = fakeServer();
 

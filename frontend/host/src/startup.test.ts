@@ -198,6 +198,7 @@ describe('initialize', () => {
     };
 
     const pending = initialize(deps);
+
     await vi.waitFor(() => expect(events).toContain('authenticated-init-start'));
 
     deps.startAuthRun();

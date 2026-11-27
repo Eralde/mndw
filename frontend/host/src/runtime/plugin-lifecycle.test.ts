@@ -32,6 +32,7 @@ vi.mock('../services/storage.service.js', async (importOriginal) => {
 beforeEach(async () => {
   (window as unknown as {happyDOM: {settings: {disableCSSFileLoading: boolean}}})
     .happyDOM.settings.disableCSSFileLoading = true;
+
   const {clearInstanceStorage} = await import('../services/storage.service.js');
 
   vi.mocked(clearInstanceStorage).mockClear();
@@ -457,11 +458,14 @@ describe('mountPluginWithContext', () => {
   it('clears failed mount storage on explicit disposal without touching other storage', async () => {
     const {clearInstanceStorage} = await import('../services/storage.service.js');
     const plugin = mockPlugin(mockInstance().instance);
+
     plugin.module.createInstance = vi.fn(() => {
       throw new Error('sync fail');
     });
+
     const contextHandle = mockContextHandle('test:1');
     const container = document.createElement('div');
+
     localStorage.setItem('mndw:plugin:test-plugin:instance:test:1:settings', 'remove');
     localStorage.setItem('mndw:plugin:test-plugin:instance:test:2:settings', 'keep');
     localStorage.setItem('mndw:plugin:test-plugin:shared:settings', 'keep');
@@ -487,7 +491,9 @@ describe('mountPluginWithContext', () => {
     });
     const contextHandle = mockContextHandle('test:1');
     const container = document.createElement('div');
+
     localStorage.setItem('mndw:plugin:test-plugin:instance:test:1:settings', 'remove');
+
     const handle = mountPluginWithContext(container, mockPlugin(pending), contextHandle);
 
     handle.dispose({clearStorage: true});
@@ -500,10 +506,12 @@ describe('mountPluginWithContext', () => {
 
   it('keeps failed mount storage when disposal explicitly disables clearing', () => {
     const plugin = mockPlugin(mockInstance().instance);
+
     plugin.module.createInstance = vi.fn(() => {
       throw new Error('sync fail');
     });
     localStorage.setItem('mndw:plugin:test-plugin:instance:test:1:settings', 'keep');
+
     const handle = mountPluginWithContext(document.createElement('div'), plugin, mockContextHandle('test:1'));
 
     handle.dispose({clearStorage: false});

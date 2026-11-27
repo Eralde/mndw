@@ -32,6 +32,7 @@ const UPSTREAM_FILE = 'UPSTREAM.json';
 
 export function inspectIconInventory(sourceDir: string): IconInventory {
   const selection = readSelection(sourceDir);
+
   return compareInventory(selection.names, readSvgFiles(sourceDir));
 }
 
@@ -54,6 +55,7 @@ export function runIconGeneration(options: IconCliOptions): IconGenerationResult
   ];
 
   const stale: string[] = [];
+
   for (const [file, contents] of outputs) {
     if (readOutput(join(options.outputDir, file)) !== contents) {
       stale.push(file);
@@ -67,10 +69,12 @@ export function runIconGeneration(options: IconCliOptions): IconGenerationResult
   mkdirSync(options.outputDir, {recursive: true});
 
   const written: string[] = [];
+
   for (const [file, contents] of outputs) {
     if (!stale.includes(file)) {
       continue;
     }
+
     writeFileSync(join(options.outputDir, file), contents);
     written.push(file);
   }
@@ -80,15 +84,19 @@ export function runIconGeneration(options: IconCliOptions): IconGenerationResult
 
 export function formatDiagnostics(result: IconGenerationResult): string[] {
   const diagnostics: string[] = [];
+
   if (result.missing.length > 0) {
     diagnostics.push(`Missing SVGs: ${result.missing.join(', ')}`);
   }
+
   if (result.extra.length > 0) {
     diagnostics.push(`Extra SVGs: ${result.extra.join(', ')}`);
   }
+
   if (result.status === 'stale') {
     diagnostics.push(`Stale generated files: ${result.stale.join(', ')}`);
   }
+
   return diagnostics;
 }
 
@@ -101,12 +109,14 @@ export function main(argv: readonly string[]): number {
     for (const diagnostic of diagnostics) {
       console.error(diagnostic);
     }
+
     return 1;
   }
 
   if (result.written.length > 0) {
     console.log(`Generated: ${result.written.join(', ')}`);
   }
+
   return 0;
 }
 
@@ -117,27 +127,34 @@ function parseOptions(argv: readonly string[]): IconCliOptions {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === '--check') {
       check = true;
       continue;
     }
+
     if (arg === '--source-dir' || arg === '--output-dir') {
       const value = argv[index + 1];
+
       if (!value) {
         throw new Error(`${arg} requires a path.`);
       }
+
       if (arg === '--source-dir') {
         sourceDir = resolve(value);
       } else {
         outputDir = resolve(value);
       }
+
       index += 1;
       continue;
     }
+
     throw new Error(`Unknown argument "${arg}".`);
   }
 
   const defaults = defaultPaths();
+
   return {
     sourceDir: sourceDir ?? defaults.sourceDir,
     outputDir: outputDir ?? defaults.outputDir,
@@ -147,6 +164,7 @@ function parseOptions(argv: readonly string[]): IconCliOptions {
 
 function defaultPaths(): {sourceDir: string; outputDir: string} {
   const scriptsDir = dirname(fileURLToPath(import.meta.url));
+
   return {
     sourceDir: join(scriptsDir, '..', 'icons', 'lucide'),
     outputDir: join(scriptsDir, '..', 'src', 'icon', 'generated'),
@@ -156,24 +174,34 @@ function defaultPaths(): {sourceDir: string; outputDir: string} {
 function readSelection(sourceDir: string): UpstreamSelection {
   const raw = JSON.parse(readFileSync(join(sourceDir, UPSTREAM_FILE), 'utf8')) as Partial<UpstreamSelection>;
   const names = raw.names;
+
   if (!raw.release || !Array.isArray(names) || names.length === 0) {
     throw new Error(`${UPSTREAM_FILE} must declare "release" and a non-empty "names" array.`);
   }
+
   if (new Set(names).size !== names.length) {
     throw new Error(`${UPSTREAM_FILE} declares duplicate icon names.`);
   }
+
   return {release: raw.release, names: [...names], licenseFile: raw.licenseFile ?? 'LICENSE'};
 }
 
 function readSvgFiles(sourceDir: string): string[] {
-  return readdirSync(sourceDir).filter((file) => file.endsWith('.svg')).sort();
+  return readdirSync(sourceDir)
+    .filter((file) => file.endsWith('.svg'))
+    .sort();
 }
 
 function compareInventory(names: readonly string[], files: readonly string[]): IconInventory {
   const present = new Set(files.map((file) => file.slice(0, -'.svg'.length)));
   const declared = new Set(names);
+  const missing = [...declared]
+    .filter((name) => !present.has(name))
+    .map((name) => `${name}.svg`)
+    .sort();
+
   return {
-    missing: [...declared].filter((name) => !present.has(name)).map((name) => `${name}.svg`).sort(),
+    missing,
     extra: files.filter((file) => !declared.has(file.slice(0, -'.svg'.length))).sort(),
   };
 }

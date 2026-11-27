@@ -222,6 +222,7 @@ function onInput(): void {
 }
 
 themeSelect.addEventListener('change', render);
+
 for (const el of [inPrimary, inDanger, inBg, inText]) {
   el.addEventListener('input', onInput);
 }
@@ -235,6 +236,7 @@ resetBtn.addEventListener('click', () => {
 // interaction state a reviewer is looking at — the open tab, the focused field, the dragged slider.
 for (const pane of PANES) {
   pane.el.insertAdjacentHTML('beforeend', gallery(pane.theme));
+
   const slider = pane.el.querySelector<MndwSlider>('mndw-slider');
 
   if (slider === null) {

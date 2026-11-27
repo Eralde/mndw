@@ -1,4 +1,5 @@
 import {MAX_UPLOAD_BYTES} from '../constants.js';
+
 export function getUploadLimitLabel(
   hostT: (key: string, values?: Record<string, unknown>) => string,
 ): string {

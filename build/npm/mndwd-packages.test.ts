@@ -76,6 +76,7 @@ describe('mndwd npm packages', () => {
           description: string;
         };
         const readme = await readFile(join(generatedDir, 'README.md'), 'utf8');
+
         expect(readme.split('\n')[0]).toBe(`# ${platform.packageName}`);
         expect(readme.split('\n\n')[1]).toBe(metadata.description);
         expect(readme).toContain('https://eralde.github.io/mndw/');

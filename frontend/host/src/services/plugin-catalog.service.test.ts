@@ -56,6 +56,7 @@ afterEach(() => {
 describe('plugin catalog loading', () => {
   it('uses manifest label and description as fallback until reserved catalog keys load', async () => {
     catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({})});
+
     const cell = catalogService.createPluginCatalogCell(source, 'en');
 
     expect(formatPluginManifestText(cell, 'manifest.label', 'Manifest Label', 'en')).toBe('Manifest Label');
@@ -93,6 +94,7 @@ describe('plugin catalog loading', () => {
       Promise.resolve(
         url.includes('/ru.json') ? {title: 'Привет'} : {title: 'Hello'},
       )});
+
     const cell = catalogService.createPluginCatalogCell(source, 'en');
 
     await catalogService.loadInitialPluginCatalog(cell, 'en');

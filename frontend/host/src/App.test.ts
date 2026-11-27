@@ -111,7 +111,9 @@ describe('App loading state', () => {
 describe('App shell service graph', () => {
   it('switches host and mounted plugin language through the header', async () => {
     const hostServices = createHostServices();
+
     hostServices.locale.initLocale();
+
     const entry: PageListEntry = {
       name: 'locale-probe',
       version: '1.0.0',
@@ -128,8 +130,10 @@ describe('App shell service graph', () => {
     const plugin: MndwPlugin = {
       createInstance: (container, context) => {
         const localeNode = document.createElement('span');
+
         localeNode.dataset.pluginLocale = '';
         container.appendChild(localeNode);
+
         const subscription = context.i18n.locale$.subscribe((locale) => {
           localeNode.textContent = locale;
         });
@@ -139,7 +143,9 @@ describe('App shell service graph', () => {
     };
 
     hostServices.registry.register({entry, module: plugin});
+
     const router = hostServices.router.create(hostServices.registry);
+
     await router.navigate('/locale-probe');
     appState.authenticated = true;
     appState.ready = true;

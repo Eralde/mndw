@@ -249,6 +249,7 @@ function buildTileFrame(
 
   const setManifestLabel = (nextLabel: string): void => {
     const usesManifestLabel = currentTitle === manifestLabel;
+
     manifestLabel = nextLabel;
     title.setAttribute('data-manifest-label', nextLabel);
     removeBtn.setAttribute('aria-label', hostT('dashboard.remove-widget', {label: nextLabel}));
@@ -412,8 +413,10 @@ export function ensureTileController(
     () => onRemoveRequest(id),
     pluginContextServices.locale.hostT,
   );
+
   frame.dataset.widgetId = id;
   body.dataset.theme = pluginContextServices.theme.getTheme();
+
   const themeUnsubscribe = pluginContextServices.theme.subscribeTheme((theme) => {
     body.dataset.theme = theme;
   });

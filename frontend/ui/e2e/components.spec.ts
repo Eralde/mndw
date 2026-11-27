@@ -1001,6 +1001,7 @@ test('drives a segmented group with roving tabindex and arrow keys', async ({pag
     sentinel.id = 'range-tab-order-sentinel';
     element.before(sentinel);
   });
+
   const sentinel = page.locator('#range-tab-order-sentinel');
 
   await sentinel.focus();

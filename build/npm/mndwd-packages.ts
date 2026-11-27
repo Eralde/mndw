@@ -85,6 +85,7 @@ export function mndwdPackageJson(platform: MndwdPlatform, version: string): Reco
 
 function platformDescription(platform: MndwdPlatform): string {
   const os = platform.os === 'darwin' ? 'macOS' : platform.os === 'win32' ? 'Windows' : 'Linux';
+
   return `Prebuilt mndwd daemon binary for ${os} ${platform.cpu}.`;
 }
 

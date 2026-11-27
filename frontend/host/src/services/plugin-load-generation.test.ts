@@ -204,6 +204,7 @@ describe('plugin load generation', () => {
     expect(appState.authInitInFlight).toBe(false);
 
     appState.authenticated = true;
+
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const services = createHostServices();
@@ -236,6 +237,7 @@ describe('plugin load generation', () => {
   it('keeps retry error visible and busy until the retried list succeeds', async () => {
     appState.ready = true;
     appState.pluginLoadError = 'list';
+
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const services = createHostServices();

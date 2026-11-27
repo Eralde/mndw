@@ -59,6 +59,7 @@ export default defineConfig(({mode}) => {
 
             try {
               const content = fs.readFileSync(filePath);
+
               res.setHeader('Content-Type', 'application/javascript');
               res.end(content);
             } catch {
@@ -75,6 +76,7 @@ export default defineConfig(({mode}) => {
         name: 'mndw-serve-plugins',
         configureServer(server) {
           const dirs = {builtinDir: builtinPluginsDir, userDir: userPluginsDir};
+
           server.middlewares.use(createPluginServeMiddleware(dirs));
         },
       },

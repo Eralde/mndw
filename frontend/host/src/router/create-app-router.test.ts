@@ -346,8 +346,10 @@ describe('createAppRouter', () => {
 
     await secondRouter.navigate('/second');
     secondService.refresh({getPages: vi.fn(() => [page('second-next', 'Second next', '/second-next')])});
+
     const firstNavigate = vi.spyOn(firstRouter, 'navigate');
     const secondNavigate = vi.spyOn(secondRouter, 'navigate');
+
     await firstService.navigation()?.navigate('/first');
 
     expect(firstService.current).toBe(firstRouter);

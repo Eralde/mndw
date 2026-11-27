@@ -33,6 +33,7 @@ export function createTestPluginContext(overrides: TestPluginContextOverrides = 
   }
 
   Object.defineProperties(context, descriptors);
+
   const {appearance: _appearance, storage: _storage, device: _device, ...flatOverrides} = overrides;
 
   Object.assign(context, flatOverrides, {

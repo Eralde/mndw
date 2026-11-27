@@ -49,6 +49,7 @@ export async function initialize(deps: StartupDeps): Promise<void> {
 
     try {
       const initialization = deps.initAuthenticated();
+
       generation = deps.getAuthRunGeneration();
       await initialization;
     } catch {

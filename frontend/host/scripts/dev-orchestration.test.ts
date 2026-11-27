@@ -116,6 +116,7 @@ function builtinFixture(names: readonly string[], serviceNames: readonly string[
 
   for (const name of names) {
     const pluginDir = join(sourceRoot, name);
+
     mkdirSync(join(pluginDir, 'src'), {recursive: true});
     mkdirSync(join(pluginDir, 'backend'), {recursive: true});
     writeFileSync(join(pluginDir, 'src', 'index.ts'), 'export {};');
@@ -250,6 +251,7 @@ describe('repository dev orchestration', () => {
     const watcherClose = vi.fn(() => close.promise);
 
     h.watcher.close = watcherClose;
+
     const dev = runDev(h.deps);
 
     await vi.waitFor(() => expect(h.children).toHaveLength(2));
@@ -272,6 +274,7 @@ describe('builtin watch routing', () => {
 
   it('routes frontend-only changes to buildFrontend without buildBackend', async () => {
     vi.useFakeTimers();
+
     const fixture = builtinFixture(['sample']);
     const buildFrontend = vi.fn(() => Promise.resolve(undefined));
     const buildBackend = vi.fn(() => Promise.resolve(undefined));
@@ -296,6 +299,7 @@ describe('builtin watch routing', () => {
 
   it('routes backend-only changes to buildBackend without frontend repack', async () => {
     vi.useFakeTimers();
+
     const fixture = builtinFixture(['sample'], ['sample']);
     const buildFrontend = vi.fn(() => Promise.resolve(undefined));
     const buildBackend = vi.fn(() => Promise.resolve(undefined));
@@ -325,6 +329,7 @@ describe('builtin watch routing', () => {
 
   it('uses buildOne once when one plugin has frontend and backend changes', async () => {
     vi.useFakeTimers();
+
     const fixture = builtinFixture(['sample']);
     const buildFrontend = vi.fn(() => Promise.resolve(undefined));
     const buildBackend = vi.fn(() => Promise.resolve(undefined));
@@ -347,12 +352,14 @@ describe('builtin watch routing', () => {
 
   it('fans out one batch across plugins and restarts each rebuilt service plugin once', async () => {
     vi.useFakeTimers();
+
     const fixture = builtinFixture(['frontend', 'service-a', 'service-b'], ['service-a', 'service-b']);
     const buildFrontend = vi.fn(() => Promise.resolve(undefined));
     const buildBackend = vi.fn(() => Promise.resolve(undefined));
     const restartRequests: Array<ReturnType<typeof deferred<boolean>>> = [];
     const restartService = vi.fn(() => {
       const request = deferred<boolean>();
+
       restartRequests.push(request);
 
       return request.promise;
@@ -391,6 +398,7 @@ describe('builtin watch routing', () => {
 
   it('suppresses sentinel when any service restart fails or times out', async () => {
     vi.useFakeTimers();
+
     const fixture = builtinFixture(['service-a', 'service-b'], ['service-a', 'service-b']);
     const restartResults = [Promise.resolve(true), Promise.resolve(false)];
     const restartService = vi.fn(() => restartResults.shift() ?? Promise.resolve(false));

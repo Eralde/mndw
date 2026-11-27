@@ -1415,12 +1415,14 @@ describe('MndwTable column menu', () => {
     el.rows = rows;
     el.rowKey = 'id';
     await el.updateComplete;
+
     const outside = document.createElement('button');
 
     document.body.appendChild(outside);
 
     shadowQuery<HTMLButtonElement>(el, '[part="column-menu-trigger"]').click();
     await el.updateComplete;
+
     const firstLayer = layers[0];
     const firstMenu = firstLayer?.contentElement.querySelector<MndwColumnMenu>(MNDW_COLUMN_MENU_TAG);
 
@@ -1441,6 +1443,7 @@ describe('MndwTable column menu', () => {
 
     shadowQuery<HTMLButtonElement>(el, '[part="column-menu-trigger"]').click();
     await el.updateComplete;
+
     const secondLayer = layers[1];
     const secondMenu = secondLayer?.contentElement.querySelector<MndwColumnMenu>(MNDW_COLUMN_MENU_TAG);
 
@@ -1449,6 +1452,7 @@ describe('MndwTable column menu', () => {
     }
 
     await secondMenu.updateComplete;
+
     const secondOption = shadowQuery<HTMLButtonElement>(secondMenu, 'button[data-column-id="name"]');
 
     secondOption.focus();
@@ -1787,6 +1791,7 @@ describe('MndwTable icon migration', () => {
     const indicator = shadowQuery<HTMLElement>(el, 'button[data-sort-column="name"] [part="sort-indicator"]');
 
     expect(indicator?.querySelector('mndw-icon')?.getAttribute('name')).toBe('arrow-up-down');
+
     const activeHeader = [...shadowOf(el).querySelectorAll<HTMLElement>('th[part~="header-cell"]')]
       .find((header) => header.textContent?.trim() === 'Active');
 

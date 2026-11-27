@@ -13,6 +13,7 @@ let activeServices!: ReturnType<typeof createHostServices>;
 
 const mountSettings = (client: SelfUpdateClient, options: {pollIntervalMs?: number; pollAttempts?: number} = {}) => {
   const target = document.createElement('div');
+
   activeServices = createHostServices();
 
   document.body.appendChild(target);

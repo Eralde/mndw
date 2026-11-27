@@ -164,7 +164,9 @@ describe('PagePluginHost', () => {
     vi.mocked(retryPluginLoad).mockReset();
 
     for (const plugin of [pageA, pageB]) {
-      createInstanceMock(plugin).mockReset().mockImplementation(() => ({unmount: vi.fn()}));
+      createInstanceMock(plugin)
+        .mockReset()
+        .mockImplementation(() => ({unmount: vi.fn()}));
     }
 
     vi.mocked(pluginRegistry).getPages.mockReturnValue([pageA, pageB]);
@@ -173,6 +175,7 @@ describe('PagePluginHost', () => {
     );
 
     vi.mocked(createPluginContext).mockClear();
+
     const {clearInstanceStorage} = await import('../services/storage.service.js');
 
     vi.mocked(clearInstanceStorage).mockClear();

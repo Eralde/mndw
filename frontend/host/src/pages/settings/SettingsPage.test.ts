@@ -126,6 +126,7 @@ let activeServices!: ReturnType<typeof createHostServices>;
 
 const mount = (component: typeof SettingsPage, options: {target: HTMLElement}) => {
   const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+
   activeServices = services;
   services.router.create(services.registry);
 
@@ -220,7 +221,9 @@ describe('SettingsPage', () => {
     document.body.appendChild(target);
 
     const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+
     activeServices = services;
+
     const router = services.router.create(services.registry);
 
     await router.navigate('/settings', {replace: true});

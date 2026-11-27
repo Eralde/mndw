@@ -176,6 +176,7 @@ describe('initAuthenticated', () => {
 
   it('builds a graph router during a ready-state retry', async () => {
     appState.ready = true;
+
     const services = testHostServices();
 
     await initAuthenticated(services);
@@ -199,6 +200,7 @@ describe('initAuthenticated', () => {
 
     const services = testHostServices();
     const olderRun = initAuthenticated(services);
+
     await initAuthenticated(services);
     finishFirstHostInfo(olderHostInfo);
     await olderRun;

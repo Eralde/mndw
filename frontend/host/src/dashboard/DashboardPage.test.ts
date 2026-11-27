@@ -564,6 +564,7 @@ describe('DashboardPage', () => {
 
   it('reconciles live disable and approval changes while preserving tile order, geometry, and storage', () => {
     mobileState.matches = true;
+
     const clock = widgetEntry('clock');
     const weather = widgetEntry('weather');
     const broken = widgetEntry('broken');
@@ -572,6 +573,7 @@ describe('DashboardPage', () => {
       ['weather', weather],
       ['broken', broken],
     ]);
+
     applyPluginListSnapshot([clock, weather, broken]);
     setPluginLoadState('clock', 'loaded');
     setPluginLoadState('weather', 'loaded');
@@ -586,6 +588,7 @@ describe('DashboardPage', () => {
       {entry: weather, module: {createInstance: vi.fn()}},
       {entry: broken, module: {createInstance: vi.fn()}},
     ]);
+
     const layout = {
       tiles: [
         {id: 'widget-clock:1', x: 3, y: 2, w: 4, h: 3},
@@ -594,8 +597,11 @@ describe('DashboardPage', () => {
       ],
       mobileOrder: ['widget-weather:1', 'widget-clock:1', 'widget-broken:1'],
     };
+
     vi.mocked(loadDashboardLayout).mockReturnValue(layout);
+
     const storageKey = 'mndw:plugin:clock:instance:clock:1:settings';
+
     localStorage.setItem(storageKey, 'saved');
 
     const {component, target} = mountPage();
@@ -630,6 +636,7 @@ describe('DashboardPage', () => {
     flushSync();
 
     expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(3);
+
     const mobileDashboard = target.querySelector('.mndw-mobile-dashboard');
 
     expect(mobileDashboard === null ? [] : [...mobileDashboard.children].map((tile) => tile.firstElementChild))
@@ -648,8 +655,10 @@ describe('DashboardPage', () => {
 
   it('removes a live-deleted tile and clears its instance storage', () => {
     mobileState.matches = true;
+
     const clock = widgetEntry('clock');
     const availablePlugins = new Set(['clock']);
+
     applyPluginListSnapshot([clock]);
     setPluginLoadState('clock', 'loaded');
     vi.mocked(pluginRegistry).get.mockImplementation((name: string) =>
@@ -664,7 +673,9 @@ describe('DashboardPage', () => {
       tiles: [{id: 'widget-clock:1', x: 3, y: 2, w: 4, h: 3}],
       mobileOrder: ['widget-clock:1'],
     });
+
     const storageKey = 'mndw:plugin:clock:instance:clock:1:settings';
+
     localStorage.setItem(storageKey, 'saved');
 
     const {component, target} = mountPage();
@@ -686,9 +697,11 @@ describe('DashboardPage', () => {
 
   it('does not resurrect or double-clear pending Undo when its plugin is live-deleted', async () => {
     mobileState.matches = true;
+
     const clock = widgetEntry('clock');
     const weather = widgetEntry('weather');
     const availablePlugins = new Set(['clock', 'weather']);
+
     applyPluginListSnapshot([clock, weather]);
     setPluginLoadState('clock', 'loaded');
     setPluginLoadState('weather', 'loaded');
@@ -708,13 +721,16 @@ describe('DashboardPage', () => {
       ],
       mobileOrder: ['widget-weather:1', 'widget-clock:1'],
     });
+
     const storageKey = 'mndw:plugin:clock:instance:clock:1:settings';
+
     localStorage.setItem(storageKey, 'saved');
 
     const {component, target} = mountPage();
 
     removeCallbacks.get('widget-clock:1')?.('widget-clock:1');
     flushSync();
+
     const undo = toast.toasts[0]?.action?.onAction;
 
     expect(localStorage.getItem(storageKey)).toBe('saved');

@@ -144,6 +144,7 @@ describe('plugin list failure alert', () => {
   it('remounts dashboard and sidebar after retry registers widgets and pages', async () => {
     appState.ready = true;
     await render(true);
+
     const createPageInstance = vi.fn((container: HTMLElement) => {
       container.textContent = 'Retry page mounted';
 
@@ -291,6 +292,7 @@ describe('plugin list failure alert', () => {
 
     await vi.waitFor(() => {
       const nextAlert = target.querySelector('[role="alert"]');
+
       expect(nextAlert).not.toBeNull();
       expect(nextAlert).not.toBe(firstAlert);
     });
@@ -314,6 +316,7 @@ describe('plugin list failure alert', () => {
 
     const retryButtonEl = target.querySelector<HTMLElement>('.mndw-plugin-load-alert mndw-button');
     const innerButton = retryButtonEl?.shadowRoot?.querySelector<HTMLButtonElement>('button');
+
     expect(innerButton).not.toBeNull();
     innerButton?.focus();
     expect([innerButton, retryButtonEl]).toContain(document.activeElement);
@@ -323,6 +326,7 @@ describe('plugin list failure alert', () => {
     await vi.waitFor(() => {
       const nextButton = target.querySelector<HTMLElement>('.mndw-plugin-load-alert mndw-button');
       const nextInner = nextButton?.shadowRoot?.querySelector<HTMLButtonElement>('button');
+
       expect(nextInner).not.toBeNull();
       expect(nextInner).not.toBe(innerButton);
       expect([nextInner, nextButton]).toContain(document.activeElement);
@@ -344,6 +348,7 @@ describe('plugin list failure alert', () => {
 
     vi.mocked(initAuthenticated).mockImplementation(async (retryServices, deps) => {
       const isRetry = callIndex === 0;
+
       callIndex += 1;
 
       return actual.initAuthenticated(retryServices, {

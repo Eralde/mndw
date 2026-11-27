@@ -19,6 +19,7 @@ async function buildProbe(entryImports: readonly string[]): Promise<BuiltAssets>
   const dir = mkdtempSync(join(tmpdir(), 'mndw-icon-asset-'));
   const fixturePath = join(dir, 'fixture.svg');
   const entryPath = join(dir, 'entry.js');
+
   writeFileSync(fixturePath, FIXTURE_SVG);
   writeFileSync(
     entryPath,
@@ -40,9 +41,13 @@ globalThis.__mndwIconProbe = [${entryImports.map((_specifier, index) => `url${in
     }
 
     const outputs: (Rollup.OutputChunk | Rollup.OutputAsset)[] = built.output;
+    const code = outputs
+      .filter(isChunk)
+      .map((chunk) => chunk.code)
+      .join('\n');
 
     return {
-      code: outputs.filter(isChunk).map((chunk) => chunk.code).join('\n'),
+      code,
       assets: outputs.filter((output): output is Rollup.OutputAsset => output.type === 'asset'),
     };
   } finally {

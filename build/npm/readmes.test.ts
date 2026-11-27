@@ -16,8 +16,11 @@ describe('published package READMEs', () => {
   for (const {relativeDir: directory} of PUBLISHED_PACKAGES) {
     it(`${directory} introduces the package and matches its description`, () => {
       const metadata = JSON.parse(read(`${directory}/package.json`)) as {name: string; description?: string};
+
       expect(existsSync(resolve(root, `${directory}/README.md`))).toBe(true);
+
       const source = read(`${directory}/README.md`);
+
       expect(source.split('\n')[0]).toBe(`# ${metadata.name}`);
       expect(source).toContain(site);
       expect(source).toContain('Everything in it is a plugin: a dashboard widget or a full page.');
@@ -46,6 +49,7 @@ describe('published package READMEs', () => {
         return match[1];
       },
     );
+
     expect(slugs).toEqual(UI_CATALOG.map((entry) => {
       return entry.slug;
     }));
@@ -58,10 +62,13 @@ describe('published package READMEs', () => {
       ...config.entryPoints.map((entry) => {
         const source = readFileSync(resolve(root, 'build/docs', entry), 'utf8');
         const moduleName = source.match(/@module\s+@mndw\/([^\s*]+)/)?.[1];
+
         expect(moduleName, entry).toBeTruthy();
+
         return `api/${moduleName}`;
       }),
     ]);
+
     for (
       const path of [
         'README.md',
@@ -71,8 +78,10 @@ describe('published package READMEs', () => {
       ]
     ) {
       const source = read(path);
+
       for (const match of source.matchAll(/https:\/\/eralde\.github\.io\/mndw\/([^\s)<>]*?)(?=[\s)<>]|$)/g)) {
         const target = (match[1] ?? '').split(/[?#]/)[0].replace(/\/$/, '');
+
         expect(
           target === '' || generated.has(target) || generated.has(`${target}/`)
             || existsSync(resolve(root, `docs/plugin-author/${target}.md`))
@@ -80,6 +89,7 @@ describe('published package READMEs', () => {
           `${path}: ${match[0]}`,
         ).toBe(true);
       }
+
       expect(source, path).not.toMatch(/\bmndw dev\s+--addr\b|\bmndw dev\s*(?:`|$)/m);
     }
   });

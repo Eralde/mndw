@@ -48,6 +48,7 @@ describe('TOKENS_REQUIRED', () => {
 
         locations.push(file.path);
         references.set(token, locations);
+
         const kitLocalFallback = KIT_LOCAL_PERIOD_FALLBACKS.get(token);
 
         if (kitLocalFallback === undefined) {

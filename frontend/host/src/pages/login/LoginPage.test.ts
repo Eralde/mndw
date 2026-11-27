@@ -361,6 +361,7 @@ describe('LoginPage', () => {
 
   it('ignores a login init failure after a newer auth run starts', async () => {
     login.mockReturnValue(of(true));
+
     let rejectInitialization: (error: Error) => void = () => {};
     const initialization = new Promise<void>((_, reject) => {
       rejectInitialization = reject;

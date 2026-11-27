@@ -21,6 +21,7 @@ describe('fetchWithDeadline', () => {
 
     vi.stubGlobal('fetch', fetch);
     vi.resetModules();
+
     const {fetchWithDeadline} = await import('./pristine-fetch.js');
     const parent = new AbortController();
     const pending = fetchWithDeadline('/api/mgmt/list', {signal: parent.signal});

@@ -53,6 +53,7 @@ export async function createInstance(el: HTMLElement, ctx: PluginContext): Promi
     count++;
     counterEl.textContent = i18n.t('count', {count});
   });
+
   ticker.start(1000);
 
   saveBtn.addEventListener('click', async () => {

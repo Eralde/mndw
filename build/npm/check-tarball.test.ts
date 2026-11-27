@@ -63,6 +63,7 @@ describe('checkTarball', () => {
 
   it('reports a missing README', async () => {
     const tarball = await makeTarball({name: '@mndw/fixture'}, {}, {}, false);
+
     await expect(checkTarball(tarball)).resolves.toMatchObject([{kind: 'missing-readme'}]);
   });
 

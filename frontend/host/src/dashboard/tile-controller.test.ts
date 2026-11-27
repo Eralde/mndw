@@ -224,6 +224,7 @@ describe('tile controller', () => {
     );
 
     expect(controller?.id).toBe('widget-clock:1');
+
     const title = controller?.frame.querySelector('.mndw-grid-tile__title');
 
     expect(title?.textContent).toBe('clock');

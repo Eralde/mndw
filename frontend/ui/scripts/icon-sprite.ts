@@ -67,14 +67,17 @@ export function buildIconAssets(sources: readonly IconSource[], license: string)
     if (!ICON_NAME_PATTERN.test(source.name)) {
       throw new Error(`Invalid icon name "${source.name}": expected lowercase kebab-case segments.`);
     }
+
     if (seen.has(source.name)) {
       throw new Error(`Duplicate icon name "${source.name}".`);
     }
+
     seen.add(source.name);
     parsed.push(parseIcon(source));
   }
 
   parsed.sort((left, right) => left.name.localeCompare(right.name));
+
   const names = parsed.map((icon) => icon.name);
 
   return {
@@ -85,6 +88,7 @@ export function buildIconAssets(sources: readonly IconSource[], license: string)
 
 function parseIcon(source: IconSource): ParsedIcon {
   assertWellFormedXml(source.svg, source.name);
+
   const document = createParser().parseFromString(source.svg, 'image/svg+xml');
   const root = document.documentElement;
 
@@ -97,17 +101,21 @@ function parseIcon(source: IconSource): ParsedIcon {
 
   for (const name of root.getAttributeNames()) {
     const value = root.getAttribute(name) ?? '';
+
     if (ROOT_DISCARDED_ATTRIBUTES.has(name)) {
       continue;
     }
+
     if (name === 'viewBox') {
       viewBox = value;
       attributes.push(['viewBox', value]);
       continue;
     }
+
     if (!PRESENTATION_ATTRIBUTES.has(name)) {
       throw new Error(`Icon "${source.name}" has unsupported root attribute "${name}".`);
     }
+
     attributes.push([name, value]);
   }
 
@@ -123,15 +131,19 @@ function parseChildren(parent: Element, iconName: string): IconElement[] {
 
   for (const node of Array.from(parent.childNodes)) {
     const child = node as Element;
+
     if (child.nodeType === 3) {
       if ((child.textContent ?? '').trim() !== '') {
         throw new Error(`Icon "${iconName}" contains unexpected text content.`);
       }
+
       continue;
     }
+
     if (child.nodeType !== 1) {
       throw new Error(`Icon "${iconName}" contains an unsupported node type.`);
     }
+
     children.push(parseElement(child, iconName));
   }
 
@@ -145,16 +157,20 @@ function parseElement(element: Element, iconName: string): IconElement {
   if (!allowed) {
     throw new Error(`Icon "${iconName}" contains unsupported element "${tagName}".`);
   }
+
   if (element.namespaceURI !== SVG_NAMESPACE) {
     throw new Error(`Icon "${iconName}" element "${tagName}" must live in the SVG namespace.`);
   }
 
   const attributes: (readonly [string, string])[] = [];
+
   for (const name of element.getAttributeNames()) {
     const value = element.getAttribute(name) ?? '';
+
     if (!allowed.has(name) && !PRESENTATION_ATTRIBUTES.has(name)) {
       throw new Error(`Icon "${iconName}" element "${tagName}" has unsupported attribute "${name}".`);
     }
+
     attributes.push([name, value]);
   }
 
@@ -163,6 +179,7 @@ function parseElement(element: Element, iconName: string): IconElement {
 
 function createParser(): DOMParser {
   const window = new Window({url: 'https://localhost/'});
+
   return new window.DOMParser() as unknown as DOMParser;
 }
 
@@ -173,17 +190,21 @@ function assertWellFormedXml(source: string, iconName: string): void {
 
   while (index < source.length) {
     const next = source.indexOf('<', index);
+
     if (next === -1) {
       assertWhitespace(source.slice(index), iconName, stack);
       break;
     }
+
     assertWhitespace(source.slice(index, next), iconName, stack);
 
     if (source.startsWith('<!--', next)) {
       const end = source.indexOf('-->', next);
+
       if (end === -1) {
         throw malformed(iconName, 'unterminated comment');
       }
+
       index = end + 3;
       continue;
     }
@@ -193,32 +214,43 @@ function assertWellFormedXml(source: string, iconName: string): void {
     }
 
     const end = findTagEnd(source, next);
+
     if (end === -1) {
       throw malformed(iconName, 'unterminated tag');
     }
+
     const raw = source.slice(next + 1, end);
+
     index = end + 1;
 
     if (raw.startsWith('/')) {
       const open = stack.pop();
+
       if (open !== raw.slice(1).trim()) {
         throw malformed(iconName, `closing tag "${raw.slice(1).trim()}" does not match open tag "${open ?? ''}"`);
       }
+
       continue;
     }
 
     const selfClosing = raw.endsWith('/');
     const tagName = readTagName(raw);
+
     if (tagName === '') {
       throw malformed(iconName, 'missing tag name');
     }
+
     validateAttributes(raw.slice(tagName.length), iconName, tagName);
+
     if (selfClosing) {
       continue;
     }
+
     stack.push(tagName);
+
     if (stack.length === 1) {
       roots += 1;
+
       if (roots > 1) {
         throw malformed(iconName, 'multiple root elements');
       }
@@ -228,6 +260,7 @@ function assertWellFormedXml(source: string, iconName: string): void {
   if (stack.length > 0) {
     throw malformed(iconName, `unclosed tag "${stack[stack.length - 1]}"`);
   }
+
   if (roots === 0) {
     throw malformed(iconName, 'no root element');
   }
@@ -235,33 +268,44 @@ function assertWellFormedXml(source: string, iconName: string): void {
 
 function findTagEnd(source: string, start: number): number {
   let quote: string | null = null;
+
   for (let index = start + 1; index < source.length; index += 1) {
     const char = source[index];
+
     if (quote) {
       if (char === quote) {
         quote = null;
       }
+
       continue;
     }
+
     if (char === '"' || char === '\'') {
       quote = char;
       continue;
     }
+
     if (char === '>') {
       return index;
     }
   }
+
   return -1;
 }
 
 function readTagName(raw: string): string {
   const match = /^[^\s/>]+/.exec(raw);
+
   return match ? match[0] : '';
 }
 
 function validateAttributes(raw: string, iconName: string, tagName: string): void {
-  const body = raw.trim().replace(/\/$/, '').trim();
+  const body = raw.trim()
+    .replace(/\/$/, '')
+    .trim();
+
   const remainder = body.replace(/[^\s=]+="[^"]*"/g, '').trim();
+
   if (remainder !== '') {
     throw malformed(iconName, `attribute syntax is invalid in "${tagName}"`);
   }
@@ -288,27 +332,35 @@ function buildSprite(icons: readonly ParsedIcon[], license: string): string {
 
   for (const icon of icons) {
     lines.push(`  <symbol id="${SYMBOL_ID_PREFIX}${icon.name}"${serializeAttributes(icon.attributes)}>`);
+
     for (const child of icon.children) {
       pushElement(lines, child, 2);
     }
+
     lines.push('  </symbol>');
   }
 
   lines.push('</svg>', '');
+
   return lines.join('\n');
 }
 
 function pushElement(lines: string[], element: IconElement, depth: number): void {
   const indent = ' '.repeat(depth * 2);
   const attributes = serializeAttributes(element.attributes);
+
   if (element.children.length === 0) {
     lines.push(`${indent}<${element.tagName}${attributes} />`);
+
     return;
   }
+
   lines.push(`${indent}<${element.tagName}${attributes}>`);
+
   for (const child of element.children) {
     pushElement(lines, child, depth + 1);
   }
+
   lines.push(`${indent}</${element.tagName}>`);
 }
 
@@ -317,7 +369,10 @@ function serializeAttributes(attributes: readonly (readonly [string, string])[])
 }
 
 function escapeXmlText(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function escapeXmlAttribute(value: string): string {
@@ -340,5 +395,6 @@ function buildNames(names: readonly string[]): string {
     '}',
     '',
   ];
+
   return lines.join('\n');
 }

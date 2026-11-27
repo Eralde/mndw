@@ -468,9 +468,11 @@ printf '%s\\n' "$*" >> "$WGET_LOG"
 
     fs.mkdirSync(pathBin, {recursive: true});
     fs.mkdirSync(toolsBin, {recursive: true});
+
     for (const tool of ['awk', 'grep', 'sed', 'sort', 'tr']) {
       fs.symlinkSync(path.join('/usr/bin', tool), path.join(toolsBin, tool));
     }
+
     writeExecutable(netstat, '#!/bin/sh\nprintf \'%s\\n\' \'tcp 0 0 192.0.2.1:80 0.0.0.0:* LISTEN\'\n');
 
     const busyboxWget = `#!/bin/sh

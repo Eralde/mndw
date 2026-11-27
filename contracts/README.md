@@ -45,7 +45,7 @@ contracts/rci-session/fixtures/capability
   → frontend/host/src/services/fixtures/rci-session/capability
   → daemon/mndwd/internal/rcisession/testdata/capability
 
-frontend/sdk/src/capabilities.ts + frontend/sdk/src/event-schema.ts (EVENT_CAPABILITY_PATTERN),
+frontend/sdk/src/capabilities.ts (PERSISTENT_RCI_CAPABILITIES, EVENT_CAPABILITY_PATTERN),
 reached by build tooling through `frontend/sdk-internal/src/sdk-source.ts`
   → daemon/contracts-go/manifest/capabilities_generated.go
 

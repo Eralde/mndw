@@ -5,7 +5,6 @@ import {
   BackendBadGateway,
   BackendBlocked,
   type BackendBlocker,
-  type BackendDescriptor,
   BackendDisabled,
   BackendError,
   type BackendErrorCode,
@@ -14,15 +13,18 @@ import {
   BackendNotApproved,
   BackendSocketCloseCode,
   BackendStarting,
-  type BackendStatus,
   BackendStatusQueryError,
   BackendTransportMismatch,
   BackendUnavailable,
   BackendUnknownId,
+  isBackendMaintenanceClose,
+} from './backend-errors.js';
+import {
+  type BackendDescriptor,
+  type BackendStatus,
   backendBlockerSchema,
   backendStatusSchema,
   createBackendClient,
-  isBackendMaintenanceClose,
 } from './backend-client.js';
 
 describe('backend status public types', () => {

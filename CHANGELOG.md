@@ -28,6 +28,8 @@ A part with nothing in it is left out.
 - Fixed: when the session expires, mndw goes to the login screen as soon as the daemon refuses a request and says
   that the session has expired. It used to show "Your session has expired" toasts and tile errors for up to 30
   seconds first.
+- The CPU temperature and device info widgets and the Terminal and mesh Wi-Fi pages load about 330 KB less
+  code each.
 
 ### For plugin authors
 
@@ -58,6 +60,9 @@ A part with nothing in it is left out.
   instead of packing a binary built for your machine. New Go projects from `mndw create` get a `zip` script.
 - Uploading a plugin whose backend binary is built for another architecture (or for macOS or Windows) is
   rejected with `BACKEND_ARCH_MISMATCH` instead of failing later at service start.
+- Importing a value from `@mndw/sdk` (`historyStatus`, `isBackendMaintenanceClose`, the `Backend*` error
+  classes) no longer pulls Zod into the plugin bundle. Rebuild to get an `index.js` about 330 KB smaller.
+  `@mndw/sdk` now declares `sideEffects` (only its CSS has side effects).
 
 ## 0.4.3 — 2026-11-26
 

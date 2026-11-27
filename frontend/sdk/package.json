@@ -9,6 +9,9 @@
     "directory": "frontend/sdk"
   },
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "types": "./src/index.ts",
   "exports": {
     ".": {

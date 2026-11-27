@@ -3,6 +3,7 @@ export * from '../../sdk/src/event-schema.js';
 export * from '../../sdk/src/i18n-format.js';
 export * from '../../sdk/src/i18n.js';
 export * from '../../sdk/src/capabilities.js';
+export * from '../../sdk/src/capability-schema.js';
 export * from '../../sdk/src/palette.js';
 export {createPluginRci, PLUGIN_RCI_MANAGER_METHODS} from '../../sdk/src/rci.js';
 export type {PluginRciManagerMethod} from '../../sdk/src/rci.js';

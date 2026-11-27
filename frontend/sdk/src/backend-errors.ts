@@ -1,0 +1,217 @@
+import type {BackendRouteTransport} from './backend-client.js';
+import type {PersistentRciCapability} from './capabilities.js';
+
+// Plugin-facing values of the backend client. Kept free of Zod so a plugin bundle that imports an error class
+// does not pull in the schemas of `backend-client.ts`, which only the host reaches.
+
+export interface BackendBlocker {
+  capability: PersistentRciCapability;
+  reason: string;
+  prerequisite?: string;
+}
+
+/** Returns true for an intentional daemon maintenance close; callers must show
+ * an explicit reconnect affordance and never silently recreate the socket. */
+export const isBackendMaintenanceClose = (event: Pick<CloseEvent, 'code' | 'reason'>): boolean => {
+  return event.code === 1012 && event.reason.toLowerCase() === 'mndw updating';
+};
+
+/** Application close codes used when a declared WebSocket route cannot open. */
+export const BackendSocketCloseCode = Object.freeze(
+  {
+    notApproved: 4001,
+    disabled: 4002,
+  } as const,
+);
+
+// ------------------------------------
+// Typed errors
+// ------------------------------------
+
+export type BackendErrorCode =
+  | 'UNKNOWN_ID'
+  | 'BACKEND_NOT_DECLARED'
+  | 'NOT_APPROVED'
+  | 'DISABLED'
+  | 'TRANSPORT_MISMATCH'
+  | 'BACKEND_STARTING'
+  | 'BACKEND_UNAVAILABLE'
+  | 'BACKEND_INCOMPATIBLE'
+  | 'BACKEND_MAINTENANCE'
+  | 'BACKEND_BLOCKED'
+  | 'BAD_GATEWAY'
+  | 'STATUS_QUERY_FAILED'
+  | 'ROUTE_NOT_FOUND'
+  | 'BAD_REQUEST'
+  | 'INTERNAL'
+  | 'SERVER_BUSY'
+  | 'REQUEST_TIMEOUT'
+  | 'SCRIPT_FAILED'
+  | 'SCRIPT_TIMEOUT'
+  | 'BACKEND_BUSY'
+  | 'BACKEND_BODY_TOO_LARGE'
+  | 'BACKEND_OUTPUT_TOO_LARGE'
+  | 'CSRF_REQUIRED'
+  | 'UNAUTHORIZED'
+  | 'HTTP_ERROR'
+  | 'INVALID_RESPONSE';
+
+/** @internal Constructor options of the backend errors; not re-exported from the package entry. */
+export interface BackendErrorOptions {
+  status?: number;
+  retryable?: boolean;
+  details?: unknown;
+}
+
+const RETRYABLE_CODES = new Set<BackendErrorCode>([
+  'BACKEND_BUSY',
+  'BACKEND_STARTING',
+  'BACKEND_UNAVAILABLE',
+  'BACKEND_MAINTENANCE',
+  'BAD_GATEWAY',
+  'SERVER_BUSY',
+  'REQUEST_TIMEOUT',
+  'SCRIPT_TIMEOUT',
+  'STATUS_QUERY_FAILED',
+]);
+
+const isRetryable = (code: BackendErrorCode, status?: number): boolean => {
+  if (code === 'HTTP_ERROR') {
+    return status === 408 || status === 425 || status === 429 || (status !== undefined && status >= 500);
+  }
+
+  return RETRYABLE_CODES.has(code);
+};
+
+export class BackendError extends Error {
+  public readonly id: string | undefined;
+  public readonly code: BackendErrorCode;
+  public readonly status: number | undefined;
+  public readonly retryable: boolean;
+  public readonly details: unknown;
+
+  constructor(message: string, code: BackendErrorCode, id?: string, options: BackendErrorOptions = {}) {
+    super(message);
+    this.name = 'BackendError';
+    this.code = code;
+    this.id = id;
+    this.status = options.status;
+    this.retryable = options.retryable ?? isRetryable(code, options.status);
+    this.details = options.details;
+  }
+}
+
+export class BackendUnknownId extends BackendError {
+  public override readonly code: 'UNKNOWN_ID' | 'ROUTE_NOT_FOUND';
+
+  constructor(id: string, options: BackendErrorOptions & {code?: 'UNKNOWN_ID' | 'ROUTE_NOT_FOUND'} = {}) {
+    const code = options.code ?? 'UNKNOWN_ID';
+
+    super(`Unknown backend binding id: "${id}"`, code, id, options);
+    this.code = code;
+    this.name = 'BackendUnknownId';
+  }
+}
+
+export class BackendNotApproved extends BackendError {
+  public override readonly code = 'NOT_APPROVED';
+
+  constructor(id: string, options: BackendErrorOptions = {}) {
+    super(`Backend "${id}" is not approved`, 'NOT_APPROVED', id, options);
+    this.name = 'BackendNotApproved';
+  }
+}
+
+export class BackendDisabled extends BackendError {
+  public override readonly code = 'DISABLED';
+
+  constructor(id: string, options: BackendErrorOptions = {}) {
+    super(`Backend "${id}" is disabled`, 'DISABLED', id, options);
+    this.name = 'BackendDisabled';
+  }
+}
+
+export class BackendTransportMismatch extends BackendError {
+  public override readonly code = 'TRANSPORT_MISMATCH';
+
+  constructor(id: string, public readonly expected: BackendRouteTransport, options: BackendErrorOptions = {}) {
+    super(`Backend route "${id}" is not an ${expected} route`, 'TRANSPORT_MISMATCH', id, options);
+    this.name = 'BackendTransportMismatch';
+  }
+}
+
+export class BackendStarting extends BackendError {
+  public override readonly code = 'BACKEND_STARTING';
+
+  constructor(
+    id: string,
+    public readonly retryAfterSeconds: number | null,
+    options: BackendErrorOptions = {},
+  ) {
+    super(`Backend "${id}" is starting`, 'BACKEND_STARTING', id, options);
+    this.name = 'BackendStarting';
+  }
+}
+
+export class BackendUnavailable extends BackendError {
+  public override readonly code = 'BACKEND_UNAVAILABLE';
+
+  constructor(id: string, options: BackendErrorOptions = {}) {
+    super(`Backend "${id}" is unavailable`, 'BACKEND_UNAVAILABLE', id, options);
+    this.name = 'BackendUnavailable';
+  }
+}
+
+export class BackendIncompatible extends BackendError {
+  public override readonly code = 'BACKEND_INCOMPATIBLE';
+
+  constructor(id: string, options: BackendErrorOptions = {}) {
+    super(`Backend "${id}" is incompatible`, 'BACKEND_INCOMPATIBLE', id, options);
+    this.name = 'BackendIncompatible';
+  }
+}
+
+export class BackendMaintenance extends BackendError {
+  public override readonly code = 'BACKEND_MAINTENANCE';
+
+  constructor(
+    id: string,
+    public readonly retryAfterSeconds: number | null,
+    options: BackendErrorOptions = {},
+  ) {
+    super(`Backend "${id}" is under maintenance`, 'BACKEND_MAINTENANCE', id, options);
+    this.name = 'BackendMaintenance';
+  }
+}
+
+export class BackendBlocked extends BackendError {
+  public override readonly code = 'BACKEND_BLOCKED';
+
+  constructor(
+    id: string,
+    public readonly blockers: BackendBlocker[],
+    public readonly retryAfterSeconds: number | null,
+    options: BackendErrorOptions = {},
+  ) {
+    super(`Backend "${id}" is blocked on an unmet activation prerequisite`, 'BACKEND_BLOCKED', id, options);
+    this.name = 'BackendBlocked';
+  }
+}
+
+export class BackendBadGateway extends BackendError {
+  public override readonly code = 'BAD_GATEWAY';
+
+  constructor(id: string, options: BackendErrorOptions = {}) {
+    super(`Backend "${id}" returned a bad gateway response`, 'BAD_GATEWAY', id, options);
+    this.name = 'BackendBadGateway';
+  }
+}
+
+export class BackendStatusQueryError extends BackendError {
+  public override readonly code = 'STATUS_QUERY_FAILED';
+
+  constructor(public readonly httpStatus: number | null, message: string) {
+    super(message, 'STATUS_QUERY_FAILED', undefined, {status: httpStatus ?? undefined});
+    this.name = 'BackendStatusQueryError';
+  }
+}

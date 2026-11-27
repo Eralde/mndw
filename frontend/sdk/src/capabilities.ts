@@ -1,6 +1,3 @@
-import {z} from 'zod';
-import {eventCapabilitySchema} from './event-schema.js';
-
 /**
  * Grantable persistent RCI capabilities, in grant order. Single authority for the
  * SDK, the host, and the generated Go constants
@@ -10,10 +7,8 @@ export const PERSISTENT_RCI_CAPABILITIES = ['persistent-rci-session:read', 'pers
 
 export type PersistentRciCapability = (typeof PERSISTENT_RCI_CAPABILITIES)[number];
 
-export const persistentRciCapabilitySchema = z.enum(PERSISTENT_RCI_CAPABILITIES);
-
-/** Every capability a manifest may declare: a grantable RCI capability or an `events:` declaration. */
-export const pluginCapabilitySchema = z.union([persistentRciCapabilitySchema, eventCapabilitySchema]);
+/** Event capability grammar. Shared with Go via `pnpm generate-contracts`; keep it flag-free and RE2-compatible. */
+export const EVENT_CAPABILITY_PATTERN = /^events:(\*|[a-z][a-z0-9]*(?:,[a-z][a-z0-9]*)*)$/;
 
 export const isPersistentRciCapability = (value: string): value is PersistentRciCapability => {
   return (PERSISTENT_RCI_CAPABILITIES as readonly string[]).includes(value);

@@ -2,13 +2,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {z} from 'zod';
 import {describe, expect, it} from 'vitest';
 
-import {
-  MaxEventPayloadBytes,
-  type MndwEvent,
-  createEventSchemaDocument,
-  eventCapabilitySchema,
-  eventSchema,
-} from './event-schema.js';
+import {eventCapabilitySchema} from './capability-schema.js';
+import {MaxEventPayloadBytes, type MndwEvent, createEventSchemaDocument, eventSchema} from './event-schema.js';
 
 const checkReadonlyEventType = (topicEvent: MndwEvent, payloadEvent: MndwEvent): void => {
   // @ts-expect-error SDK events must not allow topic mutation.

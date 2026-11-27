@@ -1,11 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {EVENT_CAPABILITY_PATTERN} from './event-schema.js';
-import {
-  PERSISTENT_RCI_CAPABILITIES,
-  isPersistentRciCapability,
-  persistentRciCapabilitySchema,
-  pluginCapabilitySchema,
-} from './capabilities.js';
+import {EVENT_CAPABILITY_PATTERN, PERSISTENT_RCI_CAPABILITIES, isPersistentRciCapability} from './capabilities.js';
+import {persistentRciCapabilitySchema, pluginCapabilitySchema} from './capability-schema.js';
 
 describe('capability authority', () => {
   it('lists the persistent RCI capabilities in grant order', () => {

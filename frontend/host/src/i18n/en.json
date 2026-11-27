@@ -392,6 +392,8 @@
     "backend-busy": "The backend is busy. Try again shortly.",
     "backend-unavailable": "The backend is unavailable.",
     "backend-incompatible": "This backend requires an unsupported protocol version.",
+    "backend-arch-mismatch": "The plugin backend is built for a different architecture ({detail}). Rebuild the plugin with mndw zip --target.",
+    "backend-arch-mismatch-no-detail": "The plugin backend is built for a different architecture. Rebuild the plugin with mndw zip --target.",
     "backend-maintenance": "The backend is being updated. Try again shortly.",
     "controller-session-unavailable": "Controller token session is unavailable.",
     "rci-socket-start-failed": "Background router access could not start. Try again."

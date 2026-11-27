@@ -24,6 +24,7 @@ A part with nothing in it is left out.
   used to leave its `.ipk` in `/opt/var/mndw/opkg-cache` forever; the upgrade removes that folder and the option.
   Rollback after a self-update keeps working from mndw's own copy of the installed package. A version installed
   with a manual `opkg upgrade mndw` has no such copy, so the next self-update from it cannot be reverted.
+- The plugin manager explains when an uploaded plugin's backend is built for a different router architecture.
 
 ### For plugin authors
 

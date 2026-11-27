@@ -358,6 +358,26 @@ describe('mgmt-client', () => {
     expect(friendlyMessage(new Error('boom'))).toBe('boom');
   });
 
+  it('messageForError interpolates the BACKEND_ARCH_MISMATCH detail into the sentence', () => {
+    const detail = 'backend/svc: built for aarch64, device is mipsel';
+
+    try {
+      locale = 'en';
+      expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH', detail))).toBe(
+        `The plugin backend is built for a different architecture (${detail}). Rebuild the plugin with mndw zip --target.`,
+      );
+      expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH'))).toBe(
+        'The plugin backend is built for a different architecture. Rebuild the plugin with mndw zip --target.',
+      );
+      locale = 'ru';
+      expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH', detail))).toBe(
+        `Серверная часть плагина собрана для другой архитектуры (${detail}). Пересоберите плагин командой mndw zip --target.`,
+      );
+    } finally {
+      locale = 'en';
+    }
+  });
+
   it('coerces non-string envelope fields instead of trusting the JSON cast', async () => {
     fetchImpl.mockResolvedValue(
       new Response(JSON.stringify({error: {code: 42, message: 42, detail: 42}}), {

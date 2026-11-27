@@ -326,6 +326,13 @@ export function messageForError(
         : hostT('errors.invalid-manifest');
     }
 
+    // The detail is part of the sentence: appended after a colon it would read as part of the suggested command.
+    if (error.code === 'BACKEND_ARCH_MISMATCH') {
+      return isNonEmptyString(error.detail)
+        ? hostT('errors.backend-arch-mismatch', {detail: error.detail})
+        : hostT('errors.backend-arch-mismatch-no-detail');
+    }
+
     const message = MESSAGE_KEYS[error.code] === undefined
       ? error.message
       : hostT(

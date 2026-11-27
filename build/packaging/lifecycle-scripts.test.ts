@@ -486,7 +486,18 @@ describe('postinst front-door handoff', () => {
 });
 
 describe('postinst installed slot', () => {
+  const SLOT = ['installed', 'mndw-0.0.4.ipk'] as const;
+
   const statePath = (root: string, ...parts: string[]): string => path.join(root, 'var', 'mndw', ...parts);
+
+  const writeTempDownload = (tmpRoot: string, dir: string, name: string, content: string): string => {
+    const file = path.join(tmpRoot, dir, name);
+
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, content);
+
+    return file;
+  };
 
   const assertConfigured = (root: string, restartMarker: string): void => {
     expectPostinstSuccess(runConfiguredPostinst(root), restartMarker);
@@ -570,6 +581,109 @@ describe('postinst installed slot', () => {
     assertConfigured(root, restartMarker);
 
     expect(fs.existsSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'))).toBe(false);
+  });
+
+  it('seeds the slot from the opkg temp download', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = writeTempDownload(
+      path.join(root, 'tmp'),
+      'opkg-AbC123',
+      'mndw_0.0.4_mipsel-3.4.ipk',
+      'temp',
+    );
+
+    assertConfigured(root, restartMarker);
+    fs.rmSync(path.dirname(source), {recursive: true});
+
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('temp');
+  });
+
+  it('honors MNDW_OPKG_TMP', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+
+    writeTempDownload(path.join(root, 'other-tmp'), 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk', 'temp');
+    expectPostinstSuccess(
+      runConfiguredPostinst(root, {MNDW_OPKG_TMP: path.join(root, 'other-tmp')}),
+      restartMarker,
+    );
+
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('temp');
+  });
+
+  it('does not seed from two temp downloads', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+
+    writeTempDownload(path.join(root, 'tmp'), 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk', 'first');
+    writeTempDownload(path.join(root, 'tmp'), 'opkg-XyZ789', 'mndw_0.0.4_mipsel-3.4.ipk', 'second');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(statePath(root, ...SLOT))).toBe(false);
+  });
+
+  it('ignores a temp download in a symlinked directory', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const realDir = path.join(root, 'real');
+
+    writeTempDownload(root, 'real', 'mndw_0.0.4_mipsel-3.4.ipk', 'temp');
+    fs.mkdirSync(path.join(root, 'tmp'), {recursive: true});
+    fs.symlinkSync(realDir, path.join(root, 'tmp', 'opkg-AbC123'));
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(statePath(root, ...SLOT))).toBe(false);
+  });
+
+  it('ignores a symlinked temp download', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const target = path.join(root, 'target.ipk');
+    const source = path.join(root, 'tmp', 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(target, 'temp');
+    fs.symlinkSync(target, source);
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(statePath(root, ...SLOT))).toBe(false);
+  });
+
+  it('prefers the legacy cache over the temp download', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const cache = statePath(root, 'opkg-cache', 'mndw_0.0.4_mipsel-3.4.ipk');
+
+    fs.mkdirSync(path.dirname(cache), {recursive: true});
+    fs.writeFileSync(cache, 'cached');
+    writeTempDownload(path.join(root, 'tmp'), 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk', 'temp');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('cached');
+  });
+
+  it('skips the temp download when the temp root is missing', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const result = runConfiguredPostinst(root);
+
+    expectPostinstSuccess(result, restartMarker);
+    expect(result.stderr).toBe('');
+    expect(fs.existsSync(statePath(root, ...SLOT))).toBe(false);
+  });
+
+  it('seeds from the temp download when the restart fails', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root, 3);
+
+    writeTempDownload(path.join(root, 'tmp'), 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk', 'temp');
+
+    const result = runConfiguredPostinst(root);
+
+    expect(result.status).toBe(3);
+    expect(fs.readFileSync(restartMarker, 'utf8')).toBe('restart\n');
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('temp');
   });
 
   it('keeps an existing slot', () => {

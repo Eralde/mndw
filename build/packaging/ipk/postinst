@@ -77,6 +77,16 @@ seed_installed_slot() {
     if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
       set -- "$MNDW_STATE_DIR"/opkg-cache/mndw_"$MNDW_VERSION"_*.ipk
       if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ]; then
+        if seed_slot_from "$1"; then
+          MNDW_SLOT_SEEDED=1
+        fi
+      fi
+    fi
+
+    # opkg without a cache downloads to <tmp>/opkg-XXXXXX/ and removes it after configure.
+    if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
+      set -- "${MNDW_OPKG_TMP:-$MNDW_ROOT/tmp}"/opkg-*/mndw_"$MNDW_VERSION"_*.ipk
+      if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && [ ! -L "${1%/*}" ]; then
         seed_slot_from "$1" || true
       fi
     fi

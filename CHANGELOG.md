@@ -14,17 +14,12 @@ A part with nothing in it is left out.
 
 ### For users
 
-- Settings and dashboard text follow one size scale: the Settings title, section titles and tile titles have
-  consistent sizes, and tile titles are 14 px (was 13).
-- Host text uses the same scale everywhere: 13 px text in tables, dialogs, the package manager, the plugin manager
-  and the add-widget panel is 14 px, 11 px small text is 12 px, and hints and status lines (the login hint, the
-  background-access hint, the tile notice) are 12 px (were 13). The dialog title is 16 px (was 15), and the badge
-  shown while resizing a tile is 20 px semibold (was 24 px).
-- The clock scales its time with the tile (14–28 px, semibold; it was a fixed 32 px). The other built-in widgets
-  use the same scale: body text is 14 px (was 13) and small text is 12 px (was 11).
-- The mesh Wi-Fi, System Log and Terminal pages use the same scale: small text is 12 px (was 11) and body text
-  14 px (was 13). The mesh Wi-Fi page title is a page heading (20 px, was 16), and node names on the map are
-  14 px (was 13).
+- Text across mndw follows one size scale. Body text is 14 px (was 13) and small text 12 px (was 11) in
+  Settings, the dashboard, dialogs, tables, the package and plugin managers, the add-widget panel, the built-in
+  widgets and the mesh Wi-Fi, System Log and Terminal pages. Hints and status lines are 12 px (were 13). Tile
+  titles are 14 px (was 13), the dialog title 16 px (was 15), and the mesh Wi-Fi page title 20 px (was 16).
+- The clock scales its time with the tile (14–28 px, semibold; it was a fixed 32 px). The badge shown while
+  resizing a tile is 20 px semibold (was 24 px).
 - mndw no longer turns on the opkg download cache for every package. Installing or upgrading any Entware package
   used to leave its `.ipk` in `/opt/var/mndw/opkg-cache` forever; the upgrade removes that folder and the option.
   Rollback after a self-update keeps working from mndw's own copy of the installed package. A version installed
@@ -32,30 +27,28 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
+  removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
+  roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
-  `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts, and
-  `MNDW_SCALE.type` carries the same values. `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the
-  `.mndw-type-mono` and `.mndw-type-numeric` modifiers.
+  `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
+  `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and
+  `.mndw-type-numeric` modifiers. The [Typography](https://eralde.github.io/mndw/ui/typography) page lists them.
+- The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Set
+  `line-height` together with any `font-size` you set, or use a role. Bare `h1`–`h4` follow the roles. A page's
+  title is its `h1`; the tile title is an `h2`, so widget headings start at `h3`. New page projects from
+  `mndw create` title the page with an `h1` (was `h2`).
 - `@mndw/ui` components default to 14 px text on a 20 px line (was 13 px), so table rows, menu options and
   textareas get a few pixels taller. Field hints and errors, badges and tooltips are 12 px; table headers and
   captions are semibold.
 - `<mndw-line-chart>` and `<mndw-bar-chart>` take an optional `axisFormatter` for the value-axis labels (the default
   tooltip keeps `valueFormatter`). Chart axis text is 11 px at every size, the plot makes room for the widest axis
-  label, and labels that do not fit are left out. Sparkline and heat-strip tooltips and empty states are 12 px
-  (was 11) and their axes 11 px (was 10).
-- `<mndw-line-chart>` labels its zero value tick like any other (it was left blank). On short charts the zero
-  label and the first time label can meet in the bottom-left corner; shorten the labels with `axisFormatter` if
-  they do.
-- The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Bare
-  `h1`–`h4` follow the typography roles. The tile title is an `h2`, so widget headings start at `h3`. Set
-  `line-height` together with any `font-size` you set: the inherited line height is now a fixed 20 px.
-- The example plugins and the `rci-device-name-widget` tutorial set their text with the typography roles, and the
-  iperf gauge value scales with the gauge (14–28 px).
-- New page projects from `mndw create` title the page with an `h1` (was `h2`). The plugin anatomy guide now says
-  pages keep a visible `h1`, and widgets start their own headings at `h3` because the tile title is an `h2`.
-- **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
-  removed; use the `--mndw-type-*` roles instead (see Upgrading to 0.5). `MNDW_SCALE.text` and `MNDW_SCALE.leading`
-  are replaced by `MNDW_SCALE.type`.
+  label, and labels that do not fit are left out. `<mndw-line-chart>` labels its zero value tick like any other
+  (it was left blank). On short charts the zero label and the first time label can meet in the bottom-left corner;
+  shorten the labels with `axisFormatter` if they meet. Sparkline and heat-strip tooltips and empty states are
+  12 px (was 11) and their axes 11 px (was 10).
+- The example plugins and the `rci-device-name-widget` tutorial use the typography roles, and the iperf gauge value
+  scales with the gauge (14–28 px).
 
 ## 0.4.3 — 2026-11-26
 

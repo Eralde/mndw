@@ -104,6 +104,7 @@ describe('UI component sidebar catalog', () => {
       'sparkline',
       'heat-strip',
       'css-classes',
+      'typography',
     ]);
   });
 

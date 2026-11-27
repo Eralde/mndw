@@ -9,7 +9,7 @@ The shared class layer styles host and plugin light DOM. Use semantic HTML and k
 ```html demo
 <article class="mndw-card">
   <header class="mndw-toolbar" aria-label="Device status">
-    <h3>Gateway</h3>
+    <h3 class="mndw-type-heading-3">Gateway</h3>
     <span class="mndw-badge mndw-badge--success">Online</span>
   </header>
   <p><span class="mndw-status-dot mndw-status-dot--success" aria-hidden="true"></span> Connected to the network</p>
@@ -82,6 +82,7 @@ The shared class layer styles host and plugin light DOM. Use semantic HTML and k
 
 ## Reference
 
+- `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
 - `.mndw-card` and `.mndw-toolbar` style semantic containers. Add a role and accessible name to a toolbar only when its interaction model needs them.
 - `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior.
 - `.mndw-badge` and `.mndw-status-dot` support `--danger`, `--success`, `--warning`, and `--info`. Add `aria-hidden="true"` to decorative dots.

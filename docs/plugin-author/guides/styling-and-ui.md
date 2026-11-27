@@ -15,7 +15,6 @@ device palette. Scope every plugin selector under a root class named after the p
   padding: var(--mndw-space-4);
   color: var(--mndw-text);
   background: var(--mndw-surface);
-  font-family: var(--mndw-font-sans);
 }
 ```
 
@@ -59,6 +58,14 @@ Use the plugin class in every framework. For a plugin named `status-widget`, the
   color: var(--mndw-success);
 }
 ```
+
+## Typography
+
+Text sizes come from seven roles: `heading-1`, `heading-2`, `heading-3`, `body`, `caption`, `micro` and `metric`. A role
+sets the size, the line height and the weight together. Set it with `font: var(--mndw-type-<role>)` in CSS or with a
+`.mndw-type-<role>` class in markup. Body text is 14 px, and plugin content inherits it from the host, so set a role
+only where the text differs. Set `line-height` together with any `font-size` you set yourself. The
+[typography page](/ui/typography) lists every role, the heading levels, and the few exceptions.
 
 ## Status and errors
 

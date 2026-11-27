@@ -162,4 +162,11 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     summary: 'Global layout, status, form, and table styles for consistent pages.',
     tags: [],
   },
+  {
+    slug: 'typography',
+    title: 'Typography',
+    sidebarTitle: 'Typography',
+    summary: 'Seven text roles as tokens and classes; body text is 14 px.',
+    tags: [],
+  },
 ];

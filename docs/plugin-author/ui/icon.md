@@ -41,9 +41,9 @@ Renders one Lucide symbol from the shared sprite; `name` and `label` configure i
 Without `size`, the icon follows the surrounding `font-size`:
 
 ```html demo
-<mndw-icon name="settings" style="font-size: 16px"></mndw-icon>
-<mndw-icon name="settings" style="font-size: 24px"></mndw-icon>
-<mndw-icon name="settings" style="font-size: 36px"></mndw-icon>
+<mndw-icon name="settings" style="font-size: 16px; line-height: 1"></mndw-icon>
+<mndw-icon name="settings" style="font-size: 24px; line-height: 1"></mndw-icon>
+<mndw-icon name="settings" style="font-size: 36px; line-height: 1"></mndw-icon>
 ```
 
 ### Labeled and decorative

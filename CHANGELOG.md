@@ -30,6 +30,9 @@ A part with nothing in it is left out.
   seconds first.
 - The CPU temperature and device info widgets and the Terminal and mesh Wi-Fi pages load about 330 KB less
   code each.
+- Fixed (security): the Terminal page runs ttyd on a private socket file instead of TCP ports 7681 and 7682.
+  While a terminal was open, any program on the router could get a root shell through those ports without a
+  password, and a ttyd of your own on port 7681 made the page fail with "terminal is not running".
 
 ### For plugin authors
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,19 @@ import (
 	"testing"
 	"time"
 )
+
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "ttyd-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	return dir
+}
 
 func TestProcessStartReportsMissingBinaryFromEnvironment(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing-ttyd")
@@ -20,7 +34,7 @@ func TestProcessStartReportsMissingBinaryFromEnvironment(t *testing.T) {
 		}
 
 		return ""
-	}, ConsoleNDMC)
+	}, ConsoleNDMC, filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock"))
 
 	err := process.Start(context.Background())
 	if err == nil {
@@ -32,7 +46,7 @@ func TestProcessStartReportsMissingBinaryFromEnvironment(t *testing.T) {
 	}
 }
 
-func TestProcessUsesPrivateLoopbackAndStopsOwnedGroup(t *testing.T) {
+func TestProcessListensOnUnixSocketAndStopsOwnedGroup(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")
 	bin := filepath.Join(dir, "ttyd")
@@ -42,13 +56,14 @@ func TestProcessUsesPrivateLoopbackAndStopsOwnedGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	socketPath := filepath.Join(shortSocketDir(t), ConsoleNDMC.SocketName())
 	process := New(func(name string) string {
 		if name == "MNDW_TTYD_BIN" {
 			return bin
 		}
 
 		return ""
-	}, ConsoleNDMC)
+	}, ConsoleNDMC, socketPath)
 
 	if err := process.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -70,12 +85,16 @@ func TestProcessUsesPrivateLoopbackAndStopsOwnedGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(args), "-i\n127.0.0.1\n-p\n7681") {
+	if !strings.Contains(string(args), "-i\n"+socketPath+"\n-W\nndmc") {
 		t.Fatalf("ttyd args = %q", args)
 	}
 
-	if !strings.Contains(string(args), "-W\nndmc") {
-		t.Fatalf("ttyd args = %q, want -W ndmc", args)
+	if strings.Contains(string(args), "-p") {
+		t.Fatalf("ttyd args = %q, must not contain -p", args)
+	}
+
+	if !strings.HasSuffix(socketPath, ".sock") {
+		t.Fatalf("socket path = %q, want .sock suffix", socketPath)
 	}
 
 	if err := process.Stop(context.Background()); err != nil {
@@ -87,7 +106,7 @@ func TestProcessUsesPrivateLoopbackAndStopsOwnedGroup(t *testing.T) {
 	}
 }
 
-func TestProcessEntwareUsesItsOwnPortAndShell(t *testing.T) {
+func TestProcessEntwareUsesItsOwnSocketAndShell(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")
 	bin := filepath.Join(dir, "ttyd")
@@ -97,13 +116,14 @@ func TestProcessEntwareUsesItsOwnPortAndShell(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	socketPath := filepath.Join(shortSocketDir(t), ConsoleEntware.SocketName())
 	process := New(func(name string) string {
 		if name == "MNDW_TTYD_BIN" {
 			return bin
 		}
 
 		return ""
-	}, ConsoleEntware)
+	}, ConsoleEntware, socketPath)
 
 	if err := process.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -127,11 +147,244 @@ func TestProcessEntwareUsesItsOwnPortAndShell(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(args), "-i\n127.0.0.1\n-p\n7682") {
+	if !strings.Contains(string(args), "-i\n"+socketPath+"\n-W\n/opt/bin/sh") {
 		t.Fatalf("ttyd args = %q", args)
 	}
 
-	if !strings.Contains(string(args), "-W\n/opt/bin/sh") {
-		t.Fatalf("ttyd args = %q, want -W /opt/bin/sh", args)
+	if !strings.HasSuffix(socketPath, "ttyd-entware.sock") {
+		t.Fatalf("socket path = %q, want ttyd-entware.sock suffix", socketPath)
+	}
+}
+
+func TestProcessStartRemovesStaleSocket(t *testing.T) {
+	socketPath := filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener.SetUnlinkOnClose(false)
+
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	process := newTestProcess(t, "sleep 30\n", ConsoleNDMC, socketPath)
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = process.Stop(context.Background()) }()
+
+	if _, err := os.Lstat(socketPath); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat(%q) error = %v, want fs.ErrNotExist", socketPath, err)
+	}
+}
+
+func TestProcessStartKeepsNonSocketPath(t *testing.T) {
+	socketPath := filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock")
+
+	if err := os.WriteFile(socketPath, []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	process := newTestProcess(t, "sleep 30\n", ConsoleNDMC, socketPath)
+
+	if err := process.Start(context.Background()); err == nil {
+		t.Fatal("Start() error = nil, want non-socket path error")
+	}
+
+	contents, err := os.ReadFile(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(contents) != "keep me" {
+		t.Fatalf("socket path contents = %q, want %q", contents, "keep me")
+	}
+
+	if process.Running() {
+		t.Fatal("process is running after non-socket path error")
+	}
+}
+
+func TestProcessSecondStartKeepsLiveSocket(t *testing.T) {
+	socketPath := filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock")
+	process := newTestProcess(t, "sleep 30\n", ConsoleNDMC, socketPath)
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = process.Stop(context.Background()) }()
+
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener.SetUnlinkOnClose(false)
+
+	defer func() { _ = listener.Close() }()
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Lstat(socketPath); err != nil {
+		t.Fatalf("live socket was removed: Lstat() error = %v", err)
+	}
+}
+
+func TestProcessStderrTailSurvivesExit(t *testing.T) {
+	lines := "i=1; while [ \"$i\" -le 30 ]; do echo \"line $i\" >&2; i=$((i + 1)); done; exit 1\n"
+	process := newTestProcess(t, lines, ConsoleNDMC, filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock"))
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForProcessExit(t, process, 2*time.Second)
+
+	got := process.StderrTail()
+
+	if !strings.HasPrefix(got, "line 11") || !strings.HasSuffix(got, "line 30") {
+		t.Fatalf("stderr tail = %q, want lines 11 through 30", got)
+	}
+}
+
+func TestProcessStopRemovesSocket(t *testing.T) {
+	socketPath := filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock")
+	process := newTestProcess(t, "sleep 30\n", ConsoleNDMC, socketPath)
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener.SetUnlinkOnClose(false)
+
+	defer func() { _ = listener.Close() }()
+
+	if err := process.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Lstat(socketPath); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat(%q) error = %v, want fs.ErrNotExist", socketPath, err)
+	}
+
+	if !process.Stopped() {
+		t.Fatal("Stopped() = false after Stop()")
+	}
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = process.Stop(context.Background()) }()
+
+	if process.Stopped() {
+		t.Fatal("Stopped() = true after a new process started")
+	}
+}
+
+// This guards the race where ttyd exits after the manager's Running() check but before Stop.
+func TestProcessStopAfterExitRemovesSocket(t *testing.T) {
+	socketPath := filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock")
+	process := newTestProcess(t, "exit 1\n", ConsoleNDMC, socketPath)
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForProcessExit(t, process, 2*time.Second)
+
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener.SetUnlinkOnClose(false)
+
+	defer func() { _ = listener.Close() }()
+
+	if err := process.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Lstat(socketPath); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat(%q) error = %v, want fs.ErrNotExist", socketPath, err)
+	}
+
+	if !process.Stopped() {
+		t.Fatal("Stopped() = false after Stop() on an exited process")
+	}
+}
+
+func TestProcessExitIsSeenWhenChildKeepsStderr(t *testing.T) {
+	process := newTestProcess(t, "sleep 5 & echo boom >&2; exit 1\n", ConsoleNDMC,
+		filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock"))
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForProcessExit(t, process, 3*time.Second)
+
+	if !strings.Contains(process.StderrTail(), "boom") {
+		t.Fatalf("stderr tail = %q, want boom", process.StderrTail())
+	}
+}
+
+func newTestProcess(t *testing.T, scriptBody string, console Console, socketPath string) *Process {
+	t.Helper()
+
+	bin := filepath.Join(t.TempDir(), "ttyd")
+
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+scriptBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	return New(func(name string) string {
+		if name == "MNDW_TTYD_BIN" {
+			return bin
+		}
+
+		return ""
+	}, console, socketPath)
+}
+
+func waitForProcessExit(t *testing.T, process *Process, timeout time.Duration) {
+	t.Helper()
+
+	process.mu.Lock()
+
+	done := process.done
+
+	process.mu.Unlock()
+
+	if done == nil {
+		t.Fatal("process has no wait channel")
+	}
+
+	timer := time.NewTimer(timeout)
+
+	defer timer.Stop()
+
+	select {
+	case err := <-done:
+		done <- err
+	case <-timer.C:
+		t.Fatal("timed out waiting for process exit")
+	}
+
+	if process.Running() {
+		t.Fatal("process still reports running after wait completed")
 	}
 }

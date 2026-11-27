@@ -3,6 +3,11 @@ package ttyd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,17 +23,38 @@ const (
 
 var errManagerClosed = errors.New("ttyd manager is closed")
 
+var ErrNotReady = errors.New("ttyd is not ready")
+
+const readinessPollInterval = 25 * time.Millisecond
+
+type ExitError struct {
+	Stderr string
+}
+
+func (err *ExitError) Error() string {
+	message := "ttyd exited before it was ready"
+	stderr := strings.TrimRight(err.Stderr, "\n")
+
+	if index := strings.LastIndexByte(stderr, '\n'); index >= 0 {
+		stderr = stderr[index+1:]
+	}
+
+	if stderr == "" {
+		return message
+	}
+
+	return message + ": " + stderr
+}
+
 // Timer is the subset of time.Timer the manager needs. Tests inject a fake
 // implementation so lifecycle decisions can be asserted without sleeping.
 type Timer interface {
 	Stop() bool
 }
 
-// ManagerOptions injects test seams and, for the server tests, an address
-// override. Zero values keep the production behavior.
+// ManagerOptions injects test seams. Zero values keep the production behavior.
 type ManagerOptions struct {
 	AfterFunc func(time.Duration, func()) Timer
-	Address   func(Console) string
 }
 
 type consoleState struct {
@@ -45,16 +71,16 @@ type consoleState struct {
 // without any client is stopped after SpawnIdleTimeout.
 type Manager struct {
 	getenv           func(string) string
+	socketDir        string
 	mu               sync.Mutex
 	closed           bool
 	consoles         map[Console]*consoleState
 	afterFunc        func(time.Duration, func()) Timer
-	address          func(Console) string
 	gracePeriod      time.Duration
 	spawnIdleTimeout time.Duration
 }
 
-func NewManager(getenv func(string) string, options ...ManagerOptions) *Manager {
+func NewManager(getenv func(string) string, socketDir string, options ...ManagerOptions) *Manager {
 	settings := ManagerOptions{}
 
 	if len(options) > 0 {
@@ -69,25 +95,20 @@ func NewManager(getenv func(string) string, options ...ManagerOptions) *Manager 
 		}
 	}
 
-	address := settings.Address
-
-	if address == nil {
-		address = func(console Console) string { return console.Address() }
-	}
-
 	return &Manager{
 		getenv:           getenv,
+		socketDir:        socketDir,
 		consoles:         make(map[Console]*consoleState),
 		afterFunc:        afterFunc,
-		address:          address,
 		gracePeriod:      GracePeriod,
 		spawnIdleTimeout: SpawnIdleTimeout,
 	}
 }
 
-// Port returns the loopback address for a console regardless of whether its
-// ttyd process is running.
-func (manager *Manager) Port(console Console) string { return manager.address(console) }
+// SocketPath returns the console's private Unix socket path.
+func (manager *Manager) SocketPath(console Console) string {
+	return filepath.Join(manager.socketDir, console.SocketName())
+}
 
 // Start launches the console's own ttyd process. A running process is reused;
 // other consoles are never stopped. A start waits for an in-flight stop of the
@@ -128,6 +149,80 @@ func (manager *Manager) Start(ctx context.Context, console Console) error {
 	}
 }
 
+// WaitReady waits until the console's own ttyd process is alive and accepts a
+// connection on its Unix socket.
+func (manager *Manager) WaitReady(ctx context.Context, console Console) error {
+	var lastDialErr error
+	ticker := time.NewTicker(readinessPollInterval)
+
+	defer ticker.Stop()
+
+	dialer := &net.Dialer{}
+
+	for {
+		manager.mu.Lock()
+
+		if manager.closed {
+			manager.mu.Unlock()
+
+			return ErrNotReady
+		}
+
+		state, ok := manager.consoles[console]
+
+		if !ok || state.stopping != nil {
+			manager.mu.Unlock()
+		} else {
+			process := state.process
+
+			manager.mu.Unlock()
+
+			running, stopped, stderr := process.exitState()
+
+			if !running {
+				return processReadinessError(stopped, stderr)
+			}
+
+			connection, err := dialer.DialContext(ctx, "unix", process.SocketPath())
+			if err == nil {
+				_ = connection.Close()
+
+				running, stopped, stderr = process.exitState()
+
+				if !running {
+					return processReadinessError(stopped, stderr)
+				}
+
+				if err := os.Chmod(process.SocketPath(), 0o600); err != nil {
+					return err
+				}
+
+				return nil
+			}
+
+			lastDialErr = err
+		}
+
+		select {
+		case <-ctx.Done():
+			if lastDialErr == nil {
+				return ErrNotReady
+			}
+
+			return fmt.Errorf("%w: %v", ErrNotReady, lastDialErr)
+		case <-ticker.C:
+		}
+	}
+}
+
+func processReadinessError(stopped bool, stderr string) error {
+	if stopped {
+		return ErrNotReady
+	}
+
+	return &ExitError{Stderr: stderr}
+}
+
 // Acquire registers a live proxied connection. It returns false when the
 // console has no running ttyd, so callers never count a dead session.
 func (manager *Manager) Acquire(console Console) bool {
@@ -136,11 +231,13 @@ func (manager *Manager) Acquire(console Console) bool {
 	defer manager.mu.Unlock()
 
 	state, ok := manager.consoles[console]
+
 	if !ok || manager.closed || state.stopping != nil || !state.process.Running() {
 		return false
 	}
 
 	state.connections++
+
 	manager.cancelTimerLocked(state)
 
 	return true
@@ -154,6 +251,7 @@ func (manager *Manager) Release(console Console) {
 	defer manager.mu.Unlock()
 
 	state, ok := manager.consoles[console]
+
 	if !ok || state.connections == 0 {
 		return
 	}
@@ -175,6 +273,7 @@ func (manager *Manager) StopIfIdle(console Console) bool {
 	manager.mu.Lock()
 
 	state, ok := manager.consoles[console]
+
 	if !ok || manager.closed || state.connections > 0 || state.stopping != nil {
 		manager.mu.Unlock()
 
@@ -198,7 +297,9 @@ func (manager *Manager) StopIfIdle(console Console) bool {
 
 	manager.mu.Lock()
 	close(state.stopping)
+
 	state.stopping = nil
+
 	manager.mu.Unlock()
 
 	return true
@@ -222,6 +323,7 @@ func (manager *Manager) Connections(console Console) int {
 	defer manager.mu.Unlock()
 
 	state, ok := manager.consoles[console]
+
 	if !ok {
 		return 0
 	}
@@ -272,8 +374,9 @@ func (manager *Manager) Shutdown(ctx context.Context) error {
 
 func (manager *Manager) stateLocked(console Console) *consoleState {
 	state, ok := manager.consoles[console]
+
 	if !ok {
-		state = &consoleState{process: New(manager.getenv, console)}
+		state = &consoleState{process: New(manager.getenv, console, manager.SocketPath(console))}
 		manager.consoles[console] = state
 	}
 
@@ -304,6 +407,7 @@ func (manager *Manager) cancelTimerLocked(state *consoleState) {
 	}
 
 	state.timer.Stop()
+
 	state.timer = nil
 }
 
@@ -317,6 +421,7 @@ func (manager *Manager) stopWhenIdle(console Console, generation uint64) {
 	}
 
 	state, ok := manager.consoles[console]
+
 	if !ok || state.generation != generation {
 		manager.mu.Unlock()
 
@@ -340,6 +445,8 @@ func (manager *Manager) stopWhenIdle(console Console, generation uint64) {
 
 	manager.mu.Lock()
 	close(state.stopping)
+
 	state.stopping = nil
+
 	manager.mu.Unlock()
 }

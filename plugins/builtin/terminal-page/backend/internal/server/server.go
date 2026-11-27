@@ -20,7 +20,6 @@ import (
 )
 
 const ttydReadyTimeout = 5 * time.Second
-const ttydReadyInterval = 25 * time.Millisecond
 
 // terminal-entware is the console-specific websocket route. The host forwards
 // it as X-Mndw-Route-Id; the plain terminal route stays on ndmc for backward
@@ -45,7 +44,13 @@ func New(getenv func(string) string) (*Server, error) {
 		return nil, fmt.Errorf("MNDW_BACKEND_SOCKET is required")
 	}
 
-	return &Server{getenv: getenv, socket: socket, manager: ttyd.NewManager(getenv)}, nil
+	runtimeDir := getenv("MNDW_PLUGIN_RUNTIME_DIR")
+
+	if runtimeDir == "" {
+		return nil, fmt.Errorf("MNDW_PLUGIN_RUNTIME_DIR is required")
+	}
+
+	return &Server{getenv: getenv, socket: socket, manager: ttyd.NewManager(getenv, runtimeDir)}, nil
 }
 
 func (server *Server) Run(ctx context.Context) error {
@@ -112,6 +117,7 @@ func (server *Server) spawn(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	console, ok := ttyd.ParseConsole(input.Console)
+
 	if !ok {
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "BAD_REQUEST", "message": "invalid console request"})
 
@@ -133,12 +139,28 @@ func (server *Server) spawn(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	readyContext, cancel := context.WithTimeout(request.Context(), ttydReadyTimeout)
-	err := waitForTCP(readyContext, server.manager.Port(console))
+	err := server.manager.WaitReady(readyContext, console)
 
 	cancel()
 
 	if err != nil {
 		server.manager.StopIfIdle(console)
+
+		var exitError *ttyd.ExitError
+
+		if errors.As(err, &exitError) {
+			fmt.Fprintf(os.Stderr, "[terminal-page] ttyd exited during start: %s\n", exitError.Stderr)
+
+			body := map[string]any{"error": "TTYD_START_FAILED", "message": "failed to start terminal"}
+
+			if exitError.Stderr != "" {
+				body["detail"] = exitError.Stderr
+			}
+
+			writeJSON(writer, http.StatusBadGateway, body)
+
+			return
+		}
 
 		writeJSON(writer, http.StatusBadGateway, map[string]any{"error": "TTYD_UNAVAILABLE", "message": "terminal did not start listening"})
 
@@ -166,6 +188,7 @@ func (server *Server) kill(writer http.ResponseWriter, request *http.Request) {
 
 	if input.Console != "" {
 		console, ok := ttyd.ParseConsole(input.Console)
+
 		if !ok {
 			writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "BAD_REQUEST", "message": "invalid console request"})
 
@@ -180,13 +203,18 @@ func (server *Server) kill(writer http.ResponseWriter, request *http.Request) {
 
 func (server *Server) terminal(writer http.ResponseWriter, request *http.Request) {
 	console, ok := consoleForRequest(request)
+
 	if !ok {
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "BAD_REQUEST", "message": "invalid console request"})
 
 		return
 	}
 
-	upstream, _, err := websocket.Dial(request.Context(), ttydWebSocketURL(server.manager.Port(console)), ttydDialOptions())
+	upstream, _, err := websocket.Dial(
+		request.Context(),
+		"ws://ttyd/ws",
+		ttydDialOptions(server.manager.SocketPath(console)),
+	)
 	if err != nil {
 		writeJSON(writer, http.StatusBadGateway, map[string]any{"error": "TTYD_UNAVAILABLE", "message": "terminal is not running"})
 
@@ -202,6 +230,7 @@ func (server *Server) terminal(writer http.ResponseWriter, request *http.Request
 	}
 
 	defer server.manager.Release(console)
+
 	defer upstream.CloseNow()
 
 	client, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: []string{"tty"}})
@@ -230,50 +259,16 @@ func consoleForRequest(request *http.Request) (ttyd.Console, bool) {
 	return ttyd.ParseConsole(raw)
 }
 
-func ttydDialOptions() *websocket.DialOptions {
-	return &websocket.DialOptions{Subprotocols: []string{"tty"}}
-}
-
-func ttydWebSocketURL(address string) string {
-	return "ws://" + address + "/"
-}
-
-func waitForTCP(ctx context.Context, address string) error {
-	dialer := &net.Dialer{}
-
-	return waitForTCPWithDial(ctx, address, func(dialContext context.Context, dialAddress string) (net.Conn, error) {
-		return dialer.DialContext(dialContext, "tcp", dialAddress)
-	})
-}
-
-func waitForTCPWithDial(
-	ctx context.Context,
-	address string,
-	dial func(context.Context, string) (net.Conn, error),
-) error {
-	var lastErr error
-
-	for {
-		connection, err := dial(ctx, address)
-		if err == nil {
-			_ = connection.Close()
-
-			return nil
-		}
-
-		lastErr = err
-
-		timer := time.NewTimer(ttydReadyInterval)
-
-		select {
-		case <-ctx.Done():
-			if lastErr != nil {
-				return lastErr
-			}
-
-			return ctx.Err()
-		case <-timer.C:
-		}
+func ttydDialOptions(socketPath string) *websocket.DialOptions {
+	return &websocket.DialOptions{
+		Subprotocols: []string{"tty"},
+		HTTPClient: &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+				},
+			},
+		},
 	}
 }
 

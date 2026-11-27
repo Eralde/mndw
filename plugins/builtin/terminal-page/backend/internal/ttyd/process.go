@@ -2,25 +2,24 @@ package ttyd
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
 // Console identifies one independent ttyd server. Each console owns its own
-// process, port and terminal command; starting one never stops another.
+// process, socket and terminal command; starting one never stops another.
 type Console string
 
 const (
 	ConsoleNDMC    Console = "ndmc"
 	ConsoleEntware Console = "entware"
-)
-
-const (
-	ndmcPort    = "7681"
-	entwarePort = "7682"
 )
 
 // ParseConsole validates a console name. The empty value and the legacy
@@ -36,16 +35,13 @@ func ParseConsole(value string) (Console, bool) {
 	}
 }
 
-func (console Console) port() string {
+func (console Console) SocketName() string {
 	if console == ConsoleEntware {
-		return entwarePort
+		return "ttyd-entware.sock"
 	}
 
-	return ndmcPort
+	return "ttyd-ndmc.sock"
 }
-
-// Address is the loopback address ttyd listens on for this console.
-func (console Console) Address() string { return "127.0.0.1:" + console.port() }
 
 func (console Console) terminalCommand() string {
 	if console == ConsoleEntware {
@@ -56,15 +52,18 @@ func (console Console) terminalCommand() string {
 }
 
 type Process struct {
-	getenv  func(string) string
-	console Console
-	mu      sync.Mutex
-	command *exec.Cmd
-	done    chan error
+	getenv     func(string) string
+	console    Console
+	socketPath string
+	mu         sync.Mutex
+	command    *exec.Cmd
+	done       chan error
+	stderrTail *tailBuffer
+	stopped    bool
 }
 
-func New(getenv func(string) string, console Console) *Process {
-	return &Process{getenv: getenv, console: console}
+func New(getenv func(string) string, console Console, socketPath string) *Process {
+	return &Process{getenv: getenv, console: console, socketPath: socketPath}
 }
 
 func (process *Process) Start(_ context.Context) error {
@@ -78,6 +77,14 @@ func (process *Process) Start(_ context.Context) error {
 		return nil
 	}
 
+	if err := os.MkdirAll(filepath.Dir(process.socketPath), 0o700); err != nil {
+		return err
+	}
+
+	if err := removeStaleSocket(process.socketPath); err != nil {
+		return err
+	}
+
 	binary := process.getenv("MNDW_TTYD_BIN")
 
 	if binary == "" {
@@ -86,8 +93,7 @@ func (process *Process) Start(_ context.Context) error {
 
 	command := exec.Command(
 		binary,
-		"-i", "127.0.0.1",
-		"-p", process.console.port(),
+		"-i", process.socketPath,
 		"-W",
 		process.console.terminalCommand(),
 	)
@@ -95,7 +101,9 @@ func (process *Process) Start(_ context.Context) error {
 	configure(command)
 
 	command.Stdout = io.Discard
-	command.Stderr = io.Discard
+	command.WaitDelay = time.Second
+	stderrTail := newTailBuffer(stderrTailLines, stderrTailBytes)
+	command.Stderr = stderrTail
 
 	if err := command.Start(); err != nil {
 		return err
@@ -107,6 +115,8 @@ func (process *Process) Start(_ context.Context) error {
 
 	process.command = command
 	process.done = done
+	process.stderrTail = stderrTail
+	process.stopped = false
 
 	return nil
 }
@@ -123,20 +133,90 @@ func (process *Process) Running() bool {
 	return process.command != nil && process.command.Process != nil
 }
 
+func (process *Process) exitState() (running, stopped bool, stderr string) {
+	process.mu.Lock()
+
+	defer process.mu.Unlock()
+
+	process.clearExitedLocked()
+
+	running = process.command != nil && process.command.Process != nil
+	stopped = process.stopped
+
+	if process.stderrTail != nil {
+		stderr = process.stderrTail.String()
+	}
+
+	return running, stopped, stderr
+}
+
+func (process *Process) SocketPath() string { return process.socketPath }
+
+func (process *Process) StderrTail() string {
+	process.mu.Lock()
+
+	tail := process.stderrTail
+
+	process.mu.Unlock()
+
+	if tail == nil {
+		return ""
+	}
+
+	return tail.String()
+}
+
+func (process *Process) Stopped() bool {
+	process.mu.Lock()
+
+	defer process.mu.Unlock()
+
+	return process.stopped
+}
+
 func (process *Process) Stop(_ context.Context) error {
 	process.mu.Lock()
 
 	defer process.mu.Unlock()
 
-	if process.command == nil || process.command.Process == nil {
+	process.clearExitedLocked()
+
+	var err error
+
+	if process.command != nil && process.command.Process != nil {
+		err = stopCommand(process.command, process.done, 2*time.Second)
+	}
+
+	process.command = nil
+	process.done = nil
+	process.stopped = true
+
+	if socketErr := removeStaleSocket(process.socketPath); socketErr != nil && err == nil {
+		err = socketErr
+	}
+
+	return err
+}
+
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 
-	err := stopCommand(process.command, process.done, 2*time.Second)
-	process.command = nil
-	process.done = nil
+	if err != nil {
+		return fmt.Errorf("inspect ttyd socket %q: %w", path, err)
+	}
 
-	return err
+	if info.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("ttyd socket path %q is not a socket", path)
+	}
+
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove ttyd socket %q: %w", path, err)
+	}
+
+	return nil
 }
 
 func (process *Process) clearExitedLocked() {

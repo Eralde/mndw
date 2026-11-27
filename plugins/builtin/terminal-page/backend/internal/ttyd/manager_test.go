@@ -2,8 +2,11 @@ package ttyd
 
 import (
 	"context"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -80,7 +83,9 @@ func (clock *fakeClock) fire(duration time.Duration) bool {
 // fireStale invokes a timer callback even though Stop already replaced it.
 func (clock *fakeClock) fireStale(timer *fakeTimer) {
 	clock.mu.Lock()
+
 	timer.fired = true
+
 	clock.mu.Unlock()
 
 	timer.callback()
@@ -114,35 +119,10 @@ func (clock *fakeClock) pending(duration time.Duration) int {
 	return count
 }
 
-func testTTYDBinary(t *testing.T) string {
-	t.Helper()
-
-	bin := filepath.Join(t.TempDir(), "ttyd")
-	script := "#!/bin/sh\ntrap 'exit 0' TERM\nwhile true; do sleep 1; done\n"
-
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	return bin
-}
-
 func newTestManager(t *testing.T) (*Manager, *fakeClock) {
 	t.Helper()
 
-	clock := &fakeClock{}
-	bin := testTTYDBinary(t)
-	manager := NewManager(func(name string) string {
-		if name == "MNDW_TTYD_BIN" {
-			return bin
-		}
-
-		return ""
-	}, ManagerOptions{AfterFunc: clock.AfterFunc})
-
-	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
-
-	return manager, clock
+	return newManagerWithScript(t, "trap 'exit 0' TERM\nwhile true; do sleep 1; done\n")
 }
 
 func TestParseConsoleAcceptsLegacyAliasAndRejectsUnknown(t *testing.T) {
@@ -153,6 +133,7 @@ func TestParseConsoleAcceptsLegacyAliasAndRejectsUnknown(t *testing.T) {
 		"entware": ConsoleEntware,
 	} {
 		got, ok := ParseConsole(input)
+
 		if !ok || got != want {
 			t.Fatalf("ParseConsole(%q) = (%q, %v), want (%q, true)", input, got, ok, want)
 		}
@@ -213,6 +194,7 @@ func TestManagerIgnoresReplacedTimerCallback(t *testing.T) {
 	}
 
 	stale := clock.last()
+
 	if stale == nil {
 		t.Fatal("Start() did not schedule a timer")
 	}
@@ -383,14 +365,178 @@ func TestManagerShutdownStopsAllConsoles(t *testing.T) {
 	}
 }
 
-func TestManagerPortsMatchConsoles(t *testing.T) {
+func TestManagerSocketPathsMatchConsoles(t *testing.T) {
+	dir := t.TempDir()
+	manager := NewManager(func(string) string { return "" }, dir)
+
+	if got, want := manager.SocketPath(ConsoleNDMC), filepath.Join(dir, "ttyd-ndmc.sock"); got != want {
+		t.Fatalf("ndmc socket path = %q, want %q", got, want)
+	}
+
+	if got, want := manager.SocketPath(ConsoleEntware), filepath.Join(dir, "ttyd-entware.sock"); got != want {
+		t.Fatalf("entware socket path = %q, want %q", got, want)
+	}
+}
+
+func TestWaitReadySucceedsWhenOwnProcessListens(t *testing.T) {
 	manager, _ := newTestManager(t)
 
-	if got := manager.Port(ConsoleNDMC); got != "127.0.0.1:7681" {
-		t.Fatalf("ndmc port = %q, want 127.0.0.1:7681", got)
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
 	}
 
-	if got := manager.Port(ConsoleEntware); got != "127.0.0.1:7682" {
-		t.Fatalf("entware port = %q, want 127.0.0.1:7682", got)
+	listener, err := net.Listen("unix", manager.SocketPath(ConsoleNDMC))
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	defer func() { _ = listener.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+	defer cancel()
+
+	if err := manager.WaitReady(ctx, ConsoleNDMC); err != nil {
+		t.Fatalf("WaitReady() error = %v", err)
+	}
+
+	info, err := os.Stat(manager.SocketPath(ConsoleNDMC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("socket mode = %04o, want 0600", got)
+	}
+}
+
+func TestWaitReadyReportsExitWithStderr(t *testing.T) {
+	manager, _ := newManagerWithScript(t, "echo 'lws: bind failed' >&2; exit 1\n")
+
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+	defer cancel()
+
+	started := time.Now()
+	err := manager.WaitReady(ctx, ConsoleNDMC)
+	var exitErr *ExitError
+
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("WaitReady() error = %v, want *ExitError", err)
+	}
+
+	if !strings.Contains(exitErr.Stderr, "lws: bind failed") {
+		t.Fatalf("ExitError.Stderr = %q, want binding error", exitErr.Stderr)
+	}
+
+	if elapsed := time.Since(started); elapsed >= time.Second {
+		t.Fatalf("WaitReady() took %s, want under 1s", elapsed)
+	}
+}
+
+func TestWaitReadyIgnoresSocketAfterOwnProcessExited(t *testing.T) {
+	manager, _ := newManagerWithScript(t, "exit 0\n")
+
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	state := manager.consoles[ConsoleNDMC]
+
+	waitForProcessExit(t, state.process, 2*time.Second)
+
+	listener, err := net.Listen("unix", manager.SocketPath(ConsoleNDMC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = listener.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	err = manager.WaitReady(ctx, ConsoleNDMC)
+	var exitErr *ExitError
+
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("WaitReady() error = %v, want *ExitError despite foreign listener", err)
+	}
+}
+
+func TestWaitReadyAfterStopIsNotExitError(t *testing.T) {
+	manager, _ := newTestManager(t)
+
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	if !manager.StopIfIdle(ConsoleNDMC) {
+		t.Fatal("StopIfIdle() = false, want true")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+
+	defer cancel()
+
+	startedAt := time.Now()
+	err := manager.WaitReady(ctx, ConsoleNDMC)
+	elapsed := time.Since(startedAt)
+	var exitErr *ExitError
+
+	if !errors.Is(err, ErrNotReady) || errors.As(err, &exitErr) {
+		t.Fatalf("WaitReady() error = %v, want ErrNotReady and not *ExitError", err)
+	}
+
+	if elapsed >= 250*time.Millisecond {
+		t.Fatalf("WaitReady() returned after %s, want under 250 ms", elapsed)
+	}
+}
+
+func TestWaitReadyTimesOutWhileProcessRuns(t *testing.T) {
+	manager, _ := newTestManager(t)
+
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+
+	defer cancel()
+
+	err := manager.WaitReady(ctx, ConsoleNDMC)
+	if !errors.Is(err, ErrNotReady) {
+		t.Fatalf("WaitReady() error = %v, want ErrNotReady", err)
+	}
+
+	if !manager.Running(ConsoleNDMC) {
+		t.Fatal("process stopped after WaitReady timeout")
+	}
+}
+
+func newManagerWithScript(t *testing.T, scriptBody string) (*Manager, *fakeClock) {
+	t.Helper()
+
+	bin := filepath.Join(t.TempDir(), "ttyd")
+
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+scriptBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	clock := &fakeClock{}
+	manager := NewManager(func(name string) string {
+		if name == "MNDW_TTYD_BIN" {
+			return bin
+		}
+
+		return ""
+	}, shortSocketDir(t), ManagerOptions{AfterFunc: clock.AfterFunc})
+
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+
+	return manager, clock
 }

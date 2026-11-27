@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,12 +17,26 @@ import (
 	"terminal-page/internal/ttyd"
 )
 
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "ttyd-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	return dir
+}
+
 func newSpawnTestServer(t *testing.T, ttydBin string) *Server {
 	t.Helper()
 
 	values := map[string]string{
-		"MNDW_BACKEND_SOCKET": filepath.Join(t.TempDir(), "backend.sock"),
-		"MNDW_TTYD_BIN":       ttydBin,
+		"MNDW_BACKEND_SOCKET":     filepath.Join(t.TempDir(), "backend.sock"),
+		"MNDW_PLUGIN_RUNTIME_DIR": shortSocketDir(t),
+		"MNDW_TTYD_BIN":           ttydBin,
 	}
 	server, err := New(func(name string) string { return values[name] })
 	if err != nil {
@@ -42,14 +55,18 @@ func captureBackendStderr(t *testing.T, run func()) string {
 	if err != nil {
 		t.Fatalf("CreateTemp() error = %v", err)
 	}
+
 	previous := os.Stderr
 	os.Stderr = file
+
 	run()
+
 	os.Stderr = previous
 
 	if err := file.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
+
 	contents, err := os.ReadFile(file.Name())
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
@@ -61,6 +78,7 @@ func captureBackendStderr(t *testing.T, run func()) string {
 func spawnRequest(server *Server) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/spawn", strings.NewReader(`{"console":"router"}`))
 	response := httptest.NewRecorder()
+
 	server.spawn(response, request)
 
 	return response
@@ -73,6 +91,7 @@ func decodeSpawnError(t *testing.T, response *httptest.ResponseRecorder) (string
 		Error   string `json:"error"`
 		Message string `json:"message"`
 	}
+
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("Unmarshal() error = %v, body = %q", err, response.Body.String())
 	}
@@ -90,10 +109,13 @@ func TestSpawnMissingTtydReturnsInstallErrorAndLogsUnderlyingError(t *testing.T)
 	if response.Code != http.StatusBadGateway {
 		t.Fatalf("spawn status = %d, want %d", response.Code, http.StatusBadGateway)
 	}
+
 	code, message := decodeSpawnError(t, response)
+
 	if code != "TTYD_NOT_INSTALLED" || message != "ttyd is not installed" {
 		t.Fatalf("spawn error = (%q, %q), want (TTYD_NOT_INSTALLED, ttyd is not installed)", code, message)
 	}
+
 	if !strings.Contains(stderr, missing) {
 		t.Fatalf("backend stderr = %q, want underlying missing binary error containing %q", stderr, missing)
 	}
@@ -101,9 +123,11 @@ func TestSpawnMissingTtydReturnsInstallErrorAndLogsUnderlyingError(t *testing.T)
 
 func TestSpawnOtherTtydStartErrorKeepsGenericCodeAndLogsUnderlyingError(t *testing.T) {
 	notExecutable := filepath.Join(t.TempDir(), "not-executable-ttyd")
+
 	if err := os.WriteFile(notExecutable, []byte("not executable"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	server := newSpawnTestServer(t, notExecutable)
 
 	var response *httptest.ResponseRecorder
@@ -112,58 +136,76 @@ func TestSpawnOtherTtydStartErrorKeepsGenericCodeAndLogsUnderlyingError(t *testi
 	if response.Code != http.StatusBadGateway {
 		t.Fatalf("spawn status = %d, want %d", response.Code, http.StatusBadGateway)
 	}
+
 	code, message := decodeSpawnError(t, response)
+
 	if code != "TTYD_START_FAILED" || message != "failed to start terminal" {
 		t.Fatalf("spawn error = (%q, %q), want (TTYD_START_FAILED, failed to start terminal)", code, message)
 	}
+
 	if !strings.Contains(stderr, notExecutable) || !strings.Contains(strings.ToLower(stderr), "permission") {
 		t.Fatalf("backend stderr = %q, want underlying executable permission error", stderr)
 	}
 }
 
-func TestWaitForTCPWaitsForLateListener(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-
-	defer cancel()
-
-	attempts := 0
-	dial := func(context.Context, string) (net.Conn, error) {
-		attempts++
-
-		if attempts < 3 {
-			return nil, errors.New("listener is not ready")
+func TestNewRequiresRuntimeDir(t *testing.T) {
+	_, err := New(func(name string) string {
+		if name == "MNDW_BACKEND_SOCKET" {
+			return filepath.Join(t.TempDir(), "backend.sock")
 		}
 
-		connection, peer := net.Pipe()
-		_ = peer.Close()
+		return ""
+	})
+	if err == nil || !strings.Contains(err.Error(), "MNDW_PLUGIN_RUNTIME_DIR") {
+		t.Fatalf("New() error = %v, want required MNDW_PLUGIN_RUNTIME_DIR", err)
+	}
+}
 
-		return connection, nil
+func TestSpawnStartFailureReturnsStderr(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ttyd")
+
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'lws: ERROR on binding' >&2; exit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := waitForTCPWithDial(ctx, "127.0.0.1:7681", dial); err != nil {
-		t.Fatalf("waitForTCP() error = %v", err)
+	server := newSpawnTestServer(t, bin)
+
+	var response *httptest.ResponseRecorder
+	stderr := captureBackendStderr(t, func() { response = spawnRequest(server) })
+
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("spawn status = %d, want %d", response.Code, http.StatusBadGateway)
 	}
 
-	if attempts != 3 {
-		t.Fatalf("dial attempts = %d, want 3", attempts)
+	var body struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Detail  string `json:"detail"`
+	}
+
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("Unmarshal() error = %v, body = %q", err, response.Body.String())
+	}
+
+	if body.Error != "TTYD_START_FAILED" || body.Message != "failed to start terminal" ||
+		!strings.Contains(body.Detail, "lws: ERROR on binding") {
+		t.Fatalf("spawn error = %#v, want TTYD_START_FAILED with stderr detail", body)
+	}
+
+	if !strings.Contains(stderr, "lws: ERROR on binding") {
+		t.Fatalf("backend stderr = %q, want ttyd stderr", stderr)
 	}
 }
 
 func TestTtydDialOptionsRequestTTYProtocol(t *testing.T) {
-	options := ttydDialOptions()
+	options := ttydDialOptions(filepath.Join(t.TempDir(), "ttyd.sock"))
 
 	if len(options.Subprotocols) != 1 || options.Subprotocols[0] != "tty" {
 		t.Fatalf("ttyd subprotocols = %#v, want [tty]", options.Subprotocols)
 	}
-}
 
-func TestTtydWebSocketURLUsesInjectedAddress(t *testing.T) {
-	if url := ttydWebSocketURL("127.0.0.1:7681"); url != "ws://127.0.0.1:7681/" {
-		t.Fatalf("ndmc websocket URL = %q, want root path", url)
-	}
-
-	if url := ttydWebSocketURL("127.0.0.1:7682"); url != "ws://127.0.0.1:7682/" {
-		t.Fatalf("entware websocket URL = %q, want root path", url)
+	if options.HTTPClient == nil || options.HTTPClient.Timeout != 0 {
+		t.Fatalf("ttyd HTTP client = %#v, want custom transport without a global timeout", options.HTTPClient)
 	}
 }
 
@@ -187,11 +229,13 @@ func TestConsoleForRequestPrefersPathThenQueryThenRoute(t *testing.T) {
 
 	for _, test := range tests {
 		request := httptest.NewRequest(http.MethodGet, test.target, nil)
+
 		if test.routeID != "" {
 			request.Header.Set("X-Mndw-Route-Id", test.routeID)
 		}
 
 		got, ok := consoleForRequest(request)
+
 		if ok != test.wantOK || got != test.want {
 			t.Fatalf("%s: consoleForRequest() = (%q, %v), want (%q, %v)", test.name, got, ok, test.want, test.wantOK)
 		}
@@ -214,6 +258,7 @@ func testTTYDBinary(t *testing.T) string {
 func killRequest(server *Server, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/kill", strings.NewReader(body))
 	response := httptest.NewRecorder()
+
 	server.kill(response, request)
 
 	return response
@@ -231,6 +276,7 @@ func TestKillLeavesConsoleRunningWhileConnectionsExist(t *testing.T) {
 	}
 
 	response := killRequest(server, `{"console":"router"}`)
+
 	if response.Code != http.StatusOK {
 		t.Fatalf("kill status = %d, want %d", response.Code, http.StatusOK)
 	}
@@ -250,6 +296,7 @@ func TestKillStopsIdleConsole(t *testing.T) {
 	}
 
 	response := killRequest(server, `{"console":"router"}`)
+
 	if response.Code != http.StatusOK {
 		t.Fatalf("kill status = %d, want %d", response.Code, http.StatusOK)
 	}
@@ -272,6 +319,7 @@ func TestKillWithoutConsoleIsNoOp(t *testing.T) {
 	}
 
 	response := killRequest(server, "")
+
 	if response.Code != http.StatusOK {
 		t.Fatalf("kill status = %d, want %d", response.Code, http.StatusOK)
 	}
@@ -285,6 +333,7 @@ func TestSpawnRejectsUnknownConsole(t *testing.T) {
 	server := newSpawnTestServer(t, testTTYDBinary(t))
 	request := httptest.NewRequest(http.MethodPost, "/spawn", strings.NewReader(`{"console":"serial"}`))
 	response := httptest.NewRecorder()
+
 	server.spawn(response, request)
 
 	if response.Code != http.StatusBadRequest {
@@ -345,21 +394,22 @@ func (clock *serverTestClock) pending(duration time.Duration) int {
 	return count
 }
 
-func useTestManager(server *Server, address string) *serverTestClock {
+func useTestManager(server *Server) *serverTestClock {
 	clock := &serverTestClock{}
 
-	server.manager = ttyd.NewManager(server.getenv, ttyd.ManagerOptions{
+	server.manager = ttyd.NewManager(server.getenv, server.getenv("MNDW_PLUGIN_RUNTIME_DIR"), ttyd.ManagerOptions{
 		AfterFunc: clock.AfterFunc,
-		Address:   func(ttyd.Console) string { return address },
 	})
 
 	return clock
 }
 
-func echoWebSocketServer(t *testing.T) *httptest.Server {
+func echoWebSocketServer(t *testing.T, socketPath string) (*httptest.Server, <-chan string) {
 	t.Helper()
 
-	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	requestPaths := make(chan string, 8)
+	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requestPaths <- request.URL.Path
 		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: []string{"tty"}})
 		if err != nil {
 			return
@@ -377,21 +427,28 @@ func echoWebSocketServer(t *testing.T) *httptest.Server {
 				return
 			}
 		}
-	}))
+	})
+
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatalf("net.Listen(unix, %q) error = %v", socketPath, err)
+	}
+
+	upstream := httptest.NewUnstartedServer(handler)
+	upstream.Listener = listener
+
+	upstream.Start()
 
 	t.Cleanup(upstream.Close)
 
-	return upstream
-}
-
-func hostOf(server *httptest.Server) string {
-	return strings.TrimPrefix(server.URL, "http://")
+	return upstream, requestPaths
 }
 
 func dialBackendTerminal(t *testing.T, backend *httptest.Server, path string) *websocket.Conn {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
 	defer cancel()
 
 	connection, _, err := websocket.Dial(
@@ -432,13 +489,14 @@ func TestTerminalHandlerCountsConnectionsAndSchedulesGrace(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			upstream := echoWebSocketServer(t)
 			server := newSpawnTestServer(t, testTTYDBinary(t))
-			clock := useTestManager(server, hostOf(upstream))
+			clock := useTestManager(server)
 
 			if err := server.manager.Start(context.Background(), test.console); err != nil {
 				t.Fatal(err)
 			}
+
+			_, requestPaths := echoWebSocketServer(t, server.manager.SocketPath(test.console))
 
 			backend := httptest.NewServer(server.handler())
 
@@ -448,6 +506,32 @@ func TestTerminalHandlerCountsConnectionsAndSchedulesGrace(t *testing.T) {
 
 			if got := server.manager.Connections(test.console); got != 1 {
 				t.Fatalf("connections after dial = %d, want 1", got)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+			defer cancel()
+
+			if err := client.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+
+			messageType, message, err := client.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if messageType != websocket.MessageText || string(message) != "hello" {
+				t.Fatalf("echo message = (%v, %q), want (text, hello)", messageType, message)
+			}
+
+			select {
+			case path := <-requestPaths:
+				if path != "/ws" {
+					t.Fatalf("upstream request path = %q, want /ws", path)
+				}
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for upstream websocket request")
 			}
 
 			if err := client.Close(websocket.StatusNormalClosure, "done"); err != nil {
@@ -466,19 +550,8 @@ func TestTerminalHandlerCountsConnectionsAndSchedulesGrace(t *testing.T) {
 }
 
 func TestTerminalHandlerDialFailureDoesNotCount(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	address := listener.Addr().String()
-
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-
 	server := newSpawnTestServer(t, testTTYDBinary(t))
-	clock := useTestManager(server, address)
+	clock := useTestManager(server)
 
 	if err := server.manager.Start(context.Background(), ttyd.ConsoleNDMC); err != nil {
 		t.Fatal(err)
@@ -489,6 +562,7 @@ func TestTerminalHandlerDialFailureDoesNotCount(t *testing.T) {
 	t.Cleanup(backend.Close)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
 	defer cancel()
 
 	connection, _, err := websocket.Dial(

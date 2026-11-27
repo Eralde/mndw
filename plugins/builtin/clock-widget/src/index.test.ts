@@ -37,6 +37,18 @@ describe('createInstance', () => {
     expect(host.innerHTML).toBe('');
   });
 
+  it('sizes the time from the tile: an inline-size container with the adaptive metric clamp', () => {
+    const host = document.createElement('div');
+    const fixture = createTestPluginContext({i18n: createTestI18n(enCatalog)});
+    const instance = createInstance(host, fixture.context);
+    const time = host.querySelector<HTMLTimeElement>('[data-mndw-clock]');
+
+    expect(time?.parentElement?.getAttribute('style')).toContain('container-type: inline-size');
+    expect(time?.getAttribute('style')).toContain('font-size: clamp(var(--mndw-type-body-size), 13cqw,');
+    expect(time?.getAttribute('style')).toContain('var(--mndw-type-metric-size))');
+    instance.unmount();
+  });
+
   it('updates the visible clock and accessible label after a locale switch', () => {
     const host = document.createElement('div');
     const i18n = createTestI18n({title: 'Clock EN'});

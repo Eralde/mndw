@@ -271,7 +271,7 @@ mndw-input {
   flex: 1;
   overflow: auto;
   min-height: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   font-family: var(--mndw-font-mono);
 }
 

@@ -293,12 +293,11 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 1rem;
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: 0.8125rem;
+  font: var(--mndw-type-body);
 }
 
 .app__history-status {
-  font-weight: 400;
+  font-weight: var(--mndw-weight-normal);
 }
 
 .app__message {
@@ -313,7 +312,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: var(--mndw-space-2);
   min-width: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .app__stale-message {
@@ -324,7 +323,7 @@ onUnmounted(() => {
 
 .app__stale-retry {
   flex: 0 0 auto;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .range-scroll {

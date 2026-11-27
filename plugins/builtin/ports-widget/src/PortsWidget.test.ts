@@ -454,7 +454,7 @@ it('opens the linked port tooltip with statistics, description, and active devic
     expect(tooltip?.textContent).toContain('Link changed 2 hours ago');
     expect(tooltip?.textContent).toContain('Maximum 1 Gbps');
     expect(portColumnSource).toMatch(
-      /\.tooltip\s*\{[^}]*padding:\s*var\(--mndw-space-1\)\s+var\(--mndw-space-2\)[^}]*font-size:\s*var\(--mndw-text-xs\)[^}]*line-height:\s*var\(--mndw-leading\)/su,
+      /\.tooltip\s*\{[^}]*padding:\s*var\(--mndw-space-1\)\s+var\(--mndw-space-2\)[^}]*font:\s*var\(--mndw-type-caption\)/su,
     );
     expect(portColumnSource).toMatch(/\.tooltip\s*\{[^}]*max-width:\s*min\(18rem,/su);
     expect(portColumnSource).toMatch(/\.tooltip\s*\{[^}]*overflow-wrap:\s*anywhere/su);
@@ -595,10 +595,10 @@ it('reserves two description lines for empty, short, and long names', async () =
     expect(short?.querySelector('.description-text')?.textContent).toBe('Office');
     expect(long?.querySelector('.description-text')?.textContent).toBe(longName);
     expect(portColumnSource).toMatch(
-      /\.cell\s*\{[^}]*align-items:\s*center[^}]*line-height:\s*1\.2/su,
+      /\.cell\s*\{[^}]*align-items:\s*center[^}]*font:\s*var\(--mndw-type-caption\)/su,
     );
     expect(portColumnSource).toMatch(
-      /\.description\s*\{[^}]*height:\s*calc\(2\.4em \+ 4px\)/su,
+      /\.description\s*\{[^}]*height:\s*calc\(2 \* var\(--mndw-type-caption-line-height\) \+ 4px\)/su,
     );
     expect(portColumnSource).toMatch(
       /\.description-text\s*\{[^}]*-webkit-line-clamp:\s*2/su,

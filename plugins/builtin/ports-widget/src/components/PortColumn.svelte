@@ -380,7 +380,7 @@ $effect(() => {
 mndw-switchport {
   display: block;
   max-width: 100%;
-  font-size: 0.9rem;
+  font-size: 0.9rem; /* type-exception: icon */
 }
 
 .cell {
@@ -393,9 +393,8 @@ mndw-switchport {
   gap: 2px;
   padding: 0;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -405,7 +404,7 @@ mndw-switchport {
   min-width: 0;
   contain: inline-size;
   box-sizing: border-box;
-  height: calc(2.4em + 4px);
+  height: calc(2 * var(--mndw-type-caption-line-height) + 4px);
   overflow: hidden;
   padding: 2px;
   text-align: center;
@@ -512,8 +511,7 @@ mndw-switchport {
   color: var(--mndw-text);
   text-align: left;
   white-space: normal;
-  font-size: var(--mndw-text-xs);
-  line-height: var(--mndw-leading);
+  font: var(--mndw-type-caption);
   background: var(--mndw-surface-raised);
   border: 1px solid var(--mndw-border);
   border-radius: var(--mndw-radius-sm);

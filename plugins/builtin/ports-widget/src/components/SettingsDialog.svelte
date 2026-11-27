@@ -148,8 +148,7 @@ function addRow(): void {
 <style>
 .settings {
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 fieldset {

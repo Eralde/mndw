@@ -52,6 +52,6 @@ const navigate = (event: MouseEvent): void => {
 .telemetry-note {
   margin: 0 0 0.5rem;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

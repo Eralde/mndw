@@ -547,8 +547,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 1rem;
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: 0.8125rem;
+  font: var(--mndw-type-body);
 }
 
 .app__header {
@@ -576,7 +575,7 @@ onUnmounted(() => {
   gap: var(--mndw-space-2);
   min-width: 0;
   margin-bottom: 0.75rem;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .app__stale-message {
@@ -587,7 +586,7 @@ onUnmounted(() => {
 
 .app__stale-retry {
   flex: 0 0 auto;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .app__grid {
@@ -599,7 +598,7 @@ onUnmounted(() => {
 
 .app__label {
   color: var(--mndw-text-subtle);
-  font-weight: 600;
+  font-weight: var(--mndw-weight-semibold);
   white-space: nowrap;
 }
 

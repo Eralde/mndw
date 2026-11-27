@@ -9,8 +9,7 @@
   height: 100%;
   padding: 0;
   color: var(--mndw-text);
-  font-size: 0.875rem;
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
 
   .notice {
     display: flex;
@@ -18,17 +17,16 @@
     align-items: center;
     align-self: stretch;
     margin: 0.5rem 0.75rem;
-    font-size: 0.8125rem;
 
     &__retry {
       flex-shrink: 0;
       margin-left: auto;
+      font: var(--mndw-type-caption);
     }
 
     &__retry::part(button) {
       min-height: auto;
       padding: 0.25rem 0.625rem;
-      font-size: 0.75rem;
     }
   }
 
@@ -49,18 +47,10 @@
     margin: auto;
     text-align: center;
 
-    &__heading {
-      margin: 0;
-      color: var(--mndw-text);
-      font-weight: 600;
-      font-size: 1rem;
-    }
-
     &__subtitle {
       margin: 0 0 0.25rem;
       color: var(--mndw-text-subtle);
-      font-size: 0.8125rem;
-      line-height: 1.4;
+      font: var(--mndw-type-body);
     }
   }
 
@@ -86,24 +76,12 @@
       min-width: 0;
     }
 
-    &__label {
-      display: flex;
-      gap: 0.625rem;
-      align-items: center;
-      color: var(--mndw-text);
-      font-weight: 600;
-      font-size: 0.875rem;
-      letter-spacing: 0.0313rem;
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
-
     &__legend-item {
       display: inline-flex;
       gap: 0.25rem;
       align-items: center;
       color: var(--mndw-text-subtle);
-      font-size: 0.6875rem;
+      font: var(--mndw-type-micro);
       white-space: nowrap;
     }
 
@@ -137,7 +115,8 @@
 
   .gear-btn {
     flex-shrink: 0;
-    font-size: 1.125rem;
+    font-size: 1.125rem; /* type-exception: icon */
+    line-height: 1;
   }
 }
 
@@ -155,19 +134,7 @@
     padding: 0.25rem 0.5rem;
   }
 
-  .tx-rx-widget .chart-header__label {
-    font-size: 0.75rem;
-  }
-
-  .tx-rx-widget .chart-header__legend-item {
-    font-size: 0.625rem;
-  }
-
   .tx-rx-widget .chart-header__legend-swatch {
     width: 0.625rem;
-  }
-
-  .tx-rx-widget .gear-btn {
-    font-size: 1.125rem;
   }
 }

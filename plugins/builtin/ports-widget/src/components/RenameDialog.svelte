@@ -122,8 +122,7 @@ function submit(event: Event): void {
   flex-direction: column;
   gap: var(--mndw-space-3);
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 mndw-input {

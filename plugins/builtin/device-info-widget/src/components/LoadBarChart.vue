@@ -64,7 +64,7 @@ const timeFormatter = (time: number): string => {
 
 .load-bar-chart__label {
   color: var(--mndw-text-subtle);
-  font-weight: 600;
+  font-weight: var(--mndw-weight-semibold);
 }
 
 .load-bar-chart__value {

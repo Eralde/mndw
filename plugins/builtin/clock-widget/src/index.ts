@@ -8,17 +8,24 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
  */
 export function createInstance(el: HTMLElement, ctx: PluginContext): PluginInstance {
   const i18n = ctx.i18n;
+  // The root fills the tile body and is an inline-size container, so `cqw` in the time style follows the tile
+  // width. A size container would lose its height where the body takes its content height (the mobile flow).
   const containerStyle = `
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    container-type: inline-size;
     height: 100%;
-    font-family: var(--mndw-font-mono, sans-serif);
     color: var(--mndw-text-subtle);
   `;
 
-  const timeStyle = `
-    font-size: 2rem;
+  // 13cqw keeps a 12-character time (7.2 em in mono) inside the tile width; the clamp reaches 28px at a width of
+  // about 215px. The height is not a term: a 2-row tile body is taller than the 28px × 1.15 line.
+  // type-exception: adaptive-metric
+  const timeStyle = `font-size: clamp(var(--mndw-type-body-size), 13cqw, var(--mndw-type-metric-size));
+    font-weight: var(--mndw-type-metric-weight);
+    line-height: 1.15;
+    font-family: var(--mndw-font-mono, sans-serif);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   `;

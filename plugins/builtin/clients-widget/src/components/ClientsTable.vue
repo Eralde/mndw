@@ -56,8 +56,7 @@ const emptyMessage = computed(() =>
 .clients-table__status {
   margin: 0;
   color: var(--mndw-text-muted);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 /* Fill the widget height and clip wide content inside the bordered, scrollable

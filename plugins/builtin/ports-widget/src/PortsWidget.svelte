@@ -597,7 +597,7 @@ onMount(() => {
 .empty {
   margin: 0;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .stale {
@@ -606,6 +606,6 @@ onMount(() => {
   align-items: center;
   margin: 0;
   color: var(--mndw-warning);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

@@ -303,7 +303,7 @@ onUnmounted(() => {
   gap: var(--mndw-space-2);
   align-items: center;
   justify-content: space-between;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .clients-widget__stale--sr-only {
@@ -329,7 +329,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   height: var(--mndw-control-h);
   padding: var(--mndw-space-1) 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .clients-widget__toggle {

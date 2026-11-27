@@ -20,6 +20,8 @@ A part with nothing in it is left out.
   and the add-widget panel is 14 px, 11 px small text is 12 px, and hints and status lines (the login hint, the
   background-access hint, the tile notice) are 12 px (were 13). The dialog title is 16 px (was 15), and the badge
   shown while resizing a tile is 20 px semibold (was 24 px).
+- The clock scales its time with the tile (14–28 px, semibold; it was a fixed 32 px). The other built-in widgets
+  use the same scale: body text is 14 px (was 13) and small text is 12 px (was 11).
 
 ### For plugin authors
 

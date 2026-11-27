@@ -117,7 +117,7 @@ onBeforeUnmount(clearFeedbackTimer);
 <style scoped>
 .copy-field__label {
   color: var(--mndw-text-subtle);
-  font-weight: 600;
+  font-weight: var(--mndw-weight-semibold);
   white-space: nowrap;
 }
 
@@ -143,7 +143,7 @@ onBeforeUnmount(clearFeedbackTimer);
   display: block;
   margin-top: 0.25rem;
   color: var(--mndw-text-subtle);
-  font-size: 0.75rem;
+  font: var(--mndw-type-caption);
 }
 
 .copy-field__status--sr-only {

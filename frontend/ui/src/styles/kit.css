@@ -303,3 +303,43 @@
 .mndw-table [aria-sort='descending']::after {
   content: '↓';
 }
+
+/* Typography roles. A role sets the font only; margins and colors stay with the consumer. */
+.mndw-type-heading-1 {
+  font: var(--mndw-type-heading-1);
+}
+
+.mndw-type-heading-2 {
+  font: var(--mndw-type-heading-2);
+}
+
+.mndw-type-heading-3 {
+  font: var(--mndw-type-heading-3);
+}
+
+.mndw-type-body {
+  font: var(--mndw-type-body);
+}
+
+.mndw-type-caption {
+  font: var(--mndw-type-caption);
+}
+
+.mndw-type-micro {
+  font: var(--mndw-type-micro);
+}
+
+.mndw-type-metric {
+  font: var(--mndw-type-metric);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Modifiers come after the roles: the `font` shorthand resets family and tabular figures, so equal specificity
+   plus source order lets `class="mndw-type-caption mndw-type-mono"` render monospace. */
+.mndw-type-mono {
+  font-family: var(--mndw-font-mono);
+}
+
+.mndw-type-numeric {
+  font-variant-numeric: tabular-nums;
+}

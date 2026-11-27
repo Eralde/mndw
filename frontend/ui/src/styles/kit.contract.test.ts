@@ -5,6 +5,12 @@ import {TOKENS_REQUIRED} from '../tokens-required.js';
 
 const TOKEN_REFERENCE = /var\(\s*(--mndw-[a-z0-9-]+)([^)]*)\)/g;
 
+const ROLES = ['heading-1', 'heading-2', 'heading-3', 'body', 'caption', 'micro', 'metric'] as const;
+
+const ruleBody = (css: string, selector: string): string => {
+  return css.match(new RegExp(`${selector.replace('.', '\\.')} \\{([^}]*)\\}`, 'u'))?.[1].trim() ?? '';
+};
+
 const contracts = [
   {
     selector: '.mndw-alert',
@@ -138,6 +144,17 @@ const contracts = [
     selector: '.mndw-table tr',
     markup: 'semantic table row styling',
   },
+  ...ROLES.map((role) => {
+    return {selector: `.mndw-type-${role}`, markup: `${role} typography role class`};
+  }),
+  {
+    selector: '.mndw-type-mono',
+    markup: 'monospace modifier; follows the role classes',
+  },
+  {
+    selector: '.mndw-type-numeric',
+    markup: 'tabular figures modifier; follows the role classes',
+  },
   {
     selector: '[aria-sort]',
     markup: 'consumer-owned runtime sort state styling',
@@ -227,6 +244,30 @@ describe('kit.css class contract', () => {
     expect(reducedMotion).toContain('.mndw-spinner');
     expect(reducedMotion).toContain('.mndw-progress::before');
     expect(reducedMotion).toMatch(/animation-duration:\s*(?:2\.4s|3s)/u);
+  });
+});
+
+describe('typography role classes', () => {
+  it.each(ROLES)('.mndw-type-%s sets the whole role and nothing else', async (role) => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const expected = role === 'metric'
+      ? 'font: var(--mndw-type-metric);\n  font-variant-numeric: tabular-nums;'
+      : `font: var(--mndw-type-${role});`;
+
+    expect(ruleBody(css, `.mndw-type-${role}`)).toBe(expected);
+  });
+
+  it('sets family and tabular figures in modifiers declared after every role', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+
+    expect(ruleBody(css, '.mndw-type-mono')).toBe('font-family: var(--mndw-font-mono);');
+    expect(ruleBody(css, '.mndw-type-numeric')).toBe('font-variant-numeric: tabular-nums;');
+
+    // The `font` shorthand resets family and tabular figures, so the modifiers must win by source order.
+    const lastRole = Math.max(...ROLES.map((role) => css.indexOf(`.mndw-type-${role} {`)));
+
+    expect(css.indexOf('.mndw-type-mono {')).toBeGreaterThan(lastRole);
+    expect(css.indexOf('.mndw-type-numeric {')).toBeGreaterThan(lastRole);
   });
 });
 

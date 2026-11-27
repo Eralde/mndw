@@ -16,6 +16,11 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
+  `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts, and
+  `MNDW_SCALE.type` carries the same values. `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the
+  `.mndw-type-mono` and `.mndw-type-numeric` modifiers.
+
 ## 0.4.3 — 2026-11-26
 
 ### For users

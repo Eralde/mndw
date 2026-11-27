@@ -97,6 +97,74 @@ const markedDaemonError = (body: unknown, init: ResponseInit = {}): Response => 
   return new Response(JSON.stringify(body), {...init, headers});
 };
 
+describe('createBackendClient onUnauthorized', () => {
+  const unauthorized = (): Response =>
+    markedDaemonError(
+      {error: {code: 'UNAUTHORIZED', message: 'Authentication required'}},
+      {status: 401},
+    );
+
+  const createClient = (fetchImpl: typeof globalThis.fetch, onUnauthorized: () => void) =>
+    createBackendClient('demo', descriptor(), {
+      fetch: fetchImpl,
+      WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
+      origin: 'https://host',
+      onUnauthorized,
+    });
+
+  it('reports marked daemon 401 from fetch and preserves typed error', async () => {
+    const onUnauthorized = vi.fn();
+    const backend = createClient(vi.fn().mockResolvedValue(unauthorized()), onUnauthorized);
+
+    await expect(backend.fetch('stats')).rejects.toMatchObject({code: 'UNAUTHORIZED', status: 401});
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('reports marked daemon 401 from call and preserves typed error', async () => {
+    const onUnauthorized = vi.fn();
+    const backend = createClient(vi.fn().mockResolvedValue(unauthorized()), onUnauthorized);
+
+    await expect(backend.call('stats')).rejects.toMatchObject({code: 'UNAUTHORIZED', status: 401});
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('does not report an unmarked plugin 401', async () => {
+    const onUnauthorized = vi.fn();
+    const backend = createClient(
+      vi.fn().mockResolvedValue(new Response('plugin response', {status: 401})),
+      onUnauthorized,
+    );
+
+    await expect(backend.fetch('stats')).resolves.toMatchObject({status: 401});
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('does not report a marked daemon 403 with UNAUTHORIZED code', async () => {
+    const onUnauthorized = vi.fn();
+    const backend = createClient(
+      vi.fn().mockResolvedValue(markedDaemonError(
+        {error: {code: 'UNAUTHORIZED', message: 'Forbidden'}},
+        {status: 403},
+      )),
+      onUnauthorized,
+    );
+
+    await expect(backend.fetch('stats')).rejects.toMatchObject({code: 'UNAUTHORIZED', status: 403});
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('reports status query 401 and preserves status query error', async () => {
+    const onUnauthorized = vi.fn();
+    const backend = createClient(vi.fn().mockResolvedValue(new Response('', {status: 401})), onUnauthorized);
+
+    await expect(backend.status()).rejects.toMatchObject({
+      httpStatus: 401,
+      code: 'STATUS_QUERY_FAILED',
+    });
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+});
+
 describe('backend maintenance close', () => {
   it('classifies intentional update closure without reconnecting', () => {
     expect(isBackendMaintenanceClose({code: 1012, reason: 'mndw updating'})).toBe(true);

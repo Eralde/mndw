@@ -385,6 +385,8 @@ export interface BackendClientDeps {
   WebSocketCtor?: typeof WebSocket;
   /** Absolute origin (e.g. `https://host:99`) used to derive the ws:// scheme and host. */
   origin?: string;
+  /** Host-internal. Called when the daemon answers a request of this client with 401 (the device session is gone). The request still rejects with its normal error. */
+  onUnauthorized?: () => void;
 }
 
 const parseRetryAfterSeconds = (response: Response): number | null => {
@@ -500,6 +502,7 @@ interface ClientContext {
   fetchImpl: typeof globalThis.fetch;
   WebSocketCtor: typeof WebSocket;
   origin: string;
+  onUnauthorized?: () => void;
 }
 
 // Reject fast for a known-but-blocked binding. Returns the typed error, or null when usable.
@@ -516,9 +519,13 @@ const gate = (descriptor: BackendDescriptor, id: string): BackendNotApproved | B
 };
 
 // The marker distinguishes daemon errors from plugin responses that may use the same JSON shape.
-const mapResponse = async (id: string, res: Response): Promise<Response> => {
+const mapResponse = async (ctx: ClientContext, id: string, res: Response): Promise<Response> => {
   if (res.ok || res.redirected !== false || !res.headers.has(DAEMON_ERROR_HEADER)) {
     return res;
+  }
+
+  if (res.status === 401) {
+    ctx.onUnauthorized?.();
   }
 
   let payload: unknown;
@@ -583,7 +590,7 @@ const doFetch = async (
 
   const res = await ctx.fetchImpl(url, {method: binding.method, headers, body, signal: options.signal});
 
-  return mapResponse(id, res);
+  return mapResponse(ctx, id, res);
 };
 
 const closedBackendSocket = (code: number, reason: string): WebSocket => {
@@ -631,6 +638,7 @@ export function createBackendClient(
     fetchImpl: deps.fetch ?? globalThis.fetch.bind(globalThis),
     WebSocketCtor: deps.WebSocketCtor ?? globalThis.WebSocket,
     origin: deps.origin ?? (typeof location !== 'undefined' ? location.origin : 'http://localhost'),
+    onUnauthorized: deps.onUnauthorized,
   };
 
   const notDeclared = (): BackendError =>
@@ -762,6 +770,10 @@ export function createBackendClient(
 
       return ctx.fetchImpl(url, {method: 'GET', signal: options.signal}).then(async (response) => {
         if (!response.ok) {
+          if (response.status === 401) {
+            ctx.onUnauthorized?.();
+          }
+
           throw new BackendStatusQueryError(
             response.status,
             `Backend status query failed with HTTP ${response.status}`,

@@ -7,7 +7,7 @@ import {
   SERVICE_STOP_URL,
 } from '../constants.js';
 import {isRecord} from './json.js';
-import {HostApiError, createRestClient, malformedApiResponse} from './rest.js';
+import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
 export type ServiceState = 'running' | 'stopped' | 'unknown';
 
@@ -89,8 +89,11 @@ export interface ServiceClient {
   setEnabled(name: string, enabled: boolean): Promise<ServiceActionResponse>;
 }
 
-export function createServiceClient(fetchImpl: typeof globalThis.fetch = globalThis.fetch): ServiceClient {
-  const rest = createRestClient(fetchImpl, makeServiceError);
+export function createServiceClient(
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+  restOptions: RestClientOptions = {},
+): ServiceClient {
+  const rest = createRestClient(fetchImpl, makeServiceError, restOptions);
 
   async function action(url: string, name: string): Promise<ServiceActionResponse> {
     const body = await rest.request(url, {

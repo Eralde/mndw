@@ -28,6 +28,8 @@ import {
 } from './services/overlay/overlay-manager.svelte.js';
 import {createUiOverlayService} from './services/overlay/ui-overlay.js';
 import {type AppRouterService, createAppRouterService} from './router/create-app-router.js';
+import {type SessionExpiry, createSessionExpiry} from './services/session-expiry.js';
+import type {RestClientOptions} from './services/rest.js';
 
 export interface HostEnv {
   fetch?: typeof globalThis.fetch;
@@ -39,6 +41,7 @@ export interface HostEnv {
 
 export interface HostServices {
   mgmtClient: MgmtClient;
+  sessionExpiry: SessionExpiry;
   palette: PaletteService;
   catalog: PluginCatalogService;
   locale: LocaleService;
@@ -62,7 +65,9 @@ export interface HostServices {
 
 export function createHostServices(env: HostEnv = {}): HostServices {
   const fetchImpl = env.fetch ?? globalThis.fetch;
-  const mgmtClient = createMgmtClient(fetchImpl);
+  const sessionExpiry = createSessionExpiry();
+  const restOptions: RestClientOptions = {sessionGuard: sessionExpiry.guard};
+  const mgmtClient = createMgmtClient(fetchImpl, undefined, restOptions);
   const catalog = createPluginCatalogService({now: env.now});
   const palette = createPaletteService({mgmtClient, document: env.document});
   const locale = createLocaleService({
@@ -79,15 +84,16 @@ export function createHostServices(env: HostEnv = {}): HostServices {
 
   return Object.freeze({
     mgmtClient,
+    sessionExpiry,
     palette,
     catalog,
     locale,
     registry,
     router: createAppRouterService(),
-    opkgClient: createOpkgClient(fetchImpl),
-    serviceClient: createServiceClient(fetchImpl),
-    selfUpdateClient: createSelfUpdateClient(fetchImpl),
-    persistentRci: createPersistentRciSessionService(),
+    opkgClient: createOpkgClient(fetchImpl, restOptions),
+    serviceClient: createServiceClient(fetchImpl, restOptions),
+    selfUpdateClient: createSelfUpdateClient(fetchImpl, restOptions),
+    persistentRci: createPersistentRciSessionService(sessionExpiry.guard),
     rci: createRciService(),
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({

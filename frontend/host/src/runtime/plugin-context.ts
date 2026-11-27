@@ -47,6 +47,7 @@ export type PluginContextServices =
     | 'telemetryGathering'
     | 'eventStream'
     | 'rci'
+    | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
     | 'overlayRuntime'
@@ -212,11 +213,11 @@ function createPluginToastFacade(
 }
 
 /** Constructs a backend client from the list descriptor, using a rejecting stub when no routes exist. */
-function backendClientFor(entry: PluginListEntry): BackendClient {
+function backendClientFor(entry: PluginListEntry, onUnauthorized: () => void): BackendClient {
   const {routes} = entry.backend;
 
   if (Object.keys(routes ?? {}).length === 0) {
-    return createBackendClient(entry.name, undefined);
+    return createBackendClient(entry.name, undefined, {onUnauthorized});
   }
 
   const descriptor: BackendDescriptor = {
@@ -225,7 +226,7 @@ function backendClientFor(entry: PluginListEntry): BackendClient {
     enabled: entry.enabled,
   };
 
-  return createBackendClient(entry.name, descriptor);
+  return createBackendClient(entry.name, descriptor, {onUnauthorized});
 }
 
 /**
@@ -252,6 +253,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     services.locale.subscribeLocale(callback);
   const getPaletteTokens = (): PluginContext['appearance']['palette'] => services.palette.getTokens();
   const eventStream = services.eventStream;
+  const onUnauthorized = services.sessionExpiry.guard();
 
   if (entry.type === 'page' && pageRoute === undefined) {
     throw new Error(`Page plugin "${entry.name}" requires a page route`);
@@ -353,7 +355,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     i18n: createPluginI18n(catalogCell, getHostLocale, subscribeHostLocaleValue, lifetime),
     instanceId,
     timers: createPluginTimers(abortController.signal, () => services.tickerPool.create(lifetime)),
-    backend: backendClientFor(entry),
+    backend: backendClientFor(entry, onUnauthorized),
     overlay: service,
     toast: pluginToasts.facade,
     ...variant,

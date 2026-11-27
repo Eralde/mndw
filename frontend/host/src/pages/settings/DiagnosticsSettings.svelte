@@ -1,11 +1,13 @@
 <script lang="ts">
 import {onDestroy} from 'svelte';
+import {getHostServices} from '../../host-services-context.js';
 import {downloadDiagnostics} from '../../services/diagnostics.service.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {toast} from '../../services/toast/toast.svelte.js';
 import {appState} from '../../state/app.svelte.js';
 
 const DIAGNOSTICS_DOWNLOAD_TOAST_KEY = 'settings.diagnostics.download';
+const services = getHostServices();
 
 let diagnosticsLoading = $state(false);
 let destroyed = false;
@@ -18,7 +20,7 @@ async function downloadHostDiagnostics(): Promise<void> {
   diagnosticsLoading = true;
 
   try {
-    await downloadDiagnostics();
+    await downloadDiagnostics(undefined, {sessionGuard: services.sessionExpiry.guard});
     if (destroyed) {
       return;
     }

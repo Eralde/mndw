@@ -5,7 +5,7 @@ import {
   SELF_UPDATE_STATUS_URL,
 } from '../constants.js';
 import {isNonEmptyString, isRecord} from './json.js';
-import {HostApiError, createRestClient, malformedApiResponse} from './rest.js';
+import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
 export interface SelfUpdateStatus {
   state: 'idle' | 'in-progress' | 'failed';
@@ -128,8 +128,11 @@ function validateAccepted(body: unknown): SelfUpdateAccepted {
   return {operation: body.operation, targetVersion: body.targetVersion};
 }
 
-export function createSelfUpdateClient(fetchImpl: typeof globalThis.fetch = globalThis.fetch): SelfUpdateClient {
-  const rest = createRestClient(fetchImpl, makeSelfUpdateError);
+export function createSelfUpdateClient(
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+  restOptions: RestClientOptions = {},
+): SelfUpdateClient {
+  const rest = createRestClient(fetchImpl, makeSelfUpdateError, restOptions);
 
   async function post(url: string): Promise<unknown> {
     return rest.request(url, {method: 'POST', json: {}});

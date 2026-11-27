@@ -7,7 +7,7 @@ import {
   OPKG_UPGRADE_URL,
 } from '../constants.js';
 import {isRecord} from './json.js';
-import {HostApiError, createRestClient, malformedApiResponse} from './rest.js';
+import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
 export interface PackageEntry {
   name: string;
@@ -197,8 +197,11 @@ function validateUpdateResponse(body: unknown): {message: string} {
   return {message: body.message};
 }
 
-export function createOpkgClient(fetchImpl: typeof globalThis.fetch = globalThis.fetch): OpkgClient {
-  const rest = createRestClient(fetchImpl, makeOpkgError);
+export function createOpkgClient(
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+  restOptions: RestClientOptions = {},
+): OpkgClient {
+  const rest = createRestClient(fetchImpl, makeOpkgError, restOptions);
 
   async function postPackages(url: string, packages: string[]): Promise<{message: string; packages: string[]}> {
     const body = await rest.request(url, {

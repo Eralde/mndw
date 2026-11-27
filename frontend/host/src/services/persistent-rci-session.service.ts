@@ -1,6 +1,7 @@
 import {persistentFailureCategories} from './rci-session-status-categories.js';
 import {CSRF_HEADERS} from './csrf.js';
 import {fetchWithDeadline} from './pristine-fetch.js';
+import type {SessionGuard} from './session-expiry.js';
 
 export type PersistentStoreState = 'ok' | 'empty' | 'disabled' | 'decrypt-failed';
 export type PersistentAuthMode = 'token' | 'none' | 'unknown';
@@ -50,9 +51,15 @@ const supports = ['supported', 'invalid', 'unsupported', 'unknown', 'needs-token
 const storeStates = ['ok', 'empty', 'disabled', 'decrypt-failed'] as const;
 
 export class PersistentRciSessionService {
+  private readonly sessionGuard: SessionGuard | undefined;
+
+  constructor(sessionGuard?: SessionGuard) {
+    this.sessionGuard = sessionGuard;
+  }
+
   public async getCapability(): Promise<PersistentRciCapability> {
     const payload = await this.read<unknown>(
-      await fetchWithDeadline(`${BASE_URL}/capability`, {
+      await this.request(`${BASE_URL}/capability`, {
         headers: {...CSRF_HEADERS},
       }),
     );
@@ -70,7 +77,7 @@ export class PersistentRciSessionService {
 
   public async clearController(): Promise<void> {
     await this.read(
-      await fetchWithDeadline(`${BASE_URL}/controller`, {
+      await this.request(`${BASE_URL}/controller`, {
         method: 'DELETE',
         headers: {...CSRF_HEADERS},
       }),
@@ -79,7 +86,7 @@ export class PersistentRciSessionService {
 
   public async setEnabled(enabled: boolean): Promise<void> {
     await this.read(
-      await fetchWithDeadline(`${BASE_URL}/enabled`, {
+      await this.request(`${BASE_URL}/enabled`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
         body: JSON.stringify({enabled}),
@@ -87,8 +94,19 @@ export class PersistentRciSessionService {
     );
   }
 
+  private async request(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const reportUnauthorized = this.sessionGuard?.();
+    const response = await fetchWithDeadline(input, init);
+
+    if (response.status === 401) {
+      reportUnauthorized?.();
+    }
+
+    return response;
+  }
+
   private async post(path: string, body: unknown): Promise<Response> {
-    return await fetchWithDeadline(`${BASE_URL}${path}`, {
+    return await this.request(`${BASE_URL}${path}`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
       body: JSON.stringify(body),
@@ -250,6 +268,6 @@ export class PersistentRciSessionService {
   }
 }
 
-export function createPersistentRciSessionService(): PersistentRciSessionService {
-  return new PersistentRciSessionService();
+export function createPersistentRciSessionService(sessionGuard?: SessionGuard): PersistentRciSessionService {
+  return new PersistentRciSessionService(sessionGuard);
 }

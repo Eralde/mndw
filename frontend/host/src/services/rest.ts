@@ -1,5 +1,6 @@
 import {CSRF_HEADERS} from './csrf.js';
 import {decodeErrorEnvelope, readErrorBody} from './error-envelope.js';
+import type {SessionGuard} from './session-expiry.js';
 
 export class HostApiError extends Error {
   public readonly code: string;
@@ -26,6 +27,10 @@ export interface RestRequestInit extends RequestInit {
   csrf?: boolean;
   json?: unknown;
   response?: 'json' | 'raw';
+}
+
+export interface RestClientOptions {
+  sessionGuard?: SessionGuard;
 }
 
 export interface RestRequest {
@@ -79,6 +84,7 @@ export function malformedApiResponse<E extends HostApiError>(makeError: HostApiE
 export function createRestClient<E extends HostApiError>(
   fetchImpl: typeof globalThis.fetch,
   makeError: HostApiErrorFactory<E>,
+  clientOptions: RestClientOptions = {},
 ): RestClient<E> {
   const malformed = (): E => malformedApiResponse(makeError);
 
@@ -126,9 +132,14 @@ export function createRestClient<E extends HostApiError>(
       requestInit.headers = headers;
     }
 
+    const reportUnauthorized = clientOptions.sessionGuard?.();
     const result = await fetchImpl(input, requestInit);
 
     if (!result.ok) {
+      if (result.status === 401) {
+        reportUnauthorized?.();
+      }
+
       throw await errorFromResponse(result);
     }
 

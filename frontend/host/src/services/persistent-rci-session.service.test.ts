@@ -129,6 +129,40 @@ describe('PersistentRciSessionService', () => {
     });
   });
 
+  it('reports a 401 and keeps the persistent session error', async () => {
+    const reportUnauthorized = vi.fn();
+    const sessionGuard = vi.fn(() => reportUnauthorized);
+
+    fetchWithDeadline.mockResolvedValue(
+      new Response(JSON.stringify({error: {code: 'UNAUTHORIZED'}}), {status: 401}),
+    );
+
+    const request = new PersistentRciSessionService(sessionGuard).setEnabled(true);
+
+    await expect(request).rejects.toBeInstanceOf(PersistentRciSessionError);
+    await expect(request).rejects.toMatchObject({code: 'UNAUTHORIZED', status: 401});
+
+    expect(sessionGuard).toHaveBeenCalledOnce();
+    expect(reportUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('does not report non-401 error statuses', async () => {
+    const reportUnauthorized = vi.fn();
+    const sessionGuard = vi.fn(() => reportUnauthorized);
+
+    fetchWithDeadline.mockResolvedValue(
+      new Response(JSON.stringify({error: {code: 'RCI_AUTH_MODE_MISMATCH'}}), {status: 409}),
+    );
+
+    await expect(new PersistentRciSessionService(sessionGuard).setEnabled(true)).rejects.toMatchObject({
+      code: 'RCI_AUTH_MODE_MISMATCH',
+      status: 409,
+    });
+
+    expect(sessionGuard).toHaveBeenCalledOnce();
+    expect(reportUnauthorized).not.toHaveBeenCalled();
+  });
+
   it('posts controller token without putting it in URL', async () => {
     fetchWithDeadline.mockResolvedValue(new Response(JSON.stringify({result: 'valid'}), {status: 200}));
     await expect(new PersistentRciSessionService().testController('secret-token')).resolves.toEqual({result: 'valid'});

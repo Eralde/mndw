@@ -286,7 +286,8 @@
     "submit": "Войти",
     "logging-in": "Выполняется вход…",
     "invalid-credentials": "Неверные учётные данные",
-    "connection-failed": "Ошибка соединения"
+    "connection-failed": "Ошибка соединения",
+    "session-expired": "Сессия истекла. Войдите снова."
   },
   "toast": {
     "region": "Уведомления",

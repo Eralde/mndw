@@ -286,7 +286,8 @@
     "submit": "Log in",
     "logging-in": "Logging in…",
     "invalid-credentials": "Invalid credentials",
-    "connection-failed": "Connection failed"
+    "connection-failed": "Connection failed",
+    "session-expired": "Your session has expired. Please log in again."
   },
   "toast": {
     "region": "Notifications",

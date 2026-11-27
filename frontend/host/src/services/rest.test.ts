@@ -100,3 +100,58 @@ describe('REST client requests', () => {
     expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(signal);
   });
 });
+
+describe('REST client session guard', () => {
+  function guarded(fetchImpl: Mock<typeof globalThis.fetch>) {
+    const report = vi.fn();
+    const sessionGuard = vi.fn(() => report);
+    const rest = createRestClient(
+      fetchImpl,
+      (message, code, detail, status) => new HostApiError(message, code, detail, status),
+      {sessionGuard},
+    );
+
+    return {rest, report, sessionGuard};
+  }
+
+  const unauthorized = (): Response => jsonResponse(401, {error: {code: 'UNAUTHORIZED', message: 'no session'}});
+
+  it('takes the guard before sending and reports a 401, then rejects as before', async () => {
+    const report = vi.fn();
+    const sessionGuard = vi.fn(() => report);
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockImplementation(() => {
+      expect(sessionGuard).toHaveBeenCalledTimes(1);
+
+      return Promise.resolve(unauthorized());
+    });
+    const rest = createRestClient(
+      fetchImpl,
+      (message, code, detail, status) => new HostApiError(message, code, detail, status),
+      {sessionGuard},
+    );
+
+    await expect(rest.request('/api/example')).rejects.toMatchObject({code: 'UNAUTHORIZED', status: 401});
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a 401 on a raw request', async () => {
+    const {rest, report} = guarded(vi.fn<typeof globalThis.fetch>().mockResolvedValue(unauthorized()));
+
+    await expect(rest.request('/api/example', {method: 'POST', response: 'raw'})).rejects.toBeInstanceOf(HostApiError);
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([200, 403, 500])('does not report HTTP %i', async (status) => {
+    const {rest, report} = guarded(vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse(status, {})));
+
+    await rest.request('/api/example').catch(() => undefined);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('does not report a network failure', async () => {
+    const {rest, report} = guarded(vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError('offline')));
+
+    await expect(rest.request('/api/example')).rejects.toBeInstanceOf(TypeError);
+    expect(report).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,5 @@
 import {fetchWithDeadline} from './pristine-fetch.js';
-import {HostApiError, createRestClient} from './rest.js';
+import {HostApiError, type RestClientOptions, createRestClient} from './rest.js';
 
 const MAX_FAILURE_TEXT = 4096;
 
@@ -62,6 +62,7 @@ const defaultDependencies: DiagnosticsDependencies = {
 /** Collects diagnostics and downloads one redacted plaintext report. */
 export async function downloadDiagnostics(
   dependencies: DiagnosticsDependencies = defaultDependencies,
+  restOptions: RestClientOptions = {},
 ): Promise<void> {
   const settled = await Promise.allSettled(
     ENDPOINTS.map(async (endpoint) => {
@@ -76,6 +77,7 @@ export async function downloadDiagnostics(
       const rest = createRestClient(
         dependencies.request,
         (message, code, detail, status) => new HostApiError(message, code, detail, status),
+        restOptions,
       );
 
       return await rest.request(endpoint.path, init);

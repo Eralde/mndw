@@ -11,6 +11,7 @@ import './services/pristine-fetch.js';
 import {appState, getAuthRunGeneration, resetToLogin} from './state/app.svelte.js';
 import {initialize} from './startup.js';
 import {createHostServices} from './host-services.js';
+import {onSessionLost, sessionLost$} from './services/session-expiry.js';
 
 const services = createHostServices();
 
@@ -65,7 +66,7 @@ async function checkAuthenticated(): Promise<boolean> {
 }
 
 function subscribeAuthErrors(callback: () => void): void {
-  services.rci.authError$.subscribe(callback);
+  onSessionLost(sessionLost$(services.rci, services.sessionExpiry), callback);
 }
 
 async function init(): Promise<void> {

@@ -25,6 +25,9 @@ A part with nothing in it is left out.
   Rollback after a self-update keeps working from mndw's own copy of the installed package, also after a manual
   `opkg upgrade mndw`.
 - The plugin manager explains when an uploaded plugin's backend is built for a different router architecture.
+- Fixed: when the session expires, mndw goes to the login screen as soon as the daemon refuses a request and says
+  that the session has expired. It used to show "Your session has expired" toasts and tile errors for up to 30
+  seconds first.
 
 ### For plugin authors
 

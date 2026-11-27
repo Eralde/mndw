@@ -7,7 +7,7 @@ import {
   type TelemetryGathering,
 } from '@mndw/sdk';
 import {PLUGIN_RCI_MANAGER_METHODS} from '@mndw/sdk-internal';
-import {of} from 'rxjs';
+import {EMPTY, of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, expectTypeOf, it, vi} from 'vitest';
 import {
   type CreatePluginContextOptions,
@@ -122,6 +122,7 @@ beforeEach(() => {
 afterEach(() => {
   toast.clear();
   toast.setMaxToasts(4);
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -240,6 +241,33 @@ describe('createPluginContext', () => {
     expect(typeof ctx.backend.fetch).toBe('function');
     expect(typeof ctx.backend.socket).toBe('function');
     expect(typeof ctx.backend.status).toBe('function');
+  });
+
+  it('reports a gateway 401 to session expiry and still rejects the plugin call', async () => {
+    const report = vi.fn();
+    const guard = vi.fn(() => report);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
+          status: 401,
+          headers: {'X-Mndw-Error': '1'},
+        }),
+      ),
+    );
+
+    const {context: ctx} = createPluginContext({
+      entry: widgetEntry({routes: {e1: {transport: 'http', method: 'GET', path: 'run'}}}),
+      instanceId: 'demo:1',
+      hostInfo,
+      deviceInfo,
+      services: {sessionExpiry: {expired$: EMPTY, guard}},
+    });
+
+    expect(guard).toHaveBeenCalledTimes(1);
+    await expect(ctx.backend.call('e1')).rejects.toMatchObject({name: 'BackendError', code: 'UNAUTHORIZED'});
+    expect(report).toHaveBeenCalledTimes(1);
   });
 
   it('wires a backend client when only WebSocket routes are declared', () => {

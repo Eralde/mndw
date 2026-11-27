@@ -66,7 +66,7 @@ export class RciService {
       .subscribe();
   }
 
-  private stopHeartbeat(): void {
+  public stopHeartbeat(): void {
     this.heartbeatSubscription?.unsubscribe();
 
     this.heartbeatSubscription = null;

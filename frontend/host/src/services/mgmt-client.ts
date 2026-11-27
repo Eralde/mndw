@@ -22,7 +22,7 @@ import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.j
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {isNonEmptyString, isRecord} from './json.js';
-import {HostApiError, createRestClient, malformedApiResponse} from './rest.js';
+import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
 export interface UploadResult {
   status: 'installed' | 'pending';
@@ -129,8 +129,9 @@ export function classifyMutationFailure(error: unknown): MutationOutcome {
 export function createMgmtClient(
   fetchImpl: typeof globalThis.fetch = globalThis.fetch,
   makeSignal: (kind: MgmtTimeoutKind) => AbortSignal = (kind) => AbortSignal.timeout(timeoutMs(kind)),
+  restOptions: RestClientOptions = {},
 ): MgmtClient {
-  const rest = createRestClient(fetchImpl, makeMgmtError);
+  const rest = createRestClient(fetchImpl, makeMgmtError, restOptions);
 
   function timeout(kind: MgmtTimeoutKind): AbortSignal {
     return makeSignal(kind);

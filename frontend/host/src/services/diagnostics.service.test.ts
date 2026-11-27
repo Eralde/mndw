@@ -164,4 +164,14 @@ describe('diagnostics service', () => {
 
     expect(blob?.type).toBe('text/plain;charset=utf-8');
   });
+
+  it('reports a 401 from each diagnostics endpoint', async () => {
+    const request = vi.fn<RequestFn>().mockResolvedValue(response({}, 401));
+    const report = vi.fn();
+    const deps = dependencies(request);
+
+    await downloadDiagnostics(deps, {sessionGuard: () => report});
+
+    expect(report).toHaveBeenCalledTimes(2);
+  });
 });

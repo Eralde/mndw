@@ -2,15 +2,24 @@
 import {defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
+import {createHostServices} from '../../host-services.js';
+import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {toast} from '../../services/toast/toast.svelte.js';
+import {appState, beginAuthRun, finishAuthRun, resetToLogin} from '../../state/app.svelte.js';
 
-const {downloadDiagnostics} = vi.hoisted(() => ({
-  downloadDiagnostics: vi.fn<() => Promise<void>>(),
+const {downloadDiagnostics, fetchWithDeadline} = vi.hoisted(() => ({
+  downloadDiagnostics: vi.fn<typeof import('../../services/diagnostics.service.js').downloadDiagnostics>(),
+  fetchWithDeadline: vi.fn<typeof import('../../services/pristine-fetch.js').fetchWithDeadline>(),
 }));
 
 vi.mock('../../services/diagnostics.service.js', () => ({
-  downloadDiagnostics: (): Promise<void> => downloadDiagnostics(),
+  downloadDiagnostics,
+}));
+
+vi.mock('../../services/pristine-fetch.js', () => ({
+  fetchWithDeadline,
+  pristineFetch: fetchWithDeadline,
 }));
 
 import DiagnosticsSettings from './DiagnosticsSettings.svelte';
@@ -24,6 +33,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   downloadDiagnostics.mockReset().mockResolvedValue(undefined);
+  fetchWithDeadline.mockReset();
   toast.clear();
 });
 
@@ -34,15 +44,49 @@ afterEach(async () => {
   }
 
   toast.clear();
+  resetToLogin();
+  toast.setMuted(false);
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
+
+function mockObjectUrlApi(): () => void {
+  const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: vi.fn(() => 'blob:diagnostics'),
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    value: vi.fn(),
+  });
+
+  return (): void => {
+    if (createDescriptor === undefined) {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+    } else {
+      Object.defineProperty(URL, 'createObjectURL', createDescriptor);
+    }
+
+    if (revokeDescriptor === undefined) {
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    } else {
+      Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
+    }
+  };
+}
 
 describe('DiagnosticsSettings download feedback', () => {
   it('shows a failed download as an error toast without a lasting alert', async () => {
     downloadDiagnostics.mockRejectedValueOnce(new Error('private failure detail'));
     target = document.createElement('div');
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {target});
+    component = mount(DiagnosticsSettings, {
+      target,
+      context: createHostServicesContext(createHostServices()),
+    });
     flushSync();
 
     target.querySelector('mndw-button')?.click();
@@ -67,7 +111,10 @@ describe('DiagnosticsSettings download feedback', () => {
     });
     target = document.createElement('div');
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {target});
+    component = mount(DiagnosticsSettings, {
+      target,
+      context: createHostServicesContext(createHostServices()),
+    });
     flushSync();
 
     const button = target.querySelector('mndw-button');
@@ -92,6 +139,61 @@ describe('DiagnosticsSettings download feedback', () => {
 });
 
 describe('DiagnosticsSettings lifetime', () => {
+  it('reports a session expiry when diagnostics endpoints answer 401', async () => {
+    const actualDiagnostics = await vi.importActual<typeof import('../../services/diagnostics.service.js')>(
+      '../../services/diagnostics.service.js',
+    );
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
+        status: 401,
+        headers: {'Content-Type': 'application/json'},
+      }),
+    );
+    const services = createHostServices({fetch});
+    const expired = vi.fn();
+    const subscription = services.sessionExpiry.expired$.subscribe(expired);
+    const restoreObjectUrl = mockObjectUrlApi();
+
+    downloadDiagnostics.mockImplementation((dependencies, restOptions) => {
+      return actualDiagnostics.downloadDiagnostics(dependencies, restOptions);
+    });
+    fetchWithDeadline.mockImplementation((input, init) => fetch(input, init));
+    appState.authenticated = true;
+    finishAuthRun(beginAuthRun());
+
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    component = mount(DiagnosticsSettings, {
+      target,
+      context: createHostServicesContext(services),
+    });
+    flushSync();
+
+    try {
+      target.querySelector('mndw-button')?.click();
+
+      await vi.waitFor(() => expect(expired).toHaveBeenCalledOnce());
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls.map(([input]) => {
+        if (typeof input === 'string') {
+          return input;
+        }
+
+        if (input instanceof URL) {
+          return input.href;
+        }
+
+        return input.url;
+      })).toEqual([
+        '/api/mndw/diagnostics/export',
+        '/api/mndw/rci-session/capability',
+      ]);
+    } finally {
+      subscription.unsubscribe();
+      restoreObjectUrl();
+    }
+  });
+
   it('does not show a toast when the download fails after unmount', async () => {
     let rejectRequest: ((error: Error) => void) | undefined;
 
@@ -102,7 +204,10 @@ describe('DiagnosticsSettings lifetime', () => {
     downloadDiagnostics.mockReturnValueOnce(request);
     target = document.createElement('div');
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {target});
+    component = mount(DiagnosticsSettings, {
+      target,
+      context: createHostServicesContext(createHostServices()),
+    });
     flushSync();
 
     target.querySelector('mndw-button')?.click();

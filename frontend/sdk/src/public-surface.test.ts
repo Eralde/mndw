@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {describe, expect, it} from 'vitest';
-import type {OverlayOpenOptions} from './index.js';
+import {MNDW_SCALE, type OverlayOpenOptions} from './index.js';
 
 const EXPECTED_TYPE_EXPORTS = [
   'BackendApprovalStatus',
@@ -179,6 +179,10 @@ describe('SDK public surface', () => {
     const runtime = await import('./index.js');
 
     expect(Object.keys(runtime).sort()).toEqual([...EXPECTED_RUNTIME_EXPORTS].sort());
+  });
+
+  it('exposes the typography roles in MNDW_SCALE', () => {
+    expect(MNDW_SCALE.type.body).toEqual({size: '0.875rem', lineHeight: '1.25rem', weight: '400'});
   });
 
   it('exposes exactly the public subpaths', () => {

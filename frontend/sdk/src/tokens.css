@@ -13,6 +13,36 @@
   --mndw-weight-normal: 400;
   --mndw-weight-semibold: 600;
 
+  /* typography roles */
+  --mndw-type-heading-1: 600 1.25rem/1.75rem var(--mndw-font-sans);
+  --mndw-type-heading-1-size: 1.25rem;
+  --mndw-type-heading-1-line-height: 1.75rem;
+  --mndw-type-heading-1-weight: 600;
+  --mndw-type-heading-2: 600 1rem/1.5rem var(--mndw-font-sans);
+  --mndw-type-heading-2-size: 1rem;
+  --mndw-type-heading-2-line-height: 1.5rem;
+  --mndw-type-heading-2-weight: 600;
+  --mndw-type-heading-3: 600 0.875rem/1.25rem var(--mndw-font-sans);
+  --mndw-type-heading-3-size: 0.875rem;
+  --mndw-type-heading-3-line-height: 1.25rem;
+  --mndw-type-heading-3-weight: 600;
+  --mndw-type-body: 400 0.875rem/1.25rem var(--mndw-font-sans);
+  --mndw-type-body-size: 0.875rem;
+  --mndw-type-body-line-height: 1.25rem;
+  --mndw-type-body-weight: 400;
+  --mndw-type-caption: 400 0.75rem/1rem var(--mndw-font-sans);
+  --mndw-type-caption-size: 0.75rem;
+  --mndw-type-caption-line-height: 1rem;
+  --mndw-type-caption-weight: 400;
+  --mndw-type-micro: 400 0.6875rem/1rem var(--mndw-font-sans);
+  --mndw-type-micro-size: 0.6875rem;
+  --mndw-type-micro-line-height: 1rem;
+  --mndw-type-micro-weight: 400;
+  --mndw-type-metric: 600 1.75rem/2rem var(--mndw-font-sans);
+  --mndw-type-metric-size: 1.75rem;
+  --mndw-type-metric-line-height: 2rem;
+  --mndw-type-metric-weight: 600;
+
   /* spacing (0.25rem scale) */
   --mndw-space-1: 0.25rem;
   --mndw-space-2: 0.5rem;

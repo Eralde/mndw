@@ -87,3 +87,32 @@ describe('SCALE', () => {
     expect(base).not.toContain('outline: 2px solid var(--mndw-accent)');
   });
 });
+
+describe('SCALE.type', () => {
+  it('defines the seven typography roles', () => {
+    expect(SCALE.type).toEqual({
+      'heading-1': {size: '1.25rem', lineHeight: '1.75rem', weight: '600'},
+      'heading-2': {size: '1rem', lineHeight: '1.5rem', weight: '600'},
+      'heading-3': {size: '0.875rem', lineHeight: '1.25rem', weight: '600'},
+      'body': {size: '0.875rem', lineHeight: '1.25rem', weight: '400'},
+      'caption': {size: '0.75rem', lineHeight: '1rem', weight: '400'},
+      'micro': {size: '0.6875rem', lineHeight: '1rem', weight: '400'},
+      'metric': {size: '1.75rem', lineHeight: '2rem', weight: '600'},
+    });
+  });
+
+  it('emits a shorthand and three parts per typography role', async () => {
+    const css = await readFile(generatedCss, 'utf8');
+    const ts = await readFile(generatedTs, 'utf8');
+
+    for (const [role, {size, lineHeight, weight}] of Object.entries(SCALE.type)) {
+      expect(css).toContain(`--mndw-type-${role}: ${weight} ${size}/${lineHeight} var(--mndw-font-sans);`);
+      expect(css).toContain(`--mndw-type-${role}-size: ${size};`);
+      expect(css).toContain(`--mndw-type-${role}-line-height: ${lineHeight};`);
+      expect(css).toContain(`--mndw-type-${role}-weight: ${weight};`);
+    }
+
+    expect(ts).toContain('"type"');
+    expect(ts).toContain('"heading-1"');
+  });
+});

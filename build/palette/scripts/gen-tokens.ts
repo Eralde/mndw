@@ -2,11 +2,26 @@ import {writeFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {type PaletteTokenMap, buildPalette, paletteToCss} from '@mndw/palette-core';
-import {SCALE} from '../src/scale.js';
+import {SCALE, type TypeRole, type TypeStyle} from '../src/scale.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // build/palette/scripts -> repo root -> frontend/sdk/src
 const sdkSrc = resolve(here, '../../../frontend/sdk/src');
+
+function renderTypeRoles(): string {
+  const roles = Object.entries(SCALE.type) as Array<[TypeRole, TypeStyle]>;
+
+  return roles
+    .map(([role, {size, lineHeight, weight}]) =>
+      [
+        `  --mndw-type-${role}: ${weight} ${size}/${lineHeight} var(--mndw-font-sans);`,
+        `  --mndw-type-${role}-size: ${size};`,
+        `  --mndw-type-${role}-line-height: ${lineHeight};`,
+        `  --mndw-type-${role}-weight: ${weight};`,
+      ].join('\n')
+    )
+    .join('\n');
+}
 
 // Font names are quoted so stylelint's value-keyword-case leaves their casing
 // intact; interior comments carry a leading blank line (comment-empty-line-before).
@@ -21,6 +36,9 @@ function renderStaticTokens(): string {
   --mndw-leading: ${SCALE.leading};
   --mndw-weight-normal: ${SCALE.weight.normal};
   --mndw-weight-semibold: ${SCALE.weight.semibold};
+
+  /* typography roles */
+${renderTypeRoles()}
 
   /* spacing (0.25rem scale) */
   --mndw-space-1: ${SCALE.space[1]};

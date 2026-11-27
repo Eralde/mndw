@@ -1,7 +1,16 @@
+export type TypeRole = 'heading-1' | 'heading-2' | 'heading-3' | 'body' | 'caption' | 'micro' | 'metric';
+
+export interface TypeStyle {
+  size: string;
+  lineHeight: string;
+  weight: string;
+}
+
 export interface TokenScale {
   font: {sans: string; mono: string};
   text: Record<'xs' | 'sm' | 'md' | 'lg', string>;
   leading: string;
+  type: Record<TypeRole, TypeStyle>;
   weight: {normal: string; semibold: string};
   space: Record<1 | 2 | 3 | 4 | 5 | 6, string>;
   radius: Record<'sm' | 'md' | 'lg', string>;
@@ -34,6 +43,15 @@ export const SCALE: TokenScale = {
   },
   text: {xs: '0.6875rem', sm: '0.8125rem', md: '0.875rem', lg: '1rem'},
   leading: '1.4',
+  type: {
+    'heading-1': {size: '1.25rem', lineHeight: '1.75rem', weight: '600'},
+    'heading-2': {size: '1rem', lineHeight: '1.5rem', weight: '600'},
+    'heading-3': {size: '0.875rem', lineHeight: '1.25rem', weight: '600'},
+    'body': {size: '0.875rem', lineHeight: '1.25rem', weight: '400'},
+    'caption': {size: '0.75rem', lineHeight: '1rem', weight: '400'},
+    'micro': {size: '0.6875rem', lineHeight: '1rem', weight: '400'},
+    'metric': {size: '1.75rem', lineHeight: '2rem', weight: '600'},
+  },
   weight: {normal: '400', semibold: '600'},
   space: {1: '0.25rem', 2: '0.5rem', 3: '0.75rem', 4: '1rem', 5: '1.5rem', 6: '2rem'},
   radius: {sm: '0.1875rem', md: '0.375rem', lg: '0.5rem'},

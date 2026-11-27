@@ -85,7 +85,7 @@ const substituteKeyId = (root: string, keyId: string): string => {
 };
 
 const runBootstrap = (script: string, root: string, extraEnv: NodeJS.ProcessEnv = {}) => {
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: path.join(root, 'bin') + ':' + (process.env.PATH ?? ''),
     MNDW_OPKG_CONF_DIR: path.join(root, 'etc', 'opkg'),

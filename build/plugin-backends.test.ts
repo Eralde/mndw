@@ -46,7 +46,7 @@ describe('buildPluginBackends', () => {
 
       return {
         plugin: options.plugin,
-        target: options.target,
+        target: 'aarch64',
         binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
       };
     });

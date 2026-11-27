@@ -1,7 +1,7 @@
 import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, relative, resolve} from 'node:path';
-import {Application} from 'typedoc';
+import {Application, type TypeDocOptions} from 'typedoc';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
@@ -69,13 +69,15 @@ beforeAll(async () => {
   delete options.$schema;
 
   const entryPoints = options.entryPoints as string[];
-  const application = await Application.bootstrapWithPlugins({
+  // `docsRoot` is declared at runtime by typedoc-vitepress-theme, which does not augment TypeDocOptions.
+  const typedocOptions: Partial<TypeDocOptions> & {docsRoot: string} = {
     ...options,
     entryPoints: entryPoints.map((entryPoint) => resolve(optionsRoot, entryPoint)),
     tsconfig: resolve(optionsRoot, String(options.tsconfig)),
     docsRoot: resolve(optionsRoot, String(options.docsRoot)),
     out: outputDirectory,
-  });
+  };
+  const application = await Application.bootstrapWithPlugins(typedocOptions);
   const project = await application.convert();
 
   if (project === undefined) {

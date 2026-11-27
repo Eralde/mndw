@@ -55,6 +55,9 @@ jobs:
       - name: Test build scripts
         run: pnpm test:build
 
+      - name: Typecheck build scripts
+        run: pnpm check:build
+
       - name: Test pixel audit
         run: pnpm test:px-audit
 

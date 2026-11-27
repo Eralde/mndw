@@ -21,7 +21,9 @@ function optionsFor(commandName: string): Set<string> {
     return new Set();
   }
 
-  return new Set(command.options.filter((option) => option.hidden !== true).map((option) => option.long));
+  return new Set(
+    command.options.flatMap((option) => (option.hidden === true || option.long === undefined ? [] : [option.long])),
+  );
 }
 
 function shellCommands(block: string, lang: string): string[] {

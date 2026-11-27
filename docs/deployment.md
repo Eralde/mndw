@@ -91,10 +91,11 @@ apply/revert require normal management session; POST requests require
 `X-Mndw-Csrf: 1`.
 
 The settings page can revert a self-update because the package keeps a copy of
-the installed `.ipk` in `/opt/var/mndw/installed/`. A version installed with a
-manual `opkg upgrade mndw`, or by rerunning `add_repo.sh` when that same version
-is already installed, has no such copy; the next self-update from that version
-cannot be reverted.
+the installed `.ipk` in `/opt/var/mndw/installed/`.
+The copy is made on every install, including a manual `opkg upgrade mndw`. Two
+cases leave no copy, and the next self-update from that version cannot be
+reverted: rerunning `add_repo.sh` when that same version is already installed,
+and an opkg configured with its own `option tmp_dir` or `option cache`.
 
 ## IPK pipeline
 

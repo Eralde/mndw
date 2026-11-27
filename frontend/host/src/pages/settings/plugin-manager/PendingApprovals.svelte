@@ -53,7 +53,10 @@ let {
           <span>{item.name}</span>
         </div>
 
-        <CapabilityReview entry={item} />
+        <CapabilityReview
+          entry={item}
+          headingLevel={4}
+        />
 
         {#if row !== undefined && row.message !== ''}
           <div
@@ -143,8 +146,6 @@ let {
 
 .mndw-pending h3 {
   margin: 0;
-  font-size: var(--mndw-text-lg);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-pending__list {

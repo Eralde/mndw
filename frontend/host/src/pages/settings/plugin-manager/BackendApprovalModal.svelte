@@ -26,7 +26,10 @@ let {entry, close}: Props = $props();
     <p>{hostT('settings.plugin-risk-warning-trust')}</p>
   </div>
 
-  <CapabilityReview {entry} />
+  <CapabilityReview
+    {entry}
+    headingLevel={3}
+  />
 
   <div class="mndw-approval__actions">
     <mndw-button

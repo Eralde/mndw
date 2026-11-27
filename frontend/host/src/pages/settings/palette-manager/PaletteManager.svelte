@@ -199,7 +199,7 @@ async function reset(): Promise<void> {
 </script>
 
 <section class="mndw-palette-manager">
-  <h3>{hostT('settings.palette.title')}</h3>
+  <h2>{hostT('settings.palette.title')}</h2>
 
   {#if refreshError}
     <div

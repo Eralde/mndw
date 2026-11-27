@@ -255,7 +255,7 @@ onMount(() => {
 </script>
 
 <section class="mndw-plugin-manager">
-  <h3>{hostT('settings.plugin-manager.title')}</h3>
+  <h2>{hostT('settings.plugin-manager.title')}</h2>
 
   {#if reloadPrompt}
     <div
@@ -449,14 +449,9 @@ onMount(() => {
   font-family: var(--mndw-font-sans);
 }
 
-.mndw-plugin-manager h3,
+.mndw-plugin-manager h2,
 .mndw-plugin-manager p {
   margin: 0;
-}
-
-.mndw-plugin-manager h3 {
-  font-size: var(--mndw-text-lg);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-reload {

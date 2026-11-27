@@ -37,7 +37,7 @@ function themeLabel(theme: (typeof themes)[number]): string {
 
   {#each themes as theme (theme)}
     <div>
-      <h4>{themeLabel(theme)}</h4>
+      <h3>{themeLabel(theme)}</h3>
       <ul class="mndw-palette-preview__swatches">
         {#each PALETTE_CSS_VARIABLES as variable (variable.token)}
           <li>
@@ -55,10 +55,21 @@ function themeLabel(theme: (typeof themes)[number]): string {
   {#each byTheme as group (group.theme)}
     {#if group.entries.length > 0}
       <div class="mndw-palette-preview__warnings">
-        <h4>{hostT('settings.palette.contrast-warnings', {theme: themeLabel(group.theme)})}</h4>
+        <h3>
+          {
+            hostT('settings.palette.contrast-warnings', {
+              theme: themeLabel(group.theme),
+            })
+          }
+        </h3>
         <ul>
           {#each group.entries as warning (warning.pair)}
-            <li>{hostT('settings.palette.warning-item', {pair: warning.pair, ratio: warning.ratio, min: warning.min})}</li>
+            <li>
+              {
+                hostT('settings.palette.warning-item', {pair: warning.pair,
+                ratio: warning.ratio, min: warning.min})
+              }
+            </li>
           {/each}
         </ul>
       </div>

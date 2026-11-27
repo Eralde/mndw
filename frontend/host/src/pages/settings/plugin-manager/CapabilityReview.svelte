@@ -5,9 +5,11 @@ import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 
 interface Props {
   entry: PluginListEntry;
+  // 4 under a section heading of the page (Pending approvals), 3 under a dialog title.
+  headingLevel?: 3 | 4;
 }
 
-let {entry}: Props = $props();
+let {entry, headingLevel = 3}: Props = $props();
 
 let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
@@ -17,7 +19,10 @@ let capabilities = $derived(entry.capabilities ?? []);
 </script>
 
 <div class="mndw-cap">
-  <InstallVersionWarnings lock={entry.lock} />
+  <InstallVersionWarnings
+    lock={entry.lock}
+    {headingLevel}
+  />
 
   {#if entry.review !== undefined}
     <p class="mndw-cap__kind">
@@ -33,7 +38,12 @@ let capabilities = $derived(entry.capabilities ?? []);
 
   {#if packages.length > 0}
     <section class="mndw-cap__section">
-      <h4>{hostT('settings.plugin-manager.packages')}</h4>
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.packages')}
+      </svelte:element>
       <ul>
         {#each packages as packageName (packageName)}
           <li>{packageName}</li>
@@ -44,7 +54,12 @@ let capabilities = $derived(entry.capabilities ?? []);
 
   {#if args.length > 0}
     <section class="mndw-cap__section">
-      <h4>{hostT('settings.plugin-manager.service-args')}</h4>
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.service-args')}
+      </svelte:element>
       <ul>
         {#each args as arg, index (`${index}:${arg}`)}
           <li>{arg}</li>
@@ -55,7 +70,12 @@ let capabilities = $derived(entry.capabilities ?? []);
 
   {#if routes.length > 0}
     <section class="mndw-cap__section">
-      <h4>{hostT('settings.plugin-manager.routes')}</h4>
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.routes')}
+      </svelte:element>
       <ul>
         {#each routes as [id, route] (id)}
           <li>
@@ -76,7 +96,12 @@ let capabilities = $derived(entry.capabilities ?? []);
 
   {#if publicRoutes.length > 0}
     <section class="mndw-cap__section">
-      <h4>{hostT('settings.plugin-manager.public-routes')}</h4>
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.public-routes')}
+      </svelte:element>
       <ul>
         {#each publicRoutes as routeId (routeId)}
           <li>{routeId}</li>
@@ -87,7 +112,12 @@ let capabilities = $derived(entry.capabilities ?? []);
 
   {#if capabilities.length > 0}
     <section class="mndw-cap__section">
-      <h4>{hostT('settings.plugin-manager.capabilities')}</h4>
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.capabilities')}
+      </svelte:element>
       <ul>
         {#each capabilities as capability (capability)}
           <li>{capability}</li>
@@ -116,10 +146,8 @@ let capabilities = $derived(entry.capabilities ?? []);
   margin: 0;
 }
 
-.mndw-cap h4 {
+.mndw-cap__title {
   margin: 0;
-  font-size: var(--mndw-text-sm);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-cap ul {

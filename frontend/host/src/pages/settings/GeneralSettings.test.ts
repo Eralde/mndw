@@ -186,8 +186,8 @@ describe('GeneralSettings telemetry section', () => {
     render();
 
     const sections = [...target.querySelectorAll('section')];
-    const interfaceSection = sections.find((section) => section.querySelector('h3')?.textContent === 'Interface');
-    const deviceSection = sections.find((section) => section.querySelector('h3')?.textContent === 'Device');
+    const interfaceSection = sections.find((section) => section.querySelector('h2')?.textContent === 'Interface');
+    const deviceSection = sections.find((section) => section.querySelector('h2')?.textContent === 'Device');
 
     expect(interfaceSection?.querySelector('mndw-select')).not.toBeNull();
     expect(deviceSection?.querySelector('mndw-select')).toBeNull();
@@ -196,7 +196,7 @@ describe('GeneralSettings telemetry section', () => {
   it('updates an already-mounted heading through its injected locale translator', async () => {
     render();
 
-    const deviceHeading = [...target.querySelectorAll('h3')]
+    const deviceHeading = [...target.querySelectorAll('h2')]
       .find((heading) => heading.textContent === localeServices.locale.hostT('settings.device'));
 
     expect(deviceHeading?.textContent).toBe('Device');

@@ -43,7 +43,7 @@ async function downloadHostDiagnostics(): Promise<void> {
   data-locale={appState.locale}
   aria-label={hostT('settings.diagnostics-tab')}
 >
-  <h3>{hostT('settings.diagnostics-tab')}</h3>
+  <h2>{hostT('settings.diagnostics-tab')}</h2>
   <p>{hostT('settings.diagnostics-description')}</p>
   <mndw-button
     variant="secondary"
@@ -64,7 +64,7 @@ async function downloadHostDiagnostics(): Promise<void> {
   gap: var(--mndw-space-2);
 }
 
-.mndw-diagnostics-settings h3,
+.mndw-diagnostics-settings h2,
 .mndw-diagnostics-settings p {
   margin: 0;
 }

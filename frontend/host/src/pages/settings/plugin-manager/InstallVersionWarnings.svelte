@@ -8,9 +8,10 @@ import {hostT} from '../../../services/host-i18n.svelte.js';
 
 interface Props {
   lock?: HostLock;
+  headingLevel?: 3 | 4;
 }
 
-let {lock}: Props = $props();
+let {lock, headingLevel = 3}: Props = $props();
 let warnings = $derived(
   lock === undefined ? [] : getInstallVersionWarnings(lock),
 );
@@ -43,7 +44,12 @@ function warningText(warning: InstallVersionWarning): string {
     class="mndw-version-warning"
     role="note"
   >
-    <h4>{hostT('settings.plugin-manager.version-warning.title')}</h4>
+    <svelte:element
+      this={`h${headingLevel}`}
+      class="mndw-version-warning__title"
+    >
+      {hostT('settings.plugin-manager.version-warning.title')}
+    </svelte:element>
     <ul>
       {#each warnings as warning (`${warning.kind}:${warning.name}`)}
         <li>{warningText(warning)}</li>
@@ -63,14 +69,9 @@ function warningText(warning: InstallVersionWarning): string {
   background: var(--mndw-surface-raised);
 }
 
-.mndw-version-warning h4,
+.mndw-version-warning__title,
 .mndw-version-warning p {
   margin: 0;
-}
-
-.mndw-version-warning h4 {
-  font-size: var(--mndw-text-sm);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-version-warning ul {

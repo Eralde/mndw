@@ -224,7 +224,11 @@ describe('tile controller', () => {
     );
 
     expect(controller?.id).toBe('widget-clock:1');
-    expect(controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent).toBe('clock');
+    const title = controller?.frame.querySelector('.mndw-grid-tile__title');
+
+    expect(title?.textContent).toBe('clock');
+    expect(title?.tagName).toBe('H2');
+    expect(title?.classList.contains('mndw-type-heading-3')).toBe(true);
     expect(controller?.frame.querySelector('.mndw-grid-tile__close')).not.toBeNull();
     expect(mountWidgetTile).toHaveBeenCalledWith(
       controller?.body,

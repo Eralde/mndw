@@ -64,7 +64,7 @@ function handleCapabilityStateChange(state: CapabilityState): void {
   class="mndw-settings"
   data-locale={appState.locale}
 >
-  <h2>{hostT('settings.title')}</h2>
+  <h1>{hostT('settings.title')}</h1>
 
   <mndw-tabs
     value={activeTab}

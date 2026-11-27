@@ -86,7 +86,21 @@ body {
 body {
   background: var(--mndw-bg);
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
+}
+
+/* Browser heading defaults are off the scale and leak into Settings and plugins; the level sets the role. */
+h1 {
+  font: var(--mndw-type-heading-1);
+}
+
+h2 {
+  font: var(--mndw-type-heading-2);
+}
+
+h3,
+h4 {
+  font: var(--mndw-type-heading-3);
 }
 
 /* === App Shell === */
@@ -316,17 +330,17 @@ body {
   max-width: 37.5rem;
 }
 
-.mndw-settings h2 {
+.mndw-settings h1 {
   margin-bottom: 1rem;
 }
 
-.mndw-settings h3 {
+.mndw-settings h2 {
   margin: 1.5rem 0 0.5rem;
   color: var(--mndw-text-muted);
 }
 
-.mndw-settings mndw-tab-panel > :first-child > h3,
-.mndw-settings mndw-tab-panel > :first-child > :first-child > h3 {
+.mndw-settings mndw-tab-panel > :first-child > h2,
+.mndw-settings mndw-tab-panel > :first-child > :first-child > h2 {
   margin-top: 0;
 }
 
@@ -448,8 +462,7 @@ body {
   padding: 0.375rem 1.75rem 0.375rem 0.625rem;
   border-bottom: 1px solid var(--mndw-border);
   color: var(--mndw-text-muted);
-  font-weight: 600;
-  font-size: 0.8125rem;
+  font: var(--mndw-type-heading-3);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: grab;

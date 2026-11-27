@@ -525,7 +525,7 @@ const canRevert = $derived.by(() => {
   data-locale={appState.locale}
   aria-label={hostT('settings.self-update-tab')}
 >
-  <h3>{hostT('settings.self-update-tab')}</h3>
+  <h2>{hostT('settings.self-update-tab')}</h2>
   <p>{hostT('settings.self-update-description')}</p>
 
   {#if currentVersion}
@@ -604,7 +604,7 @@ const canRevert = $derived.by(() => {
   gap: var(--mndw-space-2);
 }
 
-.mndw-self-update-settings h3,
+.mndw-self-update-settings h2,
 .mndw-self-update-settings p {
   margin: 0;
 }

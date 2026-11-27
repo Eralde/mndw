@@ -116,8 +116,8 @@ describe('PluginManager', () => {
   it('uses a Settings subsection heading hierarchy', async () => {
     const {component, target} = await mountManager(clientWith([plugin()]));
 
-    expect(target.querySelector('.mndw-plugin-manager h3')?.textContent).toBe('Plugin manager');
-    expect(target.querySelector('.mndw-plugin-manager h2')).toBeNull();
+    expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Plugin manager');
+    expect(target.querySelector('.mndw-plugin-manager h1')).toBeNull();
 
     void unmount(component);
   });
@@ -126,12 +126,12 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(clientWith([plugin()]));
 
     try {
-      expect(target.querySelector('.mndw-plugin-manager h3')?.textContent).toBe('Plugin manager');
+      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Plugin manager');
 
       await setLocale('ru');
       flushSync();
 
-      expect(target.querySelector('.mndw-plugin-manager h3')?.textContent).toBe('Менеджер плагинов');
+      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Менеджер плагинов');
     } finally {
       await unmount(component);
       await setLocale('en');

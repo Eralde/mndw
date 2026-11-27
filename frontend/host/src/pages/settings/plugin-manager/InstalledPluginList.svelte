@@ -183,6 +183,7 @@ function retryPlugin(name: string): void {
   {#if items.length === 0}
     <EmptyState
       mode="compact"
+      headingLevel={4}
       title={hostT('settings.plugin-manager.no-installed')}
       text={hostT('settings.plugin-manager.no-installed-next')}
       action={{label: hostT('settings.upload-plugin-zip'),
@@ -472,11 +473,6 @@ function retryPlugin(name: string): void {
 .mndw-installed h3,
 .mndw-installed p {
   margin: 0;
-}
-
-.mndw-installed h3 {
-  font-size: var(--mndw-text-lg);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-installed__backend,

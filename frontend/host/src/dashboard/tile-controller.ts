@@ -220,9 +220,9 @@ function buildTileFrame(
   frame.className = 'mndw-grid-tile';
   frame.dataset.widgetId = '';
 
-  const title = document.createElement('div');
+  const title = document.createElement('h2');
 
-  title.className = 'mndw-grid-tile__title';
+  title.className = 'mndw-grid-tile__title mndw-type-heading-3';
   title.textContent = label;
 
   const removeBtn = document.createElement('button');

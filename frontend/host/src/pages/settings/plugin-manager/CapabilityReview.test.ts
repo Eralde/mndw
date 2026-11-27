@@ -23,12 +23,15 @@ const baseEntry: PluginListEntry = {
   size: {w: 4, h: 3},
 };
 
-function mountReview(entry: PluginListEntry): {component: ReturnType<typeof mount>; target: HTMLElement} {
+function mountReview(
+  entry: PluginListEntry,
+  headingLevel?: 3 | 4,
+): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
   document.body.appendChild(target);
 
-  const component = mount(CapabilityReview, {target, props: {entry}});
+  const component = mount(CapabilityReview, {target, props: {entry, headingLevel}});
 
   flushSync();
 
@@ -138,6 +141,20 @@ describe('CapabilityReview capability summary', () => {
     expect(target.textContent).toContain('Built for @mndw/sdk 2.0.0');
     expect(target.textContent).toContain(`this dashboard provides ${SDK_VERSION}`);
     expect(target.textContent).toContain('You can still install it.');
+
+    void unmount(component);
+  });
+
+  it.each([3, 4] as const)('renders the warning and section titles at heading level %i', (level) => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      lock: {sdkVersion: '2.0.0', sharedDependencies: {}},
+      review: {kind: 'service', packages: ['curl'], args: []},
+    }, level);
+    const titles = [...target.querySelectorAll(`h${level}`)].map((heading) => heading.textContent?.trim());
+
+    expect(titles).toEqual(['Version compatibility', 'Installs packages']);
+    expect(target.querySelectorAll(`h${level === 3 ? 4 : 3}`)).toHaveLength(0);
 
     void unmount(component);
   });

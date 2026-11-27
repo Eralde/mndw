@@ -482,7 +482,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
   data-locale={appState.locale}
 >
   <section>
-    <h3>{hostT('settings.appearance')}</h3>
+    <h2>{hostT('settings.appearance')}</h2>
     <mndw-field label={hostT('settings.dark-theme')}>
       <mndw-switch
         id="mndw-theme-switch"
@@ -516,7 +516,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
   <PaletteManager />
 
   <section>
-    <h3>{hostT('settings.device')}</h3>
+    <h2>{hostT('settings.device')}</h2>
     {#if appState.deviceInfo}
       <ul>
         <li>
@@ -542,7 +542,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     aria-label={hostT('settings.persistent-rci-title')}
     tabindex="-1"
   >
-    <h3>{hostT('settings.persistent-rci-title')}</h3>
+    <h2>{hostT('settings.persistent-rci-title')}</h2>
     <p>{hostT('settings.persistent-rci-description')}</p>
     {#if persistentLoading}
       <p role="status">{hostT('settings.persistent-loading')}</p>
@@ -703,7 +703,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     id="mndw-telemetry"
     aria-label={hostT('settings.telemetry-label')}
   >
-    <h3>{hostT('settings.telemetry-label')}</h3>
+    <h2>{hostT('settings.telemetry-label')}</h2>
     <mndw-field label={hostT('settings.telemetry-toggle')}>
       <mndw-switch
         id="mndw-telemetry-enabled"

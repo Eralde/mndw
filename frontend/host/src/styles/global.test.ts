@@ -33,11 +33,24 @@ it('preserves tab-panel host padding after the universal reset', async () => {
   expect(source).toMatch(/mndw-tab-panel\s*\{[\s\S]*padding:\s*var\(--mndw-space-3\);/u);
 });
 
+it('sets page text and headings in typography roles', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const rule = (selector: string): string =>
+    [...source.matchAll(new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`, 'gu'))].map((match) => match[1]).join('');
+
+  expect(rule('body')).toContain('font: var(--mndw-type-body);');
+  expect(rule('h1')).toContain('font: var(--mndw-type-heading-1);');
+  expect(rule('h2')).toContain('font: var(--mndw-type-heading-2);');
+  expect(rule('h3,\\s*h4')).toContain('font: var(--mndw-type-heading-3);');
+  expect(rule('\\.mndw-grid-tile__title')).toContain('font: var(--mndw-type-heading-3);');
+  expect(rule('\\.mndw-grid-tile__title')).not.toContain('font-size');
+});
+
 it('removes first-heading margin inside settings tab panels', async () => {
   const source = await readFile(globalCss, 'utf8');
 
   expect(source).toMatch(
-    /\.mndw-settings mndw-tab-panel > :first-child > h3,[\s\S]*\.mndw-settings mndw-tab-panel > :first-child > :first-child > h3[\s\S]*margin-top:\s*0;/u,
+    /\.mndw-settings mndw-tab-panel > :first-child > h2,[\s\S]*\.mndw-settings mndw-tab-panel > :first-child > :first-child > h2[\s\S]*margin-top:\s*0;/u,
   );
 });
 

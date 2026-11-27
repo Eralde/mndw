@@ -62,29 +62,6 @@ describe('auditType declarations', () => {
   });
 
   it.each([
-    ['el.style.fontSize = \'12px\';', false],
-    ['el.style.fontSize = \'inherit\';', true],
-    ['const style = {fontWeight: 700};', false],
-    ['d3.select(el).attr(\'font-size\', 9);', false],
-    ['text.setAttribute(\'font-size\', \'12\');', false],
-    ['const px = getComputedStyle(document.documentElement).fontSize;', true],
-    ['const html = `<i style="font-size: 12px"></i>`;', false],
-    ['const css = css`:host {font-size: var(--mndw-text-sm);}`;', false],
-    ['const styles = styleMap({\'font-size\': \'12px\'});', false],
-    ['const css = css`:host {font: var(--mndw-type-${role})}`;', true],
-    ['const css = css`:host {font-size: var(--mndw-type-${role}-size)}`;', false],
-    ['const css = css`:host {line-height: var(--mndw-type-${role}-line-height)}`;', false],
-    ['interface Options {fontSize: number; lineHeight: string}', true],
-    ['type Metrics = {fontWeight: number | undefined; font: string | null};', true],
-    ['const {fontSize: size, lineHeight: lh} = getComputedStyle(el);', true],
-    ['const {a: {fontSize: size}} = getComputedStyle(el);', false],
-    ['const {style = {fontSize: 9}} = props;', false],
-    ['const style = {fontSize: size};', false],
-  ])('applies the CSS rules to script code: %s (allowed=%s)', async (source, allowed) => {
-    expect((await violationLines(source, 'fixture.ts')).length === 0).toBe(allowed);
-  });
-
-  it.each([
     ['<text font-size="12">x</text>', false, 'fixture.svelte'],
     ['<div style:font-size="12px"></div>', false, 'fixture.svelte'],
     ['<div style:font-size={size}></div>', false, 'fixture.svelte'],
@@ -105,6 +82,38 @@ describe('auditType declarations', () => {
 
   it('ignores declarations in comments', async () => {
     expect(await violationLines('/* font-size: 12px */\n// font-weight: 700\n<!-- line-height: 2 -->')).toEqual([]);
+  });
+});
+
+describe('auditType declarations in script code', () => {
+  it.each([
+    ['el.style.fontSize = \'12px\';', false],
+    ['el.style.fontSize = \'inherit\';', true],
+    ['const style = {fontWeight: 700};', false],
+    ['d3.select(el).attr(\'font-size\', 9);', false],
+    ['text.setAttribute(\'font-size\', \'12\');', false],
+    ['const px = getComputedStyle(document.documentElement).fontSize;', true],
+    ['const html = `<i style="font-size: 12px"></i>`;', false],
+    ['const css = css`:host {font-size: var(--mndw-text-sm);}`;', false],
+    ['const styles = styleMap({\'font-size\': \'12px\'});', false],
+    ['const css = css`:host {font: var(--mndw-type-${role})}`;', true],
+    ['const css = css`:host {font-size: var(--mndw-type-${role}-size)}`;', false],
+    ['const css = css`:host {line-height: var(--mndw-type-${role}-line-height)}`;', false],
+    ['interface Options {fontSize: number; lineHeight: string}', true],
+    ['type Metrics = {fontWeight: number | undefined; font: string | null};', true],
+    ['const {fontSize: size, lineHeight: lh} = getComputedStyle(el);', true],
+    ['const {a: {fontSize: size}} = getComputedStyle(el);', false],
+    ['const {style = {fontSize: 9}} = props;', false],
+    ['const style = {fontSize: size};', false],
+    ['const topInset = (base: number, lineHeight: number): number => Math.max(base, lineHeight);', true],
+    ['class A { private f(lineHeight: number): void {} }', true],
+    ['const g = (lineHeight: number = 20): number => lineHeight;', true],
+    ['type Measure = (fontSize: number | undefined) => void;', true],
+    ['const style = {fontSize: calc(1rem + 2px)};', false],
+    ['const style = {fontSize: number == 1 ? 12 : 14};', false],
+    ['const style = {fontWeight: \'var(--mndw-weight-semibold)\'};', true],
+  ])('applies the CSS rules to script code: %s (allowed=%s)', async (source, allowed) => {
+    expect((await violationLines(source, 'fixture.ts')).length === 0).toBe(allowed);
   });
 });
 

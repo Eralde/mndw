@@ -92,7 +92,12 @@ const readArgument = (source, start) => {
   return source.slice(start, index);
 };
 
-const TS_TYPE = /^(?:number|string|boolean|undefined|null)(?:\s*\|\s*(?:number|string|boolean|undefined|null))*$/u;
+const TS_TYPE_SOURCE = '(?:number|string|boolean|undefined|null)(?:\\s*\\|\\s*(?:number|string|boolean|undefined|null))*';
+const TS_TYPE = new RegExp(`^${TS_TYPE_SOURCE}$`, 'u');
+// A type that a parameter list continues after: `(lineHeight: number): void`, `(lineHeight: number = 20)`. `OBJECT_KEY`
+// reads the value to the next `,`, so such a type arrives with the rest of the signature behind it. `=>` and `==`
+// are not defaults.
+const TS_PARAMETER_TYPE = new RegExp(`^${TS_TYPE_SOURCE}\\s*(?:\\)|=(?![=>]))`, 'u');
 
 const matchingBrace = (source, open) => {
   let depth = 0;
@@ -176,7 +181,9 @@ const declarations = (source) => {
   }
 
   for (const match of source.matchAll(OBJECT_KEY)) {
-    if (!TS_TYPE.test(match[2].trim()) && !isDestructuringKey(source, match.index)) {
+    const value = match[2].trim();
+
+    if (!TS_TYPE.test(value) && !TS_PARAMETER_TYPE.test(value) && !isDestructuringKey(source, match.index)) {
       push(match.index, PROPERTY_NAMES[match[1]], match[2]);
     }
   }

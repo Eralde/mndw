@@ -478,7 +478,7 @@ function retryPlugin(name: string): void {
 .mndw-installed__backend,
 .mndw-installed__metadata {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__list {
@@ -504,20 +504,19 @@ function retryPlugin(name: string): void {
 }
 
 .mndw-installed__identity strong {
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-installed__identity .mndw-installed__description {
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__identity span {
   color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
 }
 
 .mndw-installed__metadata,
@@ -548,18 +547,18 @@ function retryPlugin(name: string): void {
 
 .mndw-installed__load-failed-reason {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__version-warning {
   color: var(--mndw-warning);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__runtime {
   color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
 }
 
 .mndw-installed__runtime-warning {
@@ -572,6 +571,6 @@ function retryPlugin(name: string): void {
   padding: var(--mndw-space-2);
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

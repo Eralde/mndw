@@ -49,5 +49,5 @@ const visibleActions = $derived.by(() => {
 <style>
 .actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .actions mndw-button { margin: 0; }
-.protected-label { align-self: center; padding: 0 0.25rem; color: var(--mndw-text-subtle); font-size: .75rem; }
+.protected-label { align-self: center; padding: 0 0.25rem; color: var(--mndw-text-subtle); font: var(--mndw-type-caption); }
 </style>

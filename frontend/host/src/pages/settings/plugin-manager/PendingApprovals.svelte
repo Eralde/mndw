@@ -171,14 +171,14 @@ let {
 }
 
 .mndw-pending__identity strong {
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-pending__identity span {
   color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
 }
 
 .mndw-pending__confirmation {
@@ -191,7 +191,7 @@ let {
 
 .mndw-pending__confirmation p {
   margin: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-pending__actions {

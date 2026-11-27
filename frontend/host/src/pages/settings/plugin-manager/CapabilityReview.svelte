@@ -132,9 +132,7 @@ let capabilities = $derived(entry.capabilities ?? []);
   display: grid;
   gap: var(--mndw-space-3);
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
-  line-height: var(--mndw-leading);
+  font: var(--mndw-type-body);
 }
 
 .mndw-cap__section {
@@ -157,7 +155,7 @@ let capabilities = $derived(entry.capabilities ?? []);
   padding: 0;
   list-style: none;
   color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
 }
 </style>

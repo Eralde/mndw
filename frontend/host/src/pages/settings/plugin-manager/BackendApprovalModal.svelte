@@ -60,8 +60,7 @@ let {entry, close}: Props = $props();
 
 .mndw-approval__declaration {
   margin: 0;
-  font-size: var(--mndw-text-sm);
-  line-height: var(--mndw-leading);
+  font: var(--mndw-type-body);
 }
 
 .mndw-plugin-risk-warning > p {

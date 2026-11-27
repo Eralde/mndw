@@ -401,9 +401,9 @@ onMount(() => {
 
 <style>
 .services-panel { min-width: 0; padding: 1rem; font-family: var(--mndw-font-sans); color: var(--mndw-text); max-width: 75rem; }
-.header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }.header-row.compact { flex-wrap: wrap; gap: 0.5rem; }.header-row p { margin: 0; color: var(--mndw-text-subtle); font-size: .8125rem; }.header-row.compact p { min-width: 0; }
+.header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }.header-row.compact { flex-wrap: wrap; gap: 0.5rem; }.header-row p { margin: 0; color: var(--mndw-text-subtle); font: var(--mndw-type-body); }.header-row.compact p { min-width: 0; }
 .table-wrap { min-width: 0; border: 1px solid var(--mndw-border); border-radius: 0.375rem; overflow: hidden; }
-mndw-table { display: block; min-width: 0; font-size: .8125rem; }
+mndw-table { display: block; min-width: 0; }
 mndw-table::part(viewport) { max-height: calc(100vh - 250px); overflow: auto; }
 mndw-table::part(header-cell) { position: sticky; top: 0; z-index: 1; background: var(--mndw-surface); }
 .capability { display: grid; gap: 0.5rem; padding: 2.5rem 1rem; text-align: center; color: var(--mndw-text-subtle); }.capability strong { color: var(--mndw-text); }

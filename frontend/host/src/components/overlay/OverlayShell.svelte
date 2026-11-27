@@ -142,8 +142,7 @@ const sizeStyle = $derived.by(() => {
 
 .mndw-overlay-dialog__title {
   margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font: var(--mndw-type-heading-2);
 }
 
 .mndw-overlay-dialog__close {
@@ -154,7 +153,7 @@ const sizeStyle = $derived.by(() => {
   border-radius: 0.25rem;
   background: transparent;
   color: var(--mndw-text-subtle);
-  font-size: 1.25rem;
+  font-size: 1.25rem; /* type-exception: icon */
   line-height: 1;
   cursor: pointer;
 }
@@ -167,7 +166,7 @@ const sizeStyle = $derived.by(() => {
 .mndw-overlay-dialog__description {
   margin: 0;
   padding: 0.5rem 1rem 0;
-  font-size: 0.8125rem;
+  font: var(--mndw-type-body);
   color: var(--mndw-text-subtle);
 }
 

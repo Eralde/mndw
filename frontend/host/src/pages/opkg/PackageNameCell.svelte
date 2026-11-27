@@ -42,13 +42,13 @@ const compactMetaTitle = $derived(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--mndw-weight-semibold);
 }
 .package-description {
   display: block;
   overflow: hidden;
   color: var(--mndw-text-subtle);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -56,7 +56,7 @@ const compactMetaTitle = $derived(
   display: block;
   overflow: hidden;
   color: var(--mndw-text-subtle);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

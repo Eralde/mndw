@@ -116,7 +116,7 @@ function themeLabel(theme: (typeof themes)[number]): string {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .mndw-palette-preview__swatches li {
@@ -134,8 +134,8 @@ function themeLabel(theme: (typeof themes)[number]): string {
 }
 
 .mndw-palette-preview__warnings {
-  font-size: var(--mndw-text-sm);
   color: var(--mndw-warning, var(--mndw-text));
+  font: var(--mndw-type-body);
 }
 
 .mndw-palette-preview__actions {

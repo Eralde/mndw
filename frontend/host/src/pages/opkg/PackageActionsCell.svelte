@@ -84,10 +84,10 @@ const progressLabel = $derived.by(() => {
   align-items: center;
   padding-inline: var(--mndw-space-3);
   color: var(--mndw-text-subtle);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 mndw-button.compact-action { max-width: 100%; }
-.settings-update-link { display: inline-flex; min-height: var(--mndw-control-h); align-items: center; padding-inline: var(--mndw-space-3); font-size: var(--mndw-text-xs); }
+.settings-update-link { display: inline-flex; min-height: var(--mndw-control-h); align-items: center; padding-inline: var(--mndw-space-3); font: var(--mndw-type-caption); }
 .settings-update-link.compact-action { max-width: 100%; box-sizing: border-box; overflow: hidden; padding-inline: var(--mndw-space-2); text-overflow: ellipsis; white-space: nowrap; }
 .action-label.compact-action {
   max-width: 100%;

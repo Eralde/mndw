@@ -384,6 +384,6 @@ function onDrop(event: DragEvent): void {
 
 .mndw-upload__status {
   margin: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

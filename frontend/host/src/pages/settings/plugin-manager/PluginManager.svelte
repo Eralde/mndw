@@ -462,7 +462,7 @@ onMount(() => {
   padding: var(--mndw-space-3);
   border: 1px solid var(--mndw-accent);
   border-radius: var(--mndw-radius-sm);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-plugin-diagnostics {
@@ -470,7 +470,7 @@ onMount(() => {
   flex-wrap: wrap;
   gap: var(--mndw-space-2);
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-plugin-diagnostics summary {
@@ -494,6 +494,6 @@ onMount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mndw-space-2);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

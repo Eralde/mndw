@@ -758,7 +758,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 
 .persistent-rci-hint {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-caption);
 }
 
 .persistent-rci-extenders {

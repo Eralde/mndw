@@ -55,5 +55,5 @@ function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
 
 <style>
 .package-manager { min-width: 0; color: var(--mndw-text); }
-.page-title { margin: 0 0 0.75rem; font-size: 1.25rem; font-weight: 600; }
+.page-title { margin: 0 0 0.75rem; font: var(--mndw-type-heading-1); }
 </style>

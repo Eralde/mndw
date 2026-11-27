@@ -27,7 +27,7 @@ const label = $derived.by(() =>
 {/if}
 
 <style>
-.badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 0.625rem; font-size: .75rem; }
+.badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 0.625rem; font: var(--mndw-type-caption); }
 .badge-running { color: var(--mndw-success); }
 .badge-stopped { color: var(--mndw-warning); }
 .badge-unknown { color: var(--mndw-text-subtle); }

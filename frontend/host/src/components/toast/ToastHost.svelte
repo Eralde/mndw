@@ -221,7 +221,7 @@ onMount(() => {
   display: block;
   margin-block-end: var(--mndw-space-1);
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .mndw-toast__dismiss {
@@ -237,7 +237,7 @@ onMount(() => {
   border-radius: var(--mndw-radius-sm, 0.25rem);
   background: transparent;
   color: inherit;
-  font-size: 1.25rem;
+  font-size: 1.25rem; /* type-exception: icon */
   line-height: 1;
   cursor: pointer;
 }
@@ -255,7 +255,7 @@ onMount(() => {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--mndw-weight-semibold);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -281,7 +281,7 @@ onMount(() => {
 .mndw-toast-host--mobile .mndw-toast__dismiss {
   width: 2.75rem;
   height: 2.75rem;
-  font-size: 1.5rem;
+  font-size: 1.5rem; /* type-exception: icon */
 }
 
 @media (prefers-reduced-motion: reduce) {

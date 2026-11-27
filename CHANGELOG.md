@@ -16,6 +16,10 @@ A part with nothing in it is left out.
 
 - Settings and dashboard text follow one size scale: the Settings title, section titles and tile titles have
   consistent sizes, and tile titles are 14 px (was 13).
+- Host text uses the same scale everywhere: 13 px text in tables, dialogs, the package manager, the plugin manager
+  and the add-widget panel is 14 px, 11 px small text is 12 px, and hints and status lines (the login hint, the
+  background-access hint, the tile notice) are 12 px (were 13). The dialog title is 16 px (was 15), and the badge
+  shown while resizing a tile is 20 px semibold (was 24 px).
 
 ### For plugin authors
 

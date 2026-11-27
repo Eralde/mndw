@@ -79,11 +79,11 @@ function warningText(warning: InstallVersionWarning): string {
   gap: var(--mndw-space-1);
   margin: 0;
   padding-inline-start: var(--mndw-space-4);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .mndw-version-warning p {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 </style>

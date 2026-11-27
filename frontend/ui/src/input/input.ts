@@ -1,4 +1,5 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html, nothing} from 'lit';
+import {dispatchNativeChange} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {CommitTracker, TextAnnouncementController, setOrRemove, validityFlagsFrom} from '../forms/text-control.js';
 import {getMndwUiText} from '../i18n.js';
@@ -352,6 +353,7 @@ export class MndwInput extends LitElement {
         detail: {value},
       }),
     );
+    dispatchNativeChange(this);
   }
 
   private readonly _onTogglePassword = (): void => {

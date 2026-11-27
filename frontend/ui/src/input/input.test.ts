@@ -199,6 +199,40 @@ describe('<mndw-input> properties', () => {
 });
 
 describe('<mndw-input> events', () => {
+  it('lets each native input escape once and emits native change after commit', async () => {
+    const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
+    const seen: [string, string][] = [];
+    const nativeChanges: Event[] = [];
+
+    for (const eventName of ['mndwinput', 'input', 'mndwchange', 'change']) {
+      element.addEventListener(eventName, (event) => {
+        seen.push([eventName, element.value]);
+
+        if (eventName === 'change') {
+          nativeChanges.push(event);
+        }
+      });
+    }
+
+    focusInner(element);
+    await type(element, 'a');
+    await type(element, 'ab');
+
+    expect(seen).toEqual([
+      ['mndwinput', 'a'],
+      ['input', 'a'],
+      ['mndwinput', 'ab'],
+      ['input', 'ab'],
+    ]);
+
+    blurInner(element);
+
+    expect(seen.slice(-2)).toEqual([['mndwchange', 'ab'], ['change', 'ab']]);
+    expect(nativeChanges[0]?.bubbles).toBe(true);
+    expect(nativeChanges[0]?.composed).toBe(false);
+    expect(nativeChanges[0]?.target).toBe(element);
+  });
+
   it('emits mndwinput for every native input event with the updated value', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const seen: string[] = [];
@@ -238,18 +272,22 @@ describe('<mndw-input> events', () => {
   it('commits on Enter and does not repeat the commit on the following blur', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const changes = vi.fn();
+    const nativeChanges = vi.fn();
 
     element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', nativeChanges);
 
     focusInner(element);
     await type(element, 'wan0');
     pressEnter(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
+    expect(nativeChanges).toHaveBeenCalledTimes(1);
 
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
+    expect(nativeChanges).toHaveBeenCalledTimes(1);
   });
 
   it('emits nothing for a programmatic write and does not commit it on blur', async () => {
@@ -258,6 +296,7 @@ describe('<mndw-input> events', () => {
 
     element.addEventListener('mndwinput', events);
     element.addEventListener('mndwchange', events);
+    element.addEventListener('change', events);
 
     focusInner(element);
     element.value = 'from-binding';

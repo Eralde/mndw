@@ -1,4 +1,5 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
+import {dispatchNativeChange, dispatchNativeInput} from '../forms/native-events.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
 import {
   type MndwControlSize,
@@ -485,6 +486,7 @@ export class MndwSlider extends LitElement {
         detail: {value: next},
       }),
     );
+    dispatchNativeInput(this);
 
     return true;
   }
@@ -497,6 +499,7 @@ export class MndwSlider extends LitElement {
         detail: {value: this.value},
       }),
     );
+    dispatchNativeChange(this);
   }
 
   private resetForm(): void {

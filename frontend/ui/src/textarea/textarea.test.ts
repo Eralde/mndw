@@ -166,6 +166,40 @@ describe('<mndw-textarea> autosize', () => {
 });
 
 describe('<mndw-textarea> events', () => {
+  it('lets each native input escape once and emits native change after commit', async () => {
+    const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
+    const seen: [string, string][] = [];
+    const nativeChanges: Event[] = [];
+
+    for (const eventName of ['mndwinput', 'input', 'mndwchange', 'change']) {
+      element.addEventListener(eventName, (event) => {
+        seen.push([eventName, element.value]);
+
+        if (eventName === 'change') {
+          nativeChanges.push(event);
+        }
+      });
+    }
+
+    focusInner(element);
+    await type(element, 'a');
+    await type(element, 'ab');
+
+    expect(seen).toEqual([
+      ['mndwinput', 'a'],
+      ['input', 'a'],
+      ['mndwinput', 'ab'],
+      ['input', 'ab'],
+    ]);
+
+    blurInner(element);
+
+    expect(seen.slice(-2)).toEqual([['mndwchange', 'ab'], ['change', 'ab']]);
+    expect(nativeChanges[0]?.bubbles).toBe(true);
+    expect(nativeChanges[0]?.composed).toBe(false);
+    expect(nativeChanges[0]?.target).toBe(element);
+  });
+
   it('emits mndwinput for every native input event with the updated value', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const seen: string[] = [];
@@ -185,8 +219,10 @@ describe('<mndw-textarea> events', () => {
   it('keeps newlines and does not commit on Enter', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const changes = vi.fn();
+    const nativeChanges = vi.fn();
 
     element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', nativeChanges);
 
     focusInner(element);
     await type(element, 'first\nsecond');
@@ -194,23 +230,28 @@ describe('<mndw-textarea> events', () => {
 
     expect(element.value).toBe('first\nsecond');
     expect(changes).not.toHaveBeenCalled();
+    expect(nativeChanges).not.toHaveBeenCalled();
 
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
+    expect(nativeChanges).toHaveBeenCalledTimes(1);
     expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'first\nsecond'});
   });
 
   it('commits on blur only when the value changed since focus', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const changes = vi.fn();
+    const nativeChanges = vi.fn();
 
     element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', nativeChanges);
 
     focusInner(element);
     blurInner(element);
 
     expect(changes).not.toHaveBeenCalled();
+    expect(nativeChanges).not.toHaveBeenCalled();
   });
 
   it('emits nothing for a programmatic write and does not commit it on blur', async () => {
@@ -219,6 +260,7 @@ describe('<mndw-textarea> events', () => {
 
     element.addEventListener('mndwinput', events);
     element.addEventListener('mndwchange', events);
+    element.addEventListener('change', events);
 
     focusInner(element);
     element.value = 'from-binding';

@@ -36,6 +36,16 @@ function detailValues(spy: ReturnType<typeof vi.fn>): number[] {
   return spy.mock.calls.map((call) => (call[0] as CustomEvent<{value: number}>).detail.value);
 }
 
+function observeValueEvents(element: MndwSlider): [string, number][] {
+  const seen: [string, number][] = [];
+
+  for (const type of ['mndwinput', 'input', 'mndwchange', 'change']) {
+    element.addEventListener(type, () => seen.push([type, element.value]));
+  }
+
+  return seen;
+}
+
 describe('<mndw-slider> semantics', () => {
   it('applies the documented defaults', async () => {
     const element = await mount('<mndw-slider></mndw-slider>', MNDW_SLIDER_TAG);
@@ -277,6 +287,7 @@ describe('<mndw-slider> keyboard', () => {
     const element = await mount('<mndw-slider value="50"></mndw-slider>', MNDW_SLIDER_TAG);
     const inputs = vi.fn();
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwinput', inputs);
     element.addEventListener('mndwchange', changes);
@@ -287,6 +298,12 @@ describe('<mndw-slider> keyboard', () => {
     expect(right.defaultPrevented).toBe(true);
     expect(detailValues(inputs)).toEqual([51]);
     expect(detailValues(changes)).toEqual([51]);
+    expect(seen).toEqual([
+      ['mndwinput', 51],
+      ['input', 51],
+      ['mndwchange', 51],
+      ['change', 51],
+    ]);
 
     await press(element, 'ArrowLeft');
     await press(element, 'ArrowUp');
@@ -295,6 +312,12 @@ describe('<mndw-slider> keyboard', () => {
     expect(element.value).toBe(50);
     expect(inputs).toHaveBeenCalledTimes(4);
     expect(changes).toHaveBeenCalledTimes(4);
+    expect(seen).toEqual([51, 50, 51, 50].flatMap((value) => [
+      ['mndwinput', value],
+      ['input', value],
+      ['mndwchange', value],
+      ['change', value],
+    ]));
   });
 
   it('jumps a tenth of the range with PageUp and PageDown', async () => {
@@ -395,6 +418,17 @@ describe('<mndw-slider> keyboard', () => {
     expect(inputs).not.toHaveBeenCalled();
     expect(changes).not.toHaveBeenCalled();
   });
+
+  it('normalizes an empty programmatic write to min without firing events', async () => {
+    const element = await mount('<mndw-slider min="12" max="20"></mndw-slider>', MNDW_SLIDER_TAG);
+    const seen = observeValueEvents(element);
+
+    (element as unknown as {value: unknown}).value = '';
+    await element.updateComplete;
+
+    expect(element.value).toBe(element.min);
+    expect(seen).toEqual([]);
+  });
 });
 
 describe('<mndw-slider> pointer drag', () => {
@@ -422,6 +456,7 @@ describe('<mndw-slider> pointer drag', () => {
     const element = await mount('<mndw-slider value="0"></mndw-slider>', MNDW_SLIDER_TAG);
     const inputs = vi.fn();
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     stubTrack(element);
     element.addEventListener('mndwinput', inputs);
@@ -434,10 +469,19 @@ describe('<mndw-slider> pointer drag', () => {
 
     expect(element.value).toBe(100);
     expect(detailValues(inputs)).toEqual([10, 50, 100]);
+    expect(seen).toEqual([
+      ['mndwinput', 10],
+      ['input', 10],
+      ['mndwinput', 50],
+      ['input', 50],
+      ['mndwinput', 100],
+      ['input', 100],
+    ]);
 
     await pointer(element, 'pointerup', 300, window);
 
     expect(detailValues(changes)).toEqual([100]);
+    expect(seen.slice(-2)).toEqual([['mndwchange', 100], ['change', 100]]);
 
     await pointer(element, 'pointermove', 20, window);
 
@@ -461,6 +505,7 @@ describe('<mndw-slider> pointer drag', () => {
   it('does not commit a drag that ends where it started', async () => {
     const element = await mount('<mndw-slider value="25"></mndw-slider>', MNDW_SLIDER_TAG);
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     stubTrack(element);
     element.addEventListener('mndwchange', changes);
@@ -472,6 +517,7 @@ describe('<mndw-slider> pointer drag', () => {
 
     expect(element.value).toBe(25);
     expect(changes).not.toHaveBeenCalled();
+    expect(seen.filter(([type]) => type === 'mndwchange' || type === 'change')).toEqual([]);
   });
 
   it('ignores the pointer while disabled', async () => {

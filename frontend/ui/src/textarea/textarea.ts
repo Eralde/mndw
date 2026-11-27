@@ -1,4 +1,5 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html} from 'lit';
+import {dispatchNativeChange} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {CommitTracker, TextAnnouncementController, setOrRemove, validityFlagsFrom} from '../forms/text-control.js';
 import {type MndwControlSize, fieldHover, focusRing, hostTypography, invalidField} from '../styles/base.js';
@@ -282,6 +283,7 @@ export class MndwTextarea extends LitElement {
         detail: {value},
       }),
     );
+    dispatchNativeChange(this);
   }
 
   private resetForm(): void {

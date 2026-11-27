@@ -309,6 +309,7 @@ module.exports = tseslint.config(
       parserOptions: {
         'project': [
           './frontend/*/tsconfig.json',
+          './frontend/ui-angular/test-fixtures/tsconfig.json',
           './tooling/*/tsconfig.json',
           './build/tsconfig.json',
           './build/docs-snippet-env/tsconfig.json',

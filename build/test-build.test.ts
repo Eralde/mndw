@@ -26,7 +26,9 @@ function discoverBuildTests(relativeDirectory = ''): string[] {
       return [];
     }
 
-    const normalizedPath = relative(BUILD_ROOT, join(BUILD_ROOT, relativePath)).split(sep).join('/');
+    const normalizedPath = relative(BUILD_ROOT, join(BUILD_ROOT, relativePath))
+      .split(sep)
+      .join('/');
 
     if (EXCLUDED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix)) || EXCLUDED_FILES.has(normalizedPath)) {
       return [];

@@ -32,6 +32,7 @@
     "plugin-backends.test.ts",
     "targets.ts",
     "targets.test.ts",
+    "test-build.test.ts",
     "docs/**/*.ts",
     "docs-e2e/**/*.ts"
   ]

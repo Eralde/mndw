@@ -738,6 +738,251 @@ test('types into the delegated native input and reports value and events on the 
   expect(afterBlur).toHaveLength(afterEnter.length);
 });
 
+test('bubbles native input and change from the delegated input with the host as target', async ({page}) => {
+  const control = page.getByRole('textbox', {name: 'Router name'});
+
+  await page.evaluate(() => {
+    const host = document.querySelector('#text-input');
+    const seen: Array<[string, boolean, string]> = [];
+
+    if (!host) {
+      throw new Error('missing text input');
+    }
+
+    Object.assign(window, {nativeInputEvents: seen});
+
+    for (const eventName of ['input', 'change']) {
+      host.addEventListener(eventName, (event) => {
+        seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
+      });
+    }
+  });
+
+  await control.pressSequentially('wan');
+  await control.press('Enter');
+
+  const seen = await page.evaluate(
+    () => (window as unknown as {nativeInputEvents: Array<[string, boolean, string]>}).nativeInputEvents,
+  );
+
+  expect(seen).toEqual([
+    ['input', true, 'w'],
+    ['input', true, 'wa'],
+    ['input', true, 'wan'],
+    ['change', true, 'wan'],
+  ]);
+});
+
+test('delivers delegated input blur to a plain host listener', async ({page}) => {
+  const host = page.locator('#text-input');
+
+  await host.evaluate((element) => {
+    const seen: string[] = [];
+
+    Object.assign(window, {nativeBlurEvents: seen});
+    element.addEventListener('blur', (event) => seen.push(event.type));
+    element.shadowRoot?.querySelector('input')?.focus();
+  });
+
+  await page.keyboard.press('Tab');
+
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as {nativeBlurEvents: string[]}).nativeBlurEvents))
+    .toEqual(['blur']);
+});
+
+test('bubbles two native textarea inputs and one change on blur', async ({page}) => {
+  const control = page.getByRole('textbox', {name: 'Release notes'});
+
+  await page.evaluate(() => {
+    const host = document.querySelector('#notes-textarea');
+    const seen: Array<[string, boolean, string]> = [];
+
+    if (!host) {
+      throw new Error('missing notes textarea');
+    }
+
+    Object.assign(window, {nativeTextareaEvents: seen});
+
+    for (const eventName of ['input', 'change']) {
+      host.addEventListener(eventName, (event) => {
+        seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
+      });
+    }
+  });
+
+  await control.pressSequentially('ab');
+  await control.blur();
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as {nativeTextareaEvents: Array<[string, boolean, string]>}).nativeTextareaEvents,
+    ),
+  ).toEqual([
+    ['input', true, 'a'],
+    ['input', true, 'ab'],
+    ['change', true, 'ab'],
+  ]);
+});
+
+test('pins TASK-174: opening the select panel blurs the host before picking an option', async ({page}) => {
+  const select = page.locator('#select');
+
+  await select.evaluate((element) => {
+    const seen: string[] = [];
+
+    Object.assign(window, {selectPanelBlurEvents: seen});
+    element.addEventListener('blur', (event) => seen.push(event.type));
+  });
+
+  await page.locator('#select [part="trigger"]').click();
+  await expect(page.locator('mndw-select-panel')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as {selectPanelBlurEvents: string[]}).selectPanelBlurEvents))
+    .toEqual(['blur']);
+});
+
+test('pins TASK-174: Tab commits the select without a host blur after change', async ({page}) => {
+  const select = page.locator('#select');
+
+  await select.evaluate((element) => {
+    const host = element as HTMLElement & {value: string};
+
+    host.value = 'wired';
+
+    const seen: Array<[string, string]> = [];
+
+    Object.assign(window, {selectTabEvents: seen});
+    host.addEventListener('blur', (event) => seen.push([event.type, host.value]));
+    host.addEventListener('change', (event) => seen.push([event.type, host.value]));
+  });
+
+  await page.locator('#select [part="trigger"]').click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as {selectTabEvents: Array<[string, string]>}).selectTabEvents))
+    .toEqual([['blur', 'wired']]);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
+
+  await expect
+    .poll(() => select.evaluate((element) => (element as HTMLElement & {value: string}).value))
+    .toBe('wireless');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? null)).toBe('field-select');
+
+  const events = await page.evaluate(
+    () => (window as unknown as {selectTabEvents: Array<[string, string]>}).selectTabEvents,
+  );
+  const changeIndex = events.findIndex(([eventName]) => eventName === 'change');
+
+  expect(changeIndex).toBeGreaterThanOrEqual(0);
+  expect(events[changeIndex]).toEqual(['change', 'wireless']);
+  expect(events.slice(changeIndex + 1).some(([eventName]) => eventName === 'blur')).toBe(false);
+});
+
+test('fires native input and change from real checkbox, switch, and select activations', async ({page}) => {
+  await page.evaluate(() => {
+    const checkboxHost = document.querySelector<HTMLElement & {checked: boolean}>('#checkbox');
+    const switchHost = document.querySelector<HTMLElement & {checked: boolean}>('#theme-switch');
+    const selectHost = document.querySelector<HTMLElement & {value: string}>('#select');
+
+    if (!checkboxHost || !switchHost || !selectHost) {
+      throw new Error('missing checkbox, switch, or select');
+    }
+
+    const checkbox: Array<[string, boolean]> = [];
+    const switchEvents: Array<[string, boolean]> = [];
+    const select: Array<[string, string]> = [];
+
+    Object.assign(window, {nativeActivationEvents: {checkbox, switch: switchEvents, select}});
+
+    for (const eventName of ['input', 'change']) {
+      checkboxHost.addEventListener(eventName, (event) => checkbox.push([event.type, checkboxHost.checked]));
+      switchHost.addEventListener(eventName, (event) => switchEvents.push([event.type, switchHost.checked]));
+      selectHost.addEventListener(eventName, (event) => select.push([event.type, selectHost.value]));
+    }
+  });
+
+  await clickWithMouse(page, page.locator('#checkbox'));
+  await page.locator('#field-switch label').click();
+  await page.locator('#select [part="trigger"]').click();
+  await page.getByRole('option', {name: 'Wireless'}).click();
+
+  const seen = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          nativeActivationEvents: {
+            checkbox: Array<[string, boolean]>;
+            switch: Array<[string, boolean]>;
+            select: Array<[string, string]>;
+          };
+        }
+      ).nativeActivationEvents,
+  );
+
+  expect(seen.checkbox).toEqual([
+    ['input', true],
+    ['change', true],
+  ]);
+  expect(seen.switch).toEqual([
+    ['input', true],
+    ['change', true],
+  ]);
+  expect(seen.select).toEqual([
+    ['input', 'wireless'],
+    ['change', 'wireless'],
+  ]);
+});
+
+test('does not fire native select events when its selected option is picked again', async ({page}) => {
+  const select = page.locator('#select');
+
+  await select.evaluate((element) => {
+    (element as HTMLElement & {value: string}).value = 'wired';
+
+    const seen: string[] = [];
+
+    Object.assign(window, {sameValueSelectEvents: seen});
+    element.addEventListener('input', () => seen.push('input'));
+    element.addEventListener('change', () => seen.push('change'));
+  });
+
+  await page.locator('#select [part="trigger"]').click();
+  await page.getByRole('option', {name: 'Wired'}).click();
+
+  expect(await page.evaluate(() => (window as unknown as {sameValueSelectEvents: string[]}).sameValueSelectEvents))
+    .toEqual([]);
+});
+
+test('fires native slider input and change with numeric host values', async ({page}) => {
+  const slider = page.locator('#volume');
+
+  await slider.evaluate((element) => {
+    const host = element as HTMLElement & {value: number};
+    const seen: Array<[string, string, number]> = [];
+
+    Object.assign(window, {nativeSliderEvents: seen});
+
+    for (const eventName of ['input', 'change']) {
+      host.addEventListener(eventName, (event) => seen.push([event.type, typeof host.value, host.value]));
+    }
+  });
+
+  await page.locator('#field-volume label').click();
+  await page.keyboard.press('ArrowRight');
+
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as {nativeSliderEvents: Array<[string, string, number]>})
+        .nativeSliderEvents
+    ),
+  ).toEqual([
+    ['input', 'number', 40],
+    ['change', 'number', 40],
+  ]);
+});
+
 test('keeps caret, selection, and IME composition working in the native input', async ({page}) => {
   const control = page.getByRole('textbox', {name: 'Router name'});
 

@@ -6,6 +6,7 @@ import {
   AXIS_TICK_SIZE,
   ChartTouchTooltip,
   MIN_VALUE_AXIS_INSET,
+  TIME_LABEL_EDGE_GAP,
   TIME_LABEL_GAP,
   buildBarAriaLabel,
   filterFinitePoints,
@@ -357,7 +358,10 @@ export class MndwBarChart extends LitElement {
         return point === undefined ? '' : this.timeFormatter(point.time);
       });
 
-    this.fitTimeLabels(timeLabels, {min: -margin.left, max: width - margin.left});
+    this.fitTimeLabels(timeLabels, {
+      min: -margin.left + TIME_LABEL_EDGE_GAP,
+      max: width - margin.left - TIME_LABEL_EDGE_GAP,
+    });
 
     const overlay = group.append('rect')
       .attr('width', innerWidth)
@@ -487,8 +491,8 @@ export class MndwBarChart extends LitElement {
   }
 
   /**
-   * Keeps the centered time labels inside `bounds` (plot coordinates of the SVG edges) by sliding the edge ones
-   * inward, then drops every label that would touch a kept neighbor.
+   * Keeps the centered time labels inside `bounds` (plot coordinates of the SVG edges, less the edge gap) by sliding
+   * the edge ones inward, then drops every label that would touch a kept neighbor.
    */
   private fitTimeLabels(
     labels: d3.Selection<SVGTextElement, number, SVGGElement, unknown>,

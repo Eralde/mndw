@@ -35,7 +35,7 @@ chart's height are left out together with their grid lines, so a short chart sho
 inside the chart, and one of them is dropped when they would overlap.
 
 `valueTicks` (`value-ticks`) sets how many Y-axis grid lines and labels d3 generates before the chart drops the ones
-that do not fit. d3 rounds the values, so 5 on a 0–100 domain gives 20, 40, 60, 80, and 100 when there is room for
+that do not fit. d3 rounds the values, so 5 on a 0–100 domain gives 0, 20, 40, 60, 80, and 100 when there is room for
 them. Values below 1 and non-finite values fall back to the width default: 2 in the narrow layout and 4 otherwise.
 `valueAxis` (`value-axis`, reflected) draws the Y-axis line together with its tick marks; horizontal grid lines stay
 dashed. The demo above sets both properties.

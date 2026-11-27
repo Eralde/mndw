@@ -27,6 +27,9 @@ A part with nothing in it is left out.
   tooltip keeps `valueFormatter`). Chart axis text is 11 px at every size, the plot makes room for the widest axis
   label, and labels that do not fit are left out. Sparkline and heat-strip tooltips and empty states are 12 px
   (was 11) and their axes 11 px (was 10).
+- `<mndw-line-chart>` labels its zero value tick like any other (it was left blank). On short charts the zero
+  label and the first time label can meet in the bottom-left corner; shorten the labels with `axisFormatter` if
+  they do.
 
 ## 0.4.3 — 2026-11-26
 

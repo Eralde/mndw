@@ -80,6 +80,12 @@
         height: 133px;
         margin-top: 8px;
       }
+
+      /* The docs bar-chart demo at a 360 px viewport. */
+      .geometry-chart-box--docs {
+        width: 270px;
+        height: 150px;
+      }
     </style>
   </head>
   <body>
@@ -114,6 +120,9 @@
     </mndw-button>
     <div class="geometry-chart-box"><mndw-line-chart id="geometry-line-chart"></mndw-line-chart></div>
     <div class="geometry-chart-box"><mndw-bar-chart id="geometry-bar-chart"></mndw-bar-chart></div>
+    <div class="geometry-chart-box geometry-chart-box--docs">
+      <mndw-bar-chart id="geometry-docs-bar-chart"></mndw-bar-chart>
+    </div>
     <script type="module" src="./geometry.ts"></script>
   </body>
 </html>

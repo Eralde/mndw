@@ -276,3 +276,16 @@ test.describe('charts at the smallest tx-rx tile (125x133)', () => {
     expect(plot.right).toBeLessThanOrEqual(svg.right + 0.5);
   });
 });
+
+test.describe('the docs bar chart demo (270x150)', () => {
+  test('keeps the axis labels inside the SVG and the time labels apart', async ({page}) => {
+    const {svg, plot, value, time} = await chartBoxes(page, '#geometry-docs-bar-chart');
+
+    expect(value.length).toBeGreaterThan(0);
+    expect(insideSvg(value, svg)).toBe(true);
+    expect(value.every((item) => item.right <= plot.left + 0.5)).toBe(true);
+    expect(time.length).toBeGreaterThan(0);
+    expect(insideSvg(time, svg)).toBe(true);
+    expect(overlapping(time)).toBe(false);
+  });
+});

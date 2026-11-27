@@ -18,6 +18,8 @@ export const AXIS_LABEL_GAP = 4;
 export const MIN_VALUE_AXIS_INSET = 24;
 /** Gap kept between two neighboring time labels. */
 export const TIME_LABEL_GAP = 4;
+/** Space kept between a time label and either SVG edge: Firefox reports SVG text rects ~1 px wider per side. */
+export const TIME_LABEL_EDGE_GAP = 1;
 /** One `micro` line at a 16 px root, used when the computed line height is not a number. */
 const FALLBACK_LABEL_LINE_HEIGHT = 16;
 
@@ -348,25 +350,19 @@ export const keepNonOverlapping = (extents: readonly LabelExtent[], gap: number)
   return kept;
 };
 
-/**
- * Indices of the ticks to draw on a value axis `lineHeight` pixels per label. Only labelled ticks compete for
- * space; the topmost labelled tick always stays. Unlabelled ticks (a hidden zero) stay as plain grid lines.
- */
+/** Indices of the ticks to draw on a value axis `lineHeight` pixels per label; the topmost tick always stays. */
 export const fitValueTicks = (
   ticks: readonly number[],
   toY: (value: number) => number,
   lineHeight: number,
-  isLabelled: (value: number) => boolean = () => true,
 ): number[] => {
-  const labelled = ticks.flatMap((tick, index) => isLabelled(tick) ? [index] : []);
-  const extents = labelled.map((index) => {
-    const y = toY(ticks[index] ?? 0);
+  const extents = ticks.map((tick) => {
+    const y = toY(tick);
 
     return {start: y - lineHeight / 2, end: y + lineHeight / 2};
   });
-  const kept = new Set(keepNonOverlapping(extents, 0).map((position) => labelled[position]));
 
-  return ticks.flatMap((tick, index) => !isLabelled(tick) || kept.has(index) ? [index] : []);
+  return keepNonOverlapping(extents, 0).sort((first, second) => first - second);
 };
 
 const readBoxWidth = (node: Partial<SVGTextContentElement>): number => {

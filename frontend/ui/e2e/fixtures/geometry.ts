@@ -1,6 +1,14 @@
 import '@mndw/sdk/tokens.css';
 import '../../src/styles/kit.css';
-import {type MndwBarChart, type MndwLineChart, MndwTable, column, defineMndwUi} from '../../src/index';
+import {
+  type MndwBarChart,
+  type MndwLineChart,
+  MndwTable,
+  column,
+  defineMndwUi,
+  formatSpeed,
+  getSpeedUpperLimit,
+} from '../../src/index';
 
 interface GeometryRow {
   id: string;
@@ -71,6 +79,19 @@ barChart.valueDomain = {min: 0, max: 1e9};
 barChart.valueFormatter = (value) => new Intl.NumberFormat('ru-RU').format(value);
 barChart.timeFormatter = clock;
 barChart.points = [2e8, 5e8, 9e8, 4e8, 1e9].map((value, index) => ({time: index * minute, value}));
+
+// The docs bar-chart demo: speed labels (`0 b/s` … `20.0 Kb/s`), eleven bars and the default time labels.
+const docsBarChart = document.querySelector<MndwBarChart>('#geometry-docs-bar-chart');
+
+if (docsBarChart === null) {
+  throw new Error('geometry docs bar chart missing');
+}
+
+const docsValues = [4200, 5500, 4900, 7200, 6600, 8100, 7400, 9200, 8600, 10400, 9600];
+
+docsBarChart.valueFormatter = formatSpeed;
+docsBarChart.valueDomain = {min: 0, max: getSpeedUpperLimit(Math.max(...docsValues))};
+docsBarChart.points = docsValues.map((value, index) => ({time: 1_730_000_000_000 + index * minute, value}));
 
 window.__geometryTable = table;
 window.__geometryRows = rows;

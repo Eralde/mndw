@@ -60,20 +60,11 @@ const valueAxisGroup = (element: MndwLineChart): Element | undefined => {
 };
 
 const valueAxisLabels = (element: MndwLineChart): string[] => {
-  return [...valueAxisGroup(element)?.querySelectorAll('.tick text') ?? []]
-    .map((node) => node.textContent ?? '')
-    .filter((label) => label !== '');
+  return [...valueAxisGroup(element)?.querySelectorAll('.tick text') ?? []].map((node) => node.textContent ?? '');
 };
 
-const nonZeroGridLineCount = (element: MndwLineChart): number => {
-  const positions = [...element.shadowRoot?.querySelectorAll('[part="grid"] .tick') ?? []]
-    .map((tick) => {
-      const match = /translate\(0,([\d.]+)\)/u.exec(tick.getAttribute('transform') ?? '');
-
-      return match?.[1] === undefined ? Number.NaN : Number(match[1]);
-    });
-
-  return positions.filter((position) => position !== Math.max(...positions)).length;
+const gridLineCount = (element: MndwLineChart): number => {
+  return element.shadowRoot?.querySelectorAll('[part="grid"] .tick').length ?? 0;
 };
 
 const uploadSeries = {
@@ -493,15 +484,15 @@ describe('<mndw-line-chart>', () => {
     element.series = [uploadSeries];
     await element.updateComplete;
 
-    expect(nonZeroGridLineCount(element)).toBe(5);
-    expect(valueAxisLabels(element)).toEqual(['v20', 'v40', 'v60', 'v80', 'v100']);
+    expect(gridLineCount(element)).toBe(6);
+    expect(valueAxisLabels(element)).toEqual(['v0', 'v20', 'v40', 'v60', 'v80', 'v100']);
 
     vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 180));
     element.series = [{...uploadSeries}];
     await element.updateComplete;
 
-    expect(nonZeroGridLineCount(element)).toBe(5);
-    expect(valueAxisLabels(element)).toEqual(['v20', 'v40', 'v60', 'v80', 'v100']);
+    expect(gridLineCount(element)).toBe(6);
+    expect(valueAxisLabels(element)).toEqual(['v0', 'v20', 'v40', 'v60', 'v80', 'v100']);
   });
 
   it('falls back to the default tick count for invalid valueTicks', async () => {
@@ -853,6 +844,7 @@ describe('<mndw-line-chart>', () => {
 
     expect(valueAxisLabels(element).length).toBeGreaterThan(0);
     expect(valueAxisLabels(element).every((label) => label.startsWith('A'))).toBe(true);
+    expect(valueAxisLabels(element)).toContain('A0');
     expect(element.getAttribute('aria-label')).toContain('V200');
 
     dispatchPointer(chartOverlay(element), 'pointermove', {clientX: 340, clientY: 100});
@@ -940,7 +932,7 @@ describe('<mndw-line-chart>', () => {
     const extents = renderedLabels(element, 'time').map((node) => textExtent(node, 70));
 
     expect(extents).toHaveLength(2);
-    expect(extents.every((extent) => extent.start >= 0 && extent.end <= 200)).toBe(true);
+    expect(extents.every((extent) => extent.start >= 1 && extent.end <= 199)).toBe(true);
 
     // The tick marks stay on the two domain ends (the plot's edges); only the labels slid.
     const overlay = chartOverlay(element);

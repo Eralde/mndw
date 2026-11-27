@@ -6,6 +6,7 @@ import {
   AXIS_TICK_SIZE,
   ChartTouchTooltip,
   MIN_VALUE_AXIS_INSET,
+  TIME_LABEL_EDGE_GAP,
   TIME_LABEL_GAP,
   buildLineAriaLabel,
   filterFinitePoints,
@@ -400,12 +401,13 @@ export class MndwLineChart extends LitElement {
             return this.timeFormatter(epochMs);
           }),
       );
-    // The end labels sit on the first and last tick: slide them inside the SVG, then drop an overlapping one.
+    // The end labels sit on the first and last tick: slide them inside the SVG (less the edge gap), then drop
+    // an overlapping one.
     const timeCenters = timeTicks.map((tick) => xScale(tick));
     const keptTimeLabels = fitCenteredLabels(
       timeCenters,
       this.measureAxisLabels('time'),
-      {min: 0, max: width},
+      {min: TIME_LABEL_EDGE_GAP, max: width - TIME_LABEL_EDGE_GAP},
       TIME_LABEL_GAP,
     );
 
@@ -538,12 +540,12 @@ export class MndwLineChart extends LitElement {
 
     return d3.axisLeft(yScale)
       .tickValues(tickValues)
-      .tickFormat((value: NumberValue) => value.valueOf() === 0 ? '' : format(value.valueOf()));
+      .tickFormat((value: NumberValue) => format(value.valueOf()));
   }
 
   /**
    * Draws the candidate value ticks off to the side, measures them, and returns the ticks that fit one label
-   * line each (the hidden zero stays) with the inset the widest kept label needs.
+   * line each with the inset the widest kept label needs.
    */
   private fitValueAxis(
     svg: d3.Selection<SVGSVGElement, unknown, null, undefined>,
@@ -559,7 +561,7 @@ export class MndwLineChart extends LitElement {
 
     probe.remove();
 
-    const kept = fitValueTicks(candidates, yScale, lineHeight, (value) => value !== 0);
+    const kept = fitValueTicks(candidates, yScale, lineHeight);
 
     return {
       tickValues: kept.map((index) => candidates[index] ?? 0),

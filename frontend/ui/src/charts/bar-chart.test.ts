@@ -859,4 +859,23 @@ describe('<mndw-bar-chart>', () => {
     expect(extents.length).toBeLessThan(5);
     expect(extents.slice(1).every((extent, index) => extent.start - (extents[index]?.end ?? 0) >= 4)).toBe(true);
   });
+
+  it('keeps time labels 1 px inside both SVG edges', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 30, time: 70});
+    resizeContainer(element, 270, 150);
+    element.points = fivePoints;
+    await element.updateComplete;
+
+    const groupTransform = element.shadowRoot?.querySelector('svg > g')?.getAttribute('transform') ?? '';
+    const marginLeft = Number(/translate\(([\d.]+),/u.exec(groupTransform)?.[1]);
+    const extents = renderedLabels(element, 'time')
+      .map((node) => textExtent(node, 70))
+      .sort((first, second) => first.start - second.start);
+
+    expect(extents.length).toBeGreaterThan(1);
+    expect(extents[0]?.start).toBeGreaterThanOrEqual(-marginLeft + 1);
+    expect(extents[extents.length - 1]?.end).toBeLessThanOrEqual(270 - marginLeft - 1);
+  });
 });

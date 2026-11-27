@@ -70,6 +70,12 @@ jobs:
       - name: Generate icons
         run: pnpm --filter @mndw/ui generate-icons
 
+      - name: Run eslint
+        if: matrix.node-version == 24
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: pnpm lint:check
+
       - name: Test workspace packages
         env:
           SCOPE: ${{ steps.scope.outputs.scope }}
@@ -89,6 +95,9 @@ jobs:
 
       - name: Test typography audit
         run: pnpm test:type-audit
+
+      - name: Run typography audit
+        run: pnpm lint:type
 
       - name: Test npm packaging
         run: pnpm test:npm

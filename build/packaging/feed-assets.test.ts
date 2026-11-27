@@ -50,6 +50,31 @@ const writeArchitectureOpkg = (fakeBin: string): void => {
   );
 };
 
+const writeDownloadOpkg = (fakeBin: string, mode: 'single' | 'multiple' | 'fail'): void => {
+  const download = mode === 'fail'
+    ? '    exit 1\n'
+    : mode === 'multiple'
+    ? '    printf "%s\\n" "first" > mndw_0.0.4_aarch64-3.10.ipk\n'
+      + '    printf "%s\\n" "second" > mndw_0.0.4_mipsel-3.4.ipk\n'
+    : '    printf "%s\\n" "package" > mndw_0.0.4_aarch64-3.10.ipk\n';
+
+  writeExecutable(
+    path.join(fakeBin, 'opkg'),
+    '#!/bin/sh\nset -eu\ncase "$1" in\n'
+      + '  print-architecture) echo "arch aarch64-3.10 150" ;;\n'
+      + '  update|install) printf "%s\\n" "$*" >> "$FAKE_OPKG_LOG" ;;\n'
+      + '  download) printf "%s\\n" "$*" >> "$FAKE_OPKG_LOG"\n'
+      + download
+      + '    ;;\n'
+      + '  *) exit 1 ;;\n'
+      + 'esac\n',
+  );
+};
+
+const writeFakeKeyFetcher = (fakeBin: string): void => {
+  writeExecutable(path.join(fakeBin, 'fetch-key'), '#!/bin/sh\nprintf "%s\\n" "public-key"\n');
+};
+
 const substituteKeyId = (root: string, keyId: string): string => {
   const script = path.join(root, 'add_repo.sh');
 
@@ -64,7 +89,7 @@ const runBootstrap = (script: string, root: string, extraEnv: NodeJS.ProcessEnv 
     ...process.env,
     PATH: path.join(root, 'bin') + ':' + (process.env.PATH ?? ''),
     MNDW_OPKG_CONF_DIR: path.join(root, 'etc', 'opkg'),
-    MNDW_OPKG_CACHE_DIR: path.join(root, 'var', 'mndw', 'opkg-cache'),
+    MNDW_PENDING_DIR: path.join(root, 'var', 'mndw', 'pending'),
     MNDW_KEY_DIR: path.join(root, 'etc', 'opkg', 'keys'),
     MNDW_FEED_URL: 'https://feed.example.test/mndw',
     ...extraEnv,
@@ -90,20 +115,7 @@ describe('hosted feed bootstrap assets', () => {
     const fetchedKey = path.join(root, 'fetched-key');
     const fakeBin = path.join(root, 'bin');
 
-    writeExecutable(
-      path.join(fakeBin, 'opkg'),
-      '#!/bin/sh\nset -eu\ncase "$1" in\n'
-        + '  print-architecture)\n'
-        + '    echo "arch all 100"\n'
-        + '    echo "arch aarch64-3.10 150"\n'
-        + '    echo "arch aarch64-3.10_kn 200"\n'
-        + '    ;;\n'
-        + '  update|install)\n'
-        + '    printf "%s\\n" "$*" >> "$FAKE_OPKG_LOG"\n'
-        + '    ;;\n'
-        + '  *) exit 1 ;;\n'
-        + 'esac\n',
-    );
+    writeDownloadOpkg(fakeBin, 'single');
     writeExecutable(
       path.join(fakeBin, 'fetch-key'),
       '#!/bin/sh\nset -eu\n'
@@ -124,11 +136,12 @@ describe('hosted feed bootstrap assets', () => {
 
     expect(first.status, String(first.stdout) + '\n' + String(first.stderr)).toBe(0);
     expect(fs.readFileSync(key, 'utf8')).toBe('public-key\n');
-    expect(fs.readFileSync(config, 'utf8')).toBe(
-      'src/gz mndw https://feed.example.test/mndw/aarch64-3.10\n'
-        + 'option cache ' + path.join(root, 'var', 'mndw', 'opkg-cache') + '\n',
-    );
-    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ninstall mndw\n');
+    expect(fs.readFileSync(config, 'utf8')).toBe('src/gz mndw https://feed.example.test/mndw/aarch64-3.10\n');
+
+    const packagePath = path.join(root, 'var', 'mndw', 'pending', 'mndw_0.0.4_aarch64-3.10.ipk');
+
+    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ndownload mndw\ninstall ' + packagePath + '\n');
+    expect(fs.existsSync(packagePath)).toBe(false);
     expect(fs.readFileSync(fetchedKey, 'utf8')).toContain('https://feed.example.test/mndw/TESTKEY.pub');
     expect(fs.readFileSync(config, 'utf8')).not.toContain('check_signature');
 
@@ -143,7 +156,76 @@ describe('hosted feed bootstrap assets', () => {
 
     expect(second.status, String(second.stdout) + '\n' + String(second.stderr)).toBe(0);
     expect(fs.readFileSync(config, 'utf8')).toBe('user edit\n');
-    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ninstall mndw\nupdate\ninstall mndw\n');
+    expect(fs.readFileSync(opkgLog, 'utf8')).toBe(
+      'update\ndownload mndw\ninstall ' + packagePath + '\n'
+        + 'update\ndownload mndw\ninstall ' + packagePath + '\n',
+    );
+  });
+
+  it('falls back to a feed install when the download fails', () => {
+    const root = makeFixture();
+    const fakeBin = path.join(root, 'bin');
+    const opkgLog = path.join(root, 'opkg.log');
+
+    writeDownloadOpkg(fakeBin, 'fail');
+    writeFakeKeyFetcher(fakeBin);
+    linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
+
+    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
+      FAKE_OPKG_LOG: opkgLog,
+      MNDW_FETCH: 'fetch-key',
+      PATH: fakeBin,
+    });
+    const output = String(result.stdout) + '\n' + String(result.stderr);
+
+    expect(result.status, output).toBe(0);
+    expect(output).toContain('package download failed; installing from the feed');
+    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ndownload mndw\ninstall mndw\n');
+  });
+
+  it('falls back when the download leaves more than one package', () => {
+    const root = makeFixture();
+    const fakeBin = path.join(root, 'bin');
+    const opkgLog = path.join(root, 'opkg.log');
+    const pendingDir = path.join(root, 'var', 'mndw', 'pending');
+
+    writeDownloadOpkg(fakeBin, 'multiple');
+    writeFakeKeyFetcher(fakeBin);
+    linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
+
+    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
+      FAKE_OPKG_LOG: opkgLog,
+      MNDW_FETCH: 'fetch-key',
+      PATH: fakeBin,
+    });
+
+    expect(result.status, String(result.stdout) + '\n' + String(result.stderr)).toBe(0);
+    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ndownload mndw\ninstall mndw\n');
+    expect(fs.readdirSync(pendingDir).filter((name) => name.startsWith('mndw_'))).toEqual([]);
+  });
+
+  it('removes a stale downloaded package before downloading', () => {
+    const root = makeFixture();
+    const fakeBin = path.join(root, 'bin');
+    const opkgLog = path.join(root, 'opkg.log');
+    const pendingDir = path.join(root, 'var', 'mndw', 'pending');
+
+    fs.mkdirSync(pendingDir, {recursive: true});
+    fs.writeFileSync(path.join(pendingDir, 'mndw_0.0.1_aarch64-3.10.ipk'), 'stale');
+    writeDownloadOpkg(fakeBin, 'single');
+    writeFakeKeyFetcher(fakeBin);
+    linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
+
+    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
+      FAKE_OPKG_LOG: opkgLog,
+      MNDW_FETCH: 'fetch-key',
+      PATH: fakeBin,
+    });
+    const packagePath = path.join(pendingDir, 'mndw_0.0.4_aarch64-3.10.ipk');
+
+    expect(result.status, String(result.stdout) + '\n' + String(result.stderr)).toBe(0);
+    expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ndownload mndw\ninstall ' + packagePath + '\n');
+    expect(fs.existsSync(path.join(pendingDir, 'mndw_0.0.1_aarch64-3.10.ipk'))).toBe(false);
   });
 
   it('rejects a device with no exact supported architecture', () => {

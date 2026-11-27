@@ -112,7 +112,7 @@ describe('SettingsTabComponent', () => {
       const description = requiredElement<HTMLElement>(fixture.nativeElement, `#${descriptionId}`);
 
       expect(control.getAttribute('aria-label')).toBe(title.textContent?.trim());
-      expect(title.tagName.toLowerCase()).toBe('h3');
+      expect(title.tagName.toLowerCase()).toBe('h2');
       expect(title.textContent?.trim()).not.toBe('');
       expect(control.getAttribute('aria-describedby')).toBe(descriptionId);
       expect(description.textContent?.trim()).not.toBe('');

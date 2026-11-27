@@ -429,8 +429,8 @@ onMount(() => {
 }
 
 .ttyd-terminal :global(mndw-button) {
+  font: var(--mndw-type-caption);
   font-family: inherit;
-  font-size: 0.75rem;
 }
 
 .terminal-wrap {
@@ -454,7 +454,7 @@ onMount(() => {
 }
 
 .status {
-  font-size: 0.6875rem;
+  font: var(--mndw-type-caption);
   color: #7ee787;
 }
 

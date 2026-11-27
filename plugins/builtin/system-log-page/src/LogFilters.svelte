@@ -127,7 +127,7 @@ function resetFilters(): void {
 
 .log-filters__count {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   white-space: nowrap;
 }
 

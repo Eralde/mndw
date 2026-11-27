@@ -22,10 +22,8 @@
     border-bottom: 0;
   }
 
-  h3 {
+  h2 {
     margin: 0;
-    font-weight: var(--mndw-weight-semibold);
-    font-size: 1rem;
   }
 }
 
@@ -37,7 +35,6 @@
 .setting-description {
   margin: 0;
   color: var(--mndw-text-subtle);
-  font-size: 0.875rem;
 }
 
 .setting-section > mndw-switch {

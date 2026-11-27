@@ -144,16 +144,17 @@ describe('MwsGraphComponent', () => {
     expect([name, model, status].map((text) => text?.getAttribute('x'))).toEqual(['-78', '-78', '-78']);
     expect([name, model, status].map((text) => text?.getAttribute('y'))).toEqual(['-11', '5', '20']);
 
+    const textRule = graphStyles.match(/\n\s{4}text\s*\{([^}]*?)\n\s+&/s)?.[1] ?? '';
     const nameRule = graphStyles.match(/(?:&)?\.name\s*\{([^}]*)\}/s)?.[1] ?? '';
     const modelRule = graphStyles.match(/(?:&)?\.model\s*\{([^}]*)\}/s)?.[1] ?? '';
     const statusRule = graphStyles.match(/(?:&)?\.status-line\s*\{([^}]*)\}/s)?.[1] ?? '';
 
-    expect(nameRule).toContain('font-size: 0.8125rem;');
-    expect(nameRule).toContain('font-weight: 600;');
+    expect(nameRule).toContain('font: var(--mndw-type-heading-3);');
     expect(nameRule).toContain('fill: var(--mndw-text);');
-    expect(modelRule).toContain('font-size: 0.6875rem;');
+    expect(textRule).toContain('font: var(--mndw-type-caption);');
+    expect(modelRule).not.toContain('font');
     expect(modelRule).toContain('fill: var(--mndw-text-subtle);');
-    expect(statusRule).toContain('font-size: 0.6875rem;');
+    expect(statusRule).not.toContain('font');
     expect(statusRule).toContain('fill: var(--mndw-text-subtle);');
   });
 

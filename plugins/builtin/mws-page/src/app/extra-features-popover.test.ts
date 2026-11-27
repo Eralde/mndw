@@ -100,7 +100,7 @@ describe('openExtraFeaturesPopover', () => {
     openPopover(overlay, anchor, state, (key) => key);
 
     const group = layer.contentElement.querySelector('[role="group"]');
-    const title = group?.querySelector('h3');
+    const title = group?.querySelector('h2');
     const body = group?.querySelector('p');
 
     expect(group?.getAttribute('aria-labelledby')).toBe(title?.id);

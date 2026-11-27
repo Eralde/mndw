@@ -57,12 +57,14 @@ function toggle(level: LogLevel): void {
   align-items: center;
 }
 
+.log-level-pills__pill {
+  font: var(--mndw-type-caption);
+}
+
 .log-level-pills__pill::part(button) {
   min-height: 1.75rem;
   padding: var(--mndw-space-1) var(--mndw-space-2);
   border-radius: 62.4375rem;
-  font-size: var(--mndw-text-xs);
-  line-height: 1;
 }
 
 .log-level-pills__pill[data-active='false']::part(button) {

@@ -22,9 +22,6 @@ const DEFAULT_ROOTS = [
 
 // Path prefixes whose violations are counted, not failed. Each migration task removes the prefix it finishes.
 const PENDING = [
-  'plugins/builtin/mws-page',
-  'plugins/builtin/system-log-page',
-  'plugins/builtin/terminal-page',
   'plugins/examples',
   'tooling/cli/templates',
 ];

@@ -29,7 +29,7 @@ export function openExtraFeaturesPopover(
     lockScroll: false,
   });
   const group = document.createElement('div');
-  const title = document.createElement('h3');
+  const title = document.createElement('h2');
   const body = document.createElement('p');
   const action = document.createElement('a');
   const settingsTarget: HostTarget = {kind: 'settings', tab: 'general'};

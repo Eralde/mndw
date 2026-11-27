@@ -44,7 +44,7 @@
   border: 1px solid var(--mndw-border);
   border-radius: 62.4375rem;
   color: var(--mndw-text-subtle);
-  font-size: 0.6875rem;
+  font: var(--mndw-type-caption);
 
   &.wired {
     color: var(--mndw-accent);

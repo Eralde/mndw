@@ -22,6 +22,9 @@ A part with nothing in it is left out.
   shown while resizing a tile is 20 px semibold (was 24 px).
 - The clock scales its time with the tile (14–28 px, semibold; it was a fixed 32 px). The other built-in widgets
   use the same scale: body text is 14 px (was 13) and small text is 12 px (was 11).
+- The mesh Wi-Fi, System Log and Terminal pages use the same scale: small text is 12 px (was 11) and body text
+  14 px (was 13). The mesh Wi-Fi page title is a page heading (20 px, was 16), and node names on the map are
+  14 px (was 13).
 
 ### For plugin authors
 

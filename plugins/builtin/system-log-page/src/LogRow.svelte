@@ -53,9 +53,8 @@ const levelIcon = $derived.by(() => {
   gap: var(--mndw-space-2);
   align-items: baseline;
   padding: var(--mndw-space-1) 0;
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
-  line-height: 1.4;
   color: var(--mndw-text);
 }
 

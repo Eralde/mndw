@@ -340,7 +340,6 @@ p {
 .system-log-page__status,
 .system-log-page__empty {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
 }
 
 .system-log-page__connection {
@@ -350,7 +349,7 @@ p {
   flex-wrap: wrap;
   padding-top: var(--mndw-space-2);
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .system-log-page__connection-error {
@@ -377,11 +376,15 @@ p {
   justify-content: flex-end;
 }
 
+.system-log-page__actions-row mndw-button,
+.system-log-page__connection mndw-button {
+  font: var(--mndw-type-caption);
+}
+
 .system-log-page__actions-row mndw-button::part(button),
 .system-log-page__connection mndw-button::part(button) {
   min-height: 1.75rem;
   padding: var(--mndw-space-1) var(--mndw-space-2);
-  font-size: var(--mndw-text-xs);
 }
 
 .system-log-page__status--error,
@@ -391,7 +394,7 @@ p {
 
 .system-log-page__action-error {
   max-width: 22rem;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   text-align: right;
 }
 

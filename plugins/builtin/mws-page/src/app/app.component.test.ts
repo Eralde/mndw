@@ -375,6 +375,12 @@ describe('AppComponent', () => {
     expect(open).toHaveBeenCalledWith(expect.any(String), 'Узел сети', expect.any(Function));
   });
 
+  it('shows the page title as the only h1', () => {
+    const element = render(fakeData('ready', fixtureRoots())).nativeElement as HTMLElement;
+
+    expect(Array.from(element.querySelectorAll('h1')).map((heading) => heading.textContent)).toEqual(['MWS']);
+  });
+
   it('renders Map, Nodes, and Clients tabs when ready', () => {
     const fixture = render(fakeData('ready', fixtureRoots()));
     const element = fixture.nativeElement as HTMLElement;

@@ -29,11 +29,6 @@ function renderStaticTokens(): string {
   return `  /* typography */
   --mndw-font-sans: ${SCALE.font.sans};
   --mndw-font-mono: ${SCALE.font.mono};
-  --mndw-text-xs: ${SCALE.text.xs};
-  --mndw-text-sm: ${SCALE.text.sm};
-  --mndw-text-md: ${SCALE.text.md};
-  --mndw-text-lg: ${SCALE.text.lg};
-  --mndw-leading: ${SCALE.leading};
   --mndw-weight-normal: ${SCALE.weight.normal};
   --mndw-weight-semibold: ${SCALE.weight.semibold};
 

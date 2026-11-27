@@ -53,6 +53,9 @@ A part with nothing in it is left out.
   iperf gauge value scales with the gauge (14–28 px).
 - New page projects from `mndw create` title the page with an `h1` (was `h2`). The plugin anatomy guide now says
   pages keep a visible `h1`, and widgets start their own headings at `h3` because the tile title is an `h2`.
+- **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
+  removed; use the `--mndw-type-*` roles instead (see Upgrading to 0.5). `MNDW_SCALE.text` and `MNDW_SCALE.leading`
+  are replaced by `MNDW_SCALE.type`.
 
 ## 0.4.3 — 2026-11-26
 

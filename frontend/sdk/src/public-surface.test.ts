@@ -183,6 +183,8 @@ describe('SDK public surface', () => {
 
   it('exposes the typography roles in MNDW_SCALE', () => {
     expect(MNDW_SCALE.type.body).toEqual({size: '0.875rem', lineHeight: '1.25rem', weight: '400'});
+    expect(MNDW_SCALE).not.toHaveProperty('text');
+    expect(MNDW_SCALE).not.toHaveProperty('leading');
   });
 
   it('exposes exactly the public subpaths', () => {

@@ -14,8 +14,6 @@ describe('SCALE', () => {
       sans: '-apple-system, \'BlinkMacSystemFont\', \'Segoe UI\', \'Roboto\', sans-serif',
       mono: 'ui-monospace, \'SF Mono\', \'Menlo\', monospace',
     });
-    expect(SCALE.text).toEqual({xs: '0.6875rem', sm: '0.8125rem', md: '0.875rem', lg: '1rem'});
-    expect(SCALE.leading).toBe('1.4');
     expect(SCALE.weight).toEqual({normal: '400', semibold: '600'});
     expect(SCALE.space).toEqual({1: '0.25rem', 2: '0.5rem', 3: '0.75rem', 4: '1rem', 5: '1.5rem', 6: '2rem'});
     expect(SCALE.radius).toEqual({sm: '0.1875rem', md: '0.375rem', lg: '0.5rem'});
@@ -114,5 +112,15 @@ describe('SCALE.type', () => {
 
     expect(ts).toContain('"type"');
     expect(ts).toContain('"heading-1"');
+  });
+
+  it('no longer carries the size and leading tokens that the roles replaced', async () => {
+    const css = await readFile(generatedCss, 'utf8');
+    const ts = await readFile(generatedTs, 'utf8');
+
+    expect(SCALE).not.toHaveProperty('text');
+    expect(SCALE).not.toHaveProperty('leading');
+    expect(css).not.toMatch(/--mndw-(?:text-(?:xs|sm|md|lg)|leading)(?![\w-])/u);
+    expect(ts).not.toContain('"leading"');
   });
 });

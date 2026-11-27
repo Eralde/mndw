@@ -26,7 +26,7 @@ const makeFixture = async (contents: string, relativePath = 'fixture.css'): Prom
 const violationLines = async (contents: string, relativePath = 'fixture.css'): Promise<number[]> => {
   const root = await makeFixture(contents, relativePath);
 
-  return auditType({roots: [root], pending: []}).violations.map(({line}) => line);
+  return auditType({roots: [root]}).violations.map(({line}) => line);
 };
 
 afterEach(async () => {
@@ -321,21 +321,12 @@ describe('auditType marker scope', () => {
 });
 
 describe('auditType scope', () => {
-  it('counts violations under a pending prefix without failing them', async () => {
-    const root = await makeFixture('a { font-size: 12px; }', 'legacy/fixture.css');
-    const result = auditType({roots: [root], base: root, pending: ['legacy']});
-
-    expect(result.violations).toEqual([]);
-    expect(result.pendingViolations).toBe(1);
-    expect(result.pendingByPrefix).toEqual({legacy: 1});
-  });
-
   it('excludes test files and end-to-end fixtures', async () => {
     const root = await makeFixture('font-size: 12px', 'component.test.ts');
     const fixtureRoot = await makeFixture('font-size: 12px', 'frontend/ui/e2e/fixtures/component.ts');
 
-    expect(auditType({roots: [root], pending: []}).violations).toEqual([]);
-    expect(auditType({roots: [fixtureRoot], pending: []}).violations).toEqual([]);
+    expect(auditType({roots: [root]}).violations).toEqual([]);
+    expect(auditType({roots: [fixtureRoot]}).violations).toEqual([]);
   });
 
   it('has no violations in the repository', () => {

@@ -20,9 +20,6 @@ const DEFAULT_ROOTS = [
   'tooling/cli/templates',
 ].map((root) => resolve(REPO_ROOT, root));
 
-// Path prefixes whose violations are counted, not failed. Each migration task removes the prefix it finishes.
-const PENDING = [];
-
 const EXTENSIONS = new Set(['.css', '.scss', '.svelte', '.vue', '.html', '.ts']);
 
 const PROPERTY_NAMES = {fontSize: 'font-size', fontWeight: 'font-weight', lineHeight: 'line-height', font: 'font'};
@@ -348,14 +345,6 @@ const coveredLines = (cleanedLines, markerLine, openDepthByLine) => {
   return covered;
 };
 
-const isInPending = (file, prefix) => file === prefix || file.startsWith(`${prefix}/`);
-
-const pendingPrefixOf = (file, pending) => {
-  const matches = pending.filter((prefix) => isInPending(file, prefix));
-
-  return matches.length === 0 ? null : matches.reduce((best, prefix) => prefix.length > best.length ? prefix : best);
-};
-
 const auditSource = (file, raw) => {
   const violations = [];
   const cleaned = stripComments(raw);
@@ -446,11 +435,9 @@ const auditSource = (file, raw) => {
   return violations;
 };
 
-// `base` is the directory reported paths and pending prefixes are relative to.
-export const auditType = ({roots = DEFAULT_ROOTS, pending = PENDING, base = REPO_ROOT} = {}) => {
+// `base` is the directory reported paths are relative to.
+export const auditType = ({roots = DEFAULT_ROOTS, base = REPO_ROOT} = {}) => {
   const violations = [];
-  const pendingByPrefix = {};
-  let pendingViolations = 0;
 
   for (const file of roots.flatMap((root) => collectFiles(root))) {
     const path = relative(base, file).replaceAll('\\', '/');
@@ -467,21 +454,12 @@ export const auditType = ({roots = DEFAULT_ROOTS, pending = PENDING, base = REPO
       continue;
     }
 
-    const prefix = pendingPrefixOf(path, pending);
-
-    for (const violation of auditSource(path, source)) {
-      if (prefix === null) {
-        violations.push(violation);
-      } else {
-        pendingViolations += 1;
-        pendingByPrefix[prefix] = (pendingByPrefix[prefix] ?? 0) + 1;
-      }
-    }
+    violations.push(...auditSource(path, source));
   }
 
   violations.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
 
-  return {violations, pendingViolations, pendingByPrefix};
+  return {violations};
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -491,10 +469,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`${violation.file}:${violation.line} ${violation.message}`);
   }
 
-  const breakdown = Object.entries(result.pendingByPrefix).map(([prefix, count]) => `${prefix}: ${count}`).join(', ');
-  const pending = breakdown === '' ? '' : ` (${breakdown})`;
-  const summary = `${result.violations.length} violations, ${result.pendingViolations} pending${pending}`;
-
-  console.log(`type audit: ${summary}`);
+  console.log(`type audit: ${result.violations.length} violations`);
   process.exitCode = result.violations.length === 0 ? 0 : 1;
 }

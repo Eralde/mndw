@@ -8,8 +8,6 @@ export interface TypeStyle {
 
 export interface TokenScale {
   font: {sans: string; mono: string};
-  text: Record<'xs' | 'sm' | 'md' | 'lg', string>;
-  leading: string;
   type: Record<TypeRole, TypeStyle>;
   weight: {normal: string; semibold: string};
   space: Record<1 | 2 | 3 | 4 | 5 | 6, string>;
@@ -41,8 +39,6 @@ export const SCALE: TokenScale = {
     sans: '-apple-system, \'BlinkMacSystemFont\', \'Segoe UI\', \'Roboto\', sans-serif',
     mono: 'ui-monospace, \'SF Mono\', \'Menlo\', monospace',
   },
-  text: {xs: '0.6875rem', sm: '0.8125rem', md: '0.875rem', lg: '1rem'},
-  leading: '1.4',
   type: {
     'heading-1': {size: '1.25rem', lineHeight: '1.75rem', weight: '600'},
     'heading-2': {size: '1rem', lineHeight: '1.5rem', weight: '600'},

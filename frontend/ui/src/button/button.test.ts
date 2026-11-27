@@ -354,7 +354,5 @@ describe('shared typography defaults', () => {
     for (const longhand of ['font-weight: inherit', 'font-style: inherit', 'font-variant-numeric: inherit']) {
       expect(cssText.indexOf(longhand), longhand).toBeGreaterThan(shorthand);
     }
-
-    expect(cssText).not.toContain('--mndw-text-sm');
   });
 });

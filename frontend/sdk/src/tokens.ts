@@ -56,13 +56,6 @@ export const MNDW_SCALE = {
     "sans": "-apple-system, 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', sans-serif",
     "mono": "ui-monospace, 'SF Mono', 'Menlo', monospace"
   },
-  "text": {
-    "xs": "0.6875rem",
-    "sm": "0.8125rem",
-    "md": "0.875rem",
-    "lg": "1rem"
-  },
-  "leading": "1.4",
   "type": {
     "heading-1": {
       "size": "1.25rem",

@@ -5,15 +5,19 @@ import {
   buildBarAriaLabel,
   buildLineAriaLabel,
   filterFinitePoints,
+  fitCenteredLabels,
   formatChartRange,
   formatNumber,
   formatSpeed,
   getNiceUpperLimit,
   getSpeedUpperLimit,
+  keepNonOverlapping,
+  measureTextWidths,
   normalizeChartSamples,
   resolveChartColor,
   resolveChartMax,
   resolveDomain,
+  valueAxisInset,
 } from './chart-utils.js';
 
 describe('formatSpeed', () => {
@@ -145,5 +149,60 @@ describe('shared compact-chart utilities', () => {
   it('formats a range with the supplied value formatter and label', () => {
     expect(formatChartRange([{value: 10}, {value: 30}], 'CPU', (value) => `${value}%`))
       .toBe('CPU: latest 30%; range 10% to 30%');
+  });
+});
+
+describe('valueAxisInset', () => {
+  it('fits the widest label plus tick and gap, never below the minimum', () => {
+    const options = {tickSize: 6, gap: 4, min: 24};
+
+    expect(valueAxisInset([30, 52.4], options)).toBe(63);
+    expect(valueAxisInset([], options)).toBe(24);
+    expect(valueAxisInset([5], options)).toBe(24);
+  });
+});
+
+describe('keepNonOverlapping', () => {
+  const extents = [{start: 0, end: 10}, {start: 12, end: 22}, {start: 14, end: 24}, {start: 30, end: 40}];
+
+  it('keeps the first extent and each one that starts a gap past the last kept end', () => {
+    expect(keepNonOverlapping(extents, 0)).toEqual([0, 1, 3]);
+    expect(keepNonOverlapping(extents, 4)).toEqual([0, 2, 3]);
+  });
+
+  it('orders by start itself and returns indices into the input', () => {
+    expect(keepNonOverlapping([...extents].reverse(), 0)).toEqual([3, 2, 0]);
+  });
+
+  it('never returns an empty array for a non-empty input', () => {
+    expect(keepNonOverlapping([{start: 0, end: 10}], 4)).toEqual([0]);
+    expect(keepNonOverlapping([], 4)).toEqual([]);
+  });
+});
+
+describe('measureTextWidths', () => {
+  const text = (advance: number, box: () => number): Element => {
+    return {getComputedTextLength: () => advance, getBBox: () => ({width: box()})} as unknown as Element;
+  };
+
+  it('uses the wider of the advance length and the bounding box', () => {
+    expect(measureTextWidths([text(80, () => 83), text(80, () => 79)])).toEqual([83, 80]);
+  });
+
+  it('falls back to the advance length when the box cannot be read, and to 0 without measuring', () => {
+    const hidden = text(80, () => {
+      throw new Error('not rendered');
+    });
+
+    expect(measureTextWidths([hidden, {} as Element])).toEqual([80, 0]);
+  });
+});
+
+describe('fitCenteredLabels', () => {
+  it('slides edge labels inside the bounds, then drops labels that touch a kept neighbor', () => {
+    const bounds = {min: 0, max: 100};
+
+    expect(fitCenteredLabels([5, 95], [40, 40], bounds, 4)).toEqual([{index: 0, center: 20}, {index: 1, center: 80}]);
+    expect(fitCenteredLabels([50, 60], [40, 40], bounds, 4)).toEqual([{index: 0, center: 50}]);
   });
 });

@@ -1,4 +1,4 @@
-import {expect, test} from '@playwright/test';
+import {type Page, expect, test} from '@playwright/test';
 
 test.beforeEach(async ({page}) => {
   await page.goto('/e2e/fixtures/geometry.html');
@@ -189,4 +189,90 @@ test('centers an icon in a glyph button that sets its own font size and line hei
 
   expect(geometry.partLineHeight).toBe(geometry.hostLineHeight);
   expect(Math.abs(geometry.offset)).toBeLessThanOrEqual(1);
+});
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface ChartBoxes {
+  svg: Box;
+  plot: Box;
+  value: Box[];
+  time: Box[];
+}
+
+const chartBoxes = async (page: Page, selector: string): Promise<ChartBoxes> => {
+  await expect.poll(async () =>
+    page.evaluate((chartSelector) => {
+      const axes = document.querySelector(chartSelector)?.shadowRoot?.querySelectorAll('[part="axis"]');
+
+      return axes?.length === 2 && axes[1]?.querySelector('text') !== null;
+    }, selector)
+  ).toBe(true);
+
+  return page.evaluate((chartSelector) => {
+    const root = document.querySelector(chartSelector)?.shadowRoot;
+    const axes = root?.querySelectorAll('[part="axis"]');
+    const svg = root?.querySelector('svg');
+    const plot = root?.querySelector('rect[fill="transparent"]');
+
+    if (!axes || !svg || !plot) {
+      throw new Error('chart geometry fixture missing');
+    }
+
+    const box = (node: Element): Box => {
+      const {left, right, top, bottom} = node.getBoundingClientRect();
+
+      return {left, right, top, bottom};
+    };
+    const labels = (axis: Element | undefined): Box[] => {
+      return [...axis?.querySelectorAll('text') ?? []].filter((node) => node.textContent !== '').map(box);
+    };
+
+    return {svg: box(svg), plot: box(plot), value: labels(axes[0]), time: labels(axes[1])};
+  }, selector);
+};
+
+const insideSvg = (boxes: Box[], svg: Box): boolean => {
+  return boxes.every((item) =>
+    item.left >= svg.left - 0.5 && item.right <= svg.right + 0.5 && item.top >= svg.top - 0.5
+    && item.bottom <= svg.bottom + 0.5
+  );
+};
+
+const overlapping = (boxes: Box[]): boolean => {
+  const ordered = [...boxes].sort((first, second) => first.left - second.left);
+
+  return ordered.some((item, index) => index > 0 && item.left < (ordered[index - 1]?.right ?? 0));
+};
+
+test.describe('charts at the smallest tx-rx tile (125x133)', () => {
+  test('keep the line chart axis labels inside the SVG and apart from the plot', async ({page}) => {
+    const {svg, plot, value, time} = await chartBoxes(page, '#geometry-line-chart');
+
+    expect(value.length).toBeGreaterThan(0);
+    expect(insideSvg(value, svg)).toBe(true);
+    expect(value.every((item) => item.right <= plot.left + 0.5)).toBe(true);
+    expect(time.length).toBeGreaterThan(0);
+    expect(insideSvg(time, svg)).toBe(true);
+    expect(time.every((item) => item.top >= plot.bottom - 0.5)).toBe(true);
+    expect(overlapping(time)).toBe(false);
+    expect(plot.right).toBeLessThanOrEqual(svg.right + 0.5);
+  });
+
+  test('keep the bar chart value labels inside the SVG and draw only time labels that fit', async ({page}) => {
+    const {svg, plot, value, time} = await chartBoxes(page, '#geometry-bar-chart');
+
+    expect(value.length).toBeGreaterThan(0);
+    expect(insideSvg(value, svg)).toBe(true);
+    expect(value.every((item) => item.right <= plot.left + 0.5)).toBe(true);
+    expect(time.length).toBeGreaterThan(0);
+    expect(insideSvg(time, svg)).toBe(true);
+    expect(overlapping(time)).toBe(false);
+    expect(plot.right).toBeLessThanOrEqual(svg.right + 0.5);
+  });
 });

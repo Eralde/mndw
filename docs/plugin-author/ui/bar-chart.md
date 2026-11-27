@@ -30,6 +30,12 @@ the plot; data redraw clears stale tooltip state until the pointer moves again. 
 horizontal drag shows the tooltip, it stays until you tap outside the chart, and a vertical swipe scrolls the page.
 Import `formatSpeed` and `getSpeedUpperLimit` from `@mndw/ui` for speed charts.
 
+`axisFormatter(value)` (property-only, optional) formats the Y-axis labels only; without it the axis uses
+`valueFormatter`, and the default tooltip and the generated `aria-label` always use `valueFormatter`. Axis text is 11 px
+at every size and the chart reserves as much room left of the bars as the widest label needs, so long labels shift the
+plot instead of being cut. There is no automatic compaction: pass a shorter `axisFormatter` when the axis should be
+narrower. Labels that would not fit the chart's height, and time labels that would overlap, are left out.
+
 `tooltipFormatter(context)` is a property-only callback with the bar's `time` and one raw sample (`seriesId: 'value'`).
 Return `{title?, rows}` to replace the tooltip, or `null` to hide it while keeping the hover band. An omitted title
 uses `timeFormatter(time)`. Formatter errors are logged and fall back to the default tooltip.

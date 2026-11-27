@@ -22,7 +22,6 @@ const DEFAULT_ROOTS = [
 
 // Path prefixes whose violations are counted, not failed. Each migration task removes the prefix it finishes.
 const PENDING = [
-  'frontend/ui/src/charts',
   'frontend/host/src',
   'plugins/builtin',
   'plugins/examples',

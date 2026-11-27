@@ -26,10 +26,19 @@ the existing 5000 minimum for speed axes. For example, set `valueFormatter = for
 `valueDomain = {min: 0, max: getSpeedUpperLimit(maxValue)}`. `timeFormatter(epochMs)` customizes time labels. Use
 `value-label` and `empty-label` for chart text.
 
-`valueTicks` (`value-ticks`) sets how many Y-axis grid lines and labels d3 generates. d3 rounds the values, so 5 on a
-0–100 domain gives 20, 40, 60, 80, and 100. Values below 1 and non-finite values fall back to the width default: 2 in
-the narrow layout and 4 otherwise. `valueAxis` (`value-axis`, reflected) draws the Y-axis line together with its tick
-marks; horizontal grid lines stay dashed. The demo above sets both properties.
+`axisFormatter(value)` (property-only, optional) formats the Y-axis labels only; without it the axis uses
+`valueFormatter`, and the default tooltip and the generated `aria-label` always use `valueFormatter`. Axis text is 11 px
+at every size and the chart reserves as much room left of the plot as the widest label needs, so long labels shift the
+plot instead of being cut. There is no automatic compaction: pass a shorter `axisFormatter` (for example `1.2 Gb/s` for
+the axis against `1 234 567 890 b/s` in the tooltip) when the axis should be narrower. Labels that would not fit the
+chart's height are left out together with their grid lines, so a short chart shows fewer ticks. The two time labels stay
+inside the chart, and one of them is dropped when they would overlap.
+
+`valueTicks` (`value-ticks`) sets how many Y-axis grid lines and labels d3 generates before the chart drops the ones
+that do not fit. d3 rounds the values, so 5 on a 0–100 domain gives 20, 40, 60, 80, and 100 when there is room for
+them. Values below 1 and non-finite values fall back to the width default: 2 in the narrow layout and 4 otherwise.
+`valueAxis` (`value-axis`, reflected) draws the Y-axis line together with its tick marks; horizontal grid lines stay
+dashed. The demo above sets both properties.
 
 The chart has `role="img"`; an authored `aria-label` wins, otherwise its accessible name uses each series' `label` or
 `id`. The `container`, `plot`, `grid`, `axis`, `tooltip`, and `empty` parts are available for styling. Tooltips stay

@@ -23,6 +23,10 @@ A part with nothing in it is left out.
 - `@mndw/ui` components default to 14 px text on a 20 px line (was 13 px), so table rows, menu options and
   textareas get a few pixels taller. Field hints and errors, badges and tooltips are 12 px; table headers and
   captions are semibold.
+- `<mndw-line-chart>` and `<mndw-bar-chart>` take an optional `axisFormatter` for the value-axis labels (the default
+  tooltip keeps `valueFormatter`). Chart axis text is 11 px at every size, the plot makes room for the widest axis
+  label, and labels that do not fit are left out. Sparkline and heat-strip tooltips and empty states are 12 px
+  (was 11) and their axes 11 px (was 10).
 
 ## 0.4.3 — 2026-11-26
 

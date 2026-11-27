@@ -243,4 +243,17 @@ describe('<mndw-sparkline>', () => {
 
     expect(element.shadowRoot?.querySelectorAll('line.frame')).toHaveLength(2);
   });
+
+  it('sets the axis in micro and the empty state and tooltip in caption', () => {
+    const css = String(MndwSparkline.styles);
+    const rule = (selector: string): string => {
+      return new RegExp(`${selector}\\s*\\{([^}]*)\\}`, 'u').exec(css)?.[1] ?? '';
+    };
+
+    expect(rule(String.raw`\.axis`)).toMatch(/font: var\(--mndw-type-micro\);[^]*font-variant-numeric: tabular-nums;/u);
+    expect(rule(String.raw`\.empty`)).toContain('font: var(--mndw-type-caption);');
+    expect(rule(String.raw`\.tooltip`)).toMatch(
+      /font: var\(--mndw-type-caption\);[^]*font-variant-numeric: tabular-nums;/u,
+    );
+  });
 });

@@ -2,6 +2,15 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {setMndwUiLocale} from '../i18n.js';
 import {defineComponents} from '../testing/index.js';
+import {
+  renderedLabels,
+  resizeContainer,
+  stubAxisWidths,
+  stubLabelLineHeight,
+  textExtent,
+  tickTransforms,
+  translateOf,
+} from './chart-axis.test-support.js';
 import {MNDW_LINE_CHART_TAG, MndwLineChart} from './line-chart.js';
 
 defineComponents([MNDW_LINE_CHART_TAG, MndwLineChart]);
@@ -96,6 +105,17 @@ const temperatureSeries = {
     {time: 1000, value: 10},
     {time: 2000, value: 20},
   ],
+};
+
+// Redraws at a container height that leaves the requested plot height (the overlay's height).
+const resizeToPlotHeight = async (element: MndwLineChart, plotHeight: number): Promise<void> => {
+  resizeContainer(element, 320, 100);
+  element.series = [{...uploadSeries}];
+  await element.updateComplete;
+
+  resizeContainer(element, 320, plotHeight + 100 - Number(chartOverlay(element).getAttribute('height')));
+  element.series = [{...uploadSeries}];
+  await element.updateComplete;
 };
 
 // eslint-disable-next-line max-lines-per-function -- element behavior cases stay together.
@@ -454,7 +474,9 @@ describe('<mndw-line-chart>', () => {
     element.domain = {start: 0, end: 3000};
     await element.updateComplete;
 
-    expect(element.shadowRoot?.querySelector('[part="grid"]')?.getAttribute('transform')).toBe('translate(72, 0)');
+    expect(element.shadowRoot?.querySelector('[part="grid"]')?.getAttribute('transform')).toBe(
+      `translate(${chartOverlay(element).getAttribute('x')}, 0)`,
+    );
   });
 
   it('uses valueTicks for grid lines and value labels at every width', async () => {
@@ -609,6 +631,8 @@ describe('<mndw-line-chart>', () => {
   it('moves a touch tooltip only while the finger is down', async () => {
     const element = await mount();
 
+    // 62 + tick 6 + gap 4 puts the plot's left edge at 72, which the pointer positions below assume.
+    stubAxisWidths(element, {value: 62});
     element.domain = {start: 1000, end: 2000};
     element.timeFormatter = (time) => `T${time}`;
     element.series = [uploadSeries];
@@ -816,5 +840,117 @@ describe('<mndw-line-chart>', () => {
     await element.updateComplete;
 
     expect(element.shadowRoot?.querySelector('[part="tooltip"]')?.hasAttribute('data-visible')).toBe(true);
+  });
+
+  it('formats value-axis ticks with axisFormatter and keeps valueFormatter elsewhere', async () => {
+    const element = await mount();
+
+    element.valueFormatter = (value) => `V${value}`;
+    element.axisFormatter = (value) => `A${value}`;
+    element.valueDomain = {min: 0, max: 200};
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(valueAxisLabels(element).length).toBeGreaterThan(0);
+    expect(valueAxisLabels(element).every((label) => label.startsWith('A'))).toBe(true);
+    expect(element.getAttribute('aria-label')).toContain('V200');
+
+    dispatchPointer(chartOverlay(element), 'pointermove', {clientX: 340, clientY: 100});
+    await element.updateComplete;
+
+    expect(tooltipText(element)).toContain('V200');
+    expect(tooltipText(element)).not.toContain('A');
+
+    element.axisFormatter = undefined;
+    await element.updateComplete;
+
+    expect(valueAxisLabels(element).every((label) => label.startsWith('V'))).toBe(true);
+  });
+
+  it('leaves half a label line above the plot for the topmost value label', async () => {
+    const element = await mount();
+
+    stubLabelLineHeight(40);
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(Number(chartOverlay(element).getAttribute('y'))).toBeGreaterThanOrEqual(20);
+  });
+
+  it('leaves room for the widest measured value label left of the plot', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 100});
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(Number(chartOverlay(element).getAttribute('x'))).toBe(110);
+  });
+
+  it.each([40, 20, 10])('renders only value labels that fit a %i px plot, at least one', async (plotHeight) => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 30});
+    stubLabelLineHeight(16);
+    element.valueDomain = {min: 0, max: 100};
+    element.valueTicks = 4;
+    element.series = [uploadSeries];
+    await element.updateComplete;
+    await resizeToPlotHeight(element, plotHeight);
+
+    const labels = renderedLabels(element, 'value');
+    const tops = labels.map((node) => translateOf(node, 'y')).sort((first, second) => first - second);
+
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.map((node) => node.textContent)).toContain('100');
+    expect(tops.slice(1).every((top, index) => top - (tops[index] ?? 0) >= 16)).toBe(true);
+    expect(tickTransforms(element.shadowRoot?.querySelector('[part="grid"]'))).toEqual(
+      tickTransforms(valueAxisGroup(element)),
+    );
+  });
+
+  it('drops time labels that would overlap on a narrow chart', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 30, time: 80});
+    element.domain = {start: 0, end: 3000};
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(renderedLabels(element, 'time')).toHaveLength(2);
+
+    resizeContainer(element, 125, 133);
+    element.series = [{...uploadSeries}];
+    await element.updateComplete;
+
+    expect(renderedLabels(element, 'time')).toHaveLength(1);
+  });
+
+  it('keeps both time labels inside the chart when they are wider than the value inset', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 10, time: 70});
+    element.domain = {start: 0, end: 3000};
+    element.series = [uploadSeries];
+    await element.updateComplete;
+    resizeContainer(element, 200, 133);
+    element.series = [{...uploadSeries}];
+    await element.updateComplete;
+
+    const extents = renderedLabels(element, 'time').map((node) => textExtent(node, 70));
+
+    expect(extents).toHaveLength(2);
+    expect(extents.every((extent) => extent.start >= 0 && extent.end <= 200)).toBe(true);
+
+    // The tick marks stay on the two domain ends (the plot's edges); only the labels slid.
+    const overlay = chartOverlay(element);
+    const plotStart = Number(overlay.getAttribute('x'));
+    const plotEnd = plotStart + Number(overlay.getAttribute('width'));
+    const tickXs = tickTransforms(element.shadowRoot?.querySelectorAll('[part="axis"]')[1])
+      .map((transform) => Number(/translate\(([-\d.]+)/u.exec(transform ?? '')?.[1]));
+
+    expect(tickXs).toHaveLength(2);
+    expect(Math.abs((tickXs[0] ?? 0) - plotStart)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((tickXs[1] ?? 0) - plotEnd)).toBeLessThanOrEqual(0.5);
   });
 });

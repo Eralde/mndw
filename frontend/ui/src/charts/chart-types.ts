@@ -33,6 +33,7 @@ export interface MndwChartPresentationProps {
 }
 
 export interface MndwLineChartProps extends MndwChartPresentationProps {
+  axisFormatter?: MndwChartValueFormatter;
   series?: readonly MndwChartSeries[];
   bands?: readonly MndwChartBand[];
   domain?: MndwChartDomain;
@@ -41,6 +42,7 @@ export interface MndwLineChartProps extends MndwChartPresentationProps {
 }
 
 export interface MndwBarChartProps extends MndwChartPresentationProps {
+  axisFormatter?: MndwChartValueFormatter;
   points?: readonly MndwChartPoint[];
   valueDomain?: MndwChartValueDomain;
   color?: MndwChartColor;

@@ -149,7 +149,7 @@ export class MndwHeatStrip extends LitElement {
       border: 1px solid var(--mndw-border);
       border-radius: var(--mndw-radius-sm);
       color: var(--mndw-text-subtle);
-      font-size: 0.6875rem;
+      font: var(--mndw-type-caption);
     }
 
     .axis {
@@ -157,7 +157,7 @@ export class MndwHeatStrip extends LitElement {
       justify-content: space-between;
       margin-top: 0.125rem;
       color: var(--mndw-text-subtle);
-      font-size: 0.625rem;
+      font: var(--mndw-type-micro);
       font-variant-numeric: tabular-nums;
     }
 
@@ -170,7 +170,7 @@ export class MndwHeatStrip extends LitElement {
       border-radius: 0.1875rem;
       background: var(--mndw-surface-raised);
       color: var(--mndw-text);
-      font-size: 0.6875rem;
+      font: var(--mndw-type-caption);
       font-variant-numeric: tabular-nums;
       max-width: calc(100% - 0.5rem);
       white-space: normal;

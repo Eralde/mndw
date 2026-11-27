@@ -55,6 +55,7 @@ export const chartFrameStyles = css`
     min-height: 7.5rem;
     place-items: center;
     color: var(--mndw-text-subtle);
+    font: var(--mndw-type-caption);
     text-align: center;
   }
 
@@ -67,8 +68,7 @@ export const chartFrameStyles = css`
     border-radius: 0.25rem;
     background: var(--mndw-surface-raised);
     color: var(--mndw-text);
-    font-size: 0.6875rem;
-    line-height: 1.4;
+    font: var(--mndw-type-caption);
     pointer-events: none;
     white-space: nowrap;
   }
@@ -90,6 +90,7 @@ export const chartFrameStyles = css`
   [part='grid'] text,
   [part='axis'] text {
     fill: var(--mndw-text-subtle);
+    font: var(--mndw-type-micro);
   }
 `;
 

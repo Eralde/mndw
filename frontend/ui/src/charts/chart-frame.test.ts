@@ -61,4 +61,14 @@ describe('chartFrameStyles', () => {
     expect(chartFrameStyles.cssText).not.toContain('min-width: 100px');
     expect(chartFrameStyles.cssText).not.toContain('min-width: 120px');
   });
+
+  it('sets axis text in micro and the tooltip and empty state in caption', () => {
+    const rule = (selector: string): string => {
+      return new RegExp(`${selector}\\s*\\{([^}]*)\\}`, 'u').exec(chartFrameStyles.cssText)?.[1] ?? '';
+    };
+
+    expect(rule(String.raw`\[part='axis'\] text`)).toContain('font: var(--mndw-type-micro);');
+    expect(rule(String.raw`\.tooltip`)).toContain('font: var(--mndw-type-caption);');
+    expect(rule(String.raw`\.empty`)).toContain('font: var(--mndw-type-caption);');
+  });
 });

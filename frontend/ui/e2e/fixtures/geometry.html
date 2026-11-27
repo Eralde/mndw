@@ -73,6 +73,13 @@
         width: 320px;
         max-width: 100%;
       }
+
+      /* The tx-rx chart box at its minimum tile (721 px viewport, sidebar expanded). */
+      .geometry-chart-box {
+        width: 125px;
+        height: 133px;
+        margin-top: 8px;
+      }
     </style>
   </head>
   <body>
@@ -105,6 +112,8 @@
     >
       <mndw-icon name="settings"></mndw-icon>
     </mndw-button>
+    <div class="geometry-chart-box"><mndw-line-chart id="geometry-line-chart"></mndw-line-chart></div>
+    <div class="geometry-chart-box"><mndw-bar-chart id="geometry-bar-chart"></mndw-bar-chart></div>
     <script type="module" src="./geometry.ts"></script>
   </body>
 </html>

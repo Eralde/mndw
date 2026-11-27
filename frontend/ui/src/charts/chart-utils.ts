@@ -10,6 +10,17 @@ import {getMndwUiLocale} from '../i18n.js';
 
 export const MIN_Y_AXIS_UPPER_LIMIT = 5000;
 
+/** d3's default inner tick length; the value-axis inset adds it to the widest label. */
+export const AXIS_TICK_SIZE = 6;
+/** Space kept between the widest value label and the chart edge (covers d3's 3 px tick padding). */
+export const AXIS_LABEL_GAP = 4;
+/** Smallest value-axis inset: also leaves room for half of the first centered time label. */
+export const MIN_VALUE_AXIS_INSET = 24;
+/** Gap kept between two neighboring time labels. */
+export const TIME_LABEL_GAP = 4;
+/** One `micro` line at a 16 px root, used when the computed line height is not a number. */
+const FALLBACK_LABEL_LINE_HEIGHT = 16;
+
 export const formatSpeed = (value: number): string => {
   if (value === 0) {
     return '0 b/s';
@@ -298,3 +309,144 @@ export class ChartTouchTooltip {
     this.options.host.ownerDocument.addEventListener('pointerdown', this.outsideListener, true);
   }
 }
+
+export interface ValueAxisInsetOptions {
+  readonly tickSize: number;
+  readonly gap: number;
+  readonly min: number;
+}
+
+/** Space left of the plot for value labels: the widest label, the tick and a gap, never below `min`. */
+export const valueAxisInset = (labelWidths: readonly number[], options: ValueAxisInsetOptions): number => {
+  return Math.max(options.min, Math.ceil(Math.max(0, ...labelWidths) + options.tickSize + options.gap));
+};
+
+export interface LabelExtent {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Picks the labels to draw so that none overlaps: the extent with the smallest `start` is kept, then every
+ * extent that starts at least `gap` past the end of the last kept one. Returns the kept input indices in
+ * `start` order; never empty for a non-empty input.
+ */
+export const keepNonOverlapping = (extents: readonly LabelExtent[], gap: number): number[] => {
+  const ordered = extents
+    .map((extent, index) => ({extent, index}))
+    .sort((first, second) => first.extent.start - second.extent.start);
+  const kept: number[] = [];
+  let lastEnd = Number.NEGATIVE_INFINITY;
+
+  for (const {extent, index} of ordered) {
+    if (kept.length === 0 || extent.start >= lastEnd + gap) {
+      kept.push(index);
+      lastEnd = extent.end;
+    }
+  }
+
+  return kept;
+};
+
+/**
+ * Indices of the ticks to draw on a value axis `lineHeight` pixels per label. Only labelled ticks compete for
+ * space; the topmost labelled tick always stays. Unlabelled ticks (a hidden zero) stay as plain grid lines.
+ */
+export const fitValueTicks = (
+  ticks: readonly number[],
+  toY: (value: number) => number,
+  lineHeight: number,
+  isLabelled: (value: number) => boolean = () => true,
+): number[] => {
+  const labelled = ticks.flatMap((tick, index) => isLabelled(tick) ? [index] : []);
+  const extents = labelled.map((index) => {
+    const y = toY(ticks[index] ?? 0);
+
+    return {start: y - lineHeight / 2, end: y + lineHeight / 2};
+  });
+  const kept = new Set(keepNonOverlapping(extents, 0).map((position) => labelled[position]));
+
+  return ticks.flatMap((tick, index) => !isLabelled(tick) || kept.has(index) ? [index] : []);
+};
+
+const readBoxWidth = (node: Partial<SVGTextContentElement>): number => {
+  try {
+    return typeof node.getBBox === 'function' ? node.getBBox().width : 0;
+  } catch {
+    // Some engines throw for text that is not rendered (a chart drawn while hidden).
+    return 0;
+  }
+};
+
+/**
+ * Rendered width of each SVG text; 0 where the environment cannot measure (no layout). The larger of the
+ * advance length and the bounding box is used: Firefox draws the box 1-2 px wider than the advance length.
+ */
+export const measureTextWidths = (nodes: readonly Element[]): number[] => {
+  return nodes.map((node) => {
+    const measurable = node as Partial<SVGTextContentElement>;
+    const advance = typeof measurable.getComputedTextLength === 'function' ? measurable.getComputedTextLength() : 0;
+
+    return Math.max(advance, readBoxWidth(measurable));
+  });
+};
+
+export interface CenteredLabel {
+  /** Index into the input arrays. */
+  readonly index: number;
+  /** Center after sliding the label inside the bounds. */
+  readonly center: number;
+}
+
+/**
+ * Fits centered labels into a row: each center is slid so the label's box stays inside `bounds` (a label wider
+ * than the bounds is centered on them), then labels closer than `gap` to a kept neighbor are dropped. Returns the
+ * kept labels in left-to-right order; never empty for a non-empty input.
+ */
+export const fitCenteredLabels = (
+  centers: readonly number[],
+  widths: readonly number[],
+  bounds: {readonly min: number; readonly max: number},
+  gap: number,
+): CenteredLabel[] => {
+  const slid = centers.map((center, index) => {
+    const half = (widths[index] ?? 0) / 2;
+
+    return Math.max(bounds.min + half, Math.min(center, bounds.max - half));
+  });
+  const kept = keepNonOverlapping(
+    slid.map((center, index) => ({start: center - (widths[index] ?? 0) / 2, end: center + (widths[index] ?? 0) / 2})),
+    gap,
+  );
+
+  return kept.map((index) => ({index, center: slid[index] ?? 0}));
+};
+
+/** Computed line height of an axis label in pixels. */
+const readLabelLineHeight = (label: Element): number => {
+  const height = Number.parseFloat(getComputedStyle(label).lineHeight);
+
+  return Number.isFinite(height) && height > 0 ? height : FALLBACK_LABEL_LINE_HEIGHT;
+};
+
+/**
+ * Line height of an axis label, read off a one-label probe in the axis part so the CSS role decides it. The probe
+ * is removed again.
+ */
+export const probeLabelLineHeight = (svg: SVGSVGElement): number => {
+  const group = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const label = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'text');
+
+  group.setAttribute('part', 'axis');
+  group.append(label);
+  svg.append(group);
+
+  const height = readLabelLineHeight(label);
+
+  group.remove();
+
+  return height;
+};
+
+/** The topmost value label is centered on the top tick, so the plot needs half a label line above it. */
+export const topInset = (base: number, labelHeight: number): number => Math.max(base, Math.ceil(labelHeight / 2));

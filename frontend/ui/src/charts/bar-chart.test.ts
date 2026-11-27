@@ -3,6 +3,15 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {setMndwUiLocale} from '../i18n.js';
 import {defineComponents} from '../testing/index.js';
 import {MNDW_BAR_CHART_TAG, MndwBarChart} from './bar-chart.js';
+import {
+  renderedLabels,
+  resizeContainer,
+  stubAxisWidths,
+  stubLabelLineHeight,
+  textExtent,
+  tickTransforms,
+  translateOf,
+} from './chart-axis.test-support.js';
 
 defineComponents([MNDW_BAR_CHART_TAG, MndwBarChart]);
 
@@ -80,6 +89,8 @@ const chartOverlay = (element: MndwBarChart): SVGRectElement => {
 const tooltipIsVisible = (element: MndwBarChart): boolean => {
   return element.shadowRoot?.querySelector('[part="tooltip"]')?.hasAttribute('data-visible') ?? false;
 };
+
+const fivePoints = [1000, 2000, 3000, 4000, 5000].map((time) => ({time, value: time / 50}));
 
 const points = [
   {time: 1000, value: 100},
@@ -753,5 +764,99 @@ describe('<mndw-bar-chart>', () => {
     await element.updateComplete;
 
     expect(element.shadowRoot?.querySelector('[part="tooltip"]')?.hasAttribute('data-visible')).toBe(true);
+  });
+
+  it('formats value-axis ticks with axisFormatter and keeps valueFormatter elsewhere', async () => {
+    const element = await mount();
+
+    element.valueFormatter = (value) => `V${value}`;
+    element.axisFormatter = (value) => `A${value}`;
+    element.valueDomain = {min: 0, max: 200};
+    element.points = points;
+    await element.updateComplete;
+
+    expect(renderedLabels(element, 'value').length).toBeGreaterThan(0);
+    expect(renderedLabels(element, 'value').every((node) => node.textContent?.startsWith('A'))).toBe(true);
+    expect(element.getAttribute('aria-label')).toContain('V200');
+
+    dispatchPointer(chartOverlay(element), 'pointermove', {clientX: 300, clientY: 100});
+    await element.updateComplete;
+
+    expect(tooltipText(element)).toContain('V200');
+    expect(tooltipText(element)).not.toContain('A');
+
+    element.axisFormatter = undefined;
+    await element.updateComplete;
+
+    expect(renderedLabels(element, 'value').every((node) => node.textContent?.startsWith('V'))).toBe(true);
+  });
+
+  it('leaves half a label line above the bars for the topmost value label', async () => {
+    const element = await mount();
+
+    stubLabelLineHeight(40);
+    element.points = points;
+    await element.updateComplete;
+
+    const group = element.shadowRoot?.querySelector('svg > g');
+
+    expect(Number(/translate\([\d.]+, ([\d.]+)\)/u.exec(group?.getAttribute('transform') ?? '')?.[1]))
+      .toBeGreaterThanOrEqual(20);
+  });
+
+  it('leaves room for the widest measured value label left of the bars', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 100});
+    element.points = points;
+    await element.updateComplete;
+
+    const group = element.shadowRoot?.querySelector('svg > g');
+
+    expect(/translate\(([\d.]+),/u.exec(group?.getAttribute('transform') ?? '')?.[1]).toBe('110');
+  });
+
+  it('renders only value labels that are a line height apart, at least one', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 30});
+    stubLabelLineHeight(30);
+    element.valueDomain = {min: 0, max: 100};
+    element.points = points;
+    await element.updateComplete;
+    resizeContainer(element, 320, 40);
+    element.points = [...points];
+    await element.updateComplete;
+
+    const labels = renderedLabels(element, 'value');
+    const tops = labels.map((node) => translateOf(node, 'y')).sort((first, second) => first - second);
+
+    expect(labels.map((node) => node.textContent)).toContain('100');
+    expect(tops.slice(1).every((top, index) => top - (tops[index] ?? 0) >= 30)).toBe(true);
+    expect(tickTransforms(element.shadowRoot?.querySelector('[part="grid"]'))).toEqual(
+      tickTransforms(element.shadowRoot?.querySelectorAll('[part="axis"]')[0]),
+    );
+  });
+
+  it('renders only time labels that stay apart on a narrow chart', async () => {
+    const element = await mount();
+
+    stubAxisWidths(element, {value: 30, time: 40});
+    element.points = fivePoints;
+    await element.updateComplete;
+
+    expect(renderedLabels(element, 'time')).toHaveLength(5);
+
+    resizeContainer(element, 200, 133);
+    element.points = [...fivePoints];
+    await element.updateComplete;
+
+    const extents = renderedLabels(element, 'time')
+      .map((node) => textExtent(node, 40))
+      .sort((first, second) => first.start - second.start);
+
+    expect(extents.length).toBeGreaterThan(0);
+    expect(extents.length).toBeLessThan(5);
+    expect(extents.slice(1).every((extent, index) => extent.start - (extents[index]?.end ?? 0) >= 4)).toBe(true);
   });
 });

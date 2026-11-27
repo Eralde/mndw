@@ -96,6 +96,16 @@ async function openPanel(element: MndwSelect): Promise<MndwSelectPanel> {
   return found;
 }
 
+function observeValueEvents(element: HTMLElement): string[] {
+  const seen: string[] = [];
+
+  for (const type of ['mndwchange', 'input', 'change']) {
+    element.addEventListener(type, () => seen.push(type));
+  }
+
+  return seen;
+}
+
 interface FakeLayer {
   contentElement: HTMLElement;
   closed: Promise<UiCloseReason>;
@@ -718,6 +728,51 @@ describe('<mndw-select> opening', () => {
 });
 
 describe('<mndw-select> selection', () => {
+  it.each(['pointer', 'keyboard'] as const)(
+    'emits native events after mndwchange when selection changes by %s',
+    async (method) => {
+      const element = await mount(
+        '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
+      );
+      const seen = observeValueEvents(element);
+      const opened = await openPanel(element);
+
+      if (method === 'pointer') {
+        opened.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]')[1]?.click();
+      } else {
+        keydown(opened.listboxElement, 'ArrowDown');
+        keydown(opened.listboxElement, 'Enter');
+      }
+
+      await element.updateComplete;
+
+      expect(element.value).toBe('wifi');
+      expect(seen).toEqual(['mndwchange', 'input', 'change']);
+    },
+  );
+
+  it.each(['pointer', 'keyboard'] as const)(
+    'emits only mndwchange when selection is unchanged by %s',
+    async (method) => {
+      const element = await mount(
+        '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
+      );
+      const seen = observeValueEvents(element);
+      const opened = await openPanel(element);
+
+      if (method === 'pointer') {
+        opened.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]')[0]?.click();
+      } else {
+        keydown(opened.listboxElement, 'Enter');
+      }
+
+      await element.updateComplete;
+
+      expect(element.value).toBe('isp');
+      expect(seen).toEqual(['mndwchange']);
+    },
+  );
+
   it('updates value and emits mndwchange on panel select', async () => {
     const element = await mount();
     const onChange = vi.fn();

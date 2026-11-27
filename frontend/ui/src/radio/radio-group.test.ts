@@ -36,6 +36,16 @@ function checkedStates(element: MndwRadioGroup): (string | null)[] {
   return radios(element).map((radio) => radio.getAttribute('aria-checked'));
 }
 
+function observeValueEvents(element: HTMLElement): string[] {
+  const seen: string[] = [];
+
+  for (const type of ['mndwchange', 'input', 'change']) {
+    element.addEventListener(type, () => seen.push(type));
+  }
+
+  return seen;
+}
+
 describe('<mndw-radio-group> semantics', () => {
   it('applies the documented defaults', async () => {
     const element = await mount(THREE_RADIOS);
@@ -132,6 +142,7 @@ describe('<mndw-radio-group> activation', () => {
   it('selects on click and reports the new value', async () => {
     const element = await mount(THREE_RADIOS);
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     radios(element)[1].click();
@@ -141,6 +152,7 @@ describe('<mndw-radio-group> activation', () => {
     expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
     expect(changes).toHaveBeenCalledTimes(1);
     expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'week'});
+    expect(seen).toEqual(['mndwchange', 'input', 'change']);
   });
 
   it('selects the focused radio with Space but ignores Enter', async () => {
@@ -161,6 +173,7 @@ describe('<mndw-radio-group> activation', () => {
   it('emits nothing for a programmatic value change', async () => {
     const element = await mount(THREE_RADIOS);
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     element.value = 'month';
@@ -168,6 +181,7 @@ describe('<mndw-radio-group> activation', () => {
 
     expect(changes).not.toHaveBeenCalled();
     expect(checkedStates(element)).toEqual(['false', 'false', 'true']);
+    expect(seen).toEqual([]);
   });
 
   it('cannot be selected through a disabled radio', async () => {
@@ -175,6 +189,7 @@ describe('<mndw-radio-group> activation', () => {
       '<mndw-radio value="day">Day</mndw-radio><mndw-radio value="week" disabled>Week</mndw-radio>',
     );
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     radios(element)[1].click();
@@ -182,10 +197,12 @@ describe('<mndw-radio-group> activation', () => {
 
     expect(element.value).toBe('');
     expect(changes).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
   });
 
   it('does not select while the group is disabled', async () => {
     const element = await mount(THREE_RADIOS, 'disabled');
+    const seen = observeValueEvents(element);
 
     radios(element)[1].click();
     await press(element, 'ArrowRight', radios(element)[0]);
@@ -193,6 +210,7 @@ describe('<mndw-radio-group> activation', () => {
     expect(element.value).toBe('');
     expect(tabStops(element)).toEqual(['-1', '-1', '-1']);
     expect(element.getAttribute('aria-disabled')).toBe('true');
+    expect(seen).toEqual([]);
   });
 });
 
@@ -200,17 +218,20 @@ describe('<mndw-radio-group> keyboard navigation', () => {
   it('moves focus and selection with all four arrow keys', async () => {
     const element = await mount(THREE_RADIOS, 'value="day"');
     const [day, week] = radios(element);
+    const seen = observeValueEvents(element);
 
     const down = await press(element, 'ArrowDown', day);
 
     expect(element.value).toBe('week');
     expect(document.activeElement).toBe(week);
     expect(down.defaultPrevented).toBe(true);
+    expect(seen).toEqual(['mndwchange', 'input', 'change']);
 
     await press(element, 'ArrowUp', week);
 
     expect(element.value).toBe('day');
     expect(document.activeElement).toBe(day);
+    expect(seen).toEqual(['mndwchange', 'input', 'change', 'mndwchange', 'input', 'change']);
 
     await press(element, 'ArrowRight', day);
 

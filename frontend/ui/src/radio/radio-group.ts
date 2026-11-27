@@ -1,5 +1,6 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
+import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
@@ -327,6 +328,7 @@ export class MndwRadioGroup extends LitElement {
           detail: {value: this.value},
         }),
       );
+      dispatchNativeCommit(this);
     }
   }
 

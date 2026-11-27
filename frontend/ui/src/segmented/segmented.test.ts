@@ -38,6 +38,16 @@ function checkedStates(element: MndwSegmented): (string | null)[] {
   return segments(element).map((segment) => segment.getAttribute('aria-checked'));
 }
 
+function observeValueEvents(element: HTMLElement): string[] {
+  const seen: string[] = [];
+
+  for (const type of ['mndwchange', 'input', 'change']) {
+    element.addEventListener(type, () => seen.push(type));
+  }
+
+  return seen;
+}
+
 describe('<mndw-segmented> semantics', () => {
   it('applies the documented defaults', async () => {
     const element = await mount(THREE_SEGMENTS);
@@ -138,6 +148,7 @@ describe('<mndw-segmented> activation', () => {
   it('selects on click and reports the new value', async () => {
     const element = await mount(THREE_SEGMENTS);
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     segments(element)[1].click();
@@ -147,17 +158,20 @@ describe('<mndw-segmented> activation', () => {
     expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
     expect(changes).toHaveBeenCalledTimes(1);
     expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'week'});
+    expect(seen).toEqual(['mndwchange', 'input', 'change']);
   });
 
   it('does not re-emit when the already selected segment is activated again', async () => {
     const element = await mount(THREE_SEGMENTS, 'value="week"');
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     segments(element)[1].click();
     await element.updateComplete;
 
     expect(changes).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
   });
 
   it('cannot be activated through a disabled segment', async () => {
@@ -165,6 +179,7 @@ describe('<mndw-segmented> activation', () => {
       '<mndw-segment value="day">Day</mndw-segment><mndw-segment value="week" disabled>Week</mndw-segment>',
     );
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     segments(element)[1].click();
@@ -172,6 +187,7 @@ describe('<mndw-segmented> activation', () => {
 
     expect(element.value).toBe('');
     expect(changes).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
   });
 
   it('selects with Space but ignores Enter', async () => {
@@ -195,6 +211,7 @@ describe('<mndw-segmented> activation', () => {
   it('emits nothing for a programmatic value change', async () => {
     const element = await mount(THREE_SEGMENTS);
     const changes = vi.fn();
+    const seen = observeValueEvents(element);
 
     element.addEventListener('mndwchange', changes);
     element.value = 'month';
@@ -202,10 +219,12 @@ describe('<mndw-segmented> activation', () => {
 
     expect(changes).not.toHaveBeenCalled();
     expect(checkedStates(element)).toEqual(['false', 'false', 'true']);
+    expect(seen).toEqual([]);
   });
 
   it('does not activate while the group is disabled', async () => {
     const element = await mount(THREE_SEGMENTS, 'disabled');
+    const seen = observeValueEvents(element);
 
     segments(element)[1].click();
     await press(element, 'ArrowRight', segments(element)[0]);
@@ -213,6 +232,7 @@ describe('<mndw-segmented> activation', () => {
     expect(element.value).toBe('');
     expect(tabStops(element)).toEqual(['-1', '-1', '-1']);
     expect(element.getAttribute('aria-disabled')).toBe('true');
+    expect(seen).toEqual([]);
   });
 });
 
@@ -220,15 +240,18 @@ describe('<mndw-segmented> keyboard navigation', () => {
   it('wraps forward and backward with the arrow keys', async () => {
     const element = await mount(THREE_SEGMENTS, 'value="month"');
     const [day, , month] = segments(element);
+    const seen = observeValueEvents(element);
 
     const forward = await press(element, 'ArrowRight', month);
 
     expect(element.value).toBe('day');
     expect(forward.defaultPrevented).toBe(true);
+    expect(seen).toEqual(['mndwchange', 'input', 'change']);
 
     await press(element, 'ArrowLeft', day);
 
     expect(element.value).toBe('month');
+    expect(seen).toEqual(['mndwchange', 'input', 'change', 'mndwchange', 'input', 'change']);
   });
 
   it('moves focus and selection with ArrowDown and ArrowUp', async () => {

@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {deepActiveElement, tabbableElements} from '../focus.js';
 import {AriaKeyManager, type KeyManagerList} from '../aria/key-manager.js';
+import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
@@ -529,16 +530,11 @@ export class MndwSelect extends LitElement {
     }
 
     const detail = (event as CustomEvent<PanelSelectDetail>).detail;
+    const changed = this.value !== detail.value;
 
     this.value = detail.value;
     this.closePanel(true);
-    this.dispatchEvent(
-      new CustomEvent<MndwSelectChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value: detail.value},
-      }),
-    );
+    this.dispatchChange(detail.value, changed);
   };
 
   private readonly onPanelDismiss = (event: Event): void => {
@@ -566,8 +562,10 @@ export class MndwSelect extends LitElement {
       return;
     }
 
+    const changed = this.value !== option.value;
+
     this.value = option.value;
-    this.dispatchChange(option.value);
+    this.dispatchChange(option.value, changed);
 
     if (tabDirection === undefined) {
       this.closePanel(true);
@@ -576,7 +574,7 @@ export class MndwSelect extends LitElement {
     }
   }
 
-  private dispatchChange(value: string): void {
+  private dispatchChange(value: string, changed: boolean): void {
     this.dispatchEvent(
       new CustomEvent<MndwSelectChangeDetail>('mndwchange', {
         bubbles: true,
@@ -584,6 +582,10 @@ export class MndwSelect extends LitElement {
         detail: {value},
       }),
     );
+
+    if (changed) {
+      dispatchNativeCommit(this);
+    }
   }
 
   private keyList(panel: MndwSelectPanel): KeyManagerList<OptionModel> {

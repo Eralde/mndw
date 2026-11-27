@@ -125,7 +125,7 @@ export function createAngularCompiler(
         throw compilationError(diagnostics);
       }
 
-      const options: CompilerOptions = {
+      const compilerOptions: CompilerOptions = {
         ...configuration.options,
         outDir: outputDir,
         declaration: false,
@@ -134,8 +134,8 @@ export function createAngularCompiler(
       };
       const result = performCompilation({
         rootNames: configuration.rootNames,
-        options,
-        host: createCompilerHost({options}),
+        options: compilerOptions,
+        host: createCompilerHost({options: compilerOptions}),
         oldProgram: program,
         emitFlags: EmitFlags.JS,
         forceEmit: true,

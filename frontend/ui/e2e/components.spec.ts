@@ -508,7 +508,7 @@ test('closes an open select without selecting when its fieldset becomes disabled
   await expect(panel).toBeVisible();
   await expect(panel.locator('[part="option"]')).toHaveCount(2);
 
-  await select.evaluate((element) => {
+  await select.evaluate(() => {
     const fieldset = document.querySelector('#fieldset');
     const option = document.querySelector('mndw-select-panel')?.shadowRoot
       ?.querySelectorAll<HTMLElement>('[part="option"]')[1];

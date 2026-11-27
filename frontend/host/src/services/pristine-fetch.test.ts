@@ -10,7 +10,7 @@ describe('fetchWithDeadline', () => {
   it('chains a caller-provided abort signal into the request', async () => {
     let requestSignal: AbortSignal | undefined;
     const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
-      requestSignal = init?.signal as AbortSignal;
+      requestSignal = init?.signal ?? undefined;
 
       return new Promise((_resolve, reject) => {
         requestSignal?.addEventListener('abort', () => {

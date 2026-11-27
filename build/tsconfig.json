@@ -23,6 +23,7 @@
     "catalog-text-style.test.ts",
     "packed-plugin-artifact.test.ts",
     "scripts/audit-px.test.ts",
+    "scripts/audit-type.test.ts",
     "scripts/ci-test-scope.ts",
     "scripts/ci-test-scope.test.ts",
     "scripts/run-build-tests.ts",

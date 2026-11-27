@@ -23,7 +23,7 @@ const repoPath = (file) => normalize(relative(process.cwd(), file));
 
 const hasSuffix = (file, suffix) => file === suffix || file.endsWith(`/${suffix}`);
 
-const collectFiles = (root) => {
+export const collectFiles = (root) => {
   const absoluteRoot = resolve(root);
   if (!statSync(absoluteRoot).isDirectory()) {
     return [absoluteRoot];
@@ -47,7 +47,7 @@ const collectFiles = (root) => {
   return files;
 };
 
-const isExcluded = (file) => {
+export const isExcluded = (file) => {
   const normalized = repoPath(file);
 
   return normalized.split('/').includes('.nocommit')
@@ -133,7 +133,7 @@ export const stripComments = (source) => {
   return output;
 };
 
-const lineNumberAt = (source, index) => source.slice(0, index).split('\n').length;
+export const lineNumberAt = (source, index) => source.slice(0, index).split('\n').length;
 
 const lineAt = (source, index) => {
   const start = source.lastIndexOf('\n', index - 1) + 1;

@@ -6,7 +6,7 @@ import {BUILD_NODE_FILES, BUILD_VITEST_FILES} from './scripts/run-build-tests.js
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BUILD_ROOT = join(REPO_ROOT, 'build');
 const EXCLUDED_PREFIXES = ['docs/', 'npm/', 'palette/'];
-const EXCLUDED_FILES = new Set(['scripts/audit-px.test.ts']);
+const EXCLUDED_FILES = new Set(['scripts/audit-px.test.ts', 'scripts/audit-type.test.ts']);
 
 function discoverBuildTests(relativeDirectory = ''): string[] {
   const directory = join(BUILD_ROOT, relativeDirectory);

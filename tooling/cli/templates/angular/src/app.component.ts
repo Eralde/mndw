@@ -12,7 +12,7 @@ export const PLUGIN_CONTEXT = new InjectionToken<PluginContext>('PLUGIN_CONTEXT'
     <section class="__MNDW_NAME__" [attr.aria-labelledby]="isPage ? 'plugin-title' : null"
       style="padding:var(--mndw-space-4);font-family:var(--mndw-font-sans);color:var(--mndw-text);background:var(--mndw-surface)">
       @if (isPage) {
-        <h2 id="plugin-title">{{ translator.t('l10n.title') }}</h2>
+        <h1 id="plugin-title">{{ translator.t('l10n.title') }}</h1>
       }
       <p>Device: {{ deviceName() }}</p>
       <mndw-button variant="primary" type="button" (click)="load()">

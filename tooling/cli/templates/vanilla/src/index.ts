@@ -5,7 +5,7 @@ import './index.css';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
   const rootTag = ctx.kind === 'page' ? 'section' : 'div';
-  const heading = ctx.kind === 'page' ? '<h2 id="plugin-title" class="mndw-__MNDW_NAME____title"></h2>' : '';
+  const heading = ctx.kind === 'page' ? '<h1 id="plugin-title" class="mndw-__MNDW_NAME____title"></h1>' : '';
   const labelledBy = ctx.kind === 'page' ? 'aria-labelledby="plugin-title"' : '';
 
   container.innerHTML = `

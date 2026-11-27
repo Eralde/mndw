@@ -25,7 +25,7 @@ describe('generated vanilla locale reactivity', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const instance = createInstance(root, contextFor(i18n));
-    const title = root.querySelector('h2');
+    const title = root.querySelector('h1');
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('[data-testid="l10n-result"]');
 
@@ -50,7 +50,7 @@ describe('generated vanilla locale reactivity', () => {
     const instance = createInstance(root, contextFor(i18n, 'widget', setTileTitle));
 
     expect(setTileTitle).toHaveBeenLastCalledWith(en.l10n.title);
-    expect(root.querySelector('h2')).toBeNull();
+    expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
 

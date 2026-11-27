@@ -338,7 +338,7 @@ describe('auditType scope', () => {
     expect(auditType({roots: [fixtureRoot], pending: []}).violations).toEqual([]);
   });
 
-  it('has no violations in the repository outside the pending list', () => {
+  it('has no violations in the repository', () => {
     expect(auditType().violations).toEqual([]);
   });
 });

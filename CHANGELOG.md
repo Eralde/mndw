@@ -47,6 +47,8 @@ A part with nothing in it is left out.
   `line-height` together with any `font-size` you set: the inherited line height is now a fixed 20 px.
 - The example plugins and the `rci-device-name-widget` tutorial set their text with the typography roles, and the
   iperf gauge value scales with the gauge (14–28 px).
+- New page projects from `mndw create` title the page with an `h1` (was `h2`). The plugin anatomy guide now says
+  pages keep a visible `h1`, and widgets start their own headings at `h3` because the tile title is an `h2`.
 
 ## 0.4.3 — 2026-11-26
 

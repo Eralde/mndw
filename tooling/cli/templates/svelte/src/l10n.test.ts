@@ -18,7 +18,7 @@ describe('generated Svelte locale reactivity', () => {
     const root = document.createElement('div');
     const component = mount(App, {target: root, props: {ctx: contextFor(i18n)}});
     flushSync();
-    const title = root.querySelector('h2');
+    const title = root.querySelector('h1');
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('.result');
 
@@ -47,7 +47,7 @@ describe('generated Svelte locale reactivity', () => {
     flushSync();
 
     expect(setTileTitle).toHaveBeenLastCalledWith(en.l10n.title);
-    expect(root.querySelector('h2')).toBeNull();
+    expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
     flushSync();

@@ -33,7 +33,8 @@ browser assets.
   `timers.createTicker()` creates a host-managed ticker.
 - `pageRoute` provides navigation within page plugins. The host draws each widget's tile title; use `setTileTitle`
   (`ctx.setTileTitle(ctx.i18n.t('title'))`) to set its translated value on mount and when the locale changes. Do not
-  draw a second widget title inside the plugin. Pages should keep their own visible `<h2>` heading.
+  draw a second widget title inside the plugin. Pages should keep their own visible `<h1>` heading; widgets start their
+  own headings at `<h3>`, because the host draws the tile title as an `<h2>`.
 
 The SDK reference documents the complete [`PluginContext`](/api/sdk#plugincontext) contract.
 

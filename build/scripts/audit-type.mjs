@@ -21,9 +21,7 @@ const DEFAULT_ROOTS = [
 ].map((root) => resolve(REPO_ROOT, root));
 
 // Path prefixes whose violations are counted, not failed. Each migration task removes the prefix it finishes.
-const PENDING = [
-  'tooling/cli/templates',
-];
+const PENDING = [];
 
 const EXTENSIONS = new Set(['.css', '.scss', '.svelte', '.vue', '.html', '.ts']);
 
@@ -494,7 +492,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   const breakdown = Object.entries(result.pendingByPrefix).map(([prefix, count]) => `${prefix}: ${count}`).join(', ');
-  const summary = `${result.violations.length} violations, ${result.pendingViolations} pending (${breakdown})`;
+  const pending = breakdown === '' ? '' : ` (${breakdown})`;
+  const summary = `${result.violations.length} violations, ${result.pendingViolations} pending${pending}`;
 
   console.log(`type audit: ${summary}`);
   process.exitCode = result.violations.length === 0 ? 0 : 1;

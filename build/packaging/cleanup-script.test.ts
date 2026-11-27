@@ -89,7 +89,7 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
     const paths = [
       'var/lib/mndw/user-plugins/example/manifest.json',
       'var/lib/mndw-secrets/rci-session.key',
-      'var/mndw/opkg-cache/index',
+      'var/mndw/installed/mndw-0.0.4.ipk',
       'tmp/mndw/plugin-runtime/state',
       'var/log/mndwd.crash.log',
       'var/log/mndwd.crash.log.1',

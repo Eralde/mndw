@@ -20,7 +20,7 @@ The installed layout is centered under `/opt`:
 /opt/var/lib/mndw/state.json                 durable plugin metadata and manifests
 /opt/var/lib/mndw/legacy/                    preserved legacy 80-mndw.conf files
 /opt/tmp/mndw/plugin-runtime/                runtime sockets and leases
-/opt/var/mndw/                               self-update lock, intent, pending, rollback
+/opt/var/mndw/                               self-update lock, intent, pending, installed, rollback
 ```
 
 The init script at `/opt/etc/init.d/S70mndwd` supports `status` (`check` is an
@@ -89,6 +89,12 @@ and installs that exact path after daemon restart. Revert uses validated
 `/opt/var/mndw/rollback/version` pointer and normalized IPK. Check and
 apply/revert require normal management session; POST requests require
 `X-Mndw-Csrf: 1`.
+
+The settings page can revert a self-update because the package keeps a copy of
+the installed `.ipk` in `/opt/var/mndw/installed/`. A version installed with a
+manual `opkg upgrade mndw`, or by rerunning `add_repo.sh` when that same version
+is already installed, has no such copy; the next self-update from that version
+cannot be reverted.
 
 ## IPK pipeline
 

@@ -272,7 +272,7 @@ onMount(() => {
 .mndw-toast-host--mobile {
   top: auto;
   right: var(--mndw-space-3);
-  bottom: calc(var(--mndw-space-3) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--mndw-space-3) + env(safe-area-inset-bottom, 0rem));
   left: var(--mndw-space-3);
   width: auto;
 }

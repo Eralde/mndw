@@ -29,8 +29,9 @@ afterEach(async () => {
 describe('auditPx', () => {
   it.each([
     ['padding: 8px', false],
-    ['outline-offset: 2px', false],
-    ['outline-offset: -2px', false],
+    ['outline-offset: 3px', true],
+    ['outline-offset: -3px', true],
+    ['padding: 3px', false],
     ['border: 1px solid red', true],
     ['box-shadow: 0 8px 24px black', true],
     ['filter: drop-shadow(0 0 4px red)', true],
@@ -102,6 +103,61 @@ describe('auditPx', () => {
 
     expect(auditPx({roots: [root]}).violations).toEqual([]);
     expect(auditPx({roots: [breakpointRoot]}).violations).toEqual([]);
+  });
+
+  it.each([
+    ['position: absolute; width: 1px; height: 1px; margin: -1px; clip: rect(0, 0, 0, 0);', true],
+    ['position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%);', true],
+    ['.a { clip: rect(0, 0, 0, 0); position: absolute; }\n.b { width: 1px; }', false],
+    ['.a { position: absolute; width: 1px; }', false],
+    ['.a { clip-path: inset(50%); width: 1px; }', false],
+    ['.a { position: absolute; clip: rect(0, 0, 0, 0); width: 2px; }', false],
+  ])('treats a clipped 1px box as visually hidden: %s -> %s', async (rule, allowed) => {
+    const source = rule.startsWith('.') ? rule : `.sr-only { ${rule} }`;
+    const root = await makeFixture(source);
+
+    expect(auditPx({roots: [root]}).violations.length === 0).toBe(allowed);
+  });
+
+  it.each([
+    ['node.style.left = `${left}px`;', true],
+    ['node.style.transform = `translateX(${dx}px)`;', true],
+    ['const value = `translateY(${offset}px)`;', true],
+    ['node.style.width = `${width}px`;', false],
+    ['node.style.leftover = `${width}px`;', false],
+    ['const value = `${offset}px`;', false],
+  ])('allows runtime geometry templates by what they feed: %s -> %s', async (source, allowed) => {
+    const root = await makeFixture(source, 'fixture.ts');
+
+    expect(auditPx({roots: [root]}).violations.length === 0).toBe(allowed);
+  });
+
+  it('allows a px inside an at-rule header even after an earlier closed at-rule block', async () => {
+    const closedBlock = '@media (max-width: 720px) { .a { color: red; } }\n';
+    const root = await makeFixture(`${closedBlock}@container card (max-width: 359px) { .b { color: red; } }`);
+    const bodyRoot = await makeFixture(`${closedBlock}@container card (max-width: 359px) { .b { padding: 8px; } }`);
+
+    expect(auditPx({roots: [root]}).violations).toEqual([]);
+    expect(auditPx({roots: [bodyRoot]}).violations).toHaveLength(1);
+  });
+
+  it('skips any node_modules directory but not a file merely named node_modules', async () => {
+    const root = await makeFixture('padding: 8px', 'plugins/a/node_modules/.vite/deps/chunk.js');
+    const namedRoot = await makeFixture('padding: 8px', 'node_modules.ts');
+
+    expect(auditPx({roots: [root]}).violations).toEqual([]);
+    expect(auditPx({roots: [namedRoot]}).violations).toHaveLength(1);
+  });
+
+  it('allows the built-in plugin exceptions only on their own lines in their own files', async () => {
+    const path = 'plugins/builtin/ports-widget/src/components/PortColumn.svelte';
+    const root = await makeFixture('.a {\n  padding: 2px;\n  top: 3px;\n}', path);
+    const otherLine = await makeFixture('.a {\n  padding: 3px;\n}', path);
+    const otherFile = await makeFixture('.a {\n  padding: 2px;\n}', 'plugins/builtin/ports-widget/src/Other.svelte');
+
+    expect(auditPx({roots: [root]}).violations).toEqual([]);
+    expect(auditPx({roots: [otherLine]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [otherFile]}).violations).toHaveLength(1);
   });
 
   it('excludes test files and end-to-end fixtures', async () => {

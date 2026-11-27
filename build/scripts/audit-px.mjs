@@ -50,8 +50,11 @@ export const collectFiles = (root) => {
 export const isExcluded = (file) => {
   const normalized = repoPath(file);
 
-  return normalized.split('/').includes('.nocommit')
-    || normalized.split('/').includes('dist')
+  const segments = normalized.split('/');
+
+  return segments.includes('.nocommit')
+    || segments.includes('dist')
+    || segments.includes('node_modules')
     || TEST_FILE.test(normalized)
     || normalized.includes('/e2e/fixtures/');
 };
@@ -160,22 +163,21 @@ const declarationAt = (source, index) => {
   return {declaration, property};
 };
 
+// A px is allowed only in the at-rule header (`@media (max-width: 720px)`), never in the block body.
 const isInsideAtRule = (source, index) => {
-  const prefix = source.slice(0, index);
-  const matches = [...prefix.matchAll(/@(media|container)\b[^{}]*\{/gu)];
-  if (matches.length === 0) {
-    const line = lineAt(source, index);
-    return /@(media|container)\b[^{}]*(?:min|max)-width\s*:/u.test(line) ||
-      /@(media|container)\b[^{}]*(?:min|max)-width\s*\(/u.test(line);
+  const header = [...source.slice(0, index).matchAll(/@(?:media|container)\b/gu)].at(-1);
+  if (header === undefined || /[{};]/u.test(source.slice(header.index, index))) {
+    return false;
   }
-  const match = matches.at(-1);
-  const openingBrace = source.indexOf('{', match.index);
-  return match.index > prefix.lastIndexOf('}') && (openingBrace === -1 || index < openingBrace);
+  const end = source.indexOf('{', index);
+
+  return /(?:min|max)-width\s*[:(]/u.test(source.slice(header.index, end === -1 ? source.length : end));
 };
 
 const isBorderWidth = (property) => property === 'border' ||
   property === 'outline' ||
   property === 'outline-width' ||
+  property === 'outline-offset' ||
   property === 'borderwidth' ||
   property === 'outlinewidth' ||
   (property.startsWith('border-') && !property.includes('radius') && !property.endsWith('color'));
@@ -194,18 +196,77 @@ const isTokenException = (file, line) => {
   return false;
 };
 
-const isScreenReaderClip = (file, property, line) =>
-  hasSuffix(file, 'plugins/builtin/system-log-page/src/SystemLogPage.svelte') &&
-  ((property === 'width' && line.includes('width: 1px')) ||
-    (property === 'height' && line.includes('height: 1px')) ||
-    (property === 'margin' && line.includes('margin: -1px')));
+// Built-in plugin literals kept as exceptions by owner decision 2026-11-27 (no style changes there for now).
+const BUILTIN_PLUGIN_EXCEPTIONS = [
+  ['plugins/builtin/ports-widget/src/components/PortColumn.svelte', /^(?:padding|gap): 2px;$/u],
+  [
+    'plugins/builtin/ports-widget/src/components/PortColumn.svelte',
+    /^height: calc\(2 \* var\(--mndw-type-caption-line-height\) \+ 4px\);$/u,
+  ],
+  ['plugins/builtin/ports-widget/src/components/PortColumn.svelte', /^(?:top|right): 3px;$/u],
+  [
+    'plugins/builtin/mws-page/src/components/clients-table/clients-table.component.html',
+    /^min-width="900px"$/u,
+  ],
+  [
+    'plugins/builtin/mws-page/src/components/nodes-table/nodes-table.component.html',
+    /^min-width="960px"$/u,
+  ],
+  ['plugins/builtin/mws-page/src/components/clients-table/clients-table.component.ts', /^width: '300px',$/u],
+  ['plugins/builtin/mws-page/src/components/nodes-table/nodes-table.component.ts', /^width: '300px',$/u],
+  [
+    'plugins/builtin/device-info-widget/src/services/clipboard.ts',
+    /^textarea\.style\.(?:top|left) = '-9999px';$/u,
+  ],
+];
+
+const isBuiltinPluginException = (file, line) =>
+  BUILTIN_PLUGIN_EXCEPTIONS.some(([suffix, test]) => hasSuffix(file, suffix) && test.test(line));
+
+// The `{…}` block the declaration at `index` sits in, without its braces.
+const enclosingBlock = (source, index) => {
+  let depth = 0;
+  let start = index - 1;
+  while (start >= 0 && !(source[start] === '{' && depth === 0)) {
+    depth += source[start] === '}' ? 1 : source[start] === '{' ? -1 : 0;
+    start -= 1;
+  }
+  depth = 0;
+  let end = index;
+  while (end < source.length && !(source[end] === '}' && depth === 0)) {
+    depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+    end += 1;
+  }
+
+  return source.slice(start + 1, end);
+};
+
+// The visually-hidden pattern: a 1px box, optionally pulled in by -1px, clipped away.
+const isVisuallyHidden = (source, index, declaration) => {
+  if (
+    !/^\s*(?:(?:width|height|inline-size|block-size)\s*:\s*1px|margin\s*:\s*-1px)\s*$/u.test(declaration)
+  ) {
+    return false;
+  }
+  const block = enclosingBlock(source, index);
+
+  return /(?:^|[\s;{])position\s*:\s*absolute\b/u.test(block) && /(?:^|[\s;{])clip(?:-path)?\s*:/u.test(block);
+};
+
+// Positions computed at runtime: `el.style.left = `${x}px`` and `translateX(${dx}px)`.
+const isRuntimeTemplateGeometry = (source, index, occurrence) => {
+  if (!occurrence.startsWith('${')) {
+    return false;
+  }
+  const before = source.slice(source.lastIndexOf('\n', index - 1) + 1, index);
+
+  return /\.style\.(?:left|top|right|bottom|transform)\s*=[^=]*$/u.test(before)
+    || /translate[XY]?\([^)]*$/u.test(before);
+};
 
 const isRuntimeGeometry = (file, declaration, line, occurrence) => {
   if (hasSuffix(file, 'frontend/ui/src/position/position.ts')) {
     return occurrence.startsWith('${') || declaration.includes('calc(') || declaration.includes('min(') || /\d(?:vw|vh|vmin|vmax)\b/u.test(declaration);
-  }
-  if (hasSuffix(file, 'frontend/ui/src/overlay.ts')) {
-    return /contentElement\.style\.(?:left|top)/u.test(line);
   }
   if (hasSuffix(file, 'frontend/ui/src/select/select-popover.ts')) {
     return /style\.(?:minWidth|maxHeight|maxWidth)/u.test(line);
@@ -214,22 +275,13 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
     return /style\.height/u.test(line);
   }
   if (hasSuffix(file, 'frontend/ui/src/scroll-area/scroll-area.ts')) {
-    return /thumb\.style\.(?:height|transform)|translateY\(/u.test(line);
+    return /thumb\.style\.(?:height|transform)/u.test(line);
   }
   if (hasSuffix(file, 'frontend/ui/src/table/table.ts')) {
     return /style="height:|style\.height/u.test(line);
   }
 
-  if (hasSuffix(file, 'frontend/ui/src/tooltip/tooltip.ts')) {
-    return /bubble\.style\.(?:top|left)/u.test(line);
-  }
-
-  if (
-    hasSuffix(file, 'frontend/ui/src/charts/bar-chart.ts')
-    || hasSuffix(file, 'frontend/ui/src/charts/line-chart.ts')
-    || hasSuffix(file, 'frontend/ui/src/charts/sparkline.ts')
-    || hasSuffix(file, 'frontend/ui/src/charts/chart-frame.ts')
-  ) {
+  if (hasSuffix(file, 'frontend/ui/src/charts/sparkline.ts') || hasSuffix(file, 'frontend/ui/src/charts/chart-frame.ts')) {
     return occurrence.includes('.left') || occurrence.includes('.top');
   }
 
@@ -247,7 +299,7 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
 export const classify = (file, source, index, occurrence) => {
   const {declaration, property} = declarationAt(source, index);
   const line = lineAt(source, index);
-  if (isTokenException(file, line)) {
+  if (isTokenException(file, line) || isBuiltinPluginException(file, line)) {
     return null;
   }
   if (isBorderWidth(property)) {
@@ -265,7 +317,10 @@ export const classify = (file, source, index, occurrence) => {
   if (/\d(?:vw|vh|vmin|vmax)\b/u.test(declaration)) {
     return null;
   }
-  if (isScreenReaderClip(file, property, line)) {
+  if (isVisuallyHidden(source, index, declaration)) {
+    return null;
+  }
+  if (isRuntimeTemplateGeometry(source, index, occurrence)) {
     return null;
   }
   if (isRuntimeGeometry(file, declaration, line, occurrence)) {

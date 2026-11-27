@@ -131,8 +131,8 @@ export class MndwInput extends LitElement {
     }
 
     [part='password-toggle'] mndw-icon {
-      width: 16px;
-      height: 16px;
+      width: 1rem;
+      height: 1rem;
     }
 
     :host([disabled]) [part='password-toggle'] {

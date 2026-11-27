@@ -53,6 +53,9 @@ jobs:
       - name: Test pixel audit
         run: pnpm test:px-audit
 
+      - name: Run pixel audit
+        run: pnpm lint:px
+
       - name: Test typography audit
         run: pnpm test:type-audit
 

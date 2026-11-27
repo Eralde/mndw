@@ -657,7 +657,7 @@ h4 {
   overflow-y: auto;
   width: min(520px, calc(100vw - 32px));
   max-height: 80vh;
-  margin: calc(0px - var(--mndw-focus-w) - 0.0625rem);
+  margin: calc(0rem - var(--mndw-focus-w) - 0.0625rem);
   padding: calc(var(--mndw-focus-w) + 0.0625rem);
 }
 

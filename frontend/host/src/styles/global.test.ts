@@ -102,7 +102,7 @@ it('keeps add-widget columns aligned and focus outlines inside the scroll area',
 
   expect(panelRule).toContain('width: min(520px, calc(100vw - 32px));');
   expect(panelRule).toContain('padding: calc(var(--mndw-focus-w) + 0.0625rem);');
-  expect(panelRule).toContain('margin: calc(0px - var(--mndw-focus-w) - 0.0625rem);');
+  expect(panelRule).toContain('margin: calc(0rem - var(--mndw-focus-w) - 0.0625rem);');
   expect(buttonRule).toContain('display: grid;');
   expect(buttonRule).toContain('grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);');
   expect(buttonRule).toContain('column-gap: 0.5rem;');

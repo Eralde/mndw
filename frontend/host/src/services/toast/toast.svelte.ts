@@ -109,12 +109,17 @@ export class ToastStore {
 
   private nextId = 1;
   private maxToasts = DEFAULT_MAX_TOASTS;
+  private muted = false;
   // Not reactive state, but SvelteMap keeps this `.svelte.ts` module within the
   // repo's reactivity lint rule; the timer bookkeeping is otherwise plain.
   private readonly timers = new SvelteMap<number, ReturnType<typeof setTimeout>>();
 
   /** Enqueue a toast and return its id. Oldest toasts are evicted past the cap. */
   public show(options: ToastOptions): number {
+    if (this.muted) {
+      return 0;
+    }
+
     const variant = options.variant ?? 'info';
     const duration = options.duration ?? DEFAULT_DURATIONS[variant];
     const keyedIndex = options.key === undefined
@@ -136,6 +141,10 @@ export class ToastStore {
     }
 
     return this.add(options, variant, duration);
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
   }
 
   private add(options: ToastOptions, variant: ToastVariant, duration: number): number {

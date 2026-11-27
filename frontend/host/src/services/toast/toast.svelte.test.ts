@@ -22,6 +22,18 @@ describe('ToastStore', () => {
     expect(store.toasts.map((toast) => toast.message)).toEqual(['a', 'b']);
   });
 
+  it('drops toasts while muted and keeps the ones already shown', () => {
+    store.info('before');
+
+    store.setMuted(true);
+    expect(store.error('muted')).toBe(0);
+    expect(store.toasts.map((toast) => toast.message)).toEqual(['before']);
+
+    store.setMuted(false);
+    store.info('after');
+    expect(store.toasts.map((toast) => toast.message)).toEqual(['before', 'after']);
+  });
+
   it('defaults info/success to auto-dismiss and warning/error to sticky', () => {
     store.success('done');
     store.show({message: 'warning', variant: 'warning'});

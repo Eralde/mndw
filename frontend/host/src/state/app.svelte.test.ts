@@ -83,4 +83,20 @@ describe('app state mobile default', () => {
     expect(appState.hostInfo).toBeNull();
     expect(appState.deviceInfo).toBeNull();
   });
+
+  it('mutes toasts on reset to login and unmutes on the next auth run', async () => {
+    const {beginAuthRun, resetToLogin} = await loadAppState(false);
+    const {toast} = await import('../services/toast/toast.svelte.js');
+
+    toast.clear();
+    resetToLogin();
+    toast.error('late 401');
+    expect(toast.toasts).toHaveLength(0);
+
+    beginAuthRun();
+    toast.error('real failure');
+    expect(toast.toasts).toHaveLength(1);
+
+    toast.clear();
+  });
 });

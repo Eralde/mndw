@@ -1,6 +1,7 @@
 import type {DeviceInfoData, MndwThemeName} from '@mndw/sdk';
 import type {HostInfo} from '../runtime/device-info-context.js';
 import {mobileMediaQuery} from '../layout/breakpoint.js';
+import {toast} from '../services/toast/toast.svelte.js';
 import {stopDepsPolling} from './deps-status.svelte.js';
 
 interface AppState {
@@ -38,6 +39,7 @@ let authRunController = new AbortController();
 
 /** Starts current authenticated init run and invalidates results from older work. */
 export function beginAuthRun(preservePluginLoadError = false): number {
+  toast.setMuted(false);
   authRunController.abort();
   authRunController = new AbortController();
   authRunGeneration += 1;
@@ -93,6 +95,7 @@ export function toggleSidebar(): void {
 
 /** Resets app to login and stops dependency polling for prior session. */
 export function resetToLogin(): void {
+  toast.setMuted(true);
   authRunGeneration += 1;
   authRunController.abort();
   authRunController = new AbortController();

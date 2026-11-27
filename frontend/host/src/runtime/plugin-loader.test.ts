@@ -140,6 +140,7 @@ async function loadWithDefaultStylesheet(entry: PluginListEntry): Promise<Plugin
 
 afterEach(() => {
   toast.clear();
+  toast.setMuted(false);
   clearPluginVersionWarnings();
   pluginRegistry.clear();
   replacePluginLoadStates([]);

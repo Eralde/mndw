@@ -1,6 +1,7 @@
 import {LitElement, type PropertyDeclarations, css, html} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {dispatchNativeCommit} from '../forms/native-events.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
 import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
@@ -295,6 +296,7 @@ export class MndwCheckbox extends LitElement {
         detail: {checked: this.checked, indeterminate: this.indeterminate},
       }),
     );
+    dispatchNativeCommit(this);
   }
 
   private readonly resetForm = (): void => {

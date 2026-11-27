@@ -64,6 +64,7 @@ import {
 export const MNDW_TABLE_TAG = 'mndw-table';
 
 const EVENT_OPTIONS = {bubbles: true, composed: true, cancelable: false};
+const stopEvent = (event: Event): void => event.stopPropagation();
 
 function formatTemplate(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => String(values[key] ?? ''));
@@ -902,6 +903,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     selectAll?: boolean;
   }): unknown {
     return html`<mndw-checkbox
+      @input=${stopEvent}
       aria-label=${options.ariaLabel}
       part=${options.selectAll ? 'select-all' : nothing}
       ?data-select-all=${options.selectAll ?? false}

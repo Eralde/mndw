@@ -1001,6 +1001,59 @@ describe('MndwTable interaction and events', () => {
     expect(shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-select-all]').hasAttribute('indeterminate')).toBe(true);
   });
 
+  it('keeps native events of selection checkboxes inside the table', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.selectable = true;
+    el.selected = [];
+    await el.updateComplete;
+
+    const seen: string[] = [];
+
+    for (const type of ['input', 'change', 'mndwselectionchange']) {
+      el.addEventListener(type, () => seen.push(type));
+    }
+
+    shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-row-key="a"]').click();
+    el.selected = ['a'];
+    await el.updateComplete;
+    shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-select-all]').click();
+
+    expect(seen).toEqual(['mndwselectionchange', 'mndwselectionchange']);
+  });
+
+  it('lets input events from custom light-DOM cell renderers reach the table', async () => {
+    const el = makeTable();
+    const input = document.createElement('input');
+
+    el.columns = [
+      column<TestRow>()({
+        id: 'name',
+        label: 'Name',
+        accessor: (row) => row.name,
+        renderer: () => ({
+          mount: ({node}): void => node.append(input),
+          update: (): void => {},
+          destroy: (): void => {},
+        }),
+      }),
+    ];
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    const seen = vi.fn();
+
+    el.addEventListener('input', seen);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen.mock.calls[0][0]).toMatchObject({target: input});
+  });
+
   it('emits mndwrowreorder for keyboard move', async () => {
     const el = makeTable();
 

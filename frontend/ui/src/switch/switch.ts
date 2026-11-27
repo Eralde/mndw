@@ -1,5 +1,6 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {dispatchNativeCommit} from '../forms/native-events.js';
 import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
 
 export const MNDW_SWITCH_TAG = 'mndw-switch';
@@ -228,6 +229,7 @@ export class MndwSwitch extends LitElement {
         detail: {checked: this.checked},
       }),
     );
+    dispatchNativeCommit(this);
   }
 
   private resetForm(): void {

@@ -124,6 +124,49 @@ describe('<mndw-switch> interaction', () => {
     expect((changes.mock.calls[1][0] as CustomEvent<{checked: boolean}>).detail).toEqual({checked: false});
   });
 
+  it('fires native input and change after mndwchange for click, Enter, and Space', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const seen: [string, EventTarget | null, boolean][] = [];
+
+    for (const type of ['mndwchange', 'input', 'change']) {
+      element.addEventListener(type, (event) => seen.push([type, event.target, element.checked]));
+    }
+
+    element.click();
+    await press(element, 'Enter');
+    await press(element, ' ');
+
+    expect(seen).toEqual([
+      ['mndwchange', element, true],
+      ['input', element, true],
+      ['change', element, true],
+      ['mndwchange', element, false],
+      ['input', element, false],
+      ['change', element, false],
+      ['mndwchange', element, true],
+      ['input', element, true],
+      ['change', element, true],
+    ]);
+  });
+
+  it('fires no native event for programmatic writes, reset, or disabled interaction', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const seen: string[] = [];
+
+    for (const type of ['input', 'change']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    element.checked = true;
+    await element.updateComplete;
+    element.formResetCallback();
+    element.disabled = true;
+    await element.updateComplete;
+    element.click();
+
+    expect(seen).toEqual([]);
+  });
+
   it('toggles on Space and Enter and consumes the keystroke', async () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const changes = vi.fn();

@@ -205,6 +205,44 @@ describe('<mndw-checkbox>', () => {
     });
   });
 
+  it('fires native input and change after mndwchange with the committed state', async () => {
+    const element = await mount('<mndw-checkbox indeterminate>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const seen: [string, EventTarget | null, boolean, boolean][] = [];
+
+    for (const type of ['mndwchange', 'input', 'change']) {
+      element.addEventListener(
+        type,
+        (event) => seen.push([type, event.target, element.checked, element.indeterminate]),
+      );
+    }
+
+    element.click();
+
+    expect(seen).toEqual([
+      ['mndwchange', element, true, false],
+      ['input', element, true, false],
+      ['change', element, true, false],
+    ]);
+  });
+
+  it('fires no native event for programmatic writes, reset, or disabled interaction', async () => {
+    const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const seen: string[] = [];
+
+    for (const type of ['input', 'change']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    element.checked = true;
+    await element.updateComplete;
+    element.formResetCallback();
+    element.disabled = true;
+    await element.updateComplete;
+    element.click();
+
+    expect(seen).toEqual([]);
+  });
+
   it('exposes checkbox semantics on the host and makes its shadow box presentational', async () => {
     const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
 

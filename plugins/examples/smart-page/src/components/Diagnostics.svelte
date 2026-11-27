@@ -106,13 +106,11 @@ function smartdReason(reason: string): string {
   border-radius: var(--mndw-radius-md);
   background: var(--mndw-surface-raised);
   color: var(--mndw-text);
-  font-size: var(--mndw-text-sm);
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
 }
 
 summary {
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-md);
+  font: var(--mndw-type-heading-3);
   cursor: pointer;
 }
 

@@ -49,6 +49,5 @@ mndw-line-chart {
 
 mndw-line-chart::part(empty) {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
 }
 </style>

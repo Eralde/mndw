@@ -278,9 +278,8 @@ function deviceMetadata(device: Device): string {
 /* Two lines of the status font are always reserved, so no status moves the cards below. */
 .discovery-status {
   align-self: stretch;
-  min-height: calc(2 * var(--mndw-leading) * 1em);
-  font-size: var(--mndw-text-sm);
-  line-height: var(--mndw-leading);
+  min-height: calc(2 * var(--mndw-type-body-line-height));
+  font: var(--mndw-type-body);
 }
 
 .status-running {
@@ -309,8 +308,7 @@ p {
 }
 
 h2 {
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-lg);
+  font: var(--mndw-type-heading-2);
 }
 
 h2:focus-visible {
@@ -320,8 +318,7 @@ h2:focus-visible {
 
 .device-path {
   color: var(--mndw-text-muted);
-  font-weight: var(--mndw-weight-normal);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 ul {
@@ -380,7 +377,8 @@ ul {
 .device-indicator {
   flex: 0 0 auto;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-lg);
+  font-size: 1rem; /* type-exception: icon */
+  line-height: 1;
 }
 
 .device-name {
@@ -395,7 +393,8 @@ ul {
   border: var(--mndw-border-w) solid var(--mndw-border);
   border-radius: var(--mndw-radius-md);
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-caption);
+  font-weight: var(--mndw-weight-semibold);
 }
 
 .status-chip[data-level='normal'] {

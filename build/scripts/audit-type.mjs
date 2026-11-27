@@ -22,7 +22,6 @@ const DEFAULT_ROOTS = [
 
 // Path prefixes whose violations are counted, not failed. Each migration task removes the prefix it finishes.
 const PENDING = [
-  'plugins/examples',
   'tooling/cli/templates',
 ];
 

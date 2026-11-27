@@ -45,6 +45,8 @@ A part with nothing in it is left out.
 - The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Bare
   `h1`–`h4` follow the typography roles. The tile title is an `h2`, so widget headings start at `h3`. Set
   `line-height` together with any `font-size` you set: the inherited line height is now a fixed 20 px.
+- The example plugins and the `rci-device-name-widget` tutorial set their text with the typography roles, and the
+  iperf gauge value scales with the gauge (14–28 px).
 
 ## 0.4.3 — 2026-11-26
 

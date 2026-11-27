@@ -105,12 +105,12 @@ let {run, labels, resultsInline, onStart, onStop}: Props = $props();
 
 .line-phase {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .line-value {
   overflow: hidden;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   text-overflow: ellipsis;
 }
 
@@ -125,7 +125,7 @@ let {run, labels, resultsInline, onStart, onStop}: Props = $props();
   min-inline-size: 0;
   overflow: hidden;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -143,7 +143,6 @@ let {run, labels, resultsInline, onStart, onStop}: Props = $props();
 
 .line-short .line-results {
   margin-inline-start: 0;
-  font-size: 0.625rem;
 }
 
 .download-value {

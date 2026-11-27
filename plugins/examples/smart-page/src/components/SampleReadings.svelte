@@ -139,8 +139,7 @@ p {
 
 h3,
 summary {
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-md);
+  font: var(--mndw-type-heading-3);
 }
 
 summary {
@@ -153,7 +152,7 @@ details[open] > summary {
 
 .muted {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .table-scroll {

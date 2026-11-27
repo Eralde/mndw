@@ -496,9 +496,7 @@ onMount(() => {
   padding: var(--mndw-space-3);
   background: var(--mndw-bg);
   color: var(--mndw-text);
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
-  line-height: var(--mndw-leading);
+  font: var(--mndw-type-body);
 }
 
 .header {
@@ -550,24 +548,19 @@ onMount(() => {
 .ping-widget :global(mndw-button) {
   flex: 0 0 auto;
   min-height: var(--mndw-control-h);
-}
-
-.ping-widget :global(mndw-button)::part(button) {
-  font: inherit;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .ping-widget :global(mndw-button.compact)::part(button) {
   min-height: 1.75rem;
   padding: 0.125rem 0.5rem;
-  font-size: var(--mndw-text-xs);
 }
 
 /* Layout only. `.mndw-alert` and its severity modifier own the box and the colours. */
 .message {
   max-width: 100%;
   box-sizing: border-box;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   overflow-wrap: anywhere;
 }
 
@@ -590,7 +583,7 @@ table {
   max-width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 .col-host {
@@ -691,8 +684,8 @@ thead {
 :global(.ping-widget .host-address) {
   min-width: 0;
   color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
-  font-size: var(--mndw-text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -712,7 +705,7 @@ thead {
 
 :global(.ping-widget .rename-status) {
   color: var(--mndw-text-subtle);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 :global(.ping-widget .rename-feedback) {
@@ -733,7 +726,7 @@ thead {
 
 :global(.ping-widget .empty) {
   color: var(--mndw-text-subtle);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   font-style: italic;
 }
 

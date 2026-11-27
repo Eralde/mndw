@@ -409,15 +409,13 @@ p {
 
 h2 {
   min-width: 0;
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-lg);
+  font: var(--mndw-type-heading-2);
   overflow-wrap: anywhere;
 }
 
 h3 {
   margin-bottom: var(--mndw-space-2);
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-md);
+  font: var(--mndw-type-heading-3);
 }
 
 .summary,
@@ -459,7 +457,7 @@ h2:focus-visible {
 
 .operation-status {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 /* A card follows its own width, not the viewport: the page sits beside the host sidebar. */
@@ -469,7 +467,7 @@ h2:focus-visible {
 
 .muted {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 
 .reasons {

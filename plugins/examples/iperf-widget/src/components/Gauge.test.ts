@@ -76,7 +76,9 @@ describe('Gauge', () => {
     expect(copy?.style.position).toBe('absolute');
     expect(copy?.getAttribute('style')).toContain('inset-block-end: 18%');
     expect(copy?.style.insetBlockStart).toBe('');
-    expect(speed?.getAttribute('style')).toContain('clamp(var(--mndw-text-sm), 9cqmin');
+    expect(speed?.getAttribute('style')).toContain(
+      'clamp(var(--mndw-type-body-size), 8cqmin, var(--mndw-type-metric-size))',
+    );
     expect(svg?.getAttribute('preserveAspectRatio')).toBe('xMidYMax meet');
   });
 
@@ -131,9 +133,10 @@ describe('Gauge', () => {
     const phase = target.querySelector<HTMLElement>('.gauge-copy .phase');
 
     expect(svg?.querySelector('.speed')).toBeNull();
-    expect(tick?.style.fontSize).toBe('var(--mndw-text-xs)');
-    expect(speed?.getAttribute('style')).toContain('clamp(var(--mndw-text-sm), 9cqmin');
-    expect(phase?.style.fontSize).toBe('var(--mndw-text-xs)');
+    expect(tick?.getAttribute('font-size')).toBe('11');
+    expect(speed?.getAttribute('style')).toContain('font-weight: var(--mndw-type-metric-weight)');
+    expect(speed?.getAttribute('style')).toContain('line-height: 1.15');
+    expect(phase?.getAttribute('style')).toContain('var(--mndw-type-caption)');
     expect(speed?.textContent).toBe('412 Mbit/s');
     expect(phase?.textContent).toBe('Download');
   });

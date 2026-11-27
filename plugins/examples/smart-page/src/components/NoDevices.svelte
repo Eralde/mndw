@@ -137,8 +137,7 @@ h2:focus-visible {
 }
 
 h2 {
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-lg);
+  font: var(--mndw-type-heading-2);
 }
 
 .message {
@@ -147,6 +146,6 @@ h2 {
 
 .hint {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

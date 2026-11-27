@@ -288,14 +288,12 @@ onMount(() => {
   margin: 0 auto;
   padding: var(--mndw-space-4);
   color: var(--mndw-text);
-  font-size: var(--mndw-text-md);
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
 }
 
 h1 {
   margin: 0;
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-lg);
+  font: var(--mndw-type-heading-1);
 }
 
 .layout {

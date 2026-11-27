@@ -59,12 +59,12 @@ let {run, labels, pushToBottom = false}: Props = $props();
 
 dt {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
 }
 
 dd {
   margin: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   font-variant-numeric: tabular-nums;
 }
 

@@ -309,8 +309,7 @@ onMount(() => {
   height: 100%;
   padding: 0;
   color: var(--mndw-text);
-  font-size: 0.875rem;
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
 }
 
 /* Layout only. `.mndw-alert--danger` owns the box and the severity colours. */
@@ -320,18 +319,18 @@ onMount(() => {
   align-items: center;
   align-self: stretch;
   margin: 0.5rem 0.75rem;
-  font-size: 0.75rem;
+  font: var(--mndw-type-caption);
 }
 
 .retry-btn {
   flex-shrink: 0;
   margin-left: auto;
+  font: var(--mndw-type-caption);
 }
 
 .retry-btn::part(button) {
   min-height: auto;
   padding: 0.125rem 0.5rem;
-  font-size: 0.6875rem;
 }
 
 .empty-state {
@@ -350,8 +349,7 @@ onMount(() => {
 .empty-state__subtitle {
   margin: 0 0 0.25rem;
   color: var(--mndw-text-subtle);
-  font-size: 0.8125rem;
-  line-height: 1.4;
+  font: var(--mndw-type-body);
 }
 
 .chart-view {
@@ -386,12 +384,15 @@ onMount(() => {
   background: transparent;
 }
 
+.btn-group mndw-segment {
+  font: var(--mndw-type-caption);
+}
+
 .btn-group mndw-segment::part(segment) {
   padding: 0.1875rem 0.5rem;
   border: 1px solid var(--mndw-border);
   border-radius: 0;
   background: var(--mndw-surface);
-  font-size: 0.6875rem;
 }
 
 .btn-group mndw-segment:first-child::part(segment) {
@@ -408,13 +409,14 @@ onMount(() => {
 
 .gear-btn {
   flex-shrink: 0;
-  font-size: 1.125rem;
+  font-size: 1.125rem; /* type-exception: icon */
+  line-height: 1;
 }
 
 .msg {
   padding: 1rem;
   color: var(--mndw-text-subtle);
-  font-size: 0.8125rem;
+  font: var(--mndw-type-body);
   text-align: center;
 }
 
@@ -435,7 +437,7 @@ onMount(() => {
   flex: 0 0 auto;
   padding: 0.25rem 0 0;
   color: var(--mndw-text-subtle);
-  font-size: 0.6875rem;
+  font: var(--mndw-type-caption);
   text-align: left;
 }
 </style>

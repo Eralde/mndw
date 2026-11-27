@@ -114,7 +114,7 @@ let {history, translator, onClose}: Props = $props();
   gap: 0.5rem;
   overflow: hidden;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   white-space: nowrap;
 }
 
@@ -128,7 +128,7 @@ let {history, translator, onClose}: Props = $props();
 .entry-values {
   grid-column: 1 / -1;
   min-inline-size: 0;
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

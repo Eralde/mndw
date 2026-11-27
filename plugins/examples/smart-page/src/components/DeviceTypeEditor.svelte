@@ -167,8 +167,7 @@ async function apply(): Promise<void> {
 }
 
 .device-type h3 {
-  font-weight: var(--mndw-weight-semibold);
-  font-size: var(--mndw-text-md);
+  font: var(--mndw-type-heading-3);
 }
 
 .type-warning {

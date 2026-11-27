@@ -307,7 +307,7 @@ onMount(() => {
   min-inline-size: 0;
   overflow: hidden;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-xs);
+  font: var(--mndw-type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

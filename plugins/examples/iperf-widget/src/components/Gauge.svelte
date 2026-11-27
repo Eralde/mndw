@@ -80,9 +80,10 @@ function point(value: number, radius: number): {x: number; y: number} {
           x2={innerPoint.x}
           y2={innerPoint.y}
         />
+        <!-- type-exception: svg-scaled -->
         <text
           class="tick-label"
-          style="font-size: var(--mndw-text-xs)"
+          font-size="11"
           x={labelPoint.x}
           y={labelPoint.y}
           text-anchor="middle"
@@ -97,13 +98,14 @@ function point(value: number, radius: number): {x: number; y: number} {
         style="position: absolute; inset-block-end: 18%; inset-inline: 0"
         aria-hidden="true"
       >
+        <!-- type-exception: adaptive-metric -->
         <span
           class="speed"
-          style="font-size: clamp(var(--mndw-text-sm), 9cqmin, var(--mndw-text-xl, var(--mndw-text-lg)))"
+          style="font-size: clamp(var(--mndw-type-body-size), 8cqmin, var(--mndw-type-metric-size)); font-weight: var(--mndw-type-metric-weight); line-height: 1.15; font-variant-numeric: tabular-nums"
         >{formattedSpeed}</span>
         <span
           class="phase"
-          style="font-size: var(--mndw-text-xs)"
+          style="font: var(--mndw-type-caption)"
         >{phaseLabel}</span>
       </div>
     {/if}
@@ -156,13 +158,11 @@ function point(value: number, radius: number): {x: number; y: number} {
 .speed,
 .phase {
   display: block;
-  line-height: 1.15;
   white-space: nowrap;
 }
 
 .speed {
   color: var(--mndw-text);
-  font-weight: 700;
 }
 
 .phase {

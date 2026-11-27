@@ -30,6 +30,6 @@ const statusKey = $derived.by((): string | null =>
 .backend-status {
   margin: 0;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
 }
 </style>

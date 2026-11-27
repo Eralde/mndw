@@ -78,7 +78,7 @@ let {run, labels, compact = false, onStart, onStop}: Props = $props();
   min-inline-size: 0;
   overflow: hidden;
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-caption);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;

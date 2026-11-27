@@ -295,7 +295,7 @@ onDestroy(() => {
   padding: var(--mndw-space-4);
   color: var(--mndw-text);
   background: var(--mndw-surface);
-  font-family: var(--mndw-font-sans);
+  font: var(--mndw-type-body);
 }
 
 p {
@@ -303,8 +303,8 @@ p {
 }
 
 label {
-  font-size: var(--mndw-text-sm);
-  font-weight: var(--mndw-weight-medium);
+  font: var(--mndw-type-body);
+  font-weight: var(--mndw-weight-semibold);
 }
 
 input {
@@ -331,6 +331,7 @@ button {
   border-radius: var(--mndw-radius-md);
   cursor: pointer;
   font: inherit;
+  font-weight: var(--mndw-weight-semibold);
 }
 
 button:disabled,
@@ -341,7 +342,7 @@ input:disabled {
 
 .hint {
   color: var(--mndw-text-muted);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-caption);
 }
 
 .error {

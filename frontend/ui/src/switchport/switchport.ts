@@ -164,7 +164,7 @@ export class MndwSwitchport extends LitElement {
 
     .label {
       fill: var(--mndw-text);
-      font-weight: 600;
+      font-weight: var(--mndw-weight-semibold);
       text-anchor: middle;
     }
   `;
@@ -349,6 +349,7 @@ export class MndwSwitchport extends LitElement {
     }
 
     return svg`
+      <!-- type-exception: svg-scaled -->
       <text part="label" class="label" x=${centerX} y=${baselineY} font-size="12">${label}</text>
     `;
   }

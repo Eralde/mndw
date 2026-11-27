@@ -98,7 +98,8 @@ export class MndwCheckbox extends LitElement {
         transform: translate(-50%, -50%);
         display: block;
         visibility: hidden;
-        font-size: var(--mndw-text-md);
+        /* type-exception: icon */
+        font-size: 0.875rem;
         font-weight: var(--mndw-weight-semibold);
         line-height: 1;
       }

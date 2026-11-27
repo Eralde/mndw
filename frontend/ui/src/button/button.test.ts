@@ -5,6 +5,7 @@ import {MndwInput} from '../input/input.js';
 import {MndwSelect} from '../select/select.js';
 import {MndwSegment} from '../segmented/segment.js';
 import {MndwSegmented} from '../segmented/segmented.js';
+import {controlBase, hostTypography} from '../styles/base.js';
 import {MNDW_BUTTON_TAG, MndwButton, type MndwButtonVariant} from './button.js';
 
 defineComponents([MNDW_BUTTON_TAG, MndwButton]);
@@ -335,5 +336,25 @@ describe('<mndw-button> danger variant', () => {
     // The palette models `danger` as a foreground and emits no contrast pair for it, so a solid
     // danger fill would be an unvalidated colour combination.
     expect(cssText).not.toContain('--mndw-danger-contrast');
+  });
+});
+
+describe('shared typography defaults', () => {
+  it('lets the host line height reach the control content', () => {
+    expect(controlBase.cssText).toContain('line-height: inherit');
+    expect(controlBase.cssText).toContain('font-size: inherit');
+  });
+
+  it('sets the body role on the host and keeps weight, style and numerals inherited after it', () => {
+    const {cssText} = hostTypography;
+    const shorthand = cssText.indexOf('font: var(--mndw-type-body)');
+
+    expect(shorthand).toBeGreaterThanOrEqual(0);
+
+    for (const longhand of ['font-weight: inherit', 'font-style: inherit', 'font-variant-numeric: inherit']) {
+      expect(cssText.indexOf(longhand), longhand).toBeGreaterThan(shorthand);
+    }
+
+    expect(cssText).not.toContain('--mndw-text-sm');
   });
 });

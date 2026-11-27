@@ -147,7 +147,7 @@ export class MndwSlider extends LitElement {
     [part='output'] {
       flex: 0 0 auto;
       color: var(--mndw-text-muted);
-      font-size: var(--mndw-text-xs);
+      font: var(--mndw-type-caption);
       font-variant-numeric: tabular-nums;
     }
   `;

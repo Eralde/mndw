@@ -64,8 +64,7 @@ export class MndwTooltip extends LitElement {
       background: var(--mndw-surface-raised);
       box-shadow: var(--mndw-shadow-2);
       color: var(--mndw-text);
-      font-size: var(--mndw-text-xs);
-      line-height: var(--mndw-leading);
+      font: var(--mndw-type-caption);
       opacity: 0;
       pointer-events: none;
       user-select: text;

@@ -166,3 +166,27 @@ test('evacuates focus before scroll-out removes focused custom content', async (
     })
   ).toBe(true);
 });
+
+test('centers an icon in a glyph button that sets its own font size and line height', async ({page}) => {
+  const geometry = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>('#geometry-icon-button');
+    const part = host?.shadowRoot?.querySelector<HTMLElement>('[part="button"]');
+    const icon = host?.querySelector<HTMLElement>('mndw-icon');
+
+    if (!host || !part || !icon) {
+      throw new Error('icon button fixture missing');
+    }
+
+    const partRect = part.getBoundingClientRect();
+    const iconRect = icon.getBoundingClientRect();
+
+    return {
+      hostLineHeight: getComputedStyle(host).lineHeight,
+      partLineHeight: getComputedStyle(part).lineHeight,
+      offset: iconRect.top + iconRect.height / 2 - (partRect.top + partRect.height / 2),
+    };
+  });
+
+  expect(geometry.partLineHeight).toBe(geometry.hostLineHeight);
+  expect(Math.abs(geometry.offset)).toBeLessThanOrEqual(1);
+});

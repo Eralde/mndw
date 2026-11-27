@@ -20,6 +20,9 @@ A part with nothing in it is left out.
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts, and
   `MNDW_SCALE.type` carries the same values. `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the
   `.mndw-type-mono` and `.mndw-type-numeric` modifiers.
+- `@mndw/ui` components default to 14 px text on a 20 px line (was 13 px), so table rows, menu options and
+  textareas get a few pixels taller. Field hints and errors, badges and tooltips are 12 px; table headers and
+  captions are semibold.
 
 ## 0.4.3 — 2026-11-26
 

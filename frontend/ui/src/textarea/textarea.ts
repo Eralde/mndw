@@ -76,7 +76,6 @@ export class MndwTextarea extends LitElement {
       background: none;
       color: inherit;
       font: inherit;
-      line-height: var(--mndw-leading);
       resize: vertical;
     }
 

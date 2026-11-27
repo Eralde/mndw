@@ -800,34 +800,22 @@ describe('MndwTable rendering and properties', () => {
   });
 
   it('applies row cell styling to compound expand cells and enlarges the toggle', async () => {
-    const previousTextLg = document.documentElement.style.getPropertyValue('--mndw-text-lg');
+    const el = makeTable();
 
-    document.documentElement.style.setProperty('--mndw-text-lg', '16px');
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.expandable = true;
+    el.expandedRenderer = () => ({mount() {}, update() {}, destroy() {}});
+    await el.updateComplete;
 
-    try {
-      const el = makeTable();
+    const regularCell = shadowQuery<HTMLElement>(el, '[part="row"] > [part="cell"]');
+    const expandCell = shadowQuery<HTMLElement>(el, '[part="row"] > [part="cell expand-cell"]');
+    const expandToggle = shadowQuery<HTMLButtonElement>(el, '[part="expand-toggle"]');
 
-      el.columns = makeColumns();
-      el.rows = rows;
-      el.rowKey = 'id';
-      el.expandable = true;
-      el.expandedRenderer = () => ({mount() {}, update() {}, destroy() {}});
-      await el.updateComplete;
-
-      const regularCell = shadowQuery<HTMLElement>(el, '[part="row"] > [part="cell"]');
-      const expandCell = shadowQuery<HTMLElement>(el, '[part="row"] > [part="cell expand-cell"]');
-      const expandToggle = shadowQuery<HTMLButtonElement>(el, '[part="expand-toggle"]');
-
-      expect(getComputedStyle(expandCell).borderBottomStyle).toBe(getComputedStyle(regularCell).borderBottomStyle);
-      expect(getComputedStyle(expandCell).borderBottomWidth).toBe(getComputedStyle(regularCell).borderBottomWidth);
-      expect(getComputedStyle(expandToggle).fontSize).toBe('16px');
-    } finally {
-      if (previousTextLg === '') {
-        document.documentElement.style.removeProperty('--mndw-text-lg');
-      } else {
-        document.documentElement.style.setProperty('--mndw-text-lg', previousTextLg);
-      }
-    }
+    expect(getComputedStyle(expandCell).borderBottomStyle).toBe(getComputedStyle(regularCell).borderBottomStyle);
+    expect(getComputedStyle(expandCell).borderBottomWidth).toBe(getComputedStyle(regularCell).borderBottomWidth);
+    expect(getComputedStyle(expandToggle).fontSize).toBe('16px');
   });
 
   it('labels the toggle with the expand/collapse label', async () => {
@@ -1442,11 +1430,13 @@ describe('MndwTable column menu', () => {
 
     await firstMenu.updateComplete;
     shadowQuery<HTMLButtonElement>(firstMenu, 'button[data-column-id="name"]').focus();
-    firstMenu.dispatchEvent(new CustomEvent('mndwpaneldismiss', {
-      bubbles: true,
-      composed: true,
-      detail: {restoreFocus: false},
-    }));
+    firstMenu.dispatchEvent(
+      new CustomEvent('mndwpaneldismiss', {
+        bubbles: true,
+        composed: true,
+        detail: {restoreFocus: false},
+      }),
+    );
     await el.updateComplete;
 
     shadowQuery<HTMLButtonElement>(el, '[part="column-menu-trigger"]').click();

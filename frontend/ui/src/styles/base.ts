@@ -70,7 +70,7 @@ export const controlBase: CSSResult = css`
   border-radius: var(--mndw-radius-md);
   font-family: inherit;
   font-size: inherit;
-  line-height: var(--mndw-leading);
+  line-height: inherit;
 `;
 
 /**
@@ -78,6 +78,8 @@ export const controlBase: CSSResult = css`
  * them through normal inheritance.
  */
 export const hostTypography: CSSResult = css`
-  font-family: var(--mndw-font-sans);
-  font-size: var(--mndw-text-sm);
+  font: var(--mndw-type-body);
+  font-weight: inherit;
+  font-style: inherit;
+  font-variant-numeric: inherit;
 `;

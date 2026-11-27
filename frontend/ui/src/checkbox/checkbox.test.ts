@@ -133,7 +133,7 @@ describe('<mndw-checkbox>', () => {
   it('scopes shared typography to the host and focus ring to the checkbox box', () => {
     const cssText = String(MndwCheckbox.styles);
 
-    expect(cssText).toMatch(/:host\s*\{[\s\S]*font-family:/);
+    expect(cssText).toMatch(/:host\s*\{[\s\S]*font: var\(--mndw-type-body\)/);
     expect(cssText).toMatch(/:host\(:focus-visible\)\s*\{\s*outline:\s*none;/);
     expect(cssText).toMatch(
       /:host\(:focus-visible\)\s+\[part='box'\]\s*\{[^}]*outline:\s*var\(--mndw-focus-w\)/u,

@@ -90,7 +90,6 @@ export class MndwInput extends LitElement {
       background: none;
       color: inherit;
       font: inherit;
-      line-height: var(--mndw-leading);
     }
 
     input:focus {

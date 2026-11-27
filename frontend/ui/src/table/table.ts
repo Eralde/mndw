@@ -179,6 +179,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     [part='caption'] {
+      font: var(--mndw-type-heading-3);
       text-align: start;
     }
 
@@ -186,8 +187,8 @@ export class MndwTable<Row = unknown> extends LitElement {
       text-align: start;
       padding: var(--mndw-space-2);
       border-bottom: 1px solid var(--mndw-border);
-      font-size: var(--mndw-text-sm);
       color: var(--mndw-text-muted);
+      font-weight: var(--mndw-weight-semibold);
     }
 
     [part~='cell'] {
@@ -214,7 +215,8 @@ export class MndwTable<Row = unknown> extends LitElement {
       font: inherit;
       cursor: pointer;
       padding: var(--mndw-space-1);
-      font-size: var(--mndw-text-lg);
+      /* type-exception: icon */
+      font-size: 1rem;
       line-height: 1;
     }
 
@@ -304,7 +306,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       border-radius: var(--mndw-radius-sm);
       background: var(--mndw-surface-raised);
       color: var(--mndw-text);
-      font-size: var(--mndw-text-sm);
+      font: var(--mndw-type-caption);
     }
 
     [part='badge-dot'] {

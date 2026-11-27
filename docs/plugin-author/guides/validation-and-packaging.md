@@ -6,7 +6,7 @@ Use three CLI commands for the source-to-upload flow:
 | --- | --- | --- |
 | `mndw validate <plugin-dir>` | Checks manifest, source entry, locale catalogs, and built CSS selector scope. CSS scope violations are warnings. | No generated output. |
 | `mndw pack <plugin-dir>` | Builds the frontend and stages declared runtime files. | `<plugin-dir>/dist/` |
-| `mndw zip <plugin-dir>` | Packs, then creates an upload archive. | `<plugin-dir>/<plugin-name>.zip` |
+| `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A Go backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a Go-backend plugin |
 
 Run these commands from the plugins project, passing the plugin folder as the argument:
 
@@ -21,6 +21,24 @@ and declared runtime assets in `dist/`. It does not create an upload ZIP. `zip` 
 whose root contains `manifest.json`; it does not wrap the files in a `dist/` directory. Hidden files
 are excluded. Both `dist/` and `*.zip` are ignored generated output in this repository; edit source
 and manifest, then regenerate instead of editing generated files.
+
+### Go backend targets
+
+A plugin that declares `mndw.backendBuildScript` has a Go backend. `mndw zip` cross-builds it for the router instead of
+your machine, so it needs `--target mipsel|mips|aarch64|all`. Without the flag it stops with a hint and writes nothing.
+
+```bash
+npx mndw zip my-page --target all
+```
+
+Each archive is named `<plugin-name>-<target>.zip`; upload the one that matches your router. The router architecture is
+one of `aarch64`, `mips` or `mipsel`; the [install guide](/install) names the three architectures the installer
+detects. With `all`, no archive is written unless every target builds. `--output` works with a single target only.
+The pack output directory (`dist/` by default) is shared by all targets, so after `all` it holds the last target
+built. Plugins without a backend build script ignore `--target` and produce the usual `<plugin-name>.zip`.
+
+The daemon rejects an upload whose backend binary is built for another architecture (or for macOS or Windows) with
+`BACKEND_ARCH_MISMATCH`. Shell scripts are not checked.
 
 ### CSS selector warnings
 

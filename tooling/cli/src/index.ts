@@ -8,13 +8,14 @@ import {ManifestValidationError} from '@mndw/sdk-internal';
 import {create} from './create.js';
 import {runDev} from './dev.js';
 import {CliError} from './errors.js';
+import {ZIP_TARGET_CHOICES, parseZipTargets} from './go-target.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
 import {validatePluginCss} from './css-scope-validator.js';
 import {readManifest} from './manifest.js';
 import {packPlugin} from './pack.js';
 import {resolvePluginDir} from './paths.js';
 import {runBuildBackendCommand} from './backend-build-run.js';
-import {zipPlugin} from './zip.js';
+import {zipPluginTargets} from './zip.js';
 
 interface CreateCommandOptions {
   readonly type?: string;
@@ -161,16 +162,29 @@ export function createProgram(): Command {
     .command('zip <plugin-dir>')
     .option('--out-dir <dir>', 'pack output directory (default: <plugin-dir>/dist)')
     .option('--output <file>', 'archive destination (default: <plugin-dir>/<plugin-name>.zip)')
-    .action(async (pluginDir: string, options: {outDir?: string; output?: string}) => {
+    .option(
+      '--target <target>',
+      `backend build target: ${ZIP_TARGET_CHOICES.join('|')} (required for a Go backend)`,
+    )
+    .action(async (pluginDir: string, options: {outDir?: string; output?: string; target?: string}) => {
+      const targets = options.target === undefined ? undefined : parseZipTargets(options.target);
       let result;
 
       try {
-        result = await zipPlugin(pluginDir, {outDir: options.outDir, output: options.output});
+        result = await zipPluginTargets(pluginDir, {outDir: options.outDir, output: options.output, targets});
       } catch (error) {
         rethrowManifestError(pluginDir, error);
       }
 
-      process.stdout.write(`Zipped ${result.pack.manifest.name} → ${result.outputPath}\n`);
+      if (result.targetIgnored) {
+        const name = result.archives[0]?.pack.manifest.name ?? pluginDir;
+
+        process.stdout.write(`Note: --target ignored: ${name} has no backend build script\n`);
+      }
+
+      for (const archive of result.archives) {
+        process.stdout.write(`Zipped ${archive.pack.manifest.name} → ${archive.outputPath}\n`);
+      }
     });
 
   program

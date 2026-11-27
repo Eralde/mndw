@@ -27,7 +27,17 @@ platform `mndwd` binary automatically as an optional dependency.
 | `dev` | `npx mndw dev <plugin-dir>` starts a local development session. | [Local development](https://eralde.github.io/mndw/guides/local-development) |
 | `validate` | `npx mndw validate <plugin-dir>` checks manifest, entry, and locale catalogs. | [Validation and packaging](https://eralde.github.io/mndw/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files. | [Validation and packaging](https://eralde.github.io/mndw/guides/validation-and-packaging) |
-| `zip` | `npx mndw zip <plugin-dir>` creates an upload archive. | [Validation and packaging](https://eralde.github.io/mndw/guides/validation-and-packaging) |
+| `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive. | [Validation and packaging](https://eralde.github.io/mndw/guides/validation-and-packaging) |
+
+## Go backends
+
+A plugin with a Go backend needs `--target mipsel|mips|aarch64|all`, because `mndw zip` builds the backend for the
+router, not for your machine. Without the flag it stops with a hint. Archives are named `<plugin>-<target>.zip`; upload
+the one that matches the router. The daemon rejects an archive built for another architecture on upload.
+
+```sh
+npx mndw zip my-page --target all
+```
 
 ## Read on
 

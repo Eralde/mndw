@@ -49,6 +49,9 @@ A part with nothing in it is left out.
   12 px (was 11) and their axes 11 px (was 10).
 - The example plugins and the `rci-device-name-widget` tutorial use the typography roles, and the iperf gauge value
   scales with the gauge (14–28 px).
+- **Breaking.** `mndw zip` needs `--target mipsel|mips|aarch64|all` for a plugin with a Go backend and builds
+  the backend for the router; archives are named `<plugin>-<target>.zip`. Without the flag it stops with a hint
+  instead of packing a binary built for your machine. New Go projects from `mndw create` get a `zip` script.
 
 ## 0.4.3 — 2026-11-26
 

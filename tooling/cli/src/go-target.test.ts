@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {GO_TARGETS, goTargetEnvironment, isProductTarget} from './go-target.js';
+import {GO_TARGETS, goTargetEnvironment, isProductTarget, parseZipTargets} from './go-target.js';
 
 describe('go-target', () => {
   it('exposes one Go configuration per product target', () => {
@@ -31,5 +31,16 @@ describe('go-target', () => {
   it('narrows product targets', () => {
     expect(isProductTarget('mips')).toBe(true);
     expect(isProductTarget('x86')).toBe(false);
+  });
+
+  it('parseZipTargets expands one target and all', () => {
+    expect(parseZipTargets('mipsel')).toEqual(['mipsel']);
+    expect(parseZipTargets('all')).toEqual(['aarch64', 'mips', 'mipsel']);
+  });
+
+  it('parseZipTargets rejects unknown', () => {
+    expect(() => parseZipTargets('arm')).toThrow(
+      'unknown --target "arm": expected mipsel, mips, aarch64, or all',
+    );
   });
 });

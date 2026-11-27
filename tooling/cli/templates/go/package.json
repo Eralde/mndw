@@ -3,6 +3,7 @@
   "type": "module",
   "scripts": {
     "build-backend": "mndw build-backend",
+    "zip": "mndw zip . --target all",
     "test": "cd backend && GOWORK=off go test ./... && cd .. && vitest run"
   },
   "mndw": {

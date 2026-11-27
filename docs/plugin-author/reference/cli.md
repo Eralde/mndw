@@ -9,7 +9,7 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | `dev` | `npx mndw dev <plugin-dir>` runs a plugin with the development host. | [Local development](/guides/local-development) |
 | `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, and locale catalogs. | [Validation and packaging](/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
-| `zip` | `npx mndw zip <plugin-dir>` creates an upload archive. | [Validation and packaging](/guides/validation-and-packaging) |
+| `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
 
 For example, validate and package the `hello-widget` plugin folder from the plugins project:
 

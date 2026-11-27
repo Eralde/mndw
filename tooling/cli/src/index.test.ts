@@ -6,11 +6,18 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 
 const packPluginSpy = vi.hoisted(() => vi.fn());
 const buildBackendSpy = vi.hoisted(() => vi.fn());
+const zipPluginTargetsSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('./pack.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./pack.js')>();
 
   return {...actual, packPlugin: packPluginSpy};
+});
+
+vi.mock('./zip.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./zip.js')>();
+
+  return {...actual, zipPluginTargets: zipPluginTargetsSpy};
 });
 
 vi.mock('./backend-build-run.js', () => ({runBuildBackendCommand: buildBackendSpy}));
@@ -84,6 +91,7 @@ afterEach(() => {
 
   packPluginSpy.mockReset();
   buildBackendSpy.mockReset();
+  zipPluginTargetsSpy.mockReset();
 });
 
 function expectExpectedError(result: CliResult, message: string, path: string): void {
@@ -169,6 +177,80 @@ describe('createProgram', () => {
     await execution.run;
 
     expect(packPluginSpy).toHaveBeenCalledWith(pluginDir, expect.objectContaining({skipBackendBuild: true}));
+  });
+
+  describe('zip --target', () => {
+    const archive = (outputPath: string): unknown => {
+      return {outputPath, pack: {manifest: {name: 'source-entry-plugin'}}};
+    };
+
+    test('passes parsed --target to zipPluginTargets', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+      zipPluginTargetsSpy.mockResolvedValue({archives: [archive('p-mipsel.zip')], targetIgnored: false});
+
+      await execute(['zip', pluginDir, '--target', 'mipsel']).run;
+
+      expect(zipPluginTargetsSpy).toHaveBeenCalledWith(pluginDir, expect.objectContaining({targets: ['mipsel']}));
+    });
+
+    test('expands --target all and prints one line per archive', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+      const names = ['p-aarch64.zip', 'p-mips.zip', 'p-mipsel.zip'];
+      const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+      zipPluginTargetsSpy.mockResolvedValue({archives: names.map(archive), targetIgnored: false});
+
+      try {
+        await execute(['zip', pluginDir, '--target', 'all']).run;
+
+        const lines = write.mock.calls.map(([chunk]) => String(chunk));
+
+        expect(zipPluginTargetsSpy).toHaveBeenCalledWith(
+          pluginDir,
+          expect.objectContaining({targets: ['aarch64', 'mips', 'mipsel']}),
+        );
+        expect(lines).toEqual(names.map((name) => `Zipped source-entry-plugin → ${name}\n`));
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    test('omits targets when --target is absent', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+      zipPluginTargetsSpy.mockResolvedValue({archives: [archive('p.zip')], targetIgnored: false});
+
+      await execute(['zip', pluginDir]).run;
+
+      expect(zipPluginTargetsSpy).toHaveBeenCalledWith(pluginDir, expect.objectContaining({targets: undefined}));
+    });
+
+    test('rejects an unknown --target before zipping', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+      await expect(execute(['zip', pluginDir, '--target', 'arm']).run).rejects.toThrow(
+        'unknown --target "arm": expected mipsel, mips, aarch64, or all',
+      );
+      expect(zipPluginTargetsSpy).not.toHaveBeenCalled();
+    });
+
+    test('prints a note when the target is ignored', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+      const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+      zipPluginTargetsSpy.mockResolvedValue({archives: [archive('p.zip')], targetIgnored: true});
+
+      try {
+        await execute(['zip', pluginDir, '--target', 'mipsel']).run;
+
+        expect(write.mock.calls.map(([chunk]) => String(chunk))[0]).toBe(
+          'Note: --target ignored: source-entry-plugin has no backend build script\n',
+        );
+      } finally {
+        write.mockRestore();
+      }
+    });
   });
 
   test('registers the build-backend command', () => {

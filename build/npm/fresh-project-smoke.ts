@@ -226,6 +226,28 @@ const runCommand = (command: string, args: readonly string[], cwd: string, env: 
   }
 };
 
+/** Runs a command that must exit non-zero; a spawn failure or a signal is not an expected refusal. */
+const runCommandExpectingFailure = (
+  command: string,
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): void => {
+  const result = spawnSync(command, [...args], {cwd, env, stdio: 'inherit'});
+
+  if (result.error !== undefined) {
+    throw new Error(`${command} ${args.join(' ')} failed: ${result.error.message}`);
+  }
+
+  if (result.signal !== null) {
+    throw new Error(`${command} ${args.join(' ')} terminated by signal ${result.signal}`);
+  }
+
+  if (result.status === 0) {
+    throw new Error(`${command} ${args.join(' ')} was expected to fail but exited with status 0`);
+  }
+};
+
 const runCapture = (command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): string => {
   const result = spawnSync(command, [...args], {cwd, env, encoding: 'utf8'});
 
@@ -532,6 +554,20 @@ export async function assertBackendBinary(binaryPath: string): Promise<void> {
   }
 }
 
+const assertFileExists = async (path: string): Promise<void> => {
+  const fileStat = await stat(path).catch(() => undefined);
+
+  if (!fileStat?.isFile()) {
+    throw new Error(`expected file is missing: ${path}`);
+  }
+};
+
+const assertNoFile = async (path: string): Promise<void> => {
+  if (await stat(path).then(() => true, () => false)) {
+    throw new Error(`unexpected file was written: ${path}`);
+  }
+};
+
 const available = (command: string, env: NodeJS.ProcessEnv): boolean => {
   const result = spawnSync(command, commandVersionArguments(command), {env, stdio: 'ignore'});
 
@@ -751,8 +787,31 @@ const runGoBackendSmoke = async (projectRoot: string, rows: SmokeRow[]): Promise
     runCommand('mndw', ['build-backend', '--target', target, '--out-dir', outputDir], pluginRoot, env);
     await assertBackendBinary(join(outputDir, binaryName));
     runCommand('mndw', ['pack', 'demo-go'], projectRoot, env);
+    runCommand('mndw', ['zip', 'demo-go', '--target', target], projectRoot, env);
 
-    return `built and packed Go backend for ${target}`;
+    const archivePath = join(pluginRoot, `demo-go-${target}.zip`);
+
+    await assertFileExists(archivePath);
+
+    // The name alone proves nothing: pull the backend out of the archive and check it is a real file.
+    const extracted = spawnSync('unzip', ['-p', archivePath, `backend/${binaryName}`], {
+      maxBuffer: 256 * 1024 * 1024,
+    });
+
+    if (extracted.error !== undefined || extracted.status !== 0) {
+      throw new Error(`unzip of backend/${binaryName} from ${archivePath} failed: ${extracted.error?.message ?? ''}`);
+    }
+
+    const extractedPath = join(projectRoot, `zipped-${binaryName}`);
+
+    await writeFile(extractedPath, extracted.stdout);
+    await assertBackendBinary(extractedPath);
+
+    // Without --target the zip would carry a binary built for this machine, so it must be refused.
+    runCommandExpectingFailure('mndw', ['zip', 'demo-go'], projectRoot, env);
+    await assertNoFile(join(pluginRoot, 'demo-go.zip'));
+
+    return `built, packed and zipped Go backend for ${target}`;
   });
 };
 

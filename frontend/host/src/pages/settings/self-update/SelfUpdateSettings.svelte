@@ -1,25 +1,13 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import type {OverlaySession} from '@mndw/sdk';
-import {
-  type SelfUpdateClient,
-  SelfUpdateError,
-  type SelfUpdateStatus,
-} from '../../../services/self-update-client.js';
+import {type SelfUpdateClient, SelfUpdateError, type SelfUpdateStatus} from '../../../services/self-update-client.js';
 import {toast} from '../../../services/toast/toast.svelte.js';
-import {
-  confirmHost,
-  openHostModal,
-} from '../../../services/overlay/host-overlay.js';
+import {confirmHost, openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getHostServices} from '../../../host-services-context.js';
 import {appState} from '../../../state/app.svelte.js';
 import SelfUpdateProgressModal from './SelfUpdateProgressModal.svelte';
-import type {
-  Outcome,
-  SelfUpdateAction,
-  SelfUpdateOperation,
-  SelfUpdateProgress,
-} from './self-update.types.js';
+import type {Outcome, SelfUpdateAction, SelfUpdateOperation, SelfUpdateProgress} from './self-update.types.js';
 
 interface Props {
   client?: SelfUpdateClient;

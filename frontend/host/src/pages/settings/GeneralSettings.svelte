@@ -34,9 +34,7 @@ const persistentRci = services.persistentRci;
 const hostT = locale.hostT;
 
 let persistentCapability = $state<PersistentRciCapability | null>(null);
-let persistentAuth = $derived.by(() =>
-  persistentCapability?.controller.auth ?? 'unknown'
-);
+let persistentAuth = $derived.by(() => persistentCapability?.controller.auth ?? 'unknown');
 
 let controllerSessionConfigured = $derived.by(() => {
   const support = persistentCapability?.controller.support;
@@ -566,8 +564,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             id="mndw-persistent-rci-enabled"
             checked={persistentCapability?.controller.enabled ?? false}
             disabled={persistentActionLoading}
-            onmndwchange={(event: CustomEvent<MndwSwitchChangeDetail>) =>
-            void setTokenlessEnabled(event)}
+            onmndwchange={(event: CustomEvent<MndwSwitchChangeDetail>) => void setTokenlessEnabled(event)}
           >
           </mndw-switch>
         </mndw-field>
@@ -684,9 +681,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
                   {:else}
                     {
                       hostT(
-                        `settings.extender-state-${
-                          extender.state ?? 'establishing'
-                        }`,
+                        `settings.extender-state-${extender.state ?? 'establishing'}`,
                       )
                     }
                   {/if}

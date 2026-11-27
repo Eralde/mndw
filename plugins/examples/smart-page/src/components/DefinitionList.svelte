@@ -25,9 +25,7 @@ let {rows, warningLabel = ''}: Props = $props();
   {#each rows as row (row.key)}
     <dt>{row.label}</dt>
     <dd class:warning={row.warning === true}>
-      <span data-testid={row.testId}>{
-        row.value
-      }</span>{#if row.warning === true}<span class="visually-hidden">{
+      <span data-testid={row.testId}>{row.value}</span>{#if row.warning === true}<span class="visually-hidden">{
           ` ${warningLabel}`
         }</span>{/if}
     </dd>

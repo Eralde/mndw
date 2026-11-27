@@ -1,11 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
-import {
-  MAX_ROWS,
-  ROW_KINDS,
-  type RowKind,
-  type WidgetSettings,
-} from '../model/settings.js';
+import {MAX_ROWS, ROW_KINDS, type RowKind, type WidgetSettings} from '../model/settings.js';
 
 let {
   settings,
@@ -21,9 +16,7 @@ let {
 let currentRows = $state<RowKind[]>([...settings.rows]);
 let selectedKind = $state<RowKind>('separator');
 const availableKinds = $derived(
-  ROW_KINDS.filter((kind) =>
-    kind === 'separator' || !currentRows.includes(kind)
-  ),
+  ROW_KINDS.filter((kind) => kind === 'separator' || !currentRows.includes(kind)),
 );
 
 function commit(rows: RowKind[]): void {
@@ -63,9 +56,8 @@ function addRow(): void {
   const nextRows = [...currentRows, selectedKind];
 
   commit(nextRows);
-  selectedKind =
-    ROW_KINDS.find((kind) => kind === 'separator' || !nextRows.includes(kind))
-      ?? 'separator';
+  selectedKind = ROW_KINDS.find((kind) => kind === 'separator' || !nextRows.includes(kind))
+    ?? 'separator';
 }
 </script>
 
@@ -127,9 +119,7 @@ function addRow(): void {
           onmndwchange={changeKind}
         >
           {#each availableKinds as kind (kind)}
-            <mndw-option value={kind}>{
-              translator.t(`row-kind.${kind}`)
-            }</mndw-option>
+            <mndw-option value={kind}>{translator.t(`row-kind.${kind}`)}</mndw-option>
           {/each}
         </mndw-select>
         <mndw-button

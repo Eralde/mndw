@@ -1,11 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
-import {
-  CUSTOM_SERVER_ID,
-  SERVERS,
-  type Settings,
-  validateSettings,
-} from '../model/settings.js';
+import {CUSTOM_SERVER_ID, SERVERS, type Settings, validateSettings} from '../model/settings.js';
 
 interface Props {
   initialSettings: Settings;
@@ -82,9 +77,7 @@ async function save(event: SubmitEvent): Promise<void> {
       onmndwchange={updateServer}
     >
       {#each SERVERS as server (server.id)}
-        <mndw-option value={server.id}>{server.city}, {server.country} — {
-            server.host
-          }</mndw-option>
+        <mndw-option value={server.id}>{server.city}, {server.country} — {server.host}</mndw-option>
       {/each}
       <mndw-option value={CUSTOM_SERVER_ID}>{t('settings.custom')}</mndw-option>
     </mndw-select>

@@ -14,8 +14,7 @@ interface Props {
   action?: Action;
 }
 
-let {title, text, mode = 'dashboard', headingLevel = 2, action}: Props =
-  $props();
+let {title, text, mode = 'dashboard', headingLevel = 2, action}: Props = $props();
 </script>
 
 <section

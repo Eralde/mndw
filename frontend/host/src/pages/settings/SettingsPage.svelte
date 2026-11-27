@@ -9,12 +9,7 @@ import {getHostServices} from '../../host-services-context.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {appState} from '../../state/app.svelte.js';
-import {
-  SETTINGS_DEFAULT_TAB,
-  SETTINGS_TAB_DEFS,
-  settingsPath,
-  settingsTabFromPath,
-} from './settings-route.js';
+import {SETTINGS_DEFAULT_TAB, SETTINGS_TAB_DEFS, settingsPath, settingsTabFromPath} from './settings-route.js';
 
 interface CapabilityState {
   visible: boolean;

@@ -32,12 +32,12 @@ let {run, labels, resultsInline, onStart, onStop}: Props = $props();
         role="group"
         aria-label={run.results.summary}
       >
-        <span class="line-result"><span aria-hidden="true">↓</span> <span
-            class="download-value"
-          >{run.results.download}</span></span>
-        <span class="line-result"><span aria-hidden="true">↑</span> <span
-            class="upload-value"
-          >{run.results.upload}</span></span>
+        <span class="line-result"><span aria-hidden="true">↓</span> <span class="download-value">{
+            run.results.download
+          }</span></span>
+        <span class="line-result"><span aria-hidden="true">↑</span> <span class="upload-value">{
+            run.results.upload
+          }</span></span>
         <span class="line-result">{labels.ping} {run.results.ping}</span>
       </div>
     {/if}
@@ -69,12 +69,12 @@ let {run, labels, resultsInline, onStart, onStop}: Props = $props();
       role="group"
       aria-label={run.results.summary}
     >
-      <span class="line-result"><span aria-hidden="true">↓</span> <span
-          class="download-value"
-        >{run.results.download}</span></span>
-      <span class="line-result"><span aria-hidden="true">↑</span> <span
-          class="upload-value"
-        >{run.results.upload}</span></span>
+      <span class="line-result"><span aria-hidden="true">↓</span> <span class="download-value">{
+          run.results.download
+        }</span></span>
+      <span class="line-result"><span aria-hidden="true">↑</span> <span class="upload-value">{
+          run.results.upload
+        }</span></span>
       <span class="line-result">{labels.ping} {run.results.ping}</span>
     </div>
   {/if}

@@ -6,11 +6,7 @@ import DeviceDetails from './components/DeviceDetails.svelte';
 import DeviceList from './components/DeviceList.svelte';
 import Diagnostics from './components/Diagnostics.svelte';
 import NoDevices from './components/NoDevices.svelte';
-import {
-  type PageViewChoice,
-  type PageViewName,
-  effectiveView,
-} from './components/page-view';
+import {type PageViewChoice, type PageViewName, effectiveView} from './components/page-view';
 import PageNotice from './components/PageNotice.svelte';
 import {confirmWake} from './services/confirm-wake';
 import {PageController, type PageState} from './services/page-controller';
@@ -54,15 +50,11 @@ const view = $derived.by(() => {
   return effectiveView({
     choice: viewChoice,
     deviceCount: state.snapshot?.devices.length ?? 0,
-    hasSelectedDevice: state.snapshot?.devices.some((device) =>
-      device.deviceId === state.selectedDeviceId
-    ) ?? false,
+    hasSelectedDevice: state.snapshot?.devices.some((device) => device.deviceId === state.selectedDeviceId) ?? false,
   });
 });
 const selectedPresent = $derived.by((): boolean => {
-  return state.snapshot?.devices.some((device) =>
-    device.deviceId === state.selectedDeviceId
-  ) ?? false;
+  return state.snapshot?.devices.some((device) => device.deviceId === state.selectedDeviceId) ?? false;
 });
 // The failed block already says what went wrong, so the same notice is not repeated above it.
 const notice = $derived.by(() => {
@@ -241,14 +233,10 @@ onMount(() => {
           {locale}
           {usbInfo}
           onDiscover={discover}
-          onRefresh={(targetDeviceId, rememberConsent) =>
-          controller.refresh(true, targetDeviceId, rememberConsent)}
-          onSetDeviceType={(targetDeviceId, deviceType) =>
-          controller.setDeviceType(deviceType, targetDeviceId)}
+          onRefresh={(targetDeviceId, rememberConsent) => controller.refresh(true, targetDeviceId, rememberConsent)}
+          onSetDeviceType={(targetDeviceId, deviceType) => controller.setDeviceType(deviceType, targetDeviceId)}
           onFocusLost={() => list?.focusHeading()}
-          confirmWake={(canRemember, signal) =>
-          confirmWake(context.overlay, $translator, {canRemember,
-            signal})}
+          confirmWake={(canRemember, signal) => confirmWake(context.overlay, $translator, {canRemember, signal})}
         />
       </div>
     </div>

@@ -60,6 +60,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check formatting
+        run: pnpm fmt:check
+
       - name: Select test scope
         id: scope
         run: node --import tsx build/scripts/ci-test-scope.ts

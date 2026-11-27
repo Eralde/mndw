@@ -10,9 +10,7 @@ let {row, value, colId}: Props = $props();
   class="ver-value"
   data-col={colId}
   title={value}
->{value}</span>{#if row.newVersion}<span class="new-version">&rarr; {
-      row.newVersion
-    }</span>{/if}
+>{value}</span>{#if row.newVersion}<span class="new-version">&rarr; {row.newVersion}</span>{/if}
 
 <style>
 .ver-value { display: inline-block; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

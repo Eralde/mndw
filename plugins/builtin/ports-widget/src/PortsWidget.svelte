@@ -10,25 +10,13 @@ import {describePort} from './model/describe-port.js';
 import {hasWarning, portWarning} from './model/health.js';
 import {type Rates, computeRates} from './model/rates.js';
 import {buildRows} from './model/rows.js';
-import {
-  DEFAULT_SETTINGS,
-  type WidgetSettings,
-  parseSettings,
-} from './model/settings.js';
+import {DEFAULT_SETTINGS, type WidgetSettings, parseSettings} from './model/settings.js';
 import {parseMaxSpeedMbps} from './rci/parse-capabilities.js';
 import {type Counters, parseCounters} from './rci/parse-counters.js';
 import {type LinkInfo, parseInterface} from './rci/parse-interface.js';
 import {parseHotspotDevices} from './rci/parse-port-data.js';
-import {
-  readPortDescriptions,
-  writePortDescription,
-} from './rci/port-description.js';
-import {
-  capabilitiesQuery,
-  hotspotQuery,
-  linkQuery,
-  statQuery,
-} from './rci/queries.js';
+import {readPortDescriptions, writePortDescription} from './rci/port-description.js';
+import {capabilitiesQuery, hotspotQuery, linkQuery, statQuery} from './rci/queries.js';
 
 let {context}: {context: PluginContext} = $props();
 
@@ -460,9 +448,7 @@ onMount(() => {
         class="port-grid"
         role="group"
         aria-label={$translator.t('ports')}
-        style={`--columns: ${
-          Math.max(...rows.map((row) => row.ports.length), 1)
-        };`}
+        style={`--columns: ${Math.max(...rows.map((row) => row.ports.length), 1)};`}
       >
         {#each rows as row, rowIndex (rowIndex)}
           <div

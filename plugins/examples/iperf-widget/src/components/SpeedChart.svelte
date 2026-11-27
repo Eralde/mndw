@@ -13,8 +13,7 @@ interface Props {
   locale: string;
 }
 
-let {download, upload, downloadLabel, uploadLabel, emptyLabel, secondsUnit,
-  valueLabel, locale}: Props = $props();
+let {download, upload, downloadLabel, uploadLabel, emptyLabel, secondsUnit, valueLabel, locale}: Props = $props();
 const series = $derived.by((): readonly MndwChartSeries[] => [
   {id: 'download', label: downloadLabel, color: 'accent', data: download},
   {id: 'upload', label: uploadLabel, color: 'success', data: upload},

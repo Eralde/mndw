@@ -1,12 +1,7 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
 import type {Device} from '../model/api';
-import {
-  assessmentSummary,
-  deviceTitle,
-  formatBytes,
-  formatDateTime,
-} from '../model/format';
+import {assessmentSummary, deviceTitle, formatBytes, formatDateTime} from '../model/format';
 import type {ActionResult, PageState} from '../services/page-controller';
 import type {UsbInfoMap} from '../services/usb-info';
 import {isTerminalBackend} from './backend';
@@ -21,8 +16,7 @@ interface Props {
   onSelect: (deviceId: string) => void;
 }
 
-let {state: pageState, i18n, locale, usbInfo = new Map(), onDiscover, onSelect}:
-  Props = $props();
+let {state: pageState, i18n, locale, usbInfo = new Map(), onDiscover, onSelect}: Props = $props();
 
 const displayLocale = $derived.by((): string => {
   return locale ?? i18n.locale;

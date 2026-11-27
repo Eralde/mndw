@@ -1,9 +1,6 @@
 <script lang="ts">
 import type {PaletteTokenMap} from '@mndw/sdk';
-import {
-  PALETTE_CSS_VARIABLES,
-  type PaletteContrastWarning,
-} from '@mndw/sdk-internal/palette';
+import {PALETTE_CSS_VARIABLES, type PaletteContrastWarning} from '@mndw/sdk-internal/palette';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 
 interface Props {
@@ -66,8 +63,8 @@ function themeLabel(theme: (typeof themes)[number]): string {
           {#each group.entries as warning (warning.pair)}
             <li>
               {
-                hostT('settings.palette.warning-item', {pair: warning.pair,
-                ratio: warning.ratio, min: warning.min})
+                hostT('settings.palette.warning-item', {pair: warning.pair, ratio: warning.ratio,
+                min: warning.min})
               }
             </li>
           {/each}

@@ -14,9 +14,7 @@ const statusLabel = $derived.by(() =>
     : hostT('packages.available')
 );
 const compactMetaTitle = $derived(
-  `${row.version}${
-    row.newVersion === undefined ? '' : ` → ${row.newVersion}`
-  } · ${statusLabel}`,
+  `${row.version}${row.newVersion === undefined ? '' : ` → ${row.newVersion}`} · ${statusLabel}`,
 );
 </script>
 
@@ -31,9 +29,8 @@ const compactMetaTitle = $derived(
 {#if row.compact}<span
     class="package-compact-meta"
     title={compactMetaTitle}
-  ><span>{row.version}</span>{#if row.newVersion}<span
-        class="version-change"
-      >&nbsp;→ {row.newVersion}</span>{/if}<span aria-hidden="true"
+  ><span>{row.version}</span>{#if row.newVersion}<span class="version-change">&nbsp;→ {row.newVersion}</span>{/if}<span
+      aria-hidden="true"
     >&nbsp;·&nbsp;</span><span>{statusLabel}</span></span>{/if}
 
 <style>

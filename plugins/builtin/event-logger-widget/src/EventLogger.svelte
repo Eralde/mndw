@@ -2,12 +2,7 @@
 import {onMount, tick} from 'svelte';
 import type {PluginContext, PluginI18n, PluginStorage} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
-import {
-  EVENT_CATEGORIES,
-  type EventCategory,
-  isEventCategory,
-  matchesCategory,
-} from './categories.js';
+import {EVENT_CATEGORIES, type EventCategory, isEventCategory, matchesCategory} from './categories.js';
 import {summarizeEvent} from './event-summary.js';
 import {type EventRow, groupRows} from './rows.js';
 import {isAtBottom} from './scroll.js';
@@ -39,9 +34,7 @@ const visible = $derived.by(() => {
     }
 
     const haystack = row.event !== undefined
-      ? `${summarizeEvent(row.event, $translator)}\n${
-        JSON.stringify(row.event)
-      }`
+      ? `${summarizeEvent(row.event, $translator)}\n${JSON.stringify(row.event)}`
       : $translator.t(row.marker ?? '');
 
     return haystack.toLowerCase().includes(needle);
@@ -95,9 +88,7 @@ function toggle(): void {
 }
 
 function download(): void {
-  const exportedRows = visible.map((row) =>
-    row.event ?? {marker: row.marker, ts: row.ts}
-  );
+  const exportedRows = visible.map((row) => row.event ?? {marker: row.marker, ts: row.ts});
 
   const logContent = JSON.stringify(exportedRows, null, 2) + '\n';
 
@@ -158,9 +149,7 @@ onMount(() => {
       }}
     >
       {#each EVENT_CATEGORIES as item (item)}
-        <mndw-option value={item}>{
-          $translator.t(`category.${item}`)
-        }</mndw-option>
+        <mndw-option value={item}>{$translator.t(`category.${item}`)}</mndw-option>
       {/each}
     </mndw-select>
     <mndw-input
@@ -210,9 +199,7 @@ onMount(() => {
                 class="count"
                 aria-hidden="true"
               >×{group.count}</span>
-              <span class="sr-only">{
-                $translator.t('repeated', {count: group.count})
-              }</span>
+              <span class="sr-only">{$translator.t('repeated', {count: group.count})}</span>
             {/if}
           </summary>
           <p class="meta">{event.topic} · {event.source}</p>

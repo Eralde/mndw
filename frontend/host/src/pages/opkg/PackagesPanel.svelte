@@ -11,10 +11,7 @@ import {svelteCell} from '@mndw/ui-svelte';
 import {onDestroy, onMount, tick} from 'svelte';
 import {untrack} from 'svelte';
 import {SvelteMap, SvelteSet} from 'svelte/reactivity';
-import {
-  OpkgError,
-  dependencyConflictDetail,
-} from '../../services/opkg-client.js';
+import {OpkgError, dependencyConflictDetail} from '../../services/opkg-client.js';
 import type {PackageEntry} from '../../services/opkg-client.js';
 import {toast} from '../../services/toast/toast.svelte.js';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
@@ -26,15 +23,9 @@ import PackageVersionCell from './PackageVersionCell.svelte';
 import PackageStatusCell from './PackageStatusCell.svelte';
 import {packageActionsRenderer} from './package-actions-renderer.svelte.js';
 import {isProtectedPackage} from './package-protection.js';
-import type {
-  PackageCellRow,
-  PackageRowAction,
-} from './package-actions-renderer.svelte.js';
+import type {PackageCellRow, PackageRowAction} from './package-actions-renderer.svelte.js';
 import {packageDetailRenderer} from './package-detail-renderer.svelte.js';
-import type {
-  PackageDetailCache,
-  PackageDetailState,
-} from './PackageDetailCell.svelte';
+import type {PackageDetailCache, PackageDetailState} from './PackageDetailCell.svelte';
 import {compareVersions} from './compare-versions.js';
 import EmptyState from '../../components/EmptyState.svelte';
 import {observeCompactPanelWidth} from './panel-width.js';
@@ -132,14 +123,10 @@ const selectedInstallCount = $derived(
   selectedPackages.filter((pkg) => pkg.status === 'available').length,
 );
 const selectedRemoveCount = $derived(
-  selectedPackages.filter((pkg) =>
-    pkg.status !== 'available' && !isProtectedPackage(pkg.name)
-  ).length,
+  selectedPackages.filter((pkg) => pkg.status !== 'available' && !isProtectedPackage(pkg.name)).length,
 );
 const selectedUpdateCount = $derived(
-  selectedPackages.filter((pkg) =>
-    pkg.status === 'update_available' && !isProtectedPackage(pkg.name)
-  ).length,
+  selectedPackages.filter((pkg) => pkg.status === 'update_available' && !isProtectedPackage(pkg.name)).length,
 );
 const freshnessLabel = $derived.by(() => {
   if (metadataUpdatedAt === null) { return hostT('packages.never-refreshed'); }
@@ -493,9 +480,8 @@ const versionRenderer = svelteCell<PackageEntry, string>()(PackageVersionCell);
 const statusRenderer = svelteCell<PackageEntry, PackageEntry['status']>()(
   PackageStatusCell,
 );
-const packageDetailCellRenderer = packageDetailRenderer({cache: detailCache,
-  load: loadDetail, retry: retryDetail, onRemove: (name) =>
-    removeOne(name, 'detail')});
+const packageDetailCellRenderer = packageDetailRenderer({cache: detailCache, load: loadDetail, retry: retryDetail,
+  onRemove: (name) => removeOne(name, 'detail')});
 const packageActionsCellRenderer = packageActionsRenderer(
   (action: PackageRowAction, name: string) => {
     if (opkgBusy) { return; }
@@ -538,8 +524,7 @@ const columns = $derived.by(() => [
     comparator: (a, b) => STATUS_ORDER[a] - STATUS_ORDER[b],
     renderer: statusRenderer,
   }),
-  column<PackageCellRow>()({id: 'actions', label: '',
-    ...(compactLayout ? {width: '6rem'} : {}),
+  column<PackageCellRow>()({id: 'actions', label: '', ...(compactLayout ? {width: '6rem'} : {}),
     renderer: packageActionsCellRenderer}),
 ]);
 const hiddenColumns = $derived(compactLayout ? ['version', 'status'] : []);
@@ -615,9 +600,9 @@ onMount(() => {
   data-locale={appState.locale}
 >
   <div
-    class={`status-row mndw-table-controls mndw-alert ${
-      freshnessWarning ? 'mndw-alert--warning' : 'mndw-alert--info'
-    }${compactLayout ? ' compact' : ''}`}
+    class={`status-row mndw-table-controls mndw-alert ${freshnessWarning ? 'mndw-alert--warning' : 'mndw-alert--info'}${
+      compactLayout ? ' compact' : ''
+    }`}
   >
     <span class="freshness">
       <mndw-icon
@@ -639,9 +624,7 @@ onMount(() => {
     >
       <mndw-tab id="all">{hostT('packages.all')}</mndw-tab>
       <mndw-tab id="installed">{hostT('packages.installed')}</mndw-tab>
-      <mndw-tab id="updates">{
-        hostT('packages.updates', {count: updateCount})
-      }</mndw-tab>
+      <mndw-tab id="updates">{hostT('packages.updates', {count: updateCount})}</mndw-tab>
     </mndw-tabs>
     <mndw-field
       class="search-field"
@@ -661,15 +644,12 @@ onMount(() => {
     {#if selectedCount === 0}
       <span class="selection-hint">{hostT('packages.selection-hint')}</span>
     {:else}
-      <span class="selected-count">{
-        hostT('packages.selection-count', {count: selectedCount})
-      }</span>
+      <span class="selected-count">{hostT('packages.selection-count', {count: selectedCount})}</span>
       {#if selectedInstallCount > 0}
         <mndw-button
           variant="primary"
           disabled={opkgBusy}
-          onclick={() =>
-          void runAction('install', (pkg) => pkg.status === 'available')}
+          onclick={() => void runAction('install', (pkg) => pkg.status === 'available')}
         >{
           hostT('packages.action-count', {
             action: hostT('packages.install'),
@@ -699,8 +679,7 @@ onMount(() => {
           onclick={() =>
           void runAction(
             'remove',
-            (pkg) =>
-              pkg.status !== 'available' && !isProtectedPackage(pkg.name),
+            (pkg) => pkg.status !== 'available' && !isProtectedPackage(pkg.name),
           )}
         >{
           hostT('packages.action-count', {
@@ -750,10 +729,8 @@ onMount(() => {
               : 'packages.no-match-next',
           )}
           action={packages.length === 0
-          ? {label: hostT('packages.refresh'),
-            onActivate: () => void fetchPackages(), variant: 'secondary'}
-          : {label: hostT('packages.show-all'), onActivate: showAllPackages,
-            variant: 'secondary'}}
+          ? {label: hostT('packages.refresh'), onActivate: () => void fetchPackages(), variant: 'secondary'}
+          : {label: hostT('packages.show-all'), onActivate: showAllPackages, variant: 'secondary'}}
         />
       {:else}
         <mndw-table

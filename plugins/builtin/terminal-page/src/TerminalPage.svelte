@@ -300,9 +300,7 @@ onMount(() => {
   {:else if state === 'connecting' || state === 'connected'}
     <div class="terminal-wrap">
       <div class="terminal-header">
-        <span class="status">{#if state === 'connected'}{
-              t('status.connected')
-            }{/if}</span>
+        <span class="status">{#if state === 'connected'}{t('status.connected')}{/if}</span>
         {#if state === 'connected'}
           <mndw-button
             variant="secondary"
@@ -344,9 +342,7 @@ onMount(() => {
         role="alert"
       >
         {#if errorCode === 'TTYD_NOT_INSTALLED'}
-          <span class="terminal-error-detail">{
-            t('error.ttyd-not-installed')
-          }</span>
+          <span class="terminal-error-detail">{t('error.ttyd-not-installed')}</span>
           <code>opkg install ttyd</code>
         {:else}
           <strong>{terminalErrorSummary()}</strong>

@@ -40,9 +40,9 @@ const visibleActions = $derived.by(() => {
     <span
       class="protected-label"
       title={hostT('services.protected')}
-    ><span aria-hidden="true">{hostT('services.protected-label')}</span><span
-        class="mndw-visually-hidden"
-      >{hostT('services.protected')}</span></span>
+    ><span aria-hidden="true">{hostT('services.protected-label')}</span><span class="mndw-visually-hidden">{
+        hostT('services.protected')
+      }</span></span>
   {/if}
 </div>
 

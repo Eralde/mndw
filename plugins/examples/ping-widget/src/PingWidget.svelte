@@ -2,13 +2,7 @@
 import {onMount} from 'svelte';
 import type {BackendClient, PluginI18n, PluginTimers} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
-import {
-  type Host,
-  type HostStats,
-  fetchHosts,
-  fetchStats,
-  updateHosts,
-} from './services/ping';
+import {type Host, type HostStats, fetchHosts, fetchStats, updateHosts} from './services/ping';
 
 interface Props {
   backend: BackendClient;
@@ -123,10 +117,7 @@ function setMessage(text: string, error = false): void {
 function formatMs(value: number): string {
   return !Number.isFinite(value) || value <= 0
     ? '-'
-    : `${
-      $translator.formatNumber(value, {minimumFractionDigits: 2,
-        maximumFractionDigits: 2})
-    } ms`;
+    : `${$translator.formatNumber(value, {minimumFractionDigits: 2, maximumFractionDigits: 2})} ms`;
 }
 
 function formatUpdatedAt(value: string): string {
@@ -298,8 +289,7 @@ onMount(() => {
           max="30"
           step="1"
           value={String(pollSeconds)}
-          onmndwinput={(event: CustomEvent<{value: string}>) =>
-          pollSeconds = Number(event.detail.value)}
+          onmndwinput={(event: CustomEvent<{value: string}>) => pollSeconds = Number(event.detail.value)}
         ><span slot="suffix">s</span></mndw-input>
       </mndw-field>
       <mndw-button
@@ -318,8 +308,7 @@ onMount(() => {
         type="text"
         placeholder={t('field.host-ip')}
         value={newHostIp}
-        onmndwinput={(event: CustomEvent<{value: string}>) =>
-        newHostIp = event.detail.value}
+        onmndwinput={(event: CustomEvent<{value: string}>) => newHostIp = event.detail.value}
       ></mndw-input>
     </mndw-field>
     <mndw-field label={t('field.label-optional')}>
@@ -327,8 +316,7 @@ onMount(() => {
         type="text"
         placeholder={t('field.label-optional')}
         value={newHostName}
-        onmndwinput={(event: CustomEvent<{value: string}>) =>
-        newHostName = event.detail.value}
+        onmndwinput={(event: CustomEvent<{value: string}>) => newHostName = event.detail.value}
       ></mndw-input>
     </mndw-field>
     <mndw-button
@@ -415,8 +403,7 @@ onMount(() => {
                       aria-label={t('field.label-for-host', {ip})}
                       value={state.draft}
                       disabled={state.status === 'saving'}
-                      onmndwinput={(event: CustomEvent<{value: string}>) =>
-                      getRenameState(ip).draft = event.detail.value}
+                      onmndwinput={(event: CustomEvent<{value: string}>) => getRenameState(ip).draft = event.detail.value}
                       onkeydown={handleRenameKeydown}
                       onfocusout={handleRenameFocusOut}
                       data-ip={ip}
@@ -442,9 +429,7 @@ onMount(() => {
                     onclick={() => beginRename(ip, row.name ?? '')}
                   >
                     {#if label}
-                      <span class="host-label">{label}</span><span
-                        class="host-address"
-                      >{ip}</span>
+                      <span class="host-label">{label}</span><span class="host-address">{ip}</span>
                     {:else}
                       <span class="host-label">{ip}</span>
                     {/if}

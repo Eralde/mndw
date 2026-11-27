@@ -52,21 +52,15 @@ let {history, translator, onClose}: Props = $props();
             <span
               role="group"
               aria-label={`${translator.t('result.download')}: ${download}`}
-            ><span aria-hidden="true">↓</span> <span class="download-value">{
-                download
-              }</span></span>
+            ><span aria-hidden="true">↓</span> <span class="download-value">{download}</span></span>
             <span
               role="group"
               aria-label={`${translator.t('result.upload')}: ${upload}`}
-            ><span aria-hidden="true">↑</span> <span class="upload-value">{
-                upload
-              }</span></span>
+            ><span aria-hidden="true">↑</span> <span class="upload-value">{upload}</span></span>
             <span
               role="group"
               aria-label={`${translator.t('result.ping')}: ${ping}`}
-            ><span aria-hidden="true">{translator.t('result.ping')}</span> {
-                ping
-              }</span>
+            ><span aria-hidden="true">{translator.t('result.ping')}</span> {ping}</span>
           </div>
         </article>
       {/each}

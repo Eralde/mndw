@@ -69,17 +69,13 @@ function getWidgetAccessibleName(
           {item.label}
           {#if depsLabel !== ''}
             <br />
-            <span
-              class="mndw-floating-panel__deps {deps === 'failed' ? 'mndw-floating-panel__deps--failed' : ''}"
-            >
+            <span class="mndw-floating-panel__deps {deps === 'failed' ? 'mndw-floating-panel__deps--failed' : ''}">
               {depsLabel}
             </span>
           {/if}
         </span>
         {#if item.description}
-          <span class="mndw-floating-panel__description">{
-            item.description
-          }</span>
+          <span class="mndw-floating-panel__description">{item.description}</span>
         {/if}
       </mndw-button>
     {/each}

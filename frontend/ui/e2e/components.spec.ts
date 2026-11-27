@@ -476,7 +476,9 @@ test('closes an open select without selecting when explicitly disabled', async (
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe('');
+  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe(
+    '',
+  );
   expect(await page.evaluate(() => (window as unknown as {selectDisabledEvents: string[]}).selectDisabledEvents))
     .toEqual([]);
 });
@@ -522,7 +524,9 @@ test('closes an open select without selecting when its fieldset becomes disabled
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe('');
+  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe(
+    '',
+  );
   expect(await page.evaluate(() => (window as unknown as {selectDisabledEvents: string[]}).selectDisabledEvents))
     .toEqual([]);
 });
@@ -560,18 +564,22 @@ test('does not commit an open select from keyboard after it becomes disabled', a
     }
 
     host.disabled = true;
-    openedPanel.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    }));
+    openedPanel.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      }),
+    );
   });
 
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe('');
+  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe(
+    '',
+  );
   expect(await page.evaluate(() => (window as unknown as {selectDisabledEvents: string[]}).selectDisabledEvents))
     .toEqual([]);
 });
@@ -610,7 +618,9 @@ test('closes an open select when own or fieldset disabled changes without select
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(panel).toHaveCount(0);
-  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe('');
+  await expect.poll(async () => select.evaluate((element) => (element as HTMLElement & {value: string}).value)).toBe(
+    '',
+  );
   expect(await page.evaluate(() => (window as unknown as {selectDisabledEvents: string[]}).selectDisabledEvents))
     .toEqual([]);
 });

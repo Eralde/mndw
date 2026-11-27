@@ -1,5 +1,6 @@
 {
   "markup": {
+    "printWidth": 120,
     "maxAttrsPerLine": 1,
     "closingBracketSameLine": false
   },

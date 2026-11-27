@@ -13,8 +13,7 @@ interface Props {
   onChange: (state: FilterState) => void;
 }
 
-let {state: filterState, filteredCount, totalCount, translator, onChange}:
-  Props = $props();
+let {state: filterState, filteredCount, totalCount, translator, onChange}: Props = $props();
 let expanded = $state(false);
 
 function translate(key: string, values?: Record<string, unknown>): string {
@@ -56,10 +55,7 @@ function resetFilters(): void {
           data-filtered-count={filteredCount}
           data-loaded-count={totalCount}
         >
-          {
-            translate('filter.showing', {filtered: filteredCount,
-            total: totalCount})
-          }
+          {translate('filter.showing', {filtered: filteredCount, total: totalCount})}
         </span>
         <span class="log-filters__count-compact">
           {
@@ -89,8 +85,7 @@ function resetFilters(): void {
         aria-label={translate('filter.search')}
         placeholder={translate('filter.placeholder')}
         value={filterState.query}
-        onmndwinput={(event: CustomEvent<{value: string}>) =>
-        updateQuery(event.detail.value)}
+        onmndwinput={(event: CustomEvent<{value: string}>) => updateQuery(event.detail.value)}
       ></mndw-input>
       <LogLevelPills
         activeLevels={filterState.levels}

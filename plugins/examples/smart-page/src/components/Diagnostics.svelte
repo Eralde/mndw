@@ -20,8 +20,7 @@ const pairs = $derived.by(
     const {diagnostics} = snapshot;
 
     return [
-      {key: 'diagnostics.checked-at',
-        value: formatDateTime(diagnostics.checkedAt, displayLocale),
+      {key: 'diagnostics.checked-at', value: formatDateTime(diagnostics.checkedAt, displayLocale),
         date: diagnostics.checkedAt},
       {key: 'diagnostics.euid', value: String(diagnostics.euid)},
       {key: 'diagnostics.egid', value: String(diagnostics.egid)},
@@ -38,10 +37,8 @@ const pairs = $derived.by(
         : [{key: 'diagnostics.utility-path', value: diagnostics.utility.path}]),
       ...(diagnostics.utility.version === null
         ? []
-        : [{key: 'diagnostics.utility-version',
-          value: diagnostics.utility.version}]),
-      {key: 'diagnostics.smartd',
-        value: t(`diagnostics.smartd-${diagnostics.smartd.status}`)},
+        : [{key: 'diagnostics.utility-version', value: diagnostics.utility.version}]),
+      {key: 'diagnostics.smartd', value: t(`diagnostics.smartd-${diagnostics.smartd.status}`)},
     ];
   },
 );
@@ -52,10 +49,8 @@ function t(key: string): string {
 
 function smartdReason(reason: string): string {
   const reasons: Record<string, string> = {
-    'process view unavailable':
-      'diagnostics.smartd-reason.process-view-unavailable',
-    'process view incomplete':
-      'diagnostics.smartd-reason.process-view-incomplete',
+    'process view unavailable': 'diagnostics.smartd-reason.process-view-unavailable',
+    'process view incomplete': 'diagnostics.smartd-reason.process-view-incomplete',
   };
 
   const key = reasons[reason];
@@ -87,9 +82,7 @@ function smartdReason(reason: string): string {
     <ul class="diagnostic-reasons">
       {#each snapshot.diagnostics.reasons as reason (reason)}
         <li>
-          {#if reason === 'groups-unavailable'}{
-              t('diagnostics.groups-unavailable')
-            }
+          {#if reason === 'groups-unavailable'}{t('diagnostics.groups-unavailable')}
           {:else if reason === 'discovery-not-run'}{t('discovery-not-run')}
           {:else}{t('diagnostics.other-reason')}{/if}
         </li>

@@ -8,15 +8,9 @@ import {
 } from '../constants.js';
 import {createPluginContext} from '../runtime/plugin-context.js';
 import type {HostInfo} from '../runtime/device-info-context.js';
-import {
-  type PluginMountHandle,
-  mountPluginWithContext,
-} from '../runtime/plugin-lifecycle.js';
+import {type PluginMountHandle, mountPluginWithContext} from '../runtime/plugin-lifecycle.js';
 import type {LoadedPlugin} from '../runtime/plugin-registry.js';
-import {
-  SANDBOX_RELOAD_EVENT,
-  type SandboxReloadDetail,
-} from '../runtime/sandbox-loader.js';
+import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox-loader.js';
 import {PageRouteController} from '../router/page-route-controller.js';
 import {resolvePageRoute} from '../router/create-app-router.js';
 import {appState} from '../state/app.svelte.js';
@@ -49,8 +43,7 @@ type MountStatus = 'none' | 'pending' | 'loading' | 'slow' | 'error';
  */
 type MountStatusReporting = 'full' | 'loading-only';
 
-const UNMOUNT_OPTIONS = {clearStorage: false,
-  closeReason: 'host-navigation'} as const;
+const UNMOUNT_OPTIONS = {clearStorage: false, closeReason: 'host-navigation'} as const;
 
 let host: HTMLElement | undefined;
 let currentPluginName: string | null = null;
@@ -296,8 +289,7 @@ function mountPluginRecord(
 
         return router.navigate(pathname as never, options);
       },
-      getLocation: () => ({search: globalThis.location.search,
-        hash: globalThis.location.hash}),
+      getLocation: () => ({search: globalThis.location.search, hash: globalThis.location.hash}),
     },
   );
   const record: ActiveMount = {
@@ -424,8 +416,7 @@ $effect(() => {
 $effect(() => {
   window.addEventListener(SANDBOX_RELOAD_EVENT, handleSandboxReload);
 
-  return () =>
-    window.removeEventListener(SANDBOX_RELOAD_EVENT, handleSandboxReload);
+  return () => window.removeEventListener(SANDBOX_RELOAD_EVENT, handleSandboxReload);
 });
 
 onDestroy(disposeActive);

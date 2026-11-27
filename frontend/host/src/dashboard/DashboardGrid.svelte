@@ -1,17 +1,9 @@
 <script lang="ts">
-import type {
-  GridItemHTMLElement,
-  GridStack as GridStackType,
-  GridStackNode,
-  GridStackWidget,
-} from 'gridstack';
+import type {GridItemHTMLElement, GridStack as GridStackType, GridStackNode, GridStackWidget} from 'gridstack';
 import {GridStack} from 'gridstack';
 import 'gridstack/dist/gridstack.min.css';
 import {onMount} from 'svelte';
-import {
-  type PersistedGridTile,
-  projectPersistedTile,
-} from './grid-layout-persistence.js';
+import {type PersistedGridTile, projectPersistedTile} from './grid-layout-persistence.js';
 
 interface Props {
   onGridReady: (grid: GridStackType) => void;

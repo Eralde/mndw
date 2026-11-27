@@ -2,13 +2,7 @@
 import {onMount} from 'svelte';
 import type {Readable} from 'svelte/store';
 import {formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
-import type {
-  PluginI18n,
-  PluginRciManager,
-  PluginStorage,
-  PluginTimers,
-  Translator,
-} from '@mndw/sdk';
+import type {PluginI18n, PluginRciManager, PluginStorage, PluginTimers, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {type ClockDate, RciService} from '../services/rci.js';
 import type {HostBar, HostClient} from '../types.js';
@@ -233,8 +227,7 @@ onMount(() => {
         label={t('field.device')}
         placeholder={t('field.select-device')}
         value={selectedMac}
-        onmndwchange={(e: CustomEvent<{value: string}>) =>
-        handleSelectDevice(e.detail.value)}
+        onmndwchange={(e: CustomEvent<{value: string}>) => handleSelectDevice(e.detail.value)}
       >
         {#each hosts as host (host.mac)}
           <mndw-option value={host.mac}>
@@ -254,8 +247,7 @@ onMount(() => {
             class="btn-group"
             label={t('field.detail')}
             value={String(detail)}
-            onmndwchange={(event: CustomEvent<{value: string}>) =>
-            handleDetailChange(Number(event.detail.value))}
+            onmndwchange={(event: CustomEvent<{value: string}>) => handleDetailChange(Number(event.detail.value))}
           >
             {#each detailLabels as d (d.value)}
               <mndw-segment value={String(d.value)}>
@@ -289,9 +281,7 @@ onMount(() => {
             class="traffic-summary"
             aria-label={t('aria.average')}
           >
-            ↓ {formatSpeed(chartData.averageRx)} ↑ {
-              formatSpeed(chartData.averageTx)
-            }
+            ↓ {formatSpeed(chartData.averageRx)} ↑ {formatSpeed(chartData.averageTx)}
           </div>
         </div>
       {/if}

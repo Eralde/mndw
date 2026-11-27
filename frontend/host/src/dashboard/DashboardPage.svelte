@@ -38,10 +38,7 @@ import {openHostModal} from '../services/overlay/host-overlay.js';
 import {toast} from '../services/toast/toast.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
-import {
-  createHostServicesContext,
-  getHostServices,
-} from '../host-services-context.js';
+import {createHostServicesContext, getHostServices} from '../host-services-context.js';
 import {HOST_PATHS} from '../router/host-routes.js';
 import {
   getPluginListRevision,
@@ -97,9 +94,7 @@ type OrderOverlayProps = {
 let isMobile = $state(mobileQuery.matches);
 let tiles: PersistedGridTile[] = $state([]);
 let mobileOrder: string[] = $state([]);
-let visibleTiles = $derived.by(() =>
-  tiles.filter((tile) => isTileVisible(tile.id))
-);
+let visibleTiles = $derived.by(() => tiles.filter((tile) => isTileVisible(tile.id)));
 let visibleMobileOrder = $derived.by(() => {
   const visibleIds = new Set(visibleTiles.map((tile) => tile.id));
 
@@ -187,9 +182,7 @@ function mergeHiddenTiles(
   visibleLayout: PersistedGridTile[],
 ): PersistedGridTile[] {
   const visibleIds = new Set(visibleLayout.map((tile) => tile.id));
-  const hiddenTiles = tiles.filter((tile) =>
-    isHiddenTile(tile) && !visibleIds.has(tile.id)
-  );
+  const hiddenTiles = tiles.filter((tile) => isHiddenTile(tile) && !visibleIds.has(tile.id));
 
   return [...visibleLayout, ...hiddenTiles];
 }
@@ -625,12 +618,10 @@ async function revealAddedTile(tileId: string): Promise<void> {
     return;
   }
 
-  const reducedMotion =
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   if (typeof tile.scrollIntoView === 'function') {
-    tile.scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth',
-      block: 'center'});
+    tile.scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth', block: 'center'});
   }
   highlightedAddedTile?.classList.remove('mndw-grid-tile--newly-added');
 
@@ -844,9 +835,7 @@ $effect(() => {
   // Read the reactive map so status transitions re-run this effect even when no tile
   // is pending yet; hydration itself is idempotent and cheap.
   void [...depsStatusMap.entries()];
-  void Object.values(getPluginLoadStates()).map((state) =>
-    `${state.status}:${state.runnable}`
-  );
+  void Object.values(getPluginLoadStates()).map((state) => `${state.status}:${state.runnable}`);
 
   const listOutcome = getPluginLoadListOutcome();
   const pluginListRevision = getPluginListRevision();
@@ -965,8 +954,7 @@ onDestroy(() => {
     <EmptyState
       title={hostT('dashboard.no-widgets')}
       text={hostT('dashboard.empty-no-plugins')}
-      action={{label: hostT('dashboard.empty-install-plugins'),
-      href: HOST_PATHS.settingsTab.plugins}}
+      action={{label: hostT('dashboard.empty-install-plugins'), href: HOST_PATHS.settingsTab.plugins}}
     />
   {:else if visibleTiles.length === 0}
     <EmptyState

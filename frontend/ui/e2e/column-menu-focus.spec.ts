@@ -25,11 +25,13 @@ test('column menu returns focus after API close when focus was inside', async ({
   await expect(menu.locator('button[data-column-id="model"]')).toBeFocused();
 
   await menu.evaluate((element) => {
-    element.dispatchEvent(new CustomEvent('mndwpaneldismiss', {
-      bubbles: true,
-      composed: true,
-      detail: {restoreFocus: false},
-    }));
+    element.dispatchEvent(
+      new CustomEvent('mndwpaneldismiss', {
+        bubbles: true,
+        composed: true,
+        detail: {restoreFocus: false},
+      }),
+    );
   });
 
   await expect(menu).toHaveCount(0);

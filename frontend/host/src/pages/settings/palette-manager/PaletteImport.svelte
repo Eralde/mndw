@@ -1,9 +1,6 @@
 <script lang="ts">
 import type {PaletteTokenMap} from '@mndw/sdk';
-import {
-  type PaletteContrastWarning,
-  validateImportedPalette,
-} from '@mndw/sdk-internal/palette';
+import {type PaletteContrastWarning, validateImportedPalette} from '@mndw/sdk-internal/palette';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 
 interface Props {

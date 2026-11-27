@@ -23,9 +23,7 @@ const navInert = $derived(
   isMobile ? !appState.mobileSidebarOpen : appState.desktopSidebarCollapsed,
 );
 // Untracked: only the value at instantiation matters, later changes are picked up by $effect.
-let previousNavInert = untrack(() =>
-  isMobile ? !appState.mobileSidebarOpen : appState.desktopSidebarCollapsed
-);
+let previousNavInert = untrack(() => isMobile ? !appState.mobileSidebarOpen : appState.desktopSidebarCollapsed);
 
 const handleBreakpointChange = (event: MediaQueryListEvent): void => {
   isMobile = event.matches;
@@ -155,9 +153,7 @@ $effect(() => {
             title={hostT('nav.page-load-failed')}
             aria-hidden="true"
           ></mndw-icon>
-          <span class="mndw-visually-hidden">{
-            hostT('nav.page-load-failed')
-          }</span>
+          <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
         {/if}
       </a>
     {/each}

@@ -1,14 +1,7 @@
 <script lang="ts">
-import {
-  type Component,
-  mount as svelteMount,
-  unmount as svelteUnmount,
-} from 'svelte';
+import {type Component, mount as svelteMount, unmount as svelteUnmount} from 'svelte';
 import OverlayShell from './OverlayShell.svelte';
-import {
-  type OverlayLayerView,
-  type OverlayRuntime,
-} from '../../services/overlay/overlay-manager.svelte.js';
+import {type OverlayLayerView, type OverlayRuntime} from '../../services/overlay/overlay-manager.svelte.js';
 
 let {runtime}: {runtime: OverlayRuntime} = $props();
 

@@ -7,12 +7,7 @@ import LineLayout from './components/LineLayout.svelte';
 import MediumLayout from './components/MediumLayout.svelte';
 import {formatBitRate} from './model/format.js';
 import {type HistoryEntry, pushHistory} from './model/history.js';
-import {
-  applyServerMessage,
-  initialRunState,
-  startRun,
-  toRunView,
-} from './model/run-state.js';
+import {applyServerMessage, initialRunState, startRun, toRunView} from './model/run-state.js';
 import {
   CUSTOM_SERVER_ID,
   DEFAULT_SETTINGS,
@@ -48,8 +43,7 @@ let history = $state<HistoryEntry[]>([]);
 let run = $state(initialRunState());
 let liveText = $state('');
 let lastAnnouncement = Number.NEGATIVE_INFINITY;
-const label = (key: string, values?: Record<string, unknown>): string =>
-  $translator.t(key, values);
+const label = (key: string, values?: Record<string, unknown>): string => $translator.t(key, values);
 // Keep tile metadata synchronized with locale changes.
 $effect(() => {
   context.setTileTitle($translator.t('title'));
@@ -90,9 +84,7 @@ function announce(): void {
   }
 
   lastAnnouncement = now;
-  liveText = `${runView.phaseLabel}: ${
-    formatBitRate(run.speed, $translator.locale)
-  }`;
+  liveText = `${runView.phaseLabel}: ${formatBitRate(run.speed, $translator.locale)}`;
 }
 
 function formatPing(value: number): string {

@@ -10,9 +10,7 @@ interface Props {
 
 let {availability, i18n}: Props = $props();
 
-const statusKey = $derived.by((): string | null =>
-  backendStatusKey(availability)
-);
+const statusKey = $derived.by((): string | null => backendStatusKey(availability));
 </script>
 
 {#if statusKey !== null}

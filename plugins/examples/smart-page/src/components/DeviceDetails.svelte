@@ -45,8 +45,8 @@ interface Props {
   onFocusLost?: () => void;
 }
 
-let {state: pageState, i18n, locale, usbInfo = new Map(), onDiscover, onRefresh,
-  onSetDeviceType, confirmWake, onFocusLost}: Props = $props();
+let {state: pageState, i18n, locale, usbInfo = new Map(), onDiscover, onRefresh, onSetDeviceType, confirmWake,
+  onFocusLost}: Props = $props();
 
 const displayLocale = $derived.by((): string => {
   return locale ?? i18n.locale;
@@ -57,9 +57,7 @@ const device = $derived.by((): Device | null => {
     pageState.snapshot === null || pageState.selectedDeviceId === null
   ) { return null; }
 
-  return pageState.snapshot.devices.find((item) =>
-    item.deviceId === pageState.selectedDeviceId
-  ) ?? null;
+  return pageState.snapshot.devices.find((item) => item.deviceId === pageState.selectedDeviceId) ?? null;
 });
 const disconnected = $derived.by((): boolean => {
   return device?.binding === 'disconnected'
@@ -109,16 +107,14 @@ const identityRows = $derived.by((): Row[] => {
   const usb = usbInfo.get(device.path);
   const pairs = [
     {key: 'field.model', value: formatNullable(sample?.identity.model ?? null)},
-    {key: 'field.serial',
-      value: formatNullable(sample?.identity.serial ?? null)},
+    {key: 'field.serial', value: formatNullable(sample?.identity.serial ?? null)},
     {key: 'field.capacity', value: formatCapacity(
       sample?.identity.capacityBytes ?? usb?.sizeBytes ?? null,
       displayLocale,
       t,
     )},
     {key: 'field.path', value: device.path},
-    {key: 'field.protocol',
-      value: t(`protocol.${sample?.protocol ?? 'unknown'}`)},
+    {key: 'field.protocol', value: t(`protocol.${sample?.protocol ?? 'unknown'}`)},
   ];
 
   if (sample !== null) {
@@ -130,8 +126,7 @@ const identityRows = $derived.by((): Row[] => {
     });
   }
 
-  pairs.push({key: 'field.power-on-hours',
-    value: formatDecimal(sample?.powerOnHours ?? '—')});
+  pairs.push({key: 'field.power-on-hours', value: formatDecimal(sample?.powerOnHours ?? '—')});
 
   const usbDevice = usbTitle(usb);
 
@@ -145,9 +140,7 @@ const identityRows = $derived.by((): Row[] => {
     pairs.push({key: 'field.usb-version', value: usb.usbVersion});
   }
 
-  return pairs.map((pair) => ({key: pair.key, label: t(pair.key),
-    value: pair.value})
-  );
+  return pairs.map((pair) => ({key: pair.key, label: t(pair.key), value: pair.value}));
 });
 
 function t(key: string, values?: Record<string, unknown>): string {
@@ -290,9 +283,7 @@ function isTargetCurrent(targetDeviceId: string | undefined): boolean {
       class="operation-status"
       role={shownOperation.kind === 'refresh' ? 'status' : undefined}
     >
-      {t(`operation.${shownOperation.kind}`)}: {
-        t(`operation.${shownOperation.status}`)
-      }
+      {t(`operation.${shownOperation.kind}`)}: {t(`operation.${shownOperation.status}`)}
     </p>
   {/if}
 
@@ -373,8 +364,7 @@ function isTargetCurrent(targetDeviceId: string | undefined): boolean {
         {i18n}
         disabled={terminalBackend || operationPending}
         isTargetCurrent={(targetDeviceId) => pageState.selectedDeviceId === targetDeviceId}
-        onSetDeviceType={(targetDeviceId, deviceType) =>
-        onSetDeviceType(targetDeviceId, deviceType)}
+        onSetDeviceType={(targetDeviceId, deviceType) => onSetDeviceType(targetDeviceId, deviceType)}
       />
     {/key}
   {/if}
@@ -388,9 +378,7 @@ function isTargetCurrent(targetDeviceId: string | undefined): boolean {
 {/snippet}
 
 {#snippet staleNote()}
-  <span class="muted"><span aria-hidden="true">·</span> {
-      t('freshness.older-than-60-minutes')
-    }</span>
+  <span class="muted"><span aria-hidden="true">·</span> {t('freshness.older-than-60-minutes')}</span>
 {/snippet}
 
 <style>

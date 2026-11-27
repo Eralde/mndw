@@ -2,11 +2,7 @@
 import {type MndwSelectChangeDetail, deepActiveElement} from '@mndw/ui';
 import {onMount} from 'svelte';
 import {initAuthenticated} from '../../services/init-auth.js';
-import {
-  appState,
-  getAuthRunGeneration,
-  resetToLogin,
-} from '../../state/app.svelte.js';
+import {appState, getAuthRunGeneration, resetToLogin} from '../../state/app.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {getHostServices} from '../../host-services-context.js';
 

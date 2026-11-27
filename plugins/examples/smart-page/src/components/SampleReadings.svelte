@@ -80,17 +80,13 @@ function t(key: string, values?: Record<string, unknown>): string {
           </tr>
         </thead>
         <tbody>
-          {#each sample.attributes as
-            attribute,
-            index
-            (`${attribute.id ?? 'none'}-${index}`)
-          }
+          {#each sample.attributes as attribute, index (`${attribute.id ?? 'none'}-${index}`)}
             <tr class:failing={attributeFailing(attribute)}>
               <td class="number">{formatNullable(attribute.id)}</td>
               <td>
-                {attribute.name}{#if attributeFailing(attribute)}<span
-                    class="visually-hidden"
-                  >{` ${t('flag.attention')}`}</span>{/if}
+                {attribute.name}{#if attributeFailing(attribute)}<span class="visually-hidden">{
+                    ` ${t('flag.attention')}`
+                  }</span>{/if}
               </td>
               <td
                 class="number"

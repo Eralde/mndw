@@ -1,21 +1,9 @@
 <script lang="ts">
-import {
-  PERSISTENT_RCI_CAPABILITIES,
-  type PluginCapability,
-} from '@mndw/sdk-internal';
+import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability} from '@mndw/sdk-internal';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
-import {
-  PLUGIN_LOAD_TIMEOUT_MS,
-  retryPluginLoad,
-} from '../../../runtime/plugin-loader.js';
-import {
-  type PluginLoadFailureKind,
-  getPluginLoadState,
-} from '../../../runtime/plugin-load-state.svelte.js';
-import type {
-  PluginBackendDescriptor,
-  PluginListEntry,
-} from '../../../runtime/plugin-types.js';
+import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
+import {type PluginLoadFailureKind, getPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
+import type {PluginBackendDescriptor, PluginListEntry} from '../../../runtime/plugin-types.js';
 import {getPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
 import {getDepsStatus} from '../../../state/deps-status.svelte.js';
 import {appState} from '../../../state/app.svelte.js';
@@ -48,10 +36,8 @@ interface Props {
 function backendSummary(backend: PluginBackendDescriptor): string[] {
   const parts: string[] = [];
   const routeEntries = Object.values(backend.routes ?? {});
-  const endpointCount =
-    routeEntries.filter((route) => route.transport === 'http').length;
-  const websocketCount =
-    routeEntries.filter((route) => route.transport === 'websocket').length;
+  const endpointCount = routeEntries.filter((route) => route.transport === 'http').length;
+  const websocketCount = routeEntries.filter((route) => route.transport === 'websocket').length;
 
   if (endpointCount > 0) {
     parts.push(
@@ -101,9 +87,7 @@ function sdkMajorWarningText(
     return undefined;
   }
 
-  const warning = getInstallVersionWarnings(lock).find((entry) =>
-    entry.kind === 'sdk-major'
-  );
+  const warning = getInstallVersionWarnings(lock).find((entry) => entry.kind === 'sdk-major');
 
   if (warning === undefined) {
     return undefined;
@@ -186,8 +170,7 @@ function retryPlugin(name: string): void {
       headingLevel={4}
       title={hostT('settings.plugin-manager.no-installed')}
       text={hostT('settings.plugin-manager.no-installed-next')}
-      action={{label: hostT('settings.upload-plugin-zip'),
-      href: '#mndw-plugin-upload'}}
+      action={{label: hostT('settings.upload-plugin-zip'), href: '#mndw-plugin-upload'}}
     />
   {:else}
     <ul class="mndw-installed__list">
@@ -226,9 +209,7 @@ function retryPlugin(name: string): void {
           <div class="mndw-installed__identity">
             <strong>{presentation.label}</strong>
             {#if presentation.description !== undefined}
-              <span class="mndw-installed__description">{
-                presentation.description
-              }</span>
+              <span class="mndw-installed__description">{presentation.description}</span>
             {/if}
           </div>
 
@@ -264,9 +245,7 @@ function retryPlugin(name: string): void {
                 }
               </span>
             {:else if deps === 'failed'}
-              <span
-                class="mndw-installed__deps-badge mndw-installed__deps-badge--failed"
-              >
+              <span class="mndw-installed__deps-badge mndw-installed__deps-badge--failed">
                 {
                   hostT(
                     'settings.plugin-manager.dependency-install-failed',
@@ -389,8 +368,7 @@ function retryPlugin(name: string): void {
               class="mndw-installed__toggle"
               variant={item.enabled ? 'secondary' : 'primary'}
               disabled={busy}
-              onclick={() =>
-              item.enabled ? onDisable(item.name) : onEnable(item.name)}
+              onclick={() => item.enabled ? onDisable(item.name) : onEnable(item.name)}
             >
               {
                 item.enabled
@@ -451,9 +429,7 @@ function retryPlugin(name: string): void {
 
           {#if item.runtime}
             <p class="mndw-installed__runtime">
-              {hostT('settings.plugin-manager.backend')}: {
-                runtimeStateLabel(item.runtime.state)
-              }
+              {hostT('settings.plugin-manager.backend')}: {runtimeStateLabel(item.runtime.state)}
             </p>
           {/if}
         </li>

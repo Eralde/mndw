@@ -1,8 +1,5 @@
 <script lang="ts">
-import type {
-  HostLock,
-  InstallVersionWarning,
-} from '../../../runtime/plugin-lock.js';
+import type {HostLock, InstallVersionWarning} from '../../../runtime/plugin-lock.js';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 

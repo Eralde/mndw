@@ -14,8 +14,7 @@ interface Props {
   onStop: () => void;
 }
 
-let {run, labels, locale, pingPhaseLabel, formatPing, onStart, onStop}: Props =
-  $props();
+let {run, labels, locale, pingPhaseLabel, formatPing, onStart, onStop}: Props = $props();
 </script>
 
 <div

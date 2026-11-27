@@ -2,20 +2,14 @@
 import {onDestroy} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
-import {
-  type UploadResult,
-  messageForError,
-} from '../../../services/mgmt-client.js';
+import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
 import {toast} from '../../../services/toast/toast.svelte.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 import {openApprovalModal} from './approval-modal.js';
-import {
-  type UploadTargetMismatch,
-  validateExampleUploadTarget,
-} from './upload-target.js';
+import {type UploadTargetMismatch, validateExampleUploadTarget} from './upload-target.js';
 
 type UploadStatus = 'idle' | 'uploading' | 'busy' | 'success' | 'error';
 type ApprovalDecision = 'approve' | 'deny' | undefined;

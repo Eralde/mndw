@@ -1,24 +1,7 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
-import {
-  EMPTY,
-  Subject,
-  Subscription,
-  catchError,
-  defer,
-  exhaustMap,
-  filter,
-  finalize,
-  map,
-  switchMap,
-  tap,
-} from 'rxjs';
-import type {
-  OverlayService,
-  PluginI18n,
-  PluginRciManager,
-  PluginToasts,
-} from '@mndw/sdk';
+import {EMPTY, Subject, Subscription, catchError, defer, exhaustMap, filter, finalize, map, switchMap, tap} from 'rxjs';
+import type {OverlayService, PluginI18n, PluginRciManager, PluginToasts} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {
   type DescriptionValidation,
@@ -149,9 +132,7 @@ subscriptions.add(
     }),
     filter((
       validation,
-    ): validation is Extract<DescriptionValidation, {kind: 'valid'}> =>
-      validation.kind === 'valid'
-    ),
+    ): validation is Extract<DescriptionValidation, {kind: 'valid'}> => validation.kind === 'valid'),
     exhaustMap(({value}) =>
       defer(() => {
         isSaving = true;

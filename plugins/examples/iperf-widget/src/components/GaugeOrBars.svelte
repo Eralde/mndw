@@ -11,8 +11,7 @@ interface Props {
   medium?: boolean;
 }
 
-let {run, pingLabel, pingPhaseLabel, locale, formatPing, medium = false}:
-  Props = $props();
+let {run, pingLabel, pingPhaseLabel, locale, formatPing, medium = false}: Props = $props();
 </script>
 
 <div

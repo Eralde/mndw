@@ -21,8 +21,7 @@ interface Props {
   onFocusLost?: () => void;
 }
 
-let {initialState, i18n, onDiscover, onRefresh, onSetDeviceType, confirmWake,
-  onFocusLost}: Props = $props();
+let {initialState, i18n, onDiscover, onRefresh, onSetDeviceType, confirmWake, onFocusLost}: Props = $props();
 // svelte-ignore state_referenced_locally
 let state = $state(initialState);
 

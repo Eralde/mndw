@@ -5,10 +5,7 @@ import {appState} from '../../state/app.svelte.js';
 import PackagesPanel from './PackagesPanel.svelte';
 import ServicesPanel from './ServicesPanel.svelte';
 import {PACKAGE_MANAGER_TAB_DEFS} from './package-manager-tabs.js';
-import {
-  packageManagerPath,
-  packageManagerTabFromPath,
-} from './package-manager-route.js';
+import {packageManagerPath, packageManagerTabFromPath} from './package-manager-route.js';
 
 const services = getHostServices();
 const hostT = services.locale.hostT;
@@ -20,9 +17,7 @@ const activeTab = $derived.by(() => {
 });
 
 function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
-  const tab = PACKAGE_MANAGER_TAB_DEFS.find((candidate) =>
-    candidate.id === event.detail.value
-  );
+  const tab = PACKAGE_MANAGER_TAB_DEFS.find((candidate) => candidate.id === event.detail.value);
   const router = services.router.current;
 
   if (tab !== undefined && router !== undefined) {
@@ -44,12 +39,8 @@ function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
     {#each PACKAGE_MANAGER_TAB_DEFS as tab (tab.id)}
       <mndw-tab id={tab.id}>{hostT(tab.labelKey)}</mndw-tab>
     {/each}
-    <mndw-tab-panel
-      for="packages"
-    >{#if activeTab === 'packages'}<PackagesPanel />{/if}</mndw-tab-panel>
-    <mndw-tab-panel
-      for="services"
-    >{#if activeTab === 'services'}<ServicesPanel />{/if}</mndw-tab-panel>
+    <mndw-tab-panel for="packages">{#if activeTab === 'packages'}<PackagesPanel />{/if}</mndw-tab-panel>
+    <mndw-tab-panel for="services">{#if activeTab === 'services'}<ServicesPanel />{/if}</mndw-tab-panel>
   </mndw-tabs>
 </div>
 

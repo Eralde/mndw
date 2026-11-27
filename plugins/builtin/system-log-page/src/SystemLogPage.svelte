@@ -3,21 +3,13 @@ import {onMount, tick} from 'svelte';
 import type {Readable} from 'svelte/store';
 import {SvelteSet} from 'svelte/reactivity';
 import {firstValueFrom} from 'rxjs';
-import type {
-  OverlayService,
-  PluginI18n,
-  PluginTimers,
-  Translator,
-} from '@mndw/sdk';
+import type {OverlayService, PluginI18n, PluginTimers, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {ALL_LOG_LEVELS, type FilterState, filterRecords} from './log-filters';
 import LogFilters from './LogFilters.svelte';
 import LogRow from './LogRow.svelte';
 import {createLogReconciler} from './log-reconciler';
-import {
-  type LogConnectionState,
-  createLogConnectionController,
-} from './log-connection';
+import {type LogConnectionState, createLogConnectionController} from './log-connection';
 import {type DownloadBrowser, downloadLog} from './log-download';
 import {isNearBottom, readScrollMetrics} from './log-scroll';
 import type {SystemLogApi} from './system-log-api';
@@ -47,8 +39,7 @@ let snapshotError = $state('');
 let clearError = $state('');
 let downloadError = $state('');
 let loading = $state(true);
-let filterState = $state<FilterState>({query: '',
-  levels: new SvelteSet(ALL_LOG_LEVELS)});
+let filterState = $state<FilterState>({query: '', levels: new SvelteSet(ALL_LOG_LEVELS)});
 let logViewport = $state<HTMLElement | undefined>(undefined);
 let shouldStickToBottom = $state(true);
 let reconciler: ReturnType<typeof createLogReconciler> | undefined;

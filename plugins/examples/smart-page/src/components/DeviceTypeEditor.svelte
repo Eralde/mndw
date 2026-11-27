@@ -24,8 +24,7 @@ const DEVICE_TYPES: DeviceTypeOverride[] = [
   'sntjmicron',
   'sntrealtek',
 ];
-let {device, i18n, disabled, isTargetCurrent, onSetDeviceType}: Props =
-  $props();
+let {device, i18n, disabled, isTargetCurrent, onSetDeviceType}: Props = $props();
 let chosenDeviceType = $state<string | undefined>(undefined);
 let manualReadHint = $state(false);
 let pending = $state(false);

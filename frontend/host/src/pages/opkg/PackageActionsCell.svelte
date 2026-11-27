@@ -1,8 +1,5 @@
 <script lang="ts">
-import type {
-  PackageCellRow,
-  PackageRowAction,
-} from './package-actions-renderer.svelte.js';
+import type {PackageCellRow, PackageRowAction} from './package-actions-renderer.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {isProtectedPackage} from './package-protection.js';
@@ -55,9 +52,9 @@ const progressLabel = $derived.by(() => {
     class="action-label protected-label"
     class:compact-action={row.compact}
     title={hostT('packages.protected')}
-  ><span aria-hidden="true">{hostT('packages.protected-label')}</span><span
-      class="mndw-visually-hidden"
-    >{hostT('packages.protected')}</span></span>
+  ><span aria-hidden="true">{hostT('packages.protected-label')}</span><span class="mndw-visually-hidden">{
+      hostT('packages.protected')
+    }</span></span>
 {:else if action === 'upgrade' && isProtected}<a
     class="settings-update-link mndw-link"
     class:compact-action={row.compact}

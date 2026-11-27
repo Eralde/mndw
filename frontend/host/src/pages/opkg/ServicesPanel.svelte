@@ -12,10 +12,7 @@ import EmptyState from '../../components/EmptyState.svelte';
 import ServiceNameCell from './ServiceNameCell.svelte';
 import ServiceStateCell from './ServiceStateCell.svelte';
 import type {ServiceRow} from './service-row.js';
-import {
-  type ServiceAction,
-  serviceActionsRenderer,
-} from './service-actions-renderer.svelte.js';
+import {type ServiceAction, serviceActionsRenderer} from './service-actions-renderer.svelte.js';
 import {serviceAutostartRenderer} from './service-autostart-renderer.svelte.js';
 import {observeCompactPanelWidth} from './panel-width.js';
 
@@ -57,12 +54,8 @@ const serviceNameRenderer = svelteCellWith<
   }),
 );
 const stateRenderer = svelteCell<ServiceRow>()(ServiceStateCell);
-const autostartRenderer = serviceAutostartRenderer((service, enabled) =>
-  void toggleBoot(service, enabled)
-);
-const actionsRenderer = serviceActionsRenderer((action: ServiceAction, name) =>
-  void runAction(action, name)
-);
+const autostartRenderer = serviceAutostartRenderer((service, enabled) => void toggleBoot(service, enabled));
+const actionsRenderer = serviceActionsRenderer((action: ServiceAction, name) => void runAction(action, name));
 
 const columns = $derived.by(() => [
   column<ServiceRow>()({
@@ -93,9 +86,7 @@ const columns = $derived.by(() => [
 ]);
 
 function replaceEntryByName(previousName: string, entry: ServiceEntry): void {
-  services = services.map((candidate) =>
-    candidate.name === previousName ? entry : candidate
-  );
+  services = services.map((candidate) => candidate.name === previousName ? entry : candidate);
 }
 
 function replaceEntry(entry: ServiceEntry): void {
@@ -356,9 +347,7 @@ onMount(() => {
       class="capability"
       role="status"
     >
-      <strong>{hostT('services.unavailable')}</strong><span>{
-        hostT('services.unavailable-description')
-      }</span>
+      <strong>{hostT('services.unavailable')}</strong><span>{hostT('services.unavailable-description')}</span>
     </div>
   {:else if loadError}
     <div
@@ -380,8 +369,7 @@ onMount(() => {
       mode="compact"
       title={hostT('services.empty')}
       text={hostT('services.empty-next')}
-      action={{label: hostT('services.refresh'),
-      onActivate: () => void loadServices(), variant: 'secondary'}}
+      action={{label: hostT('services.refresh'), onActivate: () => void loadServices(), variant: 'secondary'}}
     />
   {:else}
     <div class="table-wrap">

@@ -16,12 +16,7 @@ import {
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginUpload from './PluginUpload.svelte';
-import {
-  type LifecycleOp,
-  type PluginRowState,
-  expectedStateReached,
-  reconcile,
-} from './reconcile.js';
+import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
 
 interface Props {
   client?: MgmtClient;
@@ -225,8 +220,7 @@ async function mutate(
         });
       }
     } else {
-      rowStates.set(name, {state: 'error', message: formatError(caught),
-        operation});
+      rowStates.set(name, {state: 'error', message: formatError(caught), operation});
       await refresh();
     }
   } finally {
@@ -282,8 +276,7 @@ onMount(() => {
     architecture={appState.deviceInfo?.architecture}
     uploadFile={(file) => client.uploadPlugin(file)}
     {onInstalled}
-    onApprove={(name) =>
-    mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
+    onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
     onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
     onDismiss={dismissed}
   />
@@ -341,9 +334,7 @@ onMount(() => {
           </span>
           <span>
             {hostT('settings.plugin-manager.services')}:
-            {runtimeLimits.reservedServices}/{
-              runtimeLimits.maxSupervisedServices
-            }
+            {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
           </span>
           <span>
             {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
@@ -363,25 +354,18 @@ onMount(() => {
           }
         </p>
       {/if}
-      {#each installed.filter((item) => item.runtime !== undefined) as
-        item
-        (item.name)
-      }
+      {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
         {@const runtime = item.runtime}
         <section class="mndw-plugin-diagnostics__item">
           <strong>{item.name}</strong>
           {#if runtime?.requiredProtocol !== undefined}
-            <span>{hostT('settings.plugin-manager.protocol')}: {
-                runtime.requiredProtocol
-              }</span>
+            <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
           {/if}
           {#if runtime?.compatible === false}
             <span>{hostT('settings.plugin-manager.incompatible')}</span>
           {/if}
           {#if runtime?.lastError}
-            <span>{hostT('settings.plugin-manager.last-error')}: {
-                runtime.lastError
-              }</span>
+            <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
           {/if}
           {#if runtime?.compatible === false && runtime.supportedProtocols}
             <span>
@@ -402,8 +386,7 @@ onMount(() => {
         items={pending}
         {confirmingName}
         {rowStateFor}
-        onApprove={(name) =>
-        mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
+        onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
         onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
         onRequestConfirm={(name) => (confirmingName = name)}
         onCancelConfirm={() => (confirmingName = null)}
@@ -418,8 +401,7 @@ onMount(() => {
       {rowStateFor}
       {capabilityVisible}
       {capabilityAvailable}
-      onEnable={(name) =>
-      mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
+      onEnable={(name) => mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
       onDisable={(name) =>
       mutate(
         name,
@@ -429,10 +411,8 @@ onMount(() => {
       onCapabilityChange={(name, capability, enabled) =>
       mutate(name, {kind: 'capability', capability, enabled}, () =>
         client.setPluginCapability(name, capability, enabled))}
-      onRestart={(name) =>
-      mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
-      onDelete={(name) =>
-      mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
+      onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
+      onDelete={(name) => mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
       onRequestConfirm={(name) => (confirmingName = name)}
       onCancelConfirm={() => (confirmingName = null)}
       onRefresh={() => void refresh()}

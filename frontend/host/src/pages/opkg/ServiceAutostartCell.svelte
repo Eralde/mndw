@@ -7,9 +7,7 @@ type Props = {row: ServiceRow; onToggle: (enabled: boolean) => void};
 
 let {row, onToggle}: Props = $props();
 
-const disabled = $derived.by(() =>
-  row.busy || row.service.protected || row.service.autostartPinned
-);
+const disabled = $derived.by(() => row.busy || row.service.protected || row.service.autostartPinned);
 
 const ariaLabel = $derived.by(() =>
   row.service.enabledAtBoot

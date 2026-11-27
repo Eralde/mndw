@@ -286,9 +286,7 @@ $effect(() => {
         data-description-button=""
         aria-label={renameLabel}
         title={description
-        ? `${description} — ${
-          translator.t('details.renameTitle', {label: port.label})
-        }`
+        ? `${description} — ${translator.t('details.renameTitle', {label: port.label})}`
         : translator.t('details.renameTitle', {label: port.label})}
         tabindex={descriptionTabIndex}
         onclick={onrename}

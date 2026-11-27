@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {SHARED_DEPENDENCIES} from '@mndw/sdk-internal/shared-dependencies';
-import type {BuildOptions} from 'esbuild';
-import {build} from 'esbuild';
+import {type BuildOptions, build} from 'esbuild';
 
 // Builds the host-provided shared-dependency bundles into a selected directory, one versioned
 // file per entry (`<bundle>@<version>.js`) matching the import map the host injects.
@@ -44,8 +43,10 @@ async function bundleShared(): Promise<void> {
 
     if (entry.stdin !== undefined) {
       options.stdin = {contents: entry.stdin, resolveDir: process.cwd(), loader: 'ts'};
+    } else if (entry.entryPoint === undefined) {
+      throw new Error(`Shared bundle ${entry.bundle} has neither stdin nor an entry point`);
     } else {
-      options.entryPoints = [entry.entryPoint!];
+      options.entryPoints = [entry.entryPoint];
     }
 
     if (entry.banner !== undefined) {

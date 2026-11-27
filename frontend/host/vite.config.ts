@@ -55,7 +55,7 @@ export default defineConfig(({mode}) => {
           const sharedDir = path.resolve(__dirname, 'dist', 'shared');
 
           server.middlewares.use('/shared', (req, res, next) => {
-            const filePath = path.join(sharedDir, req.url!);
+            const filePath = path.join(sharedDir, req.url ?? '/');
 
             try {
               const content = fs.readFileSync(filePath);

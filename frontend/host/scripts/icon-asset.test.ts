@@ -1,8 +1,7 @@
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {Rollup} from 'vite';
-import {build} from 'vite';
+import {type Rollup, build} from 'vite';
 import {describe, expect, it} from 'vitest';
 
 const FIXTURE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h2"/></svg>';

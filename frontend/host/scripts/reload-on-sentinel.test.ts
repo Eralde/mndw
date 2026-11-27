@@ -33,9 +33,9 @@ function configureServer(sentinelPath: string, server: FakeServer): void {
   const hook = reloadOnSentinel(sentinelPath).configureServer;
 
   if (typeof hook === 'function') {
-    hook(server as never);
+    void hook(server as never);
   } else {
-    hook?.handler(server as never);
+    void hook?.handler(server as never);
   }
 }
 

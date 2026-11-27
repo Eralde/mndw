@@ -1,6 +1,5 @@
 import '@mndw/sdk/tokens.css';
-import {defineMndwUi} from '@mndw/ui';
-import type {MndwSlider} from '@mndw/ui';
+import {type MndwSlider, defineMndwUi} from '@mndw/ui';
 // The class layer, imported rather than restated: the preview must judge the palette against the
 // same rules consumers get.
 import '@mndw/ui/styles.css';

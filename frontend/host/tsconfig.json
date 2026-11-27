@@ -5,5 +5,5 @@
     "noEmit": true,
     "outDir": "./dist"
   },
-  "include": ["src", "src/**/*.svelte", "scripts/**/*.ts"]
+  "include": ["src", "src/**/*.svelte", "scripts/**/*.ts", "vitest.config.ts"]
 }

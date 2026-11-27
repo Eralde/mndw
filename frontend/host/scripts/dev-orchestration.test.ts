@@ -1,7 +1,7 @@
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {type Mock, afterEach, describe, expect, it, vi} from 'vitest';
 
 import {type BuiltinWatchDeps, type DevDeps, runDev, watchBuiltinPlugins} from '../../../build/dev/dev.js';
 import {type DevSessionChild, type DevSessionDeps} from '../../../tooling/cli/src/dev-session.js';
@@ -60,7 +60,7 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
   });
   const killProcessGroup = vi.fn();
   const sentinel = {path: '/repo/.dev-data/mndw-dev-reload/session-one/sentinel', touch: vi.fn(), cleanup: vi.fn()};
-  const watcher: WatchHandle = {onChange: vi.fn(), close: vi.fn(async () => undefined)};
+  const watcher: WatchHandle = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve(undefined))};
   const watchBackend = vi.fn(() => watcher);
   const session: DevSessionDeps = {
     spawn: spawn as unknown as DevSessionDeps['spawn'],
@@ -71,7 +71,7 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
       return vi.fn();
     },
     createReloadSentinel: () => sentinel,
-    fetch: vi.fn<typeof fetch>(() => Promise.resolve({ok: true, json: async () => ({})} as Response)),
+    fetch: vi.fn<typeof fetch>(() => Promise.resolve({ok: true, json: () => Promise.resolve({})} as Response)),
     ...overrides.session,
   };
 
@@ -106,7 +106,7 @@ interface BuiltinFixture {
 interface BuiltinWatcher {
   handle: WatchHandle;
   emit(changedPath: string): void;
-  watchBackend: ReturnType<typeof vi.fn>;
+  watchBackend: Mock<(options: WatchBuildOptions<unknown>) => WatchHandle>;
 }
 
 function builtinFixture(names: readonly string[], serviceNames: readonly string[] = []): BuiltinFixture {
@@ -149,7 +149,7 @@ function builtinWatcher(
     onChange: vi.fn((nextListener: (changedPath: string) => void) => {
       listener = nextListener;
     }),
-    close: vi.fn(async () => undefined),
+    close: vi.fn(() => Promise.resolve(undefined)),
   };
   const watchBackendSpy = vi.fn((options: WatchBuildOptions<unknown>): WatchHandle =>
     watchAndBuild(options, {
@@ -247,7 +247,9 @@ describe('repository dev orchestration', () => {
   it('waits for watcher close before cleaning the sentinel session', async () => {
     const h = harness();
     const close = deferred<void>();
-    h.watcher.close = vi.fn(() => close.promise);
+    const watcherClose = vi.fn(() => close.promise);
+
+    h.watcher.close = watcherClose;
     const dev = runDev(h.deps);
 
     await vi.waitFor(() => expect(h.children).toHaveLength(2));
@@ -258,7 +260,7 @@ describe('repository dev orchestration', () => {
     close.resolve(undefined);
     await dev;
 
-    expect(h.watcher.close).toHaveBeenCalledTimes(1);
+    expect(watcherClose).toHaveBeenCalledTimes(1);
     expect(h.sentinel.cleanup).toHaveBeenCalledTimes(1);
   });
 });
@@ -271,8 +273,8 @@ describe('builtin watch routing', () => {
   it('routes frontend-only changes to buildFrontend without buildBackend', async () => {
     vi.useFakeTimers();
     const fixture = builtinFixture(['sample']);
-    const buildFrontend = vi.fn(async () => undefined);
-    const buildBackend = vi.fn(async () => undefined);
+    const buildFrontend = vi.fn(() => Promise.resolve(undefined));
+    const buildBackend = vi.fn(() => Promise.resolve(undefined));
     const touchSentinel = vi.fn();
     const watcher = builtinWatcher(fixture, ['sample'], {buildFrontend, buildBackend, touchSentinel});
 
@@ -295,9 +297,9 @@ describe('builtin watch routing', () => {
   it('routes backend-only changes to buildBackend without frontend repack', async () => {
     vi.useFakeTimers();
     const fixture = builtinFixture(['sample'], ['sample']);
-    const buildFrontend = vi.fn(async () => undefined);
-    const buildBackend = vi.fn(async () => undefined);
-    const restartService = vi.fn(async () => true);
+    const buildFrontend = vi.fn(() => Promise.resolve(undefined));
+    const buildBackend = vi.fn(() => Promise.resolve(undefined));
+    const restartService = vi.fn(() => Promise.resolve(true));
     const touchSentinel = vi.fn();
     const watcher = builtinWatcher(fixture, ['sample'], {
       buildFrontend,
@@ -324,9 +326,9 @@ describe('builtin watch routing', () => {
   it('uses buildOne once when one plugin has frontend and backend changes', async () => {
     vi.useFakeTimers();
     const fixture = builtinFixture(['sample']);
-    const buildFrontend = vi.fn(async () => undefined);
-    const buildBackend = vi.fn(async () => undefined);
-    const buildOne = vi.fn(async () => undefined);
+    const buildFrontend = vi.fn(() => Promise.resolve(undefined));
+    const buildBackend = vi.fn(() => Promise.resolve(undefined));
+    const buildOne = vi.fn(() => Promise.resolve(undefined));
     const watcher = builtinWatcher(fixture, ['sample'], {buildFrontend, buildBackend, buildOne});
 
     try {
@@ -346,8 +348,8 @@ describe('builtin watch routing', () => {
   it('fans out one batch across plugins and restarts each rebuilt service plugin once', async () => {
     vi.useFakeTimers();
     const fixture = builtinFixture(['frontend', 'service-a', 'service-b'], ['service-a', 'service-b']);
-    const buildFrontend = vi.fn(async () => undefined);
-    const buildBackend = vi.fn(async () => undefined);
+    const buildFrontend = vi.fn(() => Promise.resolve(undefined));
+    const buildBackend = vi.fn(() => Promise.resolve(undefined));
     const restartRequests: Array<ReturnType<typeof deferred<boolean>>> = [];
     const restartService = vi.fn(() => {
       const request = deferred<boolean>();
@@ -394,7 +396,7 @@ describe('builtin watch routing', () => {
     const restartService = vi.fn(() => restartResults.shift() ?? Promise.resolve(false));
     const touchSentinel = vi.fn();
     const watcher = builtinWatcher(fixture, ['service-a', 'service-b'], {
-      buildBackend: vi.fn(async () => undefined),
+      buildBackend: vi.fn(() => Promise.resolve(undefined)),
       restartService,
       touchSentinel,
       readManifest: () => ({manifest: {backend: {kind: 'service', command: 'backend/service'}}} as never),

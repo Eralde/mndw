@@ -81,7 +81,7 @@ export function sandboxPlugin(resolvedPath: string | null, deps?: SandboxFsDeps)
 
       const affected = [RESOLVED_PLUGIN_ID, RESOLVED_MANIFEST_ID]
         .map((id) => server.moduleGraph.getModuleById(id))
-        .filter((mod): mod is ModuleNode => mod != null);
+        .filter((mod): mod is ModuleNode => mod !== undefined);
 
       for (const mod of affected) {
         server.moduleGraph.invalidateModule(mod);

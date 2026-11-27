@@ -7,12 +7,127 @@ fi
 
 MNDW_ROOT=${MNDW_ROOT:-/opt}
 DATA_DIR="$MNDW_ROOT/var/lib/mndw"
+MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
 MNDWD_INIT=${MNDW_MNDWD_INIT:-$MNDW_ROOT/etc/init.d/S70mndwd}
 MNDW_FEED_CONF=${MNDW_FEED_CONF:-$MNDW_ROOT/etc/opkg/mndw-feed.conf}
-MNDW_CACHE_DIR=${MNDW_CACHE_DIR:-$MNDW_ROOT/var/mndw/opkg-cache}
+MNDW_OPKG_CONF=${MNDW_OPKG_CONF:-$MNDW_ROOT/etc/opkg.conf}
 LEGACY_LOG_FILE="$MNDW_ROOT/var/log/mndwd.log"
 POLICY_FILE="$DATA_DIR/lighttpd-port-policy"
 RRD_DIR="$DATA_DIR/rrd"
+
+seed_slot_from() {
+  SEED_SOURCE=$1
+
+  [ -f "$SEED_SOURCE" ] && [ ! -L "$SEED_SOURCE" ] || return 1
+  rm -f "$MNDW_INSTALLED_SLOT.tmp" || return 1
+
+  if ! ln "$SEED_SOURCE" "$MNDW_INSTALLED_SLOT.tmp" 2>/dev/null; then
+    if ! cp "$SEED_SOURCE" "$MNDW_INSTALLED_SLOT.tmp"; then
+      rm -f "$MNDW_INSTALLED_SLOT.tmp"
+      return 1
+    fi
+  fi
+
+  if ! mv "$MNDW_INSTALLED_SLOT.tmp" "$MNDW_INSTALLED_SLOT"; then
+    rm -f "$MNDW_INSTALLED_SLOT.tmp"
+    return 1
+  fi
+
+  return 0
+}
+
+seed_installed_slot() {
+  MNDW_VERSION=__VERSION__
+  UNRESOLVED_VERSION_TOKEN='__VER''SION__'
+
+  if [ "$MNDW_VERSION" = "$UNRESOLVED_VERSION_TOKEN" ]; then
+    return 0
+  fi
+
+  case "$MNDW_VERSION" in
+    ''|*[!A-Za-z0-9.+~:-]*) return 0 ;;
+  esac
+
+  MNDW_INSTALLED_DIR=$MNDW_STATE_DIR/installed
+  MNDW_INSTALLED_SLOT=$MNDW_INSTALLED_DIR/mndw-$MNDW_VERSION.ipk
+  mkdir -p "$MNDW_INSTALLED_DIR" || return 0
+
+  if [ ! -e "$MNDW_INSTALLED_SLOT" ] && [ ! -L "$MNDW_INSTALLED_SLOT" ]; then
+    MNDW_SLOT_SEEDED=0
+
+    if seed_slot_from "$MNDW_STATE_DIR/pending/mndw-$MNDW_VERSION.ipk"; then
+      MNDW_SLOT_SEEDED=1
+    fi
+
+    if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
+      set -- "$MNDW_STATE_DIR"/pending/mndw_"$MNDW_VERSION"_*.ipk
+      if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ]; then
+        if seed_slot_from "$1"; then
+          MNDW_SLOT_SEEDED=1
+        fi
+      fi
+    fi
+
+    if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
+      if seed_slot_from "$MNDW_STATE_DIR/rollback/mndw-$MNDW_VERSION.ipk"; then
+        MNDW_SLOT_SEEDED=1
+      fi
+    fi
+
+    if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
+      set -- "$MNDW_STATE_DIR"/opkg-cache/mndw_"$MNDW_VERSION"_*.ipk
+      if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ]; then
+        seed_slot_from "$1" || true
+      fi
+    fi
+  fi
+
+  for MNDW_INSTALLED_ENTRY in "$MNDW_INSTALLED_DIR"/* "$MNDW_INSTALLED_DIR"/.[!.]* "$MNDW_INSTALLED_DIR"/..?*; do
+    [ -e "$MNDW_INSTALLED_ENTRY" ] || [ -L "$MNDW_INSTALLED_ENTRY" ] || continue
+    [ "$MNDW_INSTALLED_ENTRY" = "$MNDW_INSTALLED_SLOT" ] || rm -rf "$MNDW_INSTALLED_ENTRY"
+  done
+}
+
+drop_cache_option() {
+  MNDW_CACHE_OPTION='option cache /opt/var/mndw/opkg-cache'
+  MNDW_FEED_TMP=$MNDW_FEED_CONF.tmp
+
+  if [ -f "$MNDW_FEED_CONF" ] && grep -qxF "$MNDW_CACHE_OPTION" "$MNDW_FEED_CONF"; then
+    rm -f "$MNDW_FEED_TMP" || return 0
+
+    if grep -vxF "$MNDW_CACHE_OPTION" "$MNDW_FEED_CONF" > "$MNDW_FEED_TMP"; then
+      MNDW_GREP_STATUS=0
+    else
+      MNDW_GREP_STATUS=$?
+    fi
+
+    if [ "$MNDW_GREP_STATUS" -le 1 ]; then
+      if ! mv "$MNDW_FEED_TMP" "$MNDW_FEED_CONF"; then
+        rm -f "$MNDW_FEED_TMP"
+      fi
+    else
+      rm -f "$MNDW_FEED_TMP"
+    fi
+  fi
+}
+
+drop_legacy_cache() {
+  MNDW_CACHE_PATH=/opt/var/mndw/opkg-cache
+  MNDW_CACHE_CONFIG_FOUND=0
+  MNDW_FEED_CONF_DIR=$(dirname "$MNDW_FEED_CONF")
+
+  for MNDW_OPKG_CONFIG in "$MNDW_OPKG_CONF" "$MNDW_FEED_CONF_DIR"/*.conf; do
+    [ -f "$MNDW_OPKG_CONFIG" ] || continue
+    if grep -lF "$MNDW_CACHE_PATH" "$MNDW_OPKG_CONFIG" >/dev/null 2>&1; then
+      echo "[mndw] $MNDW_OPKG_CONFIG still sets the opkg cache to $MNDW_CACHE_PATH; remove that line by hand" >&2
+      MNDW_CACHE_CONFIG_FOUND=1
+    fi
+  done
+
+  if [ "$MNDW_CACHE_CONFIG_FOUND" -eq 0 ]; then
+    rm -rf "$MNDW_STATE_DIR/opkg-cache"
+  fi
+}
 
 mkdir -p "$RRD_DIR"
 chmod 0755 "$RRD_DIR"
@@ -22,12 +137,13 @@ chown 0:0 "$RRD_DIR"
 rm -f "$LEGACY_LOG_FILE"
 
 if [ ! -e "$MNDW_FEED_CONF" ]; then
-  mkdir -p "$(dirname "$MNDW_FEED_CONF")" "$MNDW_CACHE_DIR"
-  {
-    echo "src/gz mndw https://eralde.github.io/mndw-opkg-feed/__ARCH__"
-    echo "option cache /opt/var/mndw/opkg-cache"
-  } > "$MNDW_FEED_CONF"
+  mkdir -p "$(dirname "$MNDW_FEED_CONF")"
+  echo "src/gz mndw https://eralde.github.io/mndw-opkg-feed/__ARCH__" > "$MNDW_FEED_CONF"
 fi
+
+seed_installed_slot
+drop_cache_option
+drop_legacy_cache
 
 # One-time upgrade handoff from a lighttpd-fronted version. These are runtime
 # artifacts, not package files, so remove them before the new daemon starts.

@@ -25,6 +25,10 @@ A part with nothing in it is left out.
 - The mesh Wi-Fi, System Log and Terminal pages use the same scale: small text is 12 px (was 11) and body text
   14 px (was 13). The mesh Wi-Fi page title is a page heading (20 px, was 16), and node names on the map are
   14 px (was 13).
+- mndw no longer turns on the opkg download cache for every package. Installing or upgrading any Entware package
+  used to leave its `.ipk` in `/opt/var/mndw/opkg-cache` forever; the upgrade removes that folder and the option.
+  Rollback after a self-update keeps working from mndw's own copy of the installed package. A version installed
+  with a manual `opkg upgrade mndw` has no such copy, so the next self-update from it cannot be reverted.
 
 ### For plugin authors
 

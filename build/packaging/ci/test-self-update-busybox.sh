@@ -23,7 +23,7 @@ cat > "$fake_opkg" <<'EOF'
 #!/bin/sh
 set -eu
 
-if { : >&3; } 2>/dev/null; then
+if (: >&3) 2>/dev/null; then
   echo 'fd-3-leaked' >> "$OPKG_LOG"
 fi
 printf '%s\n' "$*" >> "$OPKG_LOG"
@@ -37,18 +37,18 @@ chmod 755 "$fake_opkg"
 new_case() {
   case_root="$root/case-$1"
   state="$case_root/state"
-  cache="$case_root/cache"
+  installed="$case_root/installed"
   rollback="$case_root/rollback"
   marker="$case_root/self-update.json"
   failure="$case_root/self-update.failure"
   opkg_log="$case_root/opkg.log"
-  mkdir -p "$state" "$cache" "$rollback"
+  mkdir -p "$state" "$installed" "$rollback"
   : > "$opkg_log"
 }
 
 run_helper() {
   MNDW_STATE_DIR="$state" \
-  MNDW_CACHE_DIR="$cache" \
+  MNDW_INSTALLED_DIR="$installed" \
   MNDW_ROLLBACK_DIR="$rollback" \
   MNDW_MARKER="$marker" \
   MNDW_FAILURE="$failure" \
@@ -72,13 +72,14 @@ assert_no_line() {
 }
 
 new_case update
-touch "$cache/mndw_0.0.3_mipsel-3.4.ipk" "$cache/mndw_0.0.4_mipsel-3.4.ipk" "$state/mndw-0.0.5.ipk"
+touch "$installed/mndw-0.0.3.ipk" "$state/mndw-0.0.5.ipk"
 touch "$marker" "$failure"
 run_helper update 0.0.3 0.0.5 "$state/mndw-0.0.5.ipk"
 assert_line "install $state/mndw-0.0.5.ipk" "$opkg_log"
 assert_no_line fd-3-leaked "$opkg_log"
 [ "$(cat "$rollback/version")" = '0.0.3' ] || fail 'wrong rollback version'
 [ -f "$rollback/mndw-0.0.3.ipk" ] || fail 'rollback IPK missing'
+[ -f "$installed/mndw-0.0.3.ipk" ] || fail 'helper removed the installed slot'
 [ ! -e "$state/mndw-0.0.5.ipk" ] || fail 'pending IPK was not removed'
 [ ! -e "$marker" ] || fail 'marker was not cleared'
 [ ! -e "$failure" ] || fail 'failure was not cleared'
@@ -130,24 +131,49 @@ fi
 [ "$(cat "$failure")" = 'update-missing' ] || fail 'wrong missing update failure code'
 [ "$(wc -l < "$opkg_log" | tr -d ' ')" = 0 ] || fail 'missing update invoked opkg'
 
-run_no_cache_case() {
+run_no_slot_case() {
   case_name=$1
   new_case "$case_name"
   touch "$state/mndw-0.0.5.ipk"
-  if [ "$case_name" = multiple-cache ]; then
-    touch "$cache/mndw_0.0.3_aarch64-3.10.ipk" "$cache/mndw_0.0.3_mipsel-3.4.ipk"
-  fi
+  case "$case_name" in
+    stale-slot)
+      touch "$installed/mndw-0.0.2.ipk"
+      ;;
+    symlink-slot)
+      touch "$case_root/target.ipk"
+      ln -s "$case_root/target.ipk" "$installed/mndw-0.0.3.ipk"
+      ;;
+  esac
   run_helper update 0.0.3 0.0.5 "$state/mndw-0.0.5.ipk"
   assert_line "install $state/mndw-0.0.5.ipk" "$opkg_log"
   [ ! -e "$rollback/version" ] || fail "$case_name left rollback pointer"
   [ ! -e "$rollback/mndw-0.0.3.ipk" ] || fail "$case_name left rollback IPK"
 }
 
-run_no_cache_case no-cache
-run_no_cache_case multiple-cache
+run_no_slot_case no-slot
+run_no_slot_case stale-slot
+run_no_slot_case symlink-slot
+
+new_case closed-lock-fd
+if MNDW_STATE_DIR="$state" \
+  MNDW_INSTALLED_DIR="$installed" \
+  MNDW_ROLLBACK_DIR="$rollback" \
+  MNDW_MARKER="$marker" \
+  MNDW_FAILURE="$failure" \
+  MNDW_COPY=cp \
+  MNDW_MOVE=mv \
+  MNDW_CAPTURE_MKDIR=mkdir \
+  MNDW_WRITE_VERSION= \
+  OPKG="$fake_opkg" \
+  OPKG_LOG="$opkg_log" \
+  sh "$helper" update 0.0.3 0.0.5 "$state/mndw-0.0.5.ipk" 3>&-; then
+  fail 'helper accepted a closed lock fd'
+fi
+[ "$(cat "$failure")" = 'invalid-arguments' ] || fail 'wrong closed-fd failure code'
+[ "$(wc -l < "$opkg_log" | tr -d ' ')" = 0 ] || fail 'closed lock fd invoked opkg'
 
 new_case failed-install
-touch "$cache/mndw_0.0.3_aarch64-3.10.ipk" "$state/mndw-0.0.5.ipk"
+touch "$installed/mndw-0.0.3.ipk" "$state/mndw-0.0.5.ipk"
 if FAIL_OPKG=1 run_helper update 0.0.3 0.0.5 "$state/mndw-0.0.5.ipk"; then
   fail 'failed install unexpectedly succeeded'
 fi

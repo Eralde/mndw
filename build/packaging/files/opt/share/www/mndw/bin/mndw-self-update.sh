@@ -10,7 +10,7 @@ CURRENT=$2
 TARGET=$3
 INSTALL_IPK=$4
 STATE_DIR=${MNDW_STATE_DIR:-/opt/var/mndw}
-CACHE_DIR=${MNDW_CACHE_DIR:-$STATE_DIR/opkg-cache}
+INSTALLED_DIR=${MNDW_INSTALLED_DIR:-$STATE_DIR/installed}
 MARKER=${MNDW_MARKER:-$STATE_DIR/self-update.json}
 FAILURE=${MNDW_FAILURE:-$STATE_DIR/self-update.failure}
 ROLLBACK_DIR=${MNDW_ROLLBACK_DIR:-$STATE_DIR/rollback}
@@ -44,7 +44,8 @@ valid_version "$CURRENT" || fail invalid-arguments
 valid_version "$TARGET" || fail invalid-arguments
 
 mkdir -p "$STATE_DIR" || fail invalid-arguments
-if ! { : >&3; } 2>/dev/null; then
+# Probe in a subshell; BusyBox ash exits on special-builtin redirection errors.
+if ! (: >&3) 2>/dev/null; then
   fail invalid-arguments
 fi
 
@@ -54,14 +55,13 @@ drop_rollback() {
 }
 
 capture_rollback() {
-  "$CAPTURE_MKDIR" -p "$CACHE_DIR" "$ROLLBACK_DIR" || return 1
+  "$CAPTURE_MKDIR" -p "$ROLLBACK_DIR" || return 1
 
-  set -- "$CACHE_DIR"/mndw_"$CURRENT"_*.ipk
-  [ "$#" -eq 1 ] || return 1
-  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  source=$INSTALLED_DIR/mndw-$CURRENT.ipk
+  [ -f "$source" ] && [ ! -L "$source" ] || return 1
 
   slot=$ROLLBACK_DIR/mndw-$CURRENT.ipk
-  "$COPY" "$1" "$slot.tmp" || return 1
+  "$COPY" "$source" "$slot.tmp" || return 1
   "$MOVE" "$slot.tmp" "$slot" || return 1
 
   if [ -n "${MNDW_WRITE_VERSION:-}" ]; then

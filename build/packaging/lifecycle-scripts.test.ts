@@ -76,6 +76,36 @@ const runSubstitutedScript = (
   return spawnSync('/bin/sh', [scriptPath, ...args], {encoding: 'utf8', env: testEnvironment(root, extraEnv)});
 };
 
+const writeRestartStub = (root: string, status = 0): string => {
+  const marker = path.join(root, 'mndwd-restart');
+
+  writeExecutable(
+    path.join(root, 'etc', 'init.d', 'S70mndwd'),
+    `#!/bin/sh\nprintf '%s\\n' "$1" >> "${marker}"\nexit ${status}\n`,
+  );
+
+  return marker;
+};
+
+const runConfiguredPostinst = (root: string, extraEnv: NodeJS.ProcessEnv = {}) =>
+  runSubstitutedScript(
+    'postinst',
+    ['configure'],
+    root,
+    '0.0.4',
+    'mipsel-3.4',
+    {
+      MNDW_STATE_DIR: path.join(root, 'var', 'mndw'),
+      MNDW_FEED_CONF: path.join(root, 'etc', 'opkg', 'mndw-feed.conf'),
+      ...extraEnv,
+    },
+  );
+
+const expectPostinstSuccess = (result: ReturnType<typeof spawnSync>, restartMarker: string): void => {
+  expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+  expect(fs.readFileSync(restartMarker, 'utf8')).toBe('restart\n');
+};
+
 afterEach(() => {
   for (const root of fixtures.splice(0)) {
     fs.rmSync(root, {recursive: true, force: true});
@@ -275,17 +305,6 @@ describe('upgrade phase guards', () => {
 });
 
 describe('postinst legacy log cleanup', () => {
-  const writeRestartStub = (root: string): string => {
-    const marker = path.join(root, 'mndwd-restart');
-
-    writeExecutable(
-      path.join(root, 'etc', 'init.d', 'S70mndwd'),
-      `#!/bin/sh\nprintf '%s\\n' "$1" > "${marker}"\n`,
-    );
-
-    return marker;
-  };
-
   it('removes the legacy log during configure after upgrade', () => {
     const root = makeRoot();
     const legacyLog = path.join(root, 'var', 'log', 'mndwd.log');
@@ -317,17 +336,6 @@ describe('postinst legacy log cleanup', () => {
 });
 
 describe('postinst front-door handoff', () => {
-  const writeRestartStub = (root: string, status = 0): string => {
-    const marker = path.join(root, 'mndwd-restart');
-
-    writeExecutable(
-      path.join(root, 'etc', 'init.d', 'S70mndwd'),
-      `#!/bin/sh\nprintf '%s\\n' "$1" >> "${marker}"\nexit ${status}\n`,
-    );
-
-    return marker;
-  };
-
   it('creates the per-arch feed config once without invoking opkg', () => {
     const root = makeRoot();
     const restartMarker = writeRestartStub(root);
@@ -344,15 +352,14 @@ describe('postinst front-door handoff', () => {
       root,
       '0.0.4',
       'mipsel-3.4',
-      {MNDW_FEED_CONF: feedConfig, MNDW_CACHE_DIR: cacheDir},
+      {MNDW_FEED_CONF: feedConfig, MNDW_STATE_DIR: path.join(root, 'var', 'mndw')},
     );
 
     expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
     expect(fs.readFileSync(feedConfig, 'utf8')).toBe(
-      'src/gz mndw https://eralde.github.io/mndw-opkg-feed/mipsel-3.4\n'
-        + 'option cache /opt/var/mndw/opkg-cache\n',
+      'src/gz mndw https://eralde.github.io/mndw-opkg-feed/mipsel-3.4\n',
     );
-    expect(fs.existsSync(cacheDir)).toBe(true);
+    expect(fs.existsSync(cacheDir)).toBe(false);
     expect(fs.readFileSync(restartMarker, 'utf8')).toBe('restart\n');
     expect(fs.existsSync(opkgMarker)).toBe(false);
 
@@ -364,7 +371,7 @@ describe('postinst front-door handoff', () => {
       root,
       '0.0.4',
       'mipsel-3.4',
-      {MNDW_FEED_CONF: feedConfig, MNDW_CACHE_DIR: cacheDir},
+      {MNDW_FEED_CONF: feedConfig, MNDW_STATE_DIR: path.join(root, 'var', 'mndw')},
     );
 
     expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
@@ -475,6 +482,264 @@ describe('postinst front-door handoff', () => {
     expect(result.stderr).not.toContain('opkg remove lighttpd');
     expect(fs.existsSync(path.join(dataDir, 'lighttpd-runtime.conf'))).toBe(false);
     expect(fs.existsSync(path.join(dataDir, 'proxy-target.conf'))).toBe(false);
+  });
+});
+
+describe('postinst installed slot', () => {
+  const statePath = (root: string, ...parts: string[]): string => path.join(root, 'var', 'mndw', ...parts);
+
+  const assertConfigured = (root: string, restartMarker: string): void => {
+    expectPostinstSuccess(runConfiguredPostinst(root), restartMarker);
+  };
+
+  it('seeds the slot from the pending self-update package', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'new');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('new');
+    expect(fs.readFileSync(source, 'utf8')).toBe('new');
+  });
+
+  it('seeds the slot from a bootstrap download', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw_0.0.4_mipsel-3.4.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'boot');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('boot');
+  });
+
+  it('seeds the slot from the rollback copy after a revert', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'rollback', 'mndw-0.0.4.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'old');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('old');
+    expect(fs.readFileSync(source, 'utf8')).toBe('old');
+  });
+
+  it('seeds the slot from the legacy cache and removes the cache', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const cacheDir = statePath(root, 'opkg-cache');
+
+    fs.mkdirSync(cacheDir, {recursive: true});
+    fs.writeFileSync(path.join(cacheDir, 'mndw_0.0.4_mipsel-3.4.ipk'), 'cached');
+    fs.writeFileSync(path.join(cacheDir, 'curl_8_mipsel-3.4.ipk'), 'unrelated');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('cached');
+    expect(fs.existsSync(cacheDir)).toBe(false);
+  });
+
+  it('does not seed from an ambiguous legacy cache', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const cacheDir = statePath(root, 'opkg-cache');
+
+    fs.mkdirSync(cacheDir, {recursive: true});
+    fs.writeFileSync(path.join(cacheDir, 'mndw_0.0.4_mipsel-3.4.ipk'), 'first');
+    fs.writeFileSync(path.join(cacheDir, 'mndw_0.0.4_aarch64-3.10.ipk'), 'second');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'))).toBe(false);
+    expect(fs.existsSync(cacheDir)).toBe(false);
+  });
+
+  it('ignores a symlinked source', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+    const target = path.join(root, 'target.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(target, 'new');
+    fs.symlinkSync(target, source);
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'))).toBe(false);
+  });
+
+  it('keeps an existing slot', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const slot = statePath(root, 'installed', 'mndw-0.0.4.ipk');
+    const source = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+
+    fs.mkdirSync(path.dirname(slot), {recursive: true});
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(slot, 'kept');
+    fs.writeFileSync(source, 'new');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(slot, 'utf8')).toBe('kept');
+  });
+
+  it('removes slots of other versions and temp files', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const installedDir = statePath(root, 'installed');
+
+    fs.mkdirSync(installedDir, {recursive: true});
+    fs.writeFileSync(path.join(installedDir, 'mndw-0.0.3.ipk'), 'old');
+    fs.writeFileSync(path.join(installedDir, 'mndw-0.0.3.ipk.tmp'), 'partial');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readdirSync(installedDir)).toEqual([]);
+  });
+
+  it('copies when hard links are unavailable', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+
+    writeExecutable(path.join(root, 'test-bin', 'ln'), '#!/bin/sh\nexit 1\n');
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'new');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('new');
+  });
+
+  it('leaves no temp file when the copy fails', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+    const installedDir = statePath(root, 'installed');
+    const cp = path.join(root, 'test-bin', 'cp');
+
+    writeExecutable(path.join(root, 'test-bin', 'ln'), '#!/bin/sh\nexit 1\n');
+    writeExecutable(cp, '#!/bin/sh\nfor target do :; done\nprintf partial > "$target"\nexit 1\n');
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'new');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.existsSync(path.join(installedDir, 'mndw-0.0.4.ipk'))).toBe(false);
+    expect(fs.readdirSync(installedDir)).toEqual([]);
+  });
+
+  it('replaces a temp file left by an interrupted run', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const installedDir = statePath(root, 'installed');
+    const rollback = statePath(root, 'rollback', 'mndw-0.0.4.ipk');
+    const pending = statePath(root, 'pending', 'mndw-0.0.4.ipk');
+    const temp = path.join(installedDir, 'mndw-0.0.4.ipk.tmp');
+
+    fs.mkdirSync(installedDir, {recursive: true});
+    fs.mkdirSync(path.dirname(rollback), {recursive: true});
+    fs.mkdirSync(path.dirname(pending), {recursive: true});
+    fs.writeFileSync(rollback, 'old');
+    fs.linkSync(rollback, temp);
+    fs.writeFileSync(pending, 'new');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(path.join(installedDir, 'mndw-0.0.4.ipk'), 'utf8')).toBe('new');
+    expect(fs.readFileSync(rollback, 'utf8')).toBe('old');
+    expect(fs.readdirSync(installedDir)).toEqual(['mndw-0.0.4.ipk']);
+  });
+
+  it('removes only its own cache option from an existing feed config', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const feedConfig = path.join(root, 'etc', 'opkg', 'mndw-feed.conf');
+
+    fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+    fs.writeFileSync(
+      feedConfig,
+      'src/gz mndw X\noption cache /opt/var/mndw/opkg-cache\noption cache /mnt/my\n# note\n'
+        + 'option cache /opt/var/mndw/opkg-cache\n',
+    );
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\noption cache /mnt/my\n# note\n');
+  });
+
+  it('does not rewrite a feed config without the cache option', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const feedConfig = path.join(root, 'etc', 'opkg', 'mndw-feed.conf');
+    const oldTime = new Date('2000-01-01T00:00:00.000Z');
+
+    fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+    fs.writeFileSync(feedConfig, 'user edit\n');
+    fs.utimesSync(feedConfig, oldTime, oldTime);
+
+    const oldMtime = fs.statSync(feedConfig).mtimeMs;
+
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(feedConfig, 'utf8')).toBe('user edit\n');
+    expect(fs.statSync(feedConfig).mtimeMs).toBe(oldMtime);
+  });
+
+  it('keeps the cache while the feed config still names it in another form', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const feedConfig = path.join(root, 'etc', 'opkg', 'mndw-feed.conf');
+    const cacheFile = statePath(root, 'opkg-cache', 'a.ipk');
+
+    fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+    fs.mkdirSync(path.dirname(cacheFile), {recursive: true});
+    fs.writeFileSync(feedConfig, 'src/gz mndw X\noption cache /opt/var/mndw/opkg-cache \n');
+    fs.writeFileSync(cacheFile, 'package');
+
+    const result = runConfiguredPostinst(root);
+
+    expectPostinstSuccess(result, restartMarker);
+
+    expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\noption cache /opt/var/mndw/opkg-cache \n');
+    expect(fs.readFileSync(cacheFile, 'utf8')).toBe('package');
+    expect(result.stderr).toContain(feedConfig);
+  });
+
+  it('keeps the cache while another opkg config names it', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const feedConfig = path.join(root, 'etc', 'opkg', 'mndw-feed.conf');
+    const opkgConfig = path.join(root, 'etc', 'opkg.conf');
+    const cacheFile = statePath(root, 'opkg-cache', 'a.ipk');
+
+    fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+    fs.mkdirSync(path.dirname(cacheFile), {recursive: true});
+    fs.writeFileSync(feedConfig, 'src/gz mndw X\noption cache /opt/var/mndw/opkg-cache\n');
+    fs.writeFileSync(opkgConfig, 'option cache /opt/var/mndw/opkg-cache\n');
+    fs.writeFileSync(cacheFile, 'package');
+
+    const result = runConfiguredPostinst(root);
+
+    expectPostinstSuccess(result, restartMarker);
+
+    expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\n');
+    expect(fs.readFileSync(opkgConfig, 'utf8')).toBe('option cache /opt/var/mndw/opkg-cache\n');
+    expect(fs.readFileSync(cacheFile, 'utf8')).toBe('package');
+    expect(result.stderr).toContain(opkgConfig);
+  });
+
+  it('skips the slot when the version token is unresolved', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = statePath(root, 'pending', 'mndw-__VERSION__.ipk');
+
+    fs.mkdirSync(path.dirname(source), {recursive: true});
+    fs.writeFileSync(source, 'unresolved');
+
+    const result = runScript('postinst', ['configure'], root, {MNDW_STATE_DIR: statePath(root)});
+
+    expectPostinstSuccess(result, restartMarker);
+    expect(fs.existsSync(statePath(root, 'installed'))).toBe(false);
   });
 });
 

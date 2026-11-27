@@ -38,6 +38,7 @@ The host calls `defineMndwUi()` once because custom element registration is page
 | [`<mndw-sparkline>`](https://eralde.github.io/mndw/ui/sparkline) | Compact percentage bar chart. |
 | [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
 | [CSS classes](https://eralde.github.io/mndw/ui/css-classes) | Global layout, status, form, and table styles. |
+| [Typography](https://eralde.github.io/mndw/ui/typography) | Seven text roles as tokens and classes. |
 
 ## Read on
 

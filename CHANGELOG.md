@@ -52,6 +52,8 @@ A part with nothing in it is left out.
 - **Breaking.** `mndw zip` needs `--target mipsel|mips|aarch64|all` for a plugin with a Go backend and builds
   the backend for the router; archives are named `<plugin>-<target>.zip`. Without the flag it stops with a hint
   instead of packing a binary built for your machine. New Go projects from `mndw create` get a `zip` script.
+- Uploading a plugin whose backend binary is built for another architecture (or for macOS or Windows) is
+  rejected with `BACKEND_ARCH_MISMATCH` instead of failing later at service start.
 
 ## 0.4.3 — 2026-11-26
 

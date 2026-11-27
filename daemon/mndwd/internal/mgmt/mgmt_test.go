@@ -293,6 +293,13 @@ func (c *capabilityTestController) CapabilityChanged(string) error {
 func newTestServer(t *testing.T) (*httptest.Server, Config) {
 	t.Helper()
 
+	return newTestServerWithConfig(t, nil)
+}
+
+// newTestServerWithConfig lets a test adjust the base Config before the handler is built.
+func newTestServerWithConfig(t *testing.T, mutate func(*Config)) (*httptest.Server, Config) {
+	t.Helper()
+
 	root := t.TempDir()
 	cfg := Config{
 		StagingDir:        filepath.Join(root, "staging"),
@@ -301,6 +308,11 @@ func newTestServer(t *testing.T) (*httptest.Server, Config) {
 		MaxUploadBytes:    10 << 20,
 		Runtime:           passthroughRuntime{},
 	}
+
+	if mutate != nil {
+		mutate(&cfg)
+	}
+
 	store, err := state.Open(filepath.Join(root, "data", "state.json"))
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -89,6 +90,8 @@ type Config struct {
 	BuiltinPluginsDir string
 	// MaxUploadBytes caps the request body of an upload (design: 10 MB).
 	MaxUploadBytes int64
+	// Platform is what uploaded backend binaries must match; zero fields mean runtime.GOOS / runtime.GOARCH.
+	Platform Platform
 	// Runtime controls manifest exec/service lifecycle.
 	Runtime PluginRuntime
 	// RuntimeResolver resolves lifecycle targets; nil retains the store-backed fallback.
@@ -117,6 +120,7 @@ type pluginsAPI struct {
 	userPluginsDir       string
 	builtinPluginsDir    string
 	maxUploadBytes       int64
+	platform             Platform
 	store                StateStore
 	opkg                 opkg.Manager
 	builtins             BuiltinSource
@@ -192,6 +196,16 @@ func New(cfg Config) *Handler {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 
+	platform := cfg.Platform
+
+	if platform.GOOS == "" {
+		platform.GOOS = runtime.GOOS
+	}
+
+	if platform.GOARCH == "" {
+		platform.GOARCH = runtime.GOARCH
+	}
+
 	logger := cfg.Logger
 	publisher := managementPublisher{publisher: cfg.EventPublisher, logger: logger}
 
@@ -201,6 +215,7 @@ func New(cfg Config) *Handler {
 			userPluginsDir:       cfg.UserPluginsDir,
 			builtinPluginsDir:    cfg.BuiltinPluginsDir,
 			maxUploadBytes:       cfg.MaxUploadBytes,
+			platform:             platform,
 			store:                cfg.Store,
 			opkg:                 cfg.OpkgManager,
 			builtins:             cfg.Builtins,

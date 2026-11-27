@@ -68,6 +68,12 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if apiErr := checkBackendArch(zr, m, h.platform); apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	name := m.Name
 
 	if apiErr := h.ensureNameFree(name); apiErr != nil {

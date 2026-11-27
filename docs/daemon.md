@@ -31,6 +31,7 @@ Request routing, listener ports, and upstream targets are owned by
 POST /api/mgmt/upload
   → size and zip checks
   → manifest validation and static command checks
+  → backend architecture check (BACKEND_ARCH_MISMATCH)
   → staging/<name>/ (non-executable)
   → pending capability summary
 
@@ -40,6 +41,14 @@ POST /api/mgmt/approve
   → make declared commands executable
   → mark approved and enabled
 ```
+
+The architecture check reads the first bytes of every declared backend command inside the ZIP, before anything is
+staged. On a Linux daemon an ELF file for another architecture or byte order, a macOS or Windows binary, or an ELF file
+shorter than its header is refused with `400 BACKEND_ARCH_MISMATCH`; `detail` names the command, the binary's platform,
+and the device's (`backend/svc: built for aarch64, device is mipsel`). Scripts (`#!`) and entries that cannot be read
+are skipped, the latter then end in `INVALID_ZIP` from extraction. A non-Linux dev daemon never rejects. The check
+covers upload only, because `update` already refuses every plugin that declares a backend. It does not compare MIPS
+`e_flags`, so a hard-float C binary passes; Go backends build with `GOMIPS=softfloat`.
 
 Service activation is owned by the backend runtime; startup reconciles approved
 and enabled services without background package-install retries. `enable`,

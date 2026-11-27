@@ -51,6 +51,7 @@ const (
 	CodeBackendMaintenance      = "BACKEND_MAINTENANCE"
 	CodeBackendBlocked          = "BACKEND_BLOCKED"
 	CodeBackendIncompatible     = "BACKEND_INCOMPATIBLE"
+	CodeBackendArchMismatch     = "BACKEND_ARCH_MISMATCH"
 	CodeCsrfRequired            = "CSRF_REQUIRED"
 	CodeUnauthorized            = "UNAUTHORIZED"
 	CodeBadGateway              = "BAD_GATEWAY"

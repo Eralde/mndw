@@ -8,5 +8,5 @@
     "strictTemplates": true,
     "enableI18nLegacyMessageIdFormat": false
   },
-  "include": ["../src/**/*.ts", "./strict-templates.ts"]
+  "include": ["../src/**/*.ts", "../forms/src/**/*.ts", "./strict-templates.ts"]
 }

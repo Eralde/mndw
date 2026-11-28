@@ -7,6 +7,13 @@
   "angularCompilerOptions": {
     "compilationMode": "partial"
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.integration.test.ts", "src/**/fixtures/**"]
+  "include": ["src/**/*.ts", "forms/src/**/*.ts"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.integration.test.ts",
+    "src/**/fixtures/**",
+    "forms/src/**/*.test.ts",
+    "forms/src/**/*.integration.test.ts",
+    "forms/src/**/fixtures/**"
+  ]
 }

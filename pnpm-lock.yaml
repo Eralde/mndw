@@ -492,6 +492,9 @@ importers:
       '@angular/core':
         specifier: ^21.2.18
         version: 21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1)
+      '@angular/forms':
+        specifier: 21.2.18
+        version: 21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(@angular/platform-browser@21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1)))(rxjs@7.8.2)
       '@angular/platform-browser':
         specifier: ^21.2.18
         version: 21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))
@@ -604,6 +607,9 @@ importers:
       rxjs:
         specifier: ^7.8.0
         version: 7.8.2
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -637,6 +643,9 @@ importers:
       happy-dom:
         specifier: 20.11.1
         version: 20.11.1
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -661,6 +670,9 @@ importers:
       rxjs:
         specifier: ^7.8.0
         version: 7.8.2
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -706,6 +718,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -779,6 +794,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -806,6 +824,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -840,6 +861,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -936,6 +960,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -960,6 +987,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -987,6 +1017,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -1014,6 +1047,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -1068,6 +1104,9 @@ importers:
       svelte:
         specifier: ^5.56.4
         version: 5.56.8(@typescript-eslint/types@8.57.1)
+      vite:
+        specifier: ^6.4.3
+        version: 6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0)
@@ -1361,6 +1400,15 @@ packages:
         optional: true
       zone.js:
         optional: true
+
+  '@angular/forms@21.2.18':
+    resolution: {integrity: sha512-TrRuiNjIzrrNtQgpJVH5gultQrvBlawa+tTzIpxBfIqLpkHrTPZLtYu118EUk6jhWzgRhKYUorInjJe+sSxC+w==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+    peerDependencies:
+      '@angular/common': 21.2.18
+      '@angular/core': 21.2.18
+      '@angular/platform-browser': 21.2.18
+      rxjs: ^6.5.3 || ^7.4.0
 
   '@angular/platform-browser@21.2.18':
     resolution: {integrity: sha512-zltF+3HrlgtZbYg8U98LhG0dyGm1aHT3Px8//9wjqi/TUY8UlHsYKByL197QtVWDBjf/dekzXdz5c+iyVtanLQ==}
@@ -2932,6 +2980,9 @@ packages:
   '@sindresorhus/merge-streams@4.0.0':
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
     engines: {node: '>=18'}
+
+  '@standard-schema/spec@1.1.0':
+    resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
   '@stylistic/eslint-plugin@5.10.0':
     resolution: {integrity: sha512-nPK52ZHvot8Ju/0A4ucSX1dcPV2/1clx0kLcH5wDmrE4naKso7TUC/voUyU1O9OTKTrR6MYip6LP0ogEMQ9jPQ==}
@@ -6326,6 +6377,15 @@ snapshots:
       '@angular/compiler': 21.2.18
       zone.js: 0.15.1
 
+  '@angular/forms@21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(@angular/platform-browser@21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1)))(rxjs@7.8.2)':
+    dependencies:
+      '@angular/common': 21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)
+      '@angular/core': 21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1)
+      '@angular/platform-browser': 21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))
+      '@standard-schema/spec': 1.1.0
+      rxjs: 7.8.2
+      tslib: 2.8.1
+
   '@angular/platform-browser@21.2.18(@angular/common@21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))':
     dependencies:
       '@angular/common': 21.2.18(@angular/core@21.2.18(@angular/compiler@21.2.18)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)
@@ -7420,6 +7480,8 @@ snapshots:
   '@sindresorhus/base62@1.0.0': {}
 
   '@sindresorhus/merge-streams@4.0.0': {}
+
+  '@standard-schema/spec@1.1.0': {}
 
   '@stylistic/eslint-plugin@5.10.0(eslint@9.39.4(jiti@2.7.0))':
     dependencies:

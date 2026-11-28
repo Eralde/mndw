@@ -41,7 +41,9 @@ A part with nothing in it is left out.
   removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
   roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.
 - **Breaking.** `@mndw/ui` value elements fire native `input` and `change` events from the element itself. See
-  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5).
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5). `@mndw/ui-angular/forms` adds
+  `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and `MndwGroupValueAccessor` for
+  `mndw-segmented` and `mndw-radio-group`; the other value fields work with `ngDefaultControl`.
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and

@@ -54,10 +54,12 @@
     "frontend/ui-angular": {
       "entry": [
         "src/**/*.test.ts",
+        "forms/src/**/*.test.ts",
         "test-fixtures/**/*.ts"
       ],
       "project": [
         "src/**/*.ts",
+        "forms/src/**/*.ts",
         "test-fixtures/**/*.ts"
       ]
     },

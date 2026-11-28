@@ -2,7 +2,10 @@ import {describe, expect, it} from 'vitest';
 import './index.js';
 
 describe('@mndw/ui-angular', () => {
-  it('resolves its public entrypoint', () => {
-    expect(true).toBe(true);
+  it('keeps Angular forms out of its main entrypoint', async () => {
+    const entrypoint = await import('./index.js');
+
+    expect(Object.keys(entrypoint)).not.toContain('MndwCheckedValueAccessor');
+    expect(Object.keys(entrypoint)).not.toContain('MndwGroupValueAccessor');
   });
 });

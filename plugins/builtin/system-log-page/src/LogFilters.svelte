@@ -1,6 +1,7 @@
 <script lang="ts">
 import {SvelteSet} from 'svelte/reactivity';
 import type {Readable} from 'svelte/store';
+import type {MndwInput} from '@mndw/ui';
 import type {Translator} from '@mndw/sdk';
 import {ALL_LOG_LEVELS, type FilterState, isFilterActive} from './log-filters';
 import LogLevelPills from './LogLevelPills.svelte';
@@ -85,7 +86,7 @@ function resetFilters(): void {
         aria-label={translate('filter.search')}
         placeholder={translate('filter.placeholder')}
         value={filterState.query}
-        onmndwinput={(event: CustomEvent<{value: string}>) => updateQuery(event.detail.value)}
+        oninput={(event: Event) => updateQuery((event.currentTarget as MndwInput).value)}
       ></mndw-input>
       <LogLevelPills
         activeLevels={filterState.levels}

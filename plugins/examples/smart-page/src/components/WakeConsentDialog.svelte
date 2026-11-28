@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
+import type {MndwCheckbox} from '@mndw/ui';
 
 interface Props {
   i18n: Translator;
@@ -16,8 +17,8 @@ let remember = $state(false);
     <mndw-checkbox
       checked={remember}
       data-testid="remember-wake-consent"
-      onmndwchange={(event: CustomEvent<{checked: boolean}>) => {
-        remember = event.detail.checked;
+      onchange={(event: Event) => {
+        remember = (event.currentTarget as MndwCheckbox).checked;
       }}
     >{i18n.t('action.remember-wake-consent')}</mndw-checkbox>
   {/if}

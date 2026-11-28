@@ -86,9 +86,13 @@ describe('LogFilters', () => {
 
     expect(filterToggle?.getAttribute('aria-expanded')).toBe('true');
 
-    const input = host.querySelector('mndw-input');
+    const input = host.querySelector<HTMLElement & {value: string}>('mndw-input');
 
-    input?.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: 'router'}, bubbles: true}));
+    if (input !== null) {
+      input.value = 'router';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     expect(onChange).toHaveBeenCalledWith({query: 'router', levels: allLevels});
 
     const errorPill = host.querySelector('[data-level="Error"]');

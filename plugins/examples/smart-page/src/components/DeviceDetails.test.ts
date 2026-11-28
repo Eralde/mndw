@@ -125,13 +125,12 @@ function makeTwoDeviceState(): PageState {
 }
 
 function changeSelectValue(select: HTMLElement | null, value: string): void {
-  select?.dispatchEvent(
-    new CustomEvent('mndwchange', {
-      bubbles: true,
-      composed: true,
-      detail: {value},
-    }),
-  );
+  if (select === null) {
+    return;
+  }
+
+  (select as HTMLElement & {value: string}).value = value;
+  select.dispatchEvent(new Event('change', {bubbles: true}));
 }
 
 afterEach(() => {
@@ -330,15 +329,13 @@ describe('DeviceDetails', () => {
 
     await render(makeState(), {onSetDeviceType});
 
-    const select = host.querySelector<HTMLElement>('mndw-select');
+    const select = host.querySelector<HTMLElement & {value: string}>('mndw-select');
 
-    select?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 'sntasmedia'},
-      }),
-    );
+    if (select !== null) {
+      select.value = 'sntasmedia';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+
     await settled();
     flushSync();
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 import {onMount, tick} from 'svelte';
+import type {MndwInput, MndwSelect} from '@mndw/ui';
 import type {PluginContext, PluginI18n, PluginStorage} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {EVENT_CATEGORIES, type EventCategory, isEventCategory, matchesCategory} from './categories.js';
@@ -144,8 +145,8 @@ onMount(() => {
       class="category"
       label={$translator.t('category')}
       value={category}
-      onmndwchange={(event: CustomEvent<{value: string}>) => {
-        selectCategory(event.detail.value);
+      onchange={(event: Event) => {
+        selectCategory((event.currentTarget as MndwSelect).value);
       }}
     >
       {#each EVENT_CATEGORIES as item (item)}
@@ -156,8 +157,8 @@ onMount(() => {
       aria-label={$translator.t('filter')}
       placeholder={$translator.t('filter')}
       value={query}
-      onmndwinput={(event: CustomEvent<{value: string}>) => {
-        query = event.detail.value;
+      oninput={(event: Event) => {
+        query = (event.currentTarget as MndwInput).value;
         scrollToBottomAfterUpdate();
       }}
     >

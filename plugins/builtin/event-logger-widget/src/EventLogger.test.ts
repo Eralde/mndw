@@ -85,18 +85,25 @@ function wifiLeaveEvent(id: string, ts = 3, ssid = 'HomeNet'): MndwEvent {
 }
 
 function chooseCategory(target: HTMLElement, value: string): void {
-  const select = target.querySelector('mndw-select');
+  const select = target.querySelector<HTMLElement & {value: string}>('mndw-select');
 
   if (select === null) {
     throw new Error('category select not rendered');
   }
 
-  select.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {value}}));
+  select.value = value;
+  select.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
 
 function filterEvents(target: HTMLElement, value: string): void {
-  target.querySelector('mndw-input')?.dispatchEvent(new CustomEvent('mndwinput', {detail: {value}}));
+  const input = target.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+  if (input !== null) {
+    input.value = value;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+
   flushSync();
 }
 
@@ -258,7 +265,14 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
     emit('captured');
     emitResync();
     expect(target.textContent).toContain(messages.resync);
-    target.querySelector('mndw-input')?.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: 'captured'}}));
+
+    const captureFilter = target.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (captureFilter !== null) {
+      captureFilter.value = 'captured';
+      captureFilter.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     flushSync();
     expect(target.querySelectorAll('details')).toHaveLength(1);
     expect(target.querySelector('.marker')).toBeNull();

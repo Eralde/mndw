@@ -156,13 +156,7 @@ type MndwInputHost = HTMLElement & {value: string};
 
 function setInputValue(input: MndwInputHost, value: string): void {
   input.value = value;
-  input.dispatchEvent(
-    new CustomEvent('mndwinput', {
-      detail: {value},
-      bubbles: true,
-      composed: true,
-    }),
-  );
+  input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
 

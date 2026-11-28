@@ -140,19 +140,14 @@ describe('TrafficWidget shared controls', () => {
     host.querySelector<HTMLElement>('mndw-button')?.click();
     expect(openSettings).toHaveBeenCalledOnce();
 
-    const segmented = host.querySelector('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('detail segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value: '3'},
-      }),
-    );
+    segmented.value = '3';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await flush();
 
     expect(storage.set).toHaveBeenCalledWith('detail', '3');

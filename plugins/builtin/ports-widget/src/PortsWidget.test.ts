@@ -801,13 +801,7 @@ it('saves and clears a port name from the rename modal only after Save', async (
     }
 
     input.value = '  Office uplink  ';
-    input.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: input.value},
-      }),
-    );
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     overlay.target.querySelector('mndw-button.save')?.click();
     await flush();
 
@@ -849,13 +843,7 @@ it('saves and clears a port name from the rename modal only after Save', async (
     }
 
     cancelInput.value = 'Do not save';
-    cancelInput.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: cancelInput.value},
-      }),
-    );
+    cancelInput.dispatchEvent(new Event('input', {bubbles: true}));
     cancelOverlay.target.querySelector('mndw-button.cancel')?.click();
     await flush();
 
@@ -881,7 +869,7 @@ it('keeps validation and router errors inside the rename modal', async () => {
     }
 
     input.value = 'x'.repeat(65);
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     overlay.target.querySelector('mndw-button.save')?.click();
     await flush();
 
@@ -889,7 +877,7 @@ it('keeps validation and router errors inside the rename modal', async () => {
     expect(harness.batches.some((batch) => batch.some((query) => query.path === 'interface'))).toBe(false);
 
     input.value = 'Office uplink';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     harness.state.fail = true;
     overlay.target.querySelector('mndw-button.save')?.click();
     await flush();
@@ -937,13 +925,15 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
     overlay.target.querySelector('mndw-button[aria-label="Remove Duplex"]')?.click();
     await flush();
     expect(rowNames()).toEqual(['Speed', 'Description']);
-    overlay.target.querySelector('mndw-select')?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 'rx-total'},
-      }),
-    );
+
+    const settingsSelect = overlay.target.querySelector<HTMLElement & {value: string}>('mndw-select');
+
+    if (settingsSelect === null) {
+      throw new Error('settings select not rendered');
+    }
+
+    settingsSelect.value = 'rx-total';
+    settingsSelect.dispatchEvent(new Event('change', {bubbles: true}));
     overlay.target.querySelector('mndw-button[variant="primary"]')?.click();
     await flush();
     expect(rowNames()).toEqual(['Speed', 'Description', 'Received total']);

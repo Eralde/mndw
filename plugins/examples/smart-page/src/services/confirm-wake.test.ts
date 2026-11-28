@@ -75,9 +75,13 @@ const click = async (overlay: FakeOverlay, testId: string): Promise<void> => {
   flushSync();
 };
 const tickRemember = async (overlay: FakeOverlay): Promise<void> => {
-  control(overlay, 'remember-wake-consent')?.dispatchEvent(
-    new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {checked: true}}),
-  );
+  const checkbox = control(overlay, 'remember-wake-consent') as (HTMLElement & {checked: boolean}) | null;
+
+  if (checkbox !== null) {
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+
   await settled();
 };
 

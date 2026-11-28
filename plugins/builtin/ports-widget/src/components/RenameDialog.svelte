@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
+import type {MndwInput} from '@mndw/ui';
 import {validatePortDescription} from '../rci/port-description.js';
 
 let {
@@ -20,8 +21,8 @@ let clearRequested = $state(false);
 let saving = $state(false);
 let saveError = $state<string | null>(null);
 
-function changeName(event: CustomEvent<{value: string}>): void {
-  nameValue = event.detail.value;
+function changeName(event: Event): void {
+  nameValue = (event.currentTarget as MndwInput).value;
   clearRequested = false;
   saveError = null;
 }
@@ -87,7 +88,7 @@ function submit(event: Event): void {
       value={nameValue}
       maxlength="64"
       autocomplete="off"
-      onmndwinput={changeName}
+      oninput={changeName}
     ></mndw-input>
   </mndw-field>
   <div class="actions">

@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {Readable} from 'svelte/store';
+import type {MndwSelect} from '@mndw/ui';
 import type {Translator} from '@mndw/sdk';
 import type {HostClient} from '../types.js';
 
@@ -22,7 +23,7 @@ let chosen = $state(selectedMac);
     value={chosen}
     label={$translator.t('field.device')}
     placeholder={$translator.t('field.select-device')}
-    onmndwchange={(e: CustomEvent<{value: string}>) => chosen = e.detail.value}
+    onchange={(e: Event) => chosen = (e.currentTarget as MndwSelect).value}
   >
     {#each hosts as host (host.mac)}
       <mndw-option value={host.mac}>

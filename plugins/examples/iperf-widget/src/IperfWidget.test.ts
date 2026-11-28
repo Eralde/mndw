@@ -187,7 +187,7 @@ function setInputValue(target: HTMLElement, name: string, value: string): void {
 
   if (input) {
     input.value = value;
-    input.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value}}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
   }
 }
@@ -768,7 +768,7 @@ describe('IperfWidget', () => {
 
     if (server) {
       server.value = 'custom';
-      server.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {value: 'custom'}}));
+      server.dispatchEvent(new Event('change', {bubbles: true}));
       flushSync();
     }
 

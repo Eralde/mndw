@@ -1,6 +1,7 @@
 <script lang="ts">
 import {onMount} from 'svelte';
 import type {BackendClient, PluginI18n, PluginTimers} from '@mndw/sdk';
+import type {MndwInput} from '@mndw/ui';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {type Host, type HostStats, fetchHosts, fetchStats, updateHosts} from './services/ping';
 
@@ -289,7 +290,7 @@ onMount(() => {
           max="30"
           step="1"
           value={String(pollSeconds)}
-          onmndwinput={(event: CustomEvent<{value: string}>) => pollSeconds = Number(event.detail.value)}
+          oninput={(event: Event) => pollSeconds = Number((event.currentTarget as MndwInput).value)}
         ><span slot="suffix">s</span></mndw-input>
       </mndw-field>
       <mndw-button
@@ -308,7 +309,7 @@ onMount(() => {
         type="text"
         placeholder={t('field.host-ip')}
         value={newHostIp}
-        onmndwinput={(event: CustomEvent<{value: string}>) => newHostIp = event.detail.value}
+        oninput={(event: Event) => newHostIp = (event.currentTarget as MndwInput).value}
       ></mndw-input>
     </mndw-field>
     <mndw-field label={t('field.label-optional')}>
@@ -316,7 +317,7 @@ onMount(() => {
         type="text"
         placeholder={t('field.label-optional')}
         value={newHostName}
-        onmndwinput={(event: CustomEvent<{value: string}>) => newHostName = event.detail.value}
+        oninput={(event: Event) => newHostName = (event.currentTarget as MndwInput).value}
       ></mndw-input>
     </mndw-field>
     <mndw-button
@@ -403,7 +404,7 @@ onMount(() => {
                       aria-label={t('field.label-for-host', {ip})}
                       value={state.draft}
                       disabled={state.status === 'saving'}
-                      onmndwinput={(event: CustomEvent<{value: string}>) => getRenameState(ip).draft = event.detail.value}
+                      oninput={(event: Event) => getRenameState(ip).draft = (event.currentTarget as MndwInput).value}
                       onkeydown={handleRenameKeydown}
                       onfocusout={handleRenameFocusOut}
                       data-ip={ip}

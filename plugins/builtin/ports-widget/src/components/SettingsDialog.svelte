@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
+import type {MndwSelect} from '@mndw/ui';
 import {MAX_ROWS, ROW_KINDS, type RowKind, type WidgetSettings} from '../model/settings.js';
 
 let {
@@ -40,9 +41,11 @@ function removeRow(index: number): void {
   commit(currentRows.filter((_, rowIndex) => rowIndex !== index));
 }
 
-function changeKind(event: CustomEvent<{value: string}>): void {
-  if (availableKinds.includes(event.detail.value as RowKind)) {
-    selectedKind = event.detail.value as RowKind;
+function changeKind(event: Event): void {
+  const value = (event.currentTarget as MndwSelect).value;
+
+  if (availableKinds.includes(value as RowKind)) {
+    selectedKind = value as RowKind;
   }
 }
 
@@ -116,7 +119,7 @@ function addRow(): void {
         <mndw-select
           label={translator.t('settings.addRow')}
           value={selectedKind}
-          onmndwchange={changeKind}
+          onchange={changeKind}
         >
           {#each availableKinds as kind (kind)}
             <mndw-option value={kind}>{translator.t(`row-kind.${kind}`)}</mndw-option>

@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
+import type {MndwInput, MndwSelect} from '@mndw/ui';
 import {CUSTOM_SERVER_ID, SERVERS, type Settings, validateSettings} from '../model/settings.js';
 
 interface Props {
@@ -23,29 +24,25 @@ function errorKey(key: string): string {
   return t(`settings.errors.${errors[key] ?? ''}`);
 }
 
-function updateServer(event: CustomEvent<{value: string}>): void {
-  draft.serverId = event.detail.value;
+function updateServer(event: Event): void {
+  draft.serverId = (event.currentTarget as MndwSelect).value;
 }
 
-function updateInput(event: CustomEvent<{value: string}>): void {
-  const control = event.currentTarget;
+function updateInput(event: Event): void {
+  const control = event.currentTarget as MndwInput;
 
-  if (!(control instanceof HTMLElement)) {
-    return;
-  }
-
-  switch (control.getAttribute('name')) {
+  switch (control.name) {
     case 'customHost':
-      draft.customHost = event.detail.value;
+      draft.customHost = control.value;
       return;
     case 'customPort':
-      draft.customPort = Number(event.detail.value);
+      draft.customPort = Number(control.value);
       return;
     case 'duration':
-      draft.duration = Number(event.detail.value);
+      draft.duration = Number(control.value);
       return;
     case 'streams':
-      draft.streams = Number(event.detail.value);
+      draft.streams = Number(control.value);
       return;
   }
 }
@@ -74,7 +71,7 @@ async function save(event: SubmitEvent): Promise<void> {
     <mndw-select
       name="serverId"
       value={draft.serverId}
-      onmndwchange={updateServer}
+      onchange={updateServer}
     >
       {#each SERVERS as server (server.id)}
         <mndw-option value={server.id}>{server.city}, {server.country} — {server.host}</mndw-option>
@@ -91,7 +88,7 @@ async function save(event: SubmitEvent): Promise<void> {
         name="customHost"
         autocomplete="url"
         value={draft.customHost}
-        onmndwinput={updateInput}
+        oninput={updateInput}
       ></mndw-input>
     </mndw-field>
     <mndw-field
@@ -105,7 +102,7 @@ async function save(event: SubmitEvent): Promise<void> {
         max="65535"
         step="1"
         value={String(draft.customPort)}
-        onmndwinput={updateInput}
+        oninput={updateInput}
       ></mndw-input>
     </mndw-field>
   {/if}
@@ -120,7 +117,7 @@ async function save(event: SubmitEvent): Promise<void> {
       max="30"
       step="1"
       value={String(draft.duration)}
-      onmndwinput={updateInput}
+      oninput={updateInput}
     ></mndw-input>
   </mndw-field>
   <mndw-field
@@ -134,7 +131,7 @@ async function save(event: SubmitEvent): Promise<void> {
       max="8"
       step="1"
       value={String(draft.streams)}
-      onmndwinput={updateInput}
+      oninput={updateInput}
     ></mndw-input>
   </mndw-field>
   <div class="actions">

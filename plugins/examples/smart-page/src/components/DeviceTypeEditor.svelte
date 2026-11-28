@@ -1,5 +1,6 @@
 <script lang="ts">
 import {tick} from 'svelte';
+import type {MndwSelect} from '@mndw/ui';
 import type {Translator} from '@mndw/sdk';
 import type {Device, DeviceTypeOverride} from '../model/api';
 import {formatNullable} from '../model/format';
@@ -111,7 +112,7 @@ async function apply(): Promise<void> {
     label={t('device-type.override-label')}
     value={selectedType}
     disabled={disabled || pending}
-    onmndwchange={(event: CustomEvent<{value: string}>) => choose(event.detail.value)}
+    onchange={(event: Event) => choose((event.currentTarget as MndwSelect).value)}
   >
     <mndw-option value="auto">{t('device-type.auto')}</mndw-option>
     {#each DEVICE_TYPES as type (type)}

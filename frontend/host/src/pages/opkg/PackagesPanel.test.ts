@@ -494,9 +494,14 @@ describe('PackagesPanel controls', () => {
     renderPanel();
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
 
-    host.querySelector('mndw-input[type="search"]')?.dispatchEvent(
-      new CustomEvent('mndwinput', {bubbles: true, detail: {value: 'TRANSFER TOOL'}}),
-    );
+    const search = host.querySelector<HTMLElement & {value: string}>('mndw-input[type="search"]');
+
+    if (search === null) {
+      throw new Error('search input not rendered');
+    }
+
+    search.value = 'TRANSFER TOOL';
+    search.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
 
     const table = host.querySelector('mndw-table') as (HTMLElement & {rows: PackageEntry[]}) | null;
@@ -739,9 +744,14 @@ describe('PackagesPanel controls', () => {
 
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
 
-    const search = host.querySelector<HTMLElement>('mndw-input[type="search"]');
+    const search = host.querySelector<HTMLElement & {value: string}>('mndw-input[type="search"]');
 
-    search?.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, detail: {value: 'missing'}}));
+    if (search === null) {
+      throw new Error('search input not rendered');
+    }
+
+    search.value = 'missing';
+    search.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
 
     const emptyState = host.querySelector('.mndw-empty-state');

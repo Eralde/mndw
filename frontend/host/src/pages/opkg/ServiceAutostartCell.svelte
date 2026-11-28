@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwSwitchChangeDetail} from '@mndw/ui';
+import type {MndwSwitch} from '@mndw/ui';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import type {ServiceRow} from './service-row.js';
 
@@ -25,8 +25,8 @@ const title = $derived.by(() => {
   return ariaLabel;
 });
 
-const onChange = (event: CustomEvent<MndwSwitchChangeDetail>): void => {
-  const control = event.currentTarget as HTMLElement & {checked: boolean};
+const onChange = (event: Event): void => {
+  const control = event.currentTarget as MndwSwitch;
   control.checked = row.service.enabledAtBoot;
   onToggle(!row.service.enabledAtBoot);
 };
@@ -37,5 +37,5 @@ const onChange = (event: CustomEvent<MndwSwitchChangeDetail>): void => {
   {disabled}
   aria-label={ariaLabel}
   {title}
-  onmndwchange={onChange}
+  onchange={onChange}
 ></mndw-switch>

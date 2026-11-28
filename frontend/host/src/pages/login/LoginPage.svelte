@@ -1,5 +1,5 @@
 <script lang="ts">
-import {type MndwSelectChangeDetail, deepActiveElement} from '@mndw/ui';
+import {type MndwInput, type MndwSelect, deepActiveElement} from '@mndw/ui';
 import {onMount} from 'svelte';
 import {initAuthenticated} from '../../services/init-auth.js';
 import {appState, getAuthRunGeneration, resetToLogin} from '../../state/app.svelte.js';
@@ -63,23 +63,23 @@ function canSubmit(): boolean {
   return hasCredentials() && !loading && !loginBlocked;
 }
 
-function handleLocaleChange(event: CustomEvent<MndwSelectChangeDetail>): void {
+function handleLocaleChange(event: Event): void {
   if (appState.localeSwitchPending) {
     return;
   }
 
-  void services.locale.setLocale(event.detail.value).catch(() => {});
+  void services.locale.setLocale((event.currentTarget as MndwSelect).value).catch(() => {});
 }
 
-// `<mndw-input>` reports through `mndwinput` rather than a bindable `value`, so the two-way flow
-// is explicit: the property writes down, the event reads back up.
-function onUsernameInput(e: CustomEvent<{value: string}>): void {
-  username = e.detail.value;
+// `<mndw-input>` reports through its native `input` event rather than a bindable `value`, so the
+// two-way flow is explicit: the property writes down, the event reads back up.
+function onUsernameInput(e: Event): void {
+  username = (e.currentTarget as MndwInput).value;
   loginBlocked = false;
 }
 
-function onPasswordInput(e: CustomEvent<{value: string}>): void {
-  password = e.detail.value;
+function onPasswordInput(e: Event): void {
+  password = (e.currentTarget as MndwInput).value;
   loginBlocked = false;
 }
 
@@ -162,7 +162,7 @@ function handleSubmit(e: Event): void {
       label={hostT('nav.language')}
       value={appState.locale}
       aria-busy={String(appState.localeSwitchPending)}
-      onmndwchange={handleLocaleChange}
+      onchange={handleLocaleChange}
     >
       <mndw-option value="en">EN</mndw-option>
       <mndw-option value="ru">RU</mndw-option>
@@ -176,7 +176,7 @@ function handleSubmit(e: Event): void {
         autocomplete="username"
         value={username}
         disabled={loading}
-        onmndwinput={onUsernameInput}
+        oninput={onUsernameInput}
         onkeydown={handleKeydown}
       ></mndw-input>
     </mndw-field>
@@ -188,7 +188,7 @@ function handleSubmit(e: Event): void {
         autocomplete="current-password"
         value={password}
         disabled={loading}
-        onmndwinput={onPasswordInput}
+        oninput={onPasswordInput}
         onkeydown={handleKeydown}
       ></mndw-input>
     </mndw-field>

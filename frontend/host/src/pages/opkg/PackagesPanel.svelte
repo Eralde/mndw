@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+  type MndwInput,
   type MndwRowExpandDetail,
   type MndwSelectionChangeDetail,
   type MndwSortChangeDetail,
@@ -445,9 +446,11 @@ function handleFilterChange(event: CustomEvent<{value: string}>): void {
   }
 }
 
-function handleSearchChange(event: CustomEvent<{value: string}>): void {
-  if (filter !== event.detail.value) {
-    filter = event.detail.value;
+function handleSearchChange(event: Event): void {
+  const value = (event.currentTarget as MndwInput).value;
+
+  if (filter !== value) {
+    filter = value;
     filterVersion += 1;
   }
 }
@@ -636,7 +639,7 @@ onMount(() => {
         value={filter}
         aria-label={hostT('packages.search-label')}
         placeholder={hostT('packages.search')}
-        onmndwinput={handleSearchChange}
+        oninput={handleSearchChange}
       ></mndw-input>
     </mndw-field>
   </div>

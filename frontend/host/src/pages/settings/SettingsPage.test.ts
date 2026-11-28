@@ -311,11 +311,16 @@ describe('SettingsPage', () => {
     document.body.appendChild(target);
 
     const component = mount(SettingsPage, {target});
-    const control = target.querySelector('mndw-switch');
+    const control = target.querySelector<HTMLElement & {checked: boolean}>('mndw-switch');
 
     expect(toggleTheme).not.toHaveBeenCalled();
 
-    control?.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {checked: true}}));
+    if (control === null) {
+      throw new Error('theme switch not rendered');
+    }
+
+    control.checked = true;
+    control.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(toggleTheme).toHaveBeenCalledTimes(1);
 
@@ -391,7 +396,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     const control = await vi.waitFor(() => {
-      const value = target.querySelector<HTMLElement>('#mndw-persistent-rci-enabled');
+      const value = target.querySelector<HTMLElement & {checked: boolean}>('#mndw-persistent-rci-enabled');
 
       if (value === null) {
         throw new Error('tokenless switch not rendered');
@@ -400,13 +405,8 @@ describe('SettingsPage', () => {
       return value;
     });
 
-    control.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: true},
-      }),
-    );
+    control.checked = true;
+    control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => expect(setEnabled).toHaveBeenCalledWith(true));
     await vi.waitFor(() => expect(getCapability).toHaveBeenCalledTimes(2));
@@ -432,7 +432,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     const control = await vi.waitFor(() => {
-      const value = target.querySelector<HTMLElement>('#mndw-persistent-rci-enabled');
+      const value = target.querySelector<HTMLElement & {checked: boolean}>('#mndw-persistent-rci-enabled');
 
       if (value === null) {
         throw new Error('tokenless switch not rendered');
@@ -441,13 +441,8 @@ describe('SettingsPage', () => {
       return value;
     });
 
-    control.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: true},
-      }),
-    );
+    control.checked = true;
+    control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Device unreachable'));
     await vi.waitFor(() => {
@@ -477,7 +472,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     const control = await vi.waitFor(() => {
-      const value = target.querySelector<HTMLElement>('#mndw-persistent-rci-enabled');
+      const value = target.querySelector<HTMLElement & {checked: boolean}>('#mndw-persistent-rci-enabled');
 
       if (value === null) {
         throw new Error('tokenless switch not rendered');
@@ -486,13 +481,8 @@ describe('SettingsPage', () => {
       return value;
     });
 
-    control.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: true},
-      }),
-    );
+    control.checked = true;
+    control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {
       expect(target.textContent).toContain('Background router access state unavailable');
@@ -588,14 +578,25 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     await vi.waitFor(() => expect(target.querySelector('#mndw-persistent-rci-enabled')).not.toBeNull());
-    target.querySelector<HTMLElement>('#mndw-persistent-rci-enabled')?.dispatchEvent(
-      new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {checked: true}}),
-    );
+
+    const tokenless = target.querySelector<HTMLElement & {checked: boolean}>('#mndw-persistent-rci-enabled');
+
+    if (tokenless === null) {
+      throw new Error('tokenless switch not rendered');
+    }
+
+    tokenless.checked = true;
+    tokenless.dispatchEvent(new Event('change', {bubbles: true}));
     await vi.waitFor(() => expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull());
 
-    const tokenInput = target.querySelector<HTMLElement>('mndw-input[type="password"]');
+    const tokenInput = target.querySelector<HTMLElement & {value: string}>('mndw-input[type="password"]');
 
-    tokenInput?.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: 'secret'}}));
+    if (tokenInput === null) {
+      throw new Error('controller token input not rendered');
+    }
+
+    tokenInput.value = 'secret';
+    tokenInput.dispatchEvent(new Event('input', {bubbles: true}));
     saveController.mockResolvedValueOnce({result: 'valid'});
     getCapability.mockResolvedValueOnce({
       store: {state: 'empty'},

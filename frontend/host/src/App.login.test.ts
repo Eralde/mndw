@@ -39,8 +39,9 @@ function inputs(): LoginInput[] {
   return [...target.querySelectorAll<LoginInput>('mndw-input')];
 }
 
-function type(element: HTMLElement, value: string): void {
-  element.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value}}));
+function type(element: HTMLElement & {value: string}, value: string): void {
+  element.value = value;
+  element.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
 

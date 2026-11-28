@@ -1,6 +1,6 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
-import type {MndwSelectChangeDetail, MndwSwitchChangeDetail} from '@mndw/ui';
+import type {MndwInput, MndwSelect, MndwSwitch} from '@mndw/ui';
 import PaletteManager from './palette-manager/PaletteManager.svelte';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
 import {toast} from '../../services/toast/toast.svelte.js';
@@ -166,10 +166,8 @@ function subscribeToTelemetryGathering(): void {
   });
 }
 
-function setTelemetryEnabled(
-  event: CustomEvent<{checked?: boolean; value?: boolean}>,
-): void {
-  const next = event.detail.checked ?? event.detail.value ?? false;
+function setTelemetryEnabled(event: Event): void {
+  const next = (event.currentTarget as MndwSwitch).checked;
   const previous = telemetryEnabled;
   telemetryEnabled = next;
   telemetryError = '';
@@ -197,10 +195,8 @@ function setTelemetryEnabled(
   });
 }
 
-function setPersistentEnabled(
-  event: CustomEvent<{checked?: boolean; value?: boolean}>,
-): void {
-  persistentEnabled = event.detail.checked ?? event.detail.value ?? false;
+function setPersistentEnabled(event: Event): void {
+  persistentEnabled = (event.currentTarget as MndwSwitch).checked;
   controllerResult = null;
 
   if (!persistentEnabled) {
@@ -210,10 +206,8 @@ function setPersistentEnabled(
   }
 }
 
-async function setTokenlessEnabled(
-  event: CustomEvent<{checked?: boolean; value?: boolean}>,
-): Promise<void> {
-  const next = event.detail.checked ?? event.detail.value ?? false;
+async function setTokenlessEnabled(event: Event): Promise<void> {
+  const next = (event.currentTarget as MndwSwitch).checked;
   const previous = persistentCapability?.controller.enabled ?? false;
 
   persistentActionLoading = true;
@@ -260,8 +254,8 @@ async function setTokenlessEnabled(
   }
 }
 
-function setControllerToken(event: CustomEvent<{value: string}>): void {
-  controllerToken = event.detail.value;
+function setControllerToken(event: Event): void {
+  controllerToken = (event.currentTarget as MndwInput).value;
 }
 
 function persistentErrorMessage(error: unknown): string {
@@ -392,12 +386,12 @@ function showControllerResult(
   }
 }
 
-function handleLocaleChange(event: CustomEvent<MndwSelectChangeDetail>): void {
+function handleLocaleChange(event: Event): void {
   if (appState.localeSwitchPending) {
     return;
   }
 
-  void locale.setLocale(event.detail.value).catch(() => {});
+  void locale.setLocale((event.currentTarget as MndwSelect).value).catch(() => {});
 }
 
 function focusBackgroundRouterAccess(event: MouseEvent): void {
@@ -485,7 +479,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
       <mndw-switch
         id="mndw-theme-switch"
         checked={appState.theme === 'dark'}
-        onmndwchange={services.theme.toggleTheme}
+        onchange={services.theme.toggleTheme}
       >
       </mndw-switch>
     </mndw-field>
@@ -493,7 +487,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
       <mndw-select
         value={appState.locale}
         aria-busy={String(appState.localeSwitchPending)}
-        onmndwchange={handleLocaleChange}
+        onchange={handleLocaleChange}
       >
         <mndw-option value="en">
           {hostT('settings.language.english')}
@@ -564,7 +558,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             id="mndw-persistent-rci-enabled"
             checked={persistentCapability?.controller.enabled ?? false}
             disabled={persistentActionLoading}
-            onmndwchange={(event: CustomEvent<MndwSwitchChangeDetail>) => void setTokenlessEnabled(event)}
+            onchange={(event: Event) => void setTokenlessEnabled(event)}
           >
           </mndw-switch>
         </mndw-field>
@@ -575,7 +569,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             id="mndw-persistent-rci-enabled"
             checked={persistentEnabled}
             disabled={persistentLoading || persistentActionLoading}
-            onmndwchange={setPersistentEnabled}
+            onchange={setPersistentEnabled}
           >
           </mndw-switch>
         </mndw-field>
@@ -599,7 +593,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
               placeholder={controllerTokenPlaceholder}
               value={controllerToken}
               disabled={persistentActionLoading}
-              onmndwinput={setControllerToken}
+              oninput={setControllerToken}
             >
             </mndw-input>
           </mndw-field>
@@ -704,7 +698,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         id="mndw-telemetry-enabled"
         checked={telemetryEnabled}
         disabled={telemetryLoading || !telemetrySessionPresent}
-        onmndwchange={setTelemetryEnabled}
+        onchange={setTelemetryEnabled}
       >
       </mndw-switch>
     </mndw-field>

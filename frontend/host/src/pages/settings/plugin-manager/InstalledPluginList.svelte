@@ -1,5 +1,6 @@
 <script lang="ts">
 import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability} from '@mndw/sdk-internal';
+import type {MndwSwitch} from '@mndw/ui';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
 import {type PluginLoadFailureKind, getPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
@@ -324,11 +325,11 @@ function retryPlugin(name: string): void {
                     disabled={busy
                     || (!capabilityGranted(item, capability)
                       && !capabilityAvailable)}
-                    onmndwchange={(event: CustomEvent<{checked: boolean}>) =>
+                    onchange={(event: Event) =>
                     onCapabilityChange(
                       item.name,
                       capability,
-                      event.detail.checked,
+                      (event.currentTarget as MndwSwitch).checked,
                     )}
                   >
                   </mndw-switch>

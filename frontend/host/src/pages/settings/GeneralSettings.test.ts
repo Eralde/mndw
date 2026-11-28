@@ -91,13 +91,10 @@ function telemetrySwitch(): HTMLElement & {checked: boolean; disabled: boolean} 
 }
 
 function changeTelemetry(enabled: boolean): void {
-  telemetrySwitch().dispatchEvent(
-    new CustomEvent('mndwchange', {
-      bubbles: true,
-      composed: true,
-      detail: {checked: enabled},
-    }),
-  );
+  const control = telemetrySwitch();
+
+  control.checked = enabled;
+  control.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
 
@@ -476,15 +473,14 @@ describe('GeneralSettings controller-test results', () => {
         expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
       });
 
-      const tokenInput = target.querySelector<HTMLElement>('mndw-input[type="password"]');
+      const tokenInput = target.querySelector<HTMLElement & {value: string}>('mndw-input[type="password"]');
 
-      tokenInput?.dispatchEvent(
-        new CustomEvent('mndwinput', {
-          bubbles: true,
-          composed: true,
-          detail: {value: 'test-token'},
-        }),
-      );
+      if (tokenInput === null) {
+        throw new Error('controller token input not rendered');
+      }
+
+      tokenInput.value = 'test-token';
+      tokenInput.dispatchEvent(new Event('input', {bubbles: true}));
       flushSync();
 
       const testButtonLabel = locale === 'en' ? 'Test' : 'Проверить';

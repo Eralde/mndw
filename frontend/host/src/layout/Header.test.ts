@@ -71,12 +71,12 @@ describe('Header locale controls', () => {
     expect(select?.value).toBe('en');
     expect(options.map((option) => option.textContent?.trim())).toEqual(['EN', 'RU']);
 
-    select?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        detail: {value: 'ru'},
-      }),
-    );
+    if (select === null) {
+      throw new Error('locale select not rendered');
+    }
+
+    select.value = 'ru';
+    select.dispatchEvent(new Event('change', {bubbles: true}));
     expect(setLocale).toHaveBeenCalledWith('ru');
     void unmount(component);
   });
@@ -103,16 +103,20 @@ describe('Header locale controls', () => {
       target,
       context: createHostServicesContext({...services, locale: {...services.locale, setLocale}}),
     });
-    const select = target.querySelector<HTMLElement & {disabled: boolean; updateComplete: Promise<unknown>}>(
-      '.mndw-header__locale-select',
-    );
+    const select = target.querySelector<
+      HTMLElement & {value: string; disabled: boolean; updateComplete: Promise<unknown>}
+    >('.mndw-header__locale-select');
 
     expect(select).not.toBeNull();
     await select?.updateComplete;
     select?.focus();
-    select?.dispatchEvent(
-      new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'ru'}}),
-    );
+
+    if (select === null) {
+      throw new Error('locale select not rendered');
+    }
+
+    select.value = 'ru';
+    select.dispatchEvent(new Event('change', {bubbles: true}));
     flushSync();
 
     expect(select?.disabled).toBe(false);

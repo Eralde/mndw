@@ -38,13 +38,20 @@ function inputs(): LoginInput[] {
   return [...target.querySelectorAll<LoginInput>('mndw-input')];
 }
 
-function type(element: HTMLElement, value: string): void {
-  element.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value}}));
+function type(element: HTMLElement & {value: string}, value: string): void {
+  element.value = value;
+  element.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
 
 function submit(): void {
   target.querySelector('form')?.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+  flushSync();
+}
+
+function chooseLocale(select: HTMLElement & {value: string}, value: string): void {
+  select.value = value;
+  select.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
 
@@ -101,12 +108,11 @@ describe('LoginPage', () => {
     expect(select?.value).toBe('en');
     expect(options.map((option) => option.textContent?.trim())).toEqual(['EN', 'RU']);
 
-    select?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        detail: {value: 'ru'},
-      }),
-    );
+    if (select === null) {
+      throw new Error('locale select not rendered');
+    }
+
+    chooseLocale(select, 'ru');
 
     expect(setLocale).toHaveBeenCalledWith('ru');
   });
@@ -128,7 +134,9 @@ describe('LoginPage', () => {
 
     render(createHostServicesContext({...services, locale: {...services.locale, setLocale}}));
 
-    const select = target.querySelector<HTMLElement & {disabled: boolean; updateComplete: Promise<unknown>}>(
+    const select = target.querySelector<
+      HTMLElement & {value: string; disabled: boolean; updateComplete: Promise<unknown>}
+    >(
       '.mndw-login__locale-select',
     );
     const username = inputs()[0];
@@ -139,8 +147,12 @@ describe('LoginPage', () => {
     });
 
     select?.focus();
-    select?.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'ru'}}));
-    flushSync();
+
+    if (select === null) {
+      throw new Error('locale select not rendered');
+    }
+
+    chooseLocale(select, 'ru');
 
     expect(select?.disabled).toBe(false);
     expect(select?.getAttribute('aria-busy')).toBe('true');

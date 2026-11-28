@@ -151,13 +151,17 @@ describe('App shell service graph', () => {
     appState.ready = true;
     render(hostServices);
 
-    const localeSelect = target.querySelector<HTMLElement>('.mndw-header__locale-select');
+    const localeSelect = target.querySelector<HTMLElement & {value: string}>('.mndw-header__locale-select');
 
     expect(target.querySelector('.mndw-header__logout')?.textContent?.trim()).toBe('Log out');
     expect(target.querySelector('[data-plugin-locale]')?.textContent).toBe('en');
-    localeSelect?.dispatchEvent(
-      new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'ru'}}),
-    );
+
+    if (localeSelect === null) {
+      throw new Error('locale select not rendered');
+    }
+
+    localeSelect.value = 'ru';
+    localeSelect.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {
       expect(target.querySelector('.mndw-header__logout')?.textContent?.trim()).toBe('Выйти');

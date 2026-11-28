@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwSelectChangeDetail} from '@mndw/ui';
+import type {MndwSelect} from '@mndw/ui';
 import {onMount} from 'svelte';
 import {appState, resetToLogin, toggleSidebar} from '../state/app.svelte.js';
 import {hostT} from '../services/host-i18n.svelte.js';
@@ -23,12 +23,12 @@ onMount(() => {
   };
 });
 
-function handleLocaleChange(event: CustomEvent<MndwSelectChangeDetail>): void {
+function handleLocaleChange(event: Event): void {
   if (appState.localeSwitchPending) {
     return;
   }
 
-  void services.locale.setLocale(event.detail.value).catch(() => {});
+  void services.locale.setLocale((event.currentTarget as MndwSelect).value).catch(() => {});
 }
 
 async function handleLogout(): Promise<void> {
@@ -75,7 +75,7 @@ async function handleLogout(): Promise<void> {
       label={hostT('nav.language')}
       value={appState.locale}
       aria-busy={String(appState.localeSwitchPending)}
-      onmndwchange={handleLocaleChange}
+      onchange={handleLocaleChange}
     >
       <mndw-option value="en">EN</mndw-option>
       <mndw-option value="ru">RU</mndw-option>

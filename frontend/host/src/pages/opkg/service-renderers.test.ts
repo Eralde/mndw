@@ -46,7 +46,8 @@ describe('serviceAutostartRenderer', () => {
       throw new Error('switch not rendered');
     }
 
-    control.dispatchEvent(new CustomEvent('mndwchange', {detail: {checked: false}}));
+    control.checked = !control.checked;
+    control.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(calls).toEqual([{name: 'nginx', enabled: false}]);
     renderer.destroy();

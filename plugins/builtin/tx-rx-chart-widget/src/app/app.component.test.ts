@@ -221,6 +221,22 @@ afterEach(() => {
 });
 
 describe('AppComponent', () => {
+  it('updates the selected interface from a native change event', async () => {
+    const setTileTitle = vi.fn<(title: string) => void>();
+    const {fixture} = await createFixture(null, '3000', setTileTitle);
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    const select = queryElement<HTMLElement & {value: string}>(fixture.nativeElement, 'mndw-select');
+
+    select.value = 'eth1';
+    select.dispatchEvent(new Event('change', {bubbles: true}));
+    fixture.detectChanges();
+
+    expect(setTileTitle).toHaveBeenLastCalledWith('WAN');
+  });
+
   it('updates the host tile title after a locale switch without drawing an internal title', async () => {
     const i18n = createTestI18n(enCatalog);
     const emptyManager = {
@@ -557,7 +573,8 @@ describe('AppComponent', () => {
       .toContain('Settings could not be loaded or saved');
     expect(fixture.nativeElement.querySelector('.mndw-alert--danger')).toBeNull();
 
-    (fixture.componentInstance as unknown as {onInterfaceChange: (id: string) => void}).onInterfaceChange('eth1');
+    (fixture.componentInstance as unknown as {onSettingsInterfaceChange: (id: string) => void})
+      .onSettingsInterfaceChange('eth1');
     await flushFirstPoll(fixture);
     fixture.detectChanges();
 
@@ -584,7 +601,8 @@ describe('AppComponent', () => {
 
     expect(queryElement<HTMLElement>(fixture.nativeElement, 'mndw-line-chart')).not.toBeNull();
 
-    (fixture.componentInstance as unknown as {onInterfaceChange: (id: string) => void}).onInterfaceChange('eth0');
+    (fixture.componentInstance as unknown as {onSettingsInterfaceChange: (id: string) => void})
+      .onSettingsInterfaceChange('eth0');
     fixture.detectChanges();
 
     expect(queryElement<HTMLElement>(fixture.nativeElement, '.loading').textContent).toBe('Loading traffic data…');

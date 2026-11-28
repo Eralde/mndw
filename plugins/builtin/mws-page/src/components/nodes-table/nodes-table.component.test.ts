@@ -198,28 +198,22 @@ describe('MwsNodesTableComponent', () => {
 
     await settle(table);
 
-    const input = fixture.nativeElement.querySelector<HTMLElement>('mndw-input');
+    const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
-    input?.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        detail: {value: 'node b'},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    if (input === null) {
+      throw new Error('search input not found');
+    }
+
+    input.value = 'node b';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
 
     expect(shadowRows(table)).toHaveLength(1);
     expect(table.querySelector('.node-name')?.textContent).toContain('Node B');
 
-    input?.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        detail: {value: ''},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    input.value = '';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
 

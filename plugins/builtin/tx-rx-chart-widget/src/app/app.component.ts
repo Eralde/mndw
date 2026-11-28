@@ -13,7 +13,7 @@ import {
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CommonModule} from '@angular/common';
 import {type Observable, Subscription, catchError, exhaustMap, map, of, timeout, timer} from 'rxjs';
-import {formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
+import {type MndwSelect, formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
 import type {RrdTick} from '@mndw/sdk/rrd';
 import type {ClockDate, NetworkInterface} from '../types/rci.types';
 import {RciService} from '../services/rci.service';
@@ -122,12 +122,20 @@ export class AppComponent implements OnInit, OnDestroy {
       interfaces: this.interfaceList(),
       selectedInterface: this.selectedInterface(),
       refresh: this.refresh(),
-      onInterfaceChange: (interfaceId) => this.onInterfaceChange(interfaceId),
+      onInterfaceChange: (interfaceId) => this.onSettingsInterfaceChange(interfaceId),
       onRefreshChange: (refresh) => this.onRefreshChange(refresh),
     });
   }
 
-  protected onInterfaceChange(interfaceId: string): void {
+  protected onInterfaceChange(event: Event): void {
+    this.selectInterface((event.currentTarget as MndwSelect).value);
+  }
+
+  protected onSettingsInterfaceChange(interfaceId: string): void {
+    this.selectInterface(interfaceId);
+  }
+
+  private selectInterface(interfaceId: string): void {
     const interfaceChanged = interfaceId !== this.selectedInterface();
 
     this.selectedInterface.set(interfaceId);

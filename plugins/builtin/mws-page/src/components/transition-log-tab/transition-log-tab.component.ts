@@ -8,13 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import {
-  type Column,
-  type MndwCheckboxChangeDetail,
-  type MndwInputChangeDetail,
-  type MndwSelectChangeDetail,
-  column,
-} from '@mndw/ui';
+import {type Column, type MndwCheckbox, type MndwInput, type MndwSelect, column} from '@mndw/ui';
 import type {Subscription} from 'rxjs';
 import {MwsApiService} from '../../api/mws-api.service';
 import {transitionLogCsv} from '../../domain/transition-log/transition-log-csv';
@@ -134,7 +128,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   }
 
   protected onEventTypeChange(type: TransitionEventType, event: Event): void {
-    const checked = (event as CustomEvent<MndwCheckboxChangeDetail>).detail.checked;
+    const checked = (event.currentTarget as MndwCheckbox).checked;
 
     this.selectedEventTypes = checked
       ? [...new Set([...this.selectedEventTypes, type])]
@@ -142,19 +136,19 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   }
 
   protected onClientFilter(event: Event): void {
-    this.clientFilter = (event as CustomEvent<MndwInputChangeDetail>).detail.value;
+    this.clientFilter = (event.currentTarget as MndwInput).value;
   }
 
   protected onSourceFilter(event: Event): void {
-    this.sourceFilter = (event as CustomEvent<MndwInputChangeDetail>).detail.value;
+    this.sourceFilter = (event.currentTarget as MndwInput).value;
   }
 
   protected onTargetFilter(event: Event): void {
-    this.targetFilter = (event as CustomEvent<MndwInputChangeDetail>).detail.value;
+    this.targetFilter = (event.currentTarget as MndwInput).value;
   }
 
   protected onTimeFilter(event: Event): void {
-    this.currentSince = (event as CustomEvent<MndwSelectChangeDetail>).detail.value === 'current' ? Date.now() : null;
+    this.currentSince = (event.currentTarget as MndwSelect).value === 'current' ? Date.now() : null;
   }
 
   protected downloadCsv(): void {

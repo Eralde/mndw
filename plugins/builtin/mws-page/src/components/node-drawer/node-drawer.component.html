@@ -9,7 +9,7 @@
             [value]="draft"
             [disabled]="pending"
             [maxlength]="64"
-            (mndwinput)="onNameInput($event)"
+            (input)="onNameInput($event)"
             (keydown)="onNameKeydown($event)"
           >
           </mndw-input>
@@ -174,7 +174,7 @@
                 [value]="powerValue(n, 'WifiMaster0')"
                 [valueFormatter]="wifi24PowerFormatter"
                 [disabled]="powerDisabled(n, 'WifiMaster0')"
-                (mndwchange)="onPowerChange(n, 'WifiMaster0', $any($event))"
+                (change)="onPowerChange(n, 'WifiMaster0', $event)"
               ></mndw-slider>
             </mndw-field>
             @if (n.dualBand) {
@@ -187,7 +187,7 @@
                   [value]="powerValue(n, 'WifiMaster1')"
                   [valueFormatter]="wifi5PowerFormatter"
                   [disabled]="powerDisabled(n, 'WifiMaster1')"
-                  (mndwchange)="onPowerChange(n, 'WifiMaster1', $any($event))"
+                  (change)="onPowerChange(n, 'WifiMaster1', $event)"
                 ></mndw-slider>
               </mndw-field>
             }

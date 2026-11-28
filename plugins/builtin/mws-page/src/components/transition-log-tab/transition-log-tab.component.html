@@ -5,7 +5,7 @@
         data-filter="client"
         type="search"
         [value]="clientFilter"
-        (mndwinput)="onClientFilter($event)"
+        (input)="onClientFilter($event)"
       ></mndw-input>
     </mndw-field>
     <mndw-field [label]="t('transition-log.source')">
@@ -13,7 +13,7 @@
         data-filter="source"
         type="search"
         [value]="sourceFilter"
-        (mndwinput)="onSourceFilter($event)"
+        (input)="onSourceFilter($event)"
       ></mndw-input>
     </mndw-field>
     <mndw-field [label]="t('transition-log.target')">
@@ -21,14 +21,14 @@
         data-filter="target"
         type="search"
         [value]="targetFilter"
-        (mndwinput)="onTargetFilter($event)"
+        (input)="onTargetFilter($event)"
       ></mndw-input>
     </mndw-field>
     <mndw-field [label]="t('transition-log.time')">
       <mndw-select
         data-filter="time"
         value="all"
-        (mndwchange)="onTimeFilter($event)"
+        (change)="onTimeFilter($event)"
       >
         <mndw-option value="all">{{ t('transition-log.all') }}</mndw-option>
         <mndw-option value="current">{{ t('transition-log.current') }}</mndw-option>
@@ -43,7 +43,7 @@
           <mndw-checkbox
             [attr.data-event-type]="type"
             [checked]="selectedEventTypes.includes(type)"
-            (mndwchange)="onEventTypeChange(type, $event)"
+            (change)="onEventTypeChange(type, $event)"
           >{{ eventLabel(type) }}</mndw-checkbox>
         }
       </div>

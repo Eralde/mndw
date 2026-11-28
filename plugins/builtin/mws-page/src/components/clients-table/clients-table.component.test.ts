@@ -113,21 +113,20 @@ describe('MwsClientsTableComponent', () => {
     expect(controls?.contains(table)).toBe(false);
   });
 
-  it('filters rows from the mndwinput event value', async () => {
+  it('filters rows from the input event value', async () => {
     const fixture = render(fixtureRoots());
     const table = tableOf(fixture);
 
     await settle(table);
 
-    const input = fixture.nativeElement.querySelector<HTMLElement>('mndw-input');
+    const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
-    input?.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        detail: {value: 'node b'},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    if (input === null) {
+      throw new Error('search input not found');
+    }
+
+    input.value = 'node b';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
 
@@ -181,9 +180,14 @@ describe('MwsClientsTableComponent', () => {
 
     const filteredFixture = render(fixtureRoots());
 
-    filteredFixture.nativeElement.querySelector<HTMLElement>('mndw-input')?.dispatchEvent(
-      new CustomEvent('mndwinput', {detail: {value: 'does-not-exist'}, bubbles: true, composed: true}),
-    );
+    const filteredInput = filteredFixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (filteredInput === null) {
+      throw new Error('search input not found');
+    }
+
+    filteredInput.value = 'does-not-exist';
+    filteredInput.dispatchEvent(new Event('input', {bubbles: true}));
     filteredFixture.detectChanges();
 
     expect((filteredFixture.nativeElement as HTMLElement).textContent).toContain('No clients match your search.');

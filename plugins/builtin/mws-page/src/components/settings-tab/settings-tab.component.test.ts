@@ -155,16 +155,21 @@ describe('SettingsTabComponent', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
 
-    const backhaul = requiredElement<HTMLElement>(fixture.nativeElement, 'mndw-switch[data-field="backhaul"]');
+    const backhaul = requiredElement<HTMLElement & {checked: boolean}>(
+      fixture.nativeElement,
+      'mndw-switch[data-field="backhaul"]',
+    );
 
-    backhaul.dispatchEvent(new CustomEvent('mndwchange', {detail: {checked: false}, bubbles: true}));
+    backhaul.checked = false;
+    backhaul.dispatchEvent(new Event('change', {bubbles: true}));
 
-    const schedule = requiredElement<HTMLElement>(
+    const schedule = requiredElement<HTMLElement & {value: string}>(
       fixture.nativeElement,
       'mndw-select[data-field="auto-update-schedule"]',
     );
 
-    schedule.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: ''}, bubbles: true}));
+    schedule.value = '';
+    schedule.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(write.setBackhaul).toHaveBeenCalledWith(false);
@@ -181,9 +186,13 @@ describe('SettingsTabComponent', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
 
-    const autoUpdate = requiredElement<HTMLElement>(fixture.nativeElement, 'mndw-switch[data-field="auto-update"]');
+    const autoUpdate = requiredElement<HTMLElement & {checked: boolean}>(
+      fixture.nativeElement,
+      'mndw-switch[data-field="auto-update"]',
+    );
 
-    autoUpdate.dispatchEvent(new CustomEvent('mndwchange', {detail: {checked: false}, bubbles: true}));
+    autoUpdate.checked = false;
+    autoUpdate.dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();
 

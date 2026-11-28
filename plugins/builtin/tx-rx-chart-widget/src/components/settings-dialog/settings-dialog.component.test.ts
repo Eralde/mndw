@@ -83,11 +83,10 @@ describe('SettingsDialogComponent', () => {
 
     fixture.componentInstance.interfaceChange.subscribe((value: string) => emitted.push(value));
 
-    const select = queryElement<HTMLElement>(fixture.nativeElement, 'mndw-select');
+    const select = queryElement<HTMLElement & {value: string}>(fixture.nativeElement, 'mndw-select');
 
-    select.dispatchEvent(
-      new CustomEvent('mndwchange', {detail: {value: 'eth1'}, bubbles: true, composed: true}),
-    );
+    select.value = 'eth1';
+    select.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
     expect(emitted).toEqual(['eth1']);
@@ -120,13 +119,8 @@ describe('SettingsDialogComponent', () => {
 
     const slider = queryElement<MndwSliderHost>(fixture.nativeElement, 'mndw-slider');
 
-    slider.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        detail: {value: 4.5},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    slider.value = 4.5;
+    slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(emitted).toBe(4500);
   });
@@ -135,13 +129,8 @@ describe('SettingsDialogComponent', () => {
     const fixture = await createFixture('', 3000);
     const slider = queryElement<MndwSliderHost>(fixture.nativeElement, 'mndw-slider');
 
-    slider.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        detail: {value: 4.5},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    slider.value = 4.5;
+    slider.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await slider.updateComplete;
 

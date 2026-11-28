@@ -1,5 +1,5 @@
 import {CUSTOM_ELEMENTS_SCHEMA, Component, inject, input, output} from '@angular/core';
-import type {MndwCheckboxChangeDetail, MndwInputChangeDetail, MndwSelectChangeDetail} from '@mndw/ui';
+import type {MndwCheckbox, MndwInput, MndwSelect} from '@mndw/ui';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import type {MwsPortRole} from '../../api/mws-rci-write';
 import {PRIMARY_SEGMENT_ID} from '../../api/node-edit-state';
@@ -132,30 +132,30 @@ export class NodeSettingsComponent {
     return this.saving;
   }
 
-  protected onNameInput(event: CustomEvent<MndwInputChangeDetail>): void {
-    this.store.setName(event.detail.value);
+  protected onNameInput(event: Event): void {
+    this.store.setName((event.currentTarget as MndwInput).value);
     this.clearStatus('name');
   }
 
-  protected onStaticIpToggle(event: CustomEvent<MndwCheckboxChangeDetail>): void {
-    this.store.setStaticIpEnabled(event.detail.checked);
+  protected onStaticIpToggle(event: Event): void {
+    this.store.setStaticIpEnabled((event.currentTarget as MndwCheckbox).checked);
     this.clearStatus('static-ip');
   }
 
-  protected onStaticIpInput(event: CustomEvent<MndwInputChangeDetail>): void {
-    this.store.setStaticIp(event.detail.value);
+  protected onStaticIpInput(event: Event): void {
+    this.store.setStaticIp((event.currentTarget as MndwInput).value);
     this.clearStatus('static-ip');
   }
 
-  protected onChannelChange(event: CustomEvent<MndwSelectChangeDetail>): void {
-    const value = event.detail.value;
+  protected onChannelChange(event: Event): void {
+    const value = (event.currentTarget as MndwSelect).value;
 
     this.store.setUpdateChannel(value === '' ? null : value);
     this.clearStatus('update-channel');
   }
 
-  protected onPortChange(port: number, event: CustomEvent<MndwSelectChangeDetail>): void {
-    this.store.setPortRole(port, parseRole(event.detail.value));
+  protected onPortChange(port: number, event: Event): void {
+    this.store.setPortRole(port, parseRole((event.currentTarget as MndwSelect).value));
     this.clearStatus(`port-${port}`);
   }
 

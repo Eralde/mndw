@@ -171,11 +171,15 @@ describe('NodeSettingsComponent', () => {
 
   it('validates IPv4 and saves changed fields in parallel', async () => {
     const fixture = render();
-    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement;
-    const channel = fixture.nativeElement.querySelector('[data-field="update-channel"]') as HTMLElement;
+    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
+    const channel = fixture.nativeElement.querySelector('[data-field="update-channel"]') as HTMLElement & {
+      value: string;
+    };
 
-    name.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: 'Renamed'}}));
-    channel.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {value: 'stable'}}));
+    name.value = 'Renamed';
+    name.dispatchEvent(new Event('input', {bubbles: true}));
+    channel.value = 'stable';
+    channel.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
     await Promise.resolve();
@@ -185,26 +189,20 @@ describe('NodeSettingsComponent', () => {
     expect(setUpdateChannel).toHaveBeenCalledWith('02:7d:4a:91:c3:21', 'stable');
 
     const invalidFixture = render();
-    const toggle = invalidFixture.nativeElement.querySelector('[data-field="static-ip-toggle"]') as HTMLElement;
+    const toggle = invalidFixture.nativeElement.querySelector('[data-field="static-ip-toggle"]') as HTMLElement & {
+      checked: boolean;
+    };
 
-    toggle.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: true, indeterminate: false},
-      }),
-    );
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change', {bubbles: true}));
     invalidFixture.detectChanges();
 
-    const staticIp = invalidFixture.nativeElement.querySelector('[data-field="static-ip"]') as HTMLElement;
+    const staticIp = invalidFixture.nativeElement.querySelector('[data-field="static-ip"]') as HTMLElement & {
+      value: string;
+    };
 
-    staticIp.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: '999.999.999.999'},
-      }),
-    );
+    staticIp.value = '999.999.999.999';
+    staticIp.dispatchEvent(new Event('input', {bubbles: true}));
     invalidFixture.detectChanges();
     invalidFixture.componentInstance.saveChanges();
     invalidFixture.detectChanges();
@@ -222,9 +220,10 @@ describe('NodeSettingsComponent', () => {
     setName.mockResolvedValue(okResult());
 
     const fixture = render();
-    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement;
+    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
 
-    name.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: 'Rejected'}}));
+    name.value = 'Rejected';
+    name.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
     await Promise.resolve();
@@ -264,9 +263,10 @@ describe('NodeSettingsComponent', () => {
 
     fixture.componentInstance.reconcileRequested.subscribe(reconcileRequested);
 
-    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement;
+    const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
 
-    name.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: 'Needs reread'}}));
+    name.value = 'Needs reread';
+    name.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
     await Promise.resolve();

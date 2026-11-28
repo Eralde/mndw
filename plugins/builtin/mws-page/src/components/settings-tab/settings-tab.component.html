@@ -15,7 +15,7 @@
         aria-describedby="setting-backhaul-description"
         [checked]="settings?.backhaulEnabled === true"
         [disabled]="savingField !== null"
-        (mndwchange)="onBackhaulChange($event)"
+        (change)="onBackhaulChange($event)"
       ></mndw-switch>
     </section>
 
@@ -32,7 +32,7 @@
         aria-describedby="setting-auto-ap-shutdown-description"
         [checked]="settings?.autoApShutdownEnabled === true"
         [disabled]="savingField !== null"
-        (mndwchange)="onAutoApShutdownChange($event)"
+        (change)="onAutoApShutdownChange($event)"
       ></mndw-switch>
     </section>
 
@@ -49,7 +49,7 @@
         aria-describedby="setting-auto-update-description"
         [checked]="settings?.autoUpdateEnabled === true"
         [disabled]="savingField !== null"
-        (mndwchange)="onAutoUpdateChange($event)"
+        (change)="onAutoUpdateChange($event)"
       ></mndw-switch>
       <mndw-field
         class="schedule-field"
@@ -61,7 +61,7 @@
           data-field="auto-update-schedule"
           [value]="settings?.autoUpdateSchedule ?? ''"
           [disabled]="savingField !== null || settings?.autoUpdateEnabled !== true"
-          (mndwchange)="onScheduleChange($event)"
+          (change)="onScheduleChange($event)"
         >
           <mndw-option value="">{{ t('settings.always-on') }}</mndw-option>
           @for (entry of scheduleEntries(); track entry[0]) {

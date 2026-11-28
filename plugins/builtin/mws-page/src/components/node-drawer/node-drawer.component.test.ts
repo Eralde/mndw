@@ -318,15 +318,15 @@ describe('NodeDrawerComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-action="save"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-action="cancel"]')).toBeNull();
 
-    const name = fixture.nativeElement.querySelector<HTMLElement>('mws-node-settings [data-field="name"]');
-
-    name?.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 'Changed extender'},
-      }),
+    const name = fixture.nativeElement.querySelector<HTMLElement & {value: string}>(
+      'mws-node-settings [data-field="name"]',
     );
+
+    if (name !== null) {
+      name.value = 'Changed extender';
+      name.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     fixture.detectChanges();
 
     const footer = fixture.nativeElement.querySelector<HTMLElement>('.drawer-footer');
@@ -357,15 +357,15 @@ describe('NodeDrawerComponent', () => {
     await Promise.resolve();
     fixture.detectChanges();
 
-    const name = fixture.nativeElement.querySelector<HTMLElement>('mws-node-settings [data-field="name"]');
-
-    name?.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 'Saved extender'},
-      }),
+    const name = fixture.nativeElement.querySelector<HTMLElement & {value: string}>(
+      'mws-node-settings [data-field="name"]',
     );
+
+    if (name !== null) {
+      name.value = 'Saved extender';
+      name.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     fixture.detectChanges();
     fixture.nativeElement.querySelector<HTMLElement>('.drawer-footer [data-action="save"]')?.click();
     await Promise.resolve();
@@ -386,13 +386,8 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(
-      new CustomEvent('mndwchange', {
-        detail: {value: 65},
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.drawer-footer')).toBeNull();
@@ -713,7 +708,8 @@ describe('NodeDrawerComponent', () => {
     setPower.mockReturnValue(new Promise(() => undefined));
     fixture.componentRef.setInput('node', withPower(node, true, {value: 75, available: true}));
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
     expect((slider(fixture, 'WifiMaster0').parentElement as HTMLElement & {hint: string}).hint)
@@ -741,7 +737,8 @@ describe('NodeDrawerComponent', () => {
     fixture.componentRef.setInput('node', node === null ? null : withPower(node, true, {value: 75, available: true}));
     fixture.detectChanges();
     availability.set('unavailable');
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(setPower).not.toHaveBeenCalled();
   });
@@ -764,7 +761,7 @@ describe('NodeDrawerComponent', () => {
     expect(input.shadowRoot?.activeElement).toBe(input.shadowRoot?.querySelector('input'));
 
     input.value = '  Renamed Router  ';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
     fixture.detectChanges();
     await fixture.whenStable();
@@ -793,7 +790,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Renamed Extender';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
 
@@ -811,7 +808,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = '   ';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
 
@@ -832,7 +829,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = '   ';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
 
@@ -859,7 +856,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Pending name';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
     fixture.detectChanges();
 
@@ -889,7 +886,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Rejected name';
-    input.dispatchEvent(new CustomEvent('mndwinput', {detail: {value: input.value}, bubbles: true, composed: true}));
+    input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
 
@@ -985,7 +982,7 @@ describe('NodeDrawerComponent', () => {
     expect(slider(fixture, 'WifiMaster0').disabled).toBe(true);
   });
 
-  it('sends a persisted write on mndwchange', async () => {
+  it('sends a persisted write on native change', async () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
 
@@ -994,7 +991,8 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     await Promise.resolve();
 
@@ -1018,7 +1016,8 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
     expect(slider(fixture, 'WifiMaster0').disabled).toBe(true);
@@ -1038,7 +1037,8 @@ describe('NodeDrawerComponent', () => {
 
     fixture.componentRef.setInput('node', initial);
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();
 
@@ -1068,7 +1068,8 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
-    slider(fixture, 'WifiMaster0').dispatchEvent(new CustomEvent('mndwchange', {detail: {value: 65}, bubbles: true}));
+    slider(fixture, 'WifiMaster0').value = 65;
+    slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();
 

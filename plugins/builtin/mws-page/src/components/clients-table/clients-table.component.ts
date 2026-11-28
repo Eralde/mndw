@@ -1,5 +1,5 @@
 import {CUSTOM_ELEMENTS_SCHEMA, Component, type OnDestroy, computed, inject, input, signal} from '@angular/core';
-import {type Column, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
+import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {TRANSLATOR} from '../../tokens';
@@ -74,7 +74,7 @@ export class MwsClientsTableComponent implements OnDestroy {
   public ngOnDestroy(): void {}
 
   protected onSearch(event: Event): void {
-    this.search.set((event as CustomEvent<{value?: string}>).detail?.value ?? '');
+    this.search.set((event.currentTarget as MndwInput).value);
   }
 
   protected onSortChange(event: Event): void {

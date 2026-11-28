@@ -1,5 +1,5 @@
 import {CUSTOM_ELEMENTS_SCHEMA, Component, EventEmitter, Input, Output, inject} from '@angular/core';
-import type {MndwSliderInputDetail} from '@mndw/ui';
+import type {MndwSelect, MndwSlider} from '@mndw/ui';
 import type {NetworkInterface} from '../../types/rci.types';
 import {refreshMsToSeconds, refreshSecondsToMs} from '../../utils/refresh.utils';
 import {TRANSLATOR} from '../../tokens';
@@ -47,7 +47,11 @@ export class SettingsDialogComponent {
     this.refreshChange.emit(this.refresh);
   }
 
-  protected onRefreshSliderInput(event: CustomEvent<MndwSliderInputDetail>): void {
-    this.onRefreshChange(String(event.detail.value));
+  protected onInterfaceChange(event: Event): void {
+    this.interfaceChange.emit((event.currentTarget as MndwSelect).value);
+  }
+
+  protected onRefreshSliderInput(event: Event): void {
+    this.onRefreshChange(String((event.currentTarget as MndwSlider).value));
   }
 }

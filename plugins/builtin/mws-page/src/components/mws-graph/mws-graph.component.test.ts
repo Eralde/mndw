@@ -941,7 +941,11 @@ describe('MwsGraphComponent', () => {
     expect(good?.value).toBe('-55');
     expect(fair?.value).toBe('-70');
 
-    good?.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: '-10'}}));
+    if (good !== null) {
+      good.value = '-10';
+      good.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     fixture.detectChanges();
 
     expect(goodField?.error).toBe('Enter a whole number from −100 to −20.');
@@ -952,8 +956,16 @@ describe('MwsGraphComponent', () => {
     expect(store.thresholds()).toEqual({good: -55, fair: -70});
     expect(storage.read(RSSI_THRESHOLDS_KEY)).toBeNull();
 
-    good?.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: '-50'}}));
-    fair?.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: '-75'}}));
+    if (good !== null) {
+      good.value = '-50';
+      good.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
+    if (fair !== null) {
+      fair.value = '-75';
+      fair.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
     fixture.detectChanges();
 
     element.querySelector<HTMLElement>('[data-action="apply-rssi-thresholds"]')?.click();

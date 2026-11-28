@@ -10,7 +10,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
-import type {MndwChartSample} from '@mndw/ui';
+import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
 import {formatCpuLoad, formatMemory, formatRate, formatRssi, formatSpeed, formatUptime} from '../../format';
@@ -338,8 +338,8 @@ export class NodeDrawerComponent implements OnDestroy {
     this.focusAfterRender('[data-action="edit-name"]');
   }
 
-  protected onNameInput(event: CustomEvent<{value: string}>): void {
-    this.draft = event.detail.value;
+  protected onNameInput(event: Event): void {
+    this.draft = (event.currentTarget as MndwInput).value;
 
     if (!this.node()?.isController) {
       this.settingsStore.setName(this.draft);
@@ -718,7 +718,9 @@ export class NodeDrawerComponent implements OnDestroy {
     );
   }
 
-  protected onPowerChange(node: MwsNode, interfaceName: MwsWifiInterface, event: CustomEvent<{value: number}>): void {
+  protected onPowerChange(node: MwsNode, interfaceName: MwsWifiInterface, event: Event): void {
+    const slider = event.currentTarget as MndwSlider;
+    const value = slider.value;
     const power = this.powerFor(node, interfaceName);
     const state = this.powerState[interfaceName];
     const cid = node.cid;
@@ -731,11 +733,11 @@ export class NodeDrawerComponent implements OnDestroy {
     }
 
     state.baseline = this.copyPower(state.lastObserved);
-    state.optimistic = event.detail.value;
+    state.optimistic = value;
     state.pending = true;
     this.clearPowerError();
 
-    void this.write.setPower(cid, interfaceName, event.detail.value, true)
+    void this.write.setPower(cid, interfaceName, value, true)
       .then((result) => {
         if (!result.ok) {
           const message = this.writeError(result);
@@ -745,6 +747,7 @@ export class NodeDrawerComponent implements OnDestroy {
             message ?? '',
             message === null ? 'error.tx-power-failed' : null,
           );
+          slider.value = this.powerValue(node, interfaceName);
 
           return;
         }
@@ -757,6 +760,8 @@ export class NodeDrawerComponent implements OnDestroy {
         } else {
           this.failPowerWrite(interfaceName, '', 'error.tx-power-failed');
         }
+
+        slider.value = this.powerValue(node, interfaceName);
       });
   }
 

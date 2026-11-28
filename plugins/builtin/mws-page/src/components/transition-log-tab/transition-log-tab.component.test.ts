@@ -122,11 +122,12 @@ describe('TransitionLogTabComponent', () => {
       eventType: 'transition', id: '1'}]);
     fixture.detectChanges();
 
-    const eventTypeFilter = fixture.nativeElement.querySelector('[data-event-type="transition"]') as HTMLElement;
+    const eventTypeFilter = fixture.nativeElement.querySelector('[data-event-type="transition"]') as HTMLElement & {
+      checked: boolean;
+    };
 
-    eventTypeFilter.dispatchEvent(
-      new CustomEvent('mndwchange', {detail: {checked: false}, bubbles: true, composed: true}),
-    );
+    eventTypeFilter.checked = false;
+    eventTypeFilter.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
     const table = fixture.nativeElement.querySelector('mndw-table') as HTMLElement & {
@@ -166,9 +167,10 @@ describe('TransitionLogTabComponent', () => {
         id: '2'},
     ]);
 
-    const clientInput = fixture.nativeElement.querySelector('[data-filter="client"]') as HTMLElement;
+    const clientInput = fixture.nativeElement.querySelector('[data-filter="client"]') as HTMLElement & {value: string};
 
-    clientInput.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: 'Laptop'}}));
+    clientInput.value = 'Laptop';
+    clientInput.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);
 
@@ -182,15 +184,15 @@ describe('TransitionLogTabComponent', () => {
     expect(csvButton.disabled).toBe(false);
     expect(csvButton.shadowRoot.querySelector('button')?.disabled).toBe(false);
 
-    clientInput.dispatchEvent(new CustomEvent('mndwinput', {bubbles: true, composed: true, detail: {value: ''}}));
+    clientInput.value = '';
+    clientInput.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(2);
 
-    const timeSelect = fixture.nativeElement.querySelector('[data-filter="time"]') as HTMLElement;
+    const timeSelect = fixture.nativeElement.querySelector('[data-filter="time"]') as HTMLElement & {value: string};
 
-    timeSelect.dispatchEvent(
-      new CustomEvent('mndwchange', {bubbles: true, composed: true, detail: {value: 'current'}}),
-    );
+    timeSelect.value = 'current';
+    timeSelect.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);
 

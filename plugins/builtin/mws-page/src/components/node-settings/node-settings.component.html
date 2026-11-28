@@ -12,7 +12,7 @@
         [value]="d.name"
         [placeholder]="t('edit-dialog.name-placeholder')"
         [disabled]="saving || store.reconciliation() !== 'idle'"
-        (mndwinput)="onNameInput($event)"
+        (input)="onNameInput($event)"
       ></mndw-input>
       @if (fieldError('name'); as error) {
         <span class="error" data-field-error="name" role="alert">{{ error }}</span>
@@ -29,7 +29,7 @@
       data-field="static-ip-toggle"
       [checked]="d.staticIpEnabled"
       [disabled]="saving || store.reconciliation() !== 'idle'"
-      (mndwchange)="onStaticIpToggle($event)"
+      (change)="onStaticIpToggle($event)"
     >
       {{ t('edit-dialog.static-ip') }}
     </mndw-checkbox>
@@ -39,7 +39,7 @@
           data-field="static-ip"
           [value]="d.staticIp ?? ''"
           [disabled]="saving || store.reconciliation() !== 'idle'"
-          (mndwinput)="onStaticIpInput($event)"
+          (input)="onStaticIpInput($event)"
         ></mndw-input>
         <span>{{ t('edit-dialog.mac-address') }}: {{ node()?.mac }}</span>
         @if (fieldError('static-ip'); as error) {
@@ -56,7 +56,7 @@
         data-field="update-channel"
         [value]="d.updateChannel ?? ''"
         [disabled]="saving || store.reconciliation() !== 'idle'"
-        (mndwchange)="onChannelChange($event)"
+        (change)="onChannelChange($event)"
       >
         <mndw-option value="">{{ t('edit-dialog.channel-default') }}</mndw-option>
         @for (channel of channelOptions(); track channel) {
@@ -80,7 +80,7 @@
               [attr.data-port]="port.index"
               [value]="portRole(port.index)"
               [disabled]="saving || store.segmentsState() !== 'ready' || store.reconciliation() !== 'idle'"
-              (mndwchange)="onPortChange(port.index, $event)"
+              (change)="onPortChange(port.index, $event)"
             >
               <mndw-option value="disabled">{{ t('edit-dialog.port-role-disabled') }}</mndw-option>
               @for (segment of segmentOptions(); track segment.id) {

@@ -12,6 +12,7 @@ import {
 import {
   type Column,
   type MndwColumnVisibilityChangeDetail,
+  type MndwInput,
   type MndwSortChangeDetail,
   type SortState,
   column,
@@ -118,7 +119,7 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
   }
 
   protected onSearch(event: Event): void {
-    this.search.set((event as CustomEvent<{value?: string}>).detail?.value ?? '');
+    this.search.set((event.currentTarget as MndwInput).value);
   }
 
   protected onSortChange(event: Event): void {

@@ -8,7 +8,7 @@ import {
   inject,
   input,
 } from '@angular/core';
-import type {MndwSelect, MndwSelectChangeDetail, MndwSwitch, MndwSwitchChangeDetail} from '@mndw/ui';
+import type {MndwSelect, MndwSwitch} from '@mndw/ui';
 import {firstValueFrom} from 'rxjs';
 import {MwsApiService, type ScheduleDefinition, type SystemSettings} from '../../api/mws-api.service';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
@@ -78,10 +78,10 @@ export class SettingsTabComponent implements OnChanges, OnInit {
     return id === undefined || id === null ? null : this.settings?.schedules[id] ?? null;
   }
 
-  protected async onBackhaulChange(event: CustomEvent<MndwSwitchChangeDetail>): Promise<void> {
-    const enabled = event.detail.checked;
+  protected async onBackhaulChange(event: Event): Promise<void> {
+    const control = event.currentTarget as MndwSwitch;
+    const enabled = control.checked;
     const previous = this.settings?.backhaulEnabled === true;
-    const control = event.target as MndwSwitch;
     const result = await this.saveSetting('backhaul', () => this.write.setBackhaul(enabled));
 
     if (result?.ok !== true) {
@@ -91,10 +91,10 @@ export class SettingsTabComponent implements OnChanges, OnInit {
     }
   }
 
-  protected async onAutoApShutdownChange(event: CustomEvent<MndwSwitchChangeDetail>): Promise<void> {
-    const enabled = event.detail.checked;
+  protected async onAutoApShutdownChange(event: Event): Promise<void> {
+    const control = event.currentTarget as MndwSwitch;
+    const enabled = control.checked;
     const previous = this.settings?.autoApShutdownEnabled === true;
-    const control = event.target as MndwSwitch;
     const result = await this.saveSetting('auto-ap-shutdown', () => this.write.setAutoApShutdown(enabled));
 
     if (result?.ok !== true) {
@@ -104,10 +104,10 @@ export class SettingsTabComponent implements OnChanges, OnInit {
     }
   }
 
-  protected async onAutoUpdateChange(event: CustomEvent<MndwSwitchChangeDetail>): Promise<void> {
-    const enabled = event.detail.checked;
+  protected async onAutoUpdateChange(event: Event): Promise<void> {
+    const control = event.currentTarget as MndwSwitch;
+    const enabled = control.checked;
     const previous = this.settings?.autoUpdateEnabled === true;
-    const control = event.target as MndwSwitch;
     const result = await this.saveSetting('auto-update', () => this.write.setAutoUpdate(enabled));
 
     if (result?.ok !== true) {
@@ -117,10 +117,10 @@ export class SettingsTabComponent implements OnChanges, OnInit {
     }
   }
 
-  protected async onScheduleChange(event: CustomEvent<MndwSelectChangeDetail>): Promise<void> {
-    const value = event.detail.value;
+  protected async onScheduleChange(event: Event): Promise<void> {
+    const control = event.currentTarget as MndwSelect;
+    const value = control.value;
     const previous = this.settings?.autoUpdateSchedule ?? '';
-    const control = event.target as MndwSelect;
     const result = await this.saveSetting(
       'auto-update-schedule',
       () => this.write.setAutoUpdateSchedule(value === '' ? null : value),

@@ -31,7 +31,7 @@ import {
 import {edgeLinkValue, edgeTooltip, edgeType, linkQuality} from './link-quality';
 import {TRANSLATOR} from '../../tokens';
 import {getNodeStatusLabels} from '../../status-labels';
-import {type MndwIconName, mndwIconHref, subscribeMndwIconSprite} from '@mndw/ui';
+import {type MndwIconName, type MndwInput, mndwIconHref, subscribeMndwIconSprite} from '@mndw/ui';
 import {dragPosition, isClickWithinSlop} from './graph-interaction';
 import {
   type GraphSelectionState,
@@ -227,7 +227,7 @@ function truncateSvgText(
             [max]="thresholdMax"
             step="1"
             [value]="goodDraft()"
-            (mndwinput)="onThresholdInput('good', $event)"
+            (input)="onThresholdInput('good', $event)"
           ></mndw-input>
         </mndw-field>
         <mndw-field [label]="t('graph.rssi-fair')" [error]="fairError()">
@@ -238,7 +238,7 @@ function truncateSvgText(
             [max]="thresholdMax"
             step="1"
             [value]="fairDraft()"
-            (mndwinput)="onThresholdInput('fair', $event)"
+            (input)="onThresholdInput('fair', $event)"
           ></mndw-input>
         </mndw-field>
         <div class="rssi-thresholds-actions">
@@ -493,7 +493,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   }
 
   protected onThresholdInput(field: 'good' | 'fair', event: Event): void {
-    const value = (event as CustomEvent<{value?: string}>).detail?.value ?? '';
+    const value = (event.currentTarget as MndwInput).value;
 
     if (field === 'good') {
       this.goodDraft.set(value);

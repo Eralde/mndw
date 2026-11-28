@@ -52,6 +52,7 @@ describe('example plugin distribution', () => {
       expect(names).toContain(`smart-page-${target}.zip`);
       expect(names).toContain(`ping-widget-${target}.zip`);
       expect(names).toContain(`iperf-widget-${target}.zip`);
+      expect(names).toContain(`traceroute-widget-${target}.zip`);
     }
   });
 

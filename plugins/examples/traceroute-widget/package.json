@@ -1,0 +1,31 @@
+{
+  "name": "@mndw/example-traceroute-widget",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "binaryName": "traceroute-widget",
+      "entryPackage": "./cmd/traceroute-widget"
+    }
+  },
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-backend": "node check/check.js --backend backend/traceroute-widget",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "@mndw/sdk": "workspace:*",
+    "@mndw/ui": "workspace:*",
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@types/node": "22.19.15",
+    "fflate": "^0.8.2",
+    "happy-dom": "20.11.1",
+    "svelte": "^5.56.4",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.7",
+    "ws": "8.21.1"
+  }
+}

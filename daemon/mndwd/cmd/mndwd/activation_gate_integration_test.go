@@ -433,7 +433,7 @@ func deleteController(t *testing.T, mux *http.ServeMux) {
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("/tmp", "mndw-")
+	dir, err := os.MkdirTemp("", "mndw-")
 	if err != nil {
 		t.Fatalf("short temp dir: %v", err)
 	}

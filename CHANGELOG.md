@@ -92,6 +92,8 @@ A part with nothing in it is left out.
 - Importing a value from `@mndw/sdk` (`historyStatus`, `isBackendMaintenanceClose`, the `Backend*` error
   classes) no longer pulls Zod into the plugin bundle. Rebuild to get an `index.js` about 330 KB smaller.
   `@mndw/sdk` now declares `sideEffects` (only its CSS has side effects).
+- The integration test of a `mndw create --backend go` plugin creates its socket in the system temp directory
+  (`os.TempDir()`) instead of `/tmp`, so it also runs in a sandbox that allows sockets only under `$TMPDIR`.
 - Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
   It used to fail with "Event topic … is not granted" whatever the manifest said.
 - Fixed: `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager (the one that started

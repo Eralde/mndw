@@ -116,7 +116,7 @@ func TestControlRoutes(t *testing.T) {
 }
 
 func TestReadyAndHostRoutes(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "ping-httpapi-")
+	root, err := os.MkdirTemp("", "ping-httpapi-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestReadyAndHostRoutes(t *testing.T) {
 }
 
 func TestRunPersistsOnceAfterCleanShutdown(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "ping-httpapi-")
+	root, err := os.MkdirTemp("", "ping-httpapi-")
 	if err != nil {
 		t.Fatal(err)
 	}

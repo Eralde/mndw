@@ -10,7 +10,7 @@ import (
 )
 
 func TestReconcilerCreatesSocketOnlyForPresentSession(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "rci")
+	root, err := os.MkdirTemp("", "rci")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -339,7 +339,7 @@ func waitForSocketListenerClosed(t *testing.T, socketPath string, errCh <-chan e
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 
-	directory, err := os.MkdirTemp("/tmp", "httpsocket-")
+	directory, err := os.MkdirTemp("", "httpsocket-")
 	if err != nil {
 		t.Fatal(err)
 	}

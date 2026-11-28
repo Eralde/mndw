@@ -12,7 +12,7 @@ import (
 func shortUnixSocketDir(t *testing.T) string {
 	t.Helper()
 
-	directory, err := os.MkdirTemp("/tmp", "mndw-")
+	directory, err := os.MkdirTemp("", "mndw-")
 	if err != nil {
 		t.Fatalf("create short Unix socket directory: %v", err)
 	}

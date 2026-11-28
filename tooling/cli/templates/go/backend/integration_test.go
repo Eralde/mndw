@@ -113,7 +113,7 @@ type readyBody struct {
 func testSocket(t *testing.T) string {
 	t.Helper()
 
-	socket := filepath.Join("/tmp", fmt.Sprintf("mndw-go-backend-%d.sock", os.Getpid()))
+	socket := filepath.Join(os.TempDir(), fmt.Sprintf("mndw-go-backend-%d.sock", os.Getpid()))
 	_ = os.Remove(socket)
 
 	t.Cleanup(func() { _ = os.Remove(socket) })

@@ -281,7 +281,7 @@ func TestShutdownBudget(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			directory := t.TempDir()
-			socketDirectory, err := os.MkdirTemp("/tmp", "st7-")
+			socketDirectory, err := os.MkdirTemp("", "st7-")
 			if err != nil {
 				t.Fatalf("create short socket directory: %v", err)
 			}

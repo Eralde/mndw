@@ -388,7 +388,7 @@ func (a lateAcceptAddr) String() string { return string(a) }
 func shortSocketPath(t *testing.T) string {
 	t.Helper()
 
-	root, err := os.MkdirTemp("/tmp", "s")
+	root, err := os.MkdirTemp("", "s")
 	if err != nil {
 		t.Fatal(err)
 	}

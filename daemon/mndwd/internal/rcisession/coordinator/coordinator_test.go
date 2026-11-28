@@ -331,12 +331,13 @@ func skipUnixSocketUnavailable(t *testing.T, root string) {
 	t.Fatalf("probe Unix listener: %v", err)
 }
 
-// shortTempDir returns a directory under /tmp. macOS caps Unix socket paths at
-// 104 bytes, and t.TempDir() paths are longer than that.
+// shortTempDir returns a directory under the system temp dir. macOS caps Unix
+// socket paths at 104 bytes, and t.TempDir() paths are longer than that. The
+// agent sandbox only permits socket binds inside $TMPDIR, not /tmp.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("/tmp", "mndw-coord-")
+	dir, err := os.MkdirTemp("", "mndw-coord-")
 	if err != nil {
 		t.Fatalf("short temp dir: %v", err)
 	}

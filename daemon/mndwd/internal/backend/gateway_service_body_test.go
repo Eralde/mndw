@@ -19,7 +19,7 @@ import (
 )
 
 func TestGatewayServiceBodyTimeoutAndBodyEOFDeadline(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "mndw-")
+	root, err := os.MkdirTemp("", "mndw-")
 	if err != nil {
 		t.Fatal(err)
 	}

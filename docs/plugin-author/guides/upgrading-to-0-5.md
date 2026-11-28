@@ -142,7 +142,20 @@ Native `change` bubbles but is not composed, so it does not cross a shadow root.
 wrapper also hears bubbling events from controls inside it; when handling a control directly, read from
 `event.currentTarget`, and use `event.target` to identify a nested control in a delegated handler.
 
-`<mndw-tabs>` still fires `mndwchange` in this release.
+## Tabs fire `mndwtabchange`
+
+`<mndw-tabs>` now emits `mndwtabchange`. Rename the listener and keep reading the selected tab id from
+`event.detail.value`:
+
+| Framework | Before | After |
+| --- | --- | --- |
+| Vue | `@mndwchange="onTabChange"` | `@mndwtabchange="onTabChange"` |
+| Svelte | `onmndwchange={onTabChange}` | `onmndwtabchange={onTabChange}` |
+| Angular | `(mndwchange)="onTabChange($event)"` | `(mndwtabchange)="onTabChange($event)"` |
+
+Rename the detail type from `MndwTabsChangeDetail` to `MndwTabChangeDetail`. The event does not bubble, so move
+listeners on an ancestor onto the `<mndw-tabs>` element. ArrowLeft, ArrowRight, Home, and End pressed in a field
+inside a panel now stay in that field.
 
 ## Check behavior changes
 

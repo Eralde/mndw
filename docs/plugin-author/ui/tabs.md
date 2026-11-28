@@ -49,8 +49,7 @@ The container owns an internal tab list, active value, and the child elements' A
 
 `<mndw-tabs>` carries `value`, the active tab's `id`, `size`, and part `tablist`. `size` accepts `sm` or `md` and
 defaults to `md`; it applies to every tab in the set, and a `size` on a single `<mndw-tab>` is not supported. The
-group has no role of its own; the role is on an internal wrapper around the tabs. `mndwchange` carries
-`{value: string}` and fires on user activation. Tabs are view state, not form data.
+group has no role of its own; the role is on an internal wrapper around the tabs. Tabs are view state, not form data.
 
 `<mndw-tab>` carries a required `id` and `disabled`, with part `tab`. `<mndw-tab-panel>` carries `for`, pointing at
 the tab id, receives a generated `mndw-tab-panel-N` id if none is supplied, and exposes part `panel`. The panel
@@ -62,3 +61,42 @@ Arrow keys move focus and selection with wraparound. Home and End jump to the fi
 tabs are skipped. A panel without a matching tab stays hidden, a tab without an id is inert, and if panels share a
 target the first in document order wins. Each malformed case is reported once. The group has no role of its own; an
 internal wrapper with only tabs in its slot carries `role="tablist"`.
+
+### Events
+
+`mndwtabchange` (`MNDW_TAB_CHANGE_EVENT`) carries `{value: string}`, the id of the new tab. It fires when the user
+changes tabs, but not when code sets `value` or when the group changes selection because the active tab was removed
+or disabled.
+
+The event does not bubble. Put its listener on `<mndw-tabs>` itself; nested tabs in a panel report to their own
+element only. Keys, clicks, `input`, and `change` from panel content do not affect the tabs.
+
+### Panel content
+
+Every `<mndw-tab-panel>` stays mounted. To defer expensive content, conditionally render it for the active tab:
+
+```svelte
+<script lang="ts">
+import NetworkSettings from './NetworkSettings.svelte';
+import type {MndwTabChangeDetail} from '@mndw/ui';
+
+let tab = $state('network');
+
+function handleTabChange(event: CustomEvent<MndwTabChangeDetail>): void {
+  tab = event.detail.value;
+}
+</script>
+
+<mndw-tabs value={tab} onmndwtabchange={handleTabChange}>
+  <mndw-tab id="general">General</mndw-tab>
+  <mndw-tab id="network">Network</mndw-tab>
+  <mndw-tab-panel for="general">General settings</mndw-tab-panel>
+  <mndw-tab-panel for="network">
+    {#if tab === 'network'}
+      <NetworkSettings />
+    {/if}
+  </mndw-tab-panel>
+</mndw-tabs>
+```
+
+Content measured while its panel is hidden has a 0×0 size. Measure it after the tab is shown.

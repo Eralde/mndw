@@ -12,7 +12,7 @@ register the elements with `@mndw/ui/testing/setup`; see the [`hello-widget` tes
 
 Use custom elements directly in Svelte, Vue, Angular, or vanilla code. Value elements fire native `input` and `change`
 events. Other elements keep lowercase prefixed events such as `mndwsortchange`, `mndwselectionchange`, and the
-`mndw-tabs` event `mndwchange`. Assign arrays and objects through DOM properties rather than string attributes. The
+`mndw-tabs` event `mndwtabchange`. Assign arrays and objects through DOM properties rather than string attributes. The
 [UI component pages](/ui/) document properties, events, accessibility behavior, and styling hooks.
 
 For example, the [Hello widget](https://github.com/Eralde/mndw/tree/master/plugins/examples/hello-widget)

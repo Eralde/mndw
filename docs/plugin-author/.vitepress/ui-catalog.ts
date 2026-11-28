@@ -95,7 +95,7 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     slug: 'tabs',
     title: '<mndw-tabs>',
     sidebarTitle: '&lt;mndw-tabs&gt;',
-    summary: 'Container owning an internal tablist, the active value, and its children\'s ARIA. Emits mndwchange.',
+    summary: 'Container owning an internal tablist, the active value, and its children\'s ARIA. Emits mndwtabchange.',
     tags: ['mndw-tabs', 'mndw-tab', 'mndw-tab-panel'],
   },
   {

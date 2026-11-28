@@ -4,6 +4,7 @@ import type {PluginContext, ProjectedSeries, ProjectedSnapshot, ProjectRange, Re
 import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
+import type {MndwSegmented} from '@mndw/ui';
 import TelemetryNote from './components/TelemetryNote.vue';
 
 const props = defineProps<{ctx: PluginContext}>();
@@ -188,7 +189,7 @@ const setRange = (range: ProjectRange): void => {
 };
 
 const onRangeChange = (event: Event): void => {
-  const requestedRange = (event as CustomEvent<{value: string}>).detail?.value;
+  const requestedRange = (event.currentTarget as MndwSegmented).value;
   const range = RANGES.find((option) => option.key === requestedRange)?.key;
 
   if (range !== undefined) {
@@ -219,7 +220,7 @@ onUnmounted(() => {
 <template>
   <div class="app">
     <div class="range-scroll">
-      <mndw-segmented size="sm" :label="t('history-range')" :value.prop="selectedRange" @mndwchange="onRangeChange">
+      <mndw-segmented size="sm" :label="t('history-range')" :value.prop="selectedRange" @change="onRangeChange">
         <mndw-segment v-for="range in RANGES" :key="range.key" :value="range.key">
           {{ t(range.label) }}
         </mndw-segment>

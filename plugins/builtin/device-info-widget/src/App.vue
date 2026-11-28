@@ -4,6 +4,7 @@ import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import type {LoadState, PluginContext, ProjectedSeries, ProjectedSnapshot, RefreshLoop} from '@mndw/sdk';
 import {useTranslator} from '@mndw/sdk/vue';
+import type {MndwSegmented} from '@mndw/ui';
 import CopyField from './components/CopyField.vue';
 import LoadBarChart from './components/LoadBarChart.vue';
 import TelemetryNote from './components/TelemetryNote.vue';
@@ -374,7 +375,7 @@ const setRange = (range: DisplayRange): void => {
 };
 
 const onRangeChange = (event: Event): void => {
-  const requestedRange = (event as CustomEvent<{value: string}>).detail?.value;
+  const requestedRange = (event.currentTarget as MndwSegmented).value;
   const range = DISPLAY_RANGES.find((option) => option.key === requestedRange)?.key;
 
   if (range !== undefined) {
@@ -468,7 +469,7 @@ onUnmounted(() => {
           :label="t('history-range')"
           :value.prop="selectedRange"
           :disabled="info === null"
-          @mndwchange="onRangeChange"
+          @change="onRangeChange"
         >
           <mndw-segment v-for="range in DISPLAY_RANGES" :key="String(range.key)" :value="range.key">
             {{ t(range.label) }}

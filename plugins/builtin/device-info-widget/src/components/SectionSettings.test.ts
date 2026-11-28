@@ -51,13 +51,8 @@ describe('SectionSettings', () => {
       throw new Error('section checkbox was not rendered');
     }
 
-    checkbox.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: false, indeterminate: false},
-      }),
-    );
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('cpu', false);
   });

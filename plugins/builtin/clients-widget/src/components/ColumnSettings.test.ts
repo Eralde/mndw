@@ -63,13 +63,8 @@ function thresholdInputs(): [MndwInputHost, MndwInputHost] {
 }
 
 function inputValue(input: MndwInputHost, value: string): void {
-  input.dispatchEvent(
-    new CustomEvent('mndwinput', {
-      bubbles: true,
-      composed: true,
-      detail: {value},
-    }),
-  );
+  input.value = value;
+  input.dispatchEvent(new Event('input', {bubbles: true}));
 }
 
 afterEach(() => {
@@ -89,7 +84,7 @@ describe('ColumnSettings shared controls', () => {
       .toEqual(['number', 'number']);
   });
 
-  it('forwards checkbox changes from mndwchange detail', () => {
+  it('forwards checkbox changes from the native change event', () => {
     mountSettings();
 
     const checkbox = host.querySelector<MndwCheckboxHost>('mndw-checkbox');
@@ -98,13 +93,8 @@ describe('ColumnSettings shared controls', () => {
       throw new Error('column checkbox was not rendered');
     }
 
-    checkbox.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: false, indeterminate: false},
-      }),
-    );
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('ip', false);
   });
@@ -126,22 +116,17 @@ describe('ColumnSettings shared controls', () => {
     expect(onChange).toHaveBeenCalledWith('ip', false);
   });
 
-  it('forwards slider values from mndwinput detail', () => {
+  it('forwards slider values from the native input event', () => {
     mountSettings();
 
-    const slider = host.querySelector('mndw-slider');
+    const slider = host.querySelector<MndwSliderHost>('mndw-slider');
 
     if (slider === null) {
       throw new Error('refresh slider was not rendered');
     }
 
-    slider.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 7},
-      }),
-    );
+    slider.value = 7;
+    slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(onRefreshIntervalChange).toHaveBeenCalledWith(7);
   });
@@ -156,14 +141,8 @@ describe('ColumnSettings shared controls', () => {
     }
 
     await slider.updateComplete;
-    slider.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 7},
-      }),
-    );
     slider.value = 7;
+    slider.dispatchEvent(new Event('input', {bubbles: true}));
     await Promise.resolve();
     await slider.updateComplete;
 

@@ -173,13 +173,14 @@ async function flushPromises(): Promise<void> {
 }
 
 function changeRange(root: ParentNode, range: string): void {
-  const segmented = root.querySelector<HTMLElement>('mndw-segmented');
+  const segmented = root.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
   if (segmented === null) {
     throw new Error('range segmented control was not rendered');
   }
 
-  segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: range}}));
+  segmented.value = range;
+  segmented.dispatchEvent(new Event('change', {bubbles: true}));
 }
 
 function getRangeSegment(root: ParentNode, range: string): Element | null {

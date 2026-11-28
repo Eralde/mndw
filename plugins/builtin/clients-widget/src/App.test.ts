@@ -115,13 +115,7 @@ function setOffline(value: boolean): void {
   const toggle = offlineToggle();
 
   toggle.checked = value;
-  toggle.dispatchEvent(
-    new CustomEvent('mndwchange', {
-      bubbles: true,
-      composed: true,
-      detail: {checked: value, indeterminate: false},
-    }),
-  );
+  toggle.dispatchEvent(new Event('change', {bubbles: true}));
 }
 
 beforeEach(() => {

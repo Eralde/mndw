@@ -276,13 +276,14 @@ describe('App', () => {
     await nextTick();
 
     const retrySignal = fetchProjected.mock.calls[2]?.[1]?.signal;
-    const segmented = host.querySelector<HTMLElement>('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('range segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: '7d'}}));
+    segmented.value = '7d';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await flushPromises();
 
     expect(retrySignal?.aborted).toBe(true);
@@ -387,13 +388,14 @@ describe('App', () => {
     expect(host.querySelector('mndw-segment[value="1d"]')?.getAttribute('aria-checked')).toBe('true');
     expect(host.querySelector('mndw-segment[value="7d"]')?.getAttribute('aria-checked')).toBe('false');
 
-    const segmented = host.querySelector<HTMLElement>('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('range segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: '7d'}}));
+    segmented.value = '7d';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(host.querySelector('mndw-segment[value="1d"]')?.getAttribute('aria-checked')).toBe('false');
@@ -406,13 +408,14 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    const segmented = host.querySelector<HTMLElement>('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('range segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: '7d'}}));
+    segmented.value = '7d';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(fetchProjected).toHaveBeenCalledWith('7d', expect.any(Object));
@@ -433,13 +436,14 @@ describe('App', () => {
 
     const previousChart = host.querySelector('mndw-line-chart');
 
-    const segmented = host.querySelector<HTMLElement>('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('range segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: '7d'}}));
+    segmented.value = '7d';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(host.querySelector('mndw-line-chart')).toBe(previousChart);
@@ -567,13 +571,14 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    const segmented = host.querySelector<HTMLElement>('mndw-segmented');
+    const segmented = host.querySelector<HTMLElement & {value: string}>('mndw-segmented');
 
     if (segmented === null) {
       throw new Error('range segmented control was not rendered');
     }
 
-    segmented.dispatchEvent(new CustomEvent('mndwchange', {detail: {value: '7d'}}));
+    segmented.value = '7d';
+    segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(host.querySelector('.telemetry-note')?.textContent).toContain(

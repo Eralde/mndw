@@ -132,13 +132,7 @@ describe('column checkboxes', () => {
     const connection = opened.target.querySelectorAll<MndwCheckboxHost>('mndw-checkbox')[1];
 
     connection.checked = true;
-    connection.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: true, indeterminate: false},
-      }),
-    );
+    connection.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('connection', true);
     expect(opened.target.querySelector('mndw-checkbox')).not.toBeNull();
@@ -165,13 +159,7 @@ describe('interval slider', () => {
     }
 
     slider.value = 7;
-    slider.dispatchEvent(
-      new CustomEvent('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: 7},
-      }),
-    );
+    slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(onRefreshIntervalChange).toHaveBeenCalledWith(7);
   });

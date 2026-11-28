@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
 import type {Translator} from '@mndw/sdk';
-import type {MndwCheckboxChangeDetail, MndwInputChangeDetail, MndwSliderInputDetail} from '@mndw/ui';
+import type {MndwCheckbox, MndwInput, MndwSlider} from '@mndw/ui';
 import {isValidRssiThreshold, RSSI_MAX, RSSI_MIN, type RssiThresholds} from './rssi.js';
 
 interface Props {
@@ -54,22 +54,24 @@ function parseThreshold(text: string): number | null {
   return isValidRssiThreshold(value) ? value : null;
 }
 
-function onToggle(key: string, event: CustomEvent<MndwCheckboxChangeDetail>): void {
-  props.onChange(key, event.detail.checked);
+function onToggle(key: string, event: Event): void {
+  props.onChange(key, (event.currentTarget as MndwCheckbox).checked);
 }
 
-function onInterval(event: CustomEvent<MndwSliderInputDetail>): void {
-  refreshIntervalSeconds.value = event.detail.value;
-  props.onRefreshIntervalChange(event.detail.value);
+function onInterval(event: Event): void {
+  const value = (event.currentTarget as MndwSlider).value;
+
+  refreshIntervalSeconds.value = value;
+  props.onRefreshIntervalChange(value);
 }
 
-function onGoodInput(event: CustomEvent<MndwInputChangeDetail>): void {
-  goodText.value = event.detail.value;
+function onGoodInput(event: Event): void {
+  goodText.value = (event.currentTarget as MndwInput).value;
   emitThresholds();
 }
 
-function onFairInput(event: CustomEvent<MndwInputChangeDetail>): void {
-  fairText.value = event.detail.value;
+function onFairInput(event: Event): void {
+  fairText.value = (event.currentTarget as MndwInput).value;
   emitThresholds();
 }
 
@@ -98,7 +100,7 @@ function formatRefreshInterval(value: number): string {
         :key="column.key"
         class="clients-settings__row"
         :checked="visibility[column.key] !== false"
-        @mndwchange="onToggle(column.key, $event)"
+        @change="onToggle(column.key, $event)"
       >
         {{ props.translator.t(column.label) }}
       </mndw-checkbox>
@@ -112,7 +114,7 @@ function formatRefreshInterval(value: number): string {
           step="1"
           :value="refreshIntervalSeconds"
           :valueFormatter.prop="formatRefreshInterval"
-          @mndwinput="onInterval"
+          @input="onInterval"
         ></mndw-slider>
       </mndw-field>
     </div>
@@ -126,7 +128,7 @@ function formatRefreshInterval(value: number): string {
           :max="RSSI_MAX"
           step="1"
           :value="goodText"
-          @mndwinput="onGoodInput"
+          @input="onGoodInput"
         ></mndw-input>
       </mndw-field>
       <mndw-field :label="props.translator.t('rssi-thresholds.fair')" :error="fairError">
@@ -136,7 +138,7 @@ function formatRefreshInterval(value: number): string {
           :max="RSSI_MAX"
           step="1"
           :value="fairText"
-          @mndwinput="onFairInput"
+          @input="onFairInput"
         ></mndw-input>
       </mndw-field>
     </fieldset>

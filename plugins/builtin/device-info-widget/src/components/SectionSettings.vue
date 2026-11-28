@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {Translator} from '@mndw/sdk';
-import type {MndwCheckboxChangeDetail} from '@mndw/ui';
+import type {MndwCheckbox} from '@mndw/ui';
 
 interface Props {
   visibility: Record<string, boolean>;
@@ -16,8 +16,8 @@ const SECTIONS: readonly {key: string; label: string}[] = [
   {key: 'identity', label: 'identity'},
 ];
 
-function onToggle(key: string, event: CustomEvent<MndwCheckboxChangeDetail>): void {
-  props.onChange(key, event.detail.checked);
+function onToggle(key: string, event: Event): void {
+  props.onChange(key, (event.currentTarget as MndwCheckbox).checked);
 }
 </script>
 
@@ -30,7 +30,7 @@ function onToggle(key: string, event: CustomEvent<MndwCheckboxChangeDetail>): vo
         :key="section.key"
         class="device-info-settings__row"
         :checked="visibility[section.key] !== false"
-        @mndwchange="onToggle(section.key, $event)"
+        @change="onToggle(section.key, $event)"
       >
         {{ props.translator.t(section.label) }}
       </mndw-checkbox>

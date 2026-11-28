@@ -2,7 +2,7 @@
 import type {LoadState, PluginContext, RefreshLoop} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
-import type {MndwCheckboxChangeDetail} from '@mndw/ui';
+import type {MndwCheckbox} from '@mndw/ui';
 import {computed, onMounted, onUnmounted, ref} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
@@ -80,8 +80,8 @@ function onColumnChange(key: string, value: boolean): void {
   persist(KEY_COLUMNS, JSON.stringify(columnVisibility.value));
 }
 
-function onOfflineChange(event: CustomEvent<MndwCheckboxChangeDetail>): void {
-  showOffline.value = event.detail.checked;
+function onOfflineChange(event: Event): void {
+  showOffline.value = (event.currentTarget as MndwCheckbox).checked;
   persist(KEY_OFFLINE, String(showOffline.value));
 }
 
@@ -252,7 +252,7 @@ onUnmounted(() => {
       <mndw-checkbox
         class="clients-widget__toggle"
         :checked="showOffline"
-        @mndwchange="onOfflineChange"
+        @change="onOfflineChange"
       >
         {{ t('show-offline') }}
       </mndw-checkbox>

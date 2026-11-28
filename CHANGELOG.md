@@ -48,8 +48,9 @@ A part with nothing in it is left out.
   `MndwSwitchChangeDetail`, `MndwSelectChangeDetail`, `MndwSegmentedChangeDetail`, `MndwRadioGroupChangeDetail`,
   `MndwInputChangeDetail`, `MndwTextareaChangeDetail`, `MndwSliderChangeDetail` and `MndwSliderInputDetail` types
   are removed. `@mndw/ui-angular/forms` adds `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and
-  `MndwGroupValueAccessor` for `mndw-segmented` and `mndw-radio-group`; the other value fields work with
-  `ngDefaultControl`. See
+  `MndwGroupValueAccessor` for `mndw-segmented` and `mndw-radio-group`, and `MndwSelectValueAccessor` for
+  `mndw-select`: it marks the control touched when focus leaves the select, not when the panel opens, and supports
+  `updateOn: 'blur'`. Input, textarea and slider work with `ngDefaultControl`. See
   [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#native-input-and-change-events).
 - **Breaking.** `mndw-tabs` fires `mndwtabchange` (`MNDW_TAB_CHANGE_EVENT`, detail `{value}`) instead of
   `mndwchange`, and the event does not bubble: put the listener on the `<mndw-tabs>` element itself. It fires on a

@@ -207,13 +207,11 @@ describe('ngDefaultControl range and group recipes', () => {
     expect(fixture.componentInstance.sliderControl.touched).toBe(true);
   });
 
-  it('marks input and select touched when blur is dispatched on each host by hand', async () => {
-    const {fixture, input, select} = await createHost();
+  it('marks input touched when blur is dispatched on its host by hand', async () => {
+    const {fixture, input} = await createHost();
 
     input.dispatchEvent(new FocusEvent('blur'));
-    select.dispatchEvent(new FocusEvent('blur'));
 
     expect(fixture.componentInstance.inputControl.touched).toBe(true);
-    expect(fixture.componentInstance.selectControl.touched).toBe(true);
   });
 });

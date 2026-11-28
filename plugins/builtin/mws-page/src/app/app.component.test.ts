@@ -443,7 +443,7 @@ describe('AppComponent', () => {
 
     expect(tabs.value).toBe('nodes');
 
-    tabs.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'nodes'}}));
+    tabs.dispatchEvent(new CustomEvent('mndwtabchange', {detail: {value: 'nodes'}}));
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith('/nodes');
@@ -476,7 +476,7 @@ describe('AppComponent', () => {
 
     expect(tabs.value).toBe('clients');
 
-    tabs.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'map'}}));
+    tabs.dispatchEvent(new CustomEvent('mndwtabchange', {detail: {value: 'map'}}));
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith('/topology');
@@ -512,7 +512,7 @@ describe('AppComponent', () => {
     const fixture = render(fakeData('ready', fixtureRoots()));
     const tabs = fixture.nativeElement.querySelector('mndw-tabs') as HTMLElement & {value: string};
 
-    tabs.dispatchEvent(new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'clients'}}));
+    tabs.dispatchEvent(new CustomEvent('mndwtabchange', {detail: {value: 'clients'}}));
     fixture.detectChanges();
 
     expect(tabs.value).toBe('clients');

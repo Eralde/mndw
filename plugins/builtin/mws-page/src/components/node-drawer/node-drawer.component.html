@@ -100,7 +100,7 @@
       </dl>
     </section>
 
-    <mndw-tabs [value]="selectedTab" (mndwchange)="onTabChanged($event)">
+    <mndw-tabs [value]="selectedTab" (mndwtabchange)="onTabChanged($event)">
       <mndw-tab id="status">{{ t('drawer.telemetry') }}</mndw-tab>
       @if (!n.isController) {
         <mndw-tab id="settings">{{ t('tab.settings') }}</mndw-tab>

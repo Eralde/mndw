@@ -289,6 +289,24 @@ describe('NodeDrawerComponent', () => {
     expect(fixture.nativeElement.querySelector('mndw-tab-panel[for="settings"] mws-node-settings')).not.toBeNull();
   });
 
+  it('switches the drawer tab on mndwtabchange', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    const tabs = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-tabs');
+
+    if (tabs === null) {
+      throw new Error('drawer tabs not found');
+    }
+
+    tabs.dispatchEvent(new CustomEvent('mndwtabchange', {detail: {value: 'clients'}}));
+    fixture.detectChanges();
+
+    expect(tabs.value).toBe('clients');
+  });
+
   it('loads settings with one exact batch before any tab switch', async () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 

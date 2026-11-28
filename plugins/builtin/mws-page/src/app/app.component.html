@@ -63,7 +63,7 @@
       <p class="state">{{ t('state.unsupported') }}</p>
     }
     @case ('ready') {
-      <mndw-tabs class="map-tabs" [value]="selectedTab()" (mndwchange)="onTabChanged($event)">
+      <mndw-tabs class="map-tabs" [value]="selectedTab()" (mndwtabchange)="onTabChanged($event)">
         <mndw-tab id="map">{{ t('tab.map') }}</mndw-tab>
         <mndw-tab id="nodes">{{ t('tab.nodes') }}</mndw-tab>
         <mndw-tab id="clients">{{ t('tab.clients') }}</mndw-tab>

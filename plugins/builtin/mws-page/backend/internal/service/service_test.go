@@ -136,6 +136,29 @@ func TestNodesResponseUsesPersistentEnvelopeWithoutSource(t *testing.T) {
 	}
 }
 
+func TestNodesRecordsLastRequest(t *testing.T) {
+	when := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.FixedZone("test", 2*60*60))
+	service := New(config.Config{})
+
+	service.SetClock(testClock{now: when})
+
+	lastRequestAt, ok := service.DiagnosticsSnapshot()["lastNodesRequestAt"].(*time.Time)
+
+	if !ok || lastRequestAt != nil {
+		t.Fatalf("lastNodesRequestAt before Nodes = %#v, want nil time pointer", lastRequestAt)
+	}
+
+	if _, err := service.Nodes(context.Background()); err != nil {
+		t.Fatalf("Nodes: %v", err)
+	}
+
+	got, ok := service.DiagnosticsSnapshot()["lastNodesRequestAt"].(*time.Time)
+
+	if !ok || !got.Equal(when.UTC()) || got.Location() != time.UTC {
+		t.Fatalf("lastNodesRequestAt = %#v, want %s in UTC", got, when.UTC())
+	}
+}
+
 func TestNodesResponseUsesPersistentEnvelopeWithSource(t *testing.T) {
 	when := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.UTC)
 	service := New(config.Config{})
@@ -568,7 +591,7 @@ func TestDiagnosticsSnapshotIncludesPersistentConfiguration(t *testing.T) {
 		t.Fatalf("persistent diagnostics = %#v", envelope["persistent"])
 	}
 
-	if state["pollInterval"] != "5s" || state["ioTimeout"] != "5s" || state["telemetryPollEnabled"] != true {
+	if state["pollInterval"] != "1m0s" || state["ioTimeout"] != "5s" || state["telemetryPollEnabled"] != true {
 		t.Fatalf("persistent configuration = %#v", state)
 	}
 
@@ -576,6 +599,14 @@ func TestDiagnosticsSnapshotIncludesPersistentConfiguration(t *testing.T) {
 		if value, present := state[field]; !present || value != nil {
 			t.Fatalf("persistent %s = %#v, present = %v; want null", field, value, present)
 		}
+	}
+
+	if _, err := service.Nodes(context.Background()); err != nil {
+		t.Fatalf("Nodes: %v", err)
+	}
+
+	if got := service.persistentDiagnosticsSnapshot().PollInterval; got != "5s" {
+		t.Fatalf("pollInterval after Nodes = %q, want 5s", got)
 	}
 }
 

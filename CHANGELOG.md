@@ -36,6 +36,9 @@ A part with nothing in it is left out.
   cannot start, the page now says so in your language and shows ttyd's last error lines.
 - Fixed: arrow keys, Home and End in a field on a tabbed page (the package search, Settings, the mesh Wi-Fi page)
   move the cursor instead of switching the tab.
+- The mesh Wi-Fi page queries the mesh nodes every 60 s while the page is closed or in a background tab (it was
+  every 5 s around the clock) and spreads the queries over the minute instead of asking every node at once.
+  With the page open, nodes update every 5 s as before.
 
 ### For plugin authors
 

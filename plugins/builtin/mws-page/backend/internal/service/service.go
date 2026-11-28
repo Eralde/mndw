@@ -8,6 +8,7 @@ import (
 	"time"
 
 	rci "mndw.local/rci"
+	"mws-page/internal/activity"
 	"mws-page/internal/clock"
 	"mws-page/internal/config"
 	"mws-page/internal/persistent"
@@ -16,6 +17,7 @@ import (
 
 type Service struct {
 	telemetry  *telemetry.Collector
+	activity   *activity.Tracker
 	persistent PersistentSource
 	clock      clock.Clock
 }
@@ -53,12 +55,13 @@ func New(cfg config.Config) *Service {
 		telemetry: telemetry.NewCollector(),
 		clock:     clock.Real(),
 	}
+	service.activity = activity.New(func() time.Time { return service.clock.Now() })
 
 	if persistentPath := os.Getenv("MNDW_RCI_SESSION_SOCKET"); persistentPath != "" {
 		client := persistent.New(persistent.Config{
 			Path:          persistentPath,
 			PluginID:      os.Getenv("MNDW_PLUGIN_ID"),
-			PollInterval:  5 * time.Second,
+			Pace:          service.activity,
 			IOTimeout:     cfg.IOTimeout,
 			TelemetryPoll: service.pollPersistentTelemetry,
 		})
@@ -78,6 +81,7 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) DiagnosticsSnapshot() map[string]any {
 	return map[string]any{
 		"lastRefreshAt":      s.lastPersistentTargetsAt(),
+		"lastNodesRequestAt": s.activity.LastRequestAt(),
 		"persistent":         s.persistentDiagnosticsSnapshot(),
 		"persistentSessions": s.diagnosticsPersistentSessionsSnapshot(),
 	}
@@ -92,6 +96,8 @@ func (s *Service) SetClock(c clock.Clock) {
 }
 
 func (s *Service) Nodes(_ context.Context) (any, error) {
+	s.activity.Touch()
+
 	targetCount := 0
 	sessionCount := 0
 

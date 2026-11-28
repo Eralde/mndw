@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mndw.local/rcisock"
@@ -189,7 +190,7 @@ func TestClientSendKeepsRPCAliveAfterCallerCancellation(t *testing.T) {
 	}
 }
 
-func TestClientPollTargetsPropagatesContextCancellationToRPC(t *testing.T) {
+func TestClientPollTargetPropagatesContextCancellationToRPC(t *testing.T) {
 	requestStarted := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	rpc := newTestRPC(t, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
@@ -209,7 +210,9 @@ func TestClientPollTargetsPropagatesContextCancellationToRPC(t *testing.T) {
 
 	done := make(chan error, 1)
 
-	go func() { done <- client.pollTargets(ctx, rpc) }()
+	go func() {
+		done <- client.pollTarget(ctx, rpc, Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}, time.Time{})
+	}()
 
 	select {
 	case <-requestStarted:
@@ -222,8 +225,450 @@ func TestClientPollTargetsPropagatesContextCancellationToRPC(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("pollTargets did not stop after cancellation")
+		t.Fatal("pollTarget did not stop after cancellation")
 	}
+
+	diagnostics := client.Diagnostics()
+
+	if len(diagnostics.Targets) != 1 || diagnostics.Targets[0].Misses != 0 {
+		t.Fatalf("target diagnostics after cancellation = %#v, want zero misses", diagnostics.Targets)
+	}
+}
+
+func TestClientPollTargetCancellationDuringTelemetryDoesNotRecordFailure(t *testing.T) {
+	frames := make(chan rcisock.RequestFrame, 8)
+	telemetryStarted := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	rpc := newTestRPC(t, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+		frames <- frame
+
+		return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+	})
+
+	defer rpc.Close()
+
+	client := New(Config{
+		PluginID: "mws-page",
+		TelemetryPoll: func(ctx context.Context, _ Target, _ Requester) error {
+			close(telemetryStarted)
+			<-ctx.Done()
+
+			return ctx.Err()
+		},
+	})
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	if err := client.updateTargets([]Target{target}); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- client.pollTarget(ctx, rpc, target, time.Time{})
+	}()
+
+	select {
+	case <-telemetryStarted:
+	case <-time.After(time.Second):
+		t.Fatal("telemetry poll did not start after successful probe")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("pollTarget() error = %v, want nil after cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pollTarget did not stop after telemetry cancellation")
+	}
+
+	assertNoTelemetryFailure(t, client)
+	assertOnlyVersionProbe(t, frames)
+}
+
+func TestClientPollTargetCancellationBeforePowerDoesNotReadPower(t *testing.T) {
+	frames := make(chan rcisock.RequestFrame, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	armed := false
+	rpc := newTestRPC(t, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+		frames <- frame
+
+		return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+	})
+
+	defer rpc.Close()
+
+	client := New(Config{
+		PluginID: "mws-page",
+		Now: func() time.Time {
+			if armed {
+				armed = false
+
+				cancel()
+			}
+
+			return time.Now()
+		},
+		TelemetryPoll: func(context.Context, Target, Requester) error {
+			armed = true
+
+			return nil
+		},
+	})
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	if err := client.updateTargets([]Target{target}); err != nil {
+		t.Fatal(err)
+	}
+
+	client.store.setPowerState(target.Identity, 0, availablePower(40))
+	client.store.setPowerState(target.Identity, 1, availablePower(60))
+
+	if err := client.pollTarget(ctx, rpc, target, time.Time{}); err != nil {
+		t.Fatalf("pollTarget() error = %v, want nil after cancellation", err)
+	}
+
+	assertNoTelemetryFailure(t, client)
+	assertOnlyVersionProbe(t, frames)
+
+	sessions := client.Snapshot()
+
+	if len(sessions) != 1 {
+		t.Fatalf("sessions = %#v, want one session", sessions)
+	}
+
+	for index, want := range []int{40, 60} {
+		power := sessions[0].Power2G
+
+		if index == 1 {
+			power = sessions[0].Power5G
+		}
+
+		if !power.Available {
+			t.Fatalf("power state %d available = false, want true", index)
+		}
+
+		if power.Value == nil || *power.Value != want {
+			t.Fatalf("power state %d value = %v, want %d", index, power.Value, want)
+		}
+	}
+}
+
+func assertNoTelemetryFailure(t *testing.T, client *Client) {
+	t.Helper()
+
+	diagnostics := client.Diagnostics()
+
+	if len(diagnostics.Targets) != 1 {
+		t.Fatalf("target diagnostics count = %d, want one", len(diagnostics.Targets))
+	}
+
+	if diagnostics.Targets[0].LastTelemetryError != nil {
+		t.Fatalf("target LastTelemetryError = %q, want nil", diagnostics.Targets[0].LastTelemetryError.Code)
+	}
+
+	if diagnostics.LastError != nil && diagnostics.LastError.Code == "telemetry-failed" {
+		t.Fatalf("diagnostics last error = %#v, want no telemetry-failed error", diagnostics.LastError)
+	}
+}
+
+func assertOnlyVersionProbe(t *testing.T, frames <-chan rcisock.RequestFrame) {
+	t.Helper()
+
+	if len(frames) != 1 {
+		t.Fatalf("server received %d request frames, want only successful version probe", len(frames))
+	}
+
+	frame := <-frames
+
+	if frame.Method != "GET" || frame.Path != "rci/show/version" {
+		t.Fatalf("server request = %s %s, want GET rci/show/version only", frame.Method, frame.Path)
+	}
+}
+
+func TestRunStaggersNodesEvenly(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		interval time.Duration
+		slot     time.Duration
+	}{
+		{name: "idle", interval: 60 * time.Second, slot: 15 * time.Second},
+		{name: "active", interval: 5 * time.Second, slot: 1250 * time.Millisecond},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				targets := []rcisock.Target{
+					{Identity: "cid-4", MAC: "aa:bb:cc:dd:ee:04"},
+					{Identity: "cid-2", MAC: "aa:bb:cc:dd:ee:02"},
+					{Identity: "cid-3", MAC: "aa:bb:cc:dd:ee:03"},
+					{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"},
+				}
+				_, events, cancel, done := startLoopTest(t, test.interval, targets, nil)
+
+				defer stopLoopTest(t, cancel, done)
+
+				synctest.Wait()
+				time.Sleep(7*test.slot + time.Nanosecond)
+				synctest.Wait()
+
+				wantTargets := []string{"cid-1", "cid-2", "cid-3", "cid-4", "cid-1", "cid-2", "cid-3", "cid-4"}
+				wantOffsets := []time.Duration{0, test.slot, 2 * test.slot, 3 * test.slot, 4 * test.slot, 5 * test.slot, 6 * test.slot, 7 * test.slot}
+
+				assertLoopProbes(t, events, wantTargets, wantOffsets)
+			})
+		})
+	}
+}
+
+func TestRunPollsSoonAfterWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pace, events, cancel, done := startLoopTest(t, time.Hour, []rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"}}, nil)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		assertLoopProbes(t, events, []string{"cid-1"}, []time.Duration{0})
+
+		time.Sleep(10 * time.Second)
+		pace.setIntervalAndWake(5 * time.Second)
+		synctest.Wait()
+		assertLoopProbes(t, events, []string{"cid-1", "cid-1"}, []time.Duration{0, 10 * time.Second})
+
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		assertLoopProbes(t, events, []string{"cid-1", "cid-1", "cid-1"}, []time.Duration{0, 10 * time.Second, 15 * time.Second})
+	})
+}
+
+func TestRunSkipsNodeWithPollInFlight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		releaseTelemetry := make(chan struct{})
+		telemetryPoll := func(ctx context.Context, _ Target, _ Requester) error {
+			select {
+			case <-releaseTelemetry:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		_, events, cancel, done := startLoopTest(
+			t,
+			10*time.Second,
+			[]rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"}},
+			telemetryPoll,
+		)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		time.Sleep(35 * time.Second)
+		synctest.Wait()
+		assertLoopProbes(t, events, []string{"cid-1"}, []time.Duration{0})
+
+		close(releaseTelemetry)
+		synctest.Wait()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		assertLoopProbes(t, events, []string{"cid-1", "cid-1"}, []time.Duration{0, 40 * time.Second})
+	})
+}
+
+func TestRunEnumeratesTargetsOncePerRound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		targets := []rcisock.Target{
+			{Identity: "cid-3", MAC: "aa:bb:cc:dd:ee:03"},
+			{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"},
+			{Identity: "cid-2", MAC: "aa:bb:cc:dd:ee:02"},
+		}
+		_, events, cancel, done := startLoopTest(t, 30*time.Second, targets, nil)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		time.Sleep(95*time.Second + time.Nanosecond)
+		synctest.Wait()
+
+		wantTargets := []string{"cid-1", "cid-2", "cid-3", "cid-1", "cid-2", "cid-3", "cid-1", "cid-2", "cid-3", "cid-1"}
+		wantOffsets := []time.Duration{0, 10 * time.Second, 20 * time.Second, 30 * time.Second, 40 * time.Second, 50 * time.Second, 60 * time.Second, 70 * time.Second, 80 * time.Second, 90 * time.Second}
+
+		assertLoopProbes(t, events, wantTargets, wantOffsets)
+		assertTargetOffsets(t, events, []time.Duration{0, 30 * time.Second, 60 * time.Second, 90 * time.Second})
+	})
+}
+
+func TestClientDiagnosticsReportsCurrentPace(t *testing.T) {
+	pace := newTestPace(5 * time.Second)
+	client := New(Config{PluginID: "mws-page", Pace: pace})
+
+	if got := client.Diagnostics().PollInterval; got != "5s" {
+		t.Fatalf("PollInterval = %q, want 5s", got)
+	}
+
+	pace.setInterval(60 * time.Second)
+
+	if got := client.Diagnostics().PollInterval; got != "1m0s" {
+		t.Fatalf("PollInterval = %q, want 1m0s", got)
+	}
+}
+
+type testPace struct {
+	mu       sync.Mutex
+	interval time.Duration
+	wake     chan struct{}
+}
+
+func newTestPace(interval time.Duration) *testPace {
+	return &testPace{interval: interval, wake: make(chan struct{}, 1)}
+}
+
+func (p *testPace) Interval() time.Duration {
+	p.mu.Lock()
+
+	defer p.mu.Unlock()
+
+	return p.interval
+}
+
+func (p *testPace) Wake() <-chan struct{} {
+	return p.wake
+}
+
+func (p *testPace) setInterval(interval time.Duration) {
+	p.mu.Lock()
+
+	p.interval = interval
+
+	p.mu.Unlock()
+}
+
+func (p *testPace) setIntervalAndWake(interval time.Duration) {
+	p.setInterval(interval)
+
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+type loopTestEvent struct {
+	target string
+	at     time.Duration
+}
+
+type loopTestEvents struct {
+	mu      sync.Mutex
+	targets []time.Duration
+	probes  []loopTestEvent
+}
+
+func startLoopTest(
+	t *testing.T,
+	interval time.Duration,
+	targets []rcisock.Target,
+	telemetryPoll TelemetryPoll,
+) (*testPace, *loopTestEvents, context.CancelFunc, <-chan struct{}) {
+	t.Helper()
+
+	start := time.Now()
+	pace := newTestPace(interval)
+	events := &loopTestEvents{}
+	client := New(Config{
+		PluginID:      "mws-page",
+		Pace:          pace,
+		TelemetryPoll: telemetryPoll,
+		Dial: func(context.Context) (net.Conn, error) {
+			clientConnection, serverConnection := net.Pipe()
+
+			go serveTestConnection(t, serverConnection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+				events.mu.Lock()
+
+				defer events.mu.Unlock()
+
+				if frame.Op == "targets" {
+					events.targets = append(events.targets, time.Since(start))
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Targets: targets}
+				}
+
+				if frame.Method == "GET" && frame.Path == "rci/show/version" {
+					events.probes = append(events.probes, loopTestEvent{target: frame.Target, at: time.Since(start)})
+				}
+
+				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+			})
+
+			return clientConnection, nil
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		client.Run(ctx)
+		close(done)
+	}()
+
+	return pace, events, cancel, done
+}
+
+func assertLoopProbes(t *testing.T, events *loopTestEvents, targets []string, offsets []time.Duration) {
+	t.Helper()
+
+	events.mu.Lock()
+
+	defer events.mu.Unlock()
+
+	if len(events.probes) != len(targets) {
+		t.Fatalf("probe count = %d, want %d; probes = %#v", len(events.probes), len(targets), events.probes)
+	}
+
+	for index, wantTarget := range targets {
+		probe := events.probes[index]
+
+		if probe.target != wantTarget || probe.at != offsets[index] {
+			t.Fatalf("probe %d = (%q, %s), want (%q, %s)", index, probe.target, probe.at, wantTarget, offsets[index])
+		}
+	}
+}
+
+func assertTargetOffsets(t *testing.T, events *loopTestEvents, offsets []time.Duration) {
+	t.Helper()
+	events.mu.Lock()
+
+	defer events.mu.Unlock()
+
+	if len(events.targets) != len(offsets) {
+		t.Fatalf("targets count = %d, want %d; offsets = %#v", len(events.targets), len(offsets), events.targets)
+	}
+
+	for index, offset := range offsets {
+		if events.targets[index] != offset {
+			t.Fatalf("targets frame %d at %s, want %s", index, events.targets[index], offset)
+		}
+	}
+}
+
+func stopLoopTest(t *testing.T, cancel context.CancelFunc, done <-chan struct{}) {
+	t.Helper()
+	cancel()
+	synctest.Wait()
+
+	select {
+	case <-done:
+	default:
+		t.Fatal("Client.Run did not return after cancellation")
+	}
+
+	synctest.Wait()
 }
 
 func TestClientSnapshotUsesVisibilityPredicateAndMacOrdering(t *testing.T) {
@@ -356,8 +801,10 @@ func TestClientReconnectsAfterServerRestart(t *testing.T) {
 
 	waitFor(t, func() bool {
 		diagnostics := client.Diagnostics()
+		sessions := client.Snapshot()
 
-		return diagnostics.ConnectionAttempts >= 2 && diagnostics.ReconnectCount >= 1 && diagnostics.Connected && diagnostics.TargetCount == 1 && diagnostics.SessionCount == 1
+		return diagnostics.ConnectionAttempts >= 2 && diagnostics.ReconnectCount >= 1 && diagnostics.Connected &&
+			diagnostics.TargetCount == 1 && diagnostics.SessionCount == 1 && len(sessions) == 1 && sessions[0].Live
 	})
 
 	if sessions := client.Snapshot(); len(sessions) != 1 || !sessions[0].Live {

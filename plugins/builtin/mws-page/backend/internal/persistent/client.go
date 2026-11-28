@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sort"
 	"sync"
 	"time"
 
@@ -54,6 +55,7 @@ type Config struct {
 	IOTimeout        time.Duration
 	SessionRetention time.Duration
 	MaxInflight      int
+	Pace             Pace
 	Dial             func(context.Context) (net.Conn, error)
 	TelemetryPoll    TelemetryPoll
 	Now              Clock
@@ -62,6 +64,7 @@ type Config struct {
 type Client struct {
 	config Config
 	now    Clock
+	pace   Pace
 
 	mu       sync.Mutex
 	diag     *diagnosticsRecorder
@@ -90,6 +93,10 @@ func New(config Config) *Client {
 		config.PollInterval = 30 * time.Second
 	}
 
+	if config.Pace == nil {
+		config.Pace = fixedPace{interval: config.PollInterval}
+	}
+
 	if config.RetryDelay <= 0 {
 		config.RetryDelay = time.Second
 	}
@@ -109,6 +116,7 @@ func New(config Config) *Client {
 	client := &Client{
 		config: config,
 		now:    config.Now,
+		pace:   config.Pace,
 	}
 	client.diag = newDiagnosticsRecorder(&client.mu, config.Now, Diagnostics{
 		Configured:           config.Path != "",
@@ -144,9 +152,13 @@ func (c *Client) Send(ctx context.Context, nodeID string, request Request) (Resp
 func (c *Client) Diagnostics() Diagnostics {
 	c.mu.Lock()
 
-	defer c.mu.Unlock()
+	diagnostics := c.diag.snapshotLocked()
 
-	return c.diag.snapshotLocked()
+	c.mu.Unlock()
+
+	diagnostics.PollInterval = c.pace.Interval().String()
+
+	return diagnostics
 }
 
 func (c *Client) Run(ctx context.Context) {
@@ -228,40 +240,9 @@ func (c *Client) runConnection(ctx context.Context) error {
 	c.dispatch.setRPC(rpc)
 	c.recordConnected()
 
-	for {
-		frame, err := rpc.Call(ctx, rcisock.RequestFrame{Op: "targets"})
-		if err != nil {
-			if ctx.Err() == nil {
-				c.recordError(DiagnosticError{Phase: "targets", Code: "targets-request-failed", Message: "target enumeration request failed"})
-			}
+	runErr = c.pollLoop(ctx, rpc)
 
-			runErr = err
-
-			return err
-		}
-
-		if err := c.updateTargets(convertTargets(frame.Targets)); err != nil {
-			c.recordError(DiagnosticError{Phase: "targets", Code: "invalid-targets", Message: "target enumeration response invalid"})
-
-			runErr = err
-
-			return err
-		}
-
-		c.recordTargets()
-
-		if err := c.pollTargets(ctx, rpc); err != nil {
-			runErr = err
-
-			return err
-		}
-
-		if err := c.wait(ctx, c.config.PollInterval); err != nil {
-			runErr = err
-
-			return err
-		}
-	}
+	return runErr
 }
 
 func (c *Client) dial(ctx context.Context) (net.Conn, error) {
@@ -290,72 +271,172 @@ func (c *Client) updateTargets(targets []Target) error {
 	return c.store.updateTargets(targets)
 }
 
-func (c *Client) pollTargets(ctx context.Context, rpc *rcisock.Client) error {
-	targets := c.store.identities()
-
+func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
+	pollCtx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	var errorMu sync.Mutex
-	var connectionErr error
-	recordConnectionError := func(err error) {
-		if !isConnectionFailure(err) {
-			return
+
+	defer func() {
+		cancel()
+		workers.Wait()
+	}()
+
+	var runningMu sync.Mutex
+	running := make(map[string]bool)
+	failures := make(chan error, 1)
+	var rr roundRobin
+	var round []Target
+
+	for {
+		if pollCtx.Err() != nil {
+			return pollCtx.Err()
 		}
 
-		errorMu.Lock()
-
-		defer errorMu.Unlock()
-
-		if connectionErr == nil {
-			connectionErr = err
-		}
-	}
-
-	for _, target := range targets {
-		target := target
-
-		workers.Add(1)
-
-		go func() {
-			defer workers.Done()
-
-			response, err := c.dispatch.call(ctx, rpc, target.Identity, Request{Method: "GET", Path: "rci/show/version"})
+		if rr.atRoundStart() {
+			frame, err := rpc.Call(pollCtx, rcisock.RequestFrame{Op: "targets"})
 			if err != nil {
-				c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
-				recordConnectionError(err)
-			} else if response.Status != 200 {
-				c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, nil)
-			}
-
-			c.applyResult(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
-			c.recordSessionCount()
-
-			if err == nil && response.Status == 200 {
-				requester := rpcRequester{dispatch: c.dispatch, rpc: rpc, target: target.Identity}
-
-				if c.config.TelemetryPoll != nil {
-					if err := c.config.TelemetryPoll(ctx, target, requester); err != nil {
-						diagnostic := DiagnosticError{
-							Phase: "telemetry", Identity: target.Identity, Code: "telemetry-failed",
-							Message: "telemetry polling failed", At: c.now(),
-						}
-
-						c.recordTargetTelemetryError(target, diagnostic)
-						c.recordError(diagnostic)
-						recordConnectionError(err)
-					} else {
-						c.recordTargetTelemetrySuccess(target)
-						c.recordTelemetrySuccess()
-					}
+				if pollCtx.Err() == nil {
+					c.recordError(DiagnosticError{Phase: "targets", Code: "targets-request-failed", Message: "target enumeration request failed"})
 				}
 
-				c.pollInterfacePower(ctx, requester, target)
+				return err
 			}
-		}()
+
+			if err := c.updateTargets(convertTargets(frame.Targets)); err != nil {
+				c.recordError(DiagnosticError{Phase: "targets", Code: "invalid-targets", Message: "target enumeration response invalid"})
+
+				return err
+			}
+
+			c.recordTargets()
+
+			round = c.store.identities()
+
+			sort.Slice(round, func(left, right int) bool {
+				return round[left].Identity < round[right].Identity
+			})
+		}
+
+		index, delay, ok := rr.next(len(round), c.pace.Interval())
+		slotAt := c.now()
+
+		if ok {
+			target := round[index]
+
+			runningMu.Lock()
+
+			alreadyRunning := running[target.Identity]
+
+			if !alreadyRunning {
+				running[target.Identity] = true
+
+				workers.Add(1)
+			}
+
+			runningMu.Unlock()
+
+			if !alreadyRunning {
+				go func() {
+					defer workers.Done()
+
+					defer func() {
+						runningMu.Lock()
+						delete(running, target.Identity)
+						runningMu.Unlock()
+					}()
+
+					if err := c.pollTarget(pollCtx, rpc, target, slotAt); err != nil {
+						select {
+						case failures <- err:
+						default:
+						}
+					}
+				}()
+			}
+		}
+
+		tick := time.Now()
+		timer := time.NewTimer(delay)
+		waiting := true
+
+		for waiting {
+			select {
+			case <-pollCtx.Done():
+				timer.Stop()
+
+				return pollCtx.Err()
+			case err := <-failures:
+				timer.Stop()
+
+				return err
+			case <-timer.C:
+				waiting = false
+			case <-c.pace.Wake():
+				elapsed := time.Since(tick)
+
+				timer.Reset(rescheduledWait(delay-elapsed, elapsed, slotFor(c.pace.Interval(), len(round))))
+			}
+		}
+	}
+}
+
+func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Target, slotAt time.Time) error {
+	response, err := c.dispatch.call(ctx, rpc, target.Identity, Request{Method: "GET", Path: "rci/show/version"})
+
+	if ctx.Err() != nil {
+		return nil
 	}
 
-	workers.Wait()
+	if err != nil {
+		c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
+	} else if response.Status != 200 {
+		c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, nil)
+	}
 
-	return connectionErr
+	c.applyResult(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
+	c.recordSessionCount()
+
+	if isConnectionFailure(err) {
+		return err
+	}
+
+	if err != nil || response.Status != 200 {
+		return nil
+	}
+
+	requester := rpcRequester{dispatch: c.dispatch, rpc: rpc, target: target.Identity}
+
+	if c.config.TelemetryPoll != nil {
+		err := c.config.TelemetryPoll(ctx, target, requester)
+
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		if err != nil {
+			diagnostic := DiagnosticError{
+				Phase: "telemetry", Identity: target.Identity, Code: "telemetry-failed",
+				Message: "telemetry polling failed", At: c.now(),
+			}
+
+			c.recordTargetTelemetryError(target, diagnostic)
+			c.recordError(diagnostic)
+
+			if isConnectionFailure(err) {
+				return err
+			}
+		} else {
+			c.recordTargetTelemetrySuccess(target)
+			c.recordTelemetrySuccess()
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	c.pollInterfacePower(ctx, requester, target)
+
+	return nil
 }
 
 func isConnectionFailure(err error) bool {

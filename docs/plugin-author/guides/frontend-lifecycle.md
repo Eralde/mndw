@@ -437,3 +437,7 @@ extends `BackendError` and exposes a `code`; switch on it or use `instanceof Bac
 parsed integer `retryAfterSeconds` or `null`. Handle approval/disabled states as configuration, starting/maintenance
 as retryable, and unavailable/incompatible/bad gateway as lifecycle or transport failure. The full error types are in
 the [SDK API](/api/sdk).
+
+`instanceof` works on the errors mndw hands to your plugin, although your bundle carries its own copy of
+`@mndw/sdk`: the error classes recognize each other across copies. This needs mndw and `@mndw/sdk` 0.5.0 or later;
+on an older mndw, check `error.code` instead.

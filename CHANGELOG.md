@@ -73,6 +73,10 @@ A part with nothing in it is left out.
   `@mndw/sdk` now declares `sideEffects` (only its CSS has side effects).
 - Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
   It used to fail with "Event topic … is not granted" whatever the manifest said.
+- Fixed: `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager (the one that started
+  `mndw`, else the nearest lockfile, else `npm`); it always used `pnpm`. It skips an empty script name and refuses
+  a script missing from `scripts`. When `mndw pack` or `mndw zip --target` cannot start the build, the error names
+  the command it tried.
 
 ## 0.4.3 — 2026-11-26
 

@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import crossSpawn from 'cross-spawn';
 import {build, transform} from 'esbuild';
 import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
@@ -20,6 +19,7 @@ import type {PluginManifestOutput} from '@mndw/sdk-internal';
 import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
 import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
+import {backendScriptError, runBackendScript} from './backend-build.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
@@ -49,6 +49,7 @@ export interface PackOptions {
 export interface BackendBuildRunResult {
   readonly error?: Error;
   readonly status: number | null;
+  readonly command?: string;
 }
 
 export interface BackendOverride {
@@ -205,19 +206,20 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
 
     if (
       typeof buildScript === 'string'
+      && buildScript.length > 0
       && options.backendOverride === undefined
       && options.skipBackendBuild !== true
     ) {
+      if (pkg?.scripts?.[buildScript] === undefined) {
+        throw new CliError(`backend build script is not defined: ${buildScript}`);
+      }
+
       const runner = options.runBackendBuild
-        ?? ((script, runnerOptions) =>
-          crossSpawn.sync('pnpm', ['run', script], {
-            cwd: runnerOptions.cwd,
-            stdio: 'inherit',
-          }));
+        ?? ((script, runnerOptions) => runBackendScript(script, [], runnerOptions));
       const buildResult = runner(buildScript, {cwd: resolvedDir});
 
       if (buildResult.error || buildResult.status !== 0) {
-        throw new CliError(`Host backend build failed for ${manifest.name} (script "${buildScript}")`);
+        throw backendScriptError('Host backend build', manifest.name, buildScript, buildResult);
       }
     }
 

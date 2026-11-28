@@ -23,6 +23,10 @@ export interface BackendSpawnResult {
   readonly status: number | null;
 }
 
+export interface BackendScriptRunResult extends BackendSpawnResult {
+  readonly command: string;
+}
+
 export type BackendSpawn = (
   command: string,
   args: readonly string[],
@@ -86,6 +90,43 @@ function readBackendArtifact(outDir: string, plugin: string, target: ProductTarg
   return artifact;
 }
 
+export function runBackendScript(
+  script: string,
+  extraArgs: readonly string[],
+  options: {cwd: string; spawn?: BackendSpawn},
+): BackendScriptRunResult {
+  const packageManager = detectPackageManager({cwd: options.cwd});
+  const command = `${packageManager} run ${script}`;
+  const args = ['run', script];
+
+  if (extraArgs.length > 0) {
+    args.push('--', ...extraArgs);
+  }
+
+  const spawn = options.spawn
+    ?? ((spawnCommand, spawnArgs, spawnOptions) => crossSpawn.sync(spawnCommand, spawnArgs, spawnOptions));
+  const result = spawn(packageManager, args, {cwd: options.cwd, stdio: 'inherit'});
+
+  return {...result, command};
+}
+
+export function backendScriptError(
+  label: string,
+  plugin: string,
+  script: string,
+  result: {readonly error?: Error; readonly status: number | null; readonly command?: string},
+): CliError {
+  const tried = result.command === undefined ? `script "${script}"` : `"${result.command}"`;
+
+  if (result.error !== undefined) {
+    return new CliError(`${label} for ${plugin} could not start ${tried}: ${result.error.message}`);
+  }
+
+  const exit = result.status === null ? 'killed by a signal' : `exit ${result.status}`;
+
+  return new CliError(`${label} failed for ${plugin} (${tried}, ${exit})`);
+}
+
 export function buildBackend(options: BackendBuildOptions): BackendBuildResult | null {
   const packagePath = resolve(options.pluginDir, 'package.json');
   let packageJson: PluginPackage;
@@ -111,23 +152,15 @@ export function buildBackend(options: BackendBuildOptions): BackendBuildResult |
   }
 
   const outDir = resolve(options.outDir);
-  const spawn = options.spawn ?? ((command, args, spawnOptions) => crossSpawn.sync(command, args, spawnOptions));
-  const packageManager = detectPackageManager({cwd: options.pluginDir});
-  const result = spawn(packageManager, [
-    'run',
-    script,
-    '--',
+  const result = runBackendScript(script, [
     '--target',
     options.target,
     '--out-dir',
     outDir,
-  ], {
-    cwd: resolve(options.pluginDir),
-    stdio: 'inherit',
-  });
+  ], {cwd: resolve(options.pluginDir), spawn: options.spawn});
 
   if (result.error || result.status !== 0) {
-    throw new CliError(`backend build failed for ${options.plugin} (exit ${result.status ?? 'signal'})`);
+    throw backendScriptError('backend build', options.plugin, script, result);
   }
 
   return readBackendArtifact(outDir, options.plugin, options.target);

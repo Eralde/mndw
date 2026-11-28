@@ -561,7 +561,10 @@ describe('packPlugin', () => {
       }),
       index: 'export const createInstance = () => ({unmount() {}});\n',
       files: {
-        'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
+        'package.json': JSON.stringify({
+          scripts: {'build-backend': 'ignored'},
+          mndw: {backendBuildScript: 'build-backend'},
+        }),
       },
     });
 
@@ -578,6 +581,112 @@ describe('packPlugin', () => {
 
       expect(runHook).toHaveBeenCalledWith('build-backend', {cwd: dir});
       expect(existsSync(join(result.outDir, 'backend', 'food'))).toBe(true);
+    } finally {
+      rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it.each([
+    {
+      result: {status: null, error: new Error('spawn npm ENOENT'), command: 'npm run build-backend'},
+      message: 'Host backend build for host-built-widget could not start "npm run build-backend": spawn npm ENOENT',
+    },
+    {
+      result: {status: 1},
+      message: 'Host backend build failed for host-built-widget (script "build-backend", exit 1)',
+    },
+  ])('reports a failed host backend hook: $message', async ({result, message}) => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'host-built-widget',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          command: 'backend/food',
+          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+        },
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {
+        'package.json': JSON.stringify({
+          scripts: {'build-backend': 'ignored'},
+          mndw: {backendBuildScript: 'build-backend'},
+        }),
+      },
+    });
+
+    const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
+    const runHook = vi.fn(() => result);
+
+    try {
+      const error = await packPlugin(dir, {outDir, runBackendBuild: runHook}).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(CliError);
+      expect((error as Error).message).toBe(message);
+      expect(readdirSync(outDir)).toEqual([]);
+    } finally {
+      rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it('skips the host backend hook for an empty script name', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'host-built-widget',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          command: 'backend/food',
+          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+        },
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {
+        'package.json': JSON.stringify({mndw: {backendBuildScript: ''}}),
+        'backend/food': '#!/bin/sh\n',
+      },
+    });
+
+    const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
+    const runHook = vi.fn(() => ({status: 0}));
+
+    try {
+      const result = await packPlugin(dir, {outDir, runBackendBuild: runHook});
+
+      expect(runHook).not.toHaveBeenCalled();
+      expect(existsSync(join(result.outDir, 'backend', 'food'))).toBe(true);
+    } finally {
+      rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it('refuses a host backend hook script missing from scripts', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'host-built-widget',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          command: 'backend/food',
+          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+        },
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {
+        'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
+      },
+    });
+
+    const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
+    const runHook = vi.fn(() => ({status: 0}));
+
+    try {
+      const error = await packPlugin(dir, {outDir, runBackendBuild: runHook}).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(CliError);
+      expect((error as Error).message).toBe('backend build script is not defined: build-backend');
+      expect(runHook).not.toHaveBeenCalled();
+      expect(readdirSync(outDir)).toEqual([]);
     } finally {
       rmSync(outDir, {recursive: true, force: true});
     }
@@ -855,18 +964,24 @@ describe('packExamplePlugins build pre-pass', () => {
         private: true,
         scripts: {
           build:
-            'node -e "require(\'fs\').mkdirSync(\'backend\',{recursive:true});require(\'fs\').writeFileSync(\'backend/marker.bin\',\'ok\')"',
+            'node -e "require(\'fs\').mkdirSync(\'backend\',{recursive:true});require(\'fs\').writeFileSync(\'backend/marker.bin\',process.env.npm_config_user_agent.split(\'/\')[0])"',
         },
         mndw: {backendBuildScript: 'build'},
       }),
     );
 
     const outDir = join(src, 'dist');
-    const names = await packExamplePlugins({outDir, sourceDir: src});
 
-    expect(names).toEqual(['built-widget']);
-    expect(readFileSync(join(outDir, 'built-widget', 'backend', 'marker.bin'), 'utf8')).toBe('ok');
+    vi.stubEnv('npm_config_user_agent', '');
 
-    rmSync(src, {recursive: true, force: true});
+    try {
+      const names = await packExamplePlugins({outDir, sourceDir: src});
+
+      expect(names).toEqual(['built-widget']);
+      expect(readFileSync(join(outDir, 'built-widget', 'backend', 'marker.bin'), 'utf8')).toBe('npm');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(src, {recursive: true, force: true});
+    }
   });
 });

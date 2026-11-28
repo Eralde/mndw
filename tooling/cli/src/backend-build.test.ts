@@ -4,7 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {type BackendBuildResult, buildBackend} from './backend-build.js';
+import {type BackendBuildResult, backendScriptError, buildBackend, runBackendScript} from './backend-build.js';
+import {CliError} from './errors.js';
 
 const temporaryDirectories: string[] = [];
 
@@ -26,6 +27,61 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, {recursive: true, force: true});
   }
+});
+
+describe('runBackendScript', () => {
+  it.each([
+    {lockfile: 'package-lock.json', command: 'npm'},
+    {lockfile: 'pnpm-lock.yaml', command: 'pnpm'},
+  ])('runs the script with $command run in a $lockfile project', ({lockfile, command}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mndw-backend-hook-'));
+    const calls: {
+      command: string;
+      args: readonly string[];
+      cwd: SpawnSyncOptions['cwd'];
+      stdio: SpawnSyncOptions['stdio'];
+    }[] = [];
+    const spawn = (spawnCommand: string, args: readonly string[], options: SpawnSyncOptions): {status: number} => {
+      calls.push({command: spawnCommand, args, cwd: options.cwd, stdio: options.stdio});
+
+      return {status: 0};
+    };
+
+    temporaryDirectories.push(dir);
+    writeFileSync(join(dir, lockfile), '');
+    vi.stubEnv('npm_config_user_agent', '');
+
+    const result = runBackendScript('build-backend', [], {cwd: dir, spawn});
+
+    expect(calls).toEqual([{command, args: ['run', 'build-backend'], cwd: dir, stdio: 'inherit'}]);
+    expect(result).toEqual({status: 0, command: `${command} run build-backend`});
+  });
+});
+
+describe('backendScriptError', () => {
+  it.each([
+    {
+      result: {status: null, error: new Error('spawn npm ENOENT'), command: 'npm run build-backend'},
+      message: 'backend build for demo could not start "npm run build-backend": spawn npm ENOENT',
+    },
+    {
+      result: {status: 2, command: 'npm run build-backend'},
+      message: 'backend build failed for demo ("npm run build-backend", exit 2)',
+    },
+    {
+      result: {status: null, command: 'npm run build-backend'},
+      message: 'backend build failed for demo ("npm run build-backend", killed by a signal)',
+    },
+    {
+      result: {status: 1},
+      message: 'backend build failed for demo (script "build-backend", exit 1)',
+    },
+  ])('formats failures with the tried command: $message', ({result, message}) => {
+    const error = backendScriptError('backend build', 'demo', 'build-backend', result);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect(error.message).toBe(message);
+  });
 });
 
 describe('buildBackend', () => {
@@ -111,6 +167,19 @@ describe('buildBackend', () => {
         spawn: () => ({status: 1}),
       })
     ).toThrow('backend build failed');
+
+    writeFileSync(join(dir, 'yarn.lock'), '');
+    vi.stubEnv('npm_config_user_agent', '');
+
+    expect(() =>
+      buildBackend({
+        pluginDir: dir,
+        plugin: 'demo',
+        target: 'mipsel',
+        outDir,
+        spawn: () => ({status: null, error: new Error('spawn yarn ENOENT')}),
+      })
+    ).toThrow('backend build for demo could not start "yarn run build-backend": spawn yarn ENOENT');
 
     const wrongTargetSpawn = (): {status: number} => {
       mkdirSync(outDir, {recursive: true});

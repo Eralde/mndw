@@ -60,6 +60,15 @@ describe('detectPackageManager', () => {
     expect(detectPackageManager({env: {}, cwd: nested})).toBe('yarn');
   });
 
+  it('prefers the invoking package manager over a lockfile of another tool', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mndw-package-manager-'));
+
+    roots.push(dir);
+    writeFileSync(join(dir, 'package-lock.json'), '');
+
+    expect(detectPackageManager({env: {npm_config_user_agent: 'yarn/4.0.0 node/v22.0.0'}, cwd: dir})).toBe('yarn');
+  });
+
   it('defaults to npm when no user agent or lockfile exists', () => {
     const root = mkdtempSync(join(tmpdir(), 'mndw-package-manager-'));
 

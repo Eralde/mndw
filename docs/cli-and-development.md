@@ -57,6 +57,9 @@ then reads `binaryName` and `entryPackage` from `mndw.backend`. With no
 arguments it builds a host binary. Cross builds require both
 `--target <target>` and `--out-dir <dir>`.
 
+`mndw pack` and `mndw zip --target` run the hook with the package manager that started `mndw`; otherwise with the
+one whose lockfile is nearest to the plugin directory, and with `npm` when there is none.
+
 `mndw zip` puts `manifest.json` at archive root. This lets the daemon validate
 an archive without knowing the author's source directory layout.
 

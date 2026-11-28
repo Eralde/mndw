@@ -1,6 +1,7 @@
 # `<mndw-checkbox>`
 
-Emits `mndwchange` and participates in forms with `name`, `value`, `required`, and `invalid`.
+On a user change, it fires native `input` and `change` events from the host. Read `.checked` and `.indeterminate`;
+it also participates in forms with `name`, `value`, `required`, and `invalid`.
 
 ## Examples
 
@@ -41,5 +42,8 @@ controls submit `value` (default `on`). Form reset restores authored defaults, a
 the checkbox. `required` participates in native form validation.
 
 The host carries the checkbox role and focus target, so an external `<label for>` works. Slotted content provides its
-accessible name. `mndwchange` fires on user changes with `detail: {checked: boolean, indeterminate: boolean}`.
-Parts are `box`, `mark`, and `label`.
+accessible name. A user action that changes checked or indeterminate state fires `input` then `change`; read both
+values from `event.currentTarget`. Programmatic writes emit neither event. Parts are `box`, `mark`, and `label`.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).

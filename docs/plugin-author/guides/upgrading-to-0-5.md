@@ -3,6 +3,8 @@
 Version 0.5 adds typography roles and removes the old size tokens. It has breaking changes: `--mndw-text-xs`,
 `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are gone, and `MNDW_SCALE.text` and
 `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Text in the host and in `@mndw/ui` is also a little larger.
+It also replaces the value events of eight `@mndw/ui` elements; see [Native `input` and `change`
+events](#native-input-and-change-events).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 
 ## Update package ranges
@@ -100,6 +102,47 @@ In 0.4 the same code read `MNDW_SCALE.text.sm` for the size and `MNDW_SCALE.lead
 
 The values are rem strings, such as `'0.875rem'`, and the weight is a string, such as `'600'`. They are not pixel
 numbers. Style text with the CSS properties where you can.
+
+## Native `input` and `change` events
+
+The eight value elements `<mndw-checkbox>`, `<mndw-switch>`, `<mndw-select>`, `<mndw-segmented>`,
+`<mndw-radio-group>`, `<mndw-input>`, `<mndw-textarea>`, and `<mndw-slider>` now fire native `input` and `change`
+events. Read `.value`, or `.checked` and `.indeterminate` for a checkbox, from the element. The removed
+`mndwinput`/`mndwchange` events and detail types are:
+
+- `MndwCheckboxChangeDetail`
+- `MndwSwitchChangeDetail`
+- `MndwSelectChangeDetail`
+- `MndwSegmentedChangeDetail`
+- `MndwRadioGroupChangeDetail`
+- `MndwInputChangeDetail`
+- `MndwTextareaChangeDetail`
+- `MndwSliderChangeDetail`
+- `MndwSliderInputDetail`
+
+Replace event handlers as shown:
+
+| Framework | Before | After |
+| --- | --- | --- |
+| Vue | `@mndwchange="onChange"` | `@change="onChange"` or `v-model="value"` |
+| Svelte | `onmndwchange={onChange}` | `onchange={onChange}` |
+| Angular | `(mndwchange)="f($event)"` | `(change)="f($event)"` |
+
+Use the element's current value in each handler. In Svelte, take an `Event`, import `MndwSelect` from `@mndw/ui`, and
+read `(event.currentTarget as MndwSelect).value`. In Angular, take an `Event` and read `event.currentTarget`. Vue can
+use `@change` or `v-model` on value elements. For checkbox and switch, use `:checked` with `@change`;
+`type="checkbox"` + `v-model` is also supported, but the type attribute is required. Without it, Vue does not track
+`.checked` and overwrites the element's form `.value`.
+
+Text fields fire `input` as text changes and `change` on commit. The slider fires `input` as its value changes and
+`change` on commit. Checkbox, switch, select, segmented, and radio group fire `input` then `change` together when the
+value changes. Selecting the already selected option in `<mndw-select>` fires neither event.
+
+Native `change` bubbles but is not composed, so it does not cross a shadow root. `input` is composed. A listener on a
+wrapper also hears bubbling events from controls inside it; when handling a control directly, read from
+`event.currentTarget`, and use `event.target` to identify a nested control in a delegated handler.
+
+`<mndw-tabs>` still fires `mndwchange` in this release.
 
 ## Check behavior changes
 

@@ -1,6 +1,7 @@
 # `<mndw-slider>`
 
-The host has `role="slider"` and handles numeric range input by keyboard and pointer.
+The host has `role="slider"` and handles numeric range input by keyboard and pointer. It fires native `input` and
+`change` events; read the current number from `.value`.
 
 ## Examples
 
@@ -43,11 +44,18 @@ to `min`), `valueFormatter(value)`, and shared `name`, `disabled`, `required`, a
 property-only callback. Parts are `track`, `fill`, `thumb`, and `output`. `min`, `max`, and `step` reflect; `value` does
 not and its attribute remains the form-reset default.
 
-`value` is numeric end to end. Writes clamp into range and snap to the step grid measured from `min`. Both events
-carry `detail: {value: number}`. `mndwinput` fires on each pointer move or keystroke that changes the value.
-`mndwchange` commits once on pointer up/cancel when the value changed since pointer down; keyboard changes commit on
-the same keystroke. Programmatic writes emit neither event. `FormData` always includes the slider's `name`, because
-the slider always has a value.
+`value` is numeric end to end. Writes clamp into range and snap to the step grid measured from `min`. `input` fires
+on each pointer move or keystroke that changes the value. `change` commits once on pointer up/cancel when the value
+changed since pointer down; keyboard changes commit on the same keystroke. Read the number from
+`event.currentTarget.value`. Programmatic writes emit neither event. `FormData` always includes the slider's `name`,
+because the slider always has a value.
+
+An empty or non-numeric `value` becomes `min`. A native range input resets to the middle of its range instead. When
+an Angular nullable control resets, the slider shows `min` while the control value remains `null` until the user moves
+the slider.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 Arrow keys step, PageUp and PageDown jump a tenth of the range (at least one step), and Home and End go to `min` and
 `max`. `required` is accepted but inert because the slider always holds a value. Range and step validity flags are

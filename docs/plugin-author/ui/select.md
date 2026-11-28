@@ -1,6 +1,7 @@
 # `<mndw-select>`
 
-Uses slotted `<mndw-option>` children and emits `mndwchange`.
+Uses slotted `<mndw-option>` children. A user selection fires native `input` and `change` events; read the current
+string from `.value`.
 
 ## Examples
 
@@ -59,9 +60,17 @@ Uses slotted `<mndw-option>` children and emits `mndwchange`.
 `<mndw-select>` is form-associated. `size` accepts `sm` or `md` and defaults to `md`. Its properties are `value`, `placeholder`, `label`, `name`, `disabled`, `required`,
 `invalid`, and `panelClass` (attribute `panel-class`). `value` is state and does not reflect; the authored `value`
 attribute is the form-reset default. An empty or unmatched select is omitted from `FormData`; a disabled `<fieldset>`
-disables it. User selection emits `mndwchange` with `detail: {value: string}`. The host carries `role="combobox"`,
-focus, and the accessible name, so an external `<label for>` works. `<mndw-field>` treats `label` as the control's own
-name and leaves its label hidden when that property is non-empty.
+disables it. A changed selection fires `input` then `change`; selecting the already selected option fires neither.
+Read the current value from `event.currentTarget.value`. The host carries `role="combobox"`, focus, and the accessible
+name, so an external `<label for>` works. `<mndw-field>` treats `label` as the control's own name and leaves its label
+hidden when that property is non-empty.
+
+Angular forms with `ngDefaultControl` mark the control touched when the panel opens. With `updateOn: 'blur'`, a value
+committed with Tab from the panel can remain pending. Keep the default `updateOn: 'change'`; see the
+[Angular forms guidance](/guides/ui-components#angular).
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 The select opens an anchored popover above `600px` and a full-width bottom sheet at or below that width. Presentation
 is chosen when the panel opens; close and reopen after resizing across the breakpoint. Long option lists scroll inside

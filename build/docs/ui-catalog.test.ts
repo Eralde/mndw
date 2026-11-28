@@ -164,7 +164,8 @@ describe('UI component reference coverage', () => {
   it('documents checkbox state, form behavior, events, and parts', () => {
     expect(reference('checkbox')).toMatch(/checked|indeterminate/u);
     expect(reference('checkbox')).toContain('required');
-    expect(reference('checkbox')).toContain('mndwchange');
+    expect(reference('checkbox')).toContain('`input`');
+    expect(reference('checkbox')).toContain('`change`');
     expect(reference('checkbox')).toMatch(/box.*mark.*label/su);
   });
 

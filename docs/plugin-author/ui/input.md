@@ -1,6 +1,7 @@
 # `<mndw-input>`
 
-Wraps a native inner `<input>` with delegated focus and emits `mndwinput` and `mndwchange`.
+Wraps a native inner `<input>` with delegated focus. It fires native `input` and `change` events; read the current
+string from `.value`.
 
 ## Examples
 
@@ -50,9 +51,13 @@ falling back to `text`), `placeholder`,
 `invalid`. `value` is state and does not reflect; its authored attribute remains the form-reset default. Parts are
 `field`, `input`, `prefix`, and `suffix`; the last two are adornment slots.
 
-`mndwinput` fires on every keystroke. `mndwchange` fires on blur or Enter only when the value differs from the value
-at focus; Enter resets that baseline so blur does not send a duplicate event. A programmatic write emits nothing and
-replaces the baseline. Both events carry `detail: {value: string}`.
+`input` fires for each edit; the inner native event reaches host listeners as a real `InputEvent`. `change` fires from
+the host on blur or Enter only when the value differs from the value at focus; Enter resets that baseline so blur does
+not send a duplicate event. Read the current value from `event.currentTarget.value`. A programmatic write emits no
+event and replaces the baseline.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 Validation delegates to the platform: `type`, `required`, `min`, `max`, `step`, and `maxlength` configure the native
 input, and the host mirrors its validity and validation message through `ElementInternals`.

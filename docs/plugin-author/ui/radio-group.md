@@ -1,7 +1,8 @@
 # `<mndw-radio-group>`
 
-The host has `role="radiogroup"` and manages slotted `<mndw-radio>` choices. Prefer it over `<mndw-segmented>` when
-there are more options, the labels are longer, or the choice belongs to a form field.
+The host has `role="radiogroup"` and manages slotted `<mndw-radio>` choices. A changed selection fires native
+`input` and `change` events; read the current string from `.value`. Prefer it over `<mndw-segmented>` when there are
+more options, the labels are longer, or the choice belongs to a form field.
 
 ## Examples
 
@@ -52,8 +53,12 @@ there are more options, the labels are longer, or the choice belongs to a form f
 
 The group owns `value`, `label`, `size`, and `orientation`, plus the shared `name`, `disabled`, and `required`.
 `size` accepts `sm` or `md` and defaults to `md`. `orientation` accepts `vertical` (the default) or `horizontal`.
-`value` is state and does not reflect. Part `group` is the group container. `mndwchange` carries
-`detail: {value: string}` and fires on user activation only.
+`value` is state and does not reflect. Part `group` is the group container. A user activation that changes the
+selection fires `input` then `change`; read the current value from `event.currentTarget.value`. Activating the
+selected radio fires neither. Programmatic writes emit neither event.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 The group writes `role="radiogroup"`; each radio receives `role="radio"`, `aria-checked`, `aria-disabled`, and a
 roving `tabindex`. These attributes are removed from a radio when it leaves the group. The checked radio is the tab

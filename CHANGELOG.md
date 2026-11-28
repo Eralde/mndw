@@ -40,12 +40,15 @@ A part with nothing in it is left out.
 - **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
   removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
   roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.
-- **Breaking.** `@mndw/ui` value elements fire native `input` and `change` events from the element itself. See
-  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5). `@mndw/ui-angular/forms` adds
-  `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and `MndwGroupValueAccessor` for
-  `mndw-segmented` and `mndw-radio-group`; the other value fields work with `ngDefaultControl`. `mndwinput`,
-  `mndwchange` and their nine `…Detail` types are removed from these elements; `mndw-tabs` still fires
-  `mndwchange`.
+- **Breaking.** `mndw-checkbox`, `mndw-switch`, `mndw-select`, `mndw-segmented`, `mndw-radio-group`, `mndw-input`,
+  `mndw-textarea` and `mndw-slider` fire native `input` and `change` events from the element itself, and no longer
+  fire `mndwinput` or `mndwchange`. Read `.value`, or `.checked`, from the element. The `MndwCheckboxChangeDetail`,
+  `MndwSwitchChangeDetail`, `MndwSelectChangeDetail`, `MndwSegmentedChangeDetail`, `MndwRadioGroupChangeDetail`,
+  `MndwInputChangeDetail`, `MndwTextareaChangeDetail`, `MndwSliderChangeDetail` and `MndwSliderInputDetail` types
+  are removed. `@mndw/ui-angular/forms` adds `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and
+  `MndwGroupValueAccessor` for `mndw-segmented` and `mndw-radio-group`; the other value fields work with
+  `ngDefaultControl`. `mndw-tabs` still fires `mndwchange`. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#native-input-and-change-events).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and

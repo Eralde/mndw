@@ -1,6 +1,7 @@
 # `<mndw-switch>`
 
-The host has `role="switch"`; the toggle takes effect immediately and emits `mndwchange`.
+The host has `role="switch"`; a user toggle takes effect immediately and fires native `input` and `change` events.
+Read `.checked` for its current state.
 
 ## Examples
 
@@ -33,10 +34,13 @@ accepts `sm` or `md` and defaults to `md`; it shrinks the track, the thumb, and 
 size. The shared form properties are `name`, `disabled`, `required`, and `invalid`. Parts are `track`, `thumb`, and
 `label`.
 
-`mndwchange` carries `{checked: boolean}` and fires on user activation, not on a programmatic write. Space and Enter
-toggle the host. The host carries `role="switch"`, the tab stop, and keyboard handling; the shadow track and thumb are
-presentational. `FormData` includes `value` while checked and omits the switch while unchecked; form reset restores
-the authored `checked` attribute.
+A user toggle fires `input` then `change`; read `.checked` from `event.currentTarget`. Programmatic writes emit neither
+event. Space and Enter toggle the host. The host carries `role="switch"`, the tab stop, and keyboard handling; the
+shadow track and thumb are presentational. `FormData` includes `value` while checked and omits the switch while
+unchecked; form reset restores the authored `checked` attribute.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 `required` is accepted but inert because a switch always holds a value. `invalid` is reflected for styling; it sets
 no validity flag or `aria-required`, and `<mndw-field>` owns the `aria-invalid` announcement. The accessible name

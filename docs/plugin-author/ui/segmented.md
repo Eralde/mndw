@@ -1,6 +1,7 @@
 # `<mndw-segmented>`
 
-The host has `role="radiogroup"` and manages slotted `<mndw-segment>` choices.
+The host has `role="radiogroup"` and manages slotted `<mndw-segment>` choices. A changed selection fires native
+`input` and `change` events; read the current string from `.value`.
 
 ## Examples
 
@@ -42,9 +43,13 @@ The host has `role="radiogroup"` and manages slotted `<mndw-segment>` choices.
 ## Reference
 
 The group owns `value`, `label`, `size`, and shared `name`, `disabled`, `required`, and `invalid`; `size` accepts `sm` or `md` and defaults to `md`, and `value` is state and does
-not reflect. Part `group` is the segmented container. `mndwchange` carries `detail: {value: string}` and fires on
-user activation only. Each `<mndw-segment>` carries required `value` and `disabled`, both reflected, and exposes part
-`segment`; a segment without a value is ignored.
+not reflect. Part `group` is the segmented container. A user activation that changes the selection fires `input` then
+`change`; read the current value from `event.currentTarget.value`. Activating the selected choice fires neither.
+Programmatic writes emit neither event. Each `<mndw-segment>` carries required `value` and `disabled`, both reflected,
+and exposes part `segment`; a segment without a value is ignored.
+
+Before 0.5 these were `mndwinput`/`mndwchange`; see the
+[upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 The group writes `role="radiogroup"`; each segment receives `role="radio"`, `aria-checked`, `aria-disabled`, and a
 roving `tabindex`. These attributes are removed from a segment when it leaves the group. The checked segment is the

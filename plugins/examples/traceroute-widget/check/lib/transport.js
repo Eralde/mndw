@@ -1,15 +1,16 @@
 import {spawn, spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
+import {FetchTransport, LOGIN_FAILURE_REASON, SessionManager} from '@rci-tools/core';
 import WebSocket from 'ws';
 
 // A Unix socket path is limited to 104 bytes on macOS; stay below it.
 const MAX_SOCKET_PATH = 100;
 const REQUEST_TIMEOUT_MS = 5000;
 const READY_TIMEOUT_MS = 5000;
+const LOGIN_TIMEOUT_MS = 30_000;
 const DEFAULT_PATH = '/usr/bin:/bin';
 
 export const PLUGIN_ID = 'traceroute-check';
@@ -411,66 +412,138 @@ export const startBackend = ({executable, directory, name, args, pluginDir}) => 
   };
 };
 
-const cookiesOf = (response) => {
-  return response.headers.getSetCookie().map((line) => line.split(';')[0].trim()).filter(Boolean);
+class CookieFetchTransport extends FetchTransport {
+  constructor({authUrl, hasPassword}) {
+    super();
+    this.authUrl = authUrl;
+    this.hasPassword = hasPassword;
+    this.cookies = new Map();
+    this.firstWwwAuthenticate = undefined;
+    this.passwordWasRequired = false;
+  }
+
+  get cookieHeader() {
+    return [...this.cookies.values()].join('; ');
+  }
+
+  request(url, init) {
+    if (url === this.authUrl && init.method === 'POST' && !this.hasPassword) {
+      this.passwordWasRequired = true;
+      throw new Error('password required');
+    }
+
+    const headers = new Headers(init.headers);
+
+    if (this.cookieHeader) {
+      headers.set('cookie', this.cookieHeader);
+    }
+
+    return super.request(url, {...init, headers});
+  }
+
+  processResponse(response) {
+    if (this.firstWwwAuthenticate === undefined) {
+      this.firstWwwAuthenticate = response.headers.get('www-authenticate');
+    }
+
+    for (const line of response.headers.getSetCookie()) {
+      const cookie = line.split(';', 1)[0].trim();
+      const separator = cookie.indexOf('=');
+
+      if (separator > 0) {
+        this.cookies.set(cookie.slice(0, separator).trim(), cookie);
+      }
+    }
+
+    return super.processResponse(response);
+  }
+}
+
+const authChallengeHint = (transport) => {
+  const offered = transport.firstWwwAuthenticate;
+
+  if (offered === null || offered === undefined) {
+    return '';
+  }
+
+  return `; WWW-Authenticate: ${offered}`;
 };
 
-const md5Hex = (text) => createHash('md5').update(text).digest('hex');
-
-const sha256Hex = (text) => createHash('sha256').update(text).digest('hex');
-
-/**
- * Logs in to a mndwd the way the host does: `GET /auth` gives a 401 with the realm and the challenge, `POST /auth`
- * sends the hash. Returns the `Cookie` header value. A 200 on the `GET` is a device without an admin password: its
- * `Set-Cookie` is the session.
- */
-export const login = async ({url, user, password}) => {
+/** Logs in the way the host does and returns the session `Cookie` header value. */
+export const login = async ({url, user, password, timeoutMs = LOGIN_TIMEOUT_MS}) => {
   const base = url.replace(/\/+$/, '');
-  const probe = await fetch(`${base}/auth`, {redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+  const transport = new CookieFetchTransport({authUrl: `${base}/auth`, hasPassword: Boolean(password)});
+  const session = new SessionManager(base, transport);
+  let result;
+  let timedOut = false;
 
-  const jar = new Map();
+  try {
+    result = await new Promise((resolve, reject) => {
+      let settled = false;
+      let subscription;
+      const finish = (callback, value) => {
+        if (settled) {
+          return;
+        }
 
-  for (const cookie of cookiesOf(probe)) {
-    jar.set(cookie.split('=')[0], cookie);
+        settled = true;
+        clearTimeout(timer);
+        callback(value);
+        subscription?.unsubscribe();
+      };
+      const timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        timedOut = true;
+        const timeoutError = new Error(`login failed: no answer from ${url} within ${timeoutMs / 1000} s`);
+
+        subscription?.unsubscribe();
+        reject(timeoutError);
+      }, timeoutMs);
+
+      try {
+        subscription = session.loginDetailed(user, password ?? '').subscribe({
+          next: (value) => finish(resolve, value),
+          error: (error) => finish(reject, error),
+        });
+
+        if (settled) {
+          subscription.unsubscribe();
+        }
+      } catch (error) {
+        finish(reject, error);
+      }
+    });
+  } catch (error) {
+    if (timedOut) {
+      throw error;
+    }
+
+    if (transport.passwordWasRequired) {
+      throw new Error('login failed: set the password in the MNDW_CHECK_PASSWORD variable', {cause: error});
+    }
+
+    throw new Error(`login failed: the device did not complete the handshake${authChallengeHint(transport)}`, {
+      cause: error,
+    });
   }
 
-  if (probe.status === 200) {
-    return [...jar.values()].join('; ');
+  if (result.success) {
+    return transport.cookieHeader;
   }
 
-  const realm = probe.headers.get('x-ndm-realm');
-  const challenge = probe.headers.get('x-ndm-challenge');
-
-  if (probe.status !== 401 || realm === null || challenge === null) {
-    const offered = probe.headers.get('www-authenticate');
-    const hint = offered === null
-      ? ''
-      : `; the device offers "${offered}" and this script speaks x-ndw2-interactive only`;
-
-    throw new Error(`login failed: GET /auth answered HTTP ${probe.status} without the NDW2 challenge headers${hint}`);
-  }
-
-  if (!password) {
+  if (transport.passwordWasRequired) {
     throw new Error('login failed: set the password in the MNDW_CHECK_PASSWORD variable');
   }
 
-  const answer = await fetch(`${base}/auth`, {
-    method: 'POST',
-    redirect: 'manual',
-    headers: {'content-type': 'application/json', cookie: [...jar.values()].join('; ')},
-    body: JSON.stringify({login: user, password: sha256Hex(challenge + md5Hex(`${user}:${realm}:${password}`))}),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  if (answer.status !== 200) {
-    throw new Error(`login failed: POST /auth answered HTTP ${answer.status}`);
+  if (result.reason === LOGIN_FAILURE_REASON.REJECTED) {
+    throw new Error('login failed: the device refused the user name or password');
   }
 
-  for (const cookie of cookiesOf(answer)) {
-    jar.set(cookie.split('=')[0], cookie);
-  }
-
-  return [...jar.values()].join('; ');
+  throw new Error(`login failed: the device did not complete the handshake${authChallengeHint(transport)}`);
 };
 
 /** The transport for a plugin behind a running mndwd. `cookie` is what `login` returned, empty without `--login`. */

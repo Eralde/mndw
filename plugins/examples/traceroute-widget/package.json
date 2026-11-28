@@ -19,6 +19,7 @@
     "@mndw/cli": "workspace:*",
     "@mndw/sdk": "workspace:*",
     "@mndw/ui": "workspace:*",
+    "@rci-tools/core": "catalog:",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "@types/node": "22.19.15",
     "fflate": "^0.8.2",

@@ -187,6 +187,9 @@ node check/pack-check-plugin.js --zip traceroute-widget-aarch64.zip --out tracer
 MNDW_CHECK_PASSWORD=… node check/check.js --url http://<device address> --plugin traceroute-widget --login <user>
 ```
 
+With `--login`, the script logs in the way the host does, through `@rci-tools/core`: NDW4 or NDW2, whichever the
+device offers. The whole login has 30 s.
+
 The packer adds `backend/fake-traceroute.sh` and a wrapper `backend/check-entry.sh`, and makes the wrapper the
 manifest's `backend.command`. mndwd stores uploaded files without the exec bit and adds it only to `backend.command`
 on approval, so the wrapper marks the fake and the real binary executable and then `exec`s the binary with

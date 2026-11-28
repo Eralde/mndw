@@ -4,8 +4,9 @@ import {MNDW_TAB_PANEL_TAG, type MndwTabPanel} from './tab-panel.js';
 import {MNDW_TAB_TAG, type MndwTab} from './tab.js';
 
 export const MNDW_TABS_TAG = 'mndw-tabs';
+export const MNDW_TAB_CHANGE_EVENT = 'mndwtabchange';
 
-export interface MndwTabsChangeDetail {
+export interface MndwTabChangeDetail {
   value: string;
 }
 
@@ -258,6 +259,12 @@ export class MndwTabs extends LitElement {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    const from = this.tabFrom(event.target);
+
+    if (!from) {
+      return;
+    }
+
     const focusable = [...this.children]
       .filter((child): child is MndwTab => child.localName === MNDW_TAB_TAG)
       .filter((tab) => this.isSelectable(tab));
@@ -266,7 +273,7 @@ export class MndwTabs extends LitElement {
       return;
     }
 
-    const next = this.nextTab(event.key, focusable, this.tabFrom(event.target));
+    const next = this.nextTab(event.key, focusable, from);
 
     if (!next) {
       return;
@@ -276,8 +283,8 @@ export class MndwTabs extends LitElement {
     this.activate(next);
   };
 
-  private nextTab(key: string, focusable: MndwTab[], from: MndwTab | null): MndwTab | null {
-    const current = from ? focusable.indexOf(from) : -1;
+  private nextTab(key: string, focusable: MndwTab[], from: MndwTab): MndwTab | null {
+    const current = focusable.indexOf(from);
     const last = focusable.length - 1;
 
     if (FORWARD_KEYS.includes(key)) {
@@ -313,13 +320,8 @@ export class MndwTabs extends LitElement {
     tab.focus();
 
     if (changed) {
-      this.dispatchEvent(
-        new CustomEvent<MndwTabsChangeDetail>('mndwchange', {
-          bubbles: true,
-          composed: true,
-          detail: {value: this.value},
-        }),
-      );
+      // Non-bubbling keeps a group from hearing tabs nested in its panels.
+      this.dispatchEvent(new CustomEvent<MndwTabChangeDetail>(MNDW_TAB_CHANGE_EVENT, {detail: {value: this.value}}));
     }
   }
 }

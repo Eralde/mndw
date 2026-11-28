@@ -1395,6 +1395,31 @@ test('drives tabs with automatic activation and reciprocal relationships', async
   await expect(page.locator('mndw-tab-panel[for="ghost"]')).toBeHidden();
 });
 
+test('keeps arrow keys in a field inside a tab panel', async ({page}) => {
+  const field = page.locator('#general-field');
+  const general = page.getByRole('tab', {name: 'General'});
+
+  await field.fill('abc');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('X');
+
+  await expect(field).toHaveValue('aXbc');
+
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('Y');
+
+  await expect(field).toHaveValue('aXbYc');
+
+  // Home and End move the caret only on some platforms, so only focus and the selected tab are checked for them.
+  for (const key of ['Home', 'End']) {
+    await page.keyboard.press(key);
+
+    await expect(field).toBeFocused();
+    await expect(general).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
 test('owns only its own token in a tooltip trigger description', async ({page}) => {
   const trigger = page.locator('#restart-trigger');
   const tooltip = page.locator('#restart-tip');

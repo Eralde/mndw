@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {defineComponents, mount as mountComponent, settle} from '../testing/index.js';
+import {MNDW_INPUT_TAG, MndwInput} from '../input/input.js';
 import {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tab-panel.js';
 import {MNDW_TAB_TAG, MndwTab} from './tab.js';
-import {MNDW_TABS_TAG, MndwTabs} from './tabs.js';
+import {MNDW_TABS_TAG, MNDW_TAB_CHANGE_EVENT, MndwTabs} from './tabs.js';
 
 defineComponents(
   [MNDW_TABS_TAG, MndwTabs],
   [MNDW_TAB_TAG, MndwTab],
   [MNDW_TAB_PANEL_TAG, MndwTabPanel],
+  [MNDW_INPUT_TAG, MndwInput],
 );
 
 afterEach(() => {
@@ -23,6 +25,25 @@ const THREE_TABS = `
     <mndw-tab-panel for="general">General body</mndw-tab-panel>
     <mndw-tab-panel for="network">Network body</mndw-tab-panel>
     <mndw-tab-panel for="advanced">Advanced body</mndw-tab-panel>
+  </mndw-tabs>
+`;
+
+const WITH_PANEL_CONTENT = `
+  <mndw-tabs value="network">
+    <mndw-tab id="general">General</mndw-tab>
+    <mndw-tab id="network"><span id="network-label">Network</span></mndw-tab>
+    <mndw-tab-panel for="general">General body</mndw-tab-panel>
+    <mndw-tab-panel for="network">
+      <input id="plain">
+      <mndw-input id="kit"></mndw-input>
+      <button id="inside">Inside</button>
+      <mndw-tabs id="inner" value="two">
+        <mndw-tab id="one">One</mndw-tab>
+        <mndw-tab id="two">Two</mndw-tab>
+        <mndw-tab-panel for="one">One body</mndw-tab-panel>
+        <mndw-tab-panel for="two">Two body</mndw-tab-panel>
+      </mndw-tabs>
+    </mndw-tab-panel>
   </mndw-tabs>
 `;
 
@@ -336,7 +357,7 @@ describe('<mndw-tabs> activation', () => {
     const element = await mount(THREE_TABS);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
     tabOf(element, 'network').click();
     await settle(element, 2);
 
@@ -351,7 +372,7 @@ describe('<mndw-tabs> activation', () => {
     const element = await mount(THREE_TABS);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
     tabOf(element, 'advanced').click();
     await settle(element, 2);
 
@@ -363,7 +384,7 @@ describe('<mndw-tabs> activation', () => {
     const element = await mount(THREE_TABS);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
     tabOf(element, 'general').click();
     await settle(element, 2);
 
@@ -374,7 +395,7 @@ describe('<mndw-tabs> activation', () => {
     const element = await mount(THREE_TABS);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
     element.value = 'network';
     await settle(element, 2);
 
@@ -435,11 +456,232 @@ describe('<mndw-tabs> activation', () => {
     const element = await mount(THREE_TABS);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
     await press(element, 'ArrowRight', tabOf(element, 'general'));
     await press(element, 'Home', tabOf(element, 'network'));
 
     expect(changes).toHaveBeenCalledTimes(2);
     expect((changes.mock.calls[1][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'general'});
+  });
+});
+
+describe('<mndw-tabs> change events', () => {
+  it('reports a change on the group only', async () => {
+    const element = await mount(THREE_TABS);
+    const groupChanges = vi.fn();
+    const ancestorChanges = vi.fn();
+    const legacyChanges = vi.fn();
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, groupChanges);
+    document.body.addEventListener(MNDW_TAB_CHANGE_EVENT, ancestorChanges);
+    element.addEventListener('mndwchange', legacyChanges);
+    tabOf(element, 'network').click();
+    await settle(element, 2);
+
+    const event = groupChanges.mock.calls[0]?.[0] as CustomEvent<{value: string}>;
+
+    expect(groupChanges).toHaveBeenCalledTimes(1);
+    expect(event.detail).toEqual({value: 'network'});
+    expect(event.bubbles).toBe(false);
+    expect(event.composed).toBe(false);
+    expect(event.cancelable).toBe(false);
+    expect(ancestorChanges).not.toHaveBeenCalled();
+    expect(legacyChanges).not.toHaveBeenCalled();
+  });
+
+  it('emits nothing when the active tab is disabled or removed', async () => {
+    const element = await mount(THREE_TABS);
+    const changes = vi.fn();
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+    tabOf(element, 'network').click();
+    await settle(element, 2);
+
+    expect(changes).toHaveBeenCalledTimes(1);
+    changes.mockClear();
+
+    tabOf(element, 'network').disabled = true;
+    await settle(element, 2);
+
+    expect(element.value).toBe('general');
+    expect(changes).not.toHaveBeenCalled();
+
+    tabOf(element, 'general').remove();
+    await settle(element, 2);
+
+    expect(element.value).toBe('');
+    expect(changes).not.toHaveBeenCalled();
+  });
+});
+
+describe('<mndw-tabs> panel content', () => {
+  it.each(['ArrowLeft', 'ArrowRight', 'Home', 'End'])(
+    'leaves the tabs keys to a field in a panel (%s)',
+    async (key) => {
+      const element = await mount(WITH_PANEL_CONTENT);
+      const plain = element.querySelector<HTMLInputElement>('#plain');
+      const changes = vi.fn();
+
+      if (!plain) {
+        throw new Error('missing plain input');
+      }
+
+      element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+      plain.focus();
+
+      const event = await press(element, key, plain);
+
+      expect(element.value).toBe('network');
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(plain);
+      expect(changes).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['ArrowLeft', 'ArrowRight', 'Home', 'End'])(
+    'leaves the tabs keys to a kit field in a panel (%s)',
+    async (key) => {
+      const element = await mount(WITH_PANEL_CONTENT);
+      const kit = element.querySelector<MndwInput>('#kit');
+      const changes = vi.fn();
+
+      if (!kit) {
+        throw new Error('missing kit input');
+      }
+
+      await kit.updateComplete;
+
+      const innerInput = kit.shadowRoot?.querySelector('input');
+
+      if (!innerInput) {
+        throw new Error('missing kit inner input');
+      }
+
+      element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+      innerInput.focus();
+
+      const event = await press(element, key, innerInput);
+
+      expect(element.value).toBe('network');
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(kit);
+      expect(changes).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('<mndw-tabs> panel interactions', () => {
+  it('ignores a click inside a panel', async () => {
+    const element = await mount(WITH_PANEL_CONTENT);
+    const changes = vi.fn();
+    const inside = element.querySelector<HTMLButtonElement>('#inside');
+
+    if (!inside) {
+      throw new Error('missing panel button');
+    }
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+    tabOf(element, 'general').click();
+    await settle(element, 2);
+
+    expect(changes).toHaveBeenCalledTimes(1);
+    changes.mockClear();
+    element.value = 'network';
+    await settle(element, 2);
+
+    inside.click();
+    await settle(element, 2);
+
+    expect(element.value).toBe('network');
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it('still follows a key from content inside a tab', async () => {
+    const element = await mount(WITH_PANEL_CONTENT);
+    const changes = vi.fn();
+    const label = element.querySelector<HTMLSpanElement>('#network-label');
+
+    if (!label) {
+      throw new Error('missing tab label');
+    }
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+
+    const event = await press(element, 'ArrowLeft', label);
+
+    expect(element.value).toBe('general');
+    expect(event.defaultPrevented).toBe(true);
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'general'});
+  });
+
+  it('still follows a click on content inside a tab', async () => {
+    const element = await mount(WITH_PANEL_CONTENT);
+    const changes = vi.fn();
+    const label = element.querySelector<HTMLSpanElement>('#network-label');
+
+    if (!label) {
+      throw new Error('missing tab label');
+    }
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+    element.value = 'general';
+    await settle(element, 2);
+    label.click();
+    await settle(element, 2);
+
+    expect(element.value).toBe('network');
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'network'});
+  });
+});
+
+describe('<mndw-tabs> nested tabs', () => {
+  it('keeps nested tabs apart', async () => {
+    const element = await mount(WITH_PANEL_CONTENT);
+    const inner = element.querySelector<MndwTabs>('#inner');
+    const outerChanges = vi.fn();
+    const innerChanges = vi.fn();
+
+    if (!inner) {
+      throw new Error('missing inner tabs');
+    }
+
+    await settle(inner, 2);
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, outerChanges);
+    inner.addEventListener(MNDW_TAB_CHANGE_EVENT, innerChanges);
+
+    const event = await press(inner, 'Home', tabOf(inner, 'two'));
+
+    expect(inner.value).toBe('one');
+    expect(document.activeElement).toBe(tabOf(inner, 'one'));
+    expect(element.value).toBe('network');
+    expect(event.defaultPrevented).toBe(true);
+    expect(outerChanges).not.toHaveBeenCalled();
+    expect(innerChanges).toHaveBeenCalledTimes(1);
+    expect((innerChanges.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'one'});
+  });
+});
+
+describe('<mndw-tabs> panel value events', () => {
+  it('does not hear value events from panel content', async () => {
+    const element = await mount(WITH_PANEL_CONTENT);
+    const plain = element.querySelector<HTMLInputElement>('#plain');
+    const changes = vi.fn();
+
+    if (!plain) {
+      throw new Error('missing plain input');
+    }
+
+    element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+    tabOf(element, 'general').click();
+    await settle(element, 2);
+
+    expect(changes).toHaveBeenCalledTimes(1);
+    changes.mockClear();
+    plain.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+    plain.dispatchEvent(new Event('change', {bubbles: true}));
+
+    expect(changes).not.toHaveBeenCalled();
   });
 });

@@ -34,6 +34,8 @@ A part with nothing in it is left out.
   While a terminal was open, any program on the router could get a root shell through those ports without a
   password, and a ttyd of your own on port 7681 made the page fail with "terminal is not running". When ttyd
   cannot start, the page now says so in your language and shows ttyd's last error lines.
+- Fixed: arrow keys, Home and End in a field on a tabbed page (the package search, Settings, the mesh Wi-Fi page)
+  move the cursor instead of switching the tab.
 
 ### For plugin authors
 
@@ -47,8 +49,13 @@ A part with nothing in it is left out.
   `MndwInputChangeDetail`, `MndwTextareaChangeDetail`, `MndwSliderChangeDetail` and `MndwSliderInputDetail` types
   are removed. `@mndw/ui-angular/forms` adds `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and
   `MndwGroupValueAccessor` for `mndw-segmented` and `mndw-radio-group`; the other value fields work with
-  `ngDefaultControl`. `mndw-tabs` still fires `mndwchange`. See
+  `ngDefaultControl`. See
   [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#native-input-and-change-events).
+- **Breaking.** `mndw-tabs` fires `mndwtabchange` (`MNDW_TAB_CHANGE_EVENT`, detail `{value}`) instead of
+  `mndwchange`, and the event does not bubble: put the listener on the `<mndw-tabs>` element itself. It fires on a
+  user change only, not when `value` is set from code. `MndwTabsChangeDetail` is renamed `MndwTabChangeDetail`.
+  Keys, clicks, `input` and `change` from panel content no longer reach the tabs. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#tabs-fire-mndwtabchange).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and

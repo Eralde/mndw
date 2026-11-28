@@ -93,8 +93,8 @@ export type {
 } from './switchport/switchport.js';
 export {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tabs/tab-panel.js';
 export {MNDW_TAB_TAG, MndwTab} from './tabs/tab.js';
-export {MNDW_TABS_TAG, MndwTabs} from './tabs/tabs.js';
-export type {MndwTabsChangeDetail} from './tabs/tabs.js';
+export {MNDW_TAB_CHANGE_EVENT, MNDW_TABS_TAG, MndwTabs} from './tabs/tabs.js';
+export type {MndwTabChangeDetail} from './tabs/tabs.js';
 export {MNDW_TEXTAREA_TAG, MndwTextarea} from './textarea/textarea.js';
 export {MNDW_TOOLTIP_TAG, MndwTooltip} from './tooltip/tooltip.js';
 export type {MndwTooltipPlacement} from './tooltip/tooltip.js';

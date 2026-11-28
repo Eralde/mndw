@@ -29,6 +29,8 @@ import {
 } from './select-panel.js';
 
 export const MNDW_SELECT_TAG = 'mndw-select';
+export const MNDW_SELECT_OPEN_EVENT = 'mndwselectopen';
+export const MNDW_SELECT_CLOSE_EVENT = 'mndwselectclose';
 
 type SelectOpenFocus = 'selected' | 'first' | 'last' | 'active';
 
@@ -124,6 +126,7 @@ export class MndwSelect extends LitElement {
   private layer: UiLayer | null = null;
   private panel: MndwSelectPanel | null = null;
   private presentation: UiLayerPresentation | null = null;
+  private closePending = false;
   private readonly keyManager = new AriaKeyManager<OptionModel>({
     getLabel: (option) => option.label,
     isDisabled: (option) => option.disabled,
@@ -416,6 +419,10 @@ export class MndwSelect extends LitElement {
       return;
     }
 
+    if (this.closePending) {
+      this.dispatchClose();
+    }
+
     const presentation = selectPresentation(window.innerWidth);
     const layer = getOverlayProvider().open({
       anchor: this,
@@ -474,7 +481,13 @@ export class MndwSelect extends LitElement {
 
       this.forgetLayer();
       this.restoreFocus(reason);
+
+      if (this.closePending) {
+        this.dispatchClose();
+      }
     });
+
+    this.dispatchOpen();
   }
 
   private applyPopoverSizing(layer: UiLayer, rect = this.getBoundingClientRect()): void {
@@ -529,10 +542,14 @@ export class MndwSelect extends LitElement {
     const changed = this.value !== detail.value;
 
     this.value = detail.value;
-    this.closePanel(true);
+    this.closePanel(true, false);
 
     if (changed) {
       this.dispatchChange();
+    }
+
+    if (this.closePending) {
+      this.dispatchClose();
     }
   };
 
@@ -580,6 +597,16 @@ export class MndwSelect extends LitElement {
     dispatchNativeCommit(this);
   }
 
+  private dispatchOpen(): void {
+    this.dispatchEvent(new Event(MNDW_SELECT_OPEN_EVENT));
+  }
+
+  private dispatchClose(): void {
+    // Close follows the select's focus move and change event, so listeners can inspect final focus.
+    this.closePending = false;
+    this.dispatchEvent(new Event(MNDW_SELECT_CLOSE_EVENT));
+  }
+
   private keyList(panel: MndwSelectPanel): KeyManagerList<OptionModel> {
     return {
       items: panel.options,
@@ -616,6 +643,10 @@ export class MndwSelect extends LitElement {
       void layer.closed.then(() => {
         if (destination?.isConnected) {
           destination.focus();
+        }
+
+        if (this.closePending) {
+          this.dispatchClose();
         }
       });
     }, 0);
@@ -670,7 +701,7 @@ export class MndwSelect extends LitElement {
     return this.invalid || (this.required && !selected);
   }
 
-  private closePanel(wantsFocus: boolean): void {
+  private closePanel(wantsFocus: boolean, notify = true): void {
     const layer = this.layer;
 
     if (!layer) {
@@ -683,9 +714,15 @@ export class MndwSelect extends LitElement {
     if (wantsFocus) {
       this.focus();
     }
+
+    if (notify && this.closePending) {
+      this.dispatchClose();
+    }
   }
 
   private forgetLayer(): void {
+    const wasOpen = this.layer !== null;
+
     this.cancelPopoverTracking();
     window.removeEventListener('resize', this.onViewportChange);
     window.removeEventListener('scroll', this.onViewportChange, true);
@@ -697,6 +734,10 @@ export class MndwSelect extends LitElement {
     this.layer = null;
     this.presentation = null;
     this.open = false;
+
+    if (wasOpen) {
+      this.closePending = true;
+    }
   }
 
   private selectedEnabledIndex(options: OptionModel[]): number {

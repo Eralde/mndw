@@ -74,7 +74,7 @@ export {MNDW_INPUT_TAG, MNDW_INPUT_TYPES, MndwInput} from './input/input.js';
 export type {MndwInputType} from './input/input.js';
 export {MNDW_OPTION_TAG, MndwOption} from './select/option.js';
 export {MNDW_SELECT_PANEL_TAG, MndwSelectPanel} from './select/select-panel.js';
-export {MNDW_SELECT_TAG, MndwSelect} from './select/select.js';
+export {MNDW_SELECT_CLOSE_EVENT, MNDW_SELECT_OPEN_EVENT, MNDW_SELECT_TAG, MndwSelect} from './select/select.js';
 export {MNDW_OPTION_CHANGE_EVENT} from './select/option.js';
 export {MNDW_PROGRESS_TAG, MndwProgress} from './progress/progress.js';
 export {MNDW_RADIO_GROUP_TAG, MndwRadioGroup} from './radio/radio-group.js';

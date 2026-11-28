@@ -773,6 +773,19 @@ describe('<mndw-select> selection', () => {
     },
   );
 
+  it('emits nothing for a programmatic value change', async () => {
+    const element = await mount(
+      '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
+    );
+    const seen = observeValueEvents(element);
+
+    element.value = 'wifi';
+    await element.updateComplete;
+
+    expect(element.value).toBe('wifi');
+    expect(seen).toEqual([]);
+  });
+
   it('updates value and emits native change on panel select', async () => {
     const element = await mount();
     const onChange = vi.fn();
@@ -996,6 +1009,232 @@ describe('<mndw-select> option mutation', () => {
     await element.updateComplete;
 
     expect(trigger(element).textContent).toContain('Wireless 5GHz');
+  });
+});
+
+type PanelEventRecord = [string, Element | null];
+type CloseAction = () => Promise<void>;
+interface CloseCase {
+  scenario: string;
+  setup: (element: MndwSelect) => Promise<CloseAction>;
+  close: (action: CloseAction) => Promise<void>;
+}
+
+function observePanelEvents(element: MndwSelect): PanelEventRecord[] {
+  const seen: PanelEventRecord[] = [];
+
+  for (const type of ['change', 'mndwselectopen', 'mndwselectclose']) {
+    element.addEventListener(type, () => {
+      seen.push([type, deepActiveElement()]);
+    });
+  }
+
+  return seen;
+}
+
+function eventTypes(seen: PanelEventRecord[]): string[] {
+  return seen.map(([type]) => type);
+}
+
+function expectClose(seen: PanelEventRecord[], expected: string[], element: MndwSelect): void {
+  expect(eventTypes(seen)).toEqual(expected);
+  expect(seen.find(([type]) => type === 'mndwselectclose')?.[1]).toBe(trigger(element));
+}
+
+async function tabPick(element: MndwSelect): Promise<void> {
+  const opened = await openPanel(element);
+
+  keydown(opened.listboxElement, 'ArrowDown');
+  keydown(opened.listboxElement, 'Tab');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await Promise.resolve();
+}
+
+const OPEN_CLOSE = ['mndwselectopen', 'mndwselectclose'];
+const CHANGE_CLOSE = ['mndwselectopen', 'change', 'mndwselectclose'];
+
+async function setupExternalClose(element: MndwSelect): Promise<CloseAction> {
+  const probe = fakeProvider();
+
+  setOverlayProvider(probe.provider);
+  await openPanel(element);
+
+  const layer = probe.layers[0];
+
+  if (!layer) { throw new Error('missing overlay layer'); }
+
+  return async () => {
+    layer.settle('escape');
+    await layer.closed;
+  };
+}
+
+async function setupSheetClose(element: MndwSelect): Promise<CloseAction> {
+  setViewport(375);
+  await openPanel(element);
+
+  const button = document.querySelector<HTMLButtonElement>('.mndw-ui-sheet__header button');
+
+  if (!button) { throw new Error('missing sheet close button'); }
+
+  return async () => {
+    button.click();
+    await Promise.resolve();
+  };
+}
+
+async function runClose(action: CloseAction): Promise<void> {
+  await action();
+}
+
+const closeCases: CloseCase[] = [
+  {scenario: 'external layer close', setup: setupExternalClose, close: runClose},
+  {scenario: 'sheet close button', setup: setupSheetClose, close: runClose},
+];
+
+describe('<mndw-select> panel events', () => {
+  it('fires open before the panel takes focus, without bubbling', async () => {
+    const element = await mount();
+    const seen = observePanelEvents(element);
+    const onBody = vi.fn();
+    const openDefaults: [boolean, boolean][] = [];
+
+    document.body.addEventListener('mndwselectopen', onBody);
+    element.addEventListener('mndwselectopen', (event) => openDefaults.push([event.bubbles, event.composed]));
+
+    try {
+      const opened = await openPanel(element);
+
+      expect(eventTypes(seen)).toEqual(['mndwselectopen']);
+      expect(deepActiveElement()).toBe(opened.listboxElement);
+      expect(openDefaults).toEqual([[false, false]]);
+      expect(onBody).not.toHaveBeenCalled();
+    } finally {
+      document.body.removeEventListener('mndwselectopen', onBody);
+    }
+  });
+
+  it.each([
+    {action: 'Enter', changed: true},
+    {action: 'click', changed: true},
+    {action: 'Escape', changed: false},
+    {action: 'trigger click', changed: false},
+  ])('fires close last, after focus returns to the trigger via $action', async ({action, changed}) => {
+    const element = await mount();
+    const seen = observePanelEvents(element);
+    const opened = await openPanel(element);
+
+    if (action === 'Enter') {
+      keydown(opened.listboxElement, 'ArrowDown');
+      keydown(opened.listboxElement, 'Enter');
+    } else if (action === 'click') {
+      opened.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]')[1]?.click();
+    } else if (action === 'Escape') {
+      keydown(opened.listboxElement, 'Escape');
+    } else {
+      trigger(element).click();
+    }
+
+    await Promise.resolve();
+
+    expectClose(seen, changed ? CHANGE_CLOSE : OPEN_CLOSE, element);
+  });
+});
+
+describe('<mndw-select> panel focus events', () => {
+  it.each([
+    {markup: `${MARKUP}<button id="after">After</button>`, expectDestination: true},
+    {markup: MARKUP, expectDestination: false},
+  ])('fires close after Tab (destination available: $expectDestination)', async ({markup, expectDestination}) => {
+    const element = await mount(markup);
+    const seen = observePanelEvents(element);
+    const after = document.querySelector<HTMLButtonElement>('#after');
+
+    if (expectDestination && !after) {
+      throw new Error('missing after button');
+    }
+
+    await tabPick(element);
+
+    expect(eventTypes(seen)).toEqual(CHANGE_CLOSE);
+
+    const active = seen.find(([type]) => type === 'mndwselectclose')?.[1] ?? null;
+
+    if (expectDestination) {
+      expect(active).toBe(after);
+    } else {
+      expect(active !== element && element.shadowRoot?.contains(active) !== true).toBe(true);
+    }
+  });
+
+  it.each(closeCases)('fires close after $scenario', async ({setup, close}) => {
+    const element = await mount();
+    const seen = observePanelEvents(element);
+
+    await close(await setup(element));
+    await Promise.resolve();
+
+    expectClose(seen, OPEN_CLOSE, element);
+  });
+});
+
+describe('<mndw-select> event pairing', () => {
+  it('pairs every open with one close', async () => {
+    for (const action of ['remove', 'disable'] as const) {
+      const element = await mount();
+      const seen = observePanelEvents(element);
+
+      await openPanel(element);
+
+      if (action === 'remove') {
+        element.remove();
+      } else {
+        element.disabled = true;
+        await element.updateComplete;
+        await Promise.resolve();
+        trigger(element).click();
+        expect(panel()).toBeNull();
+      }
+
+      await Promise.resolve();
+      expect(eventTypes(seen)).toEqual(OPEN_CLOSE);
+    }
+
+    const reopened = await mount();
+    const seen = observePanelEvents(reopened);
+
+    reopened.addEventListener('change', () => trigger(reopened).click());
+    (await openPanel(reopened)).shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]')[1]?.click();
+    await reopened.updateComplete;
+
+    const second = panel();
+
+    if (!second) { throw new Error('change listener did not reopen the panel'); }
+
+    keydown(second.listboxElement, 'Escape');
+    expect(eventTypes(seen)).toEqual([...CHANGE_CLOSE, 'mndwselectopen', 'mndwselectclose']);
+
+    const focusReopened = await mount();
+    const focusSeen = observePanelEvents(focusReopened);
+    const focusOpened = await openPanel(focusReopened);
+    let reopenedOnFocus = false;
+
+    focusReopened.addEventListener('focusin', () => {
+      if (!reopenedOnFocus) {
+        reopenedOnFocus = true;
+        trigger(focusReopened).click();
+      }
+    });
+    keydown(focusOpened.listboxElement, 'Escape');
+    expect(eventTypes(focusSeen)).toEqual(['mndwselectopen', 'mndwselectclose', 'mndwselectopen']);
+
+    const focusPanel = panel();
+
+    if (!focusPanel) { throw new Error('focusin listener did not reopen the panel'); }
+
+    await focusPanel.updateComplete;
+    keydown(focusPanel.listboxElement, 'Escape');
+    expect(eventTypes(focusSeen)).toEqual(['mndwselectopen', 'mndwselectclose', 'mndwselectopen', 'mndwselectclose']);
   });
 });
 

@@ -60,6 +60,9 @@ A part with nothing in it is left out.
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and
   `.mndw-type-numeric` modifiers. The [Typography](https://eralde.github.io/mndw/ui/typography) page lists them.
+- `mndw-select` fires `mndwselectopen` and `mndwselectclose` (`MNDW_SELECT_OPEN_EVENT`, `MNDW_SELECT_CLOSE_EVENT`)
+  when its panel opens and closes. Neither event bubbles. The close event comes last, after `change` and after the
+  select has moved focus back to the trigger or, on Tab, to the next control.
 - The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Set
   `line-height` together with any `font-size` you set, or use a role. Bare `h1`–`h4` follow the roles. A page's
   title is its `h1`; the tile title is an `h2`, so widget headings start at `h3`. New page projects from

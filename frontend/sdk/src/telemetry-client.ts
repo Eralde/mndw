@@ -1,4 +1,5 @@
 import type {Observable} from 'rxjs';
+import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 export type TelemetryClockState = 'unanchored' | 'anchored' | 'suspect';
 
@@ -79,6 +80,14 @@ export interface PluginTelemetry extends TelemetryClient {
 }
 
 export class TelemetryError extends Error {
+  /** @internal */
+  public static readonly [ERROR_BRAND] = 'TelemetryError';
+
+  /** @internal */
+  public static override [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedInstance(this, value);
+  }
+
   public readonly status: number;
 
   constructor(status: number, message: string) {

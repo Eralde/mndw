@@ -93,6 +93,9 @@ A part with nothing in it is left out.
   `mndw`, else the nearest lockfile, else `npm`); it always used `pnpm`. It skips an empty script name and refuses
   a script missing from `scripts`. When `mndw pack` or `mndw zip --target` cannot start the build, the error names
   the command it tried.
+- Fixed: `instanceof` on the `@mndw/sdk` error classes (`BackendError` and its subclasses, `TelemetryError`,
+  `PageRouteError`) was always false in a packed plugin, because the plugin bundles its own copy of the SDK and
+  mndw creates the errors. It works when both mndw and the plugin's `@mndw/sdk` are 0.5.0 or later.
 
 ## 0.4.3 — 2026-11-26
 

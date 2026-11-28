@@ -1,5 +1,6 @@
 import type {BackendRouteTransport} from './backend-client.js';
 import type {PersistentRciCapability} from './capabilities.js';
+import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 // Plugin-facing values of the backend client. Kept free of Zod so a plugin bundle that imports an error class
 // does not pull in the schemas of `backend-client.ts`, which only the host reaches.
@@ -84,6 +85,14 @@ const isRetryable = (code: BackendErrorCode, status?: number): boolean => {
 };
 
 export class BackendError extends Error {
+  /** @internal */
+  public static readonly [ERROR_BRAND]: string = 'BackendError';
+
+  /** @internal */
+  public static override [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedInstance(this, value);
+  }
+
   public readonly id: string | undefined;
   public readonly code: BackendErrorCode;
   public readonly status: number | undefined;
@@ -102,6 +111,9 @@ export class BackendError extends Error {
 }
 
 export class BackendUnknownId extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendUnknownId';
+
   public override readonly code: 'UNKNOWN_ID' | 'ROUTE_NOT_FOUND';
 
   constructor(id: string, options: BackendErrorOptions & {code?: 'UNKNOWN_ID' | 'ROUTE_NOT_FOUND'} = {}) {
@@ -114,6 +126,9 @@ export class BackendUnknownId extends BackendError {
 }
 
 export class BackendNotApproved extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendNotApproved';
+
   public override readonly code = 'NOT_APPROVED';
 
   constructor(id: string, options: BackendErrorOptions = {}) {
@@ -123,6 +138,9 @@ export class BackendNotApproved extends BackendError {
 }
 
 export class BackendDisabled extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendDisabled';
+
   public override readonly code = 'DISABLED';
 
   constructor(id: string, options: BackendErrorOptions = {}) {
@@ -132,6 +150,9 @@ export class BackendDisabled extends BackendError {
 }
 
 export class BackendTransportMismatch extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendTransportMismatch';
+
   public override readonly code = 'TRANSPORT_MISMATCH';
 
   constructor(id: string, public readonly expected: BackendRouteTransport, options: BackendErrorOptions = {}) {
@@ -141,6 +162,9 @@ export class BackendTransportMismatch extends BackendError {
 }
 
 export class BackendStarting extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendStarting';
+
   public override readonly code = 'BACKEND_STARTING';
 
   constructor(
@@ -154,6 +178,9 @@ export class BackendStarting extends BackendError {
 }
 
 export class BackendUnavailable extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendUnavailable';
+
   public override readonly code = 'BACKEND_UNAVAILABLE';
 
   constructor(id: string, options: BackendErrorOptions = {}) {
@@ -163,6 +190,9 @@ export class BackendUnavailable extends BackendError {
 }
 
 export class BackendIncompatible extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendIncompatible';
+
   public override readonly code = 'BACKEND_INCOMPATIBLE';
 
   constructor(id: string, options: BackendErrorOptions = {}) {
@@ -172,6 +202,9 @@ export class BackendIncompatible extends BackendError {
 }
 
 export class BackendMaintenance extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendMaintenance';
+
   public override readonly code = 'BACKEND_MAINTENANCE';
 
   constructor(
@@ -185,6 +218,9 @@ export class BackendMaintenance extends BackendError {
 }
 
 export class BackendBlocked extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendBlocked';
+
   public override readonly code = 'BACKEND_BLOCKED';
 
   constructor(
@@ -199,6 +235,9 @@ export class BackendBlocked extends BackendError {
 }
 
 export class BackendBadGateway extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendBadGateway';
+
   public override readonly code = 'BAD_GATEWAY';
 
   constructor(id: string, options: BackendErrorOptions = {}) {
@@ -208,6 +247,9 @@ export class BackendBadGateway extends BackendError {
 }
 
 export class BackendStatusQueryError extends BackendError {
+  /** @internal */
+  public static override readonly [ERROR_BRAND]: string = 'BackendStatusQueryError';
+
   public override readonly code = 'STATUS_QUERY_FAILED';
 
   constructor(public readonly httpStatus: number | null, message: string) {

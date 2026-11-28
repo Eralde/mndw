@@ -10,6 +10,7 @@ import type {PluginTelemetry} from './telemetry-client.js';
 import type {PluginEventFacade} from './event-schema.js';
 import type {PluginTimers} from './timers.js';
 import type {PluginToasts} from './toast.js';
+import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 export interface PageRoute {
   readonly childPath$: Observable<string>;
@@ -36,6 +37,14 @@ export interface HostNavigation {
 }
 
 export class PageRouteError extends Error {
+  /** @internal */
+  public static readonly [ERROR_BRAND] = 'PageRouteError';
+
+  /** @internal */
+  public static override [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedInstance(this, value);
+  }
+
   public readonly code: PageRouteErrorCode;
 
   constructor(code: PageRouteErrorCode, message: string, options?: ErrorOptions) {

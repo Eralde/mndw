@@ -31,6 +31,8 @@ const internalNames = [
   'eventCapabilitySchema',
   'persistentRciCapabilitySchema',
   'pluginCapabilitySchema',
+  'hasInstance',
+  'ERROR_BRAND',
 ];
 
 interface GeneratedApi {

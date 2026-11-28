@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
-import {defineMndwUi} from '@mndw/ui';
+import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
 import {mount as mountComponent, unmount} from 'svelte';
 
 const {
@@ -203,9 +203,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     target.querySelector('mndw-tabs')?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
+      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
         detail: {value: 'diagnostics'},
       }),
     );

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwTabsChangeDetail} from '@mndw/ui';
+import type {MndwTabChangeDetail} from '@mndw/ui';
 import {onMount} from 'svelte';
 import DiagnosticsSettings from './DiagnosticsSettings.svelte';
 import GeneralSettings from './GeneralSettings.svelte';
@@ -35,7 +35,7 @@ onMount(() => {
   }
 });
 
-function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
+function handleTabChange(event: CustomEvent<MndwTabChangeDetail>): void {
   const tab = SETTINGS_TAB_DEFS.find((candidate) => {
     return candidate.id === event.detail.value;
   });
@@ -63,7 +63,7 @@ function handleCapabilityStateChange(state: CapabilityState): void {
 
   <mndw-tabs
     value={activeTab}
-    onmndwchange={handleTabChange}
+    onmndwtabchange={handleTabChange}
   >
     {#each SETTINGS_TAB_DEFS as tab (tab.id)}
       <mndw-tab

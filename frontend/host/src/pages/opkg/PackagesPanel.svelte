@@ -4,6 +4,7 @@ import {
   type MndwRowExpandDetail,
   type MndwSelectionChangeDetail,
   type MndwSortChangeDetail,
+  type MndwTabChangeDetail,
   type MndwTable,
   type SortState,
   column,
@@ -435,7 +436,7 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
-function handleFilterChange(event: CustomEvent<{value: string}>): void {
+function handleFilterChange(event: CustomEvent<MndwTabChangeDetail>): void {
   const value = event.detail.value;
   if (
     (value === 'all' || value === 'installed' || value === 'updates')
@@ -623,7 +624,7 @@ onMount(() => {
   <div class="filter-row mndw-table-controls">
     <mndw-tabs
       value={filterMode}
-      onmndwchange={handleFilterChange}
+      onmndwtabchange={handleFilterChange}
     >
       <mndw-tab id="all">{hostT('packages.all')}</mndw-tab>
       <mndw-tab id="installed">{hostT('packages.installed')}</mndw-tab>

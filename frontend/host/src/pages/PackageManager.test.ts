@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
-import {flushSync, mount, unmount} from 'svelte';
+import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
+import {flushSync, mount, tick, unmount} from 'svelte';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type PackageEntry, type PackageList} from '../services/opkg-client.js';
 import {createTestLocaleController} from '../testing/test-locale.js';
 import {toast} from '../services/toast/toast.svelte.js';
+import {packageManagerPath} from './opkg/package-manager-route.js';
 
 const mockList = vi.fn<(...args: unknown[]) => Promise<PackageList>>();
 const mockUpdate = vi.fn<(...args: unknown[]) => Promise<{message: string}>>();
@@ -167,9 +168,7 @@ describe('PackageManager', () => {
     const filterTabs = host.querySelector<HTMLElement & {value: string}>('.filter-row mndw-tabs');
 
     filterTabs?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
+      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
         detail: {value: 'all'},
       }),
     );
@@ -208,9 +207,7 @@ describe('PackageManager', () => {
     const tabs = host.querySelector<HTMLElement & {value: string}>('.filter-row mndw-tabs');
 
     tabs?.dispatchEvent(
-      new CustomEvent('mndwchange', {
-        bubbles: true,
-        composed: true,
+      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
         detail: {value: 'updates'},
       }),
     );
@@ -222,6 +219,114 @@ describe('PackageManager', () => {
     expect(host.textContent).toContain('update');
 
     await unmount(app);
+  });
+
+  it('keeps the Packages tab while the search field handles ArrowLeft and End', async () => {
+    const {context: ownContext, services} = createTestLocaleController();
+    const router = services.router.create(services.registry);
+
+    await router.navigate(packageManagerPath('packages'));
+    mockList.mockResolvedValue({
+      packages: [
+        {name: 'installed', version: '1.0.0', status: 'installed', description: 'Installed package'},
+        {name: 'available', version: '1.0.0', status: 'available', description: 'Available package'},
+      ],
+      metadataUpdatedAt: null,
+    });
+
+    const app = mount(PackageManager, {target: host, context: ownContext});
+
+    try {
+      await vi.waitFor(() => expect(host.querySelector('.package-name')).not.toBeNull());
+
+      const searchInput = host.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
+        '.filter-row mndw-input',
+      );
+      const outerTabs = host.querySelector<HTMLElement & {value: string}>('.package-manager > mndw-tabs');
+
+      if (searchInput === null || outerTabs === null) {
+        throw new Error('expected package search input and outer tabs');
+      }
+
+      await searchInput.updateComplete;
+
+      const innerInput = searchInput.shadowRoot?.querySelector('input');
+
+      if (innerInput === null || innerInput === undefined) {
+        throw new Error('expected package search input shadow root');
+      }
+
+      const arrowLeft = new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, composed: true,
+        cancelable: true});
+      const end = new KeyboardEvent('keydown', {key: 'End', bubbles: true, composed: true, cancelable: true});
+
+      innerInput.dispatchEvent(arrowLeft);
+      innerInput.dispatchEvent(end);
+
+      await tick();
+
+      expect(router.route.pathname).toBe(packageManagerPath('packages'));
+      expect(outerTabs.value).toBe('packages');
+      expect(arrowLeft.defaultPrevented).toBe(false);
+      expect(end.defaultPrevented).toBe(false);
+    } finally {
+      await unmount(app);
+      history.replaceState(null, '', '/');
+    }
+  });
+
+  it('moves only the filter with ArrowLeft on a filter tab', async () => {
+    const {context: ownContext, services} = createTestLocaleController();
+    const router = services.router.create(services.registry);
+
+    await router.navigate(packageManagerPath('packages'));
+    mockList.mockResolvedValue({
+      packages: [
+        {name: 'installed', version: '1.0.0', status: 'installed', description: 'Installed package'},
+        {name: 'available', version: '1.0.0', status: 'available', description: 'Available package'},
+        {name: 'update', version: '1.0.0', newVersion: '2.0.0', status: 'update_available',
+          description: 'Update package'},
+      ],
+      metadataUpdatedAt: null,
+    });
+
+    const app = mount(PackageManager, {target: host, context: ownContext});
+
+    try {
+      await vi.waitFor(() => expect(host.querySelector('.package-name')).not.toBeNull());
+
+      const filterTabs = host.querySelector<HTMLElement & {value: string}>('.filter-row mndw-tabs');
+      const allTab = filterTabs?.querySelector<HTMLElement>('mndw-tab#all');
+      const installedTab = filterTabs?.querySelector<HTMLElement>('mndw-tab#installed');
+      const outerTabs = host.querySelector<HTMLElement & {value: string}>('.package-manager > mndw-tabs');
+
+      if (
+        filterTabs === null
+        || filterTabs === undefined
+        || allTab === null
+        || allTab === undefined
+        || installedTab === null
+        || installedTab === undefined
+        || outerTabs === null
+      ) {
+        throw new Error('expected package filter tabs');
+      }
+
+      const arrowLeft = new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, composed: true,
+        cancelable: true});
+
+      installedTab.dispatchEvent(arrowLeft);
+      flushSync();
+
+      await vi.waitFor(() => expect(host.querySelector('.badge-available')).not.toBeNull());
+      expect(filterTabs.value).toBe('all');
+      expect(document.activeElement).toBe(allTab);
+      expect(router.route.pathname).toBe(packageManagerPath('packages'));
+      expect(outerTabs.value).toBe('packages');
+    } finally {
+      await unmount(app);
+      history.replaceState(null, '', '/');
+    }
   });
 
   it('keeps the selection hint visible before a package is selected', async () => {
@@ -363,9 +468,7 @@ describe('PackageManager', () => {
       const tabs = host.querySelector<HTMLElement>('.filter-row mndw-tabs');
 
       tabs?.dispatchEvent(
-        new CustomEvent('mndwchange', {
-          bubbles: true,
-          composed: true,
+        new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
           detail: {value: 'updates'},
         }),
       );
@@ -378,9 +481,7 @@ describe('PackageManager', () => {
       expect(mockInfo).toHaveBeenCalledTimes(1);
 
       tabs?.dispatchEvent(
-        new CustomEvent('mndwchange', {
-          bubbles: true,
-          composed: true,
+        new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
           detail: {value: 'installed'},
         }),
       );

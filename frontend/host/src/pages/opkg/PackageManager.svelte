@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwTabsChangeDetail} from '@mndw/ui';
+import type {MndwTabChangeDetail} from '@mndw/ui';
 import {getHostServices} from '../../host-services-context.js';
 import {appState} from '../../state/app.svelte.js';
 import PackagesPanel from './PackagesPanel.svelte';
@@ -16,7 +16,7 @@ const activeTab = $derived.by(() => {
   return packageManagerTabFromPath(pathname) ?? 'packages';
 });
 
-function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
+function handleTabChange(event: CustomEvent<MndwTabChangeDetail>): void {
   const tab = PACKAGE_MANAGER_TAB_DEFS.find((candidate) => candidate.id === event.detail.value);
   const router = services.router.current;
 
@@ -34,7 +34,7 @@ function handleTabChange(event: CustomEvent<MndwTabsChangeDetail>): void {
   <mndw-tabs
     class="mndw-table-controls"
     value={activeTab}
-    onmndwchange={handleTabChange}
+    onmndwtabchange={handleTabChange}
   >
     {#each PACKAGE_MANAGER_TAB_DEFS as tab (tab.id)}
       <mndw-tab id={tab.id}>{hostT(tab.labelKey)}</mndw-tab>

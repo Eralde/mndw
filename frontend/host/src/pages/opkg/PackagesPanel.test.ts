@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {OpkgError, type PackageEntry, type PackageInfo} from '../../services/opkg-client.js';
@@ -50,7 +50,7 @@ function findButton(label: string): (HTMLElement & {disabled: boolean}) | undefi
 
 function showAllPackagesTab(host: HTMLElement): void {
   host.querySelector('mndw-tabs')?.dispatchEvent(
-    new CustomEvent('mndwchange', {bubbles: true, detail: {value: 'all'}}),
+    new CustomEvent(MNDW_TAB_CHANGE_EVENT, {detail: {value: 'all'}}),
   );
   flushSync();
 }

@@ -821,59 +821,133 @@ test('bubbles two native textarea inputs and one change on blur', async ({page})
   ]);
 });
 
-test('pins TASK-174: opening the select panel blurs the host before picking an option', async ({page}) => {
+test('fires mndwselectopen before the host blurs on panel open', async ({page}) => {
   const select = page.locator('#select');
 
   await select.evaluate((element) => {
-    const seen: string[] = [];
+    const seen: Array<[string, string]> = [];
 
-    Object.assign(window, {selectPanelBlurEvents: seen});
-    element.addEventListener('blur', (event) => seen.push(event.type));
+    Object.assign(window, {selectPanelEvents: seen});
+
+    for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
+      element.addEventListener(eventName, () => {
+        seen.push([eventName, document.activeElement?.id ?? '']);
+      });
+    }
   });
 
   await page.locator('#select [part="trigger"]').click();
-  await expect(page.locator('mndw-select-panel')).toBeVisible();
+
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as {selectPanelBlurEvents: string[]}).selectPanelBlurEvents))
-    .toEqual(['blur']);
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents
+          .slice(0, 2)
+          .map(([type]) => type)
+      )
+    )
+    .toEqual(['mndwselectopen', 'blur']);
 });
 
-test('pins TASK-174: Tab commits the select without a host blur after change', async ({page}) => {
+test('fires mndwselectclose on the next control after Tab', async ({page}) => {
   const select = page.locator('#select');
 
   await select.evaluate((element) => {
     const host = element as HTMLElement & {value: string};
-
-    host.value = 'wired';
-
     const seen: Array<[string, string]> = [];
 
-    Object.assign(window, {selectTabEvents: seen});
-    host.addEventListener('blur', (event) => seen.push([event.type, host.value]));
-    host.addEventListener('change', (event) => seen.push([event.type, host.value]));
+    host.value = 'wired';
+    Object.assign(window, {selectPanelEvents: seen});
+
+    for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
+      host.addEventListener(eventName, () => {
+        seen.push([eventName, eventName === 'change' ? host.value : (document.activeElement?.id ?? '')]);
+      });
+    }
   });
 
   await page.locator('#select [part="trigger"]').click();
+
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as {selectTabEvents: Array<[string, string]>}).selectTabEvents))
-    .toEqual([['blur', 'wired']]);
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents
+          .slice(0, 2)
+          .map(([type]) => type)
+      )
+    )
+    .toEqual(['mndwselectopen', 'blur']);
 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Tab');
 
   await expect
-    .poll(() => select.evaluate((element) => (element as HTMLElement & {value: string}).value))
-    .toBe('wireless');
-  await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? null)).toBe('field-select');
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents.slice(-1)
+      )
+    )
+    .toEqual([['mndwselectclose', 'field-select']]);
 
   const events = await page.evaluate(
-    () => (window as unknown as {selectTabEvents: Array<[string, string]>}).selectTabEvents,
+    () => (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents,
   );
-  const changeIndex = events.findIndex(([eventName]) => eventName === 'change');
+  const changeIndex = events.findIndex(([type]) => type === 'change');
 
   expect(changeIndex).toBeGreaterThanOrEqual(0);
   expect(events[changeIndex]).toEqual(['change', 'wireless']);
-  expect(events.slice(changeIndex + 1).some(([eventName]) => eventName === 'blur')).toBe(false);
+  expect(events.slice(changeIndex + 1).some(([type]) => type === 'blur')).toBe(false);
+});
+
+test('leaves the select on a blank outside click', async ({page}) => {
+  const select = page.locator('#select');
+
+  await select.evaluate((element) => {
+    const seen: Array<[string, string]> = [];
+
+    Object.assign(window, {selectPanelEvents: seen});
+
+    for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
+      element.addEventListener(eventName, () => {
+        seen.push([eventName, document.activeElement?.id ?? '']);
+      });
+    }
+  });
+
+  await page.locator('#select [part="trigger"]').click();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents
+          .slice(0, 2)
+          .map(([type]) => type)
+      )
+    )
+    .toEqual(['mndwselectopen', 'blur']);
+
+  const blankTarget = await page.evaluate(() => {
+    const target = document.elementFromPoint(1, 1);
+
+    return {
+      isBodyOrHtml: target === document.body || target === document.documentElement,
+      insidePanel: target instanceof Element && target.closest('mndw-select-panel') !== null,
+      focusable: target instanceof HTMLElement && target.tabIndex >= 0,
+    };
+  });
+
+  expect(blankTarget).toEqual({isBodyOrHtml: true, insidePanel: false, focusable: false});
+
+  await page.mouse.click(1, 1);
+
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as {selectPanelEvents: Array<[string, string]>}).selectPanelEvents.slice(-3)
+      )
+    )
+    .toEqual([['mndwselectclose', 'select'], ['blur', ''], ['focusout', '']]);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 });
 
 test('fires native input and change from real checkbox, switch, and select activations', async ({page}) => {

@@ -69,17 +69,17 @@ attribute, `v-model` compiles but does not track `.checked`; it writes the eleme
 
 ### Angular
 
-Use `ngDefaultControl` with input, textarea, select, and slider. Import the two accessors from
-`@mndw/ui-angular/forms` for checkbox/switch and segmented/radio groups:
+Use `ngDefaultControl` with input, textarea, and slider. Import the three accessors from
+`@mndw/ui-angular/forms` for select, checkbox/switch, and segmented/radio groups:
 
 ```ts
-import {MndwCheckedValueAccessor, MndwGroupValueAccessor} from '@mndw/ui-angular/forms';
+import {MndwCheckedValueAccessor, MndwGroupValueAccessor, MndwSelectValueAccessor} from '@mndw/ui-angular/forms';
 ```
 
 ```html
 <mndw-input ngDefaultControl formControlName="name"></mndw-input>
 <mndw-textarea ngDefaultControl formControlName="notes"></mndw-textarea>
-<mndw-select ngDefaultControl formControlName="interface">
+<mndw-select formControlName="interface">
   <mndw-option value="wan">WAN</mndw-option>
 </mndw-select>
 <mndw-slider ngDefaultControl formControlName="refreshSeconds"></mndw-slider>
@@ -96,10 +96,9 @@ import {MndwCheckedValueAccessor, MndwGroupValueAccessor} from '@mndw/ui-angular
 ```
 
 `ngDefaultControl` can transfer a segmented or radio-group value, but it does not mark the control touched when focus
-leaves the group. Use `MndwGroupValueAccessor` for touched state. `mndw-select` has a separate panel: opening it marks
-an `ngDefaultControl` touched, and `updateOn: 'blur'` can lose a value committed with Tab. Keep Angular's default
-`updateOn: 'change'` for select. `@angular/forms` is an optional peer of `@mndw/ui-angular`; include it in the plugin
-bundle because the host does not provide it.
+leaves the group. Use `MndwGroupValueAccessor` for touched state. `MndwSelectValueAccessor` marks a select touched when
+focus leaves the select, not when the panel opens, and supports `updateOn: 'blur'`. `@angular/forms` is an optional
+peer of `@mndw/ui-angular`; include it in the plugin bundle because the host does not provide it.
 
 Without Angular forms, bind native events and handle an `Event`:
 

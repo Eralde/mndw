@@ -65,8 +65,14 @@ Read the current value from `event.currentTarget.value`. The host carries `role=
 name, so an external `<label for>` works. `<mndw-field>` treats `label` as the control's own name and leaves its label
 hidden when that property is non-empty.
 
-Angular forms with `ngDefaultControl` mark the control touched when the panel opens. With `updateOn: 'blur'`, a value
-committed with Tab from the panel can remain pending. Keep the default `updateOn: 'change'`; see the
+Opening the panel fires `mndwselectopen` (`MNDW_SELECT_OPEN_EVENT`). Closing it fires `mndwselectclose`
+(`MNDW_SELECT_CLOSE_EVENT`) as the last event of the close, after `change` and after the select has moved focus back
+to the trigger or, on Tab, to the next control. Neither event bubbles nor carries a detail. On an outside click focus
+is on the trigger at close, and the host's `focusout` follows when the click moves focus elsewhere: treat `focusout`
+with the panel closed as "left the select".
+
+In Angular, use `MndwSelectValueAccessor` from `@mndw/ui-angular/forms`; it marks the control touched when focus leaves
+the select, not when the panel opens, and supports `updateOn: 'blur'`. See the
 [Angular forms guidance](/guides/ui-components#angular).
 
 Before 0.5 these were `mndwinput`/`mndwchange`; see the
@@ -74,8 +80,9 @@ Before 0.5 these were `mndwinput`/`mndwchange`; see the
 
 The select opens an anchored popover above `600px` and a full-width bottom sheet at or below that width. Presentation
 is chosen when the panel opens; close and reopen after resizing across the breakpoint. Long option lists scroll inside
-the panel. The select owns the panel and restores focus to its trigger after dismissal. In sheet mode, Tab dismisses
-the panel and restores focus to the trigger; Escape also closes it.
+the panel. The select owns the panel and restores focus to its trigger after dismissal. In both modes, Tab closes the
+panel and moves focus to the next tabbable control after the trigger (Shift+Tab: the previous one); Escape closes it
+and restores focus to the trigger.
 
 `<mndw-option>` provides declarative option data through reflected `value` and `disabled` attributes and supports rich
 label content. Child text, nested markup, and option-attribute changes notify the select so it can refresh its options.

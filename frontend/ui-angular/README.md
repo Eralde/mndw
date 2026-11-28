@@ -66,14 +66,11 @@ See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components
 `@mndw/ui-angular/forms` provides value accessors for Angular reactive forms and `ngModel`. Import
 `@angular/forms` in the plugin; the host does not provide it.
 
-Use `ngDefaultControl` with text fields, select, and slider:
+Use `ngDefaultControl` with input, textarea, and slider:
 
 ```html
 <mndw-input ngDefaultControl formControlName="name"></mndw-input>
 <mndw-textarea ngDefaultControl formControlName="notes"></mndw-textarea>
-<mndw-select ngDefaultControl formControlName="interface">
-  <mndw-option value="wan">WAN</mndw-option>
-</mndw-select>
 <mndw-slider ngDefaultControl formControlName="refreshSeconds"></mndw-slider>
 ```
 
@@ -100,7 +97,20 @@ does not mark them touched when focus leaves because focus stays on their light-
 import {MndwGroupValueAccessor} from '@mndw/ui-angular/forms';
 ```
 
-`mndw-select` has two known limitations until [the select forms work](https://eralde.github.io/mndw/guides/ui-components#angular)
-lands: opening its panel marks an `ngDefaultControl` as touched, and `updateOn: 'blur'` can lose a value committed
-with Tab. Keep Angular's default `updateOn: 'change'` to avoid the lost commit; there is no workaround yet for
-`touched` changing when the panel opens.
+Import `MndwSelectValueAccessor` for select. It marks the control touched when focus leaves the select, not when the
+panel opens, and supports `updateOn: 'blur'`. Drop `ngDefaultControl` from `<mndw-select>` when importing the accessor:
+
+```ts
+import {MndwSelectValueAccessor} from '@mndw/ui-angular/forms';
+
+@Component({
+  standalone: true,
+  imports: [ReactiveFormsModule, MndwSelectValueAccessor],
+  template: `
+    <mndw-select formControlName="interface">
+      <mndw-option value="wan">WAN</mndw-option>
+    </mndw-select>
+  `,
+})
+export class InterfaceForm {}
+```

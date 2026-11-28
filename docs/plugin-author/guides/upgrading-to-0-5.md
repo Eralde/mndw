@@ -128,6 +128,9 @@ Replace event handlers as shown:
 | Svelte | `onmndwchange={onChange}` | `onchange={onChange}` |
 | Angular | `(mndwchange)="f($event)"` | `(change)="f($event)"` |
 
+In Angular, replace `ngDefaultControl` on `<mndw-select>` with `MndwSelectValueAccessor` from
+`@mndw/ui-angular/forms`, so the control is not touched when the panel opens and `updateOn: 'blur'` works.
+
 Use the element's current value in each handler. In Svelte, take an `Event`, import `MndwSelect` from `@mndw/ui`, and
 read `(event.currentTarget as MndwSelect).value`. In Angular, take an `Event` and read `event.currentTarget`. Vue can
 use `@change` or `v-model` on value elements. For checkbox and switch, use `:checked` with `@change`;

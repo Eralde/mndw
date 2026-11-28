@@ -105,7 +105,8 @@ function descriptorFromManifest(backend: PluginManifest['backend'] | undefined):
 /**
  * Builds the runtime {@link PluginListEntry} the host consumes from a validated sandbox
  * manifest. A sandbox plugin is always treated as an approved+enabled builtin — the daemon
- * is bypassed in `mndw dev`, so there is no approval flow.
+ * is bypassed in `mndw dev`, so there is no approval flow. Declared capabilities are copied
+ * like the daemon's list entry; persistent RCI grants stay with the daemon.
  */
 export function manifestToListEntry(manifest: PluginManifest, catalogBaseUrl?: string): PluginListEntry {
   const base = {
@@ -115,6 +116,9 @@ export function manifestToListEntry(manifest: PluginManifest, catalogBaseUrl?: s
     ...(manifest.description === undefined ? {} : {description: manifest.description}),
     entry: manifest.entry,
     ...(manifest.i18n === undefined ? {} : {i18n: manifest.i18n}),
+    ...(manifest.capabilities === undefined || manifest.capabilities.length === 0
+      ? {}
+      : {capabilities: [...manifest.capabilities]}),
     ...(catalogBaseUrl === undefined ? {} : {catalogBaseUrl}),
     source: 'builtin' as const,
     approval: 'approved' as const,

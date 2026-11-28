@@ -14,10 +14,13 @@ import {
   type PluginContextServices,
   createPluginContext as createPluginContextImpl,
 } from './plugin-context.js';
+import {manifestToListEntry} from './sandbox-loader.js';
 import type {PluginNavigationRouter} from './plugin-navigation.js';
+import {EventStreamManager} from '../services/event-stream.service.js';
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {toast} from '../services/toast/toast.svelte.js';
 import {createHostServices} from '../host-services.js';
+import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import type {PageListEntry, PluginBackendDescriptor, WidgetListEntry} from './plugin-types.js';
 
 vi.mock('../services/rci.service.js', () => ({
@@ -171,6 +174,68 @@ function pageEntry(): PageListEntry {
     route: '/demo',
   };
 }
+
+// Rules: AC #2, and the only coverage of `createFacade(…, entry.capabilities ?? [], …)` in plugin-context.ts.
+describe('sandbox plugin event capabilities', () => {
+  const sandboxWidgetManifest = {
+    manifestVersion: 1,
+    name: 'sandbox-widget',
+    version: '0.0.0',
+    type: 'widget',
+    label: 'Sandbox Widget',
+    entry: 'index.js',
+    size: {w: 4, h: 3, minW: 2, minH: 2},
+  };
+  let sockets: FakeWebSocket[];
+  let manager: EventStreamManager;
+
+  beforeEach(() => {
+    sockets = [];
+    manager = new EventStreamManager({
+      WebSocket: class extends FakeWebSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      } as unknown as typeof WebSocket,
+    });
+  });
+
+  function mountSandbox(manifest: object): ReturnType<typeof createPluginContext> {
+    return createPluginContext({
+      entry: manifestToListEntry(manifest as never),
+      instanceId: 'sandbox-widget:1',
+      hostInfo,
+      deviceInfo,
+      services: {eventStream: manager},
+    });
+  }
+
+  it('subscribes to a topic in a declared events namespace', () => {
+    const {context: ctx, dispose} = mountSandbox({...sandboxWidgetManifest, capabilities: ['events:wan']});
+    const error = vi.fn();
+
+    ctx.events.select$('wan.connected').subscribe({error});
+    sockets[0]?.open();
+
+    expect(error).not.toHaveBeenCalled();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['wan.connected']});
+    dispose();
+  });
+
+  it('still refuses a sandbox plugin that declares no events capability', () => {
+    const {context: ctx, dispose} = mountSandbox(sandboxWidgetManifest);
+    const error = vi.fn();
+
+    ctx.events.select$('wan.connected').subscribe({error});
+
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('manifest capability "events:wan"'),
+    }));
+    expect(sockets).toHaveLength(0);
+    dispose();
+  });
+});
 
 describe('createPluginContext', () => {
   it('exposes a frozen synchronous translator backed by the host catalog cell', () => {

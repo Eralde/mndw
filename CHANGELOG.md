@@ -71,6 +71,8 @@ A part with nothing in it is left out.
 - Importing a value from `@mndw/sdk` (`historyStatus`, `isBackendMaintenanceClose`, the `Backend*` error
   classes) no longer pulls Zod into the plugin bundle. Rebuild to get an `index.js` about 330 KB smaller.
   `@mndw/sdk` now declares `sideEffects` (only its CSS has side effects).
+- Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
+  It used to fail with "Event topic … is not granted" whatever the manifest said.
 
 ## 0.4.3 — 2026-11-26
 

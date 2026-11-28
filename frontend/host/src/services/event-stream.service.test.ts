@@ -3,6 +3,7 @@ import {eventSchema} from '@mndw/sdk-internal';
 import {map} from 'rxjs';
 import {describe, expect, it, vi} from 'vitest';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
+import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import {EventStreamManager} from './event-stream.service.js';
 
 const event = (id: string, topic: string) => ({
@@ -16,44 +17,6 @@ const event = (id: string, topic: string) => ({
     ? {mac: '00:11:22:33:44:55', band: '5g', ssid: 'ssid', iface: 'wlan0'}
     : {resolvers: ['1.1.1.1']},
 });
-
-class FakeWebSocket {
-  public static readonly OPEN = 1;
-  public readonly sent: string[] = [];
-  public readyState = 0;
-  private readonly listeners = new Map<string, Array<(value: any) => void>>();
-
-  public addEventListener(type: string, listener: (value: any) => void): void {
-    const listeners = this.listeners.get(type) ?? [];
-
-    listeners.push(listener);
-    this.listeners.set(type, listeners);
-  }
-
-  public send(message: string): void {
-    this.sent.push(message);
-  }
-
-  public close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-
-  public open(): void {
-    this.readyState = 1;
-    this.emit('open', {});
-  }
-
-  public receive(message: unknown): void {
-    this.emit('message', {data: JSON.stringify(message)});
-  }
-
-  private emit(type: string, value: any): void {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener(value);
-    }
-  }
-}
 
 describe('EventStreamManager', () => {
   it('select$ delivers matching events and unregisters on unsubscribe', () => {

@@ -110,6 +110,22 @@ describe('manifestToListEntry', () => {
     });
   });
 
+  // Rule: AC #1 — the entry carries the declared capabilities, in order, as a copy, with no capabilityGrants.
+  it('copies the declared capabilities in manifest order', () => {
+    const manifest = {...widgetManifest, capabilities: ['events:wan', 'persistent-rci-session:read']};
+    const entry = manifestToListEntry(manifest as never);
+
+    expect(entry.capabilities).toEqual(['events:wan', 'persistent-rci-session:read']);
+    expect(entry.capabilities).not.toBe(manifest.capabilities);
+    expect('capabilityGrants' in entry).toBe(false);
+  });
+
+  // Rule: parity with the daemon's `omitempty` — no key for a missing or empty list.
+  it('omits capabilities when the manifest declares none', () => {
+    expect('capabilities' in manifestToListEntry(widgetManifest as never)).toBe(false);
+    expect('capabilities' in manifestToListEntry({...widgetManifest, capabilities: []} as never)).toBe(false);
+  });
+
   it('derives a page entry with its route', () => {
     const entry = manifestToListEntry(pageManifest as never);
 
@@ -390,6 +406,21 @@ describe('reloadSandboxPlugin', () => {
       pluginContextServices,
       services.pluginStylesheets,
     );
+  });
+
+  // Rule: a compatible reload publishes the candidate entry (existing tests assert only `.module`).
+  it('picks up capabilities added to the manifest on a compatible reload', async () => {
+    const registry = createTestPluginRegistry();
+
+    seed(registry);
+
+    const result = await reloadSandboxPlugin(deps({
+      registry: registry as never,
+      importManifestModule: () => Promise.resolve({default: {...widgetManifest, capabilities: ['events:wan']}}),
+    }));
+
+    expect(result).toBe('reloaded');
+    expect(registry.get('sandbox-widget')?.entry.capabilities).toEqual(['events:wan']);
   });
 
   it('remounts the page for a page-type sandbox plugin', async () => {

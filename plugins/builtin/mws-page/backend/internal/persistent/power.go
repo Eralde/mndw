@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"mndw.local/rci"
 )
+
+const powerReadInterval = time.Minute
 
 type PowerState struct {
 	Value     *int `json:"value,omitempty"`
@@ -114,14 +118,7 @@ func cloneIntPointer(value *int) *int {
 	return &copy
 }
 
-func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, target Target) {
-	markBothPowerUnavailable := func() {
-		c.store.updatePowerState(target.Identity, func(state *sessionState) {
-			state.power2G = unavailablePower(state.power2G)
-			state.power5G = unavailablePower(state.power5G)
-		})
-	}
-
+func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, target Target, at time.Time) bool {
 	var reply Response
 	var transportErr error
 	send := rci.TransportFunc(func(requestCtx context.Context, body []byte) (rci.Response, error) {
@@ -131,9 +128,9 @@ func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, ta
 	})
 	client, err := rci.New(send)
 	if err != nil {
-		markBothPowerUnavailable()
+		c.applyPowerFailure(ctx, target, at, err)
 
-		return
+		return false
 	}
 
 	responses, err := client.ExecuteMany(ctx,
@@ -141,26 +138,34 @@ func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, ta
 		rci.Q("show.sc.interface", map[string]any{"name": "WifiMaster1"}),
 	)
 	if err != nil {
-		markBothPowerUnavailable()
+		c.applyPowerFailure(ctx, target, at, err)
 
-		return
+		return false
 	}
+
+	var radios [2]*PowerState
 
 	for index, interfaceName := range []string{"WifiMaster0", "WifiMaster1"} {
 		if index >= len(responses) || responses[index] == nil {
-			c.store.markPowerUnavailable(target.Identity, index)
-
 			continue
 		}
 
 		state, parseErr := parseInterfacePower(responses[index], interfaceName)
 
-		if parseErr != nil {
-			c.store.markPowerUnavailable(target.Identity, index)
-
-			continue
+		if parseErr == nil {
+			radios[index] = &state
 		}
-
-		c.store.setPowerState(target.Identity, index, state)
 	}
+
+	c.store.applyPowerRead(target.Identity, at, radios, true)
+
+	return true
+}
+
+func (c *Client) applyPowerFailure(ctx context.Context, target Target, at time.Time, err error) {
+	if ctx.Err() != nil || errors.Is(err, ErrNoSession) || isConnectionFailure(err) {
+		return
+	}
+
+	c.store.applyPowerRead(target.Identity, at, [2]*PowerState{}, false)
 }

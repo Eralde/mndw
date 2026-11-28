@@ -16,6 +16,15 @@ type dispatcher struct {
 	ioTimeout time.Duration
 }
 
+type sendRequester struct {
+	dispatch *dispatcher
+	target   string
+}
+
+func (requester sendRequester) Do(ctx context.Context, request Request) (Response, error) {
+	return requester.dispatch.send(ctx, requester.target, request)
+}
+
 func newDispatcher(mu *sync.Mutex, maxInflight int, store *targetStore, ioTimeout time.Duration) *dispatcher {
 	return &dispatcher{
 		mu:        mu,

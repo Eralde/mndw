@@ -22,6 +22,8 @@ func (writeBackend) Diagnostics() persistent.Diagnostics { return persistent.Dia
 
 func (writeBackend) HasTarget(string) bool { return true }
 
+func (writeBackend) RefreshPower(context.Context, string) {}
+
 func (writeBackend) Send(context.Context, string, persistent.Request) (persistent.Response, error) {
 	return persistent.Response{Status: http.StatusOK, Body: []byte(`[{"interface":{"power":{"status":[{"status":"message"}]}}}]`)}, nil
 }

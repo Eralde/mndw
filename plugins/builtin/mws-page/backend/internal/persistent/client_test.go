@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -298,7 +299,6 @@ func TestClientPollTargetCancellationBeforePowerDoesNotReadPower(t *testing.T) {
 
 	defer cancel()
 
-	armed := false
 	rpc := newTestRPC(t, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
 		frames <- frame
 
@@ -309,17 +309,8 @@ func TestClientPollTargetCancellationBeforePowerDoesNotReadPower(t *testing.T) {
 
 	client := New(Config{
 		PluginID: "mws-page",
-		Now: func() time.Time {
-			if armed {
-				armed = false
-
-				cancel()
-			}
-
-			return time.Now()
-		},
 		TelemetryPoll: func(context.Context, Target, Requester) error {
-			armed = true
+			cancel()
 
 			return nil
 		},
@@ -330,10 +321,13 @@ func TestClientPollTargetCancellationBeforePowerDoesNotReadPower(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client.store.setPowerState(target.Identity, 0, availablePower(40))
-	client.store.setPowerState(target.Identity, 1, availablePower(60))
+	seededAt := time.Now().Add(-2 * time.Minute)
 
-	if err := client.pollTarget(ctx, rpc, target, time.Time{}); err != nil {
+	if !client.store.applyPowerRead(target.Identity, seededAt, [2]*PowerState{powerPointer(40), powerPointer(60)}, true) {
+		t.Fatal("seed power state was not applied")
+	}
+
+	if err := client.pollTarget(ctx, rpc, target, time.Now()); err != nil {
 		t.Fatalf("pollTarget() error = %v, want nil after cancellation", err)
 	}
 
@@ -361,6 +355,165 @@ func TestClientPollTargetCancellationBeforePowerDoesNotReadPower(t *testing.T) {
 			t.Fatalf("power state %d value = %v, want %d", index, power.Value, want)
 		}
 	}
+}
+
+func TestClientPollTargetUsesSlotTimeForPowerDue(t *testing.T) {
+	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	frames := make(chan rcisock.RequestFrame, 8)
+	rpc := newTestRPC(t, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+		frames <- frame
+
+		return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+	})
+
+	defer rpc.Close()
+
+	client := New(Config{
+		PluginID: "mws-page",
+		Now:      func() time.Time { return t0.Add(61 * time.Second) },
+	})
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	if err := client.updateTargets([]Target{target}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !client.store.applyPowerRead(target.Identity, t0, [2]*PowerState{powerPointer(40), powerPointer(60)}, true) {
+		t.Fatal("seed power state was not applied")
+	}
+
+	if err := client.pollTarget(context.Background(), rpc, target, t0.Add(30*time.Second)); err != nil {
+		t.Fatalf("pollTarget() error = %v", err)
+	}
+
+	assertOnlyVersionProbe(t, frames)
+}
+
+func TestClientReadsPowerOncePerMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, events, cancel, done, _ := startPowerReadLoopTest(t, 5*time.Second, nil, nil)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		time.Sleep(59 * time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0})
+		assertPowerProbeCount(t, events, 12)
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0, 60 * time.Second})
+		assertPowerProbeCount(t, events, 13)
+	})
+}
+
+func TestClientReadsPowerEveryIdleRound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		versionPoll := 0
+		versionDelay := func(int) time.Duration {
+			versionPoll++
+
+			if versionPoll == 1 {
+				return 300 * time.Millisecond
+			}
+
+			return 200 * time.Millisecond
+		}
+		_, events, cancel, done, _ := startPowerReadLoopTest(t, time.Minute, versionDelay, nil)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		time.Sleep(125 * time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{
+			300 * time.Millisecond,
+			60*time.Second + 200*time.Millisecond,
+			120*time.Second + 200*time.Millisecond,
+		})
+	})
+}
+
+func TestClientRetriesFailedPowerReadNextPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		powerReply := func(call int, frame rcisock.RequestFrame) rcisock.ResponseFrame {
+			if call == 1 {
+				return rcisock.ResponseFrame{ID: responseID(frame), Error: &rcisock.Error{Code: "power-failed"}}
+			}
+
+			return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: interfacePowerResponse()}
+		}
+		client, events, cancel, done, _ := startPowerReadLoopTest(t, 5*time.Second, nil, powerReply)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0})
+
+		sessions := client.Snapshot()
+
+		if len(sessions) != 1 || sessions[0].Power2G.Available || sessions[0].Power5G.Available {
+			t.Fatalf("power state after remote error = %#v, want both unavailable", sessions)
+		}
+
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0, 5 * time.Second})
+
+		sessions = client.Snapshot()
+
+		if len(sessions) != 1 || !sessions[0].Power2G.Available || !sessions[0].Power5G.Available {
+			t.Fatalf("power state after retry = %#v, want both available", sessions)
+		}
+
+		time.Sleep(59 * time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0, 5 * time.Second})
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0, 5 * time.Second, 65 * time.Second})
+	})
+}
+
+func TestClientRefreshPowerReadsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		powerReply := func(call int, frame rcisock.RequestFrame) rcisock.ResponseFrame {
+			if call == 1 {
+				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: interfacePowerResponseWithValues(75, 100)}
+			}
+
+			return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: interfacePowerResponseWithValues(42, 43)}
+		}
+		client, events, cancel, done, connections := startPowerReadLoopTest(t, time.Hour, nil, powerReply)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		assertPowerReadTimes(t, events, []time.Duration{0})
+		client.RefreshPower(context.Background(), "cid-1")
+		assertPowerReadTimes(t, events, []time.Duration{0, 0})
+		assertStorePower(t, client.store, 42, 43, true, true)
+
+		client.RefreshPower(context.Background(), "unknown")
+		assertPowerReadTimes(t, events, []time.Duration{0, 0})
+
+		serverConnection := <-connections
+
+		if err := serverConnection.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		client.RefreshPower(context.Background(), "cid-1")
+		assertPowerReadTimes(t, events, []time.Duration{0, 0})
+		assertStorePower(t, client.store, 42, 43, true, true)
+	})
+}
+
+func TestClientRefreshPowerNilReceiver(t *testing.T) {
+	var client *Client
+
+	client.RefreshPower(context.Background(), "cid-1")
 }
 
 func assertNoTelemetryFailure(t *testing.T, client *Client) {
@@ -618,6 +771,137 @@ func startLoopTest(
 	}()
 
 	return pace, events, cancel, done
+}
+
+type powerReadLoopEvents struct {
+	mu      sync.Mutex
+	probes  []time.Duration
+	powerAt []time.Duration
+}
+
+func startPowerReadLoopTest(
+	t *testing.T,
+	interval time.Duration,
+	versionDelay func(int) time.Duration,
+	powerReply func(int, rcisock.RequestFrame) rcisock.ResponseFrame,
+) (*Client, *powerReadLoopEvents, context.CancelFunc, <-chan struct{}, <-chan net.Conn) {
+	t.Helper()
+
+	start := time.Now()
+	events := &powerReadLoopEvents{}
+	connections := make(chan net.Conn, 4)
+	versionPoll := 0
+	powerReads := 0
+	dialAttempts := 0
+	client := New(Config{
+		PluginID: "mws-page",
+		Pace:     newTestPace(interval),
+		Dial: func(context.Context) (net.Conn, error) {
+			dialAttempts++
+
+			if dialAttempts > 1 {
+				return nil, errors.New("test dial failure after first connection")
+			}
+
+			clientConnection, serverConnection := net.Pipe()
+			connections <- serverConnection
+
+			go serveTestConnection(t, serverConnection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+				if frame.Op == "targets" {
+					return rcisock.ResponseFrame{
+						ID:      responseID(frame),
+						Targets: []rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"}},
+					}
+				}
+
+				if frame.Method == "GET" && frame.Path == "rci/show/version" {
+					versionPoll++
+
+					events.mu.Lock()
+
+					events.probes = append(events.probes, time.Since(start))
+
+					events.mu.Unlock()
+
+					if versionDelay != nil {
+						if delay := versionDelay(versionPoll); delay > 0 {
+							time.Sleep(delay)
+						}
+					}
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+				}
+
+				if frame.Method == "POST" && frame.Path == "rci/" {
+					powerReads++
+
+					events.mu.Lock()
+
+					events.powerAt = append(events.powerAt, time.Since(start))
+
+					events.mu.Unlock()
+
+					if powerReply != nil {
+						return powerReply(powerReads, frame)
+					}
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: interfacePowerResponse()}
+				}
+
+				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+			})
+
+			return clientConnection, nil
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		client.Run(ctx)
+		close(done)
+	}()
+
+	return client, events, cancel, done, connections
+}
+
+func assertPowerReadTimes(t *testing.T, events *powerReadLoopEvents, want []time.Duration) {
+	t.Helper()
+	events.mu.Lock()
+
+	got := append([]time.Duration(nil), events.powerAt...)
+
+	events.mu.Unlock()
+
+	if len(got) != len(want) {
+		t.Fatalf("power read count = %d, want %d; times = %#v", len(got), len(want), got)
+	}
+
+	for index, at := range want {
+		if got[index] != at {
+			t.Fatalf("power read %d at %s, want %s", index, got[index], at)
+		}
+	}
+}
+
+func assertPowerProbeCount(t *testing.T, events *powerReadLoopEvents, want int) {
+	t.Helper()
+	events.mu.Lock()
+
+	got := len(events.probes)
+
+	events.mu.Unlock()
+
+	if got != want {
+		t.Fatalf("version probe count = %d, want %d", got, want)
+	}
+}
+
+func interfacePowerResponseWithValues(twoG, fiveG int) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`[
+		{"show":{"sc":{"interface":{"WifiMaster0":{"power":"%d"}}}}},
+		{"show":{"sc":{"interface":{"WifiMaster1":{"power":"%d"}}}}}
+	]`, twoG, fiveG))
 }
 
 func assertLoopProbes(t *testing.T, events *loopTestEvents, targets []string, offsets []time.Duration) {

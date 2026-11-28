@@ -90,6 +90,8 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 		return WriteResult{}, &OperationError{status: 502, code: "device_write_failed", message: fmt.Sprintf("device returned HTTP %d", response.Status)}
 	}
 
+	writer.RefreshPower(ctx, request.NodeID)
+
 	steps, err := persistent.UnwrapStatus(response.Body, expectedSteps)
 	if err != nil {
 		return WriteResult{}, &OperationError{status: 502, code: "device_response_invalid", message: "device returned an invalid write response", err: err}

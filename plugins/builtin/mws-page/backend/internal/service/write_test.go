@@ -14,6 +14,7 @@ type writeSource struct {
 	response persistent.Response
 	err      error
 	requests []persistent.Request
+	events   []string
 }
 
 func (source *writeSource) Run(context.Context) {}
@@ -26,8 +27,13 @@ func (source *writeSource) HasTarget(string) bool { return source.target }
 
 func (source *writeSource) Send(_ context.Context, _ string, request persistent.Request) (persistent.Response, error) {
 	source.requests = append(source.requests, request)
+	source.events = append(source.events, "send")
 
 	return source.response, source.err
+}
+
+func (source *writeSource) RefreshPower(_ context.Context, identity string) {
+	source.events = append(source.events, "refresh:"+identity)
 }
 
 func TestWriteSetPowerBuildsExactSetAndSaveBatch(t *testing.T) {
@@ -141,6 +147,82 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		assertOperationStatus(t, err, 502)
 	})
+}
+
+func TestWriteRefreshesPowerAfterSuccess(t *testing.T) {
+	source := &writeSource{
+		target: true,
+		response: persistent.Response{
+			Status: 200,
+			Body:   []byte(`[{"interface":{"power":{"status":[{"status":"message"}]}}}]`),
+		},
+	}
+	service := New(config.Config{})
+
+	service.SetPersistentSource(source)
+
+	if _, err := service.Write(context.Background(), validWriteRequest()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(source.events) != 2 || source.events[0] != "send" || source.events[1] != "refresh:cid-1" {
+		t.Fatalf("write events = %#v, want [send refresh:cid-1]", source.events)
+	}
+}
+
+func TestWriteSkipsPowerRefreshOnFailure(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		status      int
+		err         error
+		wantErrCode string
+	}{
+		{name: "non-200 response", status: 500, wantErrCode: "device_write_failed"},
+		{name: "transport error", err: persistent.ErrNoSession, wantErrCode: "persistent_session_unavailable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := &writeSource{
+				target:   true,
+				response: persistent.Response{Status: test.status},
+				err:      test.err,
+			}
+			service := New(config.Config{})
+
+			service.SetPersistentSource(source)
+
+			_, err := service.Write(context.Background(), validWriteRequest())
+			var operationErr *OperationError
+
+			if !errors.As(err, &operationErr) || operationErr.Code() != test.wantErrCode {
+				t.Fatalf("Write() error = %v, want code %q", err, test.wantErrCode)
+			}
+
+			if len(source.events) != 1 || source.events[0] != "send" {
+				t.Fatalf("write events = %#v, want [send]", source.events)
+			}
+		})
+	}
+}
+
+func TestWriteRefreshesPowerBeforeUnwrapStatusFailure(t *testing.T) {
+	source := &writeSource{
+		target:   true,
+		response: persistent.Response{Status: 200, Body: []byte(`{}`)},
+	}
+	service := New(config.Config{})
+
+	service.SetPersistentSource(source)
+
+	_, err := service.Write(context.Background(), validWriteRequest())
+	var operationErr *OperationError
+
+	if !errors.As(err, &operationErr) || operationErr.Code() != "device_response_invalid" {
+		t.Fatalf("Write() error = %v, want device_response_invalid", err)
+	}
+
+	if len(source.events) != 2 || source.events[0] != "send" || source.events[1] != "refresh:cid-1" {
+		t.Fatalf("write events = %#v, want [send refresh:cid-1]", source.events)
+	}
 }
 
 func validWriteRequest() WriteRequest {

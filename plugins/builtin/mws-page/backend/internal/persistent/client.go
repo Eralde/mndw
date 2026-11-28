@@ -73,11 +73,12 @@ type Client struct {
 }
 
 type sessionState struct {
-	misses     int
-	live       bool
-	lastSeenAt time.Time
-	power2G    PowerState
-	power5G    PowerState
+	misses      int
+	live        bool
+	lastSeenAt  time.Time
+	power2G     PowerState
+	power5G     PowerState
+	powerReadAt time.Time
 }
 
 func (state sessionState) visible() bool {
@@ -434,9 +435,25 @@ func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Tar
 		return nil
 	}
 
-	c.pollInterfacePower(ctx, requester, target)
+	if c.store.powerDue(target.Identity, slotAt, powerReadInterval) {
+		c.pollInterfacePower(ctx, requester, target, slotAt)
+	}
 
 	return nil
+}
+
+func (c *Client) RefreshPower(ctx context.Context, identity string) {
+	if c == nil {
+		return
+	}
+
+	at := c.now()
+
+	if !c.store.has(identity) {
+		return
+	}
+
+	c.pollInterfacePower(ctx, sendRequester{dispatch: c.dispatch, target: identity}, Target{Identity: identity}, at)
 }
 
 func isConnectionFailure(err error) bool {

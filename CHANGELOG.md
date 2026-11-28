@@ -39,6 +39,8 @@ A part with nothing in it is left out.
 - The mesh Wi-Fi page queries the mesh nodes every 60 s while the page is closed or in a background tab (it was
   every 5 s around the clock) and spreads the queries over the minute instead of asking every node at once.
   With the page open, nodes update every 5 s as before.
+- The mesh Wi-Fi page reads the radio power of each node once a minute and right after you change it (it was
+  read on every 5 s poll).
 
 ### For plugin authors
 

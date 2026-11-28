@@ -378,7 +378,7 @@ func (s *targetStore) countsLocked() (targetCount, sessionCount int) {
 	return targetCount, sessionCount
 }
 
-func (s *targetStore) updatePowerState(identity string, update func(*sessionState)) {
+func (s *targetStore) powerDue(identity string, at time.Time, every time.Duration) bool {
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
@@ -386,34 +386,50 @@ func (s *targetStore) updatePowerState(identity string, update func(*sessionStat
 	record, ok := s.records[identity]
 
 	if !ok || record.session == nil {
-		return
+		return false
 	}
 
-	update(record.session)
-
-	s.records[identity] = record
+	return record.session.powerReadAt.IsZero() || at.Sub(record.session.powerReadAt) >= every
 }
 
-func (s *targetStore) setPowerState(identity string, index int, power PowerState) {
-	s.updatePowerState(identity, func(state *sessionState) {
+func (s *targetStore) applyPowerRead(identity string, at time.Time, radios [2]*PowerState, success bool) bool {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	record, ok := s.records[identity]
+
+	if !ok || record.session == nil || at.Before(record.session.powerReadAt) {
+		return false
+	}
+
+	state := record.session
+
+	for index, radio := range radios {
+		previous := state.power2G
+
+		if index == 1 {
+			previous = state.power5G
+		}
+
+		power := unavailablePower(previous)
+
+		if radio != nil {
+			power = *radio
+		}
+
 		if index == 0 {
 			state.power2G = power
-
-			return
+		} else {
+			state.power5G = power
 		}
+	}
 
-		state.power5G = power
-	})
-}
+	if success {
+		state.powerReadAt = at
+	}
 
-func (s *targetStore) markPowerUnavailable(identity string, index int) {
-	s.updatePowerState(identity, func(state *sessionState) {
-		if index == 0 {
-			state.power2G = unavailablePower(state.power2G)
+	s.records[identity] = record
 
-			return
-		}
-
-		state.power5G = unavailablePower(state.power5G)
-	})
+	return true
 }

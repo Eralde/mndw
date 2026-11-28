@@ -1,12 +1,23 @@
 package persistent
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"mndw.local/rci"
+	"mndw.local/rcisock"
 )
+
+type powerRequesterFunc func(context.Context, Request) (Response, error)
+
+func (requester powerRequesterFunc) Do(ctx context.Context, request Request) (Response, error) {
+	return requester(ctx, request)
+}
 
 func TestParseInterfacePowerUsesCapturedResponseShape(t *testing.T) {
 	results := loadInterfacePowerFixture(t)
@@ -75,6 +86,65 @@ func TestUnavailablePowerPreservesPreviousValue(t *testing.T) {
 	power := unavailablePower(previous)
 
 	assertPower(t, power, 75, false)
+}
+
+func TestPollInterfacePowerIgnoresOwnFailures(t *testing.T) {
+	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	for _, test := range []struct {
+		name          string
+		requestErr    error
+		cancelContext bool
+		wantAvailable bool
+	}{
+		{name: "no session", requestErr: fmt.Errorf("wrapped: %w", ErrNoSession), wantAvailable: true},
+		{name: "closed connection", requestErr: rcisock.ErrClosed, wantAvailable: true},
+		{name: "deadline exceeded", requestErr: context.DeadlineExceeded, wantAvailable: true},
+		{name: "canceled context", cancelContext: true, wantAvailable: true},
+		{name: "other failure", requestErr: errors.New("invalid power response"), wantAvailable: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := New(Config{Now: func() time.Time { return t0 }})
+
+			if err := client.updateTargets([]Target{target}); err != nil {
+				t.Fatal(err)
+			}
+
+			client.store.applyResult(target, rcisockOK(), nil)
+
+			if !client.store.applyPowerRead(target.Identity, t0, [2]*PowerState{powerPointer(40), powerPointer(60)}, true) {
+				t.Fatal("seed power state was not applied")
+			}
+
+			ctx, cancel := context.WithCancel(context.Background())
+
+			defer cancel()
+
+			if test.cancelContext {
+				cancel()
+			}
+
+			requester := powerRequesterFunc(func(ctx context.Context, _ Request) (Response, error) {
+				if test.cancelContext {
+					return Response{}, ctx.Err()
+				}
+
+				return Response{}, test.requestErr
+			})
+			at := t0.Add(time.Minute)
+
+			if client.pollInterfacePower(ctx, requester, target, at) {
+				t.Fatal("pollInterfacePower() = true, want false")
+			}
+
+			assertStorePower(t, client.store, 40, 60, test.wantAvailable, test.wantAvailable)
+
+			if !client.store.powerDue(target.Identity, at, time.Minute) {
+				t.Fatal("failed power read stamped a successful-read time")
+			}
+		})
+	}
 }
 
 func loadInterfacePowerFixture(t *testing.T) []json.RawMessage {

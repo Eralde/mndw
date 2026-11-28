@@ -32,6 +32,7 @@ type PersistentWriter interface {
 	PersistentSource
 	Send(context.Context, string, persistent.Request) (persistent.Response, error)
 	HasTarget(string) bool
+	RefreshPower(context.Context, string)
 }
 
 type persistentTelemetryRecorder interface {

@@ -5,10 +5,6 @@ import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHov
 
 export const MNDW_SWITCH_TAG = 'mndw-switch';
 
-export interface MndwSwitchChangeDetail {
-  checked: boolean;
-}
-
 /**
  * Immediate-effect toggle, as distinct from `<mndw-checkbox>` by semantics rather than styling: a
  * switch applies its change at once, a checkbox is submitted with a form.
@@ -222,13 +218,6 @@ export class MndwSwitch extends LitElement {
 
   private toggle(): void {
     this.checked = !this.checked;
-    this.dispatchEvent(
-      new CustomEvent<MndwSwitchChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: this.checked},
-      }),
-    );
     dispatchNativeCommit(this);
   }
 

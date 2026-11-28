@@ -9,10 +9,6 @@ import {MNDW_RADIO_CHANGE_EVENT, MNDW_RADIO_TAG, type MndwRadio} from './radio.j
 
 export const MNDW_RADIO_GROUP_TAG = 'mndw-radio-group';
 
-export interface MndwRadioGroupChangeDetail {
-  value: string;
-}
-
 /** Attributes the group writes onto its radios, and therefore the only ones it may remove. */
 const OWNED_RADIO_ATTRIBUTES = ['role', 'aria-checked', 'aria-disabled', 'tabindex'];
 
@@ -321,13 +317,6 @@ export class MndwRadioGroup extends LitElement {
     radio.focus();
 
     if (changed) {
-      this.dispatchEvent(
-        new CustomEvent<MndwRadioGroupChangeDetail>('mndwchange', {
-          bubbles: true,
-          composed: true,
-          detail: {value: this.value},
-        }),
-      );
       dispatchNativeCommit(this);
     }
   }

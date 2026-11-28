@@ -204,7 +204,7 @@ describe('<mndw-input> events', () => {
     const seen: [string, string][] = [];
     const nativeChanges: Event[] = [];
 
-    for (const eventName of ['mndwinput', 'input', 'mndwchange', 'change']) {
+    for (const eventName of ['input', 'change']) {
       element.addEventListener(eventName, (event) => {
         seen.push([eventName, element.value]);
 
@@ -219,26 +219,24 @@ describe('<mndw-input> events', () => {
     await type(element, 'ab');
 
     expect(seen).toEqual([
-      ['mndwinput', 'a'],
       ['input', 'a'],
-      ['mndwinput', 'ab'],
       ['input', 'ab'],
     ]);
 
     blurInner(element);
 
-    expect(seen.slice(-2)).toEqual([['mndwchange', 'ab'], ['change', 'ab']]);
+    expect(seen.slice(-1)).toEqual([['change', 'ab']]);
     expect(nativeChanges[0]?.bubbles).toBe(true);
     expect(nativeChanges[0]?.composed).toBe(false);
     expect(nativeChanges[0]?.target).toBe(element);
   });
 
-  it('emits mndwinput for every native input event with the updated value', async () => {
+  it('forwards every native input event with the updated value', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('mndwinput', (event) => {
-      seen.push((event as CustomEvent<{value: string}>).detail.value);
+    element.addEventListener('input', (event) => {
+      seen.push((event.target as MndwInput).value);
       expect((event.target as MndwInput).value).toBe(seen[seen.length - 1]);
     });
 
@@ -254,7 +252,7 @@ describe('<mndw-input> events', () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
 
     focusInner(element);
     blurInner(element);
@@ -266,36 +264,31 @@ describe('<mndw-input> events', () => {
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
-    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'wan0'});
+    expect(element.value).toBe('wan0');
   });
 
   it('commits on Enter and does not repeat the commit on the following blur', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const changes = vi.fn();
-    const nativeChanges = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
-    element.addEventListener('change', nativeChanges);
+    element.addEventListener('change', changes);
 
     focusInner(element);
     await type(element, 'wan0');
     pressEnter(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
-    expect(nativeChanges).toHaveBeenCalledTimes(1);
 
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
-    expect(nativeChanges).toHaveBeenCalledTimes(1);
   });
 
   it('emits nothing for a programmatic write and does not commit it on blur', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const events = vi.fn();
 
-    element.addEventListener('mndwinput', events);
-    element.addEventListener('mndwchange', events);
+    element.addEventListener('input', events);
     element.addEventListener('change', events);
 
     focusInner(element);
@@ -314,7 +307,7 @@ describe('<mndw-input> events', () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
 
     focusInner(element);
     element.value = 'from-binding';
@@ -323,7 +316,22 @@ describe('<mndw-input> events', () => {
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
-    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'from-binding!'});
+    expect(element.value).toBe('from-binding!');
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
+    const seen: string[] = [];
+
+    for (const eventName of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(eventName, () => seen.push(eventName));
+    }
+
+    focusInner(element);
+    await type(element, 'typed');
+    blurInner(element);
+
+    expect(seen).toEqual([]);
   });
 });
 

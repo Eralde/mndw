@@ -108,27 +108,26 @@ describe('<mndw-switch> interaction', () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     element.click();
     await element.updateComplete;
 
     expect(element.checked).toBe(true);
     expect(element.getAttribute('aria-checked')).toBe('true');
     expect(changes).toHaveBeenCalledTimes(1);
-    expect((changes.mock.calls[0][0] as CustomEvent<{checked: boolean}>).detail).toEqual({checked: true});
 
     element.click();
     await element.updateComplete;
 
     expect(element.checked).toBe(false);
-    expect((changes.mock.calls[1][0] as CustomEvent<{checked: boolean}>).detail).toEqual({checked: false});
+    expect(changes).toHaveBeenCalledTimes(2);
   });
 
-  it('fires native input and change after mndwchange for click, Enter, and Space', async () => {
+  it('fires native input and change for click, Enter, and Space', async () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const seen: [string, EventTarget | null, boolean][] = [];
 
-    for (const type of ['mndwchange', 'input', 'change']) {
+    for (const type of ['input', 'change']) {
       element.addEventListener(type, (event) => seen.push([type, event.target, element.checked]));
     }
 
@@ -137,16 +136,26 @@ describe('<mndw-switch> interaction', () => {
     await press(element, ' ');
 
     expect(seen).toEqual([
-      ['mndwchange', element, true],
       ['input', element, true],
       ['change', element, true],
-      ['mndwchange', element, false],
       ['input', element, false],
       ['change', element, false],
-      ['mndwchange', element, true],
       ['input', element, true],
       ['change', element, true],
     ]);
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const seen: string[] = [];
+
+    for (const type of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    element.click();
+
+    expect(seen).toEqual([]);
   });
 
   it('fires no native event for programmatic writes, reset, or disabled interaction', async () => {
@@ -171,7 +180,7 @@ describe('<mndw-switch> interaction', () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
 
     const space = await press(element, ' ');
 
@@ -197,7 +206,7 @@ describe('<mndw-switch> interaction', () => {
     const element = await mount('<mndw-switch disabled></mndw-switch>', MNDW_SWITCH_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     element.click();
     await press(element, ' ');
 
@@ -232,7 +241,7 @@ describe('<mndw-switch> interaction', () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const changes = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     element.checked = true;
     await element.updateComplete;
 

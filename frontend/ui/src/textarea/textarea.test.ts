@@ -171,7 +171,7 @@ describe('<mndw-textarea> events', () => {
     const seen: [string, string][] = [];
     const nativeChanges: Event[] = [];
 
-    for (const eventName of ['mndwinput', 'input', 'mndwchange', 'change']) {
+    for (const eventName of ['input', 'change']) {
       element.addEventListener(eventName, (event) => {
         seen.push([eventName, element.value]);
 
@@ -186,26 +186,24 @@ describe('<mndw-textarea> events', () => {
     await type(element, 'ab');
 
     expect(seen).toEqual([
-      ['mndwinput', 'a'],
       ['input', 'a'],
-      ['mndwinput', 'ab'],
       ['input', 'ab'],
     ]);
 
     blurInner(element);
 
-    expect(seen.slice(-2)).toEqual([['mndwchange', 'ab'], ['change', 'ab']]);
+    expect(seen.slice(-1)).toEqual([['change', 'ab']]);
     expect(nativeChanges[0]?.bubbles).toBe(true);
     expect(nativeChanges[0]?.composed).toBe(false);
     expect(nativeChanges[0]?.target).toBe(element);
   });
 
-  it('emits mndwinput for every native input event with the updated value', async () => {
+  it('forwards every native input event with the updated value', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('mndwinput', (event: Event) => {
-      seen.push((event as CustomEvent<{value: string}>).detail.value);
+    element.addEventListener('input', (event: Event) => {
+      seen.push((event.target as MndwTextarea).value);
     });
 
     focusInner(element);
@@ -219,10 +217,8 @@ describe('<mndw-textarea> events', () => {
   it('keeps newlines and does not commit on Enter', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const changes = vi.fn();
-    const nativeChanges = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
-    element.addEventListener('change', nativeChanges);
+    element.addEventListener('change', changes);
 
     focusInner(element);
     await type(element, 'first\nsecond');
@@ -230,36 +226,30 @@ describe('<mndw-textarea> events', () => {
 
     expect(element.value).toBe('first\nsecond');
     expect(changes).not.toHaveBeenCalled();
-    expect(nativeChanges).not.toHaveBeenCalled();
 
     blurInner(element);
 
     expect(changes).toHaveBeenCalledTimes(1);
-    expect(nativeChanges).toHaveBeenCalledTimes(1);
-    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'first\nsecond'});
+    expect(element.value).toBe('first\nsecond');
   });
 
   it('commits on blur only when the value changed since focus', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const changes = vi.fn();
-    const nativeChanges = vi.fn();
 
-    element.addEventListener('mndwchange', changes);
-    element.addEventListener('change', nativeChanges);
+    element.addEventListener('change', changes);
 
     focusInner(element);
     blurInner(element);
 
     expect(changes).not.toHaveBeenCalled();
-    expect(nativeChanges).not.toHaveBeenCalled();
   });
 
   it('emits nothing for a programmatic write and does not commit it on blur', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const events = vi.fn();
 
-    element.addEventListener('mndwinput', events);
-    element.addEventListener('mndwchange', events);
+    element.addEventListener('input', events);
     element.addEventListener('change', events);
 
     focusInner(element);
@@ -269,6 +259,21 @@ describe('<mndw-textarea> events', () => {
 
     expect(events).not.toHaveBeenCalled();
     expect(inner(element).value).toBe('from-binding');
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
+    const seen: string[] = [];
+
+    for (const eventName of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(eventName, () => seen.push(eventName));
+    }
+
+    focusInner(element);
+    await type(element, 'typed');
+    blurInner(element);
+
+    expect(seen).toEqual([]);
   });
 });
 

@@ -8,11 +8,6 @@ import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHov
 
 export const MNDW_CHECKBOX_TAG = 'mndw-checkbox';
 
-export interface MndwCheckboxChangeDetail {
-  checked: boolean;
-  indeterminate: boolean;
-}
-
 export class MndwCheckbox extends LitElement {
   public static readonly formAssociated = true;
 
@@ -289,13 +284,6 @@ export class MndwCheckbox extends LitElement {
   private toggle(): void {
     this.indeterminate = false;
     this.checked = !this.checked;
-    this.dispatchEvent(
-      new CustomEvent<MndwCheckboxChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {checked: this.checked, indeterminate: this.indeterminate},
-      }),
-    );
     dispatchNativeCommit(this);
   }
 

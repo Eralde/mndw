@@ -41,7 +41,7 @@ function checkedStates(element: MndwSegmented): (string | null)[] {
 function observeValueEvents(element: HTMLElement): string[] {
   const seen: string[] = [];
 
-  for (const type of ['mndwchange', 'input', 'change']) {
+  for (const type of ['input', 'change']) {
     element.addEventListener(type, () => seen.push(type));
   }
 
@@ -150,15 +150,27 @@ describe('<mndw-segmented> activation', () => {
     const changes = vi.fn();
     const seen = observeValueEvents(element);
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     segments(element)[1].click();
     await element.updateComplete;
 
     expect(element.value).toBe('week');
     expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
     expect(changes).toHaveBeenCalledTimes(1);
-    expect((changes.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'week'});
-    expect(seen).toEqual(['mndwchange', 'input', 'change']);
+    expect(seen).toEqual(['input', 'change']);
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount(THREE_SEGMENTS);
+    const seen: string[] = [];
+
+    for (const type of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    segments(element)[1].click();
+
+    expect(seen).toEqual([]);
   });
 
   it('does not re-emit when the already selected segment is activated again', async () => {
@@ -166,7 +178,7 @@ describe('<mndw-segmented> activation', () => {
     const changes = vi.fn();
     const seen = observeValueEvents(element);
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     segments(element)[1].click();
     await element.updateComplete;
 
@@ -181,7 +193,7 @@ describe('<mndw-segmented> activation', () => {
     const changes = vi.fn();
     const seen = observeValueEvents(element);
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     segments(element)[1].click();
     await element.updateComplete;
 
@@ -213,7 +225,7 @@ describe('<mndw-segmented> activation', () => {
     const changes = vi.fn();
     const seen = observeValueEvents(element);
 
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
     element.value = 'month';
     await element.updateComplete;
 
@@ -246,12 +258,12 @@ describe('<mndw-segmented> keyboard navigation', () => {
 
     expect(element.value).toBe('day');
     expect(forward.defaultPrevented).toBe(true);
-    expect(seen).toEqual(['mndwchange', 'input', 'change']);
+    expect(seen).toEqual(['input', 'change']);
 
     await press(element, 'ArrowLeft', day);
 
     expect(element.value).toBe('month');
-    expect(seen).toEqual(['mndwchange', 'input', 'change', 'mndwchange', 'input', 'change']);
+    expect(seen).toEqual(['input', 'change', 'input', 'change']);
   });
 
   it('moves focus and selection with ArrowDown and ArrowUp', async () => {

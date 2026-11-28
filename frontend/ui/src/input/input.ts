@@ -21,10 +21,6 @@ export const MNDW_INPUT_TYPES = ['text', 'password', 'search', 'number', 'url'] 
 
 export type MndwInputType = (typeof MNDW_INPUT_TYPES)[number];
 
-export interface MndwInputChangeDetail {
-  value: string;
-}
-
 export class MndwInput extends LitElement {
   public static readonly formAssociated = true;
 
@@ -168,7 +164,7 @@ export class MndwInput extends LitElement {
     formState: this.formState,
     isInvalid: () => this.invalid,
   });
-  private readonly commits = new CommitTracker((value) => this.emitChange(value));
+  private readonly commits = new CommitTracker(() => this.emitChange());
   private readonly localeController = new LocaleController(this);
   private _showPassword = false;
 
@@ -320,13 +316,6 @@ export class MndwInput extends LitElement {
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
     this.value = (event.target as HTMLInputElement).value;
-    this.dispatchEvent(
-      new CustomEvent<MndwInputChangeDetail>('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: this.value},
-      }),
-    );
   };
 
   private readonly onInnerFocus = (): void => {
@@ -345,14 +334,7 @@ export class MndwInput extends LitElement {
     }
   };
 
-  private emitChange(value: string): void {
-    this.dispatchEvent(
-      new CustomEvent<MndwInputChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value},
-      }),
-    );
+  private emitChange(): void {
     dispatchNativeChange(this);
   }
 

@@ -30,10 +30,6 @@ import {
 
 export const MNDW_SELECT_TAG = 'mndw-select';
 
-export interface MndwSelectChangeDetail {
-  value: string;
-}
-
 type SelectOpenFocus = 'selected' | 'first' | 'last' | 'active';
 
 export class MndwSelect extends LitElement {
@@ -534,7 +530,10 @@ export class MndwSelect extends LitElement {
 
     this.value = detail.value;
     this.closePanel(true);
-    this.dispatchChange(detail.value, changed);
+
+    if (changed) {
+      this.dispatchChange();
+    }
   };
 
   private readonly onPanelDismiss = (event: Event): void => {
@@ -565,7 +564,10 @@ export class MndwSelect extends LitElement {
     const changed = this.value !== option.value;
 
     this.value = option.value;
-    this.dispatchChange(option.value, changed);
+
+    if (changed) {
+      this.dispatchChange();
+    }
 
     if (tabDirection === undefined) {
       this.closePanel(true);
@@ -574,18 +576,8 @@ export class MndwSelect extends LitElement {
     }
   }
 
-  private dispatchChange(value: string, changed: boolean): void {
-    this.dispatchEvent(
-      new CustomEvent<MndwSelectChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value},
-      }),
-    );
-
-    if (changed) {
-      dispatchNativeCommit(this);
-    }
+  private dispatchChange(): void {
+    dispatchNativeCommit(this);
   }
 
   private keyList(panel: MndwSelectPanel): KeyManagerList<OptionModel> {

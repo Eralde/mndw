@@ -6,10 +6,6 @@ import {type MndwControlSize, fieldHover, focusRing, hostTypography, invalidFiel
 
 export const MNDW_TEXTAREA_TAG = 'mndw-textarea';
 
-export interface MndwTextareaChangeDetail {
-  value: string;
-}
-
 export class MndwTextarea extends LitElement {
   public static readonly formAssociated = true;
 
@@ -117,7 +113,7 @@ export class MndwTextarea extends LitElement {
     formState: this.formState,
     isInvalid: () => this.invalid,
   });
-  private readonly commits = new CommitTracker((value) => this.emitChange(value));
+  private readonly commits = new CommitTracker(() => this.emitChange());
   private resizeObserver: ResizeObserver | null = null;
 
   constructor() {
@@ -256,13 +252,6 @@ export class MndwTextarea extends LitElement {
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
     this.value = (event.target as HTMLTextAreaElement).value;
-    this.dispatchEvent(
-      new CustomEvent<MndwTextareaChangeDetail>('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: this.value},
-      }),
-    );
   };
 
   private readonly onInnerFocus = (): void => {
@@ -275,14 +264,7 @@ export class MndwTextarea extends LitElement {
     this.commits.releaseBaseline();
   };
 
-  private emitChange(value: string): void {
-    this.dispatchEvent(
-      new CustomEvent<MndwTextareaChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value},
-      }),
-    );
+  private emitChange(): void {
     dispatchNativeChange(this);
   }
 

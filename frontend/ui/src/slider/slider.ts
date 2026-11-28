@@ -13,14 +13,6 @@ import {
 
 export const MNDW_SLIDER_TAG = 'mndw-slider';
 
-export interface MndwSliderInputDetail {
-  value: number;
-}
-
-export interface MndwSliderChangeDetail {
-  value: number;
-}
-
 const DEFAULT_MIN = 0;
 const DEFAULT_MAX = 100;
 const DEFAULT_STEP = 1;
@@ -479,26 +471,12 @@ export class MndwSlider extends LitElement {
     }
 
     this.value = next;
-    this.dispatchEvent(
-      new CustomEvent<MndwSliderInputDetail>('mndwinput', {
-        bubbles: true,
-        composed: true,
-        detail: {value: next},
-      }),
-    );
     dispatchNativeInput(this);
 
     return true;
   }
 
   private dispatchChange(): void {
-    this.dispatchEvent(
-      new CustomEvent<MndwSliderChangeDetail>('mndwchange', {
-        bubbles: true,
-        composed: true,
-        detail: {value: this.value},
-      }),
-    );
     dispatchNativeChange(this);
   }
 

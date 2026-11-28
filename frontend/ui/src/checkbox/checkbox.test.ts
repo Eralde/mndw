@@ -189,27 +189,23 @@ describe('<mndw-checkbox>', () => {
     expect(cssText).toContain('cursor: not-allowed');
   });
 
-  it('toggles on click and emits mndwchange', async () => {
+  it('toggles on click and emits native change', async () => {
     const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
     const onChange = vi.fn();
 
-    element.addEventListener('mndwchange', onChange);
+    element.addEventListener('change', onChange);
     box(element).click();
     await element.updateComplete;
 
     expect(element.checked).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect((onChange.mock.calls[0][0] as CustomEvent<{checked: boolean; indeterminate: boolean}>).detail).toEqual({
-      checked: true,
-      indeterminate: false,
-    });
   });
 
-  it('fires native input and change after mndwchange with the committed state', async () => {
+  it('fires native input and change with the committed state', async () => {
     const element = await mount('<mndw-checkbox indeterminate>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
     const seen: [string, EventTarget | null, boolean, boolean][] = [];
 
-    for (const type of ['mndwchange', 'input', 'change']) {
+    for (const type of ['input', 'change']) {
       element.addEventListener(
         type,
         (event) => seen.push([type, event.target, element.checked, element.indeterminate]),
@@ -219,10 +215,22 @@ describe('<mndw-checkbox>', () => {
     element.click();
 
     expect(seen).toEqual([
-      ['mndwchange', element, true, false],
       ['input', element, true, false],
       ['change', element, true, false],
     ]);
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const seen: string[] = [];
+
+    for (const type of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    box(element).click();
+
+    expect(seen).toEqual([]);
   });
 
   it('fires no native event for programmatic writes, reset, or disabled interaction', async () => {
@@ -265,7 +273,7 @@ describe('<mndw-checkbox>', () => {
     const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
     const onChange = vi.fn();
 
-    document.body.addEventListener('mndwchange', onChange);
+    document.body.addEventListener('input', onChange);
     box(element).click();
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -296,7 +304,7 @@ describe('<mndw-checkbox>', () => {
     const element = await mount('<mndw-checkbox disabled>Off</mndw-checkbox>', MNDW_CHECKBOX_TAG);
     const onChange = vi.fn();
 
-    element.addEventListener('mndwchange', onChange);
+    element.addEventListener('change', onChange);
     box(element).click();
     await element.updateComplete;
 

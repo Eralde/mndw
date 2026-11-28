@@ -9,10 +9,6 @@ import {MNDW_SEGMENT_CHANGE_EVENT, MNDW_SEGMENT_TAG, type MndwSegment} from './s
 
 export const MNDW_SEGMENTED_TAG = 'mndw-segmented';
 
-export interface MndwSegmentedChangeDetail {
-  value: string;
-}
-
 /** Attributes the group writes onto its segments, and therefore the only ones it may remove. */
 const OWNED_SEGMENT_ATTRIBUTES = ['role', 'aria-checked', 'aria-disabled', 'tabindex'];
 
@@ -331,13 +327,6 @@ export class MndwSegmented extends LitElement {
     segment.focus();
 
     if (changed) {
-      this.dispatchEvent(
-        new CustomEvent<MndwSegmentedChangeDetail>('mndwchange', {
-          bubbles: true,
-          composed: true,
-          detail: {value: this.value},
-        }),
-      );
       dispatchNativeCommit(this);
     }
   }

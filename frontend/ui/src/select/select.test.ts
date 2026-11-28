@@ -99,7 +99,7 @@ async function openPanel(element: MndwSelect): Promise<MndwSelectPanel> {
 function observeValueEvents(element: HTMLElement): string[] {
   const seen: string[] = [];
 
-  for (const type of ['mndwchange', 'input', 'change']) {
+  for (const type of ['input', 'change']) {
     element.addEventListener(type, () => seen.push(type));
   }
 
@@ -474,7 +474,7 @@ describe('<mndw-select> opening', () => {
 
     const change = vi.fn();
 
-    element.addEventListener('mndwchange', change);
+    element.addEventListener('change', change);
     element.disabled = true;
     await element.updateComplete;
 
@@ -729,7 +729,7 @@ describe('<mndw-select> opening', () => {
 
 describe('<mndw-select> selection', () => {
   it.each(['pointer', 'keyboard'] as const)(
-    'emits native events after mndwchange when selection changes by %s',
+    'emits native events when selection changes by %s',
     async (method) => {
       const element = await mount(
         '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
@@ -747,12 +747,12 @@ describe('<mndw-select> selection', () => {
       await element.updateComplete;
 
       expect(element.value).toBe('wifi');
-      expect(seen).toEqual(['mndwchange', 'input', 'change']);
+      expect(seen).toEqual(['input', 'change']);
     },
   );
 
   it.each(['pointer', 'keyboard'] as const)(
-    'emits only mndwchange when selection is unchanged by %s',
+    'emits no value events when selection is unchanged by %s',
     async (method) => {
       const element = await mount(
         '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
@@ -769,15 +769,15 @@ describe('<mndw-select> selection', () => {
       await element.updateComplete;
 
       expect(element.value).toBe('isp');
-      expect(seen).toEqual(['mndwchange']);
+      expect(seen).toEqual([]);
     },
   );
 
-  it('updates value and emits mndwchange on panel select', async () => {
+  it('updates value and emits native change on panel select', async () => {
     const element = await mount();
     const onChange = vi.fn();
 
-    element.addEventListener('mndwchange', onChange);
+    element.addEventListener('change', onChange);
 
     const opened = await openPanel(element);
 
@@ -785,14 +785,31 @@ describe('<mndw-select> selection', () => {
     await element.updateComplete;
 
     expect(element.value).toBe('wifi');
-    expect((onChange.mock.calls[0][0] as CustomEvent<{value: string}>).detail).toEqual({value: 'wifi'});
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount(
+      '<mndw-select value="isp"><mndw-option value="isp">Wired</mndw-option><mndw-option value="wifi">Wireless</mndw-option></mndw-select>',
+    );
+    const seen: string[] = [];
+
+    for (const type of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    const opened = await openPanel(element);
+
+    opened.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]')[1]?.click();
+
+    expect(seen).toEqual([]);
   });
 
   it('emits a composed event that escapes the shadow root', async () => {
     const element = await mount();
     const onChange = vi.fn();
 
-    document.body.addEventListener('mndwchange', onChange);
+    document.body.addEventListener('input', onChange);
 
     const opened = await openPanel(element);
 

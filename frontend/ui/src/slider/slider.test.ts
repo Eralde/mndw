@@ -32,14 +32,10 @@ async function pointer(
   await element.updateComplete;
 }
 
-function detailValues(spy: ReturnType<typeof vi.fn>): number[] {
-  return spy.mock.calls.map((call) => (call[0] as CustomEvent<{value: number}>).detail.value);
-}
-
 function observeValueEvents(element: MndwSlider): [string, number][] {
   const seen: [string, number][] = [];
 
-  for (const type of ['mndwinput', 'input', 'mndwchange', 'change']) {
+  for (const type of ['input', 'change']) {
     element.addEventListener(type, () => seen.push([type, element.value]));
   }
 
@@ -289,21 +285,14 @@ describe('<mndw-slider> keyboard', () => {
     const changes = vi.fn();
     const seen = observeValueEvents(element);
 
-    element.addEventListener('mndwinput', inputs);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('input', inputs);
+    element.addEventListener('change', changes);
 
     const right = await press(element, 'ArrowRight');
 
     expect(element.value).toBe(51);
     expect(right.defaultPrevented).toBe(true);
-    expect(detailValues(inputs)).toEqual([51]);
-    expect(detailValues(changes)).toEqual([51]);
-    expect(seen).toEqual([
-      ['mndwinput', 51],
-      ['input', 51],
-      ['mndwchange', 51],
-      ['change', 51],
-    ]);
+    expect(seen).toEqual([['input', 51], ['change', 51]]);
 
     await press(element, 'ArrowLeft');
     await press(element, 'ArrowUp');
@@ -312,12 +301,20 @@ describe('<mndw-slider> keyboard', () => {
     expect(element.value).toBe(50);
     expect(inputs).toHaveBeenCalledTimes(4);
     expect(changes).toHaveBeenCalledTimes(4);
-    expect(seen).toEqual([51, 50, 51, 50].flatMap((value) => [
-      ['mndwinput', value],
-      ['input', value],
-      ['mndwchange', value],
-      ['change', value],
-    ]));
+    expect(seen).toEqual([51, 50, 51, 50].flatMap((value) => [['input', value], ['change', value]]));
+  });
+
+  it('does not dispatch prefixed value events', async () => {
+    const element = await mount('<mndw-slider value="50"></mndw-slider>', MNDW_SLIDER_TAG);
+    const seen: string[] = [];
+
+    for (const type of ['mndwinput', 'mndwchange']) {
+      element.addEventListener(type, () => seen.push(type));
+    }
+
+    await press(element, 'ArrowRight');
+
+    expect(seen).toEqual([]);
   });
 
   it('jumps a tenth of the range with PageUp and PageDown', async () => {
@@ -357,8 +354,8 @@ describe('<mndw-slider> keyboard', () => {
     const inputs = vi.fn();
     const changes = vi.fn();
 
-    element.addEventListener('mndwinput', inputs);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('input', inputs);
+    element.addEventListener('change', changes);
     await press(element, 'ArrowRight');
     await press(element, 'End');
 
@@ -379,7 +376,7 @@ describe('<mndw-slider> keyboard', () => {
     const element = await mount('<mndw-slider value="50" disabled></mndw-slider>', MNDW_SLIDER_TAG);
     const inputs = vi.fn();
 
-    element.addEventListener('mndwinput', inputs);
+    element.addEventListener('input', inputs);
     await press(element, 'ArrowRight');
 
     expect(element.value).toBe(50);
@@ -410,8 +407,8 @@ describe('<mndw-slider> keyboard', () => {
     const inputs = vi.fn();
     const changes = vi.fn();
 
-    element.addEventListener('mndwinput', inputs);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('input', inputs);
+    element.addEventListener('change', changes);
     element.value = 70;
     await element.updateComplete;
 
@@ -438,18 +435,18 @@ describe('<mndw-slider> pointer drag', () => {
     const changes = vi.fn();
 
     stubTrack(element);
-    element.addEventListener('mndwinput', inputs);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('input', inputs);
+    element.addEventListener('change', changes);
 
     await pointer(element, 'pointerdown', 50);
 
     expect(element.value).toBe(25);
-    expect(detailValues(inputs)).toEqual([25]);
+    expect(inputs).toHaveBeenCalledTimes(1);
     expect(changes).not.toHaveBeenCalled();
 
     await pointer(element, 'pointerup', 50, window);
 
-    expect(detailValues(changes)).toEqual([25]);
+    expect(changes).toHaveBeenCalledTimes(1);
   });
 
   it('tracks pointer moves and commits the final value once', async () => {
@@ -459,8 +456,8 @@ describe('<mndw-slider> pointer drag', () => {
     const seen = observeValueEvents(element);
 
     stubTrack(element);
-    element.addEventListener('mndwinput', inputs);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('input', inputs);
+    element.addEventListener('change', changes);
 
     await pointer(element, 'pointerdown', 20);
     await pointer(element, 'pointermove', 100, window);
@@ -468,20 +465,17 @@ describe('<mndw-slider> pointer drag', () => {
     await pointer(element, 'pointermove', 300, window);
 
     expect(element.value).toBe(100);
-    expect(detailValues(inputs)).toEqual([10, 50, 100]);
+    expect(inputs).toHaveBeenCalledTimes(3);
     expect(seen).toEqual([
-      ['mndwinput', 10],
       ['input', 10],
-      ['mndwinput', 50],
       ['input', 50],
-      ['mndwinput', 100],
       ['input', 100],
     ]);
 
     await pointer(element, 'pointerup', 300, window);
 
-    expect(detailValues(changes)).toEqual([100]);
-    expect(seen.slice(-2)).toEqual([['mndwchange', 100], ['change', 100]]);
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(seen.slice(-1)).toEqual([['change', 100]]);
 
     await pointer(element, 'pointermove', 20, window);
 
@@ -493,13 +487,13 @@ describe('<mndw-slider> pointer drag', () => {
     const changes = vi.fn();
 
     stubTrack(element);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
 
     await pointer(element, 'pointerdown', 80);
     await pointer(element, 'pointercancel', 80, window);
 
     expect(element.value).toBe(40);
-    expect(detailValues(changes)).toEqual([40]);
+    expect(changes).toHaveBeenCalledTimes(1);
   });
 
   it('does not commit a drag that ends where it started', async () => {
@@ -508,7 +502,7 @@ describe('<mndw-slider> pointer drag', () => {
     const seen = observeValueEvents(element);
 
     stubTrack(element);
-    element.addEventListener('mndwchange', changes);
+    element.addEventListener('change', changes);
 
     await pointer(element, 'pointerdown', 50);
     await pointer(element, 'pointermove', 120, window);
@@ -517,7 +511,7 @@ describe('<mndw-slider> pointer drag', () => {
 
     expect(element.value).toBe(25);
     expect(changes).not.toHaveBeenCalled();
-    expect(seen.filter(([type]) => type === 'mndwchange' || type === 'change')).toEqual([]);
+    expect(seen.filter(([type]) => type === 'change')).toEqual([]);
   });
 
   it('ignores the pointer while disabled', async () => {
@@ -525,7 +519,7 @@ describe('<mndw-slider> pointer drag', () => {
     const inputs = vi.fn();
 
     stubTrack(element);
-    element.addEventListener('mndwinput', inputs);
+    element.addEventListener('input', inputs);
 
     await pointer(element, 'pointerdown', 100);
     await pointer(element, 'pointermove', 150, window);

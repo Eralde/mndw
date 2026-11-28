@@ -456,7 +456,6 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.minWidth = '';
     this.stickyHeader = false;
 
-    this.addEventListener('mndwchange', this.handleCheckboxChange);
     this.addEventListener('click', this.handleClick);
     this.addEventListener('keydown', this.handleKeyDown);
   }
@@ -904,6 +903,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   }): unknown {
     return html`<mndw-checkbox
       @input=${stopEvent}
+      @change=${this.handleCheckboxChange}
       aria-label=${options.ariaLabel}
       part=${options.selectAll ? 'select-all' : nothing}
       ?data-select-all=${options.selectAll ?? false}

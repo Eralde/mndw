@@ -450,7 +450,7 @@ test('closes an open select without selecting when explicitly disabled', async (
 
     Object.assign(window, {selectDisabledEvents: events});
 
-    for (const eventName of ['mndwchange', 'input', 'change']) {
+    for (const eventName of ['input', 'change']) {
       host.addEventListener(eventName, () => events.push(eventName));
     }
   });
@@ -498,7 +498,7 @@ test('closes an open select without selecting when its fieldset becomes disabled
 
     Object.assign(window, {selectDisabledEvents: events});
 
-    for (const eventName of ['mndwchange', 'input', 'change']) {
+    for (const eventName of ['input', 'change']) {
       host.addEventListener(eventName, () => events.push(eventName));
     }
   });
@@ -546,7 +546,7 @@ test('does not commit an open select from keyboard after it becomes disabled', a
 
     Object.assign(window, {selectDisabledEvents: events});
 
-    for (const eventName of ['mndwchange', 'input', 'change']) {
+    for (const eventName of ['input', 'change']) {
       host.addEventListener(eventName, () => events.push(eventName));
     }
   });
@@ -599,7 +599,7 @@ test('closes an open select when own or fieldset disabled changes without select
 
     Object.assign(window, {selectDisabledEvents: events});
 
-    for (const eventName of ['mndwchange', 'input', 'change']) {
+    for (const eventName of ['input', 'change']) {
       host.addEventListener(eventName, () => events.push(eventName));
     }
   });
@@ -706,16 +706,12 @@ test('types into the delegated native input and reports value and events on the 
   const control = page.getByRole('textbox', {name: 'Router name'});
 
   await page.evaluate(() => {
-    const host = document.querySelector('#text-input');
+    const host = document.querySelector<HTMLElement & {value: string}>('#text-input');
     const seen: string[][] = [];
 
     Object.assign(window, {mndwEvents: seen});
-    host?.addEventListener('mndwinput', (event) => {
-      seen.push(['input', (event as CustomEvent<{value: string}>).detail.value]);
-    });
-    host?.addEventListener('mndwchange', (event) => {
-      seen.push(['change', (event as CustomEvent<{value: string}>).detail.value]);
-    });
+    host?.addEventListener('input', () => seen.push(['input', host.value]));
+    host?.addEventListener('change', () => seen.push(['change', host.value]));
   });
 
   await control.pressSequentially('wan');
@@ -1120,16 +1116,12 @@ test('keeps newlines in the textarea and commits only on blur', async ({page}) =
   await expect(control).toHaveAccessibleDescription('Markdown is supported.');
 
   await page.evaluate(() => {
-    const host = document.querySelector('#notes-textarea');
+    const host = document.querySelector<HTMLElement & {value: string}>('#notes-textarea');
     const seen: string[][] = [];
 
     Object.assign(window, {mndwEvents: seen});
-    host?.addEventListener('mndwinput', (event) => {
-      seen.push(['input', (event as CustomEvent<{value: string}>).detail.value]);
-    });
-    host?.addEventListener('mndwchange', (event) => {
-      seen.push(['change', (event as CustomEvent<{value: string}>).detail.value]);
-    });
+    host?.addEventListener('input', () => seen.push(['input', host.value]));
+    host?.addEventListener('change', () => seen.push(['change', host.value]));
   });
 
   await control.pressSequentially('first');
@@ -1205,13 +1197,12 @@ test('toggles a switch from the host with keyboard and label click', async ({pag
   await expect(control).not.toBeChecked();
 
   await page.evaluate(() => {
-    const host = document.querySelector('#theme-switch');
-    const seen: boolean[] = [];
+    const host = document.querySelector<HTMLElement & {checked: boolean}>('#theme-switch');
+    const seen: Array<[string, boolean]> = [];
 
     Object.assign(window, {mndwSwitchEvents: seen});
-    host?.addEventListener('mndwchange', (event) => {
-      seen.push((event as CustomEvent<{checked: boolean}>).detail.checked);
-    });
+    host?.addEventListener('input', () => seen.push(['input', host.checked]));
+    host?.addEventListener('change', () => seen.push(['change', host.checked]));
   });
 
   await page.locator('#field-switch label').click();
@@ -1225,8 +1216,17 @@ test('toggles a switch from the host with keyboard and label click', async ({pag
   await page.keyboard.press('Enter');
   await expect(control).toBeChecked();
 
-  expect(await page.evaluate(() => (window as unknown as {mndwSwitchEvents: boolean[]}).mndwSwitchEvents))
-    .toEqual([true, false, true]);
+  expect(
+    await page.evaluate(() => (window as unknown as {mndwSwitchEvents: Array<[string, boolean]>}).mndwSwitchEvents),
+  )
+    .toEqual([
+      ['input', true],
+      ['change', true],
+      ['input', false],
+      ['change', false],
+      ['input', true],
+      ['change', true],
+    ]);
 
   expect(
     await page.locator('#theme-switch').evaluate((host) => host.shadowRoot?.querySelector('[tabindex], button, input')),
@@ -1298,17 +1298,13 @@ test('drives a slider with the keyboard and a real pointer drag', async ({page})
   await expect(control).not.toHaveAttribute('aria-valuetext', /.*/);
 
   await page.evaluate(() => {
-    const host = document.querySelector('#volume');
+    const host = document.querySelector<HTMLElement & {value: number}>('#volume');
     const inputs: number[] = [];
     const changes: number[] = [];
 
     Object.assign(window, {mndwSliderInputs: inputs, mndwSliderChanges: changes});
-    host?.addEventListener('mndwinput', (event) => {
-      inputs.push((event as CustomEvent<{value: number}>).detail.value);
-    });
-    host?.addEventListener('mndwchange', (event) => {
-      changes.push((event as CustomEvent<{value: number}>).detail.value);
-    });
+    host?.addEventListener('input', () => inputs.push(host.value));
+    host?.addEventListener('change', () => changes.push(host.value));
   });
 
   // A label click reaches the host, which is the focus target and the keyboard surface.

@@ -242,7 +242,7 @@ func TestSecondStartOnConnectionIsBusy(t *testing.T) {
 	assertType(t, readNext(t, connection), "started")
 	writeSocketJSON(t, connection, map[string]any{"type": "start", "host": "a.test"})
 
-	message := readNext(t, connection)
+	message := readNextSkippingHop(t, connection)
 
 	assertType(t, message, "error")
 
@@ -295,7 +295,7 @@ func TestErrorDuringRunChangesNothing(t *testing.T) {
 	assertType(t, readNext(t, connection), "started")
 	writeFrame(t, connection, websocket.MessageText, []byte("{broken"))
 
-	message := readNext(t, connection)
+	message := readNextSkippingHop(t, connection)
 
 	assertType(t, message, "error")
 
@@ -318,13 +318,7 @@ func TestStopEndsRun(t *testing.T) {
 	assertType(t, readNext(t, connection), "started")
 	writeSocketJSON(t, connection, map[string]any{"type": "stop"})
 
-	message := readNext(t, connection)
-
-	if message["type"] == "hop" {
-		assertType(t, message, "hop")
-
-		message = readNext(t, connection)
-	}
+	message := readNextSkippingHop(t, connection)
 
 	assertType(t, message, "done")
 
@@ -769,17 +763,20 @@ func waitForUnixSocket(t *testing.T, server *httpTestServer, socketPath string) 
 
 	defer timer.Stop()
 
+	// The socket file appears at bind, before listen; only a connection proves the server accepts.
 	for {
-		if _, err := os.Stat(socketPath); err == nil {
+		if connection, err := net.Dial("unix", socketPath); err == nil {
+			_ = connection.Close()
+
 			return
 		}
 
 		select {
 		case <-ticker.C:
 		case <-server.done:
-			t.Fatalf("Server.Run() returned before Unix socket appeared: %v", server.err)
+			t.Fatalf("Server.Run() returned before Unix socket accepted a connection: %v", server.err)
 		case <-timer.C:
-			t.Fatal("backend Unix socket did not appear")
+			t.Fatal("backend Unix socket did not accept a connection")
 		}
 	}
 }
@@ -836,6 +833,21 @@ func readNext(t *testing.T, connection *websocket.Conn) map[string]any {
 			return message
 		}
 	}
+}
+
+// readNextSkippingHop reads the next message after an optional hop. hang.test prints
+// its one hop right away, so the hop can arrive before or after the reply to the
+// next message the test sends.
+func readNextSkippingHop(t *testing.T, connection *websocket.Conn) map[string]any {
+	t.Helper()
+
+	message := readNext(t, connection)
+
+	if message["type"] == "hop" {
+		message = readNext(t, connection)
+	}
+
+	return message
 }
 
 func assertType(t *testing.T, message map[string]any, want string) {

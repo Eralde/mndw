@@ -23,19 +23,25 @@ async function mount(values: number[]): Promise<MndwHeatStrip> {
 
 describe('<mndw-heat-strip>', () => {
   it.each([
-    {anchor: 7.5, expected: 40},
-    {anchor: 292.5, expected: 260},
+    {anchor: 7.5, expected: 0},
+    {anchor: 150, expected: 110},
+    {anchor: 292.5, expected: 220},
   ])('keeps the tooltip box inside the host at horizontal position $anchor', ({anchor, expected}) => {
     const left = clampTooltipLeft(anchor, 80, 300);
 
-    expect(left - 40).toBeGreaterThanOrEqual(0);
-    expect(left + 40).toBeLessThanOrEqual(300);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + 80).toBeLessThanOrEqual(300);
     expect(left).toBe(expected);
   });
 
+  it('puts the endpoint edges exactly on a fractional plot boundary', () => {
+    expect(clampTooltipLeft(1, 85.984375, 642.5)).toBe(0);
+    expect(clampTooltipLeft(641, 85.984375, 642.5) + 85.984375).toBe(642.5);
+  });
+
   it.each([
-    {clientX: 1, expectedLeft: 40},
-    {clientX: 299, expectedLeft: 260},
+    {clientX: 1, expectedLeft: 0},
+    {clientX: 299, expectedLeft: 220},
   ])('positions the hovered endpoint tooltip fully inside its host', async ({clientX, expectedLeft}) => {
     const element = await mount(Array.from({length: 20}, (_value, index) => index * 5));
     const svg = element.shadowRoot?.querySelector<SVGSVGElement>('svg');
@@ -92,9 +98,10 @@ describe('<mndw-heat-strip>', () => {
 
     const left = Number.parseFloat(tooltip.style.left);
 
-    expect(left - 40).toBeGreaterThanOrEqual(0);
-    expect(left + 40).toBeLessThanOrEqual(300);
-    expect(left).toBe(expectedLeft);
+    expect(tooltip.style.left).toBe(`${expectedLeft}px`);
+    expect(tooltip.style.transform).toBe('none');
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + 80).toBeLessThanOrEqual(300);
   });
 
   it('marks the host as an image only after connect', async () => {

@@ -57,13 +57,18 @@ const LAST_STOP = UTILIZATION_STOPS[UTILIZATION_STOPS.length - 1];
 /** Width of each utilization step: samples are bucketed to 0, 10, 20 … before coloring. */
 const UTILIZATION_STEP = 10;
 
-/** Keeps a centered tooltip inside its plot, even when a slice sits at either endpoint. */
+/**
+ * Left edge of a tooltip centered on `center`, kept inside its plot even when a
+ * slice sits at either endpoint. Returning the edge (not the center) lets the
+ * endpoints land on exactly `0` and `plotWidth - tooltipWidth`: a centered box
+ * shifted by `translateX(-50%)` can stick out by a sub-pixel, because layout
+ * snaps `left` to its grid while the transform does not.
+ */
 export const clampTooltipLeft = (center: number, tooltipWidth: number, plotWidth: number): number => {
-  const halfWidth = Math.min(Math.max(tooltipWidth, 0), Math.max(plotWidth, 0)) / 2;
-  const minCenter = halfWidth;
-  const maxCenter = Math.max(minCenter, plotWidth - halfWidth);
+  const width = Math.max(tooltipWidth, 0);
+  const maxLeft = Math.max(0, plotWidth - width);
 
-  return Math.min(Math.max(center, minCenter), maxCenter);
+  return Math.min(Math.max(center - width / 2, 0), maxLeft);
 };
 
 const clampPercent = (value: number, max: number): number => {
@@ -228,18 +233,30 @@ export class MndwHeatStrip extends LitElement {
       return;
     }
 
+    const state = this.tooltipState(this.samples());
+
+    if (state === null) {
+      return;
+    }
+
+    // Measure from the plot's left edge so the box gets the full plot width to
+    // lay out in and does not wrap because it starts near the right end.
+    tooltip.style.left = '0px';
+    tooltip.style.transform = 'none';
+
     const plotBounds = plot.getBoundingClientRect();
     const tooltipBounds = tooltip.getBoundingClientRect();
 
     if (plotBounds.width <= 0 || tooltipBounds.width <= 0) {
+      tooltip.style.left = `${state.left}%`;
+      tooltip.style.removeProperty('transform');
+
       return;
     }
 
-    const anchorPercent = Number.parseFloat(tooltip.style.left);
-    const anchor = Number.isFinite(anchorPercent) ? (anchorPercent / 100) * plotBounds.width : plotBounds.width / 2;
-    const left = clampTooltipLeft(anchor, tooltipBounds.width, plotBounds.width);
+    const anchor = (state.left / 100) * plotBounds.width;
 
-    tooltip.style.left = `${left}px`;
+    tooltip.style.left = `${clampTooltipLeft(anchor, tooltipBounds.width, plotBounds.width)}px`;
   }
 
   protected override render(): TemplateResult {

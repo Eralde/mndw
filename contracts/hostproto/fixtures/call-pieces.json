@@ -1,0 +1,29 @@
+{
+  "name": "call-pieces",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"id\":4,\"more\":true,\"op\":\"storage.put\",\"size\":12,\"t\":\"call\"}",
+      "payload": "request-",
+      "hex": "000000457b226964223a342c226d6f7265223a747275652c226f70223a2273746f726167652e707574222c2273697a65223a31322c2274223a2263616c6c227d0a726571756573742d"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":4,\"more\":false,\"t\":\"call\"}",
+      "payload": "body",
+      "hex": "000000257b226964223a342c226d6f7265223a66616c73652c2274223a2263616c6c227d0a626f6479"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":4,\"more\":true,\"size\":15,\"t\":\"ok\"}",
+      "payload": "stored-",
+      "hex": "0000002f7b226964223a342c226d6f7265223a747275652c2273697a65223a31352c2274223a226f6b227d0a73746f7265642d"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":4,\"more\":false,\"t\":\"ok\"}",
+      "payload": "document",
+      "hex": "000000277b226964223a342c226d6f7265223a66616c73652c2274223a226f6b227d0a646f63756d656e74"
+    }
+  ]
+}

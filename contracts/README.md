@@ -103,3 +103,6 @@ regenerate the goldens and review the diff:
 
     (cd daemon/mndwd && GOCACHE="$PWD/../../.cache/go-build" go test ./internal/mgmt -run TestWireGoldenFixtures -update)
     pnpm generate-contracts
+
+The host to guest frame grammar is in `hostproto/README.md`, and `hostproto/fixtures/*.json` holds language-neutral
+wire transcripts. Each frame stores its exact bytes as hex, so the Go, Nim and Zig codecs can replay the same contract.

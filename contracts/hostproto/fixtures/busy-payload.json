@@ -1,0 +1,18 @@
+{
+  "name": "busy-payload",
+  "note": "The call is refused at its first piece because other calls hold the shared reassembly budget.",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"id\":7,\"more\":true,\"op\":\"storage.put\",\"size\":1048576,\"t\":\"call\"}",
+      "payload": "first",
+      "hex": "000000477b226964223a372c226d6f7265223a747275652c226f70223a2273746f726167652e707574222c2273697a65223a313034383537362c2274223a2263616c6c227d0a6669727374"
+    },
+    {
+      "from": "host",
+      "header": "{\"code\":\"busy\",\"id\":7,\"message\":\"reassembly budget held by other calls\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "000000537b22636f6465223a2262757379222c226964223a372c226d657373616765223a227265617373656d626c79206275646765742068656c64206279206f746865722063616c6c73222c2274223a22657272227d0a"
+    }
+  ]
+}

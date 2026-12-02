@@ -132,6 +132,7 @@ export function buildDevDaemonArgs(config: DevSessionConfig): string[] {
 
   if (config.hostDevice !== undefined) {
     args.push('--controller-url', config.hostDevice);
+    args.push('--device-url', config.hostDevice);
   }
 
   return args;

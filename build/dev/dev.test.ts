@@ -104,6 +104,8 @@ describe('repository dev adapter', () => {
         '/repo/.dev-data/user-plugins',
         '--controller-url',
         'http://router.test',
+        '--device-url',
+        'http://router.test',
       ],
       {
         cwd: '/repo/daemon/mndwd',

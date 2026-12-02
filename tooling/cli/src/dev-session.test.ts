@@ -51,6 +51,8 @@ describe('development session configuration', () => {
       '/user',
       '--controller-url',
       'http://device.test',
+      '--device-url',
+      'http://device.test',
     ]);
   });
 

@@ -504,7 +504,7 @@ describe('runDev', () => {
     await dev;
   });
 
-  it('normalizes --addr for daemon controller and host proxies', async () => {
+  it('normalizes --addr for daemon device and controller URLs and host proxies', async () => {
     const launchHost = vi.fn(() => ({
       exited: new Promise<number | null>(() => undefined),
       reload: vi.fn(),
@@ -517,6 +517,8 @@ describe('runDev', () => {
 
     expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
       '--controller-url',
+      'http://10.0.0.1',
+      '--device-url',
       'http://10.0.0.1',
     ]));
     expect(launchHost).toHaveBeenCalledWith(expect.objectContaining({MNDW_HOST_DEVICE: 'http://10.0.0.1'}));
@@ -605,6 +607,8 @@ describe('runDev', () => {
     expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
       '--controller-url',
       'http://env-device.test',
+      '--device-url',
+      'http://env-device.test',
     ]));
     expect(h.spawn.mock.calls[1]?.[2]).toEqual(expect.objectContaining({
       env: expect.objectContaining({MNDW_HOST_DEVICE: 'http://env-device.test'}),
@@ -619,6 +623,7 @@ describe('runDev', () => {
     const {dev} = await startDev(h);
 
     expect(h.spawn.mock.calls[0]?.[1]).not.toContain('--controller-url');
+    expect(h.spawn.mock.calls[0]?.[1]).not.toContain('--device-url');
     expect(h.spawn.mock.calls[1]?.[2]).toEqual(expect.objectContaining({
       env: expect.not.objectContaining({MNDW_HOST_DEVICE: expect.anything()}),
     }));

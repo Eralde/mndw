@@ -704,7 +704,7 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 
 	results := make(chan copyResult, 2)
 	copyWebSocket := func(source, destination *websocket.Conn) {
-		buffer := make([]byte, websocketProxyBufferSize)
+		buffer := make([]byte, websocketProxyBufferSize+1)
 
 		for {
 			typ, reader, err := source.Reader(proxyContext)
@@ -714,6 +714,37 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 				return
 			}
 
+			readBytes := 0
+			messageComplete := false
+			var readErr error
+
+			for readBytes < len(buffer) {
+				count, err := reader.Read(buffer[readBytes:])
+				readBytes += count
+
+				if err == io.EOF {
+					messageComplete = true
+
+					break
+				}
+
+				if err != nil {
+					readErr = err
+
+					break
+				}
+			}
+
+			if messageComplete && readBytes <= websocketProxyBufferSize {
+				if err := destination.Write(proxyContext, typ, buffer[:readBytes]); err != nil {
+					results <- copyResult{source: source, destination: destination, err: err}
+
+					return
+				}
+
+				continue
+			}
+
 			writer, err := destination.Writer(proxyContext, typ)
 			if err != nil {
 				results <- copyResult{source: source, destination: destination, err: err}
@@ -721,7 +752,29 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 				return
 			}
 
-			for {
+			if readBytes > 0 {
+				writtenBytes, writeErr := writer.Write(buffer[:readBytes])
+
+				if writeErr != nil {
+					results <- copyResult{source: source, destination: destination, err: writeErr}
+
+					return
+				}
+
+				if writtenBytes != readBytes {
+					results <- copyResult{source: source, destination: destination, err: io.ErrShortWrite}
+
+					return
+				}
+			}
+
+			if readErr != nil {
+				results <- copyResult{source: source, destination: destination, err: readErr, fromRead: true}
+
+				return
+			}
+
+			for !messageComplete {
 				readBytes, readErr := reader.Read(buffer)
 
 				if readBytes > 0 {
@@ -747,6 +800,8 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 				if readErr == io.EOF {
 					// coder/websocket maps boundary TCP EOF to io.EOF; closing here can complete a prefix.
 					// Conn.Read/io.ReadAll did the same before streaming; other mid-payload cuts error.
+					messageComplete = true
+
 					break
 				}
 

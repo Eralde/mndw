@@ -7,10 +7,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,6 +64,179 @@ func newWebSocketPairForProxyTest(t *testing.T) (*websocket.Conn, *websocket.Con
 	return nil, nil
 }
 
+type capturedWebSocketFrame struct {
+	opcode  byte
+	payload []byte
+}
+
+type webSocketFrameCapture struct {
+	mu                sync.Mutex
+	buffer            []byte
+	handshakeComplete bool
+	frames            []capturedWebSocketFrame
+}
+
+func (capture *webSocketFrameCapture) record(data []byte) {
+	capture.mu.Lock()
+
+	defer capture.mu.Unlock()
+
+	capture.buffer = append(capture.buffer, data...)
+
+	if !capture.handshakeComplete {
+		const handshakeEnd = "\r\n\r\n"
+		index := bytes.Index(capture.buffer, []byte(handshakeEnd))
+
+		if index < 0 {
+			return
+		}
+
+		capture.buffer = capture.buffer[index+len(handshakeEnd):]
+		capture.handshakeComplete = true
+	}
+
+	for len(capture.buffer) >= 2 {
+		first := capture.buffer[0]
+		second := capture.buffer[1]
+		payloadLength := uint64(second & 0x7f)
+		headerLength := 2
+
+		switch payloadLength {
+		case 126:
+			if len(capture.buffer) < 4 {
+				return
+			}
+
+			payloadLength = uint64(capture.buffer[2])<<8 | uint64(capture.buffer[3])
+			headerLength = 4
+		}
+
+		masked := second&0x80 != 0
+		maskOffset := headerLength
+
+		if masked {
+			headerLength += 4
+		}
+
+		if uint64(len(capture.buffer)) < uint64(headerLength)+payloadLength {
+			return
+		}
+
+		payload := bytes.Clone(capture.buffer[headerLength : headerLength+int(payloadLength)])
+
+		if masked {
+			mask := capture.buffer[maskOffset : maskOffset+4]
+
+			for index := range payload {
+				payload[index] ^= mask[index%4]
+			}
+		}
+
+		capture.frames = append(capture.frames, capturedWebSocketFrame{opcode: first & 0x0f, payload: payload})
+		capture.buffer = capture.buffer[headerLength+int(payloadLength):]
+	}
+}
+
+func (capture *webSocketFrameCapture) snapshot() []capturedWebSocketFrame {
+	capture.mu.Lock()
+
+	defer capture.mu.Unlock()
+
+	frames := make([]capturedWebSocketFrame, len(capture.frames))
+
+	for index, frame := range capture.frames {
+		frames[index] = capturedWebSocketFrame{opcode: frame.opcode, payload: bytes.Clone(frame.payload)}
+	}
+
+	return frames
+}
+
+type webSocketFrameCaptureConn struct {
+	net.Conn
+	captureReads bool
+	capture      *webSocketFrameCapture
+}
+
+func (connection *webSocketFrameCaptureConn) Read(buffer []byte) (int, error) {
+	readBytes, err := connection.Conn.Read(buffer)
+
+	if connection.captureReads && readBytes > 0 {
+		connection.capture.record(buffer[:readBytes])
+	}
+
+	return readBytes, err
+}
+
+func (connection *webSocketFrameCaptureConn) Write(buffer []byte) (int, error) {
+	writtenBytes, err := connection.Conn.Write(buffer)
+
+	if !connection.captureReads && writtenBytes > 0 {
+		connection.capture.record(buffer[:writtenBytes])
+	}
+
+	return writtenBytes, err
+}
+
+func newFrameCaptureWebSocketPairForProxyTest(
+	t *testing.T,
+	captureReads bool,
+) (*websocket.Conn, *websocket.Conn, *webSocketFrameCapture) {
+	t.Helper()
+
+	accepted := make(chan *websocket.Conn, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+
+		accepted <- connection
+	}))
+
+	t.Cleanup(server.Close)
+
+	capture := &webSocketFrameCapture{}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			connection, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+
+			return &webSocketFrameCaptureConn{Conn: connection, captureReads: captureReads, capture: capture}, nil
+		},
+	}
+
+	t.Cleanup(transport.CloseIdleConnections)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	peer, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatalf("dial frame-counting websocket test peer: %v", err)
+	}
+
+	select {
+	case connection := <-accepted:
+		t.Cleanup(func() {
+			_ = connection.CloseNow()
+			_ = peer.CloseNow()
+		})
+
+		return connection, peer, capture
+	case <-ctx.Done():
+		_ = peer.CloseNow()
+
+		t.Fatal("frame-counting websocket test server did not accept peer")
+	}
+
+	return nil, nil, nil
+}
+
 func startWebSocketProxyForTest(t *testing.T, readLimit int64) (*websocket.Conn, *websocket.Conn) {
 	t.Helper()
 
@@ -103,6 +278,153 @@ func startWebSocketProxyWithUpstreamForTest(t *testing.T, upstream *websocket.Co
 	})
 
 	return browser
+}
+
+func startWebSocketProxyWithFrameCaptureForTest(
+	t *testing.T,
+) (*websocket.Conn, *websocket.Conn, *webSocketFrameCapture, *webSocketFrameCapture) {
+	t.Helper()
+
+	backend, upstreamProxy, upstreamCapture := newFrameCaptureWebSocketPairForProxyTest(t, false)
+	clientProxy, browser, browserCapture := newFrameCaptureWebSocketPairForProxyTest(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	clientProxy.SetReadLimit(websocketProxyReadLimit)
+	browser.SetReadLimit(websocketProxyReadLimit * 2)
+	upstreamProxy.SetReadLimit(websocketProxyReadLimit)
+	backend.SetReadLimit(websocketProxyReadLimit * 2)
+
+	go func() {
+		proxyWebSocket(ctx, clientProxy, upstreamProxy)
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		_ = browser.CloseNow()
+		_ = backend.CloseNow()
+		_ = upstreamProxy.CloseNow()
+		_ = clientProxy.CloseNow()
+
+		cancel()
+
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Error("frame-counting websocket proxy did not stop")
+		}
+	})
+
+	return browser, backend, upstreamCapture, browserCapture
+}
+
+func TestGatewayWebSocketFrameCountsForSmallAndLargeMessages(t *testing.T) {
+	for _, direction := range []struct {
+		name             string
+		backendToBrowser bool
+	}{
+		{name: "browser to backend"},
+		{name: "backend to browser", backendToBrowser: true},
+	} {
+		for _, message := range []struct {
+			name                    string
+			payload                 []byte
+			fragmented              bool
+			wantFramePayloadLengths []int
+		}{
+			{name: "fragmented small", payload: []byte("small websocket payload"), fragmented: true, wantFramePayloadLengths: []int{23}},
+			{name: "exact buffer", payload: bytes.Repeat([]byte("x"), websocketProxyBufferSize), wantFramePayloadLengths: []int{websocketProxyBufferSize}},
+			{
+				name:                    "one byte over buffer",
+				payload:                 bytes.Repeat([]byte("x"), websocketProxyBufferSize+1),
+				wantFramePayloadLengths: []int{websocketProxyBufferSize + 1, 0},
+			},
+			{
+				name:                    "large message",
+				payload:                 bytes.Repeat([]byte("x"), 20000),
+				wantFramePayloadLengths: []int{websocketProxyBufferSize + 1, websocketProxyBufferSize + 1, 20000 - 2*(websocketProxyBufferSize+1), 0},
+			},
+		} {
+			t.Run(direction.name+"/"+message.name, func(t *testing.T) {
+				browser, backend, upstreamCapture, browserCapture := startWebSocketProxyWithFrameCaptureForTest(t)
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+				defer cancel()
+
+				sender, receiver := browser, backend
+				capture := upstreamCapture
+
+				if direction.backendToBrowser {
+					sender, receiver = backend, browser
+					capture = browserCapture
+				}
+
+				if message.fragmented {
+					writer, err := sender.Writer(ctx, websocket.MessageBinary)
+					if err != nil {
+						t.Fatalf("open fragmented source message: %v", err)
+					}
+
+					split := len(message.payload) / 2
+
+					if _, err := writer.Write(message.payload[:split]); err != nil {
+						t.Fatalf("write first source fragment: %v", err)
+					}
+
+					if _, err := writer.Write(message.payload[split:]); err != nil {
+						t.Fatalf("write second source fragment: %v", err)
+					}
+
+					if err := writer.Close(); err != nil {
+						t.Fatalf("finish fragmented source message: %v", err)
+					}
+				} else if err := sender.Write(ctx, websocket.MessageBinary, message.payload); err != nil {
+					t.Fatalf("write source websocket message: %v", err)
+				}
+
+				messageType, payload, err := receiver.Read(ctx)
+				if err != nil {
+					t.Fatalf("read proxied websocket message: %v", err)
+				}
+
+				if messageType != websocket.MessageBinary || !bytes.Equal(payload, message.payload) {
+					t.Fatalf("proxied message = (%v, %d bytes, equal=%v), want binary %d-byte payload unchanged",
+						messageType, len(payload), bytes.Equal(payload, message.payload), len(message.payload))
+				}
+
+				frames := capture.snapshot()
+
+				if len(frames) != len(message.wantFramePayloadLengths) {
+					t.Fatalf("proxied message used %d frames, want %d", len(frames), len(message.wantFramePayloadLengths))
+				}
+
+				var framedPayload []byte
+
+				for index, frame := range frames {
+					if len(frame.payload) != message.wantFramePayloadLengths[index] {
+						t.Fatalf("frame %d payload length = %d, want %d", index, len(frame.payload), message.wantFramePayloadLengths[index])
+					}
+
+					wantOpcode := byte(0)
+
+					if index == 0 {
+						wantOpcode = 2
+					}
+
+					if frame.opcode != wantOpcode {
+						t.Fatalf("frame %d opcode = %d, want %d", index, frame.opcode, wantOpcode)
+					}
+
+					framedPayload = append(framedPayload, frame.payload...)
+				}
+
+				if !bytes.Equal(framedPayload, message.payload) {
+					t.Fatalf("raw frame payload = %d bytes, equal=%v; want %d unchanged bytes",
+						len(framedPayload), bytes.Equal(framedPayload, message.payload), len(message.payload))
+				}
+			})
+		}
+	}
 }
 
 func newTruncatedWebSocketBackendForProxyTest(t *testing.T, first, partial []byte) (*websocket.Conn, <-chan error) {
@@ -287,49 +609,54 @@ func TestGatewayWebSocketOverLimitClosesSenderWith1009(t *testing.T) {
 }
 
 func TestGatewayWebSocketBackendDropMidMessageDoesNotCompleteTruncatedMessage(t *testing.T) {
-	first := bytes.Repeat([]byte("a"), 16<<10)
-	// 16 KiB + 1 avoids an 8 KiB read boundary, where coder/websocket reports plain io.EOF.
-	partial := bytes.Repeat([]byte("b"), (16<<10)+1)
-	backend, backendWrite := newTruncatedWebSocketBackendForProxyTest(t, first, partial)
-	browser := startWebSocketProxyWithUpstreamForTest(t, backend, 1<<20)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	for _, test := range []struct {
+		name        string
+		firstSize   int
+		partialSize int
+	}{
+		{name: "error during initial fill", firstSize: 100, partialSize: 101},
+		{name: "error after streaming starts", firstSize: 16 << 10, partialSize: (16 << 10) + 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			first := bytes.Repeat([]byte("a"), test.firstSize)
+			// Keep the truncation off a read-chunk boundary (8 KiB + 1), where coder/websocket reports plain io.EOF.
+			partial := bytes.Repeat([]byte("b"), test.partialSize)
+			backend, backendWrite := newTruncatedWebSocketBackendForProxyTest(t, first, partial)
+			browser := startWebSocketProxyWithUpstreamForTest(t, backend, 1<<20)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 
-	defer cancel()
+			defer cancel()
 
-	select {
-	case err := <-backendWrite:
-		if err != nil {
-			t.Fatalf("backend failed while writing its truncated continuation frame: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("backend did not drop mid-message")
-	}
+			select {
+			case err := <-backendWrite:
+				if err != nil {
+					t.Fatalf("backend failed while writing its truncated continuation frame: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("backend did not drop mid-message")
+			}
 
-	messageType, reader, err := browser.Reader(ctx)
-	if err != nil {
-		t.Fatalf("open forwarded browser message reader: %v", err)
-	}
+			messageType, reader, err := browser.Reader(ctx)
+			if err != nil {
+				t.Fatalf("open forwarded browser message reader: %v", err)
+			}
 
-	if messageType != websocket.MessageText {
-		t.Fatalf("forwarded message type = %v, want text", messageType)
-	}
+			if messageType != websocket.MessageText {
+				t.Fatalf("forwarded message type = %v, want text", messageType)
+			}
 
-	_, err = io.Copy(io.Discard, reader)
-	if err == nil {
-		_, _, err = browser.Reader(ctx)
-		var closeErr websocket.CloseError
+			forwardedBytes, err := io.Copy(io.Discard, reader)
 
-		if errors.As(err, &closeErr) {
-			t.Fatalf("browser received a completed message before the %d close", closeErr.Code)
-		}
+			if forwardedBytes != int64(test.firstSize+test.partialSize) {
+				t.Fatalf("forwarded unfinished message has %d bytes, want %d", forwardedBytes, test.firstSize+test.partialSize)
+			}
 
-		t.Fatalf("browser received a completed message, then error %v", err)
-	}
+			var closeErr websocket.CloseError
 
-	var closeErr websocket.CloseError
-
-	if !errors.As(err, &closeErr) || closeErr.Code != websocket.StatusInternalError {
-		t.Fatalf("browser message read error = %v, want 1011 close before message completion", err)
+			if !errors.As(err, &closeErr) || closeErr.Code != websocket.StatusInternalError {
+				t.Fatalf("browser message read = %d bytes, %v; want unfinished message then 1011", forwardedBytes, err)
+			}
+		})
 	}
 }
 

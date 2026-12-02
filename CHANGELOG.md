@@ -41,8 +41,8 @@ A part with nothing in it is left out.
   With the page open, nodes update every 5 s as before.
 - The mesh Wi-Fi page reads the radio power of each node once a minute and right after you change it (it was
   read on every 5 s poll).
-- mndw passes the messages of the Terminal page and of other plugins' WebSockets on in 8 KB pieces. It used to
-  hold each message whole, up to 32 MB in each direction of every open connection.
+- mndw forwards large WebSocket messages as they arrive instead of holding each whole message, up to 32 MB, in
+  memory.
 - The Terminal page's backend also passes input and output on in 8 KB pieces, so pasting a large block of text no
   longer makes it hold the whole paste in memory.
 - Fixed: a plugin backend whose child process outlived it stayed "running" and was never restarted, and the
@@ -75,6 +75,8 @@ A part with nothing in it is left out.
 - **Breaking.** The closed socket that `ctx.backend.socket()` returns for a disabled or unapproved backend has
   `DISABLED` or `NOT_APPROVED` as its close reason instead of a readable sentence. Pass the close event to
   `backendSocketCloseError(event, id)` and show `error.message`.
+- The gateway may split a WebSocket message into fragments (currently those over 8 KiB); a service backend's
+  WebSocket reader must reassemble them (RFC 6455).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and

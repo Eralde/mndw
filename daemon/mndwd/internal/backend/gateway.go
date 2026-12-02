@@ -26,6 +26,12 @@ const (
 	routeAccessPublic       = "public"
 )
 
+const (
+	// This caps one message only. Messages stream, so it does not bound daemon memory. 32 MiB matches terminal-page.
+	websocketProxyReadLimit  = 32 << 20
+	websocketProxyBufferSize = 8 << 10
+)
+
 type GatewayConfig struct {
 	BodyIntake                *httpx.BodyIntake
 	MaxRequestBytes           int64
@@ -505,8 +511,8 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 
 	defer untrack()
 
-	clientConn.SetReadLimit(32 << 20)
-	upstream.SetReadLimit(32 << 20)
+	clientConn.SetReadLimit(websocketProxyReadLimit)
+	upstream.SetReadLimit(websocketProxyReadLimit)
 	proxyWebSocket(request.Context(), clientConn, upstream)
 }
 
@@ -571,16 +577,59 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 
 	results := make(chan copyResult, 2)
 	copyWebSocket := func(source, destination *websocket.Conn) {
+		buffer := make([]byte, websocketProxyBufferSize)
 
 		for {
-			typ, payload, err := source.Read(proxyContext)
+			typ, reader, err := source.Reader(proxyContext)
 			if err != nil {
 				results <- copyResult{source: source, destination: destination, err: err, fromRead: true}
 
 				return
 			}
 
-			if err := destination.Write(proxyContext, typ, payload); err != nil {
+			writer, err := destination.Writer(proxyContext, typ)
+			if err != nil {
+				results <- copyResult{source: source, destination: destination, err: err}
+
+				return
+			}
+
+			for {
+				readBytes, readErr := reader.Read(buffer)
+
+				if readBytes > 0 {
+					writtenBytes, writeErr := writer.Write(buffer[:readBytes])
+
+					if writeErr != nil {
+						results <- copyResult{source: source, destination: destination, err: writeErr}
+
+						return
+					}
+
+					if writtenBytes != readBytes {
+						results <- copyResult{source: source, destination: destination, err: io.ErrShortWrite}
+
+						return
+					}
+				}
+
+				if readErr == nil {
+					continue
+				}
+
+				if readErr == io.EOF {
+					// coder/websocket maps boundary TCP EOF to io.EOF; closing here can complete a prefix.
+					// Conn.Read/io.ReadAll did the same before streaming; other mid-payload cuts error.
+					break
+				}
+
+				// Leave the message unfinished so the close path cannot turn its prefix into a complete message.
+				results <- copyResult{source: source, destination: destination, err: readErr, fromRead: true}
+
+				return
+			}
+
+			if err := writer.Close(); err != nil {
 				results <- copyResult{source: source, destination: destination, err: err}
 
 				return

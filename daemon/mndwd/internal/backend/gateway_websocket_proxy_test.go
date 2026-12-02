@@ -1,7 +1,10 @@
 package backend
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +18,408 @@ import (
 
 	"mndwd/internal/manifest"
 )
+
+func newWebSocketPairForProxyTest(t *testing.T) (*websocket.Conn, *websocket.Conn) {
+	t.Helper()
+
+	accepted := make(chan *websocket.Conn, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+
+		accepted <- connection
+	}))
+
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	peer, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial websocket test peer: %v", err)
+	}
+
+	select {
+	case connection := <-accepted:
+		t.Cleanup(func() {
+			_ = connection.CloseNow()
+			_ = peer.CloseNow()
+		})
+
+		return connection, peer
+	case <-ctx.Done():
+		_ = peer.CloseNow()
+
+		t.Fatal("websocket test server did not accept peer")
+	}
+
+	return nil, nil
+}
+
+func startWebSocketProxyForTest(t *testing.T, readLimit int64) (*websocket.Conn, *websocket.Conn) {
+	t.Helper()
+
+	backend, upstreamProxy := newWebSocketPairForProxyTest(t)
+	browser := startWebSocketProxyWithUpstreamForTest(t, upstreamProxy, readLimit)
+
+	backend.SetReadLimit(readLimit * 2)
+
+	return browser, backend
+}
+
+func startWebSocketProxyWithUpstreamForTest(t *testing.T, upstream *websocket.Conn, readLimit int64) *websocket.Conn {
+	t.Helper()
+
+	clientProxy, browser := newWebSocketPairForProxyTest(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	clientProxy.SetReadLimit(readLimit)
+	browser.SetReadLimit(readLimit * 2)
+	upstream.SetReadLimit(readLimit)
+
+	go func() {
+		proxyWebSocket(ctx, clientProxy, upstream)
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		_ = browser.CloseNow()
+		_ = upstream.CloseNow()
+
+		cancel()
+
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Error("websocket proxy did not stop")
+		}
+	})
+
+	return browser
+}
+
+func newTruncatedWebSocketBackendForProxyTest(t *testing.T, first, partial []byte) (*websocket.Conn, <-chan error) {
+	t.Helper()
+
+	writeResult := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		hijacker, ok := writer.(http.Hijacker)
+
+		if !ok {
+			writeResult <- errors.New("test server does not support WebSocket hijacking")
+
+			return
+		}
+
+		connection, buffered, err := hijacker.Hijack()
+		if err != nil {
+			writeResult <- err
+
+			return
+		}
+
+		defer connection.Close()
+
+		key := request.Header.Get("Sec-WebSocket-Key")
+		acceptHash := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+		accept := base64.StdEncoding.EncodeToString(acceptHash[:])
+		response := "HTTP/1.1 101 Switching Protocols\r\n" +
+			"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"
+
+		if _, err := buffered.WriteString(response); err != nil {
+			writeResult <- err
+
+			return
+		}
+
+		if err := buffered.Flush(); err != nil {
+			writeResult <- err
+
+			return
+		}
+
+		writeFrame := func(opcode byte, payload []byte, declaredLength uint16) error {
+			header := []byte{opcode, 126, byte(declaredLength >> 8), byte(declaredLength)}
+
+			if _, err := connection.Write(header); err != nil {
+				return err
+			}
+
+			_, err := connection.Write(payload)
+
+			return err
+		}
+
+		if err := writeFrame(0x01, first, uint16(len(first))); err != nil {
+			writeResult <- err
+
+			return
+		}
+
+		writeResult <- writeFrame(0x00, partial, uint16(len(partial)*2))
+	}))
+
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	backend, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial truncated-frame test backend: %v", err)
+	}
+
+	return backend, writeResult
+}
+
+func readWebSocketCloseCode(ctx context.Context, connection *websocket.Conn) (websocket.StatusCode, error) {
+	for {
+		_, _, err := connection.Read(ctx)
+		if err == nil {
+			continue
+		}
+
+		var closeErr websocket.CloseError
+
+		if errors.As(err, &closeErr) {
+			return closeErr.Code, nil
+		}
+
+		return 0, err
+	}
+}
+
+func readWebSocketMessageError(ctx context.Context, connection *websocket.Conn) error {
+	_, reader, err := connection.Reader(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(io.Discard, reader)
+
+	return err
+}
+
+func TestGatewayWebSocketOverLimitClosesSenderWith1009(t *testing.T) {
+	t.Run("browser to backend", func(t *testing.T) {
+		const readLimit = 1024
+
+		browser, backend := startWebSocketProxyForTest(t, readLimit)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+		defer cancel()
+
+		writer, err := browser.Writer(ctx, websocket.MessageBinary)
+		if err != nil {
+			t.Fatalf("open oversized browser message writer: %v", err)
+		}
+
+		_, _ = writer.Write(bytes.Repeat([]byte("x"), readLimit+1))
+		_ = writer.Close()
+
+		backendReadErr := readWebSocketMessageError(ctx, backend)
+
+		if backendReadErr == nil {
+			t.Fatal("backend received a completed data message before the connection closed")
+		}
+
+		var closeErr websocket.CloseError
+
+		if errors.As(backendReadErr, &closeErr) {
+			t.Fatalf("backend received close code %d, want disconnect without a close frame", closeErr.Code)
+		}
+
+		code, err := readWebSocketCloseCode(ctx, browser)
+		if err != nil {
+			t.Fatalf("read browser close: %v", err)
+		}
+
+		if code != websocket.StatusMessageTooBig {
+			t.Fatalf("browser close code = %d, want 1009", code)
+		}
+	})
+
+	t.Run("backend to browser", func(t *testing.T) {
+		const readLimit = 1024
+
+		browser, backend := startWebSocketProxyForTest(t, readLimit)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+		defer cancel()
+
+		writer, err := backend.Writer(ctx, websocket.MessageBinary)
+		if err != nil {
+			t.Fatalf("open oversized backend message writer: %v", err)
+		}
+
+		_, _ = writer.Write(bytes.Repeat([]byte("x"), readLimit+1))
+		_ = writer.Close()
+
+		browserReadErr := readWebSocketMessageError(ctx, browser)
+
+		if browserReadErr == nil {
+			t.Fatal("browser received a completed data message before the 1011 close")
+		}
+
+		var closeErr websocket.CloseError
+
+		if !errors.As(browserReadErr, &closeErr) || closeErr.Code != websocket.StatusInternalError {
+			t.Fatalf("browser message read error = %v, want 1011 before message completion", browserReadErr)
+		}
+
+		code, err := readWebSocketCloseCode(ctx, backend)
+		if err != nil {
+			t.Fatalf("read backend close: %v", err)
+		}
+
+		if code != websocket.StatusMessageTooBig {
+			t.Fatalf("backend close code = %d, want 1009", code)
+		}
+	})
+}
+
+func TestGatewayWebSocketBackendDropMidMessageDoesNotCompleteTruncatedMessage(t *testing.T) {
+	first := bytes.Repeat([]byte("a"), 16<<10)
+	// 16 KiB + 1 avoids an 8 KiB read boundary, where coder/websocket reports plain io.EOF.
+	partial := bytes.Repeat([]byte("b"), (16<<10)+1)
+	backend, backendWrite := newTruncatedWebSocketBackendForProxyTest(t, first, partial)
+	browser := startWebSocketProxyWithUpstreamForTest(t, backend, 1<<20)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+	defer cancel()
+
+	select {
+	case err := <-backendWrite:
+		if err != nil {
+			t.Fatalf("backend failed while writing its truncated continuation frame: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("backend did not drop mid-message")
+	}
+
+	messageType, reader, err := browser.Reader(ctx)
+	if err != nil {
+		t.Fatalf("open forwarded browser message reader: %v", err)
+	}
+
+	if messageType != websocket.MessageText {
+		t.Fatalf("forwarded message type = %v, want text", messageType)
+	}
+
+	_, err = io.Copy(io.Discard, reader)
+	if err == nil {
+		_, _, err = browser.Reader(ctx)
+		var closeErr websocket.CloseError
+
+		if errors.As(err, &closeErr) {
+			t.Fatalf("browser received a completed message before the %d close", closeErr.Code)
+		}
+
+		t.Fatalf("browser received a completed message, then error %v", err)
+	}
+
+	var closeErr websocket.CloseError
+
+	if !errors.As(err, &closeErr) || closeErr.Code != websocket.StatusInternalError {
+		t.Fatalf("browser message read error = %v, want 1011 close before message completion", err)
+	}
+}
+
+func TestGatewayWebSocketForwardsBeforeSenderFinishesMessage(t *testing.T) {
+	const readLimit = 1 << 20
+	const chunkSize = 48 << 10
+	binaryPayload := make([]byte, 2*chunkSize)
+
+	for index := range binaryPayload {
+		binaryPayload[index] = byte(index)
+	}
+
+	for _, test := range []struct {
+		name             string
+		messageType      websocket.MessageType
+		backendToBrowser bool
+		first            []byte
+		second           []byte
+	}{
+		{
+			name:        "browser text to backend",
+			messageType: websocket.MessageText,
+			first:       bytes.Repeat([]byte("a"), chunkSize),
+			second:      bytes.Repeat([]byte("b"), chunkSize),
+		},
+		{
+			name:             "backend binary to browser",
+			messageType:      websocket.MessageBinary,
+			backendToBrowser: true,
+			first:            append([]byte(nil), binaryPayload[:chunkSize]...),
+			second:           append([]byte(nil), binaryPayload[chunkSize:]...),
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			browser, backend := startWebSocketProxyForTest(t, readLimit)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+			defer cancel()
+
+			sender, receiver := browser, backend
+
+			if test.backendToBrowser {
+				sender, receiver = backend, browser
+			}
+
+			writer, err := sender.Writer(ctx, test.messageType)
+			if err != nil {
+				t.Fatalf("open streaming message writer: %v", err)
+			}
+
+			if _, err := writer.Write(test.first); err != nil {
+				t.Fatalf("write first message bytes: %v", err)
+			}
+
+			if _, err := writer.Write(test.second); err != nil {
+				t.Fatalf("write second message bytes: %v", err)
+			}
+
+			messageType, reader, err := receiver.Reader(ctx)
+			if err != nil {
+				t.Fatalf("open forwarded message reader before sender finishes: %v", err)
+			}
+
+			const forwardedPrefixSize = 8 << 10
+			gotPrefix := make([]byte, forwardedPrefixSize)
+
+			// The 4 KiB writer buffers can hold each non-final frame's tail until a later write.
+			if _, err := io.ReadFull(reader, gotPrefix); err != nil {
+				t.Fatalf("read forwarded prefix before sender finishes: %v", err)
+			}
+
+			wantPayload := append(append([]byte(nil), test.first...), test.second...)
+
+			if messageType != test.messageType || !bytes.Equal(gotPrefix, wantPayload[:forwardedPrefixSize]) {
+				t.Fatalf("forwarded prefix type = %v, matches expected bytes = %v; want type %v and exact bytes", messageType, bytes.Equal(gotPrefix, wantPayload[:forwardedPrefixSize]), test.messageType)
+			}
+
+			if err := writer.Close(); err != nil {
+				t.Fatalf("finish streaming message: %v", err)
+			}
+
+			gotRest, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatalf("read rest of forwarded message: %v", err)
+			}
+
+			if !bytes.Equal(gotRest, wantPayload[forwardedPrefixSize:]) {
+				t.Fatalf("remaining forwarded bytes match = %v, want exact remainder", bytes.Equal(gotRest, wantPayload[forwardedPrefixSize:]))
+			}
+		})
+	}
+}
 
 func TestGatewayWebSocketRefusalPreservesBackendResponse(t *testing.T) {
 	const badGatewayBody = "{\"error\":{\"code\":\"BAD_GATEWAY\",\"message\":\"service websocket is unavailable\",\"detail\":null}}\n"

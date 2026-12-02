@@ -28,7 +28,7 @@ import {persistentRciCapabilitySchema} from './capability-schema.js';
  * no per-call lookup. `fetch()`, `call()`, and `status()` reject for author errors,
  * including an undeclared backend, unknown ids, and wrong transports. `socket()` throws
  * those author errors synchronously. A known-unapproved or disabled socket route returns
- * an already-closed WebSocket-like object with an application close code and readable reason.
+ * an already-closed WebSocket-like object with an application close code and matching error-code reason.
  * Two error layers:
  *  - HTTP client-side pre-checks from the snapshot reject with typed author errors;
  *  - the daemon is authoritative for responses it marks as platform errors - its structured error envelope codes
@@ -176,7 +176,9 @@ export interface BackendClient {
   call(id: string, options: BackendCallOptions & {as: 'text'}): Promise<string>;
   call(id: string, options: BackendCallOptions & {as: 'blob'}): Promise<Blob>;
   call<T = unknown>(id: string, options?: BackendCallOptions): Promise<T | string | Blob>;
-  /** Open a websocket. Author errors throw synchronously; blocked routes return a closed socket with a readable reason. */
+  /** Open a websocket. Author errors throw synchronously; blocked routes return a closed socket with an error-code
+   * reason.
+   */
   socket(id: string, options?: BackendSocketOptions): WebSocket;
   /** Query live daemon-owned backend availability; rejects if no backend is declared or the query fails. */
   status(options?: BackendStatusOptions): Promise<BackendStatus>;
@@ -557,7 +559,7 @@ export function createBackendClient(
       if (blocked) {
         return closedBackendSocket(
           blocked instanceof BackendDisabled ? BackendSocketCloseCode.disabled : BackendSocketCloseCode.notApproved,
-          blocked.message,
+          blocked.code,
         );
       }
 

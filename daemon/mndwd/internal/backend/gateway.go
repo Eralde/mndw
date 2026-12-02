@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	contractprotocol "mndw.local/contracts/protocol"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/registry"
@@ -110,12 +111,10 @@ func (g *Gateway) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/ws/plugins/{name}/{path...}", g.handleWebSocket)
 }
 
-// resolveAuthorizedRoute runs the prelude shared by the HTTP and WebSocket
-// backend handlers: path canonicalization, WebSocket origin validation,
-// platform maintenance, registry resolution, route matching, authentication, the
-// backend-servable check, activation blockers and the per-plugin traffic gate.
-// It writes any error response itself and returns ok=false when the caller must
-// stop.
+// resolveAuthorizedRoute runs the HTTP prelude and the WebSocket route/authentication
+// checks. The WebSocket handler defers the shared backend-state check until after
+// body and subprotocol validation so it can report those states in a close frame.
+// It writes any error response itself and returns ok=false when the caller must stop.
 //
 // Non-disclosure invariant: an unauthenticated caller must receive the same
 // response whether or not a route exists. Every not-found branch therefore
@@ -125,6 +124,19 @@ func (g *Gateway) Register(mux *http.ServeMux) {
 // plugin's lifecycle or activation state; public routes are the deliberate
 // exception. Do not reorder these checks or discard the authenticate() result.
 func (g *Gateway) resolveAuthorizedRoute(writer http.ResponseWriter, request *http.Request, kind transportKind) (routeDecision, bool) {
+	return g.resolveAuthorizedRouteWithStateCheck(writer, request, kind, true)
+}
+
+func (g *Gateway) resolveAuthorizedWebSocketRoute(writer http.ResponseWriter, request *http.Request) (routeDecision, bool) {
+	return g.resolveAuthorizedRouteWithStateCheck(writer, request, transportWebSocket, false)
+}
+
+func (g *Gateway) resolveAuthorizedRouteWithStateCheck(
+	writer http.ResponseWriter,
+	request *http.Request,
+	kind transportKind,
+	checkBackendState bool,
+) (routeDecision, bool) {
 	path, canonical := CanonicalRoutePath(request.PathValue("path"))
 
 	if !canonical {
@@ -143,12 +155,15 @@ func (g *Gateway) resolveAuthorizedRoute(writer http.ResponseWriter, request *ht
 		return routeDecision{}, false
 	}
 
-	// Platform maintenance (daemon shutdown / package replacement) gates every
-	// backend, including plugins that never resolve, so it is checked first.
-	if g.isPlatformMaintenance() {
-		g.writeMaintenance(writer)
+	// HTTP keeps platform maintenance ahead of route lookup and authentication.
+	// WebSocket requests run the same state check after route authentication and
+	// request validation, before accepting a close frame.
+	if checkBackendState {
+		if apiErr, blockers := g.backendStateError(nil); apiErr != nil {
+			g.writeBackendStateError(writer, apiErr, blockers)
 
-		return routeDecision{}, false
+			return routeDecision{}, false
+		}
 	}
 
 	plugin, found := g.registry.Resolve(request.PathValue("name"))
@@ -179,30 +194,12 @@ func (g *Gateway) resolveAuthorizedRoute(writer http.ResponseWriter, request *ht
 		return routeDecision{}, false
 	}
 
-	// Steady states come before the transient traffic gate, in the order
-	// _mndw/status reports them. A disabled plugin keeps its stop intent, which
-	// holds the gate until the plugin is enabled again, so checking the gate first
-	// would answer a plugin that never comes back by itself with a retryable
-	// maintenance error.
-	if apiErr := plugin.BackendServable(); apiErr != nil {
-		g.writeError(writer, apiErr)
-
-		return routeDecision{}, false
+	if !checkBackendState {
+		return routeDecision{plugin: plugin, route: route}, true
 	}
 
-	// An unmet activation prerequisite (e.g. an unconfigured persistent-RCI
-	// controller token or an ungranted capability) is a steady state, not the
-	// transient stop the traffic gate represents. Surfacing it before the
-	// per-plugin traffic gate lets callers tell "won't start until a prerequisite
-	// is met" apart from "briefly under maintenance while restarting".
-	if blockers := g.activationBlockers(plugin); len(blockers) > 0 {
-		g.writeBlocked(writer, blockers)
-
-		return routeDecision{}, false
-	}
-
-	if g.pluginTrafficBlocked(request.PathValue("name")) {
-		g.writeMaintenance(writer)
+	if apiErr, blockers := g.backendStateError(plugin); apiErr != nil {
+		g.writeBackendStateError(writer, apiErr, blockers)
 
 		return routeDecision{}, false
 	}
@@ -411,7 +408,7 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 
 	writer.Header().Set("Cache-Control", "no-store")
 
-	decision, ok := g.resolveAuthorizedRoute(writer, request, transportWebSocket)
+	decision, ok := g.resolveAuthorizedWebSocketRoute(writer, request)
 
 	if !ok {
 		return
@@ -426,8 +423,40 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	if g.runtime.Status(plugin.Name).State != StateReady {
-		g.writeError(writer, httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "service backend is unavailable"))
+	protocol, acceptable := negotiateWebSocketProtocol(route.Protocols, request.Header.Values("Sec-WebSocket-Protocol"))
+
+	if !acceptable {
+		g.writeError(writer, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "no acceptable websocket subprotocol"))
+
+		return
+	}
+
+	if apiErr, blockers := g.backendStateError(plugin); apiErr != nil {
+		g.closeWebSocketWithBackendError(writer, request, protocol, apiErr, blockers)
+
+		return
+	}
+
+	if plugin.Manifest.Backend.ProtocolVersion <= 0 || !g.runtime.SupportsProtocol(plugin.Manifest.Backend.ProtocolVersion) {
+		g.closeWebSocketWithBackendError(writer, request, protocol,
+			httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendIncompatible, "service backend protocol is unsupported"), nil)
+
+		return
+	}
+
+	status := g.runtime.Status(plugin.Name)
+
+	if status.State != StateReady {
+		code := httpx.CodeBackendUnavailable
+		message := "service backend is unavailable"
+
+		if status.State == StateStarting || status.State == StateBackoff {
+			code = httpx.CodeBackendStarting
+			message = "service backend is starting"
+		}
+
+		g.closeWebSocketWithBackendError(writer, request, protocol,
+			httpx.NewError(http.StatusServiceUnavailable, code, message), nil)
 
 		return
 	}
@@ -435,15 +464,8 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 	socketPath, ok := g.runtime.SocketPath(plugin.Name)
 
 	if !ok {
-		g.writeError(writer, httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "service backend is unavailable"))
-
-		return
-	}
-
-	protocol, acceptable := negotiateWebSocketProtocol(route.Protocols, request.Header.Values("Sec-WebSocket-Protocol"))
-
-	if !acceptable {
-		g.writeError(writer, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "no acceptable websocket subprotocol"))
+		g.closeWebSocketWithBackendError(writer, request, protocol,
+			httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "service backend is unavailable"), nil)
 
 		return
 	}
@@ -468,7 +490,8 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 	upstream, response, err := websocket.Dial(request.Context(), upstreamURL.String(), dialOptions)
 	if err != nil {
 		if response == nil || response.StatusCode < http.StatusBadRequest || response.StatusCode >= 600 {
-			g.writeError(writer, httpx.NewError(http.StatusBadGateway, httpx.CodeBadGateway, "service websocket is unavailable"))
+			g.closeWebSocketWithBackendError(writer, request, protocol,
+				httpx.NewError(http.StatusBadGateway, httpx.CodeBadGateway, "service websocket is unavailable"), nil)
 
 			return
 		}
@@ -514,6 +537,110 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 	clientConn.SetReadLimit(websocketProxyReadLimit)
 	upstream.SetReadLimit(websocketProxyReadLimit)
 	proxyWebSocket(request.Context(), clientConn, upstream)
+}
+
+// backendStateError centralizes the state order shared by HTTP and WebSocket
+// routes: platform maintenance, steady servability, activation blockers, then
+// the transient per-plugin traffic gate. A nil plugin checks only platform
+// maintenance so HTTP can preserve its global maintenance response ordering.
+func (g *Gateway) backendStateError(plugin *registry.Plugin) (*httpx.APIError, []ActivationBlocker) {
+	if g.isPlatformMaintenance() {
+		return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendMaintenance, "backend is under maintenance"), nil
+	}
+
+	if plugin == nil {
+		return nil, nil
+	}
+
+	if apiErr := plugin.BackendServable(); apiErr != nil {
+		return apiErr, nil
+	}
+
+	if blockers := g.activationBlockers(plugin); len(blockers) > 0 {
+		return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendBlocked,
+			"backend is blocked on an unmet activation prerequisite"), blockers
+	}
+
+	if g.pluginTrafficBlocked(plugin.Name) {
+		return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendMaintenance, "backend is under maintenance"), nil
+	}
+
+	return nil, nil
+}
+
+func (g *Gateway) writeBackendStateError(writer http.ResponseWriter, apiErr *httpx.APIError, blockers []ActivationBlocker) {
+	if apiErr.Code == httpx.CodeBackendMaintenance {
+		g.writeMaintenance(writer)
+
+		return
+	}
+
+	if len(blockers) > 0 {
+		g.writeBlocked(writer, blockers)
+
+		return
+	}
+
+	g.writeError(writer, apiErr)
+}
+
+func websocketCloseCodeForBackendError(errorCode string) (websocket.StatusCode, bool) {
+	closeCode, ok := contractprotocol.BackendSocketCloseCodes[errorCode]
+
+	return websocket.StatusCode(closeCode), ok
+}
+
+func (g *Gateway) closeWebSocketWithBackendError(
+	writer http.ResponseWriter,
+	request *http.Request,
+	protocol string,
+	apiErr *httpx.APIError,
+	blockers []ActivationBlocker,
+) {
+	if !isWebSocketUpgradeRequest(request) {
+		g.writeBackendStateError(writer, apiErr, blockers)
+
+		return
+	}
+
+	closeCode, ok := websocketCloseCodeForBackendError(apiErr.Code)
+
+	if !ok {
+		g.writeError(writer, apiErr)
+
+		return
+	}
+
+	acceptOptions := &websocket.AcceptOptions{}
+
+	if protocol != "" {
+		acceptOptions.Subprotocols = []string{protocol}
+	}
+
+	connection, err := websocket.Accept(writer, request, acceptOptions)
+	if err != nil {
+		return
+	}
+
+	defer connection.CloseNow()
+
+	_ = connection.Close(closeCode, apiErr.Code)
+}
+
+func isWebSocketUpgradeRequest(request *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(request.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+
+	for _, value := range request.Header.Values("Connection") {
+		for _, token := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (g *Gateway) isMaintenance(pluginID string) bool {

@@ -16,6 +16,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	contractprotocol "mndw.local/contracts/protocol"
+	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 )
 
@@ -422,8 +424,6 @@ func TestGatewayWebSocketForwardsBeforeSenderFinishesMessage(t *testing.T) {
 }
 
 func TestGatewayWebSocketRefusalPreservesBackendResponse(t *testing.T) {
-	const badGatewayBody = "{\"error\":{\"code\":\"BAD_GATEWAY\",\"message\":\"service websocket is unavailable\",\"detail\":null}}\n"
-
 	for _, test := range []struct {
 		name            string
 		backendStatus   int
@@ -432,10 +432,11 @@ func TestGatewayWebSocketRefusalPreservesBackendResponse(t *testing.T) {
 		wantBody        string
 		wantContentType string
 		wantRetryAfter  string
+		wantClose       bool
 	}{
 		{name: "Forbidden", backendStatus: http.StatusForbidden, wantStatus: http.StatusForbidden, wantBody: "upstream refused", wantContentType: "text/plain"},
 		{name: "TooManyRequests", backendStatus: http.StatusTooManyRequests, retryAfter: "30", wantStatus: http.StatusTooManyRequests, wantBody: "upstream refused", wantContentType: "text/plain", wantRetryAfter: "30"},
-		{name: "NonErrorStatus", backendStatus: http.StatusOK, wantStatus: http.StatusBadGateway, wantBody: badGatewayBody, wantContentType: "application/json"},
+		{name: "NonErrorStatus", backendStatus: http.StatusOK, wantClose: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			socketPath := startProxyTestService(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -470,9 +471,27 @@ func TestGatewayWebSocketRefusalPreservesBackendResponse(t *testing.T) {
 
 			defer cancel()
 
-			_, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
+			connection, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
 				Subprotocols: []string{"tty"},
 			})
+
+			if test.wantClose {
+				if err != nil {
+					t.Fatalf("dial gateway WebSocket: %v (response %v)", err, response)
+				}
+
+				defer connection.CloseNow()
+
+				_, _, readErr := connection.Read(ctx)
+				var closeErr websocket.CloseError
+
+				if !errors.As(readErr, &closeErr) || closeErr.Code != 4008 || closeErr.Reason != httpx.CodeBadGateway {
+					t.Fatalf("close error = %v, want close 4008 %s", readErr, httpx.CodeBadGateway)
+				}
+
+				return
+			}
+
 			if err == nil {
 				t.Fatal("dial refused backend websocket succeeded")
 			}
@@ -507,38 +526,176 @@ func TestGatewayWebSocketRefusalPreservesBackendResponse(t *testing.T) {
 	}
 }
 
-func TestGatewayWebSocketDialFailureWithoutResponseAnswers502(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "missing.sock")
-	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+func TestGatewayWebSocketFailuresCloseWithApplicationCodes(t *testing.T) {
+	for _, test := range []struct {
+		name                 string
+		plugin               string
+		state                ServiceState
+		supportedProtocol    []int
+		platformMaintenance  bool
+		blocked              bool
+		pluginTrafficBlocked bool
+		missingSocket        bool
+		wantCode             websocket.StatusCode
+		wantReason           string
+	}{
+		{name: "not approved", plugin: "pending", state: StateReady, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeNotApproved]), wantReason: httpx.CodeNotApproved},
+		{name: "disabled", plugin: "disabled", state: StateReady, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeDisabled]), wantReason: httpx.CodeDisabled},
+		{name: "starting", plugin: "demo", state: StateStarting, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendStarting]), wantReason: httpx.CodeBackendStarting},
+		{name: "unavailable", plugin: "demo", state: StateStopped, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendUnavailable]), wantReason: httpx.CodeBackendUnavailable},
+		{name: "incompatible", plugin: "demo", state: StateReady, supportedProtocol: []int{2}, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendIncompatible]), wantReason: httpx.CodeBackendIncompatible},
+		{name: "platform maintenance", plugin: "demo", state: StateReady, platformMaintenance: true, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendMaintenance]), wantReason: httpx.CodeBackendMaintenance},
+		{name: "plugin traffic gate", plugin: "demo", state: StateReady, pluginTrafficBlocked: true, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendMaintenance]), wantReason: httpx.CodeBackendMaintenance},
+		{name: "activation blocked", plugin: "gated", state: StateReady, blocked: true, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendBlocked]), wantReason: httpx.CodeBackendBlocked},
+		{name: "upstream dial failure", plugin: "demo", state: StateReady, missingSocket: true, wantCode: websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBadGateway]), wantReason: httpx.CodeBadGateway},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			supportedProtocols := test.supportedProtocol
 
-	setSupervisorServiceRecordForTest(runtime.supervisor, "demo", &serviceRecord{
-		paths:  RuntimePaths{BackendSocket: socketPath},
-		status: RuntimeStatus{State: StateReady},
+			if supportedProtocols == nil {
+				supportedProtocols = []int{1}
+			}
+
+			runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir(), SupportedServiceProtocols: supportedProtocols})
+			paths := RuntimePaths{}
+
+			if test.missingSocket {
+				paths.BackendSocket = filepath.Join(t.TempDir(), "missing.sock")
+			}
+
+			setSupervisorServiceRecordForTest(runtime.supervisor, test.plugin, &serviceRecord{
+				paths:  paths,
+				status: RuntimeStatus{State: test.state},
+			})
+
+			if test.pluginTrafficBlocked {
+				setTrafficBlockedForTest(runtime, test.plugin, true)
+			}
+
+			gatewayConfig := GatewayConfig{ServiceHTTPTimeout: time.Second}
+
+			if test.blocked {
+				gates := NewActivationGateRegistry()
+
+				gates.Register("persistent-rci-session:read", ActivationGate(func(_, capability string) []ActivationBlocker {
+					return []ActivationBlocker{{Capability: capability, Reason: "not-granted"}}
+				}))
+
+				gatewayConfig.ActivationGates = gates
+			}
+
+			gateway := newPreludeGatewayWithConfig(t, authPass(), gatewayConfig, runtime)
+
+			if test.platformMaintenance {
+				runtime.supervisor.beginPlatformMaintenance()
+			}
+
+			mux := http.NewServeMux()
+
+			gateway.Register(mux)
+
+			frontDoor := httptest.NewServer(mux)
+
+			t.Cleanup(frontDoor.Close)
+
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+			defer cancel()
+
+			connection, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/"+test.plugin+"/terminal", &websocket.DialOptions{
+				Subprotocols: []string{"tty"},
+			})
+			if err != nil {
+				t.Fatalf("dial gateway WebSocket: %v (response %v)", err, response)
+			}
+
+			defer connection.CloseNow()
+
+			if response == nil || response.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("browser response = %v, want WebSocket upgrade", response)
+			}
+
+			_, _, readErr := connection.Read(ctx)
+			var closeErr websocket.CloseError
+
+			if !errors.As(readErr, &closeErr) {
+				t.Fatalf("read close frame error = %v, want WebSocket close", readErr)
+			}
+
+			if closeErr.Code != test.wantCode || closeErr.Reason != test.wantReason {
+				t.Fatalf("close = (%d, %q), want (%d, %q)", closeErr.Code, closeErr.Reason, test.wantCode, test.wantReason)
+			}
+		})
+	}
+}
+
+func TestGatewayWebSocketUnauthorizedBodyAndBadSubprotocolStayHTTP(t *testing.T) {
+	t.Run("unauthorized", func(t *testing.T) {
+		gateway := newPreludeGateway(t, authFail())
+		mux := http.NewServeMux()
+
+		gateway.Register(mux)
+
+		frontDoor := httptest.NewServer(mux)
+
+		t.Cleanup(frontDoor.Close)
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+		defer cancel()
+
+		_, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
+			Subprotocols: []string{"tty"},
+		})
+		if err == nil || response == nil || response.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthorized dial = (%v, %v), want plain HTTP 401", err, response)
+		}
 	})
 
-	gateway := newPreludeGatewayWithConfig(t, authPass(), GatewayConfig{ServiceHTTPTimeout: time.Second}, runtime)
-	mux := http.NewServeMux()
+	t.Run("body", func(t *testing.T) {
+		gateway := newPreludeGateway(t, authPass())
+		mux := http.NewServeMux()
 
-	gateway.Register(mux)
+		gateway.Register(mux)
 
-	frontDoor := httptest.NewServer(mux)
+		request := httptest.NewRequest(http.MethodGet, "/ws/plugins/demo/terminal", strings.NewReader("x"))
 
-	t.Cleanup(frontDoor.Close)
+		request.Header.Set("Connection", "Upgrade")
+		request.Header.Set("Upgrade", "websocket")
+		request.Header.Set("Sec-WebSocket-Version", "13")
+		request.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		request.Header.Set("Sec-WebSocket-Protocol", "tty")
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		recorder := httptest.NewRecorder()
 
-	defer cancel()
+		mux.ServeHTTP(recorder, request)
 
-	_, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
-		Subprotocols: []string{"tty"},
+		if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), httpx.CodeBadRequest) {
+			t.Fatalf("body request response = %d %q, want plain HTTP 400", recorder.Code, recorder.Body.String())
+		}
 	})
-	if err == nil {
-		t.Fatal("dial to missing backend websocket succeeded")
-	}
 
-	if response == nil || response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("browser response = %v, want 502 after response-less dial failure", response)
-	}
+	t.Run("bad subprotocol", func(t *testing.T) {
+		gateway := newPreludeGateway(t, authPass())
+		mux := http.NewServeMux()
+
+		gateway.Register(mux)
+
+		frontDoor := httptest.NewServer(mux)
+
+		t.Cleanup(frontDoor.Close)
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+		defer cancel()
+
+		_, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/disabled/terminal", &websocket.DialOptions{
+			Subprotocols: []string{"binary"},
+		})
+		if err == nil || response == nil || response.StatusCode != http.StatusBadRequest {
+			t.Fatalf("bad subprotocol dial = (%v, %v), want plain HTTP 400", err, response)
+		}
+	})
 }
 
 func TestGatewayWebSocketCloseCodesAndReasonsAreForwarded(t *testing.T) {

@@ -84,6 +84,14 @@ const generatedPaths = [
       sourcePath: join('contracts/hooks', file),
     };
   }),
+  {
+    outputPath: 'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
+    sourcePath: 'contracts/protocol/backend-websocket-close-codes.json',
+  },
+  {
+    outputPath: 'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
+    sourcePath: 'contracts/protocol/backend-websocket-close-codes.json',
+  },
 );
 
 const testUnsupportedGoSchemas = (): void => {

@@ -72,6 +72,9 @@ A part with nothing in it is left out.
   user change only, not when `value` is set from code. `MndwTabsChangeDetail` is renamed `MndwTabChangeDetail`.
   Keys, clicks, `input` and `change` from panel content no longer reach the tabs. See
   [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#tabs-fire-mndwtabchange).
+- **Breaking.** The closed socket that `ctx.backend.socket()` returns for a disabled or unapproved backend has
+  `DISABLED` or `NOT_APPROVED` as its close reason instead of a readable sentence. Pass the close event to
+  `backendSocketCloseError(event, id)` and show `error.message`.
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
   `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
   `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and
@@ -138,6 +141,15 @@ A part with nothing in it is left out.
   `--mndw-control-h` on it no longer changes it, and plugin CSS that reads `var(--mndw-control-h)` gets the `md`
   height there.
 - Fixed: the thumb of a checked `md` `mndw-switch` reaches the end of the track; it stopped 2 px short.
+- A WebSocket route whose backend cannot take the connection now opens and closes at once with an application
+  code and the error code as the reason; it used to fail with close 1006 and no reason. The codes are 4001
+  `NOT_APPROVED`, 4002 `DISABLED`, 4003 `BACKEND_STARTING`, 4004 `BACKEND_UNAVAILABLE`, 4005 `BACKEND_INCOMPATIBLE`,
+  4006 `BACKEND_MAINTENANCE`, 4007 `BACKEND_BLOCKED` and 4008 `BAD_GATEWAY`; 4009 `BACKEND_BUSY` is reserved. So
+  `open` no longer means the backend took the connection: anything sent before such a close is dropped. Codes
+  4001-4009 are reserved for mndw; do not close with them from a backend.
+- New `backendSocketCloseError(event, id)` in `@mndw/sdk` turns such a close into the error `ctx.backend.fetch()`
+  would reject with. Its `retryAfterSeconds` is `null` and `blockers` is empty; call `ctx.backend.status()` for
+  them.
 
 ## 0.4.3 — 2026-11-26
 

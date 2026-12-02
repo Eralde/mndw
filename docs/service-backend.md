@@ -232,6 +232,12 @@ Origin and route proxy behavior are implemented in
 [`origin.go`](../daemon/mndwd/internal/backend/origin.go)
 and [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go).
 
+Close codes `4001`–`4009` are reserved for mndw; do not use them for application closes from the
+service. When the daemon accepts a browser connection and then closes it because the backend cannot
+serve, the close reason is the matching mndw error code. `4009 BACKEND_BUSY` is reserved but not
+sent yet. The plugin can convert recognized closes with `backendSocketCloseError()` and query
+`context.backend.status()` for current lifecycle details.
+
 ### Optional diagnostics endpoint
 
 `GET /_mndw/diagnostics` is optional and daemon-invoked. It is not a manifest route and is not

@@ -92,6 +92,11 @@ const eventSchemaPath = 'contracts/events/events.schema.json';
 const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
+const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
+const backendWebSocketCloseCodeDestinations = [
+  'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
+  'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
+] as const;
 
 function listFiles(root: string): string[] {
   const files: string[] = [];
@@ -497,6 +502,13 @@ export function generateContracts(options: GenerateContractsOptions): void {
     for (const destination of mapping.destinations) {
       copyDirectory(sourceRoot, join(outputRoot, destination), mapping.include);
     }
+  }
+
+  for (const destination of backendWebSocketCloseCodeDestinations) {
+    const outputPath = join(outputRoot, destination);
+
+    mkdirSync(dirname(outputPath), {recursive: true});
+    copyFileSync(join(repoRoot, backendWebSocketCloseCodesPath), outputPath);
   }
 }
 

@@ -17,6 +17,7 @@ import {
   BackendTransportMismatch,
   BackendUnavailable,
   BackendUnknownId,
+  backendSocketCloseError,
   isBackendMaintenanceClose,
 } from './backend-errors.js';
 import {
@@ -58,6 +59,58 @@ describe('backend errors', () => {
   it('exports BackendError from the package entry and leaves status query id unset', () => {
     expect(sdk).toHaveProperty('BackendError', BackendError);
     expect(Reflect.get(new BackendStatusQueryError(null, 'status failed'), 'id')).toBeUndefined();
+  });
+});
+
+describe('backend socket close errors', () => {
+  it('ignores close codes and reasons outside the daemon contract', () => {
+    expect(backendSocketCloseError({code: 1006, reason: ''}, 'terminal')).toBeUndefined();
+    expect(backendSocketCloseError({code: BackendSocketCloseCode.disabled, reason: 'BACKEND_BUSY'}, 'terminal'))
+      .toBeUndefined();
+  });
+
+  it('maps every generated contract row to its public close code and typed error', async () => {
+    const {readFileSync} = await import('node:fs');
+    const rows = JSON.parse(
+      readFileSync(new URL('../fixtures/protocol/backend-websocket-close-codes.json', import.meta.url), 'utf8'),
+    ) as ReadonlyArray<{code: number; errorCode: string; meaning: string}>;
+    const errorClassNames: Readonly<Record<string, string>> = {
+      NOT_APPROVED: 'BackendNotApproved',
+      DISABLED: 'BackendDisabled',
+      BACKEND_STARTING: 'BackendStarting',
+      BACKEND_UNAVAILABLE: 'BackendUnavailable',
+      BACKEND_INCOMPATIBLE: 'BackendIncompatible',
+      BACKEND_MAINTENANCE: 'BackendMaintenance',
+      BACKEND_BLOCKED: 'BackendBlocked',
+      BAD_GATEWAY: 'BackendBadGateway',
+      BACKEND_BUSY: 'BackendError',
+    };
+    const errorStatuses: Readonly<Record<string, number>> = {
+      NOT_APPROVED: 403,
+      DISABLED: 403,
+      BACKEND_STARTING: 503,
+      BACKEND_UNAVAILABLE: 503,
+      BACKEND_INCOMPATIBLE: 503,
+      BACKEND_MAINTENANCE: 503,
+      BACKEND_BLOCKED: 503,
+      BAD_GATEWAY: 502,
+      BACKEND_BUSY: 429,
+    };
+
+    expect(Object.values(BackendSocketCloseCode).sort()).toEqual(rows.map(({code}) => code).sort());
+
+    for (const row of rows) {
+      const error = backendSocketCloseError({code: row.code, reason: row.errorCode}, 'terminal');
+
+      expect(error).toBeInstanceOf(BackendError);
+      expect(error?.code).toBe(row.errorCode);
+      expect(error?.id).toBe('terminal');
+      expect(error?.constructor.name).toBe(errorClassNames[row.errorCode]);
+      expect(error?.status).toBe(errorStatuses[row.errorCode]);
+    }
+
+    expect(rows.find(({errorCode}) => errorCode === 'BACKEND_BUSY')?.meaning.toLowerCase())
+      .toContain('reserved; mndw does not send it yet');
   });
 });
 
@@ -694,11 +747,22 @@ describe('createBackendClient.socket', () => {
       socket.addEventListener('close', (event) => {
         expect(event).toMatchObject({
           code: BackendSocketCloseCode.disabled,
-          reason: expect.stringContaining('disabled'),
+          reason: 'DISABLED',
         });
         resolve();
       }, {once: true});
     });
+  });
+
+  it('converts an SDK-local disabled close into BackendDisabled', async () => {
+    const socket = client({enabled: false}).socket('term');
+    const close = new Promise<CloseEvent>((resolve) => {
+      socket.addEventListener('close', resolve, {once: true});
+    });
+    const event = await close;
+
+    expect(event.reason).toBe('DISABLED');
+    expect(backendSocketCloseError(event, 'term')).toBeInstanceOf(BackendDisabled);
   });
 
   it('reports pending approval through the closed socket onclose handler', async () => {
@@ -710,7 +774,7 @@ describe('createBackendClient.socket', () => {
     expect(socket.readyState).toBe(3);
     await expect(close).resolves.toMatchObject({
       code: BackendSocketCloseCode.notApproved,
-      reason: expect.stringContaining('approved'),
+      reason: 'NOT_APPROVED',
     });
   });
 });

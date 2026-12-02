@@ -30,6 +30,10 @@ frontend/sdk-internal/src/shared-dependencies.ts
 contracts/protocol/*.golden.json
   → daemon/contracts-go/fixtures/protocol
 
+contracts/protocol/backend-websocket-close-codes.json
+  → frontend/sdk/fixtures/protocol
+  → daemon/contracts-go/fixtures/protocol
+
 contracts/mws-member/fixtures
   → frontend/sdk/fixtures/mws-members
   → packages/go-mws-members/fixtures
@@ -90,6 +94,9 @@ least one golden, so a new optional field must be seeded before it can pass.
 `source`, `approval`, and `runtimeState` must equal the daemon constants (the Go
 test finds them by parsing `internal/state` and `internal/backend`) and the host
 Zod enums.
+
+SDK and Go tests check their WebSocket close-code constants against the generated
+copies of `contracts/protocol/backend-websocket-close-codes.json`.
 
 When the wire shape changes, update the Go struct and the Zod schema, then
 regenerate the goldens and review the diff:

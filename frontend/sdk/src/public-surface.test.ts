@@ -88,6 +88,7 @@ const EXPECTED_TYPE_EXPORTS = [
 const EXPECTED_RUNTIME_EXPORTS = [
   'BackendError',
   'BackendSocketCloseCode',
+  'backendSocketCloseError',
   'BackendBadGateway',
   'BackendBlocked',
   'BackendDisabled',
@@ -130,6 +131,16 @@ const EXPECTED_SUBPATHS = [
 ];
 
 const EXPECTED_PUBLISHED_SUBPATHS = EXPECTED_SUBPATHS.filter((subpath) => subpath !== './internal/timers');
+
+describe('plugin-facing backend error imports', () => {
+  it('keeps plugin-facing backend errors free of Zod and the backend client', () => {
+    const errorsPath = fileURLToPath(new URL('./backend-errors.ts', import.meta.url));
+    const source = readFileSync(errorsPath, 'utf8');
+
+    expect(source).not.toMatch(/from\s+['"]zod['"]/);
+    expect(source).not.toMatch(/from\s+['"]\.\/backend-client(?:\.js)?['"]/);
+  });
+});
 
 describe('SDK public surface', () => {
   it('accepts alertdialog as a public overlay role', () => {

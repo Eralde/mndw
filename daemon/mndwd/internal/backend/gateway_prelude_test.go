@@ -3,13 +3,19 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
+
+	contractprotocol "mndw.local/contracts/protocol"
 	"mndwd/internal/httpx"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
@@ -315,18 +321,103 @@ func TestGatewayAnswersFollowTheLifecycleFlow(t *testing.T) {
 
 	gateway.Register(mux)
 
-	// The WebSocket prelude answers before any upgrade, so its answer is a plain response.
+	frontDoor := httptest.NewServer(mux)
+
+	t.Cleanup(frontDoor.Close)
+
 	assertAnswers := func(step, plugin string, wantStatus int, wantCode string) {
 		t.Helper()
 
-		for _, target := range []string{"/api/plugins/" + plugin + "/status", "/ws/plugins/" + plugin + "/terminal"} {
-			recorder := httptest.NewRecorder()
+		target := "/api/plugins/" + plugin + "/status"
+		recorder := httptest.NewRecorder()
 
-			mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
 
-			if recorder.Code != wantStatus || !strings.Contains(recorder.Body.String(), wantCode) {
-				t.Errorf("%s: %s = %d %q, want %d %s", step, target, recorder.Code, recorder.Body.String(), wantStatus, wantCode)
+		if recorder.Code != wantStatus || !strings.Contains(recorder.Body.String(), wantCode) {
+			t.Errorf("%s: %s = %d %q, want %d %s", step, target, recorder.Code, recorder.Body.String(), wantStatus, wantCode)
+		}
+
+		webSocketTarget := "/ws/plugins/" + plugin + "/terminal"
+		webSocketRequest := httptest.NewRequest(http.MethodGet, webSocketTarget, nil)
+
+		webSocketRequest.Header.Set("Sec-WebSocket-Protocol", "tty")
+
+		webSocketResponse := httptest.NewRecorder()
+
+		mux.ServeHTTP(webSocketResponse, webSocketRequest)
+
+		if webSocketResponse.Code != wantStatus || webSocketResponse.Header().Get(httpx.HeaderErrorMarker) != "1" || !strings.Contains(webSocketResponse.Body.String(), wantCode) {
+			t.Errorf("%s: non-upgrade %s = %d %q, want marked %d %s", step, webSocketTarget, webSocketResponse.Code, webSocketResponse.Body.String(), wantStatus, wantCode)
+		}
+
+		if wantCode == httpx.CodeBackendMaintenance && webSocketResponse.Header().Get("Retry-After") != "2" {
+			t.Errorf("%s: non-upgrade %s Retry-After = %q, want 2", step, webSocketTarget, webSocketResponse.Header().Get("Retry-After"))
+		}
+
+		if wantCode == httpx.CodeBackendBlocked {
+			var envelope struct {
+				Error struct {
+					Detail []struct {
+						Capability string `json:"capability"`
+						Reason     string `json:"reason"`
+					} `json:"detail"`
+				} `json:"error"`
 			}
+
+			if err := json.Unmarshal(webSocketResponse.Body.Bytes(), &envelope); err != nil {
+				t.Errorf("%s: decode non-upgrade blocker detail: %v", step, err)
+			} else if len(envelope.Error.Detail) != 1 || envelope.Error.Detail[0].Capability != "persistent-rci-session:read" || envelope.Error.Detail[0].Reason != "not-granted" {
+				t.Errorf("%s: non-upgrade blocker detail = %+v, want the persistent-RCI not-granted blocker", step, envelope.Error.Detail)
+			}
+		}
+	}
+	assertWebSocketAnswer := func(step, plugin, wantCode string, wantCloseCode websocket.StatusCode, wantHTTPStatus int) {
+		t.Helper()
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+		defer cancel()
+
+		connection, response, err := websocket.Dial(ctx,
+			"ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/"+plugin+"/terminal",
+			&websocket.DialOptions{Subprotocols: []string{"tty"}},
+		)
+
+		if wantCloseCode != 0 {
+			if err != nil {
+				t.Fatalf("%s: websocket dial = (%v, %v), want accepted close", step, err, response)
+			}
+
+			defer connection.CloseNow()
+
+			_, _, readErr := connection.Read(ctx)
+			var closeErr websocket.CloseError
+
+			if !errors.As(readErr, &closeErr) {
+				t.Fatalf("%s: read close = %v, want WebSocket close", step, readErr)
+			}
+
+			if closeErr.Code != wantCloseCode || closeErr.Reason != wantCode {
+				t.Fatalf("%s: close = (%d, %q), want (%d, %q)", step, closeErr.Code, closeErr.Reason, wantCloseCode, wantCode)
+			}
+
+			return
+		}
+
+		if err == nil || response == nil {
+			t.Fatalf("%s: websocket dial = (%v, %v), want HTTP %d", step, err, response, wantHTTPStatus)
+		}
+
+		defer response.Body.Close()
+
+		body, readErr := io.ReadAll(response.Body)
+
+		if readErr != nil {
+			t.Fatalf("%s: read HTTP body: %v", step, readErr)
+		}
+
+		if response.StatusCode != wantHTTPStatus || response.Header.Get(httpx.HeaderErrorMarker) != "1" || !strings.Contains(string(body), wantCode) {
+			t.Fatalf("%s: HTTP = (%d, %q, %q), want marked %d %s", step, response.StatusCode, response.Header.Get(httpx.HeaderErrorMarker), body, wantHTTPStatus, wantCode)
 		}
 	}
 	persist := func(mutate func(st *state.State)) error {
@@ -346,29 +437,40 @@ func TestGatewayAnswersFollowTheLifecycleFlow(t *testing.T) {
 
 	run("demo", OpRestarting, IntentRun, func() error {
 		assertAnswers("during restart", "demo", http.StatusServiceUnavailable, httpx.CodeBackendMaintenance)
+		assertWebSocketAnswer("during restart", "demo", httpx.CodeBackendMaintenance,
+			websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendMaintenance]), 0)
 
 		return nil
 	})
 	run("demo", OpStopping, IntentStop, func() error {
 		assertAnswers("during disable", "demo", http.StatusServiceUnavailable, httpx.CodeBackendMaintenance)
+		assertWebSocketAnswer("during disable", "demo", httpx.CodeBackendMaintenance,
+			websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendMaintenance]), 0)
 
 		return persist(func(st *state.State) { st.Plugins["demo"].Enabled = false })
 	})
 	assertAnswers("after disable", "demo", http.StatusForbidden, httpx.CodeDisabled)
+	assertWebSocketAnswer("after disable", "demo", httpx.CodeDisabled,
+		websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeDisabled]), 0)
 
 	// "gated" is enabled with an unmet activation prerequisite; the removal
 	// tombstone disables it, and disabled wins over the blocker too.
 	assertAnswers("before delete", "gated", http.StatusServiceUnavailable, httpx.CodeBackendBlocked)
+	assertWebSocketAnswer("before delete", "gated", httpx.CodeBackendBlocked,
+		websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeBackendBlocked]), 0)
 	run("gated", OpDeleting, IntentRemove, func() error {
 		if err := persist(func(st *state.State) { st.Plugins["gated"].RemovalPending = true }); err != nil {
 			return err
 		}
 
 		assertAnswers("during delete", "gated", http.StatusForbidden, httpx.CodeDisabled)
+		assertWebSocketAnswer("during delete", "gated", httpx.CodeDisabled,
+			websocket.StatusCode(contractprotocol.BackendSocketCloseCodes[httpx.CodeDisabled]), 0)
 
 		return persist(func(st *state.State) { delete(st.Plugins, "gated") })
 	})
 	assertAnswers("after delete", "gated", http.StatusNotFound, httpx.CodeRouteNotFound)
+	assertWebSocketAnswer("after delete", "gated", httpx.CodeRouteNotFound, 0, http.StatusNotFound)
 }
 
 func TestResolveAuthorizedRouteBlockedPluginAuthenticatesFirst(t *testing.T) {

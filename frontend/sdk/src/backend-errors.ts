@@ -1,4 +1,3 @@
-import type {BackendRouteTransport} from './backend-client.js';
 import type {PersistentRciCapability} from './capabilities.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
@@ -17,11 +16,19 @@ export const isBackendMaintenanceClose = (event: Pick<CloseEvent, 'code' | 'reas
   return event.code === 1012 && event.reason.toLowerCase() === 'mndw updating';
 };
 
-/** Application close codes used when a declared WebSocket route cannot open. */
+/** Application close codes reserved for mndw when a declared WebSocket route cannot open. */
 export const BackendSocketCloseCode = Object.freeze(
   {
     notApproved: 4001,
     disabled: 4002,
+    backendStarting: 4003,
+    backendUnavailable: 4004,
+    backendIncompatible: 4005,
+    backendMaintenance: 4006,
+    backendBlocked: 4007,
+    badGateway: 4008,
+    // Reserved; mndw does not send this close code yet.
+    backendBusy: 4009,
   } as const,
 );
 
@@ -155,7 +162,7 @@ export class BackendTransportMismatch extends BackendError {
 
   public override readonly code = 'TRANSPORT_MISMATCH';
 
-  constructor(id: string, public readonly expected: BackendRouteTransport, options: BackendErrorOptions = {}) {
+  constructor(id: string, public readonly expected: 'http' | 'websocket', options: BackendErrorOptions = {}) {
     super(`Backend route "${id}" is not an ${expected} route`, 'TRANSPORT_MISMATCH', id, options);
     this.name = 'BackendTransportMismatch';
   }
@@ -257,3 +264,36 @@ export class BackendStatusQueryError extends BackendError {
     this.name = 'BackendStatusQueryError';
   }
 }
+
+/** Converts a daemon WebSocket failure close into the matching typed `fetch()` error, or returns `undefined`
+ * for other closes.
+ */
+export const backendSocketCloseError = (
+  event: Pick<CloseEvent, 'code' | 'reason'>,
+  id: string,
+): BackendError | undefined => {
+  switch (event.code) {
+    case BackendSocketCloseCode.notApproved:
+      return event.reason === 'NOT_APPROVED' ? new BackendNotApproved(id, {status: 403}) : undefined;
+    case BackendSocketCloseCode.disabled:
+      return event.reason === 'DISABLED' ? new BackendDisabled(id, {status: 403}) : undefined;
+    case BackendSocketCloseCode.backendStarting:
+      return event.reason === 'BACKEND_STARTING' ? new BackendStarting(id, null, {status: 503}) : undefined;
+    case BackendSocketCloseCode.backendUnavailable:
+      return event.reason === 'BACKEND_UNAVAILABLE' ? new BackendUnavailable(id, {status: 503}) : undefined;
+    case BackendSocketCloseCode.backendIncompatible:
+      return event.reason === 'BACKEND_INCOMPATIBLE' ? new BackendIncompatible(id, {status: 503}) : undefined;
+    case BackendSocketCloseCode.backendMaintenance:
+      return event.reason === 'BACKEND_MAINTENANCE' ? new BackendMaintenance(id, null, {status: 503}) : undefined;
+    case BackendSocketCloseCode.backendBlocked:
+      return event.reason === 'BACKEND_BLOCKED' ? new BackendBlocked(id, [], null, {status: 503}) : undefined;
+    case BackendSocketCloseCode.badGateway:
+      return event.reason === 'BAD_GATEWAY' ? new BackendBadGateway(id, {status: 502}) : undefined;
+    case BackendSocketCloseCode.backendBusy:
+      return event.reason === 'BACKEND_BUSY'
+        ? new BackendError('Backend is busy', 'BACKEND_BUSY', id, {status: 429})
+        : undefined;
+    default:
+      return undefined;
+  }
+};

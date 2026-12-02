@@ -438,6 +438,39 @@ parsed integer `retryAfterSeconds` or `null`. Handle approval/disabled states as
 as retryable, and unavailable/incompatible/bad gateway as lifecycle or transport failure. The full error types are in
 the [SDK API](/api/sdk).
 
+`open` only means the WebSocket handshake completed. Client-speaks-first backends still need their initial command after
+`open`; mndw may close the socket at once with one of the codes below, and anything sent before that close is dropped.
+Do not report a command as delivered until the backend answers. On close, keep or re-queue the command and show the
+converted error.
+
+The close event carries an application code and the matching `BackendError.code` as its reason. Convert it with
+`backendSocketCloseError` to get the same typed error class that `ctx.backend.fetch()` would return:
+
+```ts
+import {backendSocketCloseError} from '@mndw/sdk';
+
+const handleTerminalClose = (event: CloseEvent): void => {
+  const error = backendSocketCloseError(event, 'terminal');
+
+  if (error) {
+    console.error(error.message);
+  }
+};
+```
+
+The helper returns `undefined` for ordinary closes or codes outside the daemon contract. Converted
+`BackendStarting.retryAfterSeconds` and `BackendMaintenance.retryAfterSeconds` are `null`; converted
+`BackendBlocked.blockers` is empty because a close frame has no status details. Call `ctx.backend.status()` when you need
+the current retry delay, activation blockers, or other lifecycle details.
+
+`4006 BACKEND_MAINTENANCE` means a new connection was refused during maintenance; check status and retry when the backend
+can serve again. `1012` with reason `mndw updating` means an existing session was ended; show an explicit reconnect
+action instead of silently resuming it. Use `isBackendMaintenanceClose(event)` for that established-session close.
+
+Close codes `4001`–`4009` are reserved for mndw. `4009 BACKEND_BUSY` is reserved but not sent yet; backend services must
+not use any of these codes for their own closes. A backend's own HTTP refusal during its WebSocket handshake remains an
+HTTP response and is not converted into one of these application close codes.
+
 `instanceof` works on the errors mndw hands to your plugin, although your bundle carries its own copy of
 `@mndw/sdk`: the error classes recognize each other across copies. This needs mndw and `@mndw/sdk` 0.5.0 or later;
 on an older mndw, check `error.code` instead.

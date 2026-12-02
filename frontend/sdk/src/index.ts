@@ -47,6 +47,7 @@ export {
   BackendMaintenance,
   BackendNotApproved,
   BackendSocketCloseCode,
+  backendSocketCloseError,
   BackendStarting,
   BackendStatusQueryError,
   BackendTransportMismatch,

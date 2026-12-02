@@ -184,8 +184,9 @@ try {
 
 `socket()` remains synchronous for author errors: unknown IDs, wrong transport, and no backend declaration throw at the
 call site. For a known route blocked by plugin state, it returns an already-closed WebSocket-like object. The close event
-is delivered asynchronously and exposes its code and readable reason through `onclose` or
-`addEventListener('close', ...)`. Codes are exported as `BackendSocketCloseCode` from `@mndw/sdk`:
+is delivered asynchronously and exposes its code and matching error-code reason through `onclose` or
+`addEventListener('close', ...)`. Use `backendSocketCloseError()` to get the readable `error.message`. Codes are
+exported as `BackendSocketCloseCode` from `@mndw/sdk`:
 
 | Constant | Code | Meaning |
 | --- | ---: | --- |
@@ -193,17 +194,20 @@ is delivered asynchronously and exposes its code and readable reason through `on
 | `BackendSocketCloseCode.disabled` | `4002` | Plugin backend is disabled |
 
 ```ts
-import {BackendSocketCloseCode} from '@mndw/sdk';
+import {backendSocketCloseError} from '@mndw/sdk';
 
 const socket = ctx.backend.socket('stream');
 socket.addEventListener('close', (event) => {
-  if (event.code === BackendSocketCloseCode.notApproved) {
-    console.info(`Approve plugin backend: ${event.reason}`);
+  const error = backendSocketCloseError(event, 'stream');
+
+  if (error) {
+    console.info(error.message);
   }
 });
 ```
 
 The blocked socket reports `readyState === WebSocket.CLOSED`. Calling `close()` is safe and has no network side effect.
+Close codes `4001`–`4009` are reserved for mndw; `4009` is reserved but not sent yet.
 
 ## Events facade is always present
 

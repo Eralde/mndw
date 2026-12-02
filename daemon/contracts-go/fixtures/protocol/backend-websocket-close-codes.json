@@ -1,0 +1,47 @@
+[
+  {
+    "code": 4001,
+    "errorCode": "NOT_APPROVED",
+    "meaning": "The plugin backend is not approved."
+  },
+  {
+    "code": 4002,
+    "errorCode": "DISABLED",
+    "meaning": "The plugin backend is disabled."
+  },
+  {
+    "code": 4003,
+    "errorCode": "BACKEND_STARTING",
+    "meaning": "The service backend is starting."
+  },
+  {
+    "code": 4004,
+    "errorCode": "BACKEND_UNAVAILABLE",
+    "meaning": "The service backend is unavailable."
+  },
+  {
+    "code": 4005,
+    "errorCode": "BACKEND_INCOMPATIBLE",
+    "meaning": "The service backend protocol is unsupported."
+  },
+  {
+    "code": 4006,
+    "errorCode": "BACKEND_MAINTENANCE",
+    "meaning": "Backend traffic is temporarily blocked for maintenance."
+  },
+  {
+    "code": 4007,
+    "errorCode": "BACKEND_BLOCKED",
+    "meaning": "The backend is blocked by an unmet activation prerequisite."
+  },
+  {
+    "code": 4008,
+    "errorCode": "BAD_GATEWAY",
+    "meaning": "The daemon could not connect to the backend WebSocket."
+  },
+  {
+    "code": 4009,
+    "errorCode": "BACKEND_BUSY",
+    "meaning": "Reserved; mndw does not send it yet. The backend cannot accept another request right now."
+  }
+]

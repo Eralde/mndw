@@ -166,19 +166,19 @@ func TestWebSocketGatewayErrorIsMarked(t *testing.T) {
 
 	t.Cleanup(frontDoor.Close)
 
-	_, response, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
+	_, response, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/missing", &websocket.DialOptions{
 		Subprotocols: []string{"tty"},
 	})
 	if err == nil {
-		t.Fatal("dial unavailable plugin websocket succeeded")
+		t.Fatal("dial unknown plugin websocket route succeeded")
 	}
 
 	if response == nil {
-		t.Fatalf("dial unavailable plugin websocket: %v (no HTTP response)", err)
+		t.Fatalf("dial unknown plugin websocket route: %v (no HTTP response)", err)
 	}
 
-	if response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusBadGateway)
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusNotFound)
 	}
 
 	if got := response.Header.Get(httpx.HeaderErrorMarker); got != "1" {

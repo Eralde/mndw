@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "name": "host-proto",
+  "version": "0.0.1",
+  "type": "widget",
+  "label": "Host prototype",
+  "description": "TASK-183 phase 1: the frame-only host and an empty guest, for measurements only.",
+  "entry": "index.js",
+  "size": {"w": 2, "h": 2, "minW": 1, "minH": 1},
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/run.sh",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"},
+      {"id": "trace", "transport": "websocket", "path": "trace"}
+    ]
+  }
+}

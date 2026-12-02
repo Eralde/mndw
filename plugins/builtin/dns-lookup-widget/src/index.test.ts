@@ -42,29 +42,29 @@ describe('createInstance', () => {
     const ctx = fakeContext();
     const instance = createInstance(container, ctx);
 
-    expect(container.querySelector('.mndw-dns-lookup-widget')).not.toBeNull();
+    expect(container.querySelector('.dns-lookup-widget')).not.toBeNull();
     expect(container.querySelector('form')).not.toBeNull();
     expect(container.textContent).toContain('Enter a hostname');
     expect(container.querySelector('mndw-input')).not.toBeNull();
     expect(container.querySelector('mndw-button')).not.toBeNull();
-    expect(container.querySelector('.mndw-dns-lookup-widget__input')).not.toBeNull();
-    expect(container.querySelector('.mndw-dns-lookup-widget__btn')).not.toBeNull();
+    expect(container.querySelector('.dns-lookup-widget__input')).not.toBeNull();
+    expect(container.querySelector('.dns-lookup-widget__btn')).not.toBeNull();
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
-    const button = queryElement<MndwButton>(container, '.mndw-dns-lookup-widget__btn');
-    const controlRow = queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__control-row');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
+    const button = queryElement<MndwButton>(container, '.dns-lookup-widget__btn');
+    const controlRow = queryElement<HTMLElement>(container, '.dns-lookup-widget__control-row');
 
-    const label = queryElement<HTMLLabelElement>(container, '.mndw-dns-lookup-widget__label');
+    const label = queryElement<HTMLLabelElement>(container, '.dns-lookup-widget__label');
 
     expect(label.htmlFor).toBe(input.id);
-    expect(input.id).toBe('mndw-dns-lookup-widget__test-id__hostname');
+    expect(input.id).toBe('dns-lookup-widget__test-id__hostname');
     expect(controlRow.contains(input)).toBe(true);
     expect(controlRow.contains(button)).toBe(true);
     expect(input.name).toBe('hostname');
     expect(input.type).toBe('text');
     expect(button.type).toBe('submit');
     expect(button.variant).toBe('primary');
-    expect(input.getAttribute('aria-describedby')).toBe('mndw-dns-lookup-widget__test-id__hostname-hint');
+    expect(input.getAttribute('aria-describedby')).toBe('dns-lookup-widget__test-id__hostname-hint');
 
     instance.unmount();
     expect(container.children.length).toBe(0);
@@ -84,15 +84,15 @@ describe('createInstance', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(ids).size).toBe(4);
 
-    const firstInput = queryElement<MndwInput>(firstContainer, '.mndw-dns-lookup-widget__input');
-    const firstLabel = queryElement<HTMLLabelElement>(firstContainer, '.mndw-dns-lookup-widget__label');
-    const firstHint = queryElement<HTMLElement>(firstContainer, '.mndw-dns-lookup-widget__hint');
-    const secondInput = queryElement<MndwInput>(secondContainer, '.mndw-dns-lookup-widget__input');
-    const secondLabel = queryElement<HTMLLabelElement>(secondContainer, '.mndw-dns-lookup-widget__label');
-    const secondHint = queryElement<HTMLElement>(secondContainer, '.mndw-dns-lookup-widget__hint');
+    const firstInput = queryElement<MndwInput>(firstContainer, '.dns-lookup-widget__input');
+    const firstLabel = queryElement<HTMLLabelElement>(firstContainer, '.dns-lookup-widget__label');
+    const firstHint = queryElement<HTMLElement>(firstContainer, '.dns-lookup-widget__hint');
+    const secondInput = queryElement<MndwInput>(secondContainer, '.dns-lookup-widget__input');
+    const secondLabel = queryElement<HTMLLabelElement>(secondContainer, '.dns-lookup-widget__label');
+    const secondHint = queryElement<HTMLElement>(secondContainer, '.dns-lookup-widget__hint');
 
-    expect(firstInput.id).toBe('mndw-dns-lookup-widget__dash-1__hostname');
-    expect(secondInput.id).toBe('mndw-dns-lookup-widget__dash-2__hostname');
+    expect(firstInput.id).toBe('dns-lookup-widget__dash-1__hostname');
+    expect(secondInput.id).toBe('dns-lookup-widget__dash-2__hostname');
     expect(firstLabel.htmlFor).toBe(firstInput.id);
     expect(secondLabel.htmlFor).toBe(secondInput.id);
     expect(firstInput.getAttribute('aria-describedby')).toBe(firstHint.id);
@@ -117,17 +117,17 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'example.com';
 
     submitForm(container);
 
     expect(container.textContent).toContain('Looking up example.com');
-    expect(queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__status').getAttribute('aria-live')).toBe(
+    expect(queryElement<HTMLElement>(container, '.dns-lookup-widget__status').getAttribute('aria-live')).toBe(
       'polite',
     );
-    expect(queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__status').getAttribute('aria-busy')).toBe(
+    expect(queryElement<HTMLElement>(container, '.dns-lookup-widget__status').getAttribute('aria-busy')).toBe(
       'true',
     );
 
@@ -146,7 +146,7 @@ describe('createInstance', () => {
     createInstance(container, ctx);
 
     const form = queryElement<HTMLFormElement>(container, 'form');
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'example.com';
     form.dispatchEvent(new SubmitEvent('submit', {bubbles: true, cancelable: true}));
@@ -181,7 +181,7 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'nope.invalid';
 
@@ -207,7 +207,7 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'unknown.invalid';
     submitForm(container);
@@ -241,7 +241,7 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'example.com';
 
@@ -266,7 +266,7 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'localhost';
 
@@ -276,7 +276,7 @@ describe('createInstance', () => {
       expect(container.textContent).toContain('127.0.0.1');
       expect(container.textContent).toContain('::1');
       expect(container.textContent).toContain('1.5 ms');
-      expect(queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__status').getAttribute('aria-busy'))
+      expect(queryElement<HTMLElement>(container, '.dns-lookup-widget__status').getAttribute('aria-busy'))
         .toBeNull();
     });
   });
@@ -295,7 +295,7 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'nope.invalid';
 
@@ -329,11 +329,11 @@ describe('createInstance', () => {
 
     createInstance(container, ctx);
 
-    const input = queryElement<MndwInput>(container, '.mndw-dns-lookup-widget__input');
-    const button = queryElement<MndwButton>(container, '.mndw-dns-lookup-widget__btn');
-    const label = queryElement<HTMLLabelElement>(container, '.mndw-dns-lookup-widget__label');
-    const hint = queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__hint');
-    const result = queryElement<HTMLElement>(container, '.mndw-dns-lookup-widget__status');
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
+    const button = queryElement<MndwButton>(container, '.dns-lookup-widget__btn');
+    const label = queryElement<HTMLLabelElement>(container, '.dns-lookup-widget__label');
+    const hint = queryElement<HTMLElement>(container, '.dns-lookup-widget__hint');
+    const result = queryElement<HTMLElement>(container, '.dns-lookup-widget__status');
 
     expect(label.textContent).toBe('Hostname label EN');
     expect(hint.textContent).toBe('Hostname hint EN');
@@ -350,7 +350,7 @@ describe('createInstance', () => {
     expect(label.textContent).toBe('Имя RU');
     expect(hint.textContent).toBe('Подсказка RU');
     expect(button.textContent).toBe('Найти RU');
-    expect(container.querySelector('.mndw-dns-lookup-widget__status')).toBe(result);
+    expect(container.querySelector('.dns-lookup-widget__status')).toBe(result);
     expect(result.textContent).toContain('Простой RU');
   });
 });

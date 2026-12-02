@@ -7,7 +7,7 @@ export interface DnsLookupResult {
   durationMs: number;
 }
 
-export const WIDGET_CLASS = 'mndw-dns-lookup-widget';
+export const WIDGET_CLASS = 'dns-lookup-widget';
 
 export type DnsErrorCode = 'empty-hostname' | 'lookup-failed';
 

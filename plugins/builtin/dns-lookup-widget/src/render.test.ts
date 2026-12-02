@@ -24,7 +24,7 @@ describe('render', () => {
     const root = renderRoot({state: 'idle'});
 
     expect(root.textContent).toContain('Enter a hostname');
-    expect(root.querySelector('.mndw-dns-lookup-widget__idle')).not.toBeNull();
+    expect(root.querySelector('.dns-lookup-widget__idle')).not.toBeNull();
   });
 
   it('renders loading state with hostname', () => {
@@ -33,7 +33,7 @@ describe('render', () => {
     render(root, {state: 'loading', hostname: 'example.com'}, createTestI18n(enCatalog));
 
     expect(root.textContent).toContain('Looking up example.com');
-    expect(root.querySelector('.mndw-dns-lookup-widget__loading')).not.toBeNull();
+    expect(root.querySelector('.dns-lookup-widget__loading')).not.toBeNull();
   });
 
   it('renders error state from stable code', () => {
@@ -51,7 +51,7 @@ describe('render', () => {
 
     expect(root.textContent).toContain('not found');
     expect(root.textContent).toContain('nope.invalid');
-    expect(root.querySelector('.mndw-dns-lookup-widget__not-found')).not.toBeNull();
+    expect(root.querySelector('.dns-lookup-widget__not-found')).not.toBeNull();
   });
 
   it('renders result with addresses', () => {
@@ -64,7 +64,7 @@ describe('render', () => {
     expect(root.textContent).toContain('1.5 ms');
     expect(root.textContent).toContain('127.0.0.1');
     expect(root.textContent).toContain('::1');
-    expect(root.querySelector('.mndw-dns-lookup-widget__result-addresses')).not.toBeNull();
+    expect(root.querySelector('.dns-lookup-widget__result-addresses')).not.toBeNull();
   });
 
   it('renders CNAME when different from hostname', () => {

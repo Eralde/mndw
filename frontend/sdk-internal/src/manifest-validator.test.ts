@@ -38,6 +38,16 @@ describe('manifest fixture corpus', () => {
     expect(() => validateManifest(data)).toThrow(ManifestValidationError);
   });
 
+  it.each([
+    ['backend-host-api-without-runtime.json', 'backend.hostApi requires backend.runtime'],
+    ['backend-host-services-without-runtime.json', 'backend.hostServices requires backend.runtime'],
+    ['backend-host-runtime-without-api.json', 'backend.hostApi is required when backend.runtime is set'],
+    ['backend-host-service-proto-name.json', 'backend.hostServices contains invalid service name "__proto__"'],
+    ['backend-host-lua-command-not-lua.json', 'backend.command must be a .lua file when runtime is lua'],
+  ])('rejects invalid/%s for its own reason', (name, message) => {
+    expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
   it('reports the repeated exec name in the validation error', () => {
     expect(() => validateManifest(loadFixture('invalid', 'capability-exec-duplicate-name.json'))).toThrow(
       'exec capability contains duplicate name "traceroute"',

@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "name": "host-lua",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-lua",
+  "entry": "index.js",
+  "route": "/host-lua",
+  "capabilities": ["exec:traceroute"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "lua",
+    "hostApi": 1,
+    "hostServices": {"process": 1},
+    "command": "backend/traceroute.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

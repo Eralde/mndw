@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "host-unknown-service",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-unknown-service",
+  "entry": "index.js",
+  "route": "/host-unknown-service",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "framed",
+    "hostApi": 7,
+    "hostServices": {"dns": 3, "futureservice2": 12},
+    "command": "backend/probe",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "host-version-zero",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-version-zero",
+  "entry": "index.js",
+  "route": "/host-version-zero",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "lua",
+    "hostApi": 1,
+    "hostServices": {"process": 0},
+    "command": "backend/run.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

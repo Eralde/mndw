@@ -47,6 +47,21 @@ export function validateManifest(data: unknown): PluginManifestOutput {
       }
     }
 
+    // Zod skips a `__proto__` record key before it runs the key schema, so the name rule needs a raw check.
+    const hostServices = (record.backend as {hostServices?: unknown} | null | undefined)?.hostServices;
+
+    if (
+      typeof hostServices === 'object'
+      && hostServices !== null
+      && Object.prototype.hasOwnProperty.call(hostServices, '__proto__')
+    ) {
+      throw new ManifestValidationError(pluginName, [{
+        code: 'custom',
+        path: ['backend', 'hostServices', '__proto__'],
+        message: 'backend.hostServices contains invalid service name "__proto__"',
+      }]);
+    }
+
     const normalized = {...record};
 
     if (record.type === 'page' || record.type === 'widget') {

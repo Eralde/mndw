@@ -224,10 +224,32 @@ const execBackendSchema = z.object({
     validateRoutes(backend.routes, ctx);
   });
 
+const hostServiceNameSchema = z.string().regex(/^[a-z][a-z0-9]*$/, {
+  message: 'hostServices names must match ^[a-z][a-z0-9]*$',
+});
+
+// Syntax only: a name or a version this release does not know is valid here, so a plugin that needs a later
+// service can be reported as incompatible by the daemon instead of invalid.
+const hostServicesSchema = z.record(
+  hostServiceNameSchema,
+  z.number().int()
+    .positive(),
+);
+
 const serviceBackendSchema = z.object({
   kind: z.literal('service'),
   protocolVersion: z.number().int()
     .positive(),
+  runtime: z.enum(['lua', 'framed']).optional()
+    .describe(
+      'Who runs the command: "lua" is a script run by the host, "framed" a native program on the host protocol.',
+    ),
+  hostApi: z.number().int()
+    .positive()
+    .optional()
+    .describe('Host API version the backend needs. Required when runtime is set, and only then.'),
+  hostServices: hostServicesSchema.optional()
+    .describe('Host services the backend calls and the lowest version of each. Requires runtime.'),
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
@@ -237,6 +259,24 @@ const serviceBackendSchema = z.object({
 }).strict()
   .superRefine((backend, ctx) => {
     validateRoutes(backend.routes, ctx);
+
+    if (backend.runtime === undefined) {
+      for (const field of ['hostApi', 'hostServices'] as const) {
+        if (backend[field] !== undefined) {
+          ctx.addIssue({code: 'custom', message: `backend.${field} requires backend.runtime`, path: [field]});
+        }
+      }
+    }
+
+    if (backend.runtime !== undefined && backend.hostApi === undefined) {
+      ctx.addIssue({code: 'custom', message: 'backend.hostApi is required when backend.runtime is set',
+        path: ['hostApi']});
+    }
+
+    if (backend.runtime === 'lua' && !backend.command.endsWith('.lua')) {
+      ctx.addIssue({code: 'custom', message: 'backend.command must be a .lua file when runtime is lua',
+        path: ['command']});
+    }
   });
 
 const backendSchema = z.union([execBackendSchema, serviceBackendSchema]);

@@ -6,6 +6,7 @@ package manifest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
@@ -71,6 +72,9 @@ type BackendRoute struct {
 type Backend struct {
 	Kind            BackendKind    `json:"kind,omitempty"`
 	ProtocolVersion int            `json:"protocolVersion,omitempty"`
+	Runtime         string         `json:"runtime,omitempty"`
+	HostAPI         int            `json:"hostApi,omitempty"`
+	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         string         `json:"command,omitempty"`
 	Args            []string       `json:"args,omitempty"`
 	Packages        []string       `json:"packages,omitempty"`
@@ -118,8 +122,12 @@ func (e *ValidationError) Error() string {
 var (
 	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	packageRe = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*$`)
-	methods   = map[string]struct{}{"GET": {}, "HEAD": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {}}
-	reserved  = map[string]struct{}{"/": {}, "/login": {}, "/packages": {}, "/packages/services": {}, "/settings": {}}
+
+	// Syntax only: a service name this release does not know is valid, so the daemon can call the plugin
+	// incompatible instead of invalid.
+	hostServiceNameRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	methods           = map[string]struct{}{"GET": {}, "HEAD": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {}}
+	reserved          = map[string]struct{}{"/": {}, "/login": {}, "/packages": {}, "/packages/services": {}, "/settings": {}}
 )
 
 const gridColumns = 12
@@ -331,6 +339,16 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		if m.Backend.ProtocolVersion != nil {
 			manifest.Backend.ProtocolVersion = *m.Backend.ProtocolVersion
 		}
+
+		if m.Backend.Runtime != nil {
+			manifest.Backend.Runtime = *m.Backend.Runtime
+		}
+
+		if m.Backend.HostAPI != nil {
+			manifest.Backend.HostAPI = *m.Backend.HostAPI
+		}
+
+		manifest.Backend.HostServices = m.Backend.HostServices
 
 		if m.Backend.Command != nil {
 			manifest.Backend.Command = *m.Backend.Command
@@ -621,11 +639,25 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		return fail("backend must be an object")
 	}
 
-	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
+	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostApi": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
 
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
 			return fail(fmt.Sprintf("backend contains unknown field %q", field))
+		}
+	}
+
+	_, hasRuntime := fields["runtime"]
+
+	for _, field := range []string{"runtime", "hostApi", "hostServices"} {
+		raw, present := fields[field]
+
+		if present && string(raw) == "null" {
+			return fail(fmt.Sprintf("backend.%s must not be null", field))
+		}
+
+		if present && !hasRuntime {
+			return fail(fmt.Sprintf("backend.%s requires backend.runtime", field))
 		}
 	}
 
@@ -736,6 +768,10 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 		if b.ProtocolVersion != nil || b.Command != nil || len(b.Args) > 0 {
 			return fail("exec backend cannot declare service process fields")
 		}
+
+		if b.Runtime != nil || b.HostAPI != nil || b.HostServices != nil {
+			return fail("exec backend cannot declare host fields")
+		}
 	case wire.BackendKindService:
 		if b.ProtocolVersion == nil || *b.ProtocolVersion <= 0 {
 			return fail("service backend protocolVersion must be positive")
@@ -745,10 +781,51 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 			return fail("service backend command must be safe")
 		}
 
+		if err := validateHostFields(b, fail); err != nil {
+			return err
+		}
+
 		for _, arg := range b.Args {
 			if arg == "" || strings.ContainsAny(arg, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f") {
 				return fail("service backend args must be non-empty literals without control characters")
 			}
+		}
+	}
+
+	return nil
+}
+
+func validateHostFields(b *wire.Backend, fail func(string) error) error {
+	if b.Runtime != nil {
+		switch *b.Runtime {
+		case "lua":
+			if !strings.HasSuffix(*b.Command, ".lua") {
+				return fail("backend.command must be a .lua file when runtime is lua")
+			}
+		case "framed":
+		default:
+			return fail(fmt.Sprintf("backend.runtime must be 'lua' or 'framed', got %q", *b.Runtime))
+		}
+	}
+
+	if b.Runtime != nil && b.HostAPI == nil {
+		return fail("backend.hostApi is required when backend.runtime is set")
+	}
+
+	if b.HostAPI != nil && *b.HostAPI <= 0 {
+		return fail("backend.hostApi must be positive")
+	}
+
+	// Sorted, so a manifest with several bad entries always reports the same one.
+	for _, name := range slices.Sorted(maps.Keys(b.HostServices)) {
+		version := b.HostServices[name]
+
+		if !hostServiceNameRe.MatchString(name) {
+			return fail(fmt.Sprintf("backend.hostServices contains invalid service name %q", name))
+		}
+
+		if version <= 0 {
+			return fail(fmt.Sprintf("backend.hostServices version for %q must be positive", name))
 		}
 	}
 

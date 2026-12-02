@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "host-framed",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-framed",
+  "entry": "index.js",
+  "route": "/host-framed",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "framed",
+    "hostApi": 1,
+    "hostServices": {"process": 1, "storage": 1},
+    "command": "backend/probe",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

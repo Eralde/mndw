@@ -49,6 +49,71 @@ func TestFixtureCorpusParity(t *testing.T) {
 	}
 }
 
+func TestHostServicesReportTheFirstBadNameInOrder(t *testing.T) {
+	data := []byte(`{"manifestVersion":1,"name":"order","version":"1.0.0","type":"page","label":"Order","entry":"index.js","route":"/order",` +
+		`"backend":{"kind":"service","protocolVersion":1,"runtime":"framed","hostApi":1,"hostServices":{"Zeta":1,"Alpha":1,"Mid":1},` +
+		`"command":"backend/probe","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`)
+
+	for range 20 {
+		if _, err := Validate(data); err == nil || !strings.Contains(err.Error(), `"Alpha"`) {
+			t.Fatalf("Validate() error = %v, want the first bad name in sorted order, \"Alpha\"", err)
+		}
+	}
+}
+
+func TestValidateKeepsHostFields(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "backend-host-unknown-service.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	validated, canonical, err := ValidateCanonical(data)
+	if err != nil {
+		t.Fatalf("ValidateCanonical() error = %v", err)
+	}
+
+	backend := validated.Backend
+
+	if backend.Runtime != "framed" || backend.HostAPI != 7 || backend.HostServices["dns"] != 3 || backend.HostServices["futureservice2"] != 12 {
+		t.Errorf("validated host fields = %q/%d/%v", backend.Runtime, backend.HostAPI, backend.HostServices)
+	}
+
+	if !strings.Contains(string(canonical), `"hostServices":{"dns":3,"futureservice2":12}`) {
+		t.Errorf("canonical JSON lost hostServices: %s", canonical)
+	}
+}
+
+func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
+	tests := []struct {
+		fixture string
+		want    string
+	}{
+		{fixture: "backend-host-api-without-runtime.json", want: "backend.hostApi requires backend.runtime"},
+		{fixture: "backend-host-services-without-runtime.json", want: "backend.hostServices requires backend.runtime"},
+		{fixture: "backend-host-lua-command-not-lua.json", want: "must be a .lua file"},
+		{fixture: "backend-host-service-bad-name.json", want: `invalid service name "Process"`},
+		{fixture: "backend-host-service-proto-name.json", want: `invalid service name "__proto__"`},
+		{fixture: "backend-host-service-version-zero.json", want: `version for "process" must be positive`},
+		{fixture: "backend-host-api-zero.json", want: "backend.hostApi must be positive"},
+		{fixture: "backend-host-unknown-runtime.json", want: `backend.runtime must be 'lua' or 'framed'`},
+		{fixture: "backend-host-runtime-without-api.json", want: "backend.hostApi is required when backend.runtime is set"},
+		{fixture: "backend-host-exec-kind.json", want: "exec backend cannot declare host fields"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			if _, err := Validate(data); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Validate() error = %v, want it to contain %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestValidatePreservesUnmarshalErrorText(t *testing.T) {
 	tests := []struct {
 		name string

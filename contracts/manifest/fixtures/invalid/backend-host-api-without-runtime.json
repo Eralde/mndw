@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "host-api-no-runtime",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-api-no-runtime",
+  "entry": "index.js",
+  "route": "/host-api-no-runtime",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "hostApi": 1,
+    "command": "backend/server",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

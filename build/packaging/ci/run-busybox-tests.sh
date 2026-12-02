@@ -13,16 +13,36 @@
 # No -race (musl/CGO).
 set -eu
 
-# Resolve the repo root from this script's own location so it works whether
-# invoked as `build/packaging/ci/run-busybox-tests.sh` from the repo root or via
-# `docker run -w /src sh build/packaging/ci/run-busybox-tests.sh`.
+# Needs Go, so busybox:latest will not do; golang:<go.work version>-alpine has
+# BusyBox ash as /bin/sh. From the repo root (this is what CI Go runs):
+#
+#   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src \
+#     "golang:$(sed -n 's/^go //p' go.work)-alpine" sh build/packaging/ci/run-busybox-tests.sh
+#
+# --user keeps the shared .cache/go-build owned by you, not root.
+
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
 
-sh "$repo_root/build/packaging/ci/test-install-policy.sh"
-sh "$repo_root/build/packaging/ci/test-init-scripts-busybox.sh"
-sh "$repo_root/build/packaging/ci/test-cleanup-busybox.sh"
-sh "$repo_root/build/packaging/ci/test-self-update-busybox.sh"
+# A test that exits non-zero without a message still has to name itself in the
+# job log.
+run_shell_test() {
+  echo "==> $1"
+  if sh "$repo_root/build/packaging/ci/$1"; then
+    return 0
+  else
+    status=$?
+  fi
+  echo "FAIL: $1 exited with status $status" >&2
+  exit "$status"
+}
+
+run_shell_test test-install-policy.sh
+run_shell_test test-init-scripts-busybox.sh
+run_shell_test test-cleanup-busybox.sh
+run_shell_test test-self-update-busybox.sh
+
+echo '==> go test'
 
 cd "$repo_root/daemon/mndwd"
 

@@ -13,6 +13,7 @@ on:
       - 'contracts/**'
       - 'build/go-each-module.sh'
       - 'build/go-cross-vet.sh'
+      - 'build/packaging/**'
       - '.github/workflows/ci-go.yml'
   workflow_dispatch:
 
@@ -49,3 +50,21 @@ jobs:
 
       - name: Vet device targets
         run: sh build/go-cross-vet.sh
+
+  busybox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      # A job-level container cannot read go.work, so the image tag is resolved
+      # here from the same go line setup-go uses in the other jobs.
+      - name: Test under BusyBox ash
+        run: |
+          go_version=$(sed -n 's/^go //p' go.work)
+          [ -n "$go_version" ] || { echo 'no go line in go.work' >&2; exit 1; }
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src \
+            "golang:${go_version}-alpine" sh build/packaging/ci/run-busybox-tests.sh

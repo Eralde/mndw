@@ -4,6 +4,7 @@ import {isAbsolute, join, resolve} from 'node:path';
 import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
+import {type NimBuildSpawn, buildNimBackend} from './nim-backend-build.js';
 
 export interface BackendBuildArgs {
   readonly target?: string;
@@ -14,12 +15,14 @@ export interface BackendBuildConfig {
   readonly plugin: string;
   readonly binaryName: string;
   readonly entryPackage: string;
+  readonly language?: 'go' | 'nim';
 }
 
 export interface RunBuildBackendOptions {
   readonly pluginDir: string;
   readonly args: readonly string[];
-  readonly spawn?: GoBuildSpawn;
+  readonly goSpawn?: GoBuildSpawn;
+  readonly nimSpawn?: NimBuildSpawn;
 }
 
 function nonEmptyString(value: unknown): value is string {
@@ -127,6 +130,7 @@ export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
   const backend = mndw !== undefined && isRecord(mndw.backend) ? mndw.backend : undefined;
   const binaryName = backend?.binaryName;
   const entryPackage = backend?.entryPackage;
+  const language = backend?.language;
 
   if (!nonEmptyString(plugin)) {
     throw new CliError(`manifest.json in ${dir} must set a non-empty "name"`);
@@ -140,7 +144,11 @@ export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
     throw new CliError(`mndw.backend in ${dir}/package.json must set a safe relative entryPackage`);
   }
 
-  return {plugin, binaryName, entryPackage};
+  if (language !== undefined && language !== 'go' && language !== 'nim') {
+    throw new CliError(`mndw.backend.language in ${dir}/package.json must be "go" or "nim"`);
+  }
+
+  return {plugin, binaryName, entryPackage, ...(language === undefined ? {} : {language})};
 }
 
 export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
@@ -158,13 +166,20 @@ export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
 
   const config = readBackendBuildConfig(options.pluginDir);
 
-  buildGoBackend({
+  const buildOptions = {
     plugin: config.plugin,
     backendDir: join(resolve(options.pluginDir), 'backend'),
     binaryName: config.binaryName,
     entryPackage: config.entryPackage,
     target: productTarget,
     outDir,
-    spawn: options.spawn,
-  });
+  };
+
+  if (config.language === 'nim') {
+    buildNimBackend({...buildOptions, spawn: options.nimSpawn});
+
+    return;
+  }
+
+  buildGoBackend({...buildOptions, spawn: options.goSpawn});
 }

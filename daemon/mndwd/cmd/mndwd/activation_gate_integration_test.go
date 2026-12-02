@@ -30,6 +30,9 @@ import (
 	"mndwd/internal/state"
 )
 
+// Give the service helper time to start when module tests compete for CPU.
+const readinessBudget = 5 * time.Second
+
 func TestAssembleDoesNotPokeActivationDuringAssembly(t *testing.T) {
 	fixture := newActivationIntegrationFixture(t, true)
 
@@ -256,7 +259,7 @@ func newActivationIntegrationFixture(t *testing.T, withToken bool) *activationIn
 		Limits:                    backend.Limits{MaxSupervisedServices: 1},
 		SupportedServiceProtocols: []int{1},
 		Supervisor: backend.SupervisorConfig{
-			ReadinessTimeout: time.Second,
+			ReadinessTimeout: readinessBudget,
 			StopTimeout:      time.Second,
 			FinalReapTimeout: time.Second,
 		},
@@ -333,7 +336,8 @@ func (f *activationIntegrationFixture) registryPlugins() []*registry.Plugin {
 func waitForRuntimeState(t *testing.T, runtime *backend.Runtime, plugin string, want backend.ServiceState) {
 	t.Helper()
 
-	deadline := time.NewTimer(5 * time.Second)
+	// Allow a second startup attempt after the supervisor's initial one-second backoff.
+	deadline := time.NewTimer(2*readinessBudget + time.Second)
 
 	defer deadline.Stop()
 

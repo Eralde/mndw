@@ -11,11 +11,7 @@ import (
 	"mndwd/internal/telemetry/timekeeper"
 )
 
-func TestCrashAtEveryAcceptanceStep(t *testing.T) {
-	if testing.Short() {
-		t.Skip("crash sweep runs in the weekly CI job")
-	}
-
+func TestCrashAtAcceptanceBoundaries(t *testing.T) {
 	baselineFS := crashFixture(t)
 	baselineSource := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
 	baselineEngine, baselineClock, _ := startEngine(t, baselineFS, testBootA, 0, baselineSource, func(context.Context) []float32 {
@@ -43,7 +39,12 @@ func TestCrashAtEveryAcceptanceStep(t *testing.T) {
 
 	_ = baselineEngine.Stop(context.Background())
 
-	for crashAt := range baselineOps {
+	// Reads do not change durable state; crashes between non-read operations leave the same durable state.
+	for crashAt, operation := range baselineOps {
+		if crashAt != len(baselineOps)-1 && (operation[0] == "readat" || operation[0] == "readdir") {
+			continue
+		}
+
 		t.Run(fmt.Sprintf("operation-%02d-%s-%s", crashAt, baselineOps[crashAt][0], filepath.Base(baselineOps[crashAt][1])), func(t *testing.T) {
 			fsys := crashFixture(t)
 			source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
@@ -51,9 +52,14 @@ func TestCrashAtEveryAcceptanceStep(t *testing.T) {
 				return []float32{8, 9, 10}
 			})
 			opCount := 0
+			crashedKind := ""
 
-			fsys.OnOp(func(string, string) {
-				if opCount == crashAt {
+			fsys.OnOp(func(op, _ string) {
+				if opCount >= crashAt {
+					if crashedKind == "" {
+						crashedKind = op
+					}
+
 					panic("simulated power loss")
 				}
 
@@ -69,6 +75,11 @@ func TestCrashAtEveryAcceptanceStep(t *testing.T) {
 
 				_ = engine.Handle(context.Background(), EventTick)
 			}()
+
+			if crashedKind != baselineOps[crashAt][0] {
+				t.Fatalf("crashed operation kind = %q, want %q", crashedKind, baselineOps[crashAt][0])
+			}
+
 			fsys.OnOp(nil)
 			fsys.Crash()
 
@@ -92,6 +103,42 @@ func TestCrashAtEveryAcceptanceStep(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("after-final-operation", func(t *testing.T) {
+		fsys := crashFixture(t)
+		source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
+		engine, clock, _ := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
+			return []float32{8, 9, 10}
+		})
+
+		clock.set(testReading(370_000))
+
+		if err := engine.Handle(context.Background(), EventTick); err != nil {
+			t.Fatalf("final Handle(EventTick) error = %v", err)
+		}
+
+		fsys.Crash()
+
+		recoveredSource := &fakeNTP{bodies: [][]byte{validNTPBody()}}
+		recovered, _, _ := startEngine(t, fsys, testBootA, 370_000, recoveredSource, nil)
+
+		defer func() { _ = recovered.Stop(context.Background()) }()
+
+		ensureAbsent(t, fsys, pendingPath(testBootA))
+
+		recoveredRing := readRing(t, fsys, filepath.Join(testDir, "system.ring"), ring.SystemSchema(ring.KindHistory))
+
+		requireValues(t, recoveredRing, offset/180_000, []float32{1, 2, 3})
+		requireValues(t, recoveredRing, offset/180_000+1, []float32{8, 9, 10})
+
+		stateBytes := fsys.Bytes(filepath.Join(testDir, "clock.state"))
+
+		if len(stateBytes) != 0 {
+			if _, err := timekeeper.DecodeState(stateBytes); err != nil {
+				t.Fatalf("clock.state is torn after recovery: %v", err)
+			}
+		}
+	})
 }
 
 func crashFixture(t *testing.T) *ringtest.MemFS {

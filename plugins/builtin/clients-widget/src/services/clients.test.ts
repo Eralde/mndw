@@ -179,6 +179,29 @@ describe('normalizeClients — wireless connection', () => {
 
     expect(record.connection).toMatchObject({rssi: null});
   });
+
+  it('keeps a reported 0 for txss, txrate, and rssi', () => {
+    const [record] = normalizeClients(wrap(rawHost({
+      mws: {ap: 'ap-1', txss: 0, txrate: 0, rssi: 0},
+    })));
+
+    expect(record.connection).toEqual({
+      accessPointId: 'ap-1',
+      txss: 0,
+      txrate: 0,
+      rssi: 0,
+    });
+  });
+
+  it('drops null and undefined values, defaulting counters to 0 and rssi to null', () => {
+    const [explicitNulls] = normalizeClients(wrap(rawHost({
+      mws: {ap: 'ap-1', txss: null, txrate: null, rssi: null},
+    })));
+    const [missing] = normalizeClients(wrap(rawHost({mws: {ap: 'ap-1'}})));
+
+    expect(explicitNulls.connection).toEqual({accessPointId: 'ap-1', txss: 0, txrate: 0, rssi: null});
+    expect(missing.connection).toEqual({accessPointId: 'ap-1', txss: 0, txrate: 0, rssi: null});
+  });
 });
 
 describe('normalizeClients — sorting', () => {

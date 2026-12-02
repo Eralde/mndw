@@ -1,5 +1,5 @@
 import type {PluginRciManager, RciQuery} from '@mndw/sdk';
-import {get, has, pickBy} from 'lodash-es';
+import {get, has} from 'lodash-es';
 
 interface RawDeviceHost {
   mac?: unknown;
@@ -133,22 +133,11 @@ const getWirelessConnectionInfo = (host: RawDeviceHost): WirelessConnectionInfo 
     ? get(host, 'mws')
     : host;
 
-  const connectionInfo = pickBy({
-    txss: get(dataObject, 'txss'),
-    txrate: get(dataObject, 'txrate'),
-    rssi: get(dataObject, 'rssi'),
-    security: get(dataObject, 'security'),
-    ht: get(dataObject, 'ht'),
-    ap: get(dataObject, 'ap'),
-  });
-
-  const accessPointId = connectionInfo.ap ?? '';
-
   return {
-    accessPointId,
-    txss: connectionInfo.txss ?? 0,
-    txrate: connectionInfo.txrate ?? 0,
-    rssi: toNumber(connectionInfo.rssi),
+    accessPointId: get(dataObject, 'ap') ?? '',
+    txss: get(dataObject, 'txss') ?? 0,
+    txrate: get(dataObject, 'txrate') ?? 0,
+    rssi: toNumber(get(dataObject, 'rssi')),
   };
 };
 

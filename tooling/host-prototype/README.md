@@ -34,6 +34,12 @@ Per device: KN-3811 (aarch64) and the big-endian mips router. The mips numbers d
 address, `$D` its dashboard address, `<arch>` is `aarch64` or `mips`, and `<ipk arch>` the IPK's architecture,
 `aarch64-3.10` or `mips-3.4`. The password for `--login` comes from the `MNDW_CHECK_PASSWORD` variable.
 
+`o1.sh` runs the sections below in order for one router: `bash tooling/host-prototype/o1.sh --arch mips --router
+<ssh address> --dashboard <host[:port]>`. It asks the password once with input hidden and passes it only to the
+`node` commands, stops for every plugin-manager action, and logs to `out/host-proto/o1-<arch>-<time>/`.
+`--from <step>` resumes (`build`, `install`, `m1`, `m2`, `m3`, `m4`, `collect`, `restore`); `--only <step>` runs
+one.
+
 ### Build and install
 
 The IPK is a test build: do not pass `--repo`, and do not publish it. Never build a release in a shell that still

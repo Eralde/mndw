@@ -6,10 +6,16 @@ packages:
   - "plugins/examples/*"
   - "build/*"
   - "build/npm/mndwd/*"
+allowBuilds:
+  '@parcel/watcher': true
+  dprint: true
+  esbuild: true
 catalog:
   '@rci-tools/core': 0.6.1
   '@sveltejs/package': ^2.5.8
   ng-packagr: ^21.2.7
+# pnpm 10 (CI) reads onlyBuiltDependencies; pnpm 11+ ignores it and reads allowBuilds.
+# Keep both lists equal until CI moves to pnpm 11+, then drop this one.
 onlyBuiltDependencies:
   - '@parcel/watcher'
   - dprint

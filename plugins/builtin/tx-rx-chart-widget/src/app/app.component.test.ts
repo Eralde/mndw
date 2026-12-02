@@ -221,6 +221,15 @@ afterEach(() => {
 });
 
 describe('AppComponent', () => {
+  it('uses the manifest name as the widget root class', async () => {
+    const {fixture} = await createFixture(null, null);
+
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.tx-rx-chart-widget')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.tx-rx-widget')).toBeNull();
+  });
+
   it('updates the selected interface from a native change event', async () => {
     const setTileTitle = vi.fn<(title: string) => void>();
     const {fixture} = await createFixture(null, '3000', setTileTitle);

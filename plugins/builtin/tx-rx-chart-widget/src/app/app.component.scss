@@ -1,4 +1,4 @@
-.tx-rx-widget {
+.tx-rx-chart-widget {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -124,17 +124,17 @@
    Below it dashboard tiles are intrinsic-height flow items; give the widget a floor so
    the chart container measures a real height instead of collapsing to the header. */
 @media (max-width: 720px) {
-  .tx-rx-widget {
+  .tx-rx-chart-widget {
     min-height: 15rem;
   }
 }
 
 @container (max-width: 24.9375rem) {
-  .tx-rx-widget .chart-header {
+  .tx-rx-chart-widget .chart-header {
     padding: 0.25rem 0.5rem;
   }
 
-  .tx-rx-widget .chart-header__legend-swatch {
+  .tx-rx-chart-widget .chart-header__legend-swatch {
     width: 0.625rem;
   }
 }

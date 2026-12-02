@@ -66,6 +66,16 @@ afterEach(() => {
 });
 
 describe('SettingsDialogComponent', () => {
+  it('matches its scoped selectors when the overlay mounts the form outside the widget root', async () => {
+    // The host overlay mounts the form into its own shell body, so the widget
+    // root is not an ancestor; the form root carries the plugin class itself.
+    const fixture = await createFixture('eth1', 2500);
+
+    expect(fixture.nativeElement.closest('.tx-rx-chart-widget')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.tx-rx-chart-widget.settings-dialog__form')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.tx-rx-chart-widget .settings-dialog__actions')).not.toBeNull();
+  });
+
   it('renders the shared select with the current interface', async () => {
     const fixture = await createFixture('eth1', 2500);
 

@@ -39,6 +39,10 @@ the one that matches the router. The daemon rejects an archive built for another
 npx mndw zip my-page --target all
 ```
 
+Build with Go 1.26.2 or later. Go 1.26.0 and 1.26.1 produce `mips` and `mipsel` binaries that crash at startup on
+Linux kernels before 5.0, which includes every Keenetic kernel
+([golang/go#77730](https://github.com/golang/go/issues/77730)). Check with `go version`.
+
 ## Read on
 
 See the [CLI reference](https://eralde.github.io/mndw/reference/cli), [plugin setup](https://eralde.github.io/mndw/guides/project-setup), and [local development guide](https://eralde.github.io/mndw/guides/local-development).

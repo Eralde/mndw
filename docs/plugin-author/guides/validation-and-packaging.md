@@ -37,6 +37,9 @@ detects. With `all`, no archive is written unless every target builds. `--output
 The pack output directory (`dist/` by default) is shared by all targets, so after `all` it holds the last target
 built. Plugins without a backend build script ignore `--target` and produce the usual `<plugin-name>.zip`.
 
+Build with Go 1.26.2 or later (`go version`). Go 1.26.0 and 1.26.1 produce `mips` and `mipsel` binaries that crash at
+startup on Linux kernels before 5.0 ([golang/go#77730](https://github.com/golang/go/issues/77730)).
+
 The daemon rejects an upload whose backend binary is built for another architecture (or for macOS or Windows) with
 `BACKEND_ARCH_MISMATCH`. Shell scripts are not checked.
 

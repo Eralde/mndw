@@ -153,43 +153,6 @@
     }
   }
 
-  .edge-indicator {
-    cursor: default;
-    pointer-events: all;
-
-    .indicator-shape {
-      fill: none;
-      stroke: var(--mndw-border);
-      stroke-width: 1.5;
-      stroke-linecap: round;
-    }
-
-    &.good .indicator-shape.filled {
-      stroke: var(--mndw-success);
-    }
-
-    &.fair .indicator-shape.filled {
-      stroke: var(--mndw-warning);
-    }
-
-    &.weak .indicator-shape.filled {
-      stroke: var(--mndw-danger);
-    }
-
-    .indicator-shape.empty {
-      opacity: 0.3;
-      stroke: var(--mndw-text-subtle);
-    }
-
-    &.wired .indicator-shape {
-      stroke: var(--mndw-text-muted);
-    }
-  }
-
-  .zoom-hide-indicators .edge-indicator {
-    display: none;
-  }
-
   .zoom-hide-indicators .node-icon {
     display: none;
   }

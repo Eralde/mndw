@@ -658,8 +658,6 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         }))
       .select('title')
       .text((edge) => edgeTooltip(edge.target.node, (key) => this.t(key)));
-
-    group.selectAll('g.edge-indicator').remove();
   }
 
   private renderEdgeLabels(

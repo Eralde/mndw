@@ -34,6 +34,18 @@ import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
 import {resolveDevelopmentSourceEntry, resolveProductionSourceEntry} from './source-entry.js';
 
+/**
+ * The global defs Angular's production AOT builds use (`GLOBAL_DEFS_FOR_TERSER_WITH_AOT` in
+ * `@angular/compiler-cli/private/tooling`). `ngDevMode: false` drops `ɵsetClassMetadata` and other
+ * dev-only code, `ngJitMode: false` drops JIT compiler references, and `ngI18nClosureMode: false`
+ * drops Closure i18n. Packed production plugins are AOT-compiled, so none of these modes are needed.
+ */
+const ANGULAR_PRODUCTION_DEFINES: Readonly<Record<string, string>> = {
+  ngDevMode: 'false',
+  ngJitMode: 'false',
+  ngI18nClosureMode: 'false',
+};
+
 export interface PackOptions {
   /** Output directory. Defaults to `<plugin-dir>/dist`. */
   readonly outDir?: string;
@@ -175,6 +187,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       logLevel: 'silent',
       nodePaths: packNodePaths(resolvedDir),
       external: pluginDependencies(framework),
+      define: framework === 'angular' && !options.development ? ANGULAR_PRODUCTION_DEFINES : undefined,
       plugins: framework === 'svelte'
         ? [
           esbuildSvelte({

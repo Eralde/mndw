@@ -875,6 +875,42 @@ describe('packPlugin', () => {
     await expect(packPlugin(dir)).rejects.toThrow('simulated promotion failure');
     expect(readFileSync(join(dir, 'dist', 'previous-output.txt'), 'utf8')).toBe('preserve me');
   });
+
+  it.skipIf(skipSlowTests)('strips Angular dev-only metadata from a production bundle', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({name: 'ng-production-widget'}),
+      files: {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            experimentalDecorators: true,
+            useDefineForClassFields: false,
+            outDir: '.ngc-cache',
+            rootDir: 'src',
+          },
+          angularCompilerOptions: {strictInjectionParameters: true},
+          include: ['src/**/*.ts'],
+        }),
+        'src/app.component.ts': 'import {Component} from "@angular/core";\n'
+          + '@Component({selector: "x-root", standalone: true, template: "<b>dev metadata</b>"})\n'
+          + 'export class AppComponent {}\n',
+        'src/index.ts': 'import {createApplication} from "@angular/platform-browser";\n'
+          + 'import {AppComponent} from "./app.component";\n'
+          + 'export const createInstance = () => { void createApplication; void AppComponent; return {unmount() {}}; };\n',
+      },
+    });
+
+    const result = await packPlugin(dir);
+
+    expect(result.framework).toBe('angular');
+
+    const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+
+    expect(js).not.toContain('ɵsetClassMetadata');
+    expect(js).not.toMatch(/\bngDevMode\b/);
+  });
 });
 
 describe.skipIf(skipSlowTests)('packExamplePlugins', () => {

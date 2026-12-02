@@ -119,6 +119,8 @@ A part with nothing in it is left out.
   left in its session within 2 s, so no child of the backend outlives it.
 - `mndw pack` and `mndw zip` convert CRLF line ends to LF in executable backend files that start with `#!`, so a
   shell backend packed on Windows runs on the router. Other files are packed as they are.
+- Angular plugins pack smaller: `mndw pack` defines Angular's production globals (`ngDevMode`, `ngJitMode` and
+  `ngI18nClosureMode`) as `false`, so dev-only `ɵsetClassMetadata` metadata no longer ships in `index.js`.
 - Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
   It used to fail with "Event topic … is not granted" whatever the manifest said.
 - Fixed: `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager (the one that started

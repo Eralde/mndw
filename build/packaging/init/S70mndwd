@@ -10,10 +10,19 @@ PLUGIN_RUNTIME_DIR="$MNDW_ROOT/tmp/mndw/plugin-runtime"
 CONFIG_FILE=${MNDW_CONFIG_FILE:-$MNDW_ROOT/etc/mndw.conf}
 CRASH_LOG_FILE="$MNDW_ROOT/var/log/mndwd.crash.log"
 DEVICE_PORT_HELPER=${MNDW_DEVICE_PORT_HELPER:-$MNDW_ROOT/share/www/mndw/bin/mndw-device-port.sh}
+IP_COMMAND=${MNDW_IP_COMMAND:-ip}
 
 if [ -f "$CONFIG_FILE" ]; then
   . "$CONFIG_FILE"
 fi
+
+for MNDW_PATH_DIR in /opt/sbin /opt/bin /usr/sbin /usr/bin /sbin /bin; do
+  case ":${PATH:-}:" in
+    *":$MNDW_PATH_DIR:"*) ;;
+    *) PATH="${PATH:+$PATH:}$MNDW_PATH_DIR" ;;
+  esac
+done
+export PATH
 
 : "${MNDW_USER_PLUGINS_DIR:=$DATA_DIR/user-plugins}"
 export MNDW_USER_PLUGINS_DIR
@@ -35,7 +44,7 @@ log_err() {
 }
 
 read_device_ip() {
-  DEVICE_IP="$(ip -4 addr show br0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1)"
+  DEVICE_IP="$("$IP_COMMAND" -4 addr show br0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1)"
 }
 
 remaining_start_seconds() {
@@ -136,8 +145,15 @@ start() {
   # rc.unslung runs init scripts serially, so later S* scripts also wait
   # during this readiness window.
   # Resolve device IP on every boot because it may have changed.
-  read_device_ip
-  while [ -z "$DEVICE_IP" ] && [ "$START_WAIT_SECONDS" -gt 0 ]; do
+  DEVICE_IP=
+  IP_COMMAND_MISSING=0
+  if command -v "$IP_COMMAND" >/dev/null 2>&1; then
+    read_device_ip
+  else
+    IP_COMMAND_MISSING=1
+  fi
+
+  while [ -z "$DEVICE_IP" ] && [ "$IP_COMMAND_MISSING" -eq 0 ] && [ "$START_WAIT_SECONDS" -gt 0 ]; do
     remaining_start_seconds
     [ "$START_REMAINING" -gt 0 ] || break
 
@@ -147,9 +163,26 @@ start() {
     read_device_ip
   done
 
+  USED_FALLBACK=0
   if [ -z "$DEVICE_IP" ]; then
     DEVICE_IP=192.168.1.1
-    log_err "mndw: br0 has no IPv4 address; using fallback $DEVICE_IP"
+    if [ "$IP_COMMAND_MISSING" -eq 1 ]; then
+      log_err "mndw: ip command is missing; using fallback $DEVICE_IP"
+    else
+      log_err "mndw: br0 has no IPv4 address; using fallback $DEVICE_IP"
+    fi
+    USED_FALLBACK=1
+  fi
+
+  if [ "$USED_FALLBACK" -eq 1 ] && [ "$IP_COMMAND_MISSING" -eq 0 ]; then
+    # After a br0 timeout the fallback IP is a guess: allow at most 15 more seconds for port detection.
+    POST_FALLBACK_WAIT="$START_WAIT_SECONDS"
+    [ "$POST_FALLBACK_WAIT" -le 15 ] || POST_FALLBACK_WAIT=15
+    START_NOW="$(date +%s 2>/dev/null)"
+    case "$START_NOW" in
+      ''|*[!0-9]*) START_NOW=0 ;;
+    esac
+    START_DEADLINE=$((START_NOW + POST_FALLBACK_WAIT))
   fi
 
   [ -x "$DEVICE_PORT_HELPER" ] || {

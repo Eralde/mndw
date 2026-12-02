@@ -64,7 +64,7 @@ func (systemProcessReader) ProcessIdentity(pid int) (ProcessIdentity, error) {
 }
 
 func validateServiceLease(lease ServiceLease, reader processReader) (bool, error) {
-	if lease.BootID == "" || lease.PID <= 0 || lease.PGID <= 0 || lease.StartTimeTicks == 0 || lease.ExecutablePath == "" {
+	if !completeServiceLease(lease) {
 		return false, fmt.Errorf("lease is incomplete")
 	}
 
@@ -82,11 +82,17 @@ func validateServiceLease(lease ServiceLease, reader processReader) (bool, error
 		return false, nil
 	}
 
-	if identity.PID != lease.PID || identity.PGID != lease.PGID || identity.StartTimeTicks != lease.StartTimeTicks || identity.ExecutablePath != lease.ExecutablePath || identity.ExecutableDev != lease.ExecutableDev || identity.ExecutableIno != lease.ExecutableIno {
-		return false, nil
-	}
+	return processIdentityMatchesLease(lease, identity), nil
+}
 
-	return true, nil
+func completeServiceLease(lease ServiceLease) bool {
+	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != ""
+}
+
+func processIdentityMatchesLease(lease ServiceLease, identity ProcessIdentity) bool {
+	return identity.PID == lease.PID && identity.PGID == lease.PGID && identity.StartTimeTicks == lease.StartTimeTicks &&
+		identity.ExecutablePath == lease.ExecutablePath && identity.ExecutableDev == lease.ExecutableDev &&
+		identity.ExecutableIno == lease.ExecutableIno
 }
 
 func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (ValidatedCommand, error) {
@@ -94,7 +100,7 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 		return ValidatedCommand{}, err
 	}
 
-	if err := recoverStaleRuntime(paths, s.cfg.FinalReapTimeout); err != nil {
+	if err := recoverStaleRuntime(paths, s.cfg.FinalReapTimeout, s.cfg.Logger); err != nil {
 		s.cfg.Logger.Warn("stale service recovery failed", "plugin", spec.PluginID, "error", err)
 	}
 
@@ -112,7 +118,7 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (*exec.Cmd, *StderrRing, error) {
 	command := exec.Command(validated.Path, spec.Args...)
 
-	configureExecCommand(command)
+	configureServiceCommand(command)
 
 	command.Dir = spec.Dir
 	command.Env = BuildChildEnvironment(EnvironmentSpec{
@@ -128,6 +134,7 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 	})
 	stderr := NewStderrRing(4<<10, 64)
 	command.Stderr = stderr
+	command.WaitDelay = s.cfg.FinalReapTimeout
 
 	if err := command.Start(); err != nil {
 		return nil, nil, err
@@ -297,43 +304,15 @@ func removeIfExists(path string) error {
 	return nil
 }
 
-func recoverStaleRuntime(paths RuntimePaths, timeout time.Duration) error {
-	lease, err := ReadServiceLease(paths.ServiceLease)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-
-	if err != nil {
-		_ = removeIfExists(paths.ServiceLease)
-
-		return err
-	}
-
-	matched, err := validateServiceLease(lease, systemProcessReader{})
-	if err != nil {
-		_ = removeRuntimeEvidence(paths)
-
-		return err
-	}
-
-	if !matched {
-		return removeRuntimeEvidence(paths)
-	}
-
-	if err := terminateExecGroup(lease.PGID); err != nil {
-		return err
-	}
-
-	reapProcessGroup(lease.PGID, timeout)
-
-	return removeRuntimeEvidence(paths)
-}
-
 // reapProcessGroup waits up to timeout for the process group to exit, polling
 // every 10ms and escalating to SIGKILL once the deadline elapses. A timeout of
 // zero or less skips the wait entirely. It does not remove runtime evidence;
 // the caller owns that cleanup.
 func reapProcessGroup(pgid int, timeout time.Duration) {
+	reapProcessGroupWith(pgid, timeout, processGroupAlive, killExecGroup)
+}
+
+func reapProcessGroupWith(pgid int, timeout time.Duration, alive func(int) bool, kill func(int) error) {
 	if timeout <= 0 {
 		return
 	}
@@ -346,10 +325,10 @@ func reapProcessGroup(pgid int, timeout time.Duration) {
 
 	defer ticker.Stop()
 
-	for processGroupAlive(pgid) {
+	for alive(pgid) {
 		select {
 		case <-deadline.C:
-			_ = killExecGroup(pgid)
+			_ = kill(pgid)
 
 			return
 		case <-ticker.C:

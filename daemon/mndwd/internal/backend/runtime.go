@@ -98,6 +98,8 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 func NewRuntime(config RuntimeConfig) *Runtime {
 	config = config.withDefaults()
 
+	recoverStaleRuntimeRoot(config.RuntimeRoot, config.Supervisor.FinalReapTimeout, config.Supervisor.Logger)
+
 	admission := NewAdmission(config.Limits)
 	supervisor := newSupervisor(config.Supervisor, admission)
 

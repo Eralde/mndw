@@ -435,7 +435,9 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		now:         cfg.Now,
 	}
 	supervisor.launchServiceFunc = supervisor.launchService
-	supervisor.waitProcessFunc = func(command *exec.Cmd) error { return command.Wait() }
+	supervisor.waitProcessFunc = func(command *exec.Cmd) error {
+		return waitServiceProcess(command, supervisor.cfg.FinalReapTimeout, supervisor.cfg.Logger)
+	}
 
 	if invariantChecksEnabled {
 		registerInvariantSupervisor(supervisor)

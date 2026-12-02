@@ -2,10 +2,13 @@ package backend
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 type ServiceLease struct {
@@ -98,4 +101,61 @@ func ReadServiceLease(path string) (ServiceLease, error) {
 	}
 
 	return lease, nil
+}
+
+func recoverStaleRuntimeRoot(runtimeRoot string, timeout time.Duration, logger *slog.Logger) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	err := recoverStaleRuntimeRootWith(runtimeRoot,
+		func(paths RuntimePaths) error { return recoverStaleRuntime(paths, timeout, logger) },
+		func(pluginID string, err error) {
+			logger.Warn("stale service recovery failed", "plugin", pluginID, "error", err)
+		},
+	)
+	if err != nil {
+		logger.Warn("scan stale service leases failed", "runtimeRoot", runtimeRoot, "error", err)
+	}
+}
+
+// recoverStaleRuntimeRootWith visits every plugin directory that has a lease.
+func recoverStaleRuntimeRootWith(
+	runtimeRoot string,
+	recover func(RuntimePaths) error,
+	onError func(string, error),
+) error {
+	entries, err := os.ReadDir(runtimeRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		paths, err := NewRuntimePaths(runtimeRoot, entry.Name())
+		if err != nil {
+			continue
+		}
+
+		if _, err := os.Lstat(paths.ServiceLease); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			onError(paths.PluginID, err)
+
+			continue
+		}
+
+		if err := recover(paths); err != nil {
+			onError(paths.PluginID, err)
+		}
+	}
+
+	return nil
 }

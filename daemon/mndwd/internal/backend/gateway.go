@@ -106,9 +106,10 @@ func (g *Gateway) Register(mux *http.ServeMux) {
 
 // resolveAuthorizedRoute runs the prelude shared by the HTTP and WebSocket
 // backend handlers: path canonicalization, WebSocket origin validation,
-// maintenance gating, registry resolution, route matching, authentication, and
-// the backend-servable check. It writes any error response itself and returns
-// ok=false when the caller must stop.
+// platform maintenance, registry resolution, route matching, authentication, the
+// backend-servable check, activation blockers and the per-plugin traffic gate.
+// It writes any error response itself and returns ok=false when the caller must
+// stop.
 //
 // Non-disclosure invariant: an unauthenticated caller must receive the same
 // response whether or not a route exists. Every not-found branch therefore
@@ -172,6 +173,17 @@ func (g *Gateway) resolveAuthorizedRoute(writer http.ResponseWriter, request *ht
 		return routeDecision{}, false
 	}
 
+	// Steady states come before the transient traffic gate, in the order
+	// _mndw/status reports them. A disabled plugin keeps its stop intent, which
+	// holds the gate until the plugin is enabled again, so checking the gate first
+	// would answer a plugin that never comes back by itself with a retryable
+	// maintenance error.
+	if apiErr := plugin.BackendServable(); apiErr != nil {
+		g.writeError(writer, apiErr)
+
+		return routeDecision{}, false
+	}
+
 	// An unmet activation prerequisite (e.g. an unconfigured persistent-RCI
 	// controller token or an ungranted capability) is a steady state, not the
 	// transient stop the traffic gate represents. Surfacing it before the
@@ -185,12 +197,6 @@ func (g *Gateway) resolveAuthorizedRoute(writer http.ResponseWriter, request *ht
 
 	if g.pluginTrafficBlocked(request.PathValue("name")) {
 		g.writeMaintenance(writer)
-
-		return routeDecision{}, false
-	}
-
-	if apiErr := plugin.BackendServable(); apiErr != nil {
-		g.writeError(writer, apiErr)
 
 		return routeDecision{}, false
 	}
@@ -514,8 +520,9 @@ func (g *Gateway) isPlatformMaintenance() bool {
 	return g.runtime.supervisor.platformMaintenanceActive()
 }
 
-// pluginTrafficBlocked reports the per-plugin lifecycle traffic gate, which is
-// held only while a plugin is stopping, restarting, or otherwise mid-operation.
+// pluginTrafficBlocked reports the per-plugin lifecycle traffic gate: held during
+// an exclusive operation and for as long as the plugin's intent is stop or
+// remove, which outlives the operation for a disabled plugin.
 func (g *Gateway) pluginTrafficBlocked(pluginID string) bool {
 	return g.runtime.BlocksTraffic(pluginID)
 }

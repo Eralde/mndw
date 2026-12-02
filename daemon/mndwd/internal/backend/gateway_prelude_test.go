@@ -53,6 +53,16 @@ func newPreludeGateway(t *testing.T, auth Authenticator, runtimes ...*Runtime) *
 func newPreludeGatewayWithConfig(t *testing.T, auth Authenticator, cfg GatewayConfig, runtimes ...*Runtime) *Gateway {
 	t.Helper()
 
+	gateway, _ := newPreludeGatewayWithStore(t, auth, cfg, runtimes...)
+
+	return gateway
+}
+
+// newPreludeGatewayWithStore also returns the state store, so a test can persist
+// what a management handler would inside a lifecycle run.
+func newPreludeGatewayWithStore(t *testing.T, auth Authenticator, cfg GatewayConfig, runtimes ...*Runtime) (*Gateway, *state.Store) {
+	t.Helper()
+
 	root := t.TempDir()
 	userDir := filepath.Join(root, "user-plugins")
 	builtinDir := filepath.Join(root, "builtin")
@@ -103,7 +113,7 @@ func newPreludeGatewayWithConfig(t *testing.T, auth Authenticator, cfg GatewayCo
 		runtime = runtimes[0]
 	}
 
-	return NewGateway(cfg, reg, auth, runtime, backendTestLogger())
+	return NewGateway(cfg, reg, auth, runtime, backendTestLogger()), store
 }
 
 // gateRequest builds a request with the path values the ServeMux would set.
@@ -288,6 +298,77 @@ func TestResolveAuthorizedRoutePublicRouteDuringMaintenance(t *testing.T) {
 	if auth.calls != 0 {
 		t.Fatalf("auth calls = %d, want 0", auth.calls)
 	}
+}
+
+// The traffic gate is the transient answer; approval and the enabled flag are
+// the steady one and win over it, as in _mndw/status. Each step drives the real
+// lifecycle run and persists what the management handler persists.
+func TestGatewayAnswersFollowTheLifecycleFlow(t *testing.T) {
+	gates := NewActivationGateRegistry()
+
+	gates.Register("persistent-rci-session:read", ActivationGate(func(_, capability string) []ActivationBlocker {
+		return []ActivationBlocker{{Capability: capability, Reason: "not-granted"}}
+	}))
+
+	gateway, store := newPreludeGatewayWithStore(t, authPass(), GatewayConfig{ActivationGates: gates})
+	mux := http.NewServeMux()
+
+	gateway.Register(mux)
+
+	// The WebSocket prelude answers before any upgrade, so its answer is a plain response.
+	assertAnswers := func(step, plugin string, wantStatus int, wantCode string) {
+		t.Helper()
+
+		for _, target := range []string{"/api/plugins/" + plugin + "/status", "/ws/plugins/" + plugin + "/terminal"} {
+			recorder := httptest.NewRecorder()
+
+			mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+
+			if recorder.Code != wantStatus || !strings.Contains(recorder.Body.String(), wantCode) {
+				t.Errorf("%s: %s = %d %q, want %d %s", step, target, recorder.Code, recorder.Body.String(), wantStatus, wantCode)
+			}
+		}
+	}
+	persist := func(mutate func(st *state.State)) error {
+		return store.Mutate(func(st *state.State) error {
+			mutate(st)
+
+			return nil
+		})
+	}
+	run := func(plugin string, op Operation, intent Intent, work func() error) {
+		t.Helper()
+
+		if err := gateway.runtime.ExecuteLifecycle(plugin, op, intent, func(context.Context, LifecycleControl) error { return work() }); err != nil {
+			t.Fatalf("%s %v: %v", plugin, op, err)
+		}
+	}
+
+	run("demo", OpRestarting, IntentRun, func() error {
+		assertAnswers("during restart", "demo", http.StatusServiceUnavailable, httpx.CodeBackendMaintenance)
+
+		return nil
+	})
+	run("demo", OpStopping, IntentStop, func() error {
+		assertAnswers("during disable", "demo", http.StatusServiceUnavailable, httpx.CodeBackendMaintenance)
+
+		return persist(func(st *state.State) { st.Plugins["demo"].Enabled = false })
+	})
+	assertAnswers("after disable", "demo", http.StatusForbidden, httpx.CodeDisabled)
+
+	// "gated" is enabled with an unmet activation prerequisite; the removal
+	// tombstone disables it, and disabled wins over the blocker too.
+	assertAnswers("before delete", "gated", http.StatusServiceUnavailable, httpx.CodeBackendBlocked)
+	run("gated", OpDeleting, IntentRemove, func() error {
+		if err := persist(func(st *state.State) { st.Plugins["gated"].RemovalPending = true }); err != nil {
+			return err
+		}
+
+		assertAnswers("during delete", "gated", http.StatusForbidden, httpx.CodeDisabled)
+
+		return persist(func(st *state.State) { delete(st.Plugins, "gated") })
+	})
+	assertAnswers("after delete", "gated", http.StatusNotFound, httpx.CodeRouteNotFound)
 }
 
 func TestResolveAuthorizedRouteBlockedPluginAuthenticatesFirst(t *testing.T) {

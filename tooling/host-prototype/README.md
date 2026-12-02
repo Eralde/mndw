@@ -97,10 +97,12 @@ enabled at a time. The prototype's guest runs no trace, so the round trips use `
 | Round | `P` (plugin id) | `G` (process name for `measure.sh`) | `L` (log) | Archive |
 | --- | --- | --- | --- | --- |
 | prototype | `host-proto-1` | `guest` | `proto` | installed in M1 |
-| Nim | `traceroute-nim-<arch>` | `traceroute-nim-<arch>` | `nim` | `out/traceroute-nim-<arch>.zip` (TASK-182's) |
+| Nim | `<nim name>` | `<nim name>` | `nim` | `out/traceroute-nim-<arch>.zip` (TASK-182's) |
 
-`pidof` finds `traceroute-nim-<arch>` by its command line, although `ps` cuts the name to 15 characters. If the
-Nim archive is gone from `out/`, ask the coordinator; no script in the spike's directory rebuilds the plugin.
+`<nim name>` is the plugin name in the archive's manifest: `traceroute-nim` on aarch64, `traceroute-nim-mips` on
+mips. `pidof` finds `traceroute-nim-mips` by its command line, although `ps` cuts the name to 15 characters. If the
+Nim archive is gone from `out/`, rebuild it as the TASK-183 plan's M3 section shows
+(`docs/superpowers/spikes/task-162/nim/build-backend.sh`, then `pack-candidate.mjs`).
 
 ```sh
 # enable the round's plugin, disable the other; then, with the round's values:
@@ -155,7 +157,7 @@ The output of every `measure.sh` line, the `bench.js` JSON lines, the two load l
 ### Restore
 
 ```sh
-# in the plugin manager: remove host-proto-1 … host-proto-8, traceroute-nim-<arch>, traceroute-lua-mndwd and
+# in the plugin manager: remove host-proto-1 … host-proto-8, the Nim plugin, traceroute-lua-mndwd and
 # traceroute-widget (the check archive; reinstall the Traceroute example afterwards if it was there before)
 ssh $R "rm -r /tmp/hp1 /tmp/hp8; rm /tmp/load.pid /tmp/load-*.log /tmp/measure.sh /tmp/m4.sh /tmp/mndw_${V}_<ipk arch>.ipk"
 

@@ -275,7 +275,7 @@ onMount(() => {
 });
 </script>
 
-<div class="ttyd-terminal">
+<div class="terminal-page">
   <div class="console-choice">
     <mndw-button
       variant="primary"
@@ -390,7 +390,7 @@ onMount(() => {
 </div>
 
 <style>
-.ttyd-terminal {
+.terminal-page {
   width: 100%;
   height: 100%;
   display: flex;
@@ -403,7 +403,7 @@ onMount(() => {
   font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
 }
 
-.screen {
+.terminal-page .screen {
   width: 100%;
   flex: 1 1 0%;
   display: flex;
@@ -415,16 +415,16 @@ onMount(() => {
   text-align: center;
 }
 
-.ttyd-terminal .mndw-alert--danger {
+.terminal-page .mndw-alert--danger {
   display: grid;
   gap: var(--mndw-space-1);
 }
 
-.terminal-error-detail {
+.terminal-page .terminal-error-detail {
   overflow-wrap: anywhere;
 }
 
-.terminal-error-log {
+.terminal-page .terminal-error-log {
   max-width: 100%;
   margin: 0;
   overflow-wrap: anywhere;
@@ -433,7 +433,7 @@ onMount(() => {
   font-family: var(--mndw-font-mono);
 }
 
-.console-choice {
+.terminal-page .console-choice {
   display: flex;
   gap: 0.75rem;
   flex: 0 0 auto;
@@ -442,12 +442,12 @@ onMount(() => {
   border-bottom: 1px solid #2a3039;
 }
 
-.ttyd-terminal :global(mndw-button) {
+.terminal-page :global(mndw-button) {
   font: var(--mndw-type-caption);
   font-family: inherit;
 }
 
-.terminal-wrap {
+.terminal-page .terminal-wrap {
   display: flex;
   flex-direction: column;
   flex: 1 1 0%;
@@ -458,7 +458,7 @@ onMount(() => {
   contain: layout paint;
 }
 
-.terminal-header {
+.terminal-page .terminal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -467,12 +467,12 @@ onMount(() => {
   border-bottom: 1px solid #2a3039;
 }
 
-.status {
+.terminal-page .status {
   font: var(--mndw-type-caption);
   color: #7ee787;
 }
 
-.terminal-content {
+.terminal-page .terminal-content {
   position: relative;
   flex: 1 1 0%;
   height: 0;
@@ -484,16 +484,16 @@ onMount(() => {
   box-sizing: border-box;
 }
 
-.terminal-output {
+.terminal-page .terminal-output {
   position: absolute;
   inset: 0;
 }
 
-.terminal-content.connecting :global(.xterm) {
+.terminal-page .terminal-content.connecting :global(.xterm) {
   visibility: hidden;
 }
 
-.connection-pending {
+.terminal-page .connection-pending {
   position: absolute;
   inset: 0;
   display: flex;
@@ -503,22 +503,22 @@ onMount(() => {
   gap: 0.75rem;
 }
 
-.terminal-content :global(.xterm) {
+.terminal-page .terminal-content :global(.xterm) {
   width: 100%;
   height: 100%;
 }
 
-.terminal-content :global(.xterm),
-.terminal-content :global(.xterm-screen),
-.terminal-content :global(.xterm-viewport) {
+.terminal-page .terminal-content :global(.xterm),
+.terminal-page .terminal-content :global(.xterm-screen),
+.terminal-page .terminal-content :global(.xterm-viewport) {
   height: 100%;
 }
 
-.terminal-content :global(.xterm-viewport) {
+.terminal-page .terminal-content :global(.xterm-viewport) {
   overflow-anchor: none;
 }
 
-.spinner {
+.terminal-page .spinner {
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 624.9375rem;

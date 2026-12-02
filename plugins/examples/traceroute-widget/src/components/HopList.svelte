@@ -27,14 +27,14 @@ const rows = $derived(hops.flatMap((hop) => hopRows(hop)));
 </div>
 
 <style>
-.hops {
+:global(.traceroute-widget) .hops {
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
   font: var(--mndw-type-body);
 }
 
-.row {
+:global(.traceroute-widget) .row {
   display: flex;
   gap: var(--mndw-space-3);
   align-items: baseline;
@@ -42,17 +42,17 @@ const rows = $derived(hops.flatMap((hop) => hopRows(hop)));
   padding-block: 0.125rem;
 }
 
-.cell {
+:global(.traceroute-widget) .cell {
   font-variant-numeric: tabular-nums;
 }
 
-.ttl {
+:global(.traceroute-widget) .ttl {
   flex: 0 0 2ch;
   color: var(--mndw-text-muted);
   text-align: end;
 }
 
-.address {
+:global(.traceroute-widget) .address {
   flex: 0 1 15ch;
   overflow: hidden;
   min-inline-size: 0;
@@ -60,13 +60,13 @@ const rows = $derived(hops.flatMap((hop) => hopRows(hop)));
   white-space: nowrap;
 }
 
-.value {
+:global(.traceroute-widget) .value {
   flex: 0 0 auto;
   min-inline-size: 4ch;
   text-align: end;
 }
 
-.unit {
+:global(.traceroute-widget) .unit {
   color: var(--mndw-text-muted);
 }
 </style>

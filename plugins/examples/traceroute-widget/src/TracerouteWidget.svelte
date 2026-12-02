@@ -121,7 +121,7 @@ onMount(() => {
 </script>
 
 <section
-  class="widget"
+  class="traceroute-widget"
   aria-label={$translator.t('title')}
 >
   <div class="controls">
@@ -164,7 +164,7 @@ onMount(() => {
 </section>
 
 <style>
-.widget {
+.traceroute-widget {
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-2);
@@ -174,7 +174,7 @@ onMount(() => {
   color: var(--mndw-text);
 }
 
-.controls {
+.traceroute-widget .controls {
   display: flex;
   flex: 0 0 auto;
   gap: var(--mndw-space-2);
@@ -182,12 +182,12 @@ onMount(() => {
   min-inline-size: 0;
 }
 
-.host {
+.traceroute-widget .host {
   flex: 1 1 auto;
   min-inline-size: 0;
 }
 
-.hops-area {
+.traceroute-widget .hops-area {
   flex: 1 1 0;
   min-block-size: 0;
 
@@ -195,7 +195,7 @@ onMount(() => {
   padding-inline-end: calc(var(--mndw-space-1) + var(--mndw-scrollbar-size));
 }
 
-.status {
+.traceroute-widget .status {
   flex: 0 0 auto;
   min-block-size: 1.25rem;
   margin: 0;

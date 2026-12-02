@@ -7,11 +7,14 @@ import {pipeline} from 'node:stream/promises';
 import {pathToFileURL} from 'node:url';
 import {pack as tarPack} from 'tar-stream';
 import crossSpawn from 'cross-spawn';
+import {hasShebang, toLf, toLfBuffer} from '../../tooling/cli/src/line-endings.js';
 import {GO_TARGETS} from '@mndw/cli/go-target';
 import {PRODUCT_TARGETS, PRODUCT_TARGET_CONFIG, type ProductTarget, isProductTarget} from '../targets.js';
 import {discoverBuiltinPlugins} from '../builtin-plugins.js';
 import {buildProductTargetWithDefaults} from '../index.js';
 import type {ArtifactDescriptor, SharedArtifacts} from '../artifacts/descriptor.js';
+
+export {toLf};
 
 /** Compatibility export; values derive from shared product target metadata. */
 export const ARCH_MAP = GO_TARGETS;
@@ -125,10 +128,10 @@ export function substituteControl(
 ): string {
   const dependencyLine = dependencies.length > 0 ? `Depends: ${dependencies.join(', ')}\n` : '';
 
-  return template
+  return toLf(template)
     .replace(/__VERSION__/g, version)
     .replace(/__ARCH__/g, arch)
-    .replace(/^Depends: __DEPENDS__\r?\n?/m, dependencyLine);
+    .replace(/^Depends: __DEPENDS__\n?/m, dependencyLine);
 }
 
 function stagedBuiltinPluginNames(repoRoot: string): string[] {
@@ -416,7 +419,11 @@ export function stageDeployFiles(repoRoot: string, stagingDir: string): void {
   fs.cpSync(hooksSource, hooksDestination, {recursive: true});
 }
 
-export async function buildDataTar(stagingDir: string, outDir: string): Promise<string> {
+export async function buildDataTar(
+  stagingDir: string,
+  outDir: string,
+  onNormalized?: (name: string) => void,
+): Promise<string> {
   const outPath = path.join(outDir, 'data.tar.gz');
   const {dirs, files} = collectEntries(stagingDir);
 
@@ -424,15 +431,33 @@ export async function buildDataTar(stagingDir: string, outDir: string): Promise<
   // parent directories implicitly. Lexicographic order guarantees each parent precedes its children.
   const dirEntries: TarFileEntry[] = [...dirs].sort()
     .map((relPosixPath) => ({name: `./${relPosixPath}/`, mode: 0o755}));
-  const fileEntries: TarFileEntry[] = files.map((relPosixPath) => ({
-    name: `./${relPosixPath}`,
-    mode: dataFileMode(relPosixPath),
-    content: fs.readFileSync(path.join(stagingDir, relPosixPath)),
-  }));
+  const fileEntries: TarFileEntry[] = files.map((relPosixPath) => {
+    const source = fs.readFileSync(path.join(stagingDir, relPosixPath));
+    const shouldNormalize = hasShebang(source)
+      || relPosixPath === 'opt/etc/mndw.conf'
+      || relPosixPath.startsWith('opt/etc/ndm/');
+    const content = shouldNormalize ? toLfBuffer(source) : source;
+
+    if (content !== source) {
+      onNormalized?.(relPosixPath);
+    }
+
+    return {
+      name: `./${relPosixPath}`,
+      mode: dataFileMode(relPosixPath),
+      content,
+    };
+  });
 
   await writeTarGz([...dirEntries, ...fileEntries], outPath);
 
   return outPath;
+}
+
+function assertControlTextHasNoCarriageReturns(name: string, content: string): void {
+  if (content.includes('\r')) {
+    throw new Error(`Control text contains a carriage return: ${name}`);
+  }
 }
 
 export async function buildControlTar(
@@ -441,13 +466,24 @@ export async function buildControlTar(
   version: string,
   arch: string,
   dependencies: readonly string[] = [],
+  onNormalized?: (name: string) => void,
 ): Promise<string> {
   const template = fs.readFileSync(path.join(ipkDir, 'control'), 'utf8');
+  const normalizedTemplate = toLf(template);
+
+  if (normalizedTemplate !== template) {
+    onNormalized?.('control');
+  }
+
+  const control = substituteControl(normalizedTemplate, version, arch, dependencies);
+
+  assertControlTextHasNoCarriageReturns('control', control);
+
   const entries: TarFileEntry[] = [
     {
       name: './control',
       mode: 0o644,
-      content: Buffer.from(substituteControl(template, version, arch, dependencies)),
+      content: Buffer.from(control),
     },
   ];
 
@@ -459,7 +495,15 @@ export async function buildControlTar(
     }
 
     const raw = fs.readFileSync(src, 'utf8');
-    const content = s === 'postinst' ? substituteControl(raw, version, arch) : raw;
+    const normalized = toLf(raw);
+
+    if (normalized !== raw) {
+      onNormalized?.(s);
+    }
+
+    const content = s === 'postinst' ? substituteControl(normalized, version, arch) : normalized;
+
+    assertControlTextHasNoCarriageReturns(s, content);
 
     entries.push({
       name: `./${s}`,
@@ -732,14 +776,25 @@ export async function buildOneArch(
     verifyStage(stagingDir, descriptor.shared.frontend.sharedBundles);
     verifyAllElf(stagingDir, arch);
 
-    const dataTarPath = await buildDataTar(stagingDir, buildDir);
+    const normalizedFiles = new Set<string>();
+    const onNormalized = (name: string): void => {
+      normalizedFiles.add(name);
+    };
+    const dataTarPath = await buildDataTar(stagingDir, buildDir, onNormalized);
     const controlTarPath = await buildControlTar(
       path.join(repoRoot, 'build', 'packaging', 'ipk'),
       buildDir,
       version,
       targetConfig.opkgArch,
       dependencies,
+      onNormalized,
     );
+
+    if (normalizedFiles.size > 0) {
+      console.log(
+        `normalized CRLF in ${normalizedFiles.size} files (checkout has CRLF; see .gitattributes)`,
+      );
+    }
 
     return await buildIpk(dataTarPath, controlTarPath, outDir, version, targetConfig.opkgArch);
   } finally {

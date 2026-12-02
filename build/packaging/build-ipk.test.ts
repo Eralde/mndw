@@ -152,6 +152,22 @@ describe('IPK target package surfaces', () => {
 describe('substituteControl', () => {
   const template = 'Package: mndw\nVersion: __VERSION__\nArchitecture: __ARCH__\nDescription: Test\n';
 
+  it.each([
+    {label: 'without dependencies', dependencies: []},
+    {label: 'with dependencies', dependencies: ['libc']},
+  ])('normalizes a CRLF control template $label', ({dependencies}) => {
+    const crlfTemplate = template.replaceAll('\n', '\r\n').replace(
+      'Description: Test\r\n',
+      'Depends: __DEPENDS__\r\nDescription: Test\r\n',
+    );
+
+    const result = substituteControl(crlfTemplate, '1.0.0', 'aarch64-3.10', dependencies);
+
+    expect(result.match(/^Architecture:.*$/m)?.[0]).toBe('Architecture: aarch64-3.10');
+    expect(result).not.toContain('\r');
+    expect(result.match(/^Depends:.*$/m)?.[0]).toBe(dependencies.length === 0 ? undefined : 'Depends: libc');
+  });
+
   it('substitutes version and arch', () => {
     const result = substituteControl(template, '1.0.0', 'mipsel-3.4');
 
@@ -549,6 +565,34 @@ describe('buildDataTar', () => {
     }
   });
 
+  it('normalizes only shebang files, device config, and NDMS hook files', async () => {
+    stage('opt/etc/init.d/S70mndwd', 0o644, '#!/bin/sh\r\necho ready\r\n');
+    stage('opt/etc/mndw.conf', 0o600, 'workers=4\r\n');
+    stage('opt/etc/ndm/time.d/10-mndw', 0o755, 'mndw hook\r\n');
+    stage('opt/share/www/mndw/app.js', 0o644, 'const value = "ok";\r\n');
+    stage('opt/share/www/mndw/binary.bin', 0o644);
+    fs.writeFileSync(
+      path.join(stagingDir, 'opt', 'share', 'www', 'mndw', 'binary.bin'),
+      Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x0d, 0x0a, 0xff]),
+    );
+
+    const normalized: string[] = [];
+    const tarPath = await buildDataTar(stagingDir, outDir, (name) => normalized.push(name));
+
+    expect(readTarFile(tarPath, './opt/etc/init.d/S70mndwd').toString('utf8')).toBe('#!/bin/sh\necho ready\n');
+    expect(readTarFile(tarPath, './opt/etc/mndw.conf').toString('utf8')).toBe('workers=4\n');
+    expect(readTarFile(tarPath, './opt/etc/ndm/time.d/10-mndw').toString('utf8')).toBe('mndw hook\n');
+    expect(readTarFile(tarPath, './opt/share/www/mndw/app.js').toString('utf8')).toBe('const value = "ok";\r\n');
+    expect(readTarFile(tarPath, './opt/share/www/mndw/binary.bin')).toEqual(
+      Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x0d, 0x0a, 0xff]),
+    );
+    expect(normalized.sort()).toEqual([
+      'opt/etc/init.d/S70mndwd',
+      'opt/etc/mndw.conf',
+      'opt/etc/ndm/time.d/10-mndw',
+    ]);
+  });
+
   it('emits directory entries for every parent, ordered before their contents', async () => {
     stage('opt/share/www/mndw/index.html', 0o644, '<html>');
     stage('opt/etc/mndw.conf', 0o644, 'k=v\n');
@@ -673,6 +717,56 @@ describe('buildControlTar', () => {
       }
 
       expectUstarArchive(tarPath);
+    } finally {
+      fs.rmSync(tmpIpk, {recursive: true, force: true});
+      fs.rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it('normalizes CRLF in every control.tar member', async () => {
+    const tmpIpk = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-ctrl-crlf-'));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-ctrl-crlf-out-'));
+    const members = ['control', 'conffiles', 'preinst', 'postinst', 'prerm', 'postrm'];
+
+    try {
+      writeControlFixture(tmpIpk);
+      fs.writeFileSync(path.join(tmpIpk, 'conffiles'), '/opt/etc/example.conf\n');
+
+      for (const member of members) {
+        const source = fs.readFileSync(path.join(tmpIpk, member), 'utf8');
+
+        fs.writeFileSync(path.join(tmpIpk, member), source.replaceAll('\n', '\r\n'));
+      }
+
+      const normalized: string[] = [];
+      const tarPath = await buildControlTar(tmpIpk, outDir, '1.0.0', 'aarch64-3.10', [], (name) => {
+        normalized.push(name);
+      });
+
+      for (const member of members) {
+        expect(readTarFile(tarPath, `./${member}`).includes(0x0d)).toBe(false);
+      }
+
+      expect(readTarFile(tarPath, './control').toString('utf8')).toContain('Architecture: all\n');
+      expect(normalized.sort()).toEqual(members.sort());
+    } finally {
+      fs.rmSync(tmpIpk, {recursive: true, force: true});
+      fs.rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it('throws if control text still contains a carriage return after normalization', async () => {
+    const tmpIpk = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-ctrl-cr-'));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-ctrl-cr-out-'));
+
+    try {
+      writeControlFixture(tmpIpk);
+      fs.writeFileSync(
+        path.join(tmpIpk, 'control'),
+        'Package: test\nVersion: 1.0.0\nArchitecture: all\rDescription: test\n',
+      );
+
+      await expect(buildControlTar(tmpIpk, outDir, '1.0.0', 'all')).rejects.toThrow(/carriage return/i);
     } finally {
       fs.rmSync(tmpIpk, {recursive: true, force: true});
       fs.rmSync(outDir, {recursive: true, force: true});

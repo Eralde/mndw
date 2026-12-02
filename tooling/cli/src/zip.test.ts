@@ -225,15 +225,17 @@ describe('zipPlugin', () => {
 
     const backendPath = join(dir, 'backend', 'main.sh');
 
-    writeFileSync(backendPath, '#!/bin/sh\n');
+    writeFileSync(backendPath, '#!/bin/sh\r\n');
     chmodSync(backendPath, 0o644);
 
     const result = await zipPlugin(dir);
     const archive = readFileSync(result.outputPath);
     const entry = findCentralDirectoryEntry(archive, 'backend/main.sh');
+    const entries = unzipSync(archive);
 
     expect(Math.floor(entry.getUint16(4, true) / 0x100)).toBe(3);
     expect(entry.getUint16(40, true) % 0o1000).toBe(0o755);
+    expect(Buffer.from(entries['backend/main.sh'] ?? [])).toEqual(Buffer.from('#!/bin/sh\n'));
   });
 
   it('marks a shared exec command executable when multiple routes reference it', async () => {

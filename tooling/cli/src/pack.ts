@@ -23,6 +23,7 @@ import {backendScriptError, runBackendScript} from './backend-build.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
+import {hasShebang, toLfBuffer} from './line-endings.js';
 import {buildLock, findBundledSharedDependencies, serializeLock} from './lock.js';
 import {packNodePaths} from './cli-node-paths.js';
 import {readManifest} from './manifest.js';
@@ -84,6 +85,17 @@ interface StagedAsset {
   readonly rel: string;
   readonly contents: Buffer;
   readonly mode?: number;
+}
+
+function normalizeBackendContents(contents: Buffer, mode: number): Buffer {
+  // eslint-disable-next-line no-bitwise -- POSIX executable permissions are mode bits.
+  const isExecutable = (mode & 0o111) !== 0;
+
+  if (!isExecutable || !hasShebang(contents)) {
+    return contents;
+  }
+
+  return toLfBuffer(contents);
 }
 
 interface WorkerReference {
@@ -540,10 +552,12 @@ function collectBackendOverrideAssets(
 
     destinations.add(file.destination);
 
+    const mode = file.mode ?? 0o755;
+
     return {
       rel: file.destination,
-      contents: readFileSync(source),
-      mode: file.mode ?? 0o755,
+      contents: normalizeBackendContents(readFileSync(source), mode),
+      mode,
     };
   });
 
@@ -578,7 +592,7 @@ function collectSourceBackendAsset(rel: string, pluginDir: string, declaredBy: s
       throw new CliError(`Backend asset is not a regular file: ${source}`);
     }
 
-    return {rel, contents: readFileSync(source), mode: 0o755};
+    return {rel, contents: normalizeBackendContents(readFileSync(source), 0o755), mode: 0o755};
   } catch (error) {
     if (error instanceof CliError) {
       throw error;

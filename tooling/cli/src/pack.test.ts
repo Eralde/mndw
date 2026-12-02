@@ -209,6 +209,34 @@ describe('packPlugin', () => {
     expect(mode).toBe('755');
   });
 
+  it('normalizes only shebang backend commands and preserves other packed files', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'crlf-backend-widget',
+        backend: {
+          kind: 'exec',
+          routes: [
+            {id: 'script', transport: 'http', method: 'GET', path: 'script', command: 'backend/main.sh'},
+            {id: 'data', transport: 'http', method: 'GET', path: 'data', command: 'backend/data'},
+          ],
+        },
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {
+        'backend/main.sh': '#!/bin/sh\r\necho ready\r\n',
+        'backend/data': 'binary-like data\r\n',
+        'i18n/en.json': '{"label":"Ready"}\r\n',
+      },
+    });
+
+    await packPlugin(dir);
+
+    expect(readFileSync(join(dir, 'dist', 'backend', 'main.sh'), 'utf8')).toBe('#!/bin/sh\necho ready\n');
+    expect(readFileSync(join(dir, 'dist', 'backend', 'data'), 'utf8')).toBe('binary-like data\r\n');
+    expect(readFileSync(join(dir, 'dist', 'i18n', 'en.json'), 'utf8')).toBe('{"label":"Ready"}\r\n');
+  });
+
   it('injects a target backend and records its final digest', async () => {
     scaffold(dir, {
       manifest: widgetManifest({

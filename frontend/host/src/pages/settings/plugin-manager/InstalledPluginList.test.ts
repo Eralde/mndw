@@ -15,7 +15,6 @@ import * as pluginLoader from '../../../runtime/plugin-loader.js';
 import {PLUGIN_LOAD_TIMEOUT_MS} from '../../../runtime/plugin-loader.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
 import {clearPluginVersionWarnings, setPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
-import {replaceDepsStatuses} from '../../../state/deps-status.svelte.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import type {PluginRowState} from './reconcile.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
@@ -91,7 +90,6 @@ describe('InstalledPluginList', () => {
 
   afterEach(() => {
     clearPluginVersionWarnings();
-    replaceDepsStatuses([]);
     replacePluginLoadStates([]);
     vi.restoreAllMocks();
     document.body.innerHTML = '';
@@ -466,24 +464,6 @@ describe('InstalledPluginList', () => {
     expect(missing.target.querySelector('.mndw-installed__version-badge')).toBeNull();
     expect(missing.target.querySelector('.mndw-installed__version-warning')).toBeNull();
     void unmount(missing.component);
-  });
-
-  it('renders dependency badges from the shared status store', () => {
-    replaceDepsStatuses([{name: 'network-tools', depsStatus: 'installing'}]);
-
-    const installing = mountInstalledPluginList({items: [plugin({depsStatus: 'ready'})]});
-
-    expect(installing.target.querySelector('.mndw-installed__deps-badge')?.textContent)
-      .toContain('Installing dependencies…');
-    void unmount(installing.component);
-
-    replaceDepsStatuses([{name: 'network-tools', depsStatus: 'failed'}]);
-
-    const failed = mountInstalledPluginList({items: [plugin({depsStatus: 'ready'})]});
-
-    expect(failed.target.querySelector('.mndw-installed__deps-badge--failed')?.textContent)
-      .toContain('Dependency install failed');
-    void unmount(failed.component);
   });
 
   it.each(

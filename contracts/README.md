@@ -89,8 +89,7 @@ least one golden, so a new optional field must be seeded before it can pass.
 `enums.json` is handwritten:
 `source`, `approval`, and `runtimeState` must equal the daemon constants (the Go
 test finds them by parsing `internal/state` and `internal/backend`) and the host
-Zod enums. `depsStatus` lists the host-accepted set; the daemon currently emits
-only `ready`.
+Zod enums.
 
 When the wire shape changes, update the Go struct and the Zod schema, then
 regenerate the goldens and review the diff:

@@ -29,7 +29,6 @@ const entry: PluginListEntry = {
   source: 'upload',
   approval: 'pending',
   enabled: false,
-  depsStatus: 'ready',
   route: '/network-tools',
   backend: {
     routes: {status: {transport: 'http', method: 'GET', path: 'status'}},

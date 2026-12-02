@@ -490,11 +490,6 @@ h4 {
   opacity: 0.7;
 }
 
-.mndw-grid-tile__notice--failed {
-  color: var(--mndw-danger);
-  opacity: 1;
-}
-
 /* A native button takes the browser's default font, not the surrounding text. */
 .mndw-grid-tile__retry {
   font: var(--mndw-type-body);
@@ -685,16 +680,6 @@ h4 {
 .mndw-floating-panel__description {
   color: var(--mndw-text-subtle);
   font: var(--mndw-type-body);
-}
-
-.mndw-floating-panel__deps {
-  margin-left: 0;
-  color: var(--mndw-text-subtle);
-  font: var(--mndw-type-caption);
-}
-
-.mndw-floating-panel__deps--failed {
-  color: var(--mndw-danger);
 }
 
 /* Mobile order overlay: slim reorder cards inside the shared floating panel. */

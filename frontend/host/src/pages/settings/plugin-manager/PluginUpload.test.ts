@@ -20,7 +20,6 @@ const entry: PluginListEntry = {
   source: 'upload',
   approval: 'pending',
   enabled: false,
-  depsStatus: 'ready',
   route: '/network-tools',
   backend: {
     routes: {},

@@ -161,7 +161,6 @@ function widgetEntry(backend: PluginBackendDescriptor = emptyBackend): WidgetLis
     source: 'upload',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     size: {w: 4, h: 3},
     backend,
   };

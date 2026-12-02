@@ -2,7 +2,6 @@ import type {DeviceInfoData, MndwThemeName} from '@mndw/sdk';
 import type {HostInfo} from '../runtime/device-info-context.js';
 import {mobileMediaQuery} from '../layout/breakpoint.js';
 import {toast} from '../services/toast/toast.svelte.js';
-import {stopDepsPolling} from './deps-status.svelte.js';
 
 interface AppState {
   /** True once the device session is confirmed valid. */
@@ -93,13 +92,12 @@ export function toggleSidebar(): void {
   }
 }
 
-/** Resets app to login and stops dependency polling for prior session. */
+/** Resets app to login and invalidates the prior session's authenticated work. */
 export function resetToLogin(): void {
   toast.setMuted(true);
   authRunGeneration += 1;
   authRunController.abort();
   authRunController = new AbortController();
-  stopDepsPolling();
   appState.authenticated = false;
   appState.ready = false;
   appState.authInitInFlight = false;

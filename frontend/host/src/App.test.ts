@@ -122,7 +122,6 @@ describe('App shell service graph', () => {
       source: 'builtin',
       approval: 'approved',
       enabled: true,
-      depsStatus: 'ready',
       backend: {routes: {}},
       type: 'page',
       route: '/locale-probe',

@@ -3,7 +3,6 @@ import {type SandboxLoaderDeps, loadSandboxPlugin} from '../runtime/sandbox-load
 import {sandboxVirtualImports, setupSandboxHmr} from '../runtime/sandbox-virtual.js';
 import {type PluginRegistry} from '../runtime/plugin-registry.js';
 import {appState, beginAuthRun, finishAuthRun, getAuthRunGeneration} from '../state/app.svelte.js';
-import {anyInstalling, startDepsPolling} from '../state/deps-status.svelte.js';
 import {fetchDeviceInfo, fetchHostInfo} from './host-info.service.js';
 import type {HostServices} from '../host-services.js';
 
@@ -129,14 +128,6 @@ export async function initAuthenticated(
         getLocale: () => services.locale.getLocale(),
         pluginStylesheets: services.pluginStylesheets,
       });
-
-      if (!isCurrent()) {
-        return;
-      }
-
-      if (anyInstalling()) {
-        startDepsPolling();
-      }
     }
 
     if (!isCurrent()) {

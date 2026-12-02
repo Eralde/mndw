@@ -1,7 +1,6 @@
 {
-  "_note": "source, approval and runtimeState must equal the daemon constants exactly (Go parses internal/state and internal/backend). depsStatus is the host-accepted set; the daemon currently emits only \"ready\" (internal/mgmt/mgmt.go entryFrom).",
+  "_note": "source, approval and runtimeState must equal the daemon constants exactly (Go parses internal/state and internal/backend).",
   "source": ["builtin", "registry", "upload"],
   "approval": ["pending", "approved"],
-  "depsStatus": ["ready", "installing", "failed"],
   "runtimeState": ["stopped", "capacity_blocked", "starting", "ready", "backoff", "failed"]
 }

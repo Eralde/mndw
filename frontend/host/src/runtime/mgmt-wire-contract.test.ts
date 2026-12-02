@@ -33,7 +33,6 @@ describe('management wire contract', () => {
 
     expect(mgmtWireEnumSchemas.source.options).toEqual(enums.source);
     expect(mgmtWireEnumSchemas.approval.options).toEqual(enums.approval);
-    expect(mgmtWireEnumSchemas.depsStatus.options).toEqual(enums.depsStatus);
     expect(mgmtWireEnumSchemas.runtimeState.options).toEqual(enums.runtimeState);
   });
 });

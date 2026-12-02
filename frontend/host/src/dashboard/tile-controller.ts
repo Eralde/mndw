@@ -8,7 +8,6 @@ import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import {retrySandboxPlugin} from '../runtime/sandbox-loader.js';
 import {type PluginCatalogCell, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
-import {getDepsStatus} from '../state/deps-status.svelte.js';
 import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
 
@@ -36,8 +35,6 @@ export interface TileController {
   setTileTitle: (title: string) => void;
   setManifestLabel: (label: string) => void;
   getTileTitle: () => string;
-  /** True while the tile shows the installing placeholder awaiting hydration. */
-  pending: boolean;
   /** True while no plugin module is mounted and the host shows a load failure placeholder. */
   pluginLoadPlaceholder: boolean;
   retrying: boolean;
@@ -99,26 +96,6 @@ function placeholderTileHandle(): WidgetTileHandle {
     },
     dispose: (): void => {},
   };
-}
-
-/** Replaces tile body content with a host-owned dependency-status notice. */
-function renderTileNotice(
-  body: HTMLElement,
-  kind: 'installing' | 'failed',
-  hostT: PluginContextServices['locale']['hostT'],
-): void {
-  body.textContent = '';
-
-  const notice = document.createElement('div');
-
-  notice.className = `mndw-grid-tile__notice mndw-grid-tile__notice--${kind}`;
-  // Live status semantics: installation progress is a polite status, a failed
-  // install is assertive — screen readers announce both without moving focus.
-  notice.setAttribute('role', kind === 'installing' ? 'status' : 'alert');
-  notice.textContent = kind === 'installing'
-    ? hostT('dashboard.preparing-dependencies')
-    : hostT('dashboard.dependency-install-failed');
-  body.appendChild(notice);
 }
 
 function renderPluginLoadFailure(
@@ -301,27 +278,8 @@ function hydrateLoadedPlugin(
   pluginContextServices: PluginContextServices,
   registry: Pick<PluginRegistry, 'get'>,
 ): void {
-  const status = getDepsStatus(controller.pluginName);
-
   controller.pluginLoadPlaceholder = false;
   controller.retrying = false;
-
-  if (status === 'installing') {
-    renderTileNotice(controller.body, 'installing', pluginContextServices.locale.hostT);
-    controller.handle = placeholderTileHandle();
-    controller.pending = true;
-
-    return;
-  }
-
-  if (status === 'failed') {
-    renderTileNotice(controller.body, 'failed', pluginContextServices.locale.hostT);
-    controller.handle = placeholderTileHandle();
-    controller.pending = false;
-
-    return;
-  }
-
   controller.body.textContent = '';
 
   const handle = mountWidgetTile(
@@ -342,7 +300,6 @@ function hydrateLoadedPlugin(
   );
 
   controller.handle = handle;
-  controller.pending = false;
 
   void handle.whenReady().then((ready) => {
     if (ready) {
@@ -432,7 +389,6 @@ export function ensureTileController(
     setTileTitle,
     getTileTitle,
     setManifestLabel,
-    pending: false,
     pluginLoadPlaceholder: loadedWidget === undefined,
     retrying: loadState?.status === 'loading',
     onRemoveRequest,
@@ -559,28 +515,6 @@ export function notifyWidgetTileResized(id: string, size: {w: number; h: number}
   forwardResize(controller, size);
 }
 
-/** Mounts pending placeholders when dependency status transitions to ready or failed. */
-export function hydratePendingTiles(
-  pluginContextServices: PluginContextServices,
-  registry: Pick<PluginRegistry, 'get'>,
-): void {
-  for (const controller of controllers.values()) {
-    if (!controller.pending) {
-      continue;
-    }
-
-    const plugin = registry.get(controller.pluginName);
-
-    if (plugin?.entry.type !== 'widget') {
-      controller.pending = false;
-
-      continue;
-    }
-
-    hydrateLoadedPlugin(controller, plugin, pluginContextServices, registry);
-  }
-}
-
 /**
  * Disposes a single tile: unmounts its plugin, closes its overlays, clears only that
  * instance's storage, and detaches its frame from whichever shell holds it.
@@ -619,8 +553,7 @@ export async function remountWidgetTiles(
   prior: LoadedPlugin,
   pluginStylesheets?: PluginStylesheets,
 ): Promise<boolean> {
-  const affected = [...controllers.values()]
-    .filter((controller) => controller.pluginName === pluginName && !controller.pending);
+  const affected = [...controllers.values()].filter((controller) => controller.pluginName === pluginName);
 
   if (affected.length === 0) {
     return true;

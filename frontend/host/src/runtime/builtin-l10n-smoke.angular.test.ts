@@ -12,7 +12,6 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountWidgetTile} from '../dashboard/widget-mount.js';
 import {appState} from '../state/app.svelte.js';
 import {FALLBACK_DEVICE_INFO} from '../constants.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
 import {createTestPluginContext} from './test-plugin-context.js';
 import {decidePackedSmoke} from './packed-smoke-gate.js';
@@ -168,7 +167,6 @@ function pluginEntry(name: string): PluginListEntry {
     source: 'builtin' as const,
     approval: 'approved' as const,
     enabled: true,
-    depsStatus: 'ready' as const,
     backend: backendDescriptor(manifest),
     i18n: manifest.i18n,
   };
@@ -294,7 +292,6 @@ const smoke = smokeDecision === 'run' ? describe : describe.skip;
 afterEach(() => {
   vi.unstubAllGlobals();
   pluginRegistry.clear();
-  replaceDepsStatuses([]);
   pageContexts.clear();
   tileTitles.clear();
   appState.hostInfo = null;

@@ -18,7 +18,6 @@ const baseEntry: PluginListEntry = {
   source: 'upload',
   approval: 'pending',
   enabled: false,
-  depsStatus: 'ready',
   backend: {routes: {}},
   size: {w: 4, h: 3},
 };

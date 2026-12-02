@@ -22,7 +22,6 @@ import {
   setPluginLoadListOutcome,
 } from './plugin-load-state.svelte.js';
 import {appState, beginAuthRun, resetToLogin} from '../state/app.svelte.js';
-import {getDepsStatus, replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {createPluginCatalogService, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {toast} from '../services/toast/toast.svelte.js';
 import {buildPluginRoutes} from '../router/create-app-router.js';
@@ -48,7 +47,6 @@ function widget(name: string, over: Partial<PluginListEntry> = {}): PluginListEn
     source: 'upload',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     size: {w: 4, h: 3},
     backend: emptyBackend,
     ...over,
@@ -65,7 +63,6 @@ function page(name: string, route: string, over: Partial<PluginListEntry> = {}):
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     route,
     backend: emptyBackend,
     ...over,
@@ -145,7 +142,6 @@ afterEach(() => {
   pluginRegistry.clear();
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
-  replaceDepsStatuses([]);
   appState.pluginLoadError = null;
   document.head.querySelectorAll('link[data-plugin-style]').forEach((link) => link.remove());
   vi.restoreAllMocks();
@@ -368,18 +364,6 @@ describe('loadPlugins', () => {
 
     expect(getPluginLoadState('retry')).toMatchObject({runnable: true, status: 'loaded'});
     expect(pluginRegistry.get('retry')).toBeDefined();
-  });
-
-  it('seeds dependency statuses from the daemon list', async () => {
-    const h = harness([
-      widget('installing', {depsStatus: 'installing'}),
-      page('failed', '/failed', {depsStatus: 'failed'}),
-    ]);
-
-    await loadPlugins(h);
-
-    expect(getDepsStatus('installing')).toBe('installing');
-    expect(getDepsStatus('failed')).toBe('failed');
   });
 
   it('loads a per-plugin stylesheet from the plugin dir', async () => {
@@ -930,13 +914,11 @@ describe('loadPlugins', () => {
       checkVersions: () => [],
     });
 
-    finishFirst([widget('stale', {depsStatus: 'failed'})]);
+    finishFirst([widget('stale')]);
     await first;
 
     expect(registry.get('current')).toBeDefined();
     expect(registry.get('stale')).toBeUndefined();
-    expect(getDepsStatus('current')).toBe('ready');
-    expect(getDepsStatus('stale')).toBe('ready');
     expect(appState.pluginLoadError).toBeNull();
   });
 

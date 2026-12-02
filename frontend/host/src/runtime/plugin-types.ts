@@ -1,5 +1,4 @@
 export type {
-  DepsStatus,
   PageListEntry,
   PluginApprovalReview,
   PluginBackendDescriptor,

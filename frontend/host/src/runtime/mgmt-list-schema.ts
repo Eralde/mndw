@@ -10,7 +10,6 @@ import {z} from 'zod';
 
 const sourceSchema = z.enum(['builtin', 'registry', 'upload']);
 const approvalSchema = z.enum(['pending', 'approved']);
-const depsStatusSchema = z.enum(['ready', 'installing', 'failed']);
 const runtimeStateSchema = z.enum(['stopped', 'capacity_blocked', 'starting', 'ready', 'backoff', 'failed']);
 const approvalReviewSchema = z.object({
   kind: z.enum(['exec', 'service']),
@@ -81,7 +80,6 @@ const baseFields = {
   enabled: z.boolean(),
   capabilities: z.array(pluginCapabilitySchema).optional(),
   capabilityGrants: grantCapabilitySchema.optional(),
-  depsStatus: depsStatusSchema,
   backend: backendDescriptorSchema,
   review: approvalReviewSchema.optional(),
   i18n: i18nSchema.optional(),
@@ -107,7 +105,6 @@ export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEnt
 
 export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)});
 
-export type DepsStatus = z.infer<typeof depsStatusSchema>;
 /** Daemon wire-shape descriptor; the SDK `BackendDescriptor` is host-assembled input. */
 export type PluginBackendDescriptor = z.infer<typeof backendDescriptorSchema>;
 export type PluginApprovalReview = z.infer<typeof approvalReviewSchema>;
@@ -119,7 +116,6 @@ export type PluginListEntry = z.infer<typeof pluginListEntrySchema>;
 export const mgmtWireEnumSchemas = {
   source: sourceSchema,
   approval: approvalSchema,
-  depsStatus: depsStatusSchema,
   runtimeState: runtimeStateSchema,
 } as const;
 

@@ -33,7 +33,6 @@ import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox
 import {PAGE_PLUGIN_LOADING_DELAY_MS, PAGE_PLUGIN_SLOW_TIMEOUT_MS} from '../constants.js';
 import {appState} from '../state/app.svelte.js';
 import type {AppRouter} from '../router/create-app-router.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import PagePluginHost from './PagePluginHost.svelte';
@@ -52,7 +51,6 @@ function pagePlugin(name: string): LoadedPage {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'page',
     route: `/${name}`,
@@ -159,7 +157,6 @@ async function setup(): Promise<{component: ReturnType<typeof mount>; target: HT
 describe('PagePluginHost', () => {
   beforeEach(async () => {
     appState.hostInfo = null;
-    replaceDepsStatuses([]);
     replacePluginLoadStates([]);
     vi.mocked(retryPluginLoad).mockReset();
 
@@ -188,7 +185,6 @@ describe('PagePluginHost', () => {
 
     await router.navigate('/');
     vi.clearAllMocks();
-    replaceDepsStatuses([]);
     replacePluginLoadStates([]);
     document.body.innerHTML = '';
     appState.hostInfo = null;
@@ -352,81 +348,6 @@ describe('PagePluginHost', () => {
     expect(router.route.pathname).toBe('/page-a/second');
     expect(createInstanceMock(pageA)).toHaveBeenCalledTimes(1);
     void component;
-  });
-
-  it('shows dependency notices without mounting unavailable pages', async () => {
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'installing'}]);
-
-    const {component, target} = await setup();
-
-    expect(target.querySelector('.mndw-page-plugin__notice')?.textContent).toBe(
-      hostT('dashboard.preparing-dependencies'),
-    );
-    expect(target.querySelector('.mndw-page-plugin-wrap .mndw-page-plugin')).not.toBeNull();
-    expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
-
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'failed'}]);
-    flushSync();
-    expect(target.querySelector('.mndw-page-plugin__notice')?.textContent).toBe(
-      hostT('dashboard.dependency-install-failed'),
-    );
-    expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
-    void component;
-  });
-
-  it('announces the dependency failure notice as an alert', async () => {
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'installing'}]);
-
-    const {component, target} = await setup();
-
-    expect(target.querySelector('.mndw-page-plugin__notice')?.getAttribute('role')).toBe('status');
-
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'failed'}]);
-    flushSync();
-
-    expect(target.querySelector('.mndw-page-plugin__notice')?.getAttribute('role')).toBe('alert');
-    expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
-    void component;
-  });
-
-  it('mounts page when dependencies become ready', async () => {
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'installing'}]);
-
-    const {component, target} = await setup();
-
-    expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
-
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'ready'}]);
-    flushSync();
-
-    expect(createInstanceMock(pageA)).toHaveBeenCalledOnce();
-    expect(target.querySelector('.mndw-page-plugin__notice')).toBeNull();
-    void component;
-  });
-
-  it('disposes context immediately on dependency change and unmounts late instance once', async () => {
-    const pending = deferred<PluginInstance>();
-    const lateUnmount = vi.fn();
-
-    createInstanceMock(pageA).mockReturnValueOnce(pending.promise);
-
-    const {component} = await setup();
-    const context = contextFor(pageA);
-    const handle = contextHandleFor(context);
-
-    replaceDepsStatuses([{name: 'page-a', depsStatus: 'installing'}]);
-    flushSync();
-
-    expect(handle.dispose).toHaveBeenCalledOnce();
-    expect(handle.dispose).toHaveBeenCalledWith('host-navigation');
-    expect(context.signal.aborted).toBe(true);
-
-    pending.resolve({unmount: lateUnmount});
-    await vi.waitFor(() => expect(lateUnmount).toHaveBeenCalledOnce());
-
-    expect(handle.dispose).toHaveBeenCalledOnce();
-    await unmountTracked(component);
-    expect(lateUnmount).toHaveBeenCalledOnce();
   });
 
   it('disposes pending page on navigation and keeps current page DOM after stale resolve', async () => {

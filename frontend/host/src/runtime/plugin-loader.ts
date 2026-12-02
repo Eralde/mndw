@@ -1,7 +1,6 @@
 import type {MndwPlugin} from '@mndw/sdk';
 import {MGMT_LIST_TIMEOUT_MS, MGMT_LIST_URL, PLUGIN_SOURCE_PATHS} from '../constants.js';
 import {appState, getAuthRunGeneration, getAuthRunSignal} from '../state/app.svelte.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {pristineFetch} from '../services/pristine-fetch.js';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
 import {checkPluginVersions, readPluginLock} from './plugin-lock.js';
@@ -351,7 +350,6 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
   const nextEntries = new Map(runnable.map((entry) => [entry.name, entry]));
   let reloadRequired = false;
 
-  replaceDepsStatuses(entries);
   applyPluginListSnapshot(entries, true);
   setPluginLoadListOutcome('ok');
 
@@ -487,7 +485,6 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
   replacePluginLoadStates([]);
 
   resolved.registry.clear();
-  replaceDepsStatuses([]);
   clearPluginVersionWarnings();
 
   let entries: PluginListEntry[];
@@ -557,7 +554,6 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
     return;
   }
 
-  replaceDepsStatuses(entries);
   applyPluginListSnapshot(entries);
   setPluginLoadListOutcome('ok');
 

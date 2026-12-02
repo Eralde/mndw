@@ -25,7 +25,6 @@ function widgetEntry(name: string): WidgetListEntry {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'widget',
     size: {w: 4, h: 3},

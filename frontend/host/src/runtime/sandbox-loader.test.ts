@@ -11,7 +11,6 @@ import {
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {createHostServices} from '../host-services.js';
 import {appState} from '../state/app.svelte.js';
-import {getDepsStatus, replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {getPagePluginCandidates} from './page-plugin-candidates.js';
 import {PluginStylesheets} from './plugin-stylesheets.js';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
@@ -85,13 +84,11 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
-  replaceDepsStatuses([]);
 });
 
 afterEach(() => {
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
-  replaceDepsStatuses([]);
   vi.restoreAllMocks();
 });
 
@@ -165,7 +162,6 @@ describe('loadSandboxPlugin dashboard state', () => {
       label: 'Sandbox Widget',
       size: {w: 4, h: 3, minW: 2, minH: 2},
     });
-    expect(getDepsStatus('sandbox-widget')).toBe('ready');
   });
 
   it('keeps list outcome successful when a valid sandbox plugin module fails to load', async () => {

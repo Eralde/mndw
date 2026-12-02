@@ -14,7 +14,6 @@ import {decidePackedSmoke} from './packed-smoke-gate.js';
 import {mountWidgetTile} from '../dashboard/widget-mount.js';
 import {appState} from '../state/app.svelte.js';
 import {FALLBACK_DEVICE_INFO} from '../constants.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {createHostServices} from '../host-services.js';
 import PagePluginHost from '../pages/PagePluginHost.svelte';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
@@ -207,7 +206,6 @@ function pluginEntry(name: string): PluginListEntry {
     source: 'builtin' as const,
     approval: 'approved' as const,
     enabled: true,
-    depsStatus: 'ready' as const,
     backend: backendDescriptor(manifest),
     i18n: manifest.i18n,
   };
@@ -307,7 +305,6 @@ class SmokeWorker {
 afterEach(() => {
   vi.unstubAllGlobals();
   pluginRegistry.clear();
-  replaceDepsStatuses([]);
   pageContexts.clear();
   appState.hostInfo = null;
   appState.deviceInfo = null;
@@ -383,7 +380,6 @@ smoke('packed built-in l10n smoke', () => {
 
     pageContexts.set(name, context);
     pluginRegistry.register(loaded);
-    replaceDepsStatuses([loaded.entry]);
 
     const services = createHostServices();
     const router = services.router.create(pluginRegistry);

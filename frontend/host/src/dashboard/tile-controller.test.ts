@@ -45,14 +45,12 @@ import {
   setPluginLoadListOutcome,
   setPluginLoadState,
 } from '../runtime/plugin-load-state.svelte.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {addWidgetTile, resizeWidgetTile} from './grid-dashboard-setup.js';
 import {
   clearWidgetTileGridSize,
   destroyAllTiles,
   ensureTileController,
   getTileController,
-  hydratePendingTiles,
   refreshPluginLoadPlaceholders,
   remountWidgetTiles,
   removeTileController,
@@ -84,7 +82,6 @@ function widgetPlugin(
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'widget',
     size: {w: 4, h: 3},
@@ -102,7 +99,6 @@ function pagePlugin(name: string): LoadedPlugin {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'page',
     route: `/${name}`,
@@ -203,7 +199,6 @@ describe('tile controller', () => {
 
   afterEach(() => {
     destroyAllTiles();
-    replaceDepsStatuses([]);
     replacePluginLoadStates([]);
     setPluginLoadListOutcome('pending');
     vi.clearAllMocks();
@@ -521,33 +516,6 @@ describe('tile controller', () => {
     expect(controller?.getTileTitle()).toBe('clock');
   });
 
-  it('keeps the manifest label on placeholder tiles', () => {
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', noop));
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
-
-    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
-
-    expect(controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent).toBe('traffic');
-    expect(controller?.body.textContent).toBe('Preparing… installing dependencies');
-  });
-
-  it('marks per-tile dependency notices with live status roles', () => {
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', noop));
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
-
-    const installing = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
-
-    expect(installing?.body.querySelector('.mndw-grid-tile__notice')?.getAttribute('role')).toBe('status');
-
-    destroyAllTiles();
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', noop));
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'failed'}]);
-
-    const failed = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:2', vi.fn());
-
-    expect(failed?.body.querySelector('.mndw-grid-tile__notice')?.getAttribute('role')).toBe('alert');
-  });
-
   it('returns the existing controller (same frame element) for a repeated ensure', () => {
     vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('clock', noop));
 
@@ -747,59 +715,6 @@ describe('tile controller', () => {
     expect(secondHandle.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a retried plugin pending until dependencies become ready', async () => {
-    const entry = widgetPlugin('retry', noop).entry;
-
-    replacePluginLoadStates([entry]);
-    setPluginLoadState('retry', 'failed');
-    replaceDepsStatuses([{name: 'retry', depsStatus: 'installing'}]);
-    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
-    retryPluginLoad.mockResolvedValue(true);
-
-    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:1', vi.fn());
-
-    controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry')?.click();
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('retry', noop));
-    setPluginLoadState('retry', 'loaded');
-    refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
-
-    expect(controller?.pending).toBe(true);
-    expect(controller?.body.textContent).toBe('Preparing… installing dependencies');
-    expect(mountWidgetTile).not.toHaveBeenCalled();
-
-    replaceDepsStatuses([{name: 'retry', depsStatus: 'ready'}]);
-    hydratePendingTiles(pluginContextServices, pluginRegistry);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(controller?.pending).toBe(false);
-    expect(mountWidgetTile).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows dependency failure when a retried plugin has failed dependencies', async () => {
-    const entry = widgetPlugin('retry', noop).entry;
-
-    replacePluginLoadStates([entry]);
-    setPluginLoadState('retry', 'failed');
-    replaceDepsStatuses([{name: 'retry', depsStatus: 'failed'}]);
-    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
-    retryPluginLoad.mockResolvedValue(true);
-
-    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:1', vi.fn());
-
-    controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry')?.click();
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('retry', noop));
-    setPluginLoadState('retry', 'loaded');
-    refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(controller?.pending).toBe(false);
-    expect(controller?.body.textContent).toBe('Dependency install failed');
-    expect(controller?.body.querySelector('[role="alert"]')).not.toBeNull();
-    expect(mountWidgetTile).not.toHaveBeenCalled();
-  });
-
   it('routes failed tile removal through the dashboard callback', () => {
     replacePluginLoadStates([widgetPlugin('retry', noop).entry]);
     setPluginLoadState('retry', 'failed');
@@ -813,71 +728,27 @@ describe('tile controller', () => {
     expect(onRemove).toHaveBeenCalledWith('widget-retry:4');
   });
 
-  it('renders the installing notice and hydrates once deps become ready', () => {
-    const createInstance = vi.fn(noop);
+  it('passes the tile title setter to the mounted widget context', () => {
     let capturedContext: unknown = null;
 
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', createInstance));
-    vi.mocked(mountWidgetTile).mockImplementation((body: HTMLElement, plugin: unknown, ctx: unknown) => {
-      const loadedPlugin = plugin as LoadedPlugin;
-
-      body.textContent = '';
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', noop));
+    vi.mocked(mountWidgetTile).mockImplementation((_body: HTMLElement, _plugin: unknown, ctx: unknown) => {
       capturedContext = ctx;
 
-      try {
-        const handle = ctx as {context: PluginContext};
-        const instance = loadedPlugin.module.createInstance(body, handle.context);
-        const mounted = instance instanceof Promise ? null : instance;
-
-        return {
-          getMounted: vi.fn(() => mounted === null ? null : {instance: mounted}),
-          whenReady: vi.fn(() => Promise.resolve(mounted !== null)),
-          dispose: vi.fn(),
-        };
-      } catch {
-        return {
-          getMounted: vi.fn(() => null),
-          whenReady: vi.fn(() => Promise.resolve(false)),
-          dispose: vi.fn(),
-        };
-      }
+      return {
+        getMounted: vi.fn(() => null),
+        whenReady: vi.fn(() => Promise.resolve(false)),
+        dispose: vi.fn(),
+      };
     });
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
 
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
-
-    expect(controller?.body.textContent).toBe('Preparing… installing dependencies');
-    expect(createInstance).not.toHaveBeenCalled();
-
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'ready'}]);
-    hydratePendingTiles(pluginContextServices, pluginRegistry);
-
-    expect(createInstance).toHaveBeenCalledTimes(1);
-    expect(controller?.pending).toBe(false);
-    expect(capturedContext).toEqual(
-      expect.objectContaining({context: expect.objectContaining({setTileTitle: controller?.setTileTitle})}),
-    );
-
     const setTileTitle = (capturedContext as {context: {setTileTitle: (title: string) => void}}).context.setTileTitle;
+
+    expect(setTileTitle).toBe(controller?.setTileTitle);
 
     setTileTitle('eth0');
     expect(controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent).toBe('eth0');
-  });
-
-  it('renders the failed notice when hydration finds failed deps', () => {
-    const createInstance = vi.fn(noop);
-
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', createInstance));
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
-
-    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
-
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'failed'}]);
-    hydratePendingTiles(pluginContextServices, pluginRegistry);
-
-    expect(controller?.body.textContent).toBe('Dependency install failed');
-    expect(controller?.body.querySelector('.mndw-grid-tile__notice')?.getAttribute('role')).toBe('alert');
-    expect(createInstance).not.toHaveBeenCalled();
   });
 
   it('close control routes to onRemoveRequest with the tile id', () => {

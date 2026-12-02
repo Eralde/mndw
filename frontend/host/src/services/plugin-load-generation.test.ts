@@ -30,7 +30,6 @@ import {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {appState, resetToLogin} from '../state/app.svelte.js';
-import {getDepsStatus, replaceDepsStatuses} from '../state/deps-status.svelte.js';
 
 function widget(name: string): PluginListEntry {
   return {
@@ -42,7 +41,6 @@ function widget(name: string): PluginListEntry {
     source: 'upload',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'failed',
     size: {w: 4, h: 3},
     backend: {routes: {}},
   } as PluginListEntry;
@@ -64,12 +62,10 @@ beforeEach(() => {
   appState.ready = false;
   appState.pluginLoadError = null;
   appState.authInitInFlight = false;
-  replaceDepsStatuses([]);
 });
 
 afterEach(() => {
   resetToLogin();
-  replaceDepsStatuses([]);
   vi.clearAllMocks();
 });
 
@@ -118,7 +114,6 @@ describe('plugin load generation', () => {
     await pending;
 
     expect(registry.get('stale')).toBeUndefined();
-    expect(getDepsStatus('stale')).toBe('ready');
     expect(appState.pluginLoadError).toBeNull();
   });
 
@@ -190,7 +185,6 @@ describe('plugin load generation', () => {
     await pending;
 
     expect(registry.get('logged-out')).toBeUndefined();
-    expect(getDepsStatus('logged-out')).toBe('ready');
     expect(appState.pluginLoadError).toBeNull();
   });
 

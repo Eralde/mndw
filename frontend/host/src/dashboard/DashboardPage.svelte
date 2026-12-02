@@ -3,7 +3,6 @@ import type {OverlaySession} from '@mndw/sdk';
 import type {GridStack as GridStackType} from 'gridstack';
 import {onDestroy, onMount, tick} from 'svelte';
 import {mobileMediaQuery} from '../layout/breakpoint.js';
-import {depsStatusMap} from '../state/deps-status.svelte.js';
 import EmptyState from '../components/EmptyState.svelte';
 import DashboardGrid from './DashboardGrid.svelte';
 import FloatingAddPanel from './FloatingAddPanel.svelte';
@@ -22,7 +21,6 @@ import {
   destroyAllTiles,
   ensureTileController,
   getTileController,
-  hydratePendingTiles,
   refreshPluginLoadPlaceholders,
   removeTileController,
 } from './tile-controller.js';
@@ -833,15 +831,11 @@ function reconcileTilesWithPluginList(): boolean {
 }
 
 $effect(() => {
-  // Read the reactive map so status transitions re-run this effect even when no tile
-  // is pending yet; hydration itself is idempotent and cheap.
-  void [...depsStatusMap.entries()];
   void Object.values(getPluginLoadStates()).map((state) => `${state.status}:${state.runnable}`);
 
   const listOutcome = getPluginLoadListOutcome();
   const pluginListRevision = getPluginListRevision();
 
-  hydratePendingTiles(pluginContextServices, registry);
   refreshPluginLoadPlaceholders(pluginContextServices, registry);
 
   if (listOutcome === 'ok') {

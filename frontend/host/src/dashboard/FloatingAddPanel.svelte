@@ -1,6 +1,5 @@
 <script lang="ts">
 import EmptyState from '../components/EmptyState.svelte';
-import {getDepsStatus} from '../state/deps-status.svelte.js';
 import {appState} from '../state/app.svelte.js';
 import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
@@ -33,12 +32,8 @@ function addWidget(pluginName: string): void {
   close(undefined);
 }
 
-function getWidgetAccessibleName(
-  label: string,
-  description: string | undefined,
-  deps: string,
-): string {
-  return [label, description, deps]
+function getWidgetAccessibleName(label: string, description: string | undefined): string {
+  return [label, description]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' ');
 }
@@ -54,26 +49,12 @@ function getWidgetAccessibleName(
   {:else}
     {#each availableWidgets as item (item.widget.entry.name)}
       {@const widget = item.widget}
-      {@const deps = getDepsStatus(widget.entry.name)}
-      {@const depsLabel = deps === 'installing'
-      ? hostT('dashboard.preparing')
-      : deps === 'failed'
-      ? hostT('dashboard.unavailable')
-      : ''}
       <mndw-button
         variant="secondary"
-        aria-label={getWidgetAccessibleName(item.label, item.description, depsLabel)}
+        aria-label={getWidgetAccessibleName(item.label, item.description)}
         onclick={() => addWidget(widget.entry.name)}
       >
-        <span class="mndw-floating-panel__label">
-          {item.label}
-          {#if depsLabel !== ''}
-            <br />
-            <span class="mndw-floating-panel__deps {deps === 'failed' ? 'mndw-floating-panel__deps--failed' : ''}">
-              {depsLabel}
-            </span>
-          {/if}
-        </span>
+        <span class="mndw-floating-panel__label">{item.label}</span>
         {#if item.description}
           <span class="mndw-floating-panel__description">{item.description}</span>
         {/if}

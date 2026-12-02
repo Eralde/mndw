@@ -1196,7 +1196,7 @@ func TestSymlinkedBuiltinAppearsInList(t *testing.T) {
 	}
 }
 
-func TestMutationResponsesCarryDepsStatus(t *testing.T) {
+func TestUploadResponseCarriesInstalledAt(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
 	zipBytes := makeZip(t, map[string]string{
@@ -1211,10 +1211,6 @@ func TestMutationResponsesCarryDepsStatus(t *testing.T) {
 
 	if err := json.NewDecoder(resp.Body).Decode(&entry); err != nil {
 		t.Fatalf("decode upload response: %v", err)
-	}
-
-	if entry.DepsStatus != "ready" {
-		t.Errorf("upload response depsStatus = %q, want ready", entry.DepsStatus)
 	}
 
 	record, ok := cfg.Store.Get("up-widget")

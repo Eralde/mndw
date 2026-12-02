@@ -83,7 +83,6 @@ vi.mock('./tile-controller.js', () => ({
 
     return {id, frame};
   }),
-  hydratePendingTiles: vi.fn(),
   destroyAllTiles: vi.fn(() => teardownLog.push('destroyAll')),
   refreshPluginLoadPlaceholders: vi.fn(),
 }));
@@ -160,7 +159,6 @@ function widgetEntry(name: string): WidgetListEntry {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'widget',
     size: {w: 4, h: 3},

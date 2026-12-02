@@ -286,28 +286,25 @@ func opkgContext(root context.Context) (context.Context, context.CancelFunc) {
 // ListEntry is one plugin as surfaced by list/pending. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor.
 type ListEntry struct {
-	Name             string          `json:"name"`
-	Type             string          `json:"type"`
-	Version          string          `json:"version"`
-	Label            string          `json:"label"`
-	Description      string          `json:"description,omitempty"`
-	Entry            string          `json:"entry"`
-	Source           state.Source    `json:"source"`
-	Approval         state.Approval  `json:"approval"`
-	Enabled          bool            `json:"enabled"`
-	InstalledAt      string          `json:"installedAt,omitempty"`
-	Capabilities     []string        `json:"capabilities,omitempty"`
-	CapabilityGrants map[string]bool `json:"capabilityGrants,omitempty"`
-	Size             *manifest.Size  `json:"size,omitempty"`
-	Route            string          `json:"route,omitempty"`
-	I18n             *manifest.I18n  `json:"i18n,omitempty"`
-	// DepsStatus is always "ready" at daemon startup. Package installation is an
-	// explicit approval operation, never a background startup task.
-	DepsStatus string                      `json:"depsStatus"`
-	Backend    *manifest.BackendDescriptor `json:"backend"`
-	Review     *manifest.ApprovalReview    `json:"review,omitempty"`
-	Runtime    *backend.RuntimeStatus      `json:"runtime,omitempty"`
-	Lock       *PluginLock                 `json:"lock,omitempty"`
+	Name             string                      `json:"name"`
+	Type             string                      `json:"type"`
+	Version          string                      `json:"version"`
+	Label            string                      `json:"label"`
+	Description      string                      `json:"description,omitempty"`
+	Entry            string                      `json:"entry"`
+	Source           state.Source                `json:"source"`
+	Approval         state.Approval              `json:"approval"`
+	Enabled          bool                        `json:"enabled"`
+	InstalledAt      string                      `json:"installedAt,omitempty"`
+	Capabilities     []string                    `json:"capabilities,omitempty"`
+	CapabilityGrants map[string]bool             `json:"capabilityGrants,omitempty"`
+	Size             *manifest.Size              `json:"size,omitempty"`
+	Route            string                      `json:"route,omitempty"`
+	I18n             *manifest.I18n              `json:"i18n,omitempty"`
+	Backend          *manifest.BackendDescriptor `json:"backend"`
+	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
+	Runtime          *backend.RuntimeStatus      `json:"runtime,omitempty"`
+	Lock             *PluginLock                 `json:"lock,omitempty"`
 }
 
 func (h *pluginsAPI) handleList(w http.ResponseWriter, _ *http.Request) {
@@ -402,8 +399,7 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 	return entries, nil
 }
 
-// entryFrom projects a validated manifest plus runtime state into a ListEntry,
-// including its always-present depsStatus.
+// entryFrom projects a validated manifest plus runtime state into a ListEntry.
 func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approval state.Approval, enabled bool, dir string, installedAt time.Time) ListEntry {
 	e := ListEntry{
 		Name:        m.Name,
@@ -434,8 +430,6 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 	if !installedAt.IsZero() {
 		e.InstalledAt = installedAt.UTC().Format(time.RFC3339Nano)
 	}
-
-	e.DepsStatus = "ready"
 
 	for _, capability := range m.Capabilities {
 		if e.Capabilities == nil {

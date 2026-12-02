@@ -14,7 +14,6 @@ import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox
 import {PageRouteController} from '../router/page-route-controller.js';
 import {resolvePageRoute} from '../router/create-app-router.js';
 import {appState} from '../state/app.svelte.js';
-import {getDepsStatus} from '../state/deps-status.svelte.js';
 import {getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
@@ -95,19 +94,12 @@ const routeMatch = $derived.by(() => {
   );
 });
 const pluginName = $derived(routeMatch?.name ?? null);
-const depsState = $derived.by(() => {
-  return pluginName === null ? 'ready' : getDepsStatus(pluginName);
-});
 const pluginLoadState = $derived.by(() => {
   return pluginName === null ? undefined : getPluginLoadState(pluginName);
 });
 const pluginLoadRetrying = $derived(pluginLoadState?.status === 'loading');
 const pluginLoadFailed = $derived(pluginLoadState?.status === 'failed');
-const mountTarget = $derived(
-  depsState === 'ready' && !pluginLoadRetrying && !pluginLoadFailed
-    ? pluginName
-    : null,
-);
+const mountTarget = $derived(!pluginLoadRetrying && !pluginLoadFailed ? pluginName : null);
 const pluginLoadTitle = $derived.by(() => {
   if (pluginName === null) {
     return '';
@@ -199,7 +191,7 @@ function beginMountStatus(thisGeneration: number, plugin: LoadedPlugin): void {
 // Each mount lives in its own child container inside the stable host, so disposing a
 // stale generation only clears that generation's DOM — never the current page.
 function disposeActive(): void {
-  // A dependency status change can dispose without a replacement mount. Invalidate
+  // A plugin load failure can dispose without a replacement mount. Invalidate
   // pending async createInstance calls so late resolutions are always torn down.
   generation += 1;
   resetMountStatus();
@@ -397,7 +389,7 @@ function handleSandboxReload(event: Event): void {
 }
 
 $effect(() => {
-  // Track route + deps-status; remount only when effective target changes.
+  // Track route + load state; remount only when effective target changes.
   if (mountTarget === currentPluginName) {
     return;
   }
@@ -424,18 +416,7 @@ onDestroy(disposeActive);
 </script>
 
 <div class="mndw-page-plugin-wrap">
-  {#if pluginName !== null && depsState !== 'ready'}
-    <div
-      class="mndw-page-plugin__notice"
-      role={depsState === 'failed' ? 'alert' : 'status'}
-    >
-      {
-        depsState === 'installing'
-        ? hostT('dashboard.preparing-dependencies')
-        : hostT('dashboard.dependency-install-failed')
-      }
-    </div>
-  {:else if pluginLoadFailed || pluginLoadRetrying}
+  {#if pluginLoadFailed || pluginLoadRetrying}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       role={pluginLoadRetrying ? 'status' : 'alert'}

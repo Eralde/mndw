@@ -6,7 +6,6 @@ import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} fr
 import {flushSync, mount, unmount} from 'svelte';
 import {PluginRegistry} from '../runtime/plugin-registry.js';
 import type {WidgetListEntry} from '../runtime/plugin-types.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {
   replacePluginLoadStates,
   setPluginLoadListOutcome,
@@ -111,7 +110,6 @@ function widgetEntry(
     source: 'builtin',
     approval: 'approved',
     enabled: options.enabled ?? true,
-    depsStatus: 'ready',
     backend: {routes: {}},
     type: 'widget',
     ...widget,
@@ -291,7 +289,6 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadListOutcome('ok');
     services.router.create(registry);
     localStorage.removeItem(GRID_LAYOUT_KEY);
-    replaceDepsStatuses([]);
     mobileMatches = false;
     mobileListener = undefined;
     getNextInstanceId.mockClear();
@@ -600,35 +597,5 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     toast.dismissKey('dashboard-widget-removal');
     flushSync();
     expect(localStorage.getItem(storageKey)).toBeNull();
-  });
-
-  it('clears storage when a deleted plugin has a dependency placeholder', () => {
-    const plugin = {name: 'dependency-placeholder-widget', label: 'Dependency Placeholder', size: {w: 4, h: 3}};
-    const tile = storedTile(`widget-${plugin.name}:1`, 0, 0);
-    const storageKey = seedInstanceStorage(plugin.name, `${plugin.name}:1`);
-
-    registerWidget(plugin);
-    replacePluginLoadStates([widgetEntry(plugin)]);
-    setPluginLoadState(plugin.name, 'loaded');
-    replaceDepsStatuses([{name: plugin.name, depsStatus: 'installing'}]);
-    localStorage.setItem(
-      GRID_LAYOUT_KEY,
-      JSON.stringify({tiles: [tile], mobileOrder: [tile.id]}),
-    );
-    mountPage();
-
-    expect(getTileController(tile.id)?.body.querySelector('.mndw-grid-tile__notice--installing'))
-      .not.toBeNull();
-    expect(localStorage.getItem(storageKey)).toBe('settings for dependency-placeholder-widget');
-
-    setPluginLoadListOutcome('failed');
-    flushSync();
-    replacePluginLoadStates([]);
-    setPluginLoadListOutcome('ok');
-    flushSync();
-
-    expect(localStorage.getItem(storageKey)).toBeNull();
-    expect(readStoredIds()).toEqual([]);
-    expect(getTileController(tile.id)).toBeUndefined();
   });
 });

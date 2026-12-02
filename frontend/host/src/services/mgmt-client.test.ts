@@ -31,7 +31,6 @@ function entry(name: string, over: Partial<PluginListEntry> = {}): PluginListEnt
     source: 'upload',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend,
     type: 'widget',
     size: {w: 4, h: 3},

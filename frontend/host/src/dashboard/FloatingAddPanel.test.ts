@@ -9,7 +9,6 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
 
 import {type LoadedWidget, PluginRegistry} from '../runtime/plugin-registry.js';
 import type {WidgetListEntry} from '../runtime/plugin-types.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
@@ -29,7 +28,6 @@ function widget(name: string, label: string, description = 'A short widget descr
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: emptyBackend,
     type: 'widget',
     size: {w: 4, h: 3},
@@ -92,7 +90,6 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = '';
-  replaceDepsStatuses([]);
   appState.locale = 'en';
   vi.clearAllMocks();
 });
@@ -117,23 +114,6 @@ describe('FloatingAddPanel rendering', () => {
     expect(firstButton?.querySelector('.mndw-floating-panel__description')?.textContent?.trim())
       .toBe('A short widget description.');
     expect(firstButton?.querySelector('.mndw-floating-panel__size')).toBeNull();
-
-    void unmount(component);
-    target.remove();
-  });
-
-  it('nests dependency status under label while preserving the accessible name order', () => {
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
-
-    const {component, target} = mountPanel();
-    const trafficButton = widgetButtons(target).find((button) =>
-      button.querySelector('.mndw-floating-panel__label')?.textContent?.includes('Traffic')
-    );
-
-    expect(trafficButton?.querySelector('.mndw-floating-panel__label .mndw-floating-panel__deps')?.textContent?.trim())
-      .toBe('preparing…');
-    expect(trafficButton?.getAttribute('aria-label'))
-      .toBe('Traffic A short widget description. preparing…');
 
     void unmount(component);
     target.remove();
@@ -199,29 +179,5 @@ describe('FloatingAddPanel actions', () => {
 
     void unmount(component);
     target.remove();
-  });
-
-  it('annotates installing and failed dependencies while keeping add enabled', () => {
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'installing'}]);
-
-    const first = mountPanel();
-    const trafficButton = widgetButtons(first.target).find((button) => button.textContent?.includes('Traffic'));
-
-    expect(trafficButton?.textContent).toContain('preparing…');
-    expect(trafficButton?.disabled).toBe(false);
-    trafficButton?.click();
-    expect(first.onAddWidget).toHaveBeenCalledWith('traffic');
-    void unmount(first.component);
-
-    replaceDepsStatuses([{name: 'traffic', depsStatus: 'failed'}]);
-
-    const second = mountPanel();
-    const failedTrafficButton = widgetButtons(second.target).find((button) => button.textContent?.includes('Traffic'));
-
-    expect(failedTrafficButton?.textContent).toContain('unavailable');
-    expect(failedTrafficButton?.getAttribute('aria-label'))
-      .toBe('Traffic A short widget description. unavailable');
-
-    void unmount(second.component);
   });
 });

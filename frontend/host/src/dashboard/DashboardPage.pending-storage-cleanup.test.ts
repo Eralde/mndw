@@ -42,7 +42,6 @@ const widgetEntry: WidgetListEntry = {
   source: 'builtin',
   approval: 'approved',
   enabled: true,
-  depsStatus: 'ready',
   backend: {routes: {}},
   type: 'widget',
   size: {w: 4, h: 3},

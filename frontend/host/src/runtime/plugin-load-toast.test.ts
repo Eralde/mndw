@@ -23,7 +23,6 @@ function plugin(name: string, label: string): PluginListEntry {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     size: {w: 4, h: 3},
     backend: {routes: {}},
   } as PluginListEntry;

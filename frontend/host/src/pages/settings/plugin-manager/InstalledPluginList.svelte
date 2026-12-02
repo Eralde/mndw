@@ -6,7 +6,6 @@ import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-l
 import {type PluginLoadFailureKind, getPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
 import type {PluginBackendDescriptor, PluginListEntry} from '../../../runtime/plugin-types.js';
 import {getPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
-import {getDepsStatus} from '../../../state/deps-status.svelte.js';
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginManifestPresentation} from '../../../services/plugin-catalog.service.js';
@@ -179,7 +178,6 @@ function retryPlugin(name: string): void {
         {@const summary = backendSummary(item.backend)}
         {@const versionWarnings = getPluginVersionWarnings(item.name)}
         {@const sdkMajorWarning = sdkMajorWarningText(item.lock)}
-        {@const deps = getDepsStatus(item.name)}
         {@const row = rowStateFor(item.name)}
         {@const rowTone = row?.state === 'error'
         ? 'danger'
@@ -233,23 +231,6 @@ function retryPlugin(name: string): void {
                     item.source === 'builtin'
                       ? 'settings.plugin-manager.builtin'
                       : 'settings.plugin-manager.uploaded',
-                  )
-                }
-              </span>
-            {/if}
-            {#if deps === 'installing'}
-              <span class="mndw-installed__deps-badge">
-                {
-                  hostT(
-                    'settings.plugin-manager.installing-dependencies',
-                  )
-                }
-              </span>
-            {:else if deps === 'failed'}
-              <span class="mndw-installed__deps-badge mndw-installed__deps-badge--failed">
-                {
-                  hostT(
-                    'settings.plugin-manager.dependency-install-failed',
                   )
                 }
               </span>

@@ -37,10 +37,6 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../runtime/plugin-registry.js')>(),
 }));
 
-vi.mock('../state/deps-status.svelte.js', () => ({
-  getDepsStatus: vi.fn(() => 'ready'),
-}));
-
 vi.mock('./widget-mount.js', () => ({mountWidgetTile}));
 
 vi.mock('./tile-controller.js', () => ({
@@ -95,7 +91,6 @@ const plugin = {
     source: 'builtin',
     approval: 'approved',
     enabled: true,
-    depsStatus: 'ready',
     backend: {routes: {}},
     type: 'widget',
     size: {w: 4, h: 3},

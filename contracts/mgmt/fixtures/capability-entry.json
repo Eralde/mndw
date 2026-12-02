@@ -22,7 +22,6 @@
     "w": 4,
     "h": 3
   },
-  "depsStatus": "ready",
   "backend": {
     "routes": {}
   }

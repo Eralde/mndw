@@ -2,7 +2,6 @@ import type {MndwPlugin} from '@mndw/sdk';
 import {type PluginManifest, validateManifest} from '@mndw/sdk-internal';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
-import {replaceDepsStatuses} from '../state/deps-status.svelte.js';
 import type {LoadedPlugin} from './plugin-registry.js';
 import type {PluginBackendDescriptor, PluginListEntry} from './plugin-types.js';
 import type {PluginContextServices} from './plugin-context.js';
@@ -123,7 +122,6 @@ export function manifestToListEntry(manifest: PluginManifest, catalogBaseUrl?: s
     source: 'builtin' as const,
     approval: 'approved' as const,
     enabled: true,
-    depsStatus: 'ready' as const,
     backend: descriptorFromManifest(manifest.backend),
   };
 
@@ -225,7 +223,6 @@ export async function loadSandboxPlugin(deps: SandboxLoaderDeps): Promise<void> 
   sandboxRetryPromises.clear();
   setPluginLoadListOutcome('pending');
   replacePluginLoadStates([]);
-  replaceDepsStatuses([]);
   registry.clear();
 
   let entry: PluginListEntry | undefined;
@@ -245,7 +242,6 @@ export async function loadSandboxPlugin(deps: SandboxLoaderDeps): Promise<void> 
       return;
     }
 
-    replaceDepsStatuses([entry]);
     applyPluginListSnapshot([entry]);
     setPluginLoadListOutcome('ok');
     appState.pluginLoadError = null;
@@ -392,7 +388,6 @@ export async function reloadSandboxPlugin(deps: SandboxLoaderDeps): Promise<Sand
     }
 
     registry.register(candidate);
-    replaceDepsStatuses([candidate.entry]);
     applyPluginListSnapshot([candidate.entry]);
     setPluginLoadListOutcome('ok');
     setPluginLoadState(name, 'loaded');

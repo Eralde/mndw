@@ -480,7 +480,6 @@ func TestWireEnumsMatchContract(t *testing.T) {
 	var enums struct {
 		Source       []string `json:"source"`
 		Approval     []string `json:"approval"`
-		DepsStatus   []string `json:"depsStatus"`
 		RuntimeState []string `json:"runtimeState"`
 	}
 
@@ -501,10 +500,5 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		if !slices.Equal(declared, sortedCopy(tc.contract)) {
 			t.Fatalf("%s constants %v differ from contracts/mgmt/fixtures/enums.json %v", tc.typeName, declared, tc.contract)
 		}
-	}
-
-	// entryFrom always emits "ready"; the contract lists the wider host-accepted set.
-	if !slices.Contains(enums.DepsStatus, "ready") {
-		t.Fatalf("depsStatus contract %v must contain the daemon-emitted value ready", enums.DepsStatus)
 	}
 }

@@ -18,7 +18,7 @@ let {hosts, selectedMac, translator, onSelect, onClose}: Props = $props();
 let chosen = $state(selectedMac);
 </script>
 
-<div class="settings-form">
+<div class="device-traffic-widget settings-form">
   <mndw-select
     value={chosen}
     label={$translator.t('field.device')}
@@ -47,13 +47,15 @@ let chosen = $state(selectedMac);
 </div>
 
 <style>
-/* Rendered inside the host overlay shell body; the shell owns surface, border,
-   padding, title, and close button, so this only styles the form controls. */
-.settings-form {
+/* Rendered inside the host overlay shell body, outside the widget root; the shell
+   owns surface, border, padding, title, and close button, so this only styles the
+   form controls. The root carries the plugin class so the scoped selectors match
+   without an ancestor the overlay does not provide. */
+.device-traffic-widget.settings-form {
   font-family: var(--mndw-font-sans);
 }
 
-.actions {
+.device-traffic-widget .actions {
   display: flex;
   gap: 0.5rem;
   justify-content: flex-end;

@@ -197,7 +197,7 @@ onMount(() => {
 });
 </script>
 
-<div class="traffic-widget">
+<div class="device-traffic-widget">
   {#if error}
     <div
       class="mndw-alert mndw-alert--danger notice"
@@ -291,7 +291,7 @@ onMount(() => {
 </div>
 
 <style>
-.traffic-widget {
+.device-traffic-widget {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -304,7 +304,7 @@ onMount(() => {
 }
 
 /* Layout only. `.mndw-alert--danger` owns the box and the severity colours. */
-.notice {
+.device-traffic-widget .notice {
   display: flex;
   gap: 0.375rem;
   align-items: center;
@@ -313,18 +313,18 @@ onMount(() => {
   font: var(--mndw-type-caption);
 }
 
-.retry-btn {
+.device-traffic-widget .retry-btn {
   flex-shrink: 0;
   margin-left: auto;
   font: var(--mndw-type-caption);
 }
 
-.retry-btn::part(button) {
+.device-traffic-widget .retry-btn::part(button) {
   min-height: auto;
   padding: 0.125rem 0.5rem;
 }
 
-.empty-state {
+.device-traffic-widget .empty-state {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -337,13 +337,13 @@ onMount(() => {
   text-align: center;
 }
 
-.empty-state__subtitle {
+.device-traffic-widget .empty-state__subtitle {
   margin: 0 0 0.25rem;
   color: var(--mndw-text-subtle);
   font: var(--mndw-type-body);
 }
 
-.chart-view {
+.device-traffic-widget .chart-view {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -353,7 +353,7 @@ onMount(() => {
   padding: 0.5rem;
 }
 
-.widget-header {
+.device-traffic-widget .widget-header {
   display: flex;
   flex-shrink: 0;
   justify-content: space-between;
@@ -361,57 +361,57 @@ onMount(() => {
   padding: 0 0.25rem 0.375rem;
 }
 
-.header-actions {
+.device-traffic-widget .header-actions {
   display: flex;
   flex-shrink: 0;
   gap: 0.5rem;
   align-items: center;
 }
 
-.btn-group::part(group) {
+.device-traffic-widget .btn-group::part(group) {
   gap: 0;
   padding: 0;
   border: 0;
   background: transparent;
 }
 
-.btn-group mndw-segment {
+.device-traffic-widget .btn-group mndw-segment {
   font: var(--mndw-type-caption);
 }
 
-.btn-group mndw-segment::part(segment) {
+.device-traffic-widget .btn-group mndw-segment::part(segment) {
   padding: 0.1875rem 0.5rem;
   border: 1px solid var(--mndw-border);
   border-radius: 0;
   background: var(--mndw-surface);
 }
 
-.btn-group mndw-segment:first-child::part(segment) {
+.device-traffic-widget .btn-group mndw-segment:first-child::part(segment) {
   border-radius: 0.1875rem 0 0 0.1875rem;
 }
 
-.btn-group mndw-segment:last-child::part(segment) {
+.device-traffic-widget .btn-group mndw-segment:last-child::part(segment) {
   border-radius: 0 0.1875rem 0.1875rem 0;
 }
 
-.btn-group mndw-segment:not(:last-child)::part(segment) {
+.device-traffic-widget .btn-group mndw-segment:not(:last-child)::part(segment) {
   border-right: 0;
 }
 
-.gear-btn {
+.device-traffic-widget .gear-btn {
   flex-shrink: 0;
   font-size: 1.125rem; /* type-exception: icon */
   line-height: 1;
 }
 
-.msg {
+.device-traffic-widget .msg {
   padding: 1rem;
   color: var(--mndw-text-subtle);
   font: var(--mndw-type-body);
   text-align: center;
 }
 
-.chart-wrap {
+.device-traffic-widget .chart-wrap {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -419,12 +419,12 @@ onMount(() => {
   min-height: 0;
 }
 
-.chart-wrap mndw-bar-chart {
+.device-traffic-widget .chart-wrap mndw-bar-chart {
   flex: 1;
   min-height: 0;
 }
 
-.traffic-summary {
+.device-traffic-widget .traffic-summary {
   flex: 0 0 auto;
   padding: 0.25rem 0 0;
   color: var(--mndw-text-subtle);

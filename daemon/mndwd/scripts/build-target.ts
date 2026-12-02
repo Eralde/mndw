@@ -15,6 +15,22 @@ export interface BuildDaemonTargetOptions {
   readonly spawn?: typeof spawnSync;
 }
 
+const extraDaemonBuildTags = (): string[] => {
+  const configuredTags = process.env.MNDW_EXTRA_GO_TAGS;
+
+  if (configuredTags === undefined || configuredTags === '') {
+    return [];
+  }
+
+  const tags = configuredTags.split(',');
+
+  if (tags.some((tag) => !/^[A-Za-z0-9_]+$/.test(tag))) {
+    throw new Error('MNDW_EXTRA_GO_TAGS must be a comma-separated list of Go build tag names');
+  }
+
+  return tags;
+};
+
 export function buildDaemonTarget(options: BuildDaemonTargetOptions): void {
   const daemonDir = join(options.repoRoot, 'daemon', 'mndwd');
 
@@ -22,12 +38,18 @@ export function buildDaemonTarget(options: BuildDaemonTargetOptions): void {
     throw new Error('daemon/mndwd/go.mod not found');
   }
 
+  const extraTags = extraDaemonBuildTags();
+
+  if (extraTags.length > 0) {
+    console.log(`extra Go tags: ${extraTags.join(',')}`);
+  }
+
   mkdirSync(dirname(options.outputPath), {recursive: true});
 
   const result = (options.spawn ?? spawnSync)('go', [
     'build',
     '-tags',
-    DEVICE_DAEMON_GO_BUILD_TAG,
+    [DEVICE_DAEMON_GO_BUILD_TAG, ...extraTags].join(','),
     '-o',
     options.outputPath,
     '-ldflags',

@@ -110,7 +110,7 @@ func TestSupersededStartupRetainsRejectedChildUntilExactWait(t *testing.T) {
 	var launches atomic.Int32
 	var waits atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
-	runtime.supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (*exec.Cmd, *StderrRing, error) {
+	runtime.supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 		launches.Add(1)
 
 		return launch(spec, paths, validated)
@@ -119,12 +119,12 @@ func TestSupersededStartupRetainsRejectedChildUntilExactWait(t *testing.T) {
 		close(registrationEntered)
 		<-releaseRegistration
 	}
-	runtime.supervisor.waitProcessFunc = func(command *exec.Cmd) error {
+	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		waits.Add(1)
 		close(waitEntered)
 		<-releaseWait
 
-		return command.Wait()
+		return process.Wait()
 	}
 
 	defer releaseRegistrationGate()
@@ -223,7 +223,7 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 		spec ServiceSpec,
 		paths RuntimePaths,
 		validated ValidatedCommand,
-	) (*exec.Cmd, *StderrRing, error) {
+	) (serviceProcess, *StderrRing, error) {
 		if launches.Add(1) == 1 {
 			close(launchEntered)
 			<-releaseLaunch
@@ -233,13 +233,13 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 
 		return launch(spec, paths, validated)
 	}
-	runtime.supervisor.waitProcessFunc = func(command *exec.Cmd) error {
+	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		if waits.Add(1) == 1 {
 			close(waitEntered)
 			<-releaseWait
 		}
 
-		return command.Wait()
+		return process.Wait()
 	}
 
 	t.Cleanup(func() {
@@ -1152,7 +1152,7 @@ func TestOldProcessExitCannotMutateNewRegisteredProcess(t *testing.T) {
 
 	current := supervisorServiceForTest(runtime.supervisor, spec.PluginID)
 
-	if current.service.process() == nil || current.service.process().command != newCommand ||
+	if current.service.process() == nil || execCommandForTest(current.service.process()) != newCommand ||
 		current.service.process().exit != newExit {
 		t.Fatal("old process exit replaced the current process identity")
 	}

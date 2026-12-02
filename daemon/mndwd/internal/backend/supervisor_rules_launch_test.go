@@ -28,9 +28,9 @@ var (
 // newLaunchChild is a child no record owns: it has an identity of its own and an exit that never closes.
 func newLaunchChild() *registeredProcess {
 	return &registeredProcess{
-		id:      1 << 20,
-		exit:    newProcessExit(),
-		command: &exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}},
+		id:     1 << 20,
+		exit:   newProcessExit(),
+		handle: execProcessForTest(&exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}}),
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -177,8 +176,8 @@ type Supervisor struct {
 	lifetimeCtx         context.Context
 	now                 func() time.Time
 	startDesired        func(ServiceSpec)
-	launchServiceFunc   func(ServiceSpec, RuntimePaths, ValidatedCommand) (*exec.Cmd, *StderrRing, error)
-	waitProcessFunc     func(*exec.Cmd) error
+	launchServiceFunc   func(ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
+	waitProcessFunc     func(serviceProcess) error
 	beforeRegistration  func()
 	platformMaintenance bool
 	// retryCallbackDone marks callback completion; retryCallbackStarting marks progress before it locks.
@@ -435,8 +434,8 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		now:         cfg.Now,
 	}
 	supervisor.launchServiceFunc = supervisor.launchService
-	supervisor.waitProcessFunc = func(command *exec.Cmd) error {
-		return waitServiceProcess(command, supervisor.cfg.FinalReapTimeout, supervisor.cfg.Logger)
+	supervisor.waitProcessFunc = func(process serviceProcess) error {
+		return process.Wait()
 	}
 
 	if invariantChecksEnabled {
@@ -1934,7 +1933,7 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		return errSuperseded
 	}
 
-	command, stderr, err := s.launchServiceFunc(spec, paths, validated)
+	handle, stderr, err := s.launchServiceFunc(spec, paths, validated)
 	if err != nil {
 		s.finishFailedLaunch(spec.PluginID, record, launch)
 
@@ -1947,14 +1946,14 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 	process := &registeredProcess{
 		id:            launch.id,
 		runGeneration: launch.runGeneration,
-		command:       command,
+		handle:        handle,
 		exit:          done,
 	}
 
 	s.attachStartedProcess(record, launch, process)
 
 	go func() {
-		done.err = s.waitProcessFunc(command)
+		done.err = s.waitProcessFunc(handle)
 
 		close(done.done)
 	}()
@@ -2082,7 +2081,7 @@ func (s *Supervisor) registerServiceProcess(
 		return false
 	}
 
-	if err := writeProcessLease(paths.ServiceLease, process.command.Process.Pid); err != nil {
+	if err := writeProcessLease(paths.ServiceLease, process.handle.Pid()); err != nil {
 		s.cfg.Logger.Warn("service lease unavailable", "plugin", pluginID, "error", err)
 	}
 
@@ -2108,7 +2107,7 @@ func (s *Supervisor) refreshServiceLease(
 	}
 
 	// Keep the write under s.mu so StopAll cannot remove the lease and then have this write restore it.
-	err := writeProcessLease(paths.ServiceLease, process.command.Process.Pid)
+	err := writeProcessLease(paths.ServiceLease, process.handle.Pid())
 
 	s.unlock()
 
@@ -2656,8 +2655,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 		reaped := process == nil
 
 		if process != nil {
-			if process.command != nil && process.command.Process != nil {
-				_ = terminateExecProcess(process.command.Process)
+			if process.handle != nil {
+				_ = process.handle.Terminate()
 			}
 
 			exited, waitErr := waitForProcessExitContext(ctx, process.exit.done, s.cfg.StopTimeout)
@@ -2668,8 +2667,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 			}
 
 			if !exited {
-				if process.command != nil && process.command.Process != nil {
-					_ = killExecProcess(process.command.Process)
+				if process.handle != nil {
+					_ = process.handle.Kill()
 				}
 
 				var reapErr error
@@ -2683,8 +2682,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 				if !reaped {
 					stopErr = errors.Join(stopErr, fmt.Errorf("service %q did not exit after kill", pluginID))
 
-					if process.command != nil && process.command.Process != nil {
-						s.cfg.Logger.Warn("service did not exit after kill", "plugin", pluginID, "pid", process.command.Process.Pid)
+					if process.handle != nil {
+						s.cfg.Logger.Warn("service did not exit after kill", "plugin", pluginID, "pid", process.handle.Pid())
 					}
 				}
 			}

@@ -4,24 +4,86 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
-// processExit broadcasts one command.Wait result to every lifecycle observer.
+// serviceProcess is what the supervisor holds of a running service. It is an interface so that a plugin
+// served by another process (the shared host) can sit in a record beside one that is a child of the daemon.
+type serviceProcess interface {
+	// Pid is the process whose identity the service lease records.
+	Pid() int
+	// Wait blocks until the process is gone and reaped. Every call returns the first result.
+	Wait() error
+	// Terminate asks the process to stop. It does not wait.
+	Terminate() error
+	// Kill ends the process. It does not wait.
+	Kill() error
+}
+
+// execProcess is a service that is a child of the daemon.
+type execProcess struct {
+	command     *exec.Cmd
+	reapTimeout time.Duration
+	logger      *slog.Logger
+
+	waitOnce sync.Once
+	waitErr  error
+}
+
+func newExecProcess(command *exec.Cmd, reapTimeout time.Duration, logger *slog.Logger) *execProcess {
+	return &execProcess{command: command, reapTimeout: reapTimeout, logger: logger}
+}
+
+func (p *execProcess) Pid() int {
+	if p.command.Process == nil {
+		return 0
+	}
+
+	return p.command.Process.Pid
+}
+
+// Wait also sweeps the leader's session (waitServiceProcess); exec.Cmd.Wait itself may be called only once.
+func (p *execProcess) Wait() error {
+	p.waitOnce.Do(func() {
+		p.waitErr = waitServiceProcess(p.command, p.reapTimeout, p.logger)
+	})
+
+	return p.waitErr
+}
+
+func (p *execProcess) Terminate() error {
+	if p.command.Process == nil {
+		return nil
+	}
+
+	return terminateExecProcess(p.command.Process)
+}
+
+func (p *execProcess) Kill() error {
+	if p.command.Process == nil {
+		return nil
+	}
+
+	return killExecProcess(p.command.Process)
+}
+
+// processExit broadcasts one Wait result to every lifecycle observer.
 // Closing done synchronizes publication of err with all waiters.
 type processExit struct {
 	done chan struct{}
 	err  error
 }
 
-// registeredProcess owns one exact command.Wait result until the exit is consumed.
+// registeredProcess owns one exact handle.Wait result until the exit is consumed.
 type registeredProcess struct {
 	id            uint64
 	runGeneration uint64
-	command       *exec.Cmd
+	handle        serviceProcess
 	exit          *processExit
 }
 
@@ -115,7 +177,7 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 	return ValidateCommand(spec.Dir, spec.Command)
 }
 
-func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (*exec.Cmd, *StderrRing, error) {
+func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 	command := exec.Command(validated.Path, spec.Args...)
 
 	configureServiceCommand(command)
@@ -140,7 +202,7 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 		return nil, nil, err
 	}
 
-	return command, stderr, nil
+	return newExecProcess(command, s.cfg.FinalReapTimeout, s.cfg.Logger), stderr, nil
 }
 
 func (s *Supervisor) reapUnregisteredProcess(pluginID string, process *registeredProcess) {

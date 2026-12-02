@@ -286,7 +286,7 @@ func (h *ruleHarness) seedLocked(start []rulePlugin, retryDelay time.Duration) {
 		case "started", "registered":
 			s.nextProcessID++
 			exit := newProcessExit()
-			process := &registeredProcess{id: s.nextProcessID, runGeneration: generation, exit: exit, command: &exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}}}
+			process := &registeredProcess{id: s.nextProcessID, runGeneration: generation, exit: exit, handle: execProcessForTest(&exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}})}
 
 			if rec.Proc == "started" {
 				service.proc = procStarted{process: process}

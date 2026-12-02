@@ -226,6 +226,9 @@ For a WebSocket route such as `path: "terminal"`:
   declared subprotocols before connecting to the child;
 - the same route path is proxied over the private Unix socket.
 
+The gateway may split a message into several frames (currently those over 8 KiB). Backend WebSocket readers must
+reassemble fragments as required by RFC 6455.
+
 If maintenance or an update closes an existing browser socket, the gateway uses close code `1012` and
 reason `mndw updating`. Show an explicit reconnect action; do not silently recreate a session.
 Origin and route proxy behavior are implemented in

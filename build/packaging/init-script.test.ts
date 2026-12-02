@@ -50,6 +50,7 @@ const makeRoot = (): string => {
       + '  printf \'%s\\n\' "${FAKE_DAEMON_VERSION:-mndwd test version}" extra\n'
       + '  exit 0\n'
       + 'fi\n'
+      + 'printf \'%s\\n\' "$PATH" > "$MNDW_ROOT/daemon-path"\n'
       + 'printf \'8080\\n\' > "$MNDW_PORT_FILE.tmp"\n'
       + 'mv "$MNDW_PORT_FILE.tmp" "$MNDW_PORT_FILE"\n'
       + 'printf \'%s\\n\' "$*" > "$MNDW_ROOT/daemon-args"\n'
@@ -525,6 +526,105 @@ if [ "$count" -gt 1 ]; then printf 'inet 192.0.2.42/24 br0\n'; fi
     expect(result.code, result.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, 'detected-ip'), 'utf8')).toBe('192.0.2.42\n');
     expect(fs.readFileSync(path.join(root, 'daemon-args'), 'utf8')).toContain('--device-url http://192.0.2.42');
+  });
+});
+
+describe('S70mndwd fallback start readiness', () => {
+  it('uses the fallback immediately when the ip command is missing', async () => {
+    const root = makeRoot();
+    const missingIpCommand = path.join(root, 'bin', 'missing-ip');
+    const startedAt = Date.now();
+
+    const result = await runInit(root, 'start', false, {
+      DEVICE_IP: '10.9.9.9',
+      MNDW_IP_COMMAND: missingIpCommand,
+      MNDW_START_WAIT_SECONDS: '60',
+    });
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(4000);
+    expect(result.stderr).toContain('mndw: ip command is missing; using fallback 192.168.1.1');
+    expect(result.stderr).not.toContain('br0 has no IPv4 address');
+    expect(fs.existsSync(path.join(root, 'started'))).toBe(true);
+    expect(fs.readFileSync(path.join(root, 'daemon-args'), 'utf8')).toContain('--device-url http://192.168.1.1');
+  });
+
+  it('runs device-port detection after the br0 address wait expires', async () => {
+    const root = makeRoot();
+    const ip = path.join(root, 'bin', 'ip');
+    const helper = path.join(root, 'bin', 'device-port-helper');
+
+    writeExecutable(ip, '#!/bin/sh\nexit 0\n');
+    writeExecutable(
+      helper,
+      '#!/bin/sh\nprintf \'%s\\n\' "$2" > "$MNDW_ROOT/detected-ip"\nprintf \'80\\n\'\n',
+    );
+
+    const result = await runInit(root, 'start', false, {
+      MNDW_START_WAIT_SECONDS: '2',
+      MNDW_START_RETRY_INTERVAL: '1',
+    });
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toContain('mndw: br0 has no IPv4 address; using fallback 192.168.1.1');
+    expect(result.stderr).not.toContain('startup wait expired before device port detection');
+    expect(fs.readFileSync(path.join(root, 'detected-ip'), 'utf8')).toBe('192.168.1.1\n');
+    expect(fs.existsSync(path.join(root, 'started'))).toBe(true);
+  });
+});
+
+describe('S70mndwd PATH setup', () => {
+  it('appends missing standard directories after the caller PATH', async () => {
+    const root = makeRoot();
+    const callerPath = `${path.join(root, 'bin')}:/usr/bin:/bin`;
+
+    const result = await runInit(root, 'start', false, {PATH: callerPath});
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'daemon-path'), 'utf8')).toBe(
+      `${callerPath}:/opt/sbin:/opt/bin:/usr/sbin:/sbin\n`,
+    );
+  });
+});
+
+describe('S70mndwd fallback detection budget', () => {
+  it('caps the extra port-detection wait at 15 seconds after a br0 timeout', async () => {
+    const root = makeRoot();
+    const ip = path.join(root, 'bin', 'ip');
+    const date = path.join(root, 'bin', 'date');
+    const helper = path.join(root, 'bin', 'device-port-helper');
+
+    writeExecutable(ip, '#!/bin/sh\nexit 0\n');
+    writeExecutable(
+      date,
+      `#!/bin/sh
+count=$(cat "$MNDW_ROOT/date-count" 2>/dev/null || printf 0)
+count=$((count + 1))
+printf '%s\\n' "$count" > "$MNDW_ROOT/date-count"
+printf '%s\\n' "$count"
+`,
+    );
+    writeExecutable(
+      helper,
+      `#!/bin/sh
+count=$(cat "$MNDW_ROOT/helper-count" 2>/dev/null || printf 0)
+count=$((count + 1))
+printf '%s\\n' "$count" > "$MNDW_ROOT/helper-count"
+printf 'probe-%s\\n' "$count" >&2
+exit 3
+`,
+    );
+
+    const result = await runInit(root, 'start', false, {
+      MNDW_START_WAIT_SECONDS: '60',
+      MNDW_START_RETRY_INTERVAL: '0',
+    });
+    const attempts = Number(fs.readFileSync(path.join(root, 'helper-count'), 'utf8').trim());
+
+    expect(result.code).toBe(1);
+    expect(attempts).toBeGreaterThan(0);
+    expect(attempts).toBeLessThan(12);
+    expect(result.stderr).toContain('mndw: br0 has no IPv4 address; using fallback 192.168.1.1');
   });
 });
 

@@ -1,0 +1,166 @@
+// Rules for the SVG nodes that d3 draws inside the graph <svg>. Angular never sees these nodes, so they carry no
+// _ngcontent attribute and encapsulated component styles cannot reach them. This sheet is global: no .ts file may
+// name it as a quoted path, or the Angular compiler treats it as a component stylesheet and it stops shipping in
+// index.css. Everything stays scoped under the plugin class.
+.mws-page .mws-graph {
+  .edge {
+    fill: none;
+    stroke: var(--mndw-border);
+    stroke-width: 2;
+
+    &.wireless {
+      stroke-dasharray: 5 5;
+    }
+
+    &.good {
+      stroke: var(--mndw-success);
+      stroke-width: 2;
+    }
+
+    &.fair {
+      stroke: var(--mndw-warning);
+      stroke-width: 3;
+    }
+
+    &.weak {
+      stroke: var(--mndw-danger);
+      stroke-width: 4;
+    }
+  }
+
+  .zoom-hide-indicators .node-icon {
+    display: none;
+  }
+
+  .zoom-hide-indicators .edge-label {
+    display: none;
+  }
+
+  .edge-label {
+    font: var(--mndw-type-caption);
+    pointer-events: none;
+    fill: var(--mndw-text-subtle);
+  }
+
+  .node {
+    cursor: pointer;
+
+    rect.node-body {
+      fill: var(--mndw-surface-raised);
+      stroke: var(--mndw-border);
+      stroke-width: 2;
+    }
+
+    rect.selection-ring {
+      fill: none;
+      stroke: var(--mndw-accent);
+      stroke-width: 2;
+    }
+
+    rect.focus-ring {
+      display: none;
+      pointer-events: none;
+      fill: none;
+      stroke: var(--mndw-focus-ring);
+      stroke-width: var(--mndw-focus-w);
+    }
+
+    text {
+      font: var(--mndw-type-caption);
+      fill: var(--mndw-text);
+
+      &.name {
+        font: var(--mndw-type-heading-3);
+        fill: var(--mndw-text);
+      }
+
+      &.model {
+        fill: var(--mndw-text-subtle);
+      }
+
+      &.status-line {
+        fill: var(--mndw-text-subtle);
+      }
+
+      &.controller-badge {
+        font: var(--mndw-type-caption);
+        font-weight: var(--mndw-weight-semibold);
+        fill: var(--mndw-accent);
+      }
+    }
+
+    .node-icon {
+      stroke: currentcolor;
+    }
+
+    &.controller rect.node-body {
+      stroke: var(--mndw-accent);
+      stroke-width: 3;
+    }
+
+    &.offline {
+      // Owner chose a muted offline color for border and text (2026-11-07); the text stays above 3:1.
+      --mws-offline-color: color-mix(in srgb, var(--mndw-danger) 55%, var(--mndw-border));
+
+      rect.node-body {
+        stroke: var(--mws-offline-color);
+      }
+
+      text.status-line {
+        fill: var(--mws-offline-color);
+      }
+    }
+
+    &.offline text.name,
+    &.offline text.model {
+      fill: var(--mndw-text-subtle);
+    }
+
+    &.on-path rect.node-body {
+      filter: drop-shadow(0 0 4px var(--mndw-accent));
+      stroke: var(--mndw-accent);
+      stroke-width: 3;
+    }
+
+    &.offline.on-path rect.node-body {
+      filter: drop-shadow(0 0 4px var(--mws-offline-color));
+      stroke: var(--mws-offline-color);
+    }
+
+    &.offline.selected rect.selection-ring {
+      stroke: var(--mws-offline-color);
+    }
+
+    &.selected rect.node-body {
+      filter: drop-shadow(0 0 6px var(--mndw-accent));
+    }
+
+    &.offline.selected rect.node-body {
+      filter: drop-shadow(0 0 6px var(--mws-offline-color));
+    }
+
+    &:focus {
+      outline: none;
+    }
+
+    &:focus-visible rect.focus-ring {
+      display: block;
+    }
+
+    &.selected:focus-visible rect.selection-ring {
+      display: none;
+    }
+  }
+
+  .edge {
+    &.on-path {
+      filter: drop-shadow(0 0 4px var(--mndw-accent));
+      stroke: var(--mndw-accent);
+    }
+  }
+}
+
+// The host element gets .editing from MwsGraphComponent's @HostBinding('class.editing').
+.mws-page mws-map-graph.editing .mws-graph .node {
+  cursor: grab;
+}

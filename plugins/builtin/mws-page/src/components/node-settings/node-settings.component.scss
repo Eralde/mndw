@@ -23,6 +23,9 @@ mndw-field.port-row > [data-action='retry-field'] {
 }
 
 .error {
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.25rem;
+  background: var(--mndw-danger-bg);
   color: var(--mndw-color-danger, #b42318);
 }
 

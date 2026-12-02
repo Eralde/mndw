@@ -80,6 +80,12 @@ Keep global resets and element-only selectors out of plugin CSS. `mndw validate`
 CSS contains selectors outside the plugin prefix. Third-party selectors can be listed in
 `package.json` under `mndw.cssSelectorAllowlist`; see [validation and packaging](validation-and-packaging.md).
 
+Angular component stylesheets (`styleUrl`, `styleUrls`) ship only encapsulated, inside the packed JavaScript. Only a
+`.scss` file under `src/` whose path no `.ts` file quotes reaches `index.css` and the scope check, including partials
+loaded with `@use`; keep those to variables and mixins. Nodes created outside Angular templates, for example by d3 or
+`document.createElement`, carry no encapsulation attribute, so style them from such a sheet, scoped under the plugin
+class.
+
 Use CSS tokens for rendered colors. If JavaScript needs colors (for example, to draw on canvas), read
 the current palette from `ctx.appearance.palette` and subscribe to `ctx.appearance.palette$` to update it when the applied
 palette changes. `ctx.appearance.theme` returns the current theme name; `ctx.appearance.theme$` emits it on subscribe and on

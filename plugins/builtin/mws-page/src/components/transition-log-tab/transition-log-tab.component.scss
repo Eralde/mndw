@@ -45,6 +45,11 @@
 
 mndw-table {
   width: 100%;
+  min-width: 0;
+
+  &::part(table) {
+    min-width: 56.25rem;
+  }
 
   &::part(empty) {
     color: var(--mndw-text-subtle);
@@ -64,5 +69,8 @@ mndw-table {
 }
 
 .error {
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.25rem;
+  background: var(--mndw-danger-bg);
   color: var(--mndw-color-danger, #b42318);
 }

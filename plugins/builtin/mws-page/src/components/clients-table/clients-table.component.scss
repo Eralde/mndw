@@ -66,3 +66,7 @@ mndw-table {
 mndw-table::part(table) {
   min-width: 40rem;
 }
+
+mndw-table::part(empty) {
+  color: var(--mndw-text-subtle);
+}

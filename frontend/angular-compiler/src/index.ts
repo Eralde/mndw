@@ -42,16 +42,14 @@ export interface AngularCompiler {
   dispose(): void;
 }
 
-export interface AngularCompilerOptions {
-  readonly includeComponentStylesInGlobal?: boolean;
-}
-
 /**
  * AOT-compiles an Angular plugin from a staged copy of its standalone tsconfig and src tree.
  * Sass is compiled before Angular compilation and the plugin source is never mutated.
+ * Component stylesheets ship only encapsulated in the emitted JavaScript; `globalStylesPath`
+ * holds only `.scss` files that no `.ts` file references.
  */
 export function compileAngular(pluginDir: string, sourceEntry = 'src/index.ts'): AngularCompileResult {
-  const compiler = createAngularCompiler(pluginDir, {includeComponentStylesInGlobal: true});
+  const compiler = createAngularCompiler(pluginDir);
 
   try {
     const output = compiler.compileInitial();
@@ -74,10 +72,7 @@ export function compileAngular(pluginDir: string, sourceEntry = 'src/index.ts'):
   }
 }
 
-export function createAngularCompiler(
-  pluginDir: string,
-  options: AngularCompilerOptions = {},
-): AngularCompiler {
+export function createAngularCompiler(pluginDir: string): AngularCompiler {
   validatePlugin(pluginDir);
 
   const staging = mkdtempSync(join(tmpdir(), 'mndw-ng-stage-'));
@@ -104,13 +99,7 @@ export function createAngularCompiler(
       throw new AngularCompilerError('Angular compiler has been disposed');
     }
 
-    const stagedSources = stageSources(
-      pluginDir,
-      staging,
-      changedFiles,
-      initial,
-      options.includeComponentStylesInGlobal === true,
-    );
+    const stagedSources = stageSources(pluginDir, staging, changedFiles, initial);
     const outputDir = mkdtempSync(join(tmpdir(), 'mndw-ng-cache-'));
 
     try {
@@ -228,7 +217,6 @@ function stageSources(
   staging: string,
   changedFiles: readonly string[],
   initial: boolean,
-  includeComponentStylesInGlobal: boolean,
 ): {modifiedResourceFiles: Set<string>; styles: string[]} {
   if (initial) {
     writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, pluginDir);
@@ -258,7 +246,7 @@ function stageSources(
     }
   }
 
-  const compiledStyles = compileScss(join(staging, 'src'), includeComponentStylesInGlobal);
+  const compiledStyles = compileScss(join(staging, 'src'));
 
   if (initial) {
     return {modifiedResourceFiles: new Set(), styles: compiledStyles.styles};
@@ -356,10 +344,7 @@ function validateCompileInputs(tsconfig: object, tsconfigPath: string): void {
   }
 }
 
-function compileScss(
-  srcDir: string,
-  includeComponentStylesInGlobal: boolean,
-): {modifiedResourceFiles: Set<string>; styles: string[]} {
+function compileScss(srcDir: string): {modifiedResourceFiles: Set<string>; styles: string[]} {
   const modified = new Set<string>();
   const styles: string[] = [];
   const componentStyles = new Set<string>();
@@ -387,7 +372,7 @@ function compileScss(
       writeFileSync(cssFile, css);
       modified.add(cssFile);
 
-      if (includeComponentStylesInGlobal || !componentStyles.has(file)) {
+      if (!componentStyles.has(file)) {
         styles.push(css);
       }
     }

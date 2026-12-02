@@ -24,11 +24,15 @@ The installed layout is centered under `/opt`:
 ```
 
 The init script at `/opt/etc/init.d/S70mndwd` supports `status` (`check` is an
-alias). At boot, it waits up to 60 seconds for the router's `br0` IPv4 address
-and device `/auth` listener before starting mndwd. Set
-`MNDW_START_WAIT_SECONDS` in `/opt/etc/mndw.conf` to change the limit; `0`
-makes one readiness attempt. Startup errors are written to stderr and to the
-system log with the `mndw` tag.
+alias). At boot, it shares a 60-second readiness deadline between waiting for
+the router's `br0` IPv4 address and identifying the device `/auth` listener.
+If the address wait expires, init tries `192.168.1.1` and allows up to 15
+additional seconds for port detection (or less when
+`MNDW_START_WAIT_SECONDS` is set below 15). If `ip` is missing, it uses the
+fallback immediately and keeps the original deadline. Set
+`MNDW_START_WAIT_SECONDS` in `/opt/etc/mndw.conf` to change the readiness
+limit; `0` makes one readiness attempt. Startup errors are written to stderr
+and to the system log with the `mndw` tag.
 
 User plugins live separately from built-ins and are served by mndwd through its
 `/user-plugins/` alias. The state directory is not replaced by an upgrade. A

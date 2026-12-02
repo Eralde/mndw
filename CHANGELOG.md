@@ -41,6 +41,14 @@ A part with nothing in it is left out.
   With the page open, nodes update every 5 s as before.
 - The mesh Wi-Fi page reads the radio power of each node once a minute and right after you change it (it was
   read on every 5 s poll).
+- mndw passes the messages of the Terminal page and of other plugins' WebSockets on in 8 KB pieces. It used to
+  hold each message whole, up to 32 MB in each direction of every open connection.
+- Fixed: a plugin backend whose child process outlived it stayed "running" and was never restarted, and the
+  children of a stopped or crashed backend kept running. mndw now stops every process a backend started when the
+  backend exits or is stopped, and cleans up after a crash of mndw itself when it starts again.
+- Fixed: an IPK built with `pnpm build-ipk` from a Windows checkout was refused by opkg ("incompatible with the
+  architectures configured"), and its shell scripts failed on the router. The build now converts CRLF line ends
+  in the control files, the scripts, `mndw.conf` and the NDMS hooks, and says how many files it converted.
 
 ### For plugin authors
 
@@ -96,6 +104,14 @@ A part with nothing in it is left out.
   WebSocket. Its `check/` script tests the backend contract without a device.
 - The integration test of a `mndw create --backend go` plugin creates its socket in the system temp directory
   (`os.TempDir()`) instead of `/tmp`, so it also runs in a sandbox that allows sockets only under `$TMPDIR`.
+- WebSocket messages pass through mndwd as a stream: the other side starts receiving a large message before the
+  sender has finished it, and every message arrives as two or more frames (RFC 6455 fragmentation, which
+  WebSocket libraries reassemble). A message is still limited to 32 MiB. A larger one closes its sender with 1009;
+  the browser on the other side gets 1011, a backend on the other side a dropped connection.
+- On Linux a service backend starts as a session leader. When it exits or is stopped, mndwd kills every process
+  left in its session within 2 s, so no child of the backend outlives it.
+- `mndw pack` and `mndw zip` convert CRLF line ends to LF in executable backend files that start with `#!`, so a
+  shell backend packed on Windows runs on the router. Other files are packed as they are.
 - Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
   It used to fail with "Event topic … is not granted" whatever the manifest said.
 - Fixed: `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager (the one that started
@@ -105,6 +121,16 @@ A part with nothing in it is left out.
 - Fixed: `instanceof` on the `@mndw/sdk` error classes (`BackendError` and its subclasses, `TelemetryError`,
   `PageRouteError`) was always false in a packed plugin, because the plugin bundles its own copy of the SDK and
   mndw creates the errors. It works when both mndw and the plugin's `@mndw/sdk` are 0.5.0 or later.
+- Fixed: a WebSocket upgrade that a backend refuses with a 4xx or 5xx reaches the browser with its status, body,
+  `Content-Type` and `Retry-After`; it used to become 502 `BAD_GATEWAY`. Close codes and reasons cross the gateway
+  in both directions (they were replaced by 1000 "proxy closed"). A backend that drops the connection gives the
+  browser 1011, and a close without a code stays a close without a code. Proxied request bodies carry their
+  `Content-Length` instead of going upstream chunked.
+- Fixed: a request to the backend of a disabled plugin, or of one being removed, gets 403 `DISABLED`, as
+  `_mndw/status` reports. It got a retryable 503 `BACKEND_MAINTENANCE`, so SDK clients kept retrying. A disabled
+  plugin with an unmet prerequisite also answers `DISABLED`, not `BACKEND_BLOCKED`.
+- Fixed: under `mndw dev --addr <router>`, and `pnpm dev` with `MNDW_HOST_DEVICE`, `/api/mgmt/device-hardware`
+  answers from the router. It failed with 502 because the dev daemon asked `127.0.0.1`.
 
 ## 0.4.3 — 2026-11-26
 

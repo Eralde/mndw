@@ -1,0 +1,609 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+type testGuest struct {
+	host    *Host
+	load    func(*Host) error
+	request func(int, Handle)
+	opened  func(int, Handle)
+	event   func(Event)
+}
+
+func (guest *testGuest) Load(host *Host) error {
+	guest.host = host
+
+	if guest.load != nil {
+		return guest.load(host)
+	}
+
+	return nil
+}
+
+func (guest *testGuest) Request(route int, request Handle) {
+	if guest.request != nil {
+		guest.request(route, request)
+	}
+}
+
+func (guest *testGuest) Opened(route int, socket Handle) {
+	if guest.opened != nil {
+		guest.opened(route, socket)
+	}
+}
+
+func (guest *testGuest) Event(event Event) {
+	if guest.event != nil {
+		guest.event(event)
+	}
+}
+
+func TestReadyAndRouteDispatch(t *testing.T) {
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+
+	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(socketPath, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loadStarted := make(chan struct{})
+	finishLoad := make(chan struct{})
+	requestSeen := make(chan Request, 1)
+	routeSeen := make(chan int, 1)
+	var host *Host
+	guest := &testGuest{}
+	guest.load = func(loadedHost *Host) error {
+		host = loadedHost
+
+		if err := host.Route(http.MethodGet, "/value", 7); err != nil {
+			return err
+		}
+
+		close(loadStarted)
+		<-finishLoad
+
+		return nil
+	}
+	guest.request = func(route int, handle Handle) {
+		routeSeen <- route
+		request, ok := hostRequest(t, host, handle)
+
+		if !ok {
+			t.Errorf("request handle %d was not available", handle)
+
+			return
+		}
+
+		requestSeen <- request
+
+		host.Respond(handle, Response{Status: http.StatusCreated, Headers: http.Header{"X-Test": []string{"yes"}}, Body: []byte("created")})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	t.Cleanup(cancel)
+
+	runDone := make(chan error, 1)
+
+	go func() {
+		runDone <- Run(ctx, Config{SocketPath: socketPath, PluginID: "sample", ProtocolVersion: 1, RequestTimeout: 40 * time.Millisecond}, guest)
+	}()
+
+	<-loadStarted
+
+	client := unixHTTPClient(socketPath)
+
+	if _, err := os.Stat(socketPath); !os.IsNotExist(err) {
+		t.Fatalf("socket during Load = %v, want not-exist", err)
+	}
+
+	close(finishLoad)
+
+	response := waitForReady(t, client)
+
+	checkSocketMode(t, socketPath)
+
+	var ready map[string]any
+
+	if err := json.NewDecoder(response.Body).Decode(&ready); err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if got := response.StatusCode; got != http.StatusOK {
+		t.Fatalf("readiness status = %d, want 200", got)
+	}
+
+	if len(ready) != 2 || ready["pluginId"] != "sample" || ready["protocolVersion"] != float64(1) {
+		t.Fatalf("readiness body = %#v, want pluginId and protocolVersion only", ready)
+	}
+
+	response, err := client.Get("http://unix/value?q=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+
+	response.Body.Close()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if response.StatusCode != http.StatusCreated || response.Header.Get("X-Test") != "yes" || string(body) != "created" {
+		t.Fatalf("response = %d, %v, %q", response.StatusCode, response.Header, body)
+	}
+
+	request := <-requestSeen
+
+	if route := <-routeSeen; route != 7 {
+		t.Fatalf("guest route = %d, want 7", route)
+	}
+
+	if request.Method != http.MethodGet || request.Path != "/value" || request.RawQuery != "q=1" {
+		t.Fatalf("request = %#v", request)
+	}
+
+	cancel()
+
+	if err := <-runDone; err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+func TestLoadErrorRemovesSocketBeforeRunReturns(t *testing.T) {
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+
+	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(socketPath, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loadStarted := make(chan struct{})
+	loadRelease := make(chan struct{})
+	guest := &testGuest{}
+	guest.load = func(*Host) error {
+		close(loadStarted)
+		<-loadRelease
+
+		return io.ErrUnexpectedEOF
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	t.Cleanup(cancel)
+
+	runDone := make(chan error, 1)
+
+	go func() { runDone <- Run(ctx, Config{SocketPath: socketPath}, guest) }()
+
+	<-loadStarted
+
+	if _, err := os.Stat(socketPath); !os.IsNotExist(err) {
+		t.Fatalf("socket during Load = %v, want stale socket removed", err)
+	}
+
+	close(loadRelease)
+
+	if err := <-runDone; err != io.ErrUnexpectedEOF {
+		t.Fatalf("Run() error = %v, want load error", err)
+	}
+
+	if _, err := os.Stat(socketPath); !os.IsNotExist(err) {
+		t.Fatalf("socket after Run returned = %v, want not-exist", err)
+	}
+}
+
+func TestReadinessProbeRetriesDialFailuresDuringSlowLoad(t *testing.T) {
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+	loadStarted := make(chan struct{})
+	guest := &testGuest{}
+	guest.load = func(*Host) error {
+		close(loadStarted)
+		time.Sleep(500 * time.Millisecond)
+
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	t.Cleanup(cancel)
+
+	runDone := make(chan error, 1)
+
+	go func() { runDone <- Run(ctx, Config{SocketPath: socketPath}, guest) }()
+
+	<-loadStarted
+
+	if err := probeReadinessWithDialRetries(ctx, socketPath); err != nil {
+		t.Fatalf("readiness probe during slow Load: %v", err)
+	}
+
+	cancel()
+
+	if err := <-runDone; err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+func probeReadinessWithDialRetries(ctx context.Context, socketPath string) error {
+	dialer := &net.Dialer{}
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return dialer.DialContext(ctx, "unix", socketPath)
+	}}
+	client := &http.Client{Transport: transport}
+
+	defer transport.CloseIdleConnections()
+
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/_mndw/ready", nil)
+		if err != nil {
+			return err
+		}
+
+		response, err := client.Do(request)
+		if err == nil {
+			response.Body.Close()
+
+			if response.StatusCode != http.StatusOK {
+				return fmt.Errorf("readiness status %d", response.StatusCode)
+			}
+
+			return nil
+		}
+
+		timer := time.NewTimer(25 * time.Millisecond)
+
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+
+			return err
+		case <-timer.C:
+		}
+	}
+}
+
+func TestRequestBodyLimitReturns413(t *testing.T) {
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodPost, "/upload", 1) }
+	guest.request = func(_ int, handle Handle) {
+		guest.host.Respond(handle, Response{Status: http.StatusAccepted})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	body := bytes.NewReader(make([]byte, (1<<20)+1))
+	request, err := http.NewRequest(http.MethodPost, "http://unix/upload", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized request status = %d, want 413", response.StatusCode)
+	}
+}
+
+func TestUnknownPathWrongMethodAndHead(t *testing.T) {
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1) }
+	guest.request = func(_ int, handle Handle) {
+		guest.host.Respond(handle, Response{Status: http.StatusOK, Body: []byte("body")})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	response, err := client.Get("http://unix/missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown path status = %d, want 404", response.StatusCode)
+	}
+
+	response, err = client.Post("http://unix/value", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != "GET, HEAD" {
+		t.Fatalf("wrong method response = %d, Allow=%q", response.StatusCode, response.Header.Get("Allow"))
+	}
+
+	request, err := http.NewRequest(http.MethodHead, "http://unix/value", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response, err = client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+
+	response.Body.Close()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if response.StatusCode != http.StatusOK || len(body) != 0 {
+		t.Fatalf("HEAD response = %d, %q", response.StatusCode, body)
+	}
+}
+
+func TestRouteKindsCannotSharePath(t *testing.T) {
+	host := &Host{httpRoutes: make(map[string]map[string]int), socketRoute: make(map[string]socketRoute)}
+
+	if err := host.SocketRoute("/same", 1, 128); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := host.Route(http.MethodGet, "/same", 2); err == nil {
+		t.Fatal("HTTP route reused a registered WebSocket path")
+	}
+}
+
+func TestRespondHandleCanBeUsedOnlyOnce(t *testing.T) {
+	secondResult := make(chan bool, 1)
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1) }
+	guest.request = func(_ int, handle Handle) {
+		guest.host.Respond(handle, Response{Status: http.StatusOK})
+
+		secondResult <- guest.host.Respond(handle, Response{Status: http.StatusOK})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	response, err := client.Get("http://unix/value")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if got := <-secondResult; got {
+		t.Fatal("second Respond returned true, want false")
+	}
+}
+
+func TestRequestTimeoutAndClientCancellation(t *testing.T) {
+	callbackStarted := make(chan struct{})
+	releaseCallback := make(chan struct{})
+	client, stop := startTestHost(t, Config{RequestTimeout: 35 * time.Millisecond}, &testGuest{
+		load: func(host *Host) error {
+			return host.Route(http.MethodGet, "/wait", 1)
+		},
+		request: func(_ int, _ Handle) {
+			close(callbackStarted)
+			<-releaseCallback
+		},
+	})
+
+	t.Cleanup(func() {
+		close(releaseCallback)
+		stop()
+	})
+
+	ctx, cancelRequest := context.WithCancel(context.Background())
+	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/wait", nil)
+	firstDone := make(chan error, 1)
+
+	go func() {
+		response, err := client.Do(request)
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		firstDone <- err
+	}()
+
+	<-callbackStarted
+	cancelRequest()
+
+	select {
+	case <-firstDone:
+	case <-time.After(time.Second):
+		t.Fatal("client cancellation did not release the handler")
+	}
+
+	secondDone := make(chan int, 1)
+
+	go func() {
+		response, err := client.Get("http://unix/wait")
+		if err != nil {
+			secondDone <- 0
+
+			return
+		}
+
+		response.Body.Close()
+
+		secondDone <- response.StatusCode
+	}()
+
+	select {
+	case status := <-secondDone:
+		if status != http.StatusGatewayTimeout {
+			t.Fatalf("request during stuck callback status = %d, want 504", status)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("request during stuck callback did not time out")
+	}
+}
+
+func TestGuestThatNeverRespondsTimesOut(t *testing.T) {
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/silent", 1) }
+	guest.request = func(_ int, _ Handle) {}
+	client, stop := startTestHost(t, Config{RequestTimeout: 25 * time.Millisecond}, guest)
+
+	defer stop()
+
+	started := time.Now()
+	response, err := client.Get("http://unix/silent")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("silent guest status = %d, want 504", response.StatusCode)
+	}
+
+	if elapsed := time.Since(started); elapsed >= 250*time.Millisecond {
+		t.Fatalf("request timeout took %s", elapsed)
+	}
+}
+
+func hostRequest(t *testing.T, host *Host, handle Handle) (Request, bool) {
+	t.Helper()
+
+	return host.Request(handle)
+}
+
+func startTestHost(t *testing.T, config Config, guest *testGuest) (*http.Client, func()) {
+	t.Helper()
+
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+	config.SocketPath = socketPath
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan error, 1)
+
+	go func() { started <- Run(ctx, config, guest) }()
+
+	waitForSocket(t, socketPath)
+
+	stop := func() {
+		cancel()
+
+		select {
+		case err := <-started:
+			if err != nil {
+				t.Errorf("Run() error = %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("Run() did not stop")
+		}
+	}
+
+	return unixHTTPClient(socketPath), stop
+}
+
+func unixHTTPClient(socketPath string) *http.Client {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+	}}
+
+	return &http.Client{Transport: transport, Timeout: time.Second}
+}
+
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+
+	directory, err := os.MkdirTemp("", "lua-core-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+
+	return directory
+}
+
+func waitForSocket(t *testing.T, socketPath string) {
+	t.Helper()
+
+	deadline := time.Now().Add(time.Second)
+	var lastError error
+
+	for time.Now().Before(deadline) {
+		connection, err := net.DialTimeout("unix", socketPath, 10*time.Millisecond)
+		if err == nil {
+			_ = connection.Close()
+
+			return
+		}
+
+		lastError = err
+
+		runtime.Gosched()
+	}
+
+	t.Fatalf("socket %q did not become available: %v", socketPath, lastError)
+}
+
+func checkSocketMode(t *testing.T, socketPath string) {
+	t.Helper()
+
+	info, err := os.Stat(socketPath)
+	if err != nil {
+		t.Fatalf("stat %q: %v", socketPath, err)
+	}
+
+	if got, want := info.Mode().Perm(), os.FileMode(0o600); got != want {
+		t.Errorf("socket mode = %o, want %o", got, want)
+	}
+}
+
+func waitForReady(t *testing.T, client *http.Client) *http.Response {
+	t.Helper()
+
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		response, err := client.Get("http://unix/_mndw/ready")
+		if err == nil && response.StatusCode == http.StatusOK {
+			return response
+		}
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		runtime.Gosched()
+	}
+
+	t.Fatal("readiness did not become 200")
+
+	return nil
+}

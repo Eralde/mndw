@@ -5,8 +5,10 @@ go 1.26
 require (
 	dns-lookup-widget v0.0.0
 	github.com/coder/websocket v1.8.15
+	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/sys v0.34.0
 	mndw.local/contracts v0.0.0
+	mndw.local/httpsocket v0.0.0
 	mndw.local/mws-members v0.0.0
 	mndw.local/rci v0.0.0
 	mndw.local/rcisock v0.0.0
@@ -30,7 +32,4 @@ replace mws-page => ../../plugins/builtin/mws-page/backend
 
 replace terminal-page => ../../plugins/builtin/terminal-page/backend
 
-require (
-	golang.org/x/text v0.38.0 // indirect
-	mndw.local/httpsocket v0.0.0 // indirect
-)
+require golang.org/x/text v0.38.0 // indirect

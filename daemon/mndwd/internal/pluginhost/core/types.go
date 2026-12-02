@@ -1,0 +1,208 @@
+package core
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+	"mndwd/internal/pluginhost/runner"
+)
+
+// Handle is an opaque identifier shared with a guest binding.
+type Handle uint64
+
+// ErrorCode is a stable process-service error classification.
+type ErrorCode string
+
+const (
+	ErrorBadRequest   ErrorCode = "bad_request"
+	ErrorUnsupported  ErrorCode = "unsupported"
+	ErrorNotPermitted ErrorCode = "not_permitted"
+	ErrorNotFound     ErrorCode = "not_found"
+	ErrorPermission   ErrorCode = "permission"
+	ErrorLimit        ErrorCode = "limit"
+	ErrorOutputLimit  ErrorCode = "output_limit"
+	ErrorTimeout      ErrorCode = "timeout"
+	ErrorCanceled     ErrorCode = "canceled"
+	ErrorClosed       ErrorCode = "closed"
+	ErrorBusy         ErrorCode = "busy"
+	ErrorInternal     ErrorCode = "internal"
+)
+
+// ProcessReason describes why a process stream ended.
+type ProcessReason string
+
+const (
+	ProcessReasonExit        ProcessReason = "exit"
+	ProcessReasonTimeout     ProcessReason = "timeout"
+	ProcessReasonCanceled    ProcessReason = "canceled"
+	ProcessReasonOutputLimit ProcessReason = "output_limit"
+)
+
+// ProcessError reports a process-service failure with a protocol error code.
+type ProcessError struct {
+	Code    ErrorCode
+	Message string
+	Stderr  []byte
+	Cause   error
+}
+
+func (processError *ProcessError) Error() string {
+	if processError.Message != "" {
+		return processError.Message
+	}
+
+	if processError.Cause != nil {
+		return processError.Cause.Error()
+	}
+
+	return string(processError.Code)
+}
+
+func (processError *ProcessError) Unwrap() error {
+	return processError.Cause
+}
+
+// Guest is implemented by the runtime binding. Calls are made by Run's event loop.
+type Guest interface {
+	Load(host *Host) error
+	Request(route int, request Handle)
+	Opened(route int, socket Handle)
+	Event(event Event)
+}
+
+// Config contains process-wide runner settings consumed by the host.
+type Config struct {
+	SocketPath       string
+	PluginID         string
+	ProtocolVersion  int
+	PluginDir        string
+	Args             []string
+	RequestTimeout   time.Duration
+	ExitOnShutdown   bool
+	LogWriter        io.Writer
+	LogProcessStarts bool
+	ProcessRunner    runner.Runner
+	ProcessPermit    func(program string) error
+	Limiter          *Limiter
+	PluginScope      *Scope
+	ProcessStopGrace time.Duration
+	PipeIdleLimit    time.Duration
+}
+
+// Plugin describes the plugin that owns this runner process.
+type Plugin struct {
+	ID  string
+	Dir string
+}
+
+// Request is a snapshot of an incoming HTTP request.
+type Request struct {
+	Method   string
+	Path     string
+	RawQuery string
+	Headers  http.Header
+	Body     []byte
+}
+
+// Response is an HTTP response supplied by the guest.
+type Response struct {
+	Status  int
+	Headers http.Header
+	Body    []byte
+}
+
+// EventKind identifies an asynchronous host event.
+type EventKind uint8
+
+const (
+	EventSocketMessage EventKind = iota + 1
+	EventSocketClosed
+	EventProcessLine
+	// EventProcessEnd may arrive without a pending ReadLine after Wait starts draining output.
+	EventProcessEnd
+	EventProcessExited
+	EventTimer
+)
+
+// Event carries Go values only; no guest runtime value crosses this boundary.
+type Event struct {
+	Kind        EventKind
+	Handle      Handle
+	Reason      ProcessReason
+	MessageType websocket.MessageType
+	Data        []byte
+	Line        string
+	ExitCode    int
+	Signal      int
+	Stderr      []byte
+	CloseCode   int
+	Err         error
+	At          time.Time
+}
+
+// ProcessSpec describes a child process and the scope that owns it.
+type ProcessSpec struct {
+	Path         string
+	Args         []string
+	Env          []string
+	Timeout      time.Duration
+	MaxLineBytes int
+	Stdout       string
+	Scope        *Scope
+}
+
+// CaptureSpec describes one bounded process.capture request.
+type CaptureSpec struct {
+	ProcessSpec
+	Timeout        time.Duration
+	MaxStdoutBytes int64
+	MaxStderrBytes int64
+}
+
+// CaptureResult is the completed process output with stdout and stderr separated.
+type CaptureResult struct {
+	Stdout   []byte
+	Stderr   []byte
+	ExitCode int
+	Signal   int
+}
+
+type processExit struct {
+	code   int
+	signal int
+	reason ProcessReason
+	stderr []byte
+	err    error
+}
+
+type internalEventKind uint8
+
+const (
+	internalRequest internalEventKind = iota + 1
+	internalSocketOpened
+	internalSocketMessage
+	internalSocketClosed
+	internalProcessLine
+	internalProcessEnd
+	internalProcessExited
+	internalTimer
+)
+
+type internalEvent struct {
+	kind        internalEventKind
+	handle      Handle
+	route       int
+	request     Request
+	requestCtx  context.Context
+	response    chan Response
+	messageType websocket.MessageType
+	data        []byte
+	line        string
+	exit        processExit
+	closeCode   int
+	err         error
+	at          time.Time
+}

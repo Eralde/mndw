@@ -50,7 +50,7 @@ const telemetryShutdownTimeout = 30 * time.Second
 var deviceProxyPrefixes = []string{"/rci", "/ci", "/auth"}
 
 func main() {
-	if handled, exitCode := dispatchBackend(os.Args[1:], builtinBackendEntries, os.Stderr, setBackendProcessName); handled {
+	if handled, exitCode := dispatchBackend(os.Args[1:], backendDispatchEntries, os.Stderr, setBackendProcessName); handled {
 		os.Exit(exitCode)
 	}
 

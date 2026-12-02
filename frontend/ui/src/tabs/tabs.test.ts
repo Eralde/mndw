@@ -164,12 +164,12 @@ describe('<mndw-tabs> size', () => {
     const groupCss = MndwTabs.styles.cssText;
 
     expect(groupCss).toContain(':host([size=\'sm\'])');
-    expect(groupCss).toContain('--mndw-control-h-sm');
+    expect(groupCss).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
     expect(groupCss).toContain('--_mndw-control-padding: var(--mndw-space-2)');
 
     const tabCss = MndwTab.styles.cssText;
 
-    expect(tabCss).toContain('min-height: var(--mndw-control-h)');
+    expect(tabCss).toContain('min-height: var(--_mndw-control-h, var(--mndw-control-h))');
     expect(tabCss).toContain('padding: 0 var(--_mndw-control-padding, var(--mndw-space-3))');
 
     Reflect.set(element, 'size', 'compact');

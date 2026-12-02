@@ -184,9 +184,9 @@ describe('<mndw-select> trigger', () => {
     const cssText = MndwSelect.styles.cssText;
 
     expect(cssText).toContain(':host([size=\'sm\'])');
-    expect(cssText).toContain('--mndw-control-h-sm');
-    expect(cssText).toContain('var(--mndw-space-2)');
-    expect(cssText).toContain('min-height: var(--mndw-control-h)');
+    expect(cssText).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
+    expect(cssText).toContain('--_mndw-control-padding: var(--mndw-space-2)');
+    expect(cssText).toContain('min-height: var(--_mndw-control-h, var(--mndw-control-h))');
 
     Reflect.set(element, 'size', 'compact');
     await element.updateComplete;

@@ -41,9 +41,9 @@ describe('<mndw-button>', () => {
     const cssText = MndwButton.styles.cssText;
 
     expect(cssText).toContain(':host([size=\'sm\'])');
-    expect(cssText).toContain('--mndw-control-h-sm');
-    expect(cssText).toContain('var(--mndw-space-2)');
-    expect(cssText).toContain('min-height: var(--mndw-control-h)');
+    expect(cssText).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
+    expect(cssText).toContain('--_mndw-control-padding: var(--mndw-space-2)');
+    expect(cssText).toContain('min-height: var(--_mndw-control-h, var(--mndw-control-h))');
 
     Reflect.set(element, 'size', 'compact');
     await element.updateComplete;
@@ -251,19 +251,21 @@ describe('control size alignment', () => {
       const cssText = styles.cssText;
 
       expect(cssText).toContain('box-sizing: border-box');
-      expect(cssText).toContain('min-height: var(--mndw-control-h)');
-      expect(cssText).toContain('--mndw-control-h: var(--mndw-control-h-sm)');
+      expect(cssText).toContain('min-height: var(--_mndw-control-h, var(--mndw-control-h))');
+      expect(cssText).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
     }
 
-    expect(MndwSegment.styles.cssText).toContain('min-height: var(--_mndw-control-height, var(--mndw-control-h))');
+    expect(MndwSegment.styles.cssText).toContain(
+      'min-height: var(--_mndw-control-height, var(--_mndw-control-h, var(--mndw-control-h)))',
+    );
 
     const segmentedStyles = MndwSegmented.styles.cssText;
 
     expect(segmentedStyles).toContain('box-sizing: border-box');
-    expect(segmentedStyles).toContain('min-height: var(--mndw-control-h)');
+    expect(segmentedStyles).toContain('min-height: var(--_mndw-control-h)');
     expect(segmentedStyles).toContain('padding: 0.125rem');
     expect(segmentedStyles).toContain(
-      '--_mndw-control-height: calc(var(--mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem)',
+      '--_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem)',
     );
   });
 });

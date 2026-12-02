@@ -28,7 +28,10 @@ export class MndwSwitch extends LitElement {
 
       --_mndw-switch-w: var(--mndw-switch-w);
       --_mndw-switch-h: var(--mndw-switch-h);
-      --_mndw-switch-travel: calc(var(--mndw-switch-w) - var(--mndw-switch-h));
+      /* Track content width minus thumb width: w − 2 borders − 2 × padding − (h − 0.5rem). */
+      --_mndw-switch-travel: calc(
+        var(--_mndw-switch-w) - var(--_mndw-switch-h) + 0.25rem - 2 * var(--mndw-border-w)
+      );
 
       display: inline-flex;
       gap: var(--mndw-space-2);
@@ -41,8 +44,6 @@ export class MndwSwitch extends LitElement {
     :host([size='sm']) {
       --_mndw-switch-w: 1.875rem;
       --_mndw-switch-h: 1rem;
-      /* The token difference leaves the thumb short of the far edge by both borders. */
-      --_mndw-switch-travel: calc(var(--_mndw-switch-w) - var(--_mndw-switch-h) + 2 * var(--mndw-border-w));
 
       gap: var(--mndw-space-1);
     }

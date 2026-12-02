@@ -46,10 +46,19 @@ export const textHover: CSSResult = css`
 
 export type MndwControlSize = 'sm' | 'md';
 
-/** Small controls override the shared height and horizontal padding without changing typography. */
+/**
+ * Small controls override the shared height and horizontal padding without changing typography.
+ * Both sizes also declare their values on `:host`: custom properties inherit into slotted
+ * descendants, so without the md defaults a nested md control would keep the sm metrics.
+ */
 export const controlSize: CSSResult = css`
+  :host {
+    --_mndw-control-h: var(--mndw-control-h);
+    --_mndw-control-padding: var(--mndw-space-3);
+  }
+
   :host([size='sm']) {
-    --mndw-control-h: var(--mndw-control-h-sm);
+    --_mndw-control-h: var(--mndw-control-h-sm);
     --_mndw-control-padding: var(--mndw-space-2);
   }
 `;
@@ -65,7 +74,7 @@ export const controlSize: CSSResult = css`
  */
 export const controlBase: CSSResult = css`
   box-sizing: border-box;
-  min-height: var(--mndw-control-h);
+  min-height: var(--_mndw-control-h, var(--mndw-control-h));
   padding: 0 var(--_mndw-control-padding, var(--mndw-space-3));
   border-radius: var(--mndw-radius-md);
   font-family: inherit;

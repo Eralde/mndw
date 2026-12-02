@@ -53,7 +53,7 @@ export class MndwSlider extends LitElement {
 
       display: inline-flex;
       width: 100%;
-      min-height: var(--mndw-control-h);
+      min-height: var(--_mndw-control-h);
       gap: var(--mndw-space-3);
       align-items: center;
       color: var(--mndw-text);

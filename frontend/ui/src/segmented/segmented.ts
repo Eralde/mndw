@@ -47,7 +47,7 @@ export class MndwSegmented extends LitElement {
 
     [part='group'] {
       box-sizing: border-box;
-      min-height: var(--mndw-control-h);
+      min-height: var(--_mndw-control-h);
       display: inline-flex;
       gap: var(--mndw-space-1);
       padding: 0.125rem;
@@ -57,7 +57,7 @@ export class MndwSegmented extends LitElement {
     }
 
     ::slotted(mndw-segment) {
-      --_mndw-control-height: calc(var(--mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem);
+      --_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem);
     }
 
     ::slotted(mndw-segment:focus-visible) {

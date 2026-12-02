@@ -36,7 +36,7 @@ export class MndwSegment extends LitElement {
     [part='segment'] {
       ${controlBase}
 
-      min-height: var(--_mndw-control-height, var(--mndw-control-h));
+      min-height: var(--_mndw-control-height, var(--_mndw-control-h, var(--mndw-control-h)));
       display: inline-flex;
       align-items: center;
       justify-content: center;

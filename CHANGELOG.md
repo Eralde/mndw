@@ -133,6 +133,11 @@ A part with nothing in it is left out.
   plugin with an unmet prerequisite also answers `DISABLED`, not `BACKEND_BLOCKED`.
 - Fixed: under `mndw dev --addr <router>`, and `pnpm dev` with `MNDW_HOST_DEVICE`, `/api/mgmt/device-hardware`
   answers from the router. It failed with 502 because the dev daemon asked `127.0.0.1`.
+- `@mndw/ui`: an `md` control placed inside an `sm` one (for example in its slot) keeps its own height and padding;
+  it used to inherit the small ones. An `sm` control now takes its height only from `--mndw-control-h-sm`: setting
+  `--mndw-control-h` on it no longer changes it, and plugin CSS that reads `var(--mndw-control-h)` gets the `md`
+  height there.
+- Fixed: the thumb of a checked `md` `mndw-switch` reaches the end of the track; it stopped 2 px short.
 
 ## 0.4.3 — 2026-11-26
 

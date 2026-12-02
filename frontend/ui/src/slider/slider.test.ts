@@ -194,7 +194,7 @@ describe('<mndw-slider> size', () => {
     const {cssText} = MndwSlider.styles;
 
     expect(cssText).toContain(':host([size=\'sm\'])');
-    expect(cssText).toContain('--mndw-control-h-sm');
+    expect(cssText).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
     expect(cssText).toContain('--_mndw-slider-track-h: 0.1875rem');
     expect(cssText).toContain('--_mndw-slider-thumb-size: 0.875rem');
     expect(cssText).toContain('height: var(--_mndw-slider-track-h, var(--mndw-slider-track-h))');

@@ -40,6 +40,35 @@ address, `$D` its dashboard address, `<arch>` is `aarch64` or `mips`, and `<ipk 
 `--from <step>` resumes (`build`, `install`, `m1`, `m2`, `m3`, `m4`, `collect`, `restore`); `--only <step>` runs
 one.
 
+`--password-file <path>` reads the password from a file instead of asking: the value of its `Password:` line, or
+its only line. The value goes only to the `node` commands, as an asked one does.
+
+`--auto` replaces every plugin-manager pause with `check/mgmt.js` calls: it installs the archives (upload, approve,
+enable), enables and disables plugins, and waits for the runtime state `ready` or `stopped`. The "close the
+dashboard" pauses become a printed note: keep the dashboard closed. In addition:
+
+- `m1` first disables every enabled plugin with a service backend, built-in ones such as `mws-page` and
+  `terminal-page` included, so they do not run during the measurements. Their names are added to
+  `out/host-proto/services-off-<arch>.txt`, outside the run directory, so a run resumed with `--from` still finds
+  them; `restore` enables them again and moves the file into its run directory.
+- `m3` starts with a daemon restart (`/opt/etc/init.d/S70mndwd restart`): after M2 the daemon sometimes answers
+  enable with `BACKEND_MAINTENANCE`.
+- `m4` deletes an installed `traceroute-widget` before it installs the check archive of the same name.
+- `restore` deletes the test plugins: `host-proto-1` … `host-proto-8`, the Nim plugin, `traceroute-lua-mndwd` and
+  `traceroute-widget`. Without a kept release IPK it falls back to the feed, which fails: the router's `wget` has
+  no HTTPS. Build the release IPK then, as the "Restore" section shows, and run `--only restore` again.
+- A call refused with `BACKEND_MAINTENANCE` saves `GET /api/mgmt/list`, `GET /api/mgmt/runtime` and the last 80
+  lines of `/tmp/mndwd.log` into `busy-<step>-<n>/` of the run directory, restarts the daemon once and retries.
+
+In either mode the script stops M3's load loop on the router when it exits early. `mgmt.js` also works on its
+own, with the password in `MNDW_CHECK_PASSWORD` (`--help` lists the commands):
+
+```sh
+node plugins/examples/traceroute-widget/check/mgmt.js --url http://$D --login admin list
+node plugins/examples/traceroute-widget/check/mgmt.js --url http://$D --login admin install <zip>
+node plugins/examples/traceroute-widget/check/mgmt.js --url http://$D --login admin wait <name> ready
+```
+
 ### Build and install
 
 The IPK is a test build: do not pass `--repo`, and do not publish it. Never build a release in a shell that still

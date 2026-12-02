@@ -43,6 +43,8 @@ A part with nothing in it is left out.
   read on every 5 s poll).
 - mndw passes the messages of the Terminal page and of other plugins' WebSockets on in 8 KB pieces. It used to
   hold each message whole, up to 32 MB in each direction of every open connection.
+- The Terminal page's backend also passes input and output on in 8 KB pieces, so pasting a large block of text no
+  longer makes it hold the whole paste in memory.
 - Fixed: a plugin backend whose child process outlived it stayed "running" and was never restarted, and the
   children of a stopped or crashed backend kept running. mndw now stops every process a backend started when the
   backend exits or is stopped, and cleans up after a crash of mndw itself when it starts again.

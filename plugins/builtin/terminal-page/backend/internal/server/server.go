@@ -19,7 +19,13 @@ import (
 	"terminal-page/internal/ttyd"
 )
 
-const ttydReadyTimeout = 5 * time.Second
+const (
+	ttydReadyTimeout = 5 * time.Second
+	// ttyd reassembles fragmented messages without a size cap, so this
+	// per-message limit is the only guard in front of it.
+	websocketMessageLimit   = 32 << 20
+	websocketCopyBufferSize = 8 << 10
+)
 
 // terminal-entware is the console-specific websocket route. The host forwards
 // it as X-Mndw-Route-Id; the plain terminal route stays on ndmc for backward
@@ -27,10 +33,11 @@ const ttydReadyTimeout = 5 * time.Second
 const entwareTerminalRoute = "terminal-entware"
 
 type Server struct {
-	getenv  func(string) string
-	socket  string
-	manager *ttyd.Manager
-	mu      sync.Mutex
+	getenv    func(string) string
+	socket    string
+	manager   *ttyd.Manager
+	readLimit int64
+	mu        sync.Mutex
 }
 
 func New(getenv func(string) string) (*Server, error) {
@@ -50,7 +57,12 @@ func New(getenv func(string) string) (*Server, error) {
 		return nil, fmt.Errorf("MNDW_PLUGIN_RUNTIME_DIR is required")
 	}
 
-	return &Server{getenv: getenv, socket: socket, manager: ttyd.NewManager(getenv, runtimeDir)}, nil
+	return &Server{
+		getenv:    getenv,
+		socket:    socket,
+		manager:   ttyd.NewManager(getenv, runtimeDir),
+		readLimit: websocketMessageLimit,
+	}, nil
 }
 
 func (server *Server) Run(ctx context.Context) error {
@@ -240,8 +252,8 @@ func (server *Server) terminal(writer http.ResponseWriter, request *http.Request
 
 	defer client.CloseNow()
 
-	client.SetReadLimit(32 << 20)
-	upstream.SetReadLimit(32 << 20)
+	client.SetReadLimit(server.readLimit)
+	upstream.SetReadLimit(server.readLimit)
 	proxy(request.Context(), client, upstream)
 }
 
@@ -278,30 +290,70 @@ func proxy(ctx context.Context, client, upstream *websocket.Conn) {
 	defer cancel()
 
 	done := make(chan struct{}, 2)
-	copyMessages := func(source, destination *websocket.Conn) {
+	run := func(source, destination *websocket.Conn) {
 		defer func() { done <- struct{}{} }()
 
-		for {
-			typ, message, err := source.Read(ctx)
-			if err != nil {
-				return
-			}
-
-			if err := destination.Write(ctx, typ, message); err != nil {
-				return
-			}
-		}
+		copyMessages(ctx, source, destination)
 	}
 
-	go copyMessages(client, upstream)
+	go run(client, upstream)
 
-	go copyMessages(upstream, client)
+	go run(upstream, client)
 
 	<-done
 	cancel()
 
 	_ = client.Close(websocket.StatusNormalClosure, "terminal closed")
 	_ = upstream.Close(websocket.StatusNormalClosure, "terminal closed")
+
+	<-done
+}
+
+// copyMessages streams each message through a small buffer, so a large paste
+// or burst of output costs the backend one buffer instead of the whole message.
+// A message over the source's read limit fails the read; the library has
+// already closed the sender with 1009 by then.
+func copyMessages(ctx context.Context, source, destination *websocket.Conn) {
+	buffer := make([]byte, websocketCopyBufferSize)
+
+	for {
+		typ, reader, err := source.Reader(ctx)
+		if err != nil {
+			return
+		}
+
+		writer, err := destination.Writer(ctx, typ)
+		if err != nil {
+			return
+		}
+
+		for {
+			readBytes, readErr := reader.Read(buffer)
+
+			if readBytes > 0 {
+				if _, err := writer.Write(buffer[:readBytes]); err != nil {
+					return
+				}
+			}
+
+			if readErr == nil {
+				continue
+			}
+
+			if readErr == io.EOF {
+				// coder/websocket maps a TCP EOF at a read boundary to io.EOF, so a cut there
+				// completes the prefix; Conn.Read did the same before streaming.
+				break
+			}
+
+			// Leave the message unfinished so the close path cannot turn its prefix into a whole message.
+			return
+		}
+
+		if err := writer.Close(); err != nil {
+			return
+		}
+	}
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -429,6 +431,12 @@ func echoWebSocketServer(t *testing.T, socketPath string) (*httptest.Server, <-c
 		}
 	})
 
+	return serveTTYDSocket(t, socketPath, handler), requestPaths
+}
+
+func serveTTYDSocket(t *testing.T, socketPath string, handler http.Handler) *httptest.Server {
+	t.Helper()
+
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatalf("net.Listen(unix, %q) error = %v", socketPath, err)
@@ -441,7 +449,173 @@ func echoWebSocketServer(t *testing.T, socketPath string) (*httptest.Server, <-c
 
 	t.Cleanup(upstream.Close)
 
-	return upstream, requestPaths
+	return upstream
+}
+
+// startTerminalProxyForTest connects a browser through the real /terminal
+// handler to a fake ttyd and returns both test-side ends.
+func startTerminalProxyForTest(t *testing.T, readLimit int64) (*websocket.Conn, *websocket.Conn) {
+	t.Helper()
+
+	server := newSpawnTestServer(t, testTTYDBinary(t))
+	server.readLimit = readLimit
+
+	if err := server.manager.Start(context.Background(), ttyd.ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	peers := make(chan *websocket.Conn, 1)
+
+	serveTTYDSocket(t, server.manager.SocketPath(ttyd.ConsoleNDMC), http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: []string{"tty"}})
+		if err != nil {
+			return
+		}
+
+		peers <- connection
+	}))
+
+	backend := httptest.NewServer(server.handler())
+
+	t.Cleanup(backend.Close)
+
+	browser := dialBackendTerminal(t, backend, "/terminal")
+
+	t.Cleanup(func() { _ = browser.CloseNow() })
+
+	select {
+	case peer := <-peers:
+		t.Cleanup(func() { _ = peer.CloseNow() })
+
+		browser.SetReadLimit(readLimit * 2)
+		peer.SetReadLimit(readLimit * 2)
+
+		return browser, peer
+	case <-time.After(2 * time.Second):
+		t.Fatal("fake ttyd did not accept the proxied connection")
+	}
+
+	return nil, nil
+}
+
+func TestTerminalProxyForwardsBeforeSenderFinishesMessage(t *testing.T) {
+	const chunkSize = 48 << 10
+	const forwardedPrefixSize = 8 << 10
+
+	for _, test := range []struct {
+		name     string
+		fromTTYD bool
+	}{
+		{name: "browser paste to ttyd"},
+		{name: "ttyd output to browser", fromTTYD: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			browser, peer := startTerminalProxyForTest(t, 1<<20)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+			defer cancel()
+
+			sender, receiver := browser, peer
+
+			if test.fromTTYD {
+				sender, receiver = peer, browser
+			}
+
+			payload := make([]byte, 2*chunkSize)
+
+			for index := range payload {
+				payload[index] = byte(index)
+			}
+
+			writer, err := sender.Writer(ctx, websocket.MessageBinary)
+			if err != nil {
+				t.Fatalf("open streaming message writer: %v", err)
+			}
+
+			if _, err := writer.Write(payload[:chunkSize]); err != nil {
+				t.Fatalf("write first message bytes: %v", err)
+			}
+
+			if _, err := writer.Write(payload[chunkSize:]); err != nil {
+				t.Fatalf("write second message bytes: %v", err)
+			}
+
+			messageType, reader, err := receiver.Reader(ctx)
+			if err != nil {
+				t.Fatalf("open forwarded message reader before sender finishes: %v", err)
+			}
+
+			gotPrefix := make([]byte, forwardedPrefixSize)
+
+			// Non-final frames are not flushed on their own, so only a prefix is guaranteed before Close.
+			if _, err := io.ReadFull(reader, gotPrefix); err != nil {
+				t.Fatalf("read forwarded prefix before sender finishes: %v", err)
+			}
+
+			if messageType != websocket.MessageBinary || !bytes.Equal(gotPrefix, payload[:forwardedPrefixSize]) {
+				t.Fatalf("forwarded prefix type = %v, bytes match = %v; want binary and exact bytes", messageType, bytes.Equal(gotPrefix, payload[:forwardedPrefixSize]))
+			}
+
+			if err := writer.Close(); err != nil {
+				t.Fatalf("finish streaming message: %v", err)
+			}
+
+			gotRest, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatalf("read rest of forwarded message: %v", err)
+			}
+
+			if !bytes.Equal(gotRest, payload[forwardedPrefixSize:]) {
+				t.Fatalf("forwarded remainder matches = false (got %d bytes, want %d)", len(gotRest), len(payload)-forwardedPrefixSize)
+			}
+		})
+	}
+}
+
+func TestTerminalProxyOverLimitClosesSenderWith1009(t *testing.T) {
+	const readLimit = 1024
+
+	for _, test := range []struct {
+		name     string
+		fromTTYD bool
+	}{
+		{name: "browser to ttyd"},
+		{name: "ttyd to browser", fromTTYD: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			browser, peer := startTerminalProxyForTest(t, readLimit)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+			defer cancel()
+
+			sender, receiver := browser, peer
+
+			if test.fromTTYD {
+				sender, receiver = peer, browser
+			}
+
+			writer, err := sender.Writer(ctx, websocket.MessageBinary)
+			if err != nil {
+				t.Fatalf("open oversized message writer: %v", err)
+			}
+
+			_, _ = writer.Write(bytes.Repeat([]byte("x"), readLimit+1))
+			_ = writer.Close()
+
+			_, reader, err := receiver.Reader(ctx)
+			if err == nil {
+				_, err = io.Copy(io.Discard, reader)
+			}
+
+			if err == nil {
+				t.Fatal("receiver got a completed oversized message")
+			}
+
+			if _, _, err := sender.Read(ctx); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
+				t.Fatalf("sender read error = %v, want close 1009", err)
+			}
+		})
+	}
 }
 
 func dialBackendTerminal(t *testing.T, backend *httptest.Server, path string) *websocket.Conn {

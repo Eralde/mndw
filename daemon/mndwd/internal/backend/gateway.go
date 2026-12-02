@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -452,9 +453,25 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		dialOptions.Subprotocols = []string{protocol}
 	}
 
-	upstream, _, err := websocket.Dial(request.Context(), upstreamURL.String(), dialOptions)
+	upstream, response, err := websocket.Dial(request.Context(), upstreamURL.String(), dialOptions)
 	if err != nil {
-		g.writeError(writer, httpx.NewError(http.StatusBadGateway, httpx.CodeBadGateway, "service websocket is unavailable"))
+		if response == nil || response.StatusCode < http.StatusBadRequest || response.StatusCode >= 600 {
+			g.writeError(writer, httpx.NewError(http.StatusBadGateway, httpx.CodeBadGateway, "service websocket is unavailable"))
+
+			return
+		}
+
+		for _, key := range []string{"Content-Type", "Retry-After"} {
+			for _, value := range response.Header.Values(key) {
+				writer.Header().Add(key, value)
+			}
+		}
+
+		writer.WriteHeader(response.StatusCode)
+
+		if response.Body != nil {
+			_, _ = io.Copy(writer, response.Body)
+		}
 
 		return
 	}
@@ -538,17 +555,27 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 
 	defer cancel()
 
-	done := make(chan struct{}, 2)
+	type copyResult struct {
+		source      *websocket.Conn
+		destination *websocket.Conn
+		err         error
+		fromRead    bool
+	}
+
+	results := make(chan copyResult, 2)
 	copyWebSocket := func(source, destination *websocket.Conn) {
-		defer func() { done <- struct{}{} }()
 
 		for {
 			typ, payload, err := source.Read(proxyContext)
 			if err != nil {
+				results <- copyResult{source: source, destination: destination, err: err, fromRead: true}
+
 				return
 			}
 
 			if err := destination.Write(proxyContext, typ, payload); err != nil {
+				results <- copyResult{source: source, destination: destination, err: err}
+
 				return
 			}
 		}
@@ -558,11 +585,32 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 
 	go copyWebSocket(upstream, client)
 
-	<-done
+	result := <-results
+	var closeErr websocket.CloseError
+
+	if result.fromRead && errors.As(result.err, &closeErr) {
+		// Keep the opposite read loop alive while Close waits for its peer's reply.
+		_ = result.destination.Close(closeErr.Code, closeErr.Reason)
+	} else if ctx.Err() == nil {
+		failed := result.source
+
+		if !result.fromRead {
+			failed = result.destination
+		}
+
+		if failed == client {
+			_ = upstream.CloseNow()
+		} else {
+			_ = client.Close(websocket.StatusInternalError, "")
+		}
+	}
+
 	cancel()
 
-	_ = client.Close(websocket.StatusNormalClosure, "proxy closed")
-	_ = upstream.Close(websocket.StatusNormalClosure, "proxy closed")
+	_ = client.CloseNow()
+	_ = upstream.CloseNow()
+
+	<-results
 }
 
 func (g *Gateway) writeError(writer http.ResponseWriter, apiErr *httpx.APIError) {

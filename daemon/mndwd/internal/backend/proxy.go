@@ -48,6 +48,8 @@ func proxyServiceHTTP(ctx context.Context, writer http.ResponseWriter, request *
 		return err
 	}
 
+	upstreamRequest.ContentLength = request.ContentLength
+
 	upstreamRequest.Header = filteredServiceHeaders(request.Header)
 
 	upstreamRequest.Header.Set("X-Mndw-Plugin-Id", pluginID)

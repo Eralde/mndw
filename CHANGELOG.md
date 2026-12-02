@@ -14,6 +14,8 @@ A part with nothing in it is left out.
 
 ### For users
 
+- Fixed: on routers where `ip` is only in `/opt/sbin`, mndw did not start after an install or update over SSH, or
+  after `S70mndwd start` from SSH, and stayed down until a reboot.
 - Text across mndw follows one size scale. Body text is 14 px (was 13) and small text 12 px (was 11) in
   Settings, the dashboard, dialogs, tables, the package and plugin managers, the add-widget panel, the built-in
   widgets and the mesh Wi-Fi, System Log and Terminal pages. Hints and status lines are 12 px (were 13). Tile
@@ -39,6 +41,9 @@ A part with nothing in it is left out.
 - The mesh Wi-Fi page queries the mesh nodes every 60 s while the page is closed or in a background tab (it was
   every 5 s around the clock) and spreads the queries over the minute instead of asking every node at once.
   With the page open, nodes update every 5 s as before.
+- Fixed: the mesh Wi-Fi page's styles stay on that page. After the page had loaded, some of its rules (for tables,
+  form groups, and status and error text) also applied to the dashboard, Settings and other plugins. While you
+  rearrange the map, the pointer over a node is a grab hand (it was the link pointer).
 - The mesh Wi-Fi page reads the radio power of each node once a minute and right after you change it (it was
   read on every 5 s poll).
 - mndw forwards large WebSocket messages as they arrive instead of holding each whole message, up to 32 MB, in
@@ -75,6 +80,11 @@ A part with nothing in it is left out.
 - **Breaking.** The closed socket that `ctx.backend.socket()` returns for a disabled or unapproved backend has
   `DISABLED` or `NOT_APPROVED` as its close reason instead of a readable sentence. Pass the close event to
   `backendSocketCloseError(event, id)` and show `error.message`.
+- **Breaking.** `mndw pack` ships Angular component stylesheets only encapsulated, inside `index.js`, as `mndw dev`
+  already did. `index.css` holds only `.scss` files under `src/` whose path no `.ts` file quotes, and an Angular
+  plugin without such a file has no `index.css`. Nodes created outside Angular templates (d3,
+  `document.createElement`) get no encapsulation attribute: style them from such a sheet, scoped under the plugin
+  class. See [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
 - The gateway may split a WebSocket message into fragments (currently those over 8 KiB); a service backend's
   WebSocket reader must reassemble them (RFC 6455).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,

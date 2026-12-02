@@ -90,6 +90,28 @@ describe('compileAngular', () => {
 
     result.cleanup();
   });
+
+  it('keeps component styles encapsulated and out of the global styles', () => {
+    const result = compileAngular(makePlugin());
+
+    expect(result.globalStylesPath).toBeUndefined();
+    expect(existsSync(join(result.cacheDir, 'styles.css'))).toBe(false);
+    expect(readFileSync(join(result.cacheDir, 'app.component.js'), 'utf8')).toContain('[_ngcontent-%COMP%]');
+
+    result.cleanup();
+  });
+
+  it('emits only stylesheets that no source file references as global styles', () => {
+    const result = compileAngular(makePlugin(true));
+    const globalStylesPath = result.globalStylesPath;
+    const globalStyles = globalStylesPath === undefined ? '' : readFileSync(globalStylesPath, 'utf8');
+
+    expect(globalStylesPath).toBe(join(result.cacheDir, 'styles.css'));
+    expect(globalStyles).toContain('.global');
+    expect(globalStyles).not.toContain('.component');
+
+    result.cleanup();
+  });
 });
 
 describe('createAngularCompiler', () => {

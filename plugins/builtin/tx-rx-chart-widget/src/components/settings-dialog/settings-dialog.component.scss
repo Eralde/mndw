@@ -1,18 +1,14 @@
 /* Rendered inside the host overlay shell body, outside the widget root; the host
    owns the surface, border, backdrop, and sizing, so this styles only the form
    contents. The root carries the plugin class so the scoped selectors match
-   without an ancestor the overlay does not provide, and resets the widget layout
-   that class would otherwise apply here. */
+   without an ancestor the overlay does not provide. The widget's own
+   .tx-rx-chart-widget layout rule is encapsulated to the app component and does
+   not reach this root. */
 .tx-rx-chart-widget.settings-dialog__form {
-  container-type: normal;
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  align-items: stretch;
-  width: auto;
   min-width: 20rem;
-  height: auto;
-  min-height: auto;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }

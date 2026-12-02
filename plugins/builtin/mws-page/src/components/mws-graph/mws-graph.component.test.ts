@@ -1,5 +1,6 @@
 import '@angular/compiler';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {DestroyRef, inject, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {defineMndwUi} from '@mndw/ui';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
@@ -20,6 +21,10 @@ import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
 
 const graphStyles = readFileSync('src/components/mws-graph/mws-graph.component.scss', 'utf8');
+// The d3 sheet is global. The Angular compiler treats any quoted `<name>.scss` path in a .ts file as a component
+// stylesheet, so the path is built from parts here.
+const GRAPH_SVG_STYLES_PATH = ['src/components/mws-graph/mws-graph-svg', 'scss'].join('.');
+const graphSvgStyles = readFileSync(GRAPH_SVG_STYLES_PATH, 'utf8');
 
 let testI18n = createTestI18n(enCatalog);
 
@@ -120,9 +125,9 @@ describe('MwsGraphComponent', () => {
     expect(DEFAULT_LAYOUT_CONFIG.nodeWidth).toBe(180);
     expect([...element.querySelectorAll<SVGRectElement>('rect.selection-ring')]
       .every((ring) => ring.style.display === 'none')).toBe(true);
-    expect(graphStyles).not.toMatch(/:focus-visible\s+rect\s*\{/);
-    expect(graphStyles).toContain('rect.focus-ring');
-    expect(graphStyles).toContain('outline: none');
+    expect(graphSvgStyles).not.toMatch(/:focus-visible\s+rect\s*\{/);
+    expect(graphSvgStyles).toContain('rect.focus-ring');
+    expect(graphSvgStyles).toContain('outline: none');
   });
 
   it('aligns node text to a padded left edge with balanced baselines and readable sizes', () => {
@@ -144,10 +149,10 @@ describe('MwsGraphComponent', () => {
     expect([name, model, status].map((text) => text?.getAttribute('x'))).toEqual(['-78', '-78', '-78']);
     expect([name, model, status].map((text) => text?.getAttribute('y'))).toEqual(['-11', '5', '20']);
 
-    const textRule = graphStyles.match(/\n\s{4}text\s*\{([^}]*?)\n\s+&/s)?.[1] ?? '';
-    const nameRule = graphStyles.match(/(?:&)?\.name\s*\{([^}]*)\}/s)?.[1] ?? '';
-    const modelRule = graphStyles.match(/(?:&)?\.model\s*\{([^}]*)\}/s)?.[1] ?? '';
-    const statusRule = graphStyles.match(/(?:&)?\.status-line\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const textRule = graphSvgStyles.match(/\n\s{4}text\s*\{([^}]*?)\n\s+&/s)?.[1] ?? '';
+    const nameRule = graphSvgStyles.match(/(?:&)?\.name\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const modelRule = graphSvgStyles.match(/(?:&)?\.model\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const statusRule = graphSvgStyles.match(/(?:&)?\.status-line\s*\{([^}]*)\}/s)?.[1] ?? '';
 
     expect(nameRule).toContain('font: var(--mndw-type-heading-3);');
     expect(nameRule).toContain('fill: var(--mndw-text);');
@@ -330,28 +335,28 @@ describe('MwsGraphComponent', () => {
     expect(element.querySelector('g.node[data-node-id="offline-node"] text.status-line')?.getAttribute('fill'))
       .toBeNull();
 
-    const offlineStart = graphStyles.indexOf('&.offline {');
-    const offlineEnd = graphStyles.indexOf('&.on-path', offlineStart);
-    const offlineStyles = graphStyles.slice(offlineStart, offlineEnd);
+    const offlineStart = graphSvgStyles.indexOf('&.offline {');
+    const offlineEnd = graphSvgStyles.indexOf('&.on-path', offlineStart);
+    const offlineStyles = graphSvgStyles.slice(offlineStart, offlineEnd);
 
     expect(offlineStyles).toContain(
       '--mws-offline-color: color-mix(in srgb, var(--mndw-danger) 55%, var(--mndw-border));',
     );
     expect(offlineStyles).toMatch(/rect\.node-body\s*\{[^}]*stroke:\s*var\(--mws-offline-color\);/s);
     expect(offlineStyles).toMatch(/text\.status-line\s*\{[^}]*fill:\s*var\(--mws-offline-color\);/s);
-    expect(graphStyles).toMatch(
+    expect(graphSvgStyles).toMatch(
       /&\.controller rect\.node-body\s*\{[^}]*stroke-width:\s*3;/s,
     );
-    expect(graphStyles).toMatch(
+    expect(graphSvgStyles).toMatch(
       /&\.offline\.on-path rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 4px var\(--mws-offline-color\)\);[^}]*stroke:\s*var\(--mws-offline-color\);/s,
     );
-    expect(graphStyles).toMatch(
+    expect(graphSvgStyles).toMatch(
       /&\.offline\.selected rect\.selection-ring\s*\{[^}]*stroke:\s*var\(--mws-offline-color\);/s,
     );
-    expect(graphStyles).toMatch(
+    expect(graphSvgStyles).toMatch(
       /&\.offline\.selected rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 6px var\(--mws-offline-color\)\);/s,
     );
-    expect(graphStyles).toMatch(
+    expect(graphSvgStyles).toMatch(
       /&?\.offline\s+text\.name,\s*&?\.offline\s+text\.model\s*\{[^}]*fill:\s*var\(--mndw-text-subtle\);/s,
     );
   });
@@ -775,7 +780,7 @@ describe('MwsGraphComponent', () => {
       expect(label.getAttribute('aria-hidden')).toBe('true');
     }
 
-    expect(graphStyles).toMatch(/\.zoom-hide-indicators \.edge-label\s*\{[^}]*display:\s*none;/s);
+    expect(graphSvgStyles).toMatch(/\.zoom-hide-indicators \.edge-label\s*\{[^}]*display:\s*none;/s);
   });
 
   it('draws no label when the target has no link value', () => {
@@ -1256,6 +1261,33 @@ describe('MwsGraphComponent', () => {
 
     expect(disconnect).toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('mws-graph d3 stylesheet', () => {
+  it('stays global: no source file names it as a quoted stylesheet path', () => {
+    const svgSheet = resolve(GRAPH_SVG_STYLES_PATH);
+    const referenced = readdirSync('src', {recursive: true, encoding: 'utf8'})
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => {
+        const path = resolve('src', file);
+
+        // Copy of the component-style detection in compileScss, frontend/angular-compiler/src/index.ts:358.
+        // Keep the two in step: if the compiler's rule changes, this guard must change with it.
+        return [...readFileSync(path, 'utf8').matchAll(/['"]([^'"]+\.scss)['"]/g)]
+          .map(([, reference]) => resolve(path, '..', reference));
+      });
+
+    expect(referenced).not.toContain(svgSheet);
+    expect(graphSvgStyles).toMatch(/^\.mws-page \.mws-graph \{/m);
+  });
+
+  it('shows the grab cursor over nodes in edit mode', () => {
+    expect(graphSvgStyles).toMatch(/mws-map-graph\.editing \.mws-graph \.node\s*\{[^}]*cursor:\s*grab;/s);
+  });
+
+  it('keeps d3 node and edge rules out of the encapsulated component sheet', () => {
+    expect(graphStyles).not.toMatch(/\.edge\b|rect\.node-body/);
   });
 });
 

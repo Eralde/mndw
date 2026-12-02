@@ -275,6 +275,39 @@ const capabilitiesSchema = z.array(capabilitySchema).superRefine((capabilities, 
   if (new Set(capabilities).size !== capabilities.length) {
     ctx.addIssue({code: 'custom', message: 'capabilities contains duplicate capability'});
   }
+
+  const execCapabilities = capabilities.filter((capability) => capability.startsWith('exec:'));
+
+  if (execCapabilities.length > 1) {
+    ctx.addIssue({code: 'custom', message: 'capabilities may contain only one exec capability'});
+  }
+
+  for (const execCapability of execCapabilities) {
+    const names = execCapability.slice('exec:'.length).split(',')
+      .filter((name) => name !== '*');
+
+    if (names.length > 32) {
+      ctx.addIssue({code: 'custom', message: 'exec capability may declare at most 32 names'});
+    }
+
+    const seenNames = new Set<string>();
+    const duplicateName = names.find((name) => {
+      if (seenNames.has(name)) {
+        return true;
+      }
+
+      seenNames.add(name);
+
+      return false;
+    });
+
+    if (duplicateName !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `exec capability contains duplicate name "${duplicateName}"`,
+      });
+    }
+  }
 });
 
 const sizeSchema = z.object({

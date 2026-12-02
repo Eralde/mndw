@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 
 import {
   EVENT_CAPABILITY_PATTERN,
+  EXEC_CAPABILITY_PATTERN,
+  EXEC_LAUNCHER_NAMES,
   PERSISTENT_RCI_CAPABILITIES,
   createEventSchemaDocument,
   createManifestSchemaDocument,
@@ -345,11 +347,24 @@ const goCapabilityConstName = (capability: string): string => {
   return `${goFieldName(capability.replace(/[-:]/g, '_'))}Capability`;
 };
 
-function renderGoCapabilities(): string {
-  const pattern = EVENT_CAPABILITY_PATTERN.source;
+const goLauncherConstName = (name: string): string => {
+  const suffix = name.split(/[^A-Za-z0-9]+/)
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join('');
 
-  if (EVENT_CAPABILITY_PATTERN.flags !== '' || pattern.includes('`')) {
+  return `ExecLauncher${suffix}`;
+};
+
+function renderGoCapabilities(): string {
+  const eventPattern = EVENT_CAPABILITY_PATTERN.source;
+  const execPattern = EXEC_CAPABILITY_PATTERN.source;
+
+  if (EVENT_CAPABILITY_PATTERN.flags !== '' || eventPattern.includes('`')) {
     throw new Error('EVENT_CAPABILITY_PATTERN must be flag-free and contain no backtick to render as a Go raw string.');
+  }
+
+  if (EXEC_CAPABILITY_PATTERN.flags !== '' || execPattern.includes('`')) {
+    throw new Error('EXEC_CAPABILITY_PATTERN must be flag-free and contain no backtick to render as a Go raw string.');
   }
 
   const constants = PERSISTENT_RCI_CAPABILITIES
@@ -358,12 +373,22 @@ function renderGoCapabilities(): string {
   const listItems = PERSISTENT_RCI_CAPABILITIES
     .map((capability) => `\t\t${goCapabilityConstName(capability)},`)
     .join('\n');
+  const launcherConstants = EXEC_LAUNCHER_NAMES
+    .map((name) => `\t${goLauncherConstName(name)} = "${name}"`)
+    .join('\n');
+  const launcherListItems = EXEC_LAUNCHER_NAMES
+    .map((name) => `\t\t${goLauncherConstName(name)},`)
+    .join('\n');
 
   return `// GENERATED from frontend/sdk/src/capabilities.ts — do not edit by hand.
 package manifest
 
 const (
 ${constants}
+)
+
+const (
+${launcherConstants}
 )
 
 // persistentRCICapabilities returns every grantable persistent RCI capability in
@@ -374,7 +399,14 @@ ${listItems}
 \t}
 }
 
-const eventCapabilityPattern = \`${pattern}\`
+func execLauncherNames() []string {
+\treturn []string{
+${launcherListItems}
+\t}
+}
+
+const eventCapabilityPattern = \`${eventPattern}\`
+const execCapabilityPattern = \`${execPattern}\`
 `;
 }
 

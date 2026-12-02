@@ -1,7 +1,13 @@
 /** @module @mndw/sdk */
 export type {MndwPlugin, PluginInstance, PluginResizeSize} from './plugin.js';
 export type {EventSource, EventTopic, MndwEvent, PluginEventFacade} from './event-schema.js';
-export {EVENT_CAPABILITY_PATTERN, isPersistentRciCapability, PERSISTENT_RCI_CAPABILITIES} from './capabilities.js';
+export {
+  EVENT_CAPABILITY_PATTERN,
+  EXEC_CAPABILITY_PATTERN,
+  EXEC_LAUNCHER_NAMES,
+  isPersistentRciCapability,
+  PERSISTENT_RCI_CAPABILITIES,
+} from './capabilities.js';
 export type {PersistentRciCapability} from './capabilities.js';
 export {PageRouteError} from './context.js';
 export {RciResponseHelper} from '@rci-tools/core';

@@ -50,3 +50,11 @@ func TestEventCapabilityPatternFollowsGeneratedAuthority(t *testing.T) {
 		}
 	}
 }
+
+func TestLauncherListMatchesPattern(t *testing.T) {
+	for _, name := range execLauncherNames() {
+		if !IsExecCapability("exec:" + name) {
+			t.Errorf("launcher %q does not match the exec capability pattern", name)
+		}
+	}
+}

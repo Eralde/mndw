@@ -25,6 +25,7 @@ const (
 )
 
 var eventCapabilityRe = regexp.MustCompile(eventCapabilityPattern)
+var execCapabilityRe = regexp.MustCompile(execCapabilityPattern)
 
 func IsPersistentRCICapability(capability string) bool {
 	return slices.Contains(persistentRCICapabilities(), capability)
@@ -34,8 +35,12 @@ func IsEventCapability(capability string) bool {
 	return eventCapabilityRe.MatchString(capability)
 }
 
+func IsExecCapability(capability string) bool {
+	return execCapabilityRe.MatchString(capability)
+}
+
 func IsCapability(capability string) bool {
-	return IsPersistentRCICapability(capability) || IsEventCapability(capability)
+	return IsPersistentRCICapability(capability) || IsEventCapability(capability) || IsExecCapability(capability)
 }
 
 type Size struct {
@@ -379,6 +384,7 @@ func validate(m *wire.Manifest, data []byte) error {
 	}
 
 	capabilities := make(map[string]struct{}, len(m.Capabilities))
+	execCapabilityCount := 0
 
 	for _, capability := range m.Capabilities {
 		if !IsCapability(capability) {
@@ -390,6 +396,34 @@ func validate(m *wire.Manifest, data []byte) error {
 		}
 
 		capabilities[capability] = struct{}{}
+
+		if IsExecCapability(capability) {
+			execCapabilityCount++
+
+			if execCapabilityCount > 1 {
+				return fail("capabilities may contain only one exec capability")
+			}
+
+			names := strings.Split(strings.TrimPrefix(capability, "exec:"), ",")
+
+			if names[0] == "*" {
+				names = names[1:]
+			}
+
+			if len(names) > 32 {
+				return fail("exec capability may declare at most 32 names")
+			}
+
+			seenNames := make(map[string]struct{}, len(names))
+
+			for _, name := range names {
+				if _, exists := seenNames[name]; exists {
+					return fail(fmt.Sprintf("exec capability contains duplicate name %q", name))
+				}
+
+				seenNames[name] = struct{}{}
+			}
+		}
 	}
 
 	switch Type(*m.Type) {

@@ -37,6 +37,12 @@ describe('manifest fixture corpus', () => {
   it.each(invalidFixtures)('rejects invalid/$name', ({data}) => {
     expect(() => validateManifest(data)).toThrow(ManifestValidationError);
   });
+
+  it('reports the repeated exec name in the validation error', () => {
+    expect(() => validateManifest(loadFixture('invalid', 'capability-exec-duplicate-name.json'))).toThrow(
+      'exec capability contains duplicate name "traceroute"',
+    );
+  });
 });
 
 describe('validateManifest behavior', () => {

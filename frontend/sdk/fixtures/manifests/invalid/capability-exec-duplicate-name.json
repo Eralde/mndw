@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "exec-duplicate-name-widget",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Exec duplicate name",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 3},
+  "capabilities": ["exec:traceroute,traceroute"]
+}

@@ -187,7 +187,7 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 		return
 	}
 
-	if errors.As(err, &remote) && remote.Code != "session-invalid" && remote.Code != "target-unreachable" {
+	if errors.As(err, &remote) && !isMissCode(remote.Code) {
 		s.diag.targets[target.Identity] = diagnostic
 
 		return
@@ -205,6 +205,18 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 	diagnostic.SessionReason = "probe-miss"
 	diagnostic.LastSessionChangeAt = timePointer(now)
 	s.diag.targets[target.Identity] = diagnostic
+}
+
+// isMissCode lists the socket words that count as a failed probe of a live
+// session. The redirect, resolver, secure-endpoint and TLS verification words used to share
+// target-unreachable, so a node's liveness must keep reacting to them.
+func isMissCode(code string) bool {
+	switch code {
+	case "session-invalid", "target-unreachable", "redirect-rejected", "resolver-unavailable", "secure-endpoint-unavailable", "tls-verification-failed":
+		return true
+	}
+
+	return false
 }
 
 func (s *targetStore) snapshot() []Session {

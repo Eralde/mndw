@@ -5,6 +5,8 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +26,9 @@ var (
 	ErrNoSession                 = errors.New("no session for target")
 	ErrUnsupported               = errors.New("target unsupported")
 	ErrTargetUnreachable         = errors.New("target unreachable")
+	ErrResolverUnavailable       = errors.New("resolver unavailable")
+	ErrRedirectRejected          = errors.New("redirect rejected")
+	ErrTLSVerificationFailed     = errors.New("tls verification failed")
 	ErrSecureEndpointUnavailable = errors.New("secure endpoint unavailable")
 	ErrSessionInvalid            = errors.New("session invalid")
 	ErrResponseTooLarge          = errors.New("proxy response too large")
@@ -97,12 +102,12 @@ func (p *Proxy) Do(ctx context.Context, request Request) (Response, error) {
 	}
 
 	if p.resolver == nil {
-		return Response{}, fmt.Errorf("%w: resolver unavailable", ErrTargetUnreachable)
+		return Response{}, ErrResolverUnavailable
 	}
 
 	destination, err := p.resolver.Resolve(ctx, request.Target)
 	if err != nil {
-		return Response{}, errors.Join(ErrTargetUnreachable, err)
+		return Response{}, err
 	}
 
 	if destination.Support == model.SupportUnsupported {
@@ -160,13 +165,13 @@ func (p *Proxy) Do(ctx context.Context, request Request) (Response, error) {
 
 	response, err := client.Do(outbound)
 	if err != nil {
-		return Response{}, fmt.Errorf("%w: outbound request failed", ErrTargetUnreachable)
+		return Response{}, networkFailure(ctx, "outbound request failed", err)
 	}
 
 	defer response.Body.Close()
 
 	if response.StatusCode >= 300 && response.StatusCode < 400 {
-		return Response{}, fmt.Errorf("%w: redirect rejected", ErrTargetUnreachable)
+		return Response{}, ErrRedirectRejected
 	}
 
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
@@ -181,7 +186,7 @@ func (p *Proxy) Do(ctx context.Context, request Request) (Response, error) {
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, p.maxResponse+1))
 	if err != nil {
-		return Response{}, fmt.Errorf("%w: response read failed", ErrTargetUnreachable)
+		return Response{}, networkFailure(ctx, "response read failed", err)
 	}
 
 	if int64(len(body)) > p.maxResponse {
@@ -189,6 +194,37 @@ func (p *Proxy) Do(ctx context.Context, request Request) (Response, error) {
 	}
 
 	return Response{Status: response.StatusCode, Headers: response.Header.Clone(), Body: body}, nil
+}
+
+// networkFailure names a failure toward the target. A caller that gave up is
+// not the target's fault, so the caller's context error is returned instead
+// (the proxy's own operation time is not the caller's context and still counts
+// as unreachable). A certificate the daemon cannot verify gets its own error.
+// The cause is wrapped so the log shows it.
+func networkFailure(ctx context.Context, what string, cause error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s: %w", what, ctxErr)
+	}
+
+	if tlsVerificationFailure(cause) {
+		return fmt.Errorf("%w: %s: %w", ErrTLSVerificationFailed, what, cause)
+	}
+
+	return fmt.Errorf("%w: %s: %w", ErrTargetUnreachable, what, cause)
+}
+
+// tlsVerificationFailure reports a certificate the daemon does not trust:
+// the target answered, so this is a fault of its certificate or of the
+// daemon's trust, not of the network, and a retry does not help.
+func tlsVerificationFailure(err error) bool {
+	var (
+		verification *tls.CertificateVerificationError
+		authority    x509.UnknownAuthorityError
+		invalid      x509.CertificateInvalidError
+		hostname     x509.HostnameError
+	)
+
+	return errors.As(err, &verification) || errors.As(err, &authority) || errors.As(err, &invalid) || errors.As(err, &hostname)
 }
 
 func validMethod(method string) bool {

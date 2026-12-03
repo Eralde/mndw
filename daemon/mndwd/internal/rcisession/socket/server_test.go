@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -325,7 +326,43 @@ func TestConnectionReadGrantRejectsWriteFrame(t *testing.T) {
 	_ = <-done
 }
 
-func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
+func TestProtocolErrorCodeNamesEachProxyError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{proxy.ErrBadRequest, "bad-request"},
+		{proxy.ErrWriteNotPermitted, "write-not-permitted"},
+		{proxy.ErrNoSession, "no-session-for-target"},
+		{proxy.ErrUnsupported, "unsupported-firmware"},
+		{proxy.ErrSessionInvalid, "session-invalid"},
+		// The invalid controller (rcisession.ErrControllerInvalid wrapped by Service.Resolve); owner decision 2026-12-03.
+		{fmt.Errorf("%w: %w", proxy.ErrSessionInvalid, errors.New("controller session invalid")), "session-invalid"},
+		{proxy.ErrTargetUnreachable, "target-unreachable"},
+		{fmt.Errorf("%w: outbound request failed", proxy.ErrTargetUnreachable), "target-unreachable"},
+		{errors.Join(proxy.ErrTargetUnreachable, errors.New("detail")), "target-unreachable"},
+		{proxy.ErrRedirectRejected, "redirect-rejected"},
+		{proxy.ErrResolverUnavailable, "resolver-unavailable"},
+		{fmt.Errorf("%w: outbound request failed: %w", proxy.ErrTLSVerificationFailed, errors.New("x509: certificate signed by unknown authority")), "tls-verification-failed"},
+		{proxy.ErrSecureEndpointUnavailable, "secure-endpoint-unavailable"},
+		// The socket has no word for an oversized response yet.
+		{proxy.ErrResponseTooLarge, "internal-error"},
+		{fmt.Errorf("outbound request failed: %w", context.Canceled), "internal-error"},
+		{errors.New("session store unreadable"), "internal-error"},
+	}
+
+	for _, tc := range cases {
+		if got := protocolErrorCode(tc.err); got != tc.want {
+			t.Errorf("protocolErrorCode(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+// logFailedRequest sends one request that the handler fails with requestError
+// and returns what the connection logged.
+func logFailedRequest(t *testing.T, requestError error) string {
+	t.Helper()
+
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	client, server := net.Pipe()
@@ -334,7 +371,7 @@ func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
 
 	defer server.Close()
 
-	handler := &fakeHandler{requestError: proxy.ErrTargetUnreachable}
+	handler := &fakeHandler{requestError: requestError}
 	done := make(chan error, 1)
 
 	go func() {
@@ -360,7 +397,11 @@ func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
 	client.Close()
 	<-done
 
-	output := logs.String()
+	return logs.String()
+}
+
+func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
+	output := logFailedRequest(t, proxy.ErrTargetUnreachable)
 
 	if !strings.Contains(output, "persistent RCI request failed") || !strings.Contains(output, "target=node-1") || !strings.Contains(output, "path=rci/") {
 		t.Fatalf("request log = %s", output)
@@ -368,6 +409,26 @@ func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
 
 	if strings.Contains(output, "DO_NOT_LOG") || strings.Contains(output, "authentication") {
 		t.Fatalf("request log leaked body data: %s", output)
+	}
+}
+
+func TestConnectionLogsCauseOfUnnamedFailures(t *testing.T) {
+	cases := []struct {
+		err       error
+		wantCode  string
+		wantCause string
+	}{
+		{errors.New("session store unreadable"), "internal-error", "session store unreadable"},
+		{fmt.Errorf("%w: outbound request failed: %w", proxy.ErrTLSVerificationFailed, errors.New("x509: certificate has expired")), "tls-verification-failed", "certificate has expired"},
+		{fmt.Errorf("%w: outbound request failed: %w", proxy.ErrTargetUnreachable, errors.New("connect: connection refused")), "target-unreachable", "connection refused"},
+	}
+
+	for _, tc := range cases {
+		output := logFailedRequest(t, tc.err)
+
+		if !strings.Contains(output, "code="+tc.wantCode) || !strings.Contains(output, tc.wantCause) {
+			t.Errorf("request log for %q = %s", tc.wantCode, output)
+		}
 	}
 }
 

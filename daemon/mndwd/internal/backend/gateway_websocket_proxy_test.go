@@ -81,6 +81,10 @@ func (capture *webSocketFrameCapture) record(data []byte) {
 
 	defer capture.mu.Unlock()
 
+	capture.recordLocked(data)
+}
+
+func (capture *webSocketFrameCapture) recordLocked(data []byte) {
 	capture.buffer = append(capture.buffer, data...)
 
 	if !capture.handshakeComplete {
@@ -168,10 +172,19 @@ func (connection *webSocketFrameCaptureConn) Read(buffer []byte) (int, error) {
 }
 
 func (connection *webSocketFrameCaptureConn) Write(buffer []byte) (int, error) {
+	if connection.captureReads {
+		return connection.Conn.Write(buffer)
+	}
+
+	// The peer can read the bytes before Conn.Write returns, so keep snapshots behind recording.
+	connection.capture.mu.Lock()
+
+	defer connection.capture.mu.Unlock()
+
 	writtenBytes, err := connection.Conn.Write(buffer)
 
-	if !connection.captureReads && writtenBytes > 0 {
-		connection.capture.record(buffer[:writtenBytes])
+	if writtenBytes > 0 {
+		connection.capture.recordLocked(buffer[:writtenBytes])
 	}
 
 	return writtenBytes, err
@@ -348,6 +361,7 @@ func TestGatewayWebSocketFrameCountsForSmallAndLargeMessages(t *testing.T) {
 			t.Run(direction.name+"/"+message.name, func(t *testing.T) {
 				browser, backend, upstreamCapture, browserCapture := startWebSocketProxyWithFrameCaptureForTest(t)
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				sentinelPayload := []byte("frame capture sentinel")
 
 				defer cancel()
 
@@ -392,22 +406,38 @@ func TestGatewayWebSocketFrameCountsForSmallAndLargeMessages(t *testing.T) {
 						messageType, len(payload), bytes.Equal(payload, message.payload), len(message.payload))
 				}
 
+				if err := sender.Write(ctx, websocket.MessageBinary, sentinelPayload); err != nil {
+					t.Fatalf("write frame-capture sentinel: %v", err)
+				}
+
+				messageType, sentinel, err := receiver.Read(ctx)
+				if err != nil {
+					t.Fatalf("read frame-capture sentinel: %v", err)
+				}
+
+				if messageType != websocket.MessageBinary || !bytes.Equal(sentinel, sentinelPayload) {
+					t.Fatalf("proxied sentinel = (%v, %q), want binary %q", messageType, sentinel, sentinelPayload)
+				}
+
 				frames := capture.snapshot()
 
-				if len(frames) != len(message.wantFramePayloadLengths) {
-					t.Fatalf("proxied message used %d frames, want %d", len(frames), len(message.wantFramePayloadLengths))
+				wantFramePayloadLengths := append([]int{}, message.wantFramePayloadLengths...)
+				wantFramePayloadLengths = append(wantFramePayloadLengths, len(sentinelPayload))
+
+				if len(frames) != len(wantFramePayloadLengths) {
+					t.Fatalf("proxied messages used %d frames, want %d", len(frames), len(wantFramePayloadLengths))
 				}
 
 				var framedPayload []byte
 
 				for index, frame := range frames {
-					if len(frame.payload) != message.wantFramePayloadLengths[index] {
-						t.Fatalf("frame %d payload length = %d, want %d", index, len(frame.payload), message.wantFramePayloadLengths[index])
+					if len(frame.payload) != wantFramePayloadLengths[index] {
+						t.Fatalf("frame %d payload length = %d, want %d", index, len(frame.payload), wantFramePayloadLengths[index])
 					}
 
 					wantOpcode := byte(0)
 
-					if index == 0 {
+					if index == 0 || index == len(message.wantFramePayloadLengths) {
 						wantOpcode = 2
 					}
 
@@ -418,9 +448,11 @@ func TestGatewayWebSocketFrameCountsForSmallAndLargeMessages(t *testing.T) {
 					framedPayload = append(framedPayload, frame.payload...)
 				}
 
-				if !bytes.Equal(framedPayload, message.payload) {
+				wantFramedPayload := append(append([]byte{}, message.payload...), sentinelPayload...)
+
+				if !bytes.Equal(framedPayload, wantFramedPayload) {
 					t.Fatalf("raw frame payload = %d bytes, equal=%v; want %d unchanged bytes",
-						len(framedPayload), bytes.Equal(framedPayload, message.payload), len(message.payload))
+						len(framedPayload), bytes.Equal(framedPayload, wantFramedPayload), len(wantFramedPayload))
 				}
 			})
 		}

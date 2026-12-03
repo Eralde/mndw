@@ -290,6 +290,8 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 		if host.consumeTimerEvent(event.handle) {
 			guest.Event(Event{Kind: EventTimer, Handle: event.handle, At: event.at})
 		}
+	case internalCompletion:
+		guest.Event(Event{Kind: EventCompletion, Handle: event.handle, Result: event.completion})
 	}
 }
 
@@ -316,7 +318,7 @@ func (host *Host) dispatchProcessExit(guest Guest, event internalEvent) {
 }
 
 func toProcessExitEvent(handle Handle, result processExit) Event {
-	return Event{Kind: EventProcessExited, Handle: handle, Reason: result.reason, ExitCode: result.code, Signal: result.signal, Stderr: append([]byte(nil), result.stderr...), Err: result.err}
+	return Event{Kind: EventProcessExited, Handle: handle, Reason: result.reason, ExitCode: result.code, Signal: result.signal, Dropped: result.dropped, Stderr: append([]byte(nil), result.stderr...), Err: result.err}
 }
 
 func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -547,6 +549,41 @@ func (host *Host) send(event internalEvent, contexts ...context.Context) bool {
 
 func (host *Host) newHandle() Handle {
 	return Handle(host.nextHandle.Add(1))
+}
+
+// NewCompletionHandle allocates a host-wide unique token for one asynchronous operation.
+func (host *Host) NewCompletionHandle() Handle {
+	return host.newHandle()
+}
+
+// Complete posts the result of one asynchronous host operation to the guest event loop.
+func (host *Host) Complete(handle Handle, result any) bool {
+	if handle == 0 {
+		return false
+	}
+
+	return host.send(internalEvent{kind: internalCompletion, handle: handle, completion: result})
+}
+
+// SocketCloseCode reports the close code for a socket that has closed but whose close event has not yet been dispatched.
+func (host *Host) SocketCloseCode(handle Handle) (int, bool) {
+	socket, ok := host.socket(handle)
+
+	if !ok {
+		return 1006, true
+	}
+
+	if !socket.closed.Load() {
+		return 0, false
+	}
+
+	code := int(socket.closeCode.Load())
+
+	if code <= 0 {
+		code = 1006
+	}
+
+	return code, true
 }
 
 // Route registers an HTTP route while the guest is loading.

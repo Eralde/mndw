@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	maxProcessLine        = 64 << 10
+	defaultProcessLine    = 64 << 10
+	maxProcessLine        = 1 << 20
 	stderrTailSize        = 4 << 10
 	pipeIdleLimit         = 500 * time.Millisecond
 	defaultCaptureTimeout = 30 * time.Second
@@ -59,6 +60,7 @@ type managedProcess struct {
 	stderrTail   *tailBuffer
 	maxLineBytes int
 	stdoutMode   string
+	droppedLines atomic.Int64
 
 	pendingRead bool
 	pendingWait bool
@@ -111,7 +113,7 @@ func (host *Host) StartProcess(spec ProcessSpec) (Handle, error) {
 	}
 
 	if spec.MaxLineBytes == 0 {
-		spec.MaxLineBytes = maxProcessLine
+		spec.MaxLineBytes = defaultProcessLine
 	}
 
 	if spec.Stdout == "" {
@@ -678,6 +680,10 @@ func (process *managedProcess) setReason(reason ProcessReason) {
 func (process *managedProcess) stop(grace time.Duration) bool {
 	stopped := false
 
+	if grace < 0 {
+		grace = 0
+	}
+
 	process.stopOnce.Do(func() {
 		process.startMu.Lock()
 
@@ -685,15 +691,21 @@ func (process *managedProcess) stop(grace time.Duration) bool {
 
 		process.startMu.Unlock()
 
-		if child == nil || child.Signal(runner.SignalTerm) != nil {
+		if child == nil {
+			return
+		}
+
+		if grace == 0 {
+			stopped = child.Signal(runner.SignalKill) == nil
+
+			return
+		}
+
+		if child.Signal(runner.SignalTerm) != nil {
 			return
 		}
 
 		stopped = true
-
-		if grace < 0 {
-			grace = 0
-		}
 
 		go func() {
 			timer := time.NewTimer(grace)
@@ -758,6 +770,21 @@ func (host *Host) Kill(handle Handle) bool {
 	return process.kill()
 }
 
+// SignalProcess sends one supported signal without adding a grace-period signal.
+func (host *Host) SignalProcess(handle Handle, signal runner.Signal) bool {
+	if signal != runner.SignalTerm && signal != runner.SignalKill {
+		return false
+	}
+
+	process := host.process(handle)
+
+	if process == nil {
+		return false
+	}
+
+	return process.sendSignal(signal)
+}
+
 // Wait requests process exit details and drains stdout so the child cannot block on an unread pipe.
 // Call Wait after Kill even when the binding will discard the resulting process events.
 func (host *Host) Wait(handle Handle) bool {
@@ -799,7 +826,17 @@ func (host *Host) process(handle Handle) *managedProcess {
 }
 
 func (process *managedProcess) kill() bool {
-	return process.process.Signal(runner.SignalKill) == nil
+	return process.sendSignal(runner.SignalKill)
+}
+
+func (process *managedProcess) sendSignal(signal runner.Signal) bool {
+	process.startMu.Lock()
+
+	child := process.process
+
+	process.startMu.Unlock()
+
+	return child != nil && child.Signal(signal) == nil
 }
 
 func (process *managedProcess) requestDiscard() {
@@ -857,6 +894,8 @@ func (process *managedProcess) readStdout() {
 		}
 
 		if line == nil {
+			process.droppedLines.Add(1)
+
 			continue
 		}
 
@@ -875,7 +914,7 @@ func (process *managedProcess) readCompleteLine() ([]byte, bool, error) {
 }
 
 func readCompleteLine(reader *bufio.Reader, beforeRead func()) ([]byte, bool, error) {
-	return readCompleteLineWithLimit(reader, maxProcessLine, beforeRead)
+	return readCompleteLineWithLimit(reader, defaultProcessLine, beforeRead)
 }
 
 func readCompleteLineWithLimit(reader *bufio.Reader, maxLineBytes int, beforeRead func()) ([]byte, bool, error) {
@@ -1034,6 +1073,7 @@ func (process *managedProcess) emitExitWhenReady() {
 	process.exitMu.Unlock()
 
 	exit.stderr = process.stderrTail.Bytes()
+	exit.dropped = int(process.droppedLines.Load())
 
 	process.host.send(internalEvent{kind: internalProcessExited, handle: process.handle, exit: exit})
 	process.releaseScope()

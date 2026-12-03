@@ -1,6 +1,7 @@
 package luabind
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ const (
 	taskWebSocket
 	taskTimer
 	taskSpawn
+	taskShutdown
 )
 
 func (kind taskKind) String() string {
@@ -29,6 +31,8 @@ func (kind taskKind) String() string {
 		return "timer"
 	case taskSpawn:
 		return "spawn"
+	case taskShutdown:
+		return "shutdown"
 	default:
 		return "unknown"
 	}
@@ -41,6 +45,9 @@ const (
 	pendingSocketReceive
 	pendingProcessRead
 	pendingProcessWait
+	pendingAsyncCall
+	pendingSleep
+	pendingEventWait
 )
 
 type task struct {
@@ -48,6 +55,7 @@ type task struct {
 	threadCancel  func()
 	function      *lua.LFunction
 	args          []lua.LValue
+	resumeValues  []lua.LValue
 	kind          taskKind
 	route         int
 	request       core.Handle
@@ -60,6 +68,38 @@ type task struct {
 	originTimer   core.Handle
 	timers        map[core.Handle]struct{}
 	processes     map[core.Handle]struct{}
+	timerCanceled bool
+	scope         *core.Scope
+	endScope      bool
+	eventWait     *eventWaiter
+}
+
+type eventState struct {
+	waiters []*eventWaiter
+}
+
+type eventWaiter struct {
+	event   *eventState
+	task    *task
+	timer   core.Handle
+	release func()
+}
+
+type sleepWaiter struct {
+	task    *task
+	release func()
+}
+
+type asyncResult struct {
+	value any
+	err   error
+}
+
+type asyncCall struct {
+	task    *task
+	finish  func(any, error) []lua.LValue
+	cancel  context.CancelFunc
+	release func()
 }
 
 type timerTask struct {
@@ -67,6 +107,8 @@ type timerTask struct {
 	every    bool
 	running  bool
 	owner    *task
+	scope    *core.Scope
+	release  func()
 }
 
 type suspendedTaskSentinel struct{}
@@ -95,11 +137,98 @@ func (result goStackResult) String() string {
 }
 
 func (binding *Binding) enqueue(next *task) {
+	if next.scope == nil {
+		next.scope = binding.config.PluginScope
+	}
+
 	next.thread, next.threadCancel = binding.state.NewThread()
 	next.timers = make(map[core.Handle]struct{})
 	next.processes = make(map[core.Handle]struct{})
 	binding.tasks[next.thread] = next
 	binding.queued = append(binding.queued, next)
+}
+
+func (binding *Binding) startAsyncCall(state *lua.LState, current *task, run func(context.Context) (any, error), finish func(any, error) []lua.LValue) bool {
+	scope := current.scope
+
+	if scope == nil {
+		scope = binding.config.PluginScope
+	}
+
+	parent := binding.config.Context
+
+	if scope != nil {
+		parent = scope.Context()
+	}
+
+	ctx, cancel := context.WithCancel(parent)
+	handle := binding.host.NewCompletionHandle()
+	call := &asyncCall{task: current, finish: finish, cancel: cancel}
+
+	if scope != nil {
+		release, accepted := scope.Add(cancel)
+
+		if !accepted {
+			cancel()
+			state.Push(lua.LNil)
+			state.Push(lua.LString("canceled"))
+			state.Push(lua.LString("resource scope is closing"))
+
+			return false
+		}
+
+		call.release = release
+	}
+
+	binding.asyncCalls[handle] = call
+	current.timers[handle] = struct{}{}
+
+	binding.suspend(current, handle, pendingAsyncCall)
+
+	go func() {
+		value, err := run(ctx)
+
+		binding.host.Complete(handle, asyncResult{value: value, err: err})
+	}()
+
+	return true
+}
+
+func (binding *Binding) asyncCallFired(event core.Event) bool {
+	call := binding.asyncCalls[event.Handle]
+
+	if call == nil {
+		return false
+	}
+
+	result, ok := event.Result.(asyncResult)
+
+	if !ok {
+		result.err = fmt.Errorf("invalid asynchronous host result")
+	}
+
+	delete(binding.asyncCalls, event.Handle)
+	delete(call.task.timers, event.Handle)
+
+	if binding.pending[event.Handle] == call.task {
+		delete(binding.pending, event.Handle)
+	}
+
+	call.task.pending = pendingNone
+	call.task.pendingHandle = 0
+	call.task.suspended = false
+
+	call.cancel()
+
+	if call.release != nil {
+		call.release()
+	}
+
+	values := call.finish(result.value, result.err)
+
+	binding.resumeTask(call.task, values...)
+
+	return true
 }
 
 func (binding *Binding) startQueued() {
@@ -108,7 +237,28 @@ func (binding *Binding) startQueued() {
 		binding.queued[0] = nil
 		binding.queued = binding.queued[1:]
 
-		binding.resumeTask(next)
+		if next.timerCanceled || next.kind == taskTimer && next.scope != nil && next.scope.State() != core.ScopeOpen {
+			if timer := binding.timers[next.originTimer]; timer != nil {
+				delete(binding.timers, next.originTimer)
+
+				if timer.owner != nil {
+					delete(timer.owner.timers, next.originTimer)
+				}
+
+				if timer.release != nil {
+					timer.release()
+				}
+			}
+
+			binding.endTask(next, nil, false)
+
+			continue
+		}
+
+		values := next.resumeValues
+		next.resumeValues = nil
+
+		binding.resumeTask(next, values...)
 	}
 }
 
@@ -171,6 +321,7 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 func (binding *Binding) resume(current *task, function *lua.LFunction, args ...lua.LValue) (status lua.ResumeState, err error, values []lua.LValue, panicValue any) {
 	mainTop := binding.state.GetTop()
 	recoveredPanic := false
+	binding.resuming = true
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -185,6 +336,8 @@ func (binding *Binding) resume(current *task, function *lua.LFunction, args ...l
 		if binding.resumeObserver != nil {
 			binding.resumeObserver(mainTop, binding.state.GetTop(), binding.state.G.CurrentThread == binding.state, recoveredPanic)
 		}
+
+		binding.resuming = false
 	}()
 
 	status, err, values = binding.state.Resume(current.thread, function, args...)
@@ -226,7 +379,22 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 	if failed {
 		for handle := range current.timers {
 			binding.host.CancelTimer(handle)
+
+			if timer := binding.timers[handle]; timer != nil && timer.release != nil {
+				timer.release()
+			}
+
 			delete(binding.timers, handle)
+
+			if call := binding.asyncCalls[handle]; call != nil {
+				call.cancel()
+
+				if call.release != nil {
+					call.release()
+				}
+
+				delete(binding.asyncCalls, handle)
+			}
 		}
 
 		for handle := range current.processes {
@@ -236,6 +404,11 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 
 		if current.originTimer != 0 {
 			binding.host.CancelTimer(current.originTimer)
+
+			if timer := binding.timers[current.originTimer]; timer != nil && timer.release != nil {
+				timer.release()
+			}
+
 			delete(binding.timers, current.originTimer)
 		}
 
@@ -260,6 +433,39 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 
 	if current.threadCancel != nil {
 		current.threadCancel()
+	}
+
+	if current.endScope && current.scope != nil {
+		binding.endScope(current.scope)
+		delete(binding.socketScopes, current.socket)
+	}
+
+	if current.kind == taskWebSocket {
+		delete(binding.closedSockets, current.socket)
+		delete(binding.socketScopes, current.socket)
+	}
+
+	for handle := range current.timers {
+		if timer := binding.timers[handle]; timer != nil && timer.scope != nil && timer.scope.State() != core.ScopeOpen {
+			binding.host.CancelTimer(handle)
+			delete(binding.timers, handle)
+
+			if timer.owner != nil {
+				delete(timer.owner.timers, handle)
+			}
+
+			if timer.release != nil {
+				timer.release()
+			}
+		}
+	}
+
+	if current.kind == taskShutdown {
+		binding.shutdownRemaining--
+
+		if binding.shutdownRemaining == 0 {
+			close(binding.shutdownDone)
+		}
 	}
 
 	current.thread.Close()

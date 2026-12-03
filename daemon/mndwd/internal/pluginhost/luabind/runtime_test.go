@@ -1,10 +1,13 @@
 package luabind
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -17,8 +20,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	lua "github.com/yuin/gopher-lua"
+	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
+	"mndwd/internal/pluginhost/services"
 )
 
 type runtimeHarness struct {
@@ -287,6 +293,273 @@ end)
 	}
 }
 
+func TestHTTPRequestFieldsAndBodyLimit(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("POST", "/request-fields", {max_body_bytes = 32}, function(request)
+  return {json = {
+    method = request.method,
+    path = request.path,
+    query = request.query,
+    headers = request.headers,
+    body = request.body
+  }}
+end)
+`, nil)
+
+	request, err := http.NewRequest(http.MethodPost, "http://unix/request-fields?tag=one&tag=two", strings.NewReader("payload"))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+
+	request.Header.Add("X-Multi", "first")
+	request.Header.Add("X-Multi", "second")
+
+	response, err := harness.client.Do(request)
+	if err != nil {
+		t.Fatalf("POST request fields: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("request fields response = %d %q err=%v", response.StatusCode, body, err)
+	}
+
+	var got map[string]any
+
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode request fields: %v; body=%s", err, body)
+	}
+
+	if got["body"] != "payload" || got["method"] != "POST" || got["path"] != "/request-fields" {
+		t.Fatalf("request fields = %#v", got)
+	}
+
+	query, ok := got["query"].(map[string]any)
+
+	if !ok || fmt.Sprint(query["tag"]) != "[one two]" {
+		t.Fatalf("query values = %#v", got["query"])
+	}
+
+	headers, ok := got["headers"].(map[string]any)
+
+	if !ok || fmt.Sprint(headers["X-Multi"]) != "[first second]" {
+		t.Fatalf("header values = %#v", got["headers"])
+	}
+
+	tooLarge, err := http.NewRequest(http.MethodPost, "http://unix/request-fields", strings.NewReader(strings.Repeat("x", 33)))
+	if err != nil {
+		t.Fatalf("build oversized request: %v", err)
+	}
+
+	largeResponse, err := harness.client.Do(tooLarge)
+	if err != nil {
+		t.Fatalf("POST oversized request: %v", err)
+	}
+
+	_ = largeResponse.Body.Close()
+
+	if largeResponse.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized request status = %d, want %d", largeResponse.StatusCode, http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestWebSocketAcceptProtocolBinaryCloseAndReceiveEnd(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.websocket("/accepted", {
+  accept = function(request)
+    assert(request.path == "/accepted")
+    return true
+  end
+}, function(ws, request)
+  assert(request.protocol == "trace.v1")
+  local data, kind = ws:receive()
+  assert(data == "binary input" and kind == "binary")
+  assert(ws:send("binary output", "binary"))
+  ws:close(4001, "finished")
+end)
+mndw.websocket("/rejected", {
+  accept = function() return false, 429, "too many runs" end
+}, function() error("rejected route handler must not run") end)
+mndw.websocket("/closed-by-client", {}, function(ws)
+  local data, code, reason = ws:receive()
+  assert(data == nil)
+  mndw.log("closed:" .. tostring(code) .. ":" .. tostring(reason))
+  local again, againCode = ws:receive()
+  assert(again == nil and againCode == code)
+  mndw.log("closed-again:" .. tostring(againCode))
+end)
+mndw.websocket("/abnormal-close", {}, function(ws)
+  local data, code = ws:receive()
+  assert(data == nil)
+  mndw.log("abnormal-close:" .. tostring(code))
+  local again, againCode = ws:receive()
+  assert(again == nil and againCode == code)
+end)
+`, nil)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	connection, response, err := websocket.Dial(ctx, "ws://unix/accepted", &websocket.DialOptions{HTTPClient: harness.client, Subprotocols: []string{"trace.v1", "trace.v2"}})
+	if err != nil {
+		cancel()
+		t.Fatalf("dial accepted route: %v (response=%v)", err, response)
+	}
+
+	if connection.Subprotocol() != "trace.v1" {
+		cancel()
+		t.Fatalf("selected subprotocol = %q", connection.Subprotocol())
+	}
+
+	if err := connection.Write(ctx, websocket.MessageBinary, []byte("binary input")); err != nil {
+		cancel()
+		t.Fatalf("write binary input: %v", err)
+	}
+
+	kind, data, err := connection.Read(ctx)
+	if err != nil || kind != websocket.MessageBinary || string(data) != "binary output" {
+		cancel()
+		t.Fatalf("binary response = %q %q err=%v", kind, data, err)
+	}
+
+	_, _, err = connection.Read(ctx)
+	if websocket.CloseStatus(err) != 4001 {
+		cancel()
+		t.Fatalf("server close = %v, want code 4001", err)
+	}
+
+	var closeErr websocket.CloseError
+
+	if !errors.As(err, &closeErr) || closeErr.Reason != "finished" {
+		cancel()
+		t.Fatalf("server close reason = %#v, want finished", err)
+	}
+
+	cancel()
+
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	peer, _, err := websocket.Dial(ctx, "ws://unix/closed-by-client", &websocket.DialOptions{HTTPClient: harness.client})
+	if err != nil {
+		cancel()
+		t.Fatalf("dial peer-close route: %v", err)
+	}
+
+	if err := peer.Close(websocket.StatusNormalClosure, "client done"); err != nil {
+		cancel()
+		t.Fatalf("close peer: %v", err)
+	}
+
+	cancel()
+
+	if !harness.waitForLog("closed:1000:client done") {
+		t.Fatalf("receive end did not expose close code and reason: %s", harness.logText())
+	}
+
+	if !harness.waitForLog("closed-again:1000") {
+		t.Fatalf("receive on a closed handle lost its close code: %s", harness.logText())
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	_, response, err = websocket.Dial(ctx, "ws://unix/rejected", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("rejected upgrade = response %v err %v, want HTTP 429", response, err)
+	}
+
+	refusalBody, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	var refusal struct {
+		Error string `json:"error"`
+	}
+
+	if readErr != nil || json.Unmarshal(refusalBody, &refusal) != nil || refusal.Error != "too many runs" {
+		t.Fatalf("rejected upgrade body = %q err=%v, want error too many runs", refusalBody, readErr)
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	abnormal, _, err := websocket.Dial(ctx, "ws://unix/abnormal-close", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if err != nil {
+		t.Fatalf("dial abnormal-close route: %v", err)
+	}
+
+	abnormal.CloseNow()
+
+	if !harness.waitForLog("abnormal-close:1006") {
+		t.Fatalf("abnormal close did not report code 1006: %s", harness.logText())
+	}
+}
+
+func TestClosedSocketResultsAreReleasedAfterHandlerEnds(t *testing.T) {
+	pluginScope := core.NewScope()
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+local nextID = 0
+mndw.websocket("/closed-cache", {}, function(ws)
+  nextID = nextID + 1
+  local id = tostring(nextID)
+  mndw.spawn(function()
+    mndw.sleep(0.05)
+    local data, code, reason = ws:receive()
+    mndw.log("after-ended:" .. id .. ":" .. tostring(data) .. ":" .. tostring(code) .. ":" .. tostring(reason))
+  end, {scope = "plugin"})
+  local data = ws:receive()
+  assert(data == nil)
+  mndw.log("handler-ended:" .. id)
+end)
+`, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
+
+	for index := 1; index <= 3; index++ {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		connection, _, err := websocket.Dial(ctx, "ws://unix/closed-cache", &websocket.DialOptions{HTTPClient: harness.client})
+
+		cancel()
+
+		if err != nil {
+			t.Fatalf("dial closed-cache socket %d: %v", index, err)
+		}
+
+		if err := connection.Close(websocket.StatusNormalClosure, "done"); err != nil {
+			t.Fatalf("close socket %d: %v", index, err)
+		}
+
+		if !harness.waitForLog(fmt.Sprintf("handler-ended:%d", index)) {
+			t.Fatalf("handler %d did not finish: %s", index, harness.logText())
+		}
+	}
+
+	for index := 1; index <= 3; index++ {
+		if !harness.waitForLog(fmt.Sprintf("after-ended:%d:", index)) {
+			t.Errorf("post-handler receive %d did not return: %s", index, harness.logText())
+
+			continue
+		}
+
+		if !strings.Contains(harness.logText(), fmt.Sprintf("after-ended:%d:nil:1006:socket closed", index)) {
+			t.Errorf("post-handler receive %d did not report 1006 and socket closed: %s", index, harness.logText())
+		}
+	}
+
+	harness.cancel()
+
+	runErr := <-harness.done
+	harness.done <- runErr
+
+	if runErr != nil {
+		t.Fatalf("core.Run after socket close cleanup = %v", runErr)
+	}
+
+	if count := len(harness.binding.closedSockets); count != 0 {
+		t.Fatalf("closed socket cache retained %d entries after handlers ended", count)
+	}
+}
+
 func TestWebSocketEchoReturnsNormalClose(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")
@@ -328,14 +601,59 @@ end)
 	}
 }
 
-func TestConcurrentWebSocketReceiveReturnsUnavailableReason(t *testing.T) {
+func TestAcceptRefusalDrainsNotifiedTask(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+local event = mndw.event()
+mndw.spawn(function()
+  mndw.log("accept-waiter-armed")
+  local result = event:wait()
+  mndw.log("accept-notify-resumed:" .. tostring(result))
+end, {scope = "plugin"})
+mndw.http("GET", "/arm-accept-waiter", function() return {body = "armed"} end)
+mndw.websocket("/refuse-after-notify", {
+  accept = function()
+    assert(event:notify())
+    return false, 429, "refused"
+  end
+}, function() error("refused handler ran") end)
+`, nil)
+	response, err := harness.client.Get("http://unix/arm-accept-waiter")
+	if err != nil {
+		t.Fatalf("arm accept waiter: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if !harness.waitForLog("accept-waiter-armed") {
+		t.Fatalf("accept waiter was not armed: %s", harness.logText())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	_, refusal, err := websocket.Dial(ctx, "ws://unix/refuse-after-notify", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if err == nil || refusal == nil || refusal.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("refusal response = %v err=%v", refusal, err)
+	}
+
+	refusal.Body.Close()
+
+	if !harness.waitForLog("accept-notify-resumed:true") {
+		t.Fatalf("notified task stayed queued after accept refusal: %s", harness.logText())
+	}
+}
+
+func TestConcurrentWebSocketReceiveReturnsBusy(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")
 mndw.websocket("/concurrent-receive", {}, function(ws)
   mndw.spawn(function()
-    local data, reason = ws:receive()
-    assert(data == nil and reason == "socket is closed or already receiving")
-    mndw.log("second-receive:" .. reason)
+    local data, code, reason = ws:receive()
+    assert(data == nil and code == "busy" and reason == "socket is already receiving")
+    mndw.log("second-receive:" .. code .. ":" .. reason)
   end)
   local data, kind = ws:receive()
   assert(data == "payload" and kind == "text")
@@ -354,7 +672,7 @@ end)
 
 	defer connection.CloseNow()
 
-	if !harness.waitForLog("second-receive:socket is closed or already receiving") {
+	if !harness.waitForLog("second-receive:busy:socket is already receiving") {
 		t.Fatalf("second receive did not return the documented reason: %s", harness.logText())
 	}
 
@@ -373,7 +691,20 @@ func TestBlockingMisuseIsRefusedBeforeSuspending(t *testing.T) {
 local mndw = require("mndw")
 mndw.websocket("/misuse", {}, function(ws)
   local case = ws:receive()
-  local function blocked() return ws:receive() end
+  local event = mndw.event()
+  local process
+  if case == "proc read" or case == "proc wait" then
+    process = mndw.process.start({path = "/bin/sh", args = {"-c", "printf 'ready\\n'; exec sleep 10"}})
+  end
+  local function blocked()
+    if case == "sleep" then return mndw.sleep(0.001) end
+    if case == "event wait" then return event:wait(1) end
+    if case == "proc read" then return process:read_line() end
+    if case == "proc wait" then return process:wait() end
+    if case == "storage read" then return mndw.storage.read("state") end
+    if case == "rci targets" then return mndw.rci.targets() end
+    return ws:receive()
+  end
   local function assertRefused(name, ok, message)
     if ok or not string.find(tostring(message), "cannot be called inside", 1, true) then
       error(name .. " was not refused at the call")
@@ -438,11 +769,14 @@ mndw.websocket("/misuse", {}, function(ws)
     end
     assert(ws:send(case .. ":refused"))
     ws:receive()
+  elseif case == "sleep" or case == "event wait" or case == "proc read" or case == "proc wait" or case == "storage read" or case == "rci targets" then
+    local ok, message = pcall(blocked)
+    assertRefused(case, ok, message)
   end
 end)
 `, nil)
 
-	cases := []string{"pcall", "xpcall", "sort", "gsub", "tail helper", "iterator method", "iterator closure", "index", "add", "equal", "script coroutine", "resume host task"}
+	cases := []string{"pcall", "xpcall", "sort", "gsub", "tail helper", "iterator method", "iterator closure", "index", "add", "equal", "script coroutine", "resume host task", "sleep", "event wait", "proc read", "proc wait", "storage read", "rci targets"}
 
 	for _, name := range cases {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -758,9 +1092,9 @@ mndw.websocket("/short", {}, function(ws)
   local data, kind, extra = ws:receive()
   assert(data == "payload" and kind == "text" and extra == nil)
   assert(ws:send(tostring(extra)))
-  local closed, reason, extra_closed = ws:receive()
-  assert(closed == nil and type(reason) == "string" and extra_closed == nil)
-  mndw.log("short-close:" .. tostring(closed) .. ":" .. type(reason) .. ":" .. tostring(extra_closed))
+			local closed, code, reason = ws:receive()
+			assert(closed == nil and type(code) == "number" and type(reason) == "string")
+			mndw.log("short-close:" .. tostring(closed) .. ":" .. type(code) .. ":" .. type(reason))
 end)
 `, nil)
 
@@ -784,7 +1118,7 @@ end)
 
 	connection.CloseNow()
 
-	if !harness.waitForLog("short-close:nil:string:nil") {
+	if !harness.waitForLog("short-close:nil:number:string") {
 		cancel()
 		t.Fatalf("closed receive values were not Lua nils: %s", harness.logText())
 	}
@@ -1032,6 +1366,9 @@ local mndw = require("mndw")
 local json = mndw.json
 local rules = require("rules")
 local rulesAgain = require("rules")
+local net = require("mndw.net")
+local netAgain = require("mndw.net")
+local unknownBuiltinOk, unknownBuiltinMessage = pcall(require, "mndw.unknown")
 local decoded = json.decode('{"same":1,"same":2,"items":[null,30.0,2.5,"30"]}')
 local bad, badMessage = json.decode('{} {}')
 local invalidNameOk, invalidNameMessage = pcall(require, "../x")
@@ -1047,6 +1384,9 @@ mndw.http("GET", "/values", function()
     rulesValue = rules.value,
     cached = rules == rulesAgain,
     moduleRuns = rules.runs,
+    builtInCached = net == netAgain,
+    builtInNetwork = net.valid_host("router.example") and net.is_ip("192.0.2.1"),
+    unknownBuiltInRefused = not unknownBuiltinOk and string.find(tostring(unknownBuiltinMessage), "module", 1, true) ~= nil,
     safe = safe,
     retainedBaseFunctions = retainedBaseFunctions,
     invalidNameRefused = not invalidNameOk and string.find(tostring(invalidNameMessage), "invalid module name", 1, true) ~= nil,
@@ -1075,7 +1415,7 @@ end)
 		t.Fatalf("values response status=%d err=%v body=%s", response.StatusCode, err, body)
 	}
 
-	want := `{"badDecode":true,"cached":true,"duplicate":2,"encoded":"{\"empty\":{},\"list\":[1,2],\"marked\":[]}","invalidNameRefused":true,"mixedRefused":true,"moduleRuns":1,"nanRefused":true,"nestedNameRefused":true,"null":true,"numberTypes":true,"retainedBaseFunctions":true,"rulesValue":7,"safe":true}`
+	want := `{"badDecode":true,"builtInCached":true,"builtInNetwork":true,"cached":true,"duplicate":2,"encoded":"{\"empty\":{},\"list\":[1,2],\"marked\":[]}","invalidNameRefused":true,"mixedRefused":true,"moduleRuns":1,"nanRefused":true,"nestedNameRefused":true,"null":true,"numberTypes":true,"retainedBaseFunctions":true,"rulesValue":7,"safe":true,"unknownBuiltInRefused":true}`
 
 	if string(body) != want {
 		t.Fatalf("values JSON = %s, want %s", body, want)
@@ -1317,11 +1657,14 @@ mndw.http("GET", "/process", function()
   local second = proc:read_line()
   local eof = proc:read_line()
   local exit = proc:wait()
-  local secondWait, secondWaitError = proc:wait()
-  local killed = mndw.process.start({path = "/bin/sleep", args = {"10"}})
+  local secondWait, secondWaitCode, secondWaitError = proc:wait()
+  local killed = mndw.process.start({path = "/bin/sh", args = {"-c", "trap '' TERM; printf 'ready\\n'; exec sleep 30"}})
+  local killReady = killed:read_line()
+  local killStarted = mndw.time()
   local killSent = killed:kill()
   local killedExit = killed:wait()
-  local missing, message = mndw.process.start({path = "/lua-task-162-missing-program"})
+  assert(mndw.time() - killStarted < 0.5, "proc:kill did not send KILL immediately")
+  local missing, missingCode, message = mndw.process.start({path = "/lua-task-162-missing-program"})
   return {json = {
     pcallStart = startOk,
     first = first,
@@ -1329,10 +1672,12 @@ mndw.http("GET", "/process", function()
     endIsNil = eof == nil,
     exitCode = exit.code,
     stderr = exit.stderr,
-    secondWaitUnavailable = secondWait == nil and secondWaitError == "process is unavailable",
+    secondWaitUnavailable = secondWait == nil and secondWaitCode == "not_found" and secondWaitError == "process is unavailable",
     killSent = killSent,
-    signal = killedExit.signal,
-    missing = missing == nil and type(message) == "string"
+    killReady = killReady,
+    killReason = killedExit.reason,
+    killSignal = killedExit.signal,
+    missing = missing == nil and missingCode == "not_found" and type(message) == "string"
   }}
 end)
 `, nil)
@@ -1345,13 +1690,902 @@ end)
 	_ = response.Body.Close()
 
 	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("process response status=%d err=%v body=%s", response.StatusCode, err, body)
+		t.Fatalf("process response status=%d err=%v body=%s logs=%s", response.StatusCode, err, body, harness.logText())
 	}
 
-	want := `{"endIsNil":true,"exitCode":0,"first":"one","killSent":true,"missing":true,"pcallStart":true,"second":"two","secondWaitUnavailable":true,"signal":9,"stderr":"captured stderr\n"}`
+	want := `{"endIsNil":true,"exitCode":0,"first":"one","killReady":"ready","killReason":"canceled","killSent":true,"killSignal":9,"missing":true,"pcallStart":true,"second":"two","secondWaitUnavailable":true,"stderr":"captured stderr\n"}`
 
 	if string(body) != want {
 		t.Fatalf("process result = %s, want %s", body, want)
+	}
+}
+
+func TestProcessOptionsCapturePIDAndStop(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/process-options", function()
+  local proc, code, message = mndw.process.start({
+    path = "/bin/sh",
+    args = {"-c", "printf '%s\\n' \"$MNDW_TEST_VALUE\"; printf 'stderr\\n' >&2"},
+    env = {MNDW_TEST_VALUE = "configured"},
+    timeout = 2,
+    max_line_bytes = 128
+  })
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  local pid = proc.pid
+  local line = proc:read_line()
+  local exit = proc:wait()
+  local captured, captureCode, captureMessage = mndw.process.capture({
+    path = "/bin/sh",
+    args = {"-c", "printf '%s' \"$MNDW_TEST_VALUE\"; printf stderr >&2"},
+    env = {MNDW_TEST_VALUE = "capture"},
+    timeout = 2,
+    max_stdout_bytes = 32,
+    max_stderr_bytes = 32
+  })
+  assert(captured ~= nil, tostring(captureCode) .. ":" .. tostring(captureMessage))
+  local timedCapture, timedCode, timedMessage = mndw.process.capture({
+    path = "/bin/sleep", args = {"3"}, timeout = 0.02
+  })
+  local captureSignal = mndw.process.capture({path = "/bin/sh", args = {"-c", "kill -TERM $$"}})
+  local captureBadStdout, badStdoutCode = mndw.process.capture({path = "/bin/echo", args = {"ignored"}, stdout = "discard"})
+  local captureBadLine, badLineCode = mndw.process.capture({path = "/bin/echo", args = {"ignored"}, max_line_bytes = 128})
+  local discarded = mndw.process.start({
+    path = "/bin/sh", args = {"-c", "printf 'discard me\\n'"}, stdout = "discard"
+  })
+  local discardLine = discarded:read_line()
+  local discardExit = discarded:wait()
+  local capped, capCode, capMessage = mndw.process.capture({
+    path = "/bin/sh",
+    args = {"-c", "printf 12345"},
+    max_stdout_bytes = 3
+  })
+  local stopped = mndw.process.start({path = "/bin/sh", args = {"-c", "trap '' TERM; printf 'ready\\n'; exec sleep 30"}, scope = "plugin"})
+  local stopReady = stopped:read_line()
+  local stoppedPid = stopped.pid
+  local stopStarted = mndw.time()
+  local stopSent = stopped:stop(0)
+  local stoppedExit = stopped:wait()
+  local stopElapsed = mndw.time() - stopStarted
+  local graceStopped = mndw.process.start({path = "/bin/sh", args = {"-c", "trap '' TERM; printf 'ready\\n'; exec sleep 30"}})
+  local graceReady = graceStopped:read_line()
+  local graceStarted = mndw.time()
+  local graceSent = graceStopped:stop(0.05)
+  local graceExit = graceStopped:wait()
+  local graceElapsed = mndw.time() - graceStarted
+  local timed = mndw.process.start({path = "/bin/sleep", args = {"10"}, timeout = 0.02, stdout = "discard"})
+  local timedExit = timed:wait()
+  local signaled = mndw.process.start({path = "/bin/sh", args = {"-c", "trap '' TERM; printf 'ready\\n'; exec sleep 30"}})
+  local signalReady = signaled:read_line()
+  local signalStarted = mndw.time()
+  local signalSent = signaled:signal("kill")
+  local signalExit = signaled:wait()
+  assert(mndw.time() - signalStarted < 0.5, "proc:signal('kill') did not send KILL immediately")
+  local termSignaled = mndw.process.start({
+    path = "/bin/sh",
+    args = {"-c", "printf 'ready\\n'; exec sleep 30"}
+  })
+  local termReady = termSignaled:read_line()
+  local termSent = termSignaled:signal("term")
+  local termExit = termSignaled:wait()
+  return {json = {
+    line = line,
+    reason = exit.reason,
+    dropped = exit.dropped,
+    pid = pid,
+    stdout = captured.stdout,
+    stderr = captured.stderr,
+    captureCode = captured.code,
+    timedCapture = timedCapture == nil and timedCode == "timeout" and type(timedMessage) == "string",
+    captureSignal = captureSignal.signal == 15 and captureSignal.code == nil,
+    captureRejectsUnsupportedOptions = captureBadStdout == nil and badStdoutCode == "bad_request" and captureBadLine == nil and badLineCode == "bad_request",
+    discard = discardLine == nil and discardExit.reason == "exit",
+    captureLimit = capped == nil and capCode == "output_limit" and type(capMessage) == "string",
+    capturePid = stoppedPid,
+    stopSent = stopSent,
+    stopReady = stopReady,
+    stopReason = stoppedExit.reason,
+    stopSignal = stoppedExit.signal,
+    stopElapsed = stopElapsed,
+    graceSent = graceSent,
+    graceReady = graceReady,
+    graceReason = graceExit.reason,
+    graceSignal = graceExit.signal,
+    graceElapsed = graceElapsed,
+    timeoutReason = timedExit.reason,
+    signalSent = signalSent,
+    signalReady = signalReady,
+    signalReason = signalExit.reason,
+    signalNumber = signalExit.signal,
+    termSent = termSent,
+    termReady = termReady,
+    termSignal = termExit.signal,
+    termReason = termExit.reason
+  }}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/process-options")
+	if err != nil {
+		t.Fatalf("GET process options: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("process options response = %d %q err=%v logs=%s", response.StatusCode, body, err, harness.logText())
+	}
+
+	var got map[string]any
+
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode process options: %v; body=%s", err, body)
+	}
+
+	if got["line"] != "configured" || got["reason"] != "exit" || got["stdout"] != "capture" || got["stderr"] != "stderr" || got["captureCode"] != float64(0) || got["timedCapture"] != true || got["captureSignal"] != true || got["captureRejectsUnsupportedOptions"] != true || got["discard"] != true || got["captureLimit"] != true || got["stopSent"] != true || got["stopReady"] != "ready" || got["stopReason"] != "canceled" || got["stopSignal"] != float64(9) || got["timeoutReason"] != "timeout" || got["graceSent"] != true || got["graceReady"] != "ready" || got["graceReason"] != "canceled" || got["graceSignal"] != float64(9) || got["signalSent"] != true || got["signalReady"] != "ready" || got["signalReason"] != "exit" || got["signalNumber"] != float64(9) || got["termSent"] != true || got["termReady"] != "ready" || got["termSignal"] != float64(15) || got["termReason"] != "exit" {
+		t.Fatalf("process options result = %#v", got)
+	}
+
+	if got["stopElapsed"].(float64) > 0.5 || got["graceElapsed"].(float64) < 0.03 || got["graceElapsed"].(float64) > 0.5 {
+		t.Fatalf("stop elapsed times = zero %.3f, grace %.3f; want immediate KILL and a 50 ms grace", got["stopElapsed"], got["graceElapsed"])
+	}
+
+	for _, key := range []string{"pid", "capturePid"} {
+		if value, ok := got[key].(float64); !ok || value <= 0 {
+			t.Fatalf("%s = %#v, want positive process id", key, got[key])
+		}
+	}
+}
+
+func TestProcessWaitReportsDroppedLines(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/dropped-lines", function()
+  local proc = mndw.process.start({
+    path = "/bin/sh",
+    args = {"-c", "printf '%0200d\\nshort\\n' 1"},
+    max_line_bytes = 128
+  })
+  local line = proc:read_line()
+  local eof = proc:read_line()
+  local exit = proc:wait()
+  return {json = {line = line, eof = eof == nil, dropped = exit.dropped}}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/dropped-lines")
+	if err != nil {
+		t.Fatalf("GET dropped-lines route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"dropped":1,"eof":true,"line":"short"}` {
+		t.Fatalf("dropped-lines response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestProcessMaxLineBytesSupportsOneMiB(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/large-line", function()
+  local proc = mndw.process.start({
+    path = "/bin/sh", args = {"-c", "printf '%0100000d\\n' 1"}, max_line_bytes = 100000
+  })
+  local line = proc:read_line()
+  local exit = proc:wait()
+  return {json = {length = line and #line or 0, dropped = exit.dropped}}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/large-line")
+	if err != nil {
+		t.Fatalf("GET large-line route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"dropped":0,"length":100000}` {
+		t.Fatalf("large-line response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestProcessDefaultMaxLineBytesIs64KiB(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/default-line", function()
+  local proc = mndw.process.start({
+    path = "/bin/sh", args = {"-c", "printf '%0100000d\\nshort\\n' 1"}
+  })
+  local line = proc:read_line()
+  local eof = proc:read_line()
+  local exit = proc:wait()
+  return {json = {line = line, eof = eof == nil, dropped = exit.dropped}}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/default-line")
+	if err != nil {
+		t.Fatalf("GET default-line route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"dropped":1,"eof":true,"line":"short"}` {
+		t.Fatalf("default-line response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestProcessWaitAllowsOnlyOneWaiter(t *testing.T) {
+	pluginScope := core.NewScope()
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/two-waiters", function()
+  local proc = mndw.process.start({path = "/bin/sleep", args = {"0.1"}, stdout = "discard", scope = "plugin"})
+  mndw.spawn(function()
+    local exit, code = proc:wait()
+    mndw.log("waiter-a:" .. tostring(exit and exit.reason or code))
+  end, {scope = "plugin"})
+  mndw.spawn(function()
+    local exit, code, message = proc:wait()
+    mndw.log("waiter-b:" .. tostring(exit and exit.reason or code) .. ":" .. tostring(message))
+  end, {scope = "plugin"})
+  return {body = "started"}
+end)
+`, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
+	response, err := harness.client.Get("http://unix/two-waiters")
+	if err != nil {
+		t.Fatalf("GET two-waiters route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("two-waiters status = %d", response.StatusCode)
+	}
+
+	if !harness.waitForLog("waiter-a:exit") || !harness.waitForLog("waiter-b:busy:process already has a waiter") {
+		t.Fatalf("process waiter results are wrong: %s", harness.logText())
+	}
+}
+
+func TestScopeEndResumesQueuedAndPendingTasks(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/scope-queue", function()
+  local event = mndw.event()
+  mndw.spawn(function()
+    local result, code = event:wait()
+    mndw.log("queued-notify:" .. tostring(result) .. ":" .. tostring(code))
+  end)
+  mndw.spawn(function()
+    local result, code = mndw.sleep(5)
+    mndw.log("pending-sleep:" .. tostring(result) .. ":" .. tostring(code))
+  end)
+  mndw.sleep(0.01)
+  assert(event:notify())
+  mndw.spawn(function()
+    local result, code = mndw.sleep(5)
+    mndw.log("queued-sleep:" .. tostring(result) .. ":" .. tostring(code))
+    local timer, timerCode, timerMessage = mndw.after(1, function() end)
+    mndw.log("closing-timer:" .. tostring(timer) .. ":" .. tostring(timerCode) .. ":" .. tostring(type(timerMessage) == "string"))
+  end)
+  mndw.after(0.1, function() error("timer in closed scope ran") end)
+  return {body = "done"}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/scope-queue")
+	if err != nil {
+		t.Fatalf("GET scope-queue route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("scope-queue status = %d", response.StatusCode)
+	}
+
+	for _, marker := range []string{"queued-notify:true:nil", "pending-sleep:nil:canceled", "queued-sleep:nil:canceled", "closing-timer:nil:canceled:true"} {
+		if !harness.waitForLog(marker) {
+			t.Errorf("missing scope completion %q: %s", marker, harness.logText())
+		}
+	}
+
+	if strings.Contains(harness.logText(), "timer in closed scope ran") {
+		t.Fatalf("timer callback ran after request scope closed: %s", harness.logText())
+	}
+}
+
+func TestSleepAndEventWaitNotify(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/tasks", function()
+  local event = mndw.event()
+  local notified = false
+  mndw.spawn(function()
+    notified = event:wait(1)
+  end)
+  mndw.spawn(function()
+    assert(event:notify())
+  end)
+  local sleepStarted = mndw.time()
+  mndw.sleep(0.03)
+  local sleepElapsed = mndw.time() - sleepStarted
+  local timeoutEvent = mndw.event()
+  local timedOut = timeoutEvent:wait(0.001)
+  return {json = {notified = notified, timedOut = timedOut, sleepElapsed = sleepElapsed}}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/tasks")
+	if err != nil {
+		t.Fatalf("GET task primitives: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("task primitives response = %d %q err=%v logs=%s", response.StatusCode, body, err, harness.logText())
+	}
+
+	var got map[string]any
+
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode task primitives response: %v; body=%s", err, body)
+	}
+
+	if got["notified"] != true || got["timedOut"] != false || got["sleepElapsed"].(float64) < 0.02 || got["sleepElapsed"].(float64) > 0.5 {
+		t.Fatalf("task primitives result = %#v", got)
+	}
+}
+
+func TestSpawnAcceptsPluginScopeOption(t *testing.T) {
+	pluginScope := core.NewScope()
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/spawn-scope", function()
+  mndw.spawn(function()
+    local result, code = mndw.sleep(0.05)
+    assert(result == true, tostring(code))
+    mndw.log("plugin-scope-spawn-completed")
+  end, {scope = "plugin"})
+  return {body = "handler returned"}
+end)
+`, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
+	response, err := harness.client.Get("http://unix/spawn-scope")
+	if err != nil {
+		t.Fatalf("GET spawn scope: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "handler returned" {
+		t.Fatalf("spawn scope response = %d %q err=%v logs=%s", response.StatusCode, body, err, harness.logText())
+	}
+
+	if !harness.waitForLog("plugin-scope-spawn-completed") {
+		t.Fatalf("plugin-scoped spawn did not finish after its handler returned: %s", harness.logText())
+	}
+}
+
+func TestPluginScopedProcessOutlivesHTTPRequest(t *testing.T) {
+	pluginScope := core.NewScope()
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/plugin-process", function()
+  local marker = mndw.plugin.data_dir .. "/scope-marker"
+  local command = "sleep 0.2; printf alive > " .. marker
+  local proc, code, message = mndw.process.start({path = "/bin/sh", args = {"-c", command}, stdout = "discard", scope = "plugin"})
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  return {json = {started = proc.pid > 0}}
+end)
+`, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
+	response, err := harness.client.Get("http://unix/plugin-process")
+	if err != nil {
+		t.Fatalf("GET plugin process: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"started":true}` {
+		t.Fatalf("plugin process response = %d %q err=%v", response.StatusCode, body, err)
+	}
+
+	marker := filepath.Join(harness.dir, "scope-marker")
+	deadline := time.NewTimer(time.Second)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		if data, readErr := os.ReadFile(marker); readErr == nil && string(data) == "alive" {
+			return
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatalf("plugin-scoped process ended with its HTTP request; logs=%s", harness.logText())
+		case <-ticker.C:
+		}
+	}
+}
+
+func TestPluginScopeTimerCancellationStaysOnEventLoop(t *testing.T) {
+	for cycle := 1; cycle <= 20; cycle++ {
+		t.Run(fmt.Sprintf("cycle-%02d", cycle), func(t *testing.T) {
+			pluginScope := core.NewScope()
+			harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+local callbacks = 0
+local announced = false
+mndw.http("GET", "/arm-timers", function()
+  for index = 1, 50 do
+    mndw.spawn(function()
+      mndw.every(0.001, function()
+        callbacks = callbacks + 1
+        if callbacks >= 50 and not announced then
+          announced = true
+          mndw.log("plugin-timers-ready")
+        end
+      end)
+    end, {scope = "plugin"})
+  end
+  return {body = "armed"}
+end)
+`, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
+			response, err := harness.client.Get("http://unix/arm-timers")
+			if err != nil {
+				t.Fatalf("GET arm-timers route: %v", err)
+			}
+
+			_, _ = io.Copy(io.Discard, response.Body)
+			_ = response.Body.Close()
+
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("arm-timers status = %d", response.StatusCode)
+			}
+
+			if !harness.waitForLog("plugin-timers-ready") {
+				t.Fatalf("plugin timers did not fire: %s", harness.logText())
+			}
+
+			harness.cancel()
+
+			runErr := <-harness.done
+			harness.done <- runErr
+
+			if runErr != nil {
+				t.Fatalf("core.Run after plugin scope cancellation = %v", runErr)
+			}
+		})
+	}
+}
+
+func TestRequestScopeCancelsProcessAfterHandlerReturns(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/request-process", function()
+  local proc = mndw.process.start({path = "/bin/sleep", args = {"10"}, stdout = "discard"})
+  mndw.spawn(function()
+    local exit = proc:wait()
+    mndw.log("request-process:" .. tostring(exit and exit.reason))
+  end)
+  return {body = "returned"}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/request-process")
+	if err != nil {
+		t.Fatalf("GET request-process route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("request-process status = %d", response.StatusCode)
+	}
+
+	if !harness.waitForLog("request-process:canceled") {
+		t.Fatalf("request-scoped process survived its handler: %s", harness.logText())
+	}
+}
+
+func TestConnectionScopeCancelsPendingWork(t *testing.T) {
+	dialStarted := make(chan struct{}, 1)
+	releaseDial := make(chan struct{})
+
+	defer close(releaseDial)
+
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.websocket("/connection-scope", {}, function(ws)
+  local proc = mndw.process.start({path = "/bin/sleep", args = {"10"}, stdout = "discard"})
+  mndw.spawn(function()
+    local exit = proc:wait()
+    mndw.log("connection-process:" .. tostring(exit and exit.reason))
+  end)
+  mndw.spawn(function()
+    local value, code = mndw.sleep(5)
+    mndw.log("connection-sleep:" .. tostring(value) .. ":" .. tostring(code))
+  end)
+  mndw.spawn(function()
+    local value, code = mndw.event():wait()
+    mndw.log("connection-event:" .. tostring(value) .. ":" .. tostring(code))
+  end)
+  mndw.spawn(function()
+    local value, code = mndw.rci.targets()
+    mndw.log("connection-rci:" .. tostring(value) .. ":" .. tostring(code))
+  end)
+  local value = ws:receive()
+  assert(value == nil)
+  local slept, code = mndw.sleep(5)
+  mndw.log("connection-handler:" .. tostring(slept) .. ":" .. tostring(code))
+end)
+`, nil, nil, func(binding *Binding) {
+		binding.config.RCI = services.NewRCI(services.RCIConfig{
+			PluginID: "test.plugin",
+			Timeout:  time.Second,
+			Dial: func(context.Context) (net.Conn, error) {
+				dialStarted <- struct{}{}
+
+				<-releaseDial
+
+				return nil, context.Canceled
+			},
+		})
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	connection, _, err := websocket.Dial(ctx, "ws://unix/connection-scope", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if err != nil {
+		t.Fatalf("dial connection-scope route: %v", err)
+	}
+
+	select {
+	case <-dialStarted:
+	case <-time.After(time.Second):
+		connection.CloseNow()
+		t.Fatalf("RCI dial did not start: %s", harness.logText())
+	}
+
+	connection.CloseNow()
+
+	for _, marker := range []string{
+		"connection-process:canceled", "connection-sleep:nil:canceled", "connection-event:nil:canceled",
+		"connection-rci:nil:canceled", "connection-handler:nil:canceled",
+	} {
+		if !harness.waitForLog(marker) {
+			t.Errorf("connection scope did not cancel %q: %s", marker, harness.logText())
+		}
+	}
+}
+
+func TestWebSocketTaskEndEndsConnectionScope(t *testing.T) {
+	state := lua.NewState()
+
+	defer state.Close()
+
+	binding := New(Config{})
+	binding.state = state
+	scope := core.NewScope()
+	ended := false
+
+	release, accepted := scope.Add(func() { ended = true })
+
+	if !accepted {
+		t.Fatal("new connection scope refused a cleanup callback")
+	}
+
+	thread, cancel := state.NewThread()
+	current := &task{
+		thread:       thread,
+		threadCancel: cancel,
+		kind:         taskWebSocket,
+		scope:        scope,
+		endScope:     true,
+		timers:       make(map[core.Handle]struct{}),
+		processes:    make(map[core.Handle]struct{}),
+	}
+	binding.tasks[thread] = current
+
+	binding.endTask(current, nil, false)
+	release()
+
+	if !ended || scope.State() != core.ScopeClosed {
+		t.Fatalf("WebSocket task ended with cleanup=%v scope=%v", ended, scope.State())
+	}
+}
+
+func TestStorageClockRandomAndLifecycleHooks(t *testing.T) {
+	startedAt := time.Now()
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+local wall = mndw.time()
+local utc = mndw.utc(wall)
+local random = mndw.random_bytes(32)
+assert(#random == 32)
+assert(string.find(utc, "Z", 1, true) ~= nil)
+mndw.on_diagnostics(function() return {active = 2, label = "test"} end)
+mndw.http("GET", "/storage", function()
+  local missing, missingCode = mndw.storage.read("missing")
+  assert(missing == nil and missingCode == "not_found")
+  assert(mndw.storage.write("state.json", [[{"ok":true}]]))
+  local value = mndw.storage.read("state.json")
+  local names = mndw.storage.list()
+  assert(mndw.storage.remove("state.json"))
+  local unavailable, rciCode = mndw.rci.targets()
+  return {json = {wall = wall, value = value, name = names[1], rciCode = rciCode, unavailable = unavailable == nil}}
+end)
+`, nil, nil, func(binding *Binding) {
+		storage, err := services.NewStorage(filepath.Join(binding.config.DataDir, "store"))
+		if err != nil {
+			t.Fatalf("create test storage: %v", err)
+		}
+
+		binding.config.Storage = storage
+	})
+	response, err := harness.client.Get("http://unix/storage")
+	if err != nil {
+		t.Fatalf("GET storage: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("storage response = %d %q err=%v logs=%s", response.StatusCode, body, err, harness.logText())
+	}
+
+	var storageResult map[string]any
+
+	if err := json.Unmarshal(body, &storageResult); err != nil {
+		t.Fatalf("decode storage response: %v; body=%s", err, body)
+	}
+
+	if storageResult["name"] != "state.json" || storageResult["rciCode"] != "not_permitted" || storageResult["unavailable"] != true || storageResult["value"] != `{"ok":true}` {
+		t.Fatalf("storage response fields = %#v", storageResult)
+	}
+
+	wall, ok := storageResult["wall"].(float64)
+
+	if !ok || math.Abs(wall-float64(startedAt.Unix())) > 5 {
+		t.Fatalf("mndw.time() = %#v, want current Unix time near %d", storageResult["wall"], startedAt.Unix())
+	}
+
+	harness.cancel()
+
+	runErr := <-harness.done
+	harness.done <- runErr
+
+	diagnostics := harness.binding.Diagnostics()
+
+	if diagnostics == nil || diagnostics.RawGetString("active") != lua.LNumber(2) || diagnostics.RawGetString("label") != lua.LString("test") {
+		t.Fatalf("diagnostics hook result = %#v", diagnostics)
+	}
+
+}
+
+func TestShutdownHooksRunAsHostTasks(t *testing.T) {
+	pluginScope := core.NewScope()
+	var began bool
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.on_shutdown(function()
+  local ok, code, message = mndw.storage.write("shutdown.json", [[{"saved":true}]])
+  assert(ok, tostring(code) .. ":" .. tostring(message))
+  mndw.log("shutdown-task-finished")
+end)
+mndw.http("GET", "/shutdown-task", function() return {body = "ready"} end)
+`, nil, nil, func(binding *Binding) {
+		binding.config.PluginScope = pluginScope
+		storage, err := services.NewStorage(filepath.Join(binding.config.DataDir, "store"))
+		if err != nil {
+			t.Fatalf("create shutdown storage: %v", err)
+		}
+
+		binding.config.Storage = storage
+		binding.resumeObserver = func(int, int, bool, bool) {
+			if !began {
+				began = true
+
+				binding.BeginShutdown()
+			}
+		}
+	}, func(config *core.Config) { config.PluginScope = pluginScope })
+	response, err := harness.client.Get("http://unix/shutdown-task")
+	if err != nil {
+		t.Fatalf("GET shutdown-task route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("shutdown-task status = %d", response.StatusCode)
+	}
+
+	select {
+	case <-harness.binding.ShutdownDone():
+	case <-time.After(time.Second):
+		t.Fatalf("shutdown task did not finish: %s", harness.logText())
+	}
+
+	value, err := harness.binding.config.Storage.Get("shutdown.json")
+	if err != nil || string(value) != `{"saved":true}` {
+		t.Fatalf("shutdown hook storage = %q err=%v", value, err)
+	}
+}
+
+func TestHostServiceGateReturnsNotPermitted(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/gated-storage", function()
+  local value, code, message = mndw.storage.read("allowed.txt")
+  if value ~= nil then return {json = {unavailable = false}} end
+  return {json = {unavailable = value == nil, code = code, message = message}}
+end)
+`, nil, nil, func(binding *Binding) {
+		storage, err := services.NewStorage(filepath.Join(binding.config.DataDir, "store"))
+		if err != nil {
+			t.Fatalf("create test storage: %v", err)
+		}
+
+		if err := storage.Put("allowed.txt", []byte("secret")); err != nil {
+			t.Fatalf("seed test storage: %v", err)
+		}
+
+		binding.config.Storage = storage
+		binding.config.GateService = func(name string) error {
+			if name == services.ServiceStorage {
+				return &services.Error{Code: services.CodeNotPermitted, Message: "storage service is not declared"}
+			}
+
+			return nil
+		}
+	})
+	response, err := harness.client.Get("http://unix/gated-storage")
+	if err != nil {
+		t.Fatalf("GET gated storage route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"code":"not_permitted","message":"not_permitted: storage service is not declared","unavailable":true}` {
+		t.Fatalf("gated storage response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestHostErrorWordsIncludeSpecList(t *testing.T) {
+	binding := New(Config{})
+	words := []string{
+		"bad_request", "unsupported", "not_permitted", "not_found", "permission", "limit", "output_limit",
+		"timeout", "canceled", "closed", "busy", "target_unreachable", "internal",
+	}
+
+	for _, word := range words {
+		values := binding.hostErrorValues(&services.Error{Code: services.Code(word), Message: "test message"})
+
+		if len(values) != 3 || values[0] != lua.LNil || values[1] != lua.LString(word) || values[2] == lua.LNil {
+			t.Errorf("host error %q returned %#v", word, values)
+		}
+	}
+}
+
+func TestProcessAndCapturePermitErrorsUseNotPermitted(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/permit", function()
+  local process, processCode, processMessage = mndw.process.start({path = "/bin/echo", args = {"denied"}})
+  local capture, captureCode, captureMessage = mndw.process.capture({path = "/bin/echo", args = {"denied"}})
+  return {json = {
+    process = process == nil and processCode == "not_permitted" and type(processMessage) == "string",
+    capture = capture == nil and captureCode == "not_permitted" and type(captureMessage) == "string"
+  }}
+end)
+`, nil, nil, nil, func(config *core.Config) {
+		config.ProcessPermit = func(string) error { return errors.New("outside exec grant") }
+	})
+	response, err := harness.client.Get("http://unix/permit")
+	if err != nil {
+		t.Fatalf("GET permit route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"capture":true,"process":true}` {
+		t.Fatalf("permit response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestRCITargetsAndRequestReturnValues(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/rci", function()
+  local targets = mndw.rci.targets()
+  local response = mndw.rci.request({target = "node-1", method = "GET", path = "rci/state"})
+  local body = mndw.json.decode(response.body)
+  local missing, missingCode, missingMessage = mndw.rci.request({target = "gone", method = "GET", path = "rci/state"})
+  return {json = {target = targets[1].name, status = response.status, raw = response.body, answer = body and body.answer, missing = missing == nil and missingCode == "not_found" and type(missingMessage) == "string"}}
+end)
+`, nil, nil, func(binding *Binding) {
+		binding.config.RCI = services.NewRCI(services.RCIConfig{
+			PluginID: "test.plugin",
+			Timeout:  time.Second,
+			Dial: func(context.Context) (net.Conn, error) {
+				client, server := net.Pipe()
+
+				go serveTestRCI(server)
+
+				return client, nil
+			},
+		})
+	})
+	response, err := harness.client.Get("http://unix/rci")
+	if err != nil {
+		t.Fatalf("GET RCI: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"answer":"ok","missing":true,"raw":"{\"answer\":\"ok\"}","status":200,"target":"Router"}` {
+		t.Fatalf("RCI response = %d %q err=%v logs=%s", response.StatusCode, body, err, harness.logText())
+	}
+}
+
+func serveTestRCI(connection net.Conn) {
+	defer connection.Close()
+
+	decoder := json.NewDecoder(bufio.NewReader(connection))
+	var request rcisock.RequestFrame
+
+	if decoder.Decode(&request) != nil || request.Hello == nil {
+		return
+	}
+
+	if rcisock.WriteFrame(connection, rcisock.ResponseFrame{Hello: &rcisock.ServerHello{Proto: rcisock.ProtocolVersion, OK: true}}) != nil {
+		return
+	}
+
+	for {
+		request = rcisock.RequestFrame{}
+
+		if decoder.Decode(&request) != nil {
+			return
+		}
+
+		id := request.ID
+
+		if request.Op == "targets" {
+			if rcisock.WriteFrame(connection, rcisock.ResponseFrame{ID: &id, Targets: []rcisock.Target{{Identity: "node-1", Name: "Router", MAC: "00:11:22:33:44:55"}}}) != nil {
+				return
+			}
+
+			continue
+		}
+
+		if request.Target == "gone" {
+			if rcisock.WriteFrame(connection, rcisock.ResponseFrame{ID: &id, Error: &rcisock.Error{Code: "no-session-for-target", Message: "no session"}}) != nil {
+				return
+			}
+
+			continue
+		}
+
+		if rcisock.WriteFrame(connection, rcisock.ResponseFrame{ID: &id, Status: http.StatusOK, Body: json.RawMessage(`{"answer":"ok"}`)}) != nil {
+			return
+		}
 	}
 }
 
@@ -1402,23 +2636,34 @@ mndw.spawn(function()
   error("spawn-task-boom")
 end)
 mndw.http("GET", "/normal-timer", function()
-  local ticks = 0
-  local normalTimer
-  normalTimer = mndw.every(0.01, function()
-    ticks = ticks + 1
-    if ticks == 2 then
-      normalTimer:cancel()
-      mndw.log("normal-task-timer-two")
-    end
-  end)
+  mndw.spawn(function()
+    local ticks = 0
+    local normalTimer
+    normalTimer = mndw.every(0.01, function()
+      ticks = ticks + 1
+      if ticks == 2 then
+        normalTimer:cancel()
+        mndw.log("normal-task-timer-two")
+      end
+    end)
+  end, {scope = "plugin"})
   return {body = "armed"}
 end)
 mndw.http("GET", "/timer-process", function()
-  mndw.after(0.01, function()
-    local proc = mndw.process.start({path = "/bin/echo", args = {"timer-start"}})
-    local line = proc:read_line()
-    mndw.log("timer-process:" .. line)
-  end)
+  mndw.spawn(function()
+    mndw.after(0.01, function()
+      local proc = mndw.process.start({path = "/bin/echo", args = {"timer-start"}})
+      local line = proc:read_line()
+      mndw.log("timer-process:" .. line)
+    end)
+  end, {scope = "plugin"})
+  return {body = "armed"}
+end)
+mndw.http("GET", "/request-timer", function()
+  mndw.after(0.01, function() mndw.log("request-timer-fired") end)
+  mndw.spawn(function()
+    mndw.after(0.05, function() mndw.log("request-timer-checkpoint") end)
+  end, {scope = "plugin"})
   return {body = "armed"}
 end)
 `, nil)
@@ -1438,6 +2683,22 @@ end)
 		if !harness.waitForLog(marker) {
 			t.Errorf("missing callback log %q; logs: %s", marker, harness.logText())
 		}
+	}
+
+	response, err = harness.client.Get("http://unix/request-timer")
+	if err != nil {
+		t.Fatalf("GET request timer route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if !harness.waitForLog("request-timer-checkpoint") {
+		t.Fatalf("plugin-scoped timer checkpoint did not run: %s", harness.logText())
+	}
+
+	if strings.Contains(harness.logText(), "request-timer-fired") {
+		t.Fatalf("request-scoped timer outlived its HTTP task: %s", harness.logText())
 	}
 
 	response, err = harness.client.Get("http://unix/normal-timer")
@@ -1543,18 +2804,20 @@ local ticks = 0
 local repeating
 local waitingProcess
 mndw.http("GET", "/start-every", function()
-  repeating = mndw.every(0.01, function()
-    ticks = ticks + 1
-    if ticks == 1 then
-      waitingProcess = mndw.process.start({path = "/bin/sleep", args = {"30"}})
-      mndw.log("every-first-waiting")
-      waitingProcess:wait()
-    elseif ticks == 2 then
-      repeating:cancel()
-      mndw.log("every-second-fired")
-    end
-  end)
-  mndw.after(0.08, function() mndw.log("every-checkpoint") end)
+  mndw.spawn(function()
+    repeating = mndw.every(0.01, function()
+      ticks = ticks + 1
+      if ticks == 1 then
+        waitingProcess = mndw.process.start({path = "/bin/sleep", args = {"30"}})
+        mndw.log("every-first-waiting")
+        waitingProcess:wait()
+      elseif ticks == 2 then
+        repeating:cancel()
+        mndw.log("every-second-fired")
+      end
+    end)
+    mndw.after(0.08, function() mndw.log("every-checkpoint") end)
+  end, {scope = "plugin"})
   return {body = "started"}
 end)
 mndw.http("GET", "/every-state", function() return {json = {ticks = ticks}} end)

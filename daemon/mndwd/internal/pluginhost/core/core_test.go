@@ -168,6 +168,35 @@ func TestReadyAndRouteDispatch(t *testing.T) {
 	}
 }
 
+func TestHostCompletePostsOneInternalEvent(t *testing.T) {
+	completed := make(chan Event, 1)
+	guest := &testGuest{}
+	guest.load = func(host *Host) error {
+		token := host.NewCompletionHandle()
+
+		go host.Complete(token, "result")
+
+		return nil
+	}
+	guest.event = func(event Event) {
+		if event.Kind == EventCompletion {
+			completed <- event
+		}
+	}
+	_, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	select {
+	case event := <-completed:
+		if event.Handle == 0 || event.Result != "result" {
+			t.Fatalf("completion event = %#v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Host.Complete did not post an event")
+	}
+}
+
 func TestLoadErrorRemovesSocketBeforeRunReturns(t *testing.T) {
 	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
 

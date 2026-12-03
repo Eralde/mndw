@@ -138,6 +138,7 @@ const (
 	EventProcessEnd
 	EventProcessExited
 	EventTimer
+	EventCompletion
 )
 
 // Event carries Go values only; no guest runtime value crosses this boundary.
@@ -150,8 +151,10 @@ type Event struct {
 	Line        string
 	ExitCode    int
 	Signal      int
+	Dropped     int
 	Stderr      []byte
 	CloseCode   int
+	Result      any
 	Err         error
 	At          time.Time
 }
@@ -184,11 +187,12 @@ type CaptureResult struct {
 }
 
 type processExit struct {
-	code   int
-	signal int
-	reason ProcessReason
-	stderr []byte
-	err    error
+	code    int
+	signal  int
+	dropped int
+	reason  ProcessReason
+	stderr  []byte
+	err     error
 }
 
 type internalEventKind uint8
@@ -202,6 +206,7 @@ const (
 	internalProcessEnd
 	internalProcessExited
 	internalTimer
+	internalCompletion
 )
 
 type internalEvent struct {
@@ -215,6 +220,7 @@ type internalEvent struct {
 	data        []byte
 	line        string
 	exit        processExit
+	completion  any
 	closeCode   int
 	err         error
 	at          time.Time

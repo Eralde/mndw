@@ -3,9 +3,12 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -141,7 +144,7 @@ func TestAcceptHookRefusesWithStatus(t *testing.T) {
 				return host.SocketRoute("/refuse", 1, SocketRouteOptions{MaxMessageBytes: 128, AcceptHook: true})
 			}
 			guest.opened = func(_ int, socket Handle) {
-				if !guest.host.RefuseSocket(socket, status) {
+				if !guest.host.RefuseSocket(socket, status, fmt.Sprintf("refused %d", status)) {
 					t.Errorf("RefuseSocket(%d) returned false", status)
 				}
 			}
@@ -167,6 +170,8 @@ func TestAcceptHookRefusesWithStatus(t *testing.T) {
 				t.Fatalf("refusal response is nil: %v", err)
 			}
 
+			body, readErr := io.ReadAll(response.Body)
+
 			response.Body.Close()
 
 			want := status
@@ -181,6 +186,70 @@ func TestAcceptHookRefusesWithStatus(t *testing.T) {
 
 			if got := response.Header.Get("Content-Type"); got != "application/json" {
 				t.Fatalf("refusal Content-Type = %q, want application/json", got)
+			}
+
+			var result struct {
+				Error string `json:"error"`
+			}
+
+			if readErr != nil || json.Unmarshal(body, &result) != nil || result.Error != fmt.Sprintf("refused %d", status) {
+				t.Fatalf("refusal body = %q err=%v, want refusal message", body, readErr)
+			}
+		})
+	}
+}
+
+func TestAcceptHookRefusalMessageDefaultsAndIsCapped(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		message string
+		want    string
+	}{
+		{name: "default"},
+		{name: "capped", message: strings.Repeat("x", 1024), want: strings.Repeat("x", 512)},
+	} {
+		if test.want == "" {
+			test.want = "websocket refused"
+		}
+
+		t.Run(test.name, func(t *testing.T) {
+			guest := &testGuest{}
+			guest.load = func(host *Host) error {
+				return host.SocketRoute("/refuse-message", 1, SocketRouteOptions{MaxMessageBytes: 128, AcceptHook: true})
+			}
+			guest.opened = func(_ int, socket Handle) {
+				if !guest.host.RefuseSocket(socket, http.StatusTooManyRequests, test.message) {
+					t.Error("RefuseSocket returned false")
+				}
+			}
+			client, stop := startTestHost(t, Config{}, guest)
+
+			defer stop()
+
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+			defer cancel()
+
+			connection, response, err := websocket.Dial(ctx, "ws://unix/refuse-message", &websocket.DialOptions{HTTPClient: client})
+
+			if connection != nil {
+				connection.CloseNow()
+			}
+
+			if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+				t.Fatalf("refusal response = %v err=%v", response, err)
+			}
+
+			body, readErr := io.ReadAll(response.Body)
+
+			response.Body.Close()
+
+			var result struct {
+				Error string `json:"error"`
+			}
+
+			if readErr != nil || json.Unmarshal(body, &result) != nil || result.Error != test.want {
+				t.Fatalf("refusal body = %q err=%v, want error %q", body, readErr, test.want)
 			}
 		})
 	}
@@ -374,7 +443,7 @@ func TestAcceptHookCanReadUpgradeRequest(t *testing.T) {
 		}
 
 		if request.Method != http.MethodGet || request.Path != "/authorize" || request.RawQuery != "token=ok" || request.Headers.Get("X-Auth") != "yes" || request.Protocol != "mndw.test.v1" {
-			guest.host.RefuseSocket(socket, http.StatusForbidden)
+			guest.host.RefuseSocket(socket, http.StatusForbidden, "")
 
 			return
 		}

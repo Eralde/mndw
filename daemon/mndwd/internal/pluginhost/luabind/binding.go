@@ -2,7 +2,11 @@ package luabind
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,6 +15,7 @@ import (
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
 	"mndwd/internal/pluginhost/core"
+	"mndwd/internal/pluginhost/services"
 )
 
 const (
@@ -19,19 +24,28 @@ const (
 	coroutineMessage = "coroutine.yield cannot be used in a host task"
 )
 
+type socketCloseResult struct {
+	code   int
+	reason string
+}
+
 func blockingCallError(name string) string {
 	return name + " " + f1Reason
 }
 
 // Config contains the script-specific values exposed to Lua.
 type Config struct {
-	ScriptPath string
-	Args       []string
-	PluginID   string
-	PluginDir  string
-	DataDir    string
-	RuntimeDir string
-	Context    context.Context
+	ScriptPath  string
+	Args        []string
+	PluginID    string
+	PluginDir   string
+	DataDir     string
+	RuntimeDir  string
+	Context     context.Context
+	Storage     *services.Storage
+	RCI         *services.RCI
+	GateService func(string) error
+	PluginScope *core.Scope
 }
 
 // Binding implements the Lua guest callbacks consumed by core.Run.
@@ -44,16 +58,32 @@ type Binding struct {
 	started  time.Time
 	loadTime bool
 
-	routes         map[int]*lua.LFunction
-	nextRoute      int
-	tasks          map[*lua.LState]*task
-	queued         []*task
-	pending        map[core.Handle]*task
-	timers         map[core.Handle]*timerTask
-	moduleCache    map[string]lua.LValue
-	wsMetatable    *lua.LTable
-	procMetatable  *lua.LTable
-	timerMetatable *lua.LTable
+	routes            map[int]*lua.LFunction
+	socketAccept      map[int]*lua.LFunction
+	socketScopes      map[core.Handle]*core.Scope
+	closedSockets     map[core.Handle]socketCloseResult
+	nextRoute         int
+	tasks             map[*lua.LState]*task
+	queued            []*task
+	pending           map[core.Handle]*task
+	timers            map[core.Handle]*timerTask
+	sleepers          map[core.Handle]*sleepWaiter
+	eventWaiters      map[core.Handle]*eventWaiter
+	moduleCache       map[string]lua.LValue
+	asyncCalls        map[core.Handle]*asyncCall
+	wsMetatable       *lua.LTable
+	procMetatable     *lua.LTable
+	procMethods       *lua.LTable
+	processTag        *lua.LTable
+	timerMetatable    *lua.LTable
+	eventMetatable    *lua.LTable
+	eventMethods      *lua.LTable
+	shutdownHooks     []*lua.LFunction
+	diagnostics       []*lua.LFunction
+	shutdownStarted   bool
+	shutdownRemaining int
+	shutdownDone      chan struct{}
+	resuming          bool
 
 	// This switch keeps the failure-containment path testable without relying on
 	// gopher-lua's private Go stack frames.
@@ -68,14 +98,21 @@ func New(config Config) *Binding {
 	}
 
 	return &Binding{
-		config:      config,
-		routes:      make(map[int]*lua.LFunction),
-		tasks:       make(map[*lua.LState]*task),
-		pending:     make(map[core.Handle]*task),
-		timers:      make(map[core.Handle]*timerTask),
-		moduleCache: make(map[string]lua.LValue),
-		nextRoute:   1,
-		started:     time.Now(),
+		config:        config,
+		routes:        make(map[int]*lua.LFunction),
+		socketAccept:  make(map[int]*lua.LFunction),
+		socketScopes:  make(map[core.Handle]*core.Scope),
+		closedSockets: make(map[core.Handle]socketCloseResult),
+		tasks:         make(map[*lua.LState]*task),
+		pending:       make(map[core.Handle]*task),
+		timers:        make(map[core.Handle]*timerTask),
+		sleepers:      make(map[core.Handle]*sleepWaiter),
+		eventWaiters:  make(map[core.Handle]*eventWaiter),
+		moduleCache:   make(map[string]lua.LValue),
+		asyncCalls:    make(map[core.Handle]*asyncCall),
+		shutdownDone:  make(chan struct{}),
+		nextRoute:     1,
+		started:       time.Now(),
 	}
 }
 
@@ -170,7 +207,7 @@ func (binding *Binding) Request(route int, request core.Handle) {
 
 	argument := binding.requestValue(request)
 
-	binding.enqueue(&task{kind: taskHTTP, route: route, request: request, function: function, args: []lua.LValue{argument}})
+	binding.enqueue(&task{kind: taskHTTP, route: route, request: request, function: function, args: []lua.LValue{argument}, scope: core.NewScope(), endScope: true})
 	binding.startQueued()
 }
 
@@ -184,13 +221,88 @@ func (binding *Binding) Opened(route int, socket core.Handle) {
 		return
 	}
 
-	binding.enqueue(&task{kind: taskWebSocket, route: route, socket: socket, function: function, args: []lua.LValue{binding.handleValue(socket, binding.wsMetatable)}})
+	if accept := binding.socketAccept[route]; accept != nil {
+		request, ok := binding.host.SocketRequest(socket)
+
+		if !ok {
+			binding.host.RefuseSocket(socket, http.StatusServiceUnavailable, "")
+			binding.startQueued()
+
+			return
+		}
+
+		top := binding.state.GetTop()
+
+		binding.state.Push(accept)
+		binding.state.Push(binding.requestValueFrom(request))
+
+		if err := binding.state.PCall(1, 3, nil); err != nil {
+			binding.state.SetTop(top)
+			binding.host.RefuseSocket(socket, http.StatusForbidden, "")
+			binding.log("lua websocket accept hook failed: " + err.Error())
+			binding.startQueued()
+
+			return
+		}
+
+		accepted := binding.state.Get(top+1) == lua.LTrue
+		status := http.StatusForbidden
+		message := ""
+
+		if !accepted {
+			if value, ok := binding.state.Get(top + 2).(lua.LNumber); ok && math.Trunc(float64(value)) == float64(value) {
+				status = int(value)
+			}
+
+			if value, ok := binding.state.Get(top + 3).(lua.LString); ok {
+				message = string(value)
+			}
+		}
+
+		binding.state.SetTop(top)
+
+		if accepted {
+			binding.host.AcceptSocket(socket)
+		} else {
+			binding.host.RefuseSocket(socket, status, message)
+			binding.startQueued()
+
+			return
+		}
+	}
+
+	request, _ := binding.host.SocketRequest(socket)
+	scope := core.NewScope()
+	binding.socketScopes[socket] = scope
+
+	binding.enqueue(&task{kind: taskWebSocket, route: route, socket: socket, function: function, args: []lua.LValue{binding.handleValue(socket, binding.wsMetatable), binding.requestValueFrom(request)}, scope: scope, endScope: true})
 	binding.startQueued()
 }
 
 // Event resumes a task waiting on the event's handle, or starts a timer callback.
 func (binding *Binding) Event(event core.Event) {
+	if event.Kind == core.EventCompletion {
+		binding.asyncCallFired(event)
+		binding.startQueued()
+
+		return
+	}
+
 	if event.Kind == core.EventTimer {
+		if _, ok := binding.sleepers[event.Handle]; ok {
+			binding.wakeSleep(event.Handle, []lua.LValue{lua.LTrue})
+			binding.startQueued()
+
+			return
+		}
+
+		if waiter := binding.eventWaiters[event.Handle]; waiter != nil {
+			binding.wakeEvent(waiter, lua.LFalse, "", "")
+			binding.startQueued()
+
+			return
+		}
+
 		binding.timerFired(event)
 		binding.startQueued()
 
@@ -198,6 +310,35 @@ func (binding *Binding) Event(event core.Event) {
 	}
 
 	waiting := binding.pending[event.Handle]
+
+	if event.Kind == core.EventSocketClosed {
+		code := event.CloseCode
+
+		if code <= 0 {
+			code = 1006
+		}
+
+		reason := "socket closed"
+
+		if event.Err != nil {
+			var closeError websocket.CloseError
+
+			if errors.As(event.Err, &closeError) {
+				reason = closeError.Reason
+			} else {
+				reason = event.Err.Error()
+			}
+		}
+
+		if waiting != nil && !waiting.dead && waiting.pending == pendingSocketReceive {
+			binding.closedSockets[event.Handle] = socketCloseResult{code: code, reason: reason}
+		}
+
+		if scope := binding.socketScopes[event.Handle]; scope != nil {
+			delete(binding.socketScopes, event.Handle)
+			binding.endScope(scope)
+		}
+	}
 
 	if waiting == nil || waiting.dead {
 		return
@@ -217,19 +358,15 @@ func (binding *Binding) Event(event core.Event) {
 			kind = "binary"
 		}
 
-		values = []lua.LValue{lua.LString(event.Data), lua.LString(kind)}
+		// The receive shim must return a third Lua value when callers assign three results.
+		values = []lua.LValue{lua.LString(event.Data), lua.LString(kind), lua.LNil}
 	case core.EventSocketClosed:
 		if waiting.pending != pendingSocketReceive {
 			return
 		}
 
-		reason := "socket closed"
-
-		if event.Err != nil {
-			reason = event.Err.Error()
-		}
-
-		values = []lua.LValue{lua.LNil, lua.LString(reason)}
+		closed := binding.closedSockets[event.Handle]
+		values = []lua.LValue{lua.LNil, lua.LNumber(closed.code), lua.LString(closed.reason)}
 	case core.EventProcessLine:
 		if waiting.pending != pendingProcessRead {
 			return
@@ -257,6 +394,15 @@ func (binding *Binding) Event(event core.Event) {
 
 		exit.RawSetString("stderr", lua.LString(event.Stderr))
 
+		reason := event.Reason
+
+		if reason == "" {
+			reason = core.ProcessReasonExit
+		}
+
+		exit.RawSetString("reason", lua.LString(reason))
+		exit.RawSetString("dropped", lua.LNumber(event.Dropped))
+
 		values = []lua.LValue{exit}
 	default:
 		return
@@ -265,19 +411,263 @@ func (binding *Binding) Event(event core.Event) {
 	delete(binding.pending, event.Handle)
 
 	waiting.pending = pendingNone
+	waiting.pendingHandle = 0
 	waiting.suspended = false
 
 	binding.resumeTask(waiting, values...)
 	binding.startQueued()
 }
 
+func (binding *Binding) endScope(scope *core.Scope) {
+	if scope == nil {
+		return
+	}
+
+	scope.End()
+
+	for handle, timer := range binding.timers {
+		if timer.scope != scope {
+			continue
+		}
+
+		binding.host.CancelTimer(handle)
+		delete(binding.timers, handle)
+
+		if timer.owner != nil {
+			delete(timer.owner.timers, handle)
+		}
+
+		if timer.release != nil {
+			timer.release()
+		}
+	}
+
+	for handle, waiter := range binding.sleepers {
+		if waiter.task.scope == scope {
+			binding.wakeSleep(handle, []lua.LValue{lua.LNil, lua.LString("canceled"), lua.LString("resource scope ended")})
+		}
+	}
+
+	for _, current := range binding.tasks {
+		if current.scope == scope && current.eventWait != nil {
+			binding.wakeEvent(current.eventWait, nil, "canceled", "resource scope ended")
+		}
+	}
+
+	for handle, call := range binding.asyncCalls {
+		if call.task.scope != scope {
+			continue
+		}
+
+		delete(binding.asyncCalls, handle)
+		call.cancel()
+
+		if call.release != nil {
+			call.release()
+		}
+
+		delete(call.task.timers, handle)
+
+		if binding.pending[handle] == call.task {
+			delete(binding.pending, handle)
+		}
+
+		call.task.pending = pendingNone
+		call.task.pendingHandle = 0
+		call.task.suspended = false
+
+		binding.resumeTask(call.task, lua.LNil, lua.LString("canceled"), lua.LString("resource scope ended"))
+	}
+}
+
+func (binding *Binding) wakeSleep(handle core.Handle, values []lua.LValue) {
+	waiter := binding.sleepers[handle]
+
+	if waiter == nil {
+		return
+	}
+
+	delete(binding.sleepers, handle)
+	binding.host.CancelTimer(handle)
+	delete(waiter.task.timers, handle)
+
+	if binding.pending[handle] == waiter.task {
+		delete(binding.pending, handle)
+	}
+
+	waiter.task.pending = pendingNone
+	waiter.task.pendingHandle = 0
+	waiter.task.suspended = false
+
+	if waiter.release != nil {
+		waiter.release()
+	}
+
+	binding.resumeTask(waiter.task, values...)
+}
+
+func (binding *Binding) wakeEvent(waiter *eventWaiter, result lua.LValue, code, message string) {
+	if waiter == nil || waiter.task.dead {
+		return
+	}
+
+	binding.detachEventWaiter(waiter)
+
+	if result == nil {
+		binding.resumeTask(waiter.task, lua.LNil, lua.LString(code), lua.LString(message))
+	} else {
+		binding.resumeTask(waiter.task, result)
+	}
+}
+
+func (binding *Binding) detachEventWaiter(waiter *eventWaiter) {
+	if waiter == nil || waiter.task.dead {
+		return
+	}
+
+	for index, candidate := range waiter.event.waiters {
+		if candidate == waiter {
+			waiter.event.waiters = append(waiter.event.waiters[:index], waiter.event.waiters[index+1:]...)
+
+			break
+		}
+	}
+
+	waiter.task.eventWait = nil
+
+	if waiter.timer != 0 {
+		delete(binding.eventWaiters, waiter.timer)
+		binding.host.CancelTimer(waiter.timer)
+		delete(waiter.task.timers, waiter.timer)
+
+		if binding.pending[waiter.timer] == waiter.task {
+			delete(binding.pending, waiter.timer)
+		}
+	}
+
+	waiter.task.pending = pendingNone
+	waiter.task.pendingHandle = 0
+	waiter.task.suspended = false
+
+	if waiter.release != nil {
+		waiter.release()
+	}
+}
+
+func (binding *Binding) hostErrorValues(err error) []lua.LValue {
+	code := services.CodeInternal
+	var processError *core.ProcessError
+	var serviceError *services.Error
+
+	switch {
+	case errors.As(err, &processError):
+		code = services.Code(processError.Code)
+	case errors.As(err, &serviceError):
+		code = serviceError.Code
+	}
+
+	switch code {
+	case services.CodeBadRequest, services.CodeUnsupported, services.CodeNotPermitted, services.CodeNotFound,
+		services.CodePermission, services.CodeLimit, services.CodeOutputLimit, services.CodeTimeout,
+		services.CodeCanceled, services.CodeClosed, services.CodeBusy, services.CodeInternal, services.Code("target_unreachable"):
+	default:
+		code = services.CodeInternal
+	}
+
+	message := "host operation failed"
+
+	if err != nil {
+		message = err.Error()
+	}
+
+	return []lua.LValue{lua.LNil, lua.LString(code), lua.LString(message)}
+}
+
+func (binding *Binding) pushHostError(state *lua.LState, err error) int {
+	values := binding.hostErrorValues(err)
+
+	for _, value := range values {
+		state.Push(value)
+	}
+
+	return len(values)
+}
+
 // Close releases the Lua state after core.Run has stopped calling the guest.
 func (binding *Binding) Close() {
 	if binding.state != nil {
+		if binding.config.RCI != nil {
+			_ = binding.config.RCI.Close()
+		}
+
 		binding.state.Close()
 
 		binding.state = nil
 	}
+}
+
+// BeginShutdown queues Lua shutdown hooks as plugin-scoped host tasks.
+func (binding *Binding) BeginShutdown() {
+	if binding.state == nil || binding.shutdownStarted {
+		return
+	}
+
+	binding.shutdownStarted = true
+
+	for _, hook := range binding.shutdownHooks {
+		binding.shutdownRemaining++
+
+		binding.enqueue(&task{kind: taskShutdown, function: hook, scope: binding.config.PluginScope})
+	}
+
+	if binding.shutdownRemaining == 0 {
+		close(binding.shutdownDone)
+
+		return
+	}
+
+	if !binding.resuming {
+		binding.startQueued()
+	}
+}
+
+// ShutdownDone is closed after every queued shutdown hook task has ended.
+func (binding *Binding) ShutdownDone() <-chan struct{} {
+	return binding.shutdownDone
+}
+
+// Shutdown queues hooks for compatibility with callers that begin shutdown on the host event loop.
+func (binding *Binding) Shutdown() {
+	binding.BeginShutdown()
+}
+
+// Diagnostics returns the merged fields from registered diagnostics hooks.
+func (binding *Binding) Diagnostics() *lua.LTable {
+	if binding.state == nil {
+		return nil
+	}
+
+	result := binding.state.NewTable()
+
+	for _, hook := range binding.diagnostics {
+		if err := binding.state.CallByParam(lua.P{Fn: hook, NRet: 1, Protect: true}); err != nil {
+			binding.log("lua diagnostics hook failed: " + err.Error())
+
+			continue
+		}
+
+		value := binding.state.Get(-1)
+
+		binding.state.Pop(1)
+
+		if table, ok := value.(*lua.LTable); ok {
+			table.ForEach(func(key, value lua.LValue) {
+				result.RawSet(key, value)
+			})
+		}
+	}
+
+	return result
 }
 
 func (binding *Binding) require(state *lua.LState) int {
@@ -287,6 +677,20 @@ func (binding *Binding) require(state *lua.LState) int {
 
 	if name == "mndw" {
 		state.Push(binding.moduleCache[name])
+
+		return 1
+	}
+
+	if strings.HasPrefix(name, "mndw.") {
+		module, ok := binding.builtinModule(name)
+
+		if !ok {
+			state.RaiseError("module %q not found", name)
+
+			return 0
+		}
+
+		state.Push(module)
 
 		return 1
 	}
@@ -339,12 +743,44 @@ func (binding *Binding) requestValue(handle core.Handle) lua.LValue {
 		return lua.LNil
 	}
 
+	return binding.requestValueFrom(request)
+}
+
+func (binding *Binding) requestValueFrom(request core.Request) lua.LValue {
 	value := binding.state.NewTable()
 
 	value.RawSetString("method", lua.LString(request.Method))
 	value.RawSetString("path", lua.LString(request.Path))
 
+	query, _ := url.ParseQuery(request.RawQuery)
+
+	value.RawSetString("query", binding.stringMap(query))
+	value.RawSetString("headers", binding.stringMap(request.Headers))
+	value.RawSetString("body", lua.LString(request.Body))
+
+	if request.Protocol != "" {
+		protocol := strings.TrimSpace(strings.Split(request.Protocol, ",")[0])
+
+		value.RawSetString("protocol", lua.LString(protocol))
+	}
+
 	return value
+}
+
+func (binding *Binding) stringMap(values map[string][]string) *lua.LTable {
+	table := binding.state.NewTable()
+
+	for name, items := range values {
+		array := binding.state.NewTable()
+
+		for _, item := range items {
+			array.Append(lua.LString(item))
+		}
+
+		table.RawSetString(name, array)
+	}
+
+	return table
 }
 
 func (binding *Binding) handleValue(handle core.Handle, metatable *lua.LTable) lua.LValue {
@@ -356,10 +792,37 @@ func (binding *Binding) handleValue(handle core.Handle, metatable *lua.LTable) l
 	return value
 }
 
+func (binding *Binding) processValue(handle core.Handle) lua.LValue {
+	value := binding.state.NewUserData()
+	value.Value = uint64(handle)
+
+	metatable := binding.state.NewTable()
+
+	metatable.RawSetString("__mndw_process_tag", binding.processTag)
+	metatable.RawSetString("__metatable", lua.LString("mndw.process"))
+
+	methods := binding.state.NewTable()
+
+	binding.procMethods.ForEach(func(key, value lua.LValue) {
+		methods.RawSet(key, value)
+	})
+
+	if pid, ok := binding.host.ProcessPID(handle); ok {
+		methods.RawSetString("pid", lua.LNumber(pid))
+	}
+
+	metatable.RawSetString("__index", methods)
+	binding.state.SetMetatable(value, metatable)
+
+	return value
+}
+
 func (binding *Binding) handle(state *lua.LState, index int, metatable *lua.LTable) core.Handle {
 	value := state.CheckUserData(index)
 
-	if value.Metatable != metatable {
+	validProcessHandle := metatable == binding.procMetatable && binding.isProcessMetatable(value.Metatable)
+
+	if value.Metatable != metatable && !validProcessHandle {
 		state.ArgError(index, "expected a host handle")
 	}
 
@@ -370,6 +833,12 @@ func (binding *Binding) handle(state *lua.LState, index int, metatable *lua.LTab
 	}
 
 	return core.Handle(handle)
+}
+
+func (binding *Binding) isProcessMetatable(value lua.LValue) bool {
+	metatable, ok := value.(*lua.LTable)
+
+	return ok && metatable.RawGetString("__mndw_process_tag") == binding.processTag
 }
 
 func (binding *Binding) assertHostCall(state *lua.LState) *task {

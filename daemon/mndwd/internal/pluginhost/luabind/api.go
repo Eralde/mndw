@@ -1,30 +1,43 @@
 package luabind
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	lua "github.com/yuin/gopher-lua"
 	"mndwd/internal/pluginhost/core"
+	"mndwd/internal/pluginhost/runner"
+	"mndwd/internal/pluginhost/services"
 )
 
 const blockingPrelude = `
 local host_socket_receive = __mndw_socket_receive
 local host_process_read = __mndw_process_read
 local host_process_wait = __mndw_process_wait
+local host_process_capture = __mndw_process_capture
+local host_sleep = __mndw_sleep
+local host_event_wait = __mndw_event_wait
 local host_is_task = __mndw_is_host_task
 local socket_methods = __mndw_socket_methods
 local process_methods = __mndw_process_methods
+local event_methods = __mndw_event_methods
 __mndw_socket_receive = nil
 __mndw_process_read = nil
 __mndw_process_wait = nil
+__mndw_process_capture = nil
+__mndw_sleep = nil
+__mndw_event_wait = nil
 __mndw_is_host_task = nil
 __mndw_socket_methods = nil
 __mndw_process_methods = nil
+__mndw_event_methods = nil
 
 local host_coroutine_resume = coroutine.resume
 coroutine.resume = function(thread, ...)
@@ -35,8 +48,8 @@ coroutine.resume = function(thread, ...)
 end
 
 socket_methods.receive = function(self)
-  local data, kind = host_socket_receive(self)
-  return data, kind
+  local data, kind, reason = host_socket_receive(self)
+  return data, kind, reason
 end
 
 process_methods.read_line = function(self)
@@ -45,8 +58,26 @@ process_methods.read_line = function(self)
 end
 
 process_methods.wait = function(self)
-  local result, message = host_process_wait(self)
-  if result == nil then return nil, message end
+  local result, code, message = host_process_wait(self)
+  if result == nil then return nil, code, message end
+  return result
+end
+
+event_methods.wait = function(self, timeout)
+  local result, code, message = host_event_wait(self, timeout)
+  if result == nil then return nil, code, message end
+  return result
+end
+
+__mndw_sleep_wrapper = function(seconds)
+  local result, code, message = host_sleep(seconds)
+  if result == nil then return nil, code, message end
+  return result
+end
+
+__mndw_process_capture_wrapper = function(spec)
+  local result, code, message = host_process_capture(spec)
+  if result == nil then return nil, code, message end
   return result
 end
 `
@@ -59,26 +90,52 @@ func (binding *Binding) installAPI() {
 	binding.wsMetatable = state.NewTypeMetatable("mndw.websocket")
 	binding.procMetatable = state.NewTypeMetatable("mndw.process")
 	binding.timerMetatable = state.NewTypeMetatable("mndw.timer")
+	binding.eventMetatable = state.NewTypeMetatable("mndw.event")
 	socketMethods := state.NewTable()
 	processMethods := state.NewTable()
+	eventMethods := state.NewTable()
+	binding.procMethods = processMethods
+	binding.eventMethods = eventMethods
 	timerMethods := state.NewTable()
 
 	state.SetField(binding.wsMetatable, "__index", socketMethods)
 	state.SetField(binding.procMetatable, "__index", processMethods)
+
+	binding.processTag = state.NewTable()
+
 	state.SetField(binding.timerMetatable, "__index", timerMethods)
+	state.SetField(binding.eventMetatable, "__index", eventMethods)
 	state.SetField(socketMethods, "send", state.NewFunction(binding.socketSend))
+	state.SetField(socketMethods, "close", state.NewFunction(binding.socketClose))
 	state.SetField(processMethods, "kill", state.NewFunction(binding.processKill))
+	state.SetField(processMethods, "stop", state.NewFunction(binding.processStop))
+	state.SetField(processMethods, "signal", state.NewFunction(binding.processSignal))
+	state.SetField(processMethods, "read_line", state.NewFunction(binding.processRead))
+	state.SetField(processMethods, "wait", state.NewFunction(binding.processWait))
+	state.SetField(eventMethods, "notify", state.NewFunction(binding.eventNotify))
 	state.SetField(timerMethods, "cancel", state.NewFunction(binding.timerCancel))
 	state.SetGlobal("__mndw_socket_receive", state.NewFunction(binding.socketReceive))
 	state.SetGlobal("__mndw_process_read", state.NewFunction(binding.processRead))
 	state.SetGlobal("__mndw_process_wait", state.NewFunction(binding.processWait))
+	state.SetGlobal("__mndw_process_capture", state.NewFunction(binding.processCapture))
+	state.SetGlobal("__mndw_sleep", state.NewFunction(binding.sleep))
+	state.SetGlobal("__mndw_event_wait", state.NewFunction(binding.eventWait))
 	state.SetGlobal("__mndw_is_host_task", state.NewFunction(binding.isHostTask))
 	state.SetGlobal("__mndw_socket_methods", socketMethods)
 	state.SetGlobal("__mndw_process_methods", processMethods)
+	state.SetGlobal("__mndw_event_methods", eventMethods)
 
 	if err := state.DoString(blockingPrelude); err != nil {
 		state.RaiseError("initialize blocking API: %v", err)
 	}
+
+	processCapture := state.GetGlobal("__mndw_process_capture_wrapper")
+
+	state.SetGlobal("__mndw_process_capture_wrapper", lua.LNil)
+
+	sleepWrapper := state.GetGlobal("__mndw_sleep_wrapper")
+
+	state.SetGlobal("__mndw_sleep_wrapper", lua.LNil)
 
 	state.SetGlobal("require", state.NewFunction(binding.require))
 	state.SetGlobal("print", state.NewFunction(binding.print))
@@ -98,9 +155,16 @@ func (binding *Binding) installAPI() {
 	mndw.RawSetString("http", state.NewFunction(binding.registerHTTP))
 	mndw.RawSetString("websocket", state.NewFunction(binding.registerWebSocket))
 	mndw.RawSetString("spawn", state.NewFunction(binding.spawn))
+	mndw.RawSetString("sleep", sleepWrapper)
+	mndw.RawSetString("event", state.NewFunction(binding.newEvent))
+	mndw.RawSetString("on_shutdown", state.NewFunction(binding.onShutdown))
+	mndw.RawSetString("on_diagnostics", state.NewFunction(binding.onDiagnostics))
 	mndw.RawSetString("after", state.NewFunction(binding.after))
 	mndw.RawSetString("every", state.NewFunction(binding.every))
 	mndw.RawSetString("now", state.NewFunction(binding.now))
+	mndw.RawSetString("time", state.NewFunction(binding.wallTime))
+	mndw.RawSetString("utc", state.NewFunction(binding.utc))
+	mndw.RawSetString("random_bytes", state.NewFunction(binding.randomBytes))
 	mndw.RawSetString("rss_kb", state.NewFunction(binding.rssKB))
 	mndw.RawSetString("log", state.NewFunction(binding.logLine))
 	mndw.RawSetString("args", binding.stringArray(binding.config.Args))
@@ -116,9 +180,50 @@ func (binding *Binding) installAPI() {
 	processModule := state.NewTable()
 
 	processModule.RawSetString("start", state.NewFunction(binding.processStart))
+	processModule.RawSetString("capture", processCapture)
 	mndw.RawSetString("process", processModule)
 
+	storageModule := state.NewTable()
+
+	storageModule.RawSetString("read", binding.wrapBlocking(state.NewFunction(binding.storageRead)))
+	storageModule.RawSetString("write", binding.wrapBlocking(state.NewFunction(binding.storageWrite)))
+	storageModule.RawSetString("remove", binding.wrapBlocking(state.NewFunction(binding.storageRemove)))
+	storageModule.RawSetString("list", binding.wrapBlocking(state.NewFunction(binding.storageList)))
+	mndw.RawSetString("storage", storageModule)
+
+	rciModule := state.NewTable()
+
+	rciModule.RawSetString("targets", binding.wrapBlocking(state.NewFunction(binding.rciTargets)))
+	rciModule.RawSetString("request", binding.wrapBlocking(state.NewFunction(binding.rciRequest)))
+	mndw.RawSetString("rci", rciModule)
+
 	binding.moduleCache["mndw"] = mndw
+}
+
+func (binding *Binding) wrapBlocking(function *lua.LFunction) *lua.LFunction {
+	const helper = "__mndw_wrap_blocking_call"
+
+	binding.state.SetGlobal(helper, function)
+
+	chunk, err := binding.state.LoadString("local call = " + helper + "; return function(...) return call(...) end")
+	if err != nil {
+		binding.state.RaiseError("initialize blocking service wrapper: %v", err)
+	}
+
+	if err := binding.state.CallByParam(lua.P{Fn: chunk, NRet: 1, Protect: true}); err != nil {
+		binding.state.RaiseError("initialize blocking service wrapper: %v", err)
+	}
+
+	wrapper, ok := binding.state.Get(-1).(*lua.LFunction)
+
+	binding.state.Pop(1)
+	binding.state.SetGlobal(helper, lua.LNil)
+
+	if !ok {
+		binding.state.RaiseError("initialize blocking service wrapper: wrapper is not a function")
+	}
+
+	return wrapper
 }
 
 func (binding *Binding) registerHTTP(state *lua.LState) int {
@@ -132,10 +237,39 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 
 	method := state.CheckString(1)
 	path := state.CheckString(2)
-	function := binding.taskFunction(state, 3, "mndw.http")
+	options := (*lua.LTable)(nil)
+	functionIndex := 3
+
+	if state.GetTop() >= 4 {
+		var ok bool
+		options, ok = state.Get(3).(*lua.LTable)
+
+		if !ok {
+			state.ArgError(3, "options must be a table")
+		}
+
+		functionIndex = 4
+	}
+
+	function := binding.taskFunction(state, functionIndex, "mndw.http")
+	routeOptions := core.RouteOptions{}
+
+	if options != nil {
+		if value := options.RawGetString("max_body_bytes"); value != lua.LNil {
+			number, ok := value.(lua.LNumber)
+			bytes := float64(number)
+
+			if !ok || math.IsNaN(bytes) || math.IsInf(bytes, 0) || bytes < 1 || math.Trunc(bytes) != bytes || bytes > 1<<20 {
+				state.ArgError(3, "max_body_bytes must be an integer from 1 to 1048576")
+			}
+
+			routeOptions.MaxBodyBytes = int64(bytes)
+		}
+	}
+
 	route := binding.nextRoute
 
-	if err := binding.host.Route(method, path, route, core.RouteOptions{}); err != nil {
+	if err := binding.host.Route(method, path, route, routeOptions); err != nil {
 		state.RaiseError("%s", err)
 
 		return 0
@@ -160,6 +294,19 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 	options := state.CheckTable(2)
 	function := binding.taskFunction(state, 3, "mndw.websocket")
 	maxBytes := int64(64 * 1024)
+	acceptHook := false
+	var acceptFunction *lua.LFunction
+
+	if value := options.RawGetString("accept"); value != lua.LNil {
+		var ok bool
+		acceptFunction, ok = value.(*lua.LFunction)
+
+		if !ok || acceptFunction.IsG {
+			state.ArgError(2, "accept must be a Lua function")
+		}
+
+		acceptHook = true
+	}
 
 	if value := options.RawGetString("max_message_bytes"); value != lua.LNil {
 		number, ok := value.(lua.LNumber)
@@ -174,7 +321,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 
 	route := binding.nextRoute
 
-	if err := binding.host.SocketRoute(path, route, core.SocketRouteOptions{MaxMessageBytes: maxBytes}); err != nil {
+	if err := binding.host.SocketRoute(path, route, core.SocketRouteOptions{MaxMessageBytes: maxBytes, AcceptHook: acceptHook}); err != nil {
 		state.RaiseError("%s", err)
 
 		return 0
@@ -182,6 +329,10 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 
 	binding.nextRoute++
 	binding.routes[route] = function
+
+	if acceptFunction != nil {
+		binding.socketAccept[route] = acceptFunction
+	}
 
 	return 0
 }
@@ -200,13 +351,31 @@ func (binding *Binding) spawn(state *lua.LState) int {
 	binding.assertHostCall(state)
 
 	function := binding.taskFunction(state, 1, "mndw.spawn")
-	arguments := make([]lua.LValue, 0, state.GetTop()-1)
+	startIndex := 2
+	scope := binding.config.PluginScope
 
-	for index := 2; index <= state.GetTop(); index++ {
+	if current := binding.tasks[state]; current != nil {
+		scope = current.scope
+	}
+
+	if options, ok := state.Get(2).(*lua.LTable); ok && options.RawGetString("scope") != lua.LNil {
+		value, valid := options.RawGetString("scope").(lua.LString)
+
+		if !valid || value != "plugin" {
+			state.ArgError(2, "scope must be plugin")
+		}
+
+		scope = binding.config.PluginScope
+		startIndex++
+	}
+
+	arguments := make([]lua.LValue, 0, state.GetTop()-startIndex+1)
+
+	for index := startIndex; index <= state.GetTop(); index++ {
 		arguments = append(arguments, state.Get(index))
 	}
 
-	binding.enqueue(&task{kind: taskSpawn, function: function, args: arguments})
+	binding.enqueue(&task{kind: taskSpawn, function: function, args: arguments, scope: scope})
 
 	return 0
 }
@@ -244,9 +413,11 @@ func (binding *Binding) startTimer(state *lua.LState, repeating bool) int {
 	}
 
 	var owner *task
+	scope := binding.config.PluginScope
 
 	if current := binding.tasks[state]; current != nil {
 		owner = current
+		scope = current.scope
 	}
 
 	var handle core.Handle
@@ -263,7 +434,26 @@ func (binding *Binding) startTimer(state *lua.LState, repeating bool) int {
 		return 0
 	}
 
-	binding.timers[handle] = &timerTask{function: function, every: repeating, owner: owner}
+	timer := &timerTask{function: function, every: repeating, owner: owner, scope: scope}
+
+	if scope != nil {
+		release, accepted := scope.Add(func() {
+			binding.host.CancelTimer(handle)
+		})
+
+		if !accepted {
+			binding.host.CancelTimer(handle)
+			state.Push(lua.LNil)
+			state.Push(lua.LString("canceled"))
+			state.Push(lua.LString("resource scope is closing"))
+
+			return 3
+		}
+
+		timer.release = release
+	}
+
+	binding.timers[handle] = timer
 
 	if owner != nil {
 		owner.timers[handle] = struct{}{}
@@ -281,6 +471,22 @@ func (binding *Binding) timerCancel(state *lua.LState) int {
 	canceled := binding.host.CancelTimer(handle)
 
 	if canceled {
+		for _, queued := range binding.queued {
+			if queued.kind == taskTimer && queued.originTimer == handle {
+				queued.timerCanceled = true
+			}
+		}
+
+		if timer := binding.timers[handle]; timer != nil {
+			if timer.owner != nil {
+				delete(timer.owner.timers, handle)
+			}
+
+			if timer.release != nil {
+				timer.release()
+			}
+		}
+
 		delete(binding.timers, handle)
 	}
 
@@ -296,6 +502,21 @@ func (binding *Binding) timerFired(event core.Event) {
 		return
 	}
 
+	if timer.scope != nil && timer.scope.State() != core.ScopeOpen {
+		binding.host.CancelTimer(event.Handle)
+		delete(binding.timers, event.Handle)
+
+		if timer.owner != nil {
+			delete(timer.owner.timers, event.Handle)
+		}
+
+		if timer.release != nil {
+			timer.release()
+		}
+
+		return
+	}
+
 	if timer.every {
 		if timer.running {
 			return
@@ -307,62 +528,597 @@ func (binding *Binding) timerFired(event core.Event) {
 	if !timer.every {
 		delete(binding.timers, event.Handle)
 
+		if timer.release != nil {
+			timer.release()
+		}
+
 		if timer.owner != nil {
 			delete(timer.owner.timers, event.Handle)
 		}
 	}
 
-	binding.enqueue(&task{kind: taskTimer, function: timer.function, originTimer: event.Handle})
+	binding.enqueue(&task{kind: taskTimer, function: timer.function, originTimer: event.Handle, scope: timer.scope})
+}
+
+func (binding *Binding) sleep(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.sleep")
+	seconds := state.CheckNumber(1)
+	duration, valid := durationFromSeconds(float64(seconds))
+
+	if !valid || seconds < 0 {
+		state.ArgError(1, "sleep interval must be a finite non-negative number of seconds")
+	}
+
+	if duration == 0 {
+		state.Push(lua.LTrue)
+
+		return 1
+	}
+
+	handle := binding.host.StartTimer(duration, 0)
+
+	if handle == 0 {
+		state.Push(lua.LNil)
+		state.Push(lua.LString("closed"))
+		state.Push(lua.LString("host could not start a sleep timer"))
+
+		return 3
+	}
+
+	waiter := &sleepWaiter{task: current}
+
+	if current.scope != nil {
+		release, accepted := current.scope.Add(func() { binding.host.CancelTimer(handle) })
+
+		if !accepted {
+			binding.host.CancelTimer(handle)
+			state.Push(lua.LNil)
+			state.Push(lua.LString("canceled"))
+			state.Push(lua.LString("resource scope is closing"))
+
+			return 3
+		}
+
+		waiter.release = release
+	}
+
+	binding.sleepers[handle] = waiter
+	current.timers[handle] = struct{}{}
+
+	binding.suspend(current, handle, pendingSleep)
+
+	return state.Yield()
+}
+
+func (binding *Binding) newEvent(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	value := state.NewUserData()
+	value.Value = &eventState{}
+
+	state.SetMetatable(value, binding.eventMetatable)
+	state.Push(value)
+
+	return 1
+}
+
+func (binding *Binding) eventWait(state *lua.LState) int {
+	current := binding.checkBlocking(state, "event:wait")
+	value := state.CheckUserData(1)
+
+	if value.Metatable != binding.eventMetatable {
+		state.ArgError(1, "expected an event")
+	}
+
+	event, ok := value.Value.(*eventState)
+
+	if !ok || event == nil {
+		state.ArgError(1, "invalid event")
+	}
+
+	var timer core.Handle
+
+	if state.GetTop() >= 2 && state.Get(2) != lua.LNil {
+		seconds := state.CheckNumber(2)
+		duration, valid := durationFromSeconds(float64(seconds))
+
+		if !valid || seconds < 0 {
+			state.ArgError(2, "timeout must be a finite non-negative number of seconds")
+		}
+
+		if duration == 0 {
+			state.Push(lua.LFalse)
+
+			return 1
+		}
+
+		timer = binding.host.StartTimer(duration, 0)
+
+		if timer == 0 {
+			state.Push(lua.LNil)
+			state.Push(lua.LString("closed"))
+			state.Push(lua.LString("host could not start an event timer"))
+
+			return 3
+		}
+	}
+
+	waiter := &eventWaiter{event: event, task: current, timer: timer}
+
+	if current.scope != nil && timer != 0 {
+		release, accepted := current.scope.Add(func() { binding.host.CancelTimer(timer) })
+
+		if !accepted {
+			binding.host.CancelTimer(timer)
+			state.Push(lua.LNil)
+			state.Push(lua.LString("canceled"))
+			state.Push(lua.LString("resource scope is closing"))
+
+			return 3
+		}
+
+		waiter.release = release
+	}
+
+	event.waiters = append(event.waiters, waiter)
+	current.eventWait = waiter
+	current.pending = pendingEventWait
+	current.pendingHandle = timer
+	current.suspended = true
+
+	if timer != 0 {
+		binding.eventWaiters[timer] = waiter
+		binding.pending[timer] = current
+		current.timers[timer] = struct{}{}
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) eventNotify(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	value := state.CheckUserData(1)
+
+	if value.Metatable != binding.eventMetatable {
+		state.ArgError(1, "expected an event")
+	}
+
+	event, ok := value.Value.(*eventState)
+
+	if !ok || event == nil {
+		state.ArgError(1, "invalid event")
+	}
+
+	for _, waiter := range event.waiters {
+		if waiter.task.dead {
+			continue
+		}
+
+		binding.detachEventWaiter(waiter)
+
+		waiter.task.resumeValues = []lua.LValue{lua.LTrue}
+		binding.queued = append(binding.queued, waiter.task)
+
+		state.Push(lua.LTrue)
+
+		return 1
+	}
+
+	state.Push(lua.LFalse)
+
+	return 1
+}
+
+func durationFromSeconds(seconds float64) (time.Duration, bool) {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds*float64(time.Second) >= float64(time.Duration(1<<63-1)) {
+		return 0, false
+	}
+
+	return time.Duration(seconds * float64(time.Second)), true
 }
 
 func (binding *Binding) processStart(state *lua.LState) int {
 	binding.assertHostCall(state)
 
-	spec := state.CheckTable(1)
-	pathValue, ok := spec.RawGetString("path").(lua.LString)
+	spec := binding.readProcessSpec(state, state.CheckTable(1))
+	handle, err := binding.host.StartProcess(spec)
+	if err != nil {
+		return binding.pushHostError(state, err)
+	}
 
-	if !ok || pathValue == "" {
+	if current := binding.tasks[state]; current != nil && (spec.Scope == current.scope || spec.Scope == nil && current.scope == nil) {
+		current.processes[handle] = struct{}{}
+	}
+
+	state.Push(binding.processValue(handle))
+
+	return 1
+}
+
+func (binding *Binding) readProcessSpec(state *lua.LState, table *lua.LTable) core.ProcessSpec {
+	path, ok := table.RawGetString("path").(lua.LString)
+
+	if !ok || path == "" {
 		state.ArgError(1, "path must be a non-empty string")
 	}
 
-	path := string(pathValue)
-	argsValue := spec.RawGetString("args")
-	var args []string
+	spec := core.ProcessSpec{Path: string(path)}
 
-	if argsValue != lua.LNil {
-		argsTable, ok := argsValue.(*lua.LTable)
+	if value := table.RawGetString("args"); value != lua.LNil {
+		args, ok := value.(*lua.LTable)
 
 		if !ok {
 			state.ArgError(1, "args must be an array")
 		}
 
-		for index := 1; index <= argsTable.Len(); index++ {
-			value := argsTable.RawGetInt(index)
-			text, ok := value.(lua.LString)
+		for index := 1; index <= args.Len(); index++ {
+			text, ok := args.RawGetInt(index).(lua.LString)
 
 			if !ok {
 				state.ArgError(1, "args must contain strings")
 			}
 
-			args = append(args, string(text))
+			spec.Args = append(spec.Args, string(text))
 		}
 	}
 
-	handle, err := binding.host.StartProcess(core.ProcessSpec{Path: path, Args: args})
-	if err != nil {
-		state.Push(lua.LNil)
-		state.Push(lua.LString(err.Error()))
+	if value := table.RawGetString("env"); value != lua.LNil {
+		env, ok := value.(*lua.LTable)
 
-		return 2
+		if !ok {
+			state.ArgError(1, "env must be a table of string values")
+		}
+
+		entries := make(map[string]string)
+
+		env.ForEach(func(key, value lua.LValue) {
+			name, nameOK := key.(lua.LString)
+			text, valueOK := value.(lua.LString)
+
+			if !nameOK || !valueOK || string(name) == "" || strings.Contains(string(name), "=") {
+				state.ArgError(1, "env must map non-empty names to strings")
+			}
+
+			entries[string(name)] = string(text)
+		})
+
+		names := make([]string, 0, len(entries))
+
+		for name := range entries {
+			names = append(names, name)
+		}
+
+		sort.Strings(names)
+
+		for _, name := range names {
+			spec.Env = append(spec.Env, name+"="+entries[name])
+		}
 	}
 
-	if current := binding.tasks[state]; current != nil {
-		current.processes[handle] = struct{}{}
+	if value := table.RawGetString("timeout"); value != lua.LNil {
+		seconds, ok := value.(lua.LNumber)
+
+		if !ok || math.IsNaN(float64(seconds)) || math.IsInf(float64(seconds), 0) || seconds < 0 || float64(seconds) > float64(time.Duration(1<<63-1))/float64(time.Second) {
+			state.ArgError(1, "timeout must be a finite non-negative number of seconds")
+		}
+
+		spec.Timeout = time.Duration(float64(seconds) * float64(time.Second))
 	}
 
-	state.Push(binding.handleValue(handle, binding.procMetatable))
+	if value := table.RawGetString("max_line_bytes"); value != lua.LNil {
+		spec.MaxLineBytes = binding.integerOption(state, value, "max_line_bytes", 1, 1<<20)
+	}
 
-	return 1
+	if value := table.RawGetString("stdout"); value != lua.LNil {
+		stdout, ok := value.(lua.LString)
+
+		if !ok || stdout != "lines" && stdout != "discard" {
+			state.ArgError(1, "stdout must be lines or discard")
+		}
+
+		spec.Stdout = string(stdout)
+	}
+
+	if value := table.RawGetString("scope"); value != lua.LNil {
+		scope, ok := value.(lua.LString)
+
+		if !ok || scope != "plugin" {
+			state.ArgError(1, "scope must be plugin")
+		}
+
+		spec.Scope = binding.config.PluginScope
+	} else if current := binding.tasks[state]; current != nil {
+		spec.Scope = current.scope
+	}
+
+	return spec
+}
+
+func (binding *Binding) integerOption(state *lua.LState, value lua.LValue, name string, minimum, maximum int) int {
+	number, ok := value.(lua.LNumber)
+
+	if !ok || math.IsNaN(float64(number)) || math.IsInf(float64(number), 0) || math.Trunc(float64(number)) != float64(number) || number < lua.LNumber(minimum) || number > lua.LNumber(maximum) {
+		state.ArgError(1, fmt.Sprintf("%s must be an integer from %d to %d", name, minimum, maximum))
+	}
+
+	return int(number)
+}
+
+func (binding *Binding) processCapture(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.process.capture")
+	table := state.CheckTable(1)
+
+	if table.RawGetString("stdout") != lua.LNil || table.RawGetString("max_line_bytes") != lua.LNil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: "capture does not accept stdout or max_line_bytes"})
+	}
+
+	capture := core.CaptureSpec{ProcessSpec: binding.readProcessSpec(state, table)}
+	capture.Timeout = capture.ProcessSpec.Timeout
+	capture.ProcessSpec.Timeout = 0
+
+	if value := table.RawGetString("max_stdout_bytes"); value != lua.LNil {
+		capture.MaxStdoutBytes = int64(binding.integerOption(state, value, "max_stdout_bytes", 1, 1<<20))
+	}
+
+	if value := table.RawGetString("max_stderr_bytes"); value != lua.LNil {
+		capture.MaxStderrBytes = int64(binding.integerOption(state, value, "max_stderr_bytes", 1, 1<<20))
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return binding.host.Capture(ctx, capture)
+	}, func(value any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		result := value.(core.CaptureResult)
+		captured := binding.state.NewTable()
+
+		if result.Signal != 0 {
+			captured.RawSetString("signal", lua.LNumber(result.Signal))
+		} else {
+			captured.RawSetString("code", lua.LNumber(result.ExitCode))
+		}
+
+		captured.RawSetString("stdout", lua.LString(result.Stdout))
+		captured.RawSetString("stderr", lua.LString(result.Stderr))
+
+		return []lua.LValue{captured}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) serviceError(name string) error {
+	if binding.config.GateService != nil {
+		if err := binding.config.GateService(name); err != nil {
+			return err
+		}
+	}
+
+	switch name {
+	case services.ServiceStorage:
+		if binding.config.Storage == nil {
+			return &services.Error{Code: services.CodeNotPermitted, Message: "storage service is unavailable"}
+		}
+	case services.ServiceRCI:
+		if binding.config.RCI == nil {
+			return &services.Error{Code: services.CodeNotPermitted, Message: "persistent RCI session is unavailable"}
+		}
+	}
+
+	return nil
+}
+
+func (binding *Binding) storageRead(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.storage.read")
+
+	if err := binding.serviceError(services.ServiceStorage); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	name := state.CheckString(1)
+
+	if !binding.startAsyncCall(state, current, func(context.Context) (any, error) {
+		return binding.config.Storage.Get(name)
+	}, func(value any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		return []lua.LValue{lua.LString(value.([]byte))}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) storageWrite(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.storage.write")
+
+	if err := binding.serviceError(services.ServiceStorage); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	name := state.CheckString(1)
+	data := []byte(state.CheckString(2))
+
+	if !binding.startAsyncCall(state, current, func(context.Context) (any, error) {
+		return nil, binding.config.Storage.Put(name, data)
+	}, func(_ any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		return []lua.LValue{lua.LTrue}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) storageRemove(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.storage.remove")
+
+	if err := binding.serviceError(services.ServiceStorage); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	name := state.CheckString(1)
+
+	if !binding.startAsyncCall(state, current, func(context.Context) (any, error) {
+		return nil, binding.config.Storage.Remove(name)
+	}, func(_ any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		return []lua.LValue{lua.LTrue}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) storageList(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.storage.list")
+
+	if err := binding.serviceError(services.ServiceStorage); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	if !binding.startAsyncCall(state, current, func(context.Context) (any, error) {
+		return binding.config.Storage.List()
+	}, func(value any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		result := binding.stringArray(value.([]string))
+
+		binding.codec.markArray(result)
+
+		return []lua.LValue{result}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) rciTargets(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.rci.targets")
+
+	if err := binding.serviceError(services.ServiceRCI); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return binding.config.RCI.Targets(ctx)
+	}, func(value any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		result := binding.state.NewTable()
+
+		for _, target := range value.([]services.RCITarget) {
+			item := binding.state.NewTable()
+
+			item.RawSetString("identity", lua.LString(target.Identity))
+			item.RawSetString("name", lua.LString(target.Name))
+			item.RawSetString("mac", lua.LString(target.MAC))
+			result.Append(item)
+		}
+
+		binding.codec.markArray(result)
+
+		return []lua.LValue{result}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) rciRequest(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.rci.request")
+
+	if err := binding.serviceError(services.ServiceRCI); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	table := state.CheckTable(1)
+	request := services.RCIRequest{
+		Target: stateTableString(state, table, "target"),
+		Method: stateTableString(state, table, "method"),
+		Path:   stateTableString(state, table, "path"),
+	}
+
+	if value := table.RawGetString("body"); value != lua.LNil {
+		if text, ok := value.(lua.LString); ok {
+			request.Body = []byte(text)
+		} else {
+			encoded, err := binding.codec.encode(value)
+			if err != nil {
+				return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: err.Error()})
+			}
+
+			request.Body = encoded
+		}
+	}
+
+	if value := table.RawGetString("timeout"); value != lua.LNil {
+		seconds, ok := value.(lua.LNumber)
+
+		if !ok || math.IsNaN(float64(seconds)) || math.IsInf(float64(seconds), 0) || seconds < 0 || float64(seconds) > float64(time.Duration(1<<63-1))/float64(time.Second) {
+			state.ArgError(1, "timeout must be a finite non-negative number of seconds")
+		}
+
+		request.Timeout = time.Duration(float64(seconds) * float64(time.Second))
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return binding.config.RCI.Request(ctx, request)
+	}, func(value any, err error) []lua.LValue {
+		if err != nil {
+			return binding.hostErrorValues(err)
+		}
+
+		response := value.(services.RCIResponse)
+		result := binding.state.NewTable()
+
+		result.RawSetString("status", lua.LNumber(response.Status))
+		result.RawSetString("body", lua.LString(response.Body))
+
+		return []lua.LValue{result}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func stateTableString(state *lua.LState, table *lua.LTable, name string) string {
+	value := table.RawGetString(name)
+
+	if value == lua.LNil {
+		return ""
+	}
+
+	text, ok := value.(lua.LString)
+
+	if !ok {
+		state.ArgError(1, name+" must be a string")
+	}
+
+	return string(text)
 }
 
 func (binding *Binding) processRead(state *lua.LState) int {
@@ -385,10 +1141,25 @@ func (binding *Binding) processWait(state *lua.LState) int {
 	handle := binding.handle(state, 1, binding.procMetatable)
 
 	if !binding.host.Wait(handle) {
+		if binding.pending[handle] != nil {
+			state.Push(lua.LNil)
+			state.Push(lua.LString(string(services.CodeBusy)))
+			state.Push(lua.LString("process already has a waiter"))
+
+			return 3
+		}
+
+		if _, stillAvailable := binding.host.ProcessPID(handle); stillAvailable {
+			binding.suspend(current, handle, pendingProcessWait)
+
+			return state.Yield()
+		}
+
 		state.Push(lua.LNil)
+		state.Push(lua.LString(string(services.CodeNotFound)))
 		state.Push(lua.LString("process is unavailable"))
 
-		return 2
+		return 3
 	}
 
 	binding.suspend(current, handle, pendingProcessWait)
@@ -401,7 +1172,49 @@ func (binding *Binding) processKill(state *lua.LState) int {
 
 	handle := binding.handle(state, 1, binding.procMetatable)
 
-	state.Push(lua.LBool(binding.host.Kill(handle)))
+	state.Push(lua.LBool(binding.host.StopProcess(handle, 0)))
+
+	return 1
+}
+
+func (binding *Binding) processStop(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	handle := binding.handle(state, 1, binding.procMetatable)
+	grace := 2 * time.Second
+
+	if state.GetTop() >= 2 && state.Get(2) != lua.LNil {
+		seconds := state.CheckNumber(2)
+
+		if math.IsNaN(float64(seconds)) || math.IsInf(float64(seconds), 0) || seconds < 0 || float64(seconds) > float64(time.Duration(1<<63-1))/float64(time.Second) {
+			state.ArgError(2, "grace must be a finite non-negative number of seconds")
+		}
+
+		grace = time.Duration(float64(seconds) * float64(time.Second))
+	}
+
+	state.Push(lua.LBool(binding.host.StopProcess(handle, grace)))
+
+	return 1
+}
+
+func (binding *Binding) processSignal(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	handle := binding.handle(state, 1, binding.procMetatable)
+
+	switch state.CheckString(2) {
+	case "kill":
+		state.Push(lua.LBool(binding.host.SignalProcess(handle, runner.SignalKill)))
+	case "term":
+		state.Push(lua.LBool(binding.host.SignalProcess(handle, runner.SignalTerm)))
+	default:
+		state.Push(lua.LNil)
+		state.Push(lua.LString(string(services.CodeUnsupported)))
+		state.Push(lua.LString("signal must be term or kill"))
+
+		return 3
+	}
 
 	return 1
 }
@@ -411,10 +1224,31 @@ func (binding *Binding) socketReceive(state *lua.LState) int {
 	handle := binding.handle(state, 1, binding.wsMetatable)
 
 	if !binding.host.Receive(handle) {
-		state.Push(lua.LNil)
-		state.Push(lua.LString("socket is closed or already receiving"))
+		if closed, ok := binding.closedSockets[handle]; ok {
+			if closed.code <= 0 {
+				closed.code = 1006
+			}
 
-		return 2
+			state.Push(lua.LNil)
+			state.Push(lua.LNumber(closed.code))
+			state.Push(lua.LString(closed.reason))
+
+			return 3
+		}
+
+		if code, isClosed := binding.host.SocketCloseCode(handle); isClosed {
+			state.Push(lua.LNil)
+			state.Push(lua.LNumber(code))
+			state.Push(lua.LString("socket closed"))
+
+			return 3
+		}
+
+		state.Push(lua.LNil)
+		state.Push(lua.LString(string(services.CodeBusy)))
+		state.Push(lua.LString("socket is already receiving"))
+
+		return 3
 	}
 
 	binding.suspend(current, handle, pendingSocketReceive)
@@ -427,8 +1261,46 @@ func (binding *Binding) socketSend(state *lua.LState) int {
 
 	handle := binding.handle(state, 1, binding.wsMetatable)
 	text := state.CheckString(2)
+	kind := websocket.MessageText
 
-	state.Push(lua.LBool(binding.host.Send(handle, websocket.MessageText, []byte(text))))
+	if state.GetTop() >= 3 {
+		switch state.CheckString(3) {
+		case "text":
+		case "binary":
+			kind = websocket.MessageBinary
+		default:
+			state.ArgError(3, "message type must be text or binary")
+		}
+	}
+
+	state.Push(lua.LBool(binding.host.Send(handle, kind, []byte(text))))
+
+	return 1
+}
+
+func (binding *Binding) socketClose(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	handle := binding.handle(state, 1, binding.wsMetatable)
+	code := int(websocket.StatusNormalClosure)
+
+	if state.GetTop() >= 2 && state.Get(2) != lua.LNil {
+		number, ok := state.Get(2).(lua.LNumber)
+
+		if !ok || math.Trunc(float64(number)) != float64(number) || number < 1000 || number > 4999 {
+			state.ArgError(2, "close code must be an integer from 1000 to 4999")
+		}
+
+		code = int(number)
+	}
+
+	reason := ""
+
+	if state.GetTop() >= 3 && state.Get(3) != lua.LNil {
+		reason = state.CheckString(3)
+	}
+
+	state.Push(lua.LBool(binding.host.CloseSocket(handle, code, reason)))
 
 	return 1
 }
@@ -511,6 +1383,75 @@ func (binding *Binding) now(state *lua.LState) int {
 	state.Push(lua.LNumber(binding.host.Now().Sub(binding.started).Seconds()))
 
 	return 1
+}
+
+func (binding *Binding) wallTime(state *lua.LState) int {
+	binding.assertHostCall(state)
+	state.Push(lua.LNumber(float64(binding.host.Now().UnixNano()) / float64(time.Second)))
+
+	return 1
+}
+
+func (binding *Binding) utc(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	seconds := float64(state.CheckNumber(1))
+	nanoseconds := seconds * float64(time.Second)
+
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || math.IsInf(nanoseconds, 0) || nanoseconds >= float64(time.Duration(1<<63-1)) || nanoseconds <= float64(-1<<63) {
+		state.ArgError(1, "time must be a finite timestamp")
+	}
+
+	state.Push(lua.LString(time.Unix(0, int64(nanoseconds)).UTC().Format(time.RFC3339)))
+
+	return 1
+}
+
+func (binding *Binding) randomBytes(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	count := binding.integerOption(state, state.CheckAny(1), "byte count", 0, 1<<20)
+	data := make([]byte, count)
+
+	if _, err := rand.Read(data); err != nil {
+		state.Push(lua.LNil)
+		state.Push(lua.LString("internal"))
+		state.Push(lua.LString(err.Error()))
+
+		return 3
+	}
+
+	state.Push(lua.LString(data))
+
+	return 1
+}
+
+func (binding *Binding) onShutdown(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	if !binding.loadTime {
+		state.RaiseError("mndw.on_shutdown can only be called while loading")
+
+		return 0
+	}
+
+	binding.shutdownHooks = append(binding.shutdownHooks, binding.taskFunction(state, 1, "mndw.on_shutdown"))
+
+	return 0
+}
+
+func (binding *Binding) onDiagnostics(state *lua.LState) int {
+	binding.assertHostCall(state)
+
+	if !binding.loadTime {
+		state.RaiseError("mndw.on_diagnostics can only be called while loading")
+
+		return 0
+	}
+
+	binding.diagnostics = append(binding.diagnostics, binding.taskFunction(state, 1, "mndw.on_diagnostics"))
+
+	return 0
 }
 
 func (binding *Binding) rssKB(state *lua.LState) int {

@@ -550,6 +550,97 @@ func TestKillReportsSignalAndStaleOperations(t *testing.T) {
 	}
 }
 
+func TestStopZeroGraceSendsKillToTermTrappingChild(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is unavailable")
+	}
+
+	stopResult := make(chan bool, 1)
+	harness := startProcessHarness(t, ProcessSpec{
+		Path: "sh", Args: []string{"-c", "trap '' TERM; printf 'ready\\n'; exec sleep 30"},
+	}, Config{}, func(host *Host, handle Handle) {
+		if !host.ReadLine(handle) {
+			t.Error("ReadLine returned false before the child was ready")
+		}
+	}, func(host *Host, event Event) {
+		if event.Kind == EventProcessLine {
+			if event.Line != "ready" {
+				t.Errorf("ready line = %q", event.Line)
+			}
+
+			stopResult <- host.StopProcess(event.Handle, 0)
+		}
+	})
+
+	defer harness.stop()
+
+	<-harness.started
+
+	if !<-stopResult {
+		t.Fatal("StopProcess(0) returned false")
+	}
+
+	for {
+		event := nextProcessEvent(t, harness.events)
+
+		if event.Kind != EventProcessExited {
+			continue
+		}
+
+		if event.Signal != 9 || event.Reason != ProcessReasonCanceled {
+			t.Fatalf("StopProcess(0) exit = %#v, want KILL and canceled", event)
+		}
+
+		return
+	}
+}
+
+func TestProcessExitReportsDroppedOutputLines(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is unavailable")
+	}
+
+	harness := startProcessHarness(t, ProcessSpec{
+		Path: "sh", Args: []string{"-c", "printf '%0200d\\nshort\\n' 1"}, MaxLineBytes: 128,
+	}, Config{}, nil, nil)
+
+	defer harness.stop()
+
+	<-harness.started
+
+	if !harness.action(t, "read") {
+		t.Fatal("ReadLine returned false for a live process")
+	}
+
+	line := nextProcessEvent(t, harness.events)
+
+	if line.Kind != EventProcessLine || line.Line != "short" {
+		t.Fatalf("first readable line = %#v, want short after dropping long line", line)
+	}
+
+	if !harness.action(t, "read") {
+		t.Fatal("second ReadLine returned false")
+	}
+
+	if !harness.action(t, "wait") {
+		t.Fatal("Wait returned false")
+	}
+
+	for {
+		event := nextProcessEvent(t, harness.events)
+
+		if event.Kind != EventProcessExited {
+			continue
+		}
+
+		if event.Dropped != 1 {
+			t.Fatalf("exit dropped lines = %d, want 1", event.Dropped)
+		}
+
+		return
+	}
+}
+
 func TestProcessEndArrivesBeforeExitWhenDescendantHoldsStdout(t *testing.T) {
 	harness := startProcessHarness(t, ProcessSpec{Path: os.Args[0], Args: []string{"-test.run=^TestProcessPipeChildHelper$"}, Env: []string{"CORE_PROCESS_PIPE_MODE=parent"}}, Config{}, func(host *Host, handle Handle) {
 		host.Wait(handle)

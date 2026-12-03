@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -9,15 +10,17 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
 
 const (
-	websocketQueueSize      = 64
-	websocketQueueByteLimit = 256 << 10
-	websocketReadChunkSize  = 32 << 10
-	websocketWriteLimit     = 2 * time.Second
+	websocketQueueSize              = 64
+	websocketQueueByteLimit         = 256 << 10
+	websocketReadChunkSize          = 32 << 10
+	websocketWriteLimit             = 2 * time.Second
+	maxWebSocketRefusalMessageBytes = 512
 )
 
 type outgoingMessage struct {
@@ -30,8 +33,9 @@ type outgoingMessage struct {
 }
 
 type socketDecision struct {
-	accept bool
-	status int
+	accept  bool
+	status  int
+	message string
 }
 
 type socketConn struct {
@@ -155,7 +159,7 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 		host.removeSocket(socket.handle)
 
 		if request.Context().Err() == nil && host.ctx.Err() == nil {
-			writeWebSocketRefusal(writer, http.StatusServiceUnavailable)
+			writeWebSocketRefusal(writer, http.StatusServiceUnavailable, "")
 		}
 
 		return
@@ -186,7 +190,7 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 	if !decision.accept {
 		socket.abortPending()
 		host.removeSocket(socket.handle)
-		writeWebSocketRefusal(writer, decision.status)
+		writeWebSocketRefusal(writer, decision.status, decision.message)
 
 		return
 	}
@@ -219,11 +223,30 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 	<-socket.done
 }
 
-func writeWebSocketRefusal(writer http.ResponseWriter, status int) {
+func writeWebSocketRefusal(writer http.ResponseWriter, status int, message string) {
+	if message == "" {
+		message = "websocket refused"
+	}
+
+	message = strings.ToValidUTF8(message, "\uFFFD")
+
+	if len(message) > maxWebSocketRefusalMessageBytes {
+		message = message[:maxWebSocketRefusalMessageBytes]
+
+		for !utf8.ValidString(message) {
+			message = message[:len(message)-1]
+		}
+	}
+
+	body, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{Error: message})
+	body = append(body, '\n')
+
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 
-	_, _ = writer.Write([]byte("{\"error\":\"websocket refused\"}\n"))
+	_, _ = writer.Write(body)
 }
 
 func websocketSubprotocols(header string) []string {
@@ -279,7 +302,7 @@ func (host *Host) SocketRequest(handle Handle) (Request, bool) {
 }
 
 // RefuseSocket rejects an opening WebSocket before the HTTP upgrade.
-func (host *Host) RefuseSocket(handle Handle, status int) bool {
+func (host *Host) RefuseSocket(handle Handle, status int, message string) bool {
 	socket, ok := host.socket(handle)
 
 	if !ok || !socket.decisionMade.CompareAndSwap(false, true) {
@@ -290,7 +313,7 @@ func (host *Host) RefuseSocket(handle Handle, status int) bool {
 		status = http.StatusServiceUnavailable
 	}
 
-	socket.acceptDecision <- socketDecision{status: status}
+	socket.acceptDecision <- socketDecision{status: status, message: message}
 
 	return true
 }

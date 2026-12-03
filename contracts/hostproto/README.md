@@ -51,3 +51,10 @@ this is a fixture convention, not a protocol requirement. Encoders do not escape
 `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note` when it
 intentionally records only part of an interaction. These fixtures cover the handshake, HTTP, WebSocket credits,
 process output, payload pieces, process capture, cancellation, `busy`, `ping`, and an unknown `t`.
+
+## Service table
+
+`host-services.json` is the host API version and the version of each host service in this release. Go owns it
+(`daemon/mndwd/internal/pluginhost/services/table.go`): `go test ./internal/pluginhost/services -run
+TestHostServicesGolden -update` from `daemon/mndwd` writes it, and `pnpm generate-contracts` copies it to
+`tooling/cli/src/host-services.generated.json`, which `mndw validate` uses for its warnings. Do not edit it by hand.

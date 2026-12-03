@@ -95,6 +95,8 @@ const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
+const hostServicesPath = 'contracts/hostproto/host-services.json';
+const cliHostServicesPath = 'tooling/cli/src/host-services.generated.json';
 const backendWebSocketCloseCodeDestinations = [
   'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
   'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
@@ -542,6 +544,12 @@ export function generateContracts(options: GenerateContractsOptions): void {
     mkdirSync(dirname(outputPath), {recursive: true});
     copyFileSync(join(repoRoot, backendWebSocketCloseCodesPath), outputPath);
   }
+
+  // Go owns the service table (pluginhost/services); the CLI reads this copy to warn about unknown services.
+  const cliHostServicesOutput = join(outputRoot, cliHostServicesPath);
+
+  mkdirSync(dirname(cliHostServicesOutput), {recursive: true});
+  copyFileSync(join(repoRoot, hostServicesPath), cliHostServicesOutput);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,0 +1,8 @@
+{
+  "hostApi": 1,
+  "services": {
+    "process": 1,
+    "rci": 1,
+    "storage": 1
+  }
+}

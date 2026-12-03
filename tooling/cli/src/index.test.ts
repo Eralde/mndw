@@ -375,6 +375,35 @@ describe('createProgram', () => {
     expect(result.stdout).toContain('Validated localized-command-plugin');
   });
 
+  test.skipIf(skipSlowTests)('prints host service warnings and still succeeds, also with --strict', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      capabilities: ['exec:*'],
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'lua',
+        hostApi: 2,
+        hostServices: {dns: 1},
+        command: 'backend/main.lua',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+      },
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    for (const args of [['validate', pluginDir], ['validate', '--strict', pluginDir]]) {
+      const result = await runCli(args);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Warning: backend.hostApi is 2; this mndw version knows host API 1');
+      expect(result.stdout).toContain('Warning: backend.hostServices names "dns"');
+      expect(result.stdout).toContain('Warning: capability "exec:*" lets the plugin run any program');
+      expect(result.stdout).toContain('Validated source-entry-plugin');
+    }
+  });
+
   test.skipIf(skipSlowTests)(
     'reports unscoped built CSS selectors as warnings without failing validation',
     async () => {

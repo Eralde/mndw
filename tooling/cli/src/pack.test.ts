@@ -596,6 +596,33 @@ describe('packPlugin', () => {
     expect(existsSync(join(dir, 'dist', 'backend', 'server.sh'))).toBe(true);
   });
 
+  it('packs a Lua command as a script, with no binary and no build hook', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'lua-widget',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          runtime: 'lua',
+          hostApi: 1,
+          hostServices: {process: 1},
+          command: 'backend/main.lua',
+          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+        },
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {'backend/main.lua': 'mndw.route("state", function() return {} end)\r\n'},
+    });
+
+    const result = await packPlugin(dir);
+
+    expect(readFileSync(join(result.outDir, 'backend', 'main.lua'), 'utf8')).toBe(
+      'mndw.route("state", function() return {} end)\r\n',
+    );
+    expect(parsePackedPluginArtifact(JSON.parse(readFileSync(join(result.outDir, 'mndw-artifact.json'), 'utf8'))))
+      .toMatchObject({staticBackends: ['backend/main.lua']});
+  });
+
   it('runs the declared host backend hook before staging its output', async () => {
     scaffold(dir, {
       manifest: widgetManifest({

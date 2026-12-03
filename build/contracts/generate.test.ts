@@ -92,6 +92,10 @@ const generatedPaths = [
     outputPath: 'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
     sourcePath: 'contracts/protocol/backend-websocket-close-codes.json',
   },
+  {
+    outputPath: 'tooling/cli/src/host-services.generated.json',
+    sourcePath: 'contracts/hostproto/host-services.json',
+  },
 );
 
 const testUnsupportedGoSchemas = (): void => {
@@ -128,6 +132,13 @@ const run = (): void => {
     const actual = readFileSync(join(outputRoot, outputPath));
 
     assert.deepEqual(actual, expected, outputPath);
+    // The temp copy always equals its source, so also compare the committed output: a source changed
+    // without `pnpm generate-contracts` leaves it stale.
+    assert.deepEqual(
+      readFileSync(join(repoRoot, outputPath)),
+      actual,
+      `${outputPath} is stale; run pnpm generate-contracts`,
+    );
   }
 };
 

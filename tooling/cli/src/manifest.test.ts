@@ -118,6 +118,78 @@ describe('readManifest', () => {
   });
 });
 
+function hostManifest(
+  hostServices: Record<string, number>,
+  capabilities: string[] = [],
+  hostApi = 1,
+): string {
+  return JSON.stringify({
+    ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+    capabilities,
+    backend: {
+      kind: 'service',
+      protocolVersion: 1,
+      runtime: 'lua',
+      hostApi,
+      hostServices,
+      command: 'backend/main.lua',
+      routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+    },
+  });
+}
+
+function warningsFor(manifest: string): string[] {
+  const pluginDir = createPluginDirectory(manifest);
+
+  mkdirSync(resolve(pluginDir, 'src'));
+  writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+  return readManifest(pluginDir).warnings;
+}
+
+describe('host warnings', () => {
+  test('accepts the services and versions of the table without a warning', () => {
+    expect(warningsFor(hostManifest({process: 1, rci: 1, storage: 1}))).toEqual([]);
+  });
+
+  test('warns about a service the table lacks, without failing', () => {
+    expect(warningsFor(hostManifest({dns: 1}))).toEqual([
+      'backend.hostServices names "dns", a service this mndw version does not know',
+    ]);
+  });
+
+  test('warns about a version above the table', () => {
+    expect(warningsFor(hostManifest({process: 2}))).toEqual([
+      'backend.hostServices asks for "process" version 2; this mndw version knows version 1',
+    ]);
+  });
+
+  test('warns about a host API above the table', () => {
+    expect(warningsFor(hostManifest({process: 1}, [], 2))).toEqual([
+      'backend.hostApi is 2; this mndw version knows host API 1',
+    ]);
+  });
+
+  test('does not read an inherited property as a service', () => {
+    expect(warningsFor(hostManifest({constructor: 1}))).toEqual([
+      'backend.hostServices names "constructor", a service this mndw version does not know',
+    ]);
+  });
+
+  test.each([
+    ['exec:sh', ['capability "exec:sh" lets the plugin run any program through "sh"']],
+    ['exec:traceroute,start-stop-daemon', [
+      'capability "exec:traceroute,start-stop-daemon" lets the plugin run any program through "start-stop-daemon"',
+    ]],
+    ['exec:traceroute', []],
+    ['exec:*', ['capability "exec:*" lets the plugin run any program']],
+    ['exec:*,./run.sh', ['capability "exec:*,./run.sh" lets the plugin run any program']],
+    ['exec:./sh', []],
+  ])('launcher warnings for %s', (capability, expected) => {
+    expect(warningsFor(hostManifest({process: 1}, [capability]))).toEqual(expected);
+  });
+});
+
 describe('unknownManifestKeys', () => {
   test('warns once per unknown top-level key', () => {
     expect(unknownManifestKeys({permision: []})).toEqual([

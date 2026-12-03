@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -21,6 +22,63 @@ type testGuest struct {
 	request func(int, Handle)
 	opened  func(int, Handle)
 	event   func(Event)
+}
+
+func TestHostListensOnlyAfterScriptLoaded(t *testing.T) {
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+	loadStarted := make(chan struct{})
+	loadRelease := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(loadRelease) }) }
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	guest := &testGuest{load: func(host *Host) error {
+		if err := host.Route(http.MethodGet, "/loaded", 1, RouteOptions{}); err != nil {
+			return err
+		}
+
+		close(loadStarted)
+		<-loadRelease
+
+		return nil
+	}}
+
+	go func() { runDone <- Run(ctx, Config{SocketPath: socketPath}, guest) }()
+
+	t.Cleanup(func() {
+		release()
+		cancel()
+
+		select {
+		case err := <-runDone:
+			if err != nil {
+				t.Errorf("Run() error = %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("Run() did not stop")
+		}
+	})
+
+	select {
+	case <-loadStarted:
+	case <-time.After(time.Second):
+		t.Fatal("guest loading did not start")
+	}
+
+	loadDeadline := time.Now().Add(250 * time.Millisecond)
+
+	for time.Now().Before(loadDeadline) {
+		if _, err := os.Lstat(socketPath); err == nil {
+			t.Fatal("host created its socket before guest loading finished")
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("stat host socket before guest loading finished: %v", err)
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	release()
+	waitForSocket(t, socketPath)
 }
 
 func (guest *testGuest) Load(host *Host) error {

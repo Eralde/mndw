@@ -178,6 +178,8 @@ func TestShutdownSignalHelperProcess(t *testing.T) {
 		return
 	}
 
+	time.AfterFunc(15*time.Second, func() { os.Exit(3) })
+
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	defer stopSignals()
@@ -185,21 +187,21 @@ func TestShutdownSignalHelperProcess(t *testing.T) {
 	guest := &testGuest{}
 	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/stuck", 1, RouteOptions{}) }
 	guest.request = func(_ int, request Handle) {
-		if _, err := guest.host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "echo $$ > \"$CORE_PID_FILE\"; exec sleep 3600"}, Env: []string{"CORE_PID_FILE=" + os.Getenv("CORE_PID_FILE")}}); err != nil {
+		if _, err := guest.host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "echo $$ > \"$CORE_PID_FILE\"; exec sleep 30"}, Env: []string{"CORE_PID_FILE=" + os.Getenv("CORE_PID_FILE")}}); err != nil {
 			t.Errorf("StartProcess: %v", err)
 		}
 
 		<-make(chan struct{})
 	}
 
-	if err := Run(ctx, Config{SocketPath: os.Getenv("CORE_SOCKET_PATH"), RequestTimeout: 75 * time.Millisecond, ExitOnShutdown: true}, guest); err != nil {
+	if err := Run(ctx, Config{SocketPath: os.Getenv("CORE_SOCKET_PATH"), RequestTimeout: 75 * time.Millisecond}, guest); err != nil {
 		t.Errorf("Run() error = %v", err)
 	}
 
 	t.Fatal("Run returned while the guest callback was stuck")
 }
 
-func TestShutdownWithStuckLoopKillsChildAndExitsZero(t *testing.T) {
+func TestShutdownWithStuckLoopCleansChildWithoutExitingProcess(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh is unavailable")
 	}
@@ -217,6 +219,15 @@ func TestShutdownWithStuckLoopKillsChildAndExitsZero(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	waitDone := make(chan struct{})
+	var waitErr error
+
+	go func() {
+		waitErr = command.Wait()
+
+		close(waitDone)
+	}()
+
 	defer func() {
 		if data, err := os.ReadFile(pidPath); err == nil {
 			if pid, parseErr := strconv.Atoi(strings.TrimSpace(string(data))); parseErr == nil {
@@ -224,9 +235,12 @@ func TestShutdownWithStuckLoopKillsChildAndExitsZero(t *testing.T) {
 			}
 		}
 
-		if command.ProcessState == nil {
+		select {
+		case <-waitDone:
+		default:
 			_ = command.Process.Kill()
-			_, _ = command.Process.Wait()
+
+			<-waitDone
 		}
 	}()
 
@@ -243,25 +257,18 @@ func TestShutdownWithStuckLoopKillsChildAndExitsZero(t *testing.T) {
 		t.Fatalf("signal helper: %v", err)
 	}
 
-	waitDone := make(chan error, 1)
-
-	go func() { waitDone <- command.Wait() }()
-
 	select {
-	case err := <-waitDone:
-		if err != nil {
-			t.Fatalf("helper exit = %v; output: %s", err, output.String())
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("stuck-loop helper did not exit within 2 seconds")
+	case <-waitDone:
+		t.Fatalf("host process exited while a guest callback was stuck (wait error %v): %s", waitErr, output.String())
+	case <-time.After(100 * time.Millisecond):
 	}
+
+	assertProcessGone(t, childPID)
 
 	if connection, err := net.DialTimeout("unix", socketPath, 20*time.Millisecond); err == nil {
 		connection.Close()
 		t.Fatal("stuck-loop helper left the listener open")
 	}
-
-	assertProcessGone(t, childPID)
 }
 
 func waitForPIDFile(t *testing.T, path string) int {

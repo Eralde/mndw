@@ -277,6 +277,7 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 
 	binding.nextRoute++
 	binding.routes[route] = function
+	binding.registeredRoutes[registeredRoute{transport: "http", method: method, path: path}] = struct{}{}
 
 	return 0
 }
@@ -329,6 +330,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 
 	binding.nextRoute++
 	binding.routes[route] = function
+	binding.registeredRoutes[registeredRoute{transport: "websocket", path: path}] = struct{}{}
 
 	if acceptFunction != nil {
 		binding.socketAccept[route] = acceptFunction

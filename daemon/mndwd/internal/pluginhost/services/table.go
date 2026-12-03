@@ -39,22 +39,23 @@ var versions = map[string]int{
 }
 
 // Code is a host error word. The words are the spec's closed list (4.3); the Lua API returns the same ones.
-// core.ErrorCode spells the same twelve.
+// core.ErrorCode spells the same thirteen.
 type Code string
 
 const (
-	CodeBadRequest   Code = "bad_request"
-	CodeUnsupported  Code = "unsupported"
-	CodeNotPermitted Code = "not_permitted"
-	CodeNotFound     Code = "not_found"
-	CodePermission   Code = "permission"
-	CodeLimit        Code = "limit"
-	CodeOutputLimit  Code = "output_limit"
-	CodeTimeout      Code = "timeout"
-	CodeCanceled     Code = "canceled"
-	CodeClosed       Code = "closed"
-	CodeBusy         Code = "busy"
-	CodeInternal     Code = "internal"
+	CodeBadRequest        Code = "bad_request"
+	CodeUnsupported       Code = "unsupported"
+	CodeNotPermitted      Code = "not_permitted"
+	CodeNotFound          Code = "not_found"
+	CodePermission        Code = "permission"
+	CodeLimit             Code = "limit"
+	CodeOutputLimit       Code = "output_limit"
+	CodeTimeout           Code = "timeout"
+	CodeCanceled          Code = "canceled"
+	CodeClosed            Code = "closed"
+	CodeBusy              Code = "busy"
+	CodeTargetUnreachable Code = "target_unreachable"
+	CodeInternal          Code = "internal"
 )
 
 // Error is a service failure with a stable code.

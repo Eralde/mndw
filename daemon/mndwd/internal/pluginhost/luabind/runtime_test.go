@@ -496,54 +496,59 @@ end)
 	}
 }
 
-func TestClosedSocketResultsAreReleasedAfterHandlerEnds(t *testing.T) {
+func TestClosedSocketEventsReachPluginReaderWithoutCachingAfterHandlerEnds(t *testing.T) {
 	pluginScope := core.NewScope()
 	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
-local nextID = 0
 mndw.websocket("/closed-cache", {}, function(ws)
-  nextID = nextID + 1
-  local id = tostring(nextID)
   mndw.spawn(function()
-    mndw.sleep(0.05)
+    mndw.log("plugin-reader-waiting")
     local data, code, reason = ws:receive()
-    mndw.log("after-ended:" .. id .. ":" .. tostring(data) .. ":" .. tostring(code) .. ":" .. tostring(reason))
+    mndw.log("plugin-reader-closed:" .. tostring(data) .. ":" .. tostring(code) .. ":" .. tostring(reason))
   end, {scope = "plugin"})
-  local data = ws:receive()
-  assert(data == nil)
-  mndw.log("handler-ended:" .. id)
+  mndw.log("handler-ended")
 end)
 `, nil, nil, func(binding *Binding) { binding.config.PluginScope = pluginScope }, func(config *core.Config) { config.PluginScope = pluginScope })
 
-	for index := 1; index <= 3; index++ {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		connection, _, err := websocket.Dial(ctx, "ws://unix/closed-cache", &websocket.DialOptions{HTTPClient: harness.client})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	connection, _, err := websocket.Dial(ctx, "ws://unix/closed-cache", &websocket.DialOptions{HTTPClient: harness.client})
 
-		cancel()
+	cancel()
 
-		if err != nil {
-			t.Fatalf("dial closed-cache socket %d: %v", index, err)
-		}
-
-		if err := connection.Close(websocket.StatusNormalClosure, "done"); err != nil {
-			t.Fatalf("close socket %d: %v", index, err)
-		}
-
-		if !harness.waitForLog(fmt.Sprintf("handler-ended:%d", index)) {
-			t.Fatalf("handler %d did not finish: %s", index, harness.logText())
-		}
+	if err != nil {
+		t.Fatalf("dial closed-cache socket: %v", err)
 	}
 
-	for index := 1; index <= 3; index++ {
-		if !harness.waitForLog(fmt.Sprintf("after-ended:%d:", index)) {
-			t.Errorf("post-handler receive %d did not return: %s", index, harness.logText())
+	defer connection.CloseNow()
 
-			continue
-		}
+	if !harness.waitForLog("handler-ended") || !harness.waitForLog("plugin-reader-waiting") {
+		t.Fatalf("handler and plugin reader did not reach their wait states: %s", harness.logText())
+	}
 
-		if !strings.Contains(harness.logText(), fmt.Sprintf("after-ended:%d:nil:1006:socket closed", index)) {
-			t.Errorf("post-handler receive %d did not report 1006 and socket closed: %s", index, harness.logText())
-		}
+	closeContext, closeCancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer closeCancel()
+
+	_, _, closeErr := connection.Read(closeContext)
+
+	if websocket.CloseStatus(closeErr) != websocket.StatusNormalClosure {
+		t.Fatalf("read host close = %v, want normal close", closeErr)
+	}
+
+	const closePrefix = "plugin-reader-closed:nil:"
+
+	if !harness.waitForLog(closePrefix) {
+		t.Fatalf("plugin-scope reader did not receive the close event: %s", harness.logText())
+	}
+
+	logs := harness.logText()
+	closeLine := logs[strings.Index(logs, closePrefix):]
+	codeText, _, found := strings.Cut(strings.TrimPrefix(closeLine, closePrefix), ":")
+	closeCode, codeErr := strconv.Atoi(codeText)
+
+	// The write loop can send 1000 just before its close races the read loop's 1006 network error.
+	if !found || codeErr != nil || (closeCode != int(websocket.StatusNormalClosure) && closeCode != int(websocket.StatusAbnormalClosure)) {
+		t.Fatalf("plugin-scope reader got unexpected close values: %s", logs)
 	}
 
 	harness.cancel()
@@ -556,7 +561,7 @@ end)
 	}
 
 	if count := len(harness.binding.closedSockets); count != 0 {
-		t.Fatalf("closed socket cache retained %d entries after handlers ended", count)
+		t.Fatalf("closed socket cache retained %d entries after handler ended", count)
 	}
 }
 

@@ -376,8 +376,10 @@ func remoteError(remote *rcisock.RemoteError) error {
 	case "not-permitted", "write-not-permitted":
 		code = CodeNotPermitted
 	case "no-session-for-target", "session-invalid":
-		// The router refused the session; the proxy drops it, so the next call is no-session-for-target.
+		// The session service has no live session for the requested target.
 		code = CodeNotFound
+	case "target-unreachable":
+		code = CodeTargetUnreachable
 	case "unsupported-firmware":
 		code = CodeUnsupported
 	default:

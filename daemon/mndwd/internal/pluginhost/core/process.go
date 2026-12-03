@@ -128,15 +128,14 @@ func (host *Host) StartProcess(spec ProcessSpec) (Handle, error) {
 		return 0, &ProcessError{Code: ErrorClosed, Message: "host is shutting down"}
 	}
 
-	limiter, processRunner, scope, processPermit, err := host.processSettings(spec.Scope)
+	limiter, processRunner, scope, err := host.processSettings(spec.Scope)
 	if err != nil {
 		return 0, err
 	}
 
-	if processPermit != nil {
-		if err := processPermit(spec.Path); err != nil {
-			return 0, &ProcessError{Code: ErrorNotPermitted, Message: "process is not permitted", Cause: err}
-		}
+	programPath, err := host.admitProgram(spec.Path)
+	if err != nil {
+		return 0, err
 	}
 
 	permit, err := limiter.AcquireProcess()
@@ -184,7 +183,8 @@ func (host *Host) StartProcess(spec ProcessSpec) (Handle, error) {
 	}
 
 	child, startErr := processRunner.Start(runner.Program{
-		Path:     spec.Path,
+		Path:     programPath,
+		Argv0:    spec.Path,
 		Args:     append([]string(nil), spec.Args...),
 		Env:      append([]string(nil), spec.Env...),
 		PluginID: host.config.PluginID,
@@ -262,9 +262,9 @@ func (host *Host) ProcessPID(handle Handle) (int, bool) {
 	return child.PID(), true
 }
 
-func (host *Host) processSettings(scope *Scope) (*Limiter, runner.Runner, *Scope, func(string) error, error) {
+func (host *Host) processSettings(scope *Scope) (*Limiter, runner.Runner, *Scope, error) {
 	if host.stopping.Load() {
-		return nil, nil, nil, nil, &ProcessError{Code: ErrorClosed, Message: "host is shutting down"}
+		return nil, nil, nil, &ProcessError{Code: ErrorClosed, Message: "host is shutting down"}
 	}
 
 	if scope == nil {
@@ -272,14 +272,45 @@ func (host *Host) processSettings(scope *Scope) (*Limiter, runner.Runner, *Scope
 	}
 
 	if scope == nil {
-		return nil, nil, nil, nil, &ProcessError{Code: ErrorInternal, Message: "process defaults are not initialized"}
+		return nil, nil, nil, &ProcessError{Code: ErrorInternal, Message: "process defaults are not initialized"}
 	}
 
 	if host.config.Limiter == nil || host.config.ProcessRunner == nil {
-		return nil, nil, nil, nil, &ProcessError{Code: ErrorInternal, Message: "process defaults are not initialized"}
+		return nil, nil, nil, &ProcessError{Code: ErrorInternal, Message: "process defaults are not initialized"}
 	}
 
-	return host.config.Limiter, host.config.ProcessRunner, scope, host.config.ProcessPermit, nil
+	return host.config.Limiter, host.config.ProcessRunner, scope, nil
+}
+
+func (host *Host) admitProgram(path string) (string, error) {
+	programPath := path
+
+	if host.config.ProcessResolve != nil {
+		resolvedPath, err := host.config.ProcessResolve(path)
+		if err != nil {
+			return "", processAdmissionError(err)
+		}
+
+		programPath = resolvedPath
+	}
+
+	if host.config.ProcessPermit != nil {
+		if err := host.config.ProcessPermit(path); err != nil {
+			return "", processAdmissionError(err)
+		}
+	}
+
+	return programPath, nil
+}
+
+func processAdmissionError(err error) error {
+	var processError *ProcessError
+
+	if errors.As(err, &processError) {
+		return processError
+	}
+
+	return &ProcessError{Code: ErrorNotPermitted, Message: "process is not permitted", Cause: err}
 }
 
 func processDefaults(config Config) Config {
@@ -345,15 +376,14 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 		return CaptureResult{}, &ProcessError{Code: ErrorBadRequest, Message: "capture output limit exceeds 1 MiB"}
 	}
 
-	limiter, processRunner, scope, processPermit, err := host.processSettings(spec.Scope)
+	limiter, processRunner, scope, err := host.processSettings(spec.Scope)
 	if err != nil {
 		return CaptureResult{}, err
 	}
 
-	if processPermit != nil {
-		if err := processPermit(spec.Path); err != nil {
-			return CaptureResult{}, &ProcessError{Code: ErrorNotPermitted, Message: "process is not permitted", Cause: err}
-		}
+	programPath, err := host.admitProgram(spec.Path)
+	if err != nil {
+		return CaptureResult{}, err
 	}
 
 	permit, err := limiter.AcquireProcess()
@@ -420,7 +450,8 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 	}
 
 	startedChild, startErr := processRunner.Start(runner.Program{
-		Path:     spec.Path,
+		Path:     programPath,
+		Argv0:    spec.Path,
 		Args:     append([]string(nil), spec.Args...),
 		Env:      append([]string(nil), spec.Env...),
 		PluginID: host.config.PluginID,

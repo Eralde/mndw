@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
@@ -207,6 +208,8 @@ func TestAcceptHookRefusalMessageDefaultsAndIsCapped(t *testing.T) {
 	}{
 		{name: "default"},
 		{name: "capped", message: strings.Repeat("x", 1024), want: strings.Repeat("x", 512)},
+		{name: "JSON escaping", message: "quote\" newline\n back\\", want: "quote\" newline\n back\\"},
+		{name: "UTF-8 safe cut", message: strings.Repeat("x", 511) + "é", want: strings.Repeat("x", 511)},
 	} {
 		if test.want == "" {
 			test.want = "websocket refused"
@@ -248,7 +251,7 @@ func TestAcceptHookRefusalMessageDefaultsAndIsCapped(t *testing.T) {
 				Error string `json:"error"`
 			}
 
-			if readErr != nil || json.Unmarshal(body, &result) != nil || result.Error != test.want {
+			if readErr != nil || json.Unmarshal(body, &result) != nil || result.Error != test.want || !utf8.ValidString(result.Error) {
 				t.Fatalf("refusal body = %q err=%v, want error %q", body, readErr, test.want)
 			}
 		})

@@ -29,6 +29,12 @@ func (h fakeRCIHandler) Do(_ context.Context, request proxy.Request) (proxy.Resp
 		return proxy.Response{}, proxy.ErrSessionInvalid
 	case "down":
 		return proxy.Response{}, proxy.ErrTargetUnreachable
+	case "redirect":
+		return proxy.Response{}, proxy.ErrRedirectRejected
+	case "resolver":
+		return proxy.Response{}, proxy.ErrResolverUnavailable
+	case "tls":
+		return proxy.Response{}, proxy.ErrTLSVerificationFailed
 	case "slow":
 		h.started <- struct{}{}
 
@@ -126,16 +132,26 @@ func TestRCITalksToTheSession(t *testing.T) {
 		t.Fatalf("Request = %+v, %v", response, err)
 	}
 
-	for target, want := range map[string]Code{"gone": CodeNotFound, "stale": CodeNotFound, "down": CodeInternal} {
-		_, err := rci.Request(context.Background(), RCIRequest{Target: target, Method: "GET", Path: "rci/show/version"})
-		if CodeOf(err) != want {
-			t.Errorf("target %q = %v, want %s", target, err, want)
+	for _, test := range []struct {
+		target     string
+		wantCode   Code
+		wantInText string
+	}{
+		{target: "down", wantCode: CodeTargetUnreachable},
+		{target: "redirect", wantCode: CodeInternal, wantInText: "redirect-rejected"},
+		{target: "resolver", wantCode: CodeInternal, wantInText: "resolver-unavailable"},
+		{target: "tls", wantCode: CodeInternal, wantInText: "tls-verification-failed"},
+		{target: "gone", wantCode: CodeNotFound},
+		{target: "stale", wantCode: CodeNotFound},
+	} {
+		_, err := rci.Request(context.Background(), RCIRequest{Target: test.target, Method: "GET", Path: "rci/show/version"})
+		if CodeOf(err) != test.wantCode {
+			t.Errorf("target %q error = %v, want %s", test.target, err, test.wantCode)
 		}
-	}
 
-	// A word the closed list has no place for stays in the message.
-	if _, err := rci.Request(context.Background(), RCIRequest{Target: "down", Method: "GET", Path: "rci/show/version"}); !strings.Contains(err.Error(), "target-unreachable") {
-		t.Errorf("the socket's word is lost: %v", err)
+		if test.wantInText != "" && !strings.Contains(err.Error(), test.wantInText) {
+			t.Errorf("target %q error = %v, want socket word %q in message", test.target, err, test.wantInText)
+		}
 	}
 
 	for name, request := range map[string]RCIRequest{

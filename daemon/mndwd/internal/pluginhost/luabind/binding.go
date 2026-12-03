@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
+	"mndw.local/contracts/manifest"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/services"
 )
@@ -27,6 +28,22 @@ const (
 type socketCloseResult struct {
 	code   int
 	reason string
+}
+
+type registeredRoute struct {
+	transport string
+	method    string
+	path      string
+}
+
+func declaredRouteKey(transport, method, path string) registeredRoute {
+	if transport == "websocket" {
+		method = ""
+	} else {
+		method = strings.ToUpper(method)
+	}
+
+	return registeredRoute{transport: transport, method: method, path: path}
 }
 
 func blockingCallError(name string) string {
@@ -46,6 +63,7 @@ type Config struct {
 	RCI         *services.RCI
 	GateService func(string) error
 	PluginScope *core.Scope
+	Routes      []manifest.BackendRoute
 }
 
 // Binding implements the Lua guest callbacks consumed by core.Run.
@@ -59,6 +77,7 @@ type Binding struct {
 	loadTime bool
 
 	routes            map[int]*lua.LFunction
+	registeredRoutes  map[registeredRoute]struct{}
 	socketAccept      map[int]*lua.LFunction
 	socketScopes      map[core.Handle]*core.Scope
 	closedSockets     map[core.Handle]socketCloseResult
@@ -98,21 +117,22 @@ func New(config Config) *Binding {
 	}
 
 	return &Binding{
-		config:        config,
-		routes:        make(map[int]*lua.LFunction),
-		socketAccept:  make(map[int]*lua.LFunction),
-		socketScopes:  make(map[core.Handle]*core.Scope),
-		closedSockets: make(map[core.Handle]socketCloseResult),
-		tasks:         make(map[*lua.LState]*task),
-		pending:       make(map[core.Handle]*task),
-		timers:        make(map[core.Handle]*timerTask),
-		sleepers:      make(map[core.Handle]*sleepWaiter),
-		eventWaiters:  make(map[core.Handle]*eventWaiter),
-		moduleCache:   make(map[string]lua.LValue),
-		asyncCalls:    make(map[core.Handle]*asyncCall),
-		shutdownDone:  make(chan struct{}),
-		nextRoute:     1,
-		started:       time.Now(),
+		config:           config,
+		routes:           make(map[int]*lua.LFunction),
+		registeredRoutes: make(map[registeredRoute]struct{}),
+		socketAccept:     make(map[int]*lua.LFunction),
+		socketScopes:     make(map[core.Handle]*core.Scope),
+		closedSockets:    make(map[core.Handle]socketCloseResult),
+		tasks:            make(map[*lua.LState]*task),
+		pending:          make(map[core.Handle]*task),
+		timers:           make(map[core.Handle]*timerTask),
+		sleepers:         make(map[core.Handle]*sleepWaiter),
+		eventWaiters:     make(map[core.Handle]*eventWaiter),
+		moduleCache:      make(map[string]lua.LValue),
+		asyncCalls:       make(map[core.Handle]*asyncCall),
+		shutdownDone:     make(chan struct{}),
+		nextRoute:        1,
+		started:          time.Now(),
 	}
 }
 
@@ -145,7 +165,29 @@ func (binding *Binding) Load(host *core.Host) error {
 
 	binding.loadTime = false
 
+	if err := binding.validateDeclaredRoutes(); err != nil {
+		return err
+	}
+
 	binding.startQueued()
+
+	return nil
+}
+
+func (binding *Binding) validateDeclaredRoutes() error {
+	for _, route := range binding.config.Routes {
+		key := declaredRouteKey(route.Transport, route.Method, route.Path)
+
+		if _, ok := binding.registeredRoutes[key]; ok {
+			continue
+		}
+
+		if route.Transport == "websocket" {
+			return fmt.Errorf("declared WebSocket route %s has no Lua handler", route.Path)
+		}
+
+		return fmt.Errorf("declared route %s %s has no Lua handler", route.Method, route.Path)
+	}
 
 	return nil
 }
@@ -154,13 +196,13 @@ func formatLoadError(err error) error {
 	apiError, ok := err.(*lua.ApiError)
 
 	if !ok {
-		return err
+		return oneLineLoadError(err)
 	}
 
 	parseError, ok := apiError.Cause.(*parse.Error)
 
 	if !ok {
-		return err
+		return oneLineLoadError(err)
 	}
 
 	detail := parseError.Message
@@ -170,6 +212,16 @@ func formatLoadError(err error) error {
 	}
 
 	return fmt.Errorf("%s:%d: %s", parseError.Pos.Source, parseError.Pos.Line, detail)
+}
+
+func oneLineLoadError(err error) error {
+	message, _, multiline := strings.Cut(err.Error(), "\n")
+
+	if !multiline {
+		return err
+	}
+
+	return errors.New(message)
 }
 
 func (binding *Binding) openLibraries() {
@@ -310,6 +362,7 @@ func (binding *Binding) Event(event core.Event) {
 	}
 
 	waiting := binding.pending[event.Handle]
+	var closeResult socketCloseResult
 
 	if event.Kind == core.EventSocketClosed {
 		code := event.CloseCode
@@ -330,8 +383,11 @@ func (binding *Binding) Event(event core.Event) {
 			}
 		}
 
-		if waiting != nil && !waiting.dead && waiting.pending == pendingSocketReceive {
-			binding.closedSockets[event.Handle] = socketCloseResult{code: code, reason: reason}
+		closeResult = socketCloseResult{code: code, reason: reason}
+
+		if binding.socketScopes[event.Handle] != nil {
+			// The handler may call receive after the socket has closed; plugin-scope readers can outlive it.
+			binding.closedSockets[event.Handle] = closeResult
 		}
 
 		if scope := binding.socketScopes[event.Handle]; scope != nil {
@@ -365,8 +421,7 @@ func (binding *Binding) Event(event core.Event) {
 			return
 		}
 
-		closed := binding.closedSockets[event.Handle]
-		values = []lua.LValue{lua.LNil, lua.LNumber(closed.code), lua.LString(closed.reason)}
+		values = []lua.LValue{lua.LNil, lua.LNumber(closeResult.code), lua.LString(closeResult.reason)}
 	case core.EventProcessLine:
 		if waiting.pending != pendingProcessRead {
 			return
@@ -569,7 +624,7 @@ func (binding *Binding) hostErrorValues(err error) []lua.LValue {
 	switch code {
 	case services.CodeBadRequest, services.CodeUnsupported, services.CodeNotPermitted, services.CodeNotFound,
 		services.CodePermission, services.CodeLimit, services.CodeOutputLimit, services.CodeTimeout,
-		services.CodeCanceled, services.CodeClosed, services.CodeBusy, services.CodeInternal, services.Code("target_unreachable"):
+		services.CodeCanceled, services.CodeClosed, services.CodeBusy, services.CodeTargetUnreachable, services.CodeInternal:
 	default:
 		code = services.CodeInternal
 	}

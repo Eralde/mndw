@@ -17,18 +17,19 @@ type Handle uint64
 type ErrorCode string
 
 const (
-	ErrorBadRequest   ErrorCode = "bad_request"
-	ErrorUnsupported  ErrorCode = "unsupported"
-	ErrorNotPermitted ErrorCode = "not_permitted"
-	ErrorNotFound     ErrorCode = "not_found"
-	ErrorPermission   ErrorCode = "permission"
-	ErrorLimit        ErrorCode = "limit"
-	ErrorOutputLimit  ErrorCode = "output_limit"
-	ErrorTimeout      ErrorCode = "timeout"
-	ErrorCanceled     ErrorCode = "canceled"
-	ErrorClosed       ErrorCode = "closed"
-	ErrorBusy         ErrorCode = "busy"
-	ErrorInternal     ErrorCode = "internal"
+	ErrorBadRequest        ErrorCode = "bad_request"
+	ErrorUnsupported       ErrorCode = "unsupported"
+	ErrorNotPermitted      ErrorCode = "not_permitted"
+	ErrorNotFound          ErrorCode = "not_found"
+	ErrorPermission        ErrorCode = "permission"
+	ErrorLimit             ErrorCode = "limit"
+	ErrorOutputLimit       ErrorCode = "output_limit"
+	ErrorTimeout           ErrorCode = "timeout"
+	ErrorCanceled          ErrorCode = "canceled"
+	ErrorClosed            ErrorCode = "closed"
+	ErrorBusy              ErrorCode = "busy"
+	ErrorTargetUnreachable ErrorCode = "target_unreachable"
+	ErrorInternal          ErrorCode = "internal"
 )
 
 // ProcessReason describes why a process stream ended.
@@ -75,18 +76,22 @@ type Guest interface {
 
 // Config contains process-wide runner settings consumed by the host.
 type Config struct {
-	SocketPath       string
-	PluginID         string
-	ProtocolVersion  int
-	PluginDir        string
-	Args             []string
-	RequestTimeout   time.Duration
-	AcceptTimeout    time.Duration
-	ExitOnShutdown   bool
+	SocketPath      string
+	PluginID        string
+	ProtocolVersion int
+	PluginDir       string
+	Args            []string
+	RequestTimeout  time.Duration
+	AcceptTimeout   time.Duration
+	// ShutdownDone, when non-nil, is closed after host.shutdown has stopped its resources.
+	// The caller must pass an open channel.
+	ShutdownDone     chan struct{}
 	LogWriter        io.Writer
 	LogProcessStarts bool
 	ProcessRunner    runner.Runner
+	// ProcessPermit remains for callers that authorize the plugin spelling without resolving it.
 	ProcessPermit    func(program string) error
+	ProcessResolve   func(program string) (resolvedPath string, err error)
 	Limiter          *Limiter
 	PluginScope      *Scope
 	ProcessStopGrace time.Duration

@@ -12,6 +12,7 @@ const (
 // Program is the complete, value-owned input to a process runner.
 type Program struct {
 	Path     string
+	Argv0    string
 	Args     []string
 	Env      []string
 	PluginID string

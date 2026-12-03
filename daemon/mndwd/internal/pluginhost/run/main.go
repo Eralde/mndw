@@ -6,18 +6,20 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/luabind"
 	"mndwd/internal/pluginhost/runner"
+	"mndwd/internal/pluginhost/services"
 )
 
 func mainWith(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer) int {
-	return mainWithExitOnShutdown(args, getenv, ctx, stderr, false)
+	return mainWithShutdownDone(args, getenv, ctx, stderr, nil)
 }
 
-func mainWithExitOnShutdown(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, exitOnShutdown bool) int {
+func mainWithShutdownDone(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}) int {
 	logWriter := stderr
 	flags := flag.NewFlagSet("mndwd backend host", flag.ContinueOnError)
 
@@ -27,6 +29,8 @@ func mainWithExitOnShutdown(args []string, getenv func(string) (string, bool), c
 		_, _ = fmt.Fprintln(logWriter, "usage: mndwd backend host --lua <script> [script arguments...]")
 	}
 	luaScript := flags.String("lua", "", "")
+	manifestPath := flags.String("manifest", "", "")
+	execListValue := flags.String("exec", "", "")
 
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -39,6 +43,14 @@ func mainWithExitOnShutdown(args []string, getenv func(string) (string, bool), c
 	}
 
 	scriptArgs := flags.Args()
+	var execList *string
+
+	flags.Visit(func(parsed *flag.Flag) {
+		if parsed.Name == "exec" {
+			value := *execListValue
+			execList = &value
+		}
+	})
 
 	socketPath, ok := getenv("MNDW_BACKEND_SOCKET")
 
@@ -65,30 +77,100 @@ func mainWithExitOnShutdown(args []string, getenv func(string) (string, bool), c
 	pluginDir, _ := getenv("MNDW_PLUGIN_DIR")
 	dataDir, _ := getenv("MNDW_PLUGIN_DATA_DIR")
 	runtimeDir, _ := getenv("MNDW_PLUGIN_RUNTIME_DIR")
+	rciSocketPath, _ := getenv("MNDW_RCI_SESSION_SOCKET")
 	logProcessStarts, _ := getenv("MNDW_LUA_START_LOG")
+	declarationsValue, declarationsSet := getenv(services.DeclarationsEnv)
+	var declarationsVariable *string
+
+	if declarationsSet {
+		declarationsVariable = &declarationsValue
+	}
+
+	declarations, err := services.Load(services.Source{
+		Variable:     declarationsVariable,
+		ManifestPath: *manifestPath,
+		ExecList:     execList,
+		PluginDir:    pluginDir,
+	})
+	if err != nil {
+		_, _ = fmt.Fprintln(logWriter, err)
+
+		return 1
+	}
+
+	backendDir, err := filepath.Abs(filepath.Join(pluginDir, "backend"))
+	if err != nil {
+		_, _ = fmt.Fprintf(logWriter, "resolve backend directory: %v\n", err)
+
+		return 1
+	}
+
+	execPolicy, err := declarations.ExecPolicy(backendDir)
+	if err != nil {
+		_, _ = fmt.Fprintln(logWriter, err)
+
+		return 1
+	}
+
+	var storage *services.Storage
+
+	if err := declarations.Gate(services.ServiceStorage); err == nil {
+		storage, err = services.NewStorage(dataDir)
+		if err != nil {
+			_, _ = fmt.Fprintln(logWriter, err)
+
+			return 1
+		}
+	}
+
+	rci := services.NewRCI(services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID})
+
+	defer rci.Close()
+
+	pluginScope := core.NewScope()
+	processResolve := func(program string) (string, error) {
+		resolved, resolveErr := execPolicy.Resolve(program)
+
+		if resolveErr != nil {
+			return "", &core.ProcessError{
+				Code:    core.ErrorCode(services.CodeOf(resolveErr)),
+				Message: resolveErr.Error(),
+				Cause:   resolveErr,
+			}
+		}
+
+		return resolved, nil
+	}
 
 	binding := luabind.New(luabind.Config{
-		ScriptPath: *luaScript,
-		Args:       append([]string(nil), scriptArgs...),
-		PluginID:   pluginID,
-		PluginDir:  pluginDir,
-		DataDir:    dataDir,
-		RuntimeDir: runtimeDir,
-		Context:    ctx,
+		ScriptPath:  *luaScript,
+		Args:        append([]string(nil), scriptArgs...),
+		PluginID:    pluginID,
+		PluginDir:   pluginDir,
+		DataDir:     dataDir,
+		RuntimeDir:  runtimeDir,
+		Context:     ctx,
+		Storage:     storage,
+		RCI:         rci,
+		GateService: declarations.Gate,
+		Routes:      declarations.Routes,
+		PluginScope: pluginScope,
 	})
 
 	defer binding.Close()
 
-	err := core.Run(ctx, core.Config{
+	err = core.Run(ctx, core.Config{
 		SocketPath:       socketPath,
 		PluginID:         pluginID,
 		ProtocolVersion:  protocol,
 		PluginDir:        pluginDir,
 		Args:             append([]string(nil), scriptArgs...),
-		ExitOnShutdown:   exitOnShutdown,
+		ShutdownDone:     shutdownDone,
 		LogWriter:        logWriter,
 		LogProcessStarts: logProcessStarts == "1",
 		ProcessRunner:    runner.NewLocal(os.Environ()),
+		ProcessResolve:   processResolve,
+		PluginScope:      pluginScope,
 	}, binding)
 	if err != nil {
 		_, _ = fmt.Fprintln(logWriter, err)

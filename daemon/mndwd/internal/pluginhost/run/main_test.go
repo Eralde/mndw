@@ -1,21 +1,19 @@
 package run
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 func TestMainWithRejectsMissingScript(t *testing.T) {
@@ -57,8 +55,9 @@ error("arguments verified")
 		t.Run(test.name, func(t *testing.T) {
 			var stderr bytes.Buffer
 			environment := map[string]string{
-				"MNDW_BACKEND_SOCKET": filepath.Join(dir, "socket"),
-				"MNDW_PLUGIN_DIR":     dir,
+				"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "socket"),
+				"MNDW_PLUGIN_DIR":        dir,
+				services.DeclarationsEnv: `{"hostApi":1}`,
 			}
 			status := mainWith(test.args, func(name string) (string, bool) {
 				value, ok := environment[name]
@@ -95,7 +94,7 @@ func TestMainWithRequiresBackendSocket(t *testing.T) {
 	}
 }
 
-func TestMainWithLoadErrorsReturnOneWithoutSocket(t *testing.T) {
+func TestLoadErrorPrintsOneLineAndNoSocket(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		source string
@@ -115,11 +114,18 @@ func TestMainWithLoadErrorsReturnOneWithoutSocket(t *testing.T) {
 			}
 
 			var stderr bytes.Buffer
+			declarations := `{"hostApi":1}`
+
+			if test.name == "blocking call at top level" {
+				declarations = `{"hostApi":1,"capabilities":["exec:*"],"hostServices":{"process":1}}`
+			}
+
 			environment := map[string]string{
-				"MNDW_BACKEND_SOCKET":   socket,
-				"MNDW_PLUGIN_ID":        "test.plugin",
-				"MNDW_PLUGIN_DIR":       dir,
-				"MNDW_BACKEND_PROTOCOL": "1",
+				"MNDW_BACKEND_SOCKET":    socket,
+				"MNDW_PLUGIN_ID":         "test.plugin",
+				"MNDW_PLUGIN_DIR":        dir,
+				"MNDW_BACKEND_PROTOCOL":  "1",
+				services.DeclarationsEnv: declarations,
 			}
 			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
 				value, ok := environment[name]
@@ -131,10 +137,403 @@ func TestMainWithLoadErrorsReturnOneWithoutSocket(t *testing.T) {
 				t.Fatalf("mainWith status=%d stderr=%q, want %q and status 1", status, stderr.String(), test.want)
 			}
 
+			if strings.Count(stderr.String(), "\n") != 1 {
+				t.Fatalf("load error output = %q, want exactly one line", stderr.String())
+			}
+
 			if _, err := os.Stat(socket); !os.IsNotExist(err) {
 				t.Fatalf("socket exists after load failure: stat error %v", err)
 			}
 		})
+	}
+}
+
+func TestMissingRouteHandlerFailsStart(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		route     string
+		source    string
+		wantError string
+	}{
+		{
+			name:      "HTTP",
+			route:     `{"id":"missing","transport":"http","method":"GET","path":"/missing"}`,
+			source:    `local mndw = require("mndw")`,
+			wantError: "declared route GET /missing has no Lua handler",
+		},
+		{
+			name:      "WebSocket",
+			route:     `{"id":"missing","transport":"websocket","path":"/missing"}`,
+			source:    `local mndw = require("mndw")`,
+			wantError: "declared WebSocket route /missing has no Lua handler",
+		},
+		{
+			name:      "Lua HTTP method case",
+			route:     `{"id":"route","transport":"http","method":"GET","path":"/route"}`,
+			source:    `local mndw = require("mndw"); mndw.http("get", "/route", function() end)`,
+			wantError: "declared route GET /route has no Lua handler",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := filepath.Join(dir, "main.lua")
+			socket := filepath.Join(dir, "s")
+
+			if err := os.WriteFile(script, []byte(test.source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var stderr bytes.Buffer
+			environment := map[string]string{
+				"MNDW_BACKEND_SOCKET":    socket,
+				"MNDW_PLUGIN_DIR":        dir,
+				services.DeclarationsEnv: `{"hostApi":1,"routes":[` + test.route + `]}`,
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+
+			defer cancel()
+
+			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
+				value, ok := environment[name]
+
+				return value, ok
+			}, ctx, &stderr)
+
+			if status != 1 || !strings.Contains(stderr.String(), test.wantError) {
+				t.Fatalf("mainWith status=%d stderr=%q, want %q and status 1", status, stderr.String(), test.wantError)
+			}
+
+			if strings.Count(stderr.String(), "\n") != 1 {
+				t.Fatalf("route error output = %q, want one line", stderr.String())
+			}
+
+			if _, err := os.Stat(socket); !os.IsNotExist(err) {
+				t.Fatalf("socket exists after route validation failure: stat error %v", err)
+			}
+		})
+	}
+}
+
+func TestDeclaredRouteKeysNormalizeMethods(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		route  string
+		source string
+	}{
+		{
+			name:   "HTTP method case",
+			route:  `{"id":"route","transport":"http","method":"get","path":"/route"}`,
+			source: `local mndw = require("mndw"); mndw.http("GET", "/route", function() end)`,
+		},
+		{
+			name:   "WebSocket method ignored",
+			route:  `{"id":"route","transport":"websocket","method":"GET","path":"/route"}`,
+			source: `local mndw = require("mndw"); mndw.websocket("/route", {}, function() end)`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := filepath.Join(dir, "main.lua")
+
+			if err := os.WriteFile(script, []byte(test.source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			environment := map[string]string{
+				"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "s"),
+				"MNDW_PLUGIN_DIR":        dir,
+				services.DeclarationsEnv: `{"hostApi":1,"routes":[` + test.route + `]}`,
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+
+			defer cancel()
+
+			var stderr bytes.Buffer
+			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
+				value, ok := environment[name]
+
+				return value, ok
+			}, ctx, &stderr)
+
+			if status != 0 || stderr.Len() != 0 {
+				t.Fatalf("mainWith status=%d stderr=%q, want registered route to start", status, stderr.String())
+			}
+		})
+	}
+}
+
+func TestUndeclaredProgramIsNotPermitted(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/undeclared", function()
+  local proc, code = mndw.process.start({path = "sh", args = {"-c", "printf started"}})
+  return {json = {started = proc ~= nil, code = code}}
+end)
+mndw.http("GET", "/bad-path", function()
+  local proc, code = mndw.process.start({path = "bin/tool"})
+  return {json = {started = proc ~= nil, code = code}}
+end)`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"hostServices":{"process":1},"routes":[{"id":"undeclared","transport":"http","method":"GET","path":"/undeclared"},{"id":"bad-path","transport":"http","method":"GET","path":"/bad-path"}]}`
+	harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
+		"MNDW_BACKEND_SOCKET":    socket,
+		"MNDW_PLUGIN_ID":         "test.plugin",
+		"MNDW_PLUGIN_DIR":        dir,
+		services.DeclarationsEnv: declarations,
+	})
+
+	for _, test := range []struct {
+		path     string
+		wantCode string
+	}{
+		{path: "/undeclared", wantCode: "not_permitted"},
+		{path: "/bad-path", wantCode: "bad_request"},
+	} {
+		response, err := harness.client.Get("http://unix" + test.path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", test.path, err)
+		}
+
+		body, readErr := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+
+		if readErr != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%q readErr=%v", test.path, response.StatusCode, body, readErr)
+		}
+
+		var result struct {
+			Started bool   `json:"started"`
+			Code    string `json:"code"`
+		}
+
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatalf("decode %s response %q: %v", test.path, body, err)
+		}
+
+		if result.Started || result.Code != test.wantCode {
+			t.Errorf("GET %s result = %+v, want started=false and code %q", test.path, result, test.wantCode)
+		}
+	}
+}
+
+func TestRelativeProgramRunsFromBackendWhenHostWorkingDirectoryDiffers(t *testing.T) {
+	dir := t.TempDir()
+	backendDir := filepath.Join(dir, "backend")
+
+	if err := os.Mkdir(backendDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	program := filepath.Join(backendDir, "run.sh")
+
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf 'backend-program\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/run", function()
+  local proc, code, message = mndw.process.start({path = "./run.sh"})
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  local line = proc:read_line()
+  local exit = proc:wait()
+  return {json = {line = line, code = exit.code}}
+end)`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"capabilities":["exec:./run.sh"],"hostServices":{"process":1},"routes":[{"id":"run","transport":"http","method":"GET","path":"/run"}]}`
+	harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
+		"MNDW_BACKEND_SOCKET":    socket,
+		"MNDW_PLUGIN_ID":         "test.plugin",
+		"MNDW_PLUGIN_DIR":        dir,
+		services.DeclarationsEnv: declarations,
+	})
+	response, err := harness.client.Get("http://unix/run")
+	if err != nil {
+		t.Fatalf("GET /run: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /run status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+
+	var result struct {
+		Line string `json:"line"`
+		Code int    `json:"code"`
+	}
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode /run response %q: %v", body, err)
+	}
+
+	if result.Line != "backend-program" || result.Code != 0 {
+		t.Fatalf("/run result = %+v, want backend program output and exit 0", result)
+	}
+}
+
+func TestRunUsesPluginSpellingAsArgv0ForSymlinkedProgram(t *testing.T) {
+	dir := t.TempDir()
+	backendDir := filepath.Join(dir, "backend")
+
+	if err := os.Mkdir(backendDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	testBinary, err := os.Executable()
+	if err != nil {
+		t.Fatalf("test executable: %v", err)
+	}
+
+	if err := os.Symlink(testBinary, filepath.Join(backendDir, "probe")); err != nil {
+		t.Fatalf("symlink helper binary: %v", err)
+	}
+
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/argv0", function()
+  local proc, code, message = mndw.process.start({
+    path = "./probe",
+    args = {"-test.run=^TestRunArgv0HelperProcess$"},
+    env = {RUN_ARGV0_HELPER = "1"}
+  })
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  local line = proc:read_line()
+  local exit = proc:wait()
+  return {json = {line = line, code = exit.code}}
+end)`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
+		"MNDW_BACKEND_SOCKET":    socket,
+		"MNDW_PLUGIN_ID":         "test.plugin",
+		"MNDW_PLUGIN_DIR":        dir,
+		services.DeclarationsEnv: `{"hostApi":1,"capabilities":["exec:*"],"hostServices":{"process":1},"routes":[{"id":"argv0","transport":"http","method":"GET","path":"/argv0"}]}`,
+	})
+	// The race-instrumented test binary needs more startup time when launched as the child.
+	harness.client.Timeout = 5 * time.Second
+
+	response, err := harness.client.Get("http://unix/argv0")
+	if err != nil {
+		t.Fatalf("GET /argv0: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /argv0 status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+
+	var result struct {
+		Line string `json:"line"`
+		Code int    `json:"code"`
+	}
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode /argv0 response %q: %v", body, err)
+	}
+
+	if result.Line != "./probe" || result.Code != 0 {
+		t.Fatalf("/argv0 result = %+v, want argv[0] ./probe and exit 0", result)
+	}
+}
+
+func TestRunArgv0HelperProcess(t *testing.T) {
+	if os.Getenv("RUN_ARGV0_HELPER") != "1" {
+		return
+	}
+
+	_, _ = io.WriteString(os.Stdout, os.Args[0]+"\n")
+
+	os.Exit(0)
+}
+
+type mainTestHarness struct {
+	client    *http.Client
+	transport *http.Transport
+	cancel    context.CancelFunc
+	done      chan int
+}
+
+func startMainForTest(t *testing.T, args []string, environment map[string]string) *mainTestHarness {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+
+	go func() {
+		done <- mainWith(args, func(name string) (string, bool) {
+			value, ok := environment[name]
+
+			return value, ok
+		}, ctx, &stderr)
+	}()
+
+	socket := environment["MNDW_BACKEND_SOCKET"]
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socket)
+	}}
+	client := &http.Client{Transport: transport, Timeout: time.Second}
+	harness := &mainTestHarness{client: client, transport: transport, cancel: cancel, done: done}
+
+	t.Cleanup(func() {
+		cancel()
+		transport.CloseIdleConnections()
+
+		select {
+		case status := <-done:
+			if status != 0 {
+				t.Errorf("mainWith status=%d", status)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("mainWith did not stop")
+		}
+	})
+
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/_mndw/ready", nil)
+		if err == nil {
+			response, requestErr := client.Do(request)
+
+			if requestErr == nil {
+				_ = response.Body.Close()
+
+				if response.StatusCode == http.StatusOK {
+					return harness
+				}
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatal("host did not start listening before deadline")
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -174,6 +573,7 @@ end)
 		"MNDW_PLUGIN_DIR":         dir,
 		"MNDW_PLUGIN_DATA_DIR":    dataDir,
 		"MNDW_PLUGIN_RUNTIME_DIR": runtimeDir,
+		services.DeclarationsEnv:  `{"hostApi":1,"routes":[{"id":"config","transport":"http","method":"GET","path":"/config"}]}`,
 	}
 	lookup := func(name string) (string, bool) {
 		value, ok := environment[name]
@@ -257,169 +657,5 @@ end)
 
 	if got.ID != "test.plugin" || got.Dir != dir || got.DataDir != dataDir || got.RuntimeDir != runtimeDir {
 		t.Errorf("plugin metadata = %+v", got)
-	}
-}
-
-func TestMainShutdownHelperProcess(t *testing.T) {
-	if os.Getenv("MNDW_LUA_SHUTDOWN_HELPER") != "1" {
-		return
-	}
-
-	os.Exit(Main([]string{"--lua", os.Getenv("MNDW_LUA_SHUTDOWN_SCRIPT")}))
-}
-
-func TestMainExitsWhenShutdownInterruptsGoLibraryCall(t *testing.T) {
-	dir, err := os.MkdirTemp("", "lua3stop")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer os.RemoveAll(dir)
-
-	script := filepath.Join(dir, "main.lua")
-	socket := filepath.Join(dir, "s")
-	source := `
-local mndw = require("mndw")
-mndw.http("GET", "/block", function()
-  mndw.log("library-call-entered")
-  local result = string.find(string.rep("a", 3000), ".-.-.-.-b")
-  return {body = tostring(result)}
-end)
-`
-
-	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	command := exec.Command(os.Args[0], "-test.run=^TestMainShutdownHelperProcess$")
-	command.Env = append(os.Environ(),
-		"MNDW_LUA_SHUTDOWN_HELPER=1",
-		"MNDW_LUA_SHUTDOWN_SCRIPT="+script,
-		"MNDW_BACKEND_SOCKET="+socket,
-		"MNDW_BACKEND_PROTOCOL=1",
-		"MNDW_PLUGIN_ID=test.plugin",
-		"MNDW_PLUGIN_DIR="+dir,
-	)
-	command.Stdout = io.Discard
-	stderr, err := command.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	waitDone := make(chan struct{})
-	var waitErr error
-
-	go func() {
-		waitErr = command.Wait()
-
-		close(waitDone)
-	}()
-
-	defer func() {
-		select {
-		case <-waitDone:
-		default:
-			_ = command.Process.Kill()
-
-			<-waitDone
-		}
-	}()
-
-	enteredLibraryCall := make(chan struct{}, 1)
-
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-
-		for scanner.Scan() {
-			if strings.Contains(scanner.Text(), "library-call-entered") {
-				enteredLibraryCall <- struct{}{}
-
-				return
-			}
-		}
-	}()
-
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socket)
-		},
-	}
-
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{Transport: transport, Timeout: 250 * time.Millisecond}
-	requestDone := make(chan error, 1)
-
-	go func() {
-		deadline := time.NewTimer(3 * time.Second)
-		ticker := time.NewTicker(10 * time.Millisecond)
-
-		defer deadline.Stop()
-
-		defer ticker.Stop()
-
-		for {
-			response, requestErr := client.Get("http://unix/block")
-
-			if requestErr == nil {
-				if response.StatusCode != http.StatusServiceUnavailable {
-					_, requestErr = io.Copy(io.Discard, response.Body)
-					_ = response.Body.Close()
-					requestDone <- requestErr
-
-					return
-				}
-
-				_ = response.Body.Close()
-			}
-
-			if errors.Is(requestErr, context.DeadlineExceeded) {
-				requestDone <- requestErr
-
-				return
-			}
-
-			select {
-			case <-deadline.C:
-				requestDone <- requestErr
-
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-
-	select {
-	case <-enteredLibraryCall:
-	case <-waitDone:
-		t.Fatalf("Main helper exited before entering the library call: %v", waitErr)
-	case <-time.After(3 * time.Second):
-		t.Fatal("handler did not enter the library call")
-	}
-
-	select {
-	case requestErr := <-requestDone:
-		if !errors.Is(requestErr, context.DeadlineExceeded) {
-			t.Fatalf("blocked request error = %v, want the client deadline while Lua is in string.find", requestErr)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("library call returned before the client deadline")
-	}
-
-	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("signal Main helper: %v", err)
-	}
-
-	select {
-	case <-waitDone:
-		if waitErr != nil {
-			t.Fatalf("Main helper exit = %v, want exit status 0", waitErr)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Main did not exit after shutdown interrupted a Go library call")
 	}
 }

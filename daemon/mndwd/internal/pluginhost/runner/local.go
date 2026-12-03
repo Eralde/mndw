@@ -39,6 +39,11 @@ func (local *Local) Start(program Program) (Process, error) {
 	}
 
 	command := exec.Command(program.Path, program.Args...)
+
+	if program.Argv0 != "" {
+		command.Args[0] = program.Argv0
+	}
+
 	command.Env = commandEnvironment(local.baseEnv, program.Env, program.PluginID)
 	command.Stdout = stdoutWrite
 	command.Stderr = stderrWrite

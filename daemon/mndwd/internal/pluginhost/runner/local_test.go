@@ -5,13 +5,57 @@ package runner
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+func TestLocalArgv0HelperProcess(t *testing.T) {
+	if os.Getenv("RUNNER_ARGV0_HELPER") != "1" {
+		return
+	}
+
+	_, _ = fmt.Fprintln(os.Stdout, os.Args[0])
+}
+
+func TestLocalUsesConfiguredArgv0(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	process, err := NewLocal(os.Environ()).Start(Program{
+		Path:  executable,
+		Argv0: "./run.sh",
+		Args:  []string{"-test.run=^TestLocalArgv0HelperProcess$"},
+		Env:   []string{"RUNNER_ARGV0_HELPER=1"},
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	output, err := io.ReadAll(process.Stdout())
+	if err != nil {
+		t.Fatalf("read stdout: %v", err)
+	}
+
+	if exit := process.Wait(); exit.Err != nil || exit.Code != 0 {
+		t.Fatalf("helper exit = %#v", exit)
+	}
+
+	if err := process.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if !strings.HasPrefix(string(output), "./run.sh\n") {
+		t.Fatalf("child argv[0] = %q, want ./run.sh", output)
+	}
+}
 
 func TestLocalEnvironmentAndPluginID(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {

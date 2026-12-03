@@ -159,10 +159,6 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		select {
 		case <-ctx.Done():
 			host.shutdown()
-
-			if config.ExitOnShutdown {
-				os.Exit(0)
-			}
 		case <-watchDone:
 		}
 	}()
@@ -789,5 +785,9 @@ func (host *Host) shutdown() {
 
 		host.stopTimers()
 		host.stopProcesses(shutdownTimeout)
+
+		if host.config.ShutdownDone != nil {
+			close(host.config.ShutdownDone)
+		}
 	})
 }

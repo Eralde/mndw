@@ -3,11 +3,227 @@ package core
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
+
+	"mndwd/internal/pluginhost/runner"
 )
+
+func TestPermitErrorKeepsItsCode(t *testing.T) {
+	for _, operation := range []struct {
+		name string
+		run  func(*Host) error
+	}{
+		{name: "StartProcess", run: func(host *Host) error {
+			_, err := host.StartProcess(ProcessSpec{Path: "./probe"})
+
+			return err
+		}},
+		{name: "Capture", run: func(host *Host) error {
+			_, err := host.Capture(context.Background(), CaptureSpec{ProcessSpec: ProcessSpec{Path: "./probe"}})
+
+			return err
+		}},
+	} {
+		for _, hook := range []string{"ProcessResolve", "ProcessPermit"} {
+			for _, typed := range []bool{true, false} {
+				name := operation.name + "/" + hook + "/"
+				failure := error(errors.New("denied by manifest"))
+				wantCode := ErrorNotPermitted
+
+				if typed {
+					name += "typed"
+					failure = &ProcessError{Code: ErrorBadRequest, Message: "relative path is invalid"}
+					wantCode = ErrorBadRequest
+				} else {
+					name += "generic"
+				}
+
+				t.Run(name, func(t *testing.T) {
+					processRunner := &recordingProcessRunner{}
+					config := Config{ProcessRunner: processRunner}
+
+					switch hook {
+					case "ProcessResolve":
+						config.ProcessResolve = func(string) (string, error) { return "", failure }
+					case "ProcessPermit":
+						config.ProcessPermit = func(string) error { return failure }
+					}
+
+					err := operation.run(newCaptureHost(config))
+					var processError *ProcessError
+
+					if !errors.As(err, &processError) || processError.Code != wantCode {
+						t.Fatalf("%s error = %v, want %s", operation.name, err, wantCode)
+					}
+
+					if got := len(processRunner.programs); got != 0 {
+						t.Fatalf("runner received %d programs after admission failed", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestStartAndCaptureUseResolvedPathAndArgv0(t *testing.T) {
+	for _, operation := range []struct {
+		name string
+		run  func(*Host) error
+	}{
+		{name: "StartProcess", run: func(host *Host) error {
+			handle, err := host.StartProcess(ProcessSpec{Path: "./probe", Args: []string{"argument"}})
+			if err != nil {
+				return err
+			}
+
+			if !host.Wait(handle) {
+				return errors.New("Wait refused the fake process")
+			}
+
+			waitForFakeProcessExit(t, host, handle)
+
+			return nil
+		}},
+		{name: "Capture", run: func(host *Host) error {
+			_, err := host.Capture(context.Background(), CaptureSpec{ProcessSpec: ProcessSpec{Path: "./probe", Args: []string{"argument"}}})
+
+			return err
+		}},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			processRunner := &recordingProcessRunner{}
+			host := newCaptureHost(Config{
+				ProcessRunner: processRunner,
+				ProcessResolve: func(path string) (string, error) {
+					if path != "./probe" {
+						return "", errors.New("unexpected spelling")
+					}
+
+					return "/backend/real-probe", nil
+				},
+			})
+			host.events = make(chan internalEvent, 8)
+
+			if err := operation.run(host); err != nil {
+				t.Fatalf("%s: %v", operation.name, err)
+			}
+
+			programs := processRunner.recordedPrograms()
+
+			if len(programs) != 1 {
+				t.Fatalf("runner received %d programs, want one", len(programs))
+			}
+
+			program := programs[0]
+
+			if program.Path != "/backend/real-probe" || program.Argv0 != "./probe" {
+				t.Fatalf("runner program path=%q argv0=%q, want resolved path and plugin spelling", program.Path, program.Argv0)
+			}
+
+			if len(program.Args) != 1 || program.Args[0] != "argument" {
+				t.Fatalf("runner arguments = %#v, want [argument]", program.Args)
+			}
+		})
+	}
+}
+
+type recordingProcessRunner struct {
+	mu       sync.Mutex
+	programs []runner.Program
+}
+
+func (processRunner *recordingProcessRunner) Start(program runner.Program) (runner.Process, error) {
+	program.Args = append([]string(nil), program.Args...)
+	program.Env = append([]string(nil), program.Env...)
+
+	processRunner.mu.Lock()
+
+	processRunner.programs = append(processRunner.programs, program)
+
+	processRunner.mu.Unlock()
+
+	stdout, stdoutWriter, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+
+	_ = stdoutWriter.Close()
+
+	stderr, stderrWriter, err := os.Pipe()
+	if err != nil {
+		_ = stdout.Close()
+
+		return nil, err
+	}
+
+	_ = stderrWriter.Close()
+
+	return &completedRunnerProcess{stdout: stdout, stderr: stderr}, nil
+}
+
+func (processRunner *recordingProcessRunner) recordedPrograms() []runner.Program {
+	processRunner.mu.Lock()
+
+	defer processRunner.mu.Unlock()
+
+	return append([]runner.Program(nil), processRunner.programs...)
+}
+
+type completedRunnerProcess struct {
+	stdout    *os.File
+	stderr    *os.File
+	closeOnce sync.Once
+}
+
+func (process *completedRunnerProcess) PID() int { return 1 }
+
+func (process *completedRunnerProcess) Stdout() *os.File { return process.stdout }
+
+func (process *completedRunnerProcess) Stderr() *os.File { return process.stderr }
+
+func (process *completedRunnerProcess) Wait() runner.Exit { return runner.Exit{Code: 0} }
+
+func (process *completedRunnerProcess) Signal(runner.Signal) error { return nil }
+
+func (process *completedRunnerProcess) Close() error {
+	var closeErr error
+
+	process.closeOnce.Do(func() {
+		if err := process.stdout.Close(); err != nil {
+			closeErr = err
+		}
+
+		if err := process.stderr.Close(); err != nil && closeErr == nil {
+			closeErr = err
+		}
+	})
+
+	return closeErr
+}
+
+func waitForFakeProcessExit(t *testing.T, host *Host, handle Handle) {
+	t.Helper()
+
+	timer := time.NewTimer(time.Second)
+
+	defer timer.Stop()
+
+	for {
+		select {
+		case event := <-host.events:
+			if event.kind == internalProcessExited && event.handle == handle {
+				return
+			}
+		case <-timer.C:
+			t.Fatal("fake process did not finish")
+		}
+	}
+}
 
 func TestConnectionScopeEndStopsItsProcess(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -153,6 +369,16 @@ func TestPermitRefusalIsNotPermitted(t *testing.T) {
 
 	if _, err := host.StartProcess(ProcessSpec{Path: "sh"}); !isProcessError(err, ErrorNotPermitted) {
 		t.Fatalf("StartProcess error = %v, want not_permitted", err)
+	}
+}
+
+func TestPermitRefusalPreservesBadRequest(t *testing.T) {
+	host := newCaptureHost(Config{ProcessPermit: func(string) error {
+		return &ProcessError{Code: ErrorBadRequest, Message: "relative path is invalid"}
+	}})
+
+	if _, err := host.StartProcess(ProcessSpec{Path: "bin/tool"}); !isProcessError(err, ErrorBadRequest) {
+		t.Fatalf("StartProcess error = %v, want bad_request", err)
 	}
 }
 

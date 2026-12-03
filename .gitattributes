@@ -1,0 +1,9 @@
+# LF in the repository and in every checkout, whatever core.autocrlf says.
+* text=auto eol=lf
+
+# Files shipped to the router as they are: always text with LF, never guessed.
+build/packaging/** text eol=lf
+*.sh text eol=lf
+
+# Binary test data.
+*.gz binary

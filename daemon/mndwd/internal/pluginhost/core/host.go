@@ -20,6 +20,7 @@ import (
 
 const (
 	defaultRequestTimeout = 30 * time.Second
+	defaultAcceptTimeout  = 5 * time.Second
 	maxRequestBodyBytes   = 1 << 20
 	shutdownTimeout       = 1500 * time.Millisecond
 	readyPath             = "/_mndw/ready"
@@ -36,9 +37,13 @@ type Host struct {
 	loaded           atomic.Bool
 	stopping         atomic.Bool
 	serverCancel     context.CancelFunc
+	outboundBudget   *byteBudget
+	readBudget       *byteBudget
+	counters         hostCounters
 
 	routeMu     sync.RWMutex
 	httpRoutes  map[string]map[string]int
+	bodyLimits  map[string]map[string]int64
 	socketRoute map[string]socketRoute
 	requestMu   sync.Mutex
 	requests    map[Handle]requestState
@@ -72,6 +77,7 @@ func (writer *synchronizedWriter) Write(value []byte) (int, error) {
 type socketRoute struct {
 	id              int
 	maxMessageBytes int64
+	acceptHook      bool
 }
 
 type requestState struct {
@@ -81,11 +87,13 @@ type requestState struct {
 }
 
 type routeMatch struct {
-	id        int
-	socket    bool
-	maxBytes  int64
-	knownPath bool
-	allow     string
+	id         int
+	socket     bool
+	maxBytes   int64
+	bodyLimit  int64
+	acceptHook bool
+	knownPath  bool
+	allow      string
 }
 
 // Run loads guest routes, serves HTTP over the configured Unix socket, and dispatches
@@ -103,11 +111,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		return errors.New("core: socket path is required")
 	}
 
-	config = processDefaults(config)
-
-	if config.RequestTimeout <= 0 {
-		config.RequestTimeout = defaultRequestTimeout
-	}
+	config = hostDefaults(processDefaults(config))
 
 	if config.LogWriter == nil {
 		config.LogWriter = io.Discard
@@ -132,8 +136,11 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		ctx:              hostCtx,
 		config:           config,
 		logProcessStarts: config.LogProcessStarts,
+		outboundBudget:   newByteBudget(pluginMessageBudgetBytes),
+		readBudget:       newByteBudget(pluginMessageBudgetBytes),
 		events:           make(chan internalEvent),
 		httpRoutes:       make(map[string]map[string]int),
+		bodyLimits:       make(map[string]map[string]int64),
 		socketRoute:      make(map[string]socketRoute),
 		requests:         make(map[Handle]requestState),
 		sockets:          make(map[Handle]*socketConn),
@@ -206,6 +213,18 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 	}
 }
 
+func hostDefaults(config Config) Config {
+	if config.RequestTimeout <= 0 {
+		config.RequestTimeout = defaultRequestTimeout
+	}
+
+	if config.AcceptTimeout <= 0 {
+		config.AcceptTimeout = defaultAcceptTimeout
+	}
+
+	return config
+}
+
 func (host *Host) writeLogs(done chan<- struct{}) {
 	defer close(done)
 
@@ -247,6 +266,8 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 			host.finishReceive(event.handle)
 			guest.Event(Event{Kind: EventSocketMessage, Handle: event.handle, MessageType: event.messageType, Data: event.data})
 		}
+
+		host.completeSocketRead(event.handle)
 	case internalSocketClosed:
 		host.removeSocket(event.handle)
 		guest.Event(Event{Kind: EventSocketClosed, Handle: event.handle, CloseCode: event.closeCode, Err: event.err})
@@ -339,11 +360,26 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
+	descriptorPermit, err := host.config.Limiter.AcquireDescriptors(1)
+	if err != nil {
+		http.Error(writer, "HTTP descriptor limit reached", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	defer descriptorPermit()
+
 	requestCtx, cancel := context.WithTimeout(request.Context(), host.config.RequestTimeout)
 
 	defer cancel()
 
-	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxRequestBodyBytes))
+	bodyLimit := match.bodyLimit
+
+	if bodyLimit <= 0 {
+		bodyLimit = maxRequestBodyBytes
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, bodyLimit))
 	if err != nil {
 		var maxBytesError *http.MaxBytesError
 
@@ -440,7 +476,7 @@ func (host *Host) matchRoute(path, method string) routeMatch {
 	defer host.routeMu.RUnlock()
 
 	if route, ok := host.socketRoute[path]; ok {
-		return routeMatch{id: route.id, socket: true, knownPath: true, maxBytes: route.maxMessageBytes, allow: "GET"}
+		return routeMatch{id: route.id, socket: true, knownPath: true, maxBytes: route.maxMessageBytes, acceptHook: route.acceptHook, allow: "GET"}
 	}
 
 	routes, known := host.httpRoutes[path]
@@ -450,13 +486,15 @@ func (host *Host) matchRoute(path, method string) routeMatch {
 	}
 
 	routeID, ok := routes[method]
+	selectedMethod := method
 
 	if !ok && method == http.MethodHead {
 		routeID, ok = routes[http.MethodGet]
+		selectedMethod = http.MethodGet
 	}
 
 	if ok {
-		return routeMatch{id: routeID, knownPath: true}
+		return routeMatch{id: routeID, bodyLimit: host.bodyLimits[path][selectedMethod], knownPath: true}
 	}
 
 	methods := make([]string, 0, len(routes)+1)
@@ -512,12 +550,18 @@ func (host *Host) newHandle() Handle {
 }
 
 // Route registers an HTTP route while the guest is loading.
-func (host *Host) Route(method, path string, route int) error {
+func (host *Host) Route(method, path string, route int, options RouteOptions) error {
 	if host.loaded.Load() || host.stopping.Load() {
 		return errors.New("core: routes can only be registered during load")
 	}
 
-	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 {
+	bodyLimit := options.MaxBodyBytes
+
+	if bodyLimit == 0 {
+		bodyLimit = maxRequestBodyBytes
+	}
+
+	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 || bodyLimit <= 0 || bodyLimit > maxRequestBodyBytes {
 		return errors.New("core: invalid route")
 	}
 
@@ -542,17 +586,34 @@ func (host *Host) Route(method, path string, route int) error {
 
 	routes[method] = route
 
+	if host.bodyLimits == nil {
+		host.bodyLimits = make(map[string]map[string]int64)
+	}
+
+	limits := host.bodyLimits[path]
+
+	if limits == nil {
+		limits = make(map[string]int64)
+		host.bodyLimits[path] = limits
+	}
+
+	limits[method] = bodyLimit
+
 	return nil
 }
 
 // SocketRoute registers a WebSocket route while the guest is loading.
-func (host *Host) SocketRoute(path string, route int, maxMessageBytes int64) error {
+func (host *Host) SocketRoute(path string, route int, options SocketRouteOptions) error {
 	if host.loaded.Load() || host.stopping.Load() {
 		return errors.New("core: routes can only be registered during load")
 	}
 
-	if !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 || maxMessageBytes <= 0 {
+	if !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 || options.MaxMessageBytes <= 0 {
 		return errors.New("core: invalid WebSocket route")
+	}
+
+	if options.MaxMessageBytes > pluginMessageBudgetBytes {
+		return &ProcessError{Code: ErrorLimit, Message: "WebSocket message limit exceeds plugin budget"}
 	}
 
 	host.routeMu.Lock()
@@ -563,7 +624,7 @@ func (host *Host) SocketRoute(path string, route int, maxMessageBytes int64) err
 		return fmt.Errorf("core: duplicate route %s", path)
 	}
 
-	host.socketRoute[path] = socketRoute{id: route, maxMessageBytes: maxMessageBytes}
+	host.socketRoute[path] = socketRoute{id: route, maxMessageBytes: options.MaxMessageBytes, acceptHook: options.AcceptHook}
 
 	return nil
 }

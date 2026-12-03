@@ -34,7 +34,7 @@ func TestLastLineArrivesBeforeClose(t *testing.T) {
 	guest := &testGuest{}
 	var startNext func() error
 	guest.load = func(host *Host) error {
-		return host.Route(http.MethodGet, "/run", 1)
+		return host.Route(http.MethodGet, "/run", 1, RouteOptions{})
 	}
 	startNext = func() error {
 		handle, err := guest.host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "printf 'last\\n'"}})

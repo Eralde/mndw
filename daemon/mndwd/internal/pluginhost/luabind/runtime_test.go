@@ -41,7 +41,7 @@ func startRuntime(t *testing.T, source string, files map[string]string, args ...
 	return startRuntimeWith(t, source, files, args, nil)
 }
 
-func startRuntimeWith(t *testing.T, source string, files map[string]string, args []string, configure func(*Binding)) *runtimeHarness {
+func startRuntimeWith(t *testing.T, source string, files map[string]string, args []string, configure func(*Binding), configureHost ...func(*core.Config)) *runtimeHarness {
 	t.Helper()
 
 	dir, err := os.MkdirTemp("", "lua3")
@@ -111,17 +111,23 @@ func startRuntimeWith(t *testing.T, source string, files map[string]string, args
 		configure(harness.binding)
 	}
 
+	hostConfig := core.Config{
+		SocketPath:      harness.socket,
+		PluginID:        "test.plugin",
+		ProtocolVersion: 1,
+		PluginDir:       dir,
+		Args:            args,
+		RequestTimeout:  time.Second,
+		LogWriter:       harness.stderr,
+		ProcessRunner:   runner.NewLocal(os.Environ()),
+	}
+
+	for _, configure := range configureHost {
+		configure(&hostConfig)
+	}
+
 	go func() {
-		harness.done <- core.Run(ctx, core.Config{
-			SocketPath:      harness.socket,
-			PluginID:        "test.plugin",
-			ProtocolVersion: 1,
-			PluginDir:       dir,
-			Args:            args,
-			RequestTimeout:  time.Second,
-			LogWriter:       harness.stderr,
-			ProcessRunner:   runner.NewLocal(os.Environ()),
-		}, harness.binding)
+		harness.done <- core.Run(ctx, hostConfig, harness.binding)
 	}()
 
 	harness.transport = &http.Transport{
@@ -850,7 +856,9 @@ end)
 }
 
 func TestTwoHundredWebSocketTasksSuspendAndResume(t *testing.T) {
-	harness := startRuntime(t, `
+	const count = 200
+
+	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
 mndw.websocket("/many", {}, function(ws)
   local data = ws:receive()
@@ -859,9 +867,10 @@ mndw.websocket("/many", {}, function(ws)
     ws:receive()
   end
 end)
-`, nil)
+`, nil, nil, nil, func(config *core.Config) {
+		config.Limiter = core.NewLimiter(core.DefaultProcessLimit, count)
+	})
 
-	const count = 200
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 
 	defer cancel()
@@ -1492,19 +1501,23 @@ local mndw = require("mndw")
 local fractionOk, fractionError = pcall(function()
   mndw.websocket("/fraction", {max_message_bytes = 0.5}, function() end)
 end)
-local largeOk, largeError = pcall(function()
-  mndw.websocket("/large", {max_message_bytes = 16777217}, function() end)
+local overLimitOk, overLimitError = pcall(function()
+  mndw.websocket("/over-limit", {max_message_bytes = 4194305}, function() end)
 end)
-local validOk = pcall(function()
-  mndw.websocket("/valid-limit", {max_message_bytes = 16777216}, function() end)
+local sixteenMiBOk = pcall(function()
+  mndw.websocket("/sixteen-mib", {max_message_bytes = 16777216}, function() end)
+end)
+local fourMiBOk = pcall(function()
+  mndw.websocket("/four-mib", {max_message_bytes = 4194304}, function() end)
 end)
 local afterOk, afterError = pcall(function() mndw.after(1e300, function() end) end)
 local everyOk, everyError = pcall(function() mndw.every(1e300, function() end) end)
 mndw.http("GET", "/limits", function()
   return {json = {
-    fraction = not fractionOk and string.find(tostring(fractionError), "integer from 1 to 16777216", 1, true) ~= nil,
-    large = not largeOk and string.find(tostring(largeError), "integer from 1 to 16777216", 1, true) ~= nil,
-    valid = validOk,
+    fraction = not fractionOk and string.find(tostring(fractionError), "integer from 1 to 4194304", 1, true) ~= nil,
+    fourMiB = fourMiBOk,
+    overLimit = not overLimitOk and string.find(tostring(overLimitError), "integer from 1 to 4194304", 1, true) ~= nil,
+    sixteenMiB = not sixteenMiBOk,
     after = not afterOk and string.find(tostring(afterError), "duration bounds", 1, true) ~= nil,
     every = not everyOk and string.find(tostring(everyError), "duration bounds", 1, true) ~= nil
   }}
@@ -1518,7 +1531,7 @@ end)
 	body, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 
-	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"every":true,"fraction":true,"large":true,"valid":true}` {
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"every":true,"fourMiB":true,"fraction":true,"overLimit":true,"sixteenMiB":true}` {
 		t.Fatalf("limit response = %d %q err=%v", response.StatusCode, body, err)
 	}
 }

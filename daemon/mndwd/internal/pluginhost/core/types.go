@@ -81,6 +81,7 @@ type Config struct {
 	PluginDir        string
 	Args             []string
 	RequestTimeout   time.Duration
+	AcceptTimeout    time.Duration
 	ExitOnShutdown   bool
 	LogWriter        io.Writer
 	LogProcessStarts bool
@@ -104,7 +105,19 @@ type Request struct {
 	Path     string
 	RawQuery string
 	Headers  http.Header
+	Protocol string
 	Body     []byte
+}
+
+// RouteOptions sets limits on an HTTP route. A zero body cap uses the host default.
+type RouteOptions struct {
+	MaxBodyBytes int64
+}
+
+// SocketRouteOptions sets limits and hook behavior for a WebSocket route.
+type SocketRouteOptions struct {
+	MaxMessageBytes int64
+	AcceptHook      bool
 }
 
 // Response is an HTTP response supplied by the guest.

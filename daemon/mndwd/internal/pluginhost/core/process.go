@@ -1023,6 +1023,7 @@ func (process *managedProcess) emitExitWhenReady() {
 	<-process.cmdDone
 	<-process.stdoutDone
 	<-process.stderrDone
+	process.releaseDescriptors()
 
 	_ = process.process.Close()
 

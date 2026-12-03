@@ -71,7 +71,7 @@ func TestReadyAndRouteDispatch(t *testing.T) {
 	guest.load = func(loadedHost *Host) error {
 		host = loadedHost
 
-		if err := host.Route(http.MethodGet, "/value", 7); err != nil {
+		if err := host.Route(http.MethodGet, "/value", 7, RouteOptions{}); err != nil {
 			return err
 		}
 
@@ -286,7 +286,7 @@ func probeReadinessWithDialRetries(ctx context.Context, socketPath string) error
 
 func TestRequestBodyLimitReturns413(t *testing.T) {
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodPost, "/upload", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodPost, "/upload", 1, RouteOptions{}) }
 	guest.request = func(_ int, handle Handle) {
 		guest.host.Respond(handle, Response{Status: http.StatusAccepted})
 	}
@@ -312,9 +312,39 @@ func TestRequestBodyLimitReturns413(t *testing.T) {
 	}
 }
 
+func TestRouteBodyCapAnswers413(t *testing.T) {
+	guest := &testGuest{}
+	guest.load = func(host *Host) error {
+		return host.Route(http.MethodPost, "/small-upload", 1, RouteOptions{MaxBodyBytes: 4})
+	}
+	guest.request = func(_ int, handle Handle) {
+		guest.host.Respond(handle, Response{Status: http.StatusAccepted})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	response, err := client.Post("http://unix/small-upload", "application/octet-stream", bytes.NewReader([]byte("12345")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over-cap route body status = %d, want 413", response.StatusCode)
+	}
+
+	host := &Host{httpRoutes: make(map[string]map[string]int), socketRoute: make(map[string]socketRoute)}
+
+	if err := host.Route(http.MethodPost, "/too-large-cap", 2, RouteOptions{MaxBodyBytes: maxRequestBodyBytes + 1}); err == nil {
+		t.Fatal("Route accepted a cap above the host body maximum")
+	}
+}
+
 func TestUnknownPathWrongMethodAndHead(t *testing.T) {
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1, RouteOptions{}) }
 	guest.request = func(_ int, handle Handle) {
 		guest.host.Respond(handle, Response{Status: http.StatusOK, Body: []byte("body")})
 	}
@@ -370,11 +400,11 @@ func TestUnknownPathWrongMethodAndHead(t *testing.T) {
 func TestRouteKindsCannotSharePath(t *testing.T) {
 	host := &Host{httpRoutes: make(map[string]map[string]int), socketRoute: make(map[string]socketRoute)}
 
-	if err := host.SocketRoute("/same", 1, 128); err != nil {
+	if err := host.SocketRoute("/same", 1, SocketRouteOptions{MaxMessageBytes: 128}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := host.Route(http.MethodGet, "/same", 2); err == nil {
+	if err := host.Route(http.MethodGet, "/same", 2, RouteOptions{}); err == nil {
 		t.Fatal("HTTP route reused a registered WebSocket path")
 	}
 }
@@ -382,7 +412,7 @@ func TestRouteKindsCannotSharePath(t *testing.T) {
 func TestRespondHandleCanBeUsedOnlyOnce(t *testing.T) {
 	secondResult := make(chan bool, 1)
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/value", 1, RouteOptions{}) }
 	guest.request = func(_ int, handle Handle) {
 		guest.host.Respond(handle, Response{Status: http.StatusOK})
 
@@ -409,7 +439,7 @@ func TestRequestTimeoutAndClientCancellation(t *testing.T) {
 	releaseCallback := make(chan struct{})
 	client, stop := startTestHost(t, Config{RequestTimeout: 35 * time.Millisecond}, &testGuest{
 		load: func(host *Host) error {
-			return host.Route(http.MethodGet, "/wait", 1)
+			return host.Route(http.MethodGet, "/wait", 1, RouteOptions{})
 		},
 		request: func(_ int, _ Handle) {
 			close(callbackStarted)
@@ -472,7 +502,7 @@ func TestRequestTimeoutAndClientCancellation(t *testing.T) {
 
 func TestGuestThatNeverRespondsTimesOut(t *testing.T) {
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/silent", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/silent", 1, RouteOptions{}) }
 	guest.request = func(_ int, _ Handle) {}
 	client, stop := startTestHost(t, Config{RequestTimeout: 25 * time.Millisecond}, guest)
 

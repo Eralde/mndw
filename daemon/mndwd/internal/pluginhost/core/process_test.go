@@ -40,7 +40,7 @@ func startProcessHarness(t *testing.T, spec ProcessSpec, config Config, onStart 
 		harness.host = host
 
 		for path, route := range map[string]int{"/run": 1, "/wait": 2, "/kill": 3, "/read": 4} {
-			if err := host.Route(http.MethodGet, path, route); err != nil {
+			if err := host.Route(http.MethodGet, path, route, RouteOptions{}); err != nil {
 				return err
 			}
 		}
@@ -192,7 +192,7 @@ func captureProcessStartLog(t *testing.T, spec ProcessSpec, enabled bool) (strin
 	startError := make(chan error, 1)
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		return host.Route(http.MethodGet, "/start", 1)
+		return host.Route(http.MethodGet, "/start", 1, RouteOptions{})
 	}
 	guest.request = func(_ int, request Handle) {
 		_, startErr := guest.host.StartProcess(spec)
@@ -485,7 +485,7 @@ func TestKillReturnsFalseAfterChildExitBeforeWait(t *testing.T) {
 func TestMissingProcessDoesNotCreateHandle(t *testing.T) {
 	startError := make(chan error, 1)
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/run", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/run", 1, RouteOptions{}) }
 	guest.request = func(_ int, request Handle) {
 		handle, err := guest.host.StartProcess(ProcessSpec{Path: "/missing/lua-core-process"})
 		startError <- err

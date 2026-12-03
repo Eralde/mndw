@@ -54,7 +54,7 @@ func TestRunSerializesAndDrainsLogs(t *testing.T) {
 	guest.load = func(host *Host) error {
 		hostReady <- host
 
-		return host.Route(http.MethodGet, "/start", 1)
+		return host.Route(http.MethodGet, "/start", 1, RouteOptions{})
 	}
 	guest.request = func(_ int, request Handle) {
 		for index := 0; index < queuedMessages; index++ {

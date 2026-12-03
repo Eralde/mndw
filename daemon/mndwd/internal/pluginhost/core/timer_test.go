@@ -24,7 +24,7 @@ func TestTimersAndStaleHandles(t *testing.T) {
 	var repeatCount int
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		if err := host.Route(http.MethodGet, "/check", 1); err != nil {
+		if err := host.Route(http.MethodGet, "/check", 1, RouteOptions{}); err != nil {
 			return err
 		}
 
@@ -44,7 +44,7 @@ func TestTimersAndStaleHandles(t *testing.T) {
 		return nil
 	}
 	guest.request = func(_ int, handle Handle) {
-		postLoadRoute <- guest.host.Route(http.MethodGet, "/late", 2) == nil
+		postLoadRoute <- guest.host.Route(http.MethodGet, "/late", 2, RouteOptions{}) == nil
 
 		guest.host.Respond(handle, Response{Status: http.StatusOK})
 	}

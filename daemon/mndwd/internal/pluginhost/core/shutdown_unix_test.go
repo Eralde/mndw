@@ -44,11 +44,11 @@ func TestShutdownKillsChildAndClosesListener(t *testing.T) {
 
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		if err := host.Route(http.MethodGet, "/start", 1); err != nil {
+		if err := host.Route(http.MethodGet, "/start", 1, RouteOptions{}); err != nil {
 			return err
 		}
 
-		return host.Route(http.MethodGet, "/block", 2)
+		return host.Route(http.MethodGet, "/block", 2, RouteOptions{})
 	}
 	guest.request = func(route int, request Handle) {
 		if route == 2 {
@@ -183,7 +183,7 @@ func TestShutdownSignalHelperProcess(t *testing.T) {
 	defer stopSignals()
 
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/stuck", 1) }
+	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/stuck", 1, RouteOptions{}) }
 	guest.request = func(_ int, request Handle) {
 		if _, err := guest.host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "echo $$ > \"$CORE_PID_FILE\"; exec sleep 3600"}, Env: []string{"CORE_PID_FILE=" + os.Getenv("CORE_PID_FILE")}}); err != nil {
 			t.Errorf("StartProcess: %v", err)

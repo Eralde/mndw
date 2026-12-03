@@ -51,7 +51,7 @@ process_methods.wait = function(self)
 end
 `
 
-const maxWebSocketMessageBytes = int64(16 * 1024 * 1024)
+const maxWebSocketMessageBytes = int64(4 * 1024 * 1024)
 
 func (binding *Binding) installAPI() {
 	state := binding.state
@@ -135,7 +135,7 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 	function := binding.taskFunction(state, 3, "mndw.http")
 	route := binding.nextRoute
 
-	if err := binding.host.Route(method, path, route); err != nil {
+	if err := binding.host.Route(method, path, route, core.RouteOptions{}); err != nil {
 		state.RaiseError("%s", err)
 
 		return 0
@@ -166,7 +166,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 		messageBytes := float64(number)
 
 		if !ok || math.IsNaN(messageBytes) || math.IsInf(messageBytes, 0) || messageBytes < 1 || math.Trunc(messageBytes) != messageBytes || messageBytes > float64(maxWebSocketMessageBytes) {
-			state.ArgError(2, "max_message_bytes must be an integer from 1 to 16777216")
+			state.ArgError(2, "max_message_bytes must be an integer from 1 to 4194304")
 		}
 
 		maxBytes = int64(messageBytes)
@@ -174,7 +174,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 
 	route := binding.nextRoute
 
-	if err := binding.host.SocketRoute(path, route, maxBytes); err != nil {
+	if err := binding.host.SocketRoute(path, route, core.SocketRouteOptions{MaxMessageBytes: maxBytes}); err != nil {
 		state.RaiseError("%s", err)
 
 		return 0

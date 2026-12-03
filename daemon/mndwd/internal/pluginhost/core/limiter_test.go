@@ -97,8 +97,22 @@ func TestProcessPipeDescriptorsCountTowardLimit(t *testing.T) {
 	host := newLimitedProcessHost(NewLimiter(16, 3))
 	firstScope := NewScope()
 
-	if _, err := host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "exec sleep 30"}, Scope: firstScope}); err != nil {
+	firstHandle, err := host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "echo ready; exec sleep 30"}, Scope: firstScope})
+	if err != nil {
 		t.Fatalf("first process start: %v", err)
+	}
+
+	if !host.ReadLine(firstHandle) {
+		t.Fatal("ReadLine refused the first process")
+	}
+
+	select {
+	case event := <-host.events:
+		if event.kind != internalProcessLine || event.line != "ready" {
+			t.Fatalf("first process line event = %#v, want ready", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first process did not emit its stdout line")
 	}
 
 	if _, err := host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "exec sleep 30"}, Scope: NewScope()}); !isProcessError(err, ErrorLimit) {
@@ -116,29 +130,9 @@ func TestProcessPipeDescriptorsCountTowardLimit(t *testing.T) {
 	}
 
 	freshScope := NewScope()
-	retry := time.NewTicker(time.Millisecond)
 
-	defer retry.Stop()
-
-	deadline := time.NewTimer(time.Second)
-
-	defer deadline.Stop()
-
-	for {
-		_, err := host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "exec sleep 30"}, Scope: freshScope})
-		if err == nil {
-			break
-		}
-
-		if !isProcessError(err, ErrorLimit) {
-			t.Fatalf("process start after pipe close: %v", err)
-		}
-
-		select {
-		case <-deadline.C:
-			t.Fatal("descriptor slots were not released after pipe close")
-		case <-retry.C:
-		}
+	if _, err := host.StartProcess(ProcessSpec{Path: "sh", Args: []string{"-c", "exec sleep 30"}, Scope: freshScope}); err != nil {
+		t.Fatalf("process start after pipe close: %v", err)
 	}
 
 	freshScope.End()

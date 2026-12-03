@@ -24,10 +24,13 @@ func init() {
 	hostMain = run.Main
 }
 
+// `...` is the script's own arguments and exists only in the main chunk; a handler is a plain function, so the
+// chunk keeps them in a local first.
 const luaStateScript = `local mndw = require("mndw")
+local script_args = { ... }
 
 mndw.http("GET", "/state", function()
-  return { status = 200, json = { served = "lua", args = { ... } } }
+  return { status = 200, json = { served = "lua", args = script_args } }
 end)
 `
 

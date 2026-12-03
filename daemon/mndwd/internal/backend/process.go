@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 // serviceProcess is what the supervisor holds of a running service. It is an interface so that a plugin
@@ -170,20 +173,65 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 		return ValidatedCommand{}, err
 	}
 
-	if spec.Builtin && s.cfg.AllowSymlinkedBuiltinRoot {
+	allowRootSymlink := spec.Builtin && s.cfg.AllowSymlinkedBuiltinRoot
+
+	if spec.Runtime == runtimeLua {
+		return validateHostScript(spec.Dir, spec.Command, allowRootSymlink)
+	}
+
+	if allowRootSymlink {
 		return validateBuiltinCommand(spec.Dir, spec.Command)
 	}
 
 	return ValidateCommand(spec.Dir, spec.Command)
 }
 
+// The runtimes of a plugin that a host process serves. The manifest validator accepts exactly these two.
+const (
+	runtimeLua    = "lua"
+	runtimeFramed = "framed"
+)
+
+// hostCommand builds the process of a plugin with a runtime: the host executable running `backend host`,
+// with the plugin's script (Lua) or guest program (framed) as its target. The plugin's own arguments follow
+// `--`, so the host's flag parser cannot take one of them for its own.
+func (s *Supervisor) hostCommand(spec ServiceSpec, validated ValidatedCommand) (*exec.Cmd, error) {
+	if s.cfg.HostExecutable == "" {
+		return nil, errors.New("host executable is unknown")
+	}
+
+	target := "--lua"
+
+	if spec.Runtime == runtimeFramed {
+		target = "--guest"
+	}
+
+	arguments := []string{"backend", "host", target, validated.Path}
+
+	if len(spec.Args) > 0 {
+		arguments = append(append(arguments, "--"), spec.Args...)
+	}
+
+	return exec.Command(s.cfg.HostExecutable, arguments...), nil
+}
+
+func hostDeclarationsJSON(spec ServiceSpec) (string, error) {
+	encoded, err := json.Marshal(services.Declarations{
+		Capabilities: spec.Capabilities,
+		HostAPI:      spec.HostAPI,
+		HostServices: spec.HostServices,
+		Routes:       spec.Routes,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode host declarations: %w", err)
+	}
+
+	return string(encoded), nil
+}
+
 func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 	command := exec.Command(validated.Path, spec.Args...)
-
-	configureServiceCommand(command)
-
-	command.Dir = spec.Dir
-	command.Env = BuildChildEnvironment(EnvironmentSpec{
+	environment := EnvironmentSpec{
 		Path:             os.Getenv("PATH"),
 		PluginID:         spec.PluginID,
 		PluginDir:        spec.Dir,
@@ -193,7 +241,28 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 		ProtocolVersion:  spec.ProtocolVersion,
 		RCISessionSocket: spec.RCISessionSocket,
 		Service:          true,
-	})
+	}
+
+	if spec.Runtime != "" {
+		var err error
+
+		command, err = s.hostCommand(spec, validated)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		environment.HostDeclarations, err = hostDeclarationsJSON(spec)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		environment.HostMemoryLimit = s.cfg.HostMemoryLimit
+	}
+
+	configureServiceCommand(command)
+
+	command.Dir = spec.Dir
+	command.Env = BuildChildEnvironment(environment)
 	stderr := NewStderrRing(4<<10, 64)
 	command.Stderr = stderr
 	command.WaitDelay = s.cfg.FinalReapTimeout

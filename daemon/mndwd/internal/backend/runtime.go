@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -35,6 +36,10 @@ type RuntimeConfig struct {
 	Exec                      ExecRunnerConfig
 	Supervisor                SupervisorConfig
 	OnLifecycle               LifecycleObserver
+	// HostExecutable runs `backend host` for a plugin with a runtime. No default: cmd/mndwd sets it.
+	HostExecutable string
+	// HostMemoryLimit is GOMEMLIMIT for every host process the daemon starts. Empty sets none.
+	HostMemoryLimit string
 }
 
 type LifecycleEvent struct {
@@ -88,6 +93,15 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 	}
 
 	config.Supervisor.PluginDataRoot = config.PluginDataRoot
+
+	if config.HostExecutable != "" {
+		config.Supervisor.HostExecutable = config.HostExecutable
+	}
+
+	if config.HostMemoryLimit != "" {
+		config.Supervisor.HostMemoryLimit = config.HostMemoryLimit
+	}
+
 	config.Supervisor.Limits = config.Limits
 	config.Supervisor.SupportedProtocols = slices.Clone(config.SupportedServiceProtocols)
 	config.Supervisor = config.Supervisor.withDefaults()
@@ -297,7 +311,7 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 		enabled = gates.Satisfied(plugin.Name, plugin.Manifest.Capabilities)
 	}
 
-	return ServiceSpec{
+	spec := ServiceSpec{
 		PluginID:        plugin.Name,
 		Dir:             plugin.Dir,
 		Command:         backend.Command,
@@ -306,7 +320,19 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 		Builtin:         plugin.Source == state.SourceBuiltin,
 		Enabled:         enabled,
 		RemovalPending:  plugin.RemovalPending,
-	}, true
+	}
+
+	// The host fields belong to a hosted plugin alone: for a plain service they would make a change of routes
+	// or capabilities count as a changed spec, and Reconcile would restart a service it did not restart before.
+	if backend.Runtime != "" {
+		spec.Runtime = backend.Runtime
+		spec.HostAPI = backend.HostAPI
+		spec.HostServices = maps.Clone(backend.HostServices)
+		spec.Capabilities = slices.Clone(plugin.Manifest.Capabilities)
+		spec.Routes = slices.Clone(backend.Routes)
+	}
+
+	return spec, true
 }
 
 func persistentRCISocket(runtimeRoot string, plugin *registry.Plugin) string {

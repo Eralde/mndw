@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	contractEvents "mndw.local/contracts/events"
@@ -473,33 +474,65 @@ func (h *pluginsAPI) dropRecord(name, action, detail string) *httpx.APIError {
 	})
 }
 
-// markCommandsExecutable applies +x to every declared backend command.
+// markCommandsExecutable applies +x to every declared backend command and to every file of the plugin's own
+// that its exec: declaration names (`./run.sh`, resolved against backend/; also after `*`).
 // A declared-but-absent file is a packaging error and fails approval.
 func markCommandsExecutable(installPath string, m *manifest.Manifest) *httpx.APIError {
 	if m == nil || m.Backend.Kind == manifest.BackendKindNone {
 		return nil
 	}
 
-	paths := make([]string, 0, len(m.Backend.Routes)+1)
+	// declared is the name the author wrote, for the error text: the command path itself, or `./name` for an
+	// exec: file.
+	type declaredFile struct {
+		rel      string
+		declared string
+		isExec   bool
+	}
+
+	files := make([]declaredFile, 0, len(m.Backend.Routes)+1)
 
 	if m.Backend.Command != "" {
-		paths = append(paths, m.Backend.Command)
+		files = append(files, declaredFile{rel: m.Backend.Command, declared: m.Backend.Command})
 	}
 
 	for _, route := range m.Backend.Routes {
 		if route.Command != "" {
-			paths = append(paths, route.Command)
+			files = append(files, declaredFile{rel: route.Command, declared: route.Command})
 		}
 	}
 
-	for _, rel := range paths {
-		abs, err := safeJoin(installPath, rel)
+	for _, capability := range m.Capabilities {
+		// The manifest is validated by now, so the prefix is enough to find the entry.
+		list, isExec := strings.CutPrefix(capability, "exec:")
+
+		if !isExec {
+			continue
+		}
+
+		for _, name := range strings.Split(list, ",") {
+			if own, isOwn := strings.CutPrefix(name, "./"); isOwn {
+				files = append(files, declaredFile{rel: "backend/" + own, declared: name, isExec: true})
+			}
+		}
+	}
+
+	for _, file := range files {
+		abs, err := safeJoin(installPath, file.rel)
 		if err != nil {
-			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command path escapes plugin dir: "+rel)
+			if file.isExec {
+				return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "exec: file path escapes plugin dir: "+file.declared)
+			}
+
+			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command path escapes plugin dir: "+file.rel)
 		}
 
 		if err := chmodExecutable(abs); err != nil {
-			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "declared backend command missing or unreadable: "+rel)
+			if file.isExec {
+				return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "declared exec: file missing or unreadable: "+file.declared+" (expected at "+file.rel+")")
+			}
+
+			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "declared backend command missing or unreadable: "+file.rel)
 		}
 	}
 

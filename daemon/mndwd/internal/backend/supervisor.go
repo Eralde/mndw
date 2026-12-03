@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"mndwd/internal/manifest"
 )
 
 const (
@@ -38,6 +41,15 @@ type ServiceSpec struct {
 	Builtin          bool
 	Enabled          bool
 	RemovalPending   bool
+
+	// The host fields. Runtime is "lua" or "framed" for a plugin that a host process serves, and empty for a
+	// plugin that is its own process. The rest is what the host reads from its environment: the declarations. They
+	// are filled for a hosted plugin only (see serviceSpec), so a plain service keeps its restart rules.
+	Runtime      string
+	HostAPI      int
+	HostServices map[string]int
+	Capabilities []string
+	Routes       []manifest.BackendRoute
 }
 
 type lifecycleToken struct {
@@ -147,7 +159,22 @@ func (s ServiceSpec) Equal(other ServiceSpec) bool {
 		s.RCISessionSocket == other.RCISessionSocket &&
 		s.Builtin == other.Builtin &&
 		s.Enabled == other.Enabled &&
-		s.RemovalPending == other.RemovalPending
+		s.RemovalPending == other.RemovalPending &&
+		s.Runtime == other.Runtime &&
+		s.HostAPI == other.HostAPI &&
+		maps.Equal(s.HostServices, other.HostServices) &&
+		slices.Equal(s.Capabilities, other.Capabilities) &&
+		slices.EqualFunc(s.Routes, other.Routes, routeEqual)
+}
+
+func routeEqual(left, right manifest.BackendRoute) bool {
+	return left.ID == right.ID &&
+		left.Transport == right.Transport &&
+		left.Method == right.Method &&
+		left.Path == right.Path &&
+		left.Access == right.Access &&
+		left.Command == right.Command &&
+		slices.Equal(left.Protocols, right.Protocols)
 }
 
 type SupervisorConfig struct {
@@ -163,6 +190,12 @@ type SupervisorConfig struct {
 	Logger                    *slog.Logger
 	Now                       func() time.Time
 	LifetimeCtx               context.Context
+	// HostExecutable is the program that runs `backend host` for a plugin with a runtime. There is no default:
+	// the daemon's main sets it, and a launch that needs a host fails while it is empty. A test binary that
+	// defaulted to itself would start itself as a host.
+	HostExecutable string
+	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
+	HostMemoryLimit string
 }
 
 type Supervisor struct {

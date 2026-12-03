@@ -16,7 +16,22 @@ type expectedInvariantViolation struct {
 	pluginID string
 }
 
+// hostMain runs `backend host` in a test binary that a test starts as a host process. realhost_test.go, which
+// carries the build tag realhost, sets it, so the ordinary suite does not link the host.
+var hostMain func(args []string) int
+
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "host" {
+		// This binary was started as a host. Never fall through to m.Run(): a host start that reaches the
+		// test suite runs the suite again, and its tests start more hosts (a fork bomb).
+		if hostMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: started as `backend host` without the realhost tag; refusing to run the suite")
+			os.Exit(2)
+		}
+
+		os.Exit(hostMain(os.Args[3:]))
+	}
+
 	status := m.Run()
 
 	invariantRegistry.mu.Lock()

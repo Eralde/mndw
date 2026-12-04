@@ -1,4 +1,5 @@
 import {type PluginLifetime, hostValue$} from '../runtime/plugin-lifetime.js';
+import {untrack} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import type {PluginI18n} from '@mndw/sdk';
@@ -294,7 +295,16 @@ async function loadInitialPluginCatalogForRuntime(
   activeLocale: string,
   timeoutMs = CATALOG_TIMEOUT_MS,
 ): Promise<void> {
-  cell.commit(await loadState(runtime, cell.source, activeLocale, runtime.now() + timeoutMs));
+  // A locale switch that commits this cell while the load is in flight wins;
+  // one that is abandoned, or did not enroll the cell, must not cost it its catalog.
+  const before = untrack(() => cell.readCurrentState());
+  const state = await loadState(runtime, cell.source, activeLocale, runtime.now() + timeoutMs);
+
+  if (cell.readCurrentState() !== before) {
+    return;
+  }
+
+  cell.commit(state);
 }
 
 class Generation implements CatalogGeneration {

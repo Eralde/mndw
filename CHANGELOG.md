@@ -67,6 +67,7 @@ A part with nothing in it is left out.
   the mouse, and a second click removed that widget too.
 - Fixed: on a desktop screen, notifications covered the language picker, the theme toggle and Log out. They now
   appear below the header.
+- Fixed: switching the language while mndw starts could leave plugin texts in the previous language.
 
 ### For plugin authors
 

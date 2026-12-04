@@ -73,6 +73,8 @@ A part with nothing in it is left out.
 - Durations, sizes and speeds in the built-in widgets and on the mesh Wi-Fi page follow the interface language:
   uptime, last seen, link and Wi-Fi speeds, traffic totals, free space and refresh intervals. English speeds read
   "Mb/s" and "Gb/s" (were "Mbps" and "Mbit/s"), and the free space in the event log counts 1 MB as 1000 KB.
+- The web interface loads faster on slow links: mndwd sends its scripts, styles and translations gzip-compressed
+  (the login page downloads about 150 KB instead of 520 KB), and mndw takes about 3 MB less space on the router.
 
 ### For plugin authors
 

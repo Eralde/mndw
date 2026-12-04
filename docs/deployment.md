@@ -23,6 +23,12 @@ The installed layout is centered under `/opt`:
 /opt/var/mndw/                               self-update lock, intent, pending, installed, rollback
 ```
 
+Large text assets in the web root (scripts, styles, JSON, SVG, `index.html`) ship
+as `<file>.gz` only. `mndwd` sends them with `Content-Encoding: gzip`, or decoded
+for a client that does not accept gzip, so `ls /opt/share/www/mndw/shared` shows
+`.js.gz` files. Manifests, `bin/` and plugin `backend/` files stay plain. A broken
+`.gz` is fixed by reinstalling the package.
+
 The init script at `/opt/etc/init.d/S70mndwd` supports `status` (`check` is an
 alias). At boot, it shares a 60-second readiness deadline between waiting for
 the router's `br0` IPv4 address and identifying the device `/auth` listener.

@@ -21,48 +21,63 @@ import (
 )
 
 type script struct {
-	NoReady              bool     `json:"noReady"`
-	IgnoreEOF            bool     `json:"ignoreEOF"`
-	UnknownType          bool     `json:"unknownType"`
-	UnknownOp            bool     `json:"unknownOp"`
-	BudgetReplies        bool     `json:"budgetReplies"`
-	HoldRepliesUntil     int      `json:"holdRepliesUntil"`
-	BusyReply            bool     `json:"busyReply"`
-	HoldHTTPReply        bool     `json:"holdHttpReply"`
-	Stderr               string   `json:"stderr"`
-	Stdout               string   `json:"stdout"`
-	FDReportFile         string   `json:"fdReportFile"`
-	EnvironmentFile      string   `json:"environmentFile"`
-	EOFMarkerFile        string   `json:"eofMarkerFile"`
-	PIDFile              string   `json:"pidFile"`
-	ExitAfterMS          int      `json:"exitAfterMs"`
-	SpawnStderrChild     bool     `json:"spawnStderrChild"`
-	ReadyTypes           []string `json:"readyTypes"`
-	ReplyStatus          int      `json:"replyStatus"`
-	ReplyBody            string   `json:"replyBody"`
-	ReplyBodyBytes       int      `json:"replyBodyBytes"`
-	DiagnosticsBodyBytes int      `json:"diagnosticsBodyBytes"`
-	EchoRequestBody      bool     `json:"echoRequestBody"`
-	RefuseRoutes         []string `json:"refuseRoutes"`
-	Window               uint64   `json:"window"`
-	StartProcess         bool     `json:"startProcess"`
-	StartProcessOnWS     bool     `json:"startProcessOnWs"`
-	ProcessPath          string   `json:"processPath"`
-	ProcessArgs          []string `json:"processArgs"`
-	ProcessWindow        uint64   `json:"processWindow"`
-	ProcessMaxLineBytes  int      `json:"processMaxLineBytes"`
-	ProcessStdout        string   `json:"processStdout"`
-	ProcessCommand       string   `json:"processCommand"`
-	SendLargeOnWS        bool     `json:"sendLargeOnWs"`
-	LargeMessageBytes    int      `json:"largeMessageBytes"`
-	LargeSendCount       int      `json:"largeSendCount"`
-	ReleaseLargeFile     string   `json:"releaseLargeFile"`
-	NoCredit             bool     `json:"noCredit"`
-	CreditOnRelease      bool     `json:"creditOnRelease"`
-	PauseAfterFirstData  bool     `json:"pauseAfterFirstData"`
-	ReleaseFile          string   `json:"releaseFile"`
-	EventFile            string   `json:"eventFile"`
-	Traceroute           bool     `json:"traceroute"`
+	NoReady                bool     `json:"noReady"`
+	IgnoreEOF              bool     `json:"ignoreEOF"`
+	UnknownType            bool     `json:"unknownType"`
+	UnknownOp              bool     `json:"unknownOp"`
+	BudgetReplies          bool     `json:"budgetReplies"`
+	HoldRepliesUntil       int      `json:"holdRepliesUntil"`
+	BusyReply              bool     `json:"busyReply"`
+	HoldHTTPReply          bool     `json:"holdHttpReply"`
+	Stderr                 string   `json:"stderr"`
+	Stdout                 string   `json:"stdout"`
+	FDReportFile           string   `json:"fdReportFile"`
+	EnvironmentFile        string   `json:"environmentFile"`
+	EOFMarkerFile          string   `json:"eofMarkerFile"`
+	PIDFile                string   `json:"pidFile"`
+	ExitAfterMS            int      `json:"exitAfterMs"`
+	SpawnStderrChild       bool     `json:"spawnStderrChild"`
+	ReadyTypes             []string `json:"readyTypes"`
+	ReplyStatus            int      `json:"replyStatus"`
+	ReplyBody              string   `json:"replyBody"`
+	ReplyBodyBytes         int      `json:"replyBodyBytes"`
+	DiagnosticsBodyBytes   int      `json:"diagnosticsBodyBytes"`
+	EchoRequestBody        bool     `json:"echoRequestBody"`
+	RefuseRoutes           []string `json:"refuseRoutes"`
+	Window                 uint64   `json:"window"`
+	StartProcess           bool     `json:"startProcess"`
+	StartProcessOnWS       bool     `json:"startProcessOnWs"`
+	ProcessPath            string   `json:"processPath"`
+	ProcessArgs            []string `json:"processArgs"`
+	ProcessWindow          uint64   `json:"processWindow"`
+	ProcessMaxLineBytes    int      `json:"processMaxLineBytes"`
+	ProcessStdout          string   `json:"processStdout"`
+	ProcessCommand         string   `json:"processCommand"`
+	SendLargeOnWS          bool     `json:"sendLargeOnWs"`
+	LargeMessageBytes      int      `json:"largeMessageBytes"`
+	LargeSendCount         int      `json:"largeSendCount"`
+	ReleaseLargeFile       string   `json:"releaseLargeFile"`
+	NoCredit               bool     `json:"noCredit"`
+	CreditOnRelease        bool     `json:"creditOnRelease"`
+	PauseAfterFirstData    bool     `json:"pauseAfterFirstData"`
+	ReleaseFile            string   `json:"releaseFile"`
+	EventFile              string   `json:"eventFile"`
+	Traceroute             bool     `json:"traceroute"`
+	DelayWSOpenMS          int      `json:"delayWsOpenMs"`
+	DataBeforeWSOpen       bool     `json:"dataBeforeWsOpen"`
+	ExpectProcessError     bool     `json:"expectProcessError"`
+	ProcessCapture         bool     `json:"processCapture"`
+	CaptureCommand         string   `json:"captureCommand"`
+	CaptureTimeoutMS       int      `json:"captureTimeoutMs"`
+	CaptureReleaseFile     string   `json:"captureReleaseFile"`
+	CallPayload            bool     `json:"callPayload"`
+	CallPayloadReleaseFile string   `json:"callPayloadReleaseFile"`
+	SignalProcess          bool     `json:"signalProcess"`
+	SignalName             string   `json:"signalName"`
+	StopProcessNoGrace     bool     `json:"stopProcessNoGrace"`
+	StopAfterProcessData   bool     `json:"stopAfterProcessData"`
+	CaptureOnWS            bool     `json:"captureOnWs"`
+	AcceptTimeoutMS        int      `json:"acceptTimeoutMs"`
 }
 
 type heldReply struct {
@@ -202,7 +217,55 @@ func run(scriptPath string) error {
 	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64)}
 
 	if behavior.StartProcess {
-		if _, err := state.startProcess("plugin", 0); err != nil {
+		sid, err := state.startProcess("plugin", 0)
+		if err != nil {
+			return err
+		}
+
+		if behavior.SignalProcess && sid != 0 {
+			state.nextCallID++
+
+			if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.signal", "sid": sid, "name": behavior.SignalName}); err != nil {
+				return err
+			}
+		}
+
+		if behavior.StopProcessNoGrace && !behavior.StopAfterProcessData && sid != 0 {
+			state.nextCallID++
+
+			if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": sid}); err != nil {
+				return err
+			}
+		}
+	}
+
+	if behavior.ProcessCapture {
+		if behavior.CaptureReleaseFile != "" {
+			if err := waitForRelease(behavior.CaptureReleaseFile, 3*time.Second); err != nil {
+				return err
+			}
+		}
+
+		state.nextCallID++
+
+		if err := state.sendFrame("call", map[string]any{
+			"id": state.nextCallID, "op": "process.capture", "path": "/bin/sh",
+			"args": []string{"-c", behavior.CaptureCommand}, "timeoutMs": behavior.CaptureTimeoutMS,
+			"maxStdoutBytes": 1024, "maxStderrBytes": 1024, "scope": "plugin",
+		}); err != nil {
+			return err
+		}
+	}
+
+	if behavior.CallPayload {
+		if err := waitForRelease(behavior.CallPayloadReleaseFile, 3*time.Second); err != nil {
+			return err
+		}
+
+		state.nextCallID++
+		payload := bytes.Repeat([]byte("x"), 1<<20)
+
+		if err := writePayload(hostFile, "call", map[string]any{"id": state.nextCallID, "op": "future.operation"}, payload); err != nil {
 			return err
 		}
 	}
@@ -289,6 +352,12 @@ func run(scriptPath string) error {
 			return err
 		}
 
+		if header.Type == "credit" {
+			state.record(map[string]any{"type": "credit.received", "sid": header.SID, "bytes": rawInt(value.Header, "bytes")})
+
+			continue
+		}
+
 		if header.Type == "data" {
 			if err := state.handleData(value, header.SID, header.More); err != nil {
 				return err
@@ -305,6 +374,23 @@ func run(scriptPath string) error {
 
 		if header.Type == "cancel" {
 			state.record(map[string]any{"type": "cancel", "id": header.ID})
+
+			continue
+		}
+
+		if header.Type == "ok" || header.Type == "err" {
+			eventType := "process.result"
+
+			if behavior.CallPayload {
+				eventType = "call.result"
+			}
+
+			state.record(map[string]any{
+				"type": eventType, "id": header.ID, "frameType": header.Type,
+				"code": rawString(value.Header, "code"), "exitCode": rawInt(value.Header, "exitCode"),
+				"signal": rawInt(value.Header, "signal"), "stdoutBytes": rawInt(value.Header, "stdoutBytes"),
+				"payload": string(value.Payload), "payloadHex": hex.EncodeToString(value.Payload),
+			})
 
 			continue
 		}
@@ -331,6 +417,23 @@ func run(scriptPath string) error {
 
 		if header.Op == "ws.open" {
 			sid := rawUint(value.Header, "sid")
+
+			state.record(map[string]any{
+				"type": "ws.open.pending", "sid": sid, "route": rawString(value.Header, "route"),
+				"query": rawString(value.Header, "query"), "headers": rawJSONValue(value.Header, "headers"),
+				"protocol": rawString(value.Header, "protocol"),
+			})
+
+			if behavior.DataBeforeWSOpen {
+				if err := state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, []byte("early")); err != nil {
+					return err
+				}
+			}
+
+			if behavior.DelayWSOpenMS > 0 {
+				time.Sleep(time.Duration(behavior.DelayWSOpenMS) * time.Millisecond)
+			}
+
 			refused := false
 
 			for _, route := range behavior.RefuseRoutes {
@@ -359,10 +462,26 @@ func run(scriptPath string) error {
 				return err
 			}
 
-			state.record(map[string]any{"type": "ws.open", "sid": sid, "route": rawString(value.Header, "route"), "window": window})
+			state.record(map[string]any{
+				"type": "ws.open", "sid": sid, "route": rawString(value.Header, "route"), "window": window,
+				"query": rawString(value.Header, "query"), "headers": rawJSONValue(value.Header, "headers"),
+				"protocol": rawString(value.Header, "protocol"),
+			})
 
 			if behavior.StartProcessOnWS {
 				if _, err := state.startProcess("connection", sid); err != nil {
+					return err
+				}
+			}
+
+			if behavior.CaptureOnWS {
+				state.nextCallID++
+
+				if err := state.sendFrame("call", map[string]any{
+					"id": state.nextCallID, "op": "process.capture", "path": "/bin/sh",
+					"args": []string{"-c", behavior.CaptureCommand}, "timeoutMs": behavior.CaptureTimeoutMS,
+					"maxStdoutBytes": 1024, "maxStderrBytes": 1024, "scope": map[string]uint64{"sid": sid},
+				}); err != nil {
 					return err
 				}
 			}
@@ -550,6 +669,7 @@ type protocolState struct {
 	largePending  []largeMessage
 	dataCount     int
 	writeMu       sync.Mutex
+	recordMu      sync.Mutex
 }
 
 func (state *protocolState) startProcess(scope string, socketID uint64) (uint64, error) {
@@ -597,6 +717,12 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 		return 0, fmt.Errorf("read process.start answer: %w", err)
 	}
 
+	if messageType(value) == "err" && state.behavior.ExpectProcessError {
+		state.record(map[string]any{"type": "process.start.error", "code": rawString(value.Header, "code"), "message": rawString(value.Header, "message")})
+
+		return 0, nil
+	}
+
 	if messageType(value) != "ok" {
 		return 0, fmt.Errorf("process.start answer type = %q", messageType(value))
 	}
@@ -621,7 +747,7 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 		state.processSocket[answer.SID] = socketID
 	}
 
-	state.record(map[string]any{"type": "process.start", "sid": answer.SID, "pid": answer.PID})
+	state.record(map[string]any{"type": "process.start", "sid": answer.SID, "pid": answer.PID, "scope": scope, "scopeSID": socketID})
 
 	return answer.SID, nil
 }
@@ -646,7 +772,9 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(joined), "dataHex": hex.EncodeToString(joined), "kind": rawString(value.Header, "kind")})
 	}
 
-	if state.behavior.CreditOnRelease && state.dataCount == 1 && !more {
+	if state.behavior.Traceroute {
+		// The transcript's short process line does not exhaust its 64 KiB window.
+	} else if state.behavior.CreditOnRelease && state.dataCount == 1 && !more {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {
 				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(joined)})
@@ -655,6 +783,8 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 			}
 		}()
 	} else if !state.behavior.NoCredit {
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(value.Payload)})
+
 		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(value.Payload)}); err != nil {
 			return err
 		}
@@ -676,6 +806,12 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": state.processSID, "graceMs": 0}); err != nil {
 			return err
 		}
+	}
+
+	if state.behavior.StopAfterProcessData && sid == state.processSID && !more {
+		state.nextCallID++
+
+		return state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": sid})
 	}
 
 	return nil
@@ -777,6 +913,10 @@ func (state *protocolState) record(event map[string]any) {
 		return
 	}
 
+	state.recordMu.Lock()
+
+	defer state.recordMu.Unlock()
+
 	value, err := json.Marshal(event)
 	if err != nil {
 		return
@@ -833,6 +973,13 @@ func rawUint(header map[string]json.RawMessage, name string) uint64 {
 
 func rawInt(header map[string]json.RawMessage, name string) int64 {
 	var value int64
+	_ = json.Unmarshal(header[name], &value)
+
+	return value
+}
+
+func rawJSONValue(header map[string]json.RawMessage, name string) any {
+	var value any
 	_ = json.Unmarshal(header[name], &value)
 
 	return value

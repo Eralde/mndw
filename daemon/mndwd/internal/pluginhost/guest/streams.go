@@ -42,6 +42,7 @@ type guestStream struct {
 	wake         chan struct{}
 	messages     chan streamMessage
 	ended        bool
+	accepted     bool
 	pendingClose *frame.Frame
 	startOnce    sync.Once
 	finishOnce   sync.Once
@@ -50,6 +51,10 @@ type guestStream struct {
 func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, requestedWindow *uint64) *guestStream {
 	credits, _ := newCreditWindow(requestedWindow)
 
+	return newGuestStreamWithCredits(id, kind, handle, scope, stdout, credits)
+}
+
+func newGuestStreamWithCredits(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, credits creditWindow) *guestStream {
 	return &guestStream{
 		id:       id,
 		kind:     kind,
@@ -136,6 +141,14 @@ func (stream *guestStream) reserve(maximum uint64) uint64 {
 	return stream.credits.reserve(maximum)
 }
 
+func (stream *guestStream) reserveAll(size uint64) bool {
+	stream.mu.Lock()
+
+	defer stream.mu.Unlock()
+
+	return !stream.closing && stream.credits.reserveAll(size)
+}
+
 func (stream *guestStream) enqueue(message streamMessage) bool {
 	stream.mu.Lock()
 
@@ -146,8 +159,6 @@ func (stream *guestStream) enqueue(message streamMessage) bool {
 
 		return false
 	}
-
-	message.data = append([]byte(nil), message.data...)
 
 	select {
 	case stream.messages <- message:
@@ -184,6 +195,18 @@ func (stream *guestStream) setWindow(requested *uint64) error {
 func (guest *Guest) handleEvent(event core.Event) {
 	stream, ok := guest.streamForHandle(event.Handle)
 
+	if !ok && isProcessEvent(event.Kind) {
+		if guest.processEventWaiting != nil {
+			guest.processEventWaiting()
+		}
+
+		guest.processStartMu.Lock()
+
+		stream, ok = guest.streamForHandle(event.Handle)
+
+		guest.processStartMu.Unlock()
+	}
+
 	if !ok {
 		return
 	}
@@ -203,8 +226,6 @@ func (guest *Guest) handleEvent(event core.Event) {
 		if code <= 0 {
 			code = 1006
 		}
-
-		guest.discardInboundStream(stream.id)
 
 		fields := map[string]any{"sid": stream.id, "code": code}
 
@@ -252,6 +273,15 @@ func (guest *Guest) handleEvent(event core.Event) {
 		} else {
 			guest.endStream(stream, closeFrame, false)
 		}
+	}
+}
+
+func isProcessEvent(kind core.EventKind) bool {
+	switch kind {
+	case core.EventProcessLine, core.EventProcessBytes, core.EventProcessEnd, core.EventProcessExited:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -437,10 +467,41 @@ func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage
 	stream.mu.Unlock()
 
 	fragmented := uint64(len(data)) > window || len(data) > frame.MaxPayloadBytes
-	offset := 0
-	emptyPending := len(data) == 0
 
-	for offset < len(data) || emptyPending {
+	if !fragmented {
+		if len(data) > 0 {
+			for !stream.reserveAll(uint64(len(data))) {
+				select {
+				case <-stream.done:
+					return errStreamClosing
+				case <-stream.wake:
+				}
+			}
+		}
+
+		fields := map[string]any{"sid": stream.id}
+
+		if stream.kind == streamWebSocket {
+			fields["kind"] = websocketKind(message.kind)
+		}
+
+		value := makeFrame("data", fields, data)
+		written, err := guest.queueStreamFrame(stream, value)
+		if err != nil {
+			return err
+		}
+
+		select {
+		case err := <-written:
+			return err
+		case <-stream.done:
+			return errStreamClosing
+		}
+	}
+
+	offset := 0
+
+	for offset < len(data) {
 		select {
 		case <-stream.done:
 			return errStreamClosing
@@ -453,16 +514,9 @@ func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage
 			maximum = frame.MaxPayloadBytes
 		}
 
-		if maximum == 0 {
-			maximum = uint64(frame.MaxPayloadBytes)
-		}
-
 		pieceSize := stream.reserve(maximum)
 
-		if len(data) == 0 {
-			pieceSize = 0
-			emptyPending = false
-		} else if pieceSize == 0 {
+		if pieceSize == 0 {
 			select {
 			case <-stream.done:
 				return errStreamClosing
@@ -472,10 +526,6 @@ func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage
 		}
 
 		end := offset + int(pieceSize)
-
-		if len(data) == 0 {
-			end = 0
-		}
 
 		more := end < len(data)
 		fields := map[string]any{"sid": stream.id}
@@ -544,16 +594,18 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 		return
 	}
 
-	if endScope && stream.scope != nil {
-		stream.scope.End()
-	}
-
 	go func() {
+		guest.discardInboundStream(stream.id)
+
 		stream.sendMu.Lock()
 
 		done, err := guest.writer.queueData(value)
 
 		stream.sendMu.Unlock()
+
+		if endScope && stream.scope != nil {
+			stream.scope.End()
+		}
 
 		if err != nil {
 			guest.removeStream(stream)
@@ -695,6 +747,16 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 		return guest.discardEndedDataPiece(header.SID, key, value, header.Kind, header.More, header.Size, partial)
 	}
 
+	stream.mu.Lock()
+
+	accepted := stream.accepted
+
+	stream.mu.Unlock()
+
+	if !accepted {
+		return fmt.Errorf("guest protocol: data for pending WebSocket stream %d", header.SID)
+	}
+
 	if partial != nil {
 		return guest.finishDataPiece(header.SID, stream, value, partial, header.More)
 	}
@@ -708,25 +770,7 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 			return errors.New("guest protocol: unfragmented data has a size field")
 		}
 
-		if len(value.Payload) > maxHeldBytes {
-			guest.host.CloseSocket(stream.handle, 1013, "message budget exceeded")
-
-			return nil
-		}
-
-		release, accepted := guest.host.HoldOutboundBytes(int64(len(value.Payload)))
-
-		if !accepted {
-			guest.host.CloseSocket(stream.handle, 1013, "message budget exceeded")
-
-			return nil
-		}
-
-		release()
-
-		if !guest.host.Send(stream.handle, websocketMessageType(header.Kind), value.Payload) {
-			return nil
-		}
+		guest.host.Send(stream.handle, websocketMessageType(header.Kind), value.Payload)
 
 		return nil
 	}
@@ -790,8 +834,22 @@ func (guest *Guest) finishDataPiece(sid uint64, stream *guestStream, value frame
 	key := callKey{typeName: "data", id: sid}
 
 	if partial.discard {
+		received := partial.size - partial.received
+
+		if received < 0 || int64(len(value.Payload)) > received {
+			delete(guest.inbound, key)
+
+			return fmt.Errorf("guest protocol: discarded data stream %d exceeds its declared size", sid)
+		}
+
+		partial.received += int64(len(value.Payload))
+
 		if !more {
 			delete(guest.inbound, key)
+
+			if partial.received != partial.size {
+				return fmt.Errorf("guest protocol: discarded data stream %d ended before its declared size", sid)
+			}
 
 			if partial.release != nil {
 				partial.release()
@@ -801,7 +859,7 @@ func (guest *Guest) finishDataPiece(sid uint64, stream *guestStream, value frame
 		return nil
 	}
 
-	if int64(len(partial.buffer))+int64(len(value.Payload)) > partial.size {
+	if partial.received+int64(len(value.Payload)) > partial.size {
 		if partial.release != nil {
 			partial.release()
 		}
@@ -811,6 +869,7 @@ func (guest *Guest) finishDataPiece(sid uint64, stream *guestStream, value frame
 		return fmt.Errorf("guest protocol: data stream %d exceeds its declared size", sid)
 	}
 
+	partial.received += int64(len(value.Payload))
 	partial.buffer = append(partial.buffer, value.Payload...)
 
 	if more {
@@ -819,7 +878,7 @@ func (guest *Guest) finishDataPiece(sid uint64, stream *guestStream, value frame
 
 	delete(guest.inbound, key)
 
-	if int64(len(partial.buffer)) != partial.size {
+	if partial.received != partial.size {
 		if partial.release != nil {
 			partial.release()
 		}
@@ -859,7 +918,12 @@ func (guest *Guest) discardInboundStream(sid uint64) {
 		return
 	}
 
+	if !partial.discard {
+		partial.received = int64(len(partial.buffer))
+	}
+
 	partial.discard = true
+	partial.buffer = nil
 
 	if partial.release != nil {
 		partial.release()

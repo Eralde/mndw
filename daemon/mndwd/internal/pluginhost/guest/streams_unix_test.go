@@ -84,6 +84,44 @@ func TestNoCreditStopsReadingTheBrowser(t *testing.T) {
 	}, time.Second)
 }
 
+func TestProcessMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "credit")
+	harness := startStreamHarness(t, map[string]any{
+		"startProcess": true, "processCommand": "printf 'aaaaaa\\nbbbbbbbb\\n'", "processWindow": 10,
+		"pauseAfterFirstData": true, "creditOnRelease": true, "releaseFile": releaseFile,
+	}, nil)
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.piece" && eventString(event, "data") == "aaaaaa"
+	}, time.Second)
+	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.piece" && eventString(event, "data") != "aaaaaa"
+	}, 100*time.Millisecond, "second process message was split with only leftover credit")
+
+	if err := os.WriteFile(releaseFile, []byte("credit"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "aaaaaa"
+	}, time.Second)
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "bbbbbbbb"
+	}, time.Second)
+
+	var completed []string
+
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "data.complete" {
+			completed = append(completed, eventString(event, "data"))
+		}
+	}
+
+	if fmt.Sprint(completed) != "[aaaaaa bbbbbbbb]" {
+		t.Fatalf("completed process messages = %v, want [aaaaaa bbbbbbbb]", completed)
+	}
+}
+
 func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 	dir := t.TempDir()
 	releaseFile := filepath.Join(dir, "release")
@@ -92,7 +130,7 @@ func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 	progressTemp := progressFile + ".tmp"
 	command := "i=0; while [ $i -lt 40 ]; do head -c 60000 /dev/zero | tr '\\000' x; printf '\\n'; i=$((i+1)); printf '%s' \"$i\" > " + progressTemp + "; mv " + progressTemp + " " + progressFile + "; done; echo done > " + completeFile
 	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": command, "eventFile": filepath.Join(dir, "events"),
+		"startProcess": true, "processCommand": command,
 		"processWindow": 64 << 10, "processMaxLineBytes": 60000, "pauseAfterFirstData": true, "releaseFile": releaseFile,
 	}, []manifest.BackendRoute{{ID: "health", Transport: "http", Method: http.MethodGet, Path: "/health"}})
 
@@ -129,8 +167,13 @@ func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 		return countPendingHTTP(harness.guest.pending) == 2
 	}, 200*time.Millisecond, "host event loop did not dispatch both HTTP requests while the guest stream was blocked")
 
-	waitForCounterAtLeast(t, progressFile, 2, 2*time.Second)
-	assertCounterStableDuring(t, progressFile, 80*time.Millisecond, 40, "child output counter advanced while the guest withheld credit")
+	settled := waitForCounterStable(t, progressFile, 100*time.Millisecond, 2*time.Second)
+
+	if settled > 4 {
+		t.Fatalf("child output counter settled at %d, want at most 4 while credit is withheld", settled)
+	}
+
+	assertCounterStableDuring(t, progressFile, 150*time.Millisecond, 5, "child output counter advanced while the guest withheld credit")
 
 	if err := os.WriteFile(releaseFile, []byte("continue"), 0o600); err != nil {
 		t.Fatal(err)
@@ -168,10 +211,305 @@ func countPendingHTTP(pending map[uint64]pendingCall) int {
 	return count
 }
 
-func TestCloseFollowsLastData(t *testing.T) {
-	dir := t.TempDir()
+func TestProcessExitsBeforeRegistrationStillCloses(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": "printf 'first\\nlast\\n'", "eventFile": filepath.Join(dir, "events"),
+		"startProcess": true, "processCommand": "exit 0", "processStdout": "discard",
+	}, nil)
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventString(event, "reason") == "exit"
+	}, 2*time.Second)
+
+	if eventInt(closed, "sid") == 0 {
+		t.Fatalf("discard process close has no stream id: %#v", closed)
+	}
+}
+
+func TestAcceptedLateWSOpenClosesAfterBrowserTimeout(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"acceptTimeoutMs": 100, "delayWsOpenMs": 300,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+	defer cancel()
+
+	_, _, dialErr := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+
+	if dialErr == nil {
+		t.Fatal("WebSocket handshake succeeded after the accept timeout")
+	}
+
+	closeEvent := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "code") == 1006
+	}, 2*time.Second)
+
+	if eventInt(closeEvent, "sid") == 0 {
+		t.Fatalf("late open close has no stream id: %#v", closeEvent)
+	}
+}
+
+func TestDataOnPendingWebSocketIsProtocolError(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{"dataBeforeWsOpen": true}, []manifest.BackendRoute{
+		{ID: "socket", Transport: "websocket", Path: "/ws"},
+	})
+	harness.allowGuestError = true
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if connection, _, err := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client}); err == nil {
+		connection.CloseNow()
+		t.Fatal("pending ws.open data was accepted")
+	}
+
+	if err := waitForGuestFailure(t, harness.guest, time.Second); err == nil || !strings.Contains(err.Error(), "pending WebSocket") {
+		t.Fatalf("guest error = %v, want pending WebSocket protocol error", err)
+	}
+}
+
+func TestProcessStartRejectsLineAboveOneMiB(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"startProcess": true, "processCommand": "exit 0", "processMaxLineBytes": (1 << 20) + 1,
+		"expectProcessError": true,
+	}, nil)
+	event := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.start.error"
+	}, time.Second)
+
+	if eventString(event, "code") != "limit" {
+		t.Fatalf("process.start error code = %q, want limit", eventString(event, "code"))
+	}
+}
+
+func TestFramedWebSocketReadLimitIs64KiB(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	connection := dialStream(t, harness, "/ws")
+
+	defer connection.CloseNow()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if err := connection.Write(ctx, websocket.MessageBinary, make([]byte, (64<<10)+1)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := connection.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
+		t.Fatalf("oversized browser message close = %d, err=%v; want 1009", websocket.CloseStatus(err), err)
+	}
+}
+
+func TestCaptureReturnsExitCodeAndSplitOutput(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"processCapture": true, "captureCommand": "printf out; printf err >&2; exit 7",
+	}, nil)
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "ok" || eventInt(result, "exitCode") != 7 || eventInt(result, "stdoutBytes") != 3 || eventString(result, "payload") != "outerr" {
+		t.Fatalf("process.capture result = %#v", result)
+	}
+}
+
+func TestCallReassemblyUsesTheSharedPluginBudget(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "send-call")
+	harness := startStreamHarness(t, map[string]any{
+		"callPayload": true, "callPayloadReleaseFile": releaseFile,
+	}, nil)
+	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(4 << 20)
+
+	if !accepted {
+		t.Fatal("could not reserve the plugin message budget for the test")
+	}
+
+	defer releaseBudget()
+
+	if err := os.WriteFile(releaseFile, []byte("send"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "call.result"
+	}, 2*time.Second)
+
+	if eventString(result, "code") != "busy" {
+		t.Fatalf("call reassembly result = %#v, want busy while the shared budget is full", result)
+	}
+}
+
+func TestCaptureReservesOutputBudgetBeforeRunning(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "run-capture")
+	harness := startStreamHarness(t, map[string]any{
+		"processCapture": true, "captureCommand": "printf output", "captureReleaseFile": releaseFile,
+	}, nil)
+	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(4 << 20)
+
+	if !accepted {
+		t.Fatal("could not reserve the plugin message budget for the test")
+	}
+
+	defer releaseBudget()
+
+	if err := os.WriteFile(releaseFile, []byte("run"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "err" || eventString(result, "code") != "busy" {
+		t.Fatalf("capture under a full plugin budget = %#v, want busy", result)
+	}
+}
+
+func TestCaptureReleasesItsBudgetAfterAnswer(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"processCapture": true, "captureCommand": "printf out",
+	}, nil)
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "ok" || eventString(result, "payload") != "out" {
+		t.Fatalf("process.capture result = %#v, want successful output", result)
+	}
+
+	waitForFullPluginBudget(t, harness.guest.host)
+}
+
+func TestCallReleasesItsBudgetAfterHandling(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "send-call")
+	harness := startStreamHarness(t, map[string]any{
+		"callPayload": true, "callPayloadReleaseFile": releaseFile,
+	}, nil)
+
+	if err := os.WriteFile(releaseFile, []byte("send"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "call.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "err" || eventString(result, "code") != "unsupported" {
+		t.Fatalf("unknown call result = %#v, want unsupported", result)
+	}
+
+	waitForFullPluginBudget(t, harness.guest.host)
+}
+
+func TestCaptureTimeoutCarriesStderrTail(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"processCapture": true, "captureCommand": "printf 'diagnostic tail\\n' >&2; exec sleep 30", "captureTimeoutMs": 80,
+	}, nil)
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "err" || eventString(result, "code") != "timeout" || !strings.Contains(eventString(result, "payload"), "diagnostic tail") {
+		t.Fatalf("process.capture timeout result = %#v", result)
+	}
+}
+
+func TestCaptureEndsWithConnectionScope(t *testing.T) {
+	captureStarted := filepath.Join(t.TempDir(), "capture-started")
+	harness := startStreamHarness(t, map[string]any{
+		"captureOnWs": true, "captureCommand": fmt.Sprintf("printf started > %q; exec sleep 30", captureStarted),
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	connection := dialStream(t, harness, "/ws")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "ws.open"
+	}, time.Second)
+
+	if !waitForFile(captureStarted, time.Second) {
+		t.Fatal("capture child did not start before the browser closed")
+	}
+
+	if err := connection.Close(websocket.StatusNormalClosure, "done"); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
+
+	if eventString(result, "frameType") != "err" || eventString(result, "code") != "canceled" {
+		t.Fatalf("scoped process.capture result = %#v, want canceled", result)
+	}
+}
+
+func TestSignalTermEndsProcessStream(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"startProcess": true, "processCommand": "exec sleep 30", "signalProcess": true, "signalName": "TERM",
+	}, nil)
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close"
+	}, 2*time.Second)
+
+	if eventInt(closed, "signal") != 15 {
+		t.Fatalf("process.signal close = %#v, want signal 15", closed)
+	}
+}
+
+func TestStopDefaultGraceIsTwoSeconds(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"startProcess": true, "processCommand": "trap '' TERM; printf 'ready\\n'; i=0; while [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done", "stopProcessNoGrace": true,
+		"stopAfterProcessData": true,
+	}, nil)
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "ready"
+	}, 2*time.Second)
+
+	startedAt := time.Now()
+
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close"
+	}, 4*time.Second)
+	elapsed := time.Since(startedAt)
+
+	if eventInt(closed, "signal") != 9 || elapsed < 1800*time.Millisecond || elapsed > 3500*time.Millisecond {
+		t.Fatalf("default process.stop grace: elapsed=%s close=%#v, want about 2s and SIGKILL", elapsed, closed)
+	}
+}
+
+func TestTracerouteBrowserDropEndsSocketThenProcess(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"startProcessOnWs": true, "processCommand": "exec sleep 30", "traceroute": true,
+	}, []manifest.BackendRoute{{ID: "trace", Transport: "websocket", Path: "/trace"}})
+	connection := dialStream(t, harness, "/trace")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.start"
+	}, time.Second)
+	connection.CloseNow()
+
+	var closeEvents []map[string]any
+
+	waitForGuestEvents(t, harness.events, func(events []map[string]any) bool {
+		closeEvents = nil
+
+		for _, event := range events {
+			if eventString(event, "type") == "close" {
+				closeEvents = append(closeEvents, event)
+			}
+		}
+
+		return len(closeEvents) >= 2
+	}, 2*time.Second, "browser drop did not close the socket and scoped process")
+
+	if eventInt(closeEvents[0], "code") != 1006 || eventString(closeEvents[1], "reason") != "canceled" || eventInt(closeEvents[1], "signal") != 15 {
+		t.Fatalf("browser-drop close sequence = %#v", closeEvents)
+	}
+}
+
+func TestCloseFollowsLastData(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"startProcess": true, "processCommand": "printf 'first\\nlast\\n'",
 	}, nil)
 
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "close" }, 2*time.Second)
@@ -203,8 +541,7 @@ func TestCloseFollowsLastData(t *testing.T) {
 }
 
 func TestLargeMessageWithSmallWindow(t *testing.T) {
-	dir := t.TempDir()
-	harness := startStreamHarness(t, map[string]any{"window": 3, "eventFile": filepath.Join(dir, "events")}, []manifest.BackendRoute{
+	harness := startStreamHarness(t, map[string]any{"window": 3}, []manifest.BackendRoute{
 		{ID: "socket", Transport: "websocket", Path: "/ws"},
 	})
 	connection := dialStream(t, harness, "/ws")
@@ -241,7 +578,7 @@ func TestFiveLargeMessagesOverBudgetClose1013(t *testing.T) {
 	dir := t.TempDir()
 	startFile := filepath.Join(dir, "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile, "eventFile": filepath.Join(dir, "events"),
+		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connections := make([]*websocket.Conn, 0, 5)
 
@@ -291,9 +628,8 @@ func TestFiveLargeMessagesOverBudgetClose1013(t *testing.T) {
 }
 
 func TestLostLineIsCounted(t *testing.T) {
-	dir := t.TempDir()
 	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": "printf 'toolong\\nok\\n'", "processMaxLineBytes": 3, "eventFile": filepath.Join(dir, "events"),
+		"startProcess": true, "processCommand": "printf 'toolong\\nok\\n'", "processMaxLineBytes": 3,
 	}, nil)
 	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "close" }, 2*time.Second)
 
@@ -309,9 +645,8 @@ func TestLostLineIsCounted(t *testing.T) {
 }
 
 func TestProcessBytesStreamPreservesBinary(t *testing.T) {
-	dir := t.TempDir()
 	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": "printf '\\000\\377A'", "processStdout": "bytes", "eventFile": filepath.Join(dir, "events"),
+		"startProcess": true, "processCommand": "printf '\\000\\377A'", "processStdout": "bytes",
 	}, nil)
 	value := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "data.complete" }, 2*time.Second)
 
@@ -321,9 +656,8 @@ func TestProcessBytesStreamPreservesBinary(t *testing.T) {
 }
 
 func TestScopeEndStopsProcessOfFramedGuest(t *testing.T) {
-	dir := t.TempDir()
 	harness := startStreamHarness(t, map[string]any{
-		"startProcessOnWs": true, "processCommand": "printf 'running\\n'; exec sleep 30", "eventFile": filepath.Join(dir, "events"),
+		"startProcessOnWs": true, "processCommand": "printf 'running\\n'; exec sleep 30",
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connection := dialStream(t, harness, "/ws")
 
@@ -352,8 +686,7 @@ func TestScopeEndStopsProcessOfFramedGuest(t *testing.T) {
 }
 
 func TestGuestSees1006OnBrowserDrop(t *testing.T) {
-	dir := t.TempDir()
-	harness := startStreamHarness(t, map[string]any{"eventFile": filepath.Join(dir, "events")}, []manifest.BackendRoute{
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{
 		{ID: "socket", Transport: "websocket", Path: "/ws"},
 	})
 	connection := dialStream(t, harness, "/ws")
@@ -445,10 +778,9 @@ func TestCancelPassesWhileStreamIsBlocked(t *testing.T) {
 }
 
 func TestTracerouteTranscript(t *testing.T) {
-	dir := t.TempDir()
 	harness := startStreamHarness(t, map[string]any{
 		"startProcessOnWs": true, "processCommand": "printf '  1  192.168.1.1  0.412 ms\\n'; exec sleep 30",
-		"traceroute": true, "eventFile": filepath.Join(dir, "events"),
+		"traceroute": true,
 	}, []manifest.BackendRoute{
 		{ID: "state", Transport: "http", Method: http.MethodGet, Path: "/state"},
 		{ID: "trace", Transport: "websocket", Path: "/trace"},
@@ -468,7 +800,21 @@ func TestTracerouteTranscript(t *testing.T) {
 
 	defer connection.CloseNow()
 
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, 2*time.Second)
+	processStart := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, 2*time.Second)
+
+	if eventInt(processStart, "sid") == 0 || eventInt(processStart, "pid") <= 0 || eventString(processStart, "scope") != "connection" {
+		t.Fatalf("traceroute process.start = %#v", processStart)
+	}
+
+	if eventInt(processStart, "scopeSID") == 0 {
+		t.Fatalf("traceroute process.start has no connection scope: %#v", processStart)
+	}
+
+	opened := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open" }, time.Second)
+
+	if eventInt(opened, "sid") == 0 || eventString(opened, "route") != "trace" || eventString(opened, "query") != "" || opened["headers"] == nil || eventString(opened, "protocol") != "" {
+		t.Fatalf("traceroute ws.open fields = %#v", opened)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 
@@ -492,13 +838,25 @@ func TestTracerouteTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+	processClose := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
 		return eventString(event, "type") == "close" && eventString(event, "reason") == "canceled"
 	}, 2*time.Second)
+
+	if eventInt(processClose, "sid") != eventInt(processStart, "sid") || eventInt(processClose, "signal") != 9 || eventInt(processClose, "dropped") != 0 {
+		t.Fatalf("traceroute process close = %#v", processClose)
+	}
+
+	if hasGuestEvent(readGuestEvents(t, harness.events), func(event map[string]any) bool { return eventString(event, "type") == "credit.received" }) {
+		t.Fatalf("short traceroute transcript unexpectedly received a host credit: %#v", readGuestEvents(t, harness.events))
+	}
 }
 
 func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute) *streamHarness {
 	t.Helper()
+
+	if behavior == nil {
+		behavior = make(map[string]any)
+	}
 
 	dir, err := os.MkdirTemp("", "mndw-gs")
 	if err != nil {
@@ -522,11 +880,12 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 	guest := New(Config{Path: testGuestBinary, Args: []string{scriptPath}, PluginID: "test.plugin", Routes: routes})
 	runContext, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
+	acceptTimeout := time.Duration(numberOption(behavior["acceptTimeoutMs"])) * time.Millisecond
 
 	go func() {
 		runDone <- core.Run(runContext, core.Config{
 			SocketPath: socketPath, PluginID: "test.plugin", ProtocolVersion: 1, PluginScope: core.NewScope(),
-			ProcessPermit: func(string) error { return nil }, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
+			AcceptTimeout: acceptTimeout, ProcessPermit: func(string) error { return nil }, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
 		}, guest)
 	}()
 
@@ -546,15 +905,24 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 	return harness
 }
 
+func numberOption(value any) int {
+	if number, ok := value.(int); ok {
+		return number
+	}
+
+	return 0
+}
+
 type streamHarness struct {
-	t       *testing.T
-	guest   *Guest
-	client  *http.Client
-	events  string
-	cancel  context.CancelFunc
-	runDone chan error
-	dir     string
-	once    bool
+	t               *testing.T
+	guest           *Guest
+	client          *http.Client
+	events          string
+	cancel          context.CancelFunc
+	runDone         chan error
+	dir             string
+	once            bool
+	allowGuestError bool
 }
 
 func (harness *streamHarness) stop() {
@@ -566,7 +934,7 @@ func (harness *streamHarness) stop() {
 
 	harness.once = true
 
-	if err := harness.guest.Err(); err != nil {
+	if err := harness.guest.Err(); err != nil && !harness.allowGuestError {
 		harness.t.Errorf("guest failed during stream harness: %v", err)
 	}
 
@@ -575,10 +943,10 @@ func (harness *streamHarness) stop() {
 	select {
 	case err := <-harness.runDone:
 		if err != nil && !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(os.Stderr, "core.Run: %v\n", err)
+			harness.t.Errorf("core.Run failed during stream harness shutdown: %v", err)
 		}
 	case <-time.After(3 * time.Second):
-		fmt.Fprintln(os.Stderr, "core.Run did not stop within three seconds")
+		harness.t.Error("core.Run did not stop within three seconds")
 	}
 
 	if harness.guest.connection != nil {
@@ -589,7 +957,7 @@ func (harness *streamHarness) stop() {
 		select {
 		case <-harness.guest.waitDone:
 		case <-time.After(3 * time.Second):
-			fmt.Fprintln(os.Stderr, "testguest did not exit within three seconds after host EOF")
+			harness.t.Error("testguest did not exit within three seconds after host EOF")
 		}
 	}
 
@@ -660,6 +1028,34 @@ func waitGuestEvent(t *testing.T, path string, predicate func(map[string]any) bo
 	}, timeout, "expected guest event was not recorded")
 
 	return found
+}
+
+func waitForFullPluginBudget(t *testing.T, host *core.Host) {
+	t.Helper()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	timeout := time.NewTimer(2 * time.Second)
+
+	defer timeout.Stop()
+
+	for {
+		release, accepted := host.HoldOutboundBytes(4 << 20)
+
+		if accepted {
+			release()
+
+			return
+		}
+
+		select {
+		case <-ticker.C:
+		case <-timeout.C:
+			t.Fatal("plugin message budget was not fully released within two seconds")
+		}
+	}
 }
 
 func waitForGuestEvents(t *testing.T, path string, predicate func([]map[string]any) bool, timeout time.Duration, failure string) {
@@ -736,6 +1132,61 @@ func waitForCounterAtLeast(t *testing.T, path string, minimum int, timeout time.
 	}
 }
 
+func waitForCounterStable(t *testing.T, path string, quietPeriod, timeout time.Duration) int {
+	t.Helper()
+
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(10 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	last := readCounter(t, path)
+	stableSince := time.Now()
+
+	for {
+		select {
+		case <-ticker.C:
+			current := readCounter(t, path)
+
+			if current != last {
+				last = current
+				stableSince = time.Now()
+			} else if time.Since(stableSince) >= quietPeriod {
+				return current
+			}
+		case <-deadline.C:
+			t.Fatalf("child output counter did not settle within %s", timeout)
+		}
+	}
+}
+
+func waitForGuestFailure(t *testing.T, guest *Guest, timeout time.Duration) error {
+	t.Helper()
+
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		if err := guest.Err(); err != nil {
+			return err
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			t.Fatal("guest did not report the expected protocol error")
+		}
+	}
+}
+
 func assertCounterStableDuring(t *testing.T, path string, duration time.Duration, maximum int, failure string) {
 	t.Helper()
 
@@ -801,8 +1252,13 @@ func readGuestEvents(t *testing.T, path string) []map[string]any {
 	}
 
 	var events []map[string]any
+	lines := strings.Split(string(content), "\n")
 
-	for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		lines = lines[:len(lines)-1]
+	}
+
+	for _, line := range lines {
 		if line == "" {
 			continue
 		}

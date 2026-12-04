@@ -44,6 +44,17 @@ func (credits *creditWindow) reserve(maximum uint64) uint64 {
 	return maximum
 }
 
+func (credits *creditWindow) reserveAll(size uint64) bool {
+	if size > credits.available {
+		return false
+	}
+
+	credits.available -= size
+	credits.outstanding += size
+
+	return true
+}
+
 func (credits *creditWindow) returnBytes(size uint64) error {
 	if size == 0 || size > credits.outstanding {
 		return fmt.Errorf("credit %d exceeds outstanding stream bytes %d", size, credits.outstanding)

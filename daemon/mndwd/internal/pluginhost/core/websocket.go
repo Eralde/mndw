@@ -52,7 +52,7 @@ type socketConn struct {
 	closed           atomic.Bool
 	closeRequested   atomic.Bool
 	closeCode        atomic.Int32
-	receivePending   bool
+	receivePending   atomic.Bool
 	acceptDecision   chan socketDecision
 	decisionMade     atomic.Bool
 	descriptorPermit func()
@@ -496,6 +496,7 @@ func (socket *socketConn) closeNow() {
 		socket.closeCode.Store(int32(websocket.StatusAbnormalClosure))
 		socket.closed.Store(true)
 		close(socket.done)
+
 		closeConnection = connection
 	})
 	socket.releaseDescriptor()
@@ -690,17 +691,15 @@ func (host *Host) closeSocket(handle Handle) {
 func (host *Host) Receive(handle Handle) bool {
 	socket, ok := host.socket(handle)
 
-	if !ok || socket.receivePending {
+	if !ok || !socket.receivePending.CompareAndSwap(false, true) {
 		return false
 	}
-
-	socket.receivePending = true
 
 	select {
 	case socket.receiveRequests <- struct{}{}:
 		return true
 	default:
-		socket.receivePending = false
+		socket.receivePending.Store(false)
 
 		return false
 	}
@@ -791,6 +790,6 @@ func (host *Host) CloseSocket(handle Handle, code int, reason string) bool {
 
 func (host *Host) finishReceive(handle Handle) {
 	if socket, ok := host.socket(handle); ok {
-		socket.receivePending = false
+		socket.receivePending.Store(false)
 	}
 }

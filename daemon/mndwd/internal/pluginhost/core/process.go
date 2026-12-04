@@ -16,18 +16,22 @@ import (
 )
 
 const (
-	defaultProcessLine    = 64 << 10
-	maxProcessLine        = 4 << 20
-	processReadChunk      = 32 << 10
-	stderrTailSize        = 4 << 10
-	pipeIdleLimit         = 500 * time.Millisecond
-	defaultCaptureTimeout = 30 * time.Second
-	defaultCaptureStdout  = 64 << 10
-	maxCaptureOutput      = 1 << 20
-	processStdoutLines    = "lines"
-	processStdoutBytes    = "bytes"
-	processStdoutDiscard  = "discard"
+	defaultProcessLine = 64 << 10
+	maxProcessLine     = 1 << 20
+	processReadChunk   = 32 << 10
+	// DefaultCaptureStderrBytes is the default amount of stderr retained for a capture.
+	DefaultCaptureStderrBytes = 4 << 10
+	pipeIdleLimit             = 500 * time.Millisecond
+	defaultCaptureTimeout     = 30 * time.Second
+	// DefaultCaptureStdoutBytes is the default maximum captured stdout size.
+	DefaultCaptureStdoutBytes = 64 << 10
+	maxCaptureOutput          = 1 << 20
+	processStdoutLines        = "lines"
+	processStdoutBytes        = "bytes"
+	processStdoutDiscard      = "discard"
 )
+
+const stderrTailSize = DefaultCaptureStderrBytes
 
 type managedProcess struct {
 	host         *Host
@@ -368,11 +372,11 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 	}
 
 	if spec.MaxStdoutBytes == 0 {
-		spec.MaxStdoutBytes = defaultCaptureStdout
+		spec.MaxStdoutBytes = DefaultCaptureStdoutBytes
 	}
 
 	if spec.MaxStderrBytes == 0 {
-		spec.MaxStderrBytes = stderrTailSize
+		spec.MaxStderrBytes = DefaultCaptureStderrBytes
 	}
 
 	if spec.MaxStdoutBytes > maxCaptureOutput || spec.MaxStderrBytes > maxCaptureOutput {

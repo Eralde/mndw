@@ -25,6 +25,8 @@ const (
 	maxCalls        = 16
 	maxCallPayload  = 1 << 20
 	maxHeldBytes    = 4 << 20
+	maxProcessLine  = 1 << 20
+	maxSocketRead   = 64 << 10
 	defaultReady    = 5 * time.Second
 )
 
@@ -69,11 +71,14 @@ type Guest struct {
 	routeIDs     map[int]string
 	readyTypes   []string
 
-	streamMu        sync.Mutex
-	streams         map[uint64]*guestStream
-	streamsByHandle map[core.Handle]*guestStream
-	hostCallMu      sync.Mutex
-	hostCalls       map[uint64]context.CancelFunc
+	streamMu       sync.Mutex
+	processStartMu sync.Mutex
+	// processEventWaiting is a test barrier for deterministic process-start race coverage.
+	processEventWaiting func()
+	streams             map[uint64]*guestStream
+	streamsByHandle     map[core.Handle]*guestStream
+	hostCallMu          sync.Mutex
+	hostCalls           map[uint64]context.CancelFunc
 
 	logWriter io.Writer
 }
@@ -280,7 +285,7 @@ func (guest *Guest) registerRoutes(host *core.Host) error {
 				return fmt.Errorf("register guest route %s %s: %w", route.Method, path, err)
 			}
 		case "websocket":
-			if err := host.SocketRoute(path, routeID, core.SocketRouteOptions{MaxMessageBytes: maxHeldBytes, AcceptHook: true}); err != nil {
+			if err := host.SocketRoute(path, routeID, core.SocketRouteOptions{MaxMessageBytes: maxSocketRead, AcceptHook: true}); err != nil {
 				return fmt.Errorf("register guest WebSocket route %s: %w", path, err)
 			}
 		default:
@@ -550,10 +555,6 @@ func (guest *Guest) releasePartials() {
 	defer guest.inboundMu.Unlock()
 
 	for key, partial := range guest.inbound {
-		if partial.reserved {
-			guest.callBudget.release(partial.size)
-		}
-
 		if partial.release != nil {
 			partial.release()
 		}

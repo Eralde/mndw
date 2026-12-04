@@ -145,12 +145,12 @@ const (
 	EventSocketMessage EventKind = iota + 1
 	EventSocketClosed
 	EventProcessLine
-	EventProcessBytes
 	// EventProcessEnd may arrive without a pending ReadLine after Wait starts draining output.
 	EventProcessEnd
 	EventProcessExited
 	EventTimer
 	EventCompletion
+	EventProcessBytes
 )
 
 // Event carries Go values only; no guest runtime value crosses this boundary.
@@ -215,12 +215,12 @@ const (
 	internalSocketMessage
 	internalSocketClosed
 	internalProcessLine
-	internalProcessBytes
 	internalProcessEnd
 	internalProcessExited
 	internalTimer
 	internalCompletion
 	internalDiagnostics
+	internalProcessBytes
 )
 
 type internalEvent struct {

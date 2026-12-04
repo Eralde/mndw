@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
 	"mndwd/internal/pluginhost/services"
 )
@@ -202,6 +203,231 @@ func TestNormalProcessCloseFollowsQueuedData(t *testing.T) {
 
 	if messageType(gotClose) != "close" || header.SID != 1 || header.Reason != "exit" {
 		t.Fatalf("second process frame = %#v, want close for sid 1 after the data", gotClose)
+	}
+}
+
+func TestProcessExitBeforeStreamRegistrationIsDelivered(t *testing.T) {
+	hostConnection, guestConnection := net.Pipe()
+
+	defer guestConnection.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(hostConnection)
+
+	defer guest.writer.close()
+
+	waiting := make(chan struct{})
+	guest.processEventWaiting = func() { close(waiting) }
+
+	guest.processStartMu.Lock()
+
+	stream := newGuestStream(1, streamProcess, 9, nil, "discard", nil)
+	eventDone := make(chan struct{})
+
+	go func() {
+		guest.handleEvent(core.Event{Kind: core.EventProcessExited, Handle: 9, Reason: core.ProcessReasonExit})
+		close(eventDone)
+	}()
+
+	select {
+	case <-waiting:
+	case <-time.After(time.Second):
+		t.Fatal("process exit did not reach the registration barrier")
+	}
+
+	guest.nextStreamID.Store(1)
+	guest.addStream(stream)
+	guest.processStartMu.Unlock()
+
+	select {
+	case <-eventDone:
+	case <-time.After(time.Second):
+		t.Fatal("process exit handler did not resume after stream registration")
+	}
+
+	if err := guestConnection.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	value, err := frame.DecodeFrame(guestConnection)
+	if err != nil {
+		t.Fatalf("read process close: %v", err)
+	}
+
+	if messageType(value) != "close" {
+		t.Fatalf("process exit frame = %q, want close", messageType(value))
+	}
+}
+
+func TestEndStreamQueuesCloseBeforeEndingScope(t *testing.T) {
+	hostConnection, guestConnection := net.Pipe()
+
+	defer guestConnection.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(hostConnection)
+
+	defer guest.writer.close()
+
+	scope := core.NewScope()
+	socketStream := newGuestStream(1, streamWebSocket, 1, scope, "", nil)
+	processStream := newGuestStream(2, streamProcess, 2, scope, "lines", nil)
+
+	guest.addStream(socketStream)
+	guest.addStream(processStream)
+
+	type closeRead struct {
+		value frame.Frame
+		err   error
+	}
+
+	ended := make(chan closeRead, 1)
+
+	if _, ok := scope.Add(func() {
+		_ = guestConnection.SetReadDeadline(time.Now().Add(time.Second))
+		value, err := frame.DecodeFrame(guestConnection)
+		ended <- closeRead{value: value, err: err}
+	}); !ok {
+		t.Fatal("could not register scope callback")
+	}
+
+	guest.endStream(socketStream, makeFrame("close", map[string]any{"sid": 1, "code": 1006}, nil), true)
+
+	select {
+	case got := <-ended:
+		if got.err != nil {
+			t.Fatalf("scope ended before the socket close was readable: %v", got.err)
+		}
+
+		var header struct {
+			SID  uint64 `json:"sid"`
+			Code int    `json:"code"`
+		}
+
+		if err := decodeHeader(got.value.Header, &header); err != nil {
+			t.Fatal(err)
+		}
+
+		if messageType(got.value) != "close" || header.SID != 1 || header.Code != 1006 {
+			t.Fatalf("scope-end frame = %#v, want socket close 1006 for sid 1", got.value)
+		}
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("scope-end callback did not run after the socket close was queued")
+	}
+}
+
+func TestDataOnLiveProcessStreamIsProtocolError(t *testing.T) {
+	guest := New(Config{})
+	stream := newGuestStream(1, streamProcess, 9, nil, "lines", nil)
+
+	guest.nextStreamID.Store(1)
+	guest.addStream(stream)
+
+	err := guest.handleDataPiece(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("wrong kind")))
+	if err == nil {
+		t.Fatal("data on a live process stream was accepted")
+	}
+}
+
+func TestDiscardedDataContinuationCannotExceedDeclaredSize(t *testing.T) {
+	guest := New(Config{})
+
+	guest.nextStreamID.Store(1)
+
+	first := makeFrame("data", map[string]any{"sid": 1, "kind": "text", "size": 5, "more": true}, []byte("abc"))
+
+	if err := guest.handleDataPiece(first); err != nil {
+		t.Fatal(err)
+	}
+
+	continuation := makeFrame("data", map[string]any{"sid": 1, "more": false}, []byte("def"))
+
+	if err := guest.handleDataPiece(continuation); err == nil {
+		t.Fatal("discarded continuation exceeded its declared size without a protocol error")
+	}
+}
+
+func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
+	hostConnection, guestConnection := net.Pipe()
+
+	defer guestConnection.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(hostConnection)
+
+	defer guest.writer.close()
+
+	window := uint64(10)
+	stream := newGuestStream(1, streamProcess, 1, nil, "lines", &window)
+
+	defer stream.finish()
+
+	if got := stream.reserve(6); got != 6 {
+		t.Fatalf("initial reservation = %d, want 6", got)
+	}
+
+	sent := make(chan error, 1)
+
+	go func() { sent <- guest.sendStreamMessage(stream, streamMessage{data: []byte("bbbbbbbb")}) }()
+
+	frames := make(chan frame.Frame, 1)
+
+	go func() {
+		value, err := frame.DecodeFrame(guestConnection)
+		if err != nil {
+			sent <- err
+
+			return
+		}
+
+		frames <- value
+	}()
+
+	select {
+	case value := <-frames:
+		t.Fatalf("message was split before whole credit arrived: %#v", value)
+	case err := <-sent:
+		t.Fatalf("message send completed before whole credit arrived: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	stream.mu.Lock()
+
+	if err := stream.credits.returnBytes(6); err != nil {
+		stream.mu.Unlock()
+		t.Fatal(err)
+	}
+
+	stream.mu.Unlock()
+	stream.signal()
+
+	var value frame.Frame
+
+	select {
+	case value = <-frames:
+	case <-time.After(time.Second):
+		t.Fatal("whole message was not sent after enough credit arrived")
+	}
+
+	if messageType(value) != "data" || string(value.Payload) != "bbbbbbbb" {
+		t.Fatalf("message frame = %q %q, want one full data frame", messageType(value), value.Payload)
+	}
+
+	if _, ok := value.Header["more"]; ok {
+		t.Fatalf("unfragmented message has more field: %#v", value.Header)
+	}
+
+	if _, ok := value.Header["size"]; ok {
+		t.Fatalf("unfragmented message has size field: %#v", value.Header)
+	}
+
+	select {
+	case err := <-sent:
+		if err != nil {
+			t.Fatalf("send message: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("send did not complete after writer accepted the frame")
 	}
 }
 

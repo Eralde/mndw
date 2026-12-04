@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"mndwd/internal/pluginhost/core"
@@ -30,9 +31,9 @@ type pendingCall struct {
 
 type partialCall struct {
 	size     int64
+	received int64
 	buffer   []byte
 	discard  bool
-	reserved bool
 	release  func()
 	fields   map[string]json.RawMessage
 }
@@ -143,15 +144,6 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 				partial.discard = true
 			}
 
-			if !partial.discard && typeName == "call" {
-				partial.reserved = guest.callBudget.reserve(partial.size)
-				partial.discard = !partial.reserved
-			}
-
-			if typeName == "ok" && partial.size > maxCallPayload {
-				partial.discard = true
-			}
-
 			if !partial.discard && typeName == "ok" {
 				var accepted bool
 				var reserveErr error
@@ -161,6 +153,10 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 					return reserveErr
 				}
 
+				partial.discard = !accepted
+			} else if !partial.discard && typeName == "call" {
+				var accepted bool
+				partial.release, accepted = guest.reservePayload(partial.size)
 				partial.discard = !accepted
 			}
 
@@ -172,10 +168,6 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 		} else {
 			if header.Size != nil {
 				return fmt.Errorf("guest protocol: unfragmented %s has a size field", typeName)
-			}
-
-			if typeName == "call" && !guest.callBudget.reserve(int64(len(value.Payload))) {
-				return guest.writeError(header.ID, "busy", "guest call payload budget is full")
 			}
 
 			if typeName == "ok" && len(value.Payload) > maxCallPayload {
@@ -200,9 +192,16 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 
 					return nil
 				}
+			} else if typeName == "call" {
+				var accepted bool
+				release, accepted = guest.reservePayload(int64(len(value.Payload)))
+
+				if !accepted {
+					return guest.writeError(header.ID, "busy", "guest call payload budget is full")
+				}
 			}
 
-			return guest.finishMessage(key, value.Header, value.Payload, int64(len(value.Payload)), typeName == "call", release)
+			return guest.finishMessage(key, value.Header, value.Payload, release)
 		}
 	} else {
 		if _, ok := value.Header["more"]; !ok {
@@ -217,16 +216,16 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 	if partial.discard {
 		if !header.More {
 			delete(guest.inbound, key)
+
+			if partial.release != nil {
+				partial.release()
+			}
 		}
 
 		return nil
 	}
 
 	if int64(len(partial.buffer))+int64(len(value.Payload)) > partial.size {
-		if partial.reserved {
-			guest.callBudget.release(partial.size)
-		}
-
 		if partial.release != nil {
 			partial.release()
 		}
@@ -245,10 +244,6 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 	delete(guest.inbound, key)
 
 	if int64(len(partial.buffer)) != partial.size {
-		if partial.reserved {
-			guest.callBudget.release(partial.size)
-		}
-
 		if partial.release != nil {
 			partial.release()
 		}
@@ -256,7 +251,7 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: %s payload ended at %d bytes, declared %d", typeName, len(partial.buffer), partial.size)
 	}
 
-	return guest.finishMessage(key, partial.fields, partial.buffer, partial.size, partial.reserved, partial.release)
+	return guest.finishMessage(key, partial.fields, partial.buffer, partial.release)
 }
 
 func isPieceHeader(header map[string]json.RawMessage, typeName string) bool {
@@ -302,15 +297,25 @@ func (guest *Guest) completeOversizedAnswer(id uint64) {
 		guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable, Body: []byte("backend response exceeds host buffer budget\n")})
 	} else if pending.op == "diagnostics" {
 		pending.diagnostics <- json.RawMessage(`{}`)
+	} else if pending.op == "ws.open" {
+		guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "WebSocket answer exceeds host buffer budget")
+
+		if stream, ok := guest.stream(pending.streamID); ok {
+			guest.removeStream(stream)
+		}
+
+		if pending.scope != nil {
+			pending.scope.End()
+		}
 	}
 }
 
-func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage, payload []byte, size int64, reserved bool, release func()) error {
-	if reserved {
-		defer guest.callBudget.release(size)
-	}
-
+func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage, payload []byte, release func()) error {
 	if key.typeName == "call" {
+		if release != nil {
+			defer release()
+		}
+
 		var call struct {
 			ID uint64 `json:"id"`
 			Op string `json:"op"`
@@ -349,17 +354,27 @@ func (guest *Guest) reserveAnswer(id uint64, size int64) (func(), bool, error) {
 		return nil, false, nil
 	}
 
-	if pending.op != "http.request" {
-		return nil, true, nil
-	}
-
 	if guest.host == nil {
-		return nil, false, errors.New("guest protocol: HTTP answer arrived before host load")
+		return nil, false, errors.New("guest protocol: answer arrived before host load")
 	}
 
-	release, accepted := guest.host.HoldOutboundBytes(size)
+	release, accepted := guest.reservePayload(size)
 
 	return release, accepted, nil
+}
+
+func (guest *Guest) reservePayload(size int64) (func(), bool) {
+	if guest.host != nil {
+		return guest.host.HoldOutboundBytes(size)
+	}
+
+	if !guest.callBudget.reserve(size) {
+		return nil, false
+	}
+
+	var once sync.Once
+
+	return func() { once.Do(func() { guest.callBudget.release(size) }) }, true
 }
 
 func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, payload []byte, release func()) error {
@@ -432,12 +447,14 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 			return nil
 		}
 
-		if !guest.host.AcceptSocket(pending.handle) {
-			guest.removeStream(stream)
+		stream.mu.Lock()
 
-			if pending.scope != nil {
-				pending.scope.End()
-			}
+		stream.accepted = true
+
+		stream.mu.Unlock()
+
+		if !guest.host.AcceptSocket(pending.handle) {
+			guest.endStream(stream, makeFrame("close", map[string]any{"sid": stream.id, "code": 1006}, nil), true)
 
 			return nil
 		}
@@ -518,10 +535,6 @@ func (guest *Guest) handleError(value frame.Frame) error {
 		if stream, ok := guest.stream(pending.streamID); ok {
 			guest.removeStream(stream)
 		}
-
-		if pending.scope != nil {
-			pending.scope.End()
-		}
 	}
 
 	if pending.scope != nil {
@@ -592,8 +605,8 @@ func (guest *Guest) handleProcessStart(id uint64, fields map[string]json.RawMess
 		return guest.writeError(id, "bad_request", "process limits cannot be negative")
 	}
 
-	if request.MaxLineBytes > int64(maxHeldBytes) {
-		return guest.writeError(id, "limit", "maxLineBytes exceeds the guest reassembly budget")
+	if request.MaxLineBytes > int64(maxProcessLine) {
+		return guest.writeError(id, "limit", "maxLineBytes exceeds the process line limit")
 	}
 
 	window, err := newCreditWindow(request.Window)
@@ -619,19 +632,23 @@ func (guest *Guest) handleProcessStart(id uint64, fields map[string]json.RawMess
 		return guest.writeError(id, "bad_request", "stdout mode must be lines, bytes or discard")
 	}
 
+	guest.processStartMu.Lock()
+
 	handle, err := guest.host.StartProcess(core.ProcessSpec{
 		Path: request.Path, Args: request.Args, Env: request.Env, Timeout: timeout,
 		MaxLineBytes: int(request.MaxLineBytes), Stdout: request.Stdout, Scope: scope,
 	})
 	if err != nil {
+		guest.processStartMu.Unlock()
+
 		return guest.writeProcessError(id, err)
 	}
 
 	streamID := guest.nextStreamID.Add(1)
-	stream := newGuestStream(streamID, streamProcess, handle, scope, request.Stdout, request.Window)
-	stream.credits = window
+	stream := newGuestStreamWithCredits(streamID, streamProcess, handle, scope, request.Stdout, window)
 
 	guest.addStream(stream)
+	guest.processStartMu.Unlock()
 
 	pid, ok := guest.host.ProcessPID(handle)
 
@@ -760,6 +777,24 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 		return guest.writeError(id, "bad_request", err.Error())
 	}
 
+	maxStdoutBytes := request.MaxStdoutBytes
+
+	if maxStdoutBytes == 0 {
+		maxStdoutBytes = core.DefaultCaptureStdoutBytes
+	}
+
+	maxStderrBytes := request.MaxStderrBytes
+
+	if maxStderrBytes == 0 {
+		maxStderrBytes = core.DefaultCaptureStderrBytes
+	}
+
+	release, accepted := guest.reservePayload(maxStdoutBytes + maxStderrBytes)
+
+	if !accepted {
+		return guest.writeError(id, "busy", "plugin message budget is full")
+	}
+
 	base := context.Background()
 
 	if scope != nil {
@@ -769,6 +804,7 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 	callContext, cancel := context.WithCancel(base)
 
 	if !guest.registerHostCall(id, cancel) {
+		release()
 		cancel()
 
 		return errors.New("guest protocol: duplicate process.capture id")
@@ -793,7 +829,20 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 		}
 
 		if len(responseFrames) > 0 {
-			_, _ = guest.writer.queueControl(responseFrames...)
+			done, queueErr := guest.writer.queueControl(responseFrames...)
+
+			if queueErr != nil {
+				release()
+			} else {
+				select {
+				case <-done:
+					release()
+				case <-guest.writer.done:
+					release()
+				}
+			}
+		} else {
+			release()
 		}
 	}()
 

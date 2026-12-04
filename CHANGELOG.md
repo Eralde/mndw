@@ -56,6 +56,9 @@ A part with nothing in it is left out.
 - Fixed: an IPK built with `pnpm build-ipk` from a Windows checkout was refused by opkg ("incompatible with the
   architectures configured"), and its shell scripts failed on the router. The build now converts CRLF line ends
   in the control files, the scripts, `mndw.conf` and the NDMS hooks, and says how many files it converted.
+- Fixed: the mesh Wi-Fi page backend notices at once when its connection to the mesh nodes drops, and reconnects.
+  While the page was closed, this could take up to 60 seconds, and until then its diagnostics still showed it as
+  connected.
 
 ### For plugin authors
 

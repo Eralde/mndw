@@ -299,6 +299,11 @@ func (c *Client) Close() error {
 	return c.closeErr
 }
 
+// Done returns a channel that closes when the client closes or its read loop ends.
+func (c *Client) Done() <-chan struct{} {
+	return c.done
+}
+
 func (c *Client) readLoop() {
 	for {
 		frame, err := c.responseReader.Next()

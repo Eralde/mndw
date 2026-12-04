@@ -42,6 +42,20 @@ func TestCloseIsIdempotentAndReturnsFirstCloseError(t *testing.T) {
 	}
 }
 
+func TestDoneClosesOnClose(t *testing.T) {
+	client := NewClient(&recordingConn{})
+
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-client.Done():
+	default:
+		t.Fatal("Done channel is still open after Close")
+	}
+}
+
 func TestCallBeforeHandshakeReturnsError(t *testing.T) {
 	connection := &recordingConn{}
 	client := NewClient(connection)
@@ -513,6 +527,22 @@ func TestRemoteEOFClosesClientAndWakesCall(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("call did not wake after remote EOF")
+	}
+}
+
+func TestDoneClosesWhenPeerDisconnects(t *testing.T) {
+	client, server := startHandshakeOnlyClient(t, time.Second)
+
+	defer client.Close()
+
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-client.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Done channel did not close after peer disconnect")
 	}
 }
 

@@ -602,6 +602,99 @@ func TestRunPollsSoonAfterWake(t *testing.T) {
 	})
 }
 
+func TestRunNoticesDroppedConnectionDuringIdleWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dialCalls := make(chan struct{}, 2)
+		connections := make(chan net.Conn, 1)
+		client := New(Config{
+			PluginID:   "mws-page",
+			Pace:       newTestPace(60 * time.Second),
+			RetryDelay: time.Second,
+			Dial: func(context.Context) (net.Conn, error) {
+				dialCalls <- struct{}{}
+
+				if len(dialCalls) > 1 {
+					return nil, errors.New("test reconnect failure")
+				}
+
+				clientConnection, serverConnection := net.Pipe()
+				connections <- serverConnection
+
+				go serveTestConnection(t, serverConnection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+					if frame.Op == "targets" {
+						return rcisock.ResponseFrame{
+							ID:      responseID(frame),
+							Targets: []rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01"}},
+						}
+					}
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+				})
+
+				return clientConnection, nil
+			},
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		runDone := make(chan struct{})
+		var serverConnection net.Conn
+
+		defer func() {
+			cancel()
+
+			if serverConnection != nil {
+				_ = serverConnection.Close()
+			}
+
+			synctest.Wait()
+		}()
+
+		go func() {
+			client.Run(ctx)
+			close(runDone)
+		}()
+
+		synctest.Wait()
+
+		serverConnection = <-connections
+
+		if !client.Diagnostics().Connected {
+			t.Fatal("diagnostics report disconnected before peer closes")
+		}
+
+		if err := serverConnection.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		synctest.Wait()
+
+		diagnostics := client.Diagnostics()
+
+		if diagnostics.Connected || diagnostics.LastDisconnectReason != "connection-error" {
+			t.Fatalf("diagnostics after peer disconnect = %#v, want disconnected with connection-error", diagnostics)
+		}
+
+		if diagnostics.LastError == nil || diagnostics.LastError.Phase != "connection" || diagnostics.LastError.Code != "socket-closed" {
+			t.Fatalf("LastError after idle peer disconnect = %#v, want connection/socket-closed", diagnostics.LastError)
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		if len(dialCalls) != 2 {
+			t.Fatalf("dial calls after retry delay = %d, want reconnect attempt", len(dialCalls))
+		}
+
+		cancel()
+		synctest.Wait()
+
+		select {
+		case <-runDone:
+		default:
+			t.Fatal("Client.Run did not stop after cancellation")
+		}
+	})
+}
+
 func TestRunSkipsNodeWithPollInFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		releaseTelemetry := make(chan struct{})

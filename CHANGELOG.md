@@ -229,6 +229,9 @@ A part with nothing in it is left out.
   out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
 - The iperf example's speed gauge hides its inner tick labels on a small tile, so they no longer run into the speed
   value.
+- `mndw-select`: Tab or Shift+Tab from the open panel of the last or first control on the page, in the popover and
+  in the narrow-screen sheet, now moves to a control outside the panel instead of losing focus (or, in the host
+  overlay, staying on the select).
 
 ## 0.4.3 — 2026-11-26
 

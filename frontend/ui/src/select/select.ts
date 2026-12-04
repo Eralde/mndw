@@ -1,6 +1,6 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html, nothing} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
-import {deepActiveElement, tabbableElements} from '../focus.js';
+import {composedContains, deepActiveElement, tabbableElements} from '../focus.js';
 import {AriaKeyManager, type KeyManagerList} from '../aria/key-manager.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
@@ -631,8 +631,6 @@ export class MndwSelect extends LitElement {
       return;
     }
 
-    const destination = this.tabDestination(direction);
-
     window.setTimeout(() => {
       if (this.layer !== layer) {
         return;
@@ -641,6 +639,10 @@ export class MndwSelect extends LitElement {
       this.forgetLayer();
       layer.close();
       void layer.closed.then(() => {
+        // Picked once the layer is gone: a sheet draws chrome (its close button) outside contentElement, and that
+        // chrome is only out of the tab order after the provider has removed it.
+        const destination = this.tabDestination(direction, layer.contentElement);
+
         if (destination?.isConnected) {
           destination.focus();
         }
@@ -652,14 +654,15 @@ export class MndwSelect extends LitElement {
     }, 0);
   }
 
-  private tabDestination(direction: 'backward' | 'forward'): HTMLElement | null {
+  private tabDestination(direction: 'backward' | 'forward', closingContent: HTMLElement): HTMLElement | null {
     const trigger = this.triggerElement();
 
     if (trigger === null) {
       return null;
     }
 
-    const tabbable = tabbableElements(document.body);
+    // Guard for a provider that has not detached the layer yet: the panel's own listbox must never be the target.
+    const tabbable = tabbableElements(document.body).filter((element) => !composedContains(closingContent, element));
     const triggerIndex = tabbable.indexOf(trigger);
 
     if (triggerIndex < 0 || tabbable.length < 2) {

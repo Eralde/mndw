@@ -57,7 +57,7 @@ async function nextAnimationFrame(): Promise<void> {
 function keydown(
   target: HTMLElement | null,
   key: string,
-  options: {altKey?: boolean} = {},
+  options: {altKey?: boolean; shiftKey?: boolean} = {},
 ): KeyboardEvent {
   if (!target) {
     throw new Error('missing keydown target');
@@ -66,6 +66,7 @@ function keydown(
   const event = new KeyboardEvent('keydown', {
     key,
     altKey: options.altKey ?? false,
+    shiftKey: options.shiftKey ?? false,
     bubbles: true,
     cancelable: true,
     composed: true,
@@ -1138,6 +1139,74 @@ describe('<mndw-select> panel events', () => {
     await Promise.resolve();
 
     expectClose(seen, changed ? CHANGE_CLOSE : OPEN_CLOSE, element);
+  });
+});
+
+// The sheet draws chrome (a close button) outside the layer's content, so every row also runs at a sheet width.
+const TAB_ROWS = [
+  {
+    scenario: 'forward Tab from the last tabbable select wraps to the first control',
+    markup: `<button id="first">First</button><button id="middle">Middle</button>${MARKUP}`,
+    shiftKey: false,
+    expected: 'first',
+  },
+  {
+    scenario: 'Shift+Tab from the first tabbable select wraps to the last control',
+    markup: `${MARKUP}<button id="middle">Middle</button><button id="last">Last</button>`,
+    shiftKey: true,
+    expected: 'last',
+  },
+  {
+    scenario: 'forward Tab from a middle select moves to the next control',
+    markup: `<button id="first">First</button>${MARKUP}<button id="next">Next</button>`,
+    shiftKey: false,
+    expected: 'next',
+  },
+].flatMap((row) => [
+  {...row, scenario: `popover: ${row.scenario}`, viewport: undefined},
+  {...row, scenario: `sheet: ${row.scenario}`, viewport: 375},
+]);
+
+describe('<mndw-select> Tab from the panel', () => {
+  it.each(TAB_ROWS)('$scenario', async ({markup, shiftKey, expected, viewport}) => {
+    if (viewport !== undefined) {
+      setViewport(viewport);
+    }
+
+    const element = await mount(markup);
+    const opened = await openPanel(element);
+
+    keydown(opened.listboxElement, 'Tab', {shiftKey});
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+
+    expect(panel()).toBeNull();
+    expect(deepActiveElement()).toBe(document.getElementById(expected));
+  });
+
+  it('keeps the panel out of the wrap when the provider detaches its layer after closed resolves', async () => {
+    const probe = fakeProvider();
+
+    setOverlayProvider(probe.provider);
+
+    const element = await mount(`<button id="first">First</button>${MARKUP}`);
+    const opened = await openPanel(element);
+    const layer = probe.layers[0];
+
+    if (!layer) { throw new Error('missing overlay layer'); }
+
+    // A provider may detach its layer after `closed` resolves, so the old content can still be attached when the
+    // select picks its destination.
+    layer.close.mockImplementation(() => {
+      layer.settle('api');
+      document.body.appendChild(layer.contentElement);
+    });
+
+    keydown(opened.listboxElement, 'Tab');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+
+    expect(deepActiveElement()).toBe(document.getElementById('first'));
   });
 });
 

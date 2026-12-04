@@ -187,3 +187,73 @@ describe('confirmHost initial focus', () => {
     root.remove();
   });
 });
+
+describe('mndw-select Tab from the host sheet', () => {
+  const originalWidth = window.innerWidth;
+  let host: ReturnType<typeof mount> | null = null;
+  let root: HTMLElement | null = null;
+  let page: HTMLElement | null = null;
+
+  // Runs after a failed assertion too, so one failing row cannot leak its host or page into the next.
+  afterEach(async () => {
+    Object.defineProperty(window, 'innerWidth', {configurable: true, value: originalWidth});
+
+    if (host !== null) {
+      await unmount(host);
+    }
+
+    root?.remove();
+    page?.remove();
+    host = null;
+    root = null;
+    page = null;
+  });
+
+  it.each([
+    {direction: 'forward', selectFirst: false, expected: 'edge', shiftKey: false},
+    {direction: 'backward', selectFirst: true, expected: 'edge', shiftKey: true},
+  ])('wraps $direction past the drawer chrome to a page control', async ({selectFirst, expected, shiftKey}) => {
+    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 375});
+
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    host = mount(OverlayHost, {target: root, props: {runtime}});
+
+    const {service: pluginOverlay} = createPluginOverlayService('demo', 'demo:1', runtime);
+
+    defineMndwUi({overlay: pluginOverlay});
+
+    page = document.createElement('div');
+
+    page.innerHTML = selectFirst
+      ? '<mndw-select label="Pick"><mndw-option value="a">A</mndw-option></mndw-select><button id="edge">Edge</button>'
+      : '<button id="edge">Edge</button><mndw-select label="Pick"><mndw-option value="a">A</mndw-option></mndw-select>';
+    document.body.appendChild(page);
+
+    const select = page.querySelector<HTMLElement & {updateComplete: Promise<boolean>}>('mndw-select');
+
+    await select?.updateComplete;
+
+    const trigger = select?.shadowRoot?.querySelector<HTMLElement>('[part="trigger"]');
+
+    expect(trigger).not.toBeNull();
+    trigger?.click();
+    flushSync();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    const listbox = document.querySelector('mndw-select-panel')?.shadowRoot?.querySelector<HTMLElement>(
+      '[role="listbox"]',
+    );
+
+    expect(listbox).not.toBeNull();
+    listbox?.dispatchEvent(
+      new KeyboardEvent('keydown', {key: 'Tab', shiftKey, bubbles: true, cancelable: true, composed: true}),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    flushSync();
+
+    expect(document.querySelector('mndw-select-panel')).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById(expected));
+  });
+});

@@ -285,6 +285,23 @@ describe('App', () => {
     app.unmount();
   });
 
+  it('formats the uptime in the host language and follows a locale switch', async () => {
+    const i18n = createTestI18n(enCatalog);
+    const app = mountWidget(successfulResponse, i18n);
+
+    await flushPromises();
+
+    expect(document.body.textContent).toContain('1 minute, 1 second');
+
+    i18n.setLocale('ru', ruCatalog);
+    await nextTick();
+
+    expect(document.body.textContent).toContain('1 минута 1 секунда');
+    expect(document.body.textContent).not.toContain('1 minute');
+
+    app.unmount();
+  });
+
   it('renders identity labels in one grid and lets the header range fill free width', async () => {
     const app = mountWidget(successfulResponse);
 

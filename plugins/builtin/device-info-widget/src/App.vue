@@ -14,7 +14,6 @@ import {
   deviceInfoDetail,
   fetchDeviceHistory,
   fetchDeviceInfo,
-  formatUptime,
 } from './services/device-info.js';
 import {createUptimeBaseline, getUptimeSeconds, type UptimeBaseline} from './services/uptime.js';
 import {
@@ -206,11 +205,13 @@ const ramHistory = computed(() => {
 });
 
 const uptime = computed(() => {
-  return uptimeSeconds.value !== null
-      ? liveStale.value
-        ? t('uptime.estimated', {uptime: formatUptime(uptimeSeconds.value)})
-        : formatUptime(uptimeSeconds.value)
-      : t('unknown');
+  if (uptimeSeconds.value === null) {
+    return t('unknown');
+  }
+
+  const formatted = translator.formatDuration(uptimeSeconds.value, {style: 'long'});
+
+  return liveStale.value ? t('uptime.estimated', {uptime: formatted}) : formatted;
 });
 
 const handleInfoSuccess = ({range, info: nextInfo}: LiveInfoRefresh): void => {

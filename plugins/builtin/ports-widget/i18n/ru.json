@@ -11,8 +11,6 @@
   "duplex.half": "полудуплекс",
   "duplex.short.full": "FDX",
   "duplex.short.half": "HDX",
-  "speed.mbps": "{value} Мбит/с",
-  "speed.gbps": "{value} Гбит/с",
   "speed.duplex": "{speed} {duplex}",
   "warning.slower": "ниже максимума {max}",
   "warning.halfDuplex": "предупреждение: полудуплекс",
@@ -62,17 +60,5 @@
   "ago.seconds": "{count, plural, one {# секунду назад} few {# секунды назад} many {# секунд назад} other {# секунды назад}}",
   "ago.minutes": "{count, plural, one {# минуту назад} few {# минуты назад} many {# минут назад} other {# минуты назад}}",
   "ago.hours": "{count, plural, one {# час назад} few {# часа назад} many {# часов назад} other {# часа назад}}",
-  "ago.days": "{count, plural, one {# день назад} few {# дня назад} many {# дней назад} other {# дня назад}}",
-  "bytes": "{value} {unit}",
-  "rate": "{value} {unit}/с",
-  "unit.b": "Б",
-  "unit.kb": "КБ",
-  "unit.mb": "МБ",
-  "unit.gb": "ГБ",
-  "unit.tb": "ТБ",
-  "unit.bit": "бит",
-  "unit.kbit": "Кбит",
-  "unit.mbit": "Мбит",
-  "unit.gbit": "Гбит",
-  "unit.tbit": "Тбит"
+  "ago.days": "{count, plural, one {# день назад} few {# дня назад} many {# дней назад} other {# дня назад}}"
 }

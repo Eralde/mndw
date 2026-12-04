@@ -78,6 +78,21 @@ describe('plugin catalog loading', () => {
     expect(formatPluginManifestText(cell, 'manifest.label', 'Manifest Label', 'en')).toBe('Manifest Label');
   });
 
+  it('formats durations and sizes in the committed host locale', () => {
+    let activeLocale = 'en';
+    const lifetime = createPluginLifetime();
+    const i18n = createPluginI18n(undefined, () => activeLocale, () => () => {}, lifetime);
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
+    expect(i18n.formatBytes(1500)).toBe('1.5 kB');
+
+    activeLocale = 'ru';
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
+    expect(i18n.formatBytes(1500)).toBe('1,5 кБ');
+    lifetime.end();
+  });
+
   it('completes i18n.locale$ when the plugin lifetime ends', () => {
     const lifetime = createPluginLifetime();
     const i18n = createPluginI18n(undefined, () => 'en', () => () => {}, lifetime);

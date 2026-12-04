@@ -22,6 +22,7 @@
     "message": "Data may be out of date — last updated at {time}.",
     "retry": "Retry"
   },
+  "elapsed": {"ago": "{duration} ago"},
   "port": "Port",
   "rssi": "RSSI",
   "rssi-level": {

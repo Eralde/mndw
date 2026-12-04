@@ -41,6 +41,19 @@ describe('createTestI18n', () => {
     expect(callback).toHaveBeenCalledTimes(2);
   });
 
+  it('formats durations and sizes using the committed locale', () => {
+    const i18n = createTestI18n({}, 'en');
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
+    expect(i18n.formatBytes(1500)).toBe('1.5 kB');
+
+    i18n.setLocale('ru', {});
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
+    expect(i18n.formatDuration(1713, {style: 'short'})).toBe('28 мин 33 с');
+    expect(i18n.formatBytes(1500)).toBe('1,5 кБ');
+  });
+
   it('formats numbers and dates using the committed locale', () => {
     const i18n = createTestI18n({}, 'en-XA');
 

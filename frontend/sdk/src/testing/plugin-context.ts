@@ -11,6 +11,7 @@ import type {
 } from '../context.js';
 import type {MndwEvent, PluginEventFacade} from '../event-schema.js';
 import type {PluginI18n} from '../i18n.js';
+import type {DurationFormatOptions} from '../translator.js';
 import {MNDW_TOKENS, type MndwThemeName} from '../tokens.js';
 import type {PaletteTokenMap} from '../palette.js';
 import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} from '../rci.js';
@@ -268,6 +269,9 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       i18nSource.formatNumber(value, formatOptions),
     formatDate: (value: Date, formatOptions?: Intl.DateTimeFormatOptions) =>
       i18nSource.formatDate(value, formatOptions),
+    formatDuration: (seconds: number, durationOptions: DurationFormatOptions) =>
+      i18nSource.formatDuration(seconds, durationOptions),
+    formatBytes: (bytes: number) => i18nSource.formatBytes(bytes),
     locale$: i18nSource.locale$.pipe(takeUntil(ended.asObservable())),
   });
   const eventSubject = new Subject<MndwEvent>();

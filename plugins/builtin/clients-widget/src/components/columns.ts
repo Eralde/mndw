@@ -2,15 +2,18 @@ import {type Column, column} from '@mndw/ui';
 import {vueCell} from '@mndw/ui-vue';
 import type {Translator} from '@mndw/sdk';
 import type {ClientRecord} from '../services/clients.js';
-import {formatCompactDuration, formatElapsed, formatFullDuration} from '../services/format-duration.js';
 import ClientNameCell from './ClientNameCell.vue';
 import ConnectionCell from './ConnectionCell.vue';
 import TitledTextCell from './TitledTextCell.vue';
 import {type ClientNameView, type ConnectionView, DASH, type LinkStatusView, type TitledText} from './cell-views.js';
 import {type RssiQuality, type RssiThresholds, rssiQuality} from './rssi.js';
 
-function wiredSpeedText(speed: number | null | undefined): string {
-  return speed === undefined || !Number.isFinite(speed) ? DASH : `${speed} Mbps`;
+function speedText(translator: Translator, mbps: number): string {
+  return translator.formatNumber(mbps, {style: 'unit', unit: 'megabit-per-second', unitDisplay: 'short'});
+}
+
+function wiredSpeedText(translator: Translator, speed: number | null | undefined): string {
+  return speed === undefined || !Number.isFinite(speed) ? DASH : speedText(translator, speed);
 }
 
 function wiredPortText(translator: Translator, port: string | null | undefined): string {
@@ -63,19 +66,31 @@ function connectionView(translator: Translator, row: ClientRecord, thresholds: R
       kind: 'wireless',
       label: translator.t('rssi'),
       rssi: rssiText(connection.rssi),
-      rate: `${connection.txrate} Mbps`,
+      rate: speedText(translator, connection.txrate),
       quality,
       title: rssiLevelTitle(translator, quality),
     };
   }
 
-  return {kind: 'wired', speed: wiredSpeedText(connection.speed), port: wiredPortText(translator, connection.port)};
+  return {
+    kind: 'wired',
+    speed: wiredSpeedText(translator, connection.speed),
+    port: wiredPortText(translator, connection.port),
+  };
 }
 
-function durationView(seconds: number | null, format: (value: number) => string): TitledText {
+/** The cell keeps the two largest units to stay narrow; the title carries the full duration. */
+function durationView(
+  translator: Translator,
+  seconds: number | null,
+  format: (compact: string) => string = (compact) => compact,
+): TitledText {
   return seconds === null
     ? {text: DASH, title: undefined}
-    : {text: format(seconds), title: formatFullDuration(seconds)};
+    : {
+      text: format(translator.formatDuration(seconds, {style: 'short', maxUnits: 2})),
+      title: translator.formatDuration(seconds, {style: 'long'}),
+    };
 }
 
 export function buildColumns(translator: Translator, thresholds: RssiThresholds): Column<ClientRecord>[] {
@@ -106,7 +121,7 @@ export function buildColumns(translator: Translator, thresholds: RssiThresholds)
     column<ClientRecord>()({
       id: 'uptime',
       label: translator.t('column.uptime'),
-      accessor: (row) => durationView(row.uptime, formatCompactDuration),
+      accessor: (row) => durationView(translator, row.uptime),
       renderer: vueCell<ClientRecord, TitledText>()(TitledTextCell),
       nowrap: true,
       hideable: true,
@@ -114,7 +129,7 @@ export function buildColumns(translator: Translator, thresholds: RssiThresholds)
     column<ClientRecord>()({
       id: 'lastSeen',
       label: translator.t('column.last-seen'),
-      accessor: (row) => durationView(row.lastSeen, formatElapsed),
+      accessor: (row) => durationView(translator, row.lastSeen, (duration) => translator.t('elapsed.ago', {duration})),
       renderer: vueCell<ClientRecord, TitledText>()(TitledTextCell),
       nowrap: true,
       hideable: true,

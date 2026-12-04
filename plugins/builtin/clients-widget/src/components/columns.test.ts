@@ -2,7 +2,6 @@
 import {describe, expect, it} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import type {ClientRecord, WirelessConnectionInfo} from '../services/clients.js';
-import {formatCompactDuration, formatElapsed, formatFullDuration} from '../services/format-duration.js';
 import type {ClientNameView, ConnectionView, TitledText} from './cell-views.js';
 import {buildColumns} from './columns.js';
 import {DEFAULT_RSSI_THRESHOLDS} from './rssi.js';
@@ -21,7 +20,10 @@ const translator = createTestI18n({
   'rssi-level.fair': 'Signal: fair',
   'rssi-level.weak': 'Signal: weak',
   'port': 'Port',
+  'elapsed.ago': '{duration} ago',
 });
+
+const russianTranslator = createTestI18n({'port': 'Порт', 'elapsed.ago': '{duration} назад'}, 'ru');
 
 function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
   return {
@@ -96,7 +98,7 @@ describe('buildColumns', () => {
           kind: 'wireless',
           label: 'RSSI',
           rssi: '-50',
-          rate: '300 Mbps',
+          rate: '300 Mb/s',
           quality: 'good',
           title: 'Signal: good',
         } satisfies ConnectionView,
@@ -112,7 +114,7 @@ describe('buildColumns', () => {
           kind: 'wireless',
           label: 'RSSI',
           rssi: '—',
-          rate: '300 Mbps',
+          rate: '300 Mb/s',
           quality: 'unknown',
           title: undefined,
         } satisfies ConnectionView,
@@ -125,7 +127,7 @@ describe('buildColumns', () => {
 
   it('connection accessor builds a wired line with speed and port', () => {
     expect(accessorOf('connection')(client({connectionType: 'wired', connection: {speed: 1000, port: '2'}})))
-      .toEqual({kind: 'wired', speed: '1000 Mbps', port: 'Port 2'} satisfies ConnectionView);
+      .toEqual({kind: 'wired', speed: '1,000 Mb/s', port: 'Port 2'} satisfies ConnectionView);
   });
 
   it('connection accessor dashes invalid wired speed and port', () => {
@@ -142,15 +144,35 @@ describe('buildColumns', () => {
       .toEqual({text: '—', title: undefined} satisfies TitledText);
   });
 
-  it('uptime/lastSeen accessors carry compact text and the exact full-duration title when set', () => {
-    const uptime = accessorOf('uptime')(client({uptime: 1483})) as TitledText;
+  it('uptime shows the two largest units and carries the full duration as the title', () => {
+    expect(accessorOf('uptime')(client({uptime: 1483}))).toEqual(
+      {text: '24m 43s', title: '24 minutes, 43 seconds'} satisfies TitledText,
+    );
+    expect(accessorOf('uptime')(client({uptime: 99_015}))).toEqual(
+      {text: '1d 3h', title: '1 day, 3 hours, 30 minutes, 15 seconds'} satisfies TitledText,
+    );
+  });
 
-    expect(uptime.text).toBe(formatCompactDuration(1483));
-    expect(uptime.title).toBe(formatFullDuration(1483));
+  it('lastSeen shows the elapsed time through the translated "ago" message', () => {
+    expect(accessorOf('lastSeen')(client({lastSeen: 12}))).toEqual(
+      {text: '12s ago', title: '12 seconds'} satisfies TitledText,
+    );
+  });
 
-    const lastSeen = accessorOf('lastSeen')(client({lastSeen: 12})) as TitledText;
+  it('formats durations, speeds and the "ago" message in Russian', () => {
+    const columns = buildColumns(russianTranslator, DEFAULT_RSSI_THRESHOLDS);
+    const accessor = (id: string): ((row: ClientRecord) => unknown) =>
+      columns.find((candidate) => candidate.id === id)?.accessor as (row: ClientRecord) => unknown;
+    const wireless: WirelessConnectionInfo = {accessPointId: 'ap0', txrate: 300, rssi: -50, txss: 2};
 
-    expect(lastSeen.text).toBe(formatElapsed(12));
-    expect(lastSeen.title).toBe(formatFullDuration(12));
+    expect(accessor('uptime')(client({uptime: 1483}))).toEqual(
+      {text: '24 мин 43 с', title: '24 минуты 43 секунды'} satisfies TitledText,
+    );
+    expect(accessor('lastSeen')(client({lastSeen: 121}))).toEqual(
+      {text: '2 мин 1 с назад', title: '2 минуты 1 секунда'} satisfies TitledText,
+    );
+    // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
+    expect((accessor('connection')(client({connectionType: 'wireless', connection: wireless})) as {rate: string}).rate)
+      .toMatch(/^300 Мбит\/[cс]$/);
   });
 });

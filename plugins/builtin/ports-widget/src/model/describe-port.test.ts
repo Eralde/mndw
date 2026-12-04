@@ -34,13 +34,13 @@ function link(overrides: Partial<LinkInfo> = {}): LinkInfo {
 
 it('names every visible state of a slow link-up port', () => {
   expect(describePort(port, link(), 1000, en)).toBe(
-    'Port 4, LAN: link up, 100 Mbps full duplex, slower than the 1 Gbps maximum',
+    'Port 4, LAN: link up, 100 Mb/s full duplex, slower than the 1 Gb/s maximum',
   );
 });
 
 it('includes the description in the focusable port name', () => {
   expect(describePort(port, link(), 1000, en, 'Office uplink')).toBe(
-    'Port 4, LAN: Office uplink, link up, 100 Mbps full duplex, slower than the 1 Gbps maximum',
+    'Port 4, LAN: Office uplink, link up, 100 Mb/s full duplex, slower than the 1 Gb/s maximum',
   );
 });
 
@@ -52,6 +52,6 @@ it('names a down port without speed details', () => {
 
 it('names the duplex of a half-duplex link', () => {
   expect(describePort(port, link({duplex: 'half'}), 100, en)).toBe(
-    'Port 4, LAN: link up, 100 Mbps half duplex, half-duplex warning',
+    'Port 4, LAN: link up, 100 Mb/s half duplex, half-duplex warning',
   );
 });

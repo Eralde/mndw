@@ -172,7 +172,7 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
       source: 'internal',
       payload: {path: '/opt', available_bytes: 123456789, threshold_bytes: 268435456},
     },
-    en: 'Low storage on /opt: 117.7 MB available (threshold 256.0 MB)',
+    en: 'Low storage on /opt: 123 MB available (threshold 268 MB)',
   },
   {
     event: {...BASE, topic: 'telemetry.gathering_changed', source: 'internal', payload: {enabled: true}},
@@ -217,7 +217,7 @@ describe('summarizeEvent', () => {
     expect(summarizeEvent(synced, ruI18n)).toBe('Часы синхронизированы (смещение 12 мс)');
   });
 
-  it('formats low-storage sizes with one decimal and localized units', () => {
+  it('formats low-storage sizes in decimal steps with localized units', () => {
     const lowStorage: MndwEvent = {
       ...BASE,
       topic: 'storage.low',
@@ -233,13 +233,13 @@ describe('summarizeEvent', () => {
     const ruI18n = createTestI18n(ruMessages, 'ru');
 
     expect(summarizeEvent(lowStorage, enI18n)).toBe(
-      'Low storage on /opt: 117.7 MB available (threshold 256.0 MB)',
+      'Low storage on /opt: 123 MB available (threshold 268 MB)',
     );
     expect(summarizeEvent(lowStorage, ruI18n)).toBe(
-      'Мало места на /opt: доступно 117,7 МБ (порог 256,0 МБ)',
+      'Мало места на /opt: доступно 123 МБ (порог 268 МБ)',
     );
-    expect(summarizeEvent(tiny, enI18n)).toBe('Low storage on /opt: 512 B available (threshold 1.0 KB)');
-    expect(summarizeEvent(tiny, ruI18n)).toBe('Мало места на /opt: доступно 512 Б (порог 1,0 КБ)');
+    expect(summarizeEvent(tiny, enI18n)).toBe('Low storage on /opt: 512 B available (threshold 1 kB)');
+    expect(summarizeEvent(tiny, ruI18n)).toBe('Мало места на /opt: доступно 512 Б (порог 1 кБ)');
   });
 
   it('falls back to the raw topic for an unknown event', () => {

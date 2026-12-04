@@ -694,6 +694,34 @@ describe('NodeDrawerComponent', () => {
     expect(panel?.textContent).toContain('12%');
   });
 
+  it.each([
+    ['en', '53m 21s', '167 / 256 MiB'],
+    ['ru', '53 мин 21 с', '167 / 256 МиБ'],
+  ])('writes uptime and memory in the host language (%s)', (locale, uptime, memory) => {
+    const controller = findNodeById(roots(), CONTROLLER.mac);
+
+    if (controller === null) {
+      throw new Error('expected controller fixture node');
+    }
+
+    if (locale === 'ru') {
+      testI18n.setLocale('ru', ruCatalog);
+    }
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', {
+      ...controller,
+      system: {cpuload: 12, memoryUsed: 171_412, memoryTotal: 262_144, uptime: 3201},
+    });
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain(uptime);
+    expect(text).toContain(memory);
+  });
+
   it('renders a Backhaul row only for extender nodes', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 

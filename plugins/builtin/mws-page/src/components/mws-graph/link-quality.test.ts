@@ -1,6 +1,10 @@
+import {createTestI18n} from '@mndw/sdk/testing';
 import {describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {DEFAULT_RSSI_THRESHOLDS, edgeLinkValue, edgeTooltip, edgeType, linkQuality} from './link-quality';
+
+const en = createTestI18n({});
+const ru = createTestI18n({}, 'ru');
 
 function node(backhaul: MwsNode['backhaul']): MwsNode {
   return {
@@ -49,12 +53,12 @@ describe('link quality', () => {
   });
 
   it('labels a link with the target rate only', () => {
-    expect(edgeLinkValue(node({ap: 'ap', txrate: 1400, rssi: -40, mode: '11ax'} as MwsNode['backhaul'])))
-      .toBe('1.4 Gbit/s');
-    expect(edgeLinkValue(node({ap: null, speed: '1000', duplex: 'full'} as MwsNode['backhaul']))).toBe('1 Gbit/s');
-    expect(edgeLinkValue(node(null))).toBeNull();
-    expect(edgeLinkValue(node({ap: 'ap', rssi: -40, mode: '11ax'} as MwsNode['backhaul']))).toBeNull();
-    expect(edgeLinkValue(node({ap: null, speed: '0'} as MwsNode['backhaul']))).toBeNull();
+    expect(edgeLinkValue(en, node({ap: 'ap', txrate: 1400, rssi: -40, mode: '11ax'} as MwsNode['backhaul'])))
+      .toBe('1.4 Gb/s');
+    expect(edgeLinkValue(en, node({ap: null, speed: '1000', duplex: 'full'} as MwsNode['backhaul']))).toBe('1 Gb/s');
+    expect(edgeLinkValue(en, node(null))).toBeNull();
+    expect(edgeLinkValue(en, node({ap: 'ap', rssi: -40, mode: '11ax'} as MwsNode['backhaul']))).toBeNull();
+    expect(edgeLinkValue(en, node({ap: null, speed: '0'} as MwsNode['backhaul']))).toBeNull();
   });
 
   it('derives edge type and omits unreadable tooltip segments', () => {
@@ -63,8 +67,19 @@ describe('link quality', () => {
 
     expect(edgeType(wireless)).toBe('wireless');
     expect(edgeType(wired)).toBe('wired');
-    expect(edgeTooltip(wireless)).toBe('Wireless · −35 dBm · 1.2 Gbit/s · 11ax');
-    expect(edgeTooltip(wired)).toBe('Wired · 1 Gbit/s · full duplex');
-    expect(edgeTooltip(node({ap: 'ap', rssi: null, txrate: null, mode: null} as MwsNode['backhaul']))).toBe('Wireless');
+    expect(edgeTooltip(en, wireless)).toBe('Wireless · −35 dBm · 1.2 Gb/s · 11ax');
+    expect(edgeTooltip(en, wired)).toBe('Wired · 1 Gb/s · full duplex');
+
+    const unreadable = node({ap: 'ap', rssi: null, txrate: null, mode: null} as MwsNode['backhaul']);
+
+    expect(edgeTooltip(en, unreadable)).toBe('Wireless');
+  });
+
+  it('writes link rates and tooltip speeds in the host language', () => {
+    const wireless = node({ap: 'ap', rssi: -35, txrate: 1201, mode: '11ax'} as MwsNode['backhaul']);
+
+    // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
+    expect(edgeLinkValue(ru, wireless)).toMatch(/^1,2 Гбит\/[cс]$/);
+    expect(edgeTooltip(ru, wireless)).toMatch(/^Wireless · −35 dBm · 1,2 Гбит\/[cс] · 11ax$/);
   });
 });

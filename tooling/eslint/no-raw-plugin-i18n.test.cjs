@@ -89,6 +89,16 @@ tester.run('no-raw-plugin-i18n', rule, {
       filename: 'plugins/builtin/rule-fixture/src/raw.ts',
       code: `
         import type {PluginI18n} from '@mndw/sdk';
+        declare const i18n: PluginI18n;
+        i18n.formatDuration(61, {style: 'long'});
+        i18n.formatBytes(1500);
+      `,
+      errors: [{messageId: 'rawPluginI18n'}, {messageId: 'rawPluginI18n'}],
+    },
+    {
+      filename: 'plugins/builtin/rule-fixture/src/raw.ts',
+      code: `
+        import type {PluginI18n} from '@mndw/sdk';
         declare const props: {i18n: PluginI18n};
         declare class Component {
           private readonly i18n: PluginI18n;

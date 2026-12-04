@@ -212,6 +212,7 @@
     "uptime": "Uptime",
     "cpu-load": "CPU load",
     "memory": "Memory",
+    "memory-value": "{used} / {total} MiB",
     "utilization": "Live utilization",
     "util-cpu": "CPU",
     "util-ram": "RAM",

@@ -1,27 +1,5 @@
 import type {MndwEvent, Translator} from '@mndw/sdk';
 
-const BYTE_UNIT_KEYS = ['size.b', 'size.kb', 'size.mb', 'size.gb', 'size.tb'] as const;
-
-/** Byte counts are raw payload data; the summary shows the same number in a size a person can scan. */
-function formatBytes(bytes: number, translator: Translator): string {
-  let value = bytes;
-  let unit = 0;
-
-  while (value >= 1024 && unit < BYTE_UNIT_KEYS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-
-  const formatted = translator.formatNumber(
-    value,
-    unit === 0
-      ? {maximumFractionDigits: 0}
-      : {maximumFractionDigits: 1, minimumFractionDigits: 1},
-  );
-
-  return `${formatted} ${translator.t(BYTE_UNIT_KEYS[unit])}`;
-}
-
 /**
  * Builds the one-line, translated description shown in a row summary.
  *
@@ -143,9 +121,9 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       return translator.t('summary.daemon.updated', {version: event.payload.version});
     case 'storage.low':
       return translator.t('summary.storage.low', {
-        available: formatBytes(event.payload.available_bytes, translator),
+        available: translator.formatBytes(event.payload.available_bytes),
         path: event.payload.path,
-        threshold: formatBytes(event.payload.threshold_bytes, translator),
+        threshold: translator.formatBytes(event.payload.threshold_bytes),
       });
     case 'telemetry.gathering_changed':
       return translator.t(event.payload.enabled ? 'summary.telemetry.enabled' : 'summary.telemetry.disabled');

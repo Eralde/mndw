@@ -61,6 +61,19 @@ describe('createTestPluginContext', () => {
     expect(seen).toEqual(['en', 'ru']);
   });
 
+  it('formats durations and sizes in the fixture locale', () => {
+    const fixture = createTestPluginContext();
+    const {i18n} = fixture.context;
+
+    expect(i18n.formatDuration(61, {style: 'short'})).toBe('1m 1s');
+    expect(i18n.formatBytes(2_500_000)).toBe('2.5 MB');
+
+    fixture.setLocale('ru');
+
+    expect(i18n.formatDuration(61, {style: 'short'})).toBe('1 мин 1 с');
+    expect(i18n.formatBytes(2_500_000)).toBe('2,5 МБ');
+  });
+
   it('leaves caller-supplied i18n under caller control', () => {
     const i18n = createTestI18n({}, 'en');
     const fixture = createTestPluginContext({i18n});

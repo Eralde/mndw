@@ -153,31 +153,3 @@ export async function fetchDeviceHistory(
 export function deviceInfoDetail(range: DeviceInfoRange): number {
   return DEVICE_INFO_DETAILS[range];
 }
-
-/** Full-word pluralized non-zero parts joined by ", ". */
-export function formatUptime(seconds: number): string {
-  const totalSeconds = Math.max(0, Math.floor(seconds));
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const remainingSeconds = totalSeconds % 60;
-  const parts: string[] = [];
-
-  if (days > 0) {
-    parts.push(`${days} day${days !== 1 ? 's' : ''}`);
-  }
-
-  if (hours > 0) {
-    parts.push(`${hours} hour${hours !== 1 ? 's' : ''}`);
-  }
-
-  if (minutes > 0) {
-    parts.push(`${minutes} minute${minutes !== 1 ? 's' : ''}`);
-  }
-
-  if (remainingSeconds > 0 || parts.length === 0) {
-    parts.push(`${remainingSeconds} second${remainingSeconds !== 1 ? 's' : ''}`);
-  }
-
-  return parts.join(', ');
-}

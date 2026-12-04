@@ -292,6 +292,25 @@ lookup follows the tree and hyphens remain inside one key part. Missing translat
 an empty string. `formatNumber()` and `formatDate()` follow the host locale; `direction` is the reserved literal
 `'ltr'`.
 
+Durations, sizes and speeds are formatted by the translator too, so units follow the language instead of staying in
+English. `formatDuration(seconds, {style})` gives whole days, hours, minutes and seconds without the zero parts
+(`'long'`: "27 minutes, 52 seconds" or "27 минут 52 секунды"; `'short'`: "27m 52s" or "27 мин 52 с").
+`maxUnits` keeps only the first N non-zero units ("1d 3h" instead of "1d 3h 15m") for narrow cells; a value below 1
+means no limit.
+`formatBytes(bytes)` scales in decimal steps ("1.5 kB", "1,5 кБ"). For any other unit, pass `style: 'unit'` to
+`formatNumber()`; a speed is `megabit-per-second` or `gigabit-per-second`.
+
+```ts
+import type {Translator} from '@mndw/sdk';
+
+export function describeLink(t: Translator, speedMbps: number, uptimeSeconds: number, rxBytes: number): string {
+  const speed = t.formatNumber(speedMbps, {style: 'unit', unit: 'megabit-per-second'});
+  const uptime = t.formatDuration(uptimeSeconds, {style: 'long'});
+
+  return `${speed}, ${t.formatBytes(rxBytes)}, ${uptime}`;
+}
+```
+
 ```json
 {
   "wifi": {"encryption": {"disabled": "Unsecured"}, "band": {"2": "2.4 GHz Wi-Fi"}},
@@ -314,9 +333,9 @@ export function bindPluginLocale(i18n: import('@mndw/sdk').PluginI18n, render: (
 ```
 
 Template-reachable code must use framework helpers or audited vanilla render modules; raw `PluginI18n.t`,
-`formatNumber`, and `formatDate` calls are prohibited there. Typed lint enforces this for Svelte and Angular. Vue SFCs
-are outside typed enforcement; generated locale-switch tests and packed smoke tests cover their updates. The MWS
-tile-label adapter is the explicit lint exemption.
+`formatNumber`, `formatDate`, `formatDuration`, and `formatBytes` calls are prohibited there. Typed lint enforces
+this for Svelte and Angular. Vue SFCs are outside typed enforcement; generated locale-switch tests and packed smoke
+tests cover their updates. The MWS tile-label adapter is the explicit lint exemption.
 
 `@mndw/sdk/testing` exports `createTestI18n` for nested or flat dotted-key catalogs and
 `createTestPluginContext()` for widget context fixtures. Test English and Russian with distinct values and assert the

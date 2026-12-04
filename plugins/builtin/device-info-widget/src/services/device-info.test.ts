@@ -3,7 +3,7 @@ import {createTestPluginContext} from '@mndw/sdk/testing';
 import {type Observable, forkJoin, of, throwError} from 'rxjs';
 import {describe, expect, it} from 'vitest';
 
-import {fetchDeviceHistory, fetchDeviceInfo, formatUptime} from './device-info.js';
+import {fetchDeviceHistory, fetchDeviceInfo} from './device-info.js';
 
 function batchRci(queue: (query: RciQuery) => Observable<unknown>): PluginRciManager {
   const queueOverride = (queries: RciQuery | RciQuery[]): Observable<unknown> =>
@@ -178,18 +178,5 @@ describe('fetchDeviceInfo', () => {
         .slice(6)
         .map((sample) => sample.v),
     );
-  });
-});
-
-describe('formatUptime', () => {
-  it('includes seconds in the formatted uptime', () => {
-    expect(formatUptime(0)).toBe('0 seconds');
-    expect(formatUptime(59)).toBe('59 seconds');
-    expect(formatUptime(61)).toBe('1 minute, 1 second');
-    expect(formatUptime(90061)).toBe('1 day, 1 hour, 1 minute, 1 second');
-  });
-
-  it('joins non-zero pluralized parts', () => {
-    expect(formatUptime(2 * 86400 + 3 * 3600 + 4 * 60 + 5)).toBe('2 days, 3 hours, 4 minutes, 5 seconds');
   });
 });

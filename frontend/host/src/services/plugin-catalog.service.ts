@@ -5,7 +5,12 @@ import type {PluginListEntry} from '../runtime/plugin-types.js';
 import type {PluginI18n} from '@mndw/sdk';
 import type {PluginManifestI18n} from '@mndw/sdk-internal';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
-import {formatMessage, normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
+import {
+  formatBytesForLocale,
+  formatDurationForLocale,
+  formatMessage,
+  normalizeFormatterLocale,
+} from '@mndw/sdk-internal/i18n-format';
 
 export type {PluginCatalog};
 export type PluginCatalogFallbackStatus = 'primary' | 'default' | 'key';
@@ -507,6 +512,8 @@ export function createPluginI18n(
       new Intl.NumberFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
     formatDate: (value, options) =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
+    formatDuration: (seconds, options) => formatDurationForLocale(getHostLocale(), seconds, options),
+    formatBytes: (bytes) => formatBytesForLocale(getHostLocale(), bytes),
     locale$: hostValue$(getHostLocale, listen, lifetime),
   };
 

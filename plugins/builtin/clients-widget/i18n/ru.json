@@ -22,6 +22,7 @@
     "message": "Данные могут быть устаревшими — последнее обновление в {time}.",
     "retry": "Повторить"
   },
+  "elapsed": {"ago": "{duration} назад"},
   "port": "Порт",
   "rssi": "RSSI",
   "rssi-level": {

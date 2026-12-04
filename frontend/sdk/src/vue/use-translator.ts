@@ -44,6 +44,18 @@ export function useTranslator(i18n: PluginI18n): Translator {
 
       return i18n.formatDate(value, options);
     },
+    formatDuration: (seconds, options) => {
+      renderedLocale = i18n.locale;
+      void revision.value;
+
+      return i18n.formatDuration(seconds, options);
+    },
+    formatBytes: (bytes) => {
+      renderedLocale = i18n.locale;
+      void revision.value;
+
+      return i18n.formatBytes(bytes);
+    },
     get locale(): string {
       renderedLocale = i18n.locale;
       void revision.value;

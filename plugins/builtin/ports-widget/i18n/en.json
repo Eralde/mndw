@@ -11,8 +11,6 @@
   "duplex.half": "half duplex",
   "duplex.short.full": "FDX",
   "duplex.short.half": "HDX",
-  "speed.mbps": "{value} Mbps",
-  "speed.gbps": "{value} Gbps",
   "speed.duplex": "{speed} {duplex}",
   "warning.slower": "slower than the {max} maximum",
   "warning.halfDuplex": "half-duplex warning",
@@ -62,17 +60,5 @@
   "ago.seconds": "{count, plural, one {# second ago} other {# seconds ago}}",
   "ago.minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
   "ago.hours": "{count, plural, one {# hour ago} other {# hours ago}}",
-  "ago.days": "{count, plural, one {# day ago} other {# days ago}}",
-  "bytes": "{value} {unit}",
-  "rate": "{value} {unit}/s",
-  "unit.b": "B",
-  "unit.kb": "KB",
-  "unit.mb": "MB",
-  "unit.gb": "GB",
-  "unit.tb": "TB",
-  "unit.bit": "bit",
-  "unit.kbit": "kbit",
-  "unit.mbit": "Mbit",
-  "unit.gbit": "Gbit",
-  "unit.tbit": "Tbit"
+  "ago.days": "{count, plural, one {# day ago} other {# days ago}}"
 }

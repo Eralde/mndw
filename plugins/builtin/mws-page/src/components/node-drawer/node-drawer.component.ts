@@ -13,7 +13,7 @@ import {
 import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
-import {formatCpuLoad, formatMemory, formatRate, formatRssi, formatSpeed, formatUptime} from '../../format';
+import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
 import {MwsDataService} from '../../services/mws-data.service';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeSettingsStore} from '../../services/node-settings.store';
@@ -538,7 +538,7 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected memory(node: MwsNode): string {
-    return formatMemory(node.system?.memoryUsed, node.system?.memoryTotal);
+    return formatMemory(this.translator, node.system?.memoryUsed, node.system?.memoryTotal);
   }
 
   protected showUtilization(node: MwsNode): boolean {
@@ -667,7 +667,7 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected uptime(value: number | null | undefined): string {
-    return formatUptime(value);
+    return formatUptime(this.translator, value);
   }
 
   protected cpuLoad(value: number | null | undefined): string {
@@ -676,14 +676,6 @@ export class NodeDrawerComponent implements OnDestroy {
 
   protected rssi(value: number | null | undefined): string {
     return formatRssi(value);
-  }
-
-  protected rate(value: number | null | undefined): string {
-    return formatRate(value);
-  }
-
-  protected speed(value: string | null | undefined): string {
-    return formatSpeed(value);
   }
 
   protected powerValue(node: MwsNode, interfaceName: MwsWifiInterface): number {

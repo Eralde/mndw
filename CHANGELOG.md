@@ -70,6 +70,9 @@ A part with nothing in it is left out.
 - Fixed: switching the language while mndw starts could leave plugin texts in the previous language.
 - Fixed: the mesh Wi-Fi page showed a radio's Wi-Fi TX power as 100% when it could not read it. It now shows
   "Unknown", and you can still set the power.
+- Durations, sizes and speeds in the built-in widgets and on the mesh Wi-Fi page follow the interface language:
+  uptime, last seen, link and Wi-Fi speeds, traffic totals, free space and refresh intervals. English speeds read
+  "Mb/s" and "Gb/s" (were "Mbps" and "Mbit/s"), and the free space in the event log counts 1 MB as 1000 KB.
 
 ### For plugin authors
 
@@ -180,6 +183,11 @@ A part with nothing in it is left out.
   them.
 - The host serves Vue at `/shared/vue@3.5.40.js`, and `mndw pack` stamps `vue` `3.5.40` into `mndw.lock.json`.
   Both said 3.5.39, though the bundled Vue was already 3.5.40.
+- `Translator` and `PluginI18n` have `formatDuration(seconds, {style: 'long' | 'short', maxUnits?})` and
+  `formatBytes(bytes)`: durations and sizes in the host language, built on `Intl.NumberFormat` units, in the
+  Svelte, Angular and Vue adapters and in `@mndw/sdk/testing`. For speeds and other units, use `formatNumber`
+  with `style: 'unit'`. A `Translator` or `PluginI18n` built by hand, such as a test fake, needs the two methods
+  too, or use `createTestI18n`.
 
 ## 0.4.3 — 2026-11-26
 

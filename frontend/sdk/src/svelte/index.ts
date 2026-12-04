@@ -8,6 +8,8 @@ const snapshot = (i18n: PluginI18n): Translator => {
     t: (key, values) => i18n.t(key, values),
     formatNumber: (value, options) => i18n.formatNumber(value, options),
     formatDate: (value, options) => i18n.formatDate(value, options),
+    formatDuration: (seconds, options) => i18n.formatDuration(seconds, options),
+    formatBytes: (bytes) => i18n.formatBytes(bytes),
     get locale(): string {
       return i18n.locale;
     },

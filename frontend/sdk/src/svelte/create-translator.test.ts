@@ -20,6 +20,21 @@ describe('createTranslator', () => {
     unsubscribe();
   });
 
+  it('formats durations and sizes in the locale of the latest snapshot', () => {
+    const i18n = createTestI18n({}, 'en');
+    const store = createTranslator(i18n);
+    const unsubscribe = store.subscribe(() => {});
+
+    expect(get(store).formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
+    expect(get(store).formatBytes(1500)).toBe('1.5 kB');
+
+    i18n.setLocale('ru', {});
+
+    expect(get(store).formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
+    expect(get(store).formatBytes(1500)).toBe('1,5 кБ');
+    unsubscribe();
+  });
+
   it('registers lazily and removes the host callback after the last unsubscribe', () => {
     const source = createTestI18n({message: 'Hello'});
     const subscribe = vi.fn();

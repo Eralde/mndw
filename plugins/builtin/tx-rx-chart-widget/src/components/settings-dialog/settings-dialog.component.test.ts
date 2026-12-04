@@ -34,6 +34,7 @@ type MndwSliderHost = HTMLElement & {
 async function createFixture(
   selectedInterface: string,
   refresh: number,
+  locale = 'en',
 ): Promise<ComponentFixture<SettingsDialogComponent>> {
   await resolveComponentResources((url: string) => {
     if (url.endsWith('settings-dialog.component.html')) {
@@ -48,7 +49,7 @@ async function createFixture(
   });
   await TestBed.configureTestingModule({
     imports: [SettingsDialogComponent],
-    providers: [{provide: TRANSLATOR, useValue: createTestI18n(enCatalog)}],
+    providers: [{provide: TRANSLATOR, useValue: createTestI18n(locale === 'en' ? enCatalog : {}, locale)}],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(SettingsDialogComponent);
@@ -118,6 +119,15 @@ describe('SettingsDialogComponent', () => {
     expect(slider.valueFormatter(slider.value)).toBe('2.5 seconds');
     expect(slider.getAttribute('aria-valuetext')).toBe('2.5 seconds');
     expect(slider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('2.5 seconds');
+  });
+
+  it('writes the refresh interval with the unit of the host language', async () => {
+    const fixture = await createFixture('', 2500, 'ru');
+    const slider = queryElement<MndwSliderHost>(fixture.nativeElement, 'mndw-slider');
+
+    expect(slider.valueFormatter(2.5)).toBe('2,5 секунды');
+    expect(slider.valueFormatter(1)).toBe('1 секунда');
+    expect(slider.valueFormatter(5)).toBe('5 секунд');
   });
 
   it('emits slider values as milliseconds', async () => {

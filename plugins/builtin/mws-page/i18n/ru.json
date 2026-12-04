@@ -212,6 +212,7 @@
     "uptime": "Время работы",
     "cpu-load": "Загрузка ЦП",
     "memory": "Память",
+    "memory-value": "{used} / {total} МиБ",
     "utilization": "Текущая нагрузка",
     "util-cpu": "ЦП",
     "util-ram": "ОЗУ",

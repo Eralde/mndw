@@ -61,7 +61,7 @@ module.exports = {
   },
   overrides: [
     {
-      files: ['**/*.svelte'],
+      files: ['**/*.svelte', '**/*.vue'],
       customSyntax: 'postcss-html',
     },
   ],

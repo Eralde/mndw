@@ -8,6 +8,7 @@ import type {PluginListEntry} from './runtime/plugin-types.js';
 import {appState, beginAuthRun, getAuthRunGeneration, resetToLogin} from './state/app.svelte.js';
 import {type HostEnv, createHostServices} from './host-services.js';
 import App from './App.svelte';
+import {FakeWebSocket} from './testing/fake-web-socket.js';
 
 const grid = vi.hoisted(() => ({
   on: vi.fn(),
@@ -27,6 +28,7 @@ let component: ReturnType<typeof mount>;
 let services: ReturnType<typeof createHostServices>;
 
 async function render(withRouter = false, env: HostEnv = {}): Promise<void> {
+  vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
   target = document.createElement('div');
   document.body.appendChild(target);
   services = createHostServices(env);
@@ -60,12 +62,13 @@ beforeEach(() => {
   vi.mocked(initAuthenticated).mockReset();
 });
 
-afterEach(() => {
-  void unmount(component);
+afterEach(async () => {
+  await unmount(component);
   services.overlay.closeAll();
   document.body.innerHTML = '';
   services.registry.clear();
   globalThis.history.replaceState({}, '', '/');
+  vi.unstubAllGlobals();
 });
 
 describe('plugin list failure alert', () => {

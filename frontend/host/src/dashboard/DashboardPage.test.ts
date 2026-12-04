@@ -504,7 +504,7 @@ describe('DashboardPage', () => {
   it.each([
     {renderer: 'desktop', mobile: false},
     {renderer: 'mobile', mobile: true},
-  ])('drops deleted tiles and retains dormant tiles after list recovery on $renderer', ({mobile}) => {
+  ])('retains unavailable and dormant tiles after list recovery on $renderer', ({mobile}) => {
     const dormantEntry = {...widgetEntry('dormant'), enabled: false};
 
     setPluginLoadListOutcome('failed');
@@ -528,17 +528,17 @@ describe('DashboardPage', () => {
     setPluginLoadListOutcome('ok');
     flushSync();
 
-    expect(saveDashboardLayout).toHaveBeenCalledWith({
-      tiles: [
-        {id: 'widget-clock:1', x: 0, y: 0, w: 4, h: 3},
-        {id: 'widget-dormant:7', x: 8, y: 0, w: 3, h: 2},
-      ],
-      mobileOrder: ['widget-dormant:7', 'widget-clock:1'],
-    });
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(mobile ? 3 : 0);
+
+    expect(addWidgetTile).toHaveBeenCalledTimes(mobile ? 0 : 3);
 
     if (mobile) {
-      expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(1);
-      expect(ensureTileController).toHaveBeenCalledTimes(1);
+      expect(ensureTileController).toHaveBeenCalledTimes(3);
+    }
+
+    if (mobile) {
+      expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(3);
       expect(ensureTileController).toHaveBeenCalledWith(
         expect.anything(),
         pluginRegistry,
@@ -548,7 +548,7 @@ describe('DashboardPage', () => {
         expect.anything(),
       );
     } else {
-      expect(addWidgetTile).toHaveBeenCalledTimes(1);
+      expect(addWidgetTile).toHaveBeenCalledTimes(3);
       expect(addWidgetTile).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),
@@ -564,7 +564,7 @@ describe('DashboardPage', () => {
     target.remove();
   });
 
-  it('removes tiles absent from an initially successful plugin list', () => {
+  it('preserves tiles absent from an initially successful plugin list', () => {
     replacePluginLoadStates([widgetEntry('clock')]);
     setPluginLoadState('clock', 'loaded');
     vi.mocked(loadDashboardLayout).mockReturnValue({
@@ -577,10 +577,7 @@ describe('DashboardPage', () => {
 
     const {component, target} = mountPage();
 
-    expect(saveDashboardLayout).toHaveBeenCalledWith({
-      tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 4, h: 3}],
-      mobileOrder: ['widget-clock:1'],
-    });
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
 
     void unmount(component);
     target.remove();
@@ -639,10 +636,10 @@ describe('DashboardPage', () => {
     setPluginLoadState('broken', 'failed');
     flushSync();
 
-    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(2);
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(3);
     expect(target.querySelector('.mndw-mobile-dashboard')?.children[0]?.firstElementChild)
       .toBe(mobileFrames.get('widget-weather:1'));
-    expect(removeTileController).toHaveBeenCalledWith('widget-clock:1', {clearStorage: false});
+    expect(removeTileController).not.toHaveBeenCalled();
     expect(removeTileController).not.toHaveBeenCalledWith('widget-broken:1', expect.anything());
     expect(getPluginLoadState('broken')?.status).toBe('failed');
     expect(localStorage.getItem(storageKey)).toBe('saved');
@@ -651,7 +648,7 @@ describe('DashboardPage', () => {
     setPluginLoadState('weather', 'loaded');
     setPluginLoadState('broken', 'failed');
     flushSync();
-    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(2);
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(3);
 
     applyPluginListSnapshot([clock, weather, broken]);
     setPluginLoadState('clock', 'loaded');
@@ -677,7 +674,7 @@ describe('DashboardPage', () => {
     void unmount(component);
   });
 
-  it('removes a live-deleted tile and clears its instance storage', () => {
+  it('keeps a live-deleted tile and its instance storage', () => {
     mobileState.matches = true;
 
     const clock = widgetEntry('clock');
@@ -710,11 +707,11 @@ describe('DashboardPage', () => {
     applyPluginListSnapshot([]);
     flushSync();
 
-    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(0);
-    expect(saveDashboardLayout).toHaveBeenLastCalledWith({tiles: [], mobileOrder: []});
-    expect(localStorage.getItem(storageKey)).toBeNull();
-    expect(clearInstanceStorage).toHaveBeenCalledOnce();
-    expect(clearInstanceStorage).toHaveBeenCalledWith('clock', 'clock:1');
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(1);
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+    expect(localStorage.getItem(storageKey)).toBe('saved');
+    expect(clearInstanceStorage).not.toHaveBeenCalled();
+    expect(removeTileController).not.toHaveBeenCalled();
 
     void unmount(component);
   });
@@ -1601,13 +1598,7 @@ describe('DashboardPage', () => {
     setPluginLoadListOutcome('ok');
     flushSync();
 
-    expect(saveDashboardLayout).toHaveBeenCalledWith({
-      tiles: [
-        {id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1},
-        {id: 'widget-clock:2', x: 2, y: 0, w: 2, h: 1},
-      ],
-      mobileOrder: ['widget-clock:1', 'widget-clock:2'],
-    });
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
 
     arrangeButton(target)?.click();
     flushSync();

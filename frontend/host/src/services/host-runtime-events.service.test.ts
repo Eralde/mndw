@@ -1,0 +1,252 @@
+import type {MndwEvent, PluginEventFacade} from '@mndw/sdk';
+import {Subject} from 'rxjs';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import type {PluginListEntry} from '../runtime/plugin-types.js';
+import type {EventStreamService} from './event-stream.service.js';
+import {createHostRuntimeEventsService} from './host-runtime-events.service.js';
+
+const entries: PluginListEntry[] = [{
+  name: 'fresh-widget',
+  version: '1.0.0',
+  label: 'Fresh widget',
+  entry: 'index.js',
+  source: 'builtin',
+  approval: 'approved',
+  enabled: true,
+  backend: {routes: {}},
+  type: 'widget',
+  size: {w: 4, h: 3},
+}];
+
+function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(entries)) {
+  const events = new Subject<MndwEvent>();
+  const resync = new Subject<void>();
+  const facade: PluginEventFacade = {
+    select$: vi.fn(() => events.asObservable()),
+    resync$: resync.asObservable(),
+  };
+  const createFacade = vi.fn<EventStreamService['createFacade']>(() => facade);
+  const disposeFacade = vi.fn<EventStreamService['disposeFacade']>();
+  const eventStream: EventStreamService = {createFacade, disposeFacade};
+  const syncPlugins = vi.fn<(plugins: PluginListEntry[]) => Promise<boolean>>().mockResolvedValue(false);
+  const refreshRouter = vi.fn();
+  const service = createHostRuntimeEventsService({
+    eventStream,
+    listPlugins,
+    syncPlugins,
+    refreshRouter,
+    bundleVersion: '0.4.3',
+  });
+
+  return {service, events, resync, listPlugins, syncPlugins, refreshRouter};
+}
+
+function pluginInstalled(name: string): MndwEvent {
+  return {
+    id: '01J5KZ00000000000000000000',
+    ts: 1725552000123,
+    topic: 'plugin.installed',
+    source: 'internal',
+    payload: {name, version: '1.0.0'},
+  };
+}
+
+async function settlePromises(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function registerCooldownTests(): void {
+  describe('cooldown', () => {
+    it('fetches plugin state again when an event arrives during the refresh cooldown', async () => {
+      vi.useFakeTimers();
+
+      const updatedEntries = entries.map((entry) => ({...entry, enabled: false}));
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
+        .mockResolvedValueOnce(entries)
+        .mockResolvedValueOnce(updatedEntries);
+      const {service, events, syncPlugins} = createHarness(listPlugins);
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        await settlePromises();
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(500);
+        events.next(pluginInstalled('second-widget'));
+        await vi.advanceTimersByTimeAsync(500);
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+        expect(syncPlugins).toHaveBeenLastCalledWith(updatedEntries);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('coalesces a plugin event burst until the refresh cooldown expires', async () => {
+      vi.useFakeTimers();
+
+      const {service, events, listPlugins} = createHarness();
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        events.next(pluginInstalled('second-widget'));
+        events.next(pluginInstalled('third-widget'));
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(999);
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+function registerInFlightRequestTests(): void {
+  describe('in-flight requests', () => {
+    it('waits for an in-flight plugin list request before fetching again', async () => {
+      vi.useFakeTimers();
+
+      let resolveFirst: ((plugins: PluginListEntry[]) => void) | undefined;
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
+        .mockImplementationOnce(() => new Promise((resolve) => resolveFirst = resolve))
+        .mockResolvedValue(entries);
+      const {service, events} = createHarness(listPlugins);
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
+        events.next(pluginInstalled('second-widget'));
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        resolveFirst?.(entries);
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+function registerEventFacadeLifecycleTests(): void {
+  describe('event facade lifecycle', () => {
+    it('discards a pending trailing refresh when its event facade stops', async () => {
+      vi.useFakeTimers();
+
+      const {service, events, listPlugins} = createHarness();
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        await settlePromises();
+        await vi.advanceTimersByTimeAsync(500);
+        events.next(pluginInstalled('second-widget'));
+
+        service.stop();
+        service.start();
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('ignores a plugin list response owned by a stopped event facade', async () => {
+      let resolveFirst: ((plugins: PluginListEntry[]) => void) | undefined;
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
+        .mockImplementationOnce(() => new Promise((resolve) => resolveFirst = resolve))
+        .mockResolvedValue(entries);
+      const {service, events, syncPlugins} = createHarness(listPlugins);
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        service.stop();
+        service.start();
+        resolveFirst?.(entries);
+        await settlePromises();
+
+        expect(syncPlugins).not.toHaveBeenCalled();
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+function registerResynchronizationTests(): void {
+  describe('resynchronization and route refresh', () => {
+    it('refetches plugin state after the event stream resynchronizes', async () => {
+      const {service, resync, listPlugins} = createHarness();
+
+      service.start();
+
+      try {
+        resync.next();
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('synchronizes the listed plugins before refreshing routes', async () => {
+      const calls: string[] = [];
+      let synchronizedPlugins: PluginListEntry[] | undefined;
+      const {service, events, listPlugins, syncPlugins, refreshRouter} = createHarness();
+
+      listPlugins.mockImplementation(() => {
+        calls.push('list');
+
+        return Promise.resolve(entries);
+      });
+      syncPlugins.mockImplementation((plugins) => {
+        calls.push('sync');
+        synchronizedPlugins = plugins;
+
+        return Promise.resolve(false);
+      });
+      refreshRouter.mockImplementation(() => calls.push('refresh'));
+      service.start();
+
+      try {
+        events.next(pluginInstalled('fresh-widget'));
+        await settlePromises();
+
+        expect(calls).toEqual(['list', 'sync', 'refresh']);
+        expect(synchronizedPlugins).toBe(entries);
+        expect(syncPlugins).toHaveBeenCalledWith(entries);
+        expect(refreshRouter).toHaveBeenCalledTimes(1);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+registerCooldownTests();
+registerInFlightRequestTests();
+registerEventFacadeLifecycleTests();
+registerResynchronizationTests();

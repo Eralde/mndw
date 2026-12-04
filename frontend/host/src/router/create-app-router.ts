@@ -9,7 +9,10 @@ import SettingsPage from '../pages/settings/SettingsPage.svelte';
 import type {PluginRegistry} from '../runtime/plugin-registry.js';
 import type {PluginNavigationRouter} from '../runtime/plugin-navigation.js';
 import {getPagePluginCandidates} from '../runtime/page-plugin-candidates.js';
+import {notFoundState, readNotFoundReason} from './not-found-state.js';
 import {HOST_PATHS, type PluginPageTable} from './host-routes.js';
+
+const PLUGIN_UNAVAILABLE_REASON_KEY = 'not-found.plugin-unavailable';
 
 export interface PageRouteDefinition {
   readonly route: string;
@@ -225,6 +228,10 @@ export function createAppRouterService(): AppRouterService {
 
     const previousPageTable = currentPageTable;
     const currentPage = resolvePageRoute(currentRouter.route.pathname, previousPageTable);
+    const currentPath = currentRouter.route.pathname as `/${string}`;
+    const search = globalThis.location.search;
+    const hash = globalThis.location.hash;
+    const currentNotFoundReason = readNotFoundReason(currentRouter.route.state);
     const {routes: pluginRoutes, pageTable} = buildPluginRoutes(registry);
     const nextHostRoutes = buildHostRouteTable(pluginRoutes);
 
@@ -238,7 +245,17 @@ export function createAppRouterService(): AppRouterService {
     currentPageTable = pageTable;
 
     if (currentPage !== null && pageTable.baseRouteOf(currentPage.name) === undefined) {
-      void currentRouter.navigate(HOST_PATHS.dashboard);
+      void currentRouter.navigate(currentPath, {
+        replace: true,
+        search,
+        hash,
+        state: notFoundState({key: PLUGIN_UNAVAILABLE_REASON_KEY}),
+      });
+    } else if (
+      currentNotFoundReason?.key === PLUGIN_UNAVAILABLE_REASON_KEY
+      && resolvePageRoute(currentPath, pageTable) !== null
+    ) {
+      void currentRouter.navigate(currentPath, {replace: true, search, hash});
     }
   };
 

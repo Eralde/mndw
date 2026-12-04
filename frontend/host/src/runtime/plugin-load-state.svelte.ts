@@ -22,9 +22,14 @@ export interface PluginLoadState {
 const pluginLoadStates = $state<Record<string, PluginLoadState>>({});
 let listOutcome = $state<PluginLoadListOutcome>('pending');
 let pluginListRevision = $state(0);
+let pluginListSnapshot = $state<PluginListEntry[] | null>(null);
 
 export function getPluginListRevision(): number {
   return pluginListRevision;
+}
+
+export function getPluginListSnapshot(): readonly PluginListEntry[] | null {
+  return pluginListSnapshot;
 }
 
 export function getPluginLoadListOutcome(): PluginLoadListOutcome {
@@ -63,6 +68,7 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
 
 export function applyPluginListSnapshot(entries: PluginListEntry[], preserveCatalogs = false): void {
   replacePluginLoadStates(entries, preserveCatalogs);
+  pluginListSnapshot = entries;
   pluginListRevision += 1;
 }
 

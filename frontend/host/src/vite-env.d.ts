@@ -18,3 +18,4 @@ declare module 'virtual:sandbox-manifest' {
 // false for regular host builds. Guard reads with `typeof` under vitest.
 declare const __MNDW_SANDBOX__: false | 'virtual' | 'url' | undefined;
 declare const __MNDW_PSEUDO_LOCALE_ENABLED__: boolean | undefined;
+declare const __MNDW_VERSION__: string | undefined;

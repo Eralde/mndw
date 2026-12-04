@@ -218,7 +218,7 @@ const removePendingTile = async (): Promise<void> => {
   expect(localStorage.getItem(UNMOUNT_STORAGE_KEY)).toBeNull();
 };
 
-const reconcilePendingTileDeletion = async (): Promise<void> => {
+const reconcilePendingTileRemoval = async (): Promise<void> => {
   expect(getTileController(TILE_ID)?.handle).toBeDefined();
   expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBe('before-removal');
 
@@ -228,14 +228,15 @@ const reconcilePendingTileDeletion = async (): Promise<void> => {
   setPluginLoadListOutcome('ok');
   flushSync();
 
-  expect(getTileController(TILE_ID)).toBeUndefined();
-  expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBeNull();
+  expect(getTileController(TILE_ID)?.pluginUnavailablePlaceholder).toBe(true);
+  expect(getTileController(TILE_ID)?.body.textContent).toContain('Plugin removed or disabled');
+  expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBe('before-removal');
 
   pendingMount?.resolve(instance);
   await pendingReady;
 
-  expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBeNull();
-  expect(localStorage.getItem(UNMOUNT_STORAGE_KEY)).toBeNull();
+  expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBe('initialized');
+  expect(localStorage.getItem(UNMOUNT_STORAGE_KEY)).toBe('unmounted');
 };
 
 const pagehideFinalizesPendingRemoval = async (): Promise<void> => {
@@ -318,8 +319,8 @@ describe('DashboardPage pending mount storage cleanup', () => {
 
   it('preserves writes until the removal toast is dismissed after pending mount settles', removePendingTile);
   it(
-    'clears writes made when a pending instance settles after list reconciliation deletes it',
-    reconcilePendingTileDeletion,
+    'keeps the placeholder and instance storage when a pending plugin disappears from the list',
+    reconcilePendingTileRemoval,
   );
   it('finalizes a pending removal on pagehide, including its Undo toast', pagehideFinalizesPendingRemoval);
   it(

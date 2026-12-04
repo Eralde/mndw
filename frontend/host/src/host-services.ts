@@ -14,6 +14,7 @@ import {
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {type EventStreamService, createEventStreamService} from './services/event-stream.service.js';
+import {type HostRuntimeEventsService, createHostRuntimeEventsService} from './services/host-runtime-events.service.js';
 import {
   type TelemetryGatheringService,
   createTelemetryGatheringService,
@@ -30,6 +31,8 @@ import {createUiOverlayService} from './services/overlay/ui-overlay.js';
 import {type AppRouterService, createAppRouterService} from './router/create-app-router.js';
 import {type SessionExpiry, createSessionExpiry} from './services/session-expiry.js';
 import type {RestClientOptions} from './services/rest.js';
+import {syncPlugins} from './runtime/plugin-loader.js';
+import {HOST_VERSION} from './services/host-version.js';
 
 export interface HostEnv {
   fetch?: typeof globalThis.fetch;
@@ -55,6 +58,7 @@ export interface HostServices {
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
+  runtimeEvents: HostRuntimeEventsService;
   theme: ThemeService;
   tickerPool: TickerPool;
   pluginStylesheets: PluginStylesheets;
@@ -78,9 +82,17 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   });
   const registry = createPluginRegistry({catalog});
   const eventStream = createEventStreamService();
+  const router = createAppRouterService();
   const overlayRuntime = createOverlayRuntime();
   const uiOverlay = createUiOverlayService(overlayRuntime);
   const hostOverlay = createPluginOverlayService('@host', '@host', overlayRuntime).service;
+  const runtimeEvents = createHostRuntimeEventsService({
+    eventStream,
+    listPlugins: () => mgmtClient.listPlugins(),
+    syncPlugins,
+    refreshRouter: () => router.refresh(registry),
+    bundleVersion: HOST_VERSION,
+  });
 
   return Object.freeze({
     mgmtClient,
@@ -89,7 +101,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     catalog,
     locale,
     registry,
-    router: createAppRouterService(),
+    router,
     opkgClient: createOpkgClient(fetchImpl, restOptions),
     serviceClient: createServiceClient(fetchImpl, restOptions),
     selfUpdateClient: createSelfUpdateClient(fetchImpl, restOptions),
@@ -101,6 +113,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
       eventStream,
     }),
     eventStream,
+    runtimeEvents,
     theme: createThemeService({storage: env.storage, document: env.document}),
     tickerPool: createTickerPool(),
     pluginStylesheets: new PluginStylesheets(),

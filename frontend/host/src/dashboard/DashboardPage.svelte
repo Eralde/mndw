@@ -160,11 +160,11 @@ function isTileVisible(tileId: string): boolean {
   const status = getPluginLoadState(parsed.pluginName);
 
   if (status !== undefined) {
-    return status.runnable && status.type === 'widget'
-      && status.status !== 'not-runnable';
+    return status.type === 'widget';
   }
 
-  return registry.get(parsed.pluginName)?.entry.type === 'widget';
+  return getPluginLoadListOutcome() === 'ok'
+    || registry.get(parsed.pluginName)?.entry.type === 'widget';
 }
 
 function isHiddenTile(tile: PersistedGridTile): boolean {
@@ -176,7 +176,8 @@ function isHiddenTile(tile: PersistedGridTile): boolean {
 
   const status = getPluginLoadState(parsed.pluginName);
 
-  return status !== undefined && status.type === 'widget' && !status.runnable;
+  return getPluginLoadListOutcome() === 'ok'
+    && (status === undefined || (status.type === 'widget' && !status.runnable));
 }
 
 function mergeHiddenTiles(
@@ -472,7 +473,8 @@ function syncDesktopGridToTiles(): void {
         const status = parsed === null
           ? undefined
           : getPluginLoadState(parsed.pluginName);
-        const preserveStorage = status?.type === 'widget' && !status.runnable;
+        const preserveStorage = getPluginLoadListOutcome() === 'ok'
+          && (status === undefined || (status.type === 'widget' && !status.runnable));
 
         removeTileController(id, {clearStorage: !preserveStorage});
 
@@ -792,9 +794,9 @@ function reconcileTilesWithPluginList(): boolean {
 
   const nextTiles = tiles.filter((tile) => {
     const parsed = parseWidgetTileId(tile.id);
+    const status = parsed === null ? undefined : getPluginLoadState(parsed.pluginName);
 
-    return parsed !== null
-      && getPluginLoadState(parsed.pluginName)?.type === 'widget';
+    return parsed !== null && (status === undefined || status.type === 'widget');
   });
   const tileIds = new Set(nextTiles.map((tile) => tile.id));
   const nextMobileOrder = mobileOrder.filter((id) => tileIds.has(id));
@@ -815,12 +817,6 @@ function reconcileTilesWithPluginList(): boolean {
       }
 
       continue;
-    }
-
-    const status = getPluginLoadState(parsed.pluginName);
-
-    if (status?.type === 'widget' && !status.runnable) {
-      removeTileController(tile.id, {clearStorage: false});
     }
   }
 
@@ -848,12 +844,11 @@ $effect(() => {
       || previousPluginListOutcome !== 'ok'
       || previousPluginListRevision !== pluginListRevision
     ) {
-      const recoveredList = previousPluginListOutcome !== 'ok';
       const layoutChanged = reconcileTilesWithPluginList();
       hasReconciledSuccessfulPluginList = true;
       syncDesktopGridToTiles();
 
-      if (recoveredList || layoutChanged) {
+      if (layoutChanged) {
         persistNow();
       }
     }

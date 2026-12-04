@@ -2,7 +2,8 @@
   "app": {
     "loading": "Loading…",
     "error": "Something went wrong.",
-    "plugin-load-error": "Couldn't load plugins."
+    "plugin-load-error": "Couldn't load plugins.",
+    "daemon-updated": "mndw was updated. Reload the page to use the new version."
   },
   "nav": {
     "toggle-menu": "Toggle menu",
@@ -38,7 +39,9 @@
     "empty-title": "Dashboard is empty",
     "empty-add-widget": "Add a widget to get started.",
     "widget-removed": "Widget “{label}” removed",
-    "layout-save-failed": "Dashboard changes were not saved. Browser storage may be unavailable or full."
+    "layout-save-failed": "Dashboard changes were not saved. Browser storage may be unavailable or full.",
+    "plugin-unavailable": "Plugin removed or disabled",
+    "remove-unavailable-plugin": "Remove"
   },
   "settings": {
     "title": "Settings",
@@ -299,7 +302,8 @@
   "not-found": {
     "title": "Page not found",
     "text": "Nothing is served at {path}.",
-    "back": "Go to the dashboard"
+    "back": "Go to the dashboard",
+    "plugin-unavailable": "This plugin was removed or disabled."
   },
   "packages": {
     "tab": "Packages",

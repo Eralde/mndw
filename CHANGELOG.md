@@ -82,6 +82,12 @@ A part with nothing in it is left out.
   right theme from the first moment the page loads. Settings → General has a Theme choice (System, Light, Dark);
   System is the default, and a Light or Dark choice saved earlier is kept. The theme button in the header switches
   to the other theme first, then back to System.
+- Open mndw tabs now follow plugin changes made elsewhere. Installing, removing, enabling or disabling a plugin
+  in another tab or by another administrator shows up in the plugin manager, the menu and the dashboard without
+  reloading the page. A widget or page whose plugin was removed or disabled stays where it is with a "Plugin
+  removed or disabled" note: you remove the tile yourself, and the page comes back at the same address when the
+  plugin returns. Tiles of a deleted plugin are no longer removed from the dashboard automatically, and their
+  settings are kept. After mndw updates itself, open tabs ask you to reload the page.
 
 ### For plugin authors
 

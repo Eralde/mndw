@@ -495,6 +495,15 @@ h4 {
   font: var(--mndw-type-body);
 }
 
+.mndw-grid-tile__notice--plugin-unavailable {
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.mndw-grid-tile__remove-unavailable {
+  font: var(--mndw-type-body);
+}
+
 .mndw-grid-tile__close {
   position: absolute;
   top: 0.25rem;

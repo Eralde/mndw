@@ -2,7 +2,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
-vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad: vi.fn()}));
+vi.mock('../runtime/plugin-loader.js', () => ({
+  retryPluginLoad: vi.fn(),
+  syncPlugins: vi.fn().mockResolvedValue(false),
+}));
 
 vi.mock('../runtime/plugin-context.js', () => ({
   createPluginContext: vi.fn((options: {instanceId: string; pageRoute: unknown}) => {

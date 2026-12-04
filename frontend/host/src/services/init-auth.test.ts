@@ -2,7 +2,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('./host-info.service.js', () => ({fetchHostInfo: vi.fn(), fetchDeviceInfo: vi.fn()}));
-vi.mock('../runtime/plugin-loader.js', () => ({loadPlugins: vi.fn()}));
+vi.mock('../runtime/plugin-loader.js', () => ({
+  loadPlugins: vi.fn(),
+  syncPlugins: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../runtime/sandbox-loader.js', () => ({loadSandboxPlugin: vi.fn()}));
 vi.mock('../runtime/sandbox-virtual.js', () => ({
   setupSandboxHmr: vi.fn(),

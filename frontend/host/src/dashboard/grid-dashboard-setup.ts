@@ -4,7 +4,7 @@ import {getNextInstanceId} from './widget-counter.js';
 import {getWidgetSize} from './widget-size.js';
 import type {PluginContextServices} from '../runtime/plugin-context.js';
 import type {LoadedPlugin, LoadedWidget, PluginRegistry} from '../runtime/plugin-registry.js';
-import {getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
 
 function isLoadedWidget(plugin: LoadedPlugin | undefined): plugin is LoadedWidget {
@@ -43,11 +43,13 @@ export function addWidgetTile(
   const plugin = registry.get(pluginName);
   const loadedWidget = isLoadedWidget(plugin) ? plugin : undefined;
   const loadState = getPluginLoadState(pluginName);
+  const unavailableWidget = getPluginLoadListOutcome() === 'ok'
+    && (loadState === undefined || (loadState.type === 'widget' && !loadState.runnable));
   const failedWidget = loadState?.runnable === true
     && loadState.type === 'widget'
     && (loadState.status === 'failed' || loadState.status === 'loading');
 
-  if (loadedWidget === undefined && !failedWidget) {
+  if (loadedWidget === undefined && !failedWidget && !unavailableWidget) {
     return null;
   }
 

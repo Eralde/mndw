@@ -4,6 +4,7 @@ import {type Mocked, afterEach, beforeAll, describe, expect, it, vi} from 'vites
 import {flushSync, mount, unmount} from 'svelte';
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {toast} from '../../../services/toast/toast.svelte.js';
@@ -148,6 +149,23 @@ describe('PluginManager', () => {
     expect(target.querySelector('.mndw-pending')?.textContent).toContain('Needs Review');
     expect(target.querySelector('.mndw-installed')?.textContent).toContain('Network Tools');
     expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Needs Review');
+
+    void unmount(component);
+  });
+
+  it('updates from the shared plugin list without another manager request', async () => {
+    const client = clientWith([plugin()]);
+
+    applyPluginListSnapshot([plugin()]);
+
+    const {component, target} = await mountManager(client);
+
+    client.listPlugins.mockClear();
+    applyPluginListSnapshot([plugin({label: 'Updated in another tab'})]);
+    flushSync();
+
+    expect(target.querySelector('.mndw-installed')?.textContent).toContain('Updated in another tab');
+    expect(client.listPlugins.mock.calls).toHaveLength(0);
 
     void unmount(component);
   });

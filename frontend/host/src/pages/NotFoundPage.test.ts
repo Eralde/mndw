@@ -1,17 +1,19 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
 import {flushSync, mount, unmount} from 'svelte';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import App from '../App.svelte';
 import {createHostServices} from '../host-services.js';
 import {notFoundState, readNotFoundReason} from '../router/not-found-state.js';
 import {appState} from '../state/app.svelte.js';
+import {FakeWebSocket} from '../testing/fake-web-socket.js';
 
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount>;
 let services: ReturnType<typeof createHostServices>;
 
 async function renderAt(path: string, state?: unknown): Promise<void> {
+  vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
   services = createHostServices();
   services.locale.initLocale();
 
@@ -32,13 +34,14 @@ describe('not-found page', () => {
     appState.locale = 'en';
   });
 
-  afterEach(() => {
-    void unmount(component);
+  afterEach(async () => {
+    await unmount(component);
     services.registry.clear();
     document.body.innerHTML = '';
     window.history.replaceState(null, '', '/');
     appState.authenticated = false;
     appState.ready = false;
+    vi.unstubAllGlobals();
   });
 
   it('shows a localized not-found page with a link to the dashboard and keeps the URL', async () => {
@@ -60,6 +63,15 @@ describe('not-found page', () => {
     expect(target.querySelector('.mndw-not-found__reason')?.textContent).toBe(
       'Could not open the page of plugin Gone.',
     );
+  });
+
+  it('shows the removed or disabled plugin reason with a dashboard link', async () => {
+    await renderAt('/plugin-route', notFoundState({key: 'not-found.plugin-unavailable'}));
+
+    expect(target.querySelector('.mndw-not-found__reason')?.textContent).toBe(
+      'This plugin was removed or disabled.',
+    );
+    expect(target.querySelector('a')?.getAttribute('href')).toBe('/');
   });
 
   it('shows no reason line without route state', async () => {

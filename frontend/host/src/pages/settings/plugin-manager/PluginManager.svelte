@@ -5,6 +5,7 @@ import {SvelteMap} from 'svelte/reactivity';
 import {appState} from '../../../state/app.svelte.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
+import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {getHostServices} from '../../../host-services-context.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
@@ -46,6 +47,7 @@ let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let reloadPrompt = $state(false);
 let latestRequest = 0;
+let observedPluginListRevision = getPluginListRevision();
 const rowStates = new SvelteMap<string, PluginRowState>();
 const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
 let installed = $derived.by(() => {
@@ -82,6 +84,24 @@ function clearSatisfiedNotices(list: PluginListEntry[]): void {
     }
   }
 }
+
+$effect(() => {
+  const revision = getPluginListRevision();
+  const snapshot = getPluginListSnapshot();
+
+  if (revision === observedPluginListRevision || snapshot === null) {
+    return;
+  }
+
+  observedPluginListRevision = revision;
+  latestRequest += 1;
+  plugins = [...snapshot];
+  loading = false;
+  loadError = '';
+  refreshError = '';
+  clearSatisfiedNotices(plugins);
+  reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(plugins);
+});
 
 async function load(): Promise<void> {
   const request = ++latestRequest;

@@ -246,17 +246,17 @@ describe('dashboard layout', () => {
     });
   });
 
-  it('drops tiles for plugins deleted from a successfully loaded list', () => {
-    localStorage.setItem(
-      GRID_LAYOUT_KEY,
-      JSON.stringify({
-        tiles: [
-          {id: 'widget-weather:1', x: 0, y: 0, w: 4, h: 3},
-          {id: 'widget-gone:2', x: 0, y: 3, w: 4, h: 3},
-        ],
-        mobileOrder: ['widget-gone:2', 'widget-weather:1'],
-      }),
-    );
+  it('preserves removed plugin tiles and their saved geometry after a successful list', () => {
+    const stored = {
+      tiles: [
+        {id: 'widget-weather:1', x: 0, y: 0, w: 4, h: 3},
+        {id: 'widget-gone:2', x: 0, y: 3, w: 4, h: 3},
+      ],
+      mobileOrder: ['widget-gone:2', 'widget-weather:1'],
+    };
+    const serialized = JSON.stringify(stored);
+
+    localStorage.setItem(GRID_LAYOUT_KEY, serialized);
 
     expect(loadDashboardLayout(widgetSize, {
       listOutcome: 'ok',
@@ -265,9 +265,10 @@ describe('dashboard layout', () => {
           ? {runnable: true, status: 'loaded', type: 'widget', version: '1.0.0', label: 'weather', size: {w: 4, h: 3}}
           : undefined,
     })).toEqual({
-      tiles: [{id: 'widget-weather:1', x: 0, y: 0, w: 4, h: 3}],
-      mobileOrder: ['widget-weather:1'],
+      tiles: stored.tiles,
+      mobileOrder: stored.mobileOrder,
     });
+    expect(localStorage.getItem(GRID_LAYOUT_KEY)).toBe(serialized);
   });
 
   it('returns stored layout unchanged while the plugin list failed', () => {

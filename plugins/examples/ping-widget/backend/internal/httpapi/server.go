@@ -1,3 +1,5 @@
+// Package httpapi serves the ping-widget backend on the daemon-provided Unix socket. It exposes readiness, stats, host
+// editing, and sampling control routes.
 package httpapi
 
 import (

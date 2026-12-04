@@ -1,3 +1,5 @@
+// Package probe measures TCP connect latency and jitter to an iperf3 port before a speed test. The session manager
+// reports the samples as ping and jitter.
 package probe
 
 import (

@@ -1,3 +1,6 @@
+// Package system runs the telemetry engine: it schedules collection ticks, clock checks, and ring syncs, then publishes
+// bounded views to the daemon. It also owns boot identity, interrupted transfers, and read-only replay of stored
+// history.
 package system
 
 import (

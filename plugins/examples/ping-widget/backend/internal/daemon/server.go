@@ -1,3 +1,5 @@
+// Package daemon owns ping-widget's sampling loop and durable hosts and stats state. It pings configured hosts on an
+// interval, persists samples, and leaves HTTP transport to internal/httpapi.
 package daemon
 
 import (

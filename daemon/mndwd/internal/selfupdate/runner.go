@@ -1,3 +1,5 @@
+// Package selfupdate runs the daemon's system update and rollback workflow through opkg and the packaged helper
+// script. It persists intent and completion state and backs the management API's update controls.
 package selfupdate
 
 import (

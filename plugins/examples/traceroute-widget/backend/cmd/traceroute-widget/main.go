@@ -1,3 +1,5 @@
+// Command traceroute-widget is the standalone traceroute-widget backend binary. It parses the traceroute path and run
+// timeout, then serves the trace API on the daemon-provided Unix socket.
 package main
 
 import (

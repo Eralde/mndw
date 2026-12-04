@@ -1,3 +1,5 @@
+// Package service implements mws-page's controller-facing behavior: node discovery, persistent-session telemetry, and
+// validated write operations. It is the domain layer behind httpapi.
 package service
 
 import (

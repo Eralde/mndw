@@ -1,3 +1,5 @@
+// Command mwsd is the standalone mws-page backend binary. It delegates to package run, which mndwd also uses for the
+// built-in plugin.
 package main
 
 import (

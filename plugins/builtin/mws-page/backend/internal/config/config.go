@@ -1,3 +1,5 @@
+// Package config parses the mws-page backend's flags and supplies its defaults. The run entry point passes the
+// resulting I/O timeout to the service.
 package config
 
 import (

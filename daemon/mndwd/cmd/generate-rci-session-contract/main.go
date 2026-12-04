@@ -1,3 +1,5 @@
+// Command generate-rci-session-contract writes the RCI session status categories to a JSON file for the generated
+// TypeScript contracts. The repository contract generator runs it.
 package main
 
 import (

@@ -1,3 +1,5 @@
+// Package heartbeat probes live RCI sessions with a bounded show.version request. The session manager uses the probe
+// results to keep, retire, or re-authorize sessions.
 package heartbeat
 
 import (

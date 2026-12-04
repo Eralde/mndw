@@ -1,3 +1,5 @@
+// Package diagnostics builds bounded self-diagnostics for smart-page from procfs and the configured utility state. The
+// monitor publishes its result in the device snapshot.
 package diagnostics
 
 import (

@@ -1,3 +1,5 @@
+// Package monitor coordinates smart-page: it admits discovery and refresh operations, maintains the device snapshot,
+// and executes queued work through its worker. The HTTP API submits work to its controller.
 package monitor
 
 import (

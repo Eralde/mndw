@@ -1,3 +1,5 @@
+// Package timekeeper decides when NTP evidence may anchor telemetry to wall time. It validates freshness,
+// clock-bracket skew, boot identity, and the UTC validity window, and persists the accepted state.
 package timekeeper
 
 import (

@@ -1,3 +1,5 @@
+// Package establisher redeems a controller auth URL for an extender session and validates the result against the
+// member's FQDN. The RCI session coordinator uses it when a member becomes eligible.
 package establisher
 
 import (

@@ -1,3 +1,5 @@
+// Package ttyd starts, tracks, and stops the ttyd processes that back terminal-page consoles. It owns per-console
+// sockets and grace and idle timers so a console stops after its last client leaves.
 package ttyd
 
 import (

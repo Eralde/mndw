@@ -1,3 +1,5 @@
+// Package iperf runs iperf3 as a child process and decodes its JSON stream into interval and summary events. The
+// session manager uses it for throughput tests.
 package iperf
 
 import (

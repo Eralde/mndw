@@ -1,3 +1,5 @@
+// Package model defines smart-page's device, sample, history, operation, and diagnostic types plus their wire limits.
+// The monitor, registry, and HTTP API share it.
 package model
 
 import (

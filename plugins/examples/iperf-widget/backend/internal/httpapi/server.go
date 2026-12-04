@@ -1,3 +1,5 @@
+// Package httpapi serves the iperf-widget WebSocket API on the daemon-provided Unix socket. It accepts speed-test
+// requests, streams session messages, and exposes readiness.
 package httpapi
 
 import (

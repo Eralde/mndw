@@ -1,3 +1,5 @@
+// Package model defines the ping-widget wire and storage types shared by its daemon, HTTP, persistence, and ping
+// layers.
 package model
 
 type Host struct {

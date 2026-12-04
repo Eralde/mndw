@@ -1,3 +1,5 @@
+// Package server implements the terminal-page backend: it proxies WebSocket terminals to per-console ttyd processes on
+// the daemon-provided Unix socket. It routes the ndmc and entware consoles and enforces message limits.
 package server
 
 import (

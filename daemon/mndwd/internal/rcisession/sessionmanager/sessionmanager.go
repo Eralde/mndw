@@ -1,3 +1,5 @@
+// Package sessionmanager tracks the per-member RCI session state machine, including generations, backoff, and
+// heartbeat targets. The RCI coordinator drives it and asks it for proxy destinations.
 package sessionmanager
 
 import (

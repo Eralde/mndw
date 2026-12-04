@@ -1,3 +1,5 @@
+// Package trace manages traceroute runs for the widget: it validates targets, starts the system traceroute, parses hop
+// lines, and streams results within a timeout. The HTTP API starts and stops its runs.
 package trace
 
 import (

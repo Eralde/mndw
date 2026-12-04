@@ -1,3 +1,5 @@
+// Command ping-util is the standalone ping-widget backend binary. It loads persisted hosts and stats, starts sampling,
+// and serves the HTTP API on the daemon-provided Unix socket.
 package main
 
 import (

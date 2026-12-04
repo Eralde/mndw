@@ -1,3 +1,5 @@
+// Package devices discovers S.M.A.R.T.-capable drives and binds their kernel paths to stable IDs. It owns the bounded
+// registry that the monitor refreshes and the host displays.
 package devices
 
 import (

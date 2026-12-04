@@ -1,3 +1,5 @@
+// Package httpapi serves the traceroute-widget API on the daemon-provided Unix socket. It exposes readiness, state,
+// and a WebSocket stream of trace events, and reports process RSS.
 package httpapi
 
 import (

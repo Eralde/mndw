@@ -1,3 +1,5 @@
+// Package httpapi serves smart-page's snapshot, discovery, refresh, and device-type routes. It bounds encoded
+// snapshots and adds the readiness endpoint required by mndwd.
 package httpapi
 
 import (

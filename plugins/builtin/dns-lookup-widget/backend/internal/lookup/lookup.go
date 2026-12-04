@@ -1,3 +1,5 @@
+// Package lookup resolves hostnames for the dns-lookup widget and maps failures to stable result codes such as
+// NXDOMAIN. The widget's run entry point calls Resolve.
 package lookup
 
 import (

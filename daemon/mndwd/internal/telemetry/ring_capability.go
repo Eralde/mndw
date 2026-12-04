@@ -1,3 +1,5 @@
+// Package telemetry assembles the daemon's telemetry capability: RCI samplers, NTP evidence, ring storage, snapshot
+// projection, and the telemetry HTTP handler. cmd/mndwd wires it and the management API exposes its enable switch.
 package telemetry
 
 import (

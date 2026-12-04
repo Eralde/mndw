@@ -25,42 +25,46 @@ export interface HostUpdateBody {
 }
 
 interface Envelope<T> {
-  success?: boolean;
+  success: boolean;
   data?: T;
   error?: string;
   message?: string;
 }
 
-type ApiPayload<T> = Envelope<T> | T;
-
-function parseEnvelope<T>(payload: ApiPayload<T>): ApiPayload<T> {
-  const envelope = !Array.isArray(payload) && typeof payload === 'object' && payload !== null
-    ? payload
-    : undefined;
-
-  if (envelope?.success === false) {
-    throw new Error(envelope.message ?? envelope.error ?? 'Backend request failed');
-  }
-
-  return payload;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function dataArray<T>(payload: ApiPayload<T[]>): T[] {
-  if (Array.isArray(payload)) {
-    return payload;
+function dataArray<T>(payload: unknown): T[] {
+  if (!isRecord(payload)) {
+    throw new Error('Backend returned an invalid envelope');
   }
 
-  return Array.isArray(payload.data) ? payload.data : [];
+  if (payload.success === false) {
+    const message = typeof payload.message === 'string'
+      ? payload.message
+      : typeof payload.error === 'string'
+      ? payload.error
+      : 'Backend request failed';
+
+    throw new Error(message);
+  }
+
+  if (payload.success !== true) {
+    throw new Error('Backend returned an invalid envelope');
+  }
+
+  return Array.isArray(payload.data) ? payload.data as T[] : [];
 }
 
 export async function fetchStats(backend: BackendClient, signal?: AbortSignal): Promise<HostStats[]> {
-  return dataArray(parseEnvelope(await backend.call<ApiPayload<HostStats[]>>('stats', {as: 'json', signal})));
+  return dataArray<HostStats>(await backend.call<Envelope<HostStats[]>>('stats', {as: 'json', signal}));
 }
 
 export async function fetchHosts(backend: BackendClient): Promise<Host[]> {
-  return dataArray(parseEnvelope(await backend.call<ApiPayload<Host[]>>('hosts', {as: 'json'})));
+  return dataArray<Host>(await backend.call<Envelope<Host[]>>('hosts', {as: 'json'}));
 }
 
 export async function updateHosts(backend: BackendClient, body: HostUpdateBody): Promise<Host[]> {
-  return dataArray(parseEnvelope(await backend.call<ApiPayload<Host[]>>('hostsUpdate', {as: 'json', body})));
+  return dataArray<Host>(await backend.call<Envelope<Host[]>>('hostsUpdate', {as: 'json', body: {...body}}));
 }

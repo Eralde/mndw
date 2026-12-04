@@ -7,7 +7,8 @@ the pings and keeps the samples on the router.
 ## What it uses
 
 - `ctx.backend.call('stats' | 'hosts' | 'hostsUpdate', {as: 'json', ...})`
-  through helpers in `src/services/ping.ts`. The manifest also declares
+  through helpers in `src/services/ping.ts`. Each success response uses the
+  backend's `{success: true, data: [...]}` envelope. The manifest also declares
   `controlGet` and `controlSet` backend routes.
 - `ctx.timers.createRefreshLoop({load, intervalMs, onSuccess, onError})` for
   polling; `setIntervalMs` applies the selected poll interval.

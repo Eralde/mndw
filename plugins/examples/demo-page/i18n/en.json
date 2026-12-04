@@ -4,7 +4,8 @@
   "device": "Device",
   "vendor": "Vendor",
   "instance-id": "Plugin instance id:",
-  "hello": "Hello page plugin",
   "count": "Count: {count}",
-  "save": "Save count"
+  "save": "Save count",
+  "restored": "Restored from storage: {count}",
+  "saved": "Saved: {count}"
 }

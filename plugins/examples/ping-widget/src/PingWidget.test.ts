@@ -313,11 +313,11 @@ describe('PingWidget', () => {
     await unmount(app);
   });
 
-  it('renders two hosts when backend routes return raw arrays', async () => {
+  it('renders two hosts from envelope data', async () => {
     const stats = [hostStats('1.1.1.1'), hostStats('9.9.9.9')];
     const hosts = [{ip: '1.1.1.1'}, {ip: '9.9.9.9'}];
     const callMock = vi.fn((id: string) => {
-      return Promise.resolve(id === 'stats' ? stats : hosts);
+      return Promise.resolve({success: true, data: id === 'stats' ? stats : hosts});
     });
     const backend = {call: callMock} as unknown as BackendClient;
 

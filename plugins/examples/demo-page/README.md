@@ -7,9 +7,11 @@ storage.
 ## What it uses
 
 - Async `createInstance(container, ctx)` returning `PluginInstance`; direct DOM
-  rendering with the shared `mndw-button` element.
+  rendering, a bundled `src/index.css` stylesheet, and the shared `mndw-button`
+  element.
 - `ctx.instanceId`, `ctx.device.info.deviceName`, and `ctx.device.info.vendor`.
-- `ctx.storage.instance.get` and `set` for the saved counter.
+- `ctx.storage.instance.get` and `set` for the saved counter and its translated
+  restored and saved notice.
 - `ctx.timers.createTicker()` with `tick$` and `start(1000)`.
 - `bindLocale` to re-render strings when the host locale changes.
 - A page manifest (`"type": "page"`, `"route": "/demo"`).

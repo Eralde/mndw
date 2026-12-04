@@ -31,7 +31,7 @@ describe('ping services', () => {
     expect(stats[0].ip).toBe('1.1.1.1');
   });
 
-  it('fetchStats accepts a raw array from the backend route', async () => {
+  it('fetchStats rejects a bare-array response', async () => {
     const rows = [{
       ip: '1.1.1.1',
       lastMs: 14.404,
@@ -45,7 +45,7 @@ describe('ping services', () => {
     }];
     const {backend} = fakeBackend(rows);
 
-    expect(await fetchStats(backend)).toEqual(rows);
+    await expect(fetchStats(backend)).rejects.toThrow(/invalid envelope/i);
   });
 
   it('fetchHosts returns [] when data is absent', async () => {

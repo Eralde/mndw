@@ -1,6 +1,7 @@
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import type {MndwButton, MndwInput} from '@mndw/ui';
+import {toAsciiHostname} from './hostname.js';
 import {type DnsErrorCode, type DnsLookupResult, type DnsView, WIDGET_CLASS, render} from './render.js';
 
 import './index.css';
@@ -110,11 +111,23 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
     try {
       const payload = await backend.call<DnsLookupResult & {success?: boolean; error?: string}>('lookup', {
         as: 'json',
-        query: {hostname},
+        query: {hostname: toAsciiHostname(hostname)},
       });
 
       if (payload.error === 'NXDOMAIN') {
         renderView({state: 'not-found', hostname});
+
+        return;
+      }
+
+      if (payload.error === 'TIMEOUT') {
+        displayError('timeout');
+
+        return;
+      }
+
+      if (payload.error === 'INVALID_HOSTNAME' || payload.error === 'INVALID_HOSTNAME_ENCODING') {
+        displayError('invalid-hostname');
 
         return;
       }
@@ -134,7 +147,7 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
       const resultView: DnsView = {
         state: 'result',
         result: {
-          hostname: payload.hostname ?? hostname,
+          hostname,
           addresses: payload.addresses,
           cname: payload.cname,
           durationMs: payload.durationMs ?? 0,

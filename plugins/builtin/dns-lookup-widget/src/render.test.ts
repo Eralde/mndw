@@ -81,15 +81,10 @@ describe('render', () => {
     expect(html).toContain('CNAME: example.com.');
   });
 
-  it('omits CNAME when same from hostname', () => {
+  it('omits CNAME when the backend sent none', () => {
     const html = renderView({
       state: 'result',
-      result: {
-        hostname: 'localhost',
-        addresses: ['127.0.0.1'],
-        cname: 'localhost.',
-        durationMs: 1.0,
-      },
+      result: {hostname: 'localhost', addresses: ['127.0.0.1'], durationMs: 1.0},
     });
 
     expect(html).not.toContain('CNAME:');
@@ -134,5 +129,22 @@ describe('render', () => {
 
     expect(root.textContent).toContain('Не удалось выполнить поиск');
     expect(root.textContent).not.toContain('Lookup failed');
+  });
+
+  it.each(
+    [
+      ['invalid-hostname', 'not a valid hostname', 'Недопустимое имя хоста'],
+      ['timeout', 'timed out', 'Время поиска истекло'],
+    ] as const,
+  )('has localized copy for the %s error', (code, en, ru) => {
+    const root = document.createElement('div');
+    const i18n = createTestI18n(enCatalog);
+
+    render(root, {state: 'error', code}, i18n);
+    expect(root.textContent).toContain(en);
+
+    i18n.setLocale('ru', ruCatalog);
+    render(root, {state: 'error', code}, i18n);
+    expect(root.textContent).toContain(ru);
   });
 });

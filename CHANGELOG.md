@@ -100,6 +100,9 @@ A part with nothing in it is left out.
 - Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.
 - Clients no longer leaves an empty strip under the last row of the table.
 - Ports at its smallest size shows whole port icons; the settings button moved to the side.
+- DNS Lookup gives up after 5 seconds and says the lookup timed out (it waited up to 30), rejects names that are
+  not valid hostnames with a clear message, looks up names with non-Latin letters and shows the CNAME only when it
+  differs from the name.
 
 ### For plugin authors
 

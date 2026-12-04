@@ -1,128 +1,250 @@
 package lookup
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"net"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
-func TestResolveEmptyHostname(t *testing.T) {
-	result := Resolve("")
+type fakeResolver struct {
+	hosts func(ctx context.Context, host string) ([]string, error)
+	cname func(ctx context.Context, host string) (string, error)
+}
 
-	if result.Success {
-		t.Fatalf("expected failure for empty hostname")
-	}
+func (f fakeResolver) LookupHost(ctx context.Context, host string) ([]string, error) {
+	return f.hosts(ctx, host)
+}
 
-	if result.Error != "EMPTY_HOSTNAME" {
-		t.Fatalf("expected error code EMPTY_HOSTNAME, got %s", result.Error)
+func (f fakeResolver) LookupCNAME(ctx context.Context, host string) (string, error) {
+	return f.cname(ctx, host)
+}
+
+func answer(addrs []string, cname string) fakeResolver {
+	return fakeResolver{
+		hosts: func(context.Context, string) ([]string, error) { return addrs, nil },
+		cname: func(context.Context, string) (string, error) { return cname, nil },
 	}
 }
 
-func TestResolveNXDOMAIN(t *testing.T) {
-	orig := lookupHost
-	lookupHost = func(host string) ([]string, error) {
-		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
-	}
-
-	defer func() { lookupHost = orig }()
-
-	result := Resolve("nope.invalid")
-
-	if result.Success {
-		t.Fatalf("expected failure for NXDOMAIN but got success with addresses: %v", result.Addresses)
-	}
-
-	if result.Error != "NXDOMAIN" {
-		t.Fatalf("expected error code NXDOMAIN, got %s", result.Error)
+func failHost(err error) fakeResolver {
+	return fakeResolver{
+		hosts: func(context.Context, string) ([]string, error) { return nil, err },
+		cname: func(context.Context, string) (string, error) { return "", nil },
 	}
 }
 
-func TestResolveSuccess(t *testing.T) {
-	origHost := lookupHost
-	origCname := lookupCNAME
-	lookupHost = func(host string) ([]string, error) {
-		return []string{"10.0.0.1", "10.0.0.2"}, nil
-	}
-	lookupCNAME = func(host string) (string, error) {
-		return host + ".", nil
-	}
+// blocked waits for its context to end, like a resolver whose server never answers.
+func blocked() fakeResolver {
+	return fakeResolver{
+		hosts: func(ctx context.Context, host string) ([]string, error) {
+			<-ctx.Done()
 
-	defer func() {
-		lookupHost = origHost
-		lookupCNAME = origCname
-	}()
-
-	result := Resolve("example.local")
-
-	if !result.Success {
-		t.Fatalf("expected success but got error: %s", result.Message)
-	}
-
-	if result.Hostname != "example.local" {
-		t.Fatalf("expected hostname example.local, got %s", result.Hostname)
-	}
-
-	if len(result.Addresses) != 2 {
-		t.Fatalf("expected 2 addresses, got %d", len(result.Addresses))
-	}
-
-	if result.DurationMs <= 0 {
-		t.Fatalf("expected positive duration, got %f", result.DurationMs)
+			return nil, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+		},
+		cname: func(context.Context, string) (string, error) { return "", nil },
 	}
 }
 
-func TestResolveIPLiteralSkipsCNAMELookup(t *testing.T) {
-	origHost := lookupHost
-	origCname := lookupCNAME
-	lookupHost = func(host string) ([]string, error) {
-		return []string{host}, nil
+func TestResolve(t *testing.T) {
+	t.Parallel()
+
+	cnameFailure := answer([]string{"10.0.0.1"}, "")
+	cnameFailure.cname = func(context.Context, string) (string, error) {
+		return "", errors.New("cname backend down")
 	}
-	lookupCNAME = func(host string) (string, error) {
-		t.Fatalf("LookupCNAME called for IP literal %q", host)
+
+	cnameNoData := answer([]string{"10.0.0.1"}, "")
+	cnameNoData.cname = func(_ context.Context, host string) (string, error) {
+		return "", &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+
+	cnameBlocked := answer([]string{"10.0.0.1"}, "")
+	cnameBlocked.cname = func(ctx context.Context, host string) (string, error) {
+		<-ctx.Done()
+
+		return "", &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+	}
+
+	ipLiteral := answer([]string{"1.1.1.1"}, "")
+	ipLiteral.cname = func(_ context.Context, host string) (string, error) {
+		t.Errorf("LookupCNAME called for IP literal %q", host)
 
 		return "", nil
 	}
 
-	defer func() {
-		lookupHost = origHost
-		lookupCNAME = origCname
-	}()
-
-	result := Resolve("1.1.1.1")
-
-	if !result.Success {
-		t.Fatalf("expected IP lookup success but got error: %s", result.Message)
+	tests := []struct {
+		name     string
+		resolver Resolver
+		hostname string
+		want     Result
+	}{
+		{
+			name:     "addresses and a distinct CNAME",
+			resolver: answer([]string{"10.0.0.1", "10.0.0.2"}, "target.example.net."),
+			hostname: "www.example.net",
+			want: Result{
+				Success: true, Hostname: "www.example.net", Addresses: []string{"10.0.0.1", "10.0.0.2"},
+				Cname: "target.example.net.",
+			},
+		},
+		{
+			name:     "canonical name equal to the query is not a CNAME",
+			resolver: answer([]string{"10.0.0.1"}, "Example.NET."),
+			hostname: "example.net",
+			want:     Result{Success: true, Hostname: "example.net", Addresses: []string{"10.0.0.1"}},
+		},
+		{
+			name:     "IP literal skips the CNAME lookup",
+			resolver: ipLiteral,
+			hostname: "1.1.1.1",
+			want:     Result{Success: true, Hostname: "1.1.1.1", Addresses: []string{"1.1.1.1"}},
+		},
+		{
+			name:     "CNAME lookup without data keeps the addresses",
+			resolver: cnameNoData,
+			hostname: "example.net",
+			want:     Result{Success: true, Hostname: "example.net", Addresses: []string{"10.0.0.1"}},
+		},
+		{
+			name:     "CNAME lookup error fails the lookup",
+			resolver: cnameFailure,
+			hostname: "example.net",
+			want: Result{
+				Success: false, Error: "LOOKUP_FAILED", Message: "cname backend down", Hostname: "example.net",
+			},
+		},
+		{
+			name:     "no CNAME answer before the timeout",
+			resolver: cnameBlocked,
+			hostname: "slow-cname.example.net",
+			want: Result{
+				Success: false, Error: "TIMEOUT", Message: "DNS lookup timed out", Hostname: "slow-cname.example.net",
+			},
+		},
+		{
+			name:     "NXDOMAIN",
+			resolver: failHost(&net.DNSError{Err: "no such host", Name: "nope.invalid", IsNotFound: true}),
+			hostname: "nope.invalid",
+			want: Result{
+				Success: false, Error: "NXDOMAIN", Message: "hostname not found", Hostname: "nope.invalid",
+			},
+		},
+		{
+			name:     "other resolver failure",
+			resolver: failHost(errors.New("server misbehaving")),
+			hostname: "example.net",
+			want: Result{
+				Success: false, Error: "LOOKUP_FAILED", Message: "server misbehaving", Hostname: "example.net",
+			},
+		},
+		{
+			name:     "no answer before the timeout",
+			resolver: blocked(),
+			hostname: "slow.example.net",
+			want: Result{
+				Success: false, Error: "TIMEOUT", Message: "DNS lookup timed out", Hostname: "slow.example.net",
+			},
+		},
 	}
 
-	if result.Hostname != "1.1.1.1" {
-		t.Fatalf("expected hostname 1.1.1.1, got %s", result.Hostname)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if result.Cname != "" {
-		t.Fatalf("expected no CNAME for IP literal, got %q", result.Cname)
+			got := Resolve(context.Background(), tt.resolver, tt.hostname, 20*time.Millisecond)
+
+			if got.DurationMs <= 0 {
+				t.Errorf("DurationMs = %v, want > 0", got.DurationMs)
+			}
+
+			got.DurationMs = 0
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Resolve() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestMarshalRoundtrip(t *testing.T) {
-	result := LookupResult{
-		Success:    true,
-		Hostname:   "example.com",
-		Addresses:  []string{"93.184.215.14"},
-		DurationMs: 12.5,
+func TestResolveRejectsBadHostnameWithoutResolving(t *testing.T) {
+	t.Parallel()
+
+	resolver := fakeResolver{
+		hosts: func(_ context.Context, host string) ([]string, error) {
+			t.Errorf("resolver called for %q", host)
+
+			return nil, nil
+		},
 	}
 
-	data, err := json.Marshal(result)
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		hostname string
+		wantCode string
+	}{
+		{"", "MISSING_HOSTNAME"},
+		{"bücher.example", "INVALID_HOSTNAME"},
 	}
 
-	var parsed LookupResult
+	for _, tt := range tests {
+		t.Run(tt.wantCode, func(t *testing.T) {
+			t.Parallel()
 
-	if err = json.Unmarshal(data, &parsed); err != nil {
-		t.Fatal(err)
+			got := Resolve(context.Background(), resolver, tt.hostname, time.Second)
+
+			if got.Success || got.Error != tt.wantCode {
+				t.Errorf("Resolve(%q) = %+v, want error %s", tt.hostname, got, tt.wantCode)
+			}
+		})
+	}
+}
+
+func TestValidHostname(t *testing.T) {
+	t.Parallel()
+
+	label63 := strings.Repeat("a", 63)
+	name253 := strings.Join([]string{label63, label63, label63, strings.Repeat("a", 61)}, ".")
+
+	tests := []struct {
+		name string
+		host string
+		want bool
+	}{
+		{"plain", "example.com", true},
+		{"mixed case digits hyphen", "Host-1.Example.COM", true},
+		{"IPv4 literal", "192.168.1.1", true},
+		{"trailing root dot", "example.com.", true},
+		{"single label", "localhost", true},
+		{"longest label", label63 + ".com", true},
+		{"longest name", name253, true},
+		{"empty", "", false},
+		{"only a dot", ".", false},
+		{"leading dot", ".example.com", false},
+		{"empty label", "a..example.com", false},
+		{"label too long", label63 + "a.com", false},
+		{"name too long", name253 + "a", false},
+		{"non-ASCII", "bücher.example", false},
+		{"space", "a b.example", false},
+		{"underscore", "_dmarc.example.com", false},
+		{"loopback IPv6 literal", "::1", true},
+		{"IPv6 literal", "2001:db8::1", true},
+		{"public IPv4 literal", "8.8.8.8", true},
+		{"IPv6 literal in brackets", "[::1]", false},
+		{"IPv6 literal with prefix length", "2001:db8::1/64", false},
+		{"port", "example.com:80", false},
+		{"path", "example.com/x", false},
 	}
 
-	if parsed.Hostname != result.Hostname || len(parsed.Addresses) != 1 || parsed.Addresses[0] != result.Addresses[0] {
-		t.Fatalf("round-trip mismatch: %+v", parsed)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := ValidHostname(tt.host); got != tt.want {
+				t.Errorf("ValidHostname(%q) = %v, want %v", tt.host, got, tt.want)
+			}
+		})
 	}
 }

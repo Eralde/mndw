@@ -9,7 +9,14 @@ export interface DnsLookupResult {
 
 export const WIDGET_CLASS = 'dns-lookup-widget';
 
-export type DnsErrorCode = 'empty-hostname' | 'lookup-failed';
+export type DnsErrorCode = 'empty-hostname' | 'invalid-hostname' | 'timeout' | 'lookup-failed';
+
+const ERROR_TEXT_KEYS: Record<DnsErrorCode, string> = {
+  'empty-hostname': 'enter',
+  'invalid-hostname': 'error.invalid-hostname',
+  'timeout': 'error.timeout',
+  'lookup-failed': 'error.lookup-failed',
+};
 
 export type DnsView =
   | {state: 'idle'}
@@ -52,8 +59,7 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
       break;
     }
     case 'error': {
-      const message = view.code === 'empty-hostname' ? i18n.t('enter') : i18n.t('error.lookup-failed');
-      const el = createEl('mndw-alert mndw-alert--danger', message);
+      const el = createEl('mndw-alert mndw-alert--danger', i18n.t(ERROR_TEXT_KEYS[view.code]));
 
       el.setAttribute('role', 'alert');
       root.append(el);
@@ -100,7 +106,7 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
       addressesGroup.append(addressesLabel, addrList);
       el.append(hostname, duration, addressesGroup);
 
-      if (r.cname !== undefined && r.cname !== `${r.hostname}.`) {
+      if (r.cname !== undefined) {
         const cname = createEl(`${WIDGET_CLASS}__result-cname`, `${i18n.t('result.cname')}: ${r.cname}`);
 
         el.append(cname);

@@ -11,7 +11,7 @@
   "backend": {
     "kind": "exec",
     "routes": [
-      {"id": "lookup", "transport": "http", "method": "GET", "path": "lookup", "command": "backend/lookup.sh"}
+      {"id": "lookup", "transport": "http", "method": "GET", "path": "lookup", "command": "backend/dns-util"}
     ]
   }
 }

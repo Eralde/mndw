@@ -10,7 +10,9 @@
   "loading": "Looking up {hostname}…",
   "not-found": "Hostname “{hostname}” not found.",
   "error": {
-    "lookup-failed": "Lookup failed. Check the hostname and try again."
+    "lookup-failed": "Lookup failed. Check the hostname and try again.",
+    "invalid-hostname": "That is not a valid hostname. Use letters, digits, hyphens and dots.",
+    "timeout": "The lookup timed out. Try again later."
   },
   "result": {
     "label": "DNS lookup result",

@@ -253,6 +253,11 @@ func (r *Runtime) SupportsProtocol(protocol int) bool {
 	return r.supervisor.SupportsProtocol(protocol)
 }
 
+// MissingHost lists what a hosted plugin's declarations ask for beyond this mndwd's host. Empty means compatible.
+func (r *Runtime) MissingHost(hostAPI int, hostServices map[string]int) []MissingService {
+	return r.supervisor.MissingHost(hostAPI, hostServices)
+}
+
 func (r *Runtime) SupportedProtocols() []int {
 	return r.supervisor.SupportedProtocols()
 }

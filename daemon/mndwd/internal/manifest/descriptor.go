@@ -14,7 +14,10 @@ type RouteDescriptor struct {
 // GET /api/mgmt/list, minus approval/enabled state which the mgmt layer overlays
 // from state.json. It also drives the approval UI capability display.
 type BackendDescriptor struct {
-	Routes map[string]RouteDescriptor `json:"routes"`
+	// Runtime is "lua" or "framed" for a backend that a host process serves. Absent for a backend that is its own
+	// process.
+	Runtime string                     `json:"runtime,omitempty"`
+	Routes  map[string]RouteDescriptor `json:"routes"`
 }
 
 // ApprovalReview summarizes what an owner approves. This projection exposes
@@ -50,7 +53,7 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 		}
 	}
 
-	return &BackendDescriptor{Routes: routes}
+	return &BackendDescriptor{Runtime: b.Runtime, Routes: routes}
 }
 
 // Review derives the capability summary shown at backend approval. The same-origin

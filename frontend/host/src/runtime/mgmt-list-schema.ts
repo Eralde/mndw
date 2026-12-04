@@ -2,6 +2,7 @@ import {
   type BackendRouteDescriptor,
   type PluginManifestI18n,
   type WidgetSize,
+  backendRuntimeSchema,
   isPersistentRciCapability,
   pluginCapabilitySchema,
 } from '@mndw/sdk-internal';
@@ -32,8 +33,10 @@ const routeDescriptorSchema: z.ZodType<BackendRouteDescriptor> = z.object({
   protocols: z.array(z.string()).optional(),
 });
 
-/** Daemon wire-shape backend descriptor: route map only; SDK adds approval/enabled separately. */
+/** Daemon wire-shape backend descriptor: the host runtime and the route map; SDK adds approval/enabled separately. */
 const backendDescriptorSchema = z.object({
+  // Present for a backend that a host process serves; absent for a backend that is its own process.
+  runtime: backendRuntimeSchema.optional(),
   routes: z.record(z.string(), routeDescriptorSchema),
 });
 
@@ -49,6 +52,14 @@ const i18nSchema: z.ZodType<PluginManifestI18n> = z.object({
   locales: z.record(z.string(), z.string()),
 });
 
+/** What a hosted plugin needs that this mndwd's host lacks; `supported` is 0 when the host has no such service. */
+const missingHostServiceSchema = z.object({
+  // `hostApi` or a service name.
+  name: z.string(),
+  required: z.number(),
+  supported: z.number(),
+});
+
 const runtimeStatusSchema = z.object({
   state: runtimeStateSchema,
   restartCount: z.number(),
@@ -61,6 +72,7 @@ const runtimeStatusSchema = z.object({
   requiredProtocol: z.number().optional(),
   compatible: z.boolean().optional(),
   supportedProtocols: z.array(z.number()).optional(),
+  missing: z.array(missingHostServiceSchema).optional(),
 });
 
 const lockSchema: z.ZodType<HostLock> = z.object({

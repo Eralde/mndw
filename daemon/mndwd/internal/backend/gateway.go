@@ -339,9 +339,24 @@ func (g *Gateway) validateCommand(plugin *registry.Plugin, relative string) (Val
 	return ValidateCommand(plugin.Dir, relative)
 }
 
+// incompatibility says whether this mndwd cannot run a service backend, and why, in words for the error body. The
+// protocol and the host's version and services are the checks of one start path; the supervisor does not start such
+// a plugin and the status reports it incompatible.
+func (g *Gateway) incompatibility(backend manifest.Backend) (string, bool) {
+	if backend.ProtocolVersion <= 0 || !g.runtime.SupportsProtocol(backend.ProtocolVersion) {
+		return "service backend protocol is unsupported", true
+	}
+
+	if len(g.runtime.MissingHost(backend.HostAPI, backend.HostServices)) > 0 {
+		return "service backend needs a host version or service this mndwd lacks", true
+	}
+
+	return "", false
+}
+
 func (g *Gateway) serveService(writer http.ResponseWriter, request *http.Request, plugin *registry.Plugin, route manifest.BackendRoute) {
-	if plugin.Manifest.Backend.ProtocolVersion <= 0 || !g.runtime.SupportsProtocol(plugin.Manifest.Backend.ProtocolVersion) {
-		g.writeError(writer, httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendIncompatible, "service backend protocol is unsupported"))
+	if message, incompatible := g.incompatibility(plugin.Manifest.Backend); incompatible {
+		g.writeError(writer, httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendIncompatible, message))
 
 		return
 	}
@@ -437,9 +452,9 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	if plugin.Manifest.Backend.ProtocolVersion <= 0 || !g.runtime.SupportsProtocol(plugin.Manifest.Backend.ProtocolVersion) {
+	if message, incompatible := g.incompatibility(plugin.Manifest.Backend); incompatible {
 		g.closeWebSocketWithBackendError(writer, request, protocol,
-			httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendIncompatible, "service backend protocol is unsupported"), nil)
+			httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendIncompatible, message), nil)
 
 		return
 	}

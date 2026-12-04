@@ -107,7 +107,7 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 
 	supportedProtocols := g.runtime.SupportedProtocols()
 
-	if requiredProtocol <= 0 || !g.runtime.SupportsProtocol(requiredProtocol) {
+	if _, incompatible := g.incompatibility(plugin.Manifest.Backend); incompatible {
 		response.State = "incompatible"
 		response.RequiredProtocol = intPointer(requiredProtocol)
 		response.SupportedProtocols = &supportedProtocols

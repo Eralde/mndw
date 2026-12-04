@@ -129,8 +129,8 @@ Runtime states are `stopped`, `capacity_blocked`, `starting`, `ready`,
 plugin, and 8 supervised services. Service HTTP timeout is 30s; HTTP drain is
 35s; daemon service-stop phase is up to 19s at defaults
 (`DefaultDaemonServiceStopTimeout` 15s, up to 2s initial reap, then one shared 2s finalizer wait).
-Unsupported protocols remain enabled in state but never start
-and report `BACKEND_INCOMPATIBLE`.
+Unsupported protocols, and a host version or host service a plugin needs that this
+mndwd lacks, remain enabled in state but never start and report `BACKEND_INCOMPATIBLE`.
 
 ## Authentication and authorization
 

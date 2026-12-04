@@ -236,11 +236,14 @@ const hostServicesSchema = z.record(
     .positive(),
 );
 
+/** The runtimes a hosted backend names; the management list's decoder reuses it. */
+export const backendRuntimeSchema = z.enum(['lua', 'framed']);
+
 const serviceBackendSchema = z.object({
   kind: z.literal('service'),
   protocolVersion: z.number().int()
     .positive(),
-  runtime: z.enum(['lua', 'framed']).optional()
+  runtime: backendRuntimeSchema.optional()
     .describe(
       'Who runs the command: "lua" is a script run by the host, "framed" a native program on the host protocol.',
     ),

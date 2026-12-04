@@ -196,6 +196,9 @@ type SupervisorConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
 	HostMemoryLimit string
+	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
+	// a different one to meet a plugin that needs more or less.
+	HostTable HostTable
 }
 
 type Supervisor struct {
@@ -451,6 +454,10 @@ func (cfg SupervisorConfig) withDefaults() SupervisorConfig {
 
 	if cfg.LifetimeCtx == nil {
 		cfg.LifetimeCtx = context.Background()
+	}
+
+	if cfg.HostTable.isZero() {
+		cfg.HostTable = defaultHostTable()
 	}
 
 	return cfg
@@ -1516,9 +1523,7 @@ func (s *Supervisor) prepareReservationLocked(spec ServiceSpec) (record *pluginR
 		return record, true, false
 	}
 
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-
-	if !compatible {
+	if !s.compatibleSpec(spec) {
 		if record.service.status.State == StateCapacityBlocked {
 			record.service.status.State = StateStopped
 			record.service.status.NextAttemptAt = nil
@@ -1546,13 +1551,10 @@ func (s *Supervisor) finishReservationLocked(record *pluginRecord, spec ServiceS
 		return
 	}
 
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-
 	record.service.status.State = StateCapacityBlocked
 	record.service.status.NextAttemptAt = nil
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	record.service.status.Compatible = &compatible
+
+	s.stampCompatibilityLocked(record, spec)
 }
 
 // admissionOpenLocked says whether admission may start plugins other than a requester.
@@ -1596,7 +1598,7 @@ func (s *Supervisor) settleAndAdmitLocked(pluginID string) []effect {
 // cannot start, so the slot is released at once, as reserveForReconcileLocked does not ask for one for it, and the
 // first admissible waiter gets it in the caller's tail.
 func (s *Supervisor) keepRestartSlotLocked(record *pluginRecord, spec ServiceSpec) {
-	if s.supportedProtocol(spec.ProtocolVersion) {
+	if s.compatibleSpec(spec) {
 		record.service.unclaimSlot()
 
 		return
@@ -1784,13 +1786,10 @@ func (s *Supervisor) planStartLocked(spec ServiceSpec, paths RuntimePaths) start
 		record.service.paths = paths
 	}
 
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-	record.service.status.Compatible = &compatible
+	s.stampCompatibilityLocked(record, spec)
 
-	if !compatible {
-		unsupported := fmt.Errorf("unsupported service protocol %d", spec.ProtocolVersion)
+	if !s.compatibleSpec(spec) {
+		unsupported := s.incompatibleError(spec)
 
 		if record.service.proc != nil || record.service.slot != slotNone {
 			return startPlan{record: record, action: startStopIncompatible, err: unsupported}
@@ -1881,10 +1880,7 @@ func (s *Supervisor) restampIncompatible(run *operationRun, spec ServiceSpec) {
 		return
 	}
 
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-	record.service.status.Compatible = &compatible
+	s.stampCompatibilityLocked(record, spec)
 }
 
 func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
@@ -2234,6 +2230,39 @@ func (s *Supervisor) SocketPath(pluginID string) (string, bool) {
 	s.unlock()
 
 	return socketPath, true
+}
+
+// compatibleSpec says whether the daemon can run the spec: it speaks the protocol, and a hosted plugin's host
+// version and services are all met. The start path, the reservation rules and the status read this one answer.
+func (s *Supervisor) compatibleSpec(spec ServiceSpec) bool {
+	return s.supportedProtocol(spec.ProtocolVersion) && len(s.missingHost(spec.HostAPI, spec.HostServices)) == 0
+}
+
+func (s *Supervisor) missingHost(hostAPI int, hostServices map[string]int) []MissingService {
+	return s.cfg.HostTable.missing(hostAPI, hostServices)
+}
+
+// MissingHost lists what a hosted plugin's declarations ask for beyond this host's table. Empty means compatible.
+func (s *Supervisor) MissingHost(hostAPI int, hostServices map[string]int) []MissingService {
+	return s.missingHost(hostAPI, hostServices)
+}
+
+// stampCompatibilityLocked writes the compatibility fields of the status for a spec.
+func (s *Supervisor) stampCompatibilityLocked(record *pluginRecord, spec ServiceSpec) {
+	compatible := s.compatibleSpec(spec)
+
+	record.service.status.RequiredProtocol = spec.ProtocolVersion
+	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
+	record.service.status.Compatible = &compatible
+	record.service.status.Missing = s.missingHost(spec.HostAPI, spec.HostServices)
+}
+
+func (s *Supervisor) incompatibleError(spec ServiceSpec) error {
+	if !s.supportedProtocol(spec.ProtocolVersion) {
+		return fmt.Errorf("unsupported service protocol %d", spec.ProtocolVersion)
+	}
+
+	return fmt.Errorf("host does not offer what the plugin declares: %s", describeMissing(s.missingHost(spec.HostAPI, spec.HostServices)))
 }
 
 func (s *Supervisor) supportedProtocol(protocol int) bool {

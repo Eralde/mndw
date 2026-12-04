@@ -17,6 +17,7 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/packaging/verify-ipk-eol.test.ts',
   'build/packaging/build-daemon-target.test.ts',
   'build/packaging/cleanup-script.test.ts',
+  'build/packaging/device-layout.test.ts',
   'build/packaging/feed-assets.test.ts',
   'build/packaging/hook-scripts.test.ts',
   'build/packaging/init-script.test.ts',

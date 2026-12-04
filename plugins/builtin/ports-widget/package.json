@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-ports-widget",
+  "name": "@mndw/ports-widget",
   "version": "0.1.0",
   "private": true,
   "type": "module",

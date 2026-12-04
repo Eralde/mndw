@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-dns-lookup-widget",
+  "name": "@mndw/dns-lookup-widget",
   "version": "0.1.2",
   "private": true,
   "type": "module",

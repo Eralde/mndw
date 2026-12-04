@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-tx-rx-chart-widget",
+  "name": "@mndw/tx-rx-chart-widget",
   "version": "0.1.0",
   "private": true,
   "type": "module",

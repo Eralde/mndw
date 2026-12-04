@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-mws-page",
+  "name": "@mndw/mws-page",
   "version": "0.1.3",
   "private": true,
   "type": "module",

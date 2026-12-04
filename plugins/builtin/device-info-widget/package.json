@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-device-info-widget",
+  "name": "@mndw/device-info-widget",
   "version": "0.1.4",
   "private": true,
   "type": "module",

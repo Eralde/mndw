@@ -8,6 +8,9 @@
     "reconnect": "Reconnect",
     "disconnect": "Disconnect"
   },
+  "hint": {
+    "console-choice": "Choose where to work: Router CLI runs commands for the router itself, Entware shell opens a Linux shell for the packages you installed."
+  },
   "status": {
     "starting": "Starting terminal…",
     "connecting": "Connecting…",

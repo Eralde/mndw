@@ -192,8 +192,8 @@ function handleSubmit(e: Event): void {
       aria-busy={String(appState.localeSwitchPending)}
       onchange={handleLocaleChange}
     >
-      <mndw-option value="en">EN</mndw-option>
-      <mndw-option value="ru">RU</mndw-option>
+      <mndw-option value="en">{hostT('settings.language.english')}</mndw-option>
+      <mndw-option value="ru">{hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
     <h1 class="mndw-login__title">mndw</h1>
     <mndw-field

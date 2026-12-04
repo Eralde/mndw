@@ -102,8 +102,9 @@ async function handleLogout(): Promise<void> {
       aria-busy={String(appState.localeSwitchPending)}
       onchange={handleLocaleChange}
     >
-      <mndw-option value="en">EN</mndw-option>
-      <mndw-option value="ru">RU</mndw-option>
+      <!-- The same names Settings uses, each in its own language; codes only where the header has no room. -->
+      <mndw-option value="en">{isMobile ? 'EN' : hostT('settings.language.english')}</mndw-option>
+      <mndw-option value="ru">{isMobile ? 'RU' : hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
     <mndw-button
       variant="ghost"

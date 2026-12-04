@@ -28,6 +28,10 @@ function clickButton(host: HTMLElement, label: RegExp): void {
   button.click();
 }
 
+function buttonVariant(button: HTMLElement & {variant?: string}): string | undefined {
+  return button.variant ?? button.getAttribute('variant') ?? undefined;
+}
+
 function backendClient(): {client: BackendClient; fetch: ReturnType<typeof vi.fn>} {
   const fetch = vi.fn();
 
@@ -165,6 +169,28 @@ describe('TerminalPage disconnect reason', () => {
 
     expect(host.textContent).toContain('Connection lost');
     expect(host.textContent).not.toContain('Session ended during update');
+
+    void unmount(app);
+    host.remove();
+    vi.useRealTimers();
+  });
+
+  it('keeps the chosen console as the only primary on the disconnected screen', async () => {
+    const {host, app} = await mountConnected();
+
+    onDisconnect?.({code: 1006, reason: ''} as CloseEvent);
+    flushSync();
+
+    const buttons = [...host.querySelectorAll<HTMLElement & {variant?: string}>('mndw-button')];
+    const reconnect = buttons.find((button) => /reconnect/i.test(button.textContent ?? ''));
+
+    if (reconnect === undefined) {
+      throw new Error('Reconnect button not found');
+    }
+
+    expect(buttonVariant(buttons[0])).toBe('primary');
+    expect(buttonVariant(reconnect)).toBe('secondary');
+    expect(buttons.filter((button) => buttonVariant(button) === 'primary')).toHaveLength(1);
 
     void unmount(app);
     host.remove();

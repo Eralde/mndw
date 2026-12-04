@@ -107,7 +107,12 @@ describe('LoginPage', () => {
     expect(target.textContent).toContain(hint);
   });
 
-  it('offers a language selector before authentication', () => {
+  it.each([
+    {locale: 'en' as const, next: 'ru' as const},
+    {locale: 'ru' as const, next: 'en' as const},
+  ])('offers the language names before authentication under the $locale UI', ({locale, next}) => {
+    appState.locale = locale;
+
     const setLocale = vi.fn().mockResolvedValue(undefined);
     const services = createHostServices();
 
@@ -117,16 +122,16 @@ describe('LoginPage', () => {
     const options = [...target.querySelectorAll('mndw-option')];
 
     expect(select).not.toBeNull();
-    expect(select?.value).toBe('en');
-    expect(options.map((option) => option.textContent?.trim())).toEqual(['EN', 'RU']);
+    expect(select?.value).toBe(locale);
+    expect(options.map((option) => option.textContent?.trim())).toEqual(['English', 'Русский']);
 
     if (select === null) {
       throw new Error('locale select not rendered');
     }
 
-    chooseLocale(select, 'ru');
+    chooseLocale(select, next);
 
-    expect(setLocale).toHaveBeenCalledWith('ru');
+    expect(setLocale).toHaveBeenCalledWith(next);
   });
 
   it('keeps the language selector focused while a locale loads', async () => {

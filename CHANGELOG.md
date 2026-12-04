@@ -88,6 +88,13 @@ A part with nothing in it is left out.
   removed or disabled" note: you remove the tile yourself, and the page comes back at the same address when the
   plugin returns. Tiles of a deleted plugin are no longer removed from the dashboard automatically, and their
   settings are kept. After mndw updates itself, open tabs ask you to reload the page.
+- The browser tab shows the page and the router's name, such as "Settings — Keenetic Giga", and just the router's
+  name on the dashboard. Before login it still says "mndw".
+- The language menu names the language ("English", "Русский") in the header and on the login page, as Settings
+  does. On a phone the header still shows EN / RU.
+- The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
+  before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
+  chosen console stays the one filled button.
 
 ### For plugin authors
 

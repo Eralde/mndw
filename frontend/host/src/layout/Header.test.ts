@@ -72,6 +72,36 @@ function stubColorScheme(initialDark: boolean): ColorScheme {
   };
 }
 
+// Answers the phone-width query with the given state; the dark-scheme query stays false.
+function stubMobileViewport(initialMobile = true): {setMobile: (mobile: boolean) => void} {
+  let mobile = initialMobile;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const mobileList = {
+    get matches(): boolean {
+      return mobile;
+    },
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.delete(listener);
+    },
+  };
+  const otherList = {matches: false, addEventListener: () => {}, removeEventListener: () => {}};
+
+  vi.stubGlobal('matchMedia', (query: string) => (query.includes('max-width') ? mobileList : otherList));
+
+  return {
+    setMobile: (value) => {
+      mobile = value;
+
+      for (const listener of [...listeners]) {
+        listener({matches: mobile} as MediaQueryListEvent);
+      }
+    },
+  };
+}
+
 // `mndw-icon` reflects `name` to its attribute after a Lit update, so wait for it before reading.
 async function iconName(toggle: Element | null): Promise<string | null | undefined> {
   const icon = toggle?.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>('mndw-icon');
@@ -105,7 +135,7 @@ afterEach(() => {
 });
 
 describe('Header locale controls', () => {
-  it('offers one language selector with EN and RU options', () => {
+  it('offers one language selector that names the languages the way Settings does', () => {
     const setLocale = vi.fn().mockResolvedValue(undefined);
     const services = createHostServices();
     const target = document.createElement('div');
@@ -121,7 +151,8 @@ describe('Header locale controls', () => {
 
     expect(select).not.toBeNull();
     expect(select?.value).toBe('en');
-    expect(options.map((option) => option.textContent?.trim())).toEqual(['EN', 'RU']);
+    expect(options.map((option) => option.textContent?.trim())).toEqual(['English', 'Русский']);
+    expect(options.map((option) => option.getAttribute('value'))).toEqual(['en', 'ru']);
 
     if (select === null) {
       throw new Error('locale select not rendered');
@@ -131,6 +162,95 @@ describe('Header locale controls', () => {
     select.dispatchEvent(new Event('change', {bubbles: true}));
     expect(setLocale).toHaveBeenCalledWith('ru');
     void unmount(component);
+  });
+
+  it('keeps the language names in their own language whatever the interface language is', async () => {
+    const services = createHostServices({setUiLocale: (locale) => {
+      appState.locale = locale;
+    }});
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      await services.locale.setLocale('ru');
+      flushSync();
+
+      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+        'English',
+        'Русский',
+      ]);
+    } finally {
+      await unmount(component);
+      await services.locale.setLocale('en');
+    }
+  });
+
+  it('shows the short codes on a phone, where the header has no room for names, and keeps the accessible name', () => {
+    stubMobileViewport();
+
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      flushSync();
+
+      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+        'EN',
+        'RU',
+      ]);
+      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-header__locale-select')?.label).toBe(
+        'Language',
+      );
+    } finally {
+      void unmount(component);
+    }
+  });
+
+  it('switches between names and codes when the window crosses the phone breakpoint', async () => {
+    const viewport = stubMobileViewport(false);
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+    const optionTexts = (): Array<string | undefined> =>
+      [...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim());
+    // What the closed control shows, which is rebuilt from the options when their text changes.
+    const triggerText = async (): Promise<string | undefined> => {
+      const select = target.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
+        '.mndw-header__locale-select',
+      );
+
+      await select?.updateComplete;
+
+      return select?.shadowRoot?.querySelector('[part="value"]')?.textContent?.trim();
+    };
+
+    try {
+      flushSync();
+      expect(optionTexts()).toEqual(['English', 'Русский']);
+      expect(await triggerText()).toBe('English');
+
+      viewport.setMobile(true);
+      flushSync();
+      expect(optionTexts()).toEqual(['EN', 'RU']);
+      await vi.waitFor(async () => expect(await triggerText()).toBe('EN'));
+
+      viewport.setMobile(false);
+      flushSync();
+      expect(optionTexts()).toEqual(['English', 'Русский']);
+      await vi.waitFor(async () => expect(await triggerText()).toBe('English'));
+    } finally {
+      void unmount(component);
+    }
   });
 
   it('keeps language selector focus through an atomic locale switch', async () => {

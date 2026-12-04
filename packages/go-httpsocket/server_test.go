@@ -104,6 +104,7 @@ func TestServeWaitsForInFlightRequestBeforeReturning(t *testing.T) {
 	releaseHandler := make(chan struct{})
 	var releaseOnce sync.Once
 	errCh := make(chan error, 1)
+
 	t.Cleanup(func() {
 		cancel()
 		releaseOnce.Do(func() { close(releaseHandler) })
@@ -113,15 +114,18 @@ func TestServeWaitsForInFlightRequestBeforeReturning(t *testing.T) {
 		errCh <- Serve(ctx, socketPath, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			close(handlerStarted)
 			<-releaseHandler
+
 			_, _ = io.WriteString(writer, "complete response")
 		}))
 	}()
 
 	waitForSocket(t, socketPath, errCh)
+
 	responseCh := make(chan struct {
 		body string
 		err  error
 	}, 1)
+
 	go func() {
 		response, err := unixClient(socketPath).Get("http://unix/")
 		if err != nil {
@@ -196,25 +200,29 @@ func TestServeForcesCloseAfterShutdownDeadline(t *testing.T) {
 	var releaseOnce sync.Once
 	errCh := make(chan error, 1)
 	requestCh := make(chan error, 1)
+
 	t.Cleanup(func() {
 		cancel()
 		releaseOnce.Do(func() { close(releaseHandler) })
 	})
 
 	go func() {
-		errCh <- serveWithShutdownTimeout(ctx, socketPath, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		errCh <- ServeWithShutdownTimeout(ctx, socketPath, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			close(handlerStarted)
 			<-releaseHandler
+
 			_, _ = io.WriteString(writer, "late response")
 		}), timeout)
 	}()
 
 	waitForSocket(t, socketPath, errCh)
+
 	go func() {
 		response, err := unixClient(socketPath).Get("http://unix/")
 		if err == nil {
 			_ = response.Body.Close()
 		}
+
 		requestCh <- err
 	}()
 
@@ -225,6 +233,7 @@ func TestServeForcesCloseAfterShutdownDeadline(t *testing.T) {
 	}
 
 	cancelledAt := time.Now()
+
 	cancel()
 
 	select {
@@ -311,10 +320,12 @@ func waitForSocketListenerClosed(t *testing.T, socketPath string, errCh <-chan e
 	ticker := time.NewTicker(5 * time.Millisecond)
 
 	defer deadline.Stop()
+
 	defer ticker.Stop()
 
 	for {
 		connection, err := net.DialTimeout("unix", socketPath, 20*time.Millisecond)
+
 		if connection != nil {
 			_ = connection.Close()
 		}
@@ -322,6 +333,7 @@ func waitForSocketListenerClosed(t *testing.T, socketPath string, errCh <-chan e
 		if errors.Is(err, syscall.ECONNREFUSED) {
 			return
 		}
+
 		if errors.Is(err, os.ErrNotExist) {
 			t.Fatal("socket file removed before in-flight handler finished")
 		}

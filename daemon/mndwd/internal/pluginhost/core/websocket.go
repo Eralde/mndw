@@ -490,19 +490,24 @@ func (socket *socketConn) closeNow() {
 
 	socket.connectionMu.RUnlock()
 
+	var closeConnection *websocket.Conn
+
 	socket.closeOnce.Do(func() {
 		socket.closeCode.Store(int32(websocket.StatusAbnormalClosure))
 		socket.closed.Store(true)
 		close(socket.done)
-
-		if connection != nil {
-			_ = connection.CloseNow()
-		}
+		closeConnection = connection
 	})
 	socket.releaseDescriptor()
 	socket.completeRead()
 	socket.discardQueued()
 	socket.notifyClosed(int(socket.closeCode.Load()), nil)
+
+	if closeConnection != nil {
+		go func() {
+			_ = closeConnection.CloseNow()
+		}()
+	}
 }
 
 func (socket *socketConn) finishClose(code int, err error) {

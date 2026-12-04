@@ -2,6 +2,7 @@ package luabind
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -20,9 +22,10 @@ import (
 )
 
 const (
-	f1Message        = "blocking call escaped its guard"
-	f1Reason         = "cannot be called inside pcall, a library callback, a for-in iterator or a metamethod"
-	coroutineMessage = "coroutine.yield cannot be used in a host task"
+	f1Message                 = "blocking call escaped its guard"
+	f1Reason                  = "cannot be called inside pcall, a library callback, a for-in iterator or a metamethod"
+	coroutineMessage          = "coroutine.yield cannot be used in a host task"
+	maxPluginDiagnosticsBytes = 64 << 10
 )
 
 type socketCloseResult struct {
@@ -103,6 +106,9 @@ type Binding struct {
 	shutdownRemaining int
 	shutdownDone      chan struct{}
 	resuming          bool
+	activeTaskMu      sync.Mutex
+	activeTask        *task
+	activeTaskCancel  context.CancelFunc
 
 	// This switch keeps the failure-containment path testable without relying on
 	// gopher-lua's private Go stack frames.
@@ -169,6 +175,10 @@ func (binding *Binding) Load(host *core.Host) error {
 		return err
 	}
 
+	// The signal context interrupts top-level loading. Once startup is complete,
+	// core cancels the active guest task directly and ends request scopes, leaving
+	// close callbacks and shutdown hooks their own live task contexts.
+	state.SetContext(context.Background())
 	binding.startQueued()
 
 	return nil
@@ -178,7 +188,14 @@ func (binding *Binding) validateDeclaredRoutes() error {
 	for _, route := range binding.config.Routes {
 		key := declaredRouteKey(route.Transport, route.Method, route.Path)
 
-		if _, ok := binding.registeredRoutes[key]; ok {
+		_, ok := binding.registeredRoutes[key]
+
+		if !ok {
+			key.path = "/" + strings.TrimPrefix(key.path, "/")
+			_, ok = binding.registeredRoutes[key]
+		}
+
+		if ok {
 			continue
 		}
 
@@ -669,6 +686,11 @@ func (binding *Binding) BeginShutdown() {
 
 	binding.shutdownStarted = true
 
+	// The signal context has already stopped ordinary guest work. Shutdown hooks
+	// run in fresh host tasks and need a live Lua instruction context so they can
+	// finish awaited host operations before the runtime is torn down.
+	binding.state.SetContext(context.Background())
+
 	for _, hook := range binding.shutdownHooks {
 		binding.shutdownRemaining++
 
@@ -684,6 +706,35 @@ func (binding *Binding) BeginShutdown() {
 	if !binding.resuming {
 		binding.startQueued()
 	}
+}
+
+// Interrupt cancels the Lua task currently executing on the host event loop.
+// It is safe to call from the signal watcher because it only cancels a context.
+func (binding *Binding) Interrupt() {
+	binding.activeTaskMu.Lock()
+
+	cancel := binding.activeTaskCancel
+
+	binding.activeTaskMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// CancelRequests ends request-scoped tasks before shutdown hooks run.
+func (binding *Binding) CancelRequests() {
+	for _, current := range binding.tasks {
+		if current.kind == taskHTTP {
+			if current.threadCancel != nil {
+				current.threadCancel()
+			}
+
+			binding.endScope(current.scope)
+		}
+	}
+
+	binding.startQueued()
 }
 
 // ShutdownDone is closed after every queued shutdown hook task has ended.
@@ -723,6 +774,28 @@ func (binding *Binding) Diagnostics() *lua.LTable {
 	}
 
 	return result
+}
+
+// DiagnosticsJSON returns plugin diagnostics as JSON for the core diagnostics route.
+func (binding *Binding) DiagnosticsJSON() json.RawMessage {
+	result := binding.Diagnostics()
+
+	if result == nil {
+		return json.RawMessage(`{}`)
+	}
+
+	encoded, err := binding.codec.encode(result)
+	if err != nil {
+		binding.log("lua diagnostics hook result is invalid: " + err.Error())
+
+		return json.RawMessage(`{}`)
+	}
+
+	if len(encoded) > maxPluginDiagnosticsBytes {
+		return json.RawMessage(`{"error":"diagnostics too large"}`)
+	}
+
+	return json.RawMessage(encoded)
 }
 
 func (binding *Binding) require(state *lua.LState) int {

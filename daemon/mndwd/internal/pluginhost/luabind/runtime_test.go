@@ -48,6 +48,10 @@ func startRuntime(t *testing.T, source string, files map[string]string, args ...
 }
 
 func startRuntimeWith(t *testing.T, source string, files map[string]string, args []string, configure func(*Binding), configureHost ...func(*core.Config)) *runtimeHarness {
+	return startRuntimeWithGuest(t, source, files, args, configure, nil, configureHost...)
+}
+
+func startRuntimeWithGuest(t *testing.T, source string, files map[string]string, args []string, configure func(*Binding), wrapGuest func(core.Guest) core.Guest, configureHost ...func(*core.Config)) *runtimeHarness {
 	t.Helper()
 
 	dir, err := os.MkdirTemp("", "lua3")
@@ -132,8 +136,14 @@ func startRuntimeWith(t *testing.T, source string, files map[string]string, args
 		configure(&hostConfig)
 	}
 
+	var guest core.Guest = harness.binding
+
+	if wrapGuest != nil {
+		guest = wrapGuest(guest)
+	}
+
 	go func() {
-		harness.done <- core.Run(ctx, hostConfig, harness.binding)
+		harness.done <- core.Run(ctx, hostConfig, guest)
 	}()
 
 	harness.transport = &http.Transport{
@@ -393,6 +403,7 @@ mndw.websocket("/closed-by-client", {}, function(ws)
   mndw.log("closed-again:" .. tostring(againCode))
 end)
 mndw.websocket("/abnormal-close", {}, function(ws)
+  mndw.log("abnormal-close-handler-started")
   local data, code = ws:receive()
   assert(data == nil)
   mndw.log("abnormal-close:" .. tostring(code))
@@ -487,6 +498,10 @@ end)
 
 	if err != nil {
 		t.Fatalf("dial abnormal-close route: %v", err)
+	}
+
+	if !harness.waitForLog("abnormal-close-handler-started") {
+		t.Fatalf("abnormal-close handler did not start: %s", harness.logText())
 	}
 
 	abnormal.CloseNow()
@@ -2076,6 +2091,35 @@ end)
 	}
 }
 
+func TestCancelWithoutShutdownHooksReturnsQuickly(t *testing.T) {
+	harness := startRuntime(t, `local mndw = require("mndw")
+mndw.http("GET", "/ready", function() return {body = "ready"} end)
+`, nil)
+
+	canceledAt := time.Now()
+
+	harness.cancel()
+
+	select {
+	case err := <-harness.done:
+		harness.done <- err
+
+		if err != nil {
+			t.Fatalf("runner error after cancel: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("runner waited for a shutdown hook or cleanup bound despite having no shutdown hooks")
+	}
+
+	if elapsed := time.Since(canceledAt); elapsed >= 500*time.Millisecond {
+		t.Fatalf("runner stopped after %s with no shutdown hooks, want under 500 ms", elapsed)
+	}
+
+	if _, err := os.Stat(harness.socket); !os.IsNotExist(err) {
+		t.Fatalf("socket exists after runner stopped: stat error %v", err)
+	}
+}
+
 func TestPluginScopedProcessOutlivesHTTPRequest(t *testing.T) {
 	pluginScope := core.NewScope()
 	harness := startRuntimeWith(t, `
@@ -2377,6 +2421,104 @@ end)
 		t.Fatalf("diagnostics hook result = %#v", diagnostics)
 	}
 
+}
+
+func TestDiagnosticsRouteIncludesLuaHook(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.on_diagnostics(function() return {active = 2, label = "test"} end)
+`, nil, nil, nil)
+
+	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
+	if err != nil {
+		t.Fatalf("GET diagnostics: %v", err)
+	}
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("diagnostics status = %d, want 200", response.StatusCode)
+	}
+
+	var result struct {
+		Memory map[string]any `json:"memory"`
+		Plugin map[string]any `json:"plugin"`
+	}
+
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatalf("decode diagnostics: %v", err)
+	}
+
+	if heapAlloc, ok := result.Memory["heap_alloc_bytes"].(float64); !ok || heapAlloc <= 0 {
+		t.Fatalf("diagnostics memory = %#v, want process memory", result.Memory)
+	}
+
+	if result.Plugin["active"] != float64(2) || result.Plugin["label"] != "test" {
+		t.Fatalf("plugin diagnostics = %#v, want the Lua hook fields", result.Plugin)
+	}
+}
+
+func TestDiagnosticsCapsPluginJSON(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.on_diagnostics(function() return {payload = string.rep("x", 70 * 1024)} end)
+`, nil)
+
+	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
+	if err != nil {
+		t.Fatalf("GET diagnostics: %v", err)
+	}
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("diagnostics status = %d, want 200", response.StatusCode)
+	}
+
+	var result struct {
+		Plugin json.RawMessage `json:"plugin"`
+	}
+
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatalf("decode diagnostics: %v", err)
+	}
+
+	if string(result.Plugin) != `{"error":"diagnostics too large"}` {
+		t.Fatalf("plugin diagnostics = %s, want size-limit error", result.Plugin)
+	}
+}
+
+func TestWebSocketClosedBeforeHandlerStarts(t *testing.T) {
+	harness := startRuntimeWithGuest(t, `
+local mndw = require("mndw")
+mndw.websocket("/closed-before-handler", {}, function(ws)
+  local data, code, reason = ws:receive()
+  mndw.log("closed-before-handler:" .. tostring(data) .. ":" .. tostring(code) .. ":" .. tostring(reason))
+end)
+	`, nil, nil, nil, func(guest core.Guest) core.Guest {
+		return closeBeforeOpenedGuest{Guest: guest, route: 1, handle: 99}
+	})
+
+	if !harness.waitForLog("closed-before-handler:nil:1006:socket closed") {
+		t.Fatalf("handler did not observe the close that preceded it: %s", harness.logText())
+	}
+}
+
+type closeBeforeOpenedGuest struct {
+	core.Guest
+	route  int
+	handle core.Handle
+}
+
+func (guest closeBeforeOpenedGuest) Load(host *core.Host) error {
+	if err := guest.Guest.Load(host); err != nil {
+		return err
+	}
+
+	guest.Guest.Event(core.Event{Kind: core.EventSocketClosed, Handle: guest.handle, CloseCode: 1006})
+	guest.Guest.Opened(guest.route, guest.handle)
+
+	return nil
 }
 
 func TestShutdownHooksRunAsHostTasks(t *testing.T) {

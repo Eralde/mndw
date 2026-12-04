@@ -17,6 +17,13 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 	return serveWithShutdownTimeout(ctx, socketPath, handler, shutdownTimeout)
 }
 
+// ServeWithShutdownTimeout serves handler over a Unix socket until ctx is
+// canceled, then waits up to timeout for active connections before closing any
+// remaining connections.
+func ServeWithShutdownTimeout(ctx context.Context, socketPath string, handler http.Handler, timeout time.Duration) error {
+	return serveWithShutdownTimeout(ctx, socketPath, handler, timeout)
+}
+
 func serveWithShutdownTimeout(ctx context.Context, socketPath string, handler http.Handler, timeout time.Duration) error {
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
 		return err
@@ -27,6 +34,7 @@ func serveWithShutdownTimeout(ctx context.Context, socketPath string, handler ht
 	if err != nil {
 		return err
 	}
+
 	listener.SetUnlinkOnClose(false)
 
 	defer func() {
@@ -42,9 +50,11 @@ func serveWithShutdownTimeout(ctx context.Context, socketPath string, handler ht
 		<-ctx.Done()
 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+
 		defer cancel()
 
 		shutdownErr := server.Shutdown(shutdownCtx)
+
 		if shutdownErr != nil {
 			_ = server.Close()
 		}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"mndwd/internal/pluginhost/services"
 )
 
@@ -335,6 +337,722 @@ end)
 	if err := syscall.Kill(childPID, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("managed child remained after Main exited: pid=%d signal error=%v", childPID, err)
 	}
+}
+
+func TestTermClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.on_shutdown(function() mndw.log("shutdown-hook-start") end)
+mndw.websocket("/updates", {}, function(ws)
+  mndw.log("socket-handler-open")
+  -- Keep the handler active after the marker so TERM lands before the receive yield.
+  local receiveAt = mndw.now() + 0.05
+  while mndw.now() < receiveAt do end
+  local data, code = ws:receive()
+  if data == nil then mndw.log("socket-closed-event:" .. tostring(code)) end
+end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	transport := shutdownHTTPTransport(socket)
+
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	connection, _, err := websocket.Dial(ctx, "ws://unix/updates", &websocket.DialOptions{HTTPClient: client})
+
+	cancel()
+
+	if err != nil {
+		t.Fatalf("dial /updates: %v", err)
+	}
+
+	defer connection.CloseNow()
+
+	host.waitForLine(t, "socket-handler-open", 2*time.Second)
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	readCtx, readCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_, _, readErr := connection.Read(readCtx)
+
+	readCancel()
+
+	if websocket.CloseStatus(readErr) != 1012 {
+		t.Fatalf("WebSocket close = %v (status %d), want 1012", readErr, websocket.CloseStatus(readErr))
+	}
+
+	if err := host.wait(t, 4*time.Second); err != nil {
+		t.Fatalf("host exit after TERM: %v", err)
+	}
+
+	host.readRemainingLines()
+
+	closedAt := host.lineIndex("socket-closed-event:")
+	hookAt := host.lineIndex("shutdown-hook-start")
+
+	if closedAt < 0 || hookAt < 0 || closedAt >= hookAt {
+		t.Fatalf("shutdown output order = %q, want socket close event before shutdown hook", host.output())
+	}
+}
+
+func TestTermClosesUnresponsiveSocketThenRunsStorageHook(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	dataDir := filepath.Join(dir, "data")
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.on_shutdown(function()
+  mndw.log("shutdown-hook-start")
+  assert(mndw.storage.write("shutdown.json", [[{"saved":true}]]))
+  mndw.log("shutdown-hook-storage-written")
+end)
+mndw.websocket("/updates", {}, function(ws)
+  mndw.log("socket-handler-open")
+  local data, code = ws:receive()
+  if data == nil then mndw.log("socket-handler-closed:" .. tostring(code)) end
+end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"hostServices":{"storage":1},"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, dataDir)
+	transport := shutdownHTTPTransport(socket)
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	connection, _, err := websocket.Dial(ctx, "ws://unix/updates", &websocket.DialOptions{HTTPClient: client})
+
+	cancel()
+	transport.CloseIdleConnections()
+
+	if err != nil {
+		t.Fatalf("dial /updates: %v", err)
+	}
+
+	defer connection.CloseNow()
+
+	host.waitForLine(t, "socket-handler-open", 2*time.Second)
+
+	termSentAt := time.Now()
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	if err := host.wait(t, 7*time.Second); err != nil {
+		t.Fatalf("host exit after TERM with an unresponsive WebSocket peer: %v", err)
+	}
+
+	if elapsed := time.Since(termSentAt); elapsed >= 2500*time.Millisecond {
+		t.Fatalf("host exited after %s with an unresponsive WebSocket peer, want under 2.5 seconds (1 s socket wait plus 1.5 s margin)", elapsed)
+	}
+
+	host.readRemainingLines()
+
+	value, err := os.ReadFile(filepath.Join(dataDir, "shutdown.json"))
+	if err != nil || string(value) != `{"saved":true}` {
+		t.Fatalf("shutdown storage = %q err=%v, want saved document", value, err)
+	}
+
+	if host.lineIndex("shutdown-hook-storage-written") < 0 {
+		t.Fatalf("shutdown hook log missing before exit: %q", host.output())
+	}
+
+	closedAt := host.lineIndex("socket-handler-closed:")
+	hookAt := host.lineIndex("shutdown-hook-start")
+
+	if closedAt < 0 || hookAt < 0 || closedAt >= hookAt {
+		t.Fatalf("shutdown output order = %q, want socket scope closed before shutdown hook", host.output())
+	}
+}
+
+func TestTermInterruptsBusyHandlerAfterGrace(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/busy", function()
+  mndw.log("busy-handler-start")
+  while true do end
+end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"busy","transport":"http","method":"GET","path":"/busy"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	transport := shutdownHTTPTransport(socket)
+
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
+	requestDone := make(chan struct{}, 1)
+
+	go func() {
+		response, err := client.Get("http://unix/busy")
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		_ = err
+		requestDone <- struct{}{}
+	}()
+
+	host.waitForLine(t, "busy-handler-start", 2*time.Second)
+	termSentAt := time.Now()
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	if err := host.wait(t, 2*time.Second); err != nil {
+		t.Fatalf("host exit after TERM with a busy handler: %v", err)
+	}
+
+	if elapsed := time.Since(termSentAt); elapsed >= time.Second {
+		t.Fatalf("host exited after %s with a busy handler, want under 1 second", elapsed)
+	}
+
+	select {
+	case <-requestDone:
+	case <-time.After(time.Second):
+		t.Fatal("HTTP request did not end after the busy handler was interrupted")
+	}
+}
+
+func TestTermRefusesNewWorkWith503(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.on_shutdown(function()
+  mndw.log("shutdown-hook-start")
+  mndw.sleep(0.3)
+  mndw.log("shutdown-hook-finished")
+end)
+mndw.http("GET", "/state", function() return {body = "ready"} end)
+mndw.websocket("/updates", {}, function() end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"},{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	client := &http.Client{Transport: shutdownHTTPTransport(socket), Timeout: time.Second}
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	host.waitForLine(t, "shutdown-hook-start", 2*time.Second)
+
+	response, err := client.Get("http://unix/state")
+	if err != nil {
+		t.Fatalf("GET /state during shutdown: %v", err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("GET /state during shutdown status = %d, want 503", response.StatusCode)
+	}
+
+	websocketContext, websocketCancel := context.WithTimeout(context.Background(), time.Second)
+	_, websocketResponse, websocketErr := websocket.Dial(websocketContext, "ws://unix/updates", &websocket.DialOptions{HTTPClient: client})
+
+	websocketCancel()
+
+	if websocketErr == nil || websocketResponse == nil || websocketResponse.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("WebSocket upgrade during shutdown = response %v err %v, want HTTP 503", websocketResponse, websocketErr)
+	}
+
+	_ = websocketResponse.Body.Close()
+
+	host.waitForLine(t, "shutdown-hook-finished", time.Second)
+
+	if err := host.wait(t, 4*time.Second); err != nil {
+		t.Fatalf("host exit after TERM: %v", err)
+	}
+}
+
+func TestTermRefusesInflightWorkBeforeShutdownHookEnds(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.on_shutdown(function()
+  mndw.log("shutdown-hook-start")
+  mndw.sleep(3)
+  mndw.log("shutdown-hook-finished")
+end)
+mndw.http("GET", "/pending", function()
+  mndw.log("inflight-handler-started")
+  mndw.sleep(10)
+  return {body = "late"}
+end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"pending","transport":"http","method":"GET","path":"/pending"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	client := &http.Client{Transport: shutdownHTTPTransport(socket), Timeout: 5 * time.Second}
+	responseDone := make(chan int, 1)
+	requestErr := make(chan error, 1)
+
+	go func() {
+		response, err := client.Get("http://unix/pending")
+		if err != nil {
+			requestErr <- err
+
+			return
+		}
+
+		_ = response.Body.Close()
+		responseDone <- response.StatusCode
+	}()
+
+	host.waitForLine(t, "inflight-handler-started", time.Second)
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	host.waitForLine(t, "shutdown-hook-start", time.Second)
+
+	hookStartedAt := time.Now()
+
+	select {
+	case err := <-requestErr:
+		t.Fatalf("in-flight request: %v", err)
+	case status := <-responseDone:
+		if status != http.StatusServiceUnavailable {
+			t.Fatalf("in-flight request status = %d, want 503", status)
+		}
+	case <-time.After(750 * time.Millisecond):
+		t.Fatal("in-flight request did not receive 503 while the shutdown hook was still running")
+	}
+
+	if time.Since(hookStartedAt) >= 3*time.Second {
+		t.Fatal("shutdown hook finished before the in-flight response was checked")
+	}
+
+	host.waitForLine(t, "shutdown-hook-finished", 4*time.Second)
+
+	if err := host.wait(t, 5*time.Second); err != nil {
+		t.Fatalf("host exit after TERM: %v", err)
+	}
+}
+
+func TestTermClosesIdleKeepAliveConnection(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/state", function() return {body = "ready"} end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	transport := shutdownHTTPTransport(socket)
+	client := &http.Client{Transport: transport}
+
+	t.Cleanup(transport.CloseIdleConnections)
+
+	for index := 0; index < 2; index++ {
+		reused := false
+		request, err := http.NewRequest(http.MethodGet, "http://unix/state", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }}
+		response, err := client.Do(request.WithContext(httptrace.WithClientTrace(request.Context(), trace)))
+		if err != nil {
+			t.Fatalf("GET state %d: %v", index, err)
+		}
+
+		body, readErr := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+
+		if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "ready" {
+			t.Fatalf("GET state %d = %d %q err=%v", index, response.StatusCode, body, readErr)
+		}
+
+		if index == 1 && !reused {
+			t.Fatal("second request did not reuse the keep-alive connection")
+		}
+	}
+
+	termSentAt := time.Now()
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	if err := host.wait(t, 3*time.Second); err != nil {
+		t.Fatalf("host exit after TERM with idle keep-alive connection: %v", err)
+	}
+
+	if elapsed := time.Since(termSentAt); elapsed >= 3*time.Second {
+		t.Fatalf("host exited after %s with idle keep-alive connection, want under 3 seconds", elapsed)
+	}
+
+	if _, err := os.Stat(socket); !os.IsNotExist(err) {
+		t.Fatalf("socket exists after host exit: stat error %v", err)
+	}
+}
+
+func TestTermWaitsForSocketRemovalBeforeExit(t *testing.T) {
+	dir := shortShutdownTempDir(t)
+	script := filepath.Join(dir, "main.lua")
+	socket := filepath.Join(dir, "s")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/state", function() return {body = "ready"} end)
+`
+
+	if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
+	host := startShutdownHost(t, dir, script, socket, declarations, "")
+	termSentAt := time.Now()
+
+	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal host: %v", err)
+	}
+
+	if err := host.wait(t, 2*time.Second); err != nil {
+		t.Fatalf("host exit after TERM with no shutdown hook: %v", err)
+	}
+
+	host.readRemainingLines()
+
+	if elapsed := time.Since(termSentAt); elapsed >= time.Second {
+		t.Fatalf("host exited after %s with no shutdown hook, want under 1 second; output: %q", elapsed, host.output())
+	}
+
+	if _, err := os.Stat(socket); !os.IsNotExist(err) {
+		t.Fatalf("socket exists after host exit: stat error %v", err)
+	}
+}
+
+func TestShutdownHookGetsFiveSeconds(t *testing.T) {
+	t.Run("finishes delayed storage write", func(t *testing.T) {
+		dir := shortShutdownTempDir(t)
+		dataDir := filepath.Join(dir, "data")
+		script := filepath.Join(dir, "main.lua")
+		socket := filepath.Join(dir, "s")
+		source := `local mndw = require("mndw")
+mndw.on_shutdown(function()
+  mndw.log("shutdown-hook-start")
+  mndw.sleep(3)
+  assert(mndw.storage.write("shutdown.json", [[{"saved":true}]]))
+  mndw.log("shutdown-hook-storage-written")
+end)
+`
+
+		if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		declarations := `{"hostApi":1,"hostServices":{"storage":1}}`
+		host := startShutdownHost(t, dir, script, socket, declarations, dataDir)
+		termSentAt := time.Now()
+
+		if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatalf("signal host: %v", err)
+		}
+
+		host.waitForLine(t, "shutdown-hook-start", 2*time.Second)
+
+		if err := host.wait(t, 6*time.Second); err != nil {
+			t.Fatalf("host exit after TERM: %v", err)
+		}
+
+		elapsed := time.Since(termSentAt)
+
+		if elapsed < 2500*time.Millisecond || elapsed >= 5*time.Second {
+			t.Fatalf("host exit after TERM = %s, want the 3 s hook to finish before its 5 s deadline", elapsed)
+		}
+
+		host.readRemainingLines()
+
+		value, err := os.ReadFile(filepath.Join(dataDir, "shutdown.json"))
+		if err != nil || string(value) != `{"saved":true}` {
+			t.Fatalf("shutdown storage = %q err=%v, want saved document", value, err)
+		}
+
+		if host.lineIndex("shutdown-hook-storage-written") < 0 {
+			t.Fatalf("shutdown log missing before exit: %q", host.output())
+		}
+
+		if _, err := os.Stat(socket); !os.IsNotExist(err) {
+			t.Fatalf("socket exists after host exit: stat error %v", err)
+		}
+	})
+
+	t.Run("cuts off unfinished hook at deadline", func(t *testing.T) {
+		dir := shortShutdownTempDir(t)
+		script := filepath.Join(dir, "main.lua")
+		socket := filepath.Join(dir, "s")
+		source := `local mndw = require("mndw")
+mndw.on_shutdown(function()
+  mndw.log("shutdown-hook-loop-start")
+  while true do mndw.sleep(0.1) end
+end)
+`
+
+		if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		host := startShutdownHost(t, dir, script, socket, `{"hostApi":1}`, "")
+		termSentAt := time.Now()
+
+		if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatalf("signal host: %v", err)
+		}
+
+		host.waitForLine(t, "shutdown-hook-loop-start", 2*time.Second)
+
+		if err := host.wait(t, 7*time.Second); err != nil {
+			t.Fatalf("host exit after TERM: %v", err)
+		}
+
+		elapsed := time.Since(termSentAt)
+
+		if elapsed < 4500*time.Millisecond || elapsed > 7*time.Second {
+			t.Fatalf("host exit after TERM = %s, want hook deadline near 5 s and below 7 s", elapsed)
+		}
+
+		if _, err := os.Stat(socket); !os.IsNotExist(err) {
+			t.Fatalf("socket exists after host exit: stat error %v", err)
+		}
+	})
+}
+
+type shutdownHost struct {
+	command  *exec.Cmd
+	waitDone chan error
+	lines    chan string
+	observed []string
+}
+
+func shortShutdownTempDir(t *testing.T) string {
+	t.Helper()
+
+	directory, err := os.MkdirTemp("", "mndw-shutdown-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+
+	return directory
+}
+
+func startShutdownHost(t *testing.T, dir, script, socket, declarations, dataDir string) *shutdownHost {
+	t.Helper()
+
+	command := exec.Command(os.Args[0], "-test.run=^TestMainShutdownHelperProcess$")
+	command.Env = append(shutdownHostEnvironment(),
+		"MNDW_LUA_SHUTDOWN_HELPER=1",
+		"MNDW_LUA_SHUTDOWN_SCRIPT="+script,
+		"MNDW_BACKEND_SOCKET="+socket,
+		"MNDW_BACKEND_PROTOCOL=1",
+		"MNDW_PLUGIN_ID=test.shutdown",
+		"MNDW_PLUGIN_DIR="+dir,
+		"MNDW_PLUGIN_DATA_DIR="+dataDir,
+		services.DeclarationsEnv+"="+declarations,
+	)
+	command.Stdout = io.Discard
+	stderr, err := command.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	host := &shutdownHost{command: command, waitDone: make(chan error, 1), lines: make(chan string, 64)}
+
+	go func() {
+		scanner := bufio.NewScanner(stderr)
+
+		for scanner.Scan() {
+			host.lines <- scanner.Text()
+		}
+
+		close(host.lines)
+	}()
+
+	go func() { host.waitDone <- command.Wait() }()
+
+	t.Cleanup(func() {
+		select {
+		case <-host.waitDone:
+		default:
+			_ = command.Process.Kill()
+
+			<-host.waitDone
+		}
+	})
+
+	transport := shutdownHTTPTransport(socket)
+
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport, Timeout: 100 * time.Millisecond}
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		response, requestErr := client.Get("http://unix/_mndw/ready")
+
+		if requestErr == nil {
+			response.Body.Close()
+
+			if response.StatusCode == http.StatusOK {
+				return host
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatalf("shutdown host did not become ready")
+		case <-ticker.C:
+		}
+	}
+}
+
+// Race-enabled helper processes otherwise sleep for one second after shutdown,
+// which would measure the race runtime's exit delay instead of host shutdown.
+func shutdownHostEnvironment() []string {
+	environment := os.Environ()
+	options := strings.Fields(os.Getenv("GORACE"))
+	filtered := options[:0]
+
+	for _, option := range options {
+		if !strings.HasPrefix(option, "atexit_sleep_ms=") {
+			filtered = append(filtered, option)
+		}
+	}
+
+	filtered = append(filtered, "atexit_sleep_ms=0")
+	raceOptions := "GORACE=" + strings.Join(filtered, " ")
+
+	for index, variable := range environment {
+		if strings.HasPrefix(variable, "GORACE=") {
+			environment[index] = raceOptions
+
+			return environment
+		}
+	}
+
+	return append(environment, raceOptions)
+}
+
+func shutdownHTTPTransport(socket string) *http.Transport {
+	return &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socket)
+	}}
+}
+
+func (host *shutdownHost) waitForLine(t *testing.T, contains string, timeout time.Duration) {
+	t.Helper()
+
+	timer := time.NewTimer(timeout)
+
+	defer timer.Stop()
+
+	for {
+		select {
+		case line, ok := <-host.lines:
+			if !ok {
+				t.Fatalf("host exited before writing %q: %s", contains, host.output())
+			}
+
+			host.observed = append(host.observed, line)
+
+			if strings.Contains(line, contains) {
+				return
+			}
+		case <-timer.C:
+			t.Fatalf("host did not write %q: %s", contains, host.output())
+		}
+	}
+}
+
+func (host *shutdownHost) wait(t *testing.T, timeout time.Duration) error {
+	t.Helper()
+
+	timer := time.NewTimer(timeout)
+
+	defer timer.Stop()
+
+	select {
+	case err := <-host.waitDone:
+		host.waitDone <- err
+
+		return err
+	case <-timer.C:
+		_ = host.command.Process.Kill()
+		err := <-host.waitDone
+		host.waitDone <- err
+
+		host.readRemainingLines()
+
+		return fmt.Errorf("host did not exit within %s; output: %s", timeout, host.output())
+	}
+}
+
+func (host *shutdownHost) readRemainingLines() {
+	for line := range host.lines {
+		host.observed = append(host.observed, line)
+	}
+}
+
+func (host *shutdownHost) lineIndex(contains string) int {
+	for index, line := range host.observed {
+		if strings.Contains(line, contains) {
+			return index
+		}
+	}
+
+	return -1
+}
+
+func (host *shutdownHost) output() string {
+	return strings.Join(host.observed, "\n")
 }
 
 func waitForShutdownChild(t *testing.T, path string) int {

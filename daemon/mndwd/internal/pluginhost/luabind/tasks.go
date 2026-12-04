@@ -280,7 +280,23 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 	current.function = nil
 	current.args = nil
 
+	binding.activeTaskMu.Lock()
+
+	binding.activeTask = current
+	binding.activeTaskCancel = current.threadCancel
+
+	binding.activeTaskMu.Unlock()
+
 	status, err, results, panicValue := binding.resume(current, function, arguments...)
+
+	binding.activeTaskMu.Lock()
+
+	if binding.activeTask == current {
+		binding.activeTask = nil
+		binding.activeTaskCancel = nil
+	}
+
+	binding.activeTaskMu.Unlock()
 
 	if panicValue != nil {
 		binding.endTask(current, fmt.Errorf("%s: %v", f1Message, panicValue), true)

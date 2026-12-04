@@ -83,8 +83,8 @@ type Config struct {
 	Args            []string
 	RequestTimeout  time.Duration
 	AcceptTimeout   time.Duration
-	// ShutdownDone, when non-nil, is closed after host.shutdown has stopped its resources.
-	// The caller must pass an open channel.
+	// ShutdownDone, when non-nil, is closed after bounded guest shutdown, resource cleanup,
+	// log draining, and Unix socket server shutdown. The caller must pass an open channel.
 	ShutdownDone     chan struct{}
 	LogWriter        io.Writer
 	LogProcessStarts bool
@@ -212,6 +212,7 @@ const (
 	internalProcessExited
 	internalTimer
 	internalCompletion
+	internalDiagnostics
 )
 
 type internalEvent struct {
@@ -226,6 +227,7 @@ type internalEvent struct {
 	line        string
 	exit        processExit
 	completion  any
+	diagnostics chan []byte
 	closeCode   int
 	err         error
 	at          time.Time

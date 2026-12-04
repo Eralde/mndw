@@ -655,6 +655,13 @@ func (process *managedProcess) releaseDescriptorsWhenPipesClose() {
 
 func (process *managedProcess) stopFromScope() {
 	process.setReason(ProcessReasonCanceled)
+
+	if process.host.stopping.Load() {
+		// Host shutdown stops every process together in stopProcesses. Avoid
+		// waiting for each child's grace period serially from Scope.End.
+		return
+	}
+
 	process.startMu.Lock()
 
 	if process.process == nil {

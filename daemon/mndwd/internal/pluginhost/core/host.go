@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,22 +25,24 @@ const (
 	maxRequestBodyBytes   = 1 << 20
 	shutdownTimeout       = 1500 * time.Millisecond
 	readyPath             = "/_mndw/ready"
+	diagnosticsPath       = "/_mndw/diagnostics"
 )
 
 // Host provides non-blocking operations to a guest binding. Run calls every method
 // that mutates guest-visible state from its event loop.
 type Host struct {
-	ctx              context.Context
-	config           Config
-	logProcessStarts bool
-	events           chan internalEvent
-	nextHandle       atomic.Uint64
-	loaded           atomic.Bool
-	stopping         atomic.Bool
-	serverCancel     context.CancelFunc
-	outboundBudget   *byteBudget
-	readBudget       *byteBudget
-	counters         hostCounters
+	ctx                 context.Context
+	config              Config
+	logProcessStarts    bool
+	events              chan internalEvent
+	nextHandle          atomic.Uint64
+	loaded              atomic.Bool
+	stopping            atomic.Bool
+	shutdownHooksActive atomic.Bool
+	serverCancel        context.CancelFunc
+	outboundBudget      *byteBudget
+	readBudget          *byteBudget
+	counters            hostCounters
 
 	routeMu     sync.RWMutex
 	httpRoutes  map[string]map[string]int
@@ -57,8 +60,10 @@ type Host struct {
 	timerMu sync.Mutex
 	timers  map[Handle]*managedTimer
 
-	logQueue chan string
-	stopOnce sync.Once
+	logQueue  chan string
+	logMu     sync.Mutex
+	logSealed bool
+	stopOnce  sync.Once
 }
 
 type synchronizedWriter struct {
@@ -119,7 +124,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 
 	config.LogWriter = &synchronizedWriter{writer: config.LogWriter}
 
-	hostCtx, cancel := context.WithCancel(ctx)
+	hostCtx, cancel := context.WithCancel(context.Background())
 	watchDone := make(chan struct{})
 	var logDone <-chan struct{}
 
@@ -128,7 +133,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		cancel()
 
 		if logDone != nil {
-			<-logDone
+			waitForShutdownDone(logDone)
 		}
 	}()
 
@@ -155,56 +160,156 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 
 	go host.writeLogs(writeLogsDone)
 
+	shutdownRequest := make(chan struct{})
+	shutdownLoopReady := make(chan struct{})
+	shutdownHooksStarted := make(chan struct{})
+	shutdownHooksDone := make(chan struct{})
+	shutdownComplete := make(chan struct{})
+	var shutdownOnce sync.Once
+	var shutdownLoopReadyOnce sync.Once
+	var shutdownLoopReadyMu sync.Mutex
+	var shutdownHooksOnce sync.Once
+	var serverMu sync.Mutex
+	serverStarted := false
+	serverDone := make(chan struct{})
+	var serverErr error
+	var serverDoneCase <-chan struct{}
+
+	requestShutdown := func() {
+		shutdownOnce.Do(func() {
+			serverMu.Lock()
+			host.beginShutdown()
+			serverMu.Unlock()
+
+			close(shutdownRequest)
+
+			if interruptor, ok := guest.(guestInterruptor); ok {
+				go interruptIfLoopStuck(shutdownLoopReady, interruptor, &shutdownLoopReadyMu)
+			}
+		})
+	}
+	serverStartedSnapshot := func() bool {
+		serverMu.Lock()
+
+		defer serverMu.Unlock()
+
+		return serverStarted
+	}
+	serverErrorSnapshot := func() error {
+		serverMu.Lock()
+
+		defer serverMu.Unlock()
+
+		return serverErr
+	}
+
 	go func() {
 		select {
 		case <-ctx.Done():
-			host.shutdown()
+			requestShutdown()
 		case <-watchDone:
 		}
 	}()
+
+	go runShutdownCoordinator(host, shutdownRequest, shutdownLoopReady, shutdownHooksStarted, shutdownHooksDone, serverStartedSnapshot, serverDone, writeLogsDone, cancel, config.ShutdownDone, shutdownComplete)
 
 	// Remove stale sockets before loading, when no listener exists yet.
 	_ = os.Remove(config.SocketPath)
 
 	if err := guest.Load(host); err != nil {
-		serverCancel()
-		host.shutdown()
+		requestShutdown()
+		shutdownLoopReadyMu.Lock()
+		shutdownLoopReadyOnce.Do(func() { close(shutdownLoopReady) })
+		shutdownLoopReadyMu.Unlock()
+		shutdownHooksOnce.Do(func() {
+			close(shutdownHooksStarted)
+			close(shutdownHooksDone)
+		})
+		<-shutdownComplete
 
 		return err
 	}
 
 	host.loaded.Store(true)
 
-	serverDone := make(chan error, 1)
+	serverMu.Lock()
 
-	go func() {
-		err := httpsocket.Serve(serverCtx, config.SocketPath, http.HandlerFunc(host.serveHTTP))
-		if err != nil && hostCtx.Err() == nil {
-			host.Log("core: socket server: " + err.Error())
+	if !host.stopping.Load() {
+		serverStarted = true
+		serverDoneCase = serverDone
+
+		go func() {
+			err := httpsocket.ServeWithShutdownTimeout(serverCtx, config.SocketPath, http.HandlerFunc(host.serveHTTP), serverShutdownGrace)
+			if err != nil && hostCtx.Err() == nil {
+				host.Log("core: socket server: " + err.Error())
+			}
+
+			if hostCtx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+				err = nil
+			}
+
+			serverMu.Lock()
+
+			serverErr = err
+
+			serverMu.Unlock()
+
+			close(serverDone)
+		}()
+	}
+
+	serverMu.Unlock()
+
+	shutdownPending := false
+	shutdownRequestCase := (<-chan struct{})(shutdownRequest)
+	startShutdownHooks := func() {
+		if !shutdownPending {
+			return
 		}
 
-		serverDone <- err
-	}()
+		if host.hasOpenSockets() {
+			return
+		}
+
+		shutdownHooksOnce.Do(func() { host.startShutdownHooks(guest, shutdownHooksStarted, shutdownHooksDone) })
+	}
 
 	for {
 		select {
 		case event := <-host.events:
-			host.dispatch(guest, event)
-		case err := <-serverDone:
-			if hostCtx.Err() != nil {
-				host.shutdown()
+			if event.kind == internalRequest && host.stopping.Load() {
+				select {
+				case event.response <- Response{Status: http.StatusServiceUnavailable}:
+				default:
+				}
 
-				return nil
+				startShutdownHooks()
+
+				continue
 			}
 
-			serverCancel()
-			host.shutdown()
+			host.dispatch(guest, event)
+			startShutdownHooks()
+		case <-shutdownRequestCase:
+			shutdownRequestCase = nil
+			shutdownPending = true
 
-			return err
+			shutdownLoopReadyMu.Lock()
+			shutdownLoopReadyOnce.Do(func() { close(shutdownLoopReady) })
+			shutdownLoopReadyMu.Unlock()
+			startShutdownHooks()
+		case <-serverDoneCase:
+			serverDoneCase = nil
+
+			if serverErrorSnapshot() != nil {
+				requestShutdown()
+			}
+		case <-shutdownComplete:
+			return serverErrorSnapshot()
 		case <-hostCtx.Done():
-			host.shutdown()
+			<-shutdownComplete
 
-			return nil
+			return serverErrorSnapshot()
 		}
 	}
 }
@@ -288,6 +393,14 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 		}
 	case internalCompletion:
 		guest.Event(Event{Kind: EventCompletion, Handle: event.handle, Result: event.completion})
+	case internalDiagnostics:
+		if host.stopping.Load() {
+			event.diagnostics <- nil
+
+			return
+		}
+
+		event.diagnostics <- host.diagnosticsJSON(guest)
 	}
 }
 
@@ -318,8 +431,20 @@ func toProcessExitEvent(handle Handle, result processExit) Event {
 }
 
 func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
+	if host.stopping.Load() {
+		http.Error(writer, "host is stopping", http.StatusServiceUnavailable)
+
+		return
+	}
+
 	if request.URL.Path == readyPath {
 		host.serveReady(writer, request)
+
+		return
+	}
+
+	if request.URL.Path == diagnosticsPath {
+		host.serveDiagnostics(writer, request)
 
 		return
 	}
@@ -401,7 +526,11 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	event := internalEvent{kind: internalRequest, handle: handle, route: match.id, request: guestRequest, requestCtx: requestCtx, response: response}
 
 	if !host.send(event, requestCtx) {
-		if request.Context().Err() == nil && host.ctx.Err() == nil {
+		if request.Context().Err() == nil {
+			if host.writeStoppingError(writer, request) {
+				return
+			}
+
 			http.Error(writer, "request timed out", http.StatusGatewayTimeout)
 		}
 
@@ -412,11 +541,26 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	case result := <-response:
 		host.writeResponse(writer, result)
 	case <-requestCtx.Done():
-		if request.Context().Err() == nil && host.ctx.Err() == nil {
+		if request.Context().Err() == nil {
+			if host.writeStoppingError(writer, request) {
+				return
+			}
+
 			http.Error(writer, "request timed out", http.StatusGatewayTimeout)
 		}
 	case <-host.ctx.Done():
+		host.writeStoppingError(writer, request)
 	}
+}
+
+func (host *Host) writeStoppingError(writer http.ResponseWriter, request *http.Request) bool {
+	if request.Context().Err() != nil || (!host.stopping.Load() && host.ctx.Err() == nil) {
+		return false
+	}
+
+	http.Error(writer, "host is stopping", http.StatusServiceUnavailable)
+
+	return true
 }
 
 func (host *Host) serveReady(writer http.ResponseWriter, request *http.Request) {
@@ -427,7 +571,7 @@ func (host *Host) serveReady(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	if !host.loaded.Load() {
+	if !host.loaded.Load() || host.stopping.Load() {
 		http.Error(writer, "not ready", http.StatusServiceUnavailable)
 
 		return
@@ -448,6 +592,96 @@ func (host *Host) serveReady(writer http.ResponseWriter, request *http.Request) 
 	writer.WriteHeader(http.StatusOK)
 
 	_, _ = writer.Write(body)
+}
+
+func (host *Host) serveDiagnostics(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		writer.Header().Set("Allow", "GET, HEAD")
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	response := make(chan []byte, 1)
+
+	if !host.send(internalEvent{kind: internalDiagnostics, diagnostics: response}, request.Context()) {
+		if request.Context().Err() == nil {
+			if !host.writeStoppingError(writer, request) {
+				http.Error(writer, "host is not available", http.StatusServiceUnavailable)
+			}
+		}
+
+		return
+	}
+
+	select {
+	case body := <-response:
+		if body == nil {
+			http.Error(writer, "host is stopping", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+
+		if request.Method != http.MethodHead {
+			_, _ = writer.Write(body)
+		}
+	case <-request.Context().Done():
+		host.writeStoppingError(writer, request)
+	case <-host.ctx.Done():
+		host.writeStoppingError(writer, request)
+	}
+}
+
+func (host *Host) diagnosticsJSON(guest Guest) []byte {
+	var memory runtime.MemStats
+
+	runtime.ReadMemStats(&memory)
+
+	rssKb, rssAvailable := host.RSSKb()
+	var rss *int64
+
+	if rssAvailable {
+		rss = &rssKb
+	}
+
+	plugin := json.RawMessage(`{}`)
+
+	if provider, ok := guest.(interface{ DiagnosticsJSON() json.RawMessage }); ok {
+		if value := provider.DiagnosticsJSON(); len(value) != 0 {
+			plugin = value
+		}
+	}
+
+	result := struct {
+		Memory struct {
+			RSSKb          *int64 `json:"rss_kb,omitempty"`
+			HeapAllocBytes uint64 `json:"heap_alloc_bytes"`
+			HeapSysBytes   uint64 `json:"heap_sys_bytes"`
+			NumGC          uint32 `json:"num_gc"`
+		} `json:"memory"`
+		Goroutines int             `json:"goroutines"`
+		Counters   counterSnapshot `json:"counters"`
+		Plugin     json.RawMessage `json:"plugin"`
+	}{}
+	result.Memory.RSSKb = rss
+	result.Memory.HeapAllocBytes = memory.HeapAlloc
+	result.Memory.HeapSysBytes = memory.HeapSys
+	result.Memory.NumGC = memory.NumGC
+	result.Goroutines = runtime.NumGoroutine()
+	result.Counters = host.counters.snapshot()
+	result.Plugin = plugin
+
+	body, err := json.Marshal(result)
+	if err != nil {
+		host.Log("core: encode diagnostics: " + err.Error())
+
+		return []byte(`{}`)
+	}
+
+	return body
 }
 
 func (host *Host) writeResponse(writer http.ResponseWriter, response Response) {
@@ -594,7 +828,7 @@ func (host *Host) Route(method, path string, route int, options RouteOptions) er
 		bodyLimit = maxRequestBodyBytes
 	}
 
-	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 || bodyLimit <= 0 || bodyLimit > maxRequestBodyBytes {
+	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || route <= 0 || bodyLimit <= 0 || bodyLimit > maxRequestBodyBytes {
 		return errors.New("core: invalid route")
 	}
 
@@ -641,7 +875,7 @@ func (host *Host) SocketRoute(path string, route int, options SocketRouteOptions
 		return errors.New("core: routes can only be registered during load")
 	}
 
-	if !strings.HasPrefix(path, "/") || path == readyPath || route <= 0 || options.MaxMessageBytes <= 0 {
+	if !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || route <= 0 || options.MaxMessageBytes <= 0 {
 		return errors.New("core: invalid WebSocket route")
 	}
 
@@ -755,39 +989,24 @@ func (host *Host) RSSKb() (int64, bool) {
 
 // Log queues a diagnostic message without blocking the event loop.
 func (host *Host) Log(message string) {
+	host.logMu.Lock()
+
+	defer host.logMu.Unlock()
+
+	if host.logSealed {
+		return
+	}
+
 	select {
 	case host.logQueue <- message:
 	default:
 	}
 }
 
-func (host *Host) shutdown() {
-	host.stopOnce.Do(func() {
-		host.stopping.Store(true)
+func (host *Host) sealLogs() {
+	host.logMu.Lock()
 
-		if host.serverCancel != nil {
-			host.serverCancel()
-		}
+	host.logSealed = true
 
-		host.socketMu.Lock()
-
-		sockets := make([]*socketConn, 0, len(host.sockets))
-
-		for _, socket := range host.sockets {
-			sockets = append(sockets, socket)
-		}
-
-		host.socketMu.Unlock()
-
-		for _, socket := range sockets {
-			socket.closeNow()
-		}
-
-		host.stopTimers()
-		host.stopProcesses(shutdownTimeout)
-
-		if host.config.ShutdownDone != nil {
-			close(host.config.ShutdownDone)
-		}
-	})
+	host.logMu.Unlock()
 }

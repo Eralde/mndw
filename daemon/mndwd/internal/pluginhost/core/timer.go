@@ -11,7 +11,7 @@ type managedTimer struct {
 
 // StartTimer schedules a one-shot timer when every is zero, or a repeating timer otherwise.
 func (host *Host) StartTimer(after, every time.Duration) Handle {
-	if after < 0 || every < 0 || host.stopping.Load() {
+	if after < 0 || every < 0 || host.ctx != nil && host.ctx.Err() != nil || host.stopping.Load() && !host.shutdownHooksActive.Load() {
 		return 0
 	}
 
@@ -19,7 +19,7 @@ func (host *Host) StartTimer(after, every time.Duration) Handle {
 
 	host.timerMu.Lock()
 
-	if host.stopping.Load() {
+	if host.ctx != nil && host.ctx.Err() != nil || host.stopping.Load() && !host.shutdownHooksActive.Load() {
 		host.timerMu.Unlock()
 
 		return 0

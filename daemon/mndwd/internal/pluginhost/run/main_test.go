@@ -214,7 +214,7 @@ func TestMissingRouteHandlerFailsStart(t *testing.T) {
 	}
 }
 
-func TestDeclaredRouteKeysNormalizeMethods(t *testing.T) {
+func TestDeclaredRouteKeysNormalizeManifestMethodsAndPaths(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		route  string
@@ -226,8 +226,18 @@ func TestDeclaredRouteKeysNormalizeMethods(t *testing.T) {
 			source: `local mndw = require("mndw"); mndw.http("GET", "/route", function() end)`,
 		},
 		{
+			name:   "HTTP manifest path without leading slash",
+			route:  `{"id":"route","transport":"http","method":"GET","path":"route"}`,
+			source: `local mndw = require("mndw"); mndw.http("GET", "/route", function() end)`,
+		},
+		{
 			name:   "WebSocket method ignored",
 			route:  `{"id":"route","transport":"websocket","method":"GET","path":"/route"}`,
+			source: `local mndw = require("mndw"); mndw.websocket("/route", {}, function() end)`,
+		},
+		{
+			name:   "WebSocket manifest path without leading slash",
+			route:  `{"id":"route","transport":"websocket","path":"route"}`,
 			source: `local mndw = require("mndw"); mndw.websocket("/route", {}, function() end)`,
 		},
 	} {
@@ -319,6 +329,115 @@ end)`
 		if result.Started || result.Code != test.wantCode {
 			t.Errorf("GET %s result = %+v, want started=false and code %q", test.path, result, test.wantCode)
 		}
+	}
+}
+
+func TestTwoHostsInOneProcess(t *testing.T) {
+	startHost := func(id string) (*mainTestHarness, string) {
+		t.Helper()
+
+		dir := t.TempDir()
+		script := filepath.Join(dir, "main.lua")
+		dataDir := filepath.Join(dir, "data")
+		path := "/" + id
+		source := `local mndw = require("mndw")
+mndw.on_diagnostics(function() return {owner = "` + id + `"} end)
+mndw.http("GET", "` + path + `", function()
+  assert(mndw.storage.write("owner.json", "` + id + `"))
+  mndw.log("host-log-` + id + `")
+  return {json = {owner = "` + id + `"}}
+end)
+`
+
+		if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
+			"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "s"),
+			"MNDW_PLUGIN_ID":         "test." + id,
+			"MNDW_PLUGIN_DIR":        dir,
+			"MNDW_PLUGIN_DATA_DIR":   dataDir,
+			services.DeclarationsEnv: `{"hostApi":1,"hostServices":{"storage":1},"routes":[{"id":"route","transport":"http","method":"GET","path":"` + path + `"}]}`,
+		})
+
+		return harness, dataDir
+	}
+
+	first, firstData := startHost("first")
+	second, secondData := startHost("second")
+
+	for _, test := range []struct {
+		harness *mainTestHarness
+		path    string
+		owner   string
+	}{
+		{harness: first, path: "/first", owner: "first"},
+		{harness: second, path: "/second", owner: "second"},
+	} {
+		response, err := test.harness.client.Get("http://unix" + test.path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", test.path, err)
+		}
+
+		var result map[string]string
+
+		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+			response.Body.Close()
+			t.Fatalf("decode %s: %v", test.path, err)
+		}
+
+		response.Body.Close()
+
+		if response.StatusCode != http.StatusOK || result["owner"] != test.owner {
+			t.Fatalf("GET %s status=%d body=%#v, want owner %q", test.path, response.StatusCode, result, test.owner)
+		}
+	}
+
+	if response, err := first.client.Get("http://unix/second"); err != nil {
+		t.Fatalf("GET first host's undeclared route: %v", err)
+	} else {
+		response.Body.Close()
+
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("first host /second status = %d, want 404", response.StatusCode)
+		}
+	}
+
+	for _, test := range []struct {
+		path string
+		want string
+	}{
+		{path: filepath.Join(firstData, "owner.json"), want: "first"},
+		{path: filepath.Join(secondData, "owner.json"), want: "second"},
+	} {
+		if contents, err := os.ReadFile(test.path); err != nil || string(contents) != test.want {
+			t.Fatalf("storage %s = %q err=%v, want %q", test.path, contents, err, test.want)
+		}
+	}
+
+	first.cancel()
+	second.cancel()
+
+	for _, harness := range []*mainTestHarness{first, second} {
+		select {
+		case status := <-harness.done:
+			harness.done <- status
+
+			if status != 0 {
+				t.Fatalf("host exited with status %d", status)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("host did not stop")
+		}
+	}
+
+	if !strings.Contains(first.stderr.String(), "host-log-first") || strings.Contains(first.stderr.String(), "host-log-second") {
+		t.Fatalf("first host log = %q, want only its own entry", first.stderr.String())
+	}
+
+	if !strings.Contains(second.stderr.String(), "host-log-second") || strings.Contains(second.stderr.String(), "host-log-first") {
+		t.Fatalf("second host log = %q, want only its own entry", second.stderr.String())
 	}
 }
 
@@ -470,6 +589,7 @@ type mainTestHarness struct {
 	transport *http.Transport
 	cancel    context.CancelFunc
 	done      chan int
+	stderr    *bytes.Buffer
 }
 
 func startMainForTest(t *testing.T, args []string, environment map[string]string) *mainTestHarness {
@@ -492,7 +612,7 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socket)
 	}}
 	client := &http.Client{Transport: transport, Timeout: time.Second}
-	harness := &mainTestHarness{client: client, transport: transport, cancel: cancel, done: done}
+	harness := &mainTestHarness{client: client, transport: transport, cancel: cancel, done: done, stderr: &stderr}
 
 	t.Cleanup(func() {
 		cancel()

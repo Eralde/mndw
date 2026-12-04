@@ -12,6 +12,8 @@ import (
 
 // Main runs one Lua backend script and returns its process exit status.
 func Main(args []string) int {
+	setOomScoreAdj()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	defer stop()

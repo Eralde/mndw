@@ -103,7 +103,7 @@ describe('buildColumns', () => {
       );
   });
 
-  it('connection accessor dashes a missing RSSI and leaves it uncoloured', () => {
+  it('connection accessor dashes a missing RSSI and leaves it uncolored', () => {
     const wireless: WirelessConnectionInfo = {accessPointId: 'ap0', txrate: 300, rssi: null, txss: 2};
 
     expect(accessorOf('connection')(client({connectionType: 'wireless', connection: wireless})))

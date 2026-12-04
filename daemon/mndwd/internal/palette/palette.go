@@ -1,4 +1,4 @@
-// Package palette owns palette.json: the device's optional colour-palette override.
+// Package palette owns palette.json: the device's optional color-palette override.
 package palette
 
 import (
@@ -61,7 +61,7 @@ func validate(p Palette) error {
 
 			if !hexPattern.MatchString(value) {
 				problems = append(problems, fmt.Sprintf(
-					"%s.%s must be a hex colour like #1a2b3c, got %q", theme.name, key, value))
+					"%s.%s must be a hex color like #1a2b3c, got %q", theme.name, key, value))
 			}
 		}
 

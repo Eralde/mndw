@@ -303,7 +303,7 @@ onMount(() => {
   font: var(--mndw-type-body);
 }
 
-/* Layout only. `.mndw-alert--danger` owns the box and the severity colours. */
+/* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */
 .device-traffic-widget .notice {
   display: flex;
   gap: 0.375rem;

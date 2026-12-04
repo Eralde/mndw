@@ -900,7 +900,7 @@ describe('MwsGraphComponent', () => {
     );
   });
 
-  it('recolours edges when the RSSI thresholds change', () => {
+  it('recolors edges when the RSSI thresholds change', () => {
     const store = TestBed.inject(RssiThresholdsStore);
     const fixture = TestBed.createComponent(MwsGraphComponent);
 

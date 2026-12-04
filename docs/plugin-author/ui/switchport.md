@@ -70,5 +70,5 @@ selection, keyboard handling, the tooltip, the text under the port, and the acce
 SVG), `socket`, `ethernet`, `sfp`, `dsl`, `frame`, `led`, `globe`, `selected`, and `label` (the case label). SFP and
 DSL sockets draw only `label`, so use the case text (`SFP`) or the port number.
 
-The SVG scales with the host's `font-size` and defaults to a `3.5em` height. Colours follow the `--mndw-*` theme
+The SVG scales with the host's `font-size` and defaults to a `3.5em` height. Colors follow the `--mndw-*` theme
 tokens; there is no custom-property override API.

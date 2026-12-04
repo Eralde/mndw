@@ -336,7 +336,7 @@ describe('<mndw-button> danger variant', () => {
     expect(cssText).toContain('var(--mndw-danger-bg)');
     expect(cssText).toContain('var(--mndw-danger)');
     // The palette models `danger` as a foreground and emits no contrast pair for it, so a solid
-    // danger fill would be an unvalidated colour combination.
+    // danger fill would be an unvalidated color combination.
     expect(cssText).not.toContain('--mndw-danger-contrast');
   });
 });

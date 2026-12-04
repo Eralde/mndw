@@ -272,7 +272,7 @@ describe('typography role classes', () => {
 });
 
 describe('mndw-link contract', () => {
-  it('keeps links readable with text colour, underline, hover, and focus ring', async () => {
+  it('keeps links readable with text color, underline, hover, and focus ring', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
     const link = css.match(/\.mndw-link \{[^}]*\}/u)?.[0] ?? '';
     const hover = css.match(/\.mndw-link:hover \{[^}]*\}/u)?.[0] ?? '';

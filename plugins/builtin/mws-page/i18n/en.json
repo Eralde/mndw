@@ -139,7 +139,7 @@
     "duplex": "duplex",
     "rssi-thresholds": "Wireless signal thresholds",
     "rssi-thresholds-button": "dBm",
-    "rssi-thresholds-title": "Wireless link colours",
+    "rssi-thresholds-title": "Wireless link colors",
     "rssi-good": "Good, dBm",
     "rssi-fair": "Fair, dBm",
     "rssi-invalid": "Enter a whole number from −100 to −20.",

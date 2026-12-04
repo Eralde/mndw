@@ -468,7 +468,7 @@ onMount(() => {
   padding-inline-start: var(--mndw-space-3);
 }
 
-/* Layout only. `.mndw-alert--danger` owns the box and the severity colours. */
+/* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */
 .mndw-plugin-manager__notice {
   display: flex;
   flex-wrap: wrap;

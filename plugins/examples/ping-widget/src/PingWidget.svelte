@@ -542,7 +542,7 @@ onMount(() => {
   padding: 0.125rem 0.5rem;
 }
 
-/* Layout only. `.mndw-alert` and its severity modifier own the box and the colours. */
+/* Layout only. `.mndw-alert` and its severity modifier own the box and the colors. */
 .message {
   max-width: 100%;
   box-sizing: border-box;

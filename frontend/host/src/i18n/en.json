@@ -150,7 +150,7 @@
       "theme-light": "Light theme",
       "confirm": "Confirm",
       "discard": "Discard",
-      "reset-confirmation": "Discard the imported palette and return to the built-in colours?",
+      "reset-confirmation": "Discard the imported palette and return to the built-in colors?",
       "reset-confirm": "Yes, reset",
       "reset": "Reset to default",
       "export": "Export palette"

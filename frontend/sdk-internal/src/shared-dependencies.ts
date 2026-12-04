@@ -27,7 +27,10 @@ export interface SharedDependency {
   bundle: string;
   /**
    * Version the host provides. Stamped into a plugin's `mndw.lock.json` at pack time; the host warns
-   * on a major mismatch at load. Tracks the versions the host actually pins as dependencies change.
+   * on a major mismatch at load. Must equal the exact version of the package the host bundles: the shared
+   * bundle build (`frontend/host/scripts/bundle-shared.ts`) fails, naming the package, the declared and the
+   * resolved version, when it does not. After a dependency update, edit the stamp and run
+   * `pnpm generate-contracts`.
    */
   version: string;
   /** esbuild entry: a single module specifier. Mutually exclusive with `stdin`. */
@@ -90,7 +93,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
   {
     specifiers: ['vue'],
     bundle: 'vue',
-    version: '3.5.39',
+    version: '3.5.40',
     entryPoint: 'vue',
     banner: 'var __VUE_OPTIONS_API__=true,__VUE_PROD_DEVTOOLS__=false,__VUE_PROD_HYDRATION_MISMATCH_DETAILS__=false;',
     framework: 'vue',

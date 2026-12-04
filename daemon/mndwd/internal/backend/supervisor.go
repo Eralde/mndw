@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -1251,13 +1252,28 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 	stops.Wait()
 	s.waitForStopFinalizers(ctx, stopResults)
 
+	hostStopCtx, cancelHostStop := context.WithTimeout(ctx, s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
+	var sharedHostErr error
+
+	if s.sharedHost != nil {
+		sharedHostErr = s.sharedHost.Stop(hostStopCtx)
+	}
+
+	cancelHostStop()
+
+	// Stopping the shared host may be what finally ends a guest that ignored
+	// its unload and kill requests; let its stop finalizer remove that guest's lease.
+	s.waitForStopFinalizers(ctx, stopResults)
+
+	sharedHostLeaseErr := removeIfExists(filepath.Join(s.cfg.RuntimeRoot, sharedHostRuntimeDir, "service.lease"))
+
 	stopErrors := make([]error, len(stopResults))
 
 	for index, result := range stopResults {
 		stopErrors[index] = result.err
 	}
 
-	stopErrors = append(stopErrors, ctx.Err())
+	stopErrors = append(stopErrors, sharedHostErr, sharedHostLeaseErr, ctx.Err())
 
 	return errors.Join(stopErrors...)
 }
@@ -2098,7 +2114,19 @@ func (s *Supervisor) cleanupFailedStart(pluginID string) {
 
 	defer cancel()
 
-	_ = s.stopProcess(cleanupCtx, pluginID, stopKeep)
+	// A failed start keeps its slot for the run's own retry. Shutdown ends the
+	// run without one, so then nothing would give the slot back.
+	kind := stopKeep
+
+	s.mu.Lock()
+
+	if s.shuttingDown {
+		kind = stopRelease
+	}
+
+	s.unlock()
+
+	_ = s.stopProcess(cleanupCtx, pluginID, kind)
 }
 
 func (s *Supervisor) registerServiceProcess(

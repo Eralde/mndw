@@ -17,11 +17,12 @@ type host struct {
 	raw  *net.UnixConn
 	conn *control.Conn
 
-	ready    chan struct{} // closed after the handshake, or when it failed
-	startErr error         // set before ready closes
-	procDone chan struct{} // closed when the process is reaped
-	procErr  error         // set before procDone closes
-	done     chan struct{} // closed when every handle is finished
+	ready         chan struct{} // closed after the handshake, or when it failed
+	startErr      error         // set before ready closes
+	procDone      chan struct{} // closed when the process is reaped
+	procErr       error         // set before procDone closes
+	done          chan struct{} // closed when every handle is finished
+	beforeReceive func()        // test seam; nil in production
 
 	// Guarded by the manager's mutex.
 	handles  map[string]*Handle
@@ -56,7 +57,9 @@ func (h *host) waitProcess() {
 
 	close(h.procDone)
 
-	_ = h.raw.Close()
+	// The host's end is closed, so the reader gets EOF after its queued frames.
+	// Bound the wait if a descendant inherited the control socket.
+	_ = h.raw.SetReadDeadline(time.Now().Add(time.Second))
 }
 
 // run owns the connection's read side for the life of the host.
@@ -68,6 +71,10 @@ func (h *host) run() {
 	cause := h.startErr
 
 	if cause == nil {
+		if h.beforeReceive != nil {
+			h.beforeReceive()
+		}
+
 		cause = h.receive()
 	}
 

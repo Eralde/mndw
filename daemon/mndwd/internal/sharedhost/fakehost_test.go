@@ -150,10 +150,14 @@ func runFakeHost(args []string) int {
 				continue
 			}
 
+			if mode == "log-load-crash" {
+				send(control.Log{Plugin: message.Plugin, Line: "last log before crash"})
+			}
+
 			send(control.Loaded{Plugin: message.Plugin, Pid: os.Getpid()})
 
 			switch mode {
-			case "crash":
+			case "crash", "log-load-crash":
 				return 3
 			case "deaf":
 				time.Sleep(time.Hour)

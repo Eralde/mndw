@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -365,13 +366,57 @@ func TestRuleFinishStop(t *testing.T) {
 
 // StopAll and the lifetime hook are the shutdown rule: the desired set is cleared in the section that sets
 // shuttingDown, retry timers and pending starts go, runs are canceled, then every service is stopped and released.
+type ruleShutdownHost struct {
+	h              *ruleHarness
+	calls          int
+	closeOnStop    string
+	releasedAtStop bool
+	showBound      bool
+	stopBounded    bool
+	onStop         func(context.Context) error
+}
+
+func (loader *ruleShutdownHost) Load(context.Context, string, []string, map[string]string, io.Writer) (serviceProcess, error) {
+	return nil, nil
+}
+
+func (loader *ruleShutdownHost) Stop(ctx context.Context) error {
+	loader.calls++
+
+	if loader.onStop != nil {
+		return loader.onStop(ctx)
+	}
+
+	return nil
+}
+
 func TestRuleShutdown(t *testing.T) {
 	stopAll := func(h *ruleHarness) string {
+		loader, _ := h.s.sharedHost.(*ruleShutdownHost)
+
 		for id := range h.exit {
+			if loader != nil && loader.closeOnStop == id {
+				continue
+			}
+
 			h.closeExit(id, nil)
 		}
 
 		err := h.s.StopAll(context.Background())
+
+		if loader != nil {
+			if loader.closeOnStop != "" {
+				h.waitForStop(loader.closeOnStop)
+			}
+
+			bounded := ""
+
+			if loader.showBound {
+				bounded = fmt.Sprintf(" bounded=%v", loader.stopBounded)
+			}
+
+			return fmt.Sprintf("%s shutting=%v hostStops=%d releasedAtStop=%v%s", errorName(err), h.s.shuttingDown, loader.calls, loader.releasedAtStop, bounded)
+		}
 
 		return fmt.Sprintf("%s shutting=%v", errorName(err), h.s.shuttingDown)
 	}
@@ -385,6 +430,84 @@ func TestRuleShutdown(t *testing.T) {
 			start: []rulePlugin{plug("beta", recRunning())},
 			drive: stopAll,
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": released(recRunning())}, free: freeSlots(1), out: "nil shutting=true"},
+		},
+		{
+			name:  "shutdown: the shared host stops once after every service is stopped and released",
+			slots: 2,
+			start: []rulePlugin{plug("alpha", recRunning()), plug("beta", recRunning())},
+			prep: func(h *ruleHarness) {
+				loader := &ruleShutdownHost{h: h}
+				loader.onStop = func(context.Context) error {
+					loader.releasedAtStop = true
+
+					h.s.mu.Lock()
+
+					defer h.s.unlock()
+
+					for id, record := range h.s.plugins {
+						if record.service == nil {
+							continue
+						}
+
+						projection := h.projectLocked(id)
+
+						if projection.State != StateStopped || projection.Slot != slotNone || projection.Proc != "" {
+							loader.releasedAtStop = false
+						}
+					}
+
+					return nil
+				}
+				h.s.sharedHost = loader
+			},
+			drive: stopAll,
+			want: ruleWant{
+				plugins: map[string]ruleRec{"alpha": released(recRunning()), "beta": released(recRunning())},
+				free:    freeSlots(2),
+				out:     "nil shutting=true hostStops=1 releasedAtStop=true",
+			},
+		},
+		{
+			name:  "shutdown: the shared host stop is bounded and its error is returned",
+			start: []rulePlugin{plug("beta", recRunning())},
+			prep: func(h *ruleHarness) {
+				loader := &ruleShutdownHost{h: h, showBound: true}
+				loader.onStop = func(ctx context.Context) error {
+					deadline, ok := ctx.Deadline()
+					remaining := time.Until(deadline)
+					loader.stopBounded = ok && remaining <= h.s.cfg.StopTimeout+h.s.cfg.FinalReapTimeout
+
+					return errors.New("shared host stop failed")
+				}
+				h.s.sharedHost = loader
+			},
+			drive: stopAll,
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": released(recRunning())},
+				free:    freeSlots(1),
+				out:     "error: shared host stop failed shutting=true hostStops=1 releasedAtStop=false bounded=true",
+			},
+		},
+		{
+			name:  "shutdown: a guest that ignores unload is ended by shared-host stop and its stop finishes",
+			start: []rulePlugin{plug("beta", recRunning())},
+			prep: func(h *ruleHarness) {
+				loader := &ruleShutdownHost{h: h, closeOnStop: "beta"}
+				loader.onStop = func(context.Context) error {
+					loader.releasedAtStop = h.projectNow("beta").Proc == ""
+
+					h.closeExit("beta", nil)
+
+					return nil
+				}
+				h.s.sharedHost = loader
+			},
+			drive: stopAll,
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": released(recRunning())},
+				free:    freeSlots(1),
+				out:     "nil shutting=true hostStops=1 releasedAtStop=false",
+			},
 		},
 		{
 			name:  "shutdown: a waiter is stopped with the rest and is not started with the slot the stop frees",
@@ -613,7 +736,8 @@ func TestRuleLifecycle(t *testing.T) {
 // as having no route. The two no-route pairs are a started-only child under a keep or a restart stop: a restart comes
 // only from startReplace, which needs a registered child (supervisor.go:1777-1781); a keep comes only from
 // cleanupFailedStart, which runs after registration (supervisor.go:1964-1983); a started-only child is stopped only
-// by reapUnregisteredProcess or StopAll, both with release (process.go:155).
+// by reapUnregisteredProcess or StopAll, both with release (process.go:155). A cleanupFailedStart stop normally keeps
+// the slot for retry, but during shutdown it releases the slot because the run has ended (TestRuleCleanupFailedStart).
 func TestRuleStopProcPairs(t *testing.T) {
 	const noRoute = "no route"
 
@@ -632,7 +756,7 @@ func TestRuleStopProcPairs(t *testing.T) {
 		{"restart", "registered"}: "startReplace, TestRuleStopProcess \"stop: restart on a registered child keeps the slot, claimed, and resets the status\"",
 		{"release", ""}:           "stopService or StopAll on a record without a process, TestRuleStopProcess \"stop: release on a plugin without a process stops its retry, resets the status and frees the slot\"",
 		{"release", "started"}:    "reapUnregisteredProcess or StopAll, TestRuleReapUnregisteredProcess \"reap: a started child that was never registered is stopped and released\"",
-		{"release", "registered"}: "stopService, TestRuleStopProcess \"stop: release on a registered child that exits ends the stop, frees the slot and resets the status\"",
+		{"release", "registered"}: "stopService, StopAll, or shutdown cleanupFailedStart; TestRuleStopProcess \"stop: release on a registered child that exits ends the stop, frees the slot and resets the status\" / TestRuleCleanupFailedStart \"cleanup: during shutdown no run is left to retry, so the stop releases the slot\"",
 	}
 	// wantViolations is the verdict of the checker: I12 for a stop with a launch in flight, and I2 or I3 for a child
 	// the slot does not allow.

@@ -4,10 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
 
 	"mndwd/internal/sharedhost"
 )
+
+// sharedHostRuntimeDir cannot be a plugin id because it contains a period.
+const sharedHostRuntimeDir = ".shared-host"
 
 type sharedHostLoader interface {
 	Load(context.Context, string, []string, map[string]string, io.Writer) (serviceProcess, error)
@@ -46,11 +51,27 @@ func (l managerLoader) Stop(ctx context.Context) error {
 }
 
 func sharedHostConfig(cfg SupervisorConfig) sharedhost.Config {
+	logger := cfg.Logger
+
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	leasePath := filepath.Join(cfg.RuntimeRoot, sharedHostRuntimeDir, "service.lease")
+
 	return sharedhost.Config{
 		Executable:      cfg.HostExecutable,
 		Path:            os.Getenv("PATH"),
 		HostMemoryLimit: cfg.HostMemoryLimit,
 		HostStderr:      cfg.HostStderr,
+		StopTimeout:     cfg.StopTimeout,
+		WriteLease: func(hostPID int) error {
+			if err := writeProcessLease(leasePath, hostPID); err != nil {
+				logger.Warn("shared host lease write failed", "pid", hostPID, "path", leasePath, "error", err)
+			}
+
+			return nil
+		},
 	}
 }
 

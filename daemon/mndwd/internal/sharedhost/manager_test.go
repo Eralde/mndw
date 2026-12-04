@@ -32,6 +32,62 @@ type lockedBuffer struct {
 	buf bytes.Buffer
 }
 
+type gatedHandleWriter struct {
+	entered chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	handle  *Handle
+	data    bytes.Buffer
+	exited  bool
+}
+
+func (w *gatedHandleWriter) Write(data []byte) (int, error) {
+	if strings.Contains(string(data), "shared host exited:") {
+		close(w.entered)
+		<-w.release
+	}
+
+	w.mu.Lock()
+
+	handle := w.handle
+
+	w.mu.Unlock()
+
+	exited := false
+
+	if handle != nil {
+		select {
+		case <-handle.done:
+			exited = true
+		default:
+		}
+	}
+
+	w.mu.Lock()
+
+	defer w.mu.Unlock()
+
+	w.exited = exited
+
+	return w.data.Write(data)
+}
+
+func (w *gatedHandleWriter) setHandle(handle *Handle) {
+	w.mu.Lock()
+
+	defer w.mu.Unlock()
+
+	w.handle = handle
+}
+
+func (w *gatedHandleWriter) snapshot() (string, bool) {
+	w.mu.Lock()
+
+	defer w.mu.Unlock()
+
+	return w.data.String(), w.exited
+}
+
 func (b *lockedBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 
@@ -185,6 +241,138 @@ func TestHostCrashEndsEveryHandleOnce(t *testing.T) {
 		if again := handle.Wait(); again != err {
 			t.Fatalf("second Wait = %v, want the same %v", again, err)
 		}
+	}
+}
+
+func TestHostCrashKeepsFinalFrames(t *testing.T) {
+	manager := newTestManager(t, nil)
+	manager.beforeReceive = func(h *host) {
+		<-h.procDone
+	}
+
+	var stderr lockedBuffer
+	handle, err := manager.Load(context.Background(), "last", []string{"log-load-crash"}, map[string]string{}, &stderr)
+	if err != nil {
+		t.Fatalf("Load(last): %v", err)
+	}
+
+	if !strings.Contains(stderr.String(), "last log before crash") {
+		t.Fatalf("stderr = %q, want final host log line", stderr.String())
+	}
+
+	if err := handle.Wait(); !errors.Is(err, ErrHostGone) {
+		t.Fatalf("Wait = %v, want ErrHostGone", err)
+	}
+}
+
+func TestLoadSendFailureIsHostGone(t *testing.T) {
+	manager := newTestManager(t, nil)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	manager.beforeReceive = func(*host) {
+		close(entered)
+		<-release
+	}
+
+	defer close(release)
+
+	manager.mu.Lock()
+
+	h, err := manager.startLocked()
+
+	manager.mu.Unlock()
+
+	if err != nil {
+		t.Fatalf("start shared host: %v", err)
+	}
+
+	select {
+	case <-h.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shared host did not finish its handshake")
+	}
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reader did not reach the pre-receive seam")
+	}
+
+	if err := h.raw.Close(); err != nil {
+		t.Fatalf("close host connection: %v", err)
+	}
+
+	select {
+	case <-h.procDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fake host did not exit after connection close")
+	}
+
+	if _, err := manager.Load(context.Background(), "send-failure", nil, map[string]string{}, nil); !errors.Is(err, ErrHostGone) {
+		t.Fatalf("Load error = %v, want ErrHostGone", err)
+	}
+}
+
+func TestHostGoneWritesALineToEveryWriter(t *testing.T) {
+	manager := newTestManager(t, nil)
+	var first lockedBuffer
+	firstHandle, err := manager.Load(context.Background(), "first", nil, map[string]string{}, &first)
+	if err != nil {
+		t.Fatalf("Load(first): %v", err)
+	}
+
+	writer := &gatedHandleWriter{entered: make(chan struct{}), release: make(chan struct{})}
+	loaded := make(chan *Handle, 1)
+	loadErr := make(chan error, 1)
+
+	go func() {
+		handle, err := manager.Load(context.Background(), "crash", []string{"crash"}, map[string]string{}, writer)
+		if err != nil {
+			loadErr <- err
+
+			return
+		}
+
+		loaded <- handle
+	}()
+
+	select {
+	case <-writer.entered:
+	case <-time.After(time.Second):
+		t.Fatal("host crash did not write the plugin's stderr")
+	}
+
+	var second *Handle
+
+	select {
+	case second = <-loaded:
+	case err := <-loadErr:
+		t.Fatalf("Load(crash): %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("the loaded guest did not return before the stderr write completed")
+	}
+
+	writer.setHandle(second)
+	close(writer.release)
+
+	for _, handle := range []*Handle{firstHandle, second} {
+		if err := handle.Wait(); !errors.Is(err, ErrHostGone) {
+			t.Fatalf("Wait = %v, want ErrHostGone", err)
+		}
+	}
+
+	secondLine, exitedBeforeLine := writer.snapshot()
+
+	if exitedBeforeLine {
+		t.Fatal("the crashing handle was released before its stderr line was written")
+	}
+
+	if !strings.Contains(secondLine, "shared host exited:") {
+		t.Fatalf("second stderr = %q, want shared-host exit cause", secondLine)
+	}
+
+	if !strings.Contains(first.String(), "shared host exited:") {
+		t.Fatalf("first stderr = %q, want shared-host exit cause", first.String())
 	}
 }
 

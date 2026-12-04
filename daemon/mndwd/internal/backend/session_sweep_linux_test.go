@@ -28,15 +28,7 @@ import (
 )
 
 func TestLinuxServiceExitReapsItsDescendants(t *testing.T) {
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		t.Fatalf("set test process as subreaper: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0); err != nil {
-			t.Errorf("clear test subreaper setting: %v", err)
-		}
-	})
+	enableTestSubreaper(t)
 
 	for _, testCase := range []struct {
 		name       string
@@ -187,7 +179,11 @@ func TestSupervisorSessionServiceHelper(t *testing.T) {
 		return
 	}
 
-	child := exec.Command("/bin/sh", "-c", "sleep 600 & wait")
+	selfExit := time.AfterFunc(60*time.Second, func() { os.Exit(3) })
+
+	defer selfExit.Stop()
+
+	child := exec.Command("/bin/sh", "-c", "sleep 30 & wait")
 	child.Stdout = os.Stdout
 	child.Stderr = os.Stderr
 
@@ -233,15 +229,7 @@ func TestSupervisorSessionServiceHelper(t *testing.T) {
 }
 
 func TestWaitServiceProcessBoundsExternalSessionStderrHolder(t *testing.T) {
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		t.Fatalf("set test process as subreaper: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0); err != nil {
-			t.Errorf("clear test subreaper setting: %v", err)
-		}
-	})
+	enableTestSubreaper(t)
 
 	pidFile := filepath.Join(t.TempDir(), "external-session-shell.pid")
 	helperBinary, err := os.Executable()
@@ -295,6 +283,20 @@ func TestWaitServiceProcessBoundsExternalSessionStderrHolder(t *testing.T) {
 	if elapsed < 20*time.Millisecond || elapsed > 500*time.Millisecond {
 		t.Fatalf("wait with an external stderr holder took %s, want a bounded wait near 25ms", elapsed)
 	}
+}
+
+func enableTestSubreaper(t *testing.T) {
+	t.Helper()
+
+	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
+		t.Fatalf("set test process as subreaper: %v", err)
+	}
+
+	t.Cleanup(func() {
+		if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0); err != nil {
+			t.Errorf("clear test subreaper setting: %v", err)
+		}
+	})
 }
 
 func TestExternalSessionStderrHolderHelper(t *testing.T) {

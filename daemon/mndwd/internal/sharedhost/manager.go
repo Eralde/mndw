@@ -80,6 +80,10 @@ type Manager struct {
 	mu     sync.Mutex
 	host   *host
 	closed bool
+
+	// beforeReceive is a test seam for ordering host-process exit before reads.
+	// It is nil in production.
+	beforeReceive func(*host)
 }
 
 // New returns a manager with no host. The first Load starts one.
@@ -145,7 +149,7 @@ func (m *Manager) Load(
 	if err := h.conn.Send(control.Load{Plugin: id, Args: args, Env: env}); err != nil {
 		m.remove(h, handle)
 
-		return nil, fmt.Errorf("send load of %s to the shared host: %w", id, err)
+		return nil, fmt.Errorf("%w: send load of %s: %v", ErrHostGone, id, err)
 	}
 
 	select {
@@ -357,6 +361,10 @@ func (m *Manager) startLocked() (*host, error) {
 		handles:  map[string]*Handle{},
 	}
 
+	if m.beforeReceive != nil {
+		h.beforeReceive = func() { m.beforeReceive(h) }
+	}
+
 	m.host = h
 
 	go h.waitProcess()
@@ -385,6 +393,8 @@ func (m *Manager) hostGone(h *host, cause error) {
 	gone := fmt.Errorf("%w: %v", ErrHostGone, cause)
 
 	for _, handle := range handles {
+		_, _ = fmt.Fprintf(handle.stderr, "shared host exited: %v\n", cause)
+
 		handle.markExited(gone)
 		handle.deliver(loadResult{err: gone})
 		handle.release()

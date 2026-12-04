@@ -680,14 +680,16 @@ func TestSharedLaunchFailsWithoutHostExecutable(t *testing.T) {
 
 func TestSharedHostConfigTakesDaemonSettings(t *testing.T) {
 	stderr := &strings.Builder{}
+	stopTimeout := 350 * time.Millisecond
 	config := sharedHostConfig(SupervisorConfig{
 		HostExecutable:  "/opt/bin/mndwd",
 		HostMemoryLimit: "64MiB",
 		HostStderr:      stderr,
+		StopTimeout:     stopTimeout,
 	})
 
-	if config.Executable != "/opt/bin/mndwd" || config.Path != os.Getenv("PATH") || config.HostMemoryLimit != "64MiB" || config.HostStderr != stderr {
-		t.Fatalf("shared host config = %+v, want daemon executable, PATH, memory limit and stderr", config)
+	if config.Executable != "/opt/bin/mndwd" || config.Path != os.Getenv("PATH") || config.HostMemoryLimit != "64MiB" || config.HostStderr != stderr || config.StopTimeout != stopTimeout {
+		t.Fatalf("shared host config = %+v, want daemon executable, PATH, memory limit, stderr and stop timeout", config)
 	}
 }
 

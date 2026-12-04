@@ -83,10 +83,6 @@ func TestBinaryStartedAsSharedHostWithoutMainRefuses(t *testing.T) {
 		t.Skip("running inside the child: never start another one")
 	}
 
-	if sharedHostMain != nil {
-		t.Skip("sharedHostMain is set")
-	}
-
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -111,8 +107,12 @@ func TestBinaryStartedAsSharedHostWithoutMainRefuses(t *testing.T) {
 		t.Fatalf("child result = %v, want exit code 2; output %q", err, output)
 	}
 
-	if !strings.Contains(string(output), "refusing to run the suite") || strings.Contains(string(output), "panic:") {
-		t.Fatalf("child did not refuse cleanly; output %q", output)
+	if sharedHostMain == nil {
+		if !strings.Contains(string(output), "refusing to run the suite") || strings.Contains(string(output), "panic:") {
+			t.Fatalf("child did not refuse cleanly; output %q", output)
+		}
+	} else if strings.Contains(string(output), "PASS") || strings.Contains(string(output), "=== RUN") {
+		t.Fatalf("the child ran the test suite instead of dispatching to the fake host; output %q", output)
 	}
 
 	if _, err := os.Stat(canary); !errors.Is(err, os.ErrNotExist) {

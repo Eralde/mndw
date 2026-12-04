@@ -364,6 +364,22 @@ func TestRuleCleanupFailedStart(t *testing.T) {
 			},
 			want: ruleWant{plugins: map[string]ruleRec{"beta": launchIdle}, out: `returned stop="keep" proc="registered"`},
 		},
+		{
+			name:     "cleanup: during shutdown no run is left to retry, so the stop releases the slot",
+			shutting: true,
+			start:    []rulePlugin{plug("beta", launchRegistered)},
+			drive: func(h *ruleHarness) string {
+				h.closeExit("beta", nil)
+				h.s.cleanupFailedStart("beta")
+
+				return "cleaned"
+			},
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": launchIdle.with(slot(slotNone), inState(StateStopped))},
+				free:    freeSlots(1),
+				out:     "cleaned",
+			},
+		},
 	})
 }
 

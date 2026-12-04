@@ -201,6 +201,16 @@ describe('planCreate', () => {
     expect(css).not.toContain('__MNDW_');
   });
 
+  it('builds the vanilla template with DOM APIs instead of innerHTML', () => {
+    const plan = planCreate(options({name: 'my-widget', framework: 'vanilla', type: 'widget'}));
+    const index = fileContents(plan, 'src/index.ts');
+
+    expect(index).toContain('document.createElement');
+    expect(index).toContain('textContent');
+    expect(index).toContain('.append(');
+    expect(index).not.toContain('innerHTML');
+  });
+
   it('emits manifest.json and package.json for every plugin', () => {
     const plan = planCreate(options({name: 'my-widget', framework: 'vanilla', type: 'widget'}));
 
@@ -272,8 +282,10 @@ describe('planCreate', () => {
     const plan = planCreate(options({name: 'scope-check', framework, backend, type}));
     const manifest = JSON.parse(fileContents(plan, 'manifest.json')) as {name: string};
     const markup = fileContents(plan, source);
+    const scoped = markup.includes(`class="${manifest.name}"`)
+      || markup.includes(`className = '${manifest.name}'`);
 
-    expect(markup).toContain(`class="${manifest.name}"`);
+    expect(scoped).toBe(true);
 
     if (styles !== undefined) {
       const styleText = fileContents(plan, styles);
@@ -340,7 +352,7 @@ describe('planCreate', () => {
 
     expect(source).toContain('l10n.title');
     expect(source).toMatch(/backend\.call<\{message: string\}>\('hello',\s*\{\s*as: 'json',?\s*\}\)/);
-    expect(source).toContain('<mndw-button');
+    expect(source).toContain('mndw-button');
     expect(source).not.toContain('mndw-table');
     expect(source).not.toContain('data-theme');
     expect(source).not.toContain('Object.assign(');

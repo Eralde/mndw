@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import 'zone.js';
+// Registers the JIT compiler before the SDK imports @angular/common.
 import '@angular/compiler';
 import type {BackendClient, PluginContext} from '@mndw/sdk';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';

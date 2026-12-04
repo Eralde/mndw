@@ -193,6 +193,8 @@ A part with nothing in it is left out.
 - The daemon no longer serves `GET /api/mgmt/opkg/list-installed`, `GET /api/mgmt/opkg/list-available` and
   `/api/mndw/rci-session/extenders`, which nothing called. Use `GET /api/mgmt/opkg/list` and
   `/api/mndw/rci-session/capability`.
+- A plugin made with `mndw create --framework vanilla` builds its markup with DOM APIs instead of `innerHTML`, and
+  the Angular starter explains its `zone.js` and compiler imports and when it sets the device name input.
 
 ## 0.4.3 — 2026-11-26
 

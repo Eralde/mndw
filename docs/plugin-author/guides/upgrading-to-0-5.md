@@ -162,6 +162,11 @@ inside a panel now stay in that field.
 
 ## Check behavior changes
 
+**Internal helpers leave the `@mndw/ui` types.** Focus-trap, popover-positioning, locale-controller and
+generated-label helpers are no longer in the published type declarations, and `@mndw/ui/test-geometry` is
+gone. They still exist at runtime but are not supported. Use `computeTooltipCoords` for custom tooltip
+bubbles, and `mndwIconHref`/`subscribeMndwIconSprite` for icons in your own SVG.
+
 **Text is 14 px.** `@mndw/ui` components default to 14 px text on a 20 px line (was 13 px), so table rows, menu
 options and textareas get a few pixels taller. Field hints and errors, badges and tooltips are 12 px. Table headers and
 captions are semibold. Control heights do not change.

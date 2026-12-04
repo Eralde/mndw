@@ -103,6 +103,9 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- **Breaking.** `@mndw/ui` no longer publishes its internal focus, positioning, locale, generated-label, and
+  test-geometry helpers in the package type declarations and subpaths; runtime exports and the shared bundle are
+  unchanged, and `computeTooltipCoords`, `mndwIconHref`, and `subscribeMndwIconSprite` stay public.
 - **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
   removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
   roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.

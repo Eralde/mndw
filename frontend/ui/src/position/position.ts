@@ -1,16 +1,22 @@
 import type {OverlayAnchor, OverlayKind, OverlayLayerOptions, OverlayPlacement} from '@mndw/sdk';
 import type {UiLayerPresentation} from '../overlay.js';
 
+/** @internal */
 export const MOBILE_OVERLAY_MAX_WIDTH = 600;
+/** @internal */
 export const POPOVER_ANCHOR_GAP = 8;
+/** @internal */
 export const VIEWPORT_PADDING = 8;
 
 // Select keeps these names as a source-compatible alias while consuming the shared implementation.
+/** @internal */
 export const SELECT_MOBILE_MAX_WIDTH = MOBILE_OVERLAY_MAX_WIDTH;
+/** @internal */
 export const SELECT_ANCHOR_GAP = POPOVER_ANCHOR_GAP;
+/** @internal */
 export const SELECT_VIEWPORT_PADDING = VIEWPORT_PADDING;
 
-/** Default flip search order for anchored popovers. */
+/** Default flip search order for anchored popovers. @internal */
 export const POPOVER_FLIP_ORDER: OverlayPlacement[] = [
   'bottom-start',
   'top-start',
@@ -46,17 +52,19 @@ export interface PositionSize {
   height: number;
 }
 
+/** @internal */
 export interface PopoverCoords {
   top: number;
   left: number;
   placement: OverlayPlacement;
 }
 
+/** @internal */
 export function isMobileSheet(kind: OverlayKind, viewportWidth = window.innerWidth): boolean {
   return viewportWidth <= MOBILE_OVERLAY_MAX_WIDTH && (kind === 'modal' || kind === 'drawer');
 }
 
-/** Coerces a requested placement into one valid for the given kind. */
+/** Coerces a requested placement into one valid for the given kind. @internal */
 export function coercePlacement(kind: OverlayKind, placement?: OverlayPlacement): OverlayPlacement {
   switch (kind) {
     case 'modal':
@@ -105,6 +113,8 @@ function fitsInViewport(
  * Computes anchored popover coordinates for `placement`, flipping through
  * {@link POPOVER_FLIP_ORDER} when the preferred placement is clipped. Falls back
  * to the preferred placement if no candidate fits.
+ *
+ * @internal
  */
 export function computePopoverCoords(
   anchor: OverlayAnchor,
@@ -231,6 +241,7 @@ export function computeTooltipCoords(
   };
 }
 
+/** @internal */
 export function selectPresentation(
   viewportWidth: number,
   mobileMaxWidth = SELECT_MOBILE_MAX_WIDTH,
@@ -238,6 +249,7 @@ export function selectPresentation(
   return viewportWidth <= mobileMaxWidth ? 'sheet' : 'popover';
 }
 
+/** @internal */
 export function availablePopoverHeight(
   trigger: Pick<DOMRect, 'top' | 'bottom'>,
   viewport: ViewportSize,
@@ -259,6 +271,7 @@ function toCssSize(value: number | string | undefined): string | undefined {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
+/** @internal */
 export interface ResolvedSizing {
   width?: string;
   height?: string;
@@ -266,7 +279,7 @@ export interface ResolvedSizing {
   maxHeight?: string;
 }
 
-/** Resolves explicit sizing options, applying per-kind defaults for modal/drawer. */
+/** Resolves explicit sizing options, applying per-kind defaults for modal/drawer. @internal */
 export function resolveSizing(
   kind: OverlayKind,
   options: OverlayLayerOptions,

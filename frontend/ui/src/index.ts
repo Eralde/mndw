@@ -104,15 +104,14 @@ export type {MndwTooltipPlacement} from './tooltip/tooltip.js';
 export {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './table/column-menu.js';
 export {MNDW_TABLE_TAG, MndwTable} from './table/table.js';
 export {getMndwUiLocale, getMndwUiText, setMndwUiLocale, subscribeMndwUiLocale} from './i18n.js';
-export {
-  composedContains,
-  createFocusTrap,
-  deepActiveElement,
-  type FocusTrap,
-  type FocusTrapOptions,
-  tabbableElements,
-} from './focus.js';
-export {LocaleController, type LocaleControllerOptions} from './locale-controller.js';
+/** @internal */
+export {composedContains, createFocusTrap, deepActiveElement, tabbableElements} from './focus.js';
+/** @internal */
+export type {FocusTrap, FocusTrapOptions} from './focus.js';
+/** @internal */
+export {LocaleController} from './locale-controller.js';
+/** @internal */
+export type {LocaleControllerOptions} from './locale-controller.js';
 export {column} from './table/table-builder.js';
 export type {ColumnBuilder} from './table/table-builder.js';
 export {
@@ -149,13 +148,16 @@ export type {
   StringKeyOf,
   Violation,
 } from './table/table-types.js';
+/** @internal */
 export {createGeneratedAttribute, createLocalizedProperty} from './localized-property.js';
 export type {UiCloseReason, UiLayer, UiLayerOptions, UiLayerPresentation, UiOverlayProvider} from './overlay.js';
+export {computeTooltipCoords} from './position/position.js';
+export type {AnchorRect, PositionSize, TooltipCoords, TooltipPlacement, ViewportSize} from './position/position.js';
+/** @internal */
 export {
   availablePopoverHeight,
   coercePlacement,
   computePopoverCoords,
-  computeTooltipCoords,
   isMobileSheet,
   MOBILE_OVERLAY_MAX_WIDTH,
   POPOVER_ANCHOR_GAP,
@@ -167,15 +169,8 @@ export {
   selectPresentation,
   VIEWPORT_PADDING,
 } from './position/position.js';
-export type {
-  AnchorRect,
-  PopoverCoords,
-  PositionSize,
-  ResolvedSizing,
-  TooltipCoords,
-  TooltipPlacement,
-  ViewportSize,
-} from './position/position.js';
+/** @internal */
+export type {PopoverCoords, ResolvedSizing} from './position/position.js';
 
 export interface MndwUiDeps {
   overlay?: OverlayService;

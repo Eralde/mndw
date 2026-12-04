@@ -22,6 +22,32 @@ Describes its first slotted trigger on hover and focus. It is not form-associate
 </mndw-tooltip>
 ```
 
+## Custom fixed-position bubbles
+
+`<mndw-tooltip>` owns plain-text hover and focus behavior. A bubble with rich content that you position yourself can use
+`computeTooltipCoords()` for the same geometry:
+
+```ts
+import {computeTooltipCoords} from '@mndw/ui';
+
+function positionBubble(trigger: HTMLElement, bubble: HTMLElement): void {
+  const rect = bubble.getBoundingClientRect();
+  const coords = computeTooltipCoords(
+    trigger.getBoundingClientRect(),
+    {width: rect.width, height: rect.height},
+    'bottom',
+    {width: window.innerWidth, height: window.innerHeight},
+  );
+
+  bubble.style.left = `${coords.left}px`;
+  bubble.style.top = `${coords.top}px`;
+  bubble.dataset.placement = coords.placement;
+}
+```
+
+The function centers the bubble on the requested side, flips when that side is clipped, clamps the cross axis into the
+viewport, and returns the settled `placement`. The default gap and viewport padding are 8 px.
+
 ## Reference
 
 Properties are `text`, `placement` (`top`, `bottom`, `left`, or `right`; default `top`), `delay` (milliseconds

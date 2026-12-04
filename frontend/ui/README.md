@@ -2,6 +2,21 @@
 
 Framework-agnostic custom elements for mndw plugins and host pages.
 
+## Where it fits
+
+| Piece | Comes from |
+| --- | --- |
+| Design tokens | `@mndw/sdk/tokens.css` and `@mndw/sdk/tokens`. Palette values are generated from `tooling/palette-core`; components consume the inherited `--mndw-*` custom properties. |
+| Dialogs, sheets, and toasts | The host `OverlayService` from `@mndw/sdk`. `defineMndwUi({overlay})` adapts it for select panels; dialog chrome and toasts stay in the host. |
+| Tooltips | `<mndw-tooltip>` in this package. Custom fixed-position bubbles use `computeTooltipCoords()` from the same entry point. |
+| Table adapters | `@mndw/ui-svelte` (`svelteCell`), `@mndw/ui-vue` (`vueCell`), and `@mndw/ui-angular` (`mndwCell`). |
+
+## Public helpers
+
+Besides the elements and their types, the entry point publishes `formatSpeed`, `getSpeedUpperLimit`, `mndwIconHref`,
+`subscribeMndwIconSprite`, and `computeTooltipCoords`. See the [icon guide](https://eralde.github.io/mndw/ui/icon)
+and the [tooltip guide](https://eralde.github.io/mndw/ui/tooltip).
+
 ## Part of mndw
 
 mndw is a modular web dashboard for Keenetic/Netcraze routers. Everything in it is a plugin: a dashboard widget or a full page. See [the plugin author site](https://eralde.github.io/mndw/).

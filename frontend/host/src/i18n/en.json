@@ -287,6 +287,11 @@
     "region": "Notifications",
     "dismiss": "Dismiss"
   },
+  "not-found": {
+    "title": "Page not found",
+    "text": "Nothing is served at {path}.",
+    "back": "Go to the dashboard"
+  },
   "packages": {
     "tab": "Packages",
     "refresh": "Check for updates",

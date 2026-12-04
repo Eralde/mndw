@@ -124,6 +124,7 @@ import {PluginRegistry} from '../runtime/plugin-registry.js';
 import {appState} from '../state/app.svelte.js';
 import type {WidgetListEntry} from '../runtime/plugin-types.js';
 import {raiseInstanceCounter} from './widget-counter.js';
+import {REMOVAL_HOVER_GUARD_CLASS} from './removal-hover-guard.js';
 import {clearInstanceStorage} from '../services/storage.service.js';
 import {
   applyPluginListSnapshot,
@@ -390,6 +391,31 @@ describe('DashboardPage', () => {
 
     void unmount(mobile.component);
     mobile.target.remove();
+  });
+
+  it('guards the remove buttons from a resting pointer once a tile is removed', () => {
+    replacePluginLoadStates([widgetEntry('broken')]);
+    setPluginLoadState('broken', 'failed');
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [{id: 'widget-broken:5', x: 9, y: 3, w: 2, h: 1}],
+      mobileOrder: ['widget-broken:5'],
+    });
+
+    const {component, target} = mountPage();
+    const root = target.querySelector('.mndw-dashboard-page');
+
+    expect(root?.classList.contains(REMOVAL_HOVER_GUARD_CLASS)).toBe(false);
+
+    vi.mocked(addWidgetTile).mock.calls[0]?.[5]?.('widget-broken:5');
+
+    expect(root?.classList.contains(REMOVAL_HOVER_GUARD_CLASS)).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab'}));
+
+    expect(root?.classList.contains(REMOVAL_HOVER_GUARD_CLASS)).toBe(false);
+
+    void unmount(component);
+    target.remove();
   });
 
   it('keeps dormant tiles and their mobile-order slots when visible desktop geometry changes', () => {

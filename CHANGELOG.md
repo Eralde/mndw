@@ -59,6 +59,14 @@ A part with nothing in it is left out.
 - Fixed: the mesh Wi-Fi page backend notices at once when its connection to the mesh nodes drops, and reconnects.
   While the page was closed, this could take up to 60 seconds, and until then its diagnostics still showed it as
   connected.
+- An unknown address shows a "Page not found" page with a link to the dashboard. It used to show the dashboard
+  under the wrong address.
+- Fixed: on a phone, a tile's remove (×) button covered the first control of the widget, such as the ports
+  widget's settings gear.
+- Fixed: after you removed a tile, the remove button of the tile that moved into its place was already red under
+  the mouse, and a second click removed that widget too.
+- Fixed: on a desktop screen, notifications covered the language picker, the theme toggle and Log out. They now
+  appear below the header.
 
 ### For plugin authors
 

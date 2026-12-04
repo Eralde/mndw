@@ -6,8 +6,12 @@ vi.mock('../runtime/plugin-registry.js', () => ({}));
 import type {LoadedPage, LoadedPlugin} from '../runtime/plugin-registry.js';
 import type {PageListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import DashboardPage from '../dashboard/DashboardPage.svelte';
+import NotFoundPage from '../pages/NotFoundPage.svelte';
 import PagePluginHost from '../pages/PagePluginHost.svelte';
+import SettingsPage from '../pages/settings/SettingsPage.svelte';
 import {
+  buildHostRouteTable,
   buildPluginRoutes as buildPluginRoutesForRegistry,
   createAppRouterService,
   resolvePageRoute,
@@ -225,6 +229,16 @@ describe('buildPluginRoutes', () => {
 
     expect(() => buildPluginRoutes()).toThrow();
     expect(oldBuild.pageTable.pluginNameOf('/old')).toBe('old');
+  });
+});
+
+describe('buildHostRouteTable', () => {
+  it('sends only unknown paths to the not-found page', () => {
+    const table = buildHostRouteTable({});
+
+    expect(table['*']).toBe(NotFoundPage);
+    expect(table['/']).toBe(DashboardPage);
+    expect(table['/settings/plugins']).toBe(SettingsPage);
   });
 });
 

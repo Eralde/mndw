@@ -9,6 +9,7 @@ import FloatingAddPanel from './FloatingAddPanel.svelte';
 import MobileDashboard from './MobileDashboard.svelte';
 import MobileOrderOverlay from './MobileOrderOverlay.svelte';
 import {addWidgetTile, resizeWidgetTile} from './grid-dashboard-setup.js';
+import {type RemovalHoverGuard, createRemovalHoverGuard} from './removal-hover-guard.js';
 import {
   type PersistedGridTile,
   loadDashboardLayout,
@@ -75,6 +76,7 @@ function resolveWidgetSize(pluginName: string): WidgetSize | undefined {
 const mobileQuery = mobileMediaQuery();
 
 let dashboardRoot: HTMLDivElement | undefined;
+let removalHoverGuard: RemovalHoverGuard | undefined;
 let grid: GridStackType | null = $state(null);
 let orderOverlayOpen = $state(false);
 let addPanelSession: OverlaySession<undefined> | null = null;
@@ -385,6 +387,8 @@ function requestRemoveTile(tileId: string): void {
   }
 
   const activeGrid = grid;
+
+  removalHoverGuard?.arm();
 
   if (!isMobile && activeGrid !== null) {
     const gridItem = activeGrid
@@ -876,7 +880,13 @@ onMount(() => {
   mobileQuery.addEventListener('change', handleBreakpointChange);
   window.addEventListener('pagehide', handlePageHide);
 
+  if (dashboardRoot !== undefined) {
+    removalHoverGuard = createRemovalHoverGuard(dashboardRoot);
+  }
+
   return () => {
+    removalHoverGuard?.dispose();
+    removalHoverGuard = undefined;
     mobileQuery.removeEventListener('change', handleBreakpointChange);
     window.removeEventListener('pagehide', handlePageHide);
   };

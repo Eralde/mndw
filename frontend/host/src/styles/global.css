@@ -534,6 +534,7 @@ h4 {
 }
 
 .mndw-mobile-dashboard .mndw-grid-tile__title {
+  padding-block: 1rem;
   padding-right: 3rem;
 }
 
@@ -546,9 +547,19 @@ h4 {
     opacity: 1;
   }
 
+  /* The 44px close target sits in the top-right corner; a title row shorter than
+     the target lets it cover the first control of the widget body (ports gear).
+     Padding plus the heading-3 line (1.25rem) must reach the target's bottom edge. */
   .mndw-grid-tile__title {
+    padding-block: 1rem;
     padding-right: 3rem;
   }
+}
+
+/* Removing a tile reflows the grid; keep the next tile's remove button inert until the
+   pointer really moves (see dashboard/removal-hover-guard.ts). */
+.mndw-dashboard-page--removal-guard .mndw-grid-tile__close {
+  pointer-events: none;
 }
 
 /* Mobile dashboard: one-column intrinsic-height flow (720px matches

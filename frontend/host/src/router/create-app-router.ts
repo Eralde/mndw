@@ -2,6 +2,7 @@ import {isReservedPageRoute} from '@mndw/sdk-internal';
 import {type RouteComponent, createRouter} from 'sv-router';
 import DashboardPage from '../dashboard/DashboardPage.svelte';
 import AppShell from '../layout/AppShell.svelte';
+import NotFoundPage from '../pages/NotFoundPage.svelte';
 import PagePluginHost from '../pages/PagePluginHost.svelte';
 import PackageManagerPage from '../pages/PackageManagerPage.svelte';
 import SettingsPage from '../pages/settings/SettingsPage.svelte';
@@ -125,7 +126,7 @@ export function buildHostRouteTable(
     [HOST_PATHS.settings]: SettingsPage,
     ...Object.fromEntries(Object.values(HOST_PATHS.settingsTab).map((path) => [path, SettingsPage])),
     ...pluginRoutes,
-    '*': DashboardPage,
+    '*': NotFoundPage,
   };
 }
 

@@ -122,3 +122,47 @@ it('insets the plugin navigation separator like sidebar links', async () => {
   expect(separatorRule).toContain('border-top: 1px solid var(--mndw-border);');
   expect(source).not.toContain('.mndw-sidebar__section-label');
 });
+
+it('keeps the tile title row at least as tall as the 44px close target so the target never covers the body', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const tokens = await readFile(resolve(dirname(globalCss), '../../../sdk/src/tokens.css'), 'utf8');
+  const rem = (declarations: string, property: string): number => {
+    const value = declarations.match(new RegExp(`(?:^|[\\s;{])${property}:\\s*([\\d.]+)rem`, 'u'))?.[1];
+
+    expect(value, `${property} in ${declarations}`).toBeDefined();
+
+    return Number(value);
+  };
+  const ruleBody = (selector: string, from = 0): string => {
+    const start = source.indexOf(`${selector} {`, from);
+
+    expect(start, selector).toBeGreaterThanOrEqual(0);
+
+    return source.slice(start, source.indexOf('}', start));
+  };
+  const titleLine = Number(tokens.match(/--mndw-type-heading-3:[^;]*\/([\d.]+)rem/u)?.[1]);
+  const coarse = source.indexOf('@media (pointer: coarse) {');
+  const targets = [
+    {close: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__close'),
+      title: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__title')},
+    {close: ruleBody('.mndw-grid-tile__close,\n  .mndw-mobile-dashboard .mndw-grid-tile__close', coarse),
+      title: ruleBody('.mndw-grid-tile__title', coarse)},
+  ];
+  // The close button sits `top` below the tile's top edge, inside the title row.
+  const closeTop = rem(ruleBody('.mndw-grid-tile__close'), 'top');
+
+  expect(titleLine).toBeGreaterThan(0);
+
+  for (const {close, title} of targets) {
+    const closeBottom = closeTop + rem(close, 'height');
+
+    expect(2 * rem(title, 'padding-block') + titleLine).toBeGreaterThanOrEqual(closeBottom);
+  }
+});
+
+it('makes the remove buttons ignore the pointer while the removal guard is on', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const rule = source.match(/\.mndw-dashboard-page--removal-guard \.mndw-grid-tile__close\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+  expect(rule).toContain('pointer-events: none;');
+});

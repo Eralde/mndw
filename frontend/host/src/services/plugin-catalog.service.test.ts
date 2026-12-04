@@ -287,21 +287,6 @@ describe('plugin catalog loading', () => {
 });
 
 describe('plugin catalog generation', () => {
-  it('does not emit a superseded locale when a newer generation commits', async () => {
-    const extendedSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json', de: 'i18n/de.json'},
-    });
-
-    if (extendedSource === undefined) {
-      throw new Error('test source was not created');
-    }
-
-    let resolveRu: ((catalog: Record<string, string>) => void) | undefined;
-
-    catalogService = createPluginCatalogService({fetchCatalog: (url) => {
-      if (url.includes('/ru.json')) {
-        return new Promise((resolve) => {
   it('keeps the loaded catalog when a locale switch is abandoned during the initial load', async () => {
     const ruDefaultSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
       defaultLocale: 'ru',
@@ -382,6 +367,21 @@ describe('plugin catalog generation', () => {
     expect(cell.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
   });
 
+  it('does not emit a superseded locale when a newer generation commits', async () => {
+    const extendedSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
+      defaultLocale: 'en',
+      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json', de: 'i18n/de.json'},
+    });
+
+    if (extendedSource === undefined) {
+      throw new Error('test source was not created');
+    }
+
+    let resolveRu: ((catalog: Record<string, string>) => void) | undefined;
+
+    catalogService = createPluginCatalogService({fetchCatalog: (url) => {
+      if (url.includes('/ru.json')) {
+        return new Promise((resolve) => {
           resolveRu = resolve;
         });
       }

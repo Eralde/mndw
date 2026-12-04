@@ -518,10 +518,12 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	handle := host.newHandle()
+	response := make(chan Response, 1)
+
+	defer drainResponse(response)
 
 	defer host.expireRequest(handle)
 
-	response := make(chan Response, 1)
 	guestRequest := Request{Method: request.Method, Path: request.URL.Path, RawQuery: request.URL.RawQuery, Headers: request.Header.Clone(), Body: body}
 	event := internalEvent{kind: internalRequest, handle: handle, route: match.id, request: guestRequest, requestCtx: requestCtx, response: response}
 
@@ -685,6 +687,10 @@ func (host *Host) diagnosticsJSON(guest Guest) []byte {
 }
 
 func (host *Host) writeResponse(writer http.ResponseWriter, response Response) {
+	if response.Release != nil {
+		defer response.Release()
+	}
+
 	for name, values := range response.Headers {
 		for _, value := range values {
 			writer.Header().Add(name, value)
@@ -700,6 +706,29 @@ func (host *Host) writeResponse(writer http.ResponseWriter, response Response) {
 	writer.WriteHeader(status)
 
 	_, _ = writer.Write(response.Body)
+}
+
+func drainResponse(response <-chan Response) {
+	select {
+	case queued := <-response:
+		if queued.Release != nil {
+			queued.Release()
+		}
+	default:
+	}
+}
+
+// HoldOutboundBytes reserves the plugin's shared outbound budget until its release function is called.
+func (host *Host) HoldOutboundBytes(size int64) (func(), bool) {
+	if host.outboundBudget == nil || !host.outboundBudget.reserve(size) {
+		return nil, false
+	}
+
+	var once sync.Once
+
+	return func() {
+		once.Do(func() { host.outboundBudget.release(size) })
+	}, true
 }
 
 func (host *Host) matchRoute(path, method string) routeMatch {

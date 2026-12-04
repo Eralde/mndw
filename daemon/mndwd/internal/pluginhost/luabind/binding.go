@@ -22,10 +22,9 @@ import (
 )
 
 const (
-	f1Message                 = "blocking call escaped its guard"
-	f1Reason                  = "cannot be called inside pcall, a library callback, a for-in iterator or a metamethod"
-	coroutineMessage          = "coroutine.yield cannot be used in a host task"
-	maxPluginDiagnosticsBytes = 64 << 10
+	f1Message        = "blocking call escaped its guard"
+	f1Reason         = "cannot be called inside pcall, a library callback, a for-in iterator or a metamethod"
+	coroutineMessage = "coroutine.yield cannot be used in a host task"
 )
 
 type socketCloseResult struct {
@@ -791,7 +790,7 @@ func (binding *Binding) DiagnosticsJSON() json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 
-	if len(encoded) > maxPluginDiagnosticsBytes {
+	if len(encoded) > core.MaxPluginDiagnosticsBytes {
 		return json.RawMessage(`{"error":"diagnostics too large"}`)
 	}
 

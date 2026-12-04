@@ -4,17 +4,67 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"mndwd/internal/pluginhost/services"
 )
+
+var (
+	testGuestOnce        sync.Once
+	testGuestTempDir     string
+	testGuestBinary      string
+	testGuestBuildError  error
+	testGuestBuildOutput []byte
+)
+
+func TestMain(m *testing.M) {
+	status := m.Run()
+
+	if testGuestTempDir != "" {
+		_ = os.RemoveAll(testGuestTempDir)
+	}
+
+	os.Exit(status)
+}
+
+func testGuestPath(t *testing.T) string {
+	t.Helper()
+	testGuestOnce.Do(func() {
+		var err error
+		testGuestTempDir, err = os.MkdirTemp("", "mndw-testguest")
+		if err != nil {
+			testGuestBuildError = fmt.Errorf("create testguest directory: %w", err)
+
+			return
+		}
+
+		testGuestBinary = filepath.Join(testGuestTempDir, "testguest")
+		command := exec.Command("go", "build", "-o", testGuestBinary, "../guest/testguest")
+		command.Env = os.Environ()
+		testGuestBuildOutput, testGuestBuildError = command.CombinedOutput()
+
+		if testGuestBuildError != nil {
+			testGuestBuildError = fmt.Errorf("build testguest: %w", testGuestBuildError)
+		}
+	})
+
+	if testGuestBuildError != nil {
+		t.Fatalf("%v\n%s", testGuestBuildError, testGuestBuildOutput)
+	}
+
+	return testGuestBinary
+}
 
 func TestMainWithRejectsMissingScript(t *testing.T) {
 	var stderr bytes.Buffer
@@ -46,9 +96,10 @@ error("arguments verified")
 		wantUsageCount int
 	}{
 		{name: "loads script and passes arguments", args: []string{"--lua", script, "a", "b"}, wantStatus: 1, wantOutput: "arguments verified"},
-		{name: "requires lua flag", args: []string{script}, wantStatus: 2, wantOutput: "usage: mndwd backend host --lua", wantUsageCount: 1},
-		{name: "requires lua value", args: []string{"--lua"}, wantStatus: 2, wantOutput: "usage: mndwd backend host --lua", wantUsageCount: 1},
-		{name: "rejects unknown host flags", args: []string{"--guest", "guest"}, wantStatus: 2, wantOutput: "usage: mndwd backend host --lua", wantUsageCount: 1},
+		{name: "requires lua or guest mode", args: []string{script}, wantStatus: 2, wantOutput: "usage: mndwd backend host", wantUsageCount: 1},
+		{name: "requires lua value", args: []string{"--lua"}, wantStatus: 2, wantOutput: "usage: mndwd backend host", wantUsageCount: 1},
+		{name: "lua and guest are exclusive", args: []string{"--lua", script, "--guest", testGuestPath(t)}, wantStatus: 2, wantOutput: "usage: mndwd backend host", wantUsageCount: 1},
+		{name: "rejects unknown host flags", args: []string{"--bogus"}, wantStatus: 2, wantOutput: "usage: mndwd backend host", wantUsageCount: 1},
 	}
 
 	for _, test := range tests {
@@ -91,6 +142,401 @@ func TestMainWithRequiresBackendSocket(t *testing.T) {
 
 	if status != 1 || !strings.Contains(stderr.String(), "MNDW_BACKEND_SOCKET") {
 		t.Fatalf("mainWith status=%d stderr=%q, want required socket error and status 1", status, stderr.String())
+	}
+}
+
+func TestMainWithAcceptsGuestMode(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"replyBody":"guest mode is running"}`, declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatalf("guest mode request: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "guest mode is running" {
+		t.Fatalf("guest mode response status=%d body=%q err=%v", response.StatusCode, body, readErr)
+	}
+}
+
+func TestGuestEnvironmentIsExplicit(t *testing.T) {
+	t.Setenv("GOMEMLIMIT", "128MiB")
+
+	dir := t.TempDir()
+	environmentFile := filepath.Join(dir, "child-env")
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, fmt.Sprintf(`{"environmentFile":%q,"replyBody":"ok"}`, environmentFile), declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatalf("request to start guest: %v", err)
+	}
+
+	_ = response.Body.Close()
+
+	data, err := os.ReadFile(environmentFile)
+	if err != nil {
+		t.Fatalf("read guest environment: %v", err)
+	}
+
+	got := strings.Split(strings.TrimSpace(string(data)), "\n")
+
+	if len(got) == 1 && got[0] == "" {
+		got = nil
+	}
+
+	sort.Strings(got)
+
+	want := []string{"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1"}
+
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("guest environment = %v, want only %v", got, want)
+	}
+}
+
+func TestNoReadyWithinTimeoutKillsGuest(t *testing.T) {
+	dir := t.TempDir()
+	args, environment := guestTestArgs(t, dir, `{"noReady":true}`, `{"hostApi":1}`)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	started := time.Now()
+
+	go func() {
+		done <- mainWithReadyTimeout(args, lookupMap(environment), ctx, &stderr, nil, 40*time.Millisecond)
+	}()
+
+	select {
+	case status := <-done:
+		if status != 1 || !strings.Contains(stderr.String(), "guest did not become ready") {
+			t.Fatalf("main status=%d stderr=%q, want startup failure", status, stderr.String())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("guest was not killed after readiness timeout")
+	}
+
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("readiness failure took %s", elapsed)
+	}
+}
+
+func TestUnknownTypeKillsGuest(t *testing.T) {
+	dir := t.TempDir()
+	args, environment := guestTestArgs(t, dir, `{"unknownType":true}`, `{"hostApi":1}`)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+
+	go func() {
+		done <- mainWith(args, lookupMap(environment), ctx, &stderr)
+	}()
+
+	select {
+	case status := <-done:
+		if status != 1 || !strings.Contains(stderr.String(), `unknown message type "not-a-type"`) {
+			t.Fatalf("main status=%d stderr=%q, want protocol failure", status, stderr.String())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("host did not stop after guest sent an unknown type")
+	}
+}
+
+func TestHttpRequestRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"replyStatus":202,"replyBody":"{\"ok\":true}"}`, declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusAccepted || string(body) != `{"ok":true}` {
+		t.Fatalf("HTTP response status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+}
+
+func TestGuestBusyAnswerGives503(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"busyReply":true}`, declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusServiceUnavailable || string(body) != "backend is busy" {
+		t.Fatalf("busy answer status=%d body=%q readErr=%v, want 503 and backend is busy", response.StatusCode, body, readErr)
+	}
+}
+
+func TestGuestUnknownOpGetsUnsupported(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"unknownOp":true}`, declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK || string(body) != `{"unknownOp":"unsupported"}` {
+		t.Fatalf("unknown op response status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+}
+
+func TestCallsInFlightLimitGetsBusy(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"holdRepliesUntil":16}`, declarations)
+	statuses := make(chan int, 16)
+
+	for range 16 {
+		go func() {
+			response, err := harness.client.Get("http://unix/state")
+			if err != nil {
+				statuses <- 0
+
+				return
+			}
+
+			_ = response.Body.Close()
+			statuses <- response.StatusCode
+		}()
+	}
+
+	if !harness.stderr.waitFor("testguest: holding replies", time.Second) {
+		t.Fatal("guest did not receive the first 16 calls")
+	}
+
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatalf("17th request failed: %v", err)
+	}
+
+	status := response.StatusCode
+	_ = response.Body.Close()
+
+	harness.cancel()
+
+	for range 16 {
+		select {
+		case <-statuses:
+		case <-time.After(2 * time.Second):
+			t.Fatal("in-flight request did not stop after host cancellation")
+		}
+	}
+
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("17th request status = %d, want 503", status)
+	}
+}
+
+func TestHttpResponseInPiecesArrivesWhole(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	const bodySize = 300 << 10
+	harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, bodySize), declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	want := bytes.Repeat([]byte("x"), bodySize)
+
+	if readErr != nil || response.StatusCode != http.StatusOK || !bytes.Equal(body, want) {
+		t.Fatalf("response status=%d body=%d bytes err=%v, want %d bytes", response.StatusCode, len(body), readErr, bodySize)
+	}
+}
+
+func TestGuestDiagnosticsCall(t *testing.T) {
+	dir := t.TempDir()
+	harness := startGuestHost(t, dir, `{}`, `{"hostApi":1}`)
+	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result struct {
+		Plugin map[string]string `json:"plugin"`
+	}
+	decodeErr := json.NewDecoder(response.Body).Decode(&result)
+	_ = response.Body.Close()
+
+	if decodeErr != nil || response.StatusCode != http.StatusOK || result.Plugin["guest"] != "ready" {
+		t.Fatalf("diagnostics status=%d plugin=%v err=%v", response.StatusCode, result.Plugin, decodeErr)
+	}
+}
+
+func TestGuestDiagnosticsCallTooLargeReturnsEmpty(t *testing.T) {
+	dir := t.TempDir()
+	harness := startGuestHost(t, dir, `{"diagnosticsBodyBytes":65537}`, `{"hostApi":1}`)
+	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result struct {
+		Plugin map[string]json.RawMessage `json:"plugin"`
+	}
+	decodeErr := json.NewDecoder(response.Body).Decode(&result)
+	_ = response.Body.Close()
+
+	if decodeErr != nil || response.StatusCode != http.StatusOK || len(result.Plugin) != 0 {
+		t.Fatalf("oversized diagnostics status=%d plugin=%v err=%v, want empty plugin object", response.StatusCode, result.Plugin, decodeErr)
+	}
+}
+
+func TestGuestWaitDelayClosesInheritedStderr(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"spawnStderrChild":true}`, declarations)
+	response, requestErr := harness.client.Get("http://unix/state")
+
+	if requestErr == nil {
+		_ = response.Body.Close()
+	}
+
+	select {
+	case status := <-harness.done:
+		if status != 1 {
+			t.Fatalf("host status=%d, want guest process failure", status)
+		}
+
+		expectedStatus := status
+		harness.expectedStatus = &expectedStatus
+		harness.done <- status
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("guest shutdown waited for the child that inherited stderr")
+	}
+}
+
+func TestCallInPiecesArrivesWhole(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"upload","transport":"http","method":"POST","path":"upload"}]}`
+	harness := startGuestHost(t, dir, `{"echoRequestBody":true}`, declarations)
+	requestBody := bytes.Repeat([]byte("body"), 40<<10)
+	response, err := harness.client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(requestBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result struct {
+		Received int `json:"received"`
+	}
+	decodeErr := json.NewDecoder(response.Body).Decode(&result)
+	_ = response.Body.Close()
+
+	if decodeErr != nil || response.StatusCode != http.StatusOK || result.Received != len(requestBody) {
+		t.Fatalf("round trip status=%d received=%d err=%v, want %d bytes", response.StatusCode, result.Received, decodeErr, len(requestBody))
+	}
+}
+
+func TestOkThatDoesNotFitGives503(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"budgetReplies":true}`, declarations)
+
+	type result struct {
+		status int
+		err    error
+	}
+
+	results := make(chan result, 5)
+
+	for index := 0; index < cap(results); index++ {
+		go func() {
+			response, err := harness.client.Get("http://unix/state")
+			if err != nil {
+				results <- result{err: err}
+
+				return
+			}
+
+			_, readErr := io.Copy(io.Discard, response.Body)
+			_ = response.Body.Close()
+			results <- result{status: response.StatusCode, err: readErr}
+		}()
+	}
+
+	statuses := make(map[int]int)
+
+	for index := 0; index < cap(results); index++ {
+		select {
+		case result := <-results:
+			if result.err != nil {
+				t.Fatal(result.err)
+			}
+
+			statuses[result.status]++
+		case <-time.After(3 * time.Second):
+			t.Fatal("guest did not finish five bounded responses")
+		}
+	}
+
+	if statuses[http.StatusOK] != 4 || statuses[http.StatusServiceUnavailable] != 1 {
+		t.Fatalf("response statuses = %v, want four 200 and one 503", statuses)
+	}
+}
+
+func TestOkBodyOverCallLimitGives503(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, (1<<20)+1), declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, readErr := io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("oversized response status=%d readErr=%v, want 503", response.StatusCode, readErr)
+	}
+}
+
+func TestGuestStdoutAndStderrGoToLog(t *testing.T) {
+	dir := t.TempDir()
+	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	harness := startGuestHost(t, dir, `{"stderr":"guest stderr line","stdout":"guest stdout line","replyBody":"ok"}`, declarations)
+	response, err := harness.client.Get("http://unix/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = response.Body.Close()
+
+	harness.cancel()
+
+	var status int
+
+	select {
+	case status = <-harness.done:
+		harness.done <- status
+	case <-time.After(2 * time.Second):
+		t.Fatal("host did not stop after cancellation")
+	}
+
+	if status != 0 || !strings.Contains(harness.stderr.String(), "guest stderr line") || !strings.Contains(harness.stderr.String(), "guest stdout line") {
+		t.Fatalf("host status=%d log=%q, want guest stdout and stderr in plugin log", status, harness.stderr.String())
 	}
 }
 
@@ -585,18 +1031,105 @@ func TestRunArgv0HelperProcess(t *testing.T) {
 }
 
 type mainTestHarness struct {
-	client    *http.Client
-	transport *http.Transport
-	cancel    context.CancelFunc
-	done      chan int
-	stderr    *bytes.Buffer
+	client         *http.Client
+	transport      *http.Transport
+	cancel         context.CancelFunc
+	done           chan int
+	stderr         *notifyingBuffer
+	expectedStatus *int
+}
+
+type notifyingBuffer struct {
+	mu      sync.Mutex
+	buffer  bytes.Buffer
+	changed chan struct{}
+}
+
+func (buffer *notifyingBuffer) Write(value []byte) (int, error) {
+	buffer.mu.Lock()
+
+	n, err := buffer.buffer.Write(value)
+
+	buffer.mu.Unlock()
+
+	select {
+	case buffer.changed <- struct{}{}:
+	default:
+	}
+
+	return n, err
+}
+
+func (buffer *notifyingBuffer) String() string {
+	buffer.mu.Lock()
+
+	defer buffer.mu.Unlock()
+
+	return buffer.buffer.String()
+}
+
+func (buffer *notifyingBuffer) waitFor(value string, timeout time.Duration) bool {
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	for {
+		buffer.mu.Lock()
+
+		found := strings.Contains(buffer.buffer.String(), value)
+
+		buffer.mu.Unlock()
+
+		if found {
+			return true
+		}
+
+		select {
+		case <-buffer.changed:
+		case <-deadline.C:
+			return false
+		}
+	}
+}
+
+func guestTestArgs(t *testing.T, dir, script, declarations string) ([]string, map[string]string) {
+	t.Helper()
+
+	scriptPath := filepath.Join(dir, "guest-script.json")
+
+	if err := os.WriteFile(scriptPath, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return []string{"--guest", testGuestPath(t), scriptPath}, map[string]string{
+		"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "s"),
+		"MNDW_PLUGIN_ID":         "test.guest",
+		"MNDW_PLUGIN_DIR":        dir,
+		services.DeclarationsEnv: declarations,
+	}
+}
+
+func startGuestHost(t *testing.T, dir, script, declarations string) *mainTestHarness {
+	t.Helper()
+
+	args, environment := guestTestArgs(t, dir, script, declarations)
+
+	return startMainForTest(t, args, environment)
+}
+
+func lookupMap(environment map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		value, ok := environment[name]
+
+		return value, ok
+	}
 }
 
 func startMainForTest(t *testing.T, args []string, environment map[string]string) *mainTestHarness {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	var stderr bytes.Buffer
+	stderr := &notifyingBuffer{changed: make(chan struct{}, 1)}
 	done := make(chan int, 1)
 
 	go func() {
@@ -604,7 +1137,7 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 			value, ok := environment[name]
 
 			return value, ok
-		}, ctx, &stderr)
+		}, ctx, stderr)
 	}()
 
 	socket := environment["MNDW_BACKEND_SOCKET"]
@@ -612,7 +1145,7 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socket)
 	}}
 	client := &http.Client{Transport: transport, Timeout: time.Second}
-	harness := &mainTestHarness{client: client, transport: transport, cancel: cancel, done: done, stderr: &stderr}
+	harness := &mainTestHarness{client: client, transport: transport, cancel: cancel, done: done, stderr: stderr}
 
 	t.Cleanup(func() {
 		cancel()
@@ -620,7 +1153,7 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 
 		select {
 		case status := <-done:
-			if status != 0 {
+			if status != 0 && (harness.expectedStatus == nil || status != *harness.expectedStatus) {
 				t.Errorf("mainWith status=%d", status)
 			}
 		case <-time.After(2 * time.Second):

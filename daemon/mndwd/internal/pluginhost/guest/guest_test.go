@@ -1,0 +1,589 @@
+package guest
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"mndwd/internal/pluginhost/frame"
+	"mndwd/internal/pluginhost/services"
+)
+
+func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
+	value := New(Config{
+		PluginID:     "test.plugin",
+		PluginDir:    "/plugins/test",
+		DataDir:      "/data/test",
+		Args:         []string{"one", "two"},
+		Capabilities: []string{"exec:traceroute"},
+	}).helloFrame()
+
+	var hello struct {
+		Proto  int `json:"proto"`
+		Plugin struct {
+			ID      string `json:"id"`
+			Dir     string `json:"dir"`
+			DataDir string `json:"dataDir"`
+		} `json:"plugin"`
+		Args         []string       `json:"args"`
+		Limits       map[string]int `json:"limits"`
+		Services     map[string]int `json:"services"`
+		Capabilities []string       `json:"capabilities"`
+		Clock        string         `json:"clock"`
+		Types        []string       `json:"types"`
+	}
+
+	if err := decodeHeader(value.Header, &hello); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(value) != "hello" || hello.Proto != 1 || hello.Plugin.ID != "test.plugin" || hello.Plugin.Dir != "/plugins/test" || hello.Plugin.DataDir != "/data/test" {
+		t.Fatalf("hello identity = %#v", hello)
+	}
+
+	if fmt.Sprint(hello.Args) != "[one two]" || hello.Clock != "local" || len(hello.Types) != 0 {
+		t.Fatalf("hello args/clock/types = %v, %q, %v", hello.Args, hello.Clock, hello.Types)
+	}
+
+	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["types"]) != `[]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {
+		t.Fatalf("hello arrays args=%s types=%s capabilities=%s", value.Header["args"], value.Header["types"], value.Header["capabilities"])
+	}
+
+	emptyArrays := New(Config{}).helloFrame()
+
+	if string(emptyArrays.Header["args"]) != `[]` || string(emptyArrays.Header["capabilities"]) != `[]` || string(emptyArrays.Header["types"]) != `[]` {
+		t.Fatalf("empty hello arrays args=%s capabilities=%s types=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"], emptyArrays.Header["types"])
+	}
+
+	if hello.Limits["frame"] != frame.MaxPayloadBytes || hello.Limits["calls"] != maxCalls || hello.Limits["reassembly"] != maxHeldBytes {
+		t.Fatalf("hello limits = %#v", hello.Limits)
+	}
+
+	if !equalServices(hello.Services, services.Versions()) || fmt.Sprint(hello.Capabilities) != "[exec:traceroute]" {
+		t.Fatalf("hello services/capabilities = %#v, %v", hello.Services, hello.Capabilities)
+	}
+}
+
+func TestReadyWithUnknownTypesIsAccepted(t *testing.T) {
+	ready := makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}}, nil)
+
+	types, err := validateReady(ready)
+	if err != nil {
+		t.Fatalf("ready with an unknown announced type was rejected: %v", err)
+	}
+
+	if len(types) != 1 || types[0] != "trace.debug" {
+		t.Fatalf("ready types = %v, want [trace.debug]", types)
+	}
+}
+
+func TestGuestEnvironmentIsExplicit(t *testing.T) {
+	got := childEnvironment()
+
+	if len(got) != 2 || got[0] != "MNDW_HOST_FD=3" || got[1] != "MNDW_HOST_PROTOCOL=1" {
+		t.Fatalf("guest environment = %v, want only the two protocol variables", got)
+	}
+}
+
+func TestCallInPiecesArrivesWhole(t *testing.T) {
+	payload := bytes.Repeat([]byte("body"), frame.MaxPayloadBytes/2)
+	frames, err := callFrames("call", 7, "http.request", map[string]any{"route": "upload", "method": "POST"}, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(frames) < 2 {
+		t.Fatalf("call produced %d frame(s), want pieces", len(frames))
+	}
+
+	var joined []byte
+
+	for index, value := range frames {
+		if messageType(value) != "call" {
+			t.Fatalf("piece %d type = %q", index, messageType(value))
+		}
+
+		if index == 0 {
+			var first struct {
+				ID     uint64 `json:"id"`
+				Op     string `json:"op"`
+				Route  string `json:"route"`
+				Size   int    `json:"size"`
+				More   bool   `json:"more"`
+				Method string `json:"method"`
+			}
+
+			if err := decodeHeader(value.Header, &first); err != nil {
+				t.Fatal(err)
+			}
+
+			if first.ID != 7 || first.Op != "http.request" || first.Route != "upload" || first.Method != "POST" || first.Size != len(payload) || !first.More {
+				t.Fatalf("first piece header = %+v", first)
+			}
+		} else {
+			if len(value.Header) != 3 || string(value.Header["id"]) != "7" {
+				t.Fatalf("continuation %d header = %#v", index, value.Header)
+			}
+		}
+
+		joined = append(joined, value.Payload...)
+	}
+
+	if !bytes.Equal(joined, payload) {
+		t.Fatalf("joined payload has %d bytes, want %d", len(joined), len(payload))
+	}
+}
+
+func TestSixteenLargeCallsOverBudgetGetBusy(t *testing.T) {
+	server, client := net.Pipe()
+
+	defer client.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(server)
+
+	answers := make(chan frame.Frame, 32)
+	readerDone := make(chan struct{})
+
+	go func() {
+		defer close(readerDone)
+
+		for {
+			value, err := frame.DecodeFrame(client)
+			if err != nil {
+				return
+			}
+
+			answers <- value
+		}
+	}()
+
+	defer guest.writer.close()
+
+	for id := uint64(1); id <= maxCalls; id++ {
+		value := makeCallPiece(id, 1<<20, true, bytes.Repeat([]byte("x"), frame.MaxPayloadBytes))
+
+		if err := guest.handlePiece(value); err != nil {
+			t.Fatalf("first piece for call %d: %v", id, err)
+		}
+	}
+
+	for id := uint64(1); id <= maxCalls; id++ {
+		value := makeCallPiece(id, 0, false, bytes.Repeat([]byte("x"), (1<<20)-frame.MaxPayloadBytes))
+
+		if err := guest.handlePiece(value); err != nil {
+			t.Fatalf("last piece for call %d: %v", id, err)
+		}
+	}
+
+	busy, unsupported := 0, 0
+
+	for index := 0; index < maxCalls; index++ {
+		select {
+		case value := <-answers:
+			var response struct {
+				Code string `json:"code"`
+			}
+
+			if err := decodeHeader(value.Header, &response); err != nil {
+				t.Fatal(err)
+			}
+
+			switch response.Code {
+			case "busy":
+				busy++
+			case "unsupported":
+				unsupported++
+			default:
+				t.Fatalf("call response code = %q", response.Code)
+			}
+		case <-readerDone:
+			t.Fatalf("writer ended after %d responses", index)
+		case <-time.After(time.Second):
+			t.Fatalf("writer did not answer call %d", index+1)
+		}
+	}
+
+	if busy != maxCalls-maxHeldBytes/(1<<20) || unsupported != maxHeldBytes/(1<<20) {
+		t.Fatalf("responses busy=%d unsupported=%d, want 12 and 4", busy, unsupported)
+	}
+}
+
+func TestUnknownOpGetsUnsupported(t *testing.T) {
+	server, client := net.Pipe()
+
+	defer client.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(server)
+
+	defer guest.writer.close()
+
+	response := make(chan frame.Frame, 1)
+
+	go func() {
+		value, _ := frame.DecodeFrame(client)
+		response <- value
+	}()
+
+	if err := guest.handlePiece(makeFrame("call", map[string]any{"id": 4, "op": "future.operation"}, nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	var value frame.Frame
+
+	select {
+	case value = <-response:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not answer the unknown operation")
+	}
+
+	var result struct {
+		Code string `json:"code"`
+	}
+
+	if err := decodeHeader(value.Header, &result); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(value) != "err" || result.Code != "unsupported" {
+		t.Fatalf("unknown op response type=%q code=%q", messageType(value), result.Code)
+	}
+}
+
+func TestCancelNeverPassesItsCall(t *testing.T) {
+	connection := &blockedConn{started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
+	writer := newLaneWriter(connection)
+
+	defer writer.close()
+
+	dataDone := make(chan error, 1)
+
+	go func() {
+		dataDone <- writer.writeData(makeFrame("data", map[string]any{"sid": 2}, []byte("x")))
+	}()
+
+	select {
+	case <-connection.started:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not start the first data frame")
+	}
+
+	callBatch := writeBatch{frames: []frame.Frame{
+		makeFrame("call", map[string]any{"id": 9, "op": "http.request", "more": true, "size": 1}, []byte("a")),
+		makeFrame("call", map[string]any{"id": 9, "more": false}, []byte("b")),
+	}, done: make(chan error, 1)}
+	cancelBatch := writeBatch{frames: []frame.Frame{makeFrame("cancel", map[string]any{"id": 9}, nil)}, done: make(chan error, 1)}
+	writer.control <- callBatch
+	writer.control <- cancelBatch
+
+	close(connection.release)
+
+	for name, done := range map[string]<-chan error{
+		"first data frame": dataDone,
+		"call batch":       callBatch.done,
+		"cancel batch":     cancelBatch.done,
+	} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s did not finish", name)
+		}
+	}
+
+	reader := bytes.NewReader(connection.bytes())
+
+	for _, want := range []string{"data", "call", "call", "cancel"} {
+		value, err := frame.DecodeFrame(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := messageType(value); got != want {
+			t.Fatalf("frame type = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestControlFrameGoesBeforeQueuedData(t *testing.T) {
+	connection := &blockedConn{started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
+	writer := newLaneWriter(connection)
+
+	t.Cleanup(writer.close)
+
+	firstDone := make(chan error, 1)
+
+	go func() {
+		firstDone <- writer.writeData(makeFrame("data", map[string]any{"sid": 1}, []byte("first")))
+	}()
+
+	select {
+	case <-connection.started:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not block on the first data frame")
+	}
+
+	dataBatch := writeBatch{frames: []frame.Frame{makeFrame("data", map[string]any{"sid": 2}, []byte("second"))}, done: make(chan error, 1)}
+	controlBatch := writeBatch{frames: []frame.Frame{makeFrame("cancel", map[string]any{"id": 9}, nil)}, done: make(chan error, 1)}
+	writer.data <- dataBatch
+	writer.control <- controlBatch
+
+	close(connection.release)
+
+	for name, done := range map[string]<-chan error{
+		"first data frame": firstDone,
+		"queued data":      dataBatch.done,
+		"control":          controlBatch.done,
+	} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s write: %v", name, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s write did not finish", name)
+		}
+	}
+
+	reader := bytes.NewReader(connection.bytes())
+
+	for index, want := range []struct {
+		typeName string
+		id       uint64
+	}{
+		{typeName: "data", id: 1},
+		{typeName: "cancel", id: 9},
+		{typeName: "data", id: 2},
+	} {
+		value, err := frame.DecodeFrame(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var header struct {
+			SID uint64 `json:"sid"`
+			ID  uint64 `json:"id"`
+		}
+
+		if err := decodeHeader(value.Header, &header); err != nil {
+			t.Fatal(err)
+		}
+
+		gotID := header.ID
+
+		if want.typeName == "data" {
+			gotID = header.SID
+		}
+
+		if got := messageType(value); got != want.typeName || gotID != want.id {
+			t.Fatalf("wire frame %d = %s/%d, want %s/%d", index, got, gotID, want.typeName, want.id)
+		}
+	}
+}
+
+func TestCallPieceContractFixtures(t *testing.T) {
+	fixtures := readCallPieceFixtures(t)
+
+	for _, name := range []string{"call-pieces", "busy-payload"} {
+		t.Run(name, func(t *testing.T) {
+			server, client := net.Pipe()
+			guest := New(Config{})
+			guest.writer = newLaneWriter(server)
+
+			t.Cleanup(guest.writer.close)
+
+			if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+
+			if name == "busy-payload" && !guest.callBudget.reserve(maxHeldBytes) {
+				t.Fatal("could not reserve fixture budget")
+			}
+
+			responses := make(chan frame.Frame, 1)
+			readErrors := make(chan error, 1)
+
+			go func() {
+				value, err := frame.DecodeFrame(client)
+				if err != nil {
+					readErrors <- err
+
+					return
+				}
+
+				responses <- value
+			}()
+
+			for _, fixtureFrame := range fixtures[name] {
+				if fixtureFrame.From != "guest" {
+					continue
+				}
+
+				wire, err := hex.DecodeString(fixtureFrame.Hex)
+				if err != nil {
+					t.Fatalf("decode fixture frame: %v", err)
+				}
+
+				value, err := frame.DecodeFrame(bytes.NewReader(wire))
+				if err != nil {
+					t.Fatalf("decode fixture protocol frame: %v", err)
+				}
+
+				if err := guest.handlePiece(value); err != nil {
+					t.Fatalf("handle fixture frame: %v", err)
+				}
+			}
+
+			var response frame.Frame
+
+			select {
+			case response = <-responses:
+			case err := <-readErrors:
+				t.Fatalf("read fixture response: %v", err)
+			case <-time.After(time.Second):
+				t.Fatal("guest did not answer contract fixture")
+			}
+
+			var result struct {
+				Code string `json:"code"`
+			}
+
+			if err := decodeHeader(response.Header, &result); err != nil {
+				t.Fatal(err)
+			}
+
+			want := "unsupported"
+
+			if name == "busy-payload" {
+				want = "busy"
+			}
+
+			if messageType(response) != "err" || result.Code != want {
+				t.Fatalf("fixture response type=%q code=%q, want err/%s", messageType(response), result.Code, want)
+			}
+		})
+	}
+}
+
+type callPieceFixture struct {
+	From string `json:"from"`
+	Hex  string `json:"hex"`
+}
+
+func readCallPieceFixtures(t *testing.T) map[string][]callPieceFixture {
+	t.Helper()
+
+	_, source, _, ok := runtime.Caller(0)
+
+	if !ok {
+		t.Fatal("resolve guest test source path")
+	}
+
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures"))
+	fixtures := make(map[string][]callPieceFixture)
+
+	for _, name := range []string{"call-pieces", "busy-payload"} {
+		data, err := os.ReadFile(filepath.Join(root, name+".json"))
+		if err != nil {
+			t.Fatalf("read %s fixture: %v", name, err)
+		}
+
+		var fixture struct {
+			Frames []callPieceFixture `json:"frames"`
+		}
+
+		if err := json.Unmarshal(data, &fixture); err != nil {
+			t.Fatalf("decode %s fixture: %v", name, err)
+		}
+
+		fixtures[name] = fixture.Frames
+	}
+
+	return fixtures
+}
+
+func makeCallPiece(id uint64, size int, more bool, payload []byte) frame.Frame {
+	fields := map[string]any{"id": id, "more": more}
+
+	if size > 0 {
+		fields["op"] = "unknown.operation"
+		fields["size"] = size
+	}
+
+	return makeFrame("call", fields, payload)
+}
+
+func equalServices(left, right map[string]int) bool {
+	if len(left) != len(right) {
+		return false
+	}
+
+	for name, version := range right {
+		if left[name] != version {
+			return false
+		}
+	}
+
+	return true
+}
+
+type blockedConn struct {
+	mu      sync.Mutex
+	buffer  bytes.Buffer
+	started chan struct{}
+	release chan struct{}
+	closed  chan struct{}
+	close   sync.Once
+	once    sync.Once
+}
+
+func (connection *blockedConn) Read([]byte) (int, error) { return 0, io.EOF }
+func (connection *blockedConn) Write(value []byte) (int, error) {
+	connection.once.Do(func() {
+		close(connection.started)
+
+		select {
+		case <-connection.release:
+		case <-connection.closed:
+		}
+	})
+	connection.mu.Lock()
+
+	defer connection.mu.Unlock()
+
+	return connection.buffer.Write(value)
+}
+func (connection *blockedConn) Close() error {
+	connection.close.Do(func() { close(connection.closed) })
+
+	return nil
+}
+func (*blockedConn) LocalAddr() net.Addr              { return fakeAddr("local") }
+func (*blockedConn) RemoteAddr() net.Addr             { return fakeAddr("remote") }
+func (*blockedConn) SetDeadline(time.Time) error      { return nil }
+func (*blockedConn) SetReadDeadline(time.Time) error  { return nil }
+func (*blockedConn) SetWriteDeadline(time.Time) error { return nil }
+func (connection *blockedConn) bytes() []byte {
+	connection.mu.Lock()
+
+	defer connection.mu.Unlock()
+
+	return append([]byte(nil), connection.buffer.Bytes()...)
+}
+
+type fakeAddr string
+
+func (address fakeAddr) Network() string { return string(address) }
+func (address fakeAddr) String() string  { return string(address) }

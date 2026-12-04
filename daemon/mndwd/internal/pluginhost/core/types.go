@@ -10,6 +10,9 @@ import (
 	"mndwd/internal/pluginhost/runner"
 )
 
+// MaxPluginDiagnosticsBytes bounds diagnostics supplied by one plugin runtime.
+const MaxPluginDiagnosticsBytes = 64 << 10
+
 // Handle is an opaque identifier shared with a guest binding.
 type Handle uint64
 
@@ -130,6 +133,8 @@ type Response struct {
 	Status  int
 	Headers http.Header
 	Body    []byte
+	// Release frees bytes reserved from the plugin's outbound message budget after the body is written.
+	Release func()
 }
 
 // EventKind identifies an asynchronous host event.

@@ -533,6 +533,32 @@ func TestRespondHandleCanBeUsedOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestDrainResponseReleasesQueuedResponse(t *testing.T) {
+	requestCtx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	response := make(chan Response, 1)
+	host := &Host{
+		requests: map[Handle]requestState{
+			1: {requestCtx: requestCtx, response: response},
+		},
+	}
+	released := false
+
+	if !host.Respond(1, Response{Status: http.StatusOK, Release: func() { released = true }}) {
+		t.Fatal("Respond rejected the live request")
+	}
+
+	cancel()
+	host.expireRequest(1)
+	drainResponse(response)
+
+	if !released {
+		t.Fatal("queued response reservation was not released after request cancellation")
+	}
+}
+
 func TestRequestTimeoutAndClientCancellation(t *testing.T) {
 	callbackStarted := make(chan struct{})
 	releaseCallback := make(chan struct{})

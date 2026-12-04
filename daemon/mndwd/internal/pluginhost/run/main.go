@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"mndwd/internal/pluginhost/core"
+	"mndwd/internal/pluginhost/guest"
 	"mndwd/internal/pluginhost/luabind"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
@@ -20,15 +22,20 @@ func mainWith(args []string, getenv func(string) (string, bool), ctx context.Con
 }
 
 func mainWithShutdownDone(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}) int {
+	return mainWithReadyTimeout(args, getenv, ctx, stderr, shutdownDone, guest.DefaultReadyTimeout())
+}
+
+func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}, readyTimeout time.Duration) int {
 	logWriter := stderr
 	flags := flag.NewFlagSet("mndwd backend host", flag.ContinueOnError)
 
 	flags.SetOutput(logWriter)
 
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(logWriter, "usage: mndwd backend host --lua <script> [script arguments...]")
+		_, _ = fmt.Fprintln(logWriter, "usage: mndwd backend host (--lua <script> | --guest <binary>) [arguments...]")
 	}
 	luaScript := flags.String("lua", "", "")
+	guestBinary := flags.String("guest", "", "")
 	manifestPath := flags.String("manifest", "", "")
 	execListValue := flags.String("exec", "", "")
 
@@ -36,7 +43,7 @@ func mainWithShutdownDone(args []string, getenv func(string) (string, bool), ctx
 		return 2
 	}
 
-	if *luaScript == "" {
+	if (*luaScript == "") == (*guestBinary == "") {
 		flags.Usage()
 
 		return 2
@@ -96,6 +103,50 @@ func mainWithShutdownDone(args []string, getenv func(string) (string, bool), ctx
 		_, _ = fmt.Fprintln(logWriter, err)
 
 		return 1
+	}
+
+	if *guestBinary != "" {
+		guestProcess := guest.New(guest.Config{
+			Path:         *guestBinary,
+			Args:         append([]string(nil), scriptArgs...),
+			PluginID:     pluginID,
+			PluginDir:    pluginDir,
+			DataDir:      dataDir,
+			Capabilities: declarations.Capabilities,
+			Routes:       declarations.Routes,
+			LogWriter:    logWriter,
+			ReadyTimeout: readyTimeout,
+		})
+		runContext, cancel := context.WithCancel(ctx)
+
+		defer cancel()
+
+		guestProcess.SetFailureHandler(func(error) { cancel() })
+
+		runErr := core.Run(runContext, core.Config{
+			SocketPath:      socketPath,
+			PluginID:        pluginID,
+			ProtocolVersion: protocol,
+			PluginDir:       pluginDir,
+			Args:            append([]string(nil), scriptArgs...),
+			ShutdownDone:    shutdownDone,
+			LogWriter:       logWriter,
+		}, guestProcess)
+		_ = guestProcess.Close()
+
+		if guestErr := guestProcess.Err(); guestErr != nil {
+			_, _ = fmt.Fprintln(logWriter, guestErr)
+
+			return 1
+		}
+
+		if runErr != nil {
+			_, _ = fmt.Fprintln(logWriter, runErr)
+
+			return 1
+		}
+
+		return 0
 	}
 
 	backendDir, err := filepath.Abs(filepath.Join(pluginDir, "backend"))

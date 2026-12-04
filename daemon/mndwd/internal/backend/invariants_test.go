@@ -23,7 +23,19 @@ var hostMain func(args []string) int
 // sharedHostMain is set when a test binary is explicitly built to run the shared host.
 var sharedHostMain func(args []string) int
 
+var staleSessionHelperMain func() int
+
 func TestMain(m *testing.M) {
+	if os.Getenv("MNDW_STALE_SESSION_HELPER_KIND") != "" && len(os.Args) == 2 &&
+		os.Args[1] == "-test.run=^TestStaleSessionHelperProcess$" {
+		if staleSessionHelperMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: stale-session helper is unavailable on this platform")
+			os.Exit(2)
+		}
+
+		os.Exit(staleSessionHelperMain())
+	}
+
 	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "shared-host" {
 		if sharedHostMain == nil {
 			fmt.Fprintln(os.Stderr, "backend.test: started as `backend shared-host` without a shared-host main; refusing to run the suite")

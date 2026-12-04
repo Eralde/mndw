@@ -19,6 +19,10 @@ type sharedHostLoader interface {
 	Stop(context.Context) error
 }
 
+type guestHostProcess interface {
+	HostPid() int
+}
+
 type managerLoader struct {
 	manager *sharedhost.Manager
 }
@@ -77,3 +81,4 @@ func sharedHostConfig(cfg SupervisorConfig) sharedhost.Config {
 
 var _ sharedHostLoader = managerLoader{}
 var _ serviceProcess = (*sharedhost.Handle)(nil)
+var _ guestHostProcess = (*sharedhost.Handle)(nil)

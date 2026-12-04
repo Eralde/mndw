@@ -52,6 +52,15 @@ func (h *Handle) Pid() int {
 	return h.pid
 }
 
+// HostPid is the session leader that loaded this guest.
+func (h *Handle) HostPid() int {
+	if h == nil || h.host == nil || h.host.cmd == nil || h.host.cmd.Process == nil {
+		return 0
+	}
+
+	return h.host.cmd.Process.Pid
+}
+
 // Wait blocks until the guest is gone and returns how it ended: nil for exit
 // code 0, an *ExitError, or an error wrapping ErrHostGone when the host died.
 // It may be called any number of times and from any goroutine.

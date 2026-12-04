@@ -2154,7 +2154,7 @@ func (s *Supervisor) registerServiceProcess(
 		return false
 	}
 
-	if err := writeProcessLease(paths.ServiceLease, process.handle.Pid()); err != nil {
+	if err := writeLeaseFor(paths.ServiceLease, process.handle); err != nil {
 		s.cfg.Logger.Warn("service lease unavailable", "plugin", pluginID, "error", err)
 	}
 
@@ -2180,7 +2180,7 @@ func (s *Supervisor) refreshServiceLease(
 	}
 
 	// Keep the write under s.mu so StopAll cannot remove the lease and then have this write restore it.
-	err := writeProcessLease(paths.ServiceLease, process.handle.Pid())
+	err := writeLeaseFor(paths.ServiceLease, process.handle)
 
 	s.unlock()
 

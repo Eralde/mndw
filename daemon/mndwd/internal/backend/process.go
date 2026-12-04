@@ -152,7 +152,8 @@ func validateServiceLease(lease ServiceLease, reader processReader) (bool, error
 }
 
 func completeServiceLease(lease ServiceLease) bool {
-	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != ""
+	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != "" &&
+		(!lease.Guest || lease.SessionID > 0)
 }
 
 func processIdentityMatchesLease(lease ServiceLease, identity ProcessIdentity) bool {
@@ -526,19 +527,80 @@ func reapProcessGroupWith(pgid int, timeout time.Duration, alive func(int) bool,
 	}
 }
 
-func writeProcessLease(path string, pid int) error {
-	reader := systemProcessReader{}
-	bootID, err := reader.BootID()
-	if err != nil || bootID == "" {
-		return err
+func reapProcessWith(pid int, timeout time.Duration, alive func(int) bool, kill func(int) error) {
+	if timeout <= 0 {
+		return
 	}
 
-	identity, err := reader.ProcessIdentity(pid)
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(10 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for alive(pid) {
+		select {
+		case <-deadline.C:
+			_ = kill(pid)
+
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func writeProcessLease(path string, pid int) error {
+	lease, err := serviceLeaseForPID(pid)
 	if err != nil {
 		return err
 	}
 
-	return WriteServiceLease(path, ServiceLease{
+	return WriteServiceLease(path, lease)
+}
+
+func writeLeaseFor(path string, process serviceProcess) error {
+	guest, ok := process.(guestHostProcess)
+
+	if !ok {
+		return writeProcessLease(path, process.Pid())
+	}
+
+	lease, err := serviceLeaseForPID(process.Pid())
+	if err != nil {
+		return err
+	}
+
+	hostPID := guest.HostPid()
+
+	if hostPID <= 0 {
+		return fmt.Errorf("shared host process has no positive PID")
+	}
+
+	lease.Guest = true
+	lease.SessionID = hostPID
+
+	return WriteServiceLease(path, lease)
+}
+
+func serviceLeaseForPID(pid int) (ServiceLease, error) {
+	reader := systemProcessReader{}
+	bootID, err := reader.BootID()
+	if err != nil {
+		return ServiceLease{}, err
+	}
+
+	if bootID == "" {
+		return ServiceLease{}, fmt.Errorf("boot ID is empty")
+	}
+
+	identity, err := reader.ProcessIdentity(pid)
+	if err != nil {
+		return ServiceLease{}, err
+	}
+
+	return ServiceLease{
 		BootID:         bootID,
 		PID:            identity.PID,
 		PGID:           identity.PGID,
@@ -546,5 +608,5 @@ func writeProcessLease(path string, pid int) error {
 		ExecutablePath: identity.ExecutablePath,
 		ExecutableDev:  identity.ExecutableDev,
 		ExecutableIno:  identity.ExecutableIno,
-	})
+	}, nil
 }

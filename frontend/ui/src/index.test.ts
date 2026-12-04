@@ -4,33 +4,6 @@ import {afterEach, describe, expect, expectTypeOf, it, vi} from 'vitest';
 import {
   LocaleController,
   type LocaleControllerOptions,
-  MNDW_BAR_CHART_TAG,
-  MNDW_BUTTON_TAG,
-  MNDW_CHECKBOX_TAG,
-  MNDW_COLUMN_MENU_TAG,
-  MNDW_FIELD_TAG,
-  MNDW_HEAT_STRIP_TAG,
-  MNDW_INPUT_TAG,
-  MNDW_LINE_CHART_TAG,
-  MNDW_OPTION_TAG,
-  MNDW_PROGRESS_TAG,
-  MNDW_RADIO_GROUP_TAG,
-  MNDW_RADIO_TAG,
-  MNDW_SCROLL_AREA_TAG,
-  MNDW_SEGMENTED_TAG,
-  MNDW_SEGMENT_TAG,
-  MNDW_SELECT_PANEL_TAG,
-  MNDW_SELECT_TAG,
-  MNDW_SLIDER_TAG,
-  MNDW_SPARKLINE_TAG,
-  MNDW_SWITCHPORT_TAG,
-  MNDW_SWITCH_TAG,
-  MNDW_TABLE_TAG,
-  MNDW_TABS_TAG,
-  MNDW_TAB_PANEL_TAG,
-  MNDW_TAB_TAG,
-  MNDW_TEXTAREA_TAG,
-  MNDW_TOOLTIP_TAG,
   MndwBarChart,
   type MndwBarChartProps,
   type MndwButton,
@@ -85,42 +58,39 @@ afterEach(() => {
   setOverlayProvider(undefined);
 });
 
-const REGISTERED_TAGS = [
-  MNDW_BUTTON_TAG,
-  MNDW_LINE_CHART_TAG,
-  MNDW_BAR_CHART_TAG,
-  MNDW_HEAT_STRIP_TAG,
-  MNDW_CHECKBOX_TAG,
-  MNDW_FIELD_TAG,
-  MNDW_INPUT_TAG,
-  MNDW_OPTION_TAG,
-  MNDW_PROGRESS_TAG,
-  MNDW_RADIO_GROUP_TAG,
-  MNDW_RADIO_TAG,
-  MNDW_SCROLL_AREA_TAG,
-  MNDW_SELECT_PANEL_TAG,
-  MNDW_SELECT_TAG,
-  MNDW_SEGMENT_TAG,
-  MNDW_SEGMENTED_TAG,
-  MNDW_SLIDER_TAG,
-  MNDW_SPARKLINE_TAG,
-  MNDW_SWITCH_TAG,
-  MNDW_SWITCHPORT_TAG,
-  MNDW_TAB_PANEL_TAG,
-  MNDW_TAB_TAG,
-  MNDW_TABS_TAG,
-  MNDW_TEXTAREA_TAG,
-  MNDW_TOOLTIP_TAG,
-  MNDW_TABLE_TAG,
-  MNDW_COLUMN_MENU_TAG,
-];
+const TAG_EXPORT_NAME = /^MNDW_[A-Z0-9_]+_TAG$/;
+const CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
+
+function publicElementTags(exports: Record<string, unknown>): string[] {
+  return Object.entries(exports).flatMap(([name, value]) => {
+    return TAG_EXPORT_NAME.test(name) && typeof value === 'string' && CUSTOM_ELEMENT_TAG.test(value) ? [value] : [];
+  });
+}
+
+function isolatedCustomElementRegistry(): CustomElementRegistry {
+  const Registry = CustomElementRegistry as unknown as new(target: Window) => CustomElementRegistry;
+
+  return new Registry(window);
+}
 
 describe('defineMndwUi', () => {
-  it('registers every element', () => {
-    defineMndwUi();
+  it('registers every publicly exported element tag in an isolated registry', async () => {
+    const expectedTags = publicElementTags(await import('./index.js'));
 
-    for (const tag of REGISTERED_TAGS) {
-      expect(customElements.get(tag)).toBeDefined();
+    expect(expectedTags.length).toBeGreaterThan(0);
+
+    const registry = isolatedCustomElementRegistry();
+
+    vi.stubGlobal('customElements', registry);
+
+    try {
+      defineMndwUi();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    for (const tag of expectedTags) {
+      expect(registry.get(tag), tag).toBeDefined();
     }
   });
 

@@ -32,7 +32,10 @@ func DefaultConfig() Config {
 		IdentityTolerance:    2 * time.Second,
 		AnchoredPollEvery:    time.Hour,
 		MinValidUTC:          minValidUTC,
-		MaxValidUTC:          minValidUTC.AddDate(30, 0, 0),
+		// Upper bound of the UTC validity window for NTP evidence: a result outside
+		// [MinValidUTC, 2056-01-01T00:00:00Z] is rejected, so after that date telemetry
+		// cannot anchor until the window is moved.
+		MaxValidUTC: minValidUTC.AddDate(30, 0, 0),
 	}
 }
 

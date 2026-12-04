@@ -520,17 +520,23 @@ onMount(() => {
 
 <style>
 .ports {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-2);
   height: 100%;
   min-height: 0;
+  padding-inline-end: 2rem;
+  box-sizing: border-box;
   overflow: auto;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }
 
 .widget-header {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: flex;
   height: 1.75rem;
   flex: none;

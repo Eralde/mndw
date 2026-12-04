@@ -624,6 +624,20 @@ it('keeps the widget header fixed at settings-button height', async () => {
   }
 });
 
+// The 3x2 minimum leaves about 60px under the tile title; a settings row above the ports would take 36px of it and
+// cut the port icons (55px). The gear sits beside the grid instead, in a gutter the grid cannot grow into.
+it('puts the settings button in a side gutter instead of a row above the ports', async () => {
+  const harness = await createHarness();
+
+  try {
+    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*position:\s*absolute/su);
+    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*position:\s*relative/su);
+    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*padding-inline-end:\s*2rem/su);
+  } finally {
+    await harness.close();
+  }
+});
+
 it('keeps shared row gaps and insets the pencil inside the description slot', async () => {
   const harness = await createHarness();
 

@@ -2,6 +2,7 @@
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, describe, expect, it} from 'vitest';
 import Gauge from './Gauge.svelte';
+import gaugeSource from './Gauge.svelte?raw';
 
 const mounted: Array<ReturnType<typeof mount>> = [];
 
@@ -242,5 +243,42 @@ describe('Gauge', () => {
     expect(target.querySelector('[data-testid="start"]')).toBeNull();
     expect(target.querySelector('mndw-button')).toBeNull();
     expect(target.querySelector('.gauge-copy .speed')).toBeNull();
+  });
+
+  // The value (14px floor) and the phase caption sit over the middle of a small arc, where the inner tick labels are.
+  // happy-dom has no layout, so the narrow-arc rule is read from the stylesheet and the markup is checked for the
+  // class it hides by.
+  describe('narrow arc', () => {
+    const labels = (speed: number): HTMLElement[] => {
+      const target = document.createElement('div');
+
+      document.body.append(target);
+      mounted.push(mount(Gauge, {
+        target,
+        props: {speed, phaseLabel: 'Download', phase: 'download', locale: 'en', running: true},
+      }));
+      flushSync();
+
+      return [...target.querySelectorAll<HTMLElement>('.tick-label')];
+    };
+
+    it.each([
+      [412_000_000, ['0', '1G']],
+      [1_800_000_000, ['0', '2.5G']],
+      [6_000_000_000, ['0', '10G']],
+    ])('marks only the first and last tick label as edge labels at %d bit/s', (speed, edges) => {
+      const all = labels(speed);
+
+      expect(all.length).toBeGreaterThan(2);
+      expect(all.filter((label) => label.classList.contains('edge')).map((label) => label.textContent?.trim()))
+        .toEqual(edges);
+    });
+
+    it('hides the inner tick labels when the arc is narrower than 200px or lower than its 126px box', () => {
+      const query = /@container\s*\(max-width:\s*200px\)\s+or\s+\(max-height:\s*126px\)\s*\{([^}]*\{[^}]*\}[^}]*)\}/u
+        .exec(gaugeSource)?.[1] ?? '';
+
+      expect(query).toMatch(/\.tick-label:not\(\.edge\)\s*\{[^}]*display:\s*none/u);
+    });
   });
 });

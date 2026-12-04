@@ -481,62 +481,66 @@ onUnmounted(() => {
         <mndw-icon name="settings"></mndw-icon>
       </mndw-button>
     </header>
-    <div v-if="loadState.status === 'loading'" class="app__loading">{{ t('loading') }}</div>
-    <div v-else-if="loadState.status === 'error' || info === null" class="mndw-alert mndw-alert--danger" role="alert">
-      {{ t('error') }}
-    </div>
-    <div v-else>
-      <mndw-status-notice v-if="stale" class="app__stale" tone="warning">
-        {{ t('stale.message', {time: lastSuccessTime}) }}
-        <mndw-button
-          slot="actions"
-          class="app__stale-retry"
-          size="sm"
-          variant="ghost"
-          :disabled="retryInFlight"
-          :aria-busy="retryInFlight ? 'true' : null"
-          @click="retry"
-        >{{ t('stale.retry') }}</mndw-button>
-      </mndw-status-notice>
-      <TelemetryNote
-        v-if="telemetryNoteVisible"
-        :sessionConfigured="sessionConfigured"
-        :lastPointTime="lastPointTime"
-        :navigation="props.ctx.navigation"
-      />
-      <span v-else-if="historyStatusLabel !== null" class="app__history-status" data-testid="history-status">
-        {{ historyStatusLabel }}
-      </span>
-      <div class="app__loads">
-        <LoadBarChart v-if="sectionVisibility.cpu" :label="t('cpu')" :value="info.cpuLoadPercent"
-                      :history="cpuLoadHistory"
-                      :timeDomain="cpuLoadTimeDomain"
-                      :loading="liveHistoryLoading"
-                      :translator="translator"/>
-        <LoadBarChart v-if="sectionVisibility.ram" :label="t('ram')" :value="info.ramLoadPercent"
-                      :history="ramLoadHistory"
-                      :timeDomain="ramLoadTimeDomain"
-                      :loading="liveHistoryLoading"
-                      :translator="translator"/>
-      </div>
-      <section v-if="sectionVisibility.identity" class="app__identity">
-        <hr class="app__divider">
-        <div class="app__grid">
-          <span class="app__label">{{ t('device') }}:</span>
-          <span class="app__value">{{ props.ctx.device.info.model }}</span>
-          <span class="app__label">{{ t('firmware') }}:</span>
-          <span class="app__value">{{ firmware }}</span>
-          <span class="app__label">{{ t('uptime') }}:</span>
-          <span class="app__value" :title="liveStale ? t('uptime.estimated-title') : undefined">{{ uptime }}</span>
-          <hr class="app__divider app__divider--span">
-          <CopyField :label="t('serial')" :value="info.serial" :translator="translator"/>
-          <CopyField :label="t('service-tag')" :value="info.serviceTag" :translator="translator"/>
-          <CopyField :label="t('mac')" :value="info.mac" :translator="translator"/>
-          <CopyField :label="t('hwid')" :value="info.hwid" :translator="translator"/>
-          <CopyField :label="t('cid')" :value="info.cid" :translator="translator"/>
+    <mndw-scroll-area class="app__scroll">
+      <div class="app__body">
+        <div v-if="loadState.status === 'loading'" class="app__loading">{{ t('loading') }}</div>
+        <div v-else-if="loadState.status === 'error' || info === null" class="mndw-alert mndw-alert--danger" role="alert">
+          {{ t('error') }}
         </div>
-      </section>
-    </div>
+        <div v-else>
+          <mndw-status-notice v-if="stale" class="app__stale" tone="warning">
+            {{ t('stale.message', {time: lastSuccessTime}) }}
+            <mndw-button
+              slot="actions"
+              class="app__stale-retry"
+              size="sm"
+              variant="ghost"
+              :disabled="retryInFlight"
+              :aria-busy="retryInFlight ? 'true' : null"
+              @click="retry"
+            >{{ t('stale.retry') }}</mndw-button>
+          </mndw-status-notice>
+          <TelemetryNote
+            v-if="telemetryNoteVisible"
+            :sessionConfigured="sessionConfigured"
+            :lastPointTime="lastPointTime"
+            :navigation="props.ctx.navigation"
+          />
+          <span v-else-if="historyStatusLabel !== null" class="app__history-status" data-testid="history-status">
+            {{ historyStatusLabel }}
+          </span>
+          <div class="app__loads">
+            <LoadBarChart v-if="sectionVisibility.cpu" :label="t('cpu')" :value="info.cpuLoadPercent"
+                          :history="cpuLoadHistory"
+                          :timeDomain="cpuLoadTimeDomain"
+                          :loading="liveHistoryLoading"
+                          :translator="translator"/>
+            <LoadBarChart v-if="sectionVisibility.ram" :label="t('ram')" :value="info.ramLoadPercent"
+                          :history="ramLoadHistory"
+                          :timeDomain="ramLoadTimeDomain"
+                          :loading="liveHistoryLoading"
+                          :translator="translator"/>
+          </div>
+          <section v-if="sectionVisibility.identity" class="app__identity">
+            <hr class="app__divider">
+            <div class="app__grid">
+              <span class="app__label">{{ t('device') }}:</span>
+              <span class="app__value">{{ props.ctx.device.info.model }}</span>
+              <span class="app__label">{{ t('firmware') }}:</span>
+              <span class="app__value">{{ firmware }}</span>
+              <span class="app__label">{{ t('uptime') }}:</span>
+              <span class="app__value" :title="liveStale ? t('uptime.estimated-title') : undefined">{{ uptime }}</span>
+              <hr class="app__divider app__divider--span">
+              <CopyField :label="t('serial')" :value="info.serial" :translator="translator"/>
+              <CopyField :label="t('service-tag')" :value="info.serviceTag" :translator="translator"/>
+              <CopyField :label="t('mac')" :value="info.mac" :translator="translator"/>
+              <CopyField :label="t('hwid')" :value="info.hwid" :translator="translator"/>
+              <CopyField :label="t('cid')" :value="info.cid" :translator="translator"/>
+            </div>
+          </section>
+        </div>
+      </div>
+    </mndw-scroll-area>
   </div>
 </template>
 
@@ -546,7 +550,7 @@ onUnmounted(() => {
   flex-direction: column;
   container-type: inline-size;
   container-name: device-info-card;
-  min-height: 100%;
+  height: 100%;
   box-sizing: border-box;
   padding: 1rem;
   color: var(--mndw-text);
@@ -563,6 +567,17 @@ onUnmounted(() => {
 
 .app__settings {
   flex: 0 0 auto;
+}
+
+/* The scroll area, not the tile body, owns the overflow: its thumb stays visible where the OS hides scrollbars, so a
+   clipped tail never looks like the end of the widget. The header above it stays put. */
+.app__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.app__body {
+  padding-inline-end: var(--mndw-scrollbar-size);
 }
 
 .app__loading {

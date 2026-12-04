@@ -9,6 +9,8 @@ import type {
   TickerTick,
 } from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {createApp, nextTick} from 'vue';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Observable, Subject, forkJoin, of, throwError} from 'rxjs';
@@ -240,6 +242,32 @@ describe('App', () => {
     expect(getRangeSegment(document, '1h')?.getAttribute('aria-checked')).toBe('true');
 
     app.unmount();
+  });
+
+  it('scrolls the content under a fixed header inside a scroll area that shows a thumb', async () => {
+    const app = mountWidget(successfulResponse);
+
+    await flushPromises();
+
+    const area = document.querySelector('.app > mndw-scroll-area');
+
+    expect(area).not.toBeNull();
+    expect(area?.querySelector('.app__loads')).not.toBeNull();
+    expect(area?.querySelector('.app__identity')).not.toBeNull();
+    expect(area?.querySelector('.app__header')).toBeNull();
+    expect(document.querySelector('.app > .app__header')).not.toBeNull();
+
+    app.unmount();
+  });
+
+  // happy-dom has no layout, so the rule is read from the stylesheet: a root that only has a minimum height grows with
+  // its content and leaves the scrolling to the tile body, whose scrollbar the OS may hide.
+  it('gives the root the tile height instead of a minimum, so the scroll area owns the overflow', () => {
+    const source = readFileSync(join(import.meta.dirname, 'App.vue'), 'utf8');
+    const root = /\n\.app\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
+
+    expect(root).toMatch(/(?<!min-|max-)height:\s*100%/);
+    expect(root).not.toMatch(/min-height:\s*100%/);
   });
 
   it('keeps settings access without drawing the widget title', async () => {

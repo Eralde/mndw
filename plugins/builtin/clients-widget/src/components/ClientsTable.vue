@@ -59,24 +59,28 @@ const emptyMessage = computed(() =>
   font: var(--mndw-type-body);
 }
 
-/* Fill the widget height and clip wide content inside the bordered, scrollable
-   viewport (width/height 100%, min-*: 0, overflow:auto, border, radius-lg).
-   Filling height also gives the built-in `sticky-header` a bounded viewport to scroll within.
-   The sticky header comes from the `sticky-header` attribute (not ::part), which
+/* The bordered viewport hugs its rows and scrolls only once they outgrow the widget. A viewport that fills the
+   widget leaves an empty strip below the last row whenever the rows are shorter than the widget (the widget height
+   is quantized to grid rows, so the leftover is anything up to a row). The host is a column flex box so the
+   viewport can shrink below its content height to the host's max-height; `align-self: start` stops the grid from
+   stretching the host back to the full track. Capping the height also gives the built-in `sticky-header` a bounded
+   viewport to scroll within. The sticky header comes from the `sticky-header` attribute (not ::part), which
    also bumps the pinned header corner to the correct z-index; a manual
    ::part(header-cell){z-index} rule would win over the internal .pinned z-index
    in the parts cascade and mis-stack the top-left corner during scroll. The
    sticky-left name column and its border separator come from the column's
    sticky: 'start'; there is no per-column part, so no box-shadow hook. */
 .clients-table {
-  display: block;
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  max-height: 100%;
   min-width: 0;
   min-height: 0;
 }
 
 .clients-table::part(viewport) {
-  height: 100%;
+  flex: 0 1 auto;
   min-height: 0;
   border: 1px solid var(--mndw-border);
   border-radius: var(--mndw-radius-lg);

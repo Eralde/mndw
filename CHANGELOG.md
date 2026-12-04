@@ -95,6 +95,11 @@ A part with nothing in it is left out.
 - The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
   before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
   chosen console stays the one filled button.
+- Device info and CPU temperature keep the selected period highlighted when you narrow the window and widen it
+  again.
+- Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.
+- Clients no longer leaves an empty strip under the last row of the table.
+- Ports at its smallest size shows whole port icons; the settings button moved to the side.
 
 ### For plugin authors
 
@@ -222,6 +227,8 @@ A part with nothing in it is left out.
   controls, such as `<mndw-button>`; the element has no events and makes no requests.
 - The example plugins pass the whole plugin context (`ctx`) to their root component instead of picking services
   out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
+- The iperf example's speed gauge hides its inner tick labels on a small tile, so they no longer run into the speed
+  value.
 
 ## 0.4.3 — 2026-11-26
 

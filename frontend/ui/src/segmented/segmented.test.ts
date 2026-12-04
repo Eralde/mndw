@@ -362,6 +362,18 @@ describe('<mndw-segmented> relationships', () => {
     expect(day.hasAttribute('tabindex')).toBe(false);
   });
 
+  it('restores its relationships when the group is reconnected without a slotchange', async () => {
+    const element = await mount(THREE_SEGMENTS, 'value="week"');
+
+    // A browser moving the live node keeps the slot assignment, so no slotchange follows the reconnect.
+    element.disconnectedCallback();
+    element.connectedCallback();
+    await settle(element);
+
+    expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
+    expect(tabStops(element)).toEqual(['-1', '0', '-1']);
+  });
+
   it('rewires when a segment changes its value or disabled state', async () => {
     const element = await mount(THREE_SEGMENTS, 'value="week"');
 

@@ -1,6 +1,24 @@
 // @vitest-environment happy-dom
 import {NEVER, Observable, Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+
+const transportAuthErrors = await vi.hoisted(async () => {
+  const {Subject: HoistedSubject} = await import('rxjs');
+
+  return new HoistedSubject<void>();
+});
+
+// The real transport raises auth errors from an XHR 401; the test raises them by hand.
+vi.mock('@rci-tools/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@rci-tools/core')>();
+
+  class TestTransport extends actual.XHRTransport {
+    public override readonly authError$ = transportAuthErrors.asObservable();
+  }
+
+  return {...actual, XHRTransport: TestTransport};
+});
+
 import {RCI_HEARTBEAT_INTERVAL_MS, RciService} from './rci.service.js';
 
 const services: RciService[] = [];
@@ -152,5 +170,37 @@ describe('RciService authentication lifecycle', () => {
     await vi.advanceTimersByTimeAsync(RCI_HEARTBEAT_INTERVAL_MS);
 
     expect(queue).not.toHaveBeenCalled();
+  });
+});
+
+describe('RciService auth errors', () => {
+  it('exposes one stable authError$ observable', () => {
+    const service = createService();
+
+    expect(service.authError$).toBe(service.authError$);
+  });
+
+  it('stops heartbeat on an auth error even when nobody subscribes to authError$', async () => {
+    const service = createService();
+    const queue = mockQueue(service);
+
+    vi.spyOn(service.auth, 'isAuthenticated').mockReturnValue(of(true));
+
+    service.isAuthenticated().subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    transportAuthErrors.next();
+    await vi.advanceTimersByTimeAsync(RCI_HEARTBEAT_INTERVAL_MS * 2);
+
+    expect(queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards auth errors to subscribers', () => {
+    const service = createService();
+    const received = vi.fn();
+
+    service.authError$.subscribe(received);
+    transportAuthErrors.next();
+
+    expect(received).toHaveBeenCalledTimes(1);
   });
 });

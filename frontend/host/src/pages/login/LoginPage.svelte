@@ -1,6 +1,7 @@
 <script lang="ts">
 import {type MndwInput, type MndwSelect, deepActiveElement} from '@mndw/ui';
-import {onMount} from 'svelte';
+import {onDestroy, onMount} from 'svelte';
+import type {Subscription} from 'rxjs';
 import {initAuthenticated} from '../../services/init-auth.js';
 import {appState, getAuthRunGeneration, resetToLogin} from '../../state/app.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
@@ -21,6 +22,13 @@ let loginBlocked = $state(false);
 let blockedPresses = $state(0);
 let usernameError = $state('');
 let passwordError = $state('');
+
+// Held so a login still in flight when the page goes away cannot touch app state afterwards.
+let loginSubscription: Subscription | undefined;
+
+onDestroy(() => {
+  loginSubscription?.unsubscribe();
+});
 
 appState.loginUsername = '';
 appState.loginError = null;
@@ -135,7 +143,8 @@ function handleSubmit(e: Event): void {
   loading = true;
   error = '';
 
-  services.rci.loginDetailed(username, password).subscribe({
+  loginSubscription?.unsubscribe();
+  loginSubscription = services.rci.loginDetailed(username, password).subscribe({
     next(result) {
       if (result.success) {
         const submittedUsername = username;

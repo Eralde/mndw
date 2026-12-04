@@ -666,6 +666,24 @@ describe('LoginPage rejected credentials', () => {
   });
 });
 
+describe('LoginPage lifetime', () => {
+  it('drops a pending login result when the page is gone', () => {
+    const pending = new Subject<LoginDetails>();
+
+    login.mockReturnValue(pending);
+    render();
+    type(inputs()[0], 'admin');
+    type(inputs()[1], 'secret');
+    submit();
+    void unmount(component);
+
+    pending.next(ACCEPTED);
+
+    expect(appState.authenticated).toBe(false);
+    expect(initAuthenticated).not.toHaveBeenCalled();
+  });
+});
+
 describe('LoginPage unavailable router', () => {
   it('shows a connection failure without asking for other credentials', () => {
     login.mockReturnValue(of(UNAVAILABLE));

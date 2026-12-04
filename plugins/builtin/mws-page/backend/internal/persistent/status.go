@@ -3,6 +3,7 @@ package persistent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -20,11 +21,11 @@ type Step struct {
 	Status []Status `json:"status"`
 }
 
-func UnwrapStatus(body []byte, expectedSteps int) ([]Step, error) {
-	steps := failedSteps(expectedSteps)
+var errNegativeStepCount = errors.New("expected step count must not be negative")
 
+func UnwrapStatus(body []byte, expectedSteps int) ([]Step, error) {
 	if expectedSteps < 0 {
-		return nil, fmt.Errorf("expected step count must not be negative")
+		return nil, errNegativeStepCount
 	}
 
 	trimmed := bytes.TrimSpace(body)
@@ -38,15 +39,13 @@ func UnwrapStatus(body []byte, expectedSteps int) ([]Step, error) {
 		return nil, err
 	}
 
-	if len(elements) > expectedSteps {
-		return steps, nil
+	if len(elements) != expectedSteps {
+		return nil, fmt.Errorf("persistent response has %d steps, want %d", len(elements), expectedSteps)
 	}
 
-	for index, element := range elements {
-		if index >= expectedSteps {
-			break
-		}
+	steps := failedSteps(expectedSteps)
 
+	for index, element := range elements {
 		var value any
 
 		if err := json.Unmarshal(element, &value); err != nil {
@@ -108,10 +107,14 @@ func responseElements(body []byte) ([]json.RawMessage, error) {
 
 	sort.Ints(indices)
 
-	elements := make([]json.RawMessage, indices[len(indices)-1]+1)
+	elements := make([]json.RawMessage, len(indices))
 
-	for _, index := range indices {
-		elements[index] = indexed[strconv.Itoa(index)]
+	for position, index := range indices {
+		if index != position {
+			return nil, fmt.Errorf("persistent response object is not contiguous")
+		}
+
+		elements[position] = indexed[strconv.Itoa(index)]
 	}
 
 	return elements, nil

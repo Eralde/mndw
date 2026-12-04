@@ -47,6 +47,7 @@ func (p *dispatcher) send(ctx context.Context, nodeID string, request Request) (
 		return Response{}, ErrNoSession
 	}
 
+	// Keep the device operation running after client disconnect, bounded by the timeout: a half-applied setting is worse.
 	callContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.ioTimeout)
 
 	defer cancel()

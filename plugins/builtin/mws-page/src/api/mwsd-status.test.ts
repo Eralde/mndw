@@ -59,6 +59,26 @@ describe('mwsd status', () => {
     expect(roots[0]?.persistentSession).toBe(true);
   });
 
+  it('preserves explicitly unknown radio power', () => {
+    const snapshot = parsePersistentSessionsResponse({
+      lastRefreshAt: '2026-08-12T10:00:00Z',
+      persistentAvailable: true,
+      persistentSessions: [{
+        mac: MAC,
+        live: true,
+        power2g: {value: null, available: true},
+        power5g: {value: 75, available: true},
+      }],
+    }, newPersistentSessionSnapshot(true, new Map()));
+
+    const roots = mergePersistentSessions([node(MAC)], snapshot, Date.parse('2026-08-12T10:00:00Z'));
+
+    expect(roots[0]?.wifiPower).toEqual({
+      power2g: {value: null, available: true},
+      power5g: {value: 75, available: true},
+    });
+  });
+
   it('surfaces CPU, memory (as percent), and per-band Wi-Fi utilization onto the node', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
     const snapshot = parsePersistentSessionsResponse({
@@ -206,6 +226,22 @@ describe('mwsd status', () => {
     const next = parsePersistentSessionsResponse({lastRefreshAt: '2026-08-12T10:00:00Z'}, previous);
 
     expect(next).toBeNull();
+  });
+
+  it.each([
+    {name: 'non-numeric value', power: {value: '75', available: true}},
+    {name: 'out-of-range value', power: {value: 101, available: true}},
+    {name: 'non-boolean availability', power: {value: 50, available: 'yes'}},
+  ])('marks malformed radio power unavailable: $name', ({power}) => {
+    const now = Date.parse('2026-08-12T10:00:00Z');
+    const snapshot = parsePersistentSessionsResponse({
+      lastRefreshAt: new Date(now).toISOString(),
+      persistentAvailable: true,
+      persistentSessions: [{mac: MAC, live: true, power2g: power}],
+    }, newPersistentSessionSnapshot(true, new Map()));
+    const roots = mergePersistentSessions([node(MAC)], snapshot, now);
+
+    expect(roots[0]?.wifiPower?.power2g).toEqual({value: null, available: false});
   });
 
   it('returns null for invalid non-null timestamps', () => {

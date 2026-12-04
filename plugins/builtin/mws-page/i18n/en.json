@@ -237,6 +237,7 @@
     "duplex": "Duplex",
     "port": "Port",
     "wifi-power": "Wi-Fi TX power",
+    "unknown": "Unknown",
     "unavailable": "Unavailable",
     "clients": "Clients ({count})",
     "no-active-clients": "No active clients.",

@@ -68,6 +68,8 @@ A part with nothing in it is left out.
 - Fixed: on a desktop screen, notifications covered the language picker, the theme toggle and Log out. They now
   appear below the header.
 - Fixed: switching the language while mndw starts could leave plugin texts in the previous language.
+- Fixed: the mesh Wi-Fi page showed a radio's Wi-Fi TX power as 100% when it could not read it. It now shows
+  "Unknown", and you can still set the power.
 
 ### For plugin authors
 

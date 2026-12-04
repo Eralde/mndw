@@ -1,6 +1,9 @@
 package persistent
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestUnwrapStatusPreservesStepsAndHalfState(t *testing.T) {
 	steps, err := UnwrapStatus([]byte(`[
@@ -24,16 +27,44 @@ func TestUnwrapStatusPreservesStepsAndHalfState(t *testing.T) {
 	}
 }
 
-func TestUnwrapStatusUsesFixedFailedStepsForShapeErrors(t *testing.T) {
-	for _, body := range []string{`[{"unexpected":true}]`, `[]`, `[1]`} {
-		steps, err := UnwrapStatus([]byte(body), 2)
+func TestUnwrapStatusUsesFailedStepForUnrecognizedResultShape(t *testing.T) {
+	for _, body := range []string{`[{"unexpected":true}]`, `[1]`} {
+		steps, err := UnwrapStatus([]byte(body), 1)
 		if err != nil {
 			t.Fatalf("UnwrapStatus(%s) error = %v", body, err)
 		}
 
-		if len(steps) != 2 || steps[0].OK || steps[1].OK {
+		if len(steps) != 1 || steps[0].OK {
 			t.Fatalf("UnwrapStatus(%s) = %#v", body, steps)
 		}
+	}
+}
+
+func TestUnwrapStatusRejectsResponseStepCountMismatch(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "more responses", body: `[{}, {}, {}]`},
+		{name: "fewer responses", body: `[{}]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := UnwrapStatus([]byte(test.body), 2); err == nil {
+				t.Fatalf("UnwrapStatus(%s) error = nil", test.body)
+			}
+		})
+	}
+}
+
+func TestUnwrapStatusRejectsNonContiguousIndexedResponses(t *testing.T) {
+	if _, err := UnwrapStatus([]byte(`{"0":1,"2":1}`), 2); err == nil {
+		t.Fatal("UnwrapStatus(non-contiguous indexed object) error = nil")
+	}
+}
+
+func TestUnwrapStatusRejectsNegativeExpectedStepCount(t *testing.T) {
+	if _, err := UnwrapStatus([]byte(`[]`), -1); !errors.Is(err, errNegativeStepCount) {
+		t.Fatalf("UnwrapStatus(negative expected step count) error = %v, want %v", err, errNegativeStepCount)
 	}
 }
 

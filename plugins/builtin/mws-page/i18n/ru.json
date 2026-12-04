@@ -237,6 +237,7 @@
     "duplex": "Дуплекс",
     "port": "Порт",
     "wifi-power": "Мощность Wi-Fi TX",
+    "unknown": "Неизвестно",
     "unavailable": "Недоступно",
     "clients": "Клиенты ({count})",
     "no-active-clients": "Нет активных клиентов.",

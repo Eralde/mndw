@@ -45,6 +45,7 @@ interface PowerControlState {
 }
 
 const UNAVAILABLE_POWER: MwsRadioPower = {value: null, available: false};
+const POWER_FALLBACK = 100;
 
 function responseRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -688,13 +689,21 @@ export class NodeDrawerComponent implements OnDestroy {
   protected powerValue(node: MwsNode, interfaceName: MwsWifiInterface): number {
     const state = this.powerState[interfaceName];
 
-    return state.optimistic ?? this.powerFor(node, interfaceName).value ?? 100;
+    return state.optimistic ?? this.powerFor(node, interfaceName).value ?? POWER_FALLBACK;
   }
 
   private formatPowerValue(value: number, interfaceName: MwsWifiInterface): string {
     const power = this.powerFor(this.node(), interfaceName);
 
-    return power.available ? String(value) : this.t('drawer.unavailable');
+    if (!power.available) {
+      return this.t('drawer.unavailable');
+    }
+
+    const untouched = power.value === null
+      && this.powerState[interfaceName].optimistic === null
+      && value === POWER_FALLBACK;
+
+    return untouched ? this.t('drawer.unknown') : String(value);
   }
 
   protected powerDisabled(node: MwsNode, interfaceName: MwsWifiInterface): boolean {

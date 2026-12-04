@@ -99,6 +99,34 @@ describe('RciService heartbeat', () => {
   });
 });
 
+describe('RciService detailed login', () => {
+  it('starts heartbeat after a successful detailed login', async () => {
+    const service = createService();
+    const queue = mockQueue(service);
+
+    vi.spyOn(service.auth, 'loginDetailed').mockReturnValue(of({success: true, protocol: null}));
+
+    service.loginDetailed('user', 'password').subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(queue).toHaveBeenCalledWith({path: 'show.system'});
+  });
+
+  it.each(['rejected', 'unavailable'] as const)('keeps heartbeat stopped after a %s detailed login', async (reason) => {
+    const service = createService();
+    const queue = mockQueue(service);
+    const results: unknown[] = [];
+
+    vi.spyOn(service.auth, 'loginDetailed').mockReturnValue(of({success: false, reason, protocol: null}));
+
+    service.loginDetailed('user', 'password').subscribe((details) => results.push(details));
+    await vi.advanceTimersByTimeAsync(RCI_HEARTBEAT_INTERVAL_MS);
+
+    expect(results).toEqual([{success: false, reason, protocol: null}]);
+    expect(queue).not.toHaveBeenCalled();
+  });
+});
+
 describe('RciService authentication lifecycle', () => {
   it('stops heartbeat when logging out', async () => {
     const service = createService();

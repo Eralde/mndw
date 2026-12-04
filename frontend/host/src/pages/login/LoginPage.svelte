@@ -15,13 +15,19 @@ let username = $state(appState.loginUsername);
 let password = $state('');
 let error = $state(appState.loginError ?? '');
 let loading = $state(false);
+// Set by a rejection and kept until a field changes, so the same wrong pair is not sent twice.
 let loginBlocked = $state(false);
+// Counts presses ignored by the block. Each one re-inserts the alert so a screen reader reads it again.
+let blockedPresses = $state(0);
+let usernameError = $state('');
+let passwordError = $state('');
 
 appState.loginUsername = '';
 appState.loginError = null;
 let usernameInput:
   | (HTMLElement & {updateComplete: Promise<unknown>})
   | undefined;
+let passwordInput: HTMLElement | undefined;
 
 onMount(() => {
   let mounted = true;
@@ -59,8 +65,14 @@ function hasCredentials(): boolean {
   return username.trim() !== '' && password !== '';
 }
 
-function canSubmit(): boolean {
-  return hasCredentials() && !loading && !loginBlocked;
+// The button stays enabled, so a press has to say what is wrong instead of doing nothing.
+function markEmptyFields(): void {
+  usernameError = username.trim() === '' ? hostT('login.username-required') : '';
+  passwordError = password === '' ? hostT('login.password-required') : '';
+
+  const firstInvalid = usernameError !== '' ? usernameInput : passwordInput;
+
+  firstInvalid?.focus();
 }
 
 function handleLocaleChange(event: Event): void {
@@ -75,11 +87,13 @@ function handleLocaleChange(event: Event): void {
 // two-way flow is explicit: the property writes down, the event reads back up.
 function onUsernameInput(e: Event): void {
   username = (e.currentTarget as MndwInput).value;
+  usernameError = '';
   loginBlocked = false;
 }
 
 function onPasswordInput(e: Event): void {
   password = (e.currentTarget as MndwInput).value;
+  passwordError = '';
   loginBlocked = false;
 }
 
@@ -96,26 +110,34 @@ function handleKeydown(e: KeyboardEvent): void {
     return;
   }
 
-  e.preventDefault();
-
-  if (canSubmit()) {
-    handleSubmit(e);
-  }
+  handleSubmit(e);
 }
 
 function handleSubmit(e: Event): void {
   e.preventDefault();
 
-  if (!canSubmit()) {
+  if (loading) {
+    return;
+  }
+
+  if (loginBlocked) {
+    blockedPresses += 1;
+
+    return;
+  }
+
+  if (!hasCredentials()) {
+    markEmptyFields();
+
     return;
   }
 
   loading = true;
   error = '';
 
-  services.rci.login(username, password).subscribe({
-    next(success) {
-      if (success) {
+  services.rci.loginDetailed(username, password).subscribe({
+    next(result) {
+      if (result.success) {
         const submittedUsername = username;
 
         appState.authenticated = true;
@@ -134,12 +156,18 @@ function handleSubmit(e: Event): void {
           appState.loginError = hostT('login.connection-failed');
           appState.loginUsername = submittedUsername;
         });
-      } else {
+      } else if (result.reason === 'rejected') {
         error = hostT('login.invalid-credentials');
         loading = false;
         loginBlocked = true;
+      } else {
+        // The router was unreachable or did not finish the handshake: the same pair may work next time.
+        error = hostT('login.connection-failed');
+        loading = false;
+        loginBlocked = false;
       }
     },
+    // The service reports failures as results; this is the fallback for an unexpected stream error.
     error() {
       error = hostT('login.connection-failed');
       loading = false;
@@ -168,7 +196,10 @@ function handleSubmit(e: Event): void {
       <mndw-option value="ru">RU</mndw-option>
     </mndw-select>
     <h1 class="mndw-login__title">mndw</h1>
-    <mndw-field label={hostT('login.username')}>
+    <mndw-field
+      label={hostT('login.username')}
+      error={usernameError}
+    >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <mndw-input
         bind:this={usernameInput}
@@ -180,9 +211,13 @@ function handleSubmit(e: Event): void {
         onkeydown={handleKeydown}
       ></mndw-input>
     </mndw-field>
-    <mndw-field label={hostT('login.password')}>
+    <mndw-field
+      label={hostT('login.password')}
+      error={passwordError}
+    >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <mndw-input
+        bind:this={passwordInput}
         type="password"
         name="password"
         autocomplete="current-password"
@@ -193,19 +228,24 @@ function handleSubmit(e: Event): void {
       ></mndw-input>
     </mndw-field>
     <p class="mndw-login__hint">{hostT('login.hint')}</p>
-    {#if error}
-      <div
-        class="mndw-alert mndw-alert--danger"
-        role="alert"
-      >
-        {error}
-      </div>
-    {/if}
+    {#key blockedPresses}
+      {#if error}
+        <div
+          class="mndw-alert mndw-alert--danger"
+          role="alert"
+        >
+          {error}
+          {#if loginBlocked}
+            <p class="mndw-login__hint">{hostT('login.change-to-retry')}</p>
+          {/if}
+        </div>
+      {/if}
+    {/key}
     <mndw-button
       class="mndw-login__submit"
       variant="primary"
       type="submit"
-      disabled={!canSubmit()}
+      disabled={loading}
     >
       {loading ? hostT('login.logging-in') : hostT('login.submit')}
     </mndw-button>

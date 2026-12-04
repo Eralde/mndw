@@ -281,7 +281,10 @@
     "logging-in": "Logging in…",
     "invalid-credentials": "Invalid credentials",
     "connection-failed": "Connection failed",
-    "session-expired": "Your session has expired. Please log in again."
+    "session-expired": "Your session has expired. Please log in again.",
+    "username-required": "Enter your username.",
+    "password-required": "Enter your password.",
+    "change-to-retry": "Change the username or password to try again."
   },
   "toast": {
     "region": "Notifications",

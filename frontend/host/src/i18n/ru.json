@@ -281,7 +281,10 @@
     "logging-in": "Выполняется вход…",
     "invalid-credentials": "Неверные учётные данные",
     "connection-failed": "Ошибка соединения",
-    "session-expired": "Сессия истекла. Войдите снова."
+    "session-expired": "Сессия истекла. Войдите снова.",
+    "username-required": "Введите имя пользователя.",
+    "password-required": "Введите пароль.",
+    "change-to-retry": "Измените имя пользователя или пароль и попробуйте снова."
   },
   "toast": {
     "region": "Уведомления",

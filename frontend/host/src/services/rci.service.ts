@@ -1,4 +1,4 @@
-import {RciManager, SessionManager, XHRTransport} from '@rci-tools/core';
+import {type LoginDetails, RciManager, SessionManager, XHRTransport} from '@rci-tools/core';
 import {EMPTY, type Observable, Subscription, catchError, exhaustMap, tap, timer} from 'rxjs';
 
 export const RCI_HEARTBEAT_INTERVAL_MS = 30_000;
@@ -24,6 +24,21 @@ export class RciService {
       .pipe(
         tap((authenticated) => {
           if (authenticated) {
+            this.startHeartbeat();
+          } else {
+            this.stopHeartbeat();
+          }
+        }),
+      );
+  }
+
+  // Same as `login()`, but tells a refusal of the credentials from a router that could not be reached
+  // or did not finish the handshake (`login()` reports both as `false`).
+  public loginDetailed(username: string, password: string): Observable<LoginDetails> {
+    return this.auth.loginDetailed(username, password)
+      .pipe(
+        tap((details) => {
+          if (details.success) {
             this.startHeartbeat();
           } else {
             this.stopHeartbeat();

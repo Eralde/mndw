@@ -75,6 +75,9 @@ A part with nothing in it is left out.
   "Mb/s" and "Gb/s" (were "Mbps" and "Mbit/s"), and the free space in the event log counts 1 MB as 1000 KB.
 - The web interface loads faster on slow links: mndwd sends its scripts, styles and translations gzip-compressed
   (the login page downloads about 150 KB instead of 520 KB), and mndw takes about 3 MB less space on the router.
+- The login page says why Log in does nothing. Pressing it with an empty field marks that field with a message,
+  and after a wrong username or password a line under the error asks you to change one of them before trying
+  again.
 
 ### For plugin authors
 

@@ -470,6 +470,37 @@ describe('PagePluginHost', () => {
     consoleError.mockRestore();
   });
 
+  it('leaves the page that superseded a pending candidate alone when the candidate fails', async () => {
+    const next = pagePlugin('page-a');
+    const prior = pagePlugin('page-a');
+    const candidate = deferred<PluginInstance>();
+    const pageBUnmount = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    createInstanceMock(next).mockImplementationOnce(() => candidate.promise);
+    createInstanceMock(pageB).mockReturnValueOnce({unmount: pageBUnmount});
+
+    const {component, target} = await setup();
+    const registered = dispatchReload({pluginName: 'page-a', next, prior});
+
+    await router.navigate('/page-b');
+    flushSync();
+    expect(createInstanceMock(pageB)).toHaveBeenCalledOnce();
+
+    candidate.reject(new Error('candidate failed'));
+
+    // The transaction still reports the candidate's own result.
+    expect(await registered).toBe(false);
+    flushSync();
+
+    expect(pageBUnmount).not.toHaveBeenCalled();
+    expect(createInstanceMock(prior)).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('.mndw-page-plugin__mount')).toHaveLength(1);
+    await unmountTracked(component);
+    expect(pageBUnmount).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
+  });
+
   it('ignores sandbox reload for a page not currently shown', async () => {
     const {component} = await setup();
     const next = pagePlugin('page-b');

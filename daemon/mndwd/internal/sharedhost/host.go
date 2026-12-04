@@ -23,6 +23,7 @@ type host struct {
 	procErr       error         // set before procDone closes
 	done          chan struct{} // closed when every handle is finished
 	beforeReceive func()        // test seam; nil in production
+	afterHello    func()        // test seam; nil in production
 
 	// Guarded by the manager's mutex.
 	handles  map[string]*Handle
@@ -66,6 +67,15 @@ func (h *host) waitProcess() {
 func (h *host) run() {
 	h.startErr = h.handshake()
 
+	if h.startErr == nil {
+		// handshake clears its hello deadline; restore the drain bound if the process exited during it.
+		select {
+		case <-h.procDone:
+			_ = h.raw.SetReadDeadline(time.Now().Add(time.Second))
+		default:
+		}
+	}
+
 	close(h.ready)
 
 	cause := h.startErr
@@ -105,6 +115,10 @@ func (h *host) handshake() error {
 
 	if err := h.conn.ExpectHello(); err != nil {
 		return fmt.Errorf("wait for the shared host's hello: %w", err)
+	}
+
+	if h.afterHello != nil {
+		h.afterHello()
 	}
 
 	if err := h.raw.SetReadDeadline(time.Time{}); err != nil {

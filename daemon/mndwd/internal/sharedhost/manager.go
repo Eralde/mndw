@@ -84,6 +84,7 @@ type Manager struct {
 	// beforeReceive is a test seam for ordering host-process exit before reads.
 	// It is nil in production.
 	beforeReceive func(*host)
+	afterHello    func(*host) // test seam for ordering process exit during the handshake
 }
 
 // New returns a manager with no host. The first Load starts one.
@@ -363,6 +364,10 @@ func (m *Manager) startLocked() (*host, error) {
 
 	if m.beforeReceive != nil {
 		h.beforeReceive = func() { m.beforeReceive(h) }
+	}
+
+	if m.afterHello != nil {
+		h.afterHello = func() { m.afterHello(h) }
 	}
 
 	m.host = h

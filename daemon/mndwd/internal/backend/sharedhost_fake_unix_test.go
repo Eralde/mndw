@@ -183,6 +183,7 @@ func backendFakeLoadMode(args []string) string {
 }
 
 func startBackendFakeGuest(message control.Load) (*backendFakeGuest, error) {
+	// Guests inherit fd 3 on purpose: these tests exercise sharedhost's bounded crash drain.
 	command := exec.Command("sh", "-c", "exec sleep 30")
 	command.Env = make([]string, 0, len(message.Env))
 

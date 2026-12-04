@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {flushSync, mount, settled, unmount} from 'svelte';
-import type {PluginRciManager, PluginStorage, RciQuery} from '@mndw/sdk';
+import type {PluginContext, PluginStorage, RciQuery} from '@mndw/sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../../i18n/en.json';
@@ -11,14 +11,6 @@ import TrafficWidget from './TrafficWidget.svelte';
 let app: ReturnType<typeof mount> | null = null;
 let host: HTMLElement;
 const pluginContexts: Array<{unmount(): void}> = [];
-
-function createPluginTimers() {
-  const fixture = createTestPluginContext();
-
-  pluginContexts.push(fixture);
-
-  return fixture.context.timers;
-}
 
 function storageWithSelectedDevice(): PluginStorage & {
   get: ReturnType<typeof vi.fn>;
@@ -35,14 +27,6 @@ function storageWithSelectedDevice(): PluginStorage & {
     set: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
   };
-}
-
-function fakeRci(queue: ReturnType<typeof vi.fn>): PluginRciManager {
-  const fixture = createTestPluginContext({device: {rci: {queue: queue as never}}});
-
-  pluginContexts.push(fixture);
-
-  return fixture.context.device.rci;
 }
 
 async function flush(): Promise<void> {
@@ -98,20 +82,21 @@ describe('TrafficWidget shared controls', () => {
     });
     const storage = storageWithSelectedDevice();
     const openSettings = vi.fn();
+    const fixture = createTestPluginContext({
+      device: {rci: {queue: queue as never}},
+      storage: {instance: storage},
+      i18n: createTestI18n(enCatalog),
+    });
+    const ctx = {
+      ...fixture.context,
+      overlay: {...fixture.context.overlay, open: openSettings},
+    } as unknown as PluginContext;
+
+    pluginContexts.push(fixture);
 
     host = document.createElement('div');
     document.body.append(host);
-    app = mount(TrafficWidget, {
-      target: host,
-      props: {
-        rci: fakeRci(queue),
-        storage,
-        timers: createPluginTimers(),
-        openSettings,
-        setTileTitle: vi.fn(),
-        i18n: createTestI18n(enCatalog),
-      },
-    });
+    app = mount(TrafficWidget, {target: host, props: {ctx}});
     await flush();
 
     await vi.waitFor(() => expect(host.querySelector('mndw-segmented')).not.toBeNull());
@@ -162,24 +147,26 @@ describe('TrafficWidget shared controls', () => {
       delete: vi.fn().mockResolvedValue(undefined),
       keys: vi.fn().mockResolvedValue([]),
     } as unknown as PluginStorage;
-    const openSettings = vi.fn();
-    const setTileTitle = vi.fn();
+    const fixture = createTestPluginContext({
+      device: {rci: {queue: queue as never}},
+      storage: {instance: storage},
+      i18n,
+    });
+
+    pluginContexts.push(fixture);
 
     host = document.createElement('div');
     document.body.append(host);
-    app = mount(TrafficWidget, {
-      target: host,
-      props: {rci: fakeRci(queue), storage, timers: createPluginTimers(), openSettings, setTileTitle, i18n},
-    });
+    app = mount(TrafficWidget, {target: host, props: {ctx: fixture.context}});
     await flush();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(enCatalog.title);
+    expect(fixture.tileTitles.at(-1)).toBe(enCatalog.title);
     expect(host.querySelector('.empty-state__heading')).toBeNull();
 
     i18n.setLocale('ru', ruCatalog);
     flushSync();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ruCatalog.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ruCatalog.title);
     expect(host.querySelector('.empty-state__heading')).toBeNull();
   });
 });

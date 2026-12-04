@@ -3,25 +3,16 @@ import {onMount} from 'svelte';
 import type {Readable} from 'svelte/store';
 import {formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
 import type {MndwSegmented, MndwSelect} from '@mndw/ui';
-import type {PluginI18n, PluginRciManager, PluginStorage, PluginTimers, Translator} from '@mndw/sdk';
+import type {PluginContext, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {type ClockDate, RciService} from '../services/rci.js';
 import type {HostBar, HostClient} from '../types.js';
 import {toDeviceTrafficChartData} from '../utils/chart-data.js';
-import type {OpenSettingsArgs} from '../open-settings-dialog.js';
+import {openSettingsDialog} from '../open-settings-dialog.js';
 
-interface Props {
-  rci: PluginRciManager;
-  storage: PluginStorage;
-  timers: PluginTimers;
-  openSettings: (args: OpenSettingsArgs) => void;
-  setTileTitle: (title: string) => void;
-  i18n: PluginI18n;
-}
-
-let {rci, storage, timers, openSettings, setTileTitle, i18n}: Props = $props();
+let {ctx}: {ctx: PluginContext} = $props();
 // svelte-ignore state_referenced_locally
-const translator: Readable<Translator> = createTranslator(i18n);
+const translator: Readable<Translator> = createTranslator(ctx.i18n);
 
 function t(key: string, values?: Record<string, unknown>): string {
   return $translator.t(key, values);
@@ -32,9 +23,9 @@ const DEVICE_TIME_INTERVAL = 30000;
 const STORAGE_MAC = 'selected-mac';
 const STORAGE_DETAIL = 'detail';
 
-// Intentional: `rci` is a stable host-provided manager, captured once.
+// Intentional: `ctx.device.rci` is a stable host-provided manager, captured once.
 // svelte-ignore state_referenced_locally
-const rciService = new RciService(rci);
+const rciService = new RciService(ctx.device.rci);
 
 let hosts = $state<HostClient[]>([]);
 let selectedMac = $state('');
@@ -46,7 +37,7 @@ let isLoading = $state(true);
 
 // Intentional: context timers are stable for this plugin lifetime.
 // svelte-ignore state_referenced_locally
-const chartLoop = timers.createRefreshLoop({
+const chartLoop = ctx.timers.createRefreshLoop({
   load: (signal) => loadChartData(signal),
   intervalMs: POLL_INTERVAL,
   onSuccess: (nextData) => {
@@ -59,7 +50,7 @@ const chartLoop = timers.createRefreshLoop({
   },
 });
 // svelte-ignore state_referenced_locally
-const timeLoop = timers.createRefreshLoop({
+const timeLoop = ctx.timers.createRefreshLoop({
   load: (signal) => loadDeviceTime(signal),
   intervalMs: DEVICE_TIME_INTERVAL,
   onSuccess: (nextTime) => deviceTime = nextTime,
@@ -76,7 +67,9 @@ let trafficValueDomain = $derived.by(() => {
 $effect(() => {
   const name = hosts.find((h) => h.mac === selectedMac)?.name || selectedMac;
 
-  setTileTitle(name || t('title'));
+  if (ctx.kind === 'widget') {
+    ctx.setTileTitle(name || t('title'));
+  }
 });
 
 const detailLabels = [
@@ -139,7 +132,7 @@ function startPolling() {
 }
 
 function handleOpenSettings() {
-  openSettings({
+  openSettingsDialog(ctx, {
     hosts,
     selectedMac,
     translator,
@@ -151,10 +144,10 @@ async function handleSelectDevice(mac: string) {
   selectedMac = mac;
 
   if (mac) {
-    await storage.set(STORAGE_MAC, mac);
+    await ctx.storage.instance.set(STORAGE_MAC, mac);
     startPolling();
   } else {
-    await storage.delete(STORAGE_MAC);
+    await ctx.storage.instance.delete(STORAGE_MAC);
     stopPolling();
 
     rawChartData = [];
@@ -164,7 +157,7 @@ async function handleSelectDevice(mac: string) {
 async function handleDetailChange(newDetail: number) {
   detail = newDetail;
 
-  await storage.set(STORAGE_DETAIL, String(newDetail));
+  await ctx.storage.instance.set(STORAGE_DETAIL, String(newDetail));
 
   if (selectedMac) {
     startPolling();
@@ -173,8 +166,8 @@ async function handleDetailChange(newDetail: number) {
 
 onMount(() => {
   (async () => {
-    const savedMac = await storage.get(STORAGE_MAC);
-    const savedDetail = await storage.get(STORAGE_DETAIL);
+    const savedMac = await ctx.storage.instance.get(STORAGE_MAC);
+    const savedDetail = await ctx.storage.instance.get(STORAGE_DETAIL);
 
     if (savedDetail) {
       detail = parseInt(savedDetail, 10) || 0;

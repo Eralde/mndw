@@ -34,7 +34,7 @@ class FakeSocket {
 interface MountedWidget {
   app: ReturnType<typeof mount<typeof IperfWidget>>;
   appUnmounted: boolean;
-  context: PluginContext;
+  ctx: PluginContext;
   readonly observer: FakeResizeObserver | null;
   socket: FakeSocket;
   storage: PluginStorage;
@@ -120,19 +120,19 @@ function createWidget(locale: 'en' | 'ru' = 'en'): MountedWidget {
       return layer as never;
     },
   };
-  const context = {...fixture.context, backend, overlay} as PluginContext;
+  const ctx = {...fixture.context, backend, overlay} as PluginContext;
   const target = document.createElement('div');
 
   document.body.append(target);
 
   const app = mount(IperfWidget, {
     target,
-    props: {context},
+    props: {ctx},
   });
   const entry: MountedWidget = {
     app,
     appUnmounted: false,
-    context,
+    ctx,
     get observer(): FakeResizeObserver | null {
       const widgetRoot = target.querySelector('.widget');
 

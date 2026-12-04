@@ -32,19 +32,13 @@ function mountPingWidget(
   backend: BackendClient,
   i18n: PluginI18n,
 ): ReturnType<typeof mount<typeof PingWidget>> {
-  const fixture = createTestPluginContext();
+  const fixture = createTestPluginContext({backend, i18n});
 
   pluginContexts.push(fixture);
 
   return mount(PingWidget, {
     target,
-    props: {
-      backend,
-      i18n,
-      timers: fixture.context.timers,
-      signal: fixture.context.signal,
-      setTileTitle: fixture.context.kind === 'widget' ? fixture.context.setTileTitle : () => {},
-    },
+    props: {ctx: fixture.context},
   });
 }
 

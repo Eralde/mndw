@@ -1,17 +1,11 @@
 <script lang="ts">
-import {type BackendClient, BackendError, type PluginI18n} from '@mndw/sdk';
+import {BackendError, type PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
-
-interface Props {
-  backend: BackendClient;
-  i18n: PluginI18n;
-  signal: AbortSignal;
-}
 
 type ViewState = 'idle' | 'loading' | 'success' | 'error';
 
-let {backend, i18n, signal}: Props = $props();
-const translator = $derived(createTranslator(i18n));
+let {ctx}: {ctx: PluginContext} = $props();
+const translator = $derived(createTranslator(ctx.i18n));
 let state = $state<ViewState>('idle');
 let message = $state('');
 
@@ -20,11 +14,11 @@ async function loadGreeting(): Promise<void> {
   state = 'loading';
   message = '';
   try {
-    const payload = await backend.call<{message?: unknown}>('hello', {
+    const payload = await ctx.backend.call<{message?: unknown}>('hello', {
       as: 'json',
-      signal,
+      signal: ctx.signal,
     });
-    if (signal.aborted) { return; }
+    if (ctx.signal.aborted) { return; }
     const greeting = typeof payload.message === 'string'
       ? payload.message.trim()
       : '';
@@ -34,7 +28,7 @@ async function loadGreeting(): Promise<void> {
     state = 'success';
     message = greeting;
   } catch (error) {
-    if (signal.aborted) { return; }
+    if (ctx.signal.aborted) { return; }
     const code = error instanceof BackendError ? error.code : undefined;
     state = 'error';
     message = code === 'NOT_APPROVED'

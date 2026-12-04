@@ -349,7 +349,7 @@ Start with imports, state, and control handlers:
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import {EMPTY, Subject, Subscription, catchError, defer, exhaustMap, filter, finalize, map, switchMap, tap} from 'rxjs';
-import type {OverlayService, PluginI18n, PluginRciManager, PluginToasts} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {
   type DescriptionValidation,
@@ -358,17 +358,10 @@ import {
   validateDescription,
 } from './device-description.js';
 
-interface Props {
-  rci: PluginRciManager;
-  i18n: PluginI18n;
-  toast: PluginToasts;
-  overlay: OverlayService;
-}
-
-let {rci, i18n, toast, overlay}: Props = $props();
-const translator = $derived(createTranslator(i18n));
+let {ctx}: {ctx: PluginContext} = $props();
+const translator = $derived(createTranslator(ctx.i18n));
 // svelte-ignore state_referenced_locally
-const api = createDeviceDescriptionApi(rci);
+const api = createDeviceDescriptionApi(ctx.device.rci);
 
 let description = $state('');
 let confirmedDescription = $state('');
@@ -426,7 +419,7 @@ async function restoreOriginal(): Promise<void> {
     return;
   }
 
-  const confirmed = await overlay.confirm({
+  const confirmed = await ctx.overlay.confirm({
     title: translate('confirm.restore-title'),
     message: translate('confirm.restore-message', {value: originalDescription}),
     confirmLabel: translate('confirm.restore-label'),
@@ -513,7 +506,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
-            toast.success(translate('status.saved'), {key: 'saved'});
+            ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {
             saveError = getSaveError(error);
@@ -743,7 +736,7 @@ input:disabled {
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import {EMPTY, Subject, Subscription, catchError, defer, exhaustMap, filter, finalize, map, switchMap, tap} from 'rxjs';
-import type {OverlayService, PluginI18n, PluginRciManager, PluginToasts} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {
   type DescriptionValidation,
@@ -752,17 +745,10 @@ import {
   validateDescription,
 } from './device-description.js';
 
-interface Props {
-  rci: PluginRciManager;
-  i18n: PluginI18n;
-  toast: PluginToasts;
-  overlay: OverlayService;
-}
-
-let {rci, i18n, toast, overlay}: Props = $props();
-const translator = $derived(createTranslator(i18n));
+let {ctx}: {ctx: PluginContext} = $props();
+const translator = $derived(createTranslator(ctx.i18n));
 // svelte-ignore state_referenced_locally
-const api = createDeviceDescriptionApi(rci);
+const api = createDeviceDescriptionApi(ctx.device.rci);
 
 let description = $state('');
 let confirmedDescription = $state('');
@@ -820,7 +806,7 @@ async function restoreOriginal(): Promise<void> {
     return;
   }
 
-  const confirmed = await overlay.confirm({
+  const confirmed = await ctx.overlay.confirm({
     title: translate('confirm.restore-title'),
     message: translate('confirm.restore-message', {value: originalDescription}),
     confirmLabel: translate('confirm.restore-label'),
@@ -886,7 +872,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
-            toast.success(translate('status.saved'), {key: 'saved'});
+            ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {
             saveError = getSaveError(error);
@@ -1089,7 +1075,7 @@ import App from './App.svelte';
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
   const app = mount(App, {
     target: container,
-    props: {rci: ctx.device.rci, i18n: ctx.i18n, toast: ctx.toast, overlay: ctx.overlay},
+    props: {ctx},
   });
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {
@@ -1110,8 +1096,9 @@ The host owns authentication and transport. The plugin receives its RCI
 manager rather than constructing device URLs or storing credentials. The host
 draws the widget title, so `src/App.svelte` has no in-widget heading;
 `setTileTitle` in `src/index.ts` keeps it translated when locale changes.
-`ctx.toast` and `ctx.overlay` are instance-scoped services; passing them as
-props keeps the component testable without a host.
+The component receives the whole `ctx`, the same shape `mndw create` produces,
+and reads the instance-scoped `ctx.toast` and `ctx.overlay` directly. Tests
+build the same context with `createTestPluginContext`, so no host is needed.
 
 ## 7. Check the Save flow
 
@@ -1134,7 +1121,6 @@ Replace the starter test `src/l10n.test.ts` with this smoke test at
 
 <!-- docs-check: file plugins/examples/rci-device-name-widget/src/App.smoke.test.ts -->
 ```ts
-import type {PluginRciManager} from '@mndw/sdk';
 import {of} from 'rxjs';
 import {flushSync, mount, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
@@ -1148,19 +1134,14 @@ it('saves a new description and displays the read-back value', async () => {
     .mockReturnValueOnce(of({status: [{status: 'ok'}]}))
     .mockReturnValueOnce(of({description: 'Confirmed by device'}));
   const i18n = createTestI18n(en);
-  const fixture = createTestPluginContext({i18n});
+  const fixture = createTestPluginContext({device: {rci: {queue}}, i18n});
   const root = document.createElement('div');
 
   document.body.append(root);
 
   const app = mount(App, {
     target: root,
-    props: {
-      rci: {queue} as unknown as PluginRciManager,
-      i18n,
-      toast: fixture.context.toast,
-      overlay: fixture.context.overlay,
-    },
+    props: {ctx: fixture.context},
   });
 
   try {
@@ -1189,6 +1170,7 @@ it('saves a new description and displays the read-back value', async () => {
     ]);
   } finally {
     await unmount(app);
+    fixture.unmount();
     root.remove();
   }
 });

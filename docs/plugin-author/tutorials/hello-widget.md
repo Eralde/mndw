@@ -164,7 +164,7 @@ Replace `i18n/ru.json` with the matching Russian catalog:
 
 The host loads both catalogs and exposes their messages through `ctx.i18n`.
 
-## 5. Pass host services into Svelte
+## 5. Pass the context into Svelte
 
 Replace all of `src/index.ts`:
 
@@ -176,7 +176,7 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
 import App from './App.svelte';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
-  const app = mount(App, {target: container, props: {backend: ctx.backend, i18n: ctx.i18n, signal: ctx.signal}});
+  const app = mount(App, {target: container, props: {ctx}});
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {
       ctx.setTileTitle(ctx.i18n.t('title'));
@@ -192,8 +192,9 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 }
 ```
 
-The host calls `createInstance` with a container and `PluginContext`. Pass only
-the services the component needs, including `ctx.signal` for request cancellation. The host draws the widget title;
+The host calls `createInstance` with a container and `PluginContext`. Pass the
+whole context to the root component, as `mndw create` does: the component reads
+`ctx.backend`, `ctx.i18n`, and `ctx.signal` where it needs them. The host draws the widget title;
 `setTileTitle` updates it on mount and locale changes. `unmount()` removes the locale listener and delegates to Svelte
 so component cleanup runs too.
 
@@ -205,19 +206,13 @@ validates backend responses and ignores completions after the host aborts the co
 <!-- docs-check: file plugins/examples/hello-widget/src/App.svelte -->
 ```svelte
 <script lang="ts">
-import {type BackendClient, BackendError, type PluginI18n} from '@mndw/sdk';
+import {BackendError, type PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
-
-interface Props {
-  backend: BackendClient;
-  i18n: PluginI18n;
-  signal: AbortSignal;
-}
 
 type ViewState = 'idle' | 'loading' | 'success' | 'error';
 
-let {backend, i18n, signal}: Props = $props();
-const translator = $derived(createTranslator(i18n));
+let {ctx}: {ctx: PluginContext} = $props();
+const translator = $derived(createTranslator(ctx.i18n));
 let state = $state<ViewState>('idle');
 let message = $state('');
 
@@ -226,11 +221,11 @@ async function loadGreeting(): Promise<void> {
   state = 'loading';
   message = '';
   try {
-    const payload = await backend.call<{message?: unknown}>('hello', {
+    const payload = await ctx.backend.call<{message?: unknown}>('hello', {
       as: 'json',
-      signal,
+      signal: ctx.signal,
     });
-    if (signal.aborted) { return; }
+    if (ctx.signal.aborted) { return; }
     const greeting = typeof payload.message === 'string'
       ? payload.message.trim()
       : '';
@@ -240,7 +235,7 @@ async function loadGreeting(): Promise<void> {
     state = 'success';
     message = greeting;
   } catch (error) {
-    if (signal.aborted) { return; }
+    if (ctx.signal.aborted) { return; }
     const code = error instanceof BackendError ? error.code : undefined;
     state = 'error';
     message = code === 'NOT_APPROVED'
@@ -257,8 +252,8 @@ async function loadGreeting(): Promise<void> {
 ```
 
 `backend.call` decodes JSON and rejects non-OK responses as `BackendError`; keep untrusted response data typed as
-`unknown` until validated. Passing `signal` cancels the request when the host disposes the context. The loading guard
-prevents concurrent clicks.
+`unknown` until validated. Passing `ctx.signal` cancels the request when the host disposes the context. The loading
+guard prevents concurrent clicks.
 
 The host draws the widget title, so `src/App.svelte` has no in-widget heading.
 The markup uses the shared button and announces loading, results, and failures
@@ -373,24 +368,24 @@ Create `src/App.smoke.test.ts`:
 import {flushSync, mount, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
 import type {BackendClient} from '@mndw/sdk';
-import {createTestI18n} from '@mndw/sdk/testing';
+import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.svelte';
 import en from '../i18n/en.json';
 
 it('calls the route id and displays its greeting', async () => {
   const call = vi.fn().mockResolvedValue({message: 'Hello test'});
-  const signal = new AbortController().signal;
+  const fixture = createTestPluginContext({
+    backend: {call} as unknown as BackendClient,
+    i18n: createTestI18n(en),
+  });
+  const signal = fixture.context.signal;
   const root = document.createElement('div');
 
   document.body.append(root);
 
   const app = mount(App, {
     target: root,
-    props: {
-      backend: {call} as unknown as BackendClient,
-      i18n: createTestI18n(en),
-      signal,
-    },
+    props: {ctx: fixture.context},
   });
 
   try {
@@ -400,6 +395,7 @@ it('calls the route id and displays its greeting', async () => {
     expect(call).toHaveBeenCalledWith('hello', {as: 'json', signal});
   } finally {
     await unmount(app);
+    fixture.unmount();
     root.remove();
   }
 });
@@ -423,7 +419,7 @@ cleanup while a request is pending.
 
 | Visible symptom | Check next |
 | --- | --- |
-| `Backend is not available for this plugin.` | Confirm `src/index.ts` passes `ctx.backend` and the manifest declares `backend`. |
+| `Backend is not available for this plugin.` | Confirm the manifest declares `backend` and the component calls `ctx.backend`. |
 | `Approve the backend before running it.` | Approve this plugin's backend through plugin management. |
 | `Enable the backend before running it.` | Enable the approved backend through plugin management. |
 | `Backend is temporarily unavailable.` | Inspect the dev terminal or device backend state; retry when available. |

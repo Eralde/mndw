@@ -24,11 +24,11 @@ const FULL_MIN_HEIGHT = 340;
 const MEDIUM_MIN_HEIGHT = 230;
 const LINE_RESULTS_BELOW_MIN_HEIGHT = 100;
 
-let {context}: {context: WidgetPluginContext} = $props();
+let {ctx}: {ctx: WidgetPluginContext} = $props();
 // svelte-ignore state_referenced_locally
-const translator = createTranslator(context.i18n);
+const translator = createTranslator(ctx.i18n);
 // svelte-ignore state_referenced_locally
-const client = new TestClient(context.backend);
+const client = new TestClient(ctx.backend);
 let widgetRoot: HTMLElement;
 let contentHeight = $state(FULL_MIN_HEIGHT);
 const tier: 'full' | 'medium' | 'line' = $derived(
@@ -46,7 +46,7 @@ let lastAnnouncement = Number.NEGATIVE_INFINITY;
 const label = (key: string, values?: Record<string, unknown>): string => $translator.t(key, values);
 // Keep tile metadata synchronized with locale changes.
 $effect(() => {
-  context.setTileTitle($translator.t('title'));
+  ctx.setTileTitle($translator.t('title'));
 });
 const selectedServer = $derived(
   SERVERS.find((candidate) => candidate.id === settings.serverId),
@@ -106,7 +106,7 @@ function handleServerMessage(message: ServerMessage): void {
         uploadBps: run.uploadBps,
       };
       history = pushHistory(history, entry);
-      void context.storage.instance.set('history', JSON.stringify(history));
+      void ctx.storage.instance.set('history', JSON.stringify(history));
     }
     return;
   }
@@ -148,11 +148,11 @@ function start(): void {
 function openSettings(): void {
   const translatorSnapshot: Translator = $translator;
   openSettingsDialog(
-    context,
+    ctx,
     settings,
     translatorSnapshot,
     async (next: Settings): Promise<void> => {
-      await context.storage.instance.set('settings', JSON.stringify(next));
+      await ctx.storage.instance.set('settings', JSON.stringify(next));
       settings = next;
     },
   );
@@ -161,10 +161,10 @@ function openSettings(): void {
 async function loadStoredData(): Promise<void> {
   try {
     const [storedSettings, storedHistory] = await Promise.all([
-      context.storage.instance.get('settings'),
-      context.storage.instance.get('history'),
+      ctx.storage.instance.get('settings'),
+      ctx.storage.instance.get('history'),
     ]);
-    if (context.signal.aborted) {
+    if (ctx.signal.aborted) {
       return;
     }
 
@@ -233,7 +233,7 @@ onMount(() => {
         variant="ghost"
         data-testid="history"
         aria-label={label('action.history')}
-        onclick={() => openHistoryDialog(context, history, $translator)}
+        onclick={() => openHistoryDialog(ctx, history, $translator)}
       >{label('action.history')}</mndw-button>
       <mndw-button
         type="button"

@@ -186,22 +186,28 @@ const readUnitLabels = async (): Promise<string[]> => {
 
 ## Framework helpers
 
-Svelte treats an Observable as a store. Assign the context stream to a local store variable, then use
-`$theme$` in markup:
+Svelte treats an Observable as a store. The context object itself is not reactive; assign a context
+stream to a local variable and read it with the `$` prefix:
 
 ```svelte
 <script lang="ts">
-  import type {PluginContext} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 
-  export let ctx: PluginContext;
-  const theme$ = ctx.appearance.theme$;
+let {ctx}: {ctx: PluginContext} = $props();
+// The host passes one context for the plugin's lifetime.
+// svelte-ignore state_referenced_locally
+const theme$ = ctx.appearance.theme$;
 </script>
 
 <p>Theme: {$theme$}</p>
 ```
 
-Vue helpers convert context Observables into scope-bound refs. `useTranslator` makes localization
-updates reactive in the same component:
+`theme$` still emits the current theme on subscribe, so it is ready at first render. Use the same
+pattern for `ctx.i18n.locale$` and `ctx.appearance.palette$`.
+
+Vue helpers convert context Observables into scope-bound refs. `useTheme` and `useLocale` read the
+matching stream; `useObservable` adapts any other context stream. `useTranslator` makes
+localization updates reactive in the same component:
 
 ```vue
 <script setup lang="ts">
@@ -243,6 +249,60 @@ asynchronous; return or await that promise if teardown must finish before the ho
 rely on removing DOM nodes alone to stop plugin-owned work. The
 [Hello widget entry](https://github.com/Eralde/mndw/blob/master/plugins/examples/hello-widget/src/index.ts)
 shows the Svelte adapter; its component also invalidates an in-flight request on destroy.
+
+### Components in overlays
+
+`ctx.overlay.open()` calls `mount(target, layer)` after the host creates the dialog shell. Mount
+the component into `target`, then pass `layer.setCleanup` a function that unmounts it. The host
+runs the cleanup when the overlay closes, the plugin unmounts, or mounting fails.
+
+Svelte:
+
+```ts
+import {mount, unmount} from 'svelte';
+import type {PluginContext} from '@mndw/sdk';
+import SettingsDialog from './SettingsDialog.svelte';
+
+export function openSettings(ctx: PluginContext): void {
+  ctx.overlay.open({
+    kind: 'modal',
+    title: 'Settings',
+    mount(target, layer) {
+      const app = mount(SettingsDialog, {target, props: {ctx}});
+      layer.setCleanup(() => unmount(app));
+    },
+  });
+}
+```
+
+Vue:
+
+```ts
+import {createApp} from 'vue';
+import type {PluginContext} from '@mndw/sdk';
+import SettingsDialog from './SettingsDialog.vue';
+
+export function openSettings(ctx: PluginContext): void {
+  ctx.overlay.open({
+    kind: 'modal',
+    title: 'Settings',
+    mount(target, layer) {
+      const app = createApp(SettingsDialog, {ctx});
+      app.mount(target);
+      layer.setCleanup(() => app.unmount());
+    },
+  });
+}
+```
+
+The host owns focus, dismissal, backdrop, and accessibility. A dialog closes by calling
+`layer.close(result, 'action')` from a component callback; await `session.closed` if the caller
+needs the result. The
+[device-traffic example](https://github.com/Eralde/mndw/blob/master/plugins/examples/device-traffic-widget/src/open-settings-dialog.ts)
+closes its Svelte dialog with `layer.close`; the built-in
+[device-info widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/services/open-settings-dialog.ts)
+mounts a Vue component the same way. Angular keeps `mountComponentInOverlay`, described under
+[Angular lifecycle helpers and overlays](#angular-lifecycle-helpers-and-overlays).
 
 
 ## Canonical async state

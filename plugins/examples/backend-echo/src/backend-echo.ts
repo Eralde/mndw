@@ -1,16 +1,17 @@
-import {BackendDisabled, BackendNotApproved, type PluginContext, type PluginI18n} from '@mndw/sdk';
+import {BackendDisabled, BackendNotApproved, type PluginContext} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import type {MndwButton, MndwInput} from '@mndw/ui';
 import {type EchoView, render} from './render.js';
-
-type Backend = PluginContext['backend'];
 
 export interface EchoWidget {
   unmount(): void;
 }
 
-export function mountEchoWidget(container: HTMLElement, backend: Backend, i18n: PluginI18n): EchoWidget {
+export function mountEchoWidget(container: HTMLElement, ctx: PluginContext): EchoWidget {
   container.replaceChildren();
+
+  const backend = ctx.backend;
+  const i18n = ctx.i18n;
 
   const rootEl = document.createElement('div');
 

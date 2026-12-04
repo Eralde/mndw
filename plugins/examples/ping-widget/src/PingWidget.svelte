@@ -1,17 +1,9 @@
 <script lang="ts">
 import {onMount} from 'svelte';
-import type {BackendClient, PluginI18n, PluginTimers} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {type Host, type HostStats, fetchHosts, fetchStats, updateHosts} from './services/ping';
-
-interface Props {
-  backend: BackendClient;
-  i18n: PluginI18n;
-  timers: PluginTimers;
-  signal: AbortSignal;
-  setTileTitle: (title: string) => void;
-}
 
 type RenameStatus =
   | 'idle'
@@ -26,16 +18,18 @@ interface RenameState {
   error: string;
 }
 
-let {backend, i18n, timers, signal, setTileTitle}: Props = $props();
+let {ctx}: {ctx: PluginContext} = $props();
 // svelte-ignore state_referenced_locally
-const translator = createTranslator(i18n);
+const translator = createTranslator(ctx.i18n);
 
 function t(key: string, values?: Record<string, unknown>): string {
   return $translator.t(key, values);
 }
 
 $effect(() => {
-  setTileTitle(t('title'));
+  if (ctx.kind === 'widget') {
+    ctx.setTileTitle(t('title'));
+  }
 });
 
 let hosts = $state<Host[]>([]);
@@ -49,7 +43,7 @@ let pollSeconds = $state(2);
 const renameStates = $state<Record<string, RenameState>>({});
 // Intentional: context timers are stable for this plugin lifetime.
 // svelte-ignore state_referenced_locally
-const statsLoop = timers.createRefreshLoop({
+const statsLoop = ctx.timers.createRefreshLoop({
   load: loadStats,
   intervalMs: 2_000,
   onSuccess: applyStats,
@@ -132,12 +126,12 @@ function formatUpdatedAt(value: string): string {
 }
 
 async function loadHosts(): Promise<void> {
-  hosts = await fetchHosts(backend);
+  hosts = await fetchHosts(ctx.backend);
   syncRenameDrafts(hosts);
 }
 
 async function loadStats(loadSignal: AbortSignal): Promise<HostStats[]> {
-  return fetchStats(backend, loadSignal);
+  return fetchStats(ctx.backend, loadSignal);
 }
 
 function applyStats(nextStats: HostStats[]): void {
@@ -151,7 +145,7 @@ async function refreshNow(showMessage = true): Promise<void> {
   loading = true;
 
   try {
-    const [, nextStats] = await Promise.all([loadHosts(), loadStats(signal)]);
+    const [, nextStats] = await Promise.all([loadHosts(), loadStats(ctx.signal)]);
     applyStats(nextStats);
 
     if (showMessage) {
@@ -179,7 +173,7 @@ async function addHost(): Promise<void> {
   }
   loading = true;
   try {
-    hosts = await updateHosts(backend, {
+    hosts = await updateHosts(ctx.backend, {
       action: 'add',
       ip,
       name: newHostName.trim(),
@@ -210,7 +204,7 @@ async function saveHostName(ip: string, draft?: string): Promise<void> {
   state.error = '';
 
   try {
-    await updateHosts(backend, {action: 'update', ip, name});
+    await updateHosts(ctx.backend, {action: 'update', ip, name});
     await refreshNow(false);
     const savedName = hosts.find((host) => host.ip === ip)?.name ?? name;
     state.original = savedName;
@@ -256,7 +250,7 @@ function handleRenameFocusOut(event: FocusEvent): void {
 async function removeHost(ip: string): Promise<void> {
   loading = true;
   try {
-    await updateHosts(backend, {action: 'remove', ip});
+    await updateHosts(ctx.backend, {action: 'remove', ip});
     delete renameStates[ip];
     await refreshNow();
     setMessage(t('status.host-removed'));

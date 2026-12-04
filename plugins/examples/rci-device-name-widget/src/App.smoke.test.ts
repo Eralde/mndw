@@ -1,4 +1,3 @@
-import type {PluginRciManager} from '@mndw/sdk';
 import {of} from 'rxjs';
 import {flushSync, mount, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
@@ -12,19 +11,14 @@ it('saves a new description and displays the read-back value', async () => {
     .mockReturnValueOnce(of({status: [{status: 'ok'}]}))
     .mockReturnValueOnce(of({description: 'Confirmed by device'}));
   const i18n = createTestI18n(en);
-  const fixture = createTestPluginContext({i18n});
+  const fixture = createTestPluginContext({device: {rci: {queue}}, i18n});
   const root = document.createElement('div');
 
   document.body.append(root);
 
   const app = mount(App, {
     target: root,
-    props: {
-      rci: {queue} as unknown as PluginRciManager,
-      i18n,
-      toast: fixture.context.toast,
-      overlay: fixture.context.overlay,
-    },
+    props: {ctx: fixture.context},
   });
 
   try {
@@ -53,6 +47,7 @@ it('saves a new description and displays the read-back value', async () => {
     ]);
   } finally {
     await unmount(app);
+    fixture.unmount();
     root.remove();
   }
 });

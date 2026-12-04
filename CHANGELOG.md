@@ -213,6 +213,8 @@ A part with nothing in it is left out.
   is not read every second and buttons in `actions` keep their tab order. With an empty message it draws
   nothing, so it can stay mounted and be filled when there is something to say. Pass your own localized text and
   controls, such as `<mndw-button>`; the element has no events and makes no requests.
+- The example plugins pass the whole plugin context (`ctx`) to their root component instead of picking services
+  out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
 
 ## 0.4.3 — 2026-11-26
 

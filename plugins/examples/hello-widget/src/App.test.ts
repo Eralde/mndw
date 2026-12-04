@@ -1,16 +1,29 @@
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {type BackendClient, BackendDisabled, BackendError, BackendNotApproved, BackendUnavailable} from '@mndw/sdk';
+import {
+  type BackendClient,
+  BackendDisabled,
+  BackendError,
+  BackendNotApproved,
+  BackendUnavailable,
+  type PluginContext,
+} from '@mndw/sdk';
 import {createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.svelte';
 import {createContainer, createI18n} from './test-helpers.js';
 
 const mounted: Array<ReturnType<typeof mount>> = [];
+const fixtures: Array<{unmount(): void}> = [];
 
-function mountApp(backend: BackendClient, signal = new AbortController().signal): HTMLElement {
+function mountApp(backend: BackendClient, signal?: AbortSignal): HTMLElement {
   const container = createContainer();
+  const fixture = createTestPluginContext({backend, i18n: createI18n()});
 
-  mounted.push(mount(App, {target: container, props: {backend, i18n: createI18n(), signal}}));
+  fixtures.push(fixture);
+
+  const ctx: PluginContext = signal === undefined ? fixture.context : {...fixture.context, signal};
+
+  mounted.push(mount(App, {target: container, props: {ctx}}));
   flushSync();
 
   return container;
@@ -24,6 +37,10 @@ function clickGreet(container: HTMLElement): void {
 afterEach(async () => {
   for (const app of mounted.splice(0)) {
     await unmount(app);
+  }
+
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
   }
 
   document.body.replaceChildren();

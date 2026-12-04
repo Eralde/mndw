@@ -78,7 +78,7 @@ func TestStartPathSkipsPluginWithMissingService(t *testing.T) {
 				HostExecutable:     "/never/started",
 			})
 
-			supervisor.launchServiceFunc = func(ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error) {
+			supervisor.launchServiceFunc = func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error) {
 				t.Error("an incompatible hosted plugin was launched")
 
 				return nil, nil, errors.New("must not launch")

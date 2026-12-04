@@ -115,11 +115,11 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	releaseWaitGate := func() { releaseWaitOnce.Do(func() { close(releaseWait) }) }
 	var waitCalls atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
-	runtime.supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+	runtime.supervisor.launchServiceFunc = func(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 		close(launchEntered)
 		<-releaseLaunch
 
-		return launch(spec, paths, validated)
+		return launch(ctx, spec, paths, validated)
 	}
 	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		waitCalls.Add(1)

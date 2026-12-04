@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -192,25 +193,30 @@ const (
 	runtimeFramed = "framed"
 )
 
-// hostCommand builds the process of a plugin with a runtime: the host executable running `backend host`,
-// with the plugin's script (Lua) or guest program (framed) as its target. The plugin's own arguments follow
-// `--`, so the host's flag parser cannot take one of them for its own.
-func (s *Supervisor) hostCommand(spec ServiceSpec, validated ValidatedCommand) (*exec.Cmd, error) {
-	if s.cfg.HostExecutable == "" {
-		return nil, errors.New("host executable is unknown")
-	}
-
+// hostArguments returns the target passed to `backend host`. The plugin's own arguments follow `--`, so the host's
+// flag parser cannot take one of them for its own.
+func hostArguments(spec ServiceSpec, validated ValidatedCommand) []string {
 	target := "--lua"
 
 	if spec.Runtime == runtimeFramed {
 		target = "--guest"
 	}
 
-	arguments := []string{"backend", "host", target, validated.Path}
+	arguments := []string{target, validated.Path}
 
 	if len(spec.Args) > 0 {
 		arguments = append(append(arguments, "--"), spec.Args...)
 	}
+
+	return arguments
+}
+
+func (s *Supervisor) hostCommand(spec ServiceSpec, validated ValidatedCommand) (*exec.Cmd, error) {
+	if s.cfg.HostExecutable == "" {
+		return nil, errors.New("host executable is unknown")
+	}
+
+	arguments := append([]string{"backend", "host"}, hostArguments(spec, validated)...)
 
 	return exec.Command(s.cfg.HostExecutable, arguments...), nil
 }
@@ -229,7 +235,30 @@ func hostDeclarationsJSON(spec ServiceSpec) (string, error) {
 	return string(encoded), nil
 }
 
-func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memoryLimit string) EnvironmentSpec {
+	// Current declaration fields are JSON-safe strings, integers, maps and slices, so json.Marshal cannot fail.
+	declarations, _ := hostDeclarationsJSON(spec)
+
+	return EnvironmentSpec{
+		Path:             os.Getenv("PATH"),
+		PluginID:         spec.PluginID,
+		PluginDir:        spec.Dir,
+		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),
+		PluginRuntimeDir: paths.PluginDir,
+		BackendSocket:    paths.BackendSocket,
+		ProtocolVersion:  spec.ProtocolVersion,
+		RCISessionSocket: spec.RCISessionSocket,
+		Service:          true,
+		HostDeclarations: declarations,
+		HostMemoryLimit:  memoryLimit,
+	}
+}
+
+func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+	if spec.Runtime == runtimeFramed && !s.cfg.FramedOwnHost {
+		return s.loadIntoSharedHost(ctx, spec, paths, validated)
+	}
+
 	command := exec.Command(validated.Path, spec.Args...)
 	environment := EnvironmentSpec{
 		Path:             os.Getenv("PATH"),
@@ -251,12 +280,7 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 			return nil, nil, err
 		}
 
-		environment.HostDeclarations, err = hostDeclarationsJSON(spec)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		environment.HostMemoryLimit = s.cfg.HostMemoryLimit
+		environment = s.hostEnvironment(spec, paths, s.cfg.HostMemoryLimit)
 	}
 
 	configureServiceCommand(command)
@@ -272,6 +296,41 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 	}
 
 	return newExecProcess(command, s.cfg.FinalReapTimeout, s.cfg.Logger), stderr, nil
+}
+
+func (s *Supervisor) loadIntoSharedHost(
+	ctx context.Context,
+	spec ServiceSpec,
+	paths RuntimePaths,
+	validated ValidatedCommand,
+) (serviceProcess, *StderrRing, error) {
+	stderr := NewStderrRing(4<<10, 64)
+
+	if s.cfg.HostExecutable == "" {
+		return nil, stderr, errors.New("host executable is unknown")
+	}
+
+	loadCtx, cancel := context.WithTimeout(ctx, s.cfg.ReadinessTimeout)
+
+	defer cancel()
+
+	environment := BuildChildEnvironment(s.hostEnvironment(spec, paths, ""))
+	env := make(map[string]string, len(environment))
+
+	for _, entry := range environment {
+		key, value, ok := strings.Cut(entry, "=")
+
+		if ok {
+			env[key] = value
+		}
+	}
+
+	process, err := s.sharedHost.Load(loadCtx, spec.PluginID, hostArguments(spec, validated), env, stderr)
+	if err != nil {
+		return nil, stderr, err
+	}
+
+	return process, stderr, nil
 }
 
 func (s *Supervisor) reapUnregisteredProcess(pluginID string, process *registeredProcess) {

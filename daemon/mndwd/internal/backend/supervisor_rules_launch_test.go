@@ -40,7 +40,7 @@ func TestRuleFinishFailedLaunch(t *testing.T) {
 		return func(h *ruleHarness) string {
 			launch := launchOf(h)
 
-			h.s.finishFailedLaunch("beta", recordOf(h), launch)
+			h.s.finishFailedLaunch("beta", recordOf(h), launch, nil)
 
 			select {
 			case <-launch.done:

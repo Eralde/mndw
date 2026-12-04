@@ -110,10 +110,10 @@ func TestSupersededStartupRetainsRejectedChildUntilExactWait(t *testing.T) {
 	var launches atomic.Int32
 	var waits atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
-	runtime.supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+	runtime.supervisor.launchServiceFunc = func(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 		launches.Add(1)
 
-		return launch(spec, paths, validated)
+		return launch(ctx, spec, paths, validated)
 	}
 	runtime.supervisor.beforeRegistration = func() {
 		close(registrationEntered)
@@ -220,6 +220,7 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 	var waits atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
 	runtime.supervisor.launchServiceFunc = func(
+		ctx context.Context,
 		spec ServiceSpec,
 		paths RuntimePaths,
 		validated ValidatedCommand,
@@ -231,7 +232,7 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 			close(competingLaunchEntered)
 		}
 
-		return launch(spec, paths, validated)
+		return launch(ctx, spec, paths, validated)
 	}
 	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		if waits.Add(1) == 1 {

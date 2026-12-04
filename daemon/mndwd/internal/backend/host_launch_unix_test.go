@@ -3,12 +3,14 @@
 package backend
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/services"
@@ -43,6 +45,12 @@ func writeHostFile(t *testing.T, path, content string, mode os.FileMode) {
 
 // launchAndDump prepares and launches spec the way startService does, then returns what the child wrote.
 func launchAndDump(t *testing.T, config SupervisorConfig, spec ServiceSpec) launchDump {
+	config.RuntimeRoot = t.TempDir()
+
+	return launchAndDumpWithSharedHost(t, config, spec, nil)
+}
+
+func launchAndDumpWithSharedHost(t *testing.T, config SupervisorConfig, spec ServiceSpec, host sharedHostLoader) launchDump {
 	t.Helper()
 
 	// The dump script stands in for the host; the test binary never does (see TestMain).
@@ -52,10 +60,18 @@ func launchAndDump(t *testing.T, config SupervisorConfig, spec ServiceSpec) laun
 		writeHostFile(t, config.HostExecutable, dumpScript, 0o755)
 	}
 
-	config.RuntimeRoot = t.TempDir()
+	if config.RuntimeRoot == "" {
+		config.RuntimeRoot = t.TempDir()
+	}
+
 	config.Logger = backendTestLogger()
 
 	supervisor := newSupervisor(config, NewAdmission(Limits{MaxSupervisedServices: 4}))
+
+	if host != nil {
+		supervisor.sharedHost = host
+	}
+
 	paths, err := NewRuntimePaths(config.RuntimeRoot, spec.PluginID)
 	if err != nil {
 		t.Fatal(err)
@@ -66,12 +82,12 @@ func launchAndDump(t *testing.T, config SupervisorConfig, spec ServiceSpec) laun
 		t.Fatalf("prepareStart: %v", err)
 	}
 
-	process, _, err := supervisor.launchService(spec, paths, validated)
+	process, _, err := supervisor.launchService(context.Background(), spec, paths, validated)
 	if err != nil {
 		t.Fatalf("launchService: %v", err)
 	}
 
-	if err := process.Wait(); err != nil {
+	if err := waitServiceProcessForTest(t, process, time.Second); err != nil {
 		t.Fatalf("child: %v", err)
 	}
 
@@ -148,7 +164,7 @@ func TestLaunchBuildsHostCommandForFramed(t *testing.T) {
 	guest := filepath.Join(spec.Dir, "backend", "guest")
 	want := []string{"backend", "host", "--guest", guest, "--", "--serve"}
 
-	if got := launchAndDump(t, SupervisorConfig{}, spec).args; !reflect.DeepEqual(got, want) {
+	if got := launchAndDump(t, SupervisorConfig{FramedOwnHost: true}, spec).args; !reflect.DeepEqual(got, want) {
 		t.Fatalf("host arguments = %q, want %q", got, want)
 	}
 }
@@ -170,7 +186,7 @@ func TestLaunchFailsWithoutHostExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := supervisor.launchService(spec, paths, validated); err == nil {
+	if _, _, err := supervisor.launchService(context.Background(), spec, paths, validated); err == nil {
 		t.Fatal("launch without a host executable succeeded")
 	}
 }
@@ -277,7 +293,7 @@ func hostSpecWithoutRuntime(t *testing.T) ServiceSpec {
 
 func TestHostMemoryLimitReachesOnlyHostProcesses(t *testing.T) {
 	// The limit travels the way the daemon sends it: RuntimeConfig, then the supervisor's config.
-	limited := (RuntimeConfig{HostMemoryLimit: "64MiB"}).withDefaults().Supervisor
+	limited := (RuntimeConfig{HostMemoryLimit: "64MiB", FramedOwnHost: true}).withDefaults().Supervisor
 
 	for _, host := range []ServiceSpec{
 		hostSpec(t, "lua", "backend/main.lua", 0o644),

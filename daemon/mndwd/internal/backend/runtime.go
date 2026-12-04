@@ -40,6 +40,8 @@ type RuntimeConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is GOMEMLIMIT for every host process the daemon starts. Empty sets none.
 	HostMemoryLimit string
+	// FramedOwnHost keeps framed plugins on a host process of their own instead of the shared host.
+	FramedOwnHost bool
 }
 
 type LifecycleEvent struct {
@@ -101,6 +103,8 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 	if config.HostMemoryLimit != "" {
 		config.Supervisor.HostMemoryLimit = config.HostMemoryLimit
 	}
+
+	config.Supervisor.FramedOwnHost = config.FramedOwnHost
 
 	config.Supervisor.Limits = config.Limits
 	config.Supervisor.SupportedProtocols = slices.Clone(config.SupportedServiceProtocols)

@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,8 +153,8 @@ func TestLeaseCarriesProcessPid(t *testing.T) {
 
 	override := &pidOverride{pid: sleeper.Pid(), leasePath: paths.ServiceLease}
 	launch := supervisor.launchServiceFunc
-	supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
-		process, stderr, err := launch(spec, paths, validated)
+	supervisor.launchServiceFunc = func(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+		process, stderr, err := launch(ctx, spec, paths, validated)
 		if err != nil {
 			return nil, nil, err
 		}

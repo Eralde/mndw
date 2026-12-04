@@ -20,7 +20,19 @@ type expectedInvariantViolation struct {
 // carries the build tag realhost, sets it, so the ordinary suite does not link the host.
 var hostMain func(args []string) int
 
+// sharedHostMain is set when a test binary is explicitly built to run the shared host.
+var sharedHostMain func(args []string) int
+
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "shared-host" {
+		if sharedHostMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: started as `backend shared-host` without a shared-host main; refusing to run the suite")
+			os.Exit(2)
+		}
+
+		os.Exit(sharedHostMain(os.Args[3:]))
+	}
+
 	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "host" {
 		// This binary was started as a host. Never fall through to m.Run(): a host start that reaches the
 		// test suite runs the suite again, and its tests start more hosts (a fork bomb).

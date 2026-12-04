@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"runtime/debug"
@@ -196,6 +197,10 @@ type SupervisorConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
 	HostMemoryLimit string
+	// HostStderr receives the shared host's own stderr. Nil discards it.
+	HostStderr io.Writer
+	// FramedOwnHost keeps framed plugins on their own host process.
+	FramedOwnHost bool
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable
@@ -212,7 +217,8 @@ type Supervisor struct {
 	lifetimeCtx         context.Context
 	now                 func() time.Time
 	startDesired        func(ServiceSpec)
-	launchServiceFunc   func(ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
+	launchServiceFunc   func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
+	sharedHost          sharedHostLoader
 	waitProcessFunc     func(serviceProcess) error
 	beforeRegistration  func()
 	platformMaintenance bool
@@ -474,6 +480,7 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		now:         cfg.Now,
 	}
 	supervisor.launchServiceFunc = supervisor.launchService
+	supervisor.sharedHost = newManagerLoader(cfg)
 	supervisor.waitProcessFunc = func(process serviceProcess) error {
 		return process.Wait()
 	}
@@ -1962,9 +1969,9 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		return errSuperseded
 	}
 
-	handle, stderr, err := s.launchServiceFunc(spec, paths, validated)
+	handle, stderr, err := s.launchServiceFunc(run.ctx, spec, paths, validated)
 	if err != nil {
-		s.finishFailedLaunch(spec.PluginID, record, launch)
+		s.finishFailedLaunch(spec.PluginID, record, launch, stderr)
 
 		s.failStart(run, spec.PluginID, err)
 
@@ -2051,10 +2058,19 @@ func (s *Supervisor) beginServiceLaunch(run *operationRun, record *pluginRecord)
 
 // finishFailedLaunch decides nothing about a pending start: startService runs inside a current run, so the plugin's
 // operation is still set and the run's own end settles the pending start (terminalizeLocked).
-func (s *Supervisor) finishFailedLaunch(pluginID string, record *pluginRecord, launch *launchIdentity) {
+func (s *Supervisor) finishFailedLaunch(
+	pluginID string,
+	record *pluginRecord,
+	launch *launchIdentity,
+	stderr *StderrRing,
+) {
 	s.mu.Lock()
 
 	if s.plugins[pluginID] == record && record.service.launching() == launch {
+		if stderr != nil && len(stderr.Lines()) > 0 {
+			record.service.recentStderr = stderr
+		}
+
 		record.service.proc = nil
 
 		close(launch.done)

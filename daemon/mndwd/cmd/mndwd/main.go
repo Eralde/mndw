@@ -308,6 +308,44 @@ func resolveHostExecutable(executable func() (string, error)) (string, error) {
 	return path, nil
 }
 
+func framedOwnHost(dev bool, getenv func(string) string) bool {
+	return dev || getenv("MNDWD_FRAMED_OWN_HOST") == "1"
+}
+
+func daemonBackendRuntimeConfig(
+	cfg Config,
+	getenv func(string) string,
+	hostExecutable string,
+	activationGates *backend.ActivationGateRegistry,
+	logger *slog.Logger,
+	lifetime context.Context,
+) backend.RuntimeConfig {
+	return backend.RuntimeConfig{
+		RuntimeRoot:     cfg.PluginRuntimeRoot,
+		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
+		ActivationGates: activationGates,
+		HostExecutable:  hostExecutable,
+		FramedOwnHost:   framedOwnHost(cfg.Dev, getenv),
+		// A soft memory limit for measurements; unset by default and in no user document.
+		HostMemoryLimit: getenv("MNDWD_HOST_GOMEMLIMIT"),
+		Limits: backend.Limits{
+			MaxConcurrentExecTotal:     cfg.MaxConcurrentExecTotal,
+			MaxConcurrentExecPerPlugin: cfg.MaxConcurrentExecPerPlugin,
+			MaxSupervisedServices:      cfg.MaxSupervisedServices,
+		},
+		Exec: backendExecConfig(cfg, logger),
+		Supervisor: backend.SupervisorConfig{
+			ReadinessTimeout:          cfg.ServiceHTTPTimeout,
+			StopTimeout:               cfg.ServiceStopTimeout,
+			FinalReapTimeout:          cfg.FinalReapTimeout,
+			AllowSymlinkedBuiltinRoot: cfg.Dev,
+			HostStderr:                os.Stderr,
+			Logger:                    logger,
+			LifetimeCtx:               lifetime,
+		},
+	}
+}
+
 func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	cfg = cfg.withDefaults()
 
@@ -343,40 +381,20 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}, opkgMgr)
 	serviceMgr := initd.New(cfg.Service, logger)
 	activationGates := backend.NewActivationGateRegistry()
-	runtime := backend.NewRuntime(backend.RuntimeConfig{
-		RuntimeRoot:     cfg.PluginRuntimeRoot,
-		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
-		ActivationGates: activationGates,
-		HostExecutable:  hostExecutable,
-		// A soft memory limit for measurements; unset by default and in no user document.
-		HostMemoryLimit: os.Getenv("MNDWD_HOST_GOMEMLIMIT"),
-		Limits: backend.Limits{
-			MaxConcurrentExecTotal:     cfg.MaxConcurrentExecTotal,
-			MaxConcurrentExecPerPlugin: cfg.MaxConcurrentExecPerPlugin,
-			MaxSupervisedServices:      cfg.MaxSupervisedServices,
-		},
-		Exec: backendExecConfig(cfg, logger),
-		Supervisor: backend.SupervisorConfig{
-			ReadinessTimeout:          cfg.ServiceHTTPTimeout,
-			StopTimeout:               cfg.ServiceStopTimeout,
-			FinalReapTimeout:          cfg.FinalReapTimeout,
-			AllowSymlinkedBuiltinRoot: cfg.Dev,
-			Logger:                    logger,
-			LifetimeCtx:               lifetime,
-		},
-		OnLifecycle: func(event backend.LifecycleEvent) {
-			if event.State == backend.LifecycleStarted {
-				_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
+	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutable, activationGates, logger, lifetime)
+	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
+		if event.State == backend.LifecycleStarted {
+			_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
 
-				return
-			}
+			return
+		}
 
-			_ = internalPublisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
-				Name:   event.Plugin,
-				Reason: string(event.Reason),
-			})
-		},
-	})
+		_ = internalPublisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+			Name:   event.Plugin,
+			Reason: string(event.Reason),
+		})
+	}
+	runtime := backend.NewRuntime(runtimeConfig)
 
 	var cleanup cleanupStack
 

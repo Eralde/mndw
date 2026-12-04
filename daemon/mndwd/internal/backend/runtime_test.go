@@ -21,6 +21,14 @@ func TestRuntimeLimitsExposeConfiguredCapacityWithoutProcessDetails(t *testing.T
 	}
 }
 
+func TestRuntimeConfigPassesFramedOwnHost(t *testing.T) {
+	config := (RuntimeConfig{FramedOwnHost: true}).withDefaults()
+
+	if !config.Supervisor.FramedOwnHost {
+		t.Fatal("runtime config did not pass FramedOwnHost to the supervisor")
+	}
+}
+
 func TestRuntimeLimitsCombineExecAndSupervisorServiceCounts(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot: t.TempDir(),

@@ -12,32 +12,43 @@ import (
 func TestStubInstallListRemove(t *testing.T) {
 	m := New("stub", discard())
 	ctx := context.Background()
+	installed := func() []string {
+		t.Helper()
+
+		result, err := m.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0)
+
+		for _, entry := range result.Packages {
+			if entry.Status != "available" {
+				names = append(names, entry.Name)
+			}
+		}
+
+		return names
+	}
 
 	if err := m.Install(ctx, []string{"curl", "ttyd"}); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 
-	installed, err := m.ListInstalled(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !slices.Equal(installed, []string{"bash", "curl", "jq", "ttyd"}) {
-		t.Errorf("installed = %v, want [bash curl jq ttyd]", installed)
+	if got := installed(); !slices.Equal(got, []string{"bash", "curl", "jq", "ttyd"}) {
+		t.Errorf("installed = %v, want [bash curl jq ttyd]", got)
 	}
 
 	if err := m.Remove(ctx, []string{"curl"}); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 
-	installed, _ = m.ListInstalled(ctx)
-
-	if !slices.Equal(installed, []string{"bash", "jq", "ttyd"}) {
-		t.Errorf("after remove = %v, want [bash jq ttyd]", installed)
+	if got := installed(); !slices.Equal(got, []string{"bash", "jq", "ttyd"}) {
+		t.Errorf("after remove = %v, want [bash jq ttyd]", got)
 	}
 }
 
-func TestStubListAvailableIncludesInstalled(t *testing.T) {
+func TestStubListIncludesInstalledAndAvailable(t *testing.T) {
 	m := New("stub", discard())
 	ctx := context.Background()
 
@@ -45,18 +56,25 @@ func TestStubListAvailableIncludesInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	avail, _ := m.ListAvailable(ctx)
-
-	if !slices.Contains(avail, "myextra") {
-		t.Errorf("available should include installed myextra, got %v", avail)
+	result, err := m.List(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if !slices.Contains(avail, "curl") {
-		t.Errorf("available should include catalog curl, got %v", avail)
+	statuses := make(map[string]string, len(result.Packages))
+
+	for _, entry := range result.Packages {
+		statuses[entry.Name] = entry.Status
 	}
 
-	if !slices.Contains(avail, "bash") || !slices.Contains(avail, "jq") {
-		t.Errorf("available should include pre-installed bash and jq, got %v", avail)
+	for name, status := range map[string]string{
+		"myextra": "installed",
+		"curl":    "available",
+		"bash":    "installed",
+	} {
+		if got := statuses[name]; got != status {
+			t.Errorf("status for %s = %q, want %q", name, got, status)
+		}
 	}
 }
 
@@ -151,10 +169,6 @@ func TestStubHonorsCancellation(t *testing.T) {
 		{"Remove", func() error { return m.Remove(ctx, []string{"ttyd"}) }},
 		{"Upgrade", func() error { return m.Upgrade(ctx, []string{"ttyd"}) }},
 		{"Update", func() error { return m.Update(ctx) }},
-
-		{"ListInstalled", func() error { _, err := m.ListInstalled(ctx); return err }},
-
-		{"ListAvailable", func() error { _, err := m.ListAvailable(ctx); return err }},
 
 		{"List", func() error { _, err := m.List(ctx); return err }},
 	}

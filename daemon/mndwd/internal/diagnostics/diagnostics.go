@@ -120,6 +120,7 @@ func New(config Config) *Handler {
 // Register mounts protected diagnostics routes. Session protection is applied
 // by the caller's /api/mndw/ middleware; this handler enforces CSRF.
 func (h *Handler) Register(mux *http.ServeMux) {
+	// Keep GET for manual diagnosis with curl on the device.
 	mux.HandleFunc("GET /api/mndw/diagnostics", h.handle)
 	mux.HandleFunc("POST /api/mndw/diagnostics/export", h.handle)
 }

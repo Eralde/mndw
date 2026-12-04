@@ -188,6 +188,9 @@ A part with nothing in it is left out.
   Svelte, Angular and Vue adapters and in `@mndw/sdk/testing`. For speeds and other units, use `formatNumber`
   with `style: 'unit'`. A `Translator` or `PluginI18n` built by hand, such as a test fake, needs the two methods
   too, or use `createTestI18n`.
+- The daemon no longer serves `GET /api/mgmt/opkg/list-installed`, `GET /api/mgmt/opkg/list-available` and
+  `/api/mndw/rci-session/extenders`, which nothing called. Use `GET /api/mgmt/opkg/list` and
+  `/api/mndw/rci-session/capability`.
 
 ## 0.4.3 — 2026-11-26
 

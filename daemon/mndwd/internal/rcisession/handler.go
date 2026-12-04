@@ -30,7 +30,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/mndw/rci-session/controller", h.handleControllerSave)
 	mux.HandleFunc("DELETE /api/mndw/rci-session/controller", h.handleControllerDelete)
 	mux.HandleFunc("PUT /api/mndw/rci-session/enabled", h.handleEnabled)
-	mux.HandleFunc("/api/mndw/rci-session/extenders", h.handleExtenders)
 }
 
 func BodyLimit(limit int64) func(http.Handler) http.Handler {
@@ -81,16 +80,6 @@ func BodyLimit(limit int64) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func (h *Handler) handleExtenders(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.NotFound(w, r)
-
-		return
-	}
-
-	h.handleCapability(w, r)
 }
 
 func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {

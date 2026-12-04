@@ -177,30 +177,30 @@ func TestHandlerRemovedExtenderRoutesReturnNotFound(t *testing.T) {
 
 	handler.Register(mux)
 
-	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		request := httptest.NewRequest(method, "/api/mndw/rci-session/extenders/provision", strings.NewReader(`{"username":"admin"}`))
+	for _, test := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: http.MethodGet, path: "/api/mndw/rci-session/extenders"},
+		{method: http.MethodPost, path: "/api/mndw/rci-session/extenders"},
+		{method: http.MethodDelete, path: "/api/mndw/rci-session/extenders"},
+		{method: http.MethodPost, path: "/api/mndw/rci-session/extenders/provision", body: `{"username":"admin"}`},
+		{method: http.MethodDelete, path: "/api/mndw/rci-session/extenders/provision"},
+	} {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
 
-		request.Header.Set("X-Mndw-Csrf", "1")
+			request.Header.Set("X-Mndw-Csrf", "1")
 
-		response := httptest.NewRecorder()
+			response := httptest.NewRecorder()
 
-		mux.ServeHTTP(response, request)
+			mux.ServeHTTP(response, request)
 
-		if response.Code != http.StatusNotFound {
-			t.Fatalf("%s removed route status = %d", method, response.Code)
-		}
-	}
-
-	request := httptest.NewRequest(http.MethodDelete, "/api/mndw/rci-session/extenders", nil)
-
-	request.Header.Set("X-Mndw-Csrf", "1")
-
-	response := httptest.NewRecorder()
-
-	mux.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("DELETE extenders status = %d, want 404", response.Code)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("%s %s status = %d, want 404", test.method, test.path, response.Code)
+			}
+		})
 	}
 }
 

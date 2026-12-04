@@ -17,44 +17,12 @@ type packagesRequest struct {
 }
 
 func (h *opkgAPI) register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/mgmt/opkg/list-installed", h.handleOpkgListInstalled)
-	mux.HandleFunc("GET /api/mgmt/opkg/list-available", h.handleOpkgListAvailable)
 	mux.HandleFunc("GET /api/mgmt/opkg/list", h.handleOpkgList)
 	mux.HandleFunc("GET /api/mgmt/opkg/info", h.handleOpkgInfo)
 	mux.HandleFunc("POST /api/mgmt/opkg/install", h.handleOpkgInstall)
 	mux.HandleFunc("POST /api/mgmt/opkg/remove", h.handleOpkgRemove)
 	mux.HandleFunc("POST /api/mgmt/opkg/update", h.handleOpkgUpdate)
 	mux.HandleFunc("POST /api/mgmt/opkg/upgrade", h.handleOpkgUpgrade)
-}
-
-func (h *opkgAPI) handleOpkgListInstalled(w http.ResponseWriter, _ *http.Request) {
-	ctx, cancel := opkgContext(h.actionRoot)
-
-	defer cancel()
-
-	packages, err := h.manager.ListInstalled(ctx)
-	if err != nil {
-		h.writeOpkgError(w, "failed to list installed packages", err)
-
-		return
-	}
-
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"packages": packages})
-}
-
-func (h *opkgAPI) handleOpkgListAvailable(w http.ResponseWriter, _ *http.Request) {
-	ctx, cancel := opkgContext(h.actionRoot)
-
-	defer cancel()
-
-	packages, err := h.manager.ListAvailable(ctx)
-	if err != nil {
-		h.writeOpkgError(w, "failed to list available packages", err)
-
-		return
-	}
-
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"packages": packages})
 }
 
 func (h *opkgAPI) handleOpkgList(w http.ResponseWriter, _ *http.Request) {

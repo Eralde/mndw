@@ -1368,7 +1368,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	postName(t, srv, "/api/mgmt/approve", "svc").Body.Close()
 
 	// The stub opkg should now report curl installed.
-	resp, err := http.Get(srv.URL + "/api/mgmt/opkg/list-installed")
+	resp, err := http.Get(srv.URL + "/api/mgmt/opkg/list")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1376,7 +1376,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	defer resp.Body.Close()
 
 	var out struct {
-		Packages []string `json:"packages"`
+		Packages []opkg.PackageEntry `json:"packages"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -1386,7 +1386,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	found := false
 
 	for _, p := range out.Packages {
-		if p == "curl" {
+		if p.Name == "curl" && p.Status == "installed" {
 			found = true
 		}
 	}

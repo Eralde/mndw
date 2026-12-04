@@ -5,26 +5,6 @@ import (
 	"testing"
 )
 
-func TestParseNames(t *testing.T) {
-	out := "curl - 8.0.1-1 - a tool\nttyd - 1.7.4 - terminal\n\n"
-	got := parseNames(out)
-
-	if !slices.Equal(got, []string{"curl", "ttyd"}) {
-		t.Errorf("parseNames = %v, want [curl ttyd]", got)
-	}
-}
-
-func TestParseNamesIgnoresArchitectureWarnings(t *testing.T) {
-	out := "Package mndw version 0.0.1 has no valid architecture, ignoring.\n" +
-		"curl - 8.0.1-1 - a tool\n"
-
-	got := parseNames(out)
-
-	if !slices.Equal(got, []string{"curl"}) {
-		t.Errorf("parseNames = %v, want [curl]", got)
-	}
-}
-
 func TestParseEntries(t *testing.T) {
 	tests := []struct {
 		name    string

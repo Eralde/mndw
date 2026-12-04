@@ -94,10 +94,6 @@ type Manager interface {
 	Update(ctx context.Context) error
 	// Upgrade upgrades the named packages to their latest available version.
 	Upgrade(ctx context.Context, packages []string) error
-	// ListInstalled returns the names of installed packages.
-	ListInstalled(ctx context.Context) ([]string, error)
-	// ListAvailable returns the names of packages available to install.
-	ListAvailable(ctx context.Context) ([]string, error)
 	// List returns a merged package listing and device metadata freshness.
 	List(ctx context.Context) (PackageList, error)
 	// Info returns available-feed details overlaid with installed-only fields.

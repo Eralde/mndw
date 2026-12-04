@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -852,6 +854,10 @@ func TestTracerouteTranscript(t *testing.T) {
 }
 
 func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute) *streamHarness {
+	return startStreamHarnessWithConfig(t, behavior, routes, Config{})
+}
+
+func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config) *streamHarness {
 	t.Helper()
 
 	if behavior == nil {
@@ -877,8 +883,15 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 	}
 
 	socketPath := filepath.Join(dir, "host.sock")
-	guest := New(Config{Path: testGuestBinary, Args: []string{scriptPath}, PluginID: "test.plugin", Routes: routes})
+	guestConfig.Path = testGuestBinary
+	guestConfig.Args = []string{scriptPath}
+	guestConfig.PluginID = "test.plugin"
+	guestConfig.Routes = routes
+	guest := New(guestConfig)
 	runContext, cancel := context.WithCancel(context.Background())
+
+	guest.SetFailureHandler(func(error) { cancel() })
+
 	runDone := make(chan error, 1)
 	acceptTimeout := time.Duration(numberOption(behavior["acceptTimeoutMs"])) * time.Millisecond
 
@@ -903,6 +916,642 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 	waitForReady(t, client)
 
 	return harness
+}
+
+func shortLivenessConfig() Config {
+	return Config{
+		DiagnosticsTimeout:      75 * time.Millisecond,
+		LivenessPingAfter:       25 * time.Millisecond,
+		LivenessResponseTimeout: 75 * time.Millisecond,
+		WriteTimeout:            75 * time.Millisecond,
+		ShutdownTimeout:         75 * time.Millisecond,
+	}
+}
+
+func TestPingOnlyWhenOwed(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true}, routes, shortLivenessConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	requestDone := make(chan struct{})
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 60*time.Millisecond); got != 0 {
+		t.Fatalf("idle guest received %d pings before the host owed work", got)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/wait", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		response, requestErr := harness.client.Do(request)
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		if requestErr != nil && ctx.Err() == nil {
+			t.Errorf("HTTP request: %v", requestErr)
+		}
+
+		close(requestDone)
+	}()
+
+	waitForGuestEventCount(t, harness.events, "ping", 1, 200*time.Millisecond)
+	cancel()
+
+	select {
+	case <-requestDone:
+	case <-time.After(time.Second):
+		t.Fatal("canceled HTTP request did not return")
+	}
+}
+
+func TestPingWaitsForSilenceAfterDebtBegins(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	config := shortLivenessConfig()
+	config.LivenessPingAfter = 80 * time.Millisecond
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true}, routes, config)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 100*time.Millisecond); got != 0 {
+		t.Fatalf("idle guest received %d pings before the host owed work", got)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/wait", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requestDone := make(chan struct{})
+
+	go func() {
+		response, requestErr := harness.client.Do(request)
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		if requestErr != nil && ctx.Err() == nil {
+			t.Errorf("HTTP request: %v", requestErr)
+		}
+
+		close(requestDone)
+	}()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "http.request" }, 200*time.Millisecond)
+
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "ping" {
+			t.Fatal("guest was pinged before it had been silent for the configured interval after work became owed")
+		}
+	}
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 25*time.Millisecond); got != 0 {
+		t.Fatalf("guest received %d pings before the owed-work silence interval elapsed", got)
+	}
+
+	waitForGuestEventCount(t, harness.events, "ping", 1, 200*time.Millisecond)
+	cancel()
+
+	select {
+	case <-requestDone:
+	case <-time.After(time.Second):
+		t.Fatal("canceled HTTP request did not return")
+	}
+}
+
+func TestDiagnosticsTimeoutClearsLivenessDebt(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "health", Transport: "http", Method: http.MethodGet, Path: "/health"}}
+	config := shortLivenessConfig()
+	config.LivenessPingAfter = 25 * time.Millisecond
+	harness := startStreamHarnessWithConfig(t, map[string]any{"ignoreDiagnostics": true, "replyBody": "healthy"}, routes, config)
+
+	if got := string(harness.guest.DiagnosticsJSON()); got != "{}" {
+		t.Fatalf("diagnostics after timeout = %q, want empty object", got)
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "cancel" }, time.Second)
+
+	response, err := harness.client.Get("http://unix/health")
+	if err != nil {
+		t.Fatalf("health request after diagnostics timeout: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+
+	response.Body.Close()
+
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	if response.StatusCode != http.StatusOK || string(body) != "healthy" {
+		t.Fatalf("health response after diagnostics timeout = %d %q, want 200 %q", response.StatusCode, body, "healthy")
+	}
+
+	baselinePings := 0
+
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "ping" {
+			baselinePings++
+		}
+	}
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 100*time.Millisecond); got != baselinePings {
+		t.Fatalf("idle guest received %d additional pings after diagnostics timed out", got-baselinePings)
+	}
+}
+
+func TestWaitForWebSocketCloseFramesUsesOneOverallBound(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	firstDone := make(chan struct{})
+
+	close(firstDone)
+
+	secondDone := make(chan struct{})
+
+	close(secondDone)
+
+	firstCloseSent := make(chan struct{})
+	secondCloseSent := make(chan struct{})
+	guest := New(Config{WriteTimeout: timeout})
+	guest.streams = map[uint64]*guestStream{
+		1: {kind: streamWebSocket, done: firstDone, closeSent: firstCloseSent},
+		2: {kind: streamWebSocket, done: secondDone, closeSent: secondCloseSent},
+	}
+
+	time.AfterFunc(150*time.Millisecond, func() { close(firstCloseSent) })
+
+	started := time.Now()
+
+	if guest.waitForWebSocketCloseFrames() {
+		t.Fatal("shutdown continued although a WebSocket close frame was never delivered")
+	}
+
+	if elapsed := time.Since(started); elapsed >= 300*time.Millisecond {
+		t.Fatalf("WebSocket close wait took %s, want one overall bound near %s", elapsed, timeout)
+	}
+}
+
+func TestQuietConnectionCostsOnePing(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{"noCredit": true}, routes, shortLivenessConfig())
+	connection := dialStream(t, harness, "/ws")
+
+	defer connection.CloseNow()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if err := connection.Write(ctx, websocket.MessageText, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "data.complete" }, time.Second)
+	waitForGuestEventCount(t, harness.events, "ping", 1, 200*time.Millisecond)
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 100*time.Millisecond); got != 1 {
+		t.Fatalf("quiet connection received %d pings after its response, want one", got)
+	}
+}
+
+func TestPingWaitsForSilenceAfterStreamDataBegins(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}
+	config := shortLivenessConfig()
+	config.LivenessPingAfter = 80 * time.Millisecond
+	harness := startStreamHarnessWithConfig(t, map[string]any{"noCredit": true}, routes, config)
+	connection := dialStream(t, harness, "/ws")
+
+	defer connection.CloseNow()
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 150*time.Millisecond); got != 0 {
+		t.Fatalf("idle connection received %d pings", got)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if err := connection.Write(ctx, websocket.MessageText, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "data.complete" }, time.Second)
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 25*time.Millisecond); got != 0 {
+		t.Fatalf("stream data was pinged %d times before the silence interval", got)
+	}
+
+	waitForGuestEventCount(t, harness.events, "ping", 1, 300*time.Millisecond)
+}
+
+func TestHungGuestIsKilledDuringRun(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true}, routes, shortLivenessConfig())
+	harness.allowGuestError = true
+	guestPID := harness.guest.command.Process.Pid
+
+	if err := syscall.Kill(guestPID, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+
+	killGuestInCleanup(t, guestPID)
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/wait", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		response, requestErr := harness.client.Do(request)
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		if requestErr != nil && ctx.Err() == nil {
+			t.Errorf("HTTP request: %v", requestErr)
+		}
+	}()
+
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("hung guest was not killed after it ignored the owed ping")
+	}
+
+	if harness.guest.Err() == nil {
+		t.Fatal("hung guest exited without recording a liveness failure")
+	}
+}
+
+func TestIdleHungGuestGetsNoPing(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true, "ignorePing": true}, routes, shortLivenessConfig())
+	harness.allowGuestError = true
+
+	if err := syscall.Kill(harness.guest.command.Process.Pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+
+	killGuestInCleanup(t, harness.guest.command.Process.Pid)
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 60*time.Millisecond); got != 0 {
+		t.Fatalf("idle stopped guest recorded %d pings without owed work", got)
+	}
+
+	if err := syscall.Kill(harness.guest.command.Process.Pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := countGuestEventsFor(t, harness.events, "ping", 100*time.Millisecond); got != 0 {
+		t.Fatalf("idle stopped guest received %d pings without owed work", got)
+	}
+}
+
+func TestPingPassesSixteenOpenCalls(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdRepliesUntil": 16}, routes, shortLivenessConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	var requests sync.WaitGroup
+
+	for index := 0; index < 16; index++ {
+		requests.Add(1)
+
+		go func() {
+			defer requests.Done()
+
+			request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/wait", nil)
+			if err != nil {
+				t.Errorf("build HTTP request: %v", err)
+
+				return
+			}
+
+			response, requestErr := harness.client.Do(request)
+
+			if response != nil {
+				response.Body.Close()
+			}
+
+			if requestErr != nil && ctx.Err() == nil {
+				t.Errorf("HTTP request: %v", requestErr)
+			}
+		}()
+	}
+
+	waitForGuestEventCount(t, harness.events, "http.request", 16, time.Second)
+	waitForGuestEventCount(t, harness.events, "ping", 1, 200*time.Millisecond)
+	cancel()
+	requests.Wait()
+}
+
+func TestGuestDeathClosesConnectionsAndKillsChildren(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"startProcess":   true,
+		"processCommand": "echo $$; exec sleep 30",
+	}, routes, shortLivenessConfig())
+	harness.allowGuestError = true
+	processStart := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	childPID := int(eventInt(processStart, "pid"))
+	connection := dialStream(t, harness, "/ws")
+
+	defer connection.CloseNow()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if err := harness.guest.command.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, readErr := connection.Read(ctx)
+
+	if code := websocket.CloseStatus(readErr); code != websocket.StatusInternalError {
+		t.Fatalf("guest death close code = %d (%v), want 1011", code, readErr)
+	}
+
+	assertGuestProcessGone(t, childPID, time.Second)
+}
+
+func TestGuestSeesEveryCloseBeforeShutdown(t *testing.T) {
+	routes := []manifest.BackendRoute{
+		{ID: "one", Transport: "websocket", Path: "/one"},
+		{ID: "two", Transport: "websocket", Path: "/two"},
+	}
+	harness := startStreamHarnessWithConfig(t, nil, routes, shortLivenessConfig())
+	first := dialStream(t, harness, "/one")
+	second := dialStream(t, harness, "/two")
+
+	defer first.CloseNow()
+
+	defer second.CloseNow()
+
+	harness.cancel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	for _, connection := range []*websocket.Conn{first, second} {
+		_, _, err := connection.Read(ctx)
+
+		if code := websocket.CloseStatus(err); code != websocket.StatusServiceRestart {
+			t.Fatalf("host shutdown close code = %d (%v), want 1012", code, err)
+		}
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "shutdown" }, 2*time.Second)
+
+	events := readGuestEvents(t, harness.events)
+	shutdownIndex := -1
+	closeCount := 0
+
+	for index, event := range events {
+		switch eventString(event, "type") {
+		case "close":
+			if eventInt(event, "code") != int64(websocket.StatusServiceRestart) {
+				t.Errorf("close event = %#v, want 1012", event)
+			}
+
+			closeCount++
+		case "shutdown":
+			shutdownIndex = index
+		}
+	}
+
+	if closeCount != 2 || shutdownIndex < 0 {
+		t.Fatalf("events = %#v, want two close events and shutdown", events)
+	}
+
+	for index, event := range events {
+		if eventString(event, "type") == "close" && index > shutdownIndex {
+			t.Fatalf("guest received shutdown before every close: %#v", events)
+		}
+	}
+}
+
+func TestGuestIgnoringShutdownIsKilledAtDeadline(t *testing.T) {
+	harness := startStreamHarnessWithConfig(t, map[string]any{"ignoreShutdown": true}, nil, shortLivenessConfig())
+
+	harness.cancel()
+
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("guest that ignored shutdown survived its configured deadline")
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "shutdown" }, 100*time.Millisecond)
+}
+
+func TestTwoGuestsInOneProcess(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "health", Transport: "http", Method: http.MethodGet, Path: "/health"}}
+	first := startStreamHarnessWithConfig(t, map[string]any{"replyBody": "first"}, routes, shortLivenessConfig())
+	first.allowGuestError = true
+	firstPID := first.guest.command.Process.Pid
+	second := startStreamHarnessWithConfig(t, map[string]any{"replyBody": "second"}, routes, shortLivenessConfig())
+
+	if err := syscall.Kill(firstPID, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+
+	killGuestInCleanup(t, firstPID)
+
+	response, err := second.client.Get("http://unix/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+
+	response.Body.Close()
+
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	if string(body) != "second" {
+		t.Fatalf("second guest response = %q, want %q", body, "second")
+	}
+
+	type requestResult struct {
+		status int
+		body   string
+		err    error
+	}
+
+	requestDone := make(chan requestResult, 1)
+
+	go func() {
+		response, requestErr := first.client.Get("http://unix/health")
+
+		if requestErr != nil {
+			requestDone <- requestResult{err: requestErr}
+
+			return
+		}
+
+		body, readErr := io.ReadAll(response.Body)
+
+		response.Body.Close()
+
+		if readErr != nil {
+			requestDone <- requestResult{err: readErr}
+
+			return
+		}
+
+		requestDone <- requestResult{status: response.StatusCode, body: string(body)}
+	}()
+
+	select {
+	case <-first.guest.waitDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("the first host did not kill its STOPped guest after owed work")
+	}
+
+	select {
+	case result := <-requestDone:
+		if result.err != nil {
+			t.Fatalf("request to the STOPped guest: %v", result.err)
+		}
+
+		if result.status != http.StatusBadGateway {
+			t.Fatalf("request in flight to the killed guest got %d %q, want 502", result.status, result.body)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("request to the STOPped guest did not return after it was killed")
+	}
+
+	responseAfterDeath, errAfterDeath := second.client.Get("http://unix/health")
+
+	if errAfterDeath != nil {
+		t.Fatalf("second host after the first guest died: %v", errAfterDeath)
+	}
+
+	bodyAfterDeath, readErrAfterDeath := io.ReadAll(responseAfterDeath.Body)
+
+	responseAfterDeath.Body.Close()
+
+	if readErrAfterDeath != nil {
+		t.Fatal(readErrAfterDeath)
+	}
+
+	if responseAfterDeath.StatusCode != http.StatusOK || string(bodyAfterDeath) != "second" {
+		t.Fatalf("second host after the first guest died: %d %q, want 200 %q", responseAfterDeath.StatusCode, bodyAfterDeath, "second")
+	}
+
+	if second.guest.Err() != nil {
+		t.Fatalf("second guest failed when the first guest died: %v", second.guest.Err())
+	}
+}
+
+func countGuestEventsFor(t *testing.T, path, eventType string, duration time.Duration) int {
+	t.Helper()
+
+	deadline := time.NewTimer(duration)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		count := 0
+
+		for _, event := range readGuestEvents(t, path) {
+			if eventString(event, "type") == eventType {
+				count++
+			}
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return count
+		}
+	}
+}
+
+func waitForGuestEventCount(t *testing.T, path, eventType string, minimum int, timeout time.Duration) {
+	t.Helper()
+
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		count := 0
+
+		for _, event := range readGuestEvents(t, path) {
+			if eventString(event, "type") == eventType {
+				count++
+			}
+		}
+
+		if count >= minimum {
+			return
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			t.Fatalf("guest recorded %d %q events, want at least %d", count, eventType, minimum)
+		}
+	}
+}
+
+func assertGuestProcessGone(t *testing.T, pid int, timeout time.Duration) {
+	t.Helper()
+
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("guest child process %d remains alive: %v", pid, err)
+		}
+
+		<-ticker.C
+	}
+}
+
+func killGuestInCleanup(t *testing.T, pid int) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("kill guest process %d during cleanup: %v", pid, err)
+		}
+	})
 }
 
 func numberOption(value any) int {

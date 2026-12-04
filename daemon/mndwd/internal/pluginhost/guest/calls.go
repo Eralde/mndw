@@ -992,8 +992,6 @@ func (guest *Guest) handleCancel(value frame.Frame) error {
 func (guest *Guest) removePending(id uint64) (pendingCall, bool) {
 	guest.mu.Lock()
 
-	defer guest.mu.Unlock()
-
 	pending, ok := guest.pending[id]
 
 	delete(guest.pending, id)
@@ -1002,17 +1000,23 @@ func (guest *Guest) removePending(id uint64) (pendingCall, bool) {
 		close(pending.finished)
 	}
 
+	guest.mu.Unlock()
+
+	if ok && guest.liveness != nil {
+		guest.liveness.callFinished(id)
+	}
+
 	return pending, ok
 }
 
 func (guest *Guest) cancelPending(id uint64) (pendingCall, bool) {
 	guest.mu.Lock()
 
-	defer guest.mu.Unlock()
-
 	pending, ok := guest.pending[id]
 
 	if !ok {
+		guest.mu.Unlock()
+
 		return pendingCall{}, false
 	}
 
@@ -1024,19 +1028,31 @@ func (guest *Guest) cancelPending(id uint64) (pendingCall, bool) {
 
 	guest.ignored[id] = struct{}{}
 
+	guest.mu.Unlock()
+
+	if guest.liveness != nil {
+		guest.liveness.callFinished(id)
+	}
+
 	return pending, true
 }
 
 func (guest *Guest) addPending(id uint64, pending pendingCall) bool {
 	guest.mu.Lock()
 
-	defer guest.mu.Unlock()
-
 	if len(guest.pending) >= maxCalls {
+		guest.mu.Unlock()
+
 		return false
 	}
 
 	guest.pending[id] = pending
+
+	guest.mu.Unlock()
+
+	if guest.liveness != nil {
+		guest.liveness.callStarted(id)
+	}
 
 	return true
 }

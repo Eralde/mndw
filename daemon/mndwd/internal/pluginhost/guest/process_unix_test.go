@@ -81,6 +81,66 @@ func TestGuestHoldsOnlyDescriptorThree(t *testing.T) {
 	}
 }
 
+func TestBlockedWriteKillsGuest(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is unavailable")
+	}
+
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep is unavailable")
+	}
+
+	hostConnection, peerConnection := net.Pipe()
+
+	defer peerConnection.Close()
+
+	guest := New(Config{WriteTimeout: 25 * time.Millisecond})
+	guest.connection = hostConnection
+	guest.waitDone = make(chan struct{})
+	command := exec.Command("sh", "-c", "exec sleep 30")
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	guest.command = command
+
+	go func() {
+		_ = command.Wait()
+
+		close(guest.waitDone)
+	}()
+
+	failed := make(chan error, 1)
+
+	guest.SetFailureHandler(func(err error) { failed <- err })
+
+	guest.writer = guest.newProtocolWriter(hostConnection)
+
+	t.Cleanup(func() { _ = guest.Close() })
+
+	writeDone := make(chan error, 1)
+
+	go func() {
+		writeDone <- guest.writer.writeControl(makeFrame("call", map[string]any{"id": 1, "op": "http.request"}, nil))
+	}()
+
+	select {
+	case err := <-failed:
+		if err == nil {
+			t.Fatal("blocked protocol write failed without a cause")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("blocked protocol write did not fail within its configured deadline")
+	}
+
+	select {
+	case <-guest.waitDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("guest process survived a blocked host write")
+	}
+}
+
 func startScriptedGuest(t *testing.T, behavior map[string]any) net.Conn {
 	t.Helper()
 

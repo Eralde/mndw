@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 
 	"mndwd/internal/pluginhost/frame"
 )
@@ -16,23 +17,35 @@ type writeBatch struct {
 	done   chan error
 }
 
-// laneWriter serializes all protocol writes, with control frames ahead of stream data.
-type laneWriter struct {
-	connection net.Conn
-	control    chan writeBatch
-	data       chan writeBatch
-	closing    chan struct{}
-	done       chan struct{}
-	closeOnce  sync.Once
+type laneWriterOptions struct {
+	writeTimeout time.Duration
+	beforeWrite  func(frame.Frame)
+	onFailure    func(error)
 }
 
-func newLaneWriter(connection net.Conn) *laneWriter {
+// laneWriter serializes all protocol writes, with control frames ahead of stream data.
+type laneWriter struct {
+	connection  net.Conn
+	control     chan writeBatch
+	data        chan writeBatch
+	closing     chan struct{}
+	done        chan struct{}
+	closeOnce   sync.Once
+	failureOnce sync.Once
+	options     laneWriterOptions
+}
+
+func newLaneWriter(connection net.Conn, options ...laneWriterOptions) *laneWriter {
 	writer := &laneWriter{
 		connection: connection,
 		control:    make(chan writeBatch, 64),
 		data:       make(chan writeBatch, 256),
 		closing:    make(chan struct{}),
 		done:       make(chan struct{}),
+	}
+
+	if len(options) != 0 {
+		writer.options = options[0]
 	}
 
 	go writer.run()
@@ -97,13 +110,16 @@ func (writer *laneWriter) wait(done <-chan error) error {
 }
 
 func (writer *laneWriter) close() {
+	writer.abort()
+	<-writer.done
+}
+
+func (writer *laneWriter) abort() {
 	writer.closeOnce.Do(func() {
 		close(writer.closing)
 
 		_ = writer.connection.Close()
 	})
-
-	<-writer.done
 }
 
 func (writer *laneWriter) run() {
@@ -148,6 +164,18 @@ func (writer *laneWriter) writeBatch(batch writeBatch) {
 			break
 		}
 
+		if writer.options.beforeWrite != nil {
+			writer.options.beforeWrite(value)
+		}
+
+		if writer.options.writeTimeout > 0 {
+			if err := writer.connection.SetWriteDeadline(time.Now().Add(writer.options.writeTimeout)); err != nil {
+				writeErr = err
+
+				break
+			}
+		}
+
 		if err := writeAll(writer.connection, wire); err != nil {
 			writeErr = err
 
@@ -158,9 +186,11 @@ func (writer *laneWriter) writeBatch(batch writeBatch) {
 	batch.done <- writeErr
 
 	if writeErr != nil {
-		writer.closeOnce.Do(func() { close(writer.closing) })
+		writer.abort()
 
-		_ = writer.connection.Close()
+		if writer.options.onFailure != nil {
+			writer.failureOnce.Do(func() { writer.options.onFailure(writeErr) })
+		}
 	}
 }
 

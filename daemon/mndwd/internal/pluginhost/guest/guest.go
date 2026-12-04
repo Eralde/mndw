@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/coder/websocket"
 	"mndw.local/contracts/manifest"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
@@ -21,13 +22,18 @@ import (
 )
 
 const (
-	protocolVersion = 1
-	maxCalls        = 16
-	maxCallPayload  = 1 << 20
-	maxHeldBytes    = 4 << 20
-	maxProcessLine  = 1 << 20
-	maxSocketRead   = 64 << 10
-	defaultReady    = 5 * time.Second
+	protocolVersion                = 1
+	maxCalls                       = 16
+	maxCallPayload                 = 1 << 20
+	maxHeldBytes                   = 4 << 20
+	maxProcessLine                 = 1 << 20
+	maxSocketRead                  = 64 << 10
+	defaultReady                   = 5 * time.Second
+	defaultDiagnosticsTimeout      = 2 * time.Second
+	defaultLivenessPingAfter       = 5 * time.Second
+	defaultLivenessResponseTimeout = 10 * time.Second
+	defaultWriteTimeout            = 10 * time.Second
+	defaultShutdownTimeout         = 5 * time.Second
 )
 
 // DefaultReadyTimeout is the startup bound used by the backend host.
@@ -35,15 +41,20 @@ func DefaultReadyTimeout() time.Duration { return defaultReady }
 
 // Config contains the daemon-owned values sent to one native plugin guest.
 type Config struct {
-	Path         string
-	Args         []string
-	PluginID     string
-	PluginDir    string
-	DataDir      string
-	Capabilities []string
-	Routes       []manifest.BackendRoute
-	LogWriter    io.Writer
-	ReadyTimeout time.Duration
+	Path                    string
+	Args                    []string
+	PluginID                string
+	PluginDir               string
+	DataDir                 string
+	Capabilities            []string
+	Routes                  []manifest.BackendRoute
+	LogWriter               io.Writer
+	ReadyTimeout            time.Duration
+	DiagnosticsTimeout      time.Duration
+	LivenessPingAfter       time.Duration
+	LivenessResponseTimeout time.Duration
+	WriteTimeout            time.Duration
+	ShutdownTimeout         time.Duration
 }
 
 // Guest bridges the host event loop to a framed native guest process.
@@ -54,9 +65,12 @@ type Guest struct {
 	host         *core.Host
 	connection   net.Conn
 	writer       *laneWriter
+	liveness     *liveness
 	command      *exec.Cmd
 	waitDone     chan struct{}
 	closeOnce    sync.Once
+	shutdownOnce sync.Once
+	shutdownDone chan struct{}
 	closing      atomic.Bool
 	failed       error
 	failureOnce  sync.Once
@@ -89,6 +103,26 @@ func New(config Config) *Guest {
 		config.ReadyTimeout = defaultReady
 	}
 
+	if config.DiagnosticsTimeout <= 0 {
+		config.DiagnosticsTimeout = defaultDiagnosticsTimeout
+	}
+
+	if config.LivenessPingAfter <= 0 {
+		config.LivenessPingAfter = defaultLivenessPingAfter
+	}
+
+	if config.LivenessResponseTimeout <= 0 {
+		config.LivenessResponseTimeout = defaultLivenessResponseTimeout
+	}
+
+	if config.WriteTimeout <= 0 {
+		config.WriteTimeout = defaultWriteTimeout
+	}
+
+	if config.ShutdownTimeout <= 0 {
+		config.ShutdownTimeout = defaultShutdownTimeout
+	}
+
 	if config.LogWriter == nil {
 		config.LogWriter = io.Discard
 	}
@@ -96,6 +130,7 @@ func New(config Config) *Guest {
 	guest := &Guest{
 		config:          config,
 		waitDone:        make(chan struct{}),
+		shutdownDone:    make(chan struct{}),
 		pending:         make(map[uint64]pendingCall),
 		ignored:         make(map[uint64]struct{}),
 		inbound:         make(map[callKey]*partialCall),
@@ -118,7 +153,8 @@ func childEnvironment() []string {
 	return []string{"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1"}
 }
 
-// SetFailureHandler installs a callback for guest death or protocol failure after ready.
+// SetFailureHandler installs a callback for guest death or protocol failure after ready. It runs synchronously on
+// the writer, liveness, or read goroutine, so the handler must not block or call Close.
 func (guest *Guest) SetFailureHandler(handler func(error)) {
 	guest.mu.Lock()
 
@@ -130,6 +166,14 @@ func (guest *Guest) SetFailureHandler(handler func(error)) {
 	if failed != nil && handler != nil {
 		handler(failed)
 	}
+}
+
+func (guest *Guest) newProtocolWriter(connection net.Conn) *laneWriter {
+	return newLaneWriter(connection, laneWriterOptions{
+		writeTimeout: guest.config.WriteTimeout,
+		beforeWrite:  guest.beforeWrite,
+		onFailure:    guest.fail,
+	})
 }
 
 // Err returns the first fatal guest error, if one occurred.
@@ -167,7 +211,7 @@ func (guest *Guest) Load(host *core.Host) error {
 		}
 	}()
 
-	guest.writer = newLaneWriter(connection)
+	guest.writer = guest.newProtocolWriter(connection)
 
 	if err := guest.writer.writeControl(guest.helloFrame()); err != nil {
 		guest.stopProcess()
@@ -208,6 +252,10 @@ func (guest *Guest) Load(host *core.Host) error {
 
 		return err
 	}
+
+	guest.liveness = newLiveness(guest, guest.config.LivenessPingAfter, guest.config.LivenessResponseTimeout)
+
+	guest.liveness.start()
 
 	go guest.readLoop()
 
@@ -461,7 +509,7 @@ func (guest *Guest) DiagnosticsJSON() json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 
-	timer := time.NewTimer(2 * time.Second)
+	timer := time.NewTimer(guest.config.DiagnosticsTimeout)
 
 	defer timer.Stop()
 
@@ -473,14 +521,9 @@ func (guest *Guest) DiagnosticsJSON() json.RawMessage {
 
 		return value
 	case <-timer.C:
-		guest.mu.Lock()
-		delete(guest.pending, id)
-
-		guest.ignored[id] = struct{}{}
-
-		guest.mu.Unlock()
-
-		_ = guest.writer.writeControl(makeFrame("cancel", map[string]any{"id": id}, nil))
+		if _, ok := guest.cancelPending(id); ok {
+			_ = guest.writer.writeControl(makeFrame("cancel", map[string]any{"id": id}, nil))
+		}
 
 		return json.RawMessage(`{}`)
 	}
@@ -492,6 +535,11 @@ func (guest *Guest) Close() error {
 
 	guest.closeOnce.Do(func() {
 		guest.closing.Store(true)
+
+		if guest.liveness != nil {
+			guest.liveness.stopMonitoring()
+		}
+
 		guest.closeStreams()
 		guest.cancelHostCalls()
 
@@ -503,6 +551,140 @@ func (guest *Guest) Close() error {
 	})
 
 	return closeErr
+}
+
+// CancelRequests tells the guest to stop host calls whose client work was refused during shutdown.
+func (guest *Guest) CancelRequests() {
+	guest.mu.Lock()
+
+	ids := make([]uint64, 0, len(guest.pending))
+
+	for id, pending := range guest.pending {
+		if pending.op != "diagnostics" {
+			ids = append(ids, id)
+		}
+	}
+
+	guest.mu.Unlock()
+
+	for _, id := range ids {
+		pending, ok := guest.cancelPending(id)
+
+		if !ok {
+			continue
+		}
+
+		if pending.scope != nil {
+			pending.scope.End()
+		}
+
+		switch pending.op {
+		case "http.request":
+			guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable})
+		case "ws.open":
+			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "host is shutting down")
+		}
+
+		if guest.writer != nil {
+			if _, err := guest.writer.queueControl(makeFrame("cancel", map[string]any{"id": id}, nil)); err != nil {
+				guest.fail(fmt.Errorf("cancel guest call during shutdown: %w", err))
+			}
+		}
+	}
+}
+
+// Shutdown sends the protocol stop after WebSocket close frames have reached the guest.
+func (guest *Guest) Shutdown() {
+	guest.shutdownOnce.Do(func() { go guest.shutdownGuestProcess() })
+}
+
+// ShutdownDone closes after the guest exits or is killed at its configured shutdown deadline.
+func (guest *Guest) ShutdownDone() <-chan struct{} { return guest.shutdownDone }
+
+func (guest *Guest) shutdownGuestProcess() {
+	defer close(guest.shutdownDone)
+
+	guest.closing.Store(true)
+
+	if guest.liveness != nil {
+		guest.liveness.stopMonitoring()
+	}
+
+	if guest.command == nil || guest.command.Process == nil || guest.writer == nil {
+		_ = guest.stopProcess()
+
+		return
+	}
+
+	if !guest.waitForWebSocketCloseFrames() {
+		_ = guest.stopProcess()
+
+		return
+	}
+
+	deadlineMS := int(guest.config.ShutdownTimeout / time.Millisecond)
+
+	if deadlineMS < 1 {
+		deadlineMS = 1
+	}
+
+	if err := guest.writer.writeControl(makeFrame("shutdown", map[string]any{"deadlineMs": deadlineMS}, nil)); err != nil {
+		_ = guest.stopProcess()
+
+		return
+	}
+
+	timer := time.NewTimer(guest.config.ShutdownTimeout)
+
+	defer timer.Stop()
+
+	select {
+	case <-guest.waitDone:
+	case <-timer.C:
+		_ = guest.stopProcess()
+	}
+}
+
+func (guest *Guest) waitForWebSocketCloseFrames() bool {
+	timer := time.NewTimer(guest.config.WriteTimeout)
+
+	defer timer.Stop()
+
+	guest.streamMu.Lock()
+
+	closeFrames := make([]<-chan struct{}, 0, len(guest.streams))
+
+	for _, stream := range guest.streams {
+		if stream.kind != streamWebSocket {
+			continue
+		}
+
+		select {
+		case <-stream.done:
+			closeFrames = append(closeFrames, stream.closeSent)
+		default:
+		}
+	}
+
+	guest.streamMu.Unlock()
+
+	for _, done := range closeFrames {
+		select {
+		case <-done:
+		case <-guest.waitDone:
+			return false
+		case <-timer.C:
+			return false
+		}
+	}
+
+	return true
+}
+
+func (guest *Guest) beforeWrite(value frame.Frame) {
+	if guest.liveness != nil {
+		guest.liveness.hostFrameWriting(value)
+	}
 }
 
 func (guest *Guest) stopProcess() error {
@@ -539,6 +721,8 @@ func (guest *Guest) readLoop() {
 
 			return
 		}
+
+		guest.liveness.guestFrameReceived()
 
 		if err := guest.handleFrame(value); err != nil {
 			guest.releasePartials()
@@ -639,8 +823,73 @@ func (guest *Guest) fail(err error) {
 
 		guest.failed = err
 		handler := guest.failure
+		pending := make([]pendingCall, 0, len(guest.pending))
+		pendingIDs := make([]uint64, 0, len(guest.pending))
+
+		for id, call := range guest.pending {
+			pendingIDs = append(pendingIDs, id)
+			pending = append(pending, call)
+
+			if call.finished != nil {
+				close(call.finished)
+			}
+
+			delete(guest.pending, id)
+		}
 
 		guest.mu.Unlock()
+
+		if guest.liveness != nil {
+			guest.liveness.stopMonitoring()
+
+			for _, id := range pendingIDs {
+				guest.liveness.callFinished(id)
+			}
+		}
+
+		guest.streamMu.Lock()
+
+		streams := make([]*guestStream, 0, len(guest.streams))
+
+		for _, stream := range guest.streams {
+			streams = append(streams, stream)
+		}
+
+		guest.streamMu.Unlock()
+
+		for _, stream := range streams {
+			if stream.kind == streamWebSocket && guest.host != nil {
+				guest.host.CloseSocket(stream.handle, int(websocket.StatusInternalError), "backend guest failed")
+			}
+		}
+
+		for _, call := range pending {
+			if call.scope != nil {
+				call.scope.End()
+			}
+
+			switch call.op {
+			case "http.request":
+				if guest.host != nil {
+					guest.host.Respond(call.handle, core.Response{Status: http.StatusBadGateway, Body: []byte("backend guest failed\n")})
+				}
+			case "ws.open":
+				if guest.host != nil {
+					guest.host.RefuseSocket(call.handle, http.StatusBadGateway, "backend guest failed")
+				}
+			case "diagnostics":
+				if call.diagnostics != nil {
+					call.diagnostics <- json.RawMessage(`{}`)
+				}
+			}
+		}
+
+		guest.cancelHostCalls()
+		guest.closeStreams()
+
+		if guest.writer != nil {
+			guest.writer.abort()
+		}
 
 		if guest.connection != nil {
 			_ = guest.connection.Close()

@@ -33,19 +33,21 @@ type guestStream struct {
 	stdout  string
 	credits creditWindow
 
-	mu           sync.Mutex
-	sendMu       sync.Mutex
-	closing      bool
-	reading      bool
-	sending      bool
-	done         chan struct{}
-	wake         chan struct{}
-	messages     chan streamMessage
-	ended        bool
-	accepted     bool
-	pendingClose *frame.Frame
-	startOnce    sync.Once
-	finishOnce   sync.Once
+	mu            sync.Mutex
+	sendMu        sync.Mutex
+	closing       bool
+	reading       bool
+	sending       bool
+	done          chan struct{}
+	closeSent     chan struct{}
+	wake          chan struct{}
+	messages      chan streamMessage
+	ended         bool
+	accepted      bool
+	pendingClose  *frame.Frame
+	startOnce     sync.Once
+	finishOnce    sync.Once
+	closeSentOnce sync.Once
 }
 
 func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, requestedWindow *uint64) *guestStream {
@@ -56,15 +58,16 @@ func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.
 
 func newGuestStreamWithCredits(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, credits creditWindow) *guestStream {
 	return &guestStream{
-		id:       id,
-		kind:     kind,
-		handle:   handle,
-		scope:    scope,
-		stdout:   stdout,
-		credits:  credits,
-		done:     make(chan struct{}),
-		wake:     make(chan struct{}, 1),
-		messages: make(chan streamMessage, 1),
+		id:        id,
+		kind:      kind,
+		handle:    handle,
+		scope:     scope,
+		stdout:    stdout,
+		credits:   credits,
+		done:      make(chan struct{}),
+		closeSent: make(chan struct{}),
+		wake:      make(chan struct{}, 1),
+		messages:  make(chan streamMessage, 1),
 	}
 }
 
@@ -595,6 +598,8 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 	}
 
 	go func() {
+		defer stream.closeSentOnce.Do(func() { close(stream.closeSent) })
+
 		guest.discardInboundStream(stream.id)
 
 		stream.sendMu.Lock()

@@ -23,6 +23,9 @@ import (
 type script struct {
 	NoReady                bool     `json:"noReady"`
 	IgnoreEOF              bool     `json:"ignoreEOF"`
+	IgnorePing             bool     `json:"ignorePing"`
+	IgnoreShutdown         bool     `json:"ignoreShutdown"`
+	IgnoreDiagnostics      bool     `json:"ignoreDiagnostics"`
 	UnknownType            bool     `json:"unknownType"`
 	UnknownOp              bool     `json:"unknownOp"`
 	BudgetReplies          bool     `json:"budgetReplies"`
@@ -352,6 +355,16 @@ func run(scriptPath string) error {
 			return err
 		}
 
+		if header.Type == "shutdown" {
+			state.record(map[string]any{"type": "shutdown", "deadlineMs": rawInt(value.Header, "deadlineMs")})
+
+			if !behavior.IgnoreShutdown {
+				return nil
+			}
+
+			continue
+		}
+
 		if header.Type == "credit" {
 			state.record(map[string]any{"type": "credit.received", "sid": header.SID, "bytes": rawInt(value.Header, "bytes")})
 
@@ -538,6 +551,18 @@ func run(scriptPath string) error {
 			continue
 		}
 
+		if header.Op == "ping" {
+			state.record(map[string]any{"type": "ping", "id": header.ID})
+
+			if !behavior.IgnorePing {
+				if err := writeFrame(hostFile, "ok", map[string]any{"id": header.ID}); err != nil {
+					return err
+				}
+			}
+
+			continue
+		}
+
 		if header.Op == "http.request" {
 			state.record(map[string]any{"type": "http.request", "id": header.ID})
 
@@ -643,6 +668,10 @@ func run(scriptPath string) error {
 				return err
 			}
 		} else if header.Op == "diagnostics" {
+			if behavior.IgnoreDiagnostics {
+				continue
+			}
+
 			payload := []byte(`{"guest":"ready"}`)
 
 			if behavior.DiagnosticsBodyBytes > 0 {

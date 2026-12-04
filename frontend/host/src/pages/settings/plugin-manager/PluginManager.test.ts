@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {resolve as resolvePath} from 'node:path';
 import {defineMndwUi} from '@mndw/ui';
 import {type Mocked, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
+import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
@@ -148,6 +151,77 @@ describe('PluginManager', () => {
     expect(target.querySelector('.mndw-pending')?.textContent).toContain('Needs Review');
     expect(target.querySelector('.mndw-installed')?.textContent).toContain('Network Tools');
     expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Needs Review');
+
+    void unmount(component);
+  });
+
+  it('names what a host-incompatible plugin lacks instead of listing supported protocols', async () => {
+    const listJson = JSON.parse(
+      readFileSync(resolvePath(process.cwd(), 'src/runtime/fixtures/mgmt/list.json'), 'utf8'),
+    ) as unknown;
+    const eta = decodeMgmtList(listJson).find((item) => item.name === 'eta-hosted');
+
+    expect(eta?.runtime?.missing).toHaveLength(2);
+
+    const {component, target} = await mountManager(clientWith([eta as PluginListEntry]));
+    const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
+      line.textContent?.replace(/\s+/g, ' ').trim()
+    );
+
+    expect(lines).toContain('dns: requires version 1, this mndw does not provide it');
+    expect(lines).toContain('process: requires version 2, this mndw has 1');
+    expect(target.textContent).not.toContain('Supported service protocols:');
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.querySelector('.mndw-plugin-diagnostics__item')?.textContent).toContain(
+        'dns: нужна версия 1, в этой версии mndw такого сервиса нет',
+      );
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
+  it('reads a missing host API entry as the host version', async () => {
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        runtime: {
+          state: 'stopped',
+          restartCount: 0,
+          consecutiveFailures: 0,
+          compatible: false,
+          missing: [{name: 'hostApi', required: 2, supported: 1}],
+        },
+      }),
+    ]));
+    const item = target.querySelector('.mndw-plugin-diagnostics__item');
+
+    expect(item?.textContent).toContain('Plugin host version: requires 2, this mndw has 1');
+    expect(item?.textContent).not.toContain('hostApi');
+
+    void unmount(component);
+  });
+
+  it('keeps the supported protocols line for a plugin that lacks no host service', async () => {
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        runtime: {
+          state: 'stopped',
+          restartCount: 0,
+          consecutiveFailures: 0,
+          requiredProtocol: 9,
+          compatible: false,
+          supportedProtocols: [1],
+        },
+      }),
+    ]));
+
+    expect(target.querySelector('.mndw-plugin-diagnostics__item')?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Supported service protocols: 1',
+    );
 
     void unmount(component);
   });

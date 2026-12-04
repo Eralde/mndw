@@ -183,3 +183,143 @@ describe('CapabilityReview capability summary', () => {
     }
   });
 });
+
+const review = (capabilities: string[], runtime?: 'lua' | 'framed') =>
+  mountReview({
+    ...baseEntry,
+    review: {kind: 'service'},
+    capabilities,
+    backend: {...(runtime === undefined ? {} : {runtime}), routes: {}},
+  });
+
+describe('CapabilityReview runtime', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['lua', 'Lua script in the plugin host'],
+    ['framed', 'Native program in the plugin host'],
+  ] as const)('shows the %s runtime', (runtime, text) => {
+    const {component, target} = review([], runtime);
+
+    expect(target.textContent).toContain(text);
+
+    void unmount(component);
+  });
+
+  it('shows no runtime line for a backend that is its own process', () => {
+    const {component, target} = review([]);
+
+    expect(target.textContent).not.toContain('plugin host');
+
+    void unmount(component);
+  });
+
+  it('translates the runtime line into Russian', async () => {
+    const {component, target} = review([], 'lua');
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.textContent).toContain('Lua-скрипт в хосте плагинов');
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+});
+
+describe('CapabilityReview host services', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const mountHosted = (backend: Partial<PluginListEntry['backend']>) =>
+    mountReview({...baseEntry, review: {kind: 'service'}, backend: {runtime: 'lua', routes: {}, ...backend}});
+  const hostLines = (target: HTMLElement) =>
+    [...target.querySelectorAll('.mndw-cap__host li')].map((item) => item.textContent?.trim());
+
+  it('lists the host version and the services by name', () => {
+    const {component, target} = mountHosted({hostApi: 1, hostServices: {process: 2, dns: 1}});
+
+    expect(hostLines(target)).toEqual([
+      'plugin host version: 1',
+      'dns, version 1',
+      'process, version 2',
+    ]);
+
+    void unmount(component);
+  });
+
+  it('shows no host section for a plugin that declares none', () => {
+    const {component, target} = mountHosted({});
+
+    expect(target.querySelector('.mndw-cap__host')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('translates the host lines into Russian', async () => {
+    const {component, target} = mountHosted({hostApi: 1, hostServices: {dns: 1}});
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(hostLines(target)).toEqual(['версия хоста плагинов: 1', 'dns, версия 1']);
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+});
+
+describe('CapabilityReview programs', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  // The exact lines also pin that a launcher's own name is never echoed (spec 4.12).
+  it.each([
+    [['exec:traceroute,ping'], ['runs: traceroute, ping']],
+    [['exec:sh'], ['runs any program']],
+    [['exec:*'], ['runs any program']],
+    [['exec:start-stop-daemon,traceroute'], ['runs any program', 'runs: traceroute']],
+    [['exec:./run.sh'], ['runs its own program: run.sh']],
+    [['exec:*,./run.sh,./bin/probe'], ['runs any program', 'runs its own program: run.sh, bin/probe']],
+    [['exec:traceroute', 'exec:ping'], ['runs: traceroute, ping']],
+  ] as const)('shows %j as the lines %j', (capabilities, lines) => {
+    const {component, target} = review([...capabilities]);
+    const shown = [...target.querySelectorAll('.mndw-cap__exec li')].map((item) => item.textContent?.trim());
+
+    expect(shown).toEqual(lines);
+    expect(target.textContent).not.toContain('exec:');
+
+    void unmount(component);
+  });
+
+  it('shows events and RCI capabilities without the exec declaration', () => {
+    const {component, target} = review(['exec:traceroute', 'events:wan']);
+
+    expect(target.textContent).toContain('events:wan');
+    expect(target.textContent).not.toContain('exec:traceroute');
+
+    void unmount(component);
+  });
+
+  it('translates the program lines into Russian', async () => {
+    const {component, target} = review(['exec:traceroute']);
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.textContent).toContain('запускает: traceroute');
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+});

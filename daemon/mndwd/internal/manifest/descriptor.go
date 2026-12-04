@@ -1,5 +1,7 @@
 package manifest
 
+import "maps"
+
 // RouteDescriptor is the command-free host projection. Runtime command paths,
 // service args, package requirements, and socket/process state never cross this
 // boundary.
@@ -16,8 +18,12 @@ type RouteDescriptor struct {
 type BackendDescriptor struct {
 	// Runtime is "lua" or "framed" for a backend that a host process serves. Absent for a backend that is its own
 	// process.
-	Runtime string                     `json:"runtime,omitempty"`
-	Routes  map[string]RouteDescriptor `json:"routes"`
+	Runtime string `json:"runtime,omitempty"`
+	// HostAPI and HostServices are what a hosted plugin declares it needs from the host. They are manifest metadata,
+	// shown at approval, and carry no state of this daemon.
+	HostAPI      int                        `json:"hostApi,omitempty"`
+	HostServices map[string]int             `json:"hostServices,omitempty"`
+	Routes       map[string]RouteDescriptor `json:"routes"`
 }
 
 // ApprovalReview summarizes what an owner approves. This projection exposes
@@ -53,7 +59,12 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 		}
 	}
 
-	return &BackendDescriptor{Runtime: b.Runtime, Routes: routes}
+	return &BackendDescriptor{
+		Runtime:      b.Runtime,
+		HostAPI:      b.HostAPI,
+		HostServices: maps.Clone(b.HostServices),
+		Routes:       routes,
+	}
 }
 
 // Review derives the capability summary shown at backend approval. The same-origin

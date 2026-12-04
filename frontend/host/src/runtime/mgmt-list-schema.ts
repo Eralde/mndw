@@ -37,6 +37,9 @@ const routeDescriptorSchema: z.ZodType<BackendRouteDescriptor> = z.object({
 const backendDescriptorSchema = z.object({
   // Present for a backend that a host process serves; absent for a backend that is its own process.
   runtime: backendRuntimeSchema.optional(),
+  // What a hosted plugin declares it needs from the plugin host, shown at approval.
+  hostApi: z.number().optional(),
+  hostServices: z.record(z.string(), z.number()).optional(),
   routes: z.record(z.string(), routeDescriptorSchema),
 });
 

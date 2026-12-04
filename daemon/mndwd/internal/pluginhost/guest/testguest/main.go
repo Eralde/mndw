@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"mndwd/internal/pluginhost/frame"
@@ -26,6 +28,7 @@ type script struct {
 	BudgetReplies        bool     `json:"budgetReplies"`
 	HoldRepliesUntil     int      `json:"holdRepliesUntil"`
 	BusyReply            bool     `json:"busyReply"`
+	HoldHTTPReply        bool     `json:"holdHttpReply"`
 	Stderr               string   `json:"stderr"`
 	Stdout               string   `json:"stdout"`
 	FDReportFile         string   `json:"fdReportFile"`
@@ -40,12 +43,37 @@ type script struct {
 	ReplyBodyBytes       int      `json:"replyBodyBytes"`
 	DiagnosticsBodyBytes int      `json:"diagnosticsBodyBytes"`
 	EchoRequestBody      bool     `json:"echoRequestBody"`
+	RefuseRoutes         []string `json:"refuseRoutes"`
+	Window               uint64   `json:"window"`
+	StartProcess         bool     `json:"startProcess"`
+	StartProcessOnWS     bool     `json:"startProcessOnWs"`
+	ProcessPath          string   `json:"processPath"`
+	ProcessArgs          []string `json:"processArgs"`
+	ProcessWindow        uint64   `json:"processWindow"`
+	ProcessMaxLineBytes  int      `json:"processMaxLineBytes"`
+	ProcessStdout        string   `json:"processStdout"`
+	ProcessCommand       string   `json:"processCommand"`
+	SendLargeOnWS        bool     `json:"sendLargeOnWs"`
+	LargeMessageBytes    int      `json:"largeMessageBytes"`
+	LargeSendCount       int      `json:"largeSendCount"`
+	ReleaseLargeFile     string   `json:"releaseLargeFile"`
+	NoCredit             bool     `json:"noCredit"`
+	CreditOnRelease      bool     `json:"creditOnRelease"`
+	PauseAfterFirstData  bool     `json:"pauseAfterFirstData"`
+	ReleaseFile          string   `json:"releaseFile"`
+	EventFile            string   `json:"eventFile"`
+	Traceroute           bool     `json:"traceroute"`
 }
 
 type heldReply struct {
 	id     uint64
 	status int
 	body   []byte
+}
+
+type largeMessage struct {
+	sid     uint64
+	payload []byte
 }
 
 var unknownOpResult string
@@ -171,6 +199,14 @@ func run(scriptPath string) error {
 		return err
 	}
 
+	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64)}
+
+	if behavior.StartProcess {
+		if _, err := state.startProcess("plugin", 0); err != nil {
+			return err
+		}
+	}
+
 	if behavior.EOFMarkerFile != "" {
 		for {
 			_, err := decodeFrame(reader, exitTimer)
@@ -244,12 +280,33 @@ func run(scriptPath string) error {
 		var header struct {
 			Type string `json:"t"`
 			ID   uint64 `json:"id"`
+			SID  uint64 `json:"sid"`
 			Op   string `json:"op"`
 			More bool   `json:"more"`
 		}
 
 		if err := json.Unmarshal(mustJSON(value.Header), &header); err != nil {
 			return err
+		}
+
+		if header.Type == "data" {
+			if err := state.handleData(value, header.SID, header.More); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if header.Type == "close" {
+			state.record(map[string]any{"type": "close", "sid": header.SID, "code": rawInt(value.Header, "code"), "reason": rawString(value.Header, "reason"), "exitCode": rawInt(value.Header, "exitCode"), "signal": rawInt(value.Header, "signal"), "dropped": rawInt(value.Header, "dropped"), "stderr": string(value.Payload)})
+
+			continue
+		}
+
+		if header.Type == "cancel" {
+			state.record(map[string]any{"type": "cancel", "id": header.ID})
+
+			continue
 		}
 
 		if header.Type != "call" {
@@ -272,7 +329,103 @@ func run(scriptPath string) error {
 			}
 		}
 
+		if header.Op == "ws.open" {
+			sid := rawUint(value.Header, "sid")
+			refused := false
+
+			for _, route := range behavior.RefuseRoutes {
+				if route == rawString(value.Header, "route") {
+					refused = true
+				}
+			}
+
+			if refused {
+				if err := writeFrame(hostFile, "err", map[string]any{"id": header.ID, "status": 403, "message": "test refusal"}); err != nil {
+					return err
+				}
+
+				state.record(map[string]any{"type": "ws.refuse", "sid": sid, "status": 403})
+
+				continue
+			}
+
+			window := behavior.Window
+
+			if window == 0 {
+				window = 64 << 10
+			}
+
+			if err := writeFrame(hostFile, "ok", map[string]any{"id": header.ID, "window": window}); err != nil {
+				return err
+			}
+
+			state.record(map[string]any{"type": "ws.open", "sid": sid, "route": rawString(value.Header, "route"), "window": window})
+
+			if behavior.StartProcessOnWS {
+				if _, err := state.startProcess("connection", sid); err != nil {
+					return err
+				}
+			}
+
+			if behavior.SendLargeOnWS {
+				payload := bytes.Repeat([]byte("x"), behavior.LargeMessageBytes)
+
+				state.record(map[string]any{"type": "send.large", "sid": sid, "size": len(payload)})
+
+				if behavior.LargeSendCount > 1 {
+					state.largePending = append(state.largePending, largeMessage{sid: sid, payload: payload})
+
+					if len(state.largePending) == behavior.LargeSendCount {
+						pending := append([]largeMessage(nil), state.largePending...)
+						state.largePending = nil
+
+						go func() {
+							if err := waitForRelease(behavior.ReleaseLargeFile, 3*time.Second); err != nil {
+								state.record(map[string]any{"type": "send.large.error", "error": err.Error()})
+
+								return
+							}
+
+							for _, message := range pending {
+								if err := state.startLargeMessage(message.sid, message.payload); err != nil {
+									state.record(map[string]any{"type": "send.large.error", "sid": message.sid, "error": err.Error()})
+
+									return
+								}
+							}
+
+							for _, message := range pending {
+								go func(message largeMessage) {
+									if err := state.finishLargeMessage(message); err != nil {
+										state.record(map[string]any{"type": "send.large.error", "sid": message.sid, "error": err.Error()})
+									} else {
+										state.record(map[string]any{"type": "send.large.done", "sid": message.sid, "size": len(message.payload)})
+									}
+								}(message)
+							}
+						}()
+					}
+				} else {
+					go func() {
+						if err := state.sendLargeMessage(sid, payload); err != nil {
+							state.record(map[string]any{"type": "send.large.error", "sid": sid, "error": err.Error()})
+						} else {
+							state.record(map[string]any{"type": "send.large.done", "sid": sid, "size": len(payload)})
+						}
+					}()
+				}
+			}
+
+			continue
+		}
+
 		if header.Op == "http.request" {
+			state.record(map[string]any{"type": "http.request", "id": header.ID})
+
+			if behavior.HoldHTTPReply {
+				continue
+			}
+
 			if behavior.SpawnStderrChild {
 				command := exec.Command("/bin/sh", "-c", "sleep 3")
 				command.Stderr = os.NewFile(2, "guest-stderr")
@@ -380,8 +533,309 @@ func run(scriptPath string) error {
 			if err := writePayload(hostFile, "ok", map[string]any{"id": header.ID}, payload); err != nil {
 				return err
 			}
+		} else if header.Op == "process.start" {
+			return errors.New("testguest: unexpected process.start direction")
 		}
 	}
+}
+
+type protocolState struct {
+	host          *os.File
+	reader        *bufio.Reader
+	behavior      script
+	nextCallID    uint64
+	processSID    uint64
+	processSocket map[uint64]uint64
+	partial       map[uint64][]byte
+	largePending  []largeMessage
+	dataCount     int
+	writeMu       sync.Mutex
+}
+
+func (state *protocolState) startProcess(scope string, socketID uint64) (uint64, error) {
+	state.nextCallID++
+	path := state.behavior.ProcessPath
+
+	if path == "" {
+		path = "sh"
+	}
+
+	args := state.behavior.ProcessArgs
+
+	if state.behavior.ProcessCommand != "" {
+		args = []string{"-c", state.behavior.ProcessCommand}
+	}
+
+	window := state.behavior.ProcessWindow
+
+	if window == 0 {
+		window = 64 << 10
+	}
+
+	scopeValue := any(scope)
+
+	if scope == "connection" {
+		scopeValue = map[string]uint64{"sid": socketID}
+	}
+
+	fields := map[string]any{"id": state.nextCallID, "op": "process.start", "path": path, "args": args, "scope": scopeValue, "stdout": "lines", "window": window}
+
+	if state.behavior.ProcessStdout != "" {
+		fields["stdout"] = state.behavior.ProcessStdout
+	}
+
+	if state.behavior.ProcessMaxLineBytes > 0 {
+		fields["maxLineBytes"] = state.behavior.ProcessMaxLineBytes
+	}
+
+	if err := state.sendFrame("call", fields); err != nil {
+		return 0, err
+	}
+
+	value, err := decodeFrame(state.reader, nil)
+	if err != nil {
+		return 0, fmt.Errorf("read process.start answer: %w", err)
+	}
+
+	if messageType(value) != "ok" {
+		return 0, fmt.Errorf("process.start answer type = %q", messageType(value))
+	}
+
+	var answer struct {
+		ID  uint64 `json:"id"`
+		SID uint64 `json:"sid"`
+		PID int    `json:"pid"`
+	}
+
+	if err := decodeHeader(value.Header, &answer); err != nil {
+		return 0, err
+	}
+
+	if answer.ID != state.nextCallID || answer.SID == 0 || answer.PID <= 0 {
+		return 0, fmt.Errorf("invalid process.start answer: %+v", answer)
+	}
+
+	state.processSID = answer.SID
+
+	if socketID != 0 {
+		state.processSocket[answer.SID] = socketID
+	}
+
+	state.record(map[string]any{"type": "process.start", "sid": answer.SID, "pid": answer.PID})
+
+	return answer.SID, nil
+}
+
+func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool) error {
+	state.dataCount++
+
+	state.record(map[string]any{"type": "data.piece", "sid": sid, "size": len(value.Payload), "more": more, "declaredSize": rawInt(value.Header, "size"), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
+
+	if state.behavior.PauseAfterFirstData && state.dataCount == 1 {
+		if err := waitForRelease(state.behavior.ReleaseFile, 3*time.Second); err != nil {
+			return err
+		}
+	}
+
+	joined := append(state.partial[sid], value.Payload...)
+
+	if more {
+		state.partial[sid] = joined
+	} else {
+		delete(state.partial, sid)
+		state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(joined), "dataHex": hex.EncodeToString(joined), "kind": rawString(value.Header, "kind")})
+	}
+
+	if state.behavior.CreditOnRelease && state.dataCount == 1 && !more {
+		go func() {
+			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {
+				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(joined)})
+
+				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(joined)})
+			}
+		}()
+	} else if !state.behavior.NoCredit {
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(value.Payload)}); err != nil {
+			return err
+		}
+	}
+
+	if state.behavior.Traceroute && !more && sid == state.processSID {
+		if socketID := state.processSocket[sid]; socketID != 0 {
+			payload, _ := json.Marshal(map[string]string{"type": "hop", "line": string(joined)})
+
+			if err := state.sendPayload("data", map[string]any{"sid": socketID, "kind": "text"}, payload); err != nil {
+				return err
+			}
+		}
+	}
+
+	if state.behavior.Traceroute && !more && rawString(value.Header, "kind") == "text" && string(joined) == `{"type":"stop"}` {
+		state.nextCallID++
+
+		if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": state.processSID, "graceMs": 0}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (state *protocolState) sendFrame(typeName string, fields map[string]any) error {
+	state.writeMu.Lock()
+
+	defer state.writeMu.Unlock()
+
+	return writeFrame(state.host, typeName, fields)
+}
+
+func (state *protocolState) sendPayload(typeName string, fields map[string]any, payload []byte) error {
+	state.writeMu.Lock()
+
+	defer state.writeMu.Unlock()
+
+	return writePayload(state.host, typeName, fields, payload)
+}
+
+func (state *protocolState) sendLargeMessage(sid uint64, payload []byte) error {
+	for offset := 0; offset < len(payload); offset += frame.MaxPayloadBytes {
+		end := offset + frame.MaxPayloadBytes
+
+		if end > len(payload) {
+			end = len(payload)
+		}
+
+		fields := map[string]any{"sid": sid, "more": end < len(payload)}
+
+		if offset == 0 {
+			fields["kind"] = "text"
+			fields["size"] = len(payload)
+		}
+
+		state.writeMu.Lock()
+
+		err := writeFrameWithPayload(state.host, "data", fields, payload[offset:end])
+
+		state.writeMu.Unlock()
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (state *protocolState) startLargeMessage(sid uint64, payload []byte) error {
+	if len(payload) <= frame.MaxPayloadBytes {
+		return errors.New("testguest: staged large message must span multiple frames")
+	}
+
+	fields := map[string]any{"sid": sid, "kind": "text", "size": len(payload), "more": true}
+
+	state.writeMu.Lock()
+
+	err := writeFrameWithPayload(state.host, "data", fields, payload[:frame.MaxPayloadBytes])
+
+	state.writeMu.Unlock()
+
+	if err != nil {
+		return err
+	}
+
+	state.largePending = append(state.largePending, largeMessage{sid: sid, payload: payload})
+
+	return nil
+}
+
+func (state *protocolState) finishLargeMessage(message largeMessage) error {
+	for offset := frame.MaxPayloadBytes; offset < len(message.payload); offset += frame.MaxPayloadBytes {
+		end := offset + frame.MaxPayloadBytes
+
+		if end > len(message.payload) {
+			end = len(message.payload)
+		}
+
+		fields := map[string]any{"sid": message.sid, "more": end < len(message.payload)}
+
+		state.writeMu.Lock()
+
+		err := writeFrameWithPayload(state.host, "data", fields, message.payload[offset:end])
+
+		state.writeMu.Unlock()
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (state *protocolState) record(event map[string]any) {
+	if state.behavior.EventFile == "" {
+		return
+	}
+
+	value, err := json.Marshal(event)
+	if err != nil {
+		return
+	}
+
+	file, err := os.OpenFile(state.behavior.EventFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+
+	_, _ = file.Write(append(value, '\n'))
+	_ = file.Close()
+}
+
+func waitForRelease(path string, timeout time.Duration) error {
+	if path == "" {
+		return errors.New("testguest: release file is required for paused data")
+	}
+
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return nil
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return errors.New("testguest: data pause expired")
+		}
+	}
+}
+
+func rawString(header map[string]json.RawMessage, name string) string {
+	var value string
+	_ = json.Unmarshal(header[name], &value)
+
+	return value
+}
+
+func rawUint(header map[string]json.RawMessage, name string) uint64 {
+	var value uint64
+	_ = json.Unmarshal(header[name], &value)
+
+	return value
+}
+
+func rawInt(header map[string]json.RawMessage, name string) int64 {
+	var value int64
+	_ = json.Unmarshal(header[name], &value)
+
+	return value
 }
 
 func writeFrame(writer io.Writer, typeName string, fields map[string]any) error {
@@ -474,7 +928,11 @@ func writePayload(writer io.Writer, typeName string, fields map[string]any, payl
 		pieceFields := fields
 
 		if offset > 0 {
-			pieceFields = map[string]any{"id": fields["id"], "more": end < len(payload)}
+			if typeName == "data" {
+				pieceFields = map[string]any{"sid": fields["sid"], "more": end < len(payload)}
+			} else {
+				pieceFields = map[string]any{"id": fields["id"], "more": end < len(payload)}
+			}
 		} else {
 			pieceFields["more"] = end < len(payload)
 		}
@@ -513,4 +971,20 @@ func mustJSON(value any) []byte {
 	encoded, _ := json.Marshal(value)
 
 	return encoded
+}
+
+func messageType(value frame.Frame) string {
+	var typeName string
+	_ = json.Unmarshal(value.Header["t"], &typeName)
+
+	return typeName
+}
+
+func decodeHeader(header map[string]json.RawMessage, target any) error {
+	value, err := json.Marshal(header)
+	if err != nil {
+		return err
+	}
+
+	return json.Unmarshal(value, target)
 }

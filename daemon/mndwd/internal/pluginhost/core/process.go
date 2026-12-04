@@ -17,13 +17,15 @@ import (
 
 const (
 	defaultProcessLine    = 64 << 10
-	maxProcessLine        = 1 << 20
+	maxProcessLine        = 4 << 20
+	processReadChunk      = 32 << 10
 	stderrTailSize        = 4 << 10
 	pipeIdleLimit         = 500 * time.Millisecond
 	defaultCaptureTimeout = 30 * time.Second
 	defaultCaptureStdout  = 64 << 10
 	maxCaptureOutput      = 1 << 20
 	processStdoutLines    = "lines"
+	processStdoutBytes    = "bytes"
 	processStdoutDiscard  = "discard"
 )
 
@@ -62,9 +64,10 @@ type managedProcess struct {
 	stdoutMode   string
 	droppedLines atomic.Int64
 
+	readMu      sync.Mutex
 	pendingRead bool
-	pendingWait bool
 	outputEnded bool
+	pendingWait bool
 	exit        processExit
 	exitReady   bool
 }
@@ -120,8 +123,8 @@ func (host *Host) StartProcess(spec ProcessSpec) (Handle, error) {
 		spec.Stdout = processStdoutLines
 	}
 
-	if spec.Stdout != processStdoutLines && spec.Stdout != processStdoutDiscard {
-		return 0, &ProcessError{Code: ErrorBadRequest, Message: "stdout mode must be lines or discard"}
+	if spec.Stdout != processStdoutLines && spec.Stdout != processStdoutBytes && spec.Stdout != processStdoutDiscard {
+		return 0, &ProcessError{Code: ErrorBadRequest, Message: "stdout mode must be lines, bytes or discard"}
 	}
 
 	if host.stopping.Load() {
@@ -778,7 +781,29 @@ func (host *Host) StopProcess(handle Handle, grace time.Duration) bool {
 func (host *Host) ReadLine(handle Handle) bool {
 	process := host.process(handle)
 
-	if process == nil || process.stdoutMode == processStdoutDiscard || process.pendingRead || process.outputEnded || process.discarding.Load() || host.stopping.Load() {
+	if process == nil || process.stdoutMode != processStdoutLines {
+		return false
+	}
+
+	return process.requestRead(host)
+}
+
+// ReadBytes requests one bounded stdout chunk from a bytes-mode process.
+func (host *Host) ReadBytes(handle Handle) bool {
+	process := host.process(handle)
+
+	if process == nil || process.stdoutMode != processStdoutBytes {
+		return false
+	}
+
+	return process.requestRead(host)
+}
+func (process *managedProcess) requestRead(host *Host) bool {
+	process.readMu.Lock()
+
+	defer process.readMu.Unlock()
+
+	if process.pendingRead || process.outputEnded || process.discarding.Load() || host.stopping.Load() {
 		return false
 	}
 
@@ -916,6 +941,29 @@ func (process *managedProcess) readStdout() {
 			process.host.send(internalEvent{kind: internalProcessEnd, handle: process.handle})
 
 			return
+		}
+
+		if process.stdoutMode == processStdoutBytes {
+			chunk := make([]byte, processReadChunk)
+			count, err := process.stdoutReader.Read(chunk)
+
+			if count > 0 {
+				if !process.host.send(internalEvent{kind: internalProcessBytes, handle: process.handle, data: chunk[:count]}) {
+					return
+				}
+
+				readRequested = false
+
+				continue
+			}
+
+			if err != nil {
+				process.host.send(internalEvent{kind: internalProcessEnd, handle: process.handle})
+
+				return
+			}
+
+			continue
 		}
 
 		line, complete, err := process.readCompleteLine()

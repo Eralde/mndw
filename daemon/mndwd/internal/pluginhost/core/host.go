@@ -374,14 +374,32 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 		guest.Event(Event{Kind: EventSocketClosed, Handle: event.handle, CloseCode: event.closeCode, Err: event.err})
 	case internalProcessLine:
 		if process := host.process(event.handle); process != nil {
+			process.readMu.Lock()
+
 			process.pendingRead = false
+
+			process.readMu.Unlock()
 		}
 
 		guest.Event(Event{Kind: EventProcessLine, Handle: event.handle, Line: event.line})
+	case internalProcessBytes:
+		if process := host.process(event.handle); process != nil {
+			process.readMu.Lock()
+
+			process.pendingRead = false
+
+			process.readMu.Unlock()
+		}
+
+		guest.Event(Event{Kind: EventProcessBytes, Handle: event.handle, Data: event.data})
 	case internalProcessEnd:
 		if process := host.process(event.handle); process != nil {
+			process.readMu.Lock()
+
 			process.pendingRead = false
 			process.outputEnded = true
+
+			process.readMu.Unlock()
 		}
 
 		guest.Event(Event{Kind: EventProcessEnd, Handle: event.handle})
@@ -938,6 +956,7 @@ func (host *Host) Request(handle Handle) (Request, bool) {
 	}
 
 	request := state.request
+	request.Context = state.requestCtx
 	request.Headers = request.Headers.Clone()
 	request.Body = append([]byte(nil), request.Body...)
 

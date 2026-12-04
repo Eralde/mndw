@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,24 +48,32 @@ type Config struct {
 type Guest struct {
 	config Config
 
-	mu          sync.Mutex
-	host        *core.Host
-	connection  net.Conn
-	writer      *laneWriter
-	command     *exec.Cmd
-	waitDone    chan struct{}
-	closeOnce   sync.Once
-	closing     atomic.Bool
-	failed      error
-	failureOnce sync.Once
-	failure     func(error)
-	pending     map[uint64]pendingCall
-	ignored     map[uint64]struct{}
-	inbound     map[callKey]*partialCall
-	callBudget  byteBudget
-	nextCallID  atomic.Uint64
-	routeIDs    map[int]string
-	readyTypes  []string
+	mu           sync.Mutex
+	host         *core.Host
+	connection   net.Conn
+	writer       *laneWriter
+	command      *exec.Cmd
+	waitDone     chan struct{}
+	closeOnce    sync.Once
+	closing      atomic.Bool
+	failed       error
+	failureOnce  sync.Once
+	failure      func(error)
+	pending      map[uint64]pendingCall
+	ignored      map[uint64]struct{}
+	inboundMu    sync.Mutex
+	inbound      map[callKey]*partialCall
+	callBudget   byteBudget
+	nextCallID   atomic.Uint64
+	nextStreamID atomic.Uint64
+	routeIDs     map[int]string
+	readyTypes   []string
+
+	streamMu        sync.Mutex
+	streams         map[uint64]*guestStream
+	streamsByHandle map[core.Handle]*guestStream
+	hostCallMu      sync.Mutex
+	hostCalls       map[uint64]context.CancelFunc
 
 	logWriter io.Writer
 }
@@ -80,14 +89,17 @@ func New(config Config) *Guest {
 	}
 
 	guest := &Guest{
-		config:     config,
-		waitDone:   make(chan struct{}),
-		pending:    make(map[uint64]pendingCall),
-		ignored:    make(map[uint64]struct{}),
-		inbound:    make(map[callKey]*partialCall),
-		callBudget: byteBudget{limit: maxHeldBytes},
-		routeIDs:   make(map[int]string, len(config.Routes)),
-		logWriter:  &lockedWriter{writer: config.LogWriter},
+		config:          config,
+		waitDone:        make(chan struct{}),
+		pending:         make(map[uint64]pendingCall),
+		ignored:         make(map[uint64]struct{}),
+		inbound:         make(map[callKey]*partialCall),
+		callBudget:      byteBudget{limit: maxHeldBytes},
+		routeIDs:        make(map[int]string, len(config.Routes)),
+		streams:         make(map[uint64]*guestStream),
+		streamsByHandle: make(map[core.Handle]*guestStream),
+		hostCalls:       make(map[uint64]context.CancelFunc),
+		logWriter:       &lockedWriter{writer: config.LogWriter},
 	}
 
 	for index, route := range config.Routes {
@@ -268,7 +280,7 @@ func (guest *Guest) registerRoutes(host *core.Host) error {
 				return fmt.Errorf("register guest route %s %s: %w", route.Method, path, err)
 			}
 		case "websocket":
-			if err := host.SocketRoute(path, routeID, core.SocketRouteOptions{MaxMessageBytes: frame.MaxPayloadBytes}); err != nil {
+			if err := host.SocketRoute(path, routeID, core.SocketRouteOptions{MaxMessageBytes: maxHeldBytes, AcceptHook: true}); err != nil {
 				return fmt.Errorf("register guest WebSocket route %s: %w", path, err)
 			}
 		default:
@@ -296,8 +308,12 @@ func (guest *Guest) Request(route int, handle core.Handle) {
 	}
 
 	id := guest.nextCallID.Add(1)
+	scope := core.NewScope()
 
-	if !guest.addPending(id, pendingCall{handle: handle, op: "http.request"}) {
+	pending := pendingCall{handle: handle, op: "http.request", scope: scope, finished: make(chan struct{})}
+
+	if !guest.addPending(id, pending) {
+		scope.End()
 		guest.host.Respond(handle, core.Response{Status: http.StatusServiceUnavailable, Body: []byte("backend is busy\n")})
 
 		return
@@ -312,14 +328,53 @@ func (guest *Guest) Request(route int, handle core.Handle) {
 
 	frames, err := callFrames("call", id, "http.request", fields, request.Body)
 	if err == nil {
-		err = guest.writer.writeControl(frames...)
+		_, err = guest.writer.queueControl(frames...)
+	}
+
+	if err == nil && request.Context != nil {
+		go guest.watchRequestCancellation(id, request.Context)
 	}
 
 	if err != nil {
-		guest.removePending(id)
+		pending, _ := guest.removePending(id)
+
+		if pending.scope != nil {
+			pending.scope.End()
+		}
+
 		guest.host.Respond(handle, core.Response{Status: 500, Body: []byte("backend request failed\n")})
 		guest.fail(fmt.Errorf("send HTTP request to guest: %w", err))
 	}
+}
+
+func (guest *Guest) watchRequestCancellation(id uint64, ctx context.Context) {
+	guest.mu.Lock()
+
+	pending, ok := guest.pending[id]
+
+	guest.mu.Unlock()
+
+	if !ok || pending.finished == nil {
+		return
+	}
+
+	select {
+	case <-pending.finished:
+		return
+	case <-ctx.Done():
+	}
+
+	pending, ok = guest.cancelPending(id)
+
+	if !ok {
+		return
+	}
+
+	if pending.scope != nil {
+		pending.scope.End()
+	}
+
+	_, _ = guest.writer.queueControl(makeFrame("cancel", map[string]any{"id": id}, nil))
 }
 
 // Opened asks the guest whether to accept a declared WebSocket route.
@@ -339,14 +394,22 @@ func (guest *Guest) Opened(route int, handle core.Handle) {
 	}
 
 	id := guest.nextCallID.Add(1)
+	streamID := guest.nextStreamID.Add(1)
+	scope := core.NewScope()
+	stream := newGuestStream(streamID, streamWebSocket, handle, scope, "lines", nil)
 
-	if !guest.addPending(id, pendingCall{handle: handle, op: "ws.open"}) {
+	guest.addStream(stream)
+
+	if !guest.addPending(id, pendingCall{handle: handle, op: "ws.open", scope: scope, streamID: streamID}) {
+		guest.removeStream(stream)
+		scope.End()
 		guest.host.RefuseSocket(handle, http.StatusServiceUnavailable, "backend is busy")
 
 		return
 	}
 
 	fields := map[string]any{
+		"sid":      streamID,
 		"route":    routeID,
 		"query":    request.RawQuery,
 		"headers":  request.Headers,
@@ -354,18 +417,24 @@ func (guest *Guest) Opened(route int, handle core.Handle) {
 	}
 	frames, err := callFrames("call", id, "ws.open", fields, nil)
 	if err == nil {
-		err = guest.writer.writeControl(frames...)
+		_, err = guest.writer.queueControl(frames...)
 	}
 
 	if err != nil {
-		guest.removePending(id)
+		pending, _ := guest.removePending(id)
+
+		if pending.scope != nil {
+			pending.scope.End()
+		}
+
 		guest.host.RefuseSocket(handle, 503, "backend request failed")
+		guest.removeStream(stream)
 		guest.fail(fmt.Errorf("send WebSocket open to guest: %w", err))
 	}
 }
 
-// Event sends no stream events until the stream protocol phase is enabled.
-func (*Guest) Event(core.Event) {}
+// Event bridges core stream events to the framed guest without blocking the host loop.
+func (guest *Guest) Event(event core.Event) { guest.handleEvent(event) }
 
 // DiagnosticsJSON asks the guest for its optional plugin diagnostics.
 func (guest *Guest) DiagnosticsJSON() json.RawMessage {
@@ -418,6 +487,8 @@ func (guest *Guest) Close() error {
 
 	guest.closeOnce.Do(func() {
 		guest.closing.Store(true)
+		guest.closeStreams()
+		guest.cancelHostCalls()
 
 		if guest.writer != nil {
 			guest.writer.close()
@@ -474,6 +545,10 @@ func (guest *Guest) readLoop() {
 }
 
 func (guest *Guest) releasePartials() {
+	guest.inboundMu.Lock()
+
+	defer guest.inboundMu.Unlock()
+
 	for key, partial := range guest.inbound {
 		if partial.reserved {
 			guest.callBudget.release(partial.size)
@@ -500,7 +575,13 @@ func (guest *Guest) handleFrame(value frame.Frame) error {
 	case "err":
 		return guest.handleError(value)
 	case "cancel":
-		return nil
+		return guest.handleCancel(value)
+	case "data":
+		return guest.handleDataPiece(value)
+	case "credit":
+		return guest.handleCredit(value)
+	case "close":
+		return guest.handleClose(value)
 	default:
 		return fmt.Errorf("guest protocol: unexpected message type %q", typeName)
 	}

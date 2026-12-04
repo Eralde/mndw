@@ -109,6 +109,7 @@ type Plugin struct {
 
 // Request is a snapshot of an incoming HTTP request.
 type Request struct {
+	Context  context.Context
 	Method   string
 	Path     string
 	RawQuery string
@@ -144,6 +145,7 @@ const (
 	EventSocketMessage EventKind = iota + 1
 	EventSocketClosed
 	EventProcessLine
+	EventProcessBytes
 	// EventProcessEnd may arrive without a pending ReadLine after Wait starts draining output.
 	EventProcessEnd
 	EventProcessExited
@@ -213,6 +215,7 @@ const (
 	internalSocketMessage
 	internalSocketClosed
 	internalProcessLine
+	internalProcessBytes
 	internalProcessEnd
 	internalProcessExited
 	internalTimer

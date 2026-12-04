@@ -1,13 +1,17 @@
 package guest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
+	"mndwd/internal/pluginhost/runner"
 )
 
 type callKey struct {
@@ -19,6 +23,9 @@ type pendingCall struct {
 	handle      core.Handle
 	op          string
 	diagnostics chan json.RawMessage
+	scope       *core.Scope
+	streamID    uint64
+	finished    chan struct{}
 }
 
 type partialCall struct {
@@ -101,6 +108,10 @@ func callFrames(typeName string, id uint64, operation string, fields map[string]
 }
 
 func (guest *Guest) handlePiece(value frame.Frame) error {
+	guest.inboundMu.Lock()
+
+	defer guest.inboundMu.Unlock()
+
 	typeName := messageType(value)
 	var header struct {
 		ID   uint64 `json:"id"`
@@ -313,7 +324,7 @@ func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage
 			return guest.writeError(call.ID, "bad_request", "call operation is required")
 		}
 
-		return guest.writeError(call.ID, "unsupported", "unsupported host operation: "+call.Op)
+		return guest.handleHostCall(call.ID, call.Op, fields, payload)
 	}
 
 	return guest.finishAnswer(key.id, fields, payload, release)
@@ -385,8 +396,7 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 	var answer struct {
 		Status   int                 `json:"status"`
 		Headers  map[string][]string `json:"headers"`
-		SID      uint64              `json:"sid"`
-		Window   int                 `json:"window"`
+		Window   *uint64             `json:"window"`
 		Protocol string              `json:"protocol"`
 	}
 
@@ -395,13 +405,44 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 	}
 
 	if pending.op == "ws.open" {
-		if answer.SID == 0 || answer.Window < 0 {
+		stream, exists := guest.stream(pending.streamID)
+
+		if !exists || answer.Window != nil && (*answer.Window == 0 || *answer.Window > uint64(maxHeldBytes)) {
 			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "invalid WebSocket response")
+
+			if exists {
+				guest.removeStream(stream)
+			}
+
+			if pending.scope != nil {
+				pending.scope.End()
+			}
 
 			return nil
 		}
 
-		guest.host.AcceptSocket(pending.handle)
+		if err := stream.setWindow(answer.Window); err != nil {
+			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "invalid WebSocket response")
+			guest.removeStream(stream)
+
+			if pending.scope != nil {
+				pending.scope.End()
+			}
+
+			return nil
+		}
+
+		if !guest.host.AcceptSocket(pending.handle) {
+			guest.removeStream(stream)
+
+			if pending.scope != nil {
+				pending.scope.End()
+			}
+
+			return nil
+		}
+
+		stream.start(guest)
 
 		return nil
 	}
@@ -420,6 +461,10 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 
 	transferred = guest.host.Respond(pending.handle, core.Response{Status: answer.Status, Headers: headers, Body: payload, Release: release})
 
+	if pending.scope != nil {
+		pending.scope.End()
+	}
+
 	return nil
 }
 
@@ -428,6 +473,7 @@ func (guest *Guest) handleError(value frame.Frame) error {
 		ID      uint64 `json:"id"`
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		Status  int    `json:"status"`
 	}
 
 	if err := decodeHeader(value.Header, &answer); err != nil {
@@ -461,14 +507,437 @@ func (guest *Guest) handleError(value frame.Frame) error {
 			guest.host.Respond(pending.handle, core.Response{Status: http.StatusInternalServerError, Body: []byte("backend request failed\n")})
 		}
 	} else if pending.op == "ws.open" {
-		guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "backend request failed")
+		status := answer.Status
+
+		if status == 0 {
+			status = http.StatusServiceUnavailable
+		}
+
+		guest.host.RefuseSocket(pending.handle, status, answer.Message)
+
+		if stream, ok := guest.stream(pending.streamID); ok {
+			guest.removeStream(stream)
+		}
+
+		if pending.scope != nil {
+			pending.scope.End()
+		}
+	}
+
+	if pending.scope != nil {
+		pending.scope.End()
 	}
 
 	return nil
 }
 
 func (guest *Guest) writeError(id uint64, code, message string) error {
-	return guest.writer.writeControl(makeFrame("err", map[string]any{"id": id, "code": code, "message": message}, nil))
+	_, err := guest.writer.queueControl(makeFrame("err", map[string]any{"id": id, "code": code, "message": message}, nil))
+
+	return err
+}
+
+func (guest *Guest) handleHostCall(id uint64, operation string, fields map[string]json.RawMessage, payload []byte) error {
+	if id == 0 {
+		return errors.New("guest protocol: call has no positive call id")
+	}
+
+	switch operation {
+	case "process.start":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleProcessStart(id, fields)
+	case "process.stop":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleProcessStop(id, fields)
+	case "process.signal":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleProcessSignal(id, fields)
+	case "process.capture":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleProcessCapture(id, fields)
+	default:
+		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
+	}
+}
+
+func (guest *Guest) handleProcessStart(id uint64, fields map[string]json.RawMessage) error {
+	var request struct {
+		Path         string          `json:"path"`
+		Args         []string        `json:"args"`
+		Env          []string        `json:"env"`
+		TimeoutMS    int64           `json:"timeoutMs"`
+		MaxLineBytes int64           `json:"maxLineBytes"`
+		Stdout       string          `json:"stdout"`
+		Window       *uint64         `json:"window"`
+		Scope        json.RawMessage `json:"scope"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil {
+		return guest.writeError(id, "bad_request", "invalid process.start request")
+	}
+
+	if request.TimeoutMS < 0 || request.MaxLineBytes < 0 {
+		return guest.writeError(id, "bad_request", "process limits cannot be negative")
+	}
+
+	if request.MaxLineBytes > int64(maxHeldBytes) {
+		return guest.writeError(id, "limit", "maxLineBytes exceeds the guest reassembly budget")
+	}
+
+	window, err := newCreditWindow(request.Window)
+	if err != nil {
+		return guest.writeError(id, "bad_request", err.Error())
+	}
+
+	scope, err := guest.resolveScope(request.Scope)
+	if err != nil {
+		return guest.writeError(id, "bad_request", err.Error())
+	}
+
+	timeout, err := milliseconds(request.TimeoutMS)
+	if err != nil {
+		return guest.writeError(id, "bad_request", err.Error())
+	}
+
+	if request.Stdout == "" {
+		request.Stdout = "lines"
+	}
+
+	if request.Stdout != "lines" && request.Stdout != "bytes" && request.Stdout != "discard" {
+		return guest.writeError(id, "bad_request", "stdout mode must be lines, bytes or discard")
+	}
+
+	handle, err := guest.host.StartProcess(core.ProcessSpec{
+		Path: request.Path, Args: request.Args, Env: request.Env, Timeout: timeout,
+		MaxLineBytes: int(request.MaxLineBytes), Stdout: request.Stdout, Scope: scope,
+	})
+	if err != nil {
+		return guest.writeProcessError(id, err)
+	}
+
+	streamID := guest.nextStreamID.Add(1)
+	stream := newGuestStream(streamID, streamProcess, handle, scope, request.Stdout, request.Window)
+	stream.credits = window
+
+	guest.addStream(stream)
+
+	pid, ok := guest.host.ProcessPID(handle)
+
+	if !ok || pid <= 0 {
+		guest.host.StopProcess(handle, 0)
+		guest.removeStream(stream)
+
+		return guest.writeError(id, "internal", "process did not return a pid")
+	}
+
+	if _, err := guest.writer.queueControl(makeFrame("ok", map[string]any{"id": id, "sid": streamID, "pid": pid}, nil)); err != nil {
+		guest.host.StopProcess(handle, 0)
+		guest.removeStream(stream)
+
+		return err
+	}
+
+	if request.Stdout != "discard" {
+		stream.start(guest)
+	}
+
+	return nil
+}
+
+func (guest *Guest) handleProcessStop(id uint64, fields map[string]json.RawMessage) error {
+	var request struct {
+		SID     uint64 `json:"sid"`
+		GraceMS *int64 `json:"graceMs"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil || request.SID == 0 {
+		return guest.writeError(id, "bad_request", "process.stop requires a stream id")
+	}
+
+	stream, ok := guest.stream(request.SID)
+
+	if !ok || stream.kind != streamProcess {
+		return guest.writeError(id, "not_found", "process stream was not found")
+	}
+
+	grace := 2 * time.Second
+
+	if request.GraceMS != nil {
+		var err error
+		grace, err = milliseconds(*request.GraceMS)
+		if err != nil {
+			return guest.writeError(id, "bad_request", err.Error())
+		}
+	}
+
+	if !guest.host.StopProcess(stream.handle, grace) {
+		return guest.writeError(id, "not_found", "process was not running")
+	}
+
+	_, err := guest.writer.queueControl(makeFrame("ok", map[string]any{"id": id}, nil))
+
+	return err
+}
+
+func (guest *Guest) handleProcessSignal(id uint64, fields map[string]json.RawMessage) error {
+	var request struct {
+		SID  uint64 `json:"sid"`
+		Name string `json:"name"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil || request.SID == 0 {
+		return guest.writeError(id, "bad_request", "process.signal requires a stream id")
+	}
+
+	stream, ok := guest.stream(request.SID)
+
+	if !ok || stream.kind != streamProcess {
+		return guest.writeError(id, "not_found", "process stream was not found")
+	}
+
+	var signal runner.Signal
+
+	switch strings.ToLower(strings.TrimPrefix(request.Name, "SIG")) {
+	case "term":
+		signal = runner.SignalTerm
+	case "kill":
+		signal = runner.SignalKill
+	default:
+		return guest.writeError(id, "bad_request", "process signal must be TERM or KILL")
+	}
+
+	if !guest.host.SignalProcess(stream.handle, signal) {
+		return guest.writeError(id, "not_found", "process was not running")
+	}
+
+	_, err := guest.writer.queueControl(makeFrame("ok", map[string]any{"id": id}, nil))
+
+	return err
+}
+
+func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMessage) error {
+	var request struct {
+		Path           string          `json:"path"`
+		Args           []string        `json:"args"`
+		Env            []string        `json:"env"`
+		TimeoutMS      int64           `json:"timeoutMs"`
+		MaxStdoutBytes int64           `json:"maxStdoutBytes"`
+		MaxStderrBytes int64           `json:"maxStderrBytes"`
+		Scope          json.RawMessage `json:"scope"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil {
+		return guest.writeError(id, "bad_request", "invalid process.capture request")
+	}
+
+	if request.TimeoutMS < 0 || request.MaxStdoutBytes < 0 || request.MaxStderrBytes < 0 {
+		return guest.writeError(id, "bad_request", "capture limits cannot be negative")
+	}
+
+	if request.MaxStdoutBytes > maxCallPayload || request.MaxStderrBytes > maxCallPayload-request.MaxStdoutBytes {
+		return guest.writeError(id, "limit", "capture output exceeds the call payload limit")
+	}
+
+	scope, err := guest.resolveScope(request.Scope)
+	if err != nil {
+		return guest.writeError(id, "bad_request", err.Error())
+	}
+
+	timeout, err := milliseconds(request.TimeoutMS)
+	if err != nil {
+		return guest.writeError(id, "bad_request", err.Error())
+	}
+
+	base := context.Background()
+
+	if scope != nil {
+		base = scope.Context()
+	}
+
+	callContext, cancel := context.WithCancel(base)
+
+	if !guest.registerHostCall(id, cancel) {
+		cancel()
+
+		return errors.New("guest protocol: duplicate process.capture id")
+	}
+
+	go func() {
+		defer guest.finishHostCall(id)
+
+		result, captureErr := guest.host.Capture(callContext, core.CaptureSpec{
+			ProcessSpec: core.ProcessSpec{Path: request.Path, Args: request.Args, Env: request.Env, Scope: scope},
+			Timeout:     timeout, MaxStdoutBytes: request.MaxStdoutBytes, MaxStderrBytes: request.MaxStderrBytes,
+		})
+		var responseFrames []frame.Frame
+
+		if captureErr != nil {
+			responseFrames, _ = guest.captureErrorFrames(id, captureErr)
+		} else {
+			payload := append(append([]byte(nil), result.Stdout...), result.Stderr...)
+			responseFrames, _ = callFrames("ok", id, "", map[string]any{
+				"exitCode": result.ExitCode, "signal": result.Signal, "stdoutBytes": len(result.Stdout),
+			}, payload)
+		}
+
+		if len(responseFrames) > 0 {
+			_, _ = guest.writer.queueControl(responseFrames...)
+		}
+	}()
+
+	return nil
+}
+
+func (guest *Guest) captureErrorFrames(id uint64, err error) ([]frame.Frame, error) {
+	var processError *core.ProcessError
+	code := string(core.ErrorInternal)
+	var payload []byte
+
+	if errors.As(err, &processError) {
+		code = string(processError.Code)
+		payload = processError.Stderr
+	}
+
+	return callFrames("err", id, "", map[string]any{"code": code, "message": err.Error()}, payload)
+}
+
+func (guest *Guest) writeProcessError(id uint64, err error) error {
+	var processError *core.ProcessError
+	code := string(core.ErrorInternal)
+	message := err.Error()
+
+	if errors.As(err, &processError) {
+		code = string(processError.Code)
+		message = processError.Error()
+	}
+
+	return guest.writeError(id, code, message)
+}
+
+func (guest *Guest) resolveScope(raw json.RawMessage) (*core.Scope, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("scope is required")
+	}
+
+	var name string
+
+	if err := json.Unmarshal(raw, &name); err == nil {
+		if name == "plugin" {
+			return nil, nil
+		}
+
+		return nil, errors.New("scope name is invalid")
+	}
+
+	var value struct {
+		Call *uint64 `json:"call"`
+		SID  *uint64 `json:"sid"`
+	}
+
+	if err := json.Unmarshal(raw, &value); err != nil || (value.Call == nil) == (value.SID == nil) {
+		return nil, errors.New("scope must name exactly one call or stream")
+	}
+
+	if value.Call != nil {
+		guest.mu.Lock()
+
+		pending, ok := guest.pending[*value.Call]
+
+		guest.mu.Unlock()
+
+		if !ok || pending.op != "http.request" || pending.scope == nil {
+			return nil, errors.New("request scope was not found")
+		}
+
+		return pending.scope, nil
+	}
+
+	stream, ok := guest.stream(*value.SID)
+
+	if !ok || stream.kind != streamWebSocket || stream.scope == nil {
+		return nil, errors.New("connection scope was not found")
+	}
+
+	stream.mu.Lock()
+
+	closing := stream.closing
+
+	stream.mu.Unlock()
+
+	if closing {
+		return nil, errors.New("connection scope is closing")
+	}
+
+	return stream.scope, nil
+}
+
+func milliseconds(value int64) (time.Duration, error) {
+	if value < 0 || value > int64(^uint64(0)>>1)/int64(time.Millisecond) {
+		return 0, errors.New("millisecond value is out of range")
+	}
+
+	return time.Duration(value) * time.Millisecond, nil
+}
+
+func (guest *Guest) registerHostCall(id uint64, cancel context.CancelFunc) bool {
+	guest.hostCallMu.Lock()
+
+	defer guest.hostCallMu.Unlock()
+
+	if _, exists := guest.hostCalls[id]; exists {
+		return false
+	}
+
+	guest.hostCalls[id] = cancel
+
+	return true
+}
+
+func (guest *Guest) finishHostCall(id uint64) {
+	guest.hostCallMu.Lock()
+
+	cancel := guest.hostCalls[id]
+
+	delete(guest.hostCalls, id)
+	guest.hostCallMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (guest *Guest) handleCancel(value frame.Frame) error {
+	var request struct {
+		ID uint64 `json:"id"`
+	}
+
+	if err := decodeHeader(value.Header, &request); err != nil || request.ID == 0 {
+		return errors.New("guest protocol: invalid cancel header")
+	}
+
+	guest.hostCallMu.Lock()
+
+	cancel := guest.hostCalls[request.ID]
+
+	guest.hostCallMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+
+	return nil
 }
 
 func (guest *Guest) removePending(id uint64) (pendingCall, bool) {
@@ -480,7 +949,33 @@ func (guest *Guest) removePending(id uint64) (pendingCall, bool) {
 
 	delete(guest.pending, id)
 
+	if ok && pending.finished != nil {
+		close(pending.finished)
+	}
+
 	return pending, ok
+}
+
+func (guest *Guest) cancelPending(id uint64) (pendingCall, bool) {
+	guest.mu.Lock()
+
+	defer guest.mu.Unlock()
+
+	pending, ok := guest.pending[id]
+
+	if !ok {
+		return pendingCall{}, false
+	}
+
+	delete(guest.pending, id)
+
+	if pending.finished != nil {
+		close(pending.finished)
+	}
+
+	guest.ignored[id] = struct{}{}
+
+	return pending, true
 }
 
 func (guest *Guest) addPending(id uint64, pending pendingCall) bool {

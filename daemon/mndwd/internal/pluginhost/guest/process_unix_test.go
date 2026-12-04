@@ -29,20 +29,35 @@ func TestMain(m *testing.M) {
 
 	testGuestBinary = filepath.Join(tempDir, "testguest")
 	command := exec.Command("go", "build", "-o", testGuestBinary, "./testguest")
-	command.Env = os.Environ()
+	command.Env = testGoEnvironment()
 	output, err := command.CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build testguest: %v\n%s", err, output)
-
-		_ = os.RemoveAll(tempDir)
-
 		os.Exit(2)
 	}
 
+	built := true
 	status := m.Run()
-	_ = os.RemoveAll(tempDir)
+
+	if built {
+		_ = os.RemoveAll(tempDir)
+	}
 
 	os.Exit(status)
+}
+
+func testGoEnvironment() []string {
+	environment := make([]string, 0, len(os.Environ())+2)
+
+	for _, value := range os.Environ() {
+		if strings.HasPrefix(value, "GOCACHE=") || strings.HasPrefix(value, "GOPROXY=") {
+			continue
+		}
+
+		environment = append(environment, value)
+	}
+
+	return append(environment, "GOCACHE=/home/eralde/dev/mndw/.cache/go-build", "GOPROXY=off")
 }
 
 func TestGuestSeesEndOfFileWhenHostCloses(t *testing.T) {

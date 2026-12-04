@@ -94,6 +94,117 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	}
 }
 
+func TestFramesForEndedStreamsAreIgnoredButFutureIDsFail(t *testing.T) {
+	guest := New(Config{})
+
+	guest.nextStreamID.Store(1)
+
+	stream := newGuestStream(1, streamWebSocket, 1, nil, "lines", nil)
+
+	guest.addStream(stream)
+	stream.finish()
+
+	if err := guest.handleCredit(makeFrame("credit", map[string]any{"sid": 1, "bytes": 1}, nil)); err != nil {
+		t.Fatalf("credit for ended stream: %v", err)
+	}
+
+	if err := guest.handleClose(makeFrame("close", map[string]any{"sid": 1, "code": 1000}, nil)); err != nil {
+		t.Fatalf("close for ended stream: %v", err)
+	}
+
+	first := makeFrame("data", map[string]any{"sid": 1, "kind": "text", "size": 6, "more": true}, []byte("abc"))
+
+	if err := guest.handleDataPiece(first); err != nil {
+		t.Fatalf("first data piece for ended stream: %v", err)
+	}
+
+	partial := guest.inbound[callKey{typeName: "data", id: 1}]
+
+	if partial == nil || !partial.discard {
+		t.Fatalf("ended stream partial = %#v, want a discard partial", partial)
+	}
+
+	guest.removeStream(stream)
+
+	continuation := makeFrame("data", map[string]any{"sid": 1, "more": false}, []byte("def"))
+
+	if err := guest.handleDataPiece(continuation); err != nil {
+		t.Fatalf("continuation for ended stream: %v", err)
+	}
+
+	if _, ok := guest.inbound[callKey{typeName: "data", id: 1}]; ok {
+		t.Fatal("ended stream continuation left a partial message allocated")
+	}
+
+	if err := guest.handleDataPiece(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("late"))); err != nil {
+		t.Fatalf("unfragmented data for removed stream: %v", err)
+	}
+
+	for _, value := range []frame.Frame{
+		makeFrame("credit", map[string]any{"sid": 2, "bytes": 1}, nil),
+		makeFrame("data", map[string]any{"sid": 2, "kind": "text"}, []byte("future")),
+		makeFrame("close", map[string]any{"sid": 2, "code": 1000}, nil),
+	} {
+		if err := guest.handleFrame(value); err == nil {
+			t.Fatalf("future %s for sid 2 was accepted", messageType(value))
+		}
+	}
+}
+
+func TestNormalProcessCloseFollowsQueuedData(t *testing.T) {
+	hostConnection, guestConnection := net.Pipe()
+
+	defer guestConnection.Close()
+
+	guest := New(Config{})
+	guest.writer = newLaneWriter(hostConnection)
+
+	defer guest.writer.close()
+
+	if err := guestConnection.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	stream := newGuestStream(1, streamProcess, 1, nil, "lines", nil)
+
+	guest.addStream(stream)
+
+	if !stream.enqueue(streamMessage{data: []byte("last line")}) {
+		t.Fatal("could not enqueue final process line")
+	}
+
+	closeFrame := makeFrame("close", map[string]any{"sid": 1, "reason": "exit"}, nil)
+
+	guest.endStreamAfterDrain(stream, closeFrame)
+
+	data, err := frame.DecodeFrame(guestConnection)
+	if err != nil {
+		t.Fatalf("read final process data: %v", err)
+	}
+
+	if messageType(data) != "data" || string(data.Payload) != "last line" {
+		t.Fatalf("first process frame = %q %q, want data/last line", messageType(data), data.Payload)
+	}
+
+	gotClose, err := frame.DecodeFrame(guestConnection)
+	if err != nil {
+		t.Fatalf("read process close: %v", err)
+	}
+
+	var header struct {
+		SID    uint64 `json:"sid"`
+		Reason string `json:"reason"`
+	}
+
+	if err := decodeHeader(gotClose.Header, &header); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(gotClose) != "close" || header.SID != 1 || header.Reason != "exit" {
+		t.Fatalf("second process frame = %#v, want close for sid 1 after the data", gotClose)
+	}
+}
+
 func TestCallInPiecesArrivesWhole(t *testing.T) {
 	payload := bytes.Repeat([]byte("body"), frame.MaxPayloadBytes/2)
 	frames, err := callFrames("call", 7, "http.request", map[string]any{"route": "upload", "method": "POST"}, payload)

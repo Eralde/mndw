@@ -30,7 +30,7 @@ func newLaneWriter(connection net.Conn) *laneWriter {
 	writer := &laneWriter{
 		connection: connection,
 		control:    make(chan writeBatch, 64),
-		data:       make(chan writeBatch, 64),
+		data:       make(chan writeBatch, 256),
 		closing:    make(chan struct{}),
 		done:       make(chan struct{}),
 	}
@@ -41,16 +41,37 @@ func newLaneWriter(connection net.Conn) *laneWriter {
 }
 
 func (writer *laneWriter) writeControl(frames ...frame.Frame) error {
-	return writer.enqueue(writer.control, frames...)
+	done, err := writer.queueControl(frames...)
+	if err != nil {
+		return err
+	}
+
+	return writer.wait(done)
 }
 
 func (writer *laneWriter) writeData(value frame.Frame) error {
-	return writer.enqueue(writer.data, value)
+	done, err := writer.queueData(value)
+	if err != nil {
+		return err
+	}
+
+	return writer.wait(done)
 }
 
-func (writer *laneWriter) enqueue(lane chan writeBatch, frames ...frame.Frame) error {
+func (writer *laneWriter) queueControl(frames ...frame.Frame) (<-chan error, error) {
+	return writer.enqueueBatch(writer.control, frames...)
+}
+
+func (writer *laneWriter) queueData(value frame.Frame) (<-chan error, error) {
+	return writer.enqueueBatch(writer.data, value)
+}
+
+func (writer *laneWriter) enqueueBatch(lane chan writeBatch, frames ...frame.Frame) (<-chan error, error) {
 	if len(frames) == 0 {
-		return nil
+		done := make(chan error, 1)
+		done <- nil
+
+		return done, nil
 	}
 
 	batch := writeBatch{frames: frames, done: make(chan error, 1)}
@@ -58,13 +79,17 @@ func (writer *laneWriter) enqueue(lane chan writeBatch, frames ...frame.Frame) e
 	select {
 	case lane <- batch:
 	case <-writer.done:
-		return errWriterClosed
+		return nil, errWriterClosed
 	case <-writer.closing:
-		return errWriterClosed
+		return nil, errWriterClosed
 	}
 
+	return batch.done, nil
+}
+
+func (writer *laneWriter) wait(done <-chan error) error {
 	select {
-	case err := <-batch.done:
+	case err := <-done:
 		return err
 	case <-writer.done:
 		return errWriterClosed

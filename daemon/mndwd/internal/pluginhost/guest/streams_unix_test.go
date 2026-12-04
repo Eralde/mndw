@@ -49,6 +49,197 @@ func TestWsOpenAcceptAndRefuse(t *testing.T) {
 	}
 }
 
+func TestAcceptTimeoutCancelsWSOpenAndReleasesCallSlot(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{"acceptTimeoutMs": 100, "neverAnswerWsOpen": true}, []manifest.BackendRoute{
+		{ID: "socket", Transport: "websocket", Path: "/ws"},
+	})
+
+	defer harness.stop()
+
+	type dialResult struct {
+		status int
+		err    error
+	}
+
+	results := make(chan dialResult, maxCalls)
+
+	for range maxCalls {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+			defer cancel()
+
+			_, response, err := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+
+			if response == nil {
+				results <- dialResult{err: err}
+
+				return
+			}
+
+			defer response.Body.Close()
+
+			results <- dialResult{status: response.StatusCode, err: err}
+		}()
+	}
+
+	for range maxCalls {
+		select {
+		case result := <-results:
+			if result.err == nil || result.status != http.StatusServiceUnavailable {
+				t.Fatalf("timed-out WebSocket result = status %d, error %v; want 503", result.status, result.err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed-out WebSocket requests did not finish")
+		}
+	}
+
+	waitForGuestEvents(t, harness.events, func(events []map[string]any) bool {
+		return countGuestEvents(events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }) == maxCalls
+	}, 2*time.Second, "guest did not receive all timed-out ws.open calls")
+
+	openingIDs := make(map[int64]struct{}, maxCalls+1)
+
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "ws.open.pending" {
+			openingIDs[eventInt(event, "id")] = struct{}{}
+		}
+	}
+
+	if len(openingIDs) != maxCalls {
+		t.Fatalf("timed-out ws.open IDs = %v, want %d distinct calls", openingIDs, maxCalls)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_, response, err := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if response == nil {
+		t.Fatalf("seventeenth WebSocket response is nil: %v", err)
+	}
+
+	response.Body.Close()
+
+	if err == nil || response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("seventeenth WebSocket result = status %d, error %v; want 503", response.StatusCode, err)
+	}
+
+	waitForGuestEvents(t, harness.events, func(events []map[string]any) bool {
+		return countGuestEvents(events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }) == maxCalls+1
+	}, 2*time.Second, "seventeenth ws.open did not reach the guest after earlier cancellations")
+
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "ws.open.pending" {
+			openingIDs[eventInt(event, "id")] = struct{}{}
+		}
+	}
+
+	waitForGuestEvents(t, harness.events, func(events []map[string]any) bool {
+		for id := range openingIDs {
+			if countGuestEvents(events, func(event map[string]any) bool {
+				return eventString(event, "type") == "cancel" && eventInt(event, "id") == id
+			}) != 1 {
+				return false
+			}
+		}
+
+		return len(openingIDs) == maxCalls+1
+	}, 2*time.Second, "each timed-out ws.open should receive one cancel")
+	assertNoAdditionalGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && hasCallID(openingIDs, eventInt(event, "id"))
+	}, 50*time.Millisecond, "timed-out ws.open received a duplicate cancel")
+}
+
+func TestBrowserLeaveCancelsPendingWSOpenOnce(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{"acceptTimeoutMs": 1000, "neverAnswerWsOpen": true}, []manifest.BackendRoute{
+		{ID: "socket", Transport: "websocket", Path: "/ws"},
+	})
+
+	defer harness.stop()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+
+	go func() {
+		_, _, err := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+		result <- err
+	}()
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "ws.open.pending"
+	}, time.Second)
+
+	cancel()
+
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("browser disconnect unexpectedly completed the WebSocket handshake")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("WebSocket dial did not return after the browser left")
+	}
+
+	id := eventInt(pending, "id")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == id
+	}, time.Second)
+
+	assertNoAdditionalGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == id
+	}, 50*time.Millisecond, "browser disconnect sent cancel more than once")
+}
+
+func TestLateWSOpenAnswerAfterCancelClosesWith1006(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{"acceptTimeoutMs": 100, "delayWsOpenMs": 300}, []manifest.BackendRoute{
+		{ID: "socket", Transport: "websocket", Path: "/ws"},
+	})
+
+	defer harness.stop()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	_, response, err := websocket.Dial(ctx, "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+
+	cancel()
+
+	if response == nil {
+		t.Fatalf("timed-out WebSocket response is nil: %v", err)
+	}
+
+	response.Body.Close()
+
+	if err == nil || response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("timed-out WebSocket result = status %d, error %v; want 503", response.StatusCode, err)
+	}
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "ws.open.pending"
+	}, time.Second)
+	id, sid := eventInt(pending, "id"), eventInt(pending, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid && eventInt(event, "code") == 1006
+	}, time.Second)
+
+	if count := countGuestEvents(readGuestEvents(t, harness.events), func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == id
+	}); count != 1 {
+		t.Fatalf("cancel count for late ws.open answer = %d, want 1; events: %#v", count, readGuestEvents(t, harness.events))
+	}
+
+	assertNoAdditionalGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == id
+	}, 50*time.Millisecond, "late ws.open answer caused a second cancel")
+}
+
+func hasCallID(ids map[int64]struct{}, id int64) bool {
+	_, ok := ids[id]
+
+	return ok
+}
+
 func TestNoCreditStopsReadingTheBrowser(t *testing.T) {
 	releaseFile := filepath.Join(t.TempDir(), "credit")
 	harness := startStreamHarness(t, map[string]any{"window": 5, "noCredit": true, "creditOnRelease": true, "releaseFile": releaseFile}, []manifest.BackendRoute{
@@ -1878,6 +2069,31 @@ func assertNoGuestEventDuring(t *testing.T, path string, predicate func(map[stri
 			if predicate(event) {
 				t.Fatal(failure)
 			}
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return
+		}
+	}
+}
+
+func assertNoAdditionalGuestEventDuring(t *testing.T, path string, predicate func(map[string]any) bool, duration time.Duration, failure string) {
+	t.Helper()
+
+	initial := countGuestEvents(readGuestEvents(t, path), predicate)
+	deadline := time.NewTimer(duration)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		if count := countGuestEvents(readGuestEvents(t, path), predicate); count > initial {
+			t.Fatalf("%s: matching event count grew from %d to %d", failure, initial, count)
 		}
 
 		select {

@@ -224,6 +224,8 @@ func (guest *Guest) handleEvent(event core.Event) {
 
 		stream.start(guest)
 	case core.EventSocketClosed:
+		guest.cancelPendingOpen(event.Handle)
+
 		code := event.CloseCode
 
 		if code <= 0 {
@@ -275,6 +277,36 @@ func (guest *Guest) handleEvent(event core.Event) {
 			guest.endStreamAfterDrain(stream, closeFrame)
 		} else {
 			guest.endStream(stream, closeFrame, false)
+		}
+	}
+}
+
+func (guest *Guest) cancelPendingOpen(handle core.Handle) {
+	guest.mu.Lock()
+
+	var id uint64
+
+	for callID, pending := range guest.pending {
+		if pending.op == "ws.open" && pending.handle == handle {
+			id = callID
+
+			break
+		}
+	}
+
+	guest.mu.Unlock()
+
+	if id == 0 {
+		return
+	}
+
+	if _, ok := guest.cancelPending(id); !ok {
+		return
+	}
+
+	if guest.writer != nil {
+		if _, err := guest.writer.queueControl(makeFrame("cancel", map[string]any{"id": id}, nil)); err != nil {
+			guest.fail(fmt.Errorf("cancel abandoned WebSocket open: %w", err))
 		}
 	}
 }

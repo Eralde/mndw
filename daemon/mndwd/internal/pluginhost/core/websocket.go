@@ -170,7 +170,15 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 	select {
 	case decision = <-socket.acceptDecision:
 	case <-acceptContext.Done():
-		if request.Context().Err() != nil || host.ctx.Err() != nil {
+		if request.Context().Err() != nil {
+			socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+			socket.abortPendingAndNotify()
+			host.removeSocket(socket.handle)
+
+			return
+		}
+
+		if host.ctx.Err() != nil {
 			socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
 			socket.abortPending()
 			host.removeSocket(socket.handle)
@@ -179,6 +187,10 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 		}
 
 		decision, _ = socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+
+		if !decision.accept {
+			socket.abortPendingAndNotify()
+		}
 	case <-host.ctx.Done():
 		socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
 		socket.abortPending()
@@ -535,12 +547,18 @@ func (socket *socketConn) finishClose(code int, err error) {
 
 func (socket *socketConn) abortPending() {
 	socket.closeOnce.Do(func() {
+		socket.closeCode.Store(int32(websocket.StatusAbnormalClosure))
 		socket.closed.Store(true)
 		close(socket.done)
 	})
 	socket.releaseDescriptor()
 	socket.completeRead()
 	socket.discardQueued()
+}
+
+func (socket *socketConn) abortPendingAndNotify() {
+	socket.abortPending()
+	socket.notifyClosed(int(socket.closeCode.Load()), nil)
 }
 
 func (socket *socketConn) releaseDescriptor() {

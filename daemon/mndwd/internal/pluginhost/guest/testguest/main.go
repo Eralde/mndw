@@ -67,6 +67,7 @@ type script struct {
 	EventFile              string   `json:"eventFile"`
 	Traceroute             bool     `json:"traceroute"`
 	DelayWSOpenMS          int      `json:"delayWsOpenMs"`
+	NeverAnswerWSOpen      bool     `json:"neverAnswerWsOpen"`
 	DataBeforeWSOpen       bool     `json:"dataBeforeWsOpen"`
 	ExpectProcessError     bool     `json:"expectProcessError"`
 	ProcessCapture         bool     `json:"processCapture"`
@@ -432,10 +433,14 @@ func run(scriptPath string) error {
 			sid := rawUint(value.Header, "sid")
 
 			state.record(map[string]any{
-				"type": "ws.open.pending", "sid": sid, "route": rawString(value.Header, "route"),
+				"type": "ws.open.pending", "id": header.ID, "sid": sid, "route": rawString(value.Header, "route"),
 				"query": rawString(value.Header, "query"), "headers": rawJSONValue(value.Header, "headers"),
 				"protocol": rawString(value.Header, "protocol"),
 			})
+
+			if behavior.NeverAnswerWSOpen {
+				continue
+			}
 
 			if behavior.DataBeforeWSOpen {
 				if err := state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, []byte("early")); err != nil {

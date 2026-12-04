@@ -447,6 +447,27 @@ describe('OverlayHost', () => {
     expect(document.body.style.overflow).toBe('');
     harness.dispose();
   });
+
+  it('closes an open modal with Escape and reports the escape reason', async () => {
+    const harness = mountHost();
+    const {service} = createTestService('probe', 'probe:1');
+    const layer = service.open({
+      kind: 'modal',
+      title: 'Settings',
+      mount(target) {
+        target.textContent = 'Modal body';
+      },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+
+    await expect(layer.closed).resolves.toMatchObject({reason: 'escape'});
+    expect(harness.root.querySelector('[role="dialog"]')).toBeNull();
+    harness.dispose();
+  });
 });
 
 describe('focus containment', () => {

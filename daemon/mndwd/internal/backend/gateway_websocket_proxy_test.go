@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1327,6 +1328,125 @@ func TestGatewayWebSocketBrowserDropClosesUpstreamWithoutFrame(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("backend did not observe browser drop")
+	}
+}
+
+// A backend that refuses a message mid-stream closes with 1009 while the browser is still writing. The write toward the
+// closed backend fails too, and the browser must still get the backend's code, not 1011. The two copies race, so the
+// test repeats the case.
+func TestGatewayWebSocketBackendCloseMidMessageReachesBrowser(t *testing.T) {
+	for attempt := range 20 {
+		browser, backend := startWebSocketProxyForTest(t, 16<<20)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+		written := make(chan error, 1)
+
+		go func() { written <- browser.Write(ctx, websocket.MessageBinary, make([]byte, 2<<20)) }()
+
+		go func() {
+			_, reader, err := backend.Reader(ctx)
+			if err != nil {
+				return
+			}
+
+			_, _ = io.CopyN(io.Discard, reader, 1<<10)
+			_ = backend.Close(websocket.StatusMessageTooBig, "too big")
+		}()
+
+		code, err := readWebSocketCloseCode(ctx, browser)
+
+		if err != nil || code != websocket.StatusMessageTooBig {
+			t.Fatalf("attempt %d: browser close = %d (%v), want 1009", attempt, code, err)
+		}
+
+		cancel()
+
+		<-written
+	}
+}
+
+// failingWriteConn lets a test fail the proxy's writes toward a backend that stays silent: a plain write error does
+// not close the websocket, so its reader keeps waiting.
+type failingWriteConn struct {
+	net.Conn
+	failWrites atomic.Bool
+}
+
+func (connection *failingWriteConn) Write(buffer []byte) (int, error) {
+	if connection.failWrites.Load() {
+		return 0, errors.New("test write failure")
+	}
+
+	return connection.Conn.Write(buffer)
+}
+
+// The fallback of the test above: the write toward the backend fails and the backend never sends a close, so the
+// browser gets 1011 once the grace for the backend's close (250 ms) has passed, and not later than a second after. The
+// bound is a literal so that a mutant that stretches the grace cannot stretch the test.
+func TestGatewayWebSocketWriteFailureWithSilentBackendClosesBrowserWith1011(t *testing.T) {
+	backendAccepted := make(chan *websocket.Conn, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+
+		backendAccepted <- connection
+	}))
+
+	t.Cleanup(server.Close)
+
+	var upstreamConn *failingWriteConn
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			connection, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+
+			upstreamConn = &failingWriteConn{Conn: connection}
+
+			return upstreamConn, nil
+		},
+	}
+
+	t.Cleanup(transport.CloseIdleConnections)
+
+	dialContext, cancelDial := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancelDial()
+
+	upstream, _, err := websocket.Dial(dialContext, "ws"+strings.TrimPrefix(server.URL, "http"), &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatalf("dial upstream: %v", err)
+	}
+
+	select {
+	case backend := <-backendAccepted:
+		t.Cleanup(func() { _ = backend.CloseNow() })
+	case <-dialContext.Done():
+		t.Fatal("backend did not accept")
+	}
+
+	browser := startWebSocketProxyWithUpstreamForTest(t, upstream, 1<<20)
+
+	upstreamConn.failWrites.Store(true)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 1250*time.Millisecond)
+
+	defer cancel()
+
+	if err := browser.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatalf("browser write: %v", err)
+	}
+
+	code, err := readWebSocketCloseCode(ctx, browser)
+
+	if err != nil || code != websocket.StatusInternalError {
+		t.Fatalf("browser close = %d (%v), want 1011 within the grace plus a second", code, err)
 	}
 }
 

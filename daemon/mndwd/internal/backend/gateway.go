@@ -31,6 +31,9 @@ const (
 	// This caps one message only. Messages stream, so it does not bound daemon memory. 32 MiB matches terminal-page.
 	websocketProxyReadLimit  = 32 << 20
 	websocketProxyBufferSize = 8 << 10
+	// A backend that closes a connection mid-message also makes the write toward it fail. This bounds how long the
+	// proxy waits for the backend's own close before it falls back to 1011.
+	websocketUpstreamCloseGrace = 250 * time.Millisecond
 )
 
 type GatewayConfig struct {
@@ -839,6 +842,7 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 	go copyWebSocket(upstream, client)
 
 	result := <-results
+	pending := 1
 	var closeErr websocket.CloseError
 
 	if result.fromRead && errors.As(result.err, &closeErr) {
@@ -854,7 +858,28 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 		if failed == client {
 			_ = upstream.CloseNow()
 		} else {
-			_ = client.Close(websocket.StatusInternalError, "")
+			code, reason := websocket.StatusInternalError, ""
+
+			// The backend can close mid-message (for example 1009). Its close frame stops writes toward it, so the
+			// copy toward the backend can fail before the copy reading it reports that close.
+			if result.destination == upstream {
+				timer := time.NewTimer(websocketUpstreamCloseGrace)
+
+				select {
+				case second := <-results:
+					pending = 0
+
+					if second.fromRead && errors.As(second.err, &closeErr) {
+						code, reason = closeErr.Code, closeErr.Reason
+					}
+				case <-timer.C:
+				case <-proxyContext.Done():
+				}
+
+				timer.Stop()
+			}
+
+			_ = client.Close(code, reason)
 		}
 	}
 
@@ -863,7 +888,9 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 	_ = client.CloseNow()
 	_ = upstream.CloseNow()
 
-	<-results
+	if pending > 0 {
+		<-results
+	}
 }
 
 func (g *Gateway) writeError(writer http.ResponseWriter, apiErr *httpx.APIError) {

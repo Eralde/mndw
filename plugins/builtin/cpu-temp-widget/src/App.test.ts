@@ -9,6 +9,20 @@ let host: HTMLElement;
 let app: VueApp | null = null;
 let fixture: TestPluginContext | null = null;
 
+interface StaleNoticeState {
+  tone: string | null;
+  liveRole: string | null;
+  action: string | null;
+}
+
+function staleNoticeState(notice: Element | null | undefined): StaleNoticeState {
+  return {
+    tone: notice?.getAttribute('tone') ?? null,
+    liveRole: notice?.shadowRoot?.querySelector('[part="message"]')?.getAttribute('role') ?? null,
+    action: notice?.querySelector('mndw-button')?.getAttribute('slot') ?? null,
+  };
+}
+
 const supportedSnapshot = (
   start: number,
   end: number,
@@ -157,7 +171,7 @@ describe('App', () => {
 
     const notice = host.querySelector<HTMLElement>('.app__stale');
 
-    expect(notice?.getAttribute('role')).toBe('status');
+    expect(staleNoticeState(notice)).toEqual({tone: 'warning', liveRole: 'status', action: 'actions'});
     expect(notice?.textContent).toContain('Not updated since 09:42');
     expect(host.querySelector('mndw-line-chart')).not.toBeNull();
 

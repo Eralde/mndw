@@ -113,6 +113,14 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     tags: ['mndw-progress'],
   },
   {
+    slug: 'status-notice',
+    title: '<mndw-status-notice>',
+    sidebarTitle: '&lt;mndw-status-notice&gt;',
+    summary:
+      'Info, warning, or error notice with message, details, and actions slots; only the message is a live region.',
+    tags: ['mndw-status-notice'],
+  },
+  {
     slug: 'scroll-area',
     title: '<mndw-scroll-area>',
     sidebarTitle: '&lt;mndw-scroll-area&gt;',

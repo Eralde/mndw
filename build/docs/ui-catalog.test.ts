@@ -97,6 +97,7 @@ describe('UI component sidebar catalog', () => {
       'tabs',
       'tooltip',
       'progress',
+      'status-notice',
       'scroll-area',
       'table',
       'line-chart',

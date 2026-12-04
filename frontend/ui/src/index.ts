@@ -21,6 +21,7 @@ import {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js
 import {MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 import {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 import {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
+import {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
 import {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 import {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 import {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tabs/tab-panel.js';
@@ -83,6 +84,8 @@ export {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js
 export {MNDW_SEGMENT_CHANGE_EVENT, MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 export {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 export {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
+export {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
+export type {MndwStatusNoticeTone} from './status-notice/status-notice.js';
 export {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 export {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 export type {
@@ -200,6 +203,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_HEAT_STRIP_TAG, MndwHeatStrip],
   [MNDW_SLIDER_TAG, MndwSlider],
   [MNDW_SPARKLINE_TAG, MndwSparkline],
+  [MNDW_STATUS_NOTICE_TAG, MndwStatusNotice],
   [MNDW_SWITCH_TAG, MndwSwitch],
   [MNDW_SWITCHPORT_TAG, MndwSwitchport],
   [MNDW_TAB_PANEL_TAG, MndwTabPanel],

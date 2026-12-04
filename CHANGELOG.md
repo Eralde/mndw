@@ -202,6 +202,11 @@ A part with nothing in it is left out.
   `/api/mndw/rci-session/capability`.
 - A plugin made with `mndw create --framework vanilla` builds its markup with DOM APIs instead of `innerHTML`, and
   the Angular starter explains its `zone.js` and compiler imports and when it sets the device name input.
+- New `<mndw-status-notice>` element: an info, warning or error notice with a message, `details` and `actions`.
+  Only the message is announced (polite for info and warning, an alert for error), so a countdown in `details`
+  is not read every second and buttons in `actions` keep their tab order. With an empty message it draws
+  nothing, so it can stay mounted and be filled when there is something to say. Pass your own localized text and
+  controls, such as `<mndw-button>`; the element has no events and makes no requests.
 
 ## 0.4.3 — 2026-11-26
 

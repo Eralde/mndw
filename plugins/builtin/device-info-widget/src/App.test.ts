@@ -57,6 +57,20 @@ const projectedTelemetrySnapshot = (end = projectionEnd): ProjectedSnapshot => {
   };
 };
 
+interface StaleNoticeState {
+  tone: string | null;
+  liveRole: string | null;
+  action: string | null;
+}
+
+function staleNoticeState(notice: Element | null | undefined): StaleNoticeState {
+  return {
+    tone: notice?.getAttribute('tone') ?? null,
+    liveRole: notice?.shadowRoot?.querySelector('[part="message"]')?.getAttribute('role') ?? null,
+    action: notice?.querySelector('mndw-button')?.getAttribute('slot') ?? null,
+  };
+}
+
 function successfulResponse(query: RciQuery): Observable<unknown> {
   switch (query.path) {
     case 'show.identification':
@@ -497,18 +511,14 @@ describe('App', () => {
     );
     const uptimeValue = uptimeLabel?.nextElementSibling;
 
-    expect(notice?.getAttribute('role')).toBe('status');
+    expect(staleNoticeState(notice)).toEqual({tone: 'warning', liveRole: 'status', action: 'actions'});
     expect(notice?.textContent).toContain('Not updated since 09:42');
     expect(notice?.textContent).toContain('Retry');
     expect(document.body.textContent).toContain('Keenetic Giga');
     expect(uptimeValue?.textContent).toContain('≈');
     expect(uptimeValue?.getAttribute('title')).toBe('Estimated, not confirmed by the router');
 
-    if (notice === null) {
-      throw new Error('Stale notice was not rendered');
-    }
-
-    expect(getComputedStyle(notice).flexWrap).toBe('wrap');
+    expect(notice?.localName).toBe('mndw-status-notice');
 
     notice?.querySelector<HTMLElement>('mndw-button')?.click();
     await flushPromises();
@@ -731,7 +741,7 @@ describe('App', () => {
     );
     const uptimeValue = uptimeLabel?.nextElementSibling;
 
-    expect(notice?.getAttribute('role')).toBe('status');
+    expect(staleNoticeState(notice)).toEqual({tone: 'warning', liveRole: 'status', action: 'actions'});
     expect(notice?.textContent).toContain('Not updated since 10:00');
     expect(host.querySelectorAll('.load-bar-chart')).toHaveLength(2);
     expect(uptimeValue?.textContent).not.toContain('≈');

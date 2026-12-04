@@ -84,7 +84,7 @@ The shared class layer styles host and plugin light DOM. Use semantic HTML and k
 
 - `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
 - `.mndw-card` and `.mndw-toolbar` style semantic containers. Add a role and accessible name to a toolbar only when its interaction model needs them.
-- `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior.
+- `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior. For a notice with details and actions and a managed live region, use [`<mndw-status-notice>`](/ui/status-notice).
 - `.mndw-badge` and `.mndw-status-dot` support `--danger`, `--success`, `--warning`, and `--info`. Add `aria-hidden="true"` to decorative dots.
 - `.mndw-progress` is indeterminate; consumer markup supplies progress semantics and busy state. `.mndw-spinner` is decorative and adds no role.
 - For a known value, use `<mndw-progress>`; it keeps the bar width and its `aria-value*` in sync.

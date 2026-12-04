@@ -37,30 +37,41 @@ describe('host service composition', () => {
   it('keeps locale and theme changes inside their service graph', async () => {
     const firstStorage = new Map<string, string>();
     const secondStorage = new Map<string, string>();
-    const first = createHostServices({
-      storage: {
-        getItem: (key) => firstStorage.get(key) ?? null,
-        setItem: (key, value) => firstStorage.set(key, value),
-      },
-    });
-    const second = createHostServices({
-      storage: {
-        getItem: (key) => secondStorage.get(key) ?? null,
-        setItem: (key, value) => secondStorage.set(key, value),
-      },
-    });
+    // System is the default theme, so the second graph's result comes from prefers-color-scheme: pin it to dark.
+    const darkScheme = {matches: true, addEventListener: vi.fn(),
+      removeEventListener: vi.fn()} as unknown as MediaQueryList;
 
-    first.locale.initLocale();
-    second.locale.initLocale();
-    first.theme.initTheme();
-    second.theme.initTheme();
-    await first.locale.setLocale('ru');
-    first.theme.setTheme('light');
+    vi.stubGlobal('matchMedia', () => darkScheme);
 
-    expect(first.locale.getLocale()).toBe('ru');
-    expect(second.locale.getLocale()).toBe('en');
-    expect(first.theme.getTheme()).toBe('light');
-    expect(second.theme.getTheme()).toBe('dark');
+    try {
+      const first = createHostServices({
+        storage: {
+          getItem: (key) => firstStorage.get(key) ?? null,
+          setItem: (key, value) => firstStorage.set(key, value),
+        },
+      });
+      const second = createHostServices({
+        storage: {
+          getItem: (key) => secondStorage.get(key) ?? null,
+          setItem: (key, value) => secondStorage.set(key, value),
+        },
+      });
+
+      first.locale.initLocale();
+      second.locale.initLocale();
+      first.theme.initTheme();
+      second.theme.initTheme();
+      await first.locale.setLocale('ru');
+      first.theme.setTheme('light');
+
+      expect(first.locale.getLocale()).toBe('ru');
+      expect(second.locale.getLocale()).toBe('en');
+      expect(first.theme.getTheme()).toBe('light');
+      expect(second.theme.getThemePreference()).toBe('system');
+      expect(second.theme.getTheme()).toBe('dark');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('connects injected environment boundaries to one service graph', () => {

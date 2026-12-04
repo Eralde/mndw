@@ -48,6 +48,14 @@ let controllerTokenPlaceholder = $derived.by(() => {
     : '';
 });
 
+let themePreference = $state(services.theme.getThemePreference());
+
+$effect(() =>
+  services.theme.subscribeThemePreference((preference) => {
+    themePreference = preference;
+  })
+);
+
 let persistentEnabled = $state(false);
 let persistentLoading = $state(true);
 let persistentActionLoading = $state(false);
@@ -386,6 +394,14 @@ function showControllerResult(
   }
 }
 
+function handleThemeChange(event: Event): void {
+  const value = (event.currentTarget as MndwSelect).value;
+
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    services.theme.setThemePreference(value);
+  }
+}
+
 function handleLocaleChange(event: Event): void {
   if (appState.localeSwitchPending) {
     return;
@@ -475,13 +491,22 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 >
   <section>
     <h2>{hostT('settings.appearance')}</h2>
-    <mndw-field label={hostT('settings.dark-theme')}>
-      <mndw-switch
-        id="mndw-theme-switch"
-        checked={appState.theme === 'dark'}
-        onchange={services.theme.toggleTheme}
+    <mndw-field label={hostT('settings.theme.label')}>
+      <mndw-select
+        id="mndw-theme-select"
+        value={themePreference}
+        onchange={handleThemeChange}
       >
-      </mndw-switch>
+        <mndw-option value="system">
+          {hostT('settings.theme.system')}
+        </mndw-option>
+        <mndw-option value="light">
+          {hostT('settings.theme.light')}
+        </mndw-option>
+        <mndw-option value="dark">
+          {hostT('settings.theme.dark')}
+        </mndw-option>
+      </mndw-select>
     </mndw-field>
     <mndw-field label={hostT('settings.language.label')}>
       <mndw-select

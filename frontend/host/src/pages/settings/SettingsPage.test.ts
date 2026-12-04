@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
-import {mount as mountComponent, unmount} from 'svelte';
+import {flushSync, mount as mountComponent, unmount} from 'svelte';
 
 const {
   downloadDiagnostics,
@@ -10,7 +10,7 @@ const {
   saveController,
   setEnabled,
   selfUpdateStatus,
-  toggleTheme,
+  setThemePreference,
 } = vi.hoisted(() => ({
   downloadDiagnostics: vi.fn(),
   clearController: vi.fn().mockResolvedValue(undefined),
@@ -23,7 +23,7 @@ const {
   saveController: vi.fn(),
   setEnabled: vi.fn().mockResolvedValue(undefined),
   selfUpdateStatus: vi.fn().mockResolvedValue({state: 'idle', version: 'dev'}),
-  toggleTheme: vi.fn(),
+  setThemePreference: vi.fn(),
 }));
 
 vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
@@ -48,9 +48,9 @@ vi.mock('../../services/theme.service.js', async (importOriginal) => {
     createThemeService: (deps: Parameters<typeof original.createThemeService>[0]) => {
       const service = original.createThemeService(deps);
 
-      return {...service, toggleTheme: () => {
-        toggleTheme();
-        service.toggleTheme();
+      return {...service, setThemePreference: (preference: Parameters<typeof service.setThemePreference>[0]) => {
+        setThemePreference(preference);
+        service.setThemePreference(preference);
       }};
     },
   };
@@ -148,7 +148,7 @@ describe('SettingsPage', () => {
 
     document.body.innerHTML = '';
     toast.clear();
-    toggleTheme.mockClear();
+    setThemePreference.mockClear();
     getCapability.mockReset().mockResolvedValue({
       store: {state: 'empty'},
       controller: {support: 'unknown', auth: 'unknown', enabled: false},
@@ -266,24 +266,26 @@ describe('SettingsPage', () => {
     void unmount(component);
   });
 
-  it('offers the theme switch through a labelled field', async () => {
+  it('offers the theme choice, with System, through a labelled field', async () => {
     const target = document.createElement('div');
 
     document.body.appendChild(target);
 
     const component = mount(SettingsPage, {target});
-    const control = target.querySelector('mndw-switch');
+    const control = target.querySelector<HTMLElement & {value: string}>('#mndw-theme-select');
     const field = target.querySelector<HTMLElement & {label: string; updateComplete: Promise<unknown>}>('mndw-field');
 
     await field?.updateComplete;
 
     const label = field?.querySelector<HTMLLabelElement>('label.mndw-field__label');
 
-    // A switch, not a checkbox: the theme change applies immediately.
-    expect(target.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(control?.id).toBe('mndw-theme-switch');
-    expect(field?.label).toContain('Dark theme');
-    expect(label?.textContent?.trim()).toContain('Dark theme');
+    expect(control?.tagName.toLowerCase()).toBe('mndw-select');
+    expect(field?.contains(control ?? null)).toBe(true);
+    expect(field?.label).toBe('Theme');
+    expect(label?.textContent?.trim()).toContain('Theme');
+    expect([...(control?.querySelectorAll('mndw-option') ?? [])].map((option) => option.getAttribute('value')))
+      .toEqual(['system', 'light', 'dark']);
+    expect(control?.value).toBe('system');
 
     void unmount(component);
   });
@@ -303,26 +305,50 @@ describe('SettingsPage', () => {
     void unmount(component);
   });
 
-  it('toggles the theme from the switch change event', () => {
+  it('stores the chosen theme from the select change event', () => {
     const target = document.createElement('div');
 
     document.body.appendChild(target);
+    localStorage.removeItem('mndw:theme');
 
     const component = mount(SettingsPage, {target});
-    const control = target.querySelector<HTMLElement & {checked: boolean}>('mndw-switch');
+    const control = target.querySelector<HTMLElement & {value: string}>('#mndw-theme-select');
 
-    expect(toggleTheme).not.toHaveBeenCalled();
+    expect(setThemePreference).not.toHaveBeenCalled();
 
     if (control === null) {
-      throw new Error('theme switch not rendered');
+      throw new Error('theme select not rendered');
     }
 
-    control.checked = true;
+    control.value = 'light';
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
-    expect(toggleTheme).toHaveBeenCalledTimes(1);
+    expect(setThemePreference).toHaveBeenCalledExactlyOnceWith('light');
+    expect(activeServices.theme.getThemePreference()).toBe('light');
+    expect(localStorage.getItem('mndw:theme')).toBe('light');
 
     void unmount(component);
+    localStorage.removeItem('mndw:theme');
+  });
+
+  it('shows the theme choice made elsewhere, such as the header button', () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+    localStorage.removeItem('mndw:theme');
+
+    const component = mount(SettingsPage, {target});
+    const control = target.querySelector<HTMLElement & {value: string}>('#mndw-theme-select');
+
+    flushSync();
+    expect(control?.value).toBe('system');
+
+    activeServices.theme.setThemePreference('dark');
+    flushSync();
+    expect(control?.value).toBe('dark');
+
+    void unmount(component);
+    localStorage.removeItem('mndw:theme');
   });
 
   it('renders the palette manager between Appearance and Device', async () => {

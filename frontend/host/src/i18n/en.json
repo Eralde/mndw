@@ -13,7 +13,8 @@
     "settings": "Settings",
     "light-theme": "Switch to light theme",
     "dark-theme": "Switch to dark theme",
-    "color-theme": "Toggle color theme",
+    "system-theme": "Switch to system theme",
+    "color-theme-state": "Color theme: {theme}",
     "language": "Language",
     "language-english": "Switch to English",
     "language-russian": "Switch to Russian",
@@ -83,7 +84,6 @@
       "pending": "Applying language…"
     },
     "appearance": "Interface",
-    "dark-theme": "Dark theme",
     "device": "Device",
     "telemetry-label": "Background telemetry",
     "telemetry-toggle": "Enable telemetry",
@@ -253,6 +253,12 @@
       "zip-too-large": "The ZIP file exceeds the {limit} upload limit.",
       "upload-limit-unit": "MiB",
       "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive."
+    },
+    "theme": {
+      "label": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
     }
   },
   "page-plugin": {

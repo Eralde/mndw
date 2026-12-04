@@ -78,6 +78,10 @@ A part with nothing in it is left out.
 - The login page says why Log in does nothing. Pressing it with an empty field marks that field with a message,
   and after a wrong username or password a line under the error asks you to change one of them before trying
   again.
+- mndw follows your device's light or dark setting, also when it changes while the page is open, and shows the
+  right theme from the first moment the page loads. Settings → General has a Theme choice (System, Light, Dark);
+  System is the default, and a Light or Dark choice saved earlier is kept. The theme button in the header switches
+  to the other theme first, then back to System.
 
 ### For plugin authors
 

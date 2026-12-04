@@ -13,7 +13,8 @@
     "settings": "Настройки",
     "light-theme": "Включить светлую тему",
     "dark-theme": "Включить тёмную тему",
-    "color-theme": "Переключить цветовую тему",
+    "system-theme": "Использовать тему системы",
+    "color-theme-state": "Цветовая тема: {theme}",
     "language": "Язык",
     "language-english": "Переключить на английский",
     "language-russian": "Переключить на русский",
@@ -83,7 +84,6 @@
       "pending": "Применение языка…"
     },
     "appearance": "Интерфейс",
-    "dark-theme": "Тёмная тема",
     "device": "Устройство",
     "telemetry-label": "Фоновая телеметрия",
     "telemetry-toggle": "Включить телеметрию",
@@ -253,6 +253,12 @@
       "zip-too-large": "Размер ZIP-файла превышает лимит загрузки {limit}.",
       "upload-limit-unit": "МБ",
       "upload-target-mismatch": "Файл {filename} предназначен для {archiveTarget}, но устройство сообщает {deviceTarget}. Выберите подходящий архив."
+    },
+    "theme": {
+      "label": "Тема",
+      "light": "Светлая",
+      "dark": "Тёмная",
+      "system": "Системная"
     }
   },
   "page-plugin": {

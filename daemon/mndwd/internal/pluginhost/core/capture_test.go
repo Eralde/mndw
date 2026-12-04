@@ -51,6 +51,81 @@ func TestCaptureTimeoutCarriesStderrTail(t *testing.T) {
 	}
 }
 
+func TestCaptureExitBeforeTimeoutIsNotATimeout(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is unavailable")
+	}
+
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep is unavailable")
+	}
+
+	host := newCaptureHost(Config{PipeIdleLimit: 600 * time.Millisecond})
+
+	type captureOutcome struct {
+		result CaptureResult
+		err    error
+	}
+
+	finished := make(chan captureOutcome, 1)
+
+	go func() {
+		result, err := host.Capture(context.Background(), CaptureSpec{
+			ProcessSpec: ProcessSpec{Path: "sh", Args: []string{"-c", "printf 'out\\n'; sleep 1 & exit 0"}},
+			Timeout:     150 * time.Millisecond,
+		})
+		finished <- captureOutcome{result: result, err: err}
+	}()
+
+	select {
+	case outcome := <-finished:
+		if outcome.err != nil {
+			t.Fatalf("Capture error = %v, want successful exit despite a lingering pipe", outcome.err)
+		}
+
+		if string(outcome.result.Stdout) != "out\n" || outcome.result.ExitCode != 0 {
+			t.Fatalf("Capture result = %#v, want stdout out and exit code 0", outcome.result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Capture did not finish within the pipe-drain deadline")
+	}
+}
+
+func TestCaptureCancelBeforeTimeoutStaysCanceled(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is unavailable")
+	}
+
+	host := newCaptureHost(Config{ProcessStopGrace: 400 * time.Millisecond, PipeIdleLimit: 600 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelTimer := time.AfterFunc(30*time.Millisecond, cancel)
+
+	defer cancel()
+
+	defer cancelTimer.Stop()
+
+	finished := make(chan error, 1)
+
+	go func() {
+		_, err := host.Capture(ctx, CaptureSpec{
+			ProcessSpec: ProcessSpec{Path: "sh", Args: []string{"-c", "trap '' TERM; sleep 1"}},
+			Timeout:     150 * time.Millisecond,
+		})
+		finished <- err
+	}()
+
+	select {
+	case err := <-finished:
+		var processErr *ProcessError
+
+		if !errors.As(err, &processErr) || processErr.Code != ErrorCanceled {
+			t.Fatalf("Capture error = %v, want canceled (the cancel came first)", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Capture did not finish")
+	}
+}
+
 func TestCaptureRejectsOutputCapsAboveMaximum(t *testing.T) {
 	if _, err := exec.LookPath("true"); err != nil {
 		t.Skip("true is unavailable")

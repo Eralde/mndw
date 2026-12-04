@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"mndwd/internal/pluginhost/testhost"
 )
 
 func TestTimersAndStaleHandles(t *testing.T) {
@@ -169,6 +170,81 @@ func TestCancelTimerDropsEventWaitingForLoop(t *testing.T) {
 	case event := <-extraEvent:
 		t.Fatalf("queued tick arrived after cancellation: %#v", event)
 	case <-time.After(35 * time.Millisecond):
+	}
+}
+
+func TestStepRightAfterStartTimerFires(t *testing.T) {
+	clock := testhost.NewClock()
+	host := newFakeClockTimerHost(t, clock)
+	handle := host.StartTimer(time.Second, 0)
+
+	if handle == 0 {
+		t.Fatal("StartTimer returned zero for a live host")
+	}
+
+	if err := clock.Step(time.Second); err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+
+	event := receiveInternalTimer(t, host.events)
+
+	if event.kind != internalTimer || event.handle != handle || !event.at.Equal(time.Unix(1, 0).UTC()) {
+		t.Fatalf("timer event = %#v, want handle %d at 1 s fake time", event, handle)
+	}
+
+	if !host.consumeTimerEvent(handle) {
+		t.Fatal("one-shot timer stopped being active before its event was consumed")
+	}
+}
+
+func TestRepeatingTimerFiresOnEachStep(t *testing.T) {
+	clock := testhost.NewClock()
+	host := newFakeClockTimerHost(t, clock)
+	handle := host.StartTimer(time.Second, time.Second)
+
+	if handle == 0 {
+		t.Fatal("StartTimer returned zero for a live host")
+	}
+
+	for tick := int64(1); tick <= 3; tick++ {
+		if err := clock.Step(time.Second); err != nil {
+			t.Fatalf("Step %d: %v", tick, err)
+		}
+
+		event := receiveInternalTimer(t, host.events)
+
+		if event.kind != internalTimer || event.handle != handle || !event.at.Equal(time.Unix(tick, 0).UTC()) {
+			t.Fatalf("tick %d = %#v, want handle %d at %d s fake time", tick, event, handle, tick)
+		}
+	}
+
+	if !host.CancelTimer(handle) {
+		t.Fatal("CancelTimer refused the live repeating timer")
+	}
+}
+
+func newFakeClockTimerHost(t *testing.T, clock *testhost.Clock) *Host {
+	t.Helper()
+
+	host := newCaptureHost(Config{Clock: clock})
+	host.events = make(chan internalEvent, 4)
+	host.timers = make(map[Handle]*managedTimer)
+
+	t.Cleanup(host.stopTimers)
+
+	return host
+}
+
+func receiveInternalTimer(t *testing.T, events <-chan internalEvent) internalEvent {
+	t.Helper()
+
+	select {
+	case event := <-events:
+		return event
+	case <-time.After(30 * time.Millisecond):
+		t.Fatal("timer event did not arrive within the fake-clock deadline")
+
+		return internalEvent{}
 	}
 }
 

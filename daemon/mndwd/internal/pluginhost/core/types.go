@@ -99,6 +99,7 @@ type Config struct {
 	PluginScope      *Scope
 	ProcessStopGrace time.Duration
 	PipeIdleLimit    time.Duration
+	Clock            runner.Clock
 }
 
 // Plugin describes the plugin that owns this runner process.

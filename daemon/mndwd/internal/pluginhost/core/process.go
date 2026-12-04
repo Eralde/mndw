@@ -238,7 +238,9 @@ func (host *Host) StartProcess(spec ProcessSpec) (Handle, error) {
 	go process.waitChild()
 
 	if spec.Timeout > 0 {
-		go process.enforceTimeout(spec.Timeout)
+		timeoutTimer := host.clock().NewTimer(spec.Timeout)
+
+		go process.enforceTimeout(timeoutTimer)
 	}
 
 	if stopRequested || host.stopping.Load() {
@@ -407,9 +409,13 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 
 	defer descriptorPermit()
 
-	captureContext, cancel := context.WithTimeout(ctx, spec.Timeout)
+	captureContext, cancel := context.WithCancel(ctx)
 
 	defer cancel()
+
+	timeoutTimer := host.clock().NewTimer(spec.Timeout)
+
+	defer timeoutTimer.Stop()
 
 	stopScopeCancel := context.AfterFunc(scope.Context(), cancel)
 
@@ -532,6 +538,8 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 	var exit runner.Exit
 	contextEnded := false
 	contextDone := captureContext.Done()
+	timeoutDone := timeoutTimer.C()
+	timeoutReached := false
 	gotStdout, gotStderr, gotExit := false, false, false
 
 	for !gotStdout || !gotStderr || !gotExit {
@@ -547,9 +555,20 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 		case exit = <-exitResult:
 			gotExit = true
 			contextDone = nil
+			timeoutDone = nil
 		case <-contextDone:
 			contextDone = nil
+			timeoutDone = nil
 			contextEnded = true
+
+			stop()
+		case <-timeoutDone:
+			timeoutDone = nil
+			contextDone = nil
+			contextEnded = true
+			timeoutReached = true
+
+			cancel()
 
 			stop()
 		}
@@ -568,12 +587,17 @@ func (host *Host) Capture(ctx context.Context, spec CaptureSpec) (CaptureResult,
 
 	if contextEnded {
 		code := ErrorCanceled
+		cause := captureContext.Err()
 
-		if errors.Is(captureContext.Err(), context.DeadlineExceeded) {
+		if timeoutReached {
 			code = ErrorTimeout
+			cause = context.DeadlineExceeded
+		} else if errors.Is(captureContext.Err(), context.DeadlineExceeded) {
+			code = ErrorTimeout
+			cause = context.DeadlineExceeded
 		}
 
-		return result, &ProcessError{Code: code, Message: string(code), Stderr: result.Stderr, Cause: captureContext.Err()}
+		return result, &ProcessError{Code: code, Message: string(code), Stderr: result.Stderr, Cause: cause}
 	}
 
 	if stdout.err != nil && !errors.Is(stdout.err, os.ErrDeadlineExceeded) {
@@ -690,9 +714,7 @@ func (process *managedProcess) stopFromScope() {
 	process.stop(process.host.processStopGrace())
 }
 
-func (process *managedProcess) enforceTimeout(timeout time.Duration) {
-	timer := time.NewTimer(timeout)
-
+func (process *managedProcess) enforceTimeout(timer runner.Timer) {
 	defer timer.Stop()
 
 	select {
@@ -700,7 +722,7 @@ func (process *managedProcess) enforceTimeout(timeout time.Duration) {
 		return
 	case <-process.host.ctx.Done():
 		return
-	case <-timer.C:
+	case <-timer.C():
 		process.setReason(ProcessReasonTimeout)
 		process.requestDiscard()
 

@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 	"mndw.local/contracts/manifest"
 	"mndwd/internal/pluginhost/core"
+	"mndwd/internal/pluginhost/testhost"
 )
 
 func TestWsOpenAcceptAndRefuse(t *testing.T) {
@@ -858,6 +859,10 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 }
 
 func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config) *streamHarness {
+	return startStreamHarnessWithClock(t, behavior, routes, guestConfig, nil, nil)
+}
+
+func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config, clock *testhost.Clock, timerEvents chan core.Event) *streamHarness {
 	t.Helper()
 
 	if behavior == nil {
@@ -892,14 +897,25 @@ func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes 
 
 	guest.SetFailureHandler(func(error) { cancel() })
 
+	var hostGuest core.Guest = guest
+
+	if timerEvents != nil {
+		hostGuest = &clockedTestGuest{Guest: guest, timerEvents: timerEvents}
+	}
+
 	runDone := make(chan error, 1)
 	acceptTimeout := time.Duration(numberOption(behavior["acceptTimeoutMs"])) * time.Millisecond
+	hostConfig := core.Config{
+		SocketPath: socketPath, PluginID: "test.plugin", ProtocolVersion: 1, PluginScope: core.NewScope(),
+		AcceptTimeout: acceptTimeout, ProcessPermit: func(string) error { return nil }, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
+	}
+
+	if clock != nil {
+		hostConfig.Clock = clock
+	}
 
 	go func() {
-		runDone <- core.Run(runContext, core.Config{
-			SocketPath: socketPath, PluginID: "test.plugin", ProtocolVersion: 1, PluginScope: core.NewScope(),
-			AcceptTimeout: acceptTimeout, ProcessPermit: func(string) error { return nil }, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
-		}, guest)
+		runDone <- core.Run(runContext, hostConfig, hostGuest)
 	}()
 
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -916,6 +932,30 @@ func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes 
 	waitForReady(t, client)
 
 	return harness
+}
+
+type clockedTestGuest struct {
+	*Guest
+	timerEvents chan core.Event
+}
+
+func (guest *clockedTestGuest) Load(host *core.Host) error {
+	if host.StartTimer(90*time.Second, 0) == 0 {
+		return errors.New("test host refused its fake-clock timer")
+	}
+
+	return guest.Guest.Load(host)
+}
+
+func (guest *clockedTestGuest) Event(event core.Event) {
+	if event.Kind == core.EventTimer {
+		select {
+		case guest.timerEvents <- event:
+		default:
+		}
+	}
+
+	guest.Guest.Event(event)
 }
 
 func shortLivenessConfig() Config {
@@ -1023,6 +1063,97 @@ func TestPingWaitsForSilenceAfterDebtBegins(t *testing.T) {
 	case <-requestDone:
 	case <-time.After(time.Second):
 		t.Fatal("canceled HTTP request did not return")
+	}
+}
+
+func TestLivenessIgnoresFakeClock(t *testing.T) {
+	routes := []manifest.BackendRoute{{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"}}
+	config := Config{
+		LivenessPingAfter:       100 * time.Millisecond,
+		LivenessResponseTimeout: 100 * time.Millisecond,
+		WriteTimeout:            250 * time.Millisecond,
+		ShutdownTimeout:         100 * time.Millisecond,
+	}
+	clock := testhost.NewClock()
+	timerEvents := make(chan core.Event, 1)
+	harness := startStreamHarnessWithClock(t, map[string]any{"holdHttpReply": true, "ignorePing": true}, routes, config, clock, timerEvents)
+	harness.allowGuestError = true
+	requestCtx, cancelRequest := context.WithCancel(context.Background())
+
+	defer cancelRequest()
+
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, "http://unix/wait", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requestDone := make(chan struct{})
+
+	go func() {
+		response, requestErr := harness.client.Do(request)
+
+		if response != nil {
+			response.Body.Close()
+		}
+
+		if requestErr != nil && requestCtx.Err() == nil {
+			t.Errorf("HTTP request: %v", requestErr)
+		}
+
+		close(requestDone)
+	}()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "http.request"
+	}, time.Second)
+
+	stepAt := time.Now()
+
+	if err := clock.Step(90 * time.Second); err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+
+	select {
+	case event := <-timerEvents:
+		if event.Kind != core.EventTimer || !event.At.Equal(time.Unix(90, 0).UTC()) {
+			t.Fatalf("host timer event = %#v, want timer at 90 s fake time", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("host timer did not fire after fake time stepped forward")
+	}
+
+	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "ping"
+	}, 25*time.Millisecond, "fake time step triggered an immediate liveness ping")
+
+	if err := harness.guest.Err(); err != nil {
+		t.Fatalf("guest failed at fake time 90 s: %v", err)
+	}
+
+	waitForGuestEventCount(t, harness.events, "ping", 1, time.Second)
+
+	if elapsed := time.Since(stepAt); elapsed < 75*time.Millisecond {
+		t.Fatalf("liveness ping followed fake step after %s, want real-clock delay", elapsed)
+	}
+
+	if err := harness.guest.Err(); err != nil {
+		t.Fatalf("guest was killed immediately after its real-clock ping: %v", err)
+	}
+
+	failureStarted := time.Now()
+	err = waitForGuestFailure(t, harness.guest, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "guest liveness: no frame after ping") {
+		t.Fatalf("guest error = %v, want liveness timeout", err)
+	}
+
+	if elapsed := time.Since(failureStarted); elapsed < 50*time.Millisecond {
+		t.Fatalf("guest was killed after %s of real time, want the configured response timeout", elapsed)
+	}
+
+	select {
+	case <-requestDone:
+	case <-time.After(time.Second):
+		t.Fatal("HTTP request did not return after liveness failure")
 	}
 }
 

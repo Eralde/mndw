@@ -1,11 +1,15 @@
 package core
 
-import "time"
+import (
+	"time"
+
+	"mndwd/internal/pluginhost/runner"
+)
 
 type managedTimer struct {
 	handle Handle
-	after  time.Duration
 	every  time.Duration
+	ticker runner.Ticker
 	stop   chan struct{}
 }
 
@@ -15,7 +19,7 @@ func (host *Host) StartTimer(after, every time.Duration) Handle {
 		return 0
 	}
 
-	timer := &managedTimer{handle: host.newHandle(), after: after, every: every, stop: make(chan struct{})}
+	timer := &managedTimer{handle: host.newHandle(), every: every, stop: make(chan struct{})}
 
 	host.timerMu.Lock()
 
@@ -25,6 +29,7 @@ func (host *Host) StartTimer(after, every time.Duration) Handle {
 		return 0
 	}
 
+	timer.ticker = host.clock().NewTicker(after, every)
 	host.timers[timer.handle] = timer
 
 	host.timerMu.Unlock()
@@ -34,32 +39,27 @@ func (host *Host) StartTimer(after, every time.Duration) Handle {
 	return timer.handle
 }
 
+func (host *Host) clock() runner.Clock {
+	if host.config.Clock != nil {
+		return host.config.Clock
+	}
+
+	return runner.NewRealClock()
+}
+
 func (timer *managedTimer) run(host *Host) {
-	first := time.NewTimer(timer.after)
-
-	defer first.Stop()
-
-	select {
-	case <-first.C:
-		host.send(internalEvent{kind: internalTimer, handle: timer.handle, at: time.Now()})
-	case <-timer.stop:
-		return
-	case <-host.ctx.Done():
-		return
-	}
-
-	if timer.every == 0 {
-		return
-	}
-
-	ticker := time.NewTicker(timer.every)
-
-	defer ticker.Stop()
+	defer timer.ticker.Stop()
 
 	for {
 		select {
-		case at := <-ticker.C:
-			host.send(internalEvent{kind: internalTimer, handle: timer.handle, at: at})
+		case at := <-timer.ticker.C():
+			if !host.send(internalEvent{kind: internalTimer, handle: timer.handle, at: at}) {
+				return
+			}
+
+			if timer.every == 0 {
+				return
+			}
 		case <-timer.stop:
 			return
 		case <-host.ctx.Done():

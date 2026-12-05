@@ -5,6 +5,7 @@ package config
 import (
 	"flag"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -21,6 +22,9 @@ func Default() Config {
 func Parse(args []string, environ func(string) string) (Config, error) {
 	cfg := Default()
 	fs := flag.NewFlagSet("mwsd", flag.ContinueOnError)
+
+	// The caller reports the returned error as one line; the flag package's own usage text would add several more.
+	fs.SetOutput(io.Discard)
 
 	fs.DurationVar(&cfg.IOTimeout, "io-timeout", cfg.IOTimeout, "socket I/O timeout")
 

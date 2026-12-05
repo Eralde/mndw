@@ -1,6 +1,8 @@
 package config
 
 import (
+	"io"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -51,5 +53,33 @@ func TestParseRejectsRemovedFlags(t *testing.T) {
 				t.Fatalf("Parse(%q) error = nil, want removed-flag error", argument)
 			}
 		})
+	}
+}
+
+func TestParseWritesNothingForABadFlag(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previous := os.Stderr
+	os.Stderr = writer
+
+	_, parseErr := Parse([]string{"--bogus"}, func(string) string { return "" })
+
+	os.Stderr = previous
+
+	_ = writer.Close()
+
+	output, readErr := io.ReadAll(reader)
+
+	_ = reader.Close()
+
+	if parseErr == nil {
+		t.Fatal("Parse() error = nil, want an unknown-flag error")
+	}
+
+	if readErr != nil || len(output) != 0 {
+		t.Fatalf("Parse() wrote %q to stderr (read error %v), want nothing: the caller reports the error", output, readErr)
 	}
 }

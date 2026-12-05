@@ -164,3 +164,36 @@ func TestBackendDispatchKnowsHost(t *testing.T) {
 		t.Fatalf("host args = %q, want --lua plugin.lua", gotArgs)
 	}
 }
+
+func TestBackendDispatchKnowsSharedHost(t *testing.T) {
+	entries := append([]backendEntry(nil), backendDispatchEntries...)
+	var gotArgs []string
+
+	for index := range entries {
+		if entries[index].name == "shared-host" {
+			entries[index].main = func(args []string) int {
+				gotArgs = args
+
+				return 0
+			}
+		}
+	}
+
+	var stderr bytes.Buffer
+	var gotProcessName string
+	handled, exitCode := dispatchBackend([]string{"backend", "shared-host"}, entries, &stderr, func(name string) {
+		gotProcessName = name
+	})
+
+	if !handled || exitCode != 0 || stderr.Len() != 0 {
+		t.Fatalf("dispatch = handled %t, exit %d, stderr %q", handled, exitCode, stderr.String())
+	}
+
+	if gotProcessName != "shared-host" {
+		t.Fatalf("process name = %q, want shared-host", gotProcessName)
+	}
+
+	if len(gotArgs) != 0 {
+		t.Fatalf("shared-host args = %q, want none", gotArgs)
+	}
+}

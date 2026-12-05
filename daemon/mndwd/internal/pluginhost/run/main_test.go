@@ -297,8 +297,12 @@ func TestGuestBusyAnswerGives503(t *testing.T) {
 
 func TestGuestUnknownOpGetsUnsupported(t *testing.T) {
 	dir := t.TempDir()
+	eventPath := filepath.Join(dir, "events.jsonl")
 	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
-	harness := startGuestHost(t, dir, `{"unknownOp":true}`, declarations)
+	harness := startGuestHost(t, dir, fmt.Sprintf(`{"unknownOp":true,"eventFile":%q}`, eventPath), declarations)
+
+	waitForTestEventCount(t, eventPath, `"type":"unknown.op.result"`, 1)
+
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
 		t.Fatal(err)

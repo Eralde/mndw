@@ -751,7 +751,6 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 	transferred = true
 
 	go func() {
-		defer guest.finishHostCall(id)
 
 		var responseFields map[string]any
 		var responsePayload []byte
@@ -807,6 +806,7 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 			}
 		}
 
+		guest.finishHostCall(id)
 		guest.queueServiceAnswer(id, responseFields, responsePayload, callErr, release)
 	}()
 
@@ -1173,8 +1173,6 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 	}
 
 	go func() {
-		defer guest.finishHostCall(id)
-
 		result, captureErr := guest.host.Capture(callContext, core.CaptureSpec{
 			ProcessSpec: core.ProcessSpec{Path: request.Path, Args: request.Args, Env: request.Env, Scope: scope},
 			Timeout:     timeout, MaxStdoutBytes: request.MaxStdoutBytes, MaxStderrBytes: request.MaxStderrBytes,
@@ -1189,6 +1187,8 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 				"exitCode": result.ExitCode, "signal": result.Signal, "stdoutBytes": len(result.Stdout),
 			}, payload)
 		}
+
+		guest.finishHostCall(id)
 
 		if len(responseFrames) > 0 {
 			done, queueErr := guest.writer.queueControl(responseFrames...)

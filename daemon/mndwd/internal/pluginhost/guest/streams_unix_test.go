@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 	"mndw.local/contracts/manifest"
 	"mndwd/internal/pluginhost/core"
+	"mndwd/internal/pluginhost/frame"
 	"mndwd/internal/pluginhost/testhost"
 )
 
@@ -847,6 +848,61 @@ func TestCaptureReleasesItsBudgetAfterAnswer(t *testing.T) {
 	}
 
 	waitForFullPluginBudget(t, harness.guest.host)
+}
+
+func TestProcessCaptureLeavesCallTableBeforeAnswerWrite(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "capture")
+	harness := startStreamHarness(t, map[string]any{
+		"processCapture": true, "captureCommand": "printf out", "captureReleaseFile": releaseFile,
+	}, nil)
+
+	t.Cleanup(harness.stop)
+
+	enteredWrite := make(chan struct{})
+	releaseWrite := make(chan struct{})
+	var enteredOnce sync.Once
+	var releaseOnce sync.Once
+	allowWrite := func() {
+		releaseOnce.Do(func() { close(releaseWrite) })
+	}
+
+	t.Cleanup(allowWrite)
+
+	harness.guest.writer.options.beforeWrite = func(value frame.Frame) {
+		if messageType(value) != "ok" {
+			return
+		}
+
+		enteredOnce.Do(func() {
+			close(enteredWrite)
+			<-releaseWrite
+		})
+	}
+
+	if err := os.WriteFile(releaseFile, []byte("run"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-enteredWrite:
+	case <-time.After(2 * time.Second):
+		t.Fatal("process.capture answer did not reach the writer")
+	}
+
+	harness.guest.hostCallMu.Lock()
+
+	callCount := len(harness.guest.hostCalls)
+
+	harness.guest.hostCallMu.Unlock()
+
+	if callCount != 0 {
+		t.Fatalf("host calls while process.capture answer write is blocked = %d, want 0", callCount)
+	}
+
+	allowWrite()
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "process.result"
+	}, 2*time.Second)
 }
 
 func TestCallReleasesItsBudgetAfterHandling(t *testing.T) {

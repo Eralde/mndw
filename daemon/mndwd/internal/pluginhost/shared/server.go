@@ -48,7 +48,7 @@ type Config struct {
 	// NewTenant builds one tenant from a load. It runs on the read loop and must be fast: no guest is
 	// started here.
 	NewTenant func(control.Load, TenantLogs) (Tenant, error)
-	// DescriptorLimit is the process's soft descriptor limit after the raise.
+	// DescriptorLimit is the current soft descriptor limit.
 	DescriptorLimit uint64
 	// Logf receives the shared host's own lines (its standard error). It may be nil.
 	Logf func(string)

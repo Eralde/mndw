@@ -925,6 +925,124 @@ func TestStorageGetAnswerCountsAgainstBudget(t *testing.T) {
 	}
 }
 
+func newBlockedStorageGet(t *testing.T) (*Guest, net.Conn, func()) {
+	t.Helper()
+
+	payload := bytes.Repeat([]byte("x"), 1<<20)
+	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := storage.Put("large", payload); err != nil {
+		t.Fatal(err)
+	}
+
+	server, client := net.Pipe()
+	enteredWrite := make(chan struct{})
+	allowWrite := make(chan struct{})
+	var enteredOnce sync.Once
+	var allowOnce sync.Once
+	releaseWrite := func() {
+		allowOnce.Do(func() { close(allowWrite) })
+	}
+	guest := New(Config{
+		Storage: storage,
+		GateService: func(string) error {
+			return nil
+		},
+	})
+	guest.writer = newLaneWriter(server, laneWriterOptions{
+		beforeWrite: func(frame.Frame) {
+			enteredOnce.Do(func() { close(enteredWrite) })
+			<-allowWrite
+		},
+	})
+
+	t.Cleanup(func() {
+		releaseWrite()
+
+		_ = client.Close()
+
+		guest.writer.close()
+	})
+
+	if err := guest.handleServiceCall(1, "storage.get", map[string]json.RawMessage{
+		"name": json.RawMessage(`"large"`),
+	}, nil, nil); err != nil {
+		t.Fatalf("handle storage.get: %v", err)
+	}
+
+	select {
+	case <-enteredWrite:
+	case <-time.After(time.Second):
+		t.Fatal("storage.get answer did not reach the writer")
+	}
+
+	return guest, client, releaseWrite
+}
+
+func TestServiceCallLeavesCallTableBeforeAnswerWrite(t *testing.T) {
+	guest, _, _ := newBlockedStorageGet(t)
+
+	guest.hostCallMu.Lock()
+
+	callCount := len(guest.hostCalls)
+
+	guest.hostCallMu.Unlock()
+
+	if callCount != 0 {
+		t.Fatalf("host calls while answer write is blocked = %d, want 0", callCount)
+	}
+}
+
+func TestStorageGetKeepsBudgetUntilAnswerIsRead(t *testing.T) {
+	guest, client, releaseWrite := newBlockedStorageGet(t)
+
+	if guest.callBudget.used < 1<<20 {
+		t.Fatalf("held storage.get payload budget = %d, want at least %d", guest.callBudget.used, 1<<20)
+	}
+
+	releaseWrite()
+
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := frame.DecodeFrame(client)
+	if err != nil {
+		t.Fatalf("read first storage.get answer frame: %v", err)
+	}
+
+	if messageType(first) != "ok" {
+		t.Fatalf("first storage.get answer frame type = %q, want ok", messageType(first))
+	}
+
+	if guest.callBudget.used < 1<<20 {
+		t.Fatalf("held storage.get payload budget after first frame = %d, want at least %d", guest.callBudget.used, 1<<20)
+	}
+
+	received := len(first.Payload)
+	frameCount := (1 << 20) / frame.MaxPayloadBytes
+
+	for index := 1; index < frameCount; index++ {
+		response, err := frame.DecodeFrame(client)
+		if err != nil {
+			t.Fatalf("read storage.get answer frame %d: %v", index+1, err)
+		}
+
+		if messageType(response) != "ok" {
+			t.Fatalf("storage.get answer frame %d type = %q, want ok", index+1, messageType(response))
+		}
+
+		received += len(response.Payload)
+	}
+
+	if received != 1<<20 {
+		t.Fatalf("storage.get answer bytes = %d, want %d", received, 1<<20)
+	}
+}
+
 func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
@@ -940,6 +1058,14 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 	}{
 		{name: "above document limit", config: Config{Storage: storage, GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeLimit)},
 		{name: "above budget", config: Config{Storage: storage, GateService: allowStorage}, size: maxHeldBytes + 1, want: string(services.CodeLimit)},
+		{
+			name: "gate refuses configured storage",
+			config: Config{Storage: storage, GateService: func(string) error {
+				return &services.Error{Code: services.CodeNotPermitted, Message: "storage is not declared"}
+			}},
+			size: 1 << 20,
+			want: string(services.CodeNotPermitted),
+		},
 		{name: "undeclared", config: Config{}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
 		{name: "storage unavailable", config: Config{GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
 	}

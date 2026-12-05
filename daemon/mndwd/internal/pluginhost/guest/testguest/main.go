@@ -67,6 +67,8 @@ type script struct {
 	RefuseRoutes                 []string                  `json:"refuseRoutes"`
 	Window                       uint64                    `json:"window"`
 	StartProcess                 bool                      `json:"startProcess"`
+	StartProcessCount            int                       `json:"startProcessCount"`
+	RequestExtraProcess          bool                      `json:"requestExtraProcess"`
 	StartProcessOnWS             bool                      `json:"startProcessOnWs"`
 	ProcessPath                  string                    `json:"processPath"`
 	ProcessArgs                  []string                  `json:"processArgs"`
@@ -136,8 +138,12 @@ func main() {
 		return
 	}
 
-	if err := run(os.Args[1]); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, errSelfExitTimer) {
-		println("testguest:", err)
+	if err := run(os.Args[1]); err != nil && !errors.Is(err, io.EOF) {
+		if errors.Is(err, errSelfExitTimer) {
+			panic(err)
+		}
+
+		println("testguest: " + err.Error())
 	}
 }
 
@@ -246,7 +252,7 @@ func run(scriptPath string) error {
 
 			return err
 		case <-exitTimer:
-			return nil
+			return errSelfExitTimer
 		}
 	}
 
@@ -268,7 +274,7 @@ func run(scriptPath string) error {
 
 	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64), storageCallIDs: make(map[uint64]storageCall), storageReplyPartial: make(map[uint64][]byte)}
 
-	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock})
+	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock, "header": hello.Header})
 
 	if helloHeader.Clock == "host" && (behavior.HostTimerAfterMS > 0 || behavior.StartHostTimer) {
 		timerCount := behavior.HostTimerCount
@@ -292,6 +298,52 @@ func run(scriptPath string) error {
 			if err := state.sendFrame("call", fields); err != nil {
 				return err
 			}
+		}
+	}
+
+	processCount := behavior.StartProcessCount
+
+	if processCount < 1 && behavior.StartProcess {
+		processCount = 1
+	}
+
+	var firstProcessSID uint64
+
+	for index := 0; index < processCount; index++ {
+		sid, err := state.startProcess("plugin", 0)
+		if err != nil {
+			return err
+		}
+
+		if index == 0 {
+			firstProcessSID = sid
+		}
+	}
+
+	if behavior.SignalProcess && firstProcessSID != 0 {
+		state.nextCallID++
+
+		if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.signal", "sid": firstProcessSID, "name": behavior.SignalName}); err != nil {
+			return err
+		}
+	}
+
+	if behavior.StopProcessNoGrace && !behavior.StopAfterProcessData && firstProcessSID != 0 {
+		state.nextCallID++
+
+		if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": firstProcessSID}); err != nil {
+			return err
+		}
+	}
+
+	if behavior.RequestExtraProcess {
+		expectProcessError := state.behavior.ExpectProcessError
+		state.behavior.ExpectProcessError = true
+		_, err := state.startProcess("plugin", 0)
+		state.behavior.ExpectProcessError = expectProcessError
+
+		if err != nil {
+			return err
 		}
 	}
 
@@ -346,29 +398,6 @@ func run(scriptPath string) error {
 	if len(behavior.StorageCalls) > 0 {
 		if err := state.sendNextStorageCall(); err != nil {
 			return err
-		}
-	}
-
-	if behavior.StartProcess {
-		sid, err := state.startProcess("plugin", 0)
-		if err != nil {
-			return err
-		}
-
-		if behavior.SignalProcess && sid != 0 {
-			state.nextCallID++
-
-			if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.signal", "sid": sid, "name": behavior.SignalName}); err != nil {
-				return err
-			}
-		}
-
-		if behavior.StopProcessNoGrace && !behavior.StopAfterProcessData && sid != 0 {
-			state.nextCallID++
-
-			if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": sid}); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -438,7 +467,7 @@ func run(scriptPath string) error {
 
 			return err
 		case <-exitTimer:
-			return nil
+			return errSelfExitTimer
 		}
 	}
 
@@ -461,6 +490,8 @@ func run(scriptPath string) error {
 		}
 
 		unknownOpResult = result.Code
+
+		state.record(map[string]any{"type": "unknown.op.result", "code": result.Code})
 	}
 
 	var budgetReplyIDs []uint64

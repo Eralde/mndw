@@ -9,8 +9,10 @@ import "fmt"
 // core, so the run package pins that the per-tenant numbers agree. The
 // service limit is not in the count.
 const (
-	perTenantDescriptors = 128
-	reserveDescriptors   = 64
+	// TenantDescriptorLimit is the per-load descriptor cap shared with core.Limiter.
+	TenantDescriptorLimit = 128
+	perTenantDescriptors  = TenantDescriptorLimit
+	reserveDescriptors    = 64
 )
 
 // budgetRefusal returns the one-line reason a new tenant does not fit next to

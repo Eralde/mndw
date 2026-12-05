@@ -5,12 +5,14 @@ import path from 'node:path';
 
 import {describe, expect, it} from 'vitest';
 
-// `mndw pack` stages the manifest's `backend.command` and the files `mndw.backendAssets` names, nothing else from
-// `backend/`. A Lua module the script requires has to be named there, or the archive starts and fails at `require`.
+// `mndw pack` stages every `.lua` file beside a Lua backend's script, so a module the script requires reaches the
+// archive without being declared anywhere.
 // Vitest runs in the package directory (under happy-dom `import.meta.url` is not a file URL); `mndw` needs `tsx` on
 // PATH, which `pnpm test` provides.
 const PLUGIN_DIR = path.resolve('.');
 const MNDW = path.resolve('node_modules/.bin/mndw');
+// A real pack takes about 3 s, which is close to the default 5 s on a loaded machine.
+const PACK_TIMEOUT_MS = 30_000;
 
 describe('the packed plugin', () => {
   it('carries the command and every other Lua file of backend/', () => {
@@ -31,5 +33,5 @@ describe('the packed plugin', () => {
     } finally {
       rmSync(out, {recursive: true, force: true});
     }
-  });
+  }, PACK_TIMEOUT_MS);
 });

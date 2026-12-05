@@ -3,11 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "mndw": {
-    "backendAssets": [
-      "backend/rules.lua"
-    ]
-  },
   "scripts": {
     "check-backend": "node ../traceroute-widget/check/check.js --backend ../traceroute-widget/check/host-lua.sh",
     "test": "vitest run",

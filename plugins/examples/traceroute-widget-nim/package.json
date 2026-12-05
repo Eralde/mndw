@@ -3,6 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-backend": "pnpm run build-backend && node ../traceroute-widget/check/check.js --backend ../traceroute-widget/check/host-nim.sh",
+    "test": "vitest run",
+    "test-backend": "node test/backend/run.js"
+  },
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "language": "nim",
+      "binaryName": "traceroute-widget-nim",
+      "entryPackage": "main.nim"
+    }
+  },
   "devDependencies": {
     "@mndw/cli": "workspace:*",
     "@mndw/sdk": "workspace:*",

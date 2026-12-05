@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 	}
 
 	testGuestBinary = filepath.Join(tempDir, "testguest")
-	command := exec.Command("go", "build", "-o", testGuestBinary, "./testguest")
+	command := exec.Command("go", "build", "-p", "2", "-o", testGuestBinary, "./testguest")
 	command.Env = os.Environ()
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -155,7 +155,7 @@ func startScriptedGuest(t *testing.T, behavior map[string]any) net.Conn {
 		t.Fatal(err)
 	}
 
-	connection, command, err := startGuestProcess(testGuestBinary, []string{scriptPath}, io.Discard)
+	connection, command, err := startGuestProcess(testGuestBinary, []string{scriptPath}, io.Discard, New(Config{}).childEnvironment(), "")
 	if err != nil {
 		t.Fatalf("start test guest: %v", err)
 	}

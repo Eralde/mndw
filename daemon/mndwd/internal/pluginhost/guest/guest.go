@@ -48,8 +48,11 @@ type Config struct {
 	PluginID                string
 	PluginDir               string
 	DataDir                 string
+	RuntimeDir              string
+	Storage                 *services.Storage
+	RCI                     *services.RCI
+	GateService             func(string) error
 	HostClock               bool
-	TestHost                bool
 	Capabilities            []string
 	Routes                  []manifest.BackendRoute
 	LogWriter               io.Writer
@@ -164,8 +167,25 @@ func New(config Config) *Guest {
 	return guest
 }
 
-func childEnvironment() []string {
-	return []string{"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1"}
+func (guest *Guest) childEnvironment() []string {
+	environment := []string{"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1"}
+	values := []struct {
+		name  string
+		value string
+	}{
+		{name: "MNDW_PLUGIN_ID", value: guest.config.PluginID},
+		{name: "MNDW_PLUGIN_DIR", value: guest.config.PluginDir},
+		{name: "MNDW_PLUGIN_DATA_DIR", value: guest.config.DataDir},
+		{name: "MNDW_PLUGIN_RUNTIME_DIR", value: guest.config.RuntimeDir},
+	}
+
+	for _, value := range values {
+		if value.value != "" {
+			environment = append(environment, value.name+"="+value.value)
+		}
+	}
+
+	return environment
 }
 
 // SetFailureHandler installs a callback for guest death or protocol failure after ready. It runs synchronously on
@@ -204,7 +224,7 @@ func (guest *Guest) Err() error {
 func (guest *Guest) Load(host *core.Host) error {
 	guest.host = host
 
-	connection, command, err := startGuestProcess(guest.config.Path, guest.config.Args, guest.logWriter)
+	connection, command, err := startGuestProcess(guest.config.Path, guest.config.Args, guest.logWriter, guest.childEnvironment(), guest.config.PluginDir)
 	if err != nil {
 		return fmt.Errorf("start guest: %w", err)
 	}

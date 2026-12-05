@@ -11,12 +11,18 @@ import (
 
 // Local starts programs as child processes of the host.
 type Local struct {
+	dir     string
 	baseEnv []string
 }
 
 // NewLocal returns a runner with a copied base environment.
 func NewLocal(baseEnv []string) *Local {
-	return &Local{baseEnv: append([]string(nil), baseEnv...)}
+	return NewLocalIn("", baseEnv)
+}
+
+// NewLocalIn returns a runner that starts children in dir with a copied base environment.
+func NewLocalIn(dir string, baseEnv []string) *Local {
+	return &Local{dir: dir, baseEnv: append([]string(nil), baseEnv...)}
 }
 
 // Start launches a child with private output pipes and a separate process group.
@@ -45,6 +51,7 @@ func (local *Local) Start(program Program) (Process, error) {
 	}
 
 	command.Env = commandEnvironment(local.baseEnv, program.Env, program.PluginID)
+	command.Dir = local.dir
 	command.Stdout = stdoutWrite
 	command.Stderr = stderrWrite
 

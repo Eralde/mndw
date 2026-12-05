@@ -53,7 +53,9 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"http-call",
 		"ping",
 		"process-stream",
+		"rci-calls",
 		"route-limits",
+		"storage-calls",
 		"unknown-type",
 		"websocket-credits",
 	}

@@ -20,6 +20,26 @@ A receiver checks the outer length before allocating the body, then rejects a mi
 non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. An unknown nonempty `t` value
 is a protocol error handled above the frame codec.
 
+## Storage and RCI calls
+
+A guest request uses `t: "call"`, `id`, and `op`; the other request fields are in the header. An answer carries the
+same `id` and uses `t: "ok"` or `t: "err"`. Error answers include `code` from the service error and its `message`
+text. `payload` is the raw frame payload. A document may use `more` and `size` pieces, up to 1 MiB.
+
+| Op | Guest call header | Call payload | `ok` answer | Errors |
+| --- | --- | --- | --- | --- |
+| `storage.get` | `name` | empty | document bytes | `not_found`, `bad_request` (name), `limit`, `not_permitted`, `permission`, `internal` |
+| `storage.put` | `name` | document bytes, pieces allowed, at most 1 MiB | empty | `bad_request`, `limit`, `not_permitted`, `permission`, `internal` |
+| `storage.remove` | `name` | empty | empty; a missing document is removed | `bad_request`, `not_permitted`, `permission`, `limit`, `internal` |
+| `storage.list` | none | empty | JSON array of sorted names | `not_permitted`, `permission`, `limit`, `internal` |
+| `rci.targets` | none | empty | JSON array of `{identity, name, mac}` objects | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
+| `rci.request` | `target`, `method`, `path`, optional `timeoutMs` | JSON body or empty | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
+
+Any call can be answered `busy` (spec 4.8: the calls in flight and the 4 MiB budget).
+
+Lists are payloads rather than header fields, whose size is limited to 16 KiB. RCI request and response bodies use
+the payload and may be split across frames as other call payloads are.
+
 ## Fixtures
 
 Each `fixtures/*.json` file is one protocol transcript:
@@ -50,8 +70,9 @@ per frame, and it must match the payload bytes in `hex`. Fixture headers use sor
 this is a fixture convention, not a protocol requirement. Encoders do not escape `<`, `>`, or `&`.
 `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note` when it
 intentionally records only part of an interaction. These fixtures cover the handshake, HTTP, WebSocket credits
-and route limits, the `credit-flush` transcript from spec 4.8 rule 1, process output, payload pieces, process
-capture, cancellation, `busy`, `ping`, host-clock timers, and an unknown `t`.
+and route limits, the `credit-flush` transcript from spec 4.8 rule 1, the `storage-calls` and `rci-calls` service
+transcripts, process output, payload pieces, process capture, cancellation, `busy`, `ping`, host-clock timers, and
+an unknown `t`.
 
 ## Service table
 

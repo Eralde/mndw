@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -19,6 +18,21 @@ import (
 	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/pluginhost/testhost"
 )
+
+func childBaseEnvironment(lookup func(string) (string, bool)) []string {
+	variables := []string{
+		"PATH", "MNDW_PLUGIN_ID", "MNDW_PLUGIN_DIR", "MNDW_PLUGIN_DATA_DIR", "MNDW_PLUGIN_RUNTIME_DIR",
+	}
+	environment := make([]string, 0, len(variables))
+
+	for _, name := range variables {
+		if value, ok := lookup(name); ok {
+			environment = append(environment, name+"="+value)
+		}
+	}
+
+	return environment
+}
 
 func mainWith(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer) int {
 	return mainWithShutdownDone(args, getenv, ctx, stderr, nil)
@@ -97,6 +111,17 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 		return 1
 	}
 
+	if *guestBinary != "" {
+		absoluteGuestBinary, err := filepath.Abs(*guestBinary)
+		if err != nil {
+			_, _ = fmt.Fprintf(logWriter, "resolve guest binary: %v\n", err)
+
+			return 1
+		}
+
+		*guestBinary = absoluteGuestBinary
+	}
+
 	socketPath, ok := getenv("MNDW_BACKEND_SOCKET")
 
 	if !ok || socketPath == "" {
@@ -122,6 +147,7 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 	pluginDir, _ := getenv("MNDW_PLUGIN_DIR")
 	dataDir, _ := getenv("MNDW_PLUGIN_DATA_DIR")
 	runtimeDir, _ := getenv("MNDW_PLUGIN_RUNTIME_DIR")
+	childBaseEnv := childBaseEnvironment(getenv)
 	var rciSocketPath string
 
 	if !testMode {
@@ -151,35 +177,33 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 	var execPolicy *services.ExecPolicy
 	var processResolve func(program string) (string, error)
 
-	if testMode || *luaScript != "" {
-		backendDir, resolveErr := filepath.Abs(filepath.Join(pluginDir, "backend"))
+	backendDir, resolveErr := filepath.Abs(filepath.Join(pluginDir, "backend"))
+
+	if resolveErr != nil {
+		_, _ = fmt.Fprintf(logWriter, "resolve backend directory: %v\n", resolveErr)
+
+		return 1
+	}
+
+	execPolicy, err = declarations.ExecPolicy(backendDir)
+	if err != nil {
+		_, _ = fmt.Fprintln(logWriter, err)
+
+		return 1
+	}
+
+	processResolve = func(program string) (string, error) {
+		resolved, resolveErr := execPolicy.Resolve(program)
 
 		if resolveErr != nil {
-			_, _ = fmt.Fprintf(logWriter, "resolve backend directory: %v\n", resolveErr)
-
-			return 1
-		}
-
-		execPolicy, err = declarations.ExecPolicy(backendDir)
-		if err != nil {
-			_, _ = fmt.Fprintln(logWriter, err)
-
-			return 1
-		}
-
-		processResolve = func(program string) (string, error) {
-			resolved, resolveErr := execPolicy.Resolve(program)
-
-			if resolveErr != nil {
-				return "", &core.ProcessError{
-					Code:    core.ErrorCode(services.CodeOf(resolveErr)),
-					Message: resolveErr.Error(),
-					Cause:   resolveErr,
-				}
+			return "", &core.ProcessError{
+				Code:    core.ErrorCode(services.CodeOf(resolveErr)),
+				Message: resolveErr.Error(),
+				Cause:   resolveErr,
 			}
-
-			return resolved, nil
 		}
+
+		return resolved, nil
 	}
 
 	var fakeClock *testhost.Clock
@@ -200,13 +224,38 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 		}
 
 		processRunner = &testProcessRunner{
-			local:    runner.NewLocal(os.Environ()),
+			local:    runner.NewLocalIn(pluginDir, childBaseEnv),
 			scripted: scripted,
 			policy:   execPolicy,
 		}
 
 		testControlPath = testhost.ControlPath
 		testControlHandler = testhost.ControlHandler(fakeClock)
+	}
+
+	var storage *services.Storage
+
+	if err := declarations.Gate(services.ServiceStorage); err == nil {
+		storage, err = services.NewStorage(dataDir)
+		if err != nil {
+			_, _ = fmt.Fprintln(logWriter, err)
+
+			return 1
+		}
+	}
+
+	rciConfig := services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID}
+
+	if testMode {
+		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
+	}
+
+	rci := services.NewRCI(rciConfig)
+
+	defer rci.Close()
+
+	if !testMode {
+		processRunner = runner.NewLocalIn(pluginDir, childBaseEnv)
 	}
 
 	if *guestBinary != "" {
@@ -216,8 +265,11 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 			PluginID:     pluginID,
 			PluginDir:    pluginDir,
 			DataDir:      dataDir,
+			RuntimeDir:   runtimeDir,
+			Storage:      storage,
+			RCI:          rci,
+			GateService:  declarations.Gate,
 			HostClock:    testMode,
-			TestHost:     testMode,
 			Capabilities: declarations.Capabilities,
 			Routes:       declarations.Routes,
 			LogWriter:    logWriter,
@@ -267,31 +319,6 @@ func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string,
 
 		return 0
 	}
-
-	if !testMode {
-		processRunner = runner.NewLocal(os.Environ())
-	}
-
-	var storage *services.Storage
-
-	if err := declarations.Gate(services.ServiceStorage); err == nil {
-		storage, err = services.NewStorage(dataDir)
-		if err != nil {
-			_, _ = fmt.Fprintln(logWriter, err)
-
-			return 1
-		}
-	}
-
-	rciConfig := services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID}
-
-	if testMode {
-		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
-	}
-
-	rci := services.NewRCI(rciConfig)
-
-	defer rci.Close()
 
 	pluginScope := core.NewScope()
 

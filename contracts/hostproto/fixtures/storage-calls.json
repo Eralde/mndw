@@ -1,0 +1,65 @@
+{
+  "name": "storage-calls",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"id\":1,\"name\":\"state\",\"op\":\"storage.put\",\"t\":\"call\"}",
+      "payload": "document",
+      "hex": "0000003e7b226964223a312c226e616d65223a227374617465222c226f70223a2273746f726167652e707574222c2274223a2263616c6c227d0a646f63756d656e74"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":1,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000127b226964223a312c2274223a226f6b227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":2,\"name\":\"state\",\"op\":\"storage.get\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000367b226964223a322c226e616d65223a227374617465222c226f70223a2273746f726167652e676574222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":2,\"t\":\"ok\"}",
+      "payload": "document",
+      "hex": "0000001a7b226964223a322c2274223a226f6b227d0a646f63756d656e74"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":3,\"op\":\"storage.list\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000287b226964223a332c226f70223a2273746f726167652e6c697374222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":3,\"t\":\"ok\"}",
+      "payload": "[\"state\"]",
+      "hex": "0000001b7b226964223a332c2274223a226f6b227d0a5b227374617465225d"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":4,\"name\":\"state\",\"op\":\"storage.remove\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000397b226964223a342c226e616d65223a227374617465222c226f70223a2273746f726167652e72656d6f7665222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":4,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000127b226964223a342c2274223a226f6b227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":5,\"name\":\"state\",\"op\":\"storage.get\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000367b226964223a352c226e616d65223a227374617465222c226f70223a2273746f726167652e676574222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"code\":\"not_found\",\"id\":5,\"message\":\"not_found: no document \\\"state\\\": open /data/plugin/state: no such file or directory\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "000000877b22636f6465223a226e6f745f666f756e64222c226964223a352c226d657373616765223a226e6f745f666f756e643a206e6f20646f63756d656e74205c2273746174655c223a206f70656e202f646174612f706c7567696e2f73746174653a206e6f20737563682066696c65206f72206469726563746f7279222c2274223a22657272227d0a"
+    }
+  ]
+}

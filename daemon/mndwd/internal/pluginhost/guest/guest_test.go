@@ -2,6 +2,7 @@ package guest
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -88,10 +89,29 @@ func TestReadyWithUnknownTypesIsAccepted(t *testing.T) {
 }
 
 func TestGuestEnvironmentIsExplicit(t *testing.T) {
-	got := childEnvironment()
+	guest := New(Config{
+		PluginID:   "test.plugin",
+		PluginDir:  "/plugins/test.plugin",
+		DataDir:    "/data/test.plugin",
+		RuntimeDir: "/run/test.plugin",
+	})
+	got := guest.childEnvironment()
+	want := []string{
+		"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1", "MNDW_PLUGIN_ID=test.plugin",
+		"MNDW_PLUGIN_DIR=/plugins/test.plugin", "MNDW_PLUGIN_DATA_DIR=/data/test.plugin",
+		"MNDW_PLUGIN_RUNTIME_DIR=/run/test.plugin",
+	}
 
-	if len(got) != 2 || got[0] != "MNDW_HOST_FD=3" || got[1] != "MNDW_HOST_PROTOCOL=1" {
-		t.Fatalf("guest environment = %v, want only the two protocol variables", got)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("guest environment = %v, want only %v", got, want)
+	}
+
+	emptyRuntime := New(Config{
+		PluginID: "test.plugin", PluginDir: "/plugins/test.plugin", DataDir: "/data/test.plugin",
+	}).childEnvironment()
+
+	if fmt.Sprint(emptyRuntime) != fmt.Sprint(want[:len(want)-1]) {
+		t.Fatalf("guest environment with empty runtime dir = %v, want %v", emptyRuntime, want[:len(want)-1])
 	}
 }
 
@@ -431,6 +451,26 @@ func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 	}
 }
 
+func TestPieceHeaderRejectsServiceFieldsOnContinuation(t *testing.T) {
+	for _, field := range []string{
+		"target", "timeoutMs", "env", "graceMs", "maxStdoutBytes", "maxStderrBytes", "maxLineBytes", "stdout",
+		"afterMs", "everyMs", "timerId", "routes",
+	} {
+		t.Run(field, func(t *testing.T) {
+			header := map[string]json.RawMessage{
+				"t":    json.RawMessage(`"call"`),
+				"id":   json.RawMessage(`1`),
+				"more": json.RawMessage(`false`),
+				field:  json.RawMessage(`null`),
+			}
+
+			if isPieceHeader(header, "call") {
+				t.Fatalf("continuation header accepted recognized field %q", field)
+			}
+		})
+	}
+}
+
 func TestCallInPiecesArrivesWhole(t *testing.T) {
 	payload := bytes.Repeat([]byte("body"), frame.MaxPayloadBytes/2)
 	frames, err := callFrames("call", 7, "http.request", map[string]any{"route": "upload", "method": "POST"}, payload)
@@ -730,13 +770,321 @@ func TestControlFrameGoesBeforeQueuedData(t *testing.T) {
 	}
 }
 
+func TestGuestCallsBeyondSixteenAreBusy(t *testing.T) {
+	rci := services.NewRCI(services.RCIConfig{
+		PluginID: "test.plugin",
+		Timeout:  time.Minute,
+		Dial: func(ctx context.Context) (net.Conn, error) {
+			<-ctx.Done()
+
+			return nil, ctx.Err()
+		},
+	})
+	guest := New(Config{
+		RCI: rci,
+		GateService: func(string) error {
+			return nil
+		},
+	})
+	server, client := net.Pipe()
+	guest.writer = newLaneWriter(server)
+
+	t.Cleanup(func() {
+		guest.hostCallMu.Lock()
+
+		for _, cancel := range guest.hostCalls {
+			cancel()
+		}
+
+		guest.hostCallMu.Unlock()
+
+		_ = client.Close()
+
+		guest.writer.close()
+
+		_ = rci.Close()
+
+		deadline := time.Now().Add(time.Second)
+
+		for {
+			guest.hostCallMu.Lock()
+
+			pending := len(guest.hostCalls)
+
+			guest.hostCallMu.Unlock()
+
+			if pending == 0 {
+				break
+			}
+
+			if time.Now().After(deadline) {
+				t.Errorf("%d guest calls remained after cancellation", pending)
+
+				break
+			}
+
+			time.Sleep(time.Millisecond)
+		}
+	})
+
+	fields := map[string]json.RawMessage{
+		"target": json.RawMessage(`"router"`),
+		"method": json.RawMessage(`"GET"`),
+		"path":   json.RawMessage(`"rci/show/version"`),
+	}
+
+	for id := uint64(1); id <= maxCalls; id++ {
+		if err := guest.handleServiceCall(id, "rci.request", fields, nil, nil); err != nil {
+			t.Fatalf("start RCI call %d: %v", id, err)
+		}
+	}
+
+	if err := guest.handleServiceCall(maxCalls+1, "rci.request", fields, nil, nil); err != nil {
+		t.Fatalf("handle excess RCI call: %v", err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := frame.DecodeFrame(client)
+	if err != nil {
+		t.Fatalf("read excess RCI answer: %v", err)
+	}
+
+	var answer struct {
+		ID   uint64 `json:"id"`
+		Code string `json:"code"`
+	}
+
+	if err := decodeHeader(response.Header, &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(response) != "err" || answer.ID != maxCalls+1 || answer.Code != string(services.CodeBusy) {
+		t.Fatalf("excess RCI answer = %s/%d/%s, want err/%d/busy", messageType(response), answer.ID, answer.Code, maxCalls+1)
+	}
+}
+
+func TestStorageGetAnswerCountsAgainstBudget(t *testing.T) {
+	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := storage.Put("large", bytes.Repeat([]byte("x"), services.MaxDocumentBytes)); err != nil {
+		t.Fatal(err)
+	}
+
+	guest := New(Config{
+		Storage: storage,
+		GateService: func(string) error {
+			return nil
+		},
+	})
+	server, client := net.Pipe()
+	guest.writer = newLaneWriter(server)
+
+	t.Cleanup(func() {
+		_ = client.Close()
+
+		guest.writer.close()
+	})
+
+	held := int64(maxHeldBytes) - int64(services.MaxDocumentBytes)/2
+
+	if !guest.callBudget.reserve(held) {
+		t.Fatal("could not reserve the existing host budget")
+	}
+
+	if err := guest.handleServiceCall(1, "storage.get", map[string]json.RawMessage{
+		"name": json.RawMessage(`"large"`),
+	}, nil, nil); err != nil {
+		t.Fatalf("handle storage.get: %v", err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := frame.DecodeFrame(client)
+	if err != nil {
+		t.Fatalf("read storage.get answer: %v", err)
+	}
+
+	var answer struct {
+		Code string `json:"code"`
+	}
+
+	if err := decodeHeader(response.Header, &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(response) != "err" || answer.Code != string(services.CodeBusy) || len(response.Payload) != 0 {
+		t.Fatalf("storage.get answer = %s/%s payload=%d, want err/busy without payload", messageType(response), answer.Code, len(response.Payload))
+	}
+}
+
+func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
+	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	allowStorage := func(string) error { return nil }
+	tests := []struct {
+		name   string
+		config Config
+		size   int64
+		want   string
+	}{
+		{name: "above document limit", config: Config{Storage: storage, GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeLimit)},
+		{name: "above budget", config: Config{Storage: storage, GateService: allowStorage}, size: maxHeldBytes + 1, want: string(services.CodeLimit)},
+		{name: "undeclared", config: Config{}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
+		{name: "storage unavailable", config: Config{GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			guest := New(test.config)
+			server, client := net.Pipe()
+			guest.writer = newLaneWriter(server)
+
+			t.Cleanup(func() {
+				_ = client.Close()
+
+				guest.writer.close()
+			})
+
+			first := makeFrame("call", map[string]any{
+				"id": uint64(1), "op": "storage.put", "name": "state", "size": test.size, "more": true,
+			}, []byte("x"))
+
+			if err := guest.handlePiece(first); err != nil {
+				t.Fatalf("handle first storage.put piece: %v", err)
+			}
+
+			if err := client.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+				t.Fatal(err)
+			}
+
+			response, err := frame.DecodeFrame(client)
+			if err != nil {
+				t.Fatalf("read early storage.put answer: %v", err)
+			}
+
+			var answer struct {
+				Code string `json:"code"`
+			}
+
+			if err := decodeHeader(response.Header, &answer); err != nil {
+				t.Fatal(err)
+			}
+
+			if messageType(response) != "err" || answer.Code != test.want {
+				t.Fatalf("first storage.put answer = %s/%s, want err/%s", messageType(response), answer.Code, test.want)
+			}
+
+			if guest.callBudget.used != 0 {
+				t.Fatalf("rejected storage.put buffered %d bytes", guest.callBudget.used)
+			}
+
+			last := makeFrame("call", map[string]any{"id": uint64(1), "more": false}, nil)
+
+			if err := guest.handlePiece(last); err != nil {
+				t.Fatalf("discard remaining storage.put piece: %v", err)
+			}
+
+			if len(guest.inbound) != 0 {
+				t.Fatalf("discarded storage.put left %d partial calls", len(guest.inbound))
+			}
+		})
+	}
+}
+
+func TestStoragePutChecksGateBeforeWrite(t *testing.T) {
+	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gateCalls := 0
+	guest := New(Config{
+		Storage: storage,
+		GateService: func(service string) error {
+			gateCalls++
+
+			if service != services.ServiceStorage {
+				t.Errorf("gate service = %q, want %q", service, services.ServiceStorage)
+			}
+
+			return &services.Error{Code: services.CodeNotPermitted, Message: "storage is not declared"}
+		},
+	})
+	server, client := net.Pipe()
+	guest.writer = newLaneWriter(server)
+
+	t.Cleanup(func() {
+		_ = client.Close()
+
+		guest.writer.close()
+	})
+
+	if err := guest.handleServiceCall(1, "storage.put", map[string]json.RawMessage{
+		"name": json.RawMessage(`"state"`),
+	}, []byte("value"), nil); err != nil {
+		t.Fatalf("handle denied storage.put: %v", err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := frame.DecodeFrame(client)
+	if err != nil {
+		t.Fatalf("read storage.put answer: %v", err)
+	}
+
+	var answer struct {
+		Code string `json:"code"`
+	}
+
+	if err := decodeHeader(response.Header, &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(response) != "err" || answer.Code != string(services.CodeNotPermitted) {
+		t.Fatalf("storage.put answer = %s/%s, want err/not_permitted", messageType(response), answer.Code)
+	}
+
+	if gateCalls != 1 {
+		t.Fatalf("storage gate calls = %d, want 1", gateCalls)
+	}
+
+	if _, err := storage.Get("state"); services.CodeOf(err) != services.CodeNotFound {
+		t.Fatalf("denied storage.put left a document: %v", err)
+	}
+}
+
 func TestCallPieceContractFixtures(t *testing.T) {
 	fixtures := readCallPieceFixtures(t)
 
 	for _, name := range []string{"call-pieces", "busy-payload"} {
 		t.Run(name, func(t *testing.T) {
 			server, client := net.Pipe()
-			guest := New(Config{})
+			config := Config{}
+
+			if name == "busy-payload" {
+				storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				config.Storage = storage
+				config.GateService = func(string) error { return nil }
+			}
+
+			guest := New(config)
 			guest.writer = newLaneWriter(server)
 
 			t.Cleanup(guest.writer.close)
@@ -801,7 +1149,7 @@ func TestCallPieceContractFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			want := "unsupported"
+			want := "not_permitted"
 
 			if name == "busy-payload" {
 				want = "busy"

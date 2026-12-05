@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func startGuestProcess(path string, args []string, output io.Writer) (net.Conn, *exec.Cmd, error) {
+func startGuestProcess(path string, args []string, output io.Writer, environment []string, directory string) (net.Conn, *exec.Cmd, error) {
 	syscall.ForkLock.RLock()
 
 	descriptors, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
@@ -31,7 +31,8 @@ func startGuestProcess(path string, args []string, output io.Writer) (net.Conn, 
 	guestFile := os.NewFile(uintptr(descriptors[1]), "mndw-guest-child")
 
 	command := exec.Command(path, args...)
-	command.Env = childEnvironment()
+	command.Env = environment
+	command.Dir = directory
 	command.ExtraFiles = []*os.File{guestFile}
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {

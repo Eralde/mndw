@@ -696,8 +696,13 @@ func waitForTestEvent(t *testing.T, path, fragment string) {
 
 func waitForTestEventCount(t *testing.T, path, fragment string, count int) {
 	t.Helper()
+	waitForTestEventCountWithin(t, path, fragment, count, 2*time.Second)
+}
 
-	deadline := time.NewTimer(2 * time.Second)
+func waitForTestEventCountWithin(t *testing.T, path, fragment string, count int, timeout time.Duration) {
+	t.Helper()
+
+	deadline := time.NewTimer(timeout)
 	ticker := time.NewTicker(5 * time.Millisecond)
 
 	defer deadline.Stop()

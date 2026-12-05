@@ -3,6 +3,7 @@ package run
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/services"
 )
 
@@ -50,7 +52,7 @@ func testGuestPath(t *testing.T) string {
 		}
 
 		testGuestBinary = filepath.Join(testGuestTempDir, "testguest")
-		command := exec.Command("go", "build", "-o", testGuestBinary, "../guest/testguest")
+		command := exec.Command("go", "build", "-p", "2", "-o", testGuestBinary, "../guest/testguest")
 		command.Env = os.Environ()
 		testGuestBuildOutput, testGuestBuildError = command.CombinedOutput()
 
@@ -165,10 +167,15 @@ func TestMainWithAcceptsGuestMode(t *testing.T) {
 func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	t.Setenv("GOMEMLIMIT", "128MiB")
 
-	dir := t.TempDir()
+	dir := shortRunDir(t)
 	environmentFile := filepath.Join(dir, "child-env")
+	dataDir := filepath.Join(dir, "data")
+	runtimeDir := filepath.Join(dir, "runtime")
 	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
-	harness := startGuestHost(t, dir, fmt.Sprintf(`{"environmentFile":%q,"replyBody":"ok"}`, environmentFile), declarations)
+	args, environment := guestTestArgs(t, dir, fmt.Sprintf(`{"environmentFile":%q,"replyBody":"ok"}`, environmentFile), declarations)
+	environment["MNDW_PLUGIN_DATA_DIR"] = dataDir
+	environment["MNDW_PLUGIN_RUNTIME_DIR"] = runtimeDir
+	harness := startMainForTest(t, args, environment)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
 		t.Fatalf("request to start guest: %v", err)
@@ -189,7 +196,12 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 
 	sort.Strings(got)
 
-	want := []string{"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1"}
+	want := []string{
+		"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1", "MNDW_PLUGIN_ID=test.guest",
+		"MNDW_PLUGIN_DIR=" + dir, "MNDW_PLUGIN_DATA_DIR=" + dataDir, "MNDW_PLUGIN_RUNTIME_DIR=" + runtimeDir,
+	}
+
+	sort.Strings(want)
 
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("guest environment = %v, want only %v", got, want)
@@ -1311,4 +1323,792 @@ end)
 	if got.ID != "test.plugin" || got.Dir != dir || got.DataDir != dataDir || got.RuntimeDir != runtimeDir {
 		t.Errorf("plugin metadata = %+v", got)
 	}
+}
+
+func TestFramedStorageRoundTrip(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"},{"op":"storage.get","name":"state"},{"op":"storage.list"},{"op":"storage.remove","name":"state"},{"op":"storage.get","name":"state"}]}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 5)
+
+	events := readTestEvents(t, eventsPath)
+
+	if strings.Count(events, `"frameType":"ok"`) != 4 || !strings.Contains(events, `"payload":"hello"`) ||
+		!strings.Contains(events, `"payload":"[\"state\"]"`) || !strings.Contains(events, `"code":"not_found"`) {
+		t.Fatalf("storage results = %s, want put/get/list/remove success and missing get not_found", events)
+	}
+
+}
+
+func TestFramedStorageWritesUnderPluginDataDir(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 1)
+
+	stored, err := os.ReadFile(filepath.Join(dir, "data", "state"))
+	if err != nil || string(stored) != "hello" {
+		t.Fatalf("stored data file = %q, err=%v, want plugin data directory contents", stored, err)
+	}
+}
+
+func TestFramedStorageRoundTripsOneMiB(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"large","payloadBytes":1048576},{"op":"storage.get","name":"large"},{"op":"storage.put","name":"too-large","payloadBytes":1048577}]}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 3)
+
+	events := readTestEvents(t, eventsPath)
+	wantHash := fmt.Sprintf("%x", sha256.Sum256(bytes.Repeat([]byte("x"), 1<<20)))
+
+	if !strings.Contains(events, `"op":"storage.get"`) || !strings.Contains(events, `"payloadBytes":1048576`) ||
+		!strings.Contains(events, `"payloadSHA256":"`+wantHash+`"`) || !strings.Contains(events, `"code":"limit"`) {
+		t.Fatalf("large storage results = %s, want a 1 MiB round trip and a limit answer", events)
+	}
+}
+
+func TestFramedStorageWithoutDeclarationIsNotPermitted(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.get","name":"state"},{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 2)
+
+	events := readTestEvents(t, eventsPath)
+
+	if strings.Count(events, `"code":"not_permitted"`) != 2 {
+		t.Fatalf("undeclared storage results = %s, want two not_permitted answers", events)
+	}
+}
+
+func TestFramedRCIWithoutDeclarationIsNotPermitted(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
+
+	events := readTestEvents(t, eventsPath)
+
+	if strings.Count(events, `"code":"not_permitted"`) != 2 {
+		t.Fatalf("undeclared RCI results = %s, want two not_permitted answers", events)
+	}
+}
+
+func TestFramedRCICarriesPluginID(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
+	script := fmt.Sprintf(`{"rciRequest":{"target":"router","method":"POST","path":"rci/show/version","body":"{\"enabled\":true}"},"eventFile":%q}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	_ = harness
+
+	select {
+	case hello := <-rci.hellos:
+		if hello.PluginID != "test.guest" {
+			t.Fatalf("RCI hello plugin id = %q, want test.guest", hello.PluginID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fake RCI socket did not receive its hello")
+	}
+
+	select {
+	case request := <-rci.requests:
+		if request.Op != "request" || request.Target != "router" || request.Method != "POST" ||
+			request.Path != "rci/show/version" || string(request.Body) != `{"enabled":true}` {
+			t.Fatalf("RCI request = %+v, want target/method/path/body from framed call", request)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fake RCI socket did not receive its request")
+	}
+
+	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"status":200`) || !strings.Contains(events, `"payload":"{\"ok\":true}"`) {
+		t.Fatalf("RCI result = %s, want status 200 and response body", events)
+	}
+}
+
+func TestFramedRCITargetsReturnsTargets(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
+	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
+
+	lines := strings.Split(strings.TrimSpace(readTestEvents(t, eventsPath)), "\n")
+	foundTarget := false
+
+	for _, line := range lines {
+		var event struct {
+			Type    string `json:"type"`
+			Payload string `json:"payload"`
+		}
+
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("decode RCI event %q: %v", line, err)
+		}
+
+		if event.Type == "rci.result" && strings.Contains(event.Payload, `"identity":"router"`) &&
+			strings.Contains(event.Payload, `"mac":"aa:bb:cc:dd:ee:ff"`) {
+			foundTarget = true
+		}
+	}
+
+	if !foundTarget {
+		t.Fatalf("RCI targets results = %s, want fake router target", readTestEvents(t, eventsPath))
+	}
+}
+
+func TestFramedRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
+	script := fmt.Sprintf(`{"eventFile":%q,"rciRequest":{"target":"router","method":"GET","path":"rci/show/version","timeoutMs":30001}}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"code":"bad_request"`) {
+		t.Fatalf("oversized RCI timeout result = %s, want bad_request", events)
+	}
+}
+
+func TestFramedRCIUnreachableKeepsItsWord(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
+	script := fmt.Sprintf(`{"rciRequest":{"target":"offline","method":"GET","path":"rci/show/version"},"eventFile":%q}`, eventsPath)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"code":"target_unreachable"`) {
+		t.Fatalf("unreachable RCI result = %s, want target_unreachable", events)
+	}
+}
+
+func TestRCICallDoesNotBlockOtherCalls(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), true)
+	script := fmt.Sprintf(`{"replyBody":"alive","rciRequest":{"target":"router","method":"GET","path":"rci/show/version","cancelAfterMs":3000},"eventFile":%q}`, eventsPath)
+	declarations := `{"hostApi":1,"hostServices":{"rci":1},"routes":[{"id":"health","transport":"http","method":"GET","path":"health"}]}`
+	harness := startFramedServiceGuest(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+
+	select {
+	case request := <-rci.requests:
+		if request.Op != "request" {
+			t.Fatalf("held RCI request op = %q, want request", request.Op)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fake RCI socket did not receive the held request")
+	}
+
+	response, err := harness.client.Get("http://unix/health")
+	if err != nil {
+		t.Fatalf("GET /health while RCI is held: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "alive" {
+		t.Fatalf("GET /health status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+
+	waitForTestEventCountWithin(t, eventsPath, `"type":"rci.result"`, 1, 6*time.Second)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"code":"canceled"`) {
+		t.Fatalf("canceled RCI result = %s, want canceled", events)
+	}
+}
+
+func copyTrueExecutable(t *testing.T, dataDir string) string {
+	t.Helper()
+
+	source, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	program := filepath.Join(dataDir, "true")
+
+	if err := os.WriteFile(program, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return program
+}
+
+func TestFramedGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
+	dir := shortRunDir(t)
+	program := copyTrueExecutable(t, filepath.Join(dir, "data"))
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script, err := json.Marshal(map[string]any{
+		"startProcess": true, "processPath": program, "expectProcessError": true, "eventFile": eventsPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	harness := startFramedServiceGuest(t, dir, string(script), declarations, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"process.start.error"`, 1)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"code":"not_permitted"`) {
+		t.Fatalf("absolute path to declared basename result = %s, want not_permitted", events)
+	}
+}
+
+func TestLuaCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
+	dir := shortRunDir(t)
+	dataDir := filepath.Join(dir, "data")
+	program := copyTrueExecutable(t, dataDir)
+	runtimeDir := filepath.Join(dir, "runtime")
+	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1},"routes":[{"id":"try","transport":"http","method":"GET","path":"try"}]}`
+	scriptPath := filepath.Join(dir, "main.lua")
+	source := fmt.Sprintf(`local mndw = require("mndw")
+mndw.http("GET", "/try", function()
+  local proc, code, message = mndw.process.start({path = %q})
+  if proc ~= nil then
+    proc:wait()
+    code = "started"
+  end
+  return {json = {code = code, message = message}}
+end)
+`, program)
+
+	if err := os.WriteFile(scriptPath, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
+	harness := startMainForTest(t, []string{"--lua", scriptPath}, hostEnvironment)
+	response, err := harness.client.Get("http://unix/try")
+	if err != nil {
+		t.Fatalf("GET /try: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /try status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+
+	var result struct {
+		Code string `json:"code"`
+	}
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode /try response %q: %v", body, err)
+	}
+
+	if result.Code != "not_permitted" {
+		t.Fatalf("absolute path to declared basename result = %q, want not_permitted", result.Code)
+	}
+}
+
+func TestFramedGuestStartOutsideExecListIsNotPermitted(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"startProcess":true,"processPath":"/bin/sh","expectProcessError":true,"eventFile":%q}`, eventsPath)
+	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"process.start.error"`, 1)
+
+	events := readTestEvents(t, eventsPath)
+
+	if !strings.Contains(events, `"code":"not_permitted"`) {
+		t.Fatalf("undeclared framed process result = %s, want not_permitted", events)
+	}
+}
+
+func TestFramedGuestStartsDeclaredProgram(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"startProcess":true,"processPath":"true","eventFile":%q}`, eventsPath)
+	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
+	_ = harness
+
+	waitForTestEventCount(t, eventsPath, `"type":"process.start"`, 1)
+}
+
+func TestRelativeGuestBinaryResolvesFromHostWorkingDirectory(t *testing.T) {
+	dir := shortRunDir(t)
+
+	for index := 0; index < 20; index++ {
+		dir = filepath.Join(dir, "a")
+	}
+
+	if err := os.MkdirAll(filepath.Join(dir, "backend"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"eventFile":%q}`, eventsPath)
+	args, environment := guestTestArgs(t, dir, script, `{"hostApi":1}`)
+
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	args[1], err = filepath.Rel(workingDirectory, args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if filepath.IsAbs(args[1]) {
+		t.Fatalf("test guest path %q is absolute, want a relative path", args[1])
+	}
+
+	_ = startMainForTest(t, args, environment)
+}
+
+func TestGuestStartsInPluginDirectory(t *testing.T) {
+	dir := shortRunDir(t)
+	cwdFile := filepath.Join(dir, "cwd")
+	script := fmt.Sprintf(`{"cwdFile":%q}`, cwdFile)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	_ = harness
+
+	data, err := os.ReadFile(cwdFile)
+	if err != nil {
+		t.Fatalf("read guest working directory: %v", err)
+	}
+
+	if got := strings.TrimSpace(string(data)); got != dir {
+		t.Fatalf("guest working directory = %q, want plugin directory %q", got, dir)
+	}
+}
+
+func TestChildEnvironmentIsPathAndPluginSet(t *testing.T) {
+	for _, mode := range []string{"lua", "framed"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := shortRunDir(t)
+			dataDir := filepath.Join(dir, "data")
+			runtimeDir := filepath.Join(dir, "runtime")
+			declarations := `{"hostApi":1,"capabilities":["exec:env"],"hostServices":{"process":1},"routes":[{"id":"env","transport":"http","method":"GET","path":"env"}]}`
+			hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
+			want := []string{
+				"PATH=" + hostEnvironment["PATH"],
+				"MNDW_PLUGIN_ID=test.child",
+				"MNDW_PLUGIN_DIR=" + dir,
+				"MNDW_PLUGIN_DATA_DIR=" + dataDir,
+				"MNDW_PLUGIN_RUNTIME_DIR=" + runtimeDir,
+				"MNDW_CHILD_SPEC=from-spec",
+			}
+
+			sort.Strings(want)
+
+			if mode == "lua" {
+				scriptPath := filepath.Join(dir, "main.lua")
+				source := `local mndw = require("mndw")
+mndw.http("GET", "/env", function()
+  local proc, code, message = mndw.process.start({path = "env", env = {MNDW_CHILD_SPEC = "from-spec", MNDW_PLUGIN_ID = "spoofed"}})
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  local values = {}
+  while true do
+    local line = proc:read_line()
+    if line == nil then break end
+    table.insert(values, line)
+  end
+  local exit = proc:wait()
+  return {json = {env = values, code = exit.code}}
+end)
+`
+
+				if err := os.WriteFile(scriptPath, []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				harness := startMainForTest(t, []string{"--lua", scriptPath}, hostEnvironment)
+				response, err := harness.client.Get("http://unix/env")
+				if err != nil {
+					t.Fatalf("GET /env: %v", err)
+				}
+
+				body, readErr := io.ReadAll(response.Body)
+				_ = response.Body.Close()
+
+				if readErr != nil || response.StatusCode != http.StatusOK {
+					t.Fatalf("GET /env status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+				}
+
+				var result struct {
+					Environment []string `json:"env"`
+					Code        int      `json:"code"`
+				}
+
+				if err := json.Unmarshal(body, &result); err != nil {
+					t.Fatalf("decode /env response %q: %v", body, err)
+				}
+
+				sort.Strings(result.Environment)
+
+				if result.Code != 0 || strings.Join(result.Environment, "\n") != strings.Join(want, "\n") {
+					t.Fatalf("Lua child environment = %v (exit %d), want %v", result.Environment, result.Code, want)
+				}
+
+				return
+			}
+
+			eventsPath := filepath.Join(dir, "events.jsonl")
+			script, err := json.Marshal(map[string]any{
+				"startProcess": true, "processPath": "env",
+				"processEnv": []string{"MNDW_CHILD_SPEC=from-spec", "MNDW_PLUGIN_ID=spoofed"}, "eventFile": eventsPath,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			args, environment := guestTestArgs(t, dir, string(script), declarations)
+
+			for name, value := range hostEnvironment {
+				environment[name] = value
+			}
+
+			_ = startMainForTest(t, args, environment)
+
+			got := readFramedChildLines(t, eventsPath, len(want))
+
+			sort.Strings(got)
+
+			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("framed child environment = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestChildStartsInPluginDirectory(t *testing.T) {
+	for _, mode := range []string{"lua", "framed"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := shortRunDir(t)
+			dataDir := filepath.Join(dir, "data")
+			runtimeDir := filepath.Join(dir, "runtime")
+			declarations := `{"hostApi":1,"capabilities":["exec:pwd"],"hostServices":{"process":1},"routes":[{"id":"cwd","transport":"http","method":"GET","path":"cwd"}]}`
+			hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
+
+			if mode == "lua" {
+				scriptPath := filepath.Join(dir, "main.lua")
+				source := `local mndw = require("mndw")
+mndw.http("GET", "/cwd", function()
+  local proc, code, message = mndw.process.start({path = "pwd"})
+  assert(proc ~= nil, tostring(code) .. ":" .. tostring(message))
+  local line = proc:read_line()
+  local exit = proc:wait()
+  return {json = {cwd = line, code = exit.code}}
+end)
+`
+
+				if err := os.WriteFile(scriptPath, []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				harness := startMainForTest(t, []string{"--lua", scriptPath}, hostEnvironment)
+				response, err := harness.client.Get("http://unix/cwd")
+				if err != nil {
+					t.Fatalf("GET /cwd: %v", err)
+				}
+
+				body, readErr := io.ReadAll(response.Body)
+				_ = response.Body.Close()
+
+				if readErr != nil || response.StatusCode != http.StatusOK {
+					t.Fatalf("GET /cwd status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+				}
+
+				var result struct {
+					CWD  string `json:"cwd"`
+					Code int    `json:"code"`
+				}
+
+				if err := json.Unmarshal(body, &result); err != nil {
+					t.Fatalf("decode /cwd response %q: %v", body, err)
+				}
+
+				if result.Code != 0 || result.CWD != dir {
+					t.Fatalf("Lua child cwd = %q (exit %d), want %q", result.CWD, result.Code, dir)
+				}
+
+				return
+			}
+
+			eventsPath := filepath.Join(dir, "events.jsonl")
+			script, err := json.Marshal(map[string]any{
+				"startProcess": true, "processPath": "pwd", "eventFile": eventsPath,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			args, environment := guestTestArgs(t, dir, string(script), declarations)
+
+			for name, value := range hostEnvironment {
+				environment[name] = value
+			}
+
+			_ = startMainForTest(t, args, environment)
+
+			got := readFramedChildLines(t, eventsPath, 1)
+
+			if len(got) != 1 || got[0] != dir {
+				t.Fatalf("framed child cwd = %q, want %q", got, dir)
+			}
+		})
+	}
+}
+
+func childTestHostEnvironment(t *testing.T, dir, dataDir, runtimeDir, declarations string) map[string]string {
+	t.Helper()
+
+	path := os.Getenv("PATH")
+
+	if path == "" {
+		t.Skip("PATH is unset")
+	}
+
+	return map[string]string{
+		"MNDW_BACKEND_SOCKET": filepath.Join(dir, "s"),
+		"MNDW_PLUGIN_ID":      "test.child", "MNDW_PLUGIN_DIR": dir,
+		"MNDW_PLUGIN_DATA_DIR": dataDir, "MNDW_PLUGIN_RUNTIME_DIR": runtimeDir,
+		"PATH": path, "MNDW_RCI_SESSION_SOCKET": filepath.Join(dir, "rci.sock"),
+		"GOMEMLIMIT": "128MiB", "MNDW_UNRELATED_CHILD_TEST": "must-not-leak",
+		services.DeclarationsEnv: declarations,
+	}
+}
+
+func readFramedChildLines(t *testing.T, eventsPath string, count int) []string {
+	t.Helper()
+
+	waitForTestEventCount(t, eventsPath, `"type":"data.complete"`, count)
+
+	var values []string
+
+	for _, line := range strings.Split(strings.TrimSpace(readTestEvents(t, eventsPath)), "\n") {
+		var event struct {
+			Type string `json:"type"`
+			Data string `json:"data"`
+		}
+
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("decode test guest event %q: %v", line, err)
+		}
+
+		if event.Type == "data.complete" {
+			values = append(values, event.Data)
+		}
+	}
+
+	return values
+}
+
+func shortRunDir(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "mwh")
+	if err != nil {
+		t.Fatalf("create short host directory: %v", err)
+	}
+
+	socketPath := filepath.Join(dir, "s")
+
+	if len(socketPath) > 103 {
+		t.Fatalf("test socket path is %d bytes, want at most 103", len(socketPath))
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	return dir
+}
+
+func startFramedServiceGuest(t *testing.T, dir, script, declarations string, extraEnvironment map[string]string) *mainTestHarness {
+	t.Helper()
+
+	args, environment := guestTestArgs(t, dir, script, declarations)
+	environment["MNDW_PLUGIN_DATA_DIR"] = filepath.Join(dir, "data")
+	environment["MNDW_PLUGIN_RUNTIME_DIR"] = filepath.Join(dir, "runtime")
+
+	for name, value := range extraEnvironment {
+		environment[name] = value
+	}
+
+	return startMainForTest(t, args, environment)
+}
+
+type framedRCISocket struct {
+	path        string
+	listener    net.Listener
+	hellos      chan rcisock.ClientHello
+	requests    chan rcisock.RequestFrame
+	hold        bool
+	stop        chan struct{}
+	stopOnce    sync.Once
+	mu          sync.Mutex
+	connections []net.Conn
+	acceptDone  chan struct{}
+	workers     sync.WaitGroup
+}
+
+func startFramedRCISocket(t *testing.T, path string, hold bool) *framedRCISocket {
+	t.Helper()
+
+	if len(path) > 103 {
+		t.Fatalf("RCI socket path is %d bytes, want at most 103", len(path))
+	}
+
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("listen on fake RCI socket: %v", err)
+	}
+
+	server := &framedRCISocket{
+		path: path, listener: listener, hellos: make(chan rcisock.ClientHello, 1),
+		requests: make(chan rcisock.RequestFrame, 4), hold: hold, stop: make(chan struct{}), acceptDone: make(chan struct{}),
+	}
+
+	go server.accept()
+
+	t.Cleanup(server.close)
+
+	return server
+}
+
+func (server *framedRCISocket) accept() {
+	defer close(server.acceptDone)
+
+	for {
+		connection, err := server.listener.Accept()
+		if err != nil {
+			return
+		}
+
+		server.mu.Lock()
+
+		server.connections = append(server.connections, connection)
+
+		server.mu.Unlock()
+
+		server.workers.Add(1)
+
+		go server.serve(connection)
+	}
+}
+
+func (server *framedRCISocket) serve(connection net.Conn) {
+	defer server.workers.Done()
+
+	defer connection.Close()
+
+	reader := rcisock.NewReader[rcisock.RequestFrame](connection, 64<<10)
+	hello, err := reader.Next()
+	if err != nil || hello.Hello == nil {
+		return
+	}
+
+	server.hellos <- *hello.Hello
+
+	if err := rcisock.WriteFrame(connection, rcisock.ResponseFrame{Hello: &rcisock.ServerHello{Proto: rcisock.ProtocolVersion, OK: true}}); err != nil {
+		return
+	}
+
+	for {
+		request, readErr := reader.Next()
+
+		if readErr != nil {
+			return
+		}
+
+		select {
+		case server.requests <- request:
+		case <-server.stop:
+			return
+		}
+
+		if server.hold && request.Op != "targets" {
+			<-server.stop
+
+			return
+		}
+
+		id := request.ID
+		response := rcisock.ResponseFrame{ID: &id}
+
+		switch {
+		case request.Op == "targets":
+			response.Targets = []rcisock.Target{{Identity: "router", Name: "Router", MAC: "aa:bb:cc:dd:ee:ff"}}
+		case request.Target == "offline":
+			response.Error = &rcisock.Error{Code: "target-unreachable", Message: "target unreachable"}
+		default:
+			response.Status = 200
+			response.Body = []byte(`{"ok":true}`)
+		}
+
+		if writeErr := rcisock.WriteFrame(connection, response); writeErr != nil {
+			return
+		}
+	}
+}
+
+func (server *framedRCISocket) close() {
+	server.stopOnce.Do(func() { close(server.stop) })
+
+	_ = server.listener.Close()
+
+	<-server.acceptDone
+
+	server.mu.Lock()
+
+	for _, connection := range server.connections {
+		_ = connection.Close()
+	}
+
+	server.mu.Unlock()
+
+	server.workers.Wait()
 }

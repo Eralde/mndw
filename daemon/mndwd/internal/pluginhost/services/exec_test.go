@@ -155,6 +155,19 @@ func TestExecSymlinkOutOfBackendIsRefused(t *testing.T) {
 	}
 }
 
+func TestExecAbsolutePathCannotBorrowBareNameDeclaration(t *testing.T) {
+	fixture := newExecFixture(t)
+	absoluteTrue := filepath.Join(filepath.Dir(fixture.outside), "true")
+
+	if err := os.WriteFile(absoluteTrue, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newPolicy(t, "true", fixture.backend).Resolve(absoluteTrue); CodeOf(err) != CodeNotPermitted {
+		t.Fatalf("absolute path %q with exec:true = %v, want not_permitted", absoluteTrue, err)
+	}
+}
+
 func TestExecStarCoversOutsideButNotOwnFiles(t *testing.T) {
 	fixture := newExecFixture(t)
 	policy := newPolicy(t, "*,./run.sh", fixture.backend)

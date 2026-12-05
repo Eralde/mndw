@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,22 @@ import (
 
 	"mndwd/internal/pluginhost/frame"
 )
+
+type storageCall struct {
+	Op           string `json:"op"`
+	Name         string `json:"name"`
+	Payload      string `json:"payload"`
+	PayloadBytes int    `json:"payloadBytes"`
+}
+
+type rciRequest struct {
+	Target        string `json:"target"`
+	Method        string `json:"method"`
+	Path          string `json:"path"`
+	Body          string `json:"body"`
+	TimeoutMS     int64  `json:"timeoutMs"`
+	CancelAfterMS int    `json:"cancelAfterMs"`
+}
 
 type script struct {
 	NoReady                      bool                      `json:"noReady"`
@@ -57,6 +74,7 @@ type script struct {
 	ProcessMaxLineBytes          int                       `json:"processMaxLineBytes"`
 	ProcessStdout                string                    `json:"processStdout"`
 	ProcessCommand               string                    `json:"processCommand"`
+	ProcessEnv                   []string                  `json:"processEnv"`
 	SendLargeOnWS                bool                      `json:"sendLargeOnWs"`
 	LargeMessageBytes            int                       `json:"largeMessageBytes"`
 	LargeSendCount               int                       `json:"largeSendCount"`
@@ -67,6 +85,9 @@ type script struct {
 	PauseAfterFirstDataTimeoutMS int                       `json:"pauseAfterFirstDataTimeoutMs"`
 	ReleaseFile                  string                    `json:"releaseFile"`
 	EventFile                    string                    `json:"eventFile"`
+	CwdFile                      string                    `json:"cwdFile"`
+	StorageCalls                 []storageCall             `json:"storageCalls"`
+	RCIRequest                   *rciRequest               `json:"rciRequest"`
 	Traceroute                   bool                      `json:"traceroute"`
 	DelayWSOpenMS                int                       `json:"delayWsOpenMs"`
 	NeverAnswerWSOpen            bool                      `json:"neverAnswerWsOpen"`
@@ -188,6 +209,17 @@ func run(scriptPath string) error {
 		}
 	}
 
+	if behavior.CwdFile != "" {
+		workingDir, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("read guest working directory: %w", err)
+		}
+
+		if err := os.WriteFile(behavior.CwdFile, []byte(workingDir), 0o600); err != nil {
+			return err
+		}
+	}
+
 	if behavior.Stderr != "" {
 		println(behavior.Stderr)
 	}
@@ -234,7 +266,7 @@ func run(scriptPath string) error {
 		return err
 	}
 
-	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64)}
+	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64), storageCallIDs: make(map[uint64]storageCall), storageReplyPartial: make(map[uint64][]byte)}
 
 	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock})
 
@@ -277,6 +309,42 @@ func run(scriptPath string) error {
 		if err := state.sendFrame("call", map[string]any{
 			"id": state.rciRequestCallID, "op": "rci.request", "target": "router", "method": "GET", "path": "/ndm",
 		}); err != nil {
+			return err
+		}
+	}
+
+	if behavior.RCIRequest != nil {
+		request := behavior.RCIRequest
+		state.nextCallID++
+		state.rciRequestCallID = state.nextCallID
+		fields := map[string]any{
+			"id": state.rciRequestCallID, "op": "rci.request", "target": request.Target,
+			"method": request.Method, "path": request.Path,
+		}
+
+		if request.TimeoutMS > 0 {
+			fields["timeoutMs"] = request.TimeoutMS
+		}
+
+		if request.Body != "" {
+			if err := state.sendPayload("call", fields, []byte(request.Body)); err != nil {
+				return err
+			}
+		} else if err := state.sendFrame("call", fields); err != nil {
+			return err
+		}
+
+		if request.CancelAfterMS > 0 {
+			callID := state.rciRequestCallID
+
+			time.AfterFunc(time.Duration(request.CancelAfterMS)*time.Millisecond, func() {
+				_ = state.sendFrame("cancel", map[string]any{"id": callID})
+			})
+		}
+	}
+
+	if len(behavior.StorageCalls) > 0 {
+		if err := state.sendNextStorageCall(); err != nil {
 			return err
 		}
 	}
@@ -496,10 +564,49 @@ func run(scriptPath string) error {
 				continue
 			}
 
+			if call, ok := state.storageCallIDs[header.ID]; ok {
+				payload := value.Payload
+
+				if header.More {
+					state.storageReplyPartial[header.ID] = append(state.storageReplyPartial[header.ID], payload...)
+
+					continue
+				}
+
+				if partial := state.storageReplyPartial[header.ID]; len(partial) > 0 {
+					payload = append(partial, payload...)
+
+					delete(state.storageReplyPartial, header.ID)
+				}
+
+				event := map[string]any{
+					"type": "storage.result", "id": header.ID, "op": call.Op, "name": call.Name,
+					"frameType": header.Type, "code": rawString(value.Header, "code"),
+					"message": rawString(value.Header, "message"), "payloadBytes": len(payload),
+					"payloadSHA256": fmt.Sprintf("%x", sha256.Sum256(payload)),
+				}
+
+				if len(payload) <= frame.MaxPayloadBytes {
+					event["payload"] = string(payload)
+				}
+
+				state.record(event)
+				delete(state.storageCallIDs, header.ID)
+
+				state.storageCallIndex++
+
+				if err := state.sendNextStorageCall(); err != nil {
+					return err
+				}
+
+				continue
+			}
+
 			if header.ID == state.rciTargetsCallID || header.ID == state.rciRequestCallID {
 				state.record(map[string]any{
 					"type": "rci.result", "id": header.ID, "frameType": header.Type,
 					"code": rawString(value.Header, "code"), "message": rawString(value.Header, "message"),
+					"status": rawInt(value.Header, "status"), "payload": string(value.Payload),
 				})
 
 				continue
@@ -814,6 +921,9 @@ type protocolState struct {
 	timerEvents            map[uint64]int
 	rciTargetsCallID       uint64
 	rciRequestCallID       uint64
+	storageCallIndex       int
+	storageCallIDs         map[uint64]storageCall
+	storageReplyPartial    map[uint64][]byte
 	processSID             uint64
 	processSocket          map[uint64]uint64
 	partial                map[uint64][]byte
@@ -821,6 +931,34 @@ type protocolState struct {
 	dataCount              int
 	writeMu                sync.Mutex
 	recordMu               sync.Mutex
+}
+
+func (state *protocolState) sendNextStorageCall() error {
+	if state.storageCallIndex >= len(state.behavior.StorageCalls) {
+		return nil
+	}
+
+	call := state.behavior.StorageCalls[state.storageCallIndex]
+	state.nextCallID++
+	callID := state.nextCallID
+	state.storageCallIDs[callID] = call
+	fields := map[string]any{"id": callID, "op": call.Op}
+
+	if call.Name != "" {
+		fields["name"] = call.Name
+	}
+
+	payload := []byte(call.Payload)
+
+	if call.PayloadBytes > 0 {
+		payload = bytes.Repeat([]byte("x"), call.PayloadBytes)
+	}
+
+	if call.Op == "storage.put" {
+		return state.sendPayload("call", fields, payload)
+	}
+
+	return state.sendFrame("call", fields)
 }
 
 func (state *protocolState) startProcess(scope string, socketID uint64) (uint64, error) {
@@ -857,6 +995,10 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 
 	if state.behavior.ProcessStdout != "" {
 		fields["stdout"] = state.behavior.ProcessStdout
+	}
+
+	if len(state.behavior.ProcessEnv) > 0 {
+		fields["env"] = state.behavior.ProcessEnv
 	}
 
 	if state.behavior.ProcessMaxLineBytes > 0 {

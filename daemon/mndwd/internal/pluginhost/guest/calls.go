@@ -13,6 +13,7 @@ import (
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
 	"mndwd/internal/pluginhost/runner"
+	"mndwd/internal/pluginhost/services"
 )
 
 type callKey struct {
@@ -139,29 +140,43 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 			}
 
 			partial = &partialCall{size: *header.Size, fields: value.Header}
+			preflightRejected := false
 
-			if partial.size > maxCallPayload {
-				partial.discard = true
+			if typeName == "call" && header.Op == "storage.put" {
+				if preflightErr := guest.preflightStoragePut(partial.size); preflightErr != nil {
+					partial.discard = true
+					preflightRejected = true
+
+					if writeErr := guest.writeError(header.ID, string(services.CodeOf(preflightErr)), preflightErr.Error()); writeErr != nil {
+						return writeErr
+					}
+				}
 			}
 
-			if !partial.discard && typeName == "ok" {
-				var accepted bool
-				var reserveErr error
-				partial.release, accepted, reserveErr = guest.reserveAnswer(header.ID, partial.size)
-
-				if reserveErr != nil {
-					return reserveErr
+			if !preflightRejected {
+				if partial.size > maxCallPayload {
+					partial.discard = true
 				}
 
-				partial.discard = !accepted
-			} else if !partial.discard && typeName == "call" {
-				var accepted bool
-				partial.release, accepted = guest.reservePayload(partial.size)
-				partial.discard = !accepted
-			}
+				if !partial.discard && typeName == "ok" {
+					var accepted bool
+					var reserveErr error
+					partial.release, accepted, reserveErr = guest.reserveAnswer(header.ID, partial.size)
 
-			if partial.discard {
-				guest.rejectOversized(typeName, header.ID)
+					if reserveErr != nil {
+						return reserveErr
+					}
+
+					partial.discard = !accepted
+				} else if !partial.discard && typeName == "call" {
+					var accepted bool
+					partial.release, accepted = guest.reservePayload(partial.size)
+					partial.discard = !accepted
+				}
+
+				if partial.discard {
+					guest.rejectOversized(typeName, header.ID)
+				}
 			}
 
 			guest.inbound[key] = partial
@@ -259,8 +274,9 @@ func isPieceHeader(header map[string]json.RawMessage, typeName string) bool {
 	known := map[string]struct{}{
 		"proto": {}, "plugin": {}, "args": {}, "limits": {}, "services": {}, "capabilities": {}, "clock": {}, "types": {},
 		"op": {}, "route": {}, "method": {}, "query": {}, "headers": {}, "size": {}, "status": {}, "code": {}, "message": {},
-		"sid": {}, "window": {}, "protocol": {}, "path": {}, "scope": {}, "name": {}, "bytes": {}, "kind": {}, "reason": {},
-		"signal": {}, "dropped": {}, "deadlineMs": {},
+		"sid": {}, "window": {}, "protocol": {}, "path": {}, "target": {}, "timeoutMs": {}, "scope": {}, "name": {}, "bytes": {}, "kind": {}, "reason": {},
+		"signal": {}, "dropped": {}, "deadlineMs": {}, "env": {}, "graceMs": {}, "maxStdoutBytes": {}, "maxStderrBytes": {},
+		"maxLineBytes": {}, "stdout": {}, "afterMs": {}, "everyMs": {}, "timerId": {}, "routes": {},
 	}
 
 	for name := range header {
@@ -310,29 +326,78 @@ func (guest *Guest) completeOversizedAnswer(id uint64) {
 	}
 }
 
+func (guest *Guest) preflightStoragePut(size int64) error {
+	if guest.config.GateService == nil {
+		return &services.Error{Code: services.CodeNotPermitted, Message: fmt.Sprintf("service %q is not declared in hostServices", services.ServiceStorage)}
+	}
+
+	if err := guest.config.GateService(services.ServiceStorage); err != nil {
+		return err
+	}
+
+	if guest.config.Storage == nil {
+		return &services.Error{Code: services.CodeNotPermitted, Message: "storage service is not configured"}
+	}
+
+	if size > services.MaxDocumentBytes {
+		return &services.Error{Code: services.CodeLimit, Message: fmt.Sprintf("storage.put exceeds %d bytes", services.MaxDocumentBytes)}
+	}
+
+	return nil
+}
+
 func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage, payload []byte, release func()) error {
 	if key.typeName == "call" {
-		if release != nil {
-			defer release()
-		}
-
 		var call struct {
 			ID uint64 `json:"id"`
 			Op string `json:"op"`
 		}
 
 		if err := decodeHeader(fields, &call); err != nil {
+			if release != nil {
+				release()
+			}
+
 			return fmt.Errorf("guest protocol: invalid call header: %w", err)
 		}
 
+		if call.ID == 0 {
+			if release != nil {
+				release()
+			}
+
+			return errors.New("guest protocol: call has no positive call id")
+		}
+
 		if call.Op == "" {
+			if release != nil {
+				defer release()
+			}
+
 			return guest.writeError(call.ID, "bad_request", "call operation is required")
+		}
+
+		if isStorageOrRCICall(call.Op) {
+			return guest.handleServiceCall(call.ID, call.Op, fields, payload, release)
+		}
+
+		if release != nil {
+			defer release()
 		}
 
 		return guest.handleHostCall(call.ID, call.Op, fields, payload)
 	}
 
 	return guest.finishAnswer(key.id, fields, payload, release)
+}
+
+func isStorageOrRCICall(operation string) bool {
+	switch operation {
+	case "storage.get", "storage.put", "storage.remove", "storage.list", "rci.targets", "rci.request":
+		return true
+	default:
+		return false
+	}
 }
 
 func (guest *Guest) reserveAnswer(id uint64, size int64) (func(), bool, error) {
@@ -592,14 +657,192 @@ func (guest *Guest) handleHostCall(id uint64, operation string, fields map[strin
 		}
 
 		return guest.handleTimerCancel(id, fields)
-	case "rci.targets", "rci.request":
-		if guest.config.TestHost {
-			return guest.writeError(id, "unsupported", "RCI is not available under the test host")
-		}
-
-		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
 	default:
 		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
+	}
+}
+
+func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[string]json.RawMessage, payload []byte, release func()) error {
+	transferred := false
+
+	if release != nil {
+		defer func() {
+			if !transferred {
+				release()
+			}
+		}()
+	}
+
+	service := services.ServiceStorage
+
+	if operation == "rci.targets" || operation == "rci.request" {
+		service = services.ServiceRCI
+	}
+
+	if guest.config.GateService == nil {
+		return guest.writeError(id, string(services.CodeNotPermitted), fmt.Sprintf("service %q is not declared in hostServices", service))
+	}
+
+	if err := guest.config.GateService(service); err != nil {
+		return guest.writeError(id, string(services.CodeOf(err)), err.Error())
+	}
+
+	if service == services.ServiceStorage && guest.config.Storage == nil {
+		return guest.writeError(id, string(services.CodeNotPermitted), "storage service is not configured")
+	}
+
+	if service == services.ServiceRCI && guest.config.RCI == nil {
+		return guest.writeError(id, string(services.CodeNotPermitted), "RCI service is not configured")
+	}
+
+	var name string
+	var request services.RCIRequest
+	var rciTimeout time.Duration
+
+	switch operation {
+	case "storage.get", "storage.put", "storage.remove":
+		var values struct {
+			Name string `json:"name"`
+		}
+
+		if err := decodeHeader(fields, &values); err != nil {
+			return guest.writeError(id, "bad_request", "invalid storage call")
+		}
+
+		name = values.Name
+	case "rci.request":
+		var values struct {
+			Target    string `json:"target"`
+			Method    string `json:"method"`
+			Path      string `json:"path"`
+			TimeoutMS *int64 `json:"timeoutMs"`
+		}
+
+		if err := decodeHeader(fields, &values); err != nil {
+			return guest.writeError(id, "bad_request", "invalid rci.request call")
+		}
+
+		request = services.RCIRequest{Target: values.Target, Method: values.Method, Path: values.Path, Body: payload}
+
+		if values.TimeoutMS != nil {
+			var err error
+			rciTimeout, err = milliseconds(*values.TimeoutMS)
+			if err != nil {
+				return guest.writeError(id, "bad_request", err.Error())
+			}
+
+			request.Timeout = rciTimeout
+		}
+	}
+
+	callContext, cancel := context.WithCancel(context.Background())
+
+	switch registration := guest.registerHostCall(id, cancel); registration {
+	case hostCallBusy:
+		cancel()
+
+		return guest.writeError(id, "busy", "maximum number of guest calls in flight reached")
+	case hostCallDuplicate:
+		cancel()
+
+		return fmt.Errorf("guest protocol: duplicate host call id %d", id)
+	}
+
+	transferred = true
+
+	go func() {
+		defer guest.finishHostCall(id)
+
+		var responseFields map[string]any
+		var responsePayload []byte
+		var callErr error
+
+		switch operation {
+		case "storage.get":
+			responsePayload, callErr = guest.config.Storage.Get(name)
+		case "storage.put":
+			callErr = guest.config.Storage.Put(name, payload)
+		case "storage.remove":
+			callErr = guest.config.Storage.Remove(name)
+		case "storage.list":
+			var names []string
+			names, callErr = guest.config.Storage.List()
+
+			if callErr == nil {
+				responsePayload, callErr = json.Marshal(names)
+			}
+		case "rci.targets":
+			var targets []services.RCITarget
+			targets, callErr = guest.config.RCI.Targets(callContext)
+
+			if callErr == nil {
+				responsePayload, callErr = json.Marshal(targets)
+			}
+		case "rci.request":
+			var response services.RCIResponse
+			response, callErr = guest.config.RCI.Request(callContext, request)
+
+			if callErr == nil {
+				responseFields = map[string]any{"status": response.Status}
+				responsePayload = response.Body
+			}
+		}
+
+		if callErr == nil && len(responsePayload) > 0 {
+			responseRelease, accepted := guest.reservePayload(int64(len(responsePayload)))
+
+			if !accepted {
+				callErr = &services.Error{Code: services.CodeBusy, Message: "guest call payload budget is full"}
+				responsePayload = nil
+				responseFields = nil
+			} else {
+				requestRelease := release
+				release = func() {
+					responseRelease()
+
+					if requestRelease != nil {
+						requestRelease()
+					}
+				}
+			}
+		}
+
+		guest.queueServiceAnswer(id, responseFields, responsePayload, callErr, release)
+	}()
+
+	return nil
+}
+
+func (guest *Guest) queueServiceAnswer(id uint64, fields map[string]any, payload []byte, callErr error, release func()) {
+	if release != nil {
+		defer release()
+	}
+
+	var responseFrames []frame.Frame
+
+	if callErr != nil {
+		responseFrames, _ = callFrames("err", id, "", map[string]any{
+			"code": string(services.CodeOf(callErr)), "message": callErr.Error(),
+		}, nil)
+	} else {
+		var encodeErr error
+		responseFrames, encodeErr = callFrames("ok", id, "", fields, payload)
+
+		if encodeErr != nil {
+			responseFrames, _ = callFrames("err", id, "", map[string]any{
+				"code": string(services.CodeOf(encodeErr)), "message": encodeErr.Error(),
+			}, nil)
+		}
+	}
+
+	done, err := guest.writer.queueControl(responseFrames...)
+	if err != nil {
+		return
+	}
+
+	select {
+	case <-done:
+	case <-guest.writer.done:
 	}
 }
 
@@ -916,7 +1159,13 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 
 	callContext, cancel := context.WithCancel(base)
 
-	if !guest.registerHostCall(id, cancel) {
+	switch registration := guest.registerHostCall(id, cancel); registration {
+	case hostCallBusy:
+		release()
+		cancel()
+
+		return guest.writeError(id, "busy", "maximum number of guest calls in flight reached")
+	case hostCallDuplicate:
 		release()
 		cancel()
 
@@ -1053,18 +1302,30 @@ func milliseconds(value int64) (time.Duration, error) {
 	return time.Duration(value) * time.Millisecond, nil
 }
 
-func (guest *Guest) registerHostCall(id uint64, cancel context.CancelFunc) bool {
+type hostCallRegistration uint8
+
+const (
+	hostCallRegistered hostCallRegistration = iota
+	hostCallDuplicate
+	hostCallBusy
+)
+
+func (guest *Guest) registerHostCall(id uint64, cancel context.CancelFunc) hostCallRegistration {
 	guest.hostCallMu.Lock()
 
 	defer guest.hostCallMu.Unlock()
 
 	if _, exists := guest.hostCalls[id]; exists {
-		return false
+		return hostCallDuplicate
+	}
+
+	if len(guest.hostCalls) >= maxCalls {
+		return hostCallBusy
 	}
 
 	guest.hostCalls[id] = cancel
 
-	return true
+	return hostCallRegistered
 }
 
 func (guest *Guest) finishHostCall(id uint64) {

@@ -162,6 +162,7 @@ func (r *RCI) Request(ctx context.Context, request RCIRequest) (RCIResponse, err
 	}
 
 	response, err := r.call(ctx, rcisock.RequestFrame{
+		Op:     "request",
 		Target: request.Target,
 		Method: request.Method,
 		Path:   request.Path,

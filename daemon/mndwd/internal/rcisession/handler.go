@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -18,10 +19,11 @@ import (
 type Handler struct {
 	service *Service
 	tester  ControllerTester
+	logger  *slog.Logger
 }
 
 func NewHandler(service *Service, tester ControllerTester) *Handler {
-	return &Handler{service: service, tester: tester}
+	return &Handler{service: service, tester: tester, logger: service.logger}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -46,7 +48,7 @@ func BodyLimit(limit int64) func(http.Handler) http.Handler {
 			}
 
 			if r.ContentLength > limit {
-				writeSessionError(w, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
+				writeSessionError(w, nil, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
 
 				return
 			}
@@ -58,18 +60,18 @@ func BodyLimit(limit int64) func(http.Handler) http.Handler {
 				var tooLarge *http.MaxBytesError
 
 				if errors.As(err, &tooLarge) {
-					writeSessionError(w, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
+					writeSessionError(w, nil, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
 
 					return
 				}
 
-				writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "request body could not be read")
+				writeSessionError(w, nil, http.StatusBadRequest, httpx.CodeBadRequest, "request body could not be read")
 
 				return
 			}
 
 			if int64(len(body)) > limit {
-				writeSessionError(w, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
+				writeSessionError(w, nil, http.StatusRequestEntityTooLarge, httpx.CodeBadRequest, "request body is too large")
 
 				return
 			}
@@ -147,7 +149,7 @@ func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, report)
+	writeJSON(w, h.logger, http.StatusOK, report)
 }
 
 type ControllerCapability struct {
@@ -176,13 +178,13 @@ func (h *Handler) handleControllerTest(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
+	if err := decodeJSON(w, h.logger, r, &request); err != nil {
 		return
 	}
 
 	verdict, _ := h.service.TestController(r.Context(), h.tester, request.Token)
 
-	writeJSON(w, http.StatusOK, map[string]string{"result": string(verdict)})
+	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
 }
 
 func (h *Handler) handleControllerSave(w http.ResponseWriter, r *http.Request) {
@@ -194,36 +196,36 @@ func (h *Handler) handleControllerSave(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
+	if err := decodeJSON(w, h.logger, r, &request); err != nil {
 		return
 	}
 
 	verdict, err := h.service.SaveController(r.Context(), h.tester, request.Token)
 	if err != nil && verdict == ControllerUnreachable {
-		writeSessionError(w, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
+		writeSessionError(w, h.logger, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
 
 		return
 	}
 
 	if verdict == ControllerInvalidToken {
-		writeSessionError(w, http.StatusUnprocessableEntity, httpx.CodeRCITokenInvalid, "controller token rejected")
+		writeSessionError(w, h.logger, http.StatusUnprocessableEntity, httpx.CodeRCITokenInvalid, "controller token rejected")
 
 		return
 	}
 
 	if verdict == ControllerUnsupported {
-		writeSessionError(w, http.StatusUnprocessableEntity, httpx.CodeRCIFirmwareUnsupported, "controller firmware does not support token sessions")
+		writeSessionError(w, h.logger, http.StatusUnprocessableEntity, httpx.CodeRCIFirmwareUnsupported, "controller firmware does not support token sessions")
 
 		return
 	}
 
 	if verdict != ControllerValid {
-		writeSessionError(w, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
+		writeSessionError(w, h.logger, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"result": string(verdict)})
+	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
 }
 
 func (h *Handler) handleControllerDelete(w http.ResponseWriter, r *http.Request) {
@@ -232,18 +234,18 @@ func (h *Handler) handleControllerDelete(w http.ResponseWriter, r *http.Request)
 	}
 
 	if r.ContentLength > 0 {
-		writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "request body is not allowed")
+		writeSessionError(w, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "request body is not allowed")
 
 		return
 	}
 
 	if err := h.service.DeleteController(); err != nil {
-		writeSessionError(w, http.StatusInternalServerError, httpx.CodeInternal, "failed to clear controller session")
+		writeSessionError(w, h.logger, http.StatusInternalServerError, httpx.CodeInternal, "failed to clear controller session")
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"result": "cleared"})
+	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": "cleared"})
 }
 
 func (h *Handler) handleEnabled(w http.ResponseWriter, r *http.Request) {
@@ -255,37 +257,37 @@ func (h *Handler) handleEnabled(w http.ResponseWriter, r *http.Request) {
 		Enabled *bool `json:"enabled"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
+	if err := decodeJSON(w, h.logger, r, &request); err != nil {
 		return
 	}
 
 	if request.Enabled == nil {
-		writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "enabled must be a boolean")
+		writeSessionError(w, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "enabled must be a boolean")
 
 		return
 	}
 
 	verdict, err := h.service.SetTokenlessEnabled(r.Context(), h.tester, *request.Enabled)
 	if errors.Is(err, ErrAuthModeMismatch) {
-		writeSessionError(w, http.StatusConflict, httpx.CodeRCIAuthModeMismatch, "controller auth mode does not support tokenless sessions")
+		writeSessionError(w, h.logger, http.StatusConflict, httpx.CodeRCIAuthModeMismatch, "controller auth mode does not support tokenless sessions")
 
 		return
 	}
 
 	if err != nil || verdict == ControllerUnreachable {
-		writeSessionError(w, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
+		writeSessionError(w, h.logger, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
 
 		return
 	}
 
 	if verdict == ControllerInvalidToken || verdict == ControllerUnsupported {
-		writeSessionError(w, http.StatusUnprocessableEntity, httpx.CodeRCIFirmwareUnsupported, "controller firmware does not support tokenless sessions")
+		writeSessionError(w, h.logger, http.StatusUnprocessableEntity, httpx.CodeRCIFirmwareUnsupported, "controller firmware does not support tokenless sessions")
 
 		return
 	}
 
 	if verdict != ControllerValid {
-		writeSessionError(w, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
+		writeSessionError(w, h.logger, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
 
 		return
 	}
@@ -296,12 +298,12 @@ func (h *Handler) handleEnabled(w http.ResponseWriter, r *http.Request) {
 		result = "enabled"
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"result": result})
+	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": result})
 }
 
 func (h *Handler) csrf(w http.ResponseWriter, r *http.Request) bool {
 	if !httpx.CSRFPresent(r) {
-		writeSessionError(w, http.StatusForbidden, httpx.CodeCsrfRequired, "CSRF header required")
+		writeSessionError(w, h.logger, http.StatusForbidden, httpx.CodeCsrfRequired, "CSRF header required")
 
 		return false
 	}
@@ -309,9 +311,9 @@ func (h *Handler) csrf(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
+func decodeJSON(w http.ResponseWriter, logger *slog.Logger, r *http.Request, destination any) error {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "JSON content type required")
+		writeSessionError(w, logger, http.StatusBadRequest, httpx.CodeBadRequest, "JSON content type required")
 
 		return io.EOF
 	}
@@ -323,7 +325,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(destination); err != nil {
-		writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid JSON body")
+		writeSessionError(w, logger, http.StatusBadRequest, httpx.CodeBadRequest, "invalid JSON body")
 
 		return err
 	}
@@ -331,7 +333,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	var extra any
 
 	if err := decoder.Decode(&extra); err != io.EOF {
-		writeSessionError(w, http.StatusBadRequest, httpx.CodeBadRequest, "request must contain one JSON value")
+		writeSessionError(w, logger, http.StatusBadRequest, httpx.CodeBadRequest, "request must contain one JSON value")
 
 		return err
 	}
@@ -339,14 +341,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	return nil
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, body any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	httpx.WriteJSON(w, nil, status, body)
+	httpx.WriteJSON(w, logger, status, body)
 }
 
-func writeSessionError(w http.ResponseWriter, status int, code, message string) {
+func writeSessionError(w http.ResponseWriter, logger *slog.Logger, status int, code, message string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	httpx.WriteError(w, nil, httpx.NewError(status, code, message))
+	httpx.WriteError(w, logger, httpx.NewError(status, code, message))
 }

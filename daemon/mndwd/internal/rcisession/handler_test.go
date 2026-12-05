@@ -1,8 +1,12 @@
 package rcisession
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -203,6 +207,80 @@ func TestHandlerRemovedExtenderRoutesReturnNotFound(t *testing.T) {
 		})
 	}
 }
+
+func TestHandlerLogsControllerDeleteFailure(t *testing.T) {
+	var output bytes.Buffer
+
+	service := newTestService(t, ServiceConfig{
+		Store:  &testServiceStore{deleteErr: errors.New("delete failed")},
+		Logger: slog.New(slog.NewJSONHandler(&output, nil)),
+	})
+	response := serveHandlerRequest(t, service, serviceTestControllerTester{}, http.MethodDelete, "/api/mndw/rci-session/controller", "", true)
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body=%s", response.Code, response.Body.String())
+	}
+
+	assertHandlerLogRecord(t, output.Bytes(), "request error")
+}
+
+func TestHandlerLogsResponseEncodingFailure(t *testing.T) {
+	var output bytes.Buffer
+
+	service := newTestService(t, ServiceConfig{
+		Store:  &testServiceStore{},
+		Logger: slog.New(slog.NewJSONHandler(&output, nil)),
+	})
+	handler := NewHandler(service, serviceTestControllerTester{})
+	mux := http.NewServeMux()
+
+	handler.Register(mux)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mndw/rci-session/capability", nil)
+
+	request.Header.Set("X-Mndw-Csrf", "1")
+
+	mux.ServeHTTP(errorResponseWriter{header: http.Header{}}, request)
+
+	assertHandlerLogRecord(t, output.Bytes(), "failed to encode response body")
+}
+
+func assertHandlerLogRecord(t *testing.T, data []byte, message string) {
+	t.Helper()
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+
+	for {
+		var record map[string]any
+
+		err := decoder.Decode(&record)
+		if errors.Is(err, io.EOF) {
+			t.Fatalf("no %q log record in %q", message, data)
+		}
+
+		if err != nil {
+			t.Fatalf("decode log record %q: %v", data, err)
+		}
+
+		if record["msg"] != message {
+			continue
+		}
+
+		if record["level"] != slog.LevelError.String() {
+			t.Fatalf("log record = %#v, want level %s", record, slog.LevelError)
+		}
+
+		return
+	}
+}
+
+type errorResponseWriter struct {
+	header http.Header
+}
+
+func (w errorResponseWriter) Header() http.Header       { return w.header }
+func (w errorResponseWriter) WriteHeader(int)           {}
+func (w errorResponseWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
 
 type serviceTestEnumerator struct{}
 

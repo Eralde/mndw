@@ -49,6 +49,47 @@ func TestWsOpenAcceptAndRefuse(t *testing.T) {
 	}
 }
 
+func TestPlainGETOnSocketRouteClosesAcceptedGuestStream(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{
+		{ID: "socket", Transport: "websocket", Path: "/ws"},
+	})
+
+	defer harness.stop()
+
+	response, err := harness.client.Get("http://unix/ws")
+	if err != nil {
+		t.Fatalf("plain GET: %v", err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("plain GET status = %d, want 426", response.StatusCode)
+	}
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "ws.open.pending"
+	}, time.Second)
+	callID, sid := eventInt(pending, "id"), eventInt(pending, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid && eventInt(event, "code") == 1006
+	}, time.Second)
+
+	if count := countGuestEvents(readGuestEvents(t, harness.events), func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid
+	}); count != 1 {
+		t.Fatalf("close count for accepted plain GET = %d, want 1; events: %#v", count, readGuestEvents(t, harness.events))
+	}
+
+	assertNoAdditionalGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid
+	}, 50*time.Millisecond, "accepted plain GET stream received a duplicate close")
+	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == callID
+	}, 50*time.Millisecond, "answered ws.open received a cancel")
+}
+
 func TestAcceptTimeoutCancelsWSOpenAndReleasesCallSlot(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{"acceptTimeoutMs": 100, "neverAnswerWsOpen": true}, []manifest.BackendRoute{
 		{ID: "socket", Transport: "websocket", Path: "/ws"},
@@ -416,6 +457,36 @@ func TestProcessExitsBeforeRegistrationStillCloses(t *testing.T) {
 	if eventInt(closed, "sid") == 0 {
 		t.Fatalf("discard process close has no stream id: %#v", closed)
 	}
+}
+
+func TestLateWSOpenAnswerWithoutCloseEventClosesStream(t *testing.T) {
+	harness := startStreamHarness(t, nil, nil)
+
+	defer harness.stop()
+
+	const callID = 7001
+	const streamID = 8001
+	handle := core.Handle(0)
+	scope := core.NewScope()
+	stream := newGuestStream(streamID, streamWebSocket, handle, scope, "lines", nil)
+
+	harness.guest.addStream(stream)
+
+	if !harness.guest.addPending(callID, pendingCall{handle: handle, op: "ws.open", scope: scope, streamID: streamID}) {
+		t.Fatal("could not register pending ws.open")
+	}
+
+	if err := harness.guest.finishAnswer(callID, map[string]json.RawMessage{}, nil, nil); err != nil {
+		t.Fatalf("finish late ws.open answer: %v", err)
+	}
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == streamID && eventInt(event, "code") == 1006
+	}, time.Second)
+
+	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "cancel" && eventInt(event, "id") == callID
+	}, 50*time.Millisecond, "answered ws.open received a cancel")
 }
 
 func TestAcceptedLateWSOpenClosesAfterBrowserTimeout(t *testing.T) {

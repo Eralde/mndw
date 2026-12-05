@@ -186,9 +186,10 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 
-		decision, _ = socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+		var usedFallback bool
+		decision, usedFallback = socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
 
-		if !decision.accept {
+		if usedFallback && !decision.accept {
 			socket.abortPendingAndNotify()
 		}
 	case <-host.ctx.Done():
@@ -209,7 +210,7 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 
 	connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: websocketSubprotocols(request.Header.Get("Sec-WebSocket-Protocol"))})
 	if err != nil {
-		socket.abortPending()
+		socket.abortPendingAndNotify()
 		host.removeSocket(socket.handle)
 
 		return

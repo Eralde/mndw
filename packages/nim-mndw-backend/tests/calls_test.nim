@@ -110,6 +110,27 @@ suite "host protocol calls":
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "ready"
 
+  test "run invokes pre-ready setup after hello and before ready":
+    let recorder = RecordingWriter()
+    let handshake = Frame(header: %*{
+      "args": @["--traceroute", "fake"],
+      "proto": 1,
+      "t": "hello",
+    })
+    let backend = newBackend(queuedReader(@[handshake]), recordingWriter(recorder))
+    var initialized = false
+
+    backend.run(proc(backend: Backend): Future[void] {.async.} =
+      initialized = true
+      check backend.hostInfo()["args"][0].getStr == "--traceroute"
+      check recorder.frames.len == 0
+    )
+
+    check initialized
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check recorder.frames[0].header["t"].getStr == "ready"
+
   test "ready includes route limits and omits limits for routes using defaults":
     let recorder = RecordingWriter()
     let handshake = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))

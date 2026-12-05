@@ -38,6 +38,7 @@ type
     writeFailure: ref Exception
     closed: bool
   FrameHandler* = proc(frame: Frame): Future[void] {.closure.}
+  BeforeReadyHandler* = proc(backend: Backend): Future[void] {.closure.}
   Request* = object
     backend*: Backend
     scope*: Scope
@@ -594,7 +595,7 @@ proc validateMessageType(frame: Frame): string =
   else:
     raise newException(ProtocolError, "unknown message type: " & result)
 
-proc handshake*(backend: Backend): Future[void] {.async.} =
+proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future[void] {.async.} =
   let incoming = await backend.reader()
   if incoming.isNone:
     raise newException(ProtocolError, "host closed before hello")
@@ -614,6 +615,8 @@ proc handshake*(backend: Backend): Future[void] {.async.} =
   if backend.clockMode notin ["local", "host"]:
     raise newException(ProtocolError, "unsupported host clock mode")
   backend.configureTimerManager()
+  if beforeReady != nil:
+    await beforeReady(backend)
   var routes = newJObject()
   var routeNames: seq[string]
   for route in backend.httpRoutes.keys:
@@ -789,10 +792,10 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       backend.reassemblyBudget.release(entry.reservedBytes)
     backend.reassembly.clear()
 
-proc run*(backend: Backend) =
+proc run*(backend: Backend, beforeReady: BeforeReadyHandler = nil) =
   discard signal(SIGTERM, SIG_IGN)
   discard signal(SIGINT, SIG_IGN)
-  let handshake = backend.handshake()
+  let handshake = backend.handshake(beforeReady)
   while not handshake.finished:
     poll(int(high(cint)))
   handshake.read()

@@ -1,7 +1,7 @@
 import type {DeviceInfoData} from '@mndw/sdk';
 import {parseCapabilityList} from '@mndw/sdk-internal';
 import {firstValueFrom, timeout} from 'rxjs';
-import {API_TIMEOUT_MS} from '../constants.js';
+import {API_TIMEOUT_MS, FALLBACK_DEVICE_INFO} from '../constants.js';
 import {emptySwitchports} from '../runtime/device-info-schema.js';
 import {processDeviceUsbInfo} from '../runtime/device-usb.js';
 import type {MgmtClient} from './mgmt-client.js';
@@ -19,19 +19,12 @@ export function fetchHostInfo(themeService: ThemeService, localeService: LocaleS
 }
 
 function unknownDeviceData(): Omit<DeviceInfoData, 'switchports' | 'usb'> {
+  const {switchports: _switchports, usb: _usb, ...identity} = FALLBACK_DEVICE_INFO;
+
   return {
-    deviceName: 'Unknown',
-    vendor: 'Unknown',
-    manufacturer: 'Unknown',
-    model: 'Unknown',
-    series: 'Unknown',
-    region: 'Unknown',
-    hwId: 'Unknown',
-    hwVersion: 'Unknown',
-    firmwareVersion: 'Unknown',
-    firmwareRelease: 'Unknown',
-    features: [],
-    components: [],
+    ...identity,
+    features: [...identity.features],
+    components: [...identity.components],
   };
 }
 

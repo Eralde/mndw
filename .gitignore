@@ -24,3 +24,6 @@ build/npm/mndwd/*/bin/
 
 # a local `go build` in the daemon's directory
 /daemon/mndwd/mndwd
+
+# written by the CI test step's --report-summary
+/pnpm-exec-summary.json

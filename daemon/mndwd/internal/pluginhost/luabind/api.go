@@ -84,7 +84,7 @@ end
 
 const maxWebSocketMessageBytes = int64(4 * 1024 * 1024)
 
-func (binding *Binding) installAPI() {
+func (binding *Binding) installAPI() error {
 	state := binding.state
 	binding.codec = newJSONCodec(state)
 	binding.wsMetatable = state.NewTypeMetatable("mndw.websocket")
@@ -126,7 +126,7 @@ func (binding *Binding) installAPI() {
 	state.SetGlobal("__mndw_event_methods", eventMethods)
 
 	if err := state.DoString(blockingPrelude); err != nil {
-		state.RaiseError("initialize blocking API: %v", err)
+		return fmt.Errorf("initialize blocking API: %w", err)
 	}
 
 	processCapture := state.GetGlobal("__mndw_process_capture_wrapper")
@@ -185,33 +185,58 @@ func (binding *Binding) installAPI() {
 
 	storageModule := state.NewTable()
 
-	storageModule.RawSetString("read", binding.wrapBlocking(state.NewFunction(binding.storageRead)))
-	storageModule.RawSetString("write", binding.wrapBlocking(state.NewFunction(binding.storageWrite)))
-	storageModule.RawSetString("remove", binding.wrapBlocking(state.NewFunction(binding.storageRemove)))
-	storageModule.RawSetString("list", binding.wrapBlocking(state.NewFunction(binding.storageList)))
+	for _, wrapper := range []struct {
+		name     string
+		function *lua.LFunction
+	}{
+		{name: "read", function: state.NewFunction(binding.storageRead)},
+		{name: "write", function: state.NewFunction(binding.storageWrite)},
+		{name: "remove", function: state.NewFunction(binding.storageRemove)},
+		{name: "list", function: state.NewFunction(binding.storageList)},
+	} {
+		wrapped, err := binding.wrapBlocking(wrapper.function)
+		if err != nil {
+			return err
+		}
+
+		storageModule.RawSetString(wrapper.name, wrapped)
+	}
+
 	mndw.RawSetString("storage", storageModule)
 
 	rciModule := state.NewTable()
 
-	rciModule.RawSetString("targets", binding.wrapBlocking(state.NewFunction(binding.rciTargets)))
-	rciModule.RawSetString("request", binding.wrapBlocking(state.NewFunction(binding.rciRequest)))
+	targets, err := binding.wrapBlocking(state.NewFunction(binding.rciTargets))
+	if err != nil {
+		return err
+	}
+
+	request, err := binding.wrapBlocking(state.NewFunction(binding.rciRequest))
+	if err != nil {
+		return err
+	}
+
+	rciModule.RawSetString("targets", targets)
+	rciModule.RawSetString("request", request)
 	mndw.RawSetString("rci", rciModule)
 
 	binding.moduleCache["mndw"] = mndw
+
+	return nil
 }
 
-func (binding *Binding) wrapBlocking(function *lua.LFunction) *lua.LFunction {
+func (binding *Binding) wrapBlocking(function *lua.LFunction) (*lua.LFunction, error) {
 	const helper = "__mndw_wrap_blocking_call"
 
 	binding.state.SetGlobal(helper, function)
 
 	chunk, err := binding.state.LoadString("local call = " + helper + "; return function(...) return call(...) end")
 	if err != nil {
-		binding.state.RaiseError("initialize blocking service wrapper: %v", err)
+		return nil, fmt.Errorf("initialize blocking service wrapper: %w", err)
 	}
 
 	if err := binding.state.CallByParam(lua.P{Fn: chunk, NRet: 1, Protect: true}); err != nil {
-		binding.state.RaiseError("initialize blocking service wrapper: %v", err)
+		return nil, fmt.Errorf("initialize blocking service wrapper: %w", err)
 	}
 
 	wrapper, ok := binding.state.Get(-1).(*lua.LFunction)
@@ -220,10 +245,10 @@ func (binding *Binding) wrapBlocking(function *lua.LFunction) *lua.LFunction {
 	binding.state.SetGlobal(helper, lua.LNil)
 
 	if !ok {
-		binding.state.RaiseError("initialize blocking service wrapper: wrapper is not a function")
+		return nil, fmt.Errorf("initialize blocking service wrapper: wrapper is not a function")
 	}
 
-	return wrapper
+	return wrapper, nil
 }
 
 func (binding *Binding) registerHTTP(state *lua.LState) int {

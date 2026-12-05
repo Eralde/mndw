@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// Scenario describes one fake program run. Output delays are relative to the preceding
-// output event; the exit delay is relative to the last output event.
+// Scenario describes one fake program run. StartDelayMs is real time and counts against
+// the host's real start timeout. Output delays are relative to the preceding output
+// event; the exit delay is relative to the last output event.
 type Scenario struct {
 	Program      string           `json:"program"`
 	StartDelayMs int64            `json:"startDelayMs,omitempty"`

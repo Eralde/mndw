@@ -197,6 +197,12 @@ func (stream *guestStream) setWindow(requested *uint64) error {
 }
 
 func (guest *Guest) handleEvent(event core.Event) {
+	if event.Kind == core.EventTimer {
+		guest.handleTimerEvent(event)
+
+		return
+	}
+
 	stream, ok := guest.streamForHandle(event.Handle)
 
 	if !ok && isProcessEvent(event.Kind) {
@@ -273,6 +279,35 @@ func (guest *Guest) handleEvent(event core.Event) {
 		} else {
 			guest.endStream(stream, closeFrame, false)
 		}
+	}
+}
+
+func (guest *Guest) handleTimerEvent(event core.Event) {
+	guest.timerMu.Lock()
+
+	timerID, exists := guest.timerIDs[event.Handle]
+
+	if exists {
+		timer := guest.timers[timerID]
+
+		if !timer.repeating {
+			delete(guest.timerIDs, event.Handle)
+			delete(guest.timers, timerID)
+		}
+	}
+
+	guest.timerMu.Unlock()
+
+	if !exists {
+		return
+	}
+
+	_, err := guest.writer.queueControl(makeFrame("timer", map[string]any{
+		"timerId": timerID,
+		"atMs":    event.At.UnixMilli(),
+	}, nil))
+	if err != nil {
+		guest.fail(fmt.Errorf("send timer event: %w", err))
 	}
 }
 

@@ -81,6 +81,29 @@ func TestScenarioNotFound(t *testing.T) {
 	}
 }
 
+func TestScenarioFileCanBeRunWithoutItsDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "one-program.json")
+
+	writeScenarioFile(t, path, "{\"program\":\"tool-from-one-file\",\"output\":[{\"afterMs\":0,\"stdout\":\"ready\\n\"}]}")
+
+	scripted, err := runner.NewScriptedFile(path, testhost.NewClock())
+	if err != nil {
+		t.Fatalf("NewScriptedFile: %v", err)
+	}
+
+	process, err := scripted.Start(runner.Program{Path: "tool-from-one-file"})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	t.Cleanup(func() { _ = process.Close() })
+
+	line, err := bufio.NewReader(process.Stdout()).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		t.Fatalf("scripted output = %q, err=%v, want one scenario line", line, err)
+	}
+}
+
 func TestScenarioWithoutExitRunsUntilStopped(t *testing.T) {
 	t.Run("empty output", func(t *testing.T) {
 		directory := t.TempDir()
@@ -150,6 +173,35 @@ func TestScenarioWithoutExitRunsUntilStopped(t *testing.T) {
 	})
 }
 
+func TestScriptedProcessesHaveUniquePIDs(t *testing.T) {
+	directory := t.TempDir()
+
+	writeScenario(t, directory, `{"program":"worker","output":[]}`)
+
+	scripted, err := runner.NewScripted(directory, testhost.NewClock())
+	if err != nil {
+		t.Fatalf("NewScripted: %v", err)
+	}
+
+	first, err := scripted.Start(runner.Program{Path: "worker"})
+	if err != nil {
+		t.Fatalf("start first process: %v", err)
+	}
+
+	t.Cleanup(func() { _ = first.Close() })
+
+	second, err := scripted.Start(runner.Program{Path: "worker"})
+	if err != nil {
+		t.Fatalf("start second process: %v", err)
+	}
+
+	t.Cleanup(func() { _ = second.Close() })
+
+	if first.PID() <= 0 || second.PID() <= 0 || first.PID() == second.PID() {
+		t.Fatalf("scripted process PIDs = %d and %d, want distinct positive values", first.PID(), second.PID())
+	}
+}
+
 func assertScenarioStopsWithTERM(t *testing.T, process runner.Process) {
 	t.Helper()
 
@@ -165,7 +217,13 @@ func assertScenarioStopsWithTERM(t *testing.T, process runner.Process) {
 func writeScenario(t *testing.T, directory, contents string) {
 	t.Helper()
 
-	if err := os.WriteFile(filepath.Join(directory, "scenario.json"), []byte(contents), 0o600); err != nil {
+	writeScenarioFile(t, filepath.Join(directory, "scenario.json"), contents)
+}
+
+func writeScenarioFile(t *testing.T, path, contents string) {
+	t.Helper()
+
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

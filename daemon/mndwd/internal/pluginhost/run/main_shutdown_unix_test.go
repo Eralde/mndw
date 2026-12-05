@@ -4,6 +4,7 @@ package run
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,275 @@ func TestMainShutdownHelperProcess(t *testing.T) {
 	time.AfterFunc(15*time.Second, func() { os.Exit(3) })
 
 	os.Exit(Main([]string{"--lua", os.Getenv("MNDW_LUA_SHUTDOWN_SCRIPT")}))
+}
+
+func TestTestHostMainHelperProcess(t *testing.T) {
+	if os.Getenv("MNDW_TEST_HOST_MAIN_HELPER") != "1" {
+		return
+	}
+
+	for index, argument := range os.Args {
+		if argument == "--" {
+			os.Exit(Main(os.Args[index+1:]))
+		}
+	}
+
+	os.Exit(2)
+}
+
+func TestTestHostStdinEOFStopsHost(t *testing.T) {
+	dir := t.TempDir()
+	process := startTestHostProcess(t, dir)
+
+	waitTestHostReady(t, process)
+
+	if err := process.stdin.Close(); err != nil {
+		t.Fatalf("close host stdin: %v", err)
+	}
+
+	if err := process.waitWithin(5 * time.Second); err != nil {
+		t.Fatalf("host exit after stdin EOF: %v stderr=%q", err, process.stderr.String())
+	}
+
+	if process.cmd.ProcessState.ExitCode() != 0 {
+		t.Fatalf("host exit code after stdin EOF = %d, want 0", process.cmd.ProcessState.ExitCode())
+	}
+
+	if got := process.stderr.String(); got != "test host: stdin closed, stopping\n" {
+		t.Fatalf("stderr after stdin EOF = %q, want the one-line stop notice", got)
+	}
+}
+
+func TestTestHostStdinNilStopsBeforeLoad(t *testing.T) {
+	process := startTestHostProcessWithOptions(t, t.TempDir(), "--test", true, false)
+
+	if err := process.waitWithin(5 * time.Second); err != nil {
+		t.Fatalf("host exit with stdin at EOF before load: %v stderr=%q", err, process.stderr.String())
+	}
+
+	if code := process.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Fatalf("host exit code with stdin at EOF = %d, want 0; stderr=%q", code, process.stderr.String())
+	}
+
+	if strings.Contains(process.stderr.String(), "panic:") {
+		t.Fatalf("host panicked with stdin at EOF: %q", process.stderr.String())
+	}
+
+	if got := process.stderr.String(); got != "test host: stdin closed, stopping\n" {
+		t.Fatalf("stderr with stdin at EOF = %q, want the one-line stop notice", got)
+	}
+}
+
+func TestTestHostSingleDashFlagStartsLifeline(t *testing.T) {
+	process := startTestHostProcessWithOptions(t, t.TempDir(), "-test", false, false)
+
+	waitTestHostReady(t, process)
+
+	if err := process.stdin.Close(); err != nil {
+		t.Fatalf("close host stdin: %v", err)
+	}
+
+	if err := process.waitWithin(5 * time.Second); err != nil {
+		t.Fatalf("host exit after -test stdin EOF: %v stderr=%q", err, process.stderr.String())
+	}
+
+	if process.cmd.ProcessState.ExitCode() != 0 || process.stderr.String() != "test host: stdin closed, stopping\n" {
+		t.Fatalf("-test host exit=%d stderr=%q, want clean exit and one stop notice", process.cmd.ProcessState.ExitCode(), process.stderr.String())
+	}
+}
+
+func TestTestHostStdinEOFPreservesPreListenFailure(t *testing.T) {
+	process := startTestHostProcessWithOptions(t, t.TempDir(), "--test", true, true)
+	err := process.waitWithin(5 * time.Second)
+	var exitErr *exec.ExitError
+
+	if err == nil || !errors.As(err, &exitErr) {
+		t.Fatalf("host exit after EOF and missing scenario = %v, want a non-zero exit; stderr=%q", err, process.stderr.String())
+	}
+
+	if code := exitErr.ExitCode(); code == 0 {
+		t.Fatalf("host exit code after pre-listen failure and stdin EOF = 0, want non-zero; stderr=%q", process.stderr.String())
+	}
+
+	if got := process.stderr.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "missing-scenario.json") {
+		t.Fatalf("stderr after pre-listen failure and stdin EOF = %q, want its single failure line", got)
+	}
+}
+
+func TestTestHostExitsCleanlyOnSignals(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		signal os.Signal
+	}{
+		{name: "interrupt", signal: os.Interrupt},
+		{name: "terminate", signal: syscall.SIGTERM},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			process := startTestHostProcess(t, t.TempDir())
+
+			waitTestHostReady(t, process)
+
+			if err := process.cmd.Process.Signal(test.signal); err != nil {
+				t.Fatalf("send %s: %v", test.name, err)
+			}
+
+			if err := process.waitWithin(5 * time.Second); err != nil {
+				t.Fatalf("host exit after %s: %v stderr=%q", test.name, err, process.stderr.String())
+			}
+
+			if process.cmd.ProcessState.ExitCode() != 0 {
+				t.Fatalf("host exit code after %s = %d, want 0", test.name, process.cmd.ProcessState.ExitCode())
+			}
+		})
+	}
+}
+
+type testHostProcess struct {
+	cmd    *exec.Cmd
+	stdin  *os.File
+	wait   chan error
+	stderr bytes.Buffer
+	socket string
+}
+
+func startTestHostProcess(t *testing.T, dir string) *testHostProcess {
+	return startTestHostProcessWithOptions(t, dir, "--test", false, false)
+}
+
+func startTestHostProcessWithOptions(t *testing.T, dir, testFlag string, nilStdin, missingScenario bool) *testHostProcess {
+	t.Helper()
+
+	scriptPath := filepath.Join(dir, "main.lua")
+
+	script := "local mndw = require(\"mndw\")\n" +
+		"mndw.http(\"GET\", \"/test\", function() return {body = \"ready\"} end)\n"
+
+	if err := os.WriteFile(scriptPath, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, nil)
+	scenarioPath := writeTestScenario(t, dir, "{\"program\":\"unused\"}")
+
+	if missingScenario {
+		scenarioPath = filepath.Join(dir, "missing-scenario.json")
+	}
+
+	environment := testHostEnvironment(dir)
+	args := []string{testFlag, scenarioPath, "--manifest", manifestPath, "--lua", scriptPath}
+	commandArgs := append([]string{"-test.run=^TestTestHostMainHelperProcess$", "--"}, args...)
+	command := exec.Command(os.Args[0], commandArgs...)
+	command.Env = append(os.Environ(), "MNDW_TEST_HOST_MAIN_HELPER=1")
+
+	for name, value := range environment {
+		command.Env = append(command.Env, name+"="+value)
+	}
+
+	command.Stdout = io.Discard
+	process := &testHostProcess{cmd: command, wait: make(chan error, 1), socket: environment["MNDW_BACKEND_SOCKET"]}
+	command.Stderr = &process.stderr
+	var reader *os.File
+	var err error
+
+	if !nilStdin {
+		var writer *os.File
+		reader, writer, err = os.Pipe()
+		if err != nil {
+			t.Fatalf("create host stdin pipe: %v", err)
+		}
+
+		process.stdin = writer
+		command.Stdin = reader
+	}
+
+	if err := command.Start(); err != nil {
+		if reader != nil {
+			_ = reader.Close()
+			_ = process.stdin.Close()
+		}
+
+		t.Fatalf("start host process: %v", err)
+	}
+
+	if reader != nil {
+		_ = reader.Close()
+	}
+
+	go func() { process.wait <- command.Wait() }()
+
+	t.Cleanup(func() {
+		if process.stdin != nil {
+			_ = process.stdin.Close()
+		}
+
+		if process.cmd.ProcessState != nil {
+			return
+		}
+
+		select {
+		case <-process.wait:
+		default:
+			_ = process.cmd.Process.Kill()
+
+			<-process.wait
+		}
+	})
+
+	return process
+}
+
+func waitTestHostReady(t *testing.T, process *testHostProcess) {
+	t.Helper()
+
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", process.socket)
+	}}
+
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport, Timeout: 200 * time.Millisecond}
+	deadline := time.NewTimer(3 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		select {
+		case err := <-process.wait:
+			t.Fatalf("host exited before readiness: %v stderr=%q", err, process.stderr.String())
+		default:
+		}
+
+		response, err := client.Get("http://unix/_mndw/ready")
+		if err == nil {
+			_ = response.Body.Close()
+
+			if response.StatusCode == http.StatusOK {
+				return
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatalf("host did not become ready: stderr=%q", process.stderr.String())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (process *testHostProcess) waitWithin(timeout time.Duration) error {
+	timer := time.NewTimer(timeout)
+
+	defer timer.Stop()
+
+	select {
+	case err := <-process.wait:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("host did not exit within %s", timeout)
+	}
 }
 
 func TestMainShutdownChildProcessHelper(t *testing.T) {
@@ -505,14 +775,17 @@ end)
 
 	go func() {
 		response, err := client.Get("http://unix/busy")
+
 		if response != nil {
 			_ = response.Body.Close()
 		}
+
 		_ = err
 		requestDone <- struct{}{}
 	}()
 
 	host.waitForLine(t, "busy-handler-start", 2*time.Second)
+
 	termSentAt := time.Now()
 
 	if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {

@@ -1184,7 +1184,7 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 
 		select {
 		case <-deadline.C:
-			t.Fatal("host did not start listening before deadline")
+			t.Fatalf("host did not start listening before deadline; stderr=%q", stderr.String())
 		case <-ticker.C:
 		}
 	}

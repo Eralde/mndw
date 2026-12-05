@@ -43,6 +43,56 @@ type runtimeHarness struct {
 	logDone   chan struct{}
 }
 
+type blockingRuntimeLogWriter struct {
+	started     chan struct{}
+	release     chan struct{}
+	startedOnce sync.Once
+	releaseOnce sync.Once
+	mu          sync.Mutex
+	lines       int
+}
+
+func TestBindingLoadReturnsCanceledContextBeforeCreatingState(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	binding := New(Config{Context: ctx})
+
+	cancel()
+
+	err := binding.Load(nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Load error = %v, want context.Canceled", err)
+	}
+
+	if binding.state != nil {
+		t.Fatal("Load created a Lua state after its context was canceled")
+	}
+}
+
+func (writer *blockingRuntimeLogWriter) Write(value []byte) (int, error) {
+	writer.startedOnce.Do(func() { close(writer.started) })
+	<-writer.release
+
+	writer.mu.Lock()
+
+	writer.lines += strings.Count(string(value), "\n")
+
+	writer.mu.Unlock()
+
+	return len(value), nil
+}
+
+func (writer *blockingRuntimeLogWriter) unblock() {
+	writer.releaseOnce.Do(func() { close(writer.release) })
+}
+
+func (writer *blockingRuntimeLogWriter) lineCount() int {
+	writer.mu.Lock()
+
+	defer writer.mu.Unlock()
+
+	return writer.lines
+}
+
 func startRuntime(t *testing.T, source string, files map[string]string, args ...string) *runtimeHarness {
 	return startRuntimeWith(t, source, files, args, nil)
 }
@@ -256,6 +306,97 @@ func (harness *runtimeHarness) waitForLog(want string) bool {
 			return false
 		case <-ticker.C:
 		}
+	}
+}
+
+func TestLuaLogDropIsCounted(t *testing.T) {
+	writer := &blockingRuntimeLogWriter{started: make(chan struct{}), release: make(chan struct{})}
+
+	defer writer.unblock()
+
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/drop", function()
+  for index = 1, 100 do mndw.log("line-" .. index) end
+  return {body = "logged"}
+end)
+`, nil, nil, nil, func(config *core.Config) {
+		config.LogWriter = writer
+	})
+
+	response, err := harness.client.Get("http://unix/drop")
+	if err != nil {
+		t.Fatalf("GET /drop: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /drop status = %d, want 200", response.StatusCode)
+	}
+
+	select {
+	case <-writer.started:
+	case <-time.After(time.Second):
+		t.Fatal("log writer did not block on its first line")
+	}
+
+	writer.unblock()
+
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	var dropped *uint64
+
+	for {
+		response, requestErr := harness.client.Get("http://unix/_mndw/diagnostics")
+
+		if requestErr != nil {
+			t.Fatalf("GET diagnostics: %v", requestErr)
+		}
+
+		var diagnostics struct {
+			Counters struct {
+				LogLinesDropped *uint64 `json:"log_lines_dropped"`
+			} `json:"counters"`
+		}
+		decodeErr := json.NewDecoder(response.Body).Decode(&diagnostics)
+		_ = response.Body.Close()
+
+		if decodeErr != nil {
+			t.Fatalf("decode diagnostics: %v", decodeErr)
+		}
+
+		dropped = diagnostics.Counters.LogLinesDropped
+
+		if dropped != nil && writer.lineCount()+int(*dropped) == 100 {
+			break
+		}
+
+		select {
+		case <-deadline.C:
+			var droppedCount uint64
+
+			if dropped != nil {
+				droppedCount = *dropped
+			}
+
+			t.Fatalf("log accounting did not settle: written=%d dropped=%d", writer.lineCount(), droppedCount)
+		case <-ticker.C:
+		}
+	}
+
+	if dropped == nil || *dropped == 0 {
+		t.Fatalf("log_lines_dropped = %v, want at least one dropped log line", dropped)
+	}
+
+	if total := writer.lineCount() + int(*dropped); total != 100 {
+		t.Fatalf("written logs + dropped logs = %d, want 100 (written=%d dropped=%d)", total, writer.lineCount(), *dropped)
 	}
 }
 

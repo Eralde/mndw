@@ -126,6 +126,17 @@ func (p *ExecPolicy) Resolve(program string) (string, error) {
 	return "", newError(CodeNotPermitted, fmt.Sprintf("%q is the plugin's own file and %s is not declared", program, relative))
 }
 
+// IsOwnBackendPath reports whether a path already resolved by this policy is inside backend/.
+func (p *ExecPolicy) IsOwnBackendPath(resolvedPath string) bool {
+	if p == nil || !filepath.IsAbs(resolvedPath) {
+		return false
+	}
+
+	_, inside := within(p.backend, resolvedPath)
+
+	return inside
+}
+
 func (p *ExecPolicy) permitSystem(program string) error {
 	if p.star {
 		return nil

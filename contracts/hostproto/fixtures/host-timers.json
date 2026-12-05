@@ -1,0 +1,42 @@
+{
+  "name": "host-timers",
+  "note": "hello trimmed to the clock field",
+  "frames": [
+    {
+      "from": "host",
+      "header": "{\"clock\":\"host\",\"t\":\"hello\"}",
+      "payload": "",
+      "hex": "0000001d7b22636c6f636b223a22686f7374222c2274223a2268656c6c6f227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"afterMs\":0,\"everyMs\":1000,\"id\":1,\"op\":\"timer.set\",\"t\":\"call\",\"timerId\":1}",
+      "payload": "",
+      "hex": "0000004c7b2261667465724d73223a302c2265766572794d73223a313030302c226964223a312c226f70223a2274696d65722e736574222c2274223a2263616c6c222c2274696d65724964223a317d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":1,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000127b226964223a312c2274223a226f6b227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"atMs\":0,\"t\":\"timer\",\"timerId\":1}",
+      "payload": "",
+      "hex": "000000237b2261744d73223a302c2274223a2274696d6572222c2274696d65724964223a317d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":2,\"op\":\"timer.cancel\",\"t\":\"call\",\"timerId\":1}",
+      "payload": "",
+      "hex": "000000347b226964223a322c226f70223a2274696d65722e63616e63656c222c2274223a2263616c6c222c2274696d65724964223a317d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"cancelled\":true,\"id\":2,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000237b2263616e63656c6c6564223a747275652c226964223a322c2274223a226f6b227d0a"
+    }
+  ]
+}

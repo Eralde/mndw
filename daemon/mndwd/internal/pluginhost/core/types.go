@@ -87,12 +87,15 @@ type SocketMessageHandler interface {
 // Config contains process-wide runner settings consumed by the host.
 type Config struct {
 	SocketPath      string
-	PluginID        string
-	ProtocolVersion int
-	PluginDir       string
-	Args            []string
-	RequestTimeout  time.Duration
-	AcceptTimeout   time.Duration
+	TestControlPath string
+	// TestControlHandler is served only at TestControlPath while the test host is running.
+	TestControlHandler http.Handler
+	PluginID           string
+	ProtocolVersion    int
+	PluginDir          string
+	Args               []string
+	RequestTimeout     time.Duration
+	AcceptTimeout      time.Duration
 	// ShutdownDone, when non-nil, is closed after bounded guest shutdown, resource cleanup,
 	// log draining, and Unix socket server shutdown. The caller must pass an open channel.
 	ShutdownDone     chan struct{}

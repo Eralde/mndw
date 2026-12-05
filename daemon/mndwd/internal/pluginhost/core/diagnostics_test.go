@@ -69,8 +69,9 @@ func TestDiagnosticsShowsMemoryAndCounters(t *testing.T) {
 		} `json:"memory"`
 		Goroutines int `json:"goroutines"`
 		Counters   struct {
-			WebSocket1013Queue  uint64 `json:"websocket_1013_queue"`
-			BudgetRefusedAnswer uint64 `json:"budget_refused_answers"`
+			WebSocket1013Queue  uint64  `json:"websocket_1013_queue"`
+			BudgetRefusedAnswer uint64  `json:"budget_refused_answers"`
+			LogLinesDropped     *uint64 `json:"log_lines_dropped"`
 		} `json:"counters"`
 	}
 
@@ -88,5 +89,9 @@ func TestDiagnosticsShowsMemoryAndCounters(t *testing.T) {
 
 	if result.Counters.WebSocket1013Queue != 1 || result.Counters.BudgetRefusedAnswer != 1 {
 		t.Fatalf("diagnostics counters = %#v, want the host's recorded values", result.Counters)
+	}
+
+	if result.Counters.LogLinesDropped == nil || *result.Counters.LogLinesDropped != 0 {
+		t.Fatalf("diagnostics log_lines_dropped = %v, want present zero counter", result.Counters.LogLinesDropped)
 	}
 }

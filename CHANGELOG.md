@@ -164,6 +164,7 @@ A part with nothing in it is left out.
 - New `backendSocketCloseError(event, id)` in `@mndw/sdk` turns such a close into the error `ctx.backend.fetch()`
   would reject with. Its `retryAfterSeconds` is `null` and `blockers` is empty; call `ctx.backend.status()` for
   them.
+- `mndw test-backend` runs a hosted backend with scripted programs and a fake clock, without a router.
 
 ## 0.4.3 — 2026-11-26
 

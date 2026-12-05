@@ -74,3 +74,40 @@ without cleaning up (for example, killed with SIGKILL by a CI timeout); the temp
 
 The host's own messages go to the standard error of `mndw test-backend`. The socket lives in a temporary directory
 that is removed when the command ends; when its path is too long, set `TMPDIR` to a shorter directory.
+
+### The test host
+
+The test host exposes `POST /_mndw/test/clock` on the same Unix socket as the plugin routes. Send a JSON body with a
+non-negative `advanceMs` value; a successful step answers with the new time, for example
+`{"nowMs":5000}`. Other methods return 405, and a missing field or invalid body returns 400. The fake clock starts
+at the Unix epoch, so `mndw.time()` returns epoch time plus the steps you send.
+
+```sh
+curl --unix-socket "$MNDW_TEST_BACKEND_SOCKET" -H 'content-type: application/json' \
+  -d '{"advanceMs":5000}' http://localhost/_mndw/test/clock
+```
+
+The host fires timers due at the new time before it answers. The plugin's timer handlers run just after the
+response, so poll the route or state your test is checking until it reflects the step.
+
+Each scenario file describes one program by name. Output delays are relative to the preceding output line; the
+optional exit delay is relative to the last output. For example:
+
+```json
+{
+  "program": "traceroute",
+  "output": [
+    { "afterMs": 1000, "stdout": "hop 1\n" },
+    { "afterMs": 1000, "stdout": "hop 2\n" }
+  ],
+  "exit": { "afterMs": 0, "code": 0 }
+}
+```
+
+`"notFound": true` makes the named program fail to start as if it were missing.
+`startDelayMs` uses real time and counts against the host's real start timeout.
+Each output entry may write `stdout` or `stderr`; without an `exit` entry, the program runs until it is stopped.
+The plugin's own `backend/` paths run locally; bare program names match the scenario file and run scripted.
+
+When running `mndwd backend host --test` by hand, keep its stdin open so the host stays alive; for example, pipe
+from `tail -f /dev/null`. `mndw test-backend` holds that pipe for you.

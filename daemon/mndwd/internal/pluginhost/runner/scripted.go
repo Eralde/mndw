@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,6 +16,7 @@ import (
 type Scripted struct {
 	scenarios map[string]Scenario
 	clock     Clock
+	nextPID   atomic.Int64
 }
 
 // NewScripted reads scenario files and returns a runner that replays them on clock.
@@ -24,11 +26,25 @@ func NewScripted(directory string, clock Clock) (*Scripted, error) {
 		return nil, err
 	}
 
+	return newScripted(scenarios, clock), nil
+}
+
+// NewScriptedFile reads one scenario file for a test host.
+func NewScriptedFile(path string, clock Clock) (*Scripted, error) {
+	scenario, err := readScenario(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return newScripted(map[string]Scenario{scenario.Program: scenario}, clock), nil
+}
+
+func newScripted(scenarios map[string]Scenario, clock Clock) *Scripted {
 	if clock == nil {
 		clock = NewRealClock()
 	}
 
-	return &Scripted{scenarios: scenarios, clock: clock}, nil
+	return &Scripted{scenarios: scenarios, clock: clock}
 }
 
 // Start returns a fake process for program, or an OS-style not-found error when no scenario matches.
@@ -75,6 +91,7 @@ func (scripted *Scripted) Start(program Program) (Process, error) {
 	}
 
 	process := &scriptedProcess{
+		pid:          int(scripted.nextPID.Add(1)),
 		stdout:       stdout,
 		stderr:       stderr,
 		stdoutWriter: stdoutWriter,
@@ -101,6 +118,7 @@ func (scripted *Scripted) Start(program Program) (Process, error) {
 }
 
 type scriptedProcess struct {
+	pid          int
 	stdout       *os.File
 	stderr       *os.File
 	stdoutWriter *os.File
@@ -114,7 +132,8 @@ type scriptedProcess struct {
 	closeErr     error
 }
 
-func (process *scriptedProcess) PID() int { return 0 }
+// PID returns the per-runner positive process identifier.
+func (process *scriptedProcess) PID() int { return process.pid }
 
 func (process *scriptedProcess) Stdout() *os.File { return process.stdout }
 

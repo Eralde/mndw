@@ -580,9 +580,122 @@ func (guest *Guest) handleHostCall(id uint64, operation string, fields map[strin
 		}
 
 		return guest.handleProcessCapture(id, fields)
+	case "timer.set":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleTimerSet(id, fields)
+	case "timer.cancel":
+		if len(payload) != 0 {
+			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		}
+
+		return guest.handleTimerCancel(id, fields)
+	case "rci.targets", "rci.request":
+		if guest.config.TestHost {
+			return guest.writeError(id, "unsupported", "RCI is not available under the test host")
+		}
+
+		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
 	default:
 		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
 	}
+}
+
+type guestTimer struct {
+	handle    core.Handle
+	repeating bool
+}
+
+func (guest *Guest) handleTimerSet(callID uint64, fields map[string]json.RawMessage) error {
+	if !guest.config.HostClock {
+		return guest.writeError(callID, "unsupported", "host timers are unavailable when hello.clock is local")
+	}
+
+	var request struct {
+		TimerID uint64 `json:"timerId"`
+		AfterMs int64  `json:"afterMs"`
+		EveryMs int64  `json:"everyMs"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil || request.TimerID == 0 {
+		return guest.writeError(callID, "bad_request", "timer.set requires a positive timerId")
+	}
+
+	after, err := milliseconds(request.AfterMs)
+	if err != nil {
+		return guest.writeError(callID, "bad_request", "timer.set afterMs is out of range")
+	}
+
+	every, err := milliseconds(request.EveryMs)
+	if err != nil {
+		return guest.writeError(callID, "bad_request", "timer.set everyMs is out of range")
+	}
+
+	guest.timerMu.Lock()
+
+	if _, exists := guest.timers[request.TimerID]; exists {
+		guest.timerMu.Unlock()
+
+		return guest.writeError(callID, "bad_request", "timerId is already active")
+	}
+
+	handle := guest.host.StartTimer(after, every)
+
+	if handle == 0 {
+		guest.timerMu.Unlock()
+
+		return guest.writeError(callID, "closed", "host could not start timer")
+	}
+
+	guest.timers[request.TimerID] = guestTimer{handle: handle, repeating: every > 0}
+	guest.timerIDs[handle] = request.TimerID
+
+	_, err = guest.writer.queueControl(makeFrame("ok", map[string]any{"id": callID}, nil))
+	if err != nil {
+		delete(guest.timers, request.TimerID)
+		delete(guest.timerIDs, handle)
+		guest.timerMu.Unlock()
+
+		_ = guest.host.CancelTimer(handle)
+
+		return err
+	}
+
+	guest.timerMu.Unlock()
+
+	return nil
+}
+
+func (guest *Guest) handleTimerCancel(callID uint64, fields map[string]json.RawMessage) error {
+	if !guest.config.HostClock {
+		return guest.writeError(callID, "unsupported", "host timers are unavailable when hello.clock is local")
+	}
+
+	var request struct {
+		TimerID uint64 `json:"timerId"`
+	}
+
+	if err := decodeHeader(fields, &request); err != nil || request.TimerID == 0 {
+		return guest.writeError(callID, "bad_request", "timer.cancel requires a positive timerId")
+	}
+
+	guest.timerMu.Lock()
+
+	timer, exists := guest.timers[request.TimerID]
+
+	if exists {
+		delete(guest.timers, request.TimerID)
+		delete(guest.timerIDs, timer.handle)
+	}
+
+	guest.timerMu.Unlock()
+
+	cancelled := exists && guest.host.CancelTimer(timer.handle)
+	_, err := guest.writer.queueControl(makeFrame("ok", map[string]any{"id": callID, "cancelled": cancelled}, nil))
+
+	return err
 }
 
 func (guest *Guest) handleProcessStart(id uint64, fields map[string]json.RawMessage) error {

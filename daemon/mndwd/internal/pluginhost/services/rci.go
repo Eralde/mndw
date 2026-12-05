@@ -30,6 +30,8 @@ type RCIConfig struct {
 	Dial func(context.Context) (net.Conn, error)
 	// Timeout is the longest one call may take. The default is DefaultRCITimeout.
 	Timeout time.Duration
+	// UnsupportedMessage makes every call fail locally with unsupported and this message.
+	UnsupportedMessage string
 }
 
 // RCITarget is a router the persistent session reaches.
@@ -119,6 +121,10 @@ func NewRCI(config RCIConfig) *RCI {
 
 // Targets lists the routers the session reaches.
 func (r *RCI) Targets(ctx context.Context) ([]RCITarget, error) {
+	if err := r.unsupportedError(); err != nil {
+		return nil, err
+	}
+
 	response, err := r.call(ctx, rcisock.RequestFrame{Op: "targets"}, r.config.Timeout)
 	if err != nil {
 		return nil, err
@@ -133,6 +139,10 @@ func (r *RCI) Targets(ctx context.Context) ([]RCITarget, error) {
 
 // Request sends one request to a target and returns the router's answer.
 func (r *RCI) Request(ctx context.Context, request RCIRequest) (RCIResponse, error) {
+	if err := r.unsupportedError(); err != nil {
+		return RCIResponse{}, err
+	}
+
 	if request.Target == "" || request.Method == "" || request.Path == "" {
 		return RCIResponse{}, newError(CodeBadRequest, "target, method and path are required")
 	}
@@ -162,6 +172,14 @@ func (r *RCI) Request(ctx context.Context, request RCIRequest) (RCIResponse, err
 	}
 
 	return RCIResponse{Status: response.Status, Body: response.Body}, nil
+}
+
+func (r *RCI) unsupportedError() error {
+	if r.config.UnsupportedMessage == "" {
+		return nil
+	}
+
+	return &Error{Code: CodeUnsupported, Message: r.config.UnsupportedMessage, MessageOnly: true}
 }
 
 // Close ends the connection. Later calls fail with closed.

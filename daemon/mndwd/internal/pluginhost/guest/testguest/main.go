@@ -84,6 +84,13 @@ type script struct {
 	StopAfterProcessData         bool                      `json:"stopAfterProcessData"`
 	CaptureOnWS                  bool                      `json:"captureOnWs"`
 	AcceptTimeoutMS              int                       `json:"acceptTimeoutMs"`
+	ProcessTimeoutMS             int64                     `json:"processTimeoutMs"`
+	HostTimerAfterMS             int64                     `json:"hostTimerAfterMs"`
+	HostTimerEveryMS             int64                     `json:"hostTimerEveryMs"`
+	RCICalls                     bool                      `json:"rciCalls"`
+	StartHostTimer               bool                      `json:"startHostTimer"`
+	HostTimerCount               int                       `json:"hostTimerCount"`
+	CancelHostTimerAfter         int                       `json:"cancelHostTimerAfter"`
 }
 
 type heldReply struct {
@@ -146,7 +153,8 @@ func run(scriptPath string) error {
 	}
 
 	var helloHeader struct {
-		Type string `json:"t"`
+		Type  string `json:"t"`
+		Clock string
 	}
 
 	if err := json.Unmarshal(mustJSON(hello.Header), &helloHeader); err != nil || helloHeader.Type != "hello" {
@@ -227,6 +235,51 @@ func run(scriptPath string) error {
 	}
 
 	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64)}
+
+	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock})
+
+	if helloHeader.Clock == "host" && (behavior.HostTimerAfterMS > 0 || behavior.StartHostTimer) {
+		timerCount := behavior.HostTimerCount
+
+		if timerCount <= 0 {
+			timerCount = 1
+		}
+
+		state.hostTimerCallIDs = make(map[uint64]uint64, timerCount)
+		state.timerEvents = make(map[uint64]int, timerCount)
+
+		for timerID := 1; timerID <= timerCount; timerID++ {
+			state.nextCallID++
+			callID := state.nextCallID
+			state.hostTimerCallIDs[callID] = uint64(timerID)
+			fields := map[string]any{
+				"id": callID, "op": "timer.set", "timerId": timerID,
+				"afterMs": behavior.HostTimerAfterMS, "everyMs": behavior.HostTimerEveryMS,
+			}
+
+			if err := state.sendFrame("call", fields); err != nil {
+				return err
+			}
+		}
+	}
+
+	if behavior.RCICalls {
+		state.nextCallID++
+		state.rciTargetsCallID = state.nextCallID
+
+		if err := state.sendFrame("call", map[string]any{"id": state.rciTargetsCallID, "op": "rci.targets"}); err != nil {
+			return err
+		}
+
+		state.nextCallID++
+		state.rciRequestCallID = state.nextCallID
+
+		if err := state.sendFrame("call", map[string]any{
+			"id": state.rciRequestCallID, "op": "rci.request", "target": "router", "method": "GET", "path": "/ndm",
+		}); err != nil {
+			return err
+		}
+	}
 
 	if behavior.StartProcess {
 		sid, err := state.startProcess("plugin", 0)
@@ -353,11 +406,13 @@ func run(scriptPath string) error {
 		}
 
 		var header struct {
-			Type string `json:"t"`
-			ID   uint64 `json:"id"`
-			SID  uint64 `json:"sid"`
-			Op   string `json:"op"`
-			More bool   `json:"more"`
+			Type    string `json:"t"`
+			ID      uint64 `json:"id"`
+			SID     uint64 `json:"sid"`
+			TimerID uint64 `json:"timerId"`
+			Message string `json:"message"`
+			Op      string `json:"op"`
+			More    bool   `json:"more"`
 		}
 
 		if err := json.Unmarshal(mustJSON(value.Header), &header); err != nil {
@@ -394,6 +449,34 @@ func run(scriptPath string) error {
 			continue
 		}
 
+		if header.Type == "timer" {
+			state.record(map[string]any{"type": "timer.fired", "timerId": header.TimerID, "atMs": rawInt(value.Header, "atMs")})
+
+			state.timerEvents[header.TimerID]++
+			cancelAfter := state.behavior.CancelHostTimerAfter
+
+			if cancelAfter <= 0 {
+				cancelAfter = 1
+			}
+
+			if state.timerEvents[header.TimerID] == cancelAfter {
+				state.nextCallID++
+				callID := state.nextCallID
+
+				if state.hostTimerCancelCallIDs == nil {
+					state.hostTimerCancelCallIDs = make(map[uint64]uint64)
+				}
+
+				state.hostTimerCancelCallIDs[callID] = header.TimerID
+
+				if err := state.sendFrame("call", map[string]any{"id": callID, "op": "timer.cancel", "timerId": header.TimerID}); err != nil {
+					return err
+				}
+			}
+
+			continue
+		}
+
 		if header.Type == "cancel" {
 			state.record(map[string]any{"type": "cancel", "id": header.ID})
 
@@ -401,6 +484,27 @@ func run(scriptPath string) error {
 		}
 
 		if header.Type == "ok" || header.Type == "err" {
+			if timerID, ok := state.hostTimerCallIDs[header.ID]; ok {
+				state.record(map[string]any{"type": "timer.set", "timerId": timerID, "frameType": header.Type, "code": rawString(value.Header, "code")})
+
+				continue
+			}
+
+			if timerID, ok := state.hostTimerCancelCallIDs[header.ID]; ok {
+				state.record(map[string]any{"type": "timer.cancelled", "timerId": timerID, "frameType": header.Type, "cancelled": rawBool(value.Header, "cancelled")})
+
+				continue
+			}
+
+			if header.ID == state.rciTargetsCallID || header.ID == state.rciRequestCallID {
+				state.record(map[string]any{
+					"type": "rci.result", "id": header.ID, "frameType": header.Type,
+					"code": rawString(value.Header, "code"), "message": rawString(value.Header, "message"),
+				})
+
+				continue
+			}
+
 			eventType := "process.result"
 
 			if behavior.CallPayload {
@@ -701,17 +805,22 @@ func run(scriptPath string) error {
 }
 
 type protocolState struct {
-	host          *os.File
-	reader        *bufio.Reader
-	behavior      script
-	nextCallID    uint64
-	processSID    uint64
-	processSocket map[uint64]uint64
-	partial       map[uint64][]byte
-	largePending  []largeMessage
-	dataCount     int
-	writeMu       sync.Mutex
-	recordMu      sync.Mutex
+	host                   *os.File
+	reader                 *bufio.Reader
+	behavior               script
+	nextCallID             uint64
+	hostTimerCallIDs       map[uint64]uint64
+	hostTimerCancelCallIDs map[uint64]uint64
+	timerEvents            map[uint64]int
+	rciTargetsCallID       uint64
+	rciRequestCallID       uint64
+	processSID             uint64
+	processSocket          map[uint64]uint64
+	partial                map[uint64][]byte
+	largePending           []largeMessage
+	dataCount              int
+	writeMu                sync.Mutex
+	recordMu               sync.Mutex
 }
 
 func (state *protocolState) startProcess(scope string, socketID uint64) (uint64, error) {
@@ -741,6 +850,10 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 	}
 
 	fields := map[string]any{"id": state.nextCallID, "op": "process.start", "path": path, "args": args, "scope": scopeValue, "stdout": "lines", "window": window}
+
+	if state.behavior.ProcessTimeoutMS > 0 {
+		fields["timeoutMs"] = state.behavior.ProcessTimeoutMS
+	}
 
 	if state.behavior.ProcessStdout != "" {
 		fields["stdout"] = state.behavior.ProcessStdout
@@ -1011,6 +1124,13 @@ func waitForRelease(path string, timeout time.Duration) error {
 
 func rawString(header map[string]json.RawMessage, name string) string {
 	var value string
+	_ = json.Unmarshal(header[name], &value)
+
+	return value
+}
+
+func rawBool(header map[string]json.RawMessage, name string) bool {
+	var value bool
 	_ = json.Unmarshal(header[name], &value)
 
 	return value

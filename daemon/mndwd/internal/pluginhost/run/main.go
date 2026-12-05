@@ -2,9 +2,11 @@ package run
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 	"mndwd/internal/pluginhost/luabind"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginhost/testhost"
 )
 
 func mainWith(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer) int {
@@ -26,27 +29,56 @@ func mainWithShutdownDone(args []string, getenv func(string) (string, bool), ctx
 }
 
 func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}, readyTimeout time.Duration) int {
+	return mainWithReadyTimeoutAndLifeline(args, getenv, ctx, stderr, shutdownDone, readyTimeout, nil)
+}
+
+func mainWithReadyTimeoutAndLifeline(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}, readyTimeout time.Duration, startLifeline func()) int {
 	logWriter := stderr
 	flags := flag.NewFlagSet("mndwd backend host", flag.ContinueOnError)
 
 	flags.SetOutput(logWriter)
 
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(logWriter, "usage: mndwd backend host (--lua <script> | --guest <binary>) [arguments...]")
+		_, _ = fmt.Fprintln(logWriter, "usage: mndwd backend host [--test <scenario> --manifest <manifest>] (--lua <script> | --guest <binary>) [arguments...]")
 	}
 	luaScript := flags.String("lua", "", "")
 	guestBinary := flags.String("guest", "", "")
 	manifestPath := flags.String("manifest", "", "")
+	testScenario := flags.String("test", "", "")
 	execListValue := flags.String("exec", "", "")
 
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 
+	testMode := false
+
+	flags.Visit(func(parsed *flag.Flag) {
+		if parsed.Name == "test" {
+			testMode = true
+		}
+	})
+
+	if testMode && startLifeline != nil {
+		startLifeline()
+	}
+
 	if (*luaScript == "") == (*guestBinary == "") {
 		flags.Usage()
 
 		return 2
+	}
+
+	if testMode && *testScenario == "" {
+		_, _ = fmt.Fprintln(logWriter, "test scenario path is required")
+
+		return 1
+	}
+
+	if testMode && *manifestPath == "" {
+		_, _ = fmt.Fprintln(logWriter, "--manifest is required under the test host")
+
+		return 1
 	}
 
 	scriptArgs := flags.Args()
@@ -58,6 +90,12 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 			execList = &value
 		}
 	})
+
+	if testMode && execList != nil {
+		_, _ = fmt.Fprintln(logWriter, "--exec is not available under the test host")
+
+		return 1
+	}
 
 	socketPath, ok := getenv("MNDW_BACKEND_SOCKET")
 
@@ -84,12 +122,17 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 	pluginDir, _ := getenv("MNDW_PLUGIN_DIR")
 	dataDir, _ := getenv("MNDW_PLUGIN_DATA_DIR")
 	runtimeDir, _ := getenv("MNDW_PLUGIN_RUNTIME_DIR")
-	rciSocketPath, _ := getenv("MNDW_RCI_SESSION_SOCKET")
+	var rciSocketPath string
+
+	if !testMode {
+		rciSocketPath, _ = getenv("MNDW_RCI_SESSION_SOCKET")
+	}
+
 	logProcessStarts, _ := getenv("MNDW_LUA_START_LOG")
 	declarationsValue, declarationsSet := getenv(services.DeclarationsEnv)
 	var declarationsVariable *string
 
-	if declarationsSet {
+	if declarationsSet && !testMode {
 		declarationsVariable = &declarationsValue
 	}
 
@@ -105,6 +148,67 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 		return 1
 	}
 
+	var execPolicy *services.ExecPolicy
+	var processResolve func(program string) (string, error)
+
+	if testMode || *luaScript != "" {
+		backendDir, resolveErr := filepath.Abs(filepath.Join(pluginDir, "backend"))
+
+		if resolveErr != nil {
+			_, _ = fmt.Fprintf(logWriter, "resolve backend directory: %v\n", resolveErr)
+
+			return 1
+		}
+
+		execPolicy, err = declarations.ExecPolicy(backendDir)
+		if err != nil {
+			_, _ = fmt.Fprintln(logWriter, err)
+
+			return 1
+		}
+
+		processResolve = func(program string) (string, error) {
+			resolved, resolveErr := execPolicy.Resolve(program)
+
+			if resolveErr != nil {
+				return "", &core.ProcessError{
+					Code:    core.ErrorCode(services.CodeOf(resolveErr)),
+					Message: resolveErr.Error(),
+					Cause:   resolveErr,
+				}
+			}
+
+			return resolved, nil
+		}
+	}
+
+	var fakeClock *testhost.Clock
+	var hostClock runner.Clock
+	var processRunner runner.Runner
+	var testControlPath string
+	var testControlHandler http.Handler
+
+	if testMode {
+		fakeClock = testhost.NewClock()
+		hostClock = fakeClock
+		var scripted runner.Runner
+		scripted, err = runner.NewScriptedFile(*testScenario, fakeClock)
+		if err != nil {
+			_, _ = fmt.Fprintln(logWriter, err)
+
+			return 1
+		}
+
+		processRunner = &testProcessRunner{
+			local:    runner.NewLocal(os.Environ()),
+			scripted: scripted,
+			policy:   execPolicy,
+		}
+
+		testControlPath = testhost.ControlPath
+		testControlHandler = testhost.ControlHandler(fakeClock)
+	}
+
 	if *guestBinary != "" {
 		guestProcess := guest.New(guest.Config{
 			Path:         *guestBinary,
@@ -112,6 +216,8 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 			PluginID:     pluginID,
 			PluginDir:    pluginDir,
 			DataDir:      dataDir,
+			HostClock:    testMode,
+			TestHost:     testMode,
 			Capabilities: declarations.Capabilities,
 			Routes:       declarations.Routes,
 			LogWriter:    logWriter,
@@ -124,23 +230,36 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 		guestProcess.SetFailureHandler(func(error) { cancel() })
 
 		runErr := core.Run(runContext, core.Config{
-			SocketPath:      socketPath,
-			PluginID:        pluginID,
-			ProtocolVersion: protocol,
-			PluginDir:       pluginDir,
-			Args:            append([]string(nil), scriptArgs...),
-			ShutdownDone:    shutdownDone,
-			LogWriter:       logWriter,
+			SocketPath:         socketPath,
+			TestControlPath:    testControlPath,
+			TestControlHandler: testControlHandler,
+			PluginID:           pluginID,
+			ProtocolVersion:    protocol,
+			PluginDir:          pluginDir,
+			Args:               append([]string(nil), scriptArgs...),
+			ShutdownDone:       shutdownDone,
+			LogWriter:          logWriter,
+			ProcessRunner:      processRunner,
+			ProcessResolve:     processResolve,
+			Clock:              hostClock,
 		}, guestProcess)
 		_ = guestProcess.Close()
 
 		if guestErr := guestProcess.Err(); guestErr != nil {
+			if ctx.Err() != nil && errors.Is(guestErr, context.Canceled) {
+				return 0
+			}
+
 			_, _ = fmt.Fprintln(logWriter, guestErr)
 
 			return 1
 		}
 
 		if runErr != nil {
+			if ctx.Err() != nil && errors.Is(runErr, context.Canceled) {
+				return 0
+			}
+
 			_, _ = fmt.Fprintln(logWriter, runErr)
 
 			return 1
@@ -149,18 +268,8 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 		return 0
 	}
 
-	backendDir, err := filepath.Abs(filepath.Join(pluginDir, "backend"))
-	if err != nil {
-		_, _ = fmt.Fprintf(logWriter, "resolve backend directory: %v\n", err)
-
-		return 1
-	}
-
-	execPolicy, err := declarations.ExecPolicy(backendDir)
-	if err != nil {
-		_, _ = fmt.Fprintln(logWriter, err)
-
-		return 1
+	if !testMode {
+		processRunner = runner.NewLocal(os.Environ())
 	}
 
 	var storage *services.Storage
@@ -174,24 +283,17 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 		}
 	}
 
-	rci := services.NewRCI(services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID})
+	rciConfig := services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID}
+
+	if testMode {
+		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
+	}
+
+	rci := services.NewRCI(rciConfig)
 
 	defer rci.Close()
 
 	pluginScope := core.NewScope()
-	processResolve := func(program string) (string, error) {
-		resolved, resolveErr := execPolicy.Resolve(program)
-
-		if resolveErr != nil {
-			return "", &core.ProcessError{
-				Code:    core.ErrorCode(services.CodeOf(resolveErr)),
-				Message: resolveErr.Error(),
-				Cause:   resolveErr,
-			}
-		}
-
-		return resolved, nil
-	}
 
 	binding := luabind.New(luabind.Config{
 		ScriptPath:  *luaScript,
@@ -211,19 +313,26 @@ func mainWithReadyTimeout(args []string, getenv func(string) (string, bool), ctx
 	defer binding.Close()
 
 	err = core.Run(ctx, core.Config{
-		SocketPath:       socketPath,
-		PluginID:         pluginID,
-		ProtocolVersion:  protocol,
-		PluginDir:        pluginDir,
-		Args:             append([]string(nil), scriptArgs...),
-		ShutdownDone:     shutdownDone,
-		LogWriter:        logWriter,
-		LogProcessStarts: logProcessStarts == "1",
-		ProcessRunner:    runner.NewLocal(os.Environ()),
-		ProcessResolve:   processResolve,
-		PluginScope:      pluginScope,
+		SocketPath:         socketPath,
+		TestControlPath:    testControlPath,
+		TestControlHandler: testControlHandler,
+		PluginID:           pluginID,
+		ProtocolVersion:    protocol,
+		PluginDir:          pluginDir,
+		Args:               append([]string(nil), scriptArgs...),
+		ShutdownDone:       shutdownDone,
+		LogWriter:          logWriter,
+		LogProcessStarts:   logProcessStarts == "1",
+		ProcessRunner:      processRunner,
+		ProcessResolve:     processResolve,
+		PluginScope:        pluginScope,
+		Clock:              hostClock,
 	}, binding)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return 0
+		}
+
 		_, _ = fmt.Fprintln(logWriter, err)
 
 		return 1

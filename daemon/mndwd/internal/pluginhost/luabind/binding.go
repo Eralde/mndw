@@ -143,7 +143,12 @@ func New(config Config) *Binding {
 
 // Load initializes Lua and runs the script's top level while routes may register.
 func (binding *Binding) Load(host *core.Host) error {
+	if err := binding.config.Context.Err(); err != nil {
+		return err
+	}
+
 	binding.host = host
+	binding.started = host.Now()
 	state := lua.NewState(lua.Options{
 		RegistrySize:        256,
 		RegistryMaxSize:     65536,
@@ -156,7 +161,14 @@ func (binding *Binding) Load(host *core.Host) error {
 
 	state.SetContext(binding.config.Context)
 	binding.openLibraries()
-	binding.installAPI()
+
+	if err := binding.installAPI(); err != nil {
+		if contextErr := binding.config.Context.Err(); contextErr != nil {
+			return contextErr
+		}
+
+		return err
+	}
 
 	binding.loadTime = true
 
@@ -165,6 +177,10 @@ func (binding *Binding) Load(host *core.Host) error {
 	}()
 
 	if err := state.DoFile(binding.config.ScriptPath); err != nil {
+		if contextErr := binding.config.Context.Err(); contextErr != nil {
+			return contextErr
+		}
+
 		return formatLoadError(err)
 	}
 

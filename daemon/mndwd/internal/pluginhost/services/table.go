@@ -60,12 +60,17 @@ const (
 
 // Error is a service failure with a stable code.
 type Error struct {
-	Code    Code
-	Message string
-	Cause   error
+	Code        Code
+	Message     string
+	Cause       error
+	MessageOnly bool
 }
 
 func (e *Error) Error() string {
+	if e.MessageOnly {
+		return e.Message
+	}
+
 	if e.Cause != nil {
 		return fmt.Sprintf("%s: %s: %v", e.Code, e.Message, e.Cause)
 	}

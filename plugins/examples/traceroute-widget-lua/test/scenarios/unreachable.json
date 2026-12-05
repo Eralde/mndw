@@ -1,0 +1,8 @@
+{
+  "program": "traceroute",
+  "output": [
+    {"afterMs": 0, "stdout": " 1  192.168.1.1  0.412 ms  0.301 ms\n"},
+    {"afterMs": 500, "stderr": "traceroute: bad address 'unreachable.test'\n"}
+  ],
+  "exit": {"afterMs": 0, "code": 1}
+}

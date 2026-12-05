@@ -1,5 +1,11 @@
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+
 import {unzipSync, zipSync} from 'fflate';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {addFakeToArchive} from './check-archive.js';
 
@@ -156,5 +162,182 @@ describe('addFakeToArchive', () => {
 
       expect(() => addFakeToArchive(inputArchive(manifest), FAKE)).toThrow(/command/);
     }
+  });
+});
+
+describe('addFakeToArchive for the Go manifest', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // The bytes the tool produced before it knew about `runtime`, for the input above at a fixed local time (the
+  // entries carry a modification time). A change to the Go branch, one byte of it, changes this hash. If fflate
+  // changes the way it compresses, this is the value to renew, after checking the entries with the tests above.
+  it('produces the same archive as before, byte for byte', () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date(2026, 0, 2, 3, 4, 6));
+
+    const output = addFakeToArchive(inputArchive(), FAKE);
+
+    expect(output.length).toBe(935);
+    expect(createHash('sha256').update(output).digest('hex')).toBe(
+      'bf2d8c8f9832e605500a0f85edf6e98b968bd63844704aa43dd9c0ba08a5b500',
+    );
+  });
+});
+
+const LUA_MANIFEST = {
+  manifestVersion: 1,
+  name: 'traceroute-widget-lua',
+  version: '0.1.0',
+  type: 'widget',
+  label: 'X',
+  entry: 'index.js',
+  size: {w: 4, h: 8},
+  capabilities: ['exec:traceroute'],
+  backend: {
+    kind: 'service',
+    protocolVersion: 1,
+    runtime: 'lua',
+    hostApi: 1,
+    hostServices: {process: 1},
+    command: 'backend/traceroute.lua',
+    routes: [{id: 'trace', transport: 'websocket', path: 'trace'}],
+  },
+};
+
+const SCRIPT = new TextEncoder().encode('local mndw = require("mndw")\n');
+
+function runtimeArchive(manifest = LUA_MANIFEST) {
+  return zipSync({
+    'manifest.json': encodeManifest(manifest),
+    'index.js': INDEX,
+    'backend/traceroute.lua': SCRIPT,
+  });
+}
+
+function outputManifest(archive) {
+  return JSON.parse(new TextDecoder().decode(unzipSync(archive)['manifest.json']));
+}
+
+// Vitest runs in the package directory (under happy-dom `import.meta.url` is not a file URL). The CLI starts `tsx`
+// from PATH, so run the row through `pnpm test`: a bare `vitest` without it fails with status 127.
+const MNDW = path.resolve('node_modules/.bin/mndw');
+
+/** The CLI's own manifest check (`mndw validate`), the runtime authority for the manifest schema. */
+function validateWithCli(archive) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'check-archive-'));
+
+  try {
+    for (const [name, contents] of Object.entries(unzipSync(archive))) {
+      mkdirSync(path.dirname(path.join(directory, name)), {recursive: true});
+      writeFileSync(path.join(directory, name), contents);
+    }
+
+    // `mndw validate` reads a plugin's sources, so the source entry has to exist.
+    mkdirSync(path.join(directory, 'src'));
+    writeFileSync(path.join(directory, 'src/index.ts'), '');
+
+    return spawnSync(MNDW, ['validate', directory], {encoding: 'utf8'});
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+}
+
+describe('addFakeToArchive for a manifest with a runtime', () => {
+  it('keeps the command and declares the fake instead of wrapping it', () => {
+    const archive = addFakeToArchive(runtimeArchive(), FAKE);
+    const entries = unzipSync(archive);
+    const manifest = outputManifest(archive);
+
+    expect(manifest.backend.command).toBe('backend/traceroute.lua');
+    expect(entries['backend/traceroute.lua']).toEqual(SCRIPT);
+    expect(entries['backend/fake-traceroute.sh']).toEqual(FAKE);
+    expect(entries['backend/check-entry.sh']).toBeUndefined();
+    expect(Object.keys(entries).sort()).toEqual([
+      'backend/fake-traceroute.sh',
+      'backend/traceroute.lua',
+      'index.js',
+      'manifest.json',
+    ]);
+  });
+
+  it('adds the fake to the exec entry and the flag to the arguments, and changes nothing else', () => {
+    const manifest = outputManifest(addFakeToArchive(runtimeArchive(), FAKE));
+    const {capabilities, backend, ...rest} = manifest;
+    const {capabilities: _capabilities, backend: inputBackend, ...inputRest} = LUA_MANIFEST;
+
+    expect(capabilities).toEqual(['exec:traceroute,./fake-traceroute.sh']);
+    expect(backend).toEqual({...inputBackend, args: ['--traceroute', 'backend/fake-traceroute.sh']});
+    expect(rest).toEqual(inputRest);
+  });
+
+  it('appends the flag to the arguments the manifest already has, and keeps the other capabilities in place', () => {
+    const manifest = outputManifest(addFakeToArchive(
+      runtimeArchive({
+        ...LUA_MANIFEST,
+        capabilities: ['persistent-rci-session', 'exec:traceroute,ping', 'events:wan'],
+        backend: {...LUA_MANIFEST.backend, args: ['--run-timeout', '30']},
+      }),
+      FAKE,
+    ));
+
+    expect(manifest.capabilities).toEqual([
+      'persistent-rci-session',
+      'exec:traceroute,ping,./fake-traceroute.sh',
+      'events:wan',
+    ]);
+    expect(manifest.backend.args).toEqual(['--run-timeout', '30', '--traceroute', 'backend/fake-traceroute.sh']);
+  });
+
+  it('declares the fake when there is no exec entry, and does not repeat it when it is there', () => {
+    const {capabilities: _capabilities, ...withoutCapabilities} = LUA_MANIFEST;
+
+    expect(outputManifest(addFakeToArchive(runtimeArchive(withoutCapabilities), FAKE)).capabilities).toEqual([
+      'exec:./fake-traceroute.sh',
+    ]);
+    expect(
+      outputManifest(addFakeToArchive(runtimeArchive({...LUA_MANIFEST, capabilities: ['events:wan']}), FAKE))
+        .capabilities,
+    ).toEqual(['events:wan', 'exec:./fake-traceroute.sh']);
+    expect(
+      outputManifest(addFakeToArchive(runtimeArchive({...LUA_MANIFEST, capabilities: ['exec:*']}), FAKE)).capabilities,
+    ).toEqual(['exec:*,./fake-traceroute.sh']);
+
+    const declared = {...LUA_MANIFEST, capabilities: ['exec:traceroute,./fake-traceroute.sh']};
+
+    expect(outputManifest(addFakeToArchive(runtimeArchive(declared), FAKE)).capabilities).toEqual(
+      declared.capabilities,
+    );
+  });
+
+  it('treats a framed guest the same way', () => {
+    const framed = {...LUA_MANIFEST, backend: {...LUA_MANIFEST.backend, runtime: 'framed', command: 'backend/guest'}};
+    const archive = addFakeToArchive(
+      zipSync({'manifest.json': encodeManifest(framed), 'index.js': INDEX, 'backend/guest': BINARY}),
+      FAKE,
+    );
+    const manifest = outputManifest(archive);
+
+    expect(manifest.backend).toEqual({...framed.backend, args: ['--traceroute', 'backend/fake-traceroute.sh']});
+    expect(manifest.capabilities).toEqual(['exec:traceroute,./fake-traceroute.sh']);
+    expect(entryModes(archive)['backend/fake-traceroute.sh']).toBe(0o100755);
+  });
+
+  it('gives the result that passes the manifest schema', () => {
+    for (const manifest of [LUA_MANIFEST, {...LUA_MANIFEST, capabilities: undefined}]) {
+      const result = validateWithCli(addFakeToArchive(runtimeArchive(manifest), FAKE));
+
+      expect({status: result.status, output: result.stdout + result.stderr}).toEqual({
+        status: 0,
+        output: expect.stringContaining('Validated traceroute-widget-lua'),
+      });
+    }
+  });
+
+  it('still refuses a command that is not a plain relative path', () => {
+    const manifest = {...LUA_MANIFEST, backend: {...LUA_MANIFEST.backend, command: '../x.lua'}};
+
+    expect(() => addFakeToArchive(runtimeArchive(manifest), FAKE)).toThrow(/command/);
   });
 });

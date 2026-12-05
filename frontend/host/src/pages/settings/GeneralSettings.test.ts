@@ -5,7 +5,7 @@ import {flushSync, mount, unmount} from 'svelte';
 import {type HostServices, createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
-import {toast} from '../../services/toast/toast.svelte.js';
+import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../testing/test-locale.js';
 import type {ControllerTestResult, PersistentRciCapability} from '../../services/persistent-rci-session.service.js';
 import GeneralSettings from './GeneralSettings.svelte';
@@ -43,6 +43,9 @@ const enabledCapability: PersistentRciCapability = {
   controller: {...disabledCapability.controller, enabled: true},
 };
 
+// The graph owns its store; the tests keep one here and inject it into the graph they mount.
+const toast = new ToastStore();
+
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount> | undefined;
 
@@ -64,6 +67,7 @@ function createServices(): HostServices {
     },
     palette: {...services.palette, refreshPalette},
     persistentRci: services.persistentRci,
+    toast,
   };
 }
 

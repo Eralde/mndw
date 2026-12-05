@@ -15,10 +15,10 @@ const getExportable = vi.fn<() => PaletteTokenMap>();
 import PaletteManager from './PaletteManager.svelte';
 import {createHostServicesContext} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 
 const {services, setLocale} = createTestLocaleController();
+const toast = services.toast;
 
 const valid = JSON.parse(JSON.stringify(MNDW_TOKENS)) as PaletteTokenMap;
 

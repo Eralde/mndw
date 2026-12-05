@@ -48,7 +48,7 @@ $effect(() => {
 
 <!-- Global top-layer host stays mounted across login, loading, and navigation. -->
 <OverlayHost runtime={hostServices.overlayRuntime} />
-<ToastHost />
+<ToastHost store={hostServices.toast} />
 <DaemonUpdatedBanner />
 
 {#if !appState.authenticated}

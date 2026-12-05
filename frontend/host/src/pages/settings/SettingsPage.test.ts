@@ -119,13 +119,15 @@ import SettingsPage from './SettingsPage.svelte';
 import generalSettingsSource from './GeneralSettings.svelte?raw';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
-import {toast} from '../../services/toast/toast.svelte.js';
+import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {PersistentRciSessionError} from '../../services/persistent-rci-session.service.js';
 
+// The graph owns its store; the tests keep one here and inject it into each graph they mount.
+const toast = new ToastStore();
 let activeServices!: ReturnType<typeof createHostServices>;
 
 const mount = (component: typeof SettingsPage, options: {target: HTMLElement}) => {
-  const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+  const services = {...createHostServices({fetch: vi.fn<typeof globalThis.fetch>()}), toast};
 
   activeServices = services;
   services.router.create(services.registry);
@@ -218,7 +220,7 @@ describe('SettingsPage', () => {
 
     document.body.appendChild(target);
 
-    const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+    const services = {...createHostServices({fetch: vi.fn<typeof globalThis.fetch>()}), toast};
 
     activeServices = services;
 

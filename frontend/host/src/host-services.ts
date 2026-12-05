@@ -33,6 +33,7 @@ import {type SessionExpiry, createSessionExpiry} from './services/session-expiry
 import type {RestClientOptions} from './services/rest.js';
 import {syncPlugins} from './runtime/plugin-loader.js';
 import {HOST_VERSION} from './services/host-version.js';
+import {ToastStore} from './services/toast/toast.svelte.js';
 
 export interface HostEnv {
   fetch?: typeof globalThis.fetch;
@@ -65,6 +66,7 @@ export interface HostServices {
   overlayRuntime: OverlayRuntime;
   overlay: OverlayService;
   hostOverlay: OverlayService;
+  toast: ToastStore;
 }
 
 export function createHostServices(env: HostEnv = {}): HostServices {
@@ -120,5 +122,6 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     overlayRuntime,
     overlay: uiOverlay,
     hostOverlay,
+    toast: new ToastStore(),
   });
 }

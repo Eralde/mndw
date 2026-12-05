@@ -3,7 +3,6 @@ import {onDestroy, onMount} from 'svelte';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PaletteContrastWarning} from '@mndw/sdk-internal/palette';
 import {messageForError} from '../../../services/mgmt-client.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import PaletteExport from './PaletteExport.svelte';
 import PaletteImport from './PaletteImport.svelte';
 import PalettePreview from './PalettePreview.svelte';
@@ -25,6 +24,7 @@ const PALETTE_RESET_TOAST_KEY = 'settings.palette.reset';
 
 let paletteState = $state<State>('loading');
 const hostServices = getHostServices();
+const toast = hostServices.toast;
 const paletteService = hostServices.palette;
 const hostT = hostServices.locale.hostT;
 let refreshError = $state('');

@@ -34,6 +34,59 @@ describe('host service composition', () => {
     expect(Object.isFrozen(first)).toBe(true);
   });
 
+  it('keeps toast creation, replacement, dismissal, timers, mute and teardown inside their graph', () => {
+    vi.useFakeTimers();
+
+    try {
+      const first = createHostServices();
+      const second = createHostServices();
+
+      expect(first.toast).not.toBe(second.toast);
+
+      const firstId = first.toast.info('first', {key: 'shared-key', duration: 1000});
+      const secondId = second.toast.error('second', {key: 'shared-key'});
+
+      expect(first.toast.toasts.map((item) => item.message)).toEqual(['first']);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second']);
+
+      // A keyed show in one graph replaces only that graph's entry.
+      expect(first.toast.info('first again', {key: 'shared-key', duration: 1000})).toBe(firstId);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second']);
+
+      // Dismissing by key or id in one graph leaves the other untouched.
+      first.toast.dismissKey('shared-key');
+      expect(first.toast.toasts).toHaveLength(0);
+      expect(second.toast.toasts).toHaveLength(1);
+
+      // The auto-dismiss timer of one graph never fires on the other.
+      first.toast.info('timed', {duration: 1000});
+      second.toast.info('timed', {duration: 5000});
+      vi.advanceTimersByTime(1000);
+      expect(first.toast.toasts).toHaveLength(0);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second', 'timed']);
+
+      // Mute and teardown stay inside the graph.
+      first.toast.setMuted(true);
+      expect(first.toast.info('dropped')).toBe(0);
+      expect(second.toast.info('kept')).not.toBe(0);
+
+      first.toast.clear();
+      second.toast.dismiss(secondId);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['timed', 'kept']);
+
+      // The first graph's teardown leaves the second graph's timers running.
+      vi.advanceTimersByTime(4000);
+      expect(second.toast.toasts).toHaveLength(0);
+
+      // A graph's own teardown cancels its pending timers.
+      second.toast.info('pending', {duration: 1000});
+      second.toast.clear();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps locale and theme changes inside their service graph', async () => {
     const firstStorage = new Map<string, string>();
     const secondStorage = new Map<string, string>();

@@ -23,7 +23,7 @@ import {
 } from './plugin-load-state.svelte.js';
 import {appState, beginAuthRun, resetToLogin} from '../state/app.svelte.js';
 import {createPluginCatalogService, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
-import {toast} from '../services/toast/toast.svelte.js';
+import {ToastStore} from '../services/toast/toast.svelte.js';
 import {buildPluginRoutes} from '../router/create-app-router.js';
 import {getPagePluginCandidates} from './page-plugin-candidates.js';
 import {mountPluginWithContext} from './plugin-lifecycle.js';
@@ -69,6 +69,8 @@ function page(name: string, route: string, over: Partial<PluginListEntry> = {}):
   } as PluginListEntry;
 }
 
+// Stands in for the host graph's store; every load below announces failures there.
+const toast = new ToastStore();
 const goodModule = {createInstance: () => ({unmount: () => {}})};
 const pluginRegistry = createTestPluginRegistry();
 
@@ -77,6 +79,7 @@ function loadPlugins(deps: Partial<LoaderDeps> = {}): Promise<void> {
     catalogService: deps.catalogService ?? createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
     registry: deps.registry ?? pluginRegistry,
     pluginStylesheets: deps.pluginStylesheets ?? new PluginStylesheets(),
+    toast,
     ...deps,
   });
 }
@@ -739,7 +742,7 @@ describe('loadPlugins', () => {
 
     expect(toast.toasts[0]).toMatchObject({key: 'plugin-load', variant: 'error'});
 
-    resetToLogin();
+    resetToLogin(toast);
 
     expect(toast.toasts).toHaveLength(0);
   });
@@ -763,11 +766,11 @@ describe('loadPlugins', () => {
 
     expect(toast.toasts[0]?.action?.busy).toBe(true);
 
-    resetToLogin();
+    resetToLogin(toast);
 
     expect(toast.toasts).toHaveLength(0);
 
-    beginAuthRun();
+    beginAuthRun(toast);
 
     const newHarness = harness([widget('new-failure')]);
 

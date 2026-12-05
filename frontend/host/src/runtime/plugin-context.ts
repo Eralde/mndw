@@ -22,7 +22,7 @@ import {
   getPluginManifestPresentation,
 } from '../services/plugin-catalog.service.js';
 import {createPluginOverlayService} from '../services/overlay/overlay-manager.svelte.js';
-import {toast as toastStore} from '../services/toast/toast.svelte.js';
+import type {ToastStore} from '../services/toast/toast.svelte.js';
 import {ScopedPluginStorage} from '../services/storage.service.js';
 import type {HostServices} from '../host-services.js';
 import type {PluginListEntry} from './plugin-types.js';
@@ -51,6 +51,7 @@ export type PluginContextServices =
     | 'theme'
     | 'tickerPool'
     | 'overlayRuntime'
+    | 'toast'
   >
   & {
     navigation(): PluginNavigationRouter | undefined;
@@ -69,6 +70,7 @@ const createEventFacadeId = (): string => {
 };
 
 function createPluginToastFacade(
+  toastStore: ToastStore,
   entry: Pick<PluginListEntry, 'name' | 'label' | 'description'>,
   instanceId: string,
   catalogCell: PluginCatalogCell | undefined,
@@ -296,6 +298,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   const events = eventStream.createFacade(eventFacadeId, entry.name, entry.capabilities ?? [], lifetime);
   let disposed = false;
   const pluginToasts = createPluginToastFacade(
+    services.toast,
     entry,
     instanceId,
     catalogCell,

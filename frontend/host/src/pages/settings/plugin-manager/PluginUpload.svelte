@@ -3,7 +3,6 @@ import {onDestroy} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
@@ -45,6 +44,7 @@ let {
   openApproval: providedOpenApproval,
 }: Props = $props();
 const services = getHostServices();
+const toast = services.toast;
 const hostT = services.locale.hostT;
 
 function openApproval(

@@ -34,7 +34,6 @@ import {
   getInstanceStorageRevision,
 } from '../services/storage.service.js';
 import {openHostModal} from '../services/overlay/host-overlay.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServicesContext, getHostServices} from '../host-services-context.js';
@@ -51,6 +50,7 @@ const LAYOUT_SAVE_TOAST_KEY = 'dashboard-layout-save';
 const REMOVAL_TOAST_KEY = 'dashboard-widget-removal';
 const REMOVAL_TOAST_DURATION_MS = 8000;
 const services = getHostServices();
+const toast = services.toast;
 const hostModalContext = createHostServicesContext(services);
 const registry = services.registry;
 const pluginContextServices = {
@@ -64,6 +64,7 @@ const pluginContextServices = {
   theme: services.theme,
   tickerPool: services.tickerPool,
   overlayRuntime: services.overlayRuntime,
+  toast: services.toast,
   navigation: services.router.navigation,
 };
 

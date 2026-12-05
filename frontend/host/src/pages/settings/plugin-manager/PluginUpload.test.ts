@@ -5,11 +5,11 @@ import {type ComponentProps, flushSync, mount, unmount} from 'svelte';
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import type {UploadResult} from '../../../services/mgmt-client.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import PluginUpload from './PluginUpload.svelte';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 
-const {context, setLocale} = createTestLocaleController();
+const {context, services, setLocale} = createTestLocaleController();
+const toast = services.toast;
 
 const entry: PluginListEntry = {
   type: 'page',

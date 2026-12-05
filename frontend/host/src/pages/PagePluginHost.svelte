@@ -27,6 +27,7 @@ const pluginContextServices = {
   theme: services.theme,
   tickerPool: services.tickerPool,
   overlayRuntime: services.overlayRuntime,
+  toast: services.toast,
   navigation: services.router.navigation,
 };
 const coordinator = new PageMountCoordinator({

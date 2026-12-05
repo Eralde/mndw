@@ -18,7 +18,6 @@ import {manifestToListEntry} from './sandbox-loader.js';
 import type {PluginNavigationRouter} from './plugin-navigation.js';
 import {EventStreamManager} from '../services/event-stream.service.js';
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import type {PageListEntry, PluginBackendDescriptor, WidgetListEntry} from './plugin-types.js';
@@ -49,6 +48,7 @@ vi.mock('../services/overlay/overlay-manager.svelte.js', () => ({
 
 const hostInfo = {locale: 'en', theme: 'dark'} as const;
 const hostServices = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+const toast = hostServices.toast;
 const pluginPageRoutes = new Map([['mws-page', '/mws'], ['demo', '/demo']]);
 const routerNavigate = vi.fn((_pathname: string): Promise<void> => Promise.resolve());
 let gatheringValue: TelemetryGathering | null = null;

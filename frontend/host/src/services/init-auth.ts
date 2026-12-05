@@ -38,7 +38,7 @@ export async function initAuthenticated(
   services: HostServices,
   deps: InitAuthDeps = {},
 ): Promise<number | undefined> {
-  const generation = beginAuthRun(deps.preservePluginLoadError);
+  const generation = beginAuthRun(services.toast, deps.preservePluginLoadError);
   const isCurrent = (): boolean => generation === getAuthRunGeneration();
   const loadPluginsFn = deps.loadPlugins ?? loadPlugins;
   const loadSandboxPluginFn = deps.loadSandboxPlugin ?? loadSandboxPlugin;
@@ -112,6 +112,7 @@ export async function initAuthenticated(
           theme: services.theme,
           tickerPool: services.tickerPool,
           overlayRuntime: services.overlayRuntime,
+          toast: services.toast,
           navigation: () => services.router.navigation(),
         },
       });
@@ -127,6 +128,7 @@ export async function initAuthenticated(
         catalogService: services.catalog,
         getLocale: () => services.locale.getLocale(),
         pluginStylesheets: services.pluginStylesheets,
+        toast: services.toast,
       });
     }
 

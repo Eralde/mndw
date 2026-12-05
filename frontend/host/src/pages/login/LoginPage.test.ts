@@ -21,6 +21,7 @@ vi.mock('../../services/init-auth.js', () => ({
 
 import LoginPage from './LoginPage.svelte';
 import ruCatalog from '../../i18n/ru.json';
+import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {appState, beginAuthRun, resetToLogin} from '../../state/app.svelte.js';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
@@ -36,6 +37,9 @@ type LoginInput = HTMLElement & {
 function ruText(key: keyof typeof ruCatalog.login): string {
   return ruCatalog.login[key];
 }
+
+// Only the auth-run helpers need a store here; the page under test mutes its own graph's store.
+const toast = new ToastStore();
 
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount>;
@@ -396,7 +400,7 @@ describe('LoginPage', () => {
     });
 
     initAuthenticated.mockImplementation(() => {
-      beginAuthRun();
+      beginAuthRun(toast);
 
       return initialization;
     });
@@ -405,9 +409,9 @@ describe('LoginPage', () => {
     type(inputs()[1], 'secret');
     submit();
 
-    resetToLogin();
+    resetToLogin(toast);
     appState.authenticated = true;
-    beginAuthRun();
+    beginAuthRun(toast);
     rejectInitialization(new Error('stale failure'));
     await new Promise((resolve) => setTimeout(resolve, 0));
 

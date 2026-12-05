@@ -4,7 +4,6 @@ import {flushSync, mount, tick, unmount} from 'svelte';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type PackageEntry, type PackageList} from '../services/opkg-client.js';
 import {createTestLocaleController} from '../testing/test-locale.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {packageManagerPath} from './opkg/package-manager-route.js';
 
 const mockList = vi.fn<(...args: unknown[]) => Promise<PackageList>>();
@@ -34,7 +33,8 @@ vi.mock('../services/opkg-client.js', async (importOriginal) => {
 
 import PackageManager from './opkg/PackageManager.svelte';
 
-const {context, setLocale} = createTestLocaleController();
+const {context, services: hostServices, setLocale} = createTestLocaleController();
+const toast = hostServices.toast;
 
 type MndwCheckboxHost = HTMLElement & {
   checked: boolean;

@@ -14,7 +14,6 @@ import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
 import {PLUGIN_STORAGE_PREFIX} from '../constants.js';
 import {ScopedPluginStorage} from '../services/storage.service.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {getTileController} from './tile-controller.js';
 import type {DashboardLayout} from './grid-layout-persistence.js';
 import DashboardPage from './DashboardPage.svelte';
@@ -34,6 +33,7 @@ const catalog = {
 };
 const registry = new PluginRegistry({catalog});
 const services = {...createHostServices(), registry};
+const toast = services.toast;
 const widgetEntry: WidgetListEntry = {
   name: PLUGIN_NAME,
   version: '0.1.0',

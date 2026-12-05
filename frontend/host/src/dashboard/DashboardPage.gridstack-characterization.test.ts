@@ -18,7 +18,6 @@ import {getTileController} from './tile-controller.js';
 import {type WidgetTileHandle} from './widget-mount.js';
 import DashboardPage from './DashboardPage.svelte';
 import OverlayHost from '../components/overlay/OverlayHost.svelte';
-import {toast} from '../services/toast/toast.svelte.js';
 
 const disposeWidget = vi.hoisted(() => vi.fn());
 const getNextInstanceId = vi.hoisted(() => vi.fn((name: string) => `${name}:1`));
@@ -58,6 +57,7 @@ const catalog = {
 };
 const registry = new PluginRegistry({catalog});
 const services = {...createHostServices(), registry};
+const toast = services.toast;
 
 let mobileListener: ((event: MediaQueryListEvent) => void) | undefined;
 let mobileMatches = false;

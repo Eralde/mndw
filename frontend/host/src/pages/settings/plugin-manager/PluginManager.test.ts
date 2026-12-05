@@ -7,11 +7,11 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import PluginManager from './PluginManager.svelte';
 
 const {services, context, setLocale} = createTestLocaleController();
+const toast = services.toast;
 const pluginRegistry = services.registry;
 
 const emptyBackend = {routes: {}};

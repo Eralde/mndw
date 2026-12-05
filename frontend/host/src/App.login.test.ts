@@ -114,7 +114,7 @@ describe('App login', () => {
     appState.loginUsername = 'admin';
 
     // Logout (and any other path back to login) goes through resetToLogin.
-    resetToLogin();
+    resetToLogin(services.toast);
     render();
 
     expect(target.querySelector('.mndw-alert')).toBeNull();

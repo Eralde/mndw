@@ -101,6 +101,7 @@ describe('plugin list failure alert', () => {
         registry: retryServices.registry,
         catalogService: retryServices.catalog,
         pluginStylesheets: retryServices.pluginStylesheets,
+        toast: retryServices.toast,
         getLocale: () => retryServices.locale.getLocale(),
         importModule: () => Promise.resolve({createInstance: () => ({unmount() {}})}),
         acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
@@ -383,7 +384,7 @@ describe('plugin list failure alert', () => {
     await staleLoadStarted;
 
     // Log out and log back in while the retry is still parked on the plugin list.
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
     await initAuthenticated(services, {});
     await vi.waitFor(() => expect(appState.ready).toBe(true), {timeout: 5000});
@@ -407,7 +408,7 @@ describe('plugin list failure alert', () => {
     });
 
     vi.mocked(initAuthenticated).mockImplementation(() => {
-      beginAuthRun(true);
+      beginAuthRun(services.toast, true);
 
       return staleRetry;
     });
@@ -416,9 +417,9 @@ describe('plugin list failure alert', () => {
     await vi.waitFor(() => expect(retryButton(target)).not.toBeNull());
 
     retryButton(target)?.click();
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
-    beginAuthRun();
+    beginAuthRun(services.toast);
     appState.ready = true;
     rejectRetry(new Error('stale failure'));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -430,7 +431,7 @@ describe('plugin list failure alert', () => {
 
   it('resets login when the current plugin retry rejects', async () => {
     vi.mocked(initAuthenticated).mockImplementation(() => {
-      beginAuthRun(true);
+      beginAuthRun(services.toast, true);
 
       return Promise.reject(new Error('current failure'));
     });
@@ -452,7 +453,7 @@ describe('plugin list failure alert', () => {
       expect(target.querySelector('[role="alert"]')).not.toBeNull();
     });
 
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
     flushSync();
 

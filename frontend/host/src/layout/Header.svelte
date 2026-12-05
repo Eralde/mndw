@@ -66,7 +66,7 @@ async function handleLogout(): Promise<void> {
         });
     });
   } finally {
-    resetToLogin();
+    resetToLogin(services.toast);
   }
 }
 </script>

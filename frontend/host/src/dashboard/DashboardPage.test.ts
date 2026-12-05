@@ -139,7 +139,6 @@ import DashboardPage from './DashboardPage.svelte';
 import OverlayHost from '../components/overlay/OverlayHost.svelte';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {loadSandboxPlugin} from '../runtime/sandbox-loader.js';
 
 const overlayHosts: ReturnType<typeof mount>[] = [];
@@ -148,6 +147,7 @@ const pluginRegistry = {
   getWidgets: vi.fn(() => []),
 } as unknown as PluginRegistry;
 const hostServices = {...createHostServices(), registry: pluginRegistry};
+const toast = hostServices.toast;
 
 const emptyBackend = {routes: {}};
 

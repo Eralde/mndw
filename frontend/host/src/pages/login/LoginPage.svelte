@@ -161,7 +161,7 @@ function handleSubmit(e: Event): void {
           // This instance is unmounted by now (App swaps to its loading branch when
           // authenticated flips true), so the retry affordances go to appState: the next
           // LoginPage mount prefills the username and shows the error. Password never leaves.
-          resetToLogin();
+          resetToLogin(services.toast);
           appState.loginError = hostT('login.connection-failed');
           appState.loginUsername = submittedUsername;
         });

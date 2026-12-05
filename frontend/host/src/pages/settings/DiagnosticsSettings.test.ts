@@ -5,7 +5,7 @@ import {flushSync, mount, unmount} from 'svelte';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
-import {toast} from '../../services/toast/toast.svelte.js';
+import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {appState, beginAuthRun, finishAuthRun, resetToLogin} from '../../state/app.svelte.js';
 
 const {downloadDiagnostics, fetchWithDeadline} = vi.hoisted(() => ({
@@ -23,6 +23,9 @@ vi.mock('../../services/pristine-fetch.js', () => ({
 }));
 
 import DiagnosticsSettings from './DiagnosticsSettings.svelte';
+
+// The graph owns its store; the tests keep one here and inject it into the graph they mount.
+const toast = new ToastStore();
 
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -44,7 +47,7 @@ afterEach(async () => {
   }
 
   toast.clear();
-  resetToLogin();
+  resetToLogin(toast);
   toast.setMuted(false);
   vi.restoreAllMocks();
   document.body.innerHTML = '';
@@ -85,7 +88,7 @@ describe('DiagnosticsSettings download feedback', () => {
     document.body.appendChild(target);
     component = mount(DiagnosticsSettings, {
       target,
-      context: createHostServicesContext(createHostServices()),
+      context: createHostServicesContext({...createHostServices(), toast}),
     });
     flushSync();
 
@@ -113,7 +116,7 @@ describe('DiagnosticsSettings download feedback', () => {
     document.body.appendChild(target);
     component = mount(DiagnosticsSettings, {
       target,
-      context: createHostServicesContext(createHostServices()),
+      context: createHostServicesContext({...createHostServices(), toast}),
     });
     flushSync();
 
@@ -159,13 +162,13 @@ describe('DiagnosticsSettings lifetime', () => {
     });
     fetchWithDeadline.mockImplementation((input, init) => fetch(input, init));
     appState.authenticated = true;
-    finishAuthRun(beginAuthRun());
+    finishAuthRun(beginAuthRun(toast));
 
     target = document.createElement('div');
     document.body.appendChild(target);
     component = mount(DiagnosticsSettings, {
       target,
-      context: createHostServicesContext(services),
+      context: createHostServicesContext({...services, toast}),
     });
     flushSync();
 
@@ -206,7 +209,7 @@ describe('DiagnosticsSettings lifetime', () => {
     document.body.appendChild(target);
     component = mount(DiagnosticsSettings, {
       target,
-      context: createHostServicesContext(createHostServices()),
+      context: createHostServicesContext({...createHostServices(), toast}),
     });
     flushSync();
 

@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PluginListEntry} from './plugin-types.js';
 import {appState} from '../state/app.svelte.js';
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
-import {toast} from '../services/toast/toast.svelte.js';
+import {ToastStore} from '../services/toast/toast.svelte.js';
 import {replacePluginLoadStates, setPluginLoadCatalog, setPluginLoadState} from './plugin-load-state.svelte.js';
 import {
   dismissPluginLoadFailureToast,
@@ -11,6 +11,7 @@ import {
   syncPluginLoadFailureToast,
 } from './plugin-load-toast.svelte.js';
 
+const toast = new ToastStore();
 let previousLocale: string;
 
 function plugin(name: string, label: string): PluginListEntry {
@@ -40,7 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetPluginLoadFailureToast();
+  resetPluginLoadFailureToast(toast);
   toast.clear();
   replacePluginLoadStates([]);
   appState.locale = previousLocale;
@@ -51,8 +52,8 @@ describe('plugin load failure toast', () => {
   it('shows one toast with labels sorted by display label', () => {
     failedPlugins();
 
-    syncPluginLoadFailureToast(vi.fn(() => Promise.resolve(false)), () => true);
-    syncPluginLoadFailureToast(vi.fn(() => Promise.resolve(false)), () => true);
+    syncPluginLoadFailureToast(toast, vi.fn(() => Promise.resolve(false)), () => true);
+    syncPluginLoadFailureToast(toast, vi.fn(() => Promise.resolve(false)), () => true);
 
     expect(toast.toasts).toHaveLength(1);
     expect(toast.toasts[0]).toMatchObject({
@@ -73,7 +74,7 @@ describe('plugin load failure toast', () => {
       return new Promise<boolean>((resolve) => retryResolves.set(name, resolve));
     });
 
-    syncPluginLoadFailureToast(retry, () => true);
+    syncPluginLoadFailureToast(toast, retry, () => true);
 
     const failureToast = toast.toasts[0];
     const retrying = failureToast?.action?.onAction();
@@ -109,7 +110,7 @@ describe('plugin load failure toast updates', () => {
       return Promise.resolve(name === 'alpha');
     });
 
-    syncPluginLoadFailureToast(retry, () => true);
+    syncPluginLoadFailureToast(toast, retry, () => true);
 
     await toast.toasts[0]?.action?.onAction();
 
@@ -124,23 +125,23 @@ describe('plugin load failure toast updates', () => {
   it('does not show a toast for a stale generation', () => {
     failedPlugins();
 
-    syncPluginLoadFailureToast(vi.fn(() => Promise.resolve(false)), () => false);
+    syncPluginLoadFailureToast(toast, vi.fn(() => Promise.resolve(false)), () => false);
 
     expect(toast.toasts).toHaveLength(0);
   });
 
   it('does not let an older auth run dismiss the current toast', () => {
-    const olderOwner = resetPluginLoadFailureToast();
-    const currentOwner = resetPluginLoadFailureToast();
+    const olderOwner = resetPluginLoadFailureToast(toast);
+    const currentOwner = resetPluginLoadFailureToast(toast);
 
     failedPlugins();
-    syncPluginLoadFailureToast(vi.fn(() => Promise.resolve(false)), () => true);
+    syncPluginLoadFailureToast(toast, vi.fn(() => Promise.resolve(false)), () => true);
 
-    dismissPluginLoadFailureToast(olderOwner);
+    dismissPluginLoadFailureToast(toast, olderOwner);
 
     expect(toast.toasts[0]?.message).toBe('Plugins failed to load: Alpha, Zulu');
 
-    dismissPluginLoadFailureToast(currentOwner);
+    dismissPluginLoadFailureToast(toast, currentOwner);
 
     expect(toast.toasts).toHaveLength(0);
   });
@@ -167,7 +168,7 @@ describe('plugin load failure toast locale changes', () => {
     replacePluginLoadStates([plugin('weather', 'Weather')]);
     setPluginLoadCatalog('weather', cell);
     setPluginLoadState('weather', 'failed', 'error');
-    syncPluginLoadFailureToast(vi.fn(() => Promise.resolve(false)), () => true);
+    syncPluginLoadFailureToast(toast, vi.fn(() => Promise.resolve(false)), () => true);
 
     expect(toast.toasts[0]?.message).toBe('Plugins failed to load: Weather');
     expect(toast.toasts[0]?.action?.label).toBe('Retry');

@@ -65,7 +65,7 @@ async function retryPluginLoad(): Promise<void> {
     generation = await initialization;
   } catch {
     if (startedGeneration === undefined || startedGeneration === getAuthRunGeneration()) {
-      resetToLogin();
+      resetToLogin(services.toast);
     }
 
     return;

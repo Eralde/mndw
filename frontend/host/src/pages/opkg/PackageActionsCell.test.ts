@@ -3,7 +3,6 @@ import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import type {PackageEntry} from '../../services/opkg-client.js';
-import {toast} from '../../services/toast/toast.svelte.js';
 import {createHostServices} from '../../host-services.js';
 import {createTestLocaleController} from '../../testing/test-locale.js';
 import {appState} from '../../state/app.svelte.js';
@@ -18,6 +17,7 @@ vi.mock('../../services/overlay/host-overlay.js', () => ({confirmHost}));
 import PackagesPanel from './PackagesPanel.svelte';
 
 const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+const toast = services.toast;
 const opkgClient = services.opkgClient;
 const {context} = createTestLocaleController(services);
 

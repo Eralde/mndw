@@ -6,7 +6,7 @@ import {appState, beginAuthRun, finishAuthRun, resetToLogin} from './state/app.s
 import {createHostServices} from './host-services.js';
 import {onSessionLost, sessionLost$} from './services/session-expiry.js';
 import {messageForError} from './services/mgmt-client.js';
-import {toast} from './services/toast/toast.svelte.js';
+import {ToastStore} from './services/toast/toast.svelte.js';
 
 const unauthorized = (): Response =>
   new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
@@ -14,15 +14,17 @@ const unauthorized = (): Response =>
     headers: {'Content-Type': 'application/json', 'X-Mndw-Error': '1'},
   });
 
+// Stands in for the store of the graph under test; reset and auth runs mute this one.
+const toast = new ToastStore();
 const subscriptions: Subscription[] = [];
 
 function start(respond: () => Promise<Response> = () => Promise.resolve(unauthorized())) {
   const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>().mockImplementation(respond)});
-  const reset = vi.fn(resetToLogin);
+  const reset = vi.fn(() => resetToLogin(toast));
 
   toast.clear();
   appState.authenticated = true;
-  finishAuthRun(beginAuthRun());
+  finishAuthRun(beginAuthRun(toast));
   subscriptions.push(onSessionLost(sessionLost$(services.rci, services.sessionExpiry), reset));
 
   return {services, reset};
@@ -33,7 +35,7 @@ afterEach(() => {
     subscription.unsubscribe();
   }
 
-  resetToLogin();
+  resetToLogin(toast);
   toast.setMuted(false);
   toast.clear();
 });
@@ -104,7 +106,7 @@ describe('session loss', () => {
   it('a 401 while the authenticated init is still running gives no reset', async () => {
     const {services, reset} = start();
 
-    beginAuthRun();
+    beginAuthRun(toast);
     await failWithToast(services.mgmtClient.getTelemetry());
 
     expect(reset).not.toHaveBeenCalled();
@@ -122,7 +124,7 @@ describe('session loss', () => {
     );
     const pending = failWithToast(services.mgmtClient.getTelemetry());
 
-    resetToLogin();
+    resetToLogin(toast);
     respond(unauthorized());
     await pending;
 
@@ -141,9 +143,9 @@ describe('session loss', () => {
     );
     const pending = failWithToast(services.mgmtClient.getTelemetry());
 
-    resetToLogin();
+    resetToLogin(toast);
     appState.authenticated = true;
-    finishAuthRun(beginAuthRun());
+    finishAuthRun(beginAuthRun(toast));
     respond(unauthorized());
     await pending;
 

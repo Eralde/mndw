@@ -4,6 +4,7 @@ import {appState, getAuthRunGeneration, getAuthRunSignal} from '../state/app.sve
 import {pristineFetch} from '../services/pristine-fetch.js';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
 import {checkPluginVersions, readPluginLock} from './plugin-lock.js';
+import type {ToastStore} from '../services/toast/toast.svelte.js';
 import type {PluginRegistry} from './plugin-registry.js';
 import {type PluginStylesheetLease, type PluginStylesheets, assetRevision} from './plugin-stylesheets.js';
 import {decodeMgmtList} from './mgmt-list-schema.js';
@@ -40,6 +41,8 @@ export interface LoaderDeps {
   catalogService: PluginCatalogService;
   registry: Pick<PluginRegistry, 'register' | 'clear' | 'get' | 'remove'>;
   pluginStylesheets: PluginStylesheets;
+  /** The owning host graph's store; load failures and retries are announced there. */
+  toast: ToastStore;
   getLocale?: () => string;
   loadTimeoutMs?: number;
 }
@@ -143,6 +146,7 @@ interface ResolvedLoaderDeps {
   catalogService: PluginCatalogService;
   registry: Pick<PluginRegistry, 'register' | 'clear' | 'get' | 'remove'>;
   retryPlugin: (name: string) => Promise<boolean>;
+  toast: ToastStore;
   getLocale: () => string;
   loadTimeoutMs: number;
 }
@@ -320,7 +324,7 @@ export async function retryPluginLoad(name: string): Promise<boolean> {
 
   const isCurrent = (): boolean => isRunCurrent(run);
 
-  beginPluginLoadRetry(retryPluginLoad, isCurrent);
+  beginPluginLoadRetry(run.deps.toast, retryPluginLoad, isCurrent);
 
   const retry = loadAndTrack(entry, run).finally(() => {
     if (retryPromises.get(name) === retry) {
@@ -328,7 +332,7 @@ export async function retryPluginLoad(name: string): Promise<boolean> {
     }
 
     if (isCurrent()) {
-      finishPluginLoadRetry(retryPluginLoad, isCurrent);
+      finishPluginLoadRetry(run.deps.toast, retryPluginLoad, isCurrent);
     }
   });
 
@@ -407,7 +411,7 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
 
   if (isRunCurrent(run)) {
     appState.pluginLoadError = null;
-    syncPluginLoadFailureToast(retryPluginLoad, () => isRunCurrent(run));
+    syncPluginLoadFailureToast(run.deps.toast, retryPluginLoad, () => isRunCurrent(run));
   }
 
   return reloadRequired;
@@ -450,6 +454,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
     catalogService,
     registry,
     retryPlugin: retryPluginLoad,
+    toast: deps.toast,
     getLocale: deps.getLocale ?? (() => 'en'),
     loadTimeoutMs: deps.loadTimeoutMs ?? PLUGIN_LOAD_TIMEOUT_MS,
   };
@@ -465,13 +470,13 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
     activePluginLoadToastAuthBinding = undefined;
   }
 
-  const toastOwnerGeneration = resetPluginLoadFailureToast();
+  const toastOwnerGeneration = resetPluginLoadFailureToast(resolved.toast);
   const dismissToastOnAuthAbort = (): void => {
     if (activePluginLoadToastAuthBinding?.handler === dismissToastOnAuthAbort) {
       activePluginLoadToastAuthBinding = undefined;
     }
 
-    dismissPluginLoadFailureToast(toastOwnerGeneration);
+    dismissPluginLoadFailureToast(resolved.toast, toastOwnerGeneration);
   };
 
   if (authSignal.aborted) {
@@ -578,6 +583,6 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
 
   if (isCurrent()) {
     appState.pluginLoadError = null;
-    syncPluginLoadFailureToast(retryPluginLoad, isCurrent);
+    syncPluginLoadFailureToast(resolved.toast, retryPluginLoad, isCurrent);
   }
 }

@@ -3,7 +3,6 @@ import {onDestroy, onMount} from 'svelte';
 import type {MndwInput, MndwSelect, MndwSwitch} from '@mndw/ui';
 import PaletteManager from './palette-manager/PaletteManager.svelte';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
-import {toast} from '../../services/toast/toast.svelte.js';
 import {appState} from '../../state/app.svelte.js';
 import {getHostServices} from '../../host-services-context.js';
 import {
@@ -29,6 +28,7 @@ const CONTROLLER_CLEAR_TOAST_KEY = 'settings.controller.clear';
 
 let {onCapabilityStateChange}: Props = $props();
 const services = getHostServices();
+const toast = services.toast;
 const locale = services.locale;
 const persistentRci = services.persistentRci;
 const hostT = locale.hostT;

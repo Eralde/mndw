@@ -81,7 +81,7 @@ afterEach(async () => {
   services.registry.clear();
   document.body.innerHTML = '';
   window.history.replaceState(null, '', '/');
-  resetToLogin();
+  resetToLogin(services.toast);
   appState.locale = 'en';
   vi.unstubAllGlobals();
 });
@@ -198,7 +198,7 @@ describe('browser tab title', () => {
 
   it('returns to "mndw" on logout and is rebuilt on the next login', async () => {
     await renderAt('/packages');
-    resetToLogin();
+    resetToLogin(services.toast);
     flushSync();
 
     expect(document.title).toBe('mndw');

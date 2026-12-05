@@ -41,15 +41,74 @@ const createHookRoot = (): {root: string; bin: string} => {
 
   fixtures.push(root);
   fs.mkdirSync(path.join(root, 'var', 'lib', 'mndw'), {recursive: true});
+  fs.mkdirSync(path.join(root, 'var', 'run'), {recursive: true});
   fs.mkdirSync(bin, {recursive: true});
   fs.writeFileSync(path.join(root, 'var', 'lib', 'mndw', 'frontend-port'), '99\n');
   fs.writeFileSync(
     path.join(bin, 'curl'),
     '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = -d ]; then printf "%s" "$2" > "$MNDW_ROOT/curl-body"; fi\n  shift\ndone\n',
   );
+  fs.writeFileSync(path.join(bin, 'init-script'), '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$MNDW_ROOT/init-calls"\n');
+  fs.writeFileSync(path.join(bin, 'logger'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$MNDW_ROOT/logger.log"\n');
   fs.chmodSync(path.join(bin, 'curl'), 0o755);
+  fs.chmodSync(path.join(bin, 'init-script'), 0o755);
+  fs.chmodSync(path.join(bin, 'logger'), 0o755);
 
   return {root, bin};
+};
+
+const ifIpChangedCase = (env: Record<string, string>): HookCase => {
+  const base = hookCase('ifipchanged-connected');
+  const merged = {...base.env, ...env};
+
+  return {
+    ...base,
+    env: merged,
+    body: {
+      hook: 'ifipchanged.d',
+      action: '',
+      payload: {
+        interface: merged.id ?? '',
+        systemName: merged.system_name ?? '',
+        address: merged.address ?? '',
+        mask: merged.mask ?? '',
+        link: merged.link ?? '',
+        connected: merged.connected === 'yes',
+      },
+    },
+  };
+};
+
+const deviceUrlFile = (root: string): string => path.join(root, 'var', 'run', 'mndwd-device-url');
+
+const waitForRecord = async (file: string, timeoutMs = 4000): Promise<string | null> => {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() <= deadline) {
+    if (fs.existsSync(file)) {
+      return fs.readFileSync(file, 'utf8');
+    }
+
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 25));
+  }
+
+  return null;
+};
+
+const waitForRecordChange = async (file: string, current: string, timeoutMs = 250): Promise<string> => {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() <= deadline) {
+    const contents = fs.readFileSync(file, 'utf8');
+
+    if (contents !== current) {
+      return contents;
+    }
+
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 25));
+  }
+
+  return fs.readFileSync(file, 'utf8');
 };
 
 const runHook = (root: string, bin: string, testCase: HookCase): string => {
@@ -124,5 +183,96 @@ describe('NDMS hook scripts', () => {
     assertExpectedFiles(root, start.expectedFiles);
     assertContractBody(runHook(root, bin, stop), stop);
     assertExpectedFiles(root, stop.expectedFiles);
+  });
+
+  it('restarts mndwd in the background when br0 receives a new address', async () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'br0',
+      address: '192.0.2.99',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+
+    fs.writeFileSync(deviceUrlFile(root), 'http://192.0.2.10\n');
+
+    const body = runHook(root, bin, testCase);
+
+    assertContractBody(body, testCase);
+    expect(await waitForRecord(path.join(root, 'init-calls'))).toBe('restart\n');
+    expect(fs.readFileSync(path.join(root, 'logger.log'), 'utf8')).toContain('-t mndw');
+  });
+
+  it('restarts mndwd only once when br0 repeats the same new address', async () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'br0',
+      address: '192.0.2.99',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+    const calls = path.join(root, 'init-calls');
+
+    fs.writeFileSync(deviceUrlFile(root), 'http://192.0.2.10\n');
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(await waitForRecord(calls)).toBe('restart\n');
+    expect(fs.readFileSync(deviceUrlFile(root), 'utf8')).toBe('http://192.0.2.99\n');
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(await waitForRecordChange(calls, 'restart\n')).toBe('restart\n');
+  });
+
+  it('does not restart mndwd when br0 keeps its address', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'br0',
+      address: '192.0.2.10',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+
+    fs.writeFileSync(deviceUrlFile(root), 'http://192.0.2.10:8080\n');
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(fs.existsSync(path.join(root, 'init-calls'))).toBe(false);
+  });
+
+  it('does not restart mndwd for another interface', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'apcli0',
+      address: '192.0.2.99',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+
+    fs.writeFileSync(deviceUrlFile(root), 'http://192.0.2.10\n');
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(fs.existsSync(path.join(root, 'init-calls'))).toBe(false);
+  });
+
+  it('does not restart mndwd when br0 is disconnected', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'br0',
+      address: '192.0.2.99',
+      connected: 'no',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+
+    fs.writeFileSync(deviceUrlFile(root), 'http://192.0.2.10\n');
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(fs.existsSync(path.join(root, 'init-calls'))).toBe(false);
+  });
+
+  it('does not restart mndwd when the device URL state file is missing', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = ifIpChangedCase({
+      system_name: 'br0',
+      address: '192.0.2.99',
+      MNDW_INIT_SCRIPT: path.join(bin, 'init-script'),
+    });
+
+    assertContractBody(runHook(root, bin, testCase), testCase);
+    expect(fs.existsSync(path.join(root, 'init-calls'))).toBe(false);
   });
 });

@@ -212,6 +212,14 @@ sh /opt/share/www/mndw/bin/mndw-device-port.sh detect 192.168.1.1
 netstat -lnt 2>/dev/null
 ```
 
+## Troubleshooting
+
+- After the router's LAN address changes, mndwd restarts itself in the
+  background with the new `br0` address; wait for the restart, then open the
+  dashboard at the new address.
+- The device web-interface port is detected only at startup. After changing
+  that port, run `/opt/etc/init.d/S70mndwd restart`.
+
 ## Security boundary
 
 The daemon is the security boundary for executable plugin capabilities. In

@@ -2,6 +2,7 @@
 
 MNDW_ROOT=${MNDW_ROOT:-/opt}
 PID_FILE="$MNDW_ROOT/var/run/mndwd.pid"
+DEVICE_URL_FILE="$MNDW_ROOT/var/run/mndwd-device-url"
 PROC_ROOT=${MNDW_PROC_ROOT:-/proc}
 DAEMON="$MNDW_ROOT/sbin/mndwd"
 DATA_DIR="$MNDW_ROOT/var/lib/mndw"
@@ -296,6 +297,9 @@ start() {
     log_err "mndw: unable to write pid file: $PID_FILE"
     return 1
   }
+  printf '%s\n' "$DEVICE_URL" > "$DEVICE_URL_FILE" 2>/dev/null || {
+    log_err "mndw: unable to write device URL file: $DEVICE_URL_FILE"
+  }
 
   i=0
   NEW_PORT=""
@@ -316,12 +320,14 @@ start() {
     log_err "mndw: dashboard port not reported (daemon may have failed to bind); check $CRASH_LOG_FILE and /tmp/mndwd.log"
     if ! kill -0 "$MNDWD_PID" 2>/dev/null; then
       rm -f "$PID_FILE"
+      rm -f "$DEVICE_URL_FILE"
     fi
     return 1
   fi
 }
 
 stop() {
+  rm -f "$DEVICE_URL_FILE"
   if [ ! -f "$PID_FILE" ]; then
     return 0
   fi

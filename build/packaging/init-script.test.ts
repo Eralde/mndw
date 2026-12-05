@@ -65,6 +65,8 @@ const makeRoot = (): string => {
 
 const pidFile = (root: string): string => path.join(root, 'var', 'run', 'mndwd.pid');
 
+const deviceUrlFile = (root: string): string => path.join(root, 'var', 'run', 'mndwd-device-url');
+
 const writePid = (root: string, pid: number): void => {
   fs.mkdirSync(path.dirname(pidFile(root)), {recursive: true});
   fs.writeFileSync(pidFile(root), `${pid}\n`);
@@ -402,6 +404,30 @@ describe('S70mndwd pid file', () => {
     expect(result.code, result.stderr).toBe(0);
     expect(fs.existsSync(path.join(root, 'started'))).toBe(false);
     expect(fs.readFileSync(pidFile(root), 'utf8')).toBe(`${daemon.pid}\n`);
+  });
+});
+
+describe('S70mndwd device URL state', () => {
+  it('start records the device URL used by the running daemon', async () => {
+    const root = makeRoot();
+
+    const result = await runInit(root, 'start');
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(fs.readFileSync(deviceUrlFile(root), 'utf8')).toBe('http://192.0.2.10\n');
+  });
+
+  it('stop removes the device URL state', async () => {
+    const root = makeRoot();
+    const start = await runInit(root, 'start');
+
+    expect(start.code, start.stderr).toBe(0);
+    expect(fs.existsSync(deviceUrlFile(root))).toBe(true);
+
+    const stop = await runInit(root, 'stop');
+
+    expect(stop.code, stop.stderr).toBe(0);
+    expect(fs.existsSync(deviceUrlFile(root))).toBe(false);
   });
 });
 

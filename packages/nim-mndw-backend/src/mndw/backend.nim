@@ -2,8 +2,10 @@ import std/[algorithm, asyncdispatch, asyncnet, deques, json, nativesockets, opt
 from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
 import mndw/private/[calls, frame, reassembly, scopes, streams, timers]
 import mndw/process
+import mndw/rci
+import mndw/storage
 
-export calls, frame, process, scopes, streams, timers
+export calls, frame, process, rci, scopes, storage, streams, timers
 
 type
   WireWriter = proc(wire: string): Future[void] {.closure.}
@@ -720,6 +722,24 @@ proc captureProcess*(request: Request, spec: ProcessSpec): Future[ProcessCapture
 
 proc captureProcess*(connection: Connection, spec: ProcessSpec): Future[ProcessCapture] =
   connection.process().capture(spec)
+
+proc storage*(backend: Backend): StorageService =
+  newStorageService(backend.scopedCall(backend.scope))
+
+proc storage*(request: Request): StorageService =
+  newStorageService(request.backend.scopedCall(request.scope))
+
+proc storage*(connection: Connection): StorageService =
+  newStorageService(connection.backend.scopedCall(connection.scope))
+
+proc rci*(backend: Backend): RciService =
+  newRciService(backend.scopedCall(backend.scope))
+
+proc rci*(request: Request): RciService =
+  newRciService(request.backend.scopedCall(request.scope))
+
+proc rci*(connection: Connection): RciService =
+  newRciService(connection.backend.scopedCall(connection.scope))
 
 proc configureTimerManager(backend: Backend) =
   backend.timers = newTimerManager(backend.clockMode, backend.scopedCall(backend.scope), backend.timerRegistry)

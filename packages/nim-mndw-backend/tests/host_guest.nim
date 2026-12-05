@@ -10,6 +10,10 @@ var processExitReason = "pending"
 proc response(status: int, body: string): Response =
   Response(status: status, headers: %*{"content-type": ["text/plain"]}, body: body)
 
+proc hostErrorMessage(error: ref HostError): string =
+  # Debug Nim builds append an async traceback after the original host message.
+  error.msg.splitLines()[0]
+
 proc main() {.async.} =
   appBackend = newBackend()
 
@@ -41,7 +45,51 @@ proc main() {.async.} =
   appBackend.http("process-state", proc(request: Request): Future[Response] {.async.} =
     return response(200, processExitReason)
   )
-
+  appBackend.http("storage-round-trip", proc(request: Request): Future[Response] {.async.} =
+    let storage = request.storage()
+    let document = repeat('d', 1_048_576)
+    try:
+      await storage.put("round-trip.json", document)
+      let received = await storage.get("round-trip.json")
+      let names = await storage.list()
+      await storage.remove("round-trip.json")
+      var missingCode = "missing-error"
+      try:
+        discard await storage.get("round-trip.json")
+      except HostError as error:
+        missingCode = hostErrorCodeName(error.code)
+      let matched = received == document
+      let listed = names == @["round-trip.json"]
+      return response(200, $received.len & "|" & $matched & "|" & $listed & "|" & missingCode)
+    except HostError as error:
+      return response(500, hostErrorCodeName(error.code) & "|" & error.msg)
+  )
+  appBackend.http("storage-denied", proc(request: Request): Future[Response] {.async.} =
+    try:
+      discard await request.storage().get("not-permitted")
+      return response(500, "expected-not_permitted")
+    except HostError as error:
+      return response(200, hostErrorCodeName(error.code))
+  )
+  appBackend.http("rci-targets", proc(request: Request): Future[Response] {.async.} =
+    try:
+      let targets = await request.rci().targets()
+      return response(200, "targets:" & $targets.len)
+    except HostError as error:
+      return response(200, hostErrorCodeName(error.code) & "|" & hostErrorMessage(error))
+  )
+  appBackend.http("rci-request", proc(request: Request): Future[Response] {.async.} =
+    try:
+      discard await request.rci().request(RciRequest(
+        target: "router",
+        `method`: "GET",
+        path: "rci/show/version",
+        body: some(%*{"probe": true}),
+      ))
+      return response(200, "unexpected-rci-response")
+    except HostError as error:
+      return response(200, hostErrorCodeName(error.code) & "|" & hostErrorMessage(error))
+  )
   appBackend.websocket("big", proc(connection: Connection): Future[void] {.async.} =
     let message = await connection.receive()
     if message.isSome:

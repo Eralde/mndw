@@ -38,7 +38,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
-mkdir -p "$tmp/plugin/backend" "$tmp/scenarios"
+mkdir -p "$tmp/plugin/backend" "$tmp/scenarios" "$tmp/data"
 cat >"$tmp/manifest.json" <<'JSON'
 {
   "manifestVersion": 1,
@@ -54,7 +54,7 @@ cat >"$tmp/manifest.json" <<'JSON'
     "protocolVersion": 1,
     "runtime": "framed",
     "hostApi": 1,
-    "hostServices": {"process": 1},
+    "hostServices": {"process": 1, "rci": 1, "storage": 1},
     "command": "backend/guest",
     "routes": [
       {"id": "arm", "transport": "http", "method": "POST", "path": "arm"},
@@ -63,6 +63,10 @@ cat >"$tmp/manifest.json" <<'JSON'
       {"id": "request-timer", "transport": "http", "method": "GET", "path": "request-timer"},
       {"id": "request-timer-armed", "transport": "http", "method": "GET", "path": "request-timer-armed"},
       {"id": "process-state", "transport": "http", "method": "GET", "path": "process-state"},
+      {"id": "storage-round-trip", "transport": "http", "method": "POST", "path": "storage-round-trip"},
+      {"id": "storage-denied", "transport": "http", "method": "GET", "path": "storage-denied"},
+      {"id": "rci-targets", "transport": "http", "method": "GET", "path": "rci-targets"},
+      {"id": "rci-request", "transport": "http", "method": "POST", "path": "rci-request"},
       {"id": "big", "transport": "websocket", "path": "big"},
       {"id": "small", "transport": "websocket", "path": "small"},
       {"id": "outbound", "transport": "websocket", "path": "outbound"},
@@ -86,7 +90,7 @@ socket="$tmp/socket"
 mkfifo "$fifo"
 exec 3<>"$fifo"
 fifo_open=1
-MNDW_BACKEND_SOCKET="$socket" MNDW_PLUGIN_DIR="$tmp/plugin" \
+MNDW_BACKEND_SOCKET="$socket" MNDW_PLUGIN_DIR="$tmp/plugin" MNDW_PLUGIN_DATA_DIR="$tmp/data" \
   "$timeout_bin" -s TERM -k 1s 25s "$MNDW_DAEMON_BINARY" backend host \
   --test "$tmp/scenarios/hold.json" --manifest "$tmp/manifest.json" \
   --guest "$tmp/plugin/backend/guest" <"$fifo" 3>&- >"$tmp/host.log" 2>&1 &
@@ -123,4 +127,47 @@ else
   echo "host rows failed: test host exit status $host_status" >&2
   exit 1
 fi
-echo "host rows passed: timers, route limits, large messages, outbound ceiling, and connection process cancellation"
+sed 's/"hostServices": {"process": 1, "rci": 1, "storage": 1}/"hostServices": {"process": 1, "rci": 1}/' \
+  "$tmp/manifest.json" >"$tmp/no-storage-manifest.json"
+exec 3<>"$fifo"
+fifo_open=1
+socket="$tmp/no-storage-socket"
+MNDW_BACKEND_SOCKET="$socket" MNDW_PLUGIN_DIR="$tmp/plugin" MNDW_PLUGIN_DATA_DIR="$tmp/data" \
+  "$timeout_bin" -s TERM -k 1s 25s "$MNDW_DAEMON_BINARY" backend host \
+  --test "$tmp/scenarios/hold.json" --manifest "$tmp/no-storage-manifest.json" \
+  --guest "$tmp/plugin/backend/guest" <"$fifo" 3>&- >"$tmp/no-storage-host.log" 2>&1 &
+host_pid=$!
+
+attempt=0
+while [ ! -S "$socket" ]; do
+  if ! kill -0 "$host_pid" 2>/dev/null; then
+    cat "$tmp/no-storage-host.log" >&2
+    echo "host rows failed: undeclared-service test host exited before opening its socket" >&2
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 100 ]; then
+    cat "$tmp/no-storage-host.log" >&2
+    echo "host rows failed: timed out waiting for the undeclared-service test host socket" >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+
+MNDW_BACKEND_SOCKET="$socket" MNDW_HOST_NO_STORAGE=1 \
+  "$timeout_bin" -s TERM -k 1s 18s "$tmp/client" &
+client_pid=$!
+wait "$client_pid"
+client_pid=
+
+exec 3>&-
+fifo_open=0
+if wait "$host_pid"; then
+  host_pid=
+else
+  host_status=$?
+  cat "$tmp/no-storage-host.log" >&2
+  echo "host rows failed: undeclared-service test host exit status $host_status" >&2
+  exit 1
+fi
+echo "host rows passed: timers, storage limits and errors, RCI test-host errors, undeclared services, route limits, large messages, outbound ceiling, and connection process cancellation"

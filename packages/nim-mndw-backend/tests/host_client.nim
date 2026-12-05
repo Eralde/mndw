@@ -125,8 +125,11 @@ proc closeSocket(socket: AsyncSocket) =
 
 proc expectHttp(verb, path, body: string, status: int, expectedBody: string) {.async.} =
   let result = await request(verb, path, body)
-  doAssert result.status == status, verb & " " & path & " status " & $result.status
-  doAssert result.body == expectedBody, verb & " " & path & " body " & result.body
+  if result.status != status:
+    raise newException(IOError, verb & " " & path & " status " & $result.status & "; expected " & $status)
+  if result.body != expectedBody:
+    raise newException(IOError, verb & " " & path & " body " & repr(result.body) & " (" &
+      $result.body.len & " bytes); expected " & repr(expectedBody) & " (" & $expectedBody.len & " bytes)")
 
 proc waitForHttpBody(path, expectedBody: string): Future[void] {.async.} =
   for attempt in 0 ..< 120:
@@ -139,11 +142,21 @@ proc waitForHttpBody(path, expectedBody: string): Future[void] {.async.} =
 proc runRows() {.async.} =
   doAssert socketPath.len > 0, "MNDW_BACKEND_SOCKET is unset"
 
+  if getEnv("MNDW_HOST_NO_STORAGE") == "1":
+    await expectHttp("GET", "/storage-denied", "", 200, "not_permitted")
+    return
+
   await expectHttp("POST", "/arm", "", 200, "armed")
   await stepClock(1000)
   await expectHttp("GET", "/ticks", "", 200, "1")
   await stepClock(1000)
   await expectHttp("GET", "/ticks", "", 200, "2")
+
+  await expectHttp("POST", "/storage-round-trip", "", 200,
+    "1048576|true|true|not_found")
+  let rciTestHostError = "unsupported|RCI is not available under the test host"
+  await expectHttp("GET", "/rci-targets", "", 200, rciTestHostError)
+  await expectHttp("POST", "/rci-request", "", 200, rciTestHostError)
   await expectHttp("POST", "/cancel", "", 200, "canceled")
   await sleepAsync(20)
   await stepClock(5000)

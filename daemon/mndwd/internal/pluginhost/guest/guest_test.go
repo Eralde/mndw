@@ -77,7 +77,7 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 func TestReadyWithUnknownTypesIsAccepted(t *testing.T) {
 	ready := makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}}, nil)
 
-	types, err := validateReady(ready)
+	types, _, err := validateReady(ready, nil)
 	if err != nil {
 		t.Fatalf("ready with an unknown announced type was rejected: %v", err)
 	}

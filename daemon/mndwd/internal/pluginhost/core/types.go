@@ -77,6 +77,13 @@ type Guest interface {
 	Event(event Event)
 }
 
+// SocketMessageHandler may be implemented by a guest that must keep a browser
+// message charged until it has finished handling the message. Returning true
+// defers the host's read completion; the guest must then call Host.CompleteSocketRead.
+type SocketMessageHandler interface {
+	SocketMessage(event Event) bool
+}
+
 // Config contains process-wide runner settings consumed by the host.
 type Config struct {
 	SocketPath      string

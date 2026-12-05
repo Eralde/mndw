@@ -363,12 +363,23 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 	case internalSocketOpened:
 		guest.Opened(event.route, event.handle)
 	case internalSocketMessage:
+		deferredReadCompletion := false
+
 		if host.socketExists(event.handle) {
 			host.finishReceive(event.handle)
-			guest.Event(Event{Kind: EventSocketMessage, Handle: event.handle, MessageType: event.messageType, Data: event.data})
+
+			socketEvent := Event{Kind: EventSocketMessage, Handle: event.handle, MessageType: event.messageType, Data: event.data}
+
+			if handler, ok := guest.(SocketMessageHandler); ok {
+				deferredReadCompletion = handler.SocketMessage(socketEvent)
+			} else {
+				guest.Event(socketEvent)
+			}
 		}
 
-		host.completeSocketRead(event.handle)
+		if !deferredReadCompletion {
+			host.completeSocketRead(event.handle)
+		}
 	case internalSocketClosed:
 		host.removeSocket(event.handle)
 		guest.Event(Event{Kind: EventSocketClosed, Handle: event.handle, CloseCode: event.closeCode, Err: event.err})
@@ -861,6 +872,12 @@ func (host *Host) SocketCloseCode(handle Handle) (int, bool) {
 	}
 
 	return code, true
+}
+
+// CompleteSocketRead releases the shared read budget for a browser message and
+// allows the socket reader to receive its next message.
+func (host *Host) CompleteSocketRead(handle Handle) {
+	host.completeSocketRead(handle)
 }
 
 // Route registers an HTTP route while the guest is loading.

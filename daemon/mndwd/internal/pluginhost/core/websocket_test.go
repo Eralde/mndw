@@ -1320,6 +1320,18 @@ func TestLuaReadBudgetThreeConnections(t *testing.T) {
 		t.Fatal("read budget release barrier did not fire")
 	}
 
+	// This guest uses the dispatch completion path that Lua keeps: once Event returns,
+	// its browser-message charge is released even though framed guests defer it.
+	guest.host.readBudget.mu.Lock()
+
+	chargedAfterDispatch := guest.host.readBudget.used
+
+	guest.host.readBudget.mu.Unlock()
+
+	if chargedAfterDispatch != 0 {
+		t.Fatalf("read budget after Lua-style dispatch = %d, want 0", chargedAfterDispatch)
+	}
+
 	fresh := dialUnixWebSocket(t, client, "/read-budget")
 
 	defer fresh.CloseNow()

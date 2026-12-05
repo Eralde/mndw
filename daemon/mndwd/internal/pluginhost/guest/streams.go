@@ -21,8 +21,9 @@ const (
 )
 
 type streamMessage struct {
-	data []byte
-	kind websocket.MessageType
+	data        []byte
+	kind        websocket.MessageType
+	releaseRead bool
 }
 
 type guestStream struct {
@@ -216,13 +217,7 @@ func (guest *Guest) handleEvent(event core.Event) {
 
 	switch event.Kind {
 	case core.EventSocketMessage:
-		if !stream.enqueue(streamMessage{data: event.Data, kind: event.MessageType}) {
-			guest.fail(fmt.Errorf("guest protocol: WebSocket stream %d has an unconsumed message", stream.id))
-
-			return
-		}
-
-		stream.start(guest)
+		guest.queueSocketMessage(stream, event, false)
 	case core.EventSocketClosed:
 		guest.cancelPendingOpen(event.Handle)
 
@@ -279,6 +274,35 @@ func (guest *Guest) handleEvent(event core.Event) {
 			guest.endStream(stream, closeFrame, false)
 		}
 	}
+}
+
+var _ core.SocketMessageHandler = (*Guest)(nil)
+
+// SocketMessage queues a browser message and keeps it charged until its last
+// frame is written to the guest. It returns true when the guest takes over read
+// completion; otherwise the host completes the read after dispatch.
+func (guest *Guest) SocketMessage(event core.Event) bool {
+	stream, ok := guest.streamForHandle(event.Handle)
+
+	if !ok {
+		return false
+	}
+
+	return guest.queueSocketMessage(stream, event, true)
+}
+
+func (guest *Guest) queueSocketMessage(stream *guestStream, event core.Event, deferReadCompletion bool) bool {
+	if !stream.enqueue(streamMessage{
+		data: event.Data, kind: event.MessageType, releaseRead: deferReadCompletion,
+	}) {
+		guest.fail(fmt.Errorf("guest protocol: WebSocket stream %d has an unconsumed message", stream.id))
+
+		return false
+	}
+
+	stream.start(guest)
+
+	return deferReadCompletion
 }
 
 func (guest *Guest) cancelPendingOpen(handle core.Handle) {
@@ -341,7 +365,7 @@ func (guest *Guest) runStream(stream *guestStream) {
 		if message, ok := stream.takeMessage(); ok {
 			err := guest.sendStreamMessage(stream, message)
 
-			stream.messageSent()
+			stream.messageSent(guest, message)
 
 			if err != nil {
 				if !errors.Is(err, errStreamClosing) {
@@ -391,12 +415,16 @@ func (stream *guestStream) takeMessage() (streamMessage, bool) {
 	}
 }
 
-func (stream *guestStream) messageSent() {
+func (stream *guestStream) messageSent(guest *Guest, message streamMessage) {
 	stream.mu.Lock()
 
 	stream.sending = false
 
 	stream.mu.Unlock()
+
+	if message.releaseRead {
+		guest.host.CompleteSocketRead(stream.handle)
+	}
 }
 
 func (stream *guestStream) takePendingClose() (frame.Frame, bool) {

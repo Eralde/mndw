@@ -21,67 +21,69 @@ import (
 )
 
 type script struct {
-	NoReady                bool     `json:"noReady"`
-	IgnoreEOF              bool     `json:"ignoreEOF"`
-	IgnorePing             bool     `json:"ignorePing"`
-	IgnoreShutdown         bool     `json:"ignoreShutdown"`
-	IgnoreDiagnostics      bool     `json:"ignoreDiagnostics"`
-	UnknownType            bool     `json:"unknownType"`
-	UnknownOp              bool     `json:"unknownOp"`
-	BudgetReplies          bool     `json:"budgetReplies"`
-	HoldRepliesUntil       int      `json:"holdRepliesUntil"`
-	BusyReply              bool     `json:"busyReply"`
-	HoldHTTPReply          bool     `json:"holdHttpReply"`
-	Stderr                 string   `json:"stderr"`
-	Stdout                 string   `json:"stdout"`
-	FDReportFile           string   `json:"fdReportFile"`
-	EnvironmentFile        string   `json:"environmentFile"`
-	EOFMarkerFile          string   `json:"eofMarkerFile"`
-	PIDFile                string   `json:"pidFile"`
-	ExitAfterMS            int      `json:"exitAfterMs"`
-	SpawnStderrChild       bool     `json:"spawnStderrChild"`
-	ReadyTypes             []string `json:"readyTypes"`
-	ReplyStatus            int      `json:"replyStatus"`
-	ReplyBody              string   `json:"replyBody"`
-	ReplyBodyBytes         int      `json:"replyBodyBytes"`
-	DiagnosticsBodyBytes   int      `json:"diagnosticsBodyBytes"`
-	EchoRequestBody        bool     `json:"echoRequestBody"`
-	RefuseRoutes           []string `json:"refuseRoutes"`
-	Window                 uint64   `json:"window"`
-	StartProcess           bool     `json:"startProcess"`
-	StartProcessOnWS       bool     `json:"startProcessOnWs"`
-	ProcessPath            string   `json:"processPath"`
-	ProcessArgs            []string `json:"processArgs"`
-	ProcessWindow          uint64   `json:"processWindow"`
-	ProcessMaxLineBytes    int      `json:"processMaxLineBytes"`
-	ProcessStdout          string   `json:"processStdout"`
-	ProcessCommand         string   `json:"processCommand"`
-	SendLargeOnWS          bool     `json:"sendLargeOnWs"`
-	LargeMessageBytes      int      `json:"largeMessageBytes"`
-	LargeSendCount         int      `json:"largeSendCount"`
-	ReleaseLargeFile       string   `json:"releaseLargeFile"`
-	NoCredit               bool     `json:"noCredit"`
-	CreditOnRelease        bool     `json:"creditOnRelease"`
-	PauseAfterFirstData    bool     `json:"pauseAfterFirstData"`
-	ReleaseFile            string   `json:"releaseFile"`
-	EventFile              string   `json:"eventFile"`
-	Traceroute             bool     `json:"traceroute"`
-	DelayWSOpenMS          int      `json:"delayWsOpenMs"`
-	NeverAnswerWSOpen      bool     `json:"neverAnswerWsOpen"`
-	DataBeforeWSOpen       bool     `json:"dataBeforeWsOpen"`
-	ExpectProcessError     bool     `json:"expectProcessError"`
-	ProcessCapture         bool     `json:"processCapture"`
-	CaptureCommand         string   `json:"captureCommand"`
-	CaptureTimeoutMS       int      `json:"captureTimeoutMs"`
-	CaptureReleaseFile     string   `json:"captureReleaseFile"`
-	CallPayload            bool     `json:"callPayload"`
-	CallPayloadReleaseFile string   `json:"callPayloadReleaseFile"`
-	SignalProcess          bool     `json:"signalProcess"`
-	SignalName             string   `json:"signalName"`
-	StopProcessNoGrace     bool     `json:"stopProcessNoGrace"`
-	StopAfterProcessData   bool     `json:"stopAfterProcessData"`
-	CaptureOnWS            bool     `json:"captureOnWs"`
-	AcceptTimeoutMS        int      `json:"acceptTimeoutMs"`
+	NoReady                      bool                      `json:"noReady"`
+	IgnoreEOF                    bool                      `json:"ignoreEOF"`
+	IgnorePing                   bool                      `json:"ignorePing"`
+	IgnoreShutdown               bool                      `json:"ignoreShutdown"`
+	IgnoreDiagnostics            bool                      `json:"ignoreDiagnostics"`
+	UnknownType                  bool                      `json:"unknownType"`
+	UnknownOp                    bool                      `json:"unknownOp"`
+	BudgetReplies                bool                      `json:"budgetReplies"`
+	HoldRepliesUntil             int                       `json:"holdRepliesUntil"`
+	BusyReply                    bool                      `json:"busyReply"`
+	HoldHTTPReply                bool                      `json:"holdHttpReply"`
+	Stderr                       string                    `json:"stderr"`
+	Stdout                       string                    `json:"stdout"`
+	FDReportFile                 string                    `json:"fdReportFile"`
+	EnvironmentFile              string                    `json:"environmentFile"`
+	EOFMarkerFile                string                    `json:"eofMarkerFile"`
+	PIDFile                      string                    `json:"pidFile"`
+	ExitAfterMS                  int                       `json:"exitAfterMs"`
+	SpawnStderrChild             bool                      `json:"spawnStderrChild"`
+	ReadyTypes                   []string                  `json:"readyTypes"`
+	ReadyRoutes                  map[string]map[string]any `json:"readyRoutes"`
+	ReplyStatus                  int                       `json:"replyStatus"`
+	ReplyBody                    string                    `json:"replyBody"`
+	ReplyBodyBytes               int                       `json:"replyBodyBytes"`
+	DiagnosticsBodyBytes         int                       `json:"diagnosticsBodyBytes"`
+	EchoRequestBody              bool                      `json:"echoRequestBody"`
+	RefuseRoutes                 []string                  `json:"refuseRoutes"`
+	Window                       uint64                    `json:"window"`
+	StartProcess                 bool                      `json:"startProcess"`
+	StartProcessOnWS             bool                      `json:"startProcessOnWs"`
+	ProcessPath                  string                    `json:"processPath"`
+	ProcessArgs                  []string                  `json:"processArgs"`
+	ProcessWindow                uint64                    `json:"processWindow"`
+	ProcessMaxLineBytes          int                       `json:"processMaxLineBytes"`
+	ProcessStdout                string                    `json:"processStdout"`
+	ProcessCommand               string                    `json:"processCommand"`
+	SendLargeOnWS                bool                      `json:"sendLargeOnWs"`
+	LargeMessageBytes            int                       `json:"largeMessageBytes"`
+	LargeSendCount               int                       `json:"largeSendCount"`
+	ReleaseLargeFile             string                    `json:"releaseLargeFile"`
+	NoCredit                     bool                      `json:"noCredit"`
+	CreditOnRelease              bool                      `json:"creditOnRelease"`
+	PauseAfterFirstData          bool                      `json:"pauseAfterFirstData"`
+	PauseAfterFirstDataTimeoutMS int                       `json:"pauseAfterFirstDataTimeoutMs"`
+	ReleaseFile                  string                    `json:"releaseFile"`
+	EventFile                    string                    `json:"eventFile"`
+	Traceroute                   bool                      `json:"traceroute"`
+	DelayWSOpenMS                int                       `json:"delayWsOpenMs"`
+	NeverAnswerWSOpen            bool                      `json:"neverAnswerWsOpen"`
+	DataBeforeWSOpen             bool                      `json:"dataBeforeWsOpen"`
+	ExpectProcessError           bool                      `json:"expectProcessError"`
+	ProcessCapture               bool                      `json:"processCapture"`
+	CaptureCommand               string                    `json:"captureCommand"`
+	CaptureTimeoutMS             int                       `json:"captureTimeoutMs"`
+	CaptureReleaseFile           string                    `json:"captureReleaseFile"`
+	CallPayload                  bool                      `json:"callPayload"`
+	CallPayloadReleaseFile       string                    `json:"callPayloadReleaseFile"`
+	SignalProcess                bool                      `json:"signalProcess"`
+	SignalName                   string                    `json:"signalName"`
+	StopProcessNoGrace           bool                      `json:"stopProcessNoGrace"`
+	StopAfterProcessData         bool                      `json:"stopAfterProcessData"`
+	CaptureOnWS                  bool                      `json:"captureOnWs"`
+	AcceptTimeoutMS              int                       `json:"acceptTimeoutMs"`
 }
 
 type heldReply struct {
@@ -214,7 +216,13 @@ func run(scriptPath string) error {
 		types = []string{}
 	}
 
-	if err := writeFrame(hostFile, "ready", map[string]any{"proto": 1, "types": types}); err != nil {
+	ready := map[string]any{"proto": 1, "types": types}
+
+	if behavior.ReadyRoutes != nil {
+		ready["routes"] = behavior.ReadyRoutes
+	}
+
+	if err := writeFrame(hostFile, "ready", ready); err != nil {
 		return err
 	}
 
@@ -792,7 +800,13 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 	state.record(map[string]any{"type": "data.piece", "sid": sid, "size": len(value.Payload), "more": more, "declaredSize": rawInt(value.Header, "size"), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
 
 	if state.behavior.PauseAfterFirstData && state.dataCount == 1 {
-		if err := waitForRelease(state.behavior.ReleaseFile, 3*time.Second); err != nil {
+		pauseTimeout := time.Duration(state.behavior.PauseAfterFirstDataTimeoutMS) * time.Millisecond
+
+		if pauseTimeout <= 0 {
+			pauseTimeout = 3 * time.Second
+		}
+
+		if err := waitForRelease(state.behavior.ReleaseFile, pauseTimeout); err != nil {
 			return err
 		}
 	}
@@ -806,8 +820,12 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(joined), "dataHex": hex.EncodeToString(joined), "kind": rawString(value.Header, "kind")})
 	}
 
-	if state.behavior.Traceroute {
-		// The transcript's short process line does not exhaust its 64 KiB window.
+	if state.behavior.Traceroute && sid == state.processSID {
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(value.Payload)})
+
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(value.Payload)}); err != nil {
+			return err
+		}
 	} else if state.behavior.CreditOnRelease && state.dataCount == 1 && !more {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {

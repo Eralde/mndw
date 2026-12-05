@@ -49,8 +49,8 @@ Use `payload` for UTF-8 text (including the empty string), or `payloadHex` for b
 per frame, and it must match the payload bytes in `hex`. Fixture headers use sorted keys for byte-for-byte checks;
 this is a fixture convention, not a protocol requirement. Encoders do not escape `<`, `>`, or `&`.
 `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note` when it
-intentionally records only part of an interaction. These fixtures cover the handshake, HTTP, WebSocket credits,
-process output, payload pieces, process capture, cancellation, `busy`, `ping`, and an unknown `t`.
+intentionally records only part of an interaction. These fixtures cover the handshake, HTTP, WebSocket credits
+and route limits, process output, payload pieces, process capture, cancellation, `busy`, `ping`, and an unknown `t`.
 
 ## Service table
 

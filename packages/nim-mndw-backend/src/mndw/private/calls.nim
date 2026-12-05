@@ -2,8 +2,12 @@ import std/[asyncdispatch, json, tables]
 import ./frame
 
 type
+  HostErrorCode* = enum
+    hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission, hcLimit,
+    hcOutputLimit, hcTimeout, hcCanceled, hcClosed, hcBusy, hcTargetUnreachable, hcInternal
   HostError* = object of CatchableError
-    code*: string
+    code*: HostErrorCode
+  ScopedCall* = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.}
   PendingCall* = ref object
     id*: int64
     future*: Future[Frame]
@@ -11,9 +15,31 @@ type
     nextId: int64
     pending: Table[int64, Future[Frame]]
 
+proc hostErrorCodeName*(code: HostErrorCode): string =
+  case code
+  of hcBadRequest: "bad_request"
+  of hcUnsupported: "unsupported"
+  of hcNotPermitted: "not_permitted"
+  of hcNotFound: "not_found"
+  of hcPermission: "permission"
+  of hcLimit: "limit"
+  of hcOutputLimit: "output_limit"
+  of hcTimeout: "timeout"
+  of hcCanceled: "canceled"
+  of hcClosed: "closed"
+  of hcBusy: "busy"
+  of hcTargetUnreachable: "target_unreachable"
+  of hcInternal: "internal"
+
+proc parseHostErrorCode*(value: string): HostErrorCode =
+  for code in HostErrorCode:
+    if hostErrorCodeName(code) == value:
+      return code
+  hcInternal
+
 proc newHostError(code, message: string): ref HostError =
   result = newException(HostError, message)
-  result.code = code
+  result.code = parseHostErrorCode(code)
 
 proc newCallTable*(): CallTable =
   CallTable(nextId: 1, pending: initTable[int64, Future[Frame]]())
@@ -74,7 +100,10 @@ proc completeCall*(calls: CallTable, frame: Frame) =
   future.fail(newHostError(code, message))
 
 proc closeCalls*(calls: CallTable) =
+  var pending: seq[Future[Frame]]
   for _, future in calls.pending:
+    pending.add(future)
+  calls.pending.clear()
+  for future in pending:
     if not future.finished:
       future.fail(newHostError("closed", "host connection closed"))
-  calls.pending.clear()

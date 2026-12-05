@@ -47,6 +47,7 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"call-pieces",
 		"cancel-call",
 		"capture-outputs",
+		"credit-flush",
 		"handshake",
 		"host-timers",
 		"http-call",

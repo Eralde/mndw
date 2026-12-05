@@ -50,8 +50,8 @@ per frame, and it must match the payload bytes in `hex`. Fixture headers use sor
 this is a fixture convention, not a protocol requirement. Encoders do not escape `<`, `>`, or `&`.
 `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note` when it
 intentionally records only part of an interaction. These fixtures cover the handshake, HTTP, WebSocket credits
-and route limits, process output, payload pieces, process capture, cancellation, `busy`, `ping`, host-clock timers,
-and an unknown `t`.
+and route limits, the `credit-flush` transcript from spec 4.8 rule 1, process output, payload pieces, process
+capture, cancellation, `busy`, `ping`, host-clock timers, and an unknown `t`.
 
 ## Service table
 

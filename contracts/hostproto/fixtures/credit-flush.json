@@ -1,0 +1,36 @@
+{
+  "name": "credit-flush",
+  "note": "Spec 4.8 rule 1: a batched credit is flushed when the last unread message is taken, even if a batching SDK would otherwise hold it. The host waited to send the 12-byte message because only 6 bytes remained in its 16-byte window.",
+  "frames": [
+    {
+      "from": "host",
+      "header": "{\"headers\":{},\"id\":1,\"op\":\"ws.open\",\"protocol\":\"\",\"query\":\"\",\"route\":\"trace\",\"sid\":7,\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000617b2268656164657273223a7b7d2c226964223a312c226f70223a2277732e6f70656e222c2270726f746f636f6c223a22222c227175657279223a22222c22726f757465223a227472616365222c22736964223a372c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":1,\"t\":\"ok\",\"window\":16}",
+      "payload": "",
+      "hex": "0000001e7b226964223a312c2274223a226f6b222c2277696e646f77223a31367d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"kind\":\"text\",\"sid\":7,\"t\":\"data\"}",
+      "payload": "0123456789",
+      "hex": "0000002d7b226b696e64223a2274657874222c22736964223a372c2274223a2264617461227d0a30313233343536373839"
+    },
+    {
+      "from": "guest",
+      "header": "{\"bytes\":10,\"sid\":7,\"t\":\"credit\"}",
+      "payload": "",
+      "hex": "000000227b226279746573223a31302c22736964223a372c2274223a22637265646974227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"kind\":\"text\",\"sid\":7,\"t\":\"data\"}",
+      "payload": "abcdefghijkl",
+      "hex": "0000002f7b226b696e64223a2274657874222c22736964223a372c2274223a2264617461227d0a6162636465666768696a6b6c"
+    }
+  ]
+}

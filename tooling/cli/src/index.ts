@@ -15,6 +15,7 @@ import {readManifest} from './manifest.js';
 import {packPlugin} from './pack.js';
 import {resolvePluginDir} from './paths.js';
 import {runBuildBackendCommand} from './backend-build-run.js';
+import {runTestBackend} from './test-backend.js';
 import {zipPluginTargets} from './zip.js';
 
 interface CreateCommandOptions {
@@ -36,6 +37,11 @@ interface DevCommandOptions {
   readonly prebuiltHost?: boolean;
 }
 
+interface TestBackendCommandOptions {
+  readonly scenario: string;
+  readonly daemon?: string;
+}
+
 interface ValidateCommandOptions {
   readonly strict?: boolean;
 }
@@ -49,6 +55,31 @@ function rethrowManifestError(pluginDir: string, error: unknown): never {
   }
 
   throw error;
+}
+
+const sameWords = (a: readonly string[], b: readonly string[]): boolean => {
+  return a.length === b.length && a.every((word, index) => word === b[index]);
+};
+
+/**
+ * Commander reads options anywhere among the operands until it sees `--`, so a command typed without it would lose
+ * `--help`, `--daemon` or `--scenario` to the CLI. The command must be exactly what follows the first `--` (less
+ * the plugin directory, when that came after it too).
+ */
+function requireCommandAfterDashes(command: readonly string[], rawArgs: readonly string[]): void {
+  if (command.length === 0) {
+    return;
+  }
+
+  const dashes = rawArgs.indexOf('--');
+  const tail = dashes === -1 ? [] : rawArgs.slice(dashes + 1);
+
+  if (!sameWords(command, tail) && !sameWords(command, tail.slice(1))) {
+    throw new CliError(
+      'mndw test-backend: put the command after --: '
+        + 'mndw test-backend <plugin-dir> --scenario <file> -- <command> [args...]',
+    );
+  }
 }
 
 export function createProgram(): Command {
@@ -103,6 +134,23 @@ export function createProgram(): Command {
         addr: options.addr ?? options.hostDevice,
         uiPort: options.uiPort,
         prebuiltHost: options.prebuiltHost,
+      });
+    });
+
+  program
+    .command('test-backend <plugin-dir> [command...]')
+    .description(
+      'run a hosted backend under the test host (scripted programs, fake clock); put a command after -- to run it against the host socket',
+    )
+    .requiredOption('--scenario <file>', 'scenario file for the test host')
+    .option('--daemon <binary>', 'path to a prebuilt mndwd binary (default: MNDW_DAEMON_BINARY, then the shipped one)')
+    .action(async (pluginDir: string, command: string[], options: TestBackendCommandOptions, cmd: Command) => {
+      requireCommandAfterDashes(command, (cmd.parent as {rawArgs?: string[]} | null)?.rawArgs ?? []);
+
+      process.exitCode = await runTestBackend(pluginDir, {
+        scenario: options.scenario,
+        daemonBinary: options.daemon,
+        command,
       });
     });
 

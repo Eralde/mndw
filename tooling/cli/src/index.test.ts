@@ -7,6 +7,7 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 const packPluginSpy = vi.hoisted(() => vi.fn());
 const buildBackendSpy = vi.hoisted(() => vi.fn());
 const zipPluginTargetsSpy = vi.hoisted(() => vi.fn());
+const runTestBackendSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('./pack.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./pack.js')>();
@@ -19,6 +20,8 @@ vi.mock('./zip.js', async (importOriginal) => {
 
   return {...actual, zipPluginTargets: zipPluginTargetsSpy};
 });
+
+vi.mock('./test-backend.js', () => ({runTestBackend: runTestBackendSpy}));
 
 vi.mock('./backend-build-run.js', () => ({runBuildBackendCommand: buildBackendSpy}));
 
@@ -92,6 +95,8 @@ afterEach(() => {
   packPluginSpy.mockReset();
   buildBackendSpy.mockReset();
   zipPluginTargetsSpy.mockReset();
+  runTestBackendSpy.mockReset();
+  process.exitCode = undefined;
 });
 
 function expectExpectedError(result: CliResult, message: string, path: string): void {
@@ -158,11 +163,63 @@ describe('createProgram', () => {
     expect(program.commands.map((command) => command.name())).toEqual([
       'create',
       'dev',
+      'test-backend',
       'validate',
       'pack',
       'zip',
       'build-backend',
     ]);
+  });
+
+  describe('test-backend', () => {
+    const RUN_ARGS = ['test-backend', 'plugin', '--scenario', 's.json'];
+
+    test.each([
+      [['--', 'node', '--test', 'x.js', '--help'], ['node', '--test', 'x.js', '--help']],
+      [['--', 'mytool', '--scenario', 'other', '--daemon', 'd', '-h'], [
+        'mytool',
+        '--scenario',
+        'other',
+        '--daemon',
+        'd',
+        '-h',
+      ]],
+      [['--', '--', 'x'], ['--', 'x']],
+    ])('passes everything after -- to the command: %j', async (tail, command) => {
+      runTestBackendSpy.mockResolvedValue(3);
+
+      await execute([...RUN_ARGS, '--daemon', '/opt/mndwd', ...tail]).run;
+
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', {
+        scenario: 's.json',
+        daemonBinary: '/opt/mndwd',
+        command,
+      });
+      expect(process.exitCode).toBe(3);
+    });
+
+    test('accepts the plugin directory after --', async () => {
+      runTestBackendSpy.mockResolvedValue(0);
+
+      await execute(['test-backend', '--scenario', 's.json', '--', 'plugin', 'node', 'x.js']).run;
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', expect.objectContaining({command: ['node', 'x.js']}));
+    });
+
+    test('runs without a command', async () => {
+      runTestBackendSpy.mockResolvedValue(0);
+
+      await execute(RUN_ARGS).run;
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', expect.objectContaining({command: []}));
+    });
+
+    test.each([
+      [['node', 'x.js']],
+      [['sh', '--daemon', 'd']],
+      [['node', '--', 'x.js']],
+    ])('refuses a command given without -- as the only separator: %j', async (words) => {
+      await expect(execute([...RUN_ARGS, ...words]).run).rejects.toThrow(/put the command after --/);
+      expect(runTestBackendSpy).not.toHaveBeenCalled();
+    });
   });
 
   test('passes --skip-backend-build through to packPlugin', async () => {

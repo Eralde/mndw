@@ -139,7 +139,7 @@ func (server *Server) spawn(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	if err := server.manager.Start(request.Context(), console); err != nil {
-		fmt.Fprintf(os.Stderr, "[terminal-page] failed to start ttyd: %v\n", err)
+		fmt.Fprintf(os.Stderr, "failed to start ttyd: %v\n", err)
 
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			writeJSON(writer, http.StatusBadGateway, map[string]any{"error": "TTYD_NOT_INSTALLED", "message": "ttyd is not installed"})
@@ -163,7 +163,8 @@ func (server *Server) spawn(writer http.ResponseWriter, request *http.Request) {
 		var exitError *ttyd.ExitError
 
 		if errors.As(err, &exitError) {
-			fmt.Fprintf(os.Stderr, "[terminal-page] ttyd exited during start: %s\n", exitError.Stderr)
+			// Error() names only the last stderr line; the full tail is in the response detail below.
+			fmt.Fprintln(os.Stderr, exitError)
 
 			body := map[string]any{"error": "TTYD_START_FAILED", "message": "failed to start terminal"}
 

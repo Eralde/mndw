@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,11 +59,15 @@ type Process struct {
 	done       chan error
 	stderrTail *tailBuffer
 	stopped    bool
+	forwarder  *Forwarder
 }
 
 func New(getenv func(string) string, console Console, socketPath string) *Process {
 	return &Process{getenv: getenv, console: console, socketPath: socketPath}
 }
+
+// forwardTo sets where ttyd's output lines go besides the tail buffer. Call it before Start.
+func (process *Process) forwardTo(forwarder *Forwarder) { process.forwarder = forwarder }
 
 func (process *Process) Start(_ context.Context) error {
 	process.mu.Lock()
@@ -93,6 +96,8 @@ func (process *Process) Start(_ context.Context) error {
 
 	command := exec.Command(
 		binary,
+		// Errors and warnings only: the default level adds libwebsockets notices for every terminal opened.
+		"-d", "3",
 		"-i", process.socketPath,
 		"-W",
 		process.console.terminalCommand(),
@@ -100,10 +105,11 @@ func (process *Process) Start(_ context.Context) error {
 
 	configure(command)
 
-	command.Stdout = io.Discard
 	command.WaitDelay = time.Second
 	stderrTail := newTailBuffer(stderrTailLines, stderrTailBytes)
-	command.Stderr = stderrTail
+	stdout, stderr := newOutputStream(stderrTail, process.forwarder), newOutputStream(stderrTail, process.forwarder)
+	command.Stdout = stdout
+	command.Stderr = stderr
 
 	if err := command.Start(); err != nil {
 		return err
@@ -111,7 +117,14 @@ func (process *Process) Start(_ context.Context) error {
 
 	done := make(chan error, 1)
 
-	go func() { done <- command.Wait() }()
+	go func() {
+		err := command.Wait()
+
+		stdout.flush()
+		stderr.flush()
+
+		done <- err
+	}()
 
 	process.command = command
 	process.done = done

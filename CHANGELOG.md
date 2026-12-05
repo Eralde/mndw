@@ -103,6 +103,10 @@ A part with nothing in it is left out.
 - DNS Lookup gives up after 5 seconds and says the lookup timed out (it waited up to 30), rejects names that are
   not valid hostnames with a clear message, looks up names with non-Latin letters and shows the CNAME only when it
   differs from the name.
+- Fixed: when the mesh Wi-Fi page's backend fails to start or stops on an error, the diagnostics report
+  (Settings → Diagnostics) shows one line about it instead of a Go stack trace, and the backend closes its session
+  with mndw before it exits. The Terminal page's report now also keeps ttyd's errors and warnings, at most 8 lines
+  in 10 minutes.
 
 ### For plugin authors
 

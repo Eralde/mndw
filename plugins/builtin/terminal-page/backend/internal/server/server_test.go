@@ -118,8 +118,8 @@ func TestSpawnMissingTtydReturnsInstallErrorAndLogsUnderlyingError(t *testing.T)
 		t.Fatalf("spawn error = (%q, %q), want (TTYD_NOT_INSTALLED, ttyd is not installed)", code, message)
 	}
 
-	if !strings.Contains(stderr, missing) {
-		t.Fatalf("backend stderr = %q, want underlying missing binary error containing %q", stderr, missing)
+	if !strings.Contains(stderr, missing) || strings.Contains(stderr, "[terminal-page]") {
+		t.Fatalf("backend stderr = %q, want the underlying missing binary error %q without a plugin prefix", stderr, missing)
 	}
 }
 
@@ -196,6 +196,45 @@ func TestSpawnStartFailureReturnsStderr(t *testing.T) {
 
 	if !strings.Contains(stderr, "lws: ERROR on binding") {
 		t.Fatalf("backend stderr = %q, want ttyd stderr", stderr)
+	}
+}
+
+func TestSpawnStartFailureWritesOneLineWithoutPrefix(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ttyd")
+	script := "#!/bin/sh\necho 'first' >&2; echo 'second' >&2; echo 'lws: ERROR on binding' >&2; exit 1\n"
+
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	server := newSpawnTestServer(t, bin)
+
+	var response *httptest.ResponseRecorder
+	stderr := captureBackendStderr(t, func() { response = spawnRequest(server) })
+
+	var body struct {
+		Detail string `json:"detail"`
+	}
+
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("Unmarshal() error = %v, body = %q", err, response.Body.String())
+	}
+
+	if body.Detail != "first\nsecond\nlws: ERROR on binding" {
+		t.Fatalf("detail = %q, want the whole stderr tail", body.Detail)
+	}
+
+	// The three ttyd lines are relayed as "ttyd: ..." lines; the backend's own report is the single other line.
+	var own []string
+
+	for _, line := range strings.Split(strings.TrimSuffix(stderr, "\n"), "\n") {
+		if !strings.HasPrefix(line, "ttyd: ") {
+			own = append(own, line)
+		}
+	}
+
+	if len(own) != 1 || own[0] != "ttyd exited before it was ready: lws: ERROR on binding" {
+		t.Fatalf("backend's own stderr lines = %q, want one line carrying the last ttyd line", own)
 	}
 }
 

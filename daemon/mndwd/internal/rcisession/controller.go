@@ -156,6 +156,27 @@ func (s *Service) TestController(ctx context.Context, tester ControllerTester, t
 	return verdict, err
 }
 
+// RecheckController tests the token already stored on the daemon, so a token
+// the user can no longer read back can still recover from `invalid`. The token
+// never leaves the daemon: only the verdict is returned. Recovery itself is
+// TestController's existing path (tested token equals the stored one).
+func (s *Service) RecheckController(ctx context.Context, tester ControllerTester) (ControllerVerdict, error) {
+	if s.AuthMode() != AuthModeToken {
+		return ControllerUnreachable, ErrAuthModeMismatch
+	}
+
+	document, err := s.store.Snapshot()
+	if err != nil {
+		return ControllerUnreachable, err
+	}
+
+	if document.Controller == nil || document.Controller.Token == "" {
+		return ControllerUnreachable, ErrNoStoredController
+	}
+
+	return s.TestController(ctx, tester, document.Controller.Token)
+}
+
 func (s *Service) SaveController(ctx context.Context, tester ControllerTester, token string) (ControllerVerdict, error) {
 	if token == "" {
 		return ControllerInvalidToken, nil

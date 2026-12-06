@@ -29,6 +29,7 @@ func NewHandler(service *Service, tester ControllerTester) *Handler {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mndw/rci-session/capability", h.handleCapability)
 	mux.HandleFunc("POST /api/mndw/rci-session/controller/test", h.handleControllerTest)
+	mux.HandleFunc("POST /api/mndw/rci-session/controller/recheck", h.handleControllerRecheck)
 	mux.HandleFunc("POST /api/mndw/rci-session/controller", h.handleControllerSave)
 	mux.HandleFunc("DELETE /api/mndw/rci-session/controller", h.handleControllerDelete)
 	mux.HandleFunc("PUT /api/mndw/rci-session/enabled", h.handleEnabled)
@@ -183,6 +184,36 @@ func (h *Handler) handleControllerTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	verdict, _ := h.service.TestController(r.Context(), h.tester, request.Token)
+
+	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
+}
+
+// handleControllerRecheck tests the stored token without receiving or returning
+// it. A rejected token answers 200 with the verdict, like the test route.
+func (h *Handler) handleControllerRecheck(w http.ResponseWriter, r *http.Request) {
+	if !h.csrf(w, r) {
+		return
+	}
+
+	if r.ContentLength > 0 {
+		writeSessionError(w, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "request body is not allowed")
+
+		return
+	}
+
+	verdict, err := h.service.RecheckController(r.Context(), h.tester)
+
+	if errors.Is(err, ErrNoStoredController) || errors.Is(err, ErrAuthModeMismatch) {
+		writeSessionError(w, h.logger, http.StatusConflict, httpx.CodeConflict, "no stored controller token to check")
+
+		return
+	}
+
+	if err != nil {
+		writeSessionError(w, h.logger, http.StatusBadGateway, httpx.CodeRCIDeviceUnreachable, "controller is unreachable")
+
+		return
+	}
 
 	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
 }

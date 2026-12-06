@@ -9,11 +9,14 @@ import {
   type ControllerTestResult,
   type PersistentRciCapability,
   PersistentRciSessionError,
+  type PersistentSupport,
 } from '../../services/persistent-rci-session.service.js';
 
 interface CapabilityState {
   visible: boolean;
   available: boolean;
+  /** Undefined until the auth mode is known: the plugin list flags nothing then. */
+  controllerSupport: PersistentSupport | undefined;
 }
 
 interface Props {
@@ -25,6 +28,7 @@ const TOKENLESS_TOGGLE_TOAST_KEY = 'settings.router-access.toggle';
 const CONTROLLER_TEST_TOAST_KEY = 'settings.controller.test';
 const CONTROLLER_SAVE_TOAST_KEY = 'settings.controller.save';
 const CONTROLLER_CLEAR_TOAST_KEY = 'settings.controller.clear';
+const CONTROLLER_RECHECK_TOAST_KEY = 'settings.controller.recheck';
 
 let {onCapabilityStateChange}: Props = $props();
 const services = getHostServices();
@@ -42,7 +46,13 @@ let controllerSessionConfigured = $derived.by(() => {
   return support === 'supported' || support === 'invalid';
 });
 
+let controllerTokenInvalid = $derived(persistentCapability?.controller.support === 'invalid');
+
 let controllerTokenPlaceholder = $derived.by(() => {
+  if (controllerTokenInvalid) {
+    return hostT('settings.controller-token-invalid-placeholder');
+  }
+
   return controllerSessionConfigured
     ? hostT('settings.controller-token-set-placeholder')
     : '';
@@ -89,6 +99,7 @@ $effect(() => {
   onCapabilityStateChange({
     visible: persistentAuth !== 'unknown',
     available: persistentCapability?.controller.support === 'supported',
+    controllerSupport: persistentAuth === 'unknown' ? undefined : persistentCapability?.controller.support,
   });
 });
 
@@ -299,6 +310,37 @@ async function testController(): Promise<void> {
       toast.error(persistentErrorMessage(error), {
         key: CONTROLLER_TEST_TOAST_KEY,
       });
+    }
+  } finally {
+    if (!destroyed) {
+      persistentActionLoading = false;
+    }
+  }
+}
+
+async function recheckController(): Promise<void> {
+  persistentActionLoading = true;
+  controllerResult = null;
+
+  try {
+    const result = await persistentRci.recheckController();
+
+    if (destroyed) {
+      return;
+    }
+
+    if (result.result === 'valid') {
+      toast.success(hostT('settings.controller-token-valid'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+      await refreshPersistentCapability();
+    } else if (result.result === 'unsupported-firmware') {
+      toast.error(hostT('settings.firmware-unsupported'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+    } else {
+      // Still rejected: the alert stays, the toast says the check ran.
+      toast.error(hostT('settings.controller-token-rejected'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+    }
+  } catch (error) {
+    if (!destroyed) {
+      toast.error(persistentErrorMessage(error), {key: CONTROLLER_RECHECK_TOAST_KEY});
     }
   } finally {
     if (!destroyed) {
@@ -608,6 +650,14 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         {#if persistentCapability?.controller.support === 'needs-token'}
           <p role="status">{hostT('settings.persistent-needs-token')}</p>
         {/if}
+        {#if controllerTokenInvalid}
+          <p
+            class="persistent-rci-invalid unsupported-banner"
+            role="alert"
+          >
+            {hostT('settings.controller-token-invalid-alert')}
+          </p>
+        {/if}
         {#if persistentEnabled
         || persistentCapability?.controller.support === 'needs-token'}
           <mndw-field label={hostT('settings.controller-token')}>
@@ -643,6 +693,15 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             >
               {hostT('settings.save')}
             </mndw-button>
+            {#if controllerTokenInvalid}
+              <mndw-button
+                variant="secondary"
+                disabled={persistentActionLoading}
+                onclick={() => void recheckController()}
+              >
+                {hostT('settings.recheck-controller-token')}
+              </mndw-button>
+            {/if}
             {#if controllerSessionConfigured}
               <mndw-button
                 variant="danger"

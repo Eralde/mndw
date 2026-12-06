@@ -25,6 +25,9 @@ const DefaultMaxResponseBytes = model.MaxResponseBytes
 var (
 	ErrControllerInvalid = errors.New("controller session invalid")
 	ErrAuthModeMismatch  = errors.New("controller auth mode mismatch")
+
+	// ErrNoStoredController means a recheck was asked for but no token is stored.
+	ErrNoStoredController = errors.New("no stored controller token")
 )
 
 type Store interface {

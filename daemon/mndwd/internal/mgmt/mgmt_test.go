@@ -380,6 +380,13 @@ func newLifecycleServer(t *testing.T, runtime PluginRuntime, controller Persiste
 func newLifecycleHarness(t *testing.T, runtime PluginRuntime, controller PersistentRCICapabilityController) (*httptest.Server, *state.Store, *Handler, Config) {
 	t.Helper()
 
+	return newLifecycleHarnessWith(t, runtime, controller, nil)
+}
+
+// newLifecycleHarnessWith lets a test adjust the Config before the handler is built.
+func newLifecycleHarnessWith(t *testing.T, runtime PluginRuntime, controller PersistentRCICapabilityController, adjust func(*Config)) (*httptest.Server, *state.Store, *Handler, Config) {
+	t.Helper()
+
 	root := t.TempDir()
 	cfg := Config{
 		StagingDir:                        filepath.Join(root, "staging"),
@@ -400,6 +407,10 @@ func newLifecycleHarness(t *testing.T, runtime PluginRuntime, controller Persist
 	cfg.OpkgManager = opkg.NewStub(logger)
 	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
 	cfg.Logger = logger
+
+	if adjust != nil {
+		adjust(&cfg)
+	}
 
 	handler := New(cfg)
 

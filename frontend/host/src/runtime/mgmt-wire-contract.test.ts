@@ -34,5 +34,18 @@ describe('management wire contract', () => {
     expect(mgmtWireEnumSchemas.source.options).toEqual(enums.source);
     expect(mgmtWireEnumSchemas.approval.options).toEqual(enums.approval);
     expect(mgmtWireEnumSchemas.runtimeState.options).toEqual(enums.runtimeState);
+    expect(mgmtWireEnumSchemas.activationBlockerReason.options).toEqual(enums.activationBlockerReason);
+    expect(mgmtWireEnumSchemas.activationBlockerPrerequisite.options).toEqual(enums.activationBlockerPrerequisite);
+  });
+
+  it('decodes the golden activation blockers of a blocked service backend', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const blocked = decodeMgmtList(fixture).find((entry) => entry.name === 'eta-blocked');
+
+    expect(blocked?.activationBlockers).toEqual([
+      {capability: 'persistent-rci-session:write', reason: 'not-granted'},
+      {capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
+        prerequisite: 'controller-token'},
+    ]);
   });
 });

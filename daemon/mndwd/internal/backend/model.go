@@ -29,6 +29,14 @@ const (
 	BlockerPrerequisiteUnavailable BlockerReason = "prerequisite-unavailable"
 )
 
+// BlockerPrerequisite names the missing prerequisite of a
+// BlockerPrerequisiteUnavailable blocker.
+type BlockerPrerequisite string
+
+const (
+	BlockerPrerequisiteControllerToken BlockerPrerequisite = "controller-token"
+)
+
 type ServiceState string
 
 const (

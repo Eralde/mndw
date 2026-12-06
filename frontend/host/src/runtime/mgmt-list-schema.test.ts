@@ -49,6 +49,21 @@ describe('decodeMgmtList', () => {
     expect(entries[0]).toMatchObject({type: 'page', route: '/demo'});
   });
 
+  it('decodes activation blockers and rejects an unknown reason', () => {
+    const blocker = {capability: 'persistent-rci-session:write', reason: 'not-granted'};
+
+    expect(decodeMgmtListEntry({...widgetEntry, activationBlockers: [blocker]}).activationBlockers).toEqual([blocker]);
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('activationBlockers');
+    expect(() => decodeMgmtListEntry({...widgetEntry, activationBlockers: [{...blocker, reason: 'because'}]}))
+      .toThrow();
+    expect(() =>
+      decodeMgmtListEntry({
+        ...widgetEntry,
+        activationBlockers: [{...blocker, reason: 'prerequisite-unavailable', prerequisite: 'coffee'}],
+      })
+    ).toThrow();
+  });
+
   it('rejects an unknown source', () => {
     expect(() => decodeMgmtList({plugins: [{...widgetEntry, source: 'evil'}]})).toThrow();
   });

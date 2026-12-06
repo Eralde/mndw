@@ -159,6 +159,49 @@
       }
     },
     {
+      "name": "eta-blocked",
+      "type": "page",
+      "version": "1.1.0",
+      "label": "Eta",
+      "entry": "index.js",
+      "source": "upload",
+      "approval": "approved",
+      "enabled": true,
+      "installedAt": "2026-09-01T09:30:00Z",
+      "capabilities": [
+        "persistent-rci-session:write"
+      ],
+      "route": "/eta",
+      "backend": {
+        "routes": {
+          "status": {
+            "transport": "http",
+            "path": "status",
+            "method": "GET"
+          }
+        }
+      },
+      "review": {
+        "kind": "service"
+      },
+      "runtime": {
+        "state": "stopped",
+        "consecutiveFailures": 0,
+        "restartCount": 0
+      },
+      "activationBlockers": [
+        {
+          "capability": "persistent-rci-session:write",
+          "reason": "not-granted"
+        },
+        {
+          "capability": "persistent-rci-session:write",
+          "reason": "prerequisite-unavailable",
+          "prerequisite": "controller-token"
+        }
+      ]
+    },
+    {
       "name": "gamma-exec",
       "type": "widget",
       "version": "3.0.0",

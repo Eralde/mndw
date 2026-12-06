@@ -175,6 +175,28 @@ describe('PersistentRciSessionService', () => {
     );
   });
 
+  it('rechecks the stored token without sending any token or body', async () => {
+    fetchWithDeadline.mockResolvedValue(new Response(JSON.stringify({result: 'valid'}), {status: 200}));
+    await expect(new PersistentRciSessionService().recheckController()).resolves.toEqual({result: 'valid'});
+
+    const [url, init] = fetchWithDeadline.mock.calls[0] ?? [];
+
+    expect(url).toBe('/api/mndw/rci-session/controller/recheck');
+    expect(init).toMatchObject({method: 'POST', headers: expect.objectContaining({'X-Mndw-Csrf': '1'})});
+    expect(init?.body).toBeUndefined();
+  });
+
+  it('maps recheck daemon errors to coded errors', async () => {
+    fetchWithDeadline.mockResolvedValue(
+      new Response(JSON.stringify({error: {code: 'RCI_DEVICE_UNREACHABLE'}}), {status: 502}),
+    );
+
+    await expect(new PersistentRciSessionService().recheckController()).rejects.toMatchObject({
+      code: 'RCI_DEVICE_UNREACHABLE',
+      status: 502,
+    });
+  });
+
   it('maps daemon errors without secret detail', async () => {
     fetchWithDeadline.mockImplementation(() =>
       Promise.resolve(new Response(JSON.stringify({error: {code: 'RCI_TOKEN_INVALID'}}), {status: 422}))

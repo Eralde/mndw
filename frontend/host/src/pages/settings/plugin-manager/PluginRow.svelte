@@ -1,6 +1,6 @@
 <script lang="ts">
 import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability, isPersistentRciCapability} from '@mndw/sdk-internal';
-import type {MndwSwitch} from '@mndw/ui';
+import type {MndwBeforeChangeEvent} from '@mndw/ui';
 import {tick} from 'svelte';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
@@ -112,27 +112,6 @@ const menuItems = $derived.by(() => {
   }
 
   return entries;
-});
-
-let toggle: (HTMLElement & {checked: boolean}) | undefined = $state();
-
-// The switch flips as soon as it is clicked, but the daemon decides. A successful change clears the row state
-// while the list still holds the old value, so the switch stays as clicked until the refreshed item arrives.
-// When the change ends with a notice or an error the item will not change: put the switch back then.
-$effect(() => {
-  const enabled = item.enabled;
-
-  if (toggle !== undefined && toggle.checked !== enabled) {
-    toggle.checked = enabled;
-  }
-});
-
-$effect(() => {
-  const enabled = item.enabled;
-
-  if (toggle !== undefined && !model.busy && row !== undefined && toggle.checked !== enabled) {
-    toggle.checked = enabled;
-  }
 });
 
 // The host's own view of the token (rejected / missing) replaces the daemon's generic "unavailable", so it is said once.
@@ -253,12 +232,22 @@ const capabilityNeedsToken = $derived(
     ),
 );
 
+// The daemon decides, so a switch never flips on its own: the change is cancelled here and only requested, and
+// `checked` follows the list once the daemon has answered. A failed or rejected change leaves the switch where it was,
+// so there is nothing to put back. A row with a pending change is busy, which disables its switches.
 function onToggle(event: Event): void {
-  if ((event.currentTarget as MndwSwitch).checked) {
+  event.preventDefault();
+
+  if ((event as MndwBeforeChangeEvent).checked) {
     onEnable(item.name);
   } else {
     onDisable(item.name);
   }
+}
+
+function onCapabilityToggle(capability: PluginCapability, event: Event): void {
+  event.preventDefault();
+  onCapabilityChange(item.name, capability, (event as MndwBeforeChangeEvent).checked);
 }
 </script>
 
@@ -350,12 +339,11 @@ function onToggle(event: Event): void {
     <div class="mndw-installed__controls">
       <mndw-switch
         class="mndw-installed__toggle"
-        bind:this={toggle}
         checked={item.enabled}
         disabled={model.busy}
         aria-label={model.label}
         title={item.enabled ? hostT('settings.plugin-manager.disable') : hostT('settings.plugin-manager.enable')}
-        onchange={onToggle}
+        onmndwbeforechange={onToggle}
       >
       </mndw-switch>
       {#if menuItems.length > 0}
@@ -492,8 +480,7 @@ function onToggle(event: Event): void {
                 data-capability={capability}
                 checked={capabilityGranted(capability)}
                 disabled={model.busy || (!capabilityGranted(capability) && !capabilityAvailable)}
-                onchange={(event: Event) =>
-                onCapabilityChange(item.name, capability, (event.currentTarget as MndwSwitch).checked)}
+                onmndwbeforechange={(event: Event) => onCapabilityToggle(capability, event)}
               >
               </mndw-switch>
             </mndw-field>

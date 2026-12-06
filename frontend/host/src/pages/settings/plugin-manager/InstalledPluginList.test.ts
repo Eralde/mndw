@@ -779,20 +779,29 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('puts the switch back on the real state when the row is idle again after a failed change', () => {
+    it('leaves the switch on the real state through a failed change, without ever flipping it', () => {
       const rows = new SvelteMap<string, PluginRowState>();
-      const {component, target} = mountInstalledPluginList({rowStateFor: (name) => rows.get(name)});
+      const onDisable = vi.fn();
+      const changes = vi.fn();
+      const {component, target} = mountInstalledPluginList({onDisable, rowStateFor: (name) => rows.get(name)});
       const toggle = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle');
 
+      toggle?.addEventListener('change', changes);
       toggle?.click();
+
+      // The click only requests the change: the switch has not moved, not even for a moment.
+      expect(onDisable).toHaveBeenCalledWith('network-tools');
+      expect(toggle?.checked).toBe(true);
+
       rows.set('network-tools', {state: 'working', message: ''});
       flushSync();
-      expect(toggle?.checked).toBe(false);
+      expect(toggle?.checked).toBe(true);
 
       rows.set('network-tools', {state: 'error', message: 'Disable failed'});
       flushSync();
 
       expect(toggle?.checked).toBe(true);
+      expect(changes).not.toHaveBeenCalled();
 
       void unmount(component);
     });
@@ -1270,15 +1279,16 @@ describe('InstalledPluginList', () => {
       );
 
       toggle?.click();
+      expect(toggle?.checked).toBe(true);
       rows.set('network-tools', {state: 'working', message: ''});
       flushSync();
-      expect(toggle?.checked).toBe(false);
+      expect(toggle?.checked).toBe(true);
       expect(toggle?.disabled).toBe(true);
 
       // The mutation succeeded: the row state is gone, the list still holds the old item.
       rows.delete('network-tools');
       flushSync();
-      expect(toggle?.checked).toBe(false);
+      expect(toggle?.checked).toBe(true);
 
       entries.set('network-tools', plugin({enabled: false}));
       flushSync();
@@ -1286,6 +1296,112 @@ describe('InstalledPluginList', () => {
       expect(toggle?.disabled).toBe(false);
 
       void unmount(component);
+    });
+
+    describe('a capability grant', () => {
+      const GRANT = 'persistent-rci-session:write';
+
+      function mountGrant(): {
+        component: ReturnType<typeof mount>;
+        target: HTMLElement;
+        entries: SvelteMap<string, PluginListEntry>;
+        rows: SvelteMap<string, PluginRowState>;
+        onCapabilityChange: ReturnType<typeof vi.fn>;
+        control: () => (HTMLElement & {checked: boolean; disabled: boolean}) | null;
+      } {
+        const entries = new SvelteMap<string, PluginListEntry>([
+          ['network-tools', plugin({capabilities: [GRANT], capabilityGrants: {[GRANT]: false}})],
+        ]);
+        const rows = new SvelteMap<string, PluginRowState>();
+        const onCapabilityChange = vi.fn();
+        const target = document.createElement('div');
+
+        document.body.appendChild(target);
+
+        const component = mount(InstalledPluginList, {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: (name: string) => rows.get(name),
+            capabilityVisible: true,
+            capabilityAvailable: true,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange,
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
+          },
+        });
+
+        flushSync();
+        expandRows(target);
+
+        return {
+          component,
+          target,
+          entries,
+          rows,
+          onCapabilityChange,
+          control: () =>
+            target.querySelector<HTMLElement & {checked: boolean; disabled: boolean}>(
+              '.mndw-installed__capability-switch mndw-switch',
+            ),
+        };
+      }
+
+      it('leaves the switch off through a failed grant, without ever flipping it', () => {
+        const {component, rows, onCapabilityChange, control} = mountGrant();
+        const changes = vi.fn();
+
+        control()?.addEventListener('change', changes);
+        control()?.click();
+
+        expect(onCapabilityChange).toHaveBeenCalledWith('network-tools', GRANT, true);
+        expect(control()?.checked).toBe(false);
+
+        rows.set('network-tools', {state: 'working', message: ''});
+        flushSync();
+        expect(control()?.checked).toBe(false);
+        expect(control()?.disabled).toBe(true);
+
+        rows.set('network-tools', {state: 'error', message: 'Grant failed'});
+        flushSync();
+
+        expect(control()?.checked).toBe(false);
+        expect(control()?.disabled).toBe(false);
+        expect(changes).not.toHaveBeenCalled();
+
+        void unmount(component);
+      });
+
+      it('turns the switch on only when the refreshed item carries the grant, and requests a revoke the same way', () => {
+        const {component, entries, rows, onCapabilityChange, control} = mountGrant();
+
+        control()?.click();
+        rows.set('network-tools', {state: 'working', message: ''});
+        flushSync();
+        rows.delete('network-tools');
+        flushSync();
+        expect(control()?.checked).toBe(false);
+
+        entries.set('network-tools', plugin({capabilities: [GRANT], capabilityGrants: {[GRANT]: true}}));
+        flushSync();
+        expect(control()?.checked).toBe(true);
+
+        control()?.click();
+
+        expect(onCapabilityChange).toHaveBeenLastCalledWith('network-tools', GRANT, false);
+        expect(control()?.checked).toBe(true);
+
+        void unmount(component);
+      });
     });
   });
 

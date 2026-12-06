@@ -315,6 +315,7 @@ func runtimeWithFakeSharedHost(t *testing.T, host *fakeSharedHost, limits Limits
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot:    shortUnixSocketDir(t),
 		HostExecutable: "/not-started-by-fake",
+		SharedHost:     true,
 		Limits:         limits,
 		Supervisor: SupervisorConfig{
 			ReadinessTimeout: time.Second,
@@ -373,6 +374,7 @@ func TestCanceledRunEndsPendingSharedLoad(t *testing.T) {
 	supervisor := newSupervisor(SupervisorConfig{
 		RuntimeRoot:      shortUnixSocketDir(t),
 		HostExecutable:   "/not-started-by-fake",
+		SharedHost:       true,
 		ReadinessTimeout: 2 * time.Second,
 		Logger:           backendTestLogger(),
 	}, NewAdmission(Limits{MaxSupervisedServices: 1}))
@@ -429,10 +431,10 @@ func TestSharedLoadTimesOutAtReadinessTimeout(t *testing.T) {
 	}
 }
 
-func TestFramedOwnHostSettingSelectsOwnHost(t *testing.T) {
+func TestSharedHostSettingOffSelectsOwnHost(t *testing.T) {
 	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	host := newFakeSharedHost()
-	dump, loads := launchOwnPathForTest(t, spec, true, host)
+	dump, loads := launchOwnPathForTest(t, spec, false, host)
 
 	want := []string{"backend", "host", "--guest", filepath.Join(spec.Dir, "backend", "guest")}
 
@@ -445,10 +447,96 @@ func TestFramedOwnHostSettingSelectsOwnHost(t *testing.T) {
 	}
 }
 
+func TestNativeGuestGetsOwnHostByDefault(t *testing.T) {
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
+	host := newFakeSharedHost()
+	runtimeRoot := shortUnixSocketDir(t)
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+		defer cancel()
+
+		_ = host.Stop(ctx)
+	})
+
+	// A zero config: no setting names the shared host.
+	dump := launchAndDumpWithSharedHost(t, SupervisorConfig{RuntimeRoot: runtimeRoot}, spec, host)
+	want := []string{"backend", "host", "--guest", filepath.Join(spec.Dir, "backend", "guest")}
+
+	if !reflect.DeepEqual(dump.args, want) {
+		t.Fatalf("default host args = %q, want %q", dump.args, want)
+	}
+
+	if loads := host.loadSnapshot(); len(loads) != 0 {
+		t.Fatalf("shared-host loads = %+v, want none", loads)
+	}
+
+	if _, err := os.Stat(filepath.Join(runtimeRoot, sharedHostRuntimeDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("shared-host runtime directory: stat error = %v, want not exist", err)
+	}
+}
+
+func TestSharedHostSettingSelectsSharedHost(t *testing.T) {
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
+	host := newFakeSharedHost()
+	runtimeRoot := shortUnixSocketDir(t)
+	hostExecutable := filepath.Join(t.TempDir(), "host")
+
+	writeHostFile(t, hostExecutable, dumpScript, 0o755)
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+		defer cancel()
+
+		_ = host.Stop(ctx)
+	})
+
+	supervisor := newSupervisor(SupervisorConfig{
+		RuntimeRoot:    runtimeRoot,
+		HostExecutable: hostExecutable,
+		SharedHost:     true,
+		Logger:         backendTestLogger(),
+	}, NewAdmission(Limits{}))
+	supervisor.sharedHost = host
+
+	paths, err := NewRuntimePaths(runtimeRoot, spec.PluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validated, err := supervisor.prepareStart(paths, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	process, _, err := supervisor.launchService(context.Background(), spec, paths, validated)
+	if err != nil {
+		t.Fatalf("launchService: %v", err)
+	}
+
+	if err := process.Terminate(); err != nil {
+		t.Fatalf("terminate shared load: %v", err)
+	}
+
+	if err := waitServiceProcessForTest(t, process, time.Second); err != nil {
+		t.Fatalf("wait for shared load: %v", err)
+	}
+
+	if loads := host.loadSnapshot(); len(loads) != 1 {
+		t.Fatalf("shared-host loads = %+v, want one", loads)
+	}
+
+	if _, err := os.Stat(filepath.Join(paths.PluginDir, "dump")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an own host ran beside the shared host: stat error = %v", err)
+	}
+}
+
 func TestLuaPluginNeverUsesSharedHost(t *testing.T) {
 	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 	host := newFakeSharedHost()
-	dump, loads := launchOwnPathForTest(t, spec, false, host)
+	dump, loads := launchOwnPathForTest(t, spec, true, host)
 
 	want := []string{"backend", "host", "--lua", filepath.Join(spec.Dir, "backend", "main.lua")}
 
@@ -551,6 +639,7 @@ func TestStopOfHostedPluginIsUnloadThenKill(t *testing.T) {
 	supervisor := newSupervisor(SupervisorConfig{
 		RuntimeRoot:        shortUnixSocketDir(t),
 		HostExecutable:     "/not-started-by-fake",
+		SharedHost:         true,
 		ReadinessTimeout:   time.Second,
 		StopTimeout:        25 * time.Millisecond,
 		FinalReapTimeout:   time.Second,
@@ -657,7 +746,7 @@ func TestHostedPluginLeaseNamesGuest(t *testing.T) {
 
 func TestSharedLaunchFailsWithoutHostExecutable(t *testing.T) {
 	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
-	supervisor := newSupervisor(SupervisorConfig{RuntimeRoot: t.TempDir(), ReadinessTimeout: time.Second}, NewAdmission(Limits{}))
+	supervisor := newSupervisor(SupervisorConfig{RuntimeRoot: t.TempDir(), SharedHost: true, ReadinessTimeout: time.Second}, NewAdmission(Limits{}))
 	paths, err := NewRuntimePaths(supervisor.cfg.RuntimeRoot, spec.PluginID)
 	if err != nil {
 		t.Fatal(err)
@@ -750,7 +839,7 @@ func TestFailedLaunchStderrUpdateIsCurrentAndNonEmpty(t *testing.T) {
 	}
 }
 
-func launchOwnPathForTest(t *testing.T, spec ServiceSpec, framedOwnHost bool, host *fakeSharedHost) (launchDump, int) {
+func launchOwnPathForTest(t *testing.T, spec ServiceSpec, sharedHost bool, host *fakeSharedHost) (launchDump, int) {
 	t.Helper()
 
 	t.Cleanup(func() {
@@ -769,7 +858,7 @@ func launchOwnPathForTest(t *testing.T, spec ServiceSpec, framedOwnHost bool, ho
 	dump := launchAndDumpWithSharedHost(t, SupervisorConfig{
 		RuntimeRoot:    runtimeRoot,
 		HostExecutable: hostExecutable,
-		FramedOwnHost:  framedOwnHost,
+		SharedHost:     sharedHost,
 	}, spec, host)
 
 	return dump, len(host.loadSnapshot())
@@ -791,9 +880,7 @@ func launchBothPathsForTest(t *testing.T, spec ServiceSpec, memoryLimit string) 
 		Logger:          backendTestLogger(),
 	}
 
-	ownHostConfig := config
-	ownHostConfig.FramedOwnHost = true
-	dump := launchAndDumpWithSharedHost(t, ownHostConfig, spec, nil)
+	dump := launchAndDumpWithSharedHost(t, config, spec, nil)
 
 	host := newFakeSharedHost()
 
@@ -805,7 +892,10 @@ func launchBothPathsForTest(t *testing.T, spec ServiceSpec, memoryLimit string) 
 		_ = host.Stop(ctx)
 	})
 
-	shared := newSupervisor(config, NewAdmission(Limits{}))
+	sharedConfig := config
+	sharedConfig.SharedHost = true
+
+	shared := newSupervisor(sharedConfig, NewAdmission(Limits{}))
 	shared.sharedHost = host
 	sharedPaths, err := NewRuntimePaths(runtimeRoot, spec.PluginID)
 	if err != nil {

@@ -200,8 +200,9 @@ type SupervisorConfig struct {
 	HostMemoryLimit string
 	// HostStderr receives the shared host's own stderr. Nil discards it.
 	HostStderr io.Writer
-	// FramedOwnHost keeps framed plugins on their own host process.
-	FramedOwnHost bool
+	// SharedHost loads native-guest plugins into one shared host process. The zero value gives every native-guest
+	// plugin a host process of its own.
+	SharedHost bool
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable

@@ -164,7 +164,7 @@ func TestLaunchBuildsHostCommandForFramed(t *testing.T) {
 	guest := filepath.Join(spec.Dir, "backend", "guest")
 	want := []string{"backend", "host", "--guest", guest, "--", "--serve"}
 
-	if got := launchAndDump(t, SupervisorConfig{FramedOwnHost: true}, spec).args; !reflect.DeepEqual(got, want) {
+	if got := launchAndDump(t, SupervisorConfig{}, spec).args; !reflect.DeepEqual(got, want) {
 		t.Fatalf("host arguments = %q, want %q", got, want)
 	}
 }
@@ -293,7 +293,7 @@ func hostSpecWithoutRuntime(t *testing.T) ServiceSpec {
 
 func TestHostMemoryLimitReachesOnlyHostProcesses(t *testing.T) {
 	// The limit travels the way the daemon sends it: RuntimeConfig, then the supervisor's config.
-	limited := (RuntimeConfig{HostMemoryLimit: "64MiB", FramedOwnHost: true}).withDefaults().Supervisor
+	limited := (RuntimeConfig{HostMemoryLimit: "64MiB"}).withDefaults().Supervisor
 
 	for _, host := range []ServiceSpec{
 		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),

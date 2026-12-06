@@ -815,7 +815,7 @@ func TestHostMemoryLimitReachesSharedHost(t *testing.T) {
 
 func TestSharedHostEnvironmentIsBuilt(t *testing.T) {
 	t.Setenv("MNDW_DEV_EXEC_SSH", `{"target":"router"}`)
-	t.Setenv("MNDWD_FRAMED_OWN_HOST", "1")
+	t.Setenv("MNDWD_SHARED_HOST", "1")
 	t.Setenv("UNRELATED", "value")
 
 	got := hostEnvironment(t, newTestManager(t, nil))

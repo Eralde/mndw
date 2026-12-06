@@ -213,6 +213,7 @@ func sharedRuntimeConfig(root, hostExecutable string, hostStderr io.Writer) Runt
 		RuntimeRoot:    filepath.Join(root, "rt"),
 		PluginDataRoot: filepath.Join(root, "data"),
 		HostExecutable: hostExecutable,
+		SharedHost:     true,
 		Limits:         Limits{MaxConcurrentExecTotal: 2, MaxConcurrentExecPerPlugin: 2, MaxSupervisedServices: 8},
 		Supervisor: SupervisorConfig{
 			ReadinessTimeout: 10 * time.Second,

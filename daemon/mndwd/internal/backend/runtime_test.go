@@ -21,11 +21,15 @@ func TestRuntimeLimitsExposeConfiguredCapacityWithoutProcessDetails(t *testing.T
 	}
 }
 
-func TestRuntimeConfigPassesFramedOwnHost(t *testing.T) {
-	config := (RuntimeConfig{FramedOwnHost: true}).withDefaults()
+func TestRuntimeConfigPassesSharedHost(t *testing.T) {
+	config := (RuntimeConfig{SharedHost: true}).withDefaults()
 
-	if !config.Supervisor.FramedOwnHost {
-		t.Fatal("runtime config did not pass FramedOwnHost to the supervisor")
+	if !config.Supervisor.SharedHost {
+		t.Fatal("runtime config did not pass SharedHost to the supervisor")
+	}
+
+	if (RuntimeConfig{}).withDefaults().Supervisor.SharedHost {
+		t.Fatal("a zero runtime config turned the shared host on")
 	}
 }
 

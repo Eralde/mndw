@@ -256,7 +256,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memor
 }
 
 func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
-	if spec.Runtime == runtimeFramed && !s.cfg.FramedOwnHost {
+	if spec.Runtime == runtimeFramed && s.cfg.SharedHost {
 		return s.loadIntoSharedHost(ctx, spec, paths, validated)
 	}
 

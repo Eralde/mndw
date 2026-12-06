@@ -308,8 +308,22 @@ func resolveHostExecutable(executable func() (string, error)) (string, error) {
 	return path, nil
 }
 
-func framedOwnHost(dev bool, getenv func(string) string) bool {
-	return dev || getenv("MNDWD_FRAMED_OWN_HOST") == "1"
+// sharedHost reports whether native-guest plugins share one host process: only without --dev and with
+// MNDWD_SHARED_HOST set to exactly 1. With --dev the setting is ignored, and the daemon says so once.
+func sharedHost(dev bool, getenv func(string) string, logger *slog.Logger) bool {
+	if getenv("MNDWD_SHARED_HOST") != "1" {
+		return false
+	}
+
+	if dev {
+		if logger != nil {
+			logger.Info("MNDWD_SHARED_HOST is ignored with --dev: every native-guest plugin gets its own host")
+		}
+
+		return false
+	}
+
+	return true
 }
 
 func daemonBackendRuntimeConfig(
@@ -325,7 +339,7 @@ func daemonBackendRuntimeConfig(
 		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
 		ActivationGates: activationGates,
 		HostExecutable:  hostExecutable,
-		FramedOwnHost:   framedOwnHost(cfg.Dev, getenv),
+		SharedHost:      sharedHost(cfg.Dev, getenv, logger),
 		// A soft memory limit for measurements; unset by default and in no user document.
 		HostMemoryLimit: getenv("MNDWD_HOST_GOMEMLIMIT"),
 		Limits: backend.Limits{

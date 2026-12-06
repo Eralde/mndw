@@ -106,7 +106,6 @@ func TestHostDeathWithGrandchildLeavesNoProcess(t *testing.T) {
 		RuntimeRoot:    filepath.Join(root, "plugin-runtime"),
 		PluginDataRoot: filepath.Join(root, "plugin-data"),
 		HostExecutable: self,
-		FramedOwnHost:  true,
 		Limits:         Limits{MaxConcurrentExecTotal: 1, MaxConcurrentExecPerPlugin: 1, MaxSupervisedServices: 1},
 		Supervisor: SupervisorConfig{
 			ReadinessTimeout: 10 * time.Second,

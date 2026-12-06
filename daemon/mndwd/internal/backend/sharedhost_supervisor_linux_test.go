@@ -395,6 +395,7 @@ func newRealSharedHostRuntimeAt(t *testing.T, runtimeRoot string, logger *slog.L
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot:    runtimeRoot,
 		HostExecutable: executable,
+		SharedHost:     true,
 		Limits:         Limits{MaxSupervisedServices: 5},
 		Supervisor: SupervisorConfig{
 			ReadinessTimeout:   350 * time.Millisecond,

@@ -1,6 +1,7 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {MndwInput, MndwSegmented} from '@mndw/ui';
+import {untrack} from 'svelte';
 import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
@@ -124,11 +125,17 @@ let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
 let query = $state('');
 let stateFilter = $state<PluginStateFilter>('all');
 let revealName = $state<string | null>(null);
+// The sort priority a row had when the operator last acted on it. While set, the row sorts by it, so a change the
+// action itself caused (a disabled plugin stops failing) does not move the row from under the pointer.
+// Cleared on a search or filter change and on `reveal`; a remount starts empty.
+let pinnedPriority = $state<Record<string, boolean>>({});
 let searchInput: MndwInput | undefined = $state();
 let listElement: HTMLElement | undefined = $state();
 const expanded = new SvelteSet<string>();
 
 function retryPlugin(name: string): void {
+  pin(name);
+
   const failureKind = getPluginLoadState(name)?.failureKind;
 
   if (failureKind === undefined || retryingPlugins[name] !== undefined) {
@@ -144,6 +151,16 @@ function retryPlugin(name: string): void {
     .finally(() => {
       delete retryingPlugins[name];
     });
+}
+
+/** Remember where the row sits before the operator's action changes what the sort looks at. */
+function pin(name: string | null): void {
+  const model = models.find((candidate) => candidate.item.name === name);
+
+  if (model !== undefined) {
+    // A second action keeps the first pin: the row is displayed with it, and the unpinned priority would move it.
+    pinnedPriority[model.item.name] ??= model.priority;
+  }
 }
 
 function buildModel(item: PluginListEntry): PluginRowModel {
@@ -209,13 +226,30 @@ function filterRow(model: PluginRowModel): PluginFilterRow {
 const models = $derived.by(() => items.map(buildModel));
 const counts = $derived.by(() => countByState(models.map(filterRow), query));
 const visible = $derived.by(() => {
+  const sortRow = (model: PluginRowModel): PluginFilterRow => ({
+    ...filterRow(model),
+    priority: pinnedPriority[model.item.name] ?? model.priority,
+  });
+
   return models
     .filter((model) => {
       const row = filterRow(model);
 
       return matchesQuery(row, query) && matchesState(row, stateFilter);
     })
-    .sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
+    .sort((left, right) => compareRows(sortRow(left), sortRow(right), appState.locale));
+});
+
+// A pin must not outlive its row: the same name coming back later (an approval, another tab's install) sorts afresh.
+$effect(() => {
+  const names = new Set(items.map((item) => item.name));
+  const stale = Object.keys(untrack(() => pinnedPriority)).filter((name) => !names.has(name));
+
+  if (stale.length > 0) {
+    for (const name of stale) {
+      delete pinnedPriority[name];
+    }
+  }
 });
 const filtered = $derived(query.trim() !== '' || stateFilter !== 'all');
 
@@ -224,6 +258,7 @@ function stateLabel(state: PluginStateFilter): string {
 }
 
 function onSearch(event: Event): void {
+  pinnedPriority = {};
   query = (event.currentTarget as MndwInput).value;
 }
 
@@ -232,17 +267,37 @@ function onStateChange(event: Event): void {
   const next = STATE_FILTERS.find((state) => state === value);
 
   if (next !== undefined) {
+    pinnedPriority = {};
     stateFilter = next;
   }
 }
 
 function clearFilters(): void {
+  pinnedPriority = {};
   query = '';
   stateFilter = 'all';
 
   if (searchInput !== undefined) {
     searchInput.value = '';
   }
+}
+
+/** Wrap a row handler so the row keeps its place once the operator has used it. */
+function pinned(handler: (name: string) => void): (name: string) => void {
+  return (name) => {
+    pin(name);
+    handler(name);
+  };
+}
+
+function changeCapability(name: string, capability: PluginCapability, enabled: boolean): void {
+  pin(name);
+  onCapabilityChange(name, capability, enabled);
+}
+
+function cancelConfirm(): void {
+  pin(confirmingName);
+  onCancelConfirm();
 }
 
 function toggleExpanded(name: string): void {
@@ -355,15 +410,15 @@ $effect(() => {
             {capabilityVisible}
             {capabilityAvailable}
             onToggleExpanded={() => toggleExpanded(model.item.name)}
-            {onEnable}
-            {onDisable}
-            {onCapabilityChange}
-            {onRestart}
-            {onDelete}
-            {onRequestConfirm}
-            {onCancelConfirm}
+            onEnable={pinned(onEnable)}
+            onDisable={pinned(onDisable)}
+            onCapabilityChange={changeCapability}
+            onRestart={pinned(onRestart)}
+            onDelete={pinned(onDelete)}
+            onRequestConfirm={pinned(onRequestConfirm)}
+            onCancelConfirm={cancelConfirm}
             {onRefresh}
-            {onKeepNotice}
+            onKeepNotice={pinned(onKeepNotice)}
             onRetry={retryPlugin}
           />
         {/each}

@@ -1289,6 +1289,323 @@ describe('InstalledPluginList', () => {
     });
   });
 
+  describe('a row the operator acted on keeps its place', () => {
+    const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
+    const runtimeOf = (state: string): PluginListEntry['runtime'] =>
+      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const broken = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
+      plugin({name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('failed'), ...over} as Partial<
+        PluginListEntry
+      >);
+    const calm = (): PluginListEntry[] => [
+      plugin({name: 'alpha', label: 'Alpha'}),
+      plugin({name: 'bravo', label: 'Bravo'}),
+    ];
+
+    /** A list whose `items` follow a reactive map, like the page does after a refresh. */
+    function mountRefreshing(
+      initial: PluginListEntry[],
+      extra: Record<string, unknown> = {},
+    ): {component: ReturnType<typeof mount>; target: HTMLElement; entries: SvelteMap<string, PluginListEntry>} {
+      const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(InstalledPluginList, {
+        target,
+        props: {
+          get items() {
+            return [...entries.values()];
+          },
+          confirmingName: null,
+          rowStateFor: () => undefined,
+          capabilityVisible: false,
+          capabilityAvailable: false,
+          onEnable: vi.fn(),
+          onDisable: vi.fn(),
+          onCapabilityChange: vi.fn(),
+          onRestart: vi.fn(),
+          onDelete: vi.fn(),
+          onRequestConfirm: vi.fn(),
+          onCancelConfirm: vi.fn(),
+          onRefresh: vi.fn(),
+          onKeepNotice: vi.fn(),
+          ...extra,
+        },
+      });
+
+      flushSync();
+
+      return {component, target, entries};
+    }
+
+    it('keeps a failed plugin in place after the operator disables it, until the filter changes', () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'error');
+
+      const {component, target, entries} = mountRefreshing([...calm(), failing]);
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+
+      const toggle = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__toggle');
+
+      toggle?.focus();
+      toggle?.click();
+      flushSync();
+      entries.set('zeta', {...failing, enabled: false});
+      flushSync();
+
+      // The disabled plugin no longer fails, yet its row did not move and still holds the focus.
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(toggle);
+      expect(document.activeElement).toBe(toggle);
+
+      search(target, 'a');
+      search(target, '');
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+
+      void unmount(component);
+    });
+
+    it('keeps a row in place after a restart fixes its backend, until the state filter changes', () => {
+      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
+
+      expandRows(target);
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
+
+      restart?.focus();
+      restart?.click();
+      flushSync();
+      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
+      flushSync();
+
+      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(document.activeElement).toBe(restart);
+
+      chooseState(target, 'enabled');
+      chooseState(target, 'all');
+
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+
+      void unmount(component);
+    });
+
+    it('keeps a row in place after a successful retry, until the filter changes', async () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+
+      vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(true);
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'error');
+
+      const {component, target} = mountRefreshing([...calm(), failing]);
+
+      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__load-retry')
+        ?.click();
+      setPluginLoadState('zeta', 'loaded');
+
+      await vi.waitFor(() => {
+        expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
+      });
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      // The Retry button is gone: focus continues from the same row's expand control.
+      await vi.waitFor(() => {
+        expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__expand'));
+      });
+
+      chooseState(target, 'enabled');
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+
+      void unmount(component);
+    });
+
+    it('gives focus back to Retry when the operator\'s retry fails', async () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+      const retry = vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(false);
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'error');
+
+      const {component, target} = mountRefreshing([...calm(), failing]);
+      const button = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__load-retry');
+
+      button?.focus();
+      button?.click();
+
+      await vi.waitFor(() => {
+        expect(retry).toHaveBeenCalledWith('zeta');
+        expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__load-retry'));
+      });
+
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      void unmount(component);
+    });
+
+    it('does not move focus for a retry the operator did not click', async () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+      const outside = document.createElement('button');
+
+      document.body.appendChild(outside);
+      vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(true);
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'error');
+
+      const {component, target} = mountRefreshing([...calm(), failing]);
+
+      outside.focus();
+      // An automatic retry loads the plugin without a click on the row.
+      setPluginLoadState('zeta', 'loaded');
+      await tick();
+      flushSync();
+
+      expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
+      expect(document.activeElement).toBe(outside);
+
+      outside.remove();
+      void unmount(component);
+    });
+
+    it('keeps the first pin through a second action on the same row', () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'error');
+
+      const {component, target, entries} = mountRefreshing([...calm(), failing]);
+      const toggle = (): HTMLElement | null | undefined =>
+        rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__toggle');
+      const control = toggle();
+
+      control?.focus();
+      control?.click();
+      flushSync();
+      entries.set('zeta', {...failing, enabled: false});
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+
+      // Enabling it again used to pin the now-calm priority and drop the row to its label position.
+      toggle()?.click();
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+
+      entries.set('zeta', {...failing, enabled: true});
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(control);
+      expect(document.activeElement).toBe(control);
+
+      void unmount(component);
+    });
+
+    it('forgets the pin of a deleted plugin, so the same name coming back sorts afresh', () => {
+      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
+
+      expandRows(target);
+      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
+        ?.click();
+      flushSync();
+      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
+      flushSync();
+
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      entries.delete('zeta');
+      flushSync();
+      // Back without a `reveal`, calm: it must not sort by the old attention pin.
+      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
+      flushSync();
+
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+
+      void unmount(component);
+    });
+
+    it('keeps a row in place after a delete is cancelled', () => {
+      const {component, target, entries} = mountRefreshing([...calm(), broken()], {confirmingName: 'zeta'});
+
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
+      flushSync();
+
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      void unmount(component);
+    });
+
+    it('keeps a row in place after a capability is granted', () => {
+      const blocked = plugin({
+        name: 'zeta',
+        label: 'Zeta',
+        capabilities: ['persistent-rci-session:write'],
+        activationBlockers: [{capability: 'persistent-rci-session:write', reason: 'not-granted'}],
+      } as Partial<PluginListEntry>);
+      const onCapabilityChange = vi.fn();
+      const {component, target, entries} = mountRefreshing([...calm(), blocked], {
+        capabilityVisible: true,
+        capabilityAvailable: true,
+        onCapabilityChange,
+      });
+
+      expandRows(target);
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      const control = rowFor(target, 'zeta')?.querySelector<HTMLElement>(
+        '.mndw-installed__capability-switch mndw-switch',
+      );
+
+      control?.focus();
+      control?.click();
+      entries.set('zeta', plugin({name: 'zeta', label: 'Zeta', capabilities: ['persistent-rci-session:write']}));
+      flushSync();
+
+      expect(onCapabilityChange).toHaveBeenCalledWith('zeta', 'persistent-rci-session:write', true);
+      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(document.activeElement).toBe(control);
+
+      void unmount(component);
+    });
+
+    it('still sorts rows that change on their own attention-first', () => {
+      const {component, target, entries} = mountRefreshing([...calm(), broken({runtime: runtimeOf('ready')})]);
+
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+
+      entries.set('zeta', broken());
+      flushSync();
+
+      expect(shownLabels(target)[0]).toContain('Zeta');
+
+      void unmount(component);
+    });
+
+    it('does not move an acted-on row for its neighbours, only for its own priority', () => {
+      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
+
+      expandRows(target);
+      rowFor(target, 'alpha')?.querySelector<HTMLElement>('.mndw-installed__toggle')
+        ?.click();
+      flushSync();
+      entries.set('bravo', plugin({name: 'bravo', label: 'Bravo', approval: 'pending'} as Partial<PluginListEntry>));
+      flushSync();
+
+      // Bravo changed on its own and moved up; Alpha (acted on) stayed with the calm rows.
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Bravo', 'Zeta', 'Alpha']);
+
+      void unmount(component);
+    });
+  });
+
   describe('status label beside the dot', () => {
     const runtimeOf = (state: string, extra: Record<string, unknown> = {}) =>
       ({state, restartCount: 0, consecutiveFailures: 0, ...extra}) as PluginListEntry['runtime'];

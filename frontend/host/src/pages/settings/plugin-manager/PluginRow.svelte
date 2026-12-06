@@ -197,6 +197,38 @@ const grantBlockedByToken = $derived(
 const showSettingsLink = $derived(waitingOnPrerequisite || model.tokenIssue !== undefined || grantBlockedByToken);
 
 let rowElement: HTMLLIElement | undefined = $state();
+let retryButton: (HTMLElement & {updateComplete?: Promise<unknown>}) | undefined = $state();
+// Set by a Retry the operator clicked, so an automatic retry never moves focus.
+let retryClicked = false;
+
+function retry(): void {
+  retryClicked = true;
+  onRetry(item.name);
+}
+
+// Retry disables itself while it runs and disappears when the plugin loads. Once it settles, keep the operator in
+// the row: the expand control after a success (it only opens the details), Retry itself after a failure.
+$effect(() => {
+  // Read before the early return, so the effect keeps tracking the model while no Retry is pending.
+  const retrying = model.loadRetrying;
+
+  if (!retryClicked || retrying) {
+    return;
+  }
+
+  retryClicked = false;
+
+  if (!model.showLoadFailure) {
+    rowElement?.querySelector<HTMLElement>('.mndw-installed__expand')?.focus({preventScroll: true});
+
+    return;
+  }
+
+  const button = retryButton;
+
+  // The button is enabled again only after its own update.
+  void (button?.updateComplete ?? Promise.resolve()).then(() => button?.focus({preventScroll: true}));
+});
 
 async function grant(capability: PluginCapability): Promise<void> {
   if (!expanded) {
@@ -354,11 +386,12 @@ function onToggle(event: Event): void {
         </p>
       {/if}
       <mndw-button
+        bind:this={retryButton}
         class="mndw-installed__load-retry"
         variant="secondary"
         disabled={model.loadRetrying}
         aria-busy={model.loadRetrying}
-        onclick={() => onRetry(item.name)}
+        onclick={retry}
       >
         {hostT('settings.plugin-manager.retry')}
       </mndw-button>

@@ -3,6 +3,7 @@ import type {BackendClient} from '@mndw/sdk';
 import type {FitAddon} from '@xterm/addon-fit';
 import type {Terminal} from '@xterm/xterm';
 import {type ConnectOptions, connectToCli, spawnCli} from './cli.service';
+import {fakeBackend} from './test-support/fake-backend';
 
 function createSocket(): {
   socket: WebSocket;
@@ -46,7 +47,7 @@ function createConnectionHarness(
   terminal: Terminal;
 } {
   const socket = vi.fn(socketFactory);
-  const backendClient = {fetch: vi.fn(), socket} as unknown as BackendClient;
+  const backendClient = fakeBackend({socket});
   const terminal = {
     cols: 80,
     dispose: vi.fn(),
@@ -79,7 +80,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function backend(fetch: ReturnType<typeof vi.fn>): BackendClient {
-  return {fetch, socket: vi.fn()} as unknown as BackendClient;
+  return fakeBackend({fetch});
 }
 
 describe('cli.service', () => {
@@ -241,10 +242,7 @@ describe('cli.service', () => {
       send: vi.fn(),
     } as unknown as WebSocket;
     const socketFn = vi.fn(() => socket);
-    const backendClient = {
-      fetch: vi.fn(),
-      socket: socketFn,
-    } as unknown as BackendClient;
+    const backendClient = fakeBackend({socket: socketFn});
     const focus = vi.fn();
     const terminal = {
       cols: 80,
@@ -276,10 +274,7 @@ describe('cli.service', () => {
   it('keeps input disabled until the server responds to the websocket handshake', async () => {
     const socketEvents = createSocket();
     const {socket, sendMock} = socketEvents;
-    const backendClient = {
-      fetch: vi.fn(),
-      socket: vi.fn(() => socket),
-    } as unknown as BackendClient;
+    const backendClient = fakeBackend({socket: vi.fn(() => socket)});
     const focus = vi.fn();
     let onData: ((data: string) => void) | undefined;
     const terminal = {
@@ -439,7 +434,7 @@ describe('cli.service', () => {
       const socketFn = vi.fn()
         .mockReturnValueOnce(first.socket)
         .mockReturnValueOnce(second.socket);
-      const backendClient = {fetch: vi.fn(), socket: socketFn} as unknown as BackendClient;
+      const backendClient = fakeBackend({socket: socketFn});
       const terminal = {
         cols: 80,
         dispose: vi.fn(),
@@ -478,10 +473,7 @@ describe('cli.service', () => {
       send: vi.fn(),
     } as unknown as WebSocket;
     const socketFn = vi.fn(() => socket);
-    const backendClient = {
-      fetch: vi.fn(),
-      socket: socketFn,
-    } as unknown as BackendClient;
+    const backendClient = fakeBackend({socket: socketFn});
     const terminal = {
       cols: 80,
       dispose: vi.fn(),
@@ -531,10 +523,7 @@ describe('cli.service', () => {
       close: vi.fn(),
       send: vi.fn(),
     } as unknown as WebSocket;
-    const backendClient = {
-      fetch: vi.fn(),
-      socket: vi.fn(() => socket),
-    } as unknown as BackendClient;
+    const backendClient = fakeBackend({socket: vi.fn(() => socket)});
     const terminal = {
       cols: 80,
       dispose: vi.fn(),

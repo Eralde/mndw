@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BackendClient} from '@mndw/sdk';
 import {createTestI18n} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
+import {fakeBackend} from './test-support/fake-backend';
 import ruCatalog from '../i18n/ru.json';
 
 const mocks = vi.hoisted(() => ({
@@ -36,7 +37,7 @@ function backendClient(): {client: BackendClient; fetch: ReturnType<typeof vi.fn
   const fetch = vi.fn();
 
   return {
-    client: {fetch, socket: vi.fn()} as unknown as BackendClient,
+    client: fakeBackend({fetch}),
     fetch,
   };
 }

@@ -1,8 +1,8 @@
 import {readFileSync} from 'node:fs';
 import {settled} from 'svelte';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import type {BackendClient, PluginInstance} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {PluginInstance} from '@mndw/sdk';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import type {Snapshot} from './model/api';
 import {createInstance} from './index';
@@ -70,22 +70,10 @@ describe('createInstance', () => {
 
     diagnostics.reasons = ['discovery-not-run'];
 
-    const fetch = vi.fn((route: string): Promise<Response> => {
-      if (route === 'snapshot') {
-        return Promise.resolve(new Response(JSON.stringify(snapshot), {status: 200}));
-      }
-
-      if (route === 'discover') {
-        return Promise.resolve(new Response(JSON.stringify({schemaVersion: 1, operationId: 'op-1'}), {status: 202}));
-      }
-
-      if (route === 'operation') {
-        return Promise.resolve(
-          new Response(JSON.stringify({schemaVersion: 1, error: {code: 'unknown-operation'}}), {status: 404}),
-        );
-      }
-
-      throw new Error(`unexpected backend route: ${route}`);
+    const backend = createTestBackend({
+      snapshot: new Response(JSON.stringify(snapshot), {status: 200}),
+      discover: new Response(JSON.stringify({schemaVersion: 1, operationId: 'op-1'}), {status: 202}),
+      operation: new Response(JSON.stringify({schemaVersion: 1, error: {code: 'unknown-operation'}}), {status: 404}),
     });
 
     const query = vi.fn().mockResolvedValue([
@@ -109,7 +97,7 @@ describe('createInstance', () => {
     });
     const context = {
       ...fixture.context,
-      backend: {fetch} as unknown as BackendClient,
+      backend,
       device: {
         ...fixture.context.device,
         rci: {...fixture.context.device.rci, query},
@@ -126,7 +114,7 @@ describe('createInstance', () => {
     expect(host.querySelector('main')).toBeNull();
     await vi.waitFor(() => expect(host.textContent).toContain('Discovery has not run yet.'));
     await vi.waitFor(() => expect(query.mock.calls.length).toBeGreaterThanOrEqual(1));
-    await vi.waitFor(() => expect(fetch.mock.calls.some(([route]) => route === 'discover')).toBe(true));
+    await vi.waitFor(() => expect(backend.calls.some((call) => call.id === 'discover')).toBe(true));
     await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2));
     expect(host.textContent).toContain('Samsung PSSD T7');
     expect(host.textContent).toContain('2 TB');
@@ -142,21 +130,12 @@ describe('createInstance', () => {
     const snapshot = JSON.parse(
       readFileSync('backend/testdata/wire/snapshot.golden.json', 'utf8'),
     ) as Record<string, unknown>;
-    const fetch = vi.fn((route: string): Promise<Response> => {
-      if (route === 'snapshot') {
-        return Promise.resolve(new Response(JSON.stringify(snapshot), {status: 200}));
-      }
-
-      if (route === 'discover') {
-        return Promise.resolve(
-          new Response(JSON.stringify({schemaVersion: 1, error: {code: errorCode}}), {status: 409}),
-        );
-      }
-
-      throw new Error(`unexpected backend route: ${route}`);
+    const backend = createTestBackend({
+      snapshot: new Response(JSON.stringify(snapshot), {status: 200}),
+      discover: new Response(JSON.stringify({schemaVersion: 1, error: {code: errorCode}}), {status: 409}),
     });
     const fixture = createTestPluginContext({kind: 'page', i18n: createTestI18n(enCatalog)});
-    const context = {...fixture.context, backend: {fetch} as unknown as BackendClient};
+    const context = {...fixture.context, backend};
 
     host = document.createElement('div');
     document.body.append(host);
@@ -190,21 +169,11 @@ describe('createInstance', () => {
       routes: Record<string, () => Promise<Response>> = {},
       query?: ReturnType<typeof vi.fn>,
     ): Promise<void> {
-      const fetch = vi.fn((route: string): Promise<Response> => {
-        const handler = routes[route];
-
-        if (handler !== undefined) { return handler(); }
-
-        if (route === 'snapshot') {
-          return Promise.resolve(new Response(JSON.stringify(snapshot), {status: 200}));
-        }
-
-        throw new Error(`unexpected backend route: ${route}`);
-      });
+      const backend = createTestBackend({snapshot: new Response(JSON.stringify(snapshot), {status: 200}), ...routes});
       const fixture = createTestPluginContext({kind: 'page', i18n: createTestI18n(enCatalog)});
       const context = {
         ...fixture.context,
-        backend: {fetch} as unknown as BackendClient,
+        backend,
         device: {...fixture.context.device, rci: {...fixture.context.device.rci, query: query ?? vi.fn()}},
       };
 

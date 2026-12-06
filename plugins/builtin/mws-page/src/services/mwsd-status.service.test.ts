@@ -13,6 +13,7 @@ import {
 } from '@mndw/sdk';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MWSD_BACKEND} from '../tokens';
+import {fakeBackend} from '../test-support/fake-backend';
 import type {MwsNode} from '../domain/mws/mws.types';
 import {
   EXTRA_FEATURES_STARTING_TIMEOUT_MS,
@@ -26,16 +27,6 @@ const activeResponse = () => ({
   persistentAvailable: true,
   persistentSessions: [{mac: '02:7d:4a:91:c3:21', live: true}],
 });
-
-function fakeBackend(call: BackendClient['call'], status?: BackendClient['status']): BackendClient {
-  const backend = {call, socket: vi.fn()} as unknown as BackendClient;
-
-  if (status !== undefined) {
-    backend.status = status;
-  }
-
-  return backend;
-}
 
 function makeStatusService(backend: BackendClient | null): MwsdStatusService {
   TestBed.configureTestingModule({

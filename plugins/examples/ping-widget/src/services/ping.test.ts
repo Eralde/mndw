@@ -1,16 +1,16 @@
-import {describe, expect, it, vi} from 'vitest';
-import type {BackendClient} from '@mndw/sdk';
+import {describe, expect, it} from 'vitest';
+import {type TestBackendReply, createTestBackend} from '@mndw/sdk/testing';
 import {fetchHosts, fetchStats, updateHosts} from './ping';
 
-function fakeBackend(response: unknown) {
-  const callMock = vi.fn().mockResolvedValue(response);
+function fakeBackend(response: TestBackendReply) {
+  const backend = createTestBackend({stats: response, hosts: response, hostsUpdate: response});
 
-  return {backend: {call: callMock} as unknown as BackendClient, callMock};
+  return {backend};
 }
 
 describe('ping services', () => {
   it('fetchStats returns the data array from the envelope', async () => {
-    const {backend, callMock} = fakeBackend({
+    const {backend} = fakeBackend({
       success: true,
       data: [{
         ip: '1.1.1.1',
@@ -26,7 +26,7 @@ describe('ping services', () => {
     });
     const stats = await fetchStats(backend);
 
-    expect(callMock).toHaveBeenCalledWith('stats', {as: 'json'});
+    expect(backend.calls).toEqual([{kind: 'call', id: 'stats', options: {as: 'json'}}]);
     expect(stats).toHaveLength(1);
     expect(stats[0].ip).toBe('1.1.1.1');
   });
@@ -55,10 +55,12 @@ describe('ping services', () => {
   });
 
   it('updateHosts posts the body under the hostsUpdate id', async () => {
-    const {backend, callMock} = fakeBackend({success: true, data: [{ip: '2.2.2.2'}]});
+    const {backend} = fakeBackend({success: true, data: [{ip: '2.2.2.2'}]});
     const hosts = await updateHosts(backend, {action: 'add', ip: '2.2.2.2', name: 'x'});
 
-    expect(callMock).toHaveBeenCalledWith('hostsUpdate', {as: 'json', body: {action: 'add', ip: '2.2.2.2', name: 'x'}});
+    expect(backend.calls).toEqual([
+      {kind: 'call', id: 'hostsUpdate', options: {as: 'json', body: {action: 'add', ip: '2.2.2.2', name: 'x'}}},
+    ]);
     expect(hosts).toEqual([{ip: '2.2.2.2'}]);
   });
 
@@ -69,8 +71,7 @@ describe('ping services', () => {
   });
 
   it('propagates non-ok HTTP failures from backend.call', async () => {
-    const callMock = vi.fn().mockRejectedValue(new Error('Request failed with HTTP 502'));
-    const backend = {call: callMock} as unknown as BackendClient;
+    const backend = createTestBackend({stats: new Response('bad gateway', {status: 502})});
 
     await expect(fetchStats(backend)).rejects.toThrow(/502/);
   });

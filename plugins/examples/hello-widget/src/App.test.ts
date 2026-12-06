@@ -3,12 +3,11 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
   type BackendClient,
   BackendDisabled,
-  BackendError,
   BackendNotApproved,
   BackendUnavailable,
   type PluginContext,
 } from '@mndw/sdk';
-import {createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestBackendRoute, createTestBackend, createTestPluginContext, testBackendErrors} from '@mndw/sdk/testing';
 import App from './App.svelte';
 import {createContainer, createI18n} from './test-helpers.js';
 
@@ -48,26 +47,25 @@ afterEach(async () => {
 
 describe('Hello widget', () => {
   it('uses the shared UI button for the greeting action', () => {
-    const container = mountApp({call: vi.fn()} as unknown as BackendClient);
+    const container = mountApp(createTestBackend({}));
 
     expect(container.querySelector('[data-testid="greet"]')?.tagName).toBe('MNDW-BUTTON');
   });
 
   it('fetches and renders a non-empty greeting message', async () => {
     const signal = new AbortController().signal;
-    const call = vi.fn().mockResolvedValue({message: 'hello from the test'});
-    const container = mountApp({call} as unknown as BackendClient, signal);
+    const backend = createTestBackend({hello: {message: 'hello from the test'}});
+    const container = mountApp(backend, signal);
 
     clickGreet(container);
 
     await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe('hello from the test'));
-    expect(call).toHaveBeenCalledWith('hello', {as: 'json', signal});
+    expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json', signal}}]);
     expect(container.querySelector('[role="status"]')?.textContent).toBe('hello from the test');
   });
 
   it('shows the generic error for a non-OK response', async () => {
-    const call = vi.fn().mockRejectedValue(new BackendError('HTTP 503', 'HTTP_ERROR', 'hello', {status: 503}));
-    const container = mountApp({call} as unknown as BackendClient);
+    const container = mountApp(createTestBackend({hello: new Response('unavailable', {status: 503})}));
 
     clickGreet(container);
 
@@ -75,20 +73,13 @@ describe('Hello widget', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load the greeting.');
   });
 
-  it.each(
+  it.each<[string, TestBackendRoute, string]>(
     [
-      [
-        'invalid JSON',
-        new BackendError('Invalid JSON', 'INVALID_RESPONSE', 'hello', {status: 200}),
-        'Could not load the greeting.',
-      ],
-      ['missing message', undefined, 'Could not load the greeting.'],
-    ] as const,
-  )('shows the generic error for %s', async (_name, error, expectedMessage) => {
-    const call = error === undefined
-      ? vi.fn().mockResolvedValue({message: ''})
-      : vi.fn().mockRejectedValue(error);
-    const container = mountApp({call} as unknown as BackendClient);
+      ['invalid JSON', '{not json', 'Could not load the greeting.'],
+      ['missing message', {message: ''}, 'Could not load the greeting.'],
+    ],
+  )('shows the generic error for %s', async (_name, hello, expectedMessage) => {
+    const container = mountApp(createTestBackend({hello}));
 
     clickGreet(container);
 
@@ -107,14 +98,13 @@ describe('Hello widget', () => {
     fixture.unmount();
   });
 
-  it.each([
-    [BackendNotApproved, 'Approve the backend before running it.'],
-    [BackendDisabled, 'Enable the backend before running it.'],
-    [BackendUnavailable, 'Backend is temporarily unavailable.'],
-    [Error, 'Could not load the greeting.'],
-  ])('shows the actionable message for %s', async (ErrorType, message) => {
-    const call = vi.fn().mockRejectedValue(new ErrorType('hello'));
-    const container = mountApp({call} as unknown as BackendClient);
+  it.each<[string, TestBackendRoute, string]>([
+    [BackendNotApproved.name, testBackendErrors.notApproved('hello'), 'Approve the backend before running it.'],
+    [BackendDisabled.name, testBackendErrors.disabled('hello'), 'Enable the backend before running it.'],
+    [BackendUnavailable.name, testBackendErrors.unavailable('hello'), 'Backend is temporarily unavailable.'],
+    [Error.name, () => Promise.reject(new Error('hello')), 'Could not load the greeting.'],
+  ])('shows the actionable message for %s', async (_name, hello, message) => {
+    const container = mountApp(createTestBackend({hello}));
 
     clickGreet(container);
 
@@ -124,13 +114,11 @@ describe('Hello widget', () => {
 
   it('does not let a pending request update state after component teardown', async () => {
     let resolveCall: (value: {message: string}) => void = () => undefined;
-    const call = vi.fn().mockReturnValue(
-      new Promise((resolve) => {
-        resolveCall = resolve;
-      }),
-    );
+    const pending = new Promise<{message: string}>((resolve) => {
+      resolveCall = resolve;
+    });
     const controller = new AbortController();
-    const container = mountApp({call} as unknown as BackendClient, controller.signal);
+    const container = mountApp(createTestBackend({hello: () => pending}), controller.signal);
     const app = mounted.pop();
 
     if (app === undefined) {

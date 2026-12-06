@@ -17,11 +17,11 @@ import type {PaletteTokenMap} from '../palette.js';
 import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} from '../rci.js';
 import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
-import type {OverlayConfirmOptions, OverlayService} from '../overlay.js';
 import type {PluginStorage} from '../storage.js';
 import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
+import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
 export interface TestPluginContextOptions {
   kind?: 'widget' | 'page';
@@ -43,10 +43,8 @@ export interface TestPluginContextOptions {
   i18n?: PluginI18n;
   backend?: BackendClient;
   telemetry?: Partial<PluginTelemetry>;
-  /** Presets the answer returned by `context.overlay.confirm()` in plugin tests. */
-  overlay?: {
-    confirm?: (options: OverlayConfirmOptions) => Promise<boolean>;
-  };
+  /** Presets the answer returned by `context.overlay.confirm()`; see {@link TestOverlayOptions}. */
+  overlay?: TestOverlayOptions;
   pageRoute?: PageRoute;
   instanceId?: string;
   events?: boolean;
@@ -70,6 +68,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly tileTitles: string[];
   /** Toast calls and returned-handle dismissals in invocation order. */
   readonly toastCalls: TestPluginToastCall[];
+  /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
+  readonly overlay: TestOverlay;
   setTheme(theme: MndwThemeName): void;
   setLocale(locale: string): void;
   setPalette(palette: PaletteTokenMap): void;
@@ -133,22 +133,6 @@ function createStorage(): PluginStorage {
       return Promise.resolve();
     },
     keys: (): Promise<string[]> => Promise.resolve([...values.keys()]),
-  };
-}
-
-function createOverlay(options?: TestPluginContextOptions['overlay']): OverlayService {
-  const notConfigured = (method: string): never => {
-    throw new Error(`test overlay.${method} not configured`);
-  };
-
-  return {
-    createLayer: () => notConfigured('createLayer'),
-    open: () => notConfigured('open'),
-    confirm: (confirmOptions) =>
-      options?.confirm === undefined
-        ? notConfigured('confirm')
-        : options.confirm(confirmOptions),
-    closeAll: () => notConfigured('closeAll'),
   };
 }
 
@@ -281,6 +265,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const navigationCalls: HostTarget[] = [];
   const tileTitles: string[] = [];
   const toastCalls: TestPluginToastCall[] = [];
+  const overlay = createTestOverlay(options.overlay);
   const abortController = new AbortController();
   let unmounted = false;
   const createTicker = (): Ticker => {
@@ -395,7 +380,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     instanceId: options.instanceId ?? 'test:1',
     events,
     backend: options.backend ?? createBackendClient('test', undefined),
-    overlay: createOverlay(options.overlay),
+    // Only the plugin-facing methods; the recording API stays on `fixture.overlay`.
+    overlay: overlay.service,
     toast: createToastRecorder(toastCalls),
   });
 
@@ -422,6 +408,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     navigationCalls,
     tileTitles,
     toastCalls,
+    overlay,
     setTheme: (next): void => theme.next(next),
     setLocale: (next): void => {
       if (options.i18n === undefined) {
@@ -446,6 +433,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
       unmounted = true;
       abortController.abort();
+      overlay.dispose();
 
       for (const ticker of [...tickers]) {
         ticker.destroy();

@@ -2,8 +2,8 @@
 
 // Registers the JIT compiler before the SDK imports @angular/common.
 import '@angular/compiler';
-import type {BackendClient, PluginContext} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {PluginContext} from '@mndw/sdk';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {describe, expect, it, vi} from 'vitest';
 import {createInstance} from './index.js';
 
@@ -61,11 +61,11 @@ describe('generated Angular locale reactivity', () => {
   });
 
   it('calls the backend when the shared button is clicked', async () => {
-    const call = vi.fn().mockResolvedValue({message: 'hello'});
+    const backend = createTestBackend({hello: {message: 'hello'}});
     const i18n = createTestI18n({
       l10n: {title: 'Plugin title', button: 'Run', result: 'Backend response', error: 'Unavailable'},
     });
-    const fixture = createTestPluginContext({i18n, backend: {call} as unknown as BackendClient});
+    const fixture = createTestPluginContext({i18n, backend});
     const root = document.createElement('div');
     const instance = await createInstance(root, fixture.context);
     await stabilize();
@@ -73,7 +73,7 @@ describe('generated Angular locale reactivity', () => {
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
     await vi.waitFor(() => {
-      expect(call).toHaveBeenCalledWith('hello', {as: 'json'});
+      expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
       expect(root.querySelector('[data-testid="l10n-result"]')?.textContent?.trim()).toBe('Backend response: hello');
     });
 

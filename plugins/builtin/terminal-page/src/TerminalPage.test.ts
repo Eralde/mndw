@@ -6,6 +6,7 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import TerminalPage from './TerminalPage.svelte';
+import {fakeBackend} from './test-support/fake-backend';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,7 +21,7 @@ function notInstalledBackend(): {backend: BackendClient; fetch: ReturnType<typeo
     }),
   );
 
-  return {backend: {fetch, socket: vi.fn()} as unknown as BackendClient, fetch};
+  return {backend: fakeBackend({fetch}), fetch};
 }
 
 function startFailureBackend(detail?: string): BackendClient {
@@ -38,7 +39,7 @@ function startFailureBackend(detail?: string): BackendClient {
     ),
   );
 
-  return {fetch, socket: vi.fn()} as unknown as BackendClient;
+  return fakeBackend({fetch});
 }
 
 function clickButton(host: HTMLElement, label: RegExp): void {
@@ -346,7 +347,7 @@ describe('TerminalPage (dev path)', () => {
 
     try {
       const fetch = vi.fn().mockRejectedValue(new TypeError('network error: failed to fetch'));
-      const backend = {fetch, socket: vi.fn()} as unknown as BackendClient;
+      const backend = fakeBackend({fetch});
       const host = document.createElement('div');
 
       document.body.appendChild(host);

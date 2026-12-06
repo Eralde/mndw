@@ -1,14 +1,13 @@
 import {flushSync, mount, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
-import type {BackendClient} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.svelte';
 import en from '../i18n/en.json';
 
 it('calls the route id and displays its greeting', async () => {
-  const call = vi.fn().mockResolvedValue({message: 'Hello test'});
+  const backend = createTestBackend({hello: {message: 'Hello test'}});
   const fixture = createTestPluginContext({
-    backend: {call} as unknown as BackendClient,
+    backend,
     i18n: createTestI18n(en),
   });
   const signal = fixture.context.signal;
@@ -25,7 +24,7 @@ it('calls the route id and displays its greeting', async () => {
     flushSync();
     root.querySelector<HTMLElement>('[data-testid="greet"]')?.click();
     await vi.waitFor(() => expect(root.textContent).toContain('Hello test'));
-    expect(call).toHaveBeenCalledWith('hello', {as: 'json', signal});
+    expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json', signal}}]);
   } finally {
     await unmount(app);
     fixture.unmount();

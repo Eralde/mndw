@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {BackendClient, OverlayOpenOptions, PluginContext, PluginStorage} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {OverlayOpenOptions, PluginContext, PluginStorage} from '@mndw/sdk';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import IperfWidget from './IperfWidget.svelte';
@@ -93,7 +93,7 @@ beforeEach(() => {
 
 function createWidget(locale: 'en' | 'ru' = 'en'): MountedWidget {
   const socket = new FakeSocket();
-  const backend = {socket: vi.fn(() => socket as unknown as WebSocket)} as unknown as BackendClient;
+  const backend = createTestBackend({}, {sockets: {test: () => socket as unknown as WebSocket}});
   const catalog = locale === 'ru' ? ruCatalog : enCatalog;
   const fixture = createTestPluginContext({i18n: createTestI18n(catalog, locale)});
   const overlayTargets: HTMLElement[] = [];

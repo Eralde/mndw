@@ -400,7 +400,8 @@ tests cover their updates. The MWS tile-label adapter is the explicit lint exemp
 `@mndw/sdk/testing` exports `createTestI18n` for nested or flat dotted-key catalogs and
 `createTestPluginContext()` for widget context fixtures. Test English and Russian with distinct values and assert the
 values differ before switching locale. The context fixture exposes `setTheme`, `setLocale`, `setPalette`, `unmount`,
-`tick`, and, with `{events: true}`, `emitEvent` and `resync`.
+`tick`, and, with `{events: true}`, `emitEvent` and `resync`. For overlays, the backend client, and RCI answers see
+[testing overlays, backends, and RCI](#testing-overlays-backends-and-rci).
 
 ```ts
 import {createTestPluginContext} from '@mndw/sdk/testing';
@@ -488,13 +489,121 @@ if (confirmed) {
 }
 ```
 
-Preset the result in plugin tests through `createTestPluginContext({overlay: {confirm}})`:
+Preset the result in plugin tests through `createTestPluginContext({overlay: {confirm}})`, or answer each call from
+the test; see [testing overlays, backends, and RCI](#testing-overlays-backends-and-rci).
 
 ```ts
 import {createTestPluginContext} from '@mndw/sdk/testing';
 
 const fixture = createTestPluginContext({overlay: {confirm: async () => true}});
 ```
+
+## Testing overlays, backends, and RCI
+
+`@mndw/sdk/testing` fakes the three services a plugin cannot get without the host. Each fake records what the plugin
+did and fails the test when the plugin asks for something the test did not describe.
+
+### Overlays
+
+`createTestPluginContext()` gives `ctx.overlay` a test overlay. `open()` and `createLayer()` mount the plugin's
+content into a container in `document.body`, so a test can query fields and click buttons. The fixture exposes the
+same service as `fixture.overlay`:
+
+- `layers` lists every layer in opening order; `openLayers` lists those still open. Each layer is the
+  `OverlaySession` the plugin received, plus `options` (the recorded options, with `title` and `description` as last
+  set by `update()`), `closeEvent`, and `mountError`. `hostElement` and `contentElement` are the layer's DOM.
+- Close a layer with a result with `layer.close(result, 'action')`, or dismiss it as the host does with
+  `layer.cancel()` (reason `escape`; pass `'outside-click'` or another host reason). `await layer.closed` to see the
+  `{reason, result}` event. `ctx.overlay.closeAll()` closes every open layer; `fixture.unmount()` closes them with
+  `plugin-unmount` and removes the container.
+- `confirm()` calls are recorded in `fixture.overlay.confirms`. Without a preset `confirm`, a call stays pending until
+  the test calls `confirms[i].answer(true)` or `answer(false)`. As in the host, where a confirmation is a dialog that
+  any dismissal resolves to `false`, `ctx.overlay.closeAll()` and `fixture.unmount()` settle every pending confirm with
+  `false`. A test that awaits a confirm and never answers it waits until the test times out. Confirms are a separate
+  list, not entries of `layers`.
+
+```ts
+import type {PluginContext} from '@mndw/sdk';
+import {createTestPluginContext} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+declare const openSettingsDialog: (ctx: PluginContext) => void;
+
+const fixture = createTestPluginContext();
+
+openSettingsDialog(fixture.context); // calls ctx.overlay.open({kind: 'modal', title: 'Settings', mount})
+
+const [layer] = fixture.overlay.openLayers;
+
+expect(layer?.options.title).toBe('Settings');
+layer?.contentElement.querySelector<HTMLInputElement>('input[name="host"]')?.focus();
+layer?.contentElement.querySelector<HTMLElement>('[data-testid="save"]')?.click();
+
+await expect(layer?.closed).resolves.toEqual({reason: 'action', result: {host: '1.1.1.1'}});
+```
+
+The test overlay follows the host's layer lifecycle (`opening` until `markReady()`, the signal aborts and the cleanup
+runs on close) but has no stacking, focus trap, positioning, or backdrop. A `mount` callback that throws or rejects
+closes its layer as `mount-failed`, as in the host; the error is kept in `layer.mountError`. Use `createTestOverlay()`
+for code that takes an `OverlayService` without a plugin context.
+
+### Backend
+
+`createTestBackend(routes)` returns a `BackendClient`. Each key is a route id; the value is the answer, or a function
+of the call (`{kind, id, options}`) that may be async:
+
+- a `Response` is cloned for each request (`call()` decodes it like the real client, so a non-OK status rejects with
+  `HTTP_ERROR`);
+- a string is a `text/plain` response, and any other value is a JSON response;
+- a `BackendError` rejects the request. `testBackendErrors` builds the real error classes: `starting`, `unavailable`,
+  `incompatible`, `maintenance`, `blocked`, `badGateway`, `disabled`, `notApproved`, and `unknownId`.
+
+A function or a promise is awaited. If the request's `signal` aborts first, the request rejects with the signal's reason,
+as `fetch` does, and an already aborted request never runs the route. WebSocket routes go in `{sockets}` and `status()`
+answers from `{status}`. `backend.calls` is the call log in order;
+`callsOf('fetch')` narrows it to one kind.
+
+```ts
+import {BackendStarting} from '@mndw/sdk';
+import {createTestBackend, createTestPluginContext, testBackendErrors} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+const backend = createTestBackend({
+  stats: {hosts: []},
+  save: (call) => (call.options.body === undefined ? testBackendErrors.badGateway('save') : {ok: true}),
+  start: testBackendErrors.starting('start', 3),
+});
+const fixture = createTestPluginContext({backend});
+
+await expect(fixture.context.backend.call('start')).rejects.toBeInstanceOf(BackendStarting);
+expect(backend.calls).toEqual([{kind: 'call', id: 'start', options: {}}]);
+```
+
+### RCI
+
+`createTestRci(answers)` maps a command path to the router's answer: an object, `undefined`, an `Error` to fail with,
+or a function of the query. Pass it as `device.rci`; `query()`, `queue()`, and `execute()` use it, and a batch gets one
+result per query. `rci.requests` logs each call and `rci.queries` logs the queries one by one.
+
+```ts
+import {createTestPluginContext, createTestRci} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+const rci = createTestRci({
+  'show.version': {title: '5.0'},
+  'show.clock': (query) => ({echo: query.data}),
+});
+const fixture = createTestPluginContext({device: {rci}});
+
+await expect(fixture.context.device.rci.query({path: 'show.version'})).resolves.toEqual({title: '5.0'});
+```
+
+### Unexpected requests
+
+A route or command the test did not describe rejects with `TestUnexpectedRequestError`, so an uncaught call fails the
+test. A plugin often catches backend and RCI errors and shows an error state, which would hide the mistake, so the
+fakes also record every unexpected request; call `backend.assertNoUnexpected()` or `rci.assertNoUnexpected()` at the end
+of the test (for example in `afterEach`) to fail on those.
 
 ## Page routes and backend errors
 

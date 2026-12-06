@@ -18,6 +18,7 @@ import {
   type MndwChartValueFormatter,
   type MndwCheckbox,
   type MndwColumnMenu,
+  type MndwDropzone,
   MndwHeatStrip,
   type MndwHeatStripProps,
   type MndwIconName,
@@ -97,6 +98,7 @@ describe('defineMndwUi', () => {
   it('types shipped custom elements by tag name', () => {
     expectTypeOf(document.querySelector('mndw-button')).toEqualTypeOf<MndwButton | null>();
     expectTypeOf(document.querySelector('mndw-checkbox')).toEqualTypeOf<MndwCheckbox | null>();
+    expectTypeOf(document.querySelector('mndw-dropzone')).toEqualTypeOf<MndwDropzone | null>();
     expectTypeOf(document.querySelector('mndw-select')).toEqualTypeOf<MndwSelect | null>();
     expectTypeOf(document.querySelector('mndw-select-panel')).toEqualTypeOf<MndwSelectPanel | null>();
     expectTypeOf(document.querySelector('mndw-option')).toEqualTypeOf<MndwOption | null>();

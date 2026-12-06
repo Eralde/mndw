@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {type MndwDropzone, defineMndwUi} from '@mndw/ui';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type ComponentProps, flushSync, mount, unmount} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
@@ -49,17 +50,51 @@ function mountUpload(overrides: Partial<ComponentProps<typeof PluginUpload>> = {
   return {component, target};
 }
 
+function dropzoneOf(target: HTMLElement): MndwDropzone {
+  const found = target.querySelector<MndwDropzone>('mndw-dropzone');
+
+  if (!found) {
+    throw new Error('Plugin dropzone was not rendered.');
+  }
+
+  return found;
+}
+
 async function drop(target: HTMLElement, file: File): Promise<void> {
   const dataTransfer = new DataTransfer();
 
   dataTransfer.items.add(file);
 
-  const event = new DragEvent('drop', {bubbles: true});
+  const event = new DragEvent('drop', {bubbles: true, cancelable: true});
 
   Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
-  target.querySelector<HTMLElement>('.mndw-upload__zone')?.dispatchEvent(event);
+  dropzoneOf(target).dispatchEvent(event);
   await Promise.resolve();
   flushSync();
+}
+
+async function fileInput(target: HTMLElement): Promise<HTMLInputElement> {
+  const dropzone = dropzoneOf(target);
+
+  await dropzone.updateComplete;
+
+  const input = dropzone.shadowRoot?.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (!input) {
+    throw new Error('Plugin ZIP input was not rendered.');
+  }
+
+  return input;
+}
+
+function zoneOf(dropzone: MndwDropzone): HTMLElement {
+  const zone = dropzone.shadowRoot?.querySelector<HTMLElement>('[part="zone"]');
+
+  if (!zone) {
+    throw new Error('Plugin dropzone zone was not rendered.');
+  }
+
+  return zone;
 }
 
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
@@ -77,6 +112,10 @@ function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
 }
 
 describe('PluginUpload', () => {
+  beforeAll(() => {
+    defineMndwUi();
+  });
+
   beforeEach(() => {
     toast.clear();
   });
@@ -106,11 +145,7 @@ describe('PluginUpload', () => {
     const file = new File(['plugin'], 'plugin.zip', {type: 'application/zip'});
     const uploadFile = vi.fn().mockRejectedValue(new Error('offline'));
     const {component, target} = mountUpload({uploadFile});
-    const input = target.querySelector<HTMLInputElement>('input[type="file"]');
-
-    if (!input) {
-      throw new Error('Plugin ZIP input was not rendered.');
-    }
+    const input = await fileInput(target);
 
     Object.defineProperty(input, 'files', {configurable: true, value: [file]});
     Object.defineProperty(input, 'value', {
@@ -131,6 +166,78 @@ describe('PluginUpload', () => {
 
     await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
     expect(uploadFile).toHaveBeenNthCalledWith(2, file);
+
+    void unmount(component);
+  });
+
+  it('renders the localized dropzone for ZIP files', async () => {
+    const {component, target} = mountUpload();
+    const dropzone = dropzoneOf(target);
+
+    expect(dropzone.accept).toBe('.zip');
+    expect(dropzone.multiple).toBe(false);
+    expect(dropzone.disabled).toBe(false);
+    expect(dropzone.heading).toBe('Upload a plugin');
+    expect(dropzone.hint).toBe('Drag a plugin ZIP here or');
+    expect(dropzone.browse).toBe('Browse');
+
+    await dropzone.updateComplete;
+
+    expect(zoneOf(dropzone).getAttribute('aria-label')).toBe('Upload a plugin. Drag a plugin ZIP here or Browse');
+
+    void unmount(component);
+  });
+
+  it('uploads the first file of a drop of several', async () => {
+    const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+    const first = new File(['one'], 'one.zip', {type: 'application/zip'});
+    const second = new File(['two'], 'two.zip', {type: 'application/zip'});
+    const {component, target} = mountUpload({uploadFile});
+    const dataTransfer = new DataTransfer();
+
+    dataTransfer.items.add(first);
+    dataTransfer.items.add(second);
+
+    const event = new DragEvent('drop', {bubbles: true, cancelable: true});
+
+    Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
+    dropzoneOf(target).dispatchEvent(event);
+    await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+
+    expect(uploadFile).toHaveBeenCalledWith(first);
+
+    void unmount(component);
+  });
+
+  it('opens the file picker from Enter and Space on the dropzone', async () => {
+    const {component, target} = mountUpload();
+    const input = await fileInput(target);
+    const click = vi.spyOn(input, 'click');
+    const zone = zoneOf(dropzoneOf(target));
+
+    zone.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+    zone.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true}));
+
+    expect(click).toHaveBeenCalledTimes(2);
+
+    void unmount(component);
+  });
+
+  it('disables the dropzone and ignores a drop while an upload is in flight', async () => {
+    const uploadFile = vi.fn(() => new Promise<UploadResult>(() => undefined));
+    const {component, target} = mountUpload({uploadFile});
+
+    await drop(target, new File(['first'], 'first.zip', {type: 'application/zip'}));
+    await dropzoneOf(target).updateComplete;
+
+    const dropzone = dropzoneOf(target);
+
+    expect(dropzone.disabled).toBe(true);
+    expect(zoneOf(dropzone).getAttribute('tabindex')).toBe('-1');
+
+    await drop(target, new File(['second'], 'second.zip', {type: 'application/zip'}));
+
+    expect(uploadFile).toHaveBeenCalledOnce();
 
     void unmount(component);
   });
@@ -181,7 +288,11 @@ describe('PluginUpload', () => {
       await setLocale('ru');
       flushSync();
 
-      expect(target.textContent).toContain('Перетащите ZIP плагина сюда или выберите файл.');
+      const dropzone = dropzoneOf(target);
+
+      expect(dropzone.heading).toBe('Загрузка плагина');
+      expect(dropzone.hint).toBe('Перетащите ZIP плагина сюда или');
+      expect(dropzone.browse).toBe('Выбрать файл');
 
       await drop(target, new File(['plugin'], 'plugin.tar.gz', {type: 'application/gzip'}));
 

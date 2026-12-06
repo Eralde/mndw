@@ -5,6 +5,7 @@ import {MNDW_LINE_CHART_TAG, MndwLineChart} from './charts/line-chart.js';
 import {MNDW_SPARKLINE_TAG, MndwSparkline} from './charts/sparkline.js';
 import {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
+import {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
 import {MNDW_FIELD_TAG, MndwField} from './field/field.js';
 import {MNDW_ICON_TAG, MndwIcon} from './icon/icon.js';
 import {setIconSpriteUrl} from './icon/sprite-config.js';
@@ -64,6 +65,8 @@ export type {
 } from './charts/chart-types.js';
 export {formatSpeed, getSpeedUpperLimit} from './charts/chart-utils.js';
 export {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
+export {MNDW_DROPZONE_FILES_EVENT, MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
+export type {MndwDropzoneFilesDetail, MndwDropzoneSize} from './dropzone/dropzone.js';
 export {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from './field/field.js';
 export type {MndwLabelSource} from './field/field.js';
 export {MNDW_ICON_NAMES} from './icon/generated/names.js';
@@ -182,6 +185,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_BAR_CHART_TAG, MndwBarChart],
   [MNDW_BUTTON_TAG, MndwButton],
   [MNDW_CHECKBOX_TAG, MndwCheckbox],
+  [MNDW_DROPZONE_TAG, MndwDropzone],
   [MNDW_FIELD_TAG, MndwField],
   [MNDW_ICON_TAG, MndwIcon],
   [MNDW_INPUT_TAG, MndwInput],

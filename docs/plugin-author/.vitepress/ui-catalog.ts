@@ -113,6 +113,13 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     tags: ['mndw-progress'],
   },
   {
+    slug: 'dropzone',
+    title: '<mndw-dropzone>',
+    sidebarTitle: '&lt;mndw-dropzone&gt;',
+    summary: 'Dashed drop target with a browse button; a drop or a pick emits one event with the files.',
+    tags: ['mndw-dropzone'],
+  },
+  {
     slug: 'status-notice',
     title: '<mndw-status-notice>',
     sidebarTitle: '&lt;mndw-status-notice&gt;',

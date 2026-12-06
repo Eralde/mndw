@@ -1,4 +1,5 @@
 <script lang="ts">
+import type {MndwDropzoneFilesDetail} from '@mndw/ui';
 import {onDestroy} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
@@ -270,20 +271,9 @@ async function upload(file: File): Promise<void> {
   await resolvePending(result.entry, approval.decision);
 }
 
-function onInput(event: Event): void {
-  const input = event.currentTarget as HTMLInputElement;
-  const file = input.files?.[0];
+function onFiles(event: Event): void {
+  const file = (event as CustomEvent<MndwDropzoneFilesDetail>).detail.files[0];
 
-  input.value = '';
-
-  if (file) {
-    void upload(file);
-  }
-}
-
-function onDrop(event: DragEvent): void {
-  event.preventDefault();
-  const file = event.dataTransfer?.files[0];
   if (file) {
     void upload(file);
   }
@@ -300,21 +290,15 @@ function onDrop(event: DragEvent): void {
     <p>{hostT('settings.plugin-risk-warning-trust')}</p>
   </div>
 
-  <label
+  <mndw-dropzone
     id="mndw-plugin-upload"
-    class="mndw-upload__zone"
-    ondragover={(event) => event.preventDefault()}
-    ondrop={onDrop}
-  >
-    <input
-      accept=".zip"
-      aria-label={hostT('settings.upload-plugin-zip')}
-      disabled={status === 'uploading' || status === 'busy'}
-      type="file"
-      onchange={onInput}
-    />
-    <span>{hostT('settings.plugin-manager.upload-drop')}</span>
-  </label>
+    accept=".zip"
+    heading={hostT('settings.plugin-manager.upload-title')}
+    hint={hostT('settings.plugin-manager.upload-hint')}
+    browse={hostT('settings.plugin-manager.upload-browse')}
+    disabled={status === 'uploading' || status === 'busy'}
+    onmndwdropzonefiles={onFiles}
+  ></mndw-dropzone>
 
   {#if status === 'uploading'}
     <p
@@ -358,22 +342,6 @@ function onDrop(event: DragEvent): void {
 
 .mndw-plugin-risk-warning > p + p {
   margin-top: var(--mndw-space-2);
-}
-
-.mndw-upload__zone {
-  display: grid;
-  gap: var(--mndw-space-2);
-  border: 1px dashed var(--mndw-border);
-  border-radius: var(--mndw-radius-sm);
-  padding: var(--mndw-space-4);
-  cursor: pointer;
-}
-
-.mndw-upload__zone input {
-  min-height: var(--mndw-control-h);
-  box-sizing: border-box;
-  padding: var(--mndw-space-1) var(--mndw-space-2);
-  max-width: 100%;
 }
 
 .mndw-upload__status {

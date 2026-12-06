@@ -87,7 +87,7 @@ function dropPlugin(target: HTMLElement): void {
   const event = new DragEvent('drop', {bubbles: true});
 
   Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
-  target.querySelector<HTMLElement>('.mndw-upload__zone')?.dispatchEvent(event);
+  target.querySelector<HTMLElement>('mndw-dropzone')?.dispatchEvent(event);
 }
 
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {

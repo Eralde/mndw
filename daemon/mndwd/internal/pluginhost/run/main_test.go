@@ -20,6 +20,7 @@ import (
 
 	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/testsupport/fakerci"
 )
 
 var (
@@ -1422,11 +1423,11 @@ func TestFramedRCICarriesPluginID(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"router","method":"POST","path":"rci/show/version","body":"{\"enabled\":true}"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	select {
-	case hello := <-rci.hellos:
+	case hello := <-rci.Hellos():
 		if hello.PluginID != "test.guest" {
 			t.Fatalf("RCI hello plugin id = %q, want test.guest", hello.PluginID)
 		}
@@ -1435,7 +1436,7 @@ func TestFramedRCICarriesPluginID(t *testing.T) {
 	}
 
 	select {
-	case request := <-rci.requests:
+	case request := <-rci.Requests():
 		if request.Op != "request" || request.Target != "router" || request.Method != "POST" ||
 			request.Path != "rci/show/version" || string(request.Body) != `{"enabled":true}` {
 			t.Fatalf("RCI request = %+v, want target/method/path/body from framed call", request)
@@ -1458,7 +1459,7 @@ func TestFramedRCITargetsReturnsTargets(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
@@ -1492,7 +1493,7 @@ func TestFramedRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"eventFile":%q,"rciRequest":{"target":"router","method":"GET","path":"rci/show/version","timeoutMs":30001}}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1509,7 +1510,7 @@ func TestFramedRCIUnreachableKeepsItsWord(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"offline","method":"GET","path":"rci/show/version"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1527,10 +1528,10 @@ func TestRCICallDoesNotBlockOtherCalls(t *testing.T) {
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), true)
 	script := fmt.Sprintf(`{"replyBody":"alive","rciRequest":{"target":"router","method":"GET","path":"rci/show/version","cancelAfterMs":3000},"eventFile":%q}`, eventsPath)
 	declarations := `{"hostServices":{"rci":1},"routes":[{"id":"health","transport":"http","method":"GET","path":"health"}]}`
-	harness := startFramedServiceGuest(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 
 	select {
-	case request := <-rci.requests:
+	case request := <-rci.Requests():
 		if request.Op != "request" {
 			t.Fatalf("held RCI request op = %q, want request", request.Op)
 		}
@@ -1991,133 +1992,35 @@ func startFramedServiceGuest(t *testing.T, dir, script, declarations string, ext
 }
 
 type framedRCISocket struct {
-	path        string
-	listener    net.Listener
-	hellos      chan rcisock.ClientHello
-	requests    chan rcisock.RequestFrame
-	hold        bool
-	stop        chan struct{}
-	stopOnce    sync.Once
-	mu          sync.Mutex
-	connections []net.Conn
-	acceptDone  chan struct{}
-	workers     sync.WaitGroup
+	*fakerci.Server
+	path   string
+	hellos <-chan rcisock.ClientHello
 }
 
 func startFramedRCISocket(t *testing.T, path string, hold bool) *framedRCISocket {
 	t.Helper()
 
-	if len(path) > 103 {
-		t.Fatalf("RCI socket path is %d bytes, want at most 103", len(path))
-	}
+	server := fakerci.Start(t, path, fakerci.Options{
+		CaptureHellos:   true,
+		CaptureRequests: true,
+		HoldRequests:    hold,
+		Respond: func(_ string, request rcisock.RequestFrame) rcisock.ResponseFrame {
+			id := request.ID
+			response := rcisock.ResponseFrame{ID: &id}
 
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatalf("listen on fake RCI socket: %v", err)
-	}
+			switch {
+			case request.Op == "targets":
+				response.Targets = []rcisock.Target{{Identity: "router", Name: "Router", MAC: "aa:bb:cc:dd:ee:ff"}}
+			case request.Target == "offline":
+				response.Error = &rcisock.Error{Code: "target-unreachable", Message: "target unreachable"}
+			default:
+				response.Status = 200
+				response.Body = []byte(`{"ok":true}`)
+			}
 
-	server := &framedRCISocket{
-		path: path, listener: listener, hellos: make(chan rcisock.ClientHello, 1),
-		requests: make(chan rcisock.RequestFrame, 4), hold: hold, stop: make(chan struct{}), acceptDone: make(chan struct{}),
-	}
+			return response
+		},
+	})
 
-	go server.accept()
-
-	t.Cleanup(server.close)
-
-	return server
-}
-
-func (server *framedRCISocket) accept() {
-	defer close(server.acceptDone)
-
-	for {
-		connection, err := server.listener.Accept()
-		if err != nil {
-			return
-		}
-
-		server.mu.Lock()
-
-		server.connections = append(server.connections, connection)
-
-		server.mu.Unlock()
-
-		server.workers.Add(1)
-
-		go server.serve(connection)
-	}
-}
-
-func (server *framedRCISocket) serve(connection net.Conn) {
-	defer server.workers.Done()
-
-	defer connection.Close()
-
-	reader := rcisock.NewReader[rcisock.RequestFrame](connection, 64<<10)
-	hello, err := reader.Next()
-	if err != nil || hello.Hello == nil {
-		return
-	}
-
-	server.hellos <- *hello.Hello
-
-	if err := rcisock.WriteFrame(connection, rcisock.ResponseFrame{Hello: &rcisock.ServerHello{Proto: rcisock.ProtocolVersion, OK: true}}); err != nil {
-		return
-	}
-
-	for {
-		request, readErr := reader.Next()
-
-		if readErr != nil {
-			return
-		}
-
-		select {
-		case server.requests <- request:
-		case <-server.stop:
-			return
-		}
-
-		if server.hold && request.Op != "targets" {
-			<-server.stop
-
-			return
-		}
-
-		id := request.ID
-		response := rcisock.ResponseFrame{ID: &id}
-
-		switch {
-		case request.Op == "targets":
-			response.Targets = []rcisock.Target{{Identity: "router", Name: "Router", MAC: "aa:bb:cc:dd:ee:ff"}}
-		case request.Target == "offline":
-			response.Error = &rcisock.Error{Code: "target-unreachable", Message: "target unreachable"}
-		default:
-			response.Status = 200
-			response.Body = []byte(`{"ok":true}`)
-		}
-
-		if writeErr := rcisock.WriteFrame(connection, response); writeErr != nil {
-			return
-		}
-	}
-}
-
-func (server *framedRCISocket) close() {
-	server.stopOnce.Do(func() { close(server.stop) })
-
-	_ = server.listener.Close()
-
-	<-server.acceptDone
-
-	server.mu.Lock()
-
-	for _, connection := range server.connections {
-		_ = connection.Close()
-	}
-
-	server.mu.Unlock()
-
-	server.workers.Wait()
+	return &framedRCISocket{Server: server, path: path, hellos: server.Hellos()}
 }

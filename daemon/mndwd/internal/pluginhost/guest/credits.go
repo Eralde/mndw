@@ -10,9 +10,14 @@ import (
 
 const defaultStreamWindow uint64 = 64 << 10
 
+// creditWindow counts the bytes the host has sent on a stream and not yet got credit for. The window's
+// remainder is the window less those bytes. The host reads the stream's next message from its source only
+// while the remainder is above zero, and sends it whole, so the remainder goes below zero by at most that
+// one message: a stream holds its window plus one message. The remainder is never stored as a signed
+// number; outstanding grows past window instead, and every value stays below 8 MiB (a window is at most
+// the 4 MiB plugin budget and a message at most the 4 MiB frame), so a 32-bit target holds them whole.
 type creditWindow struct {
 	window      uint64
-	available   uint64
 	outstanding uint64
 }
 
@@ -27,40 +32,17 @@ func newCreditWindow(requested *uint64) (creditWindow, error) {
 		return creditWindow{}, fmt.Errorf("stream window %d is outside 1..%d bytes", window, core.PluginBudgetBytes)
 	}
 
-	return creditWindow{window: window, available: window}, nil
+	return creditWindow{window: window}, nil
 }
 
-func (credits *creditWindow) reserve(maximum uint64) uint64 {
-	if maximum == 0 || credits.available == 0 {
-		return 0
-	}
-
-	if maximum > credits.available {
-		maximum = credits.available
-	}
-
-	credits.available -= maximum
-	credits.outstanding += maximum
-
-	return maximum
+// canRead reports whether the remainder is above zero: only then may the host read the next message.
+func (credits *creditWindow) canRead() bool {
+	return credits.outstanding < credits.window
 }
 
-func (credits *creditWindow) reserveAll(size uint64) bool {
-	if size > credits.available {
-		if credits.available == 0 || credits.outstanding != 0 {
-			return false
-		}
-
-		credits.available = 0
-		credits.outstanding += size
-
-		return true
-	}
-
-	credits.available -= size
+// charge counts a message sent to the guest. It is never refused: the read already decided.
+func (credits *creditWindow) charge(size uint64) {
 	credits.outstanding += size
-
-	return true
 }
 
 func (credits *creditWindow) returnBytes(size uint64) error {
@@ -69,11 +51,6 @@ func (credits *creditWindow) returnBytes(size uint64) error {
 	}
 
 	credits.outstanding -= size
-	credits.available += size
-
-	if credits.available > credits.window {
-		credits.available = credits.window
-	}
 
 	return nil
 }

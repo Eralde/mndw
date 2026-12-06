@@ -51,7 +51,7 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"busy-payload",
 		"cancel-call",
 		"capture-outputs",
-		"credit-flush",
+		"credit-per-message",
 		"handshake",
 		"host-timers",
 		"http-call",

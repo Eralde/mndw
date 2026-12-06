@@ -16,7 +16,6 @@ type
     writer: StreamWriter
     window: int
     maxMessageBytes: int
-    pendingCredit: int
     messages: Deque[StreamMessage]
     waiters: Deque[Future[Option[StreamMessage]]]
     closed*: bool
@@ -68,13 +67,6 @@ proc writeCredit(stream: Stream, amount: int): Future[void] {.async.} =
     "t": "credit",
   }))
 
-proc flushCredit(stream: Stream): Future[void] {.async.} =
-  if stream.pendingCredit == 0:
-    return
-  let amount = stream.pendingCredit
-  stream.pendingCredit = 0
-  await stream.writeCredit(amount)
-
 proc sendClose(stream: Stream, code: int, reason: string): Future[void] {.async.} =
   if stream.closed:
     return
@@ -88,17 +80,17 @@ proc sendClose(stream: Stream, code: int, reason: string): Future[void] {.async.
     if not waiter.finished:
       waiter.complete(none(StreamMessage))
 
-proc queueMessage(stream: Stream, message: StreamMessage,
-    creditBytes: int): Future[void] {.async.} =
+# The host sent this message while its window's remainder was above zero. Credit goes back when the
+# author's code takes the message, one `credit` per message, so a message that goes straight to a
+# waiting reader is credited at once.
+proc queueMessage(stream: Stream, message: StreamMessage): Future[void] {.async.} =
   if stream.waiters.len > 0 and stream.messages.len == 0:
     let waiter = stream.waiters.popFirst()
     if not waiter.finished:
       waiter.complete(some(message))
-    stream.pendingCredit += creditBytes
-    await stream.flushCredit()
+    await stream.writeCredit(message.payload.len)
     return
   stream.messages.addLast(message)
-  stream.pendingCredit += creditBytes
 
 proc validateSid(stream: Stream, frame: Frame) =
   if not frame.header.hasKey("sid") or frame.header["sid"].kind != JInt or
@@ -153,15 +145,14 @@ proc receiveFrame*(stream: Stream, frame: Frame): Future[void] {.async.} =
   await stream.queueMessage(StreamMessage(
     kind: kind,
     payload: frame.payload,
-  ), frame.payload.len)
+  ))
 
 proc receive*(stream: Stream): Future[Option[StreamMessage]] {.async.} =
   if stream.isNil:
     return none(StreamMessage)
   if stream.messages.len > 0:
     let message = stream.messages.popFirst()
-    if stream.messages.len == 0:
-      await stream.flushCredit()
+    await stream.writeCredit(message.payload.len)
     return some(message)
   if stream.closed:
     return none(StreamMessage)

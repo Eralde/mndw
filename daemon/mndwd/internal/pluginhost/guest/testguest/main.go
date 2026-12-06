@@ -87,6 +87,8 @@ type script struct {
 	ReleaseLargeFile             string                    `json:"releaseLargeFile"`
 	NoCredit                     bool                      `json:"noCredit"`
 	CreditOnRelease              bool                      `json:"creditOnRelease"`
+	CreditAllOnRelease           bool                      `json:"creditAllOnRelease"`
+	RecordSizesOnly              bool                      `json:"recordSizesOnly"`
 	PauseAfterFirstData          bool                      `json:"pauseAfterFirstData"`
 	PauseAfterFirstDataTimeoutMS int                       `json:"pauseAfterFirstDataTimeoutMs"`
 	ReleaseFile                  string                    `json:"releaseFile"`
@@ -1076,7 +1078,12 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 	state.dataCount++
 
-	state.record(map[string]any{"type": "data.frame", "sid": sid, "size": len(value.Payload), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
+	if state.behavior.RecordSizesOnly {
+		// A test that sends many large messages needs only their sizes; the event log is re-read on every poll.
+		state.record(map[string]any{"type": "data.frame", "sid": sid, "size": len(value.Payload), "kind": rawString(value.Header, "kind")})
+	} else {
+		state.record(map[string]any{"type": "data.frame", "sid": sid, "size": len(value.Payload), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
+	}
 
 	if state.behavior.PauseAfterFirstData && state.dataCount == 1 {
 		pauseTimeout := time.Duration(state.behavior.PauseAfterFirstDataTimeoutMS) * time.Millisecond
@@ -1092,7 +1099,11 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 
 	payload := value.Payload
 
-	state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(payload), "dataHex": hex.EncodeToString(payload), "kind": rawString(value.Header, "kind")})
+	if state.behavior.RecordSizesOnly {
+		state.record(map[string]any{"type": "data.complete", "sid": sid, "size": len(payload), "kind": rawString(value.Header, "kind")})
+	} else {
+		state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(payload), "dataHex": hex.EncodeToString(payload), "kind": rawString(value.Header, "kind")})
+	}
 
 	if state.behavior.Traceroute && sid == state.processSID {
 		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
@@ -1100,6 +1111,14 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)}); err != nil {
 			return err
 		}
+	} else if state.behavior.CreditAllOnRelease {
+		go func() {
+			if waitForRelease(state.behavior.ReleaseFile, 10*time.Second) == nil {
+				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
+
+				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)})
+			}
+		}()
 	} else if state.behavior.CreditOnRelease && state.dataCount == 1 {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {

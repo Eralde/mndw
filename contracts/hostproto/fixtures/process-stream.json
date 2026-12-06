@@ -1,5 +1,6 @@
 {
   "name": "process-stream",
+  "note": "Process lines on a 64 KiB window: one credit per line, when the author takes it. A line that did not fit the budget or maxLineBytes was dropped by the host and is counted in the close.",
   "frames": [
     {
       "from": "guest",
@@ -18,6 +19,18 @@
       "header": "{\"sid\":8,\"t\":\"data\"}",
       "payload": "hop 1",
       "hex": "0000001a7b22736964223a382c2274223a2264617461227d0a686f702031"
+    },
+    {
+      "from": "host",
+      "header": "{\"sid\":8,\"t\":\"data\"}",
+      "payload": "hop 2",
+      "hex": "0000001a7b22736964223a382c2274223a2264617461227d0a686f702032"
+    },
+    {
+      "from": "guest",
+      "header": "{\"bytes\":5,\"sid\":8,\"t\":\"credit\"}",
+      "payload": "",
+      "hex": "000000217b226279746573223a352c22736964223a382c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",

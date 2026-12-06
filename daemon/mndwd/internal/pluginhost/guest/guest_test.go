@@ -387,7 +387,72 @@ func TestDataOnLiveProcessStreamIsProtocolError(t *testing.T) {
 	}
 }
 
-func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
+// The remainder is the window less the bytes sent and not yet credited. It may go below zero by the one
+// message that was sent while it was above zero; reading resumes when credit brings it above zero again.
+func TestCreditWindowRemainderMayGoBelowZero(t *testing.T) {
+	window := uint64(10)
+	credits, err := newCreditWindow(&window)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !credits.canRead() {
+		t.Fatal("a fresh window cannot be read")
+	}
+
+	credits.charge(6)
+
+	if !credits.canRead() {
+		t.Fatal("remainder 4 is above zero but the window cannot be read")
+	}
+
+	credits.charge(8)
+
+	if credits.canRead() {
+		t.Fatalf("remainder -4 (outstanding %d of %d) can be read", credits.outstanding, credits.window)
+	}
+
+	if err := credits.returnBytes(6); err != nil {
+		t.Fatal(err)
+	}
+
+	if !credits.canRead() {
+		t.Fatal("remainder 2 is above zero again but the window cannot be read")
+	}
+
+	for _, size := range []uint64{0, 9} {
+		if credits.returnBytes(size) == nil {
+			t.Fatalf("a credit of %d was accepted with %d bytes outstanding", size, credits.outstanding)
+		}
+	}
+
+	if err := credits.returnBytes(8); err != nil {
+		t.Fatal(err)
+	}
+
+	credits.charge(10)
+
+	if credits.canRead() {
+		t.Fatal("a remainder of exactly zero can be read")
+	}
+
+	if err := credits.returnBytes(10); err != nil {
+		t.Fatal(err)
+	}
+
+	credits.charge(1 << 20)
+
+	if credits.canRead() {
+		t.Fatal("a window of 10 bytes can be read with a 1 MiB message outstanding")
+	}
+
+	if err := credits.returnBytes(1 << 20); err != nil || credits.outstanding != 0 {
+		t.Fatalf("after the credit for a message larger than the window: outstanding %d, error %v; want 0", credits.outstanding, err)
+	}
+}
+
+// A message is sent at once, whole, whatever the remainder: the read already found it above zero.
+func TestSendStreamMessageDoesNotWaitForCredit(t *testing.T) {
 	hostConnection, guestConnection := net.Pipe()
 
 	defer guestConnection.Close()
@@ -403,14 +468,8 @@ func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 	defer stream.finish()
 
 	stream.mu.Lock()
-
-	reserved := stream.credits.reserve(6)
-
+	stream.credits.charge(6)
 	stream.mu.Unlock()
-
-	if reserved != 6 {
-		t.Fatalf("initial reservation = %d, want 6", reserved)
-	}
 
 	sent := make(chan error, 1)
 
@@ -429,76 +488,42 @@ func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 		frames <- value
 	}()
 
-	select {
-	case value := <-frames:
-		t.Fatalf("message was split before whole credit arrived: %#v", value)
-	case err := <-sent:
-		t.Fatalf("message send completed before whole credit arrived: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	var (
+		value    frame.Frame
+		sendDone bool
+		sendErr  error
+		got      bool
+		deadline = time.After(time.Second)
+	)
+
+	for !got || !sendDone {
+		select {
+		case value = <-frames:
+			got = true
+		case sendErr = <-sent:
+			sendDone = true
+		case <-deadline:
+			t.Fatalf("the message waited for credit, though the remainder was above zero when it was read (frame %v, send done %v)", got, sendDone)
+		}
 	}
 
-	stream.mu.Lock()
-
-	if err := stream.credits.returnBytes(6); err != nil {
-		stream.mu.Unlock()
-		t.Fatal(err)
-	}
-
-	stream.mu.Unlock()
-	stream.signal()
-
-	var value frame.Frame
-
-	select {
-	case value = <-frames:
-	case <-time.After(time.Second):
-		t.Fatal("whole message was not sent after enough credit arrived")
+	if sendErr != nil {
+		t.Fatalf("send message: %v", sendErr)
 	}
 
 	if messageType(value) != "data" || string(value.Payload) != "bbbbbbbb" {
-		t.Fatalf("message frame = %q %q, want one full data frame", messageType(value), value.Payload)
-	}
-
-	if _, ok := value.Header["more"]; ok {
-		t.Fatalf("unfragmented message has more field: %#v", value.Header)
-	}
-
-	if _, ok := value.Header["size"]; ok {
-		t.Fatalf("unfragmented message has size field: %#v", value.Header)
-	}
-
-	select {
-	case err := <-sent:
-		if err != nil {
-			t.Fatalf("send message: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("send did not complete after writer accepted the frame")
+		t.Fatalf("message frame = %q %q, want one whole data frame", messageType(value), value.Payload)
 	}
 
 	stream.mu.Lock()
 
-	if err := stream.credits.returnBytes(uint64(len(value.Payload))); err != nil {
-		stream.mu.Unlock()
-		t.Fatal(err)
-	}
-
-	if !stream.credits.reserveAll(20) {
-		stream.mu.Unlock()
-		t.Fatal("message larger than the window was not reserved with no outstanding bytes")
-	}
-
-	if err := stream.credits.returnBytes(20); err != nil {
-		stream.mu.Unlock()
-		t.Fatal(err)
-	}
-
-	if stream.credits.available != stream.credits.window || stream.credits.outstanding != 0 {
-		stream.mu.Unlock()
-		t.Fatalf("credit after oversized message return = available %d, outstanding %d; want window %d and 0", stream.credits.available, stream.credits.outstanding, stream.credits.window)
-	}
+	outstanding := stream.credits.outstanding
 
 	stream.mu.Unlock()
+
+	if outstanding != 14 {
+		t.Fatalf("outstanding bytes = %d, want 14 (the remainder is now below zero)", outstanding)
+	}
 }
 
 func TestOneMiBCallIsOneFrame(t *testing.T) {

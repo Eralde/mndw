@@ -81,9 +81,10 @@ fixture convention, not a protocol requirement. Encoders do not escape `<`, `>`,
 intentionally records only part of an interaction.
 
 These fixtures cover the handshake, HTTP, WebSocket credits, route limits, and `websocket-route-direction`. They
-also cover the `credit-flush` transcript from spec 4.8 rule 1, the `storage-calls` and `rci-calls` service
-transcripts, process output, large single-frame calls and answers, process capture, cancellation, `busy`, `ping`,
-host-clock timers, and an unknown `t`.
+also cover the `credit-per-message` transcript from spec 4.8 rule 1 (the host reads while the remainder is above zero,
+so it sends a second message before any credit, and the SDK returns one credit per message taken), the
+`storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers, process
+capture, cancellation, `busy`, `ping`, host-clock timers, and an unknown `t`.
 
 ## Service table
 

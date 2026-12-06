@@ -18,47 +18,61 @@ proc fixture(name: string): JsonNode =
   let directory = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
   parseJson(readFile(directory / (name & ".json")))
 
-proc fixtureWire(transcript: JsonNode, direction, tag: string): string =
+proc fixtureWires(transcript: JsonNode, direction, tag: string): seq[string] =
   for item in transcript["frames"]:
     if item["from"].getStr == direction and item["header"].getStr.contains("\"t\":\"" & tag & "\""):
       if item.hasKey("hex"):
-        return decodeHex(item["hex"].getStr)
+        result.add decodeHex(item["hex"].getStr)
+        continue
       let prefix = decodeHex(item["hexPrefix"].getStr)
       let repeated = item["payloadRepeat"]
       let byte = repeated["byte"].getStr
       if byte.len != 1 or repeated["count"].getInt < 0:
         raise newException(ValueError, "invalid repeated fixture payload")
-      return prefix & repeat(byte[0], repeated["count"].getInt)
+      result.add prefix & repeat(byte[0], repeated["count"].getInt)
+
+proc fixtureWire(transcript: JsonNode, direction, tag: string): string =
+  fixtureWires(transcript, direction, tag)[0]
 
 suite "backend streams":
-  test "credit-flush fixture returns credit as soon as the last unread message is taken":
-    let transcript = fixture("credit-flush")
+  test "credit-per-message fixture returns one credit for each message the author takes":
+    let transcript = fixture("credit-per-message")
     let recorder = RecordingWriter()
     let stream = newStream(7, recordingWriter(recorder), newScope(), 16)
-    let data = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "0123456789")
+    let first = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "0123456789")
+    let second = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "abcdefghijkl")
 
-    waitFor stream.receiveFrame(data)
-    let message = waitFor stream.receive()
+    # The host sent both before any credit: the remainder of the 16-byte window went below zero.
+    waitFor stream.receiveFrame(first)
+    waitFor stream.receiveFrame(second)
+    check recorder.frames.len == 0
 
-    check message.isSome
-    check message.get.payload == "0123456789"
-    check recorder.frames.mapIt(encodeFrame(it)) == @[fixtureWire(transcript, "guest", "credit")]
+    let expected = fixtureWires(transcript, "guest", "credit")
+    check expected.len == 2
 
-  test "a burst taken from the queue is acknowledged with one credit frame":
+    check (waitFor stream.receive()).get.payload == "0123456789"
+    check recorder.frames.mapIt(encodeFrame(it)) == expected[0 ..< 1]
+
+    check (waitFor stream.receive()).get.payload == "abcdefghijkl"
+    check recorder.frames.mapIt(encodeFrame(it)) == expected
+
+  test "a burst read before the author takes it costs one credit per message":
     let recorder = RecordingWriter()
     let stream = newStream(4, recordingWriter(recorder), newScope(), 64)
     for payload in ["one", "two", "three"]:
       waitFor stream.receiveFrame(Frame(
         header: %*{"kind": "text", "sid": 4, "t": "data"}, payload: payload))
 
+    check recorder.frames.len == 0
     check (waitFor stream.receive()).get.payload == "one"
-    check (waitFor stream.receive()).get.payload == "two"
-    check (waitFor stream.receive()).get.payload == "three"
-
     check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["t"].getStr == "credit"
-      check recorder.frames[0].header["bytes"].getInt == 11
+    check (waitFor stream.receive()).get.payload == "two"
+    check recorder.frames.len == 2
+    check (waitFor stream.receive()).get.payload == "three"
+    check recorder.frames.len == 3
+
+    check recorder.frames.mapIt(it.header["t"].getStr) == @["credit", "credit", "credit"]
+    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[3, 3, 5]
 
   test "close preserves queued messages":
     let recorder = RecordingWriter()

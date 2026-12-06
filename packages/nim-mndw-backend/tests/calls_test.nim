@@ -480,40 +480,35 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5)
     check recorder.frames.anyIt(it.header["t"].getStr == "data" and it.payload == "received")
 
-  test "credit-flush fixture replays through a configurable WebSocket window":
-    let transcript = fixtureFrames("credit-flush", "host")
-    let expectedGuest = fixtureWires("credit-flush", "guest")
+  test "credit-per-message fixture replays through a configurable WebSocket window":
+    let transcript = fixtureFrames("credit-per-message", "host")
+    let expectedGuest = fixtureWires("credit-per-message", "guest")
     let recorder = RecordingWriter()
-    let creditSent = newFuture[void]("fixture credit sent")
     let handlerFinished = newFuture[void]("fixture handler finished")
     let holdHandler = newFuture[void]("hold fixture handler")
+    let bothQueued = newFuture[void]("both fixture messages queued")
     var index = 0
+    # The host sends the second message without waiting for the credit of the first, and the author
+    # takes neither before both are queued.
     let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
       case index
       of 0:
         inc index
         return some(hello(1))
-      of 1:
+      of 1, 2, 3:
         inc index
-        return some(transcript[0])
-      of 2:
-        inc index
-        return some(transcript[1])
-      of 3:
-        await creditSent
-        inc index
-        return some(transcript[2])
+        return some(transcript[index - 2])
       else:
+        if not bothQueued.finished:
+          bothQueued.complete()
         await handlerFinished
         return none(Frame)
     let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
       recorder.frames.add(frame)
-      if frame.header.hasKey("t") and frame.header["t"].getStr == "credit" and
-          not creditSent.finished:
-        creditSent.complete()
     let backend = newBackend(reader, writer)
     var received = ""
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      await bothQueued
       let first = await connection.receive()
       let second = await connection.receive()
       if first.isSome and second.isSome:
@@ -528,9 +523,7 @@ suite "host protocol calls":
     for frame in recorder.frames:
       if frame.header.hasKey("t") and frame.header["t"].getStr in ["ok", "credit"]:
         guestStreamWires.add encodeFrame(frame)
-    check guestStreamWires.len >= expectedGuest.len
-    if guestStreamWires.len >= expectedGuest.len:
-      check guestStreamWires[0 ..< expectedGuest.len] == expectedGuest
+    check guestStreamWires == expectedGuest
     check received == "0123456789abcdefghijkl"
 
   test "connection scope stays closing until its process exit handler runs":

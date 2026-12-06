@@ -176,12 +176,19 @@ func (stream *guestStream) signal() {
 	}
 }
 
-func (stream *guestStream) reserveAll(size uint64) bool {
+// charge counts a message the stream is about to send. It reports false once the stream has ended.
+func (stream *guestStream) charge(size uint64) bool {
 	stream.mu.Lock()
 
 	defer stream.mu.Unlock()
 
-	return !stream.closing && stream.credits.reserveAll(size)
+	if stream.closing {
+		return false
+	}
+
+	stream.credits.charge(size)
+
+	return true
 }
 
 func (stream *guestStream) enqueue(message streamMessage) bool {
@@ -578,7 +585,7 @@ func (stream *guestStream) beginRead() bool {
 
 	defer stream.mu.Unlock()
 
-	if stream.closing || stream.ended || stream.reading || stream.credits.available == 0 || len(stream.messages) != 0 {
+	if stream.closing || stream.ended || stream.reading || !stream.credits.canRead() || len(stream.messages) != 0 {
 		return false
 	}
 
@@ -631,14 +638,10 @@ func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage
 		return fmt.Errorf("stream message exceeds %d bytes", frame.MaxPayloadBytes)
 	}
 
-	if len(data) > 0 {
-		for !stream.reserveAll(uint64(len(data))) {
-			select {
-			case <-stream.done:
-				return errStreamClosing
-			case <-stream.wake:
-			}
-		}
+	// Nothing waits for credit here: the read that produced this message already found the remainder
+	// above zero, and the message goes out whole. Its credit brings the remainder back.
+	if len(data) > 0 && !stream.charge(uint64(len(data))) {
+		return errStreamClosing
 	}
 
 	fields := map[string]any{"sid": stream.id}

@@ -321,44 +321,6 @@ func TestNoCreditStopsReadingTheBrowser(t *testing.T) {
 	}, time.Second)
 }
 
-func TestProcessMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
-	releaseFile := filepath.Join(t.TempDir(), "credit")
-	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": "printf 'aaaaaa\\nbbbbbbbb\\n'", "processWindow": 10,
-		"pauseAfterFirstData": true, "creditOnRelease": true, "releaseFile": releaseFile,
-	}, nil)
-
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.frame" && eventString(event, "data") == "aaaaaa"
-	}, time.Second)
-	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.frame" && eventString(event, "data") != "aaaaaa"
-	}, 100*time.Millisecond, "second process message was split with only leftover credit")
-
-	if err := os.WriteFile(releaseFile, []byte("credit"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "aaaaaa"
-	}, time.Second)
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "bbbbbbbb"
-	}, time.Second)
-
-	var completed []string
-
-	for _, event := range readGuestEvents(t, harness.events) {
-		if eventString(event, "type") == "data.complete" {
-			completed = append(completed, eventString(event, "data"))
-		}
-	}
-
-	if fmt.Sprint(completed) != "[aaaaaa bbbbbbbb]" {
-		t.Fatalf("completed process messages = %v, want [aaaaaa bbbbbbbb]", completed)
-	}
-}
-
 func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 	dir := t.TempDir()
 	releaseFile := filepath.Join(dir, "release")
@@ -416,9 +378,21 @@ func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
 		return eventString(event, "type") == "close" && eventString(event, "reason") == "exit"
 	}, 3*time.Second)
+
+	// A stuck author slows the child; it does not lose a line. The close says exit with nothing dropped,
+	// and every one of the 40 lines was delivered.
+	if eventInt(closed, "dropped") != 0 {
+		t.Fatalf("process close = %#v, want exit with no lost line", closed)
+	}
+
+	if lines := countGuestEvents(readGuestEvents(t, harness.events), func(event map[string]any) bool {
+		return eventString(event, "type") == "data.complete"
+	}); lines != 40 {
+		t.Fatalf("lines delivered = %d, want all 40", lines)
+	}
 
 	for range 2 {
 		select {
@@ -1210,39 +1184,6 @@ func TestCloseFollowsLastData(t *testing.T) {
 
 	if closed <= lastData {
 		t.Fatalf("guest event order has close before last data: %#v", events)
-	}
-}
-
-func TestMessageLargerThanWindowIsSentInOneFrame(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{"window": 3}, []manifest.BackendRoute{
-		{ID: "socket", Transport: "websocket", Path: "/ws"},
-	})
-	connection := dialStream(t, harness, "/ws")
-
-	defer connection.CloseNow()
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-
-	defer cancel()
-
-	if err := connection.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
-		t.Fatal(err)
-	}
-
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "hello"
-	}, time.Second)
-
-	var frames []map[string]any
-
-	for _, event := range readGuestEvents(t, harness.events) {
-		if eventString(event, "type") == "data.frame" {
-			frames = append(frames, event)
-		}
-	}
-
-	if len(frames) != 1 || eventInt(frames[0], "size") != int64(len("hello")) || eventString(frames[0], "data") != "hello" {
-		t.Fatalf("small-window data frames = %#v, want one whole 5-byte frame", frames)
 	}
 }
 

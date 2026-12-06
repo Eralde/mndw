@@ -416,7 +416,11 @@ function closeZone(): void {
   font-family: var(--mndw-font-sans);
 }
 
-.mndw-upload__bar,
+/* The open button starts the block's left edge like the rest of the plugin manager. */
+.mndw-upload__bar {
+  display: flex;
+}
+
 .mndw-upload__close-row {
   display: flex;
   justify-content: flex-end;

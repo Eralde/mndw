@@ -1,6 +1,7 @@
 <script lang="ts">
-import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability} from '@mndw/sdk-internal';
-import type {MndwSwitch} from '@mndw/ui';
+import type {PluginCapability} from '@mndw/sdk-internal';
+import type {MndwInput, MndwSegmented} from '@mndw/ui';
+import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
 import {type PluginLoadFailureKind, getPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
@@ -8,8 +9,19 @@ import type {PluginBackendDescriptor, PluginListEntry} from '../../../runtime/pl
 import {getPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {getPluginManifestPresentation} from '../../../services/plugin-catalog.service.js';
 import EmptyState from '../../../components/EmptyState.svelte';
+import PluginRow from './PluginRow.svelte';
+import {
+  type PluginFilterRow,
+  type PluginStateFilter,
+  compareRows,
+  countByState,
+  matchesQuery,
+  matchesState,
+} from './plugin-filter.js';
+import {type PluginRowModel, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
 import type {PluginRowState} from './reconcile.js';
 
 interface Props {
@@ -18,6 +30,7 @@ interface Props {
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
+  controllerSupport?: PersistentSupport | undefined;
   onEnable: (name: string) => void;
   onDisable: (name: string) => void;
   onCapabilityChange: (
@@ -32,6 +45,8 @@ interface Props {
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
 }
+
+const STATE_FILTERS: PluginStateFilter[] = ['all', 'enabled', 'disabled', 'attention'];
 
 function backendSummary(backend: PluginBackendDescriptor): string[] {
   const parts: string[] = [];
@@ -67,19 +82,6 @@ function pluginLoadFailureText(
   }
 }
 
-function capabilityGranted(
-  item: PluginListEntry,
-  capability: PluginCapability,
-): boolean {
-  return item.capabilityGrants?.[capability] ?? false;
-}
-
-function capabilityLabel(capability: PluginCapability): string {
-  return capability.endsWith(':write')
-    ? hostT('settings.plugin-manager.persistent-rci-write')
-    : hostT('settings.plugin-manager.persistent-rci-read');
-}
-
 function sdkMajorWarningText(
   lock: PluginListEntry['lock'],
 ): string | undefined {
@@ -99,31 +101,13 @@ function sdkMajorWarningText(
   });
 }
 
-type RuntimeState = NonNullable<PluginListEntry['runtime']>['state'];
-
-function runtimeStateLabel(state: RuntimeState): string {
-  switch (state) {
-    case 'stopped':
-      return hostT('settings.plugin-manager.runtime-state-stopped');
-    case 'capacity_blocked':
-      return hostT('settings.plugin-manager.runtime-state-capacity-blocked');
-    case 'starting':
-      return hostT('settings.plugin-manager.runtime-state-starting');
-    case 'ready':
-      return hostT('settings.plugin-manager.runtime-state-ready');
-    case 'backoff':
-      return hostT('settings.plugin-manager.runtime-state-backoff');
-    case 'failed':
-      return hostT('settings.plugin-manager.runtime-state-failed');
-  }
-}
-
 let {
   items,
   confirmingName,
   rowStateFor = () => undefined,
   capabilityVisible = false,
   capabilityAvailable = false,
+  controllerSupport = undefined,
   onEnable,
   onDisable,
   onCapabilityChange,
@@ -136,6 +120,13 @@ let {
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
+// The filter lives in component state: the settings router only carries the tab path, not a query.
+let query = $state('');
+let stateFilter = $state<PluginStateFilter>('all');
+let revealName = $state<string | null>(null);
+let searchInput: MndwInput | undefined = $state();
+let listElement: HTMLElement | undefined = $state();
+const expanded = new SvelteSet<string>();
 
 function retryPlugin(name: string): void {
   const failureKind = getPluginLoadState(name)?.failureKind;
@@ -154,6 +145,139 @@ function retryPlugin(name: string): void {
       delete retryingPlugins[name];
     });
 }
+
+function buildModel(item: PluginListEntry): PluginRowModel {
+  const versionWarnings = getPluginVersionWarnings(item.name);
+  const sdkMajorWarning = sdkMajorWarningText(item.lock);
+  const row = rowStateFor(item.name);
+  const loadState = getPluginLoadState(item.name);
+  const presentation = getPluginManifestPresentation(item, loadState?.catalog, appState.locale);
+  const loadRunnable = item.enabled && item.approval === 'approved' && loadState?.runnable === true;
+  const loadFailed = loadRunnable && loadState?.status === 'failed';
+  const loadRetrying = retryingPlugins[item.name] !== undefined;
+  const showLoadFailure = loadRunnable && (loadFailed || loadRetrying);
+  const loadFailureKind = loadFailed ? loadState?.failureKind : retryingPlugins[item.name];
+  const blockers = item.enabled && item.approval === 'approved' ? item.activationBlockers ?? [] : [];
+  const loadFailureReason = loadFailureKind === undefined ? undefined : pluginLoadFailureText(loadFailureKind);
+  const tokenIssue = controllerTokenIssue(item, controllerSupport);
+  const restarting = row?.operation?.kind === 'restart'
+    && (row.state === 'working' || row.state === 'reconciling' || row.state === 'outcome-unknown');
+  const status = deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
+  // `starting` counts as attention but does not sort first: enabling a plugin must not move its row twice.
+  const priority = showLoadFailure
+    || versionWarnings.length > 0
+    || sdkMajorWarning !== undefined
+    || (status.tone === 'warning' && status.kind !== 'starting')
+    || status.tone === 'failed'
+    || item.approval !== 'approved';
+  const needsAttention = priority || status.kind === 'starting';
+  const attention = needsAttention || row?.state === 'error';
+
+  return {
+    item,
+    label: presentation.label,
+    description: presentation.description,
+    backendSummary: backendSummary(item.backend),
+    versionWarnings,
+    sdkMajorWarning,
+    row,
+    busy: row?.state === 'working' || row?.state === 'reconciling',
+    showLoadFailure,
+    loadRetrying,
+    loadFailureReason,
+    blockers,
+    tokenIssue,
+    attention,
+    priority,
+    status: status.tone,
+    statusKind: status.kind,
+    statusReason: status.reason,
+  };
+}
+
+function filterRow(model: PluginRowModel): PluginFilterRow {
+  return {
+    id: model.item.name,
+    label: model.label,
+    description: model.description,
+    enabled: model.item.enabled,
+    attention: model.attention,
+    priority: model.priority,
+  };
+}
+
+const models = $derived.by(() => items.map(buildModel));
+const counts = $derived.by(() => countByState(models.map(filterRow), query));
+const visible = $derived.by(() => {
+  return models
+    .filter((model) => {
+      const row = filterRow(model);
+
+      return matchesQuery(row, query) && matchesState(row, stateFilter);
+    })
+    .sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
+});
+const filtered = $derived(query.trim() !== '' || stateFilter !== 'all');
+
+function stateLabel(state: PluginStateFilter): string {
+  return hostT(`settings.plugin-manager.filter-${state}`);
+}
+
+function onSearch(event: Event): void {
+  query = (event.currentTarget as MndwInput).value;
+}
+
+function onStateChange(event: Event): void {
+  const value = (event.currentTarget as MndwSegmented).value;
+  const next = STATE_FILTERS.find((state) => state === value);
+
+  if (next !== undefined) {
+    stateFilter = next;
+  }
+}
+
+function clearFilters(): void {
+  query = '';
+  stateFilter = 'all';
+
+  if (searchInput !== undefined) {
+    searchInput.value = '';
+  }
+}
+
+function toggleExpanded(name: string): void {
+  if (expanded.has(name)) {
+    expanded.delete(name);
+  } else {
+    expanded.add(name);
+  }
+}
+
+/** Clear the filters, open the plugin's row and scroll it into view once it is in the list. */
+export function reveal(name: string): void {
+  clearFilters();
+  expanded.add(name);
+  revealName = name;
+}
+
+$effect(() => {
+  // The row only exists after the refreshed list lands, so run again whenever the visible rows change.
+  void visible;
+
+  if (revealName === null || listElement === undefined) {
+    return;
+  }
+
+  const target = Array.from(listElement.querySelectorAll<HTMLElement>('[data-plugin]'))
+    .find((element) => element.dataset.plugin === revealName);
+
+  if (target !== undefined) {
+    revealName = null;
+    target.scrollIntoView?.({block: 'nearest'});
+    // The upload zone that had focus is gone by now: continue from the new plugin's row.
+    target.querySelector<HTMLElement>('.mndw-installed__expand')?.focus({preventScroll: true});
+  }
+});
 </script>
 
 <section
@@ -173,250 +297,78 @@ function retryPlugin(name: string): void {
       action={{label: hostT('settings.upload-plugin-zip'), href: '#mndw-plugin-upload'}}
     />
   {:else}
-    <ul class="mndw-installed__list">
-      {#each items as item (item.name)}
-        {@const summary = backendSummary(item.backend)}
-        {@const versionWarnings = getPluginVersionWarnings(item.name)}
-        {@const sdkMajorWarning = sdkMajorWarningText(item.lock)}
-        {@const row = rowStateFor(item.name)}
-        {@const rowTone = row?.state === 'error'
-        ? 'danger'
-        : row?.state === 'notice-rejected'
-        ? 'warning'
-        : 'info'}
-        {@const rowRole = row?.state === 'error' ? 'alert' : 'status'}
-        {@const busy = row?.state === 'working' || row?.state === 'reconciling'}
-        {@const loadState = getPluginLoadState(item.name)}
-        {@const presentation = getPluginManifestPresentation(
-        item,
-        loadState?.catalog,
-        appState.locale,
-      )}
-        {@const loadRunnable = item.enabled
-        && item.approval === 'approved'
-        && loadState?.runnable === true}
-        {@const loadFailed = loadRunnable && loadState?.status === 'failed'}
-        {@const loadRetrying = retryingPlugins[item.name] !== undefined}
-        {@const showLoadFailure = loadRunnable && (loadFailed || loadRetrying)}
-        {@const loadFailureKind = loadFailed
-        ? loadState?.failureKind
-        : retryingPlugins[item.name]}
-        {@const loadFailureReason = loadFailureKind === undefined
-        ? undefined
-        : pluginLoadFailureText(loadFailureKind)}
-        <li class="mndw-installed__item">
-          <div class="mndw-installed__identity">
-            <strong>{presentation.label}</strong>
-            {#if presentation.description !== undefined}
-              <span class="mndw-installed__description">{presentation.description}</span>
-            {/if}
-          </div>
+    <div class="mndw-installed__toolbar">
+      <mndw-input
+        class="mndw-installed__search"
+        bind:this={searchInput}
+        type="search"
+        value={query}
+        aria-label={hostT('settings.plugin-manager.search-label')}
+        placeholder={hostT('settings.plugin-manager.search-placeholder')}
+        oninput={onSearch}
+      ></mndw-input>
+      <mndw-segmented
+        class="mndw-installed__filter"
+        label={hostT('settings.plugin-manager.filter-label')}
+        value={stateFilter}
+        onchange={onStateChange}
+      >
+        {#each STATE_FILTERS as state (state)}
+          <mndw-segment value={state}>
+            {stateLabel(state)}
+            <span class="mndw-installed__filter-count">{counts[state]}</span>
+          </mndw-segment>
+        {/each}
+      </mndw-segmented>
+    </div>
 
-          <div class="mndw-installed__metadata">
-            <span>
-              {hostT('settings.plugin-manager.version')}: {item.version}</span>
-            <span>
-              {
-                hostT(
-                  item.type === 'widget'
-                    ? 'settings.plugin-manager.type-widget'
-                    : 'settings.plugin-manager.type-page',
-                )
-              }
-            </span>
-            {#if item.source === 'builtin' || item.source === 'upload'}
-              <span class="mndw-installed__builtin">
-                {
-                  hostT(
-                    item.source === 'builtin'
-                      ? 'settings.plugin-manager.builtin'
-                      : 'settings.plugin-manager.uploaded',
-                  )
-                }
-              </span>
-            {/if}
-            {#if showLoadFailure}
-              <span
-                class="mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
-              >
-                {hostT('settings.plugin-manager.plugin-load-failed')}
-              </span>
-            {/if}
-            {#if versionWarnings.length > 0}
-              <span class="mndw-installed__version-badge">
-                {hostT('settings.plugin-manager.version-mismatch')}
-              </span>
-            {/if}
-            {#if sdkMajorWarning !== undefined}
-              <span class="mndw-installed__version-badge">
-                {hostT('settings.plugin-manager.sdk-major-badge')}
-              </span>
-            {/if}
-          </div>
+    <p
+      class="mndw-installed__results"
+      role="status"
+    >
+      {hostT('settings.plugin-manager.results-count', {shown: visible.length, total: items.length})}
+    </p>
 
-          {#if showLoadFailure}
-            {#if loadFailureReason !== undefined}
-              <p class="mndw-installed__load-failed-reason">
-                {loadFailureReason}
-              </p>
-            {/if}
-            <div class="mndw-installed__actions">
-              <mndw-button
-                class="mndw-installed__load-retry"
-                variant="secondary"
-                disabled={loadRetrying}
-                aria-busy={loadRetrying}
-                onclick={() => retryPlugin(item.name)}
-              >
-                {hostT('settings.plugin-manager.retry')}
-              </mndw-button>
-            </div>
-          {/if}
-
-          {#if versionWarnings.length > 0}
-            <p class="mndw-installed__version-warning">
-              {
-                hostT(
-                  'settings.plugin-manager.load-version-warning',
-                  {
-                    versions: versionWarnings.join(', '),
-                  },
-                )
-              }
-            </p>
-          {/if}
-
-          {#if sdkMajorWarning !== undefined}
-            <p class="mndw-installed__version-warning">{sdkMajorWarning}</p>
-          {/if}
-
-          {#if summary.length > 0}
-            <p class="mndw-installed__backend">{summary.join(', ')}</p>
-          {/if}
-
-          {#if capabilityVisible}
-            {#each PERSISTENT_RCI_CAPABILITIES as capability (capability)}
-              {#if item.capabilities?.includes(capability)}
-                <mndw-field
-                  class="mndw-installed__capability-switch"
-                  label={capabilityLabel(capability)}
-                >
-                  <mndw-switch
-                    checked={capabilityGranted(item, capability)}
-                    disabled={busy
-                    || (!capabilityGranted(item, capability)
-                      && !capabilityAvailable)}
-                    onchange={(event: Event) =>
-                    onCapabilityChange(
-                      item.name,
-                      capability,
-                      (event.currentTarget as MndwSwitch).checked,
-                    )}
-                  >
-                  </mndw-switch>
-                </mndw-field>
-              {/if}
-            {/each}
-          {/if}
-
-          {#if row !== undefined && row?.message !== ''}
-            <div
-              class="mndw-alert mndw-alert--{rowTone}"
-              role={rowRole}
-            >
-              <span>{row.message}</span>
-              {#if row.state === 'notice-finishing'
-            || row.state === 'outcome-unknown'}
-                <mndw-button
-                  class="mndw-installed__refresh"
-                  variant="ghost"
-                  onclick={onRefresh}
-                >
-                  {hostT('settings.plugin-manager.refresh')}
-                </mndw-button>
-                <mndw-button
-                  class="mndw-installed__keep"
-                  variant="ghost"
-                  onclick={() => onKeepNotice(item.name)}
-                >
-                  {hostT('settings.plugin-manager.keep-notice')}
-                </mndw-button>
-              {/if}
-            </div>
-          {/if}
-
-          <div class="mndw-installed__actions">
-            <mndw-button
-              class="mndw-installed__toggle"
-              variant={item.enabled ? 'secondary' : 'primary'}
-              disabled={busy}
-              onclick={() => item.enabled ? onDisable(item.name) : onEnable(item.name)}
-            >
-              {
-                item.enabled
-                ? hostT('settings.plugin-manager.disable')
-                : hostT('settings.plugin-manager.enable')
-              }
-            </mndw-button>
-            {#if item.source !== 'builtin'}
-              {#if item.runtime && item.runtime.state !== 'stopped'}
-                <mndw-button
-                  class="mndw-installed__restart"
-                  variant="secondary"
-                  disabled={busy}
-                  onclick={() => onRestart(item.name)}
-                >
-                  {hostT('settings.plugin-manager.restart-backend')}
-                </mndw-button>
-              {/if}
-              {#if confirmingName === item.name}
-                <div class="mndw-installed__confirmation">
-                  <p>
-                    {
-                      hostT(
-                        'settings.plugin-manager.delete-confirmation',
-                        {label: presentation.label},
-                      )
-                    }
-                  </p>
-                  <mndw-button
-                    class="mndw-installed__cancel"
-                    variant="ghost"
-                    disabled={busy}
-                    onclick={onCancelConfirm}
-                  >
-                    {hostT('settings.plugin-manager.cancel')}
-                  </mndw-button>
-                  <mndw-button
-                    class="mndw-installed__confirm"
-                    variant="danger"
-                    disabled={busy}
-                    onclick={() => onDelete(item.name)}
-                  >
-                    {hostT('settings.plugin-manager.delete-plugin')}
-                  </mndw-button>
-                </div>
-              {:else}
-                <mndw-button
-                  class="mndw-installed__delete"
-                  variant="danger"
-                  disabled={busy}
-                  onclick={() => onRequestConfirm(item.name)}
-                >
-                  {hostT('settings.plugin-manager.delete')}
-                </mndw-button>
-              {/if}
-            {/if}
-          </div>
-
-          {#if item.runtime}
-            <p class="mndw-installed__runtime">
-              {hostT('settings.plugin-manager.backend')}: {runtimeStateLabel(item.runtime.state)}
-            </p>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+    {#if visible.length === 0}
+      <div class="mndw-installed__no-matches">
+        <p>{hostT('settings.plugin-manager.no-matches')}</p>
+        {#if filtered}
+          <mndw-button
+            class="mndw-installed__clear-filters"
+            variant="secondary"
+            onclick={clearFilters}
+          >
+            {hostT('settings.plugin-manager.clear-filters')}
+          </mndw-button>
+        {/if}
+      </div>
+    {:else}
+      <ul
+        class="mndw-installed__list"
+        bind:this={listElement}
+      >
+        {#each visible as model (model.item.name)}
+          <PluginRow
+            {model}
+            expanded={expanded.has(model.item.name)}
+            confirming={confirmingName === model.item.name}
+            {capabilityVisible}
+            {capabilityAvailable}
+            onToggleExpanded={() => toggleExpanded(model.item.name)}
+            {onEnable}
+            {onDisable}
+            {onCapabilityChange}
+            {onRestart}
+            {onDelete}
+            {onRequestConfirm}
+            {onCancelConfirm}
+            {onRefresh}
+            {onKeepNotice}
+            onRetry={retryPlugin}
+          />
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </section>
 
@@ -433,102 +385,43 @@ function retryPlugin(name: string): void {
   margin: 0;
 }
 
-.mndw-installed__backend,
-.mndw-installed__metadata {
+.mndw-installed__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-2) var(--mndw-space-3);
+}
+
+.mndw-installed__search {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.mndw-installed__filter-count {
+  margin-inline-start: var(--mndw-space-1);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.mndw-installed__results {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.mndw-installed__no-matches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-3);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
 
 .mndw-installed__list {
   display: grid;
-  gap: var(--mndw-space-3);
+  gap: var(--mndw-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.mndw-installed__item {
-  display: grid;
-  gap: var(--mndw-space-2);
-  padding: var(--mndw-space-3);
-  border: 1px solid var(--mndw-border);
-  border-radius: var(--mndw-radius-sm);
-  background: var(--mndw-surface-raised);
-}
-
-.mndw-installed__identity {
-  display: grid;
-  gap: var(--mndw-space-1);
-}
-
-.mndw-installed__identity strong {
-  font: var(--mndw-type-body);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__identity .mndw-installed__description {
-  color: var(--mndw-text);
-  font: var(--mndw-type-body);
-}
-
-.mndw-installed__identity span {
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-caption);
-  font-family: var(--mndw-font-mono);
-}
-
-.mndw-installed__metadata,
-.mndw-installed__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-2);
-}
-
-.mndw-installed__builtin {
-  color: var(--mndw-accent);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__version-badge {
-  color: var(--mndw-warning);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__deps-badge {
-  color: var(--mndw-warning);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__deps-badge--failed {
-  color: var(--mndw-danger);
-}
-
-.mndw-installed__load-failed-reason {
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-body);
-}
-
-.mndw-installed__version-warning {
-  color: var(--mndw-warning);
-  font: var(--mndw-type-body);
-}
-
-.mndw-installed__runtime {
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-caption);
-  font-family: var(--mndw-font-mono);
-}
-
-.mndw-installed__runtime-warning {
-  color: var(--mndw-warning);
-}
-
-.mndw-installed__confirmation {
-  display: grid;
-  gap: var(--mndw-space-2);
-  padding: var(--mndw-space-2);
-  border: 1px solid var(--mndw-warning);
-  border-radius: var(--mndw-radius-sm);
-  font: var(--mndw-type-body);
 }
 </style>

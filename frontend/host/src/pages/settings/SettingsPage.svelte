@@ -9,15 +9,18 @@ import {getHostServices} from '../../host-services-context.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {appState} from '../../state/app.svelte.js';
+import type {PersistentSupport} from '../../services/persistent-rci-session.service.js';
 import {SETTINGS_DEFAULT_TAB, SETTINGS_TAB_DEFS, settingsPath, settingsTabFromPath} from './settings-route.js';
 
 interface CapabilityState {
   visible: boolean;
   available: boolean;
+  controllerSupport: PersistentSupport | undefined;
 }
 
 let capabilityVisible = $state(false);
 let capabilityAvailable = $state(false);
+let controllerSupport = $state<PersistentSupport | undefined>(undefined);
 const routerService = getHostServices().router;
 
 const activeTab = $derived.by(() => {
@@ -52,6 +55,7 @@ function handleTabChange(event: CustomEvent<MndwTabChangeDetail>): void {
 function handleCapabilityStateChange(state: CapabilityState): void {
   capabilityVisible = state.visible;
   capabilityAvailable = state.available;
+  controllerSupport = state.controllerSupport;
 }
 </script>
 
@@ -83,6 +87,7 @@ function handleCapabilityStateChange(state: CapabilityState): void {
       <PluginSettings
         {capabilityVisible}
         {capabilityAvailable}
+        {controllerSupport}
       />
     </mndw-tab-panel>
     <mndw-tab-panel for="self-update">

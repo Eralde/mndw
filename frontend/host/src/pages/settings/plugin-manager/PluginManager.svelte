@@ -7,6 +7,7 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {getHostServices} from '../../../host-services-context.js';
+import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
   type MgmtClient,
@@ -23,12 +24,14 @@ interface Props {
   client?: MgmtClient;
   capabilityVisible?: boolean;
   capabilityAvailable?: boolean;
+  controllerSupport?: PersistentSupport | undefined;
 }
 
 let {
   client: providedClient,
   capabilityVisible = false,
   capabilityAvailable = false,
+  controllerSupport = undefined,
 }: Props = $props();
 const services = getHostServices();
 const client = $derived(providedClient ?? services.mgmtClient);
@@ -46,6 +49,9 @@ let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let reloadPrompt = $state(false);
+let areaDragging = $state(false);
+let uploader: {submit: (file: File) => void; isBusy: () => boolean} | undefined = $state();
+let list: {reveal: (name: string) => void} | undefined = $state();
 let latestRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
 const rowStates = new SvelteMap<string, PluginRowState>();
@@ -254,6 +260,76 @@ function onInstalled(): void {
   void refreshAfterMutation();
 }
 
+function onUploaded(name: string): void {
+  list?.reveal(name);
+}
+
+function carriesFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
+
+// The open dropzone handles its own drops; the area only takes what lands next to it.
+function insideDropzone(event: Event): boolean {
+  return event.target instanceof Element && event.target.closest('mndw-dropzone') !== null;
+}
+
+function onAreaDragOver(event: DragEvent): void {
+  if (!carriesFiles(event)) {
+    return;
+  }
+
+  if (insideDropzone(event)) {
+    areaDragging = false;
+
+    return;
+  }
+
+  event.preventDefault();
+
+  // Like the disabled dropzone: no highlight and a "not allowed" cursor while an upload is running.
+  if (uploader?.isBusy() === true) {
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'none';
+    }
+
+    areaDragging = false;
+
+    return;
+  }
+
+  areaDragging = true;
+}
+
+function onAreaDragLeave(event: DragEvent): void {
+  const area = event.currentTarget as HTMLElement;
+
+  if (event.relatedTarget instanceof Node && area.contains(event.relatedTarget)) {
+    return;
+  }
+
+  areaDragging = false;
+}
+
+function onAreaDrop(event: DragEvent): void {
+  areaDragging = false;
+
+  if (insideDropzone(event)) {
+    return;
+  }
+
+  const file = event.dataTransfer?.files?.[0];
+
+  if (file === undefined) {
+    return;
+  }
+
+  event.preventDefault();
+
+  if (uploader?.isBusy() !== true) {
+    uploader?.submit(file);
+  }
+}
+
 function dismissed(): void {
   void refreshAfterMutation();
 }
@@ -292,153 +368,169 @@ onMount(() => {
     </div>
   {/if}
 
-  <PluginUpload
-    architecture={appState.deviceInfo?.architecture}
-    uploadFile={(file) => client.uploadPlugin(file)}
-    {onInstalled}
-    onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
-    onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
-    onDismiss={dismissed}
-  />
+  <!-- A file dropped anywhere on the plugin list area uploads, like a drop on the dropzone. -->
+  <div
+    class="mndw-plugin-list-area"
+    class:mndw-plugin-list-area--dragging={areaDragging}
+    role="presentation"
+    ondragenter={onAreaDragOver}
+    ondragover={onAreaDragOver}
+    ondragleave={onAreaDragLeave}
+    ondrop={onAreaDrop}
+  >
+    <PluginUpload
+      bind:this={uploader}
+      collapsible={loading || installed.length > 0}
+      {onUploaded}
+      architecture={appState.deviceInfo?.architecture}
+      uploadFile={(file) => client.uploadPlugin(file)}
+      {onInstalled}
+      onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
+      onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
+      onDismiss={dismissed}
+    />
 
-  {#if loading}
-    <p
-      class="mndw-plugin-manager__loading"
-      role="status"
-    >
-      {hostT('settings.plugin-manager.loading')}
-    </p>
-  {:else if loadError}
-    <div
-      class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
-      role="alert"
-    >
-      <p>{loadError}</p>
-      <mndw-button
-        variant="secondary"
-        onclick={() => void load()}
+    {#if loading}
+      <p
+        class="mndw-plugin-manager__loading"
+        role="status"
       >
-        {hostT('settings.plugin-manager.retry')}
-      </mndw-button>
-    </div>
-  {:else}
-    {#if refreshError}
+        {hostT('settings.plugin-manager.loading')}
+      </p>
+    {:else if loadError}
       <div
         class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
         role="alert"
       >
-        <span>{refreshError}</span>
+        <p>{loadError}</p>
         <mndw-button
           variant="secondary"
-          onclick={() => void refresh()}
+          onclick={() => void load()}
         >
           {hostT('settings.plugin-manager.retry')}
         </mndw-button>
-        <mndw-button
-          variant="ghost"
-          onclick={() => (refreshError = '')}
-        >
-          {hostT('settings.plugin-manager.dismiss')}
-        </mndw-button>
       </div>
-    {/if}
-
-    <details class="mndw-plugin-diagnostics">
-      <summary>{hostT('settings.plugin-manager.diagnostics')}</summary>
-      {#if runtimeLimits}
-        <section aria-label={hostT('settings.backend-capacity')}>
-          <strong>{hostT('settings.backend-capacity')}</strong>
-          <span>
-            {hostT('settings.plugin-manager.exec')}:
-            {runtimeLimits.currentExec}/{runtimeLimits.maxConcurrentExecTotal}
-          </span>
-          <span>
-            {hostT('settings.plugin-manager.services')}:
-            {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
-          </span>
-          <span>
-            {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
-            {runtimeLimits.maxConcurrentExecPerPlugin}
-          </span>
-          <span>
-            {hostT('settings.plugin-manager.service-protocols')}:
-            {runtimeLimits.supportedServiceProtocols.join(', ')}
-          </span>
-        </section>
-      {:else if runtimeError}
-        <p>
-          {
-            hostT('settings.plugin-manager.runtime-status-unavailable', {
-              error: runtimeError,
-            })
-          }
-        </p>
+    {:else}
+      {#if refreshError}
+        <div
+          class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
+          role="alert"
+        >
+          <span>{refreshError}</span>
+          <mndw-button
+            variant="secondary"
+            onclick={() => void refresh()}
+          >
+            {hostT('settings.plugin-manager.retry')}
+          </mndw-button>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (refreshError = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
       {/if}
-      {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
-        {@const runtime = item.runtime}
-        <section class="mndw-plugin-diagnostics__item">
-          <strong>{item.name}</strong>
-          {#if runtime?.requiredProtocol !== undefined}
-            <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
-          {/if}
-          {#if runtime?.compatible === false}
-            <span>{hostT('settings.plugin-manager.incompatible')}</span>
-          {/if}
-          {#if runtime?.lastError}
-            <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
-          {/if}
-          {#if runtime?.compatible === false && runtime.supportedProtocols}
-            <span>
-              {
-                hostT(
-                  'settings.plugin-manager.supported-service-protocols',
-                )
-              }:
-              {runtime.supportedProtocols.join(', ')}
-            </span>
-          {/if}
-        </section>
-      {/each}
-    </details>
 
-    {#if pending.length > 0}
-      <PendingApprovals
-        items={pending}
+      <details class="mndw-plugin-diagnostics">
+        <summary>{hostT('settings.plugin-manager.diagnostics')}</summary>
+        {#if runtimeLimits}
+          <section aria-label={hostT('settings.backend-capacity')}>
+            <strong>{hostT('settings.backend-capacity')}</strong>
+            <span>
+              {hostT('settings.plugin-manager.exec')}:
+              {runtimeLimits.currentExec}/{runtimeLimits.maxConcurrentExecTotal}
+            </span>
+            <span>
+              {hostT('settings.plugin-manager.services')}:
+              {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
+            </span>
+            <span>
+              {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
+              {runtimeLimits.maxConcurrentExecPerPlugin}
+            </span>
+            <span>
+              {hostT('settings.plugin-manager.service-protocols')}:
+              {runtimeLimits.supportedServiceProtocols.join(', ')}
+            </span>
+          </section>
+        {:else if runtimeError}
+          <p>
+            {
+              hostT('settings.plugin-manager.runtime-status-unavailable', {
+                error: runtimeError,
+              })
+            }
+          </p>
+        {/if}
+        {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
+          {@const runtime = item.runtime}
+          <section class="mndw-plugin-diagnostics__item">
+            <strong>{item.name}</strong>
+            {#if runtime?.requiredProtocol !== undefined}
+              <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
+            {/if}
+            {#if runtime?.compatible === false}
+              <span>{hostT('settings.plugin-manager.incompatible')}</span>
+            {/if}
+            {#if runtime?.lastError}
+              <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
+            {/if}
+            {#if runtime?.compatible === false && runtime.supportedProtocols}
+              <span>
+                {
+                  hostT(
+                    'settings.plugin-manager.supported-service-protocols',
+                  )
+                }:
+                {runtime.supportedProtocols.join(', ')}
+              </span>
+            {/if}
+          </section>
+        {/each}
+      </details>
+
+      {#if pending.length > 0}
+        <PendingApprovals
+          items={pending}
+          {confirmingName}
+          {rowStateFor}
+          onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
+          onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
+          onRequestConfirm={(name) => (confirmingName = name)}
+          onCancelConfirm={() => (confirmingName = null)}
+          onRefresh={() => void refresh()}
+          onKeepNotice={keepNotice}
+        />
+      {/if}
+
+      <InstalledPluginList
+        bind:this={list}
+        items={installed}
         {confirmingName}
         {rowStateFor}
-        onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
-        onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
+        {capabilityVisible}
+        {capabilityAvailable}
+        {controllerSupport}
+        onEnable={(name) => mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
+        onDisable={(name) =>
+        mutate(
+          name,
+          {kind: 'disable'},
+          () => client.disablePlugin(name),
+        )}
+        onCapabilityChange={(name, capability, enabled) =>
+        mutate(name, {kind: 'capability', capability, enabled}, () =>
+          client.setPluginCapability(name, capability, enabled))}
+        onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
+        onDelete={(name) => mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
         onRequestConfirm={(name) => (confirmingName = name)}
         onCancelConfirm={() => (confirmingName = null)}
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}
       />
     {/if}
-
-    <InstalledPluginList
-      items={installed}
-      {confirmingName}
-      {rowStateFor}
-      {capabilityVisible}
-      {capabilityAvailable}
-      onEnable={(name) => mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
-      onDisable={(name) =>
-      mutate(
-        name,
-        {kind: 'disable'},
-        () => client.disablePlugin(name),
-      )}
-      onCapabilityChange={(name, capability, enabled) =>
-      mutate(name, {kind: 'capability', capability, enabled}, () =>
-        client.setPluginCapability(name, capability, enabled))}
-      onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
-      onDelete={(name) => mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
-      onRequestConfirm={(name) => (confirmingName = name)}
-      onCancelConfirm={() => (confirmingName = null)}
-      onRefresh={() => void refresh()}
-      onKeepNotice={keepNotice}
-    />
-  {/if}
+  </div>
 </section>
 
 <style>
@@ -452,6 +544,18 @@ onMount(() => {
 .mndw-plugin-manager h2,
 .mndw-plugin-manager p {
   margin: 0;
+}
+
+.mndw-plugin-list-area {
+  display: grid;
+  gap: var(--mndw-space-4);
+  border-radius: var(--mndw-radius-md);
+}
+
+.mndw-plugin-list-area--dragging {
+  outline: 2px dashed var(--mndw-accent);
+  outline-offset: var(--mndw-space-2);
+  background: var(--mndw-info-bg);
 }
 
 .mndw-reload {

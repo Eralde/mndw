@@ -2,7 +2,8 @@
 import {defineMndwUi} from '@mndw/ui';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
-import {flushSync, mount, unmount} from 'svelte';
+import {flushSync, mount, tick, unmount} from 'svelte';
+import {SvelteMap} from 'svelte/reactivity';
 
 vi.mock('@mndw/sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mndw/sdk')>();
@@ -11,6 +12,7 @@ vi.mock('@mndw/sdk', async (importOriginal) => {
 });
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import * as pluginLoader from '../../../runtime/plugin-loader.js';
 import {PLUGIN_LOAD_TIMEOUT_MS} from '../../../runtime/plugin-loader.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
@@ -45,9 +47,11 @@ function mountInstalledPluginList(props: Partial<{
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
+  controllerSupport: PersistentSupport | undefined;
   onEnable: (name: string) => void;
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
+  onRestart: (name: string) => void;
   onDelete: (name: string) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
@@ -69,6 +73,7 @@ function mountInstalledPluginList(props: Partial<{
       onEnable: vi.fn(),
       onDisable: vi.fn(),
       onCapabilityChange: vi.fn(),
+      onRestart: vi.fn(),
       onDelete: vi.fn(),
       onRequestConfirm: vi.fn(),
       onCancelConfirm: vi.fn(),
@@ -82,6 +87,70 @@ function mountInstalledPluginList(props: Partial<{
 
   return {component, target};
 }
+
+/** Open the details of every row; the description, backend summary and capability switches live there. */
+function expandRows(target: HTMLElement): void {
+  for (const button of target.querySelectorAll<HTMLElement>('.mndw-installed__expand')) {
+    if (button.getAttribute('aria-expanded') !== 'true') {
+      button.click();
+    }
+  }
+
+  flushSync();
+}
+
+function search(target: HTMLElement, text: string): void {
+  const input = target.querySelector<HTMLElement & {value: string}>('.mndw-installed__search');
+
+  if (input === null) {
+    throw new Error('search input is missing');
+  }
+
+  input.value = text;
+  input.dispatchEvent(new Event('input', {bubbles: true}));
+  flushSync();
+}
+
+function segmentFor(target: HTMLElement, state: string): HTMLElement | undefined {
+  return Array.from(target.querySelectorAll<HTMLElement & {value: string}>('mndw-segment'))
+    .find((segment) => segment.value === state);
+}
+
+function chooseState(target: HTMLElement, state: string): void {
+  segmentFor(target, state)?.click();
+  flushSync();
+}
+
+function shownLabels(target: HTMLElement): string[] {
+  return Array.from(target.querySelectorAll('.mndw-installed__identity')).map((node) => node.textContent?.trim() ?? '');
+}
+
+function filterCounts(target: HTMLElement): Record<string, string> {
+  const counts: Record<string, string> = {};
+
+  for (const segment of target.querySelectorAll<HTMLElement & {value: string}>('mndw-segment')) {
+    counts[segment.value] = segment.querySelector('.mndw-installed__filter-count')?.textContent?.trim() ?? '';
+  }
+
+  return counts;
+}
+
+function rowFor(target: HTMLElement, name: string): HTMLElement | null {
+  return target.querySelector<HTMLElement>(`[data-plugin="${name}"]`);
+}
+
+function openMenu(target: HTMLElement, name: string): void {
+  rowFor(target, name)?.querySelector<HTMLElement>('.mndw-row-menu__trigger')
+    ?.click();
+  flushSync();
+}
+
+const fleet = (): PluginListEntry[] => [
+  plugin({name: 'zulu', label: 'Zulu', description: 'Last by label'}),
+  plugin({name: 'alpha', label: 'Alpha', description: 'Pings hosts'}),
+  plugin({name: 'bravo', label: 'Bravo', enabled: false}),
+  plugin({name: 'charlie', label: 'Charlie'}),
+];
 
 describe('InstalledPluginList', () => {
   beforeAll(() => {
@@ -114,18 +183,25 @@ describe('InstalledPluginList', () => {
     const {component, target} = mountInstalledPluginList();
 
     try {
+      const version = (): string | null | undefined =>
+        target.querySelector('.mndw-installed__version')?.getAttribute('title');
+      const toggle = (): string | null | undefined =>
+        target.querySelector('.mndw-installed__toggle')?.getAttribute('title');
+
+      expandRows(target);
+
       expect(target.textContent).toContain('Installed plugins');
-      expect(target.textContent).toContain('Version: 1.0.0');
-      expect(target.textContent).toContain('Disable');
-      expect(target.textContent).toContain('Delete');
+      expect(version()).toBe('Version: 1.0.0');
+      expect(toggle()).toBe('Disable');
+      expect(target.querySelector('.mndw-installed__delete')?.textContent).toContain('Delete');
 
       await setLocale('ru');
       flushSync();
 
       expect(target.textContent).toContain('Установленные плагины');
-      expect(target.textContent).toContain('Версия: 1.0.0');
-      expect(target.textContent).toContain('Отключить');
-      expect(target.textContent).toContain('Удалить');
+      expect(version()).toBe('Версия: 1.0.0');
+      expect(toggle()).toBe('Отключить');
+      expect(target.querySelector('.mndw-installed__delete')?.textContent).toContain('Удалить');
     } finally {
       await unmount(component);
       await setLocale('en');
@@ -151,7 +227,7 @@ describe('InstalledPluginList', () => {
     expect(target.textContent).toContain('Widget');
     expect(target.textContent).not.toContain('Source:');
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
 
     expect(onDisable).toHaveBeenCalledWith('network-tools');
 
@@ -206,11 +282,14 @@ describe('InstalledPluginList', () => {
       onDisable,
     });
 
-    expect(target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Built-in');
-    expect(target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.textContent).toContain('Disable');
-    expect(target.querySelector('.mndw-installed__delete')).toBeNull();
+    expandRows(target);
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    expect(target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Built-in');
+    expect(target.querySelector('.mndw-installed__toggle')?.getAttribute('title')).toBe('Disable');
+    expect(target.querySelector('.mndw-installed__delete')).toBeNull();
+    expect(target.querySelector('.mndw-row-menu')).toBeNull();
+
+    target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
     expect(onDisable).toHaveBeenCalledWith('network-tools');
 
     void unmount(component);
@@ -222,11 +301,13 @@ describe('InstalledPluginList', () => {
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
 
+    expandRows(hidden.target);
     expect(hidden.target.querySelector('.mndw-installed__capability-switch')).toBeNull();
     void unmount(hidden.component);
 
     const undeclared = mountInstalledPluginList({capabilityVisible: true});
 
+    expandRows(undeclared.target);
     expect(undeclared.target.querySelector('.mndw-installed__capability-switch')).toBeNull();
     void unmount(undeclared.component);
   });
@@ -239,6 +320,9 @@ describe('InstalledPluginList', () => {
       onCapabilityChange,
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
+
+    expandRows(target);
+
     const control = target.querySelector<HTMLElement & {checked: boolean; disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
     );
@@ -257,6 +341,9 @@ describe('InstalledPluginList', () => {
       capabilityAvailable: false,
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
+
+    expandRows(off.target);
+
     const offControl = off.target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
     );
@@ -272,6 +359,9 @@ describe('InstalledPluginList', () => {
           capabilityGrants: {'persistent-rci-session:write': true}}),
       ],
     });
+
+    expandRows(checked.target);
+
     const checkedControl = checked.target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
     );
@@ -286,6 +376,8 @@ describe('InstalledPluginList', () => {
       capabilityAvailable: true,
       items: [plugin({source: 'builtin', capabilities: ['persistent-rci-session:write']})],
     });
+
+    expandRows(target);
 
     expect(target.querySelector('.mndw-installed__capability-switch')).not.toBeNull();
     expect(target.querySelector('.mndw-installed__toggle')).not.toBeNull();
@@ -304,6 +396,9 @@ describe('InstalledPluginList', () => {
           : undefined,
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
+
+    expandRows(target);
+
     const control = target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
     );
@@ -324,6 +419,8 @@ describe('InstalledPluginList', () => {
         },
       })],
     });
+
+    expandRows(target);
 
     expect(target.textContent).toContain('1 endpoint');
     expect(target.textContent).toContain('1 websocket');
@@ -358,6 +455,8 @@ describe('InstalledPluginList', () => {
     });
 
     try {
+      expandRows(target);
+
       expect(target.textContent).toContain(expectedEndpoint);
       expect(target.textContent).toContain(expectedWebsocket);
     } finally {
@@ -591,6 +690,8 @@ describe('InstalledPluginList', () => {
       })],
     });
 
+    expandRows(target);
+
     expect(target.textContent).toContain('Stopped');
     expect(target.textContent).not.toContain('Protocol 2');
     expect(target.textContent).not.toContain('incompatible');
@@ -599,5 +700,1104 @@ describe('InstalledPluginList', () => {
     expect(target.textContent).not.toContain('…');
 
     void unmount(component);
+  });
+  describe('compact rows', () => {
+    it('renders a healthy plugin as one row with state, label, version, tags, switch, menu and expand control', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({description: 'Hidden until expanded',
+            runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}}),
+        ],
+      });
+      const row = rowFor(target, 'network-tools');
+
+      expect(row?.querySelector('.mndw-installed__dot--running')?.getAttribute('aria-label')).toBe('Running');
+      expect(row?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('Network Tools');
+      expect(row?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
+      expect(row?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
+      expect(row?.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
+      expect(row?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked).toBe(true);
+      expect(row?.querySelector('.mndw-row-menu__trigger')).not.toBeNull();
+      expect(row?.querySelector('.mndw-installed__expand')?.getAttribute('aria-expanded')).toBe('false');
+      expect(row?.querySelector('.mndw-installed__details')).toBeNull();
+      expect(row?.textContent).not.toContain('Hidden until expanded');
+
+      void unmount(component);
+    });
+
+    it('shows the failed and disabled state dots', () => {
+      const failing = plugin({name: 'broken', label: 'Broken'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('broken', 'failed', 'error');
+
+      const {component, target} = mountInstalledPluginList({items: [failing, plugin({name: 'off', enabled: false})]});
+
+      expect(
+        rowFor(target, 'broken')?.querySelector('.mndw-installed__dot--failed')
+          ?.getAttribute('aria-label'),
+      )
+        .toBe('Error: The plugin file did not load or contains an error');
+      expect(
+        rowFor(target, 'off')?.querySelector('.mndw-installed__dot')
+          ?.getAttribute('aria-label'),
+      )
+        .toBe('Disabled');
+      expect(rowFor(target, 'off')?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked)
+        .toBe(false);
+
+      void unmount(component);
+    });
+
+    it('enables a disabled plugin at once from its switch, without a confirmation', () => {
+      const onEnable = vi.fn();
+      const onRequestConfirm = vi.fn();
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({enabled: false})],
+        onEnable,
+        onRequestConfirm,
+      });
+
+      target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
+
+      expect(onEnable).toHaveBeenCalledWith('network-tools');
+      expect(onRequestConfirm).not.toHaveBeenCalled();
+      expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('names the switch after the plugin and disables it while the row is busy', () => {
+      const {component, target} = mountInstalledPluginList({
+        rowStateFor: () => ({state: 'working', message: ''}),
+      });
+      const toggle = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle');
+
+      expect(toggle?.getAttribute('aria-label')).toBe('Network Tools');
+      expect(toggle?.disabled).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('puts the switch back on the real state when the row is idle again after a failed change', () => {
+      const rows = new SvelteMap<string, PluginRowState>();
+      const {component, target} = mountInstalledPluginList({rowStateFor: (name) => rows.get(name)});
+      const toggle = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle');
+
+      toggle?.click();
+      rows.set('network-tools', {state: 'working', message: ''});
+      flushSync();
+      expect(toggle?.checked).toBe(false);
+
+      rows.set('network-tools', {state: 'error', message: 'Disable failed'});
+      flushSync();
+
+      expect(toggle?.checked).toBe(true);
+
+      void unmount(component);
+    });
+  });
+
+  describe('expanding a row', () => {
+    it('opens and closes the details with the expanded state and a controlled panel', () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin({description: 'Pings hosts'})]});
+      const expand = target.querySelector<HTMLElement>('.mndw-installed__expand');
+
+      expect(expand?.getAttribute('aria-label')).toBe('Details: Network Tools');
+
+      expand?.click();
+      flushSync();
+
+      const details = target.querySelector('.mndw-installed__details');
+
+      expect(expand?.getAttribute('aria-expanded')).toBe('true');
+      expect(expand?.getAttribute('aria-controls')).toBe(details?.id);
+      expect(details?.textContent).toContain('Pings hosts');
+      expect(details?.querySelector('.mndw-installed__delete')).not.toBeNull();
+
+      expand?.click();
+      flushSync();
+
+      expect(expand?.getAttribute('aria-expanded')).toBe('false');
+      expect(expand?.hasAttribute('aria-controls')).toBe(false);
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('requests the existing delete confirmation from the visible Delete button', () => {
+      const onRequestConfirm = vi.fn();
+      const {component, target} = mountInstalledPluginList({onRequestConfirm});
+
+      expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+
+      expect(onRequestConfirm).toHaveBeenCalledWith('network-tools');
+
+      void unmount(component);
+    });
+
+    it('shows the restart action only for a running backend of a non-builtin plugin', () => {
+      const onRestart = vi.fn();
+      const running = mountInstalledPluginList({
+        items: [plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})],
+        onRestart,
+      });
+
+      expandRows(running.target);
+      running.target.querySelector<HTMLElement>('.mndw-installed__restart')?.click();
+      expect(onRestart).toHaveBeenCalledWith('network-tools');
+      void unmount(running.component);
+
+      const stopped = mountInstalledPluginList({
+        items: [plugin({runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0}})],
+      });
+
+      expandRows(stopped.target);
+      expect(stopped.target.querySelector('.mndw-installed__restart')).toBeNull();
+      void unmount(stopped.component);
+    });
+
+    it('keeps the confirmation visible in a collapsed row and drops the Delete button while confirming', () => {
+      const {component, target} = mountInstalledPluginList({confirmingName: 'network-tools'});
+
+      expect(target.querySelector('.mndw-installed__confirmation')?.textContent).toContain('Delete Network Tools?');
+
+      expandRows(target);
+      expect(target.querySelector('.mndw-installed__delete')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('the actions menu', () => {
+    const runtime = {state: 'ready', restartCount: 0, consecutiveFailures: 0} as const;
+
+    it('exposes a named, expandable menu button and lists Restart backend and Delete', () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})]});
+      const trigger = target.querySelector<HTMLElement>('.mndw-row-menu__trigger');
+
+      expect(trigger?.getAttribute('aria-label')).toBe('Actions: Network Tools');
+      expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+
+      openMenu(target, 'network-tools');
+
+      expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+      expect(Array.from(target.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim()))
+        .toEqual(['Restart backend', 'Delete']);
+
+      void unmount(component);
+    });
+
+    it('lists only Delete for a plugin without a running backend', () => {
+      const {component, target} = mountInstalledPluginList();
+
+      openMenu(target, 'network-tools');
+
+      expect(Array.from(target.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim()))
+        .toEqual(['Delete']);
+
+      void unmount(component);
+    });
+
+    it('restarts the backend from the menu and closes it', () => {
+      const onRestart = vi.fn();
+      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})], onRestart});
+
+      openMenu(target, 'network-tools');
+      target.querySelector<HTMLElement>('.mndw-row-menu__item--restart')?.click();
+      flushSync();
+
+      expect(onRestart).toHaveBeenCalledWith('network-tools');
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('asks for the delete confirmation instead of deleting straight from the menu', () => {
+      const onDelete = vi.fn();
+      const onRequestConfirm = vi.fn();
+      const {component, target} = mountInstalledPluginList({onDelete, onRequestConfirm});
+
+      openMenu(target, 'network-tools');
+      target.querySelector<HTMLElement>('.mndw-row-menu__item--delete')?.click();
+      flushSync();
+
+      expect(onRequestConfirm).toHaveBeenCalledWith('network-tools');
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('moves between items with the arrow keys and closes on Escape', async () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})]});
+
+      openMenu(target, 'network-tools');
+
+      const items = Array.from(target.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+
+      await vi.waitFor(() => expect(document.activeElement).toBe(items[0]));
+
+      items[0]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+      expect(document.activeElement).toBe(items[1]);
+
+      items[1]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+      expect(document.activeElement).toBe(items[0]);
+
+      items[0]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+      flushSync();
+
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+      expect(target.querySelector('.mndw-row-menu__trigger')?.getAttribute('aria-expanded')).toBe('false');
+
+      void unmount(component);
+    });
+
+    it('closes on Escape pressed on the trigger', () => {
+      const {component, target} = mountInstalledPluginList();
+
+      openMenu(target, 'network-tools');
+      target.querySelector('.mndw-row-menu__trigger')
+        ?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+      flushSync();
+
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('closes when the pointer goes down outside it', () => {
+      const {component, target} = mountInstalledPluginList();
+
+      openMenu(target, 'network-tools');
+      expect(target.querySelector('[role="menu"]')).not.toBeNull();
+
+      document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+      flushSync();
+
+      expect(target.querySelector('[role="menu"]')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('has no menu for a built-in plugin with nothing to run', () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin({source: 'builtin', runtime})]});
+
+      expect(target.querySelector('.mndw-row-menu__trigger')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('problem rows', () => {
+    it('shows the load failure reason and Retry without expanding the row', () => {
+      const entry = plugin();
+
+      replacePluginLoadStates([entry]);
+      setPluginLoadState(entry.name, 'failed', 'timeout');
+
+      const {component, target} = mountInstalledPluginList({items: [entry]});
+
+      expect(target.querySelector('.mndw-installed__expand')?.getAttribute('aria-expanded')).toBe('false');
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
+      expect(target.querySelector('.mndw-installed__load-failed-reason')?.textContent)
+        .toContain(`${PLUGIN_LOAD_TIMEOUT_MS / 1_000} seconds`);
+      expect(target.querySelector('.mndw-installed__load-retry')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows version and SDK warnings without expanding the row', () => {
+      setPluginVersionWarnings('network-tools', ['rxjs @6 (host provides @7)']);
+
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({lock: {sdkVersion: '0.1.6', sharedDependencies: {}}})],
+      });
+
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
+      expect(target.querySelectorAll('.mndw-installed__version-warning')).toHaveLength(2);
+
+      void unmount(component);
+    });
+
+    it('shows the last action error and the notice buttons without expanding the row', () => {
+      const onRefresh = vi.fn();
+      const onKeepNotice = vi.fn();
+      const failed = mountInstalledPluginList({
+        rowStateFor: () => ({state: 'error', message: 'Disable failed'}),
+      });
+
+      expect(failed.target.querySelector('.mndw-installed__item > .mndw-alert--danger')?.textContent)
+        .toContain('Disable failed');
+      void unmount(failed.component);
+
+      const finishing = mountInstalledPluginList({
+        rowStateFor: () => ({state: 'notice-finishing', message: 'Still finishing'}),
+        onRefresh,
+        onKeepNotice,
+      });
+
+      finishing.target.querySelector<HTMLElement>('.mndw-installed__refresh')?.click();
+      finishing.target.querySelector<HTMLElement>('.mndw-installed__keep')?.click();
+
+      expect(onRefresh).toHaveBeenCalledOnce();
+      expect(onKeepNotice).toHaveBeenCalledWith('network-tools');
+      void unmount(finishing.component);
+    });
+  });
+
+  describe('search and state filter', () => {
+    it('lists plugins by label, with a result count that is announced', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
+      expect(target.querySelector('.mndw-installed__results')?.getAttribute('role')).toBe('status');
+      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 4 of 4');
+      expect(target.querySelector('.mndw-installed__search')?.getAttribute('aria-label')).toBe('Search plugins');
+      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-installed__filter')?.label)
+        .toBe('Filter by state');
+
+      void unmount(component);
+    });
+
+    it('searches by label, description and id', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      search(target, 'zul');
+      expect(shownLabels(target)).toEqual(['Zulu']);
+      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 1 of 4');
+
+      search(target, 'PINGS');
+      expect(shownLabels(target)).toEqual(['Alpha']);
+
+      search(target, 'charlie');
+      expect(shownLabels(target)).toEqual(['Charlie']);
+
+      void unmount(component);
+    });
+
+    it('searches the localized label and description, not only the raw id', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'net-tools', label: 'Сетевые инструменты', description: 'Проверка узлов'})],
+      });
+
+      search(target, 'сетевые');
+      expect(shownLabels(target)).toEqual(['Сетевые инструменты']);
+
+      search(target, 'узлов');
+      expect(shownLabels(target)).toEqual(['Сетевые инструменты']);
+
+      search(target, 'missing');
+      expect(shownLabels(target)).toEqual([]);
+
+      void unmount(component);
+    });
+
+    it('filters by state and shows a count on every state', () => {
+      const failing = plugin({name: 'delta', label: 'Delta'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('delta', 'failed', 'error');
+
+      const {component, target} = mountInstalledPluginList({items: [...fleet(), failing]});
+
+      expect(filterCounts(target)).toEqual({all: '5', enabled: '4', disabled: '1', attention: '1'});
+
+      chooseState(target, 'enabled');
+      expect(shownLabels(target)).toEqual(['Delta', 'Alpha', 'Charlie', 'Zulu']);
+
+      chooseState(target, 'disabled');
+      expect(shownLabels(target)).toEqual(['Bravo']);
+
+      chooseState(target, 'attention');
+      expect(shownLabels(target)).toEqual(['Delta']);
+      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 1 of 5');
+
+      chooseState(target, 'all');
+      expect(shownLabels(target)).toHaveLength(5);
+
+      void unmount(component);
+    });
+
+    it('lets the counts follow the search', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      search(target, 'bravo');
+
+      expect(filterCounts(target)).toEqual({all: '1', enabled: '0', disabled: '1', attention: '0'});
+
+      void unmount(component);
+    });
+
+    it('counts a version warning, an SDK mismatch, a row error and a load failure as needing attention', () => {
+      const failing = plugin({name: 'delta', label: 'Delta'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('delta', 'failed', 'error');
+      setPluginVersionWarnings('alpha', ['rxjs @6 (host provides @7)']);
+
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'bravo', label: 'Bravo', lock: {sdkVersion: '0.1.6', sharedDependencies: {}}}),
+          plugin({name: 'charlie', label: 'Charlie'}),
+          failing,
+          plugin({name: 'echo', label: 'Echo'}),
+        ],
+        rowStateFor: (name) => (name === 'charlie' ? {state: 'error', message: 'Delete failed'} : undefined),
+      });
+
+      expect(filterCounts(target).attention).toBe('4');
+      chooseState(target, 'attention');
+      // The row with the action error is counted but sorts with the others by label only (no jump on error).
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Delta', 'Charlie']);
+
+      void unmount(component);
+    });
+
+    it('sorts the rows that need attention first, then by label', () => {
+      const failing = plugin({name: 'zeta', label: 'Zeta'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('zeta', 'failed', 'timeout');
+
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'alpha', label: 'Alpha'}), failing, plugin({name: 'bravo', label: 'Bravo'})],
+      });
+
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+    });
+
+    it('says nothing matches and clears the search and the state filter', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      chooseState(target, 'disabled');
+      search(target, 'zulu');
+
+      expect(shownLabels(target)).toEqual([]);
+      expect(target.querySelector('.mndw-installed__no-matches')?.textContent).toContain('No plugins match');
+
+      target.querySelector<HTMLElement>('.mndw-installed__clear-filters')?.click();
+      flushSync();
+
+      expect(shownLabels(target)).toHaveLength(4);
+      expect(target.querySelector<HTMLElement & {value: string}>('.mndw-installed__search')?.value).toBe('');
+      expect(target.querySelector<HTMLElement & {value: string}>('.mndw-installed__filter')?.value).toBe('all');
+      expect(target.querySelector('.mndw-installed__no-matches')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('keeps an opened row open while the list is filtered around it', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      rowFor(target, 'alpha')?.querySelector<HTMLElement>('.mndw-installed__expand')
+        ?.click();
+      flushSync();
+      search(target, 'alpha');
+      search(target, '');
+
+      expect(rowFor(target, 'alpha')?.querySelector('.mndw-installed__details')).not.toBeNull();
+      expect(rowFor(target, 'zulu')?.querySelector('.mndw-installed__details')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows no toolbar and the empty state when nothing is installed', () => {
+      const {component, target} = mountInstalledPluginList({items: []});
+
+      expect(target.querySelector('.mndw-installed__toolbar')).toBeNull();
+      expect(target.querySelector('.mndw-installed__results')).toBeNull();
+      expect(target.querySelector('.mndw-empty-state')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('translates the toolbar texts', async () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      try {
+        await setLocale('ru');
+        flushSync();
+
+        expect(target.querySelector('.mndw-installed__search')?.getAttribute('aria-label')).toBe('Поиск плагинов');
+        expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Показано 4 из 4');
+        expect(segmentFor(target, 'attention')?.textContent).toContain('Требуют внимания');
+      } finally {
+        await unmount(component);
+        await setLocale('en');
+      }
+    });
+  });
+  describe('switch while the list refreshes', () => {
+    it('keeps the clicked value after a successful change until the refreshed item arrives', () => {
+      const entries = new SvelteMap<string, PluginListEntry>([['network-tools', plugin()]]);
+      const rows = new SvelteMap<string, PluginRowState>();
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(InstalledPluginList, {
+        target,
+        props: {
+          get items() {
+            return [...entries.values()];
+          },
+          confirmingName: null,
+          rowStateFor: (name: string) => rows.get(name),
+          capabilityVisible: false,
+          capabilityAvailable: false,
+          onEnable: vi.fn(),
+          onDisable: vi.fn(),
+          onCapabilityChange: vi.fn(),
+          onDelete: vi.fn(),
+          onRequestConfirm: vi.fn(),
+          onCancelConfirm: vi.fn(),
+          onRefresh: vi.fn(),
+          onKeepNotice: vi.fn(),
+        },
+      });
+
+      flushSync();
+
+      const toggle = target.querySelector<HTMLElement & {checked: boolean; disabled: boolean}>(
+        '.mndw-installed__toggle',
+      );
+
+      toggle?.click();
+      rows.set('network-tools', {state: 'working', message: ''});
+      flushSync();
+      expect(toggle?.checked).toBe(false);
+      expect(toggle?.disabled).toBe(true);
+
+      // The mutation succeeded: the row state is gone, the list still holds the old item.
+      rows.delete('network-tools');
+      flushSync();
+      expect(toggle?.checked).toBe(false);
+
+      entries.set('network-tools', plugin({enabled: false}));
+      flushSync();
+      expect(toggle?.checked).toBe(false);
+      expect(toggle?.disabled).toBe(false);
+
+      void unmount(component);
+    });
+  });
+
+  describe('status label beside the dot', () => {
+    const runtimeOf = (state: string, extra: Record<string, unknown> = {}) =>
+      ({state, restartCount: 0, consecutiveFailures: 0, ...extra}) as PluginListEntry['runtime'];
+    const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
+    const exec = {review: {kind: 'exec'}} as Partial<PluginListEntry>;
+    const statusOf = (target: HTMLElement, name: string): string =>
+      rowFor(target, name)?.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const dotOf = (target: HTMLElement, name: string): Element | null | undefined =>
+      rowFor(target, name)?.querySelector('.mndw-installed__dot');
+
+    it.each(
+      [
+        ['disabled', {enabled: false}, 'Disabled', 'disabled', 0],
+        ['no backend', {}, 'Running', 'running', 0],
+        ['ready', {...service, runtime: runtimeOf('ready')}, 'Running', 'running', 0],
+        ['idle exec', {...exec, runtime: runtimeOf('stopped')}, 'Enabled', 'running', 0],
+        ['starting', {...service, runtime: runtimeOf('starting')}, 'Starting…', 'warning', 1],
+        [
+          'capacity_blocked',
+          {...service, runtime: runtimeOf('capacity_blocked')},
+          'Waiting for a free slot',
+          'warning',
+          1,
+        ],
+        ['backoff', {...service, runtime: runtimeOf('backoff')}, 'Restarting after a failure', 'warning', 1],
+        [
+          'incompatible',
+          {...service, runtime: runtimeOf('stopped', {compatible: false})},
+          'Incompatible backend',
+          'warning',
+          1,
+        ],
+        ['failed', {...service, runtime: runtimeOf('failed')}, 'Failed', 'failed', 1],
+        [
+          'failed with a reason',
+          {...service, runtime: runtimeOf('failed', {lastError: 'exit status 1'})},
+          'Error: exit status 1',
+          'failed',
+          1,
+        ],
+        ['stopped service', {...service, runtime: runtimeOf('stopped')}, 'Backend stopped', 'warning', 1],
+      ] as const,
+    )('%s: one label beside the dot, the dot tone and the attention flag agree', (
+      _name,
+      over,
+      label,
+      tone,
+      attention,
+    ) => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'svc', label: 'Svc', ...over} as Partial<PluginListEntry>),
+          plugin({name: 'calm', label: 'Aaa'}),
+        ],
+      });
+      const dot = dotOf(target, 'svc');
+
+      expect(statusOf(target, 'svc')).toBe(label);
+      expect(dot?.getAttribute('aria-label')).toBe(label);
+      expect(dot?.classList.contains(`mndw-installed__dot--${tone}`) ?? false).toBe(tone !== 'disabled');
+      expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__runtime')).toBeNull();
+      expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__details')).toBeNull();
+      expect(filterCounts(target).attention).toBe(String(attention));
+      // A starting backend counts as attention but does not sort first: enabling a plugin must not move its row.
+      expect(shownLabels(target)).toEqual(attention === 1 && label !== 'Starting…' ? ['Svc', 'Aaa'] : ['Aaa', 'Svc']);
+
+      void unmount(component);
+    });
+
+    it('shows a load failure as an error with its reason', () => {
+      const failing = plugin({name: 'broken', label: 'Broken'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('broken', 'failed', 'error');
+
+      const {component, target} = mountInstalledPluginList({items: [failing]});
+
+      expect(statusOf(target, 'broken')).toBe('Error: The plugin file did not load or contains an error');
+      expect(dotOf(target, 'broken')?.classList.contains('mndw-installed__dot--failed')).toBe(true);
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('does not flag the backend of a disabled plugin and shows the backend line once when expanded', () => {
+      const off = mountInstalledPluginList({
+        items: [plugin({...service, enabled: false, runtime: runtimeOf('failed')} as Partial<PluginListEntry>)],
+      });
+
+      expect(statusOf(off.target, 'network-tools')).toBe('Disabled');
+      expect(filterCounts(off.target).attention).toBe('0');
+      void unmount(off.component);
+
+      const on = mountInstalledPluginList({
+        items: [plugin({...service, runtime: runtimeOf('backoff')} as Partial<PluginListEntry>)],
+      });
+
+      expandRows(on.target);
+      expect(on.target.querySelectorAll('.mndw-installed__runtime')).toHaveLength(1);
+      void unmount(on.component);
+    });
+
+    it('shows Starting instead of "Backend stopped" while a restart is in flight or just finished', () => {
+      const restart =
+        (state: 'working' | 'reconciling' | 'outcome-unknown') => (name: string): PluginRowState | undefined =>
+          name === 'svc' ? {state, message: '', operation: {kind: 'restart'}} : undefined;
+
+      for (const state of ['working', 'reconciling', 'outcome-unknown'] as const) {
+        const {component, target} = mountInstalledPluginList({
+          items: [plugin({name: 'svc', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>)],
+          rowStateFor: restart(state),
+        });
+
+        expect(statusOf(target, 'svc')).toBe('Starting…');
+        void unmount(component);
+      }
+
+      const other = mountInstalledPluginList({
+        items: [plugin({name: 'svc', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>)],
+        rowStateFor: () => ({state: 'working', message: '', operation: {kind: 'disable'}}),
+      });
+
+      expect(statusOf(other.target, 'svc')).toBe('Backend stopped');
+      void unmount(other.component);
+    });
+
+    it('keeps a starting row where it is while it still counts as needing attention', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'zulu', label: 'Zulu', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'broken', label: 'Mid', ...service, runtime: runtimeOf('backoff')} as Partial<PluginListEntry>),
+        ],
+      });
+
+      expect(shownLabels(target)).toEqual(['Mid', 'Alpha', 'Zulu']);
+      expect(filterCounts(target).attention).toBe('2');
+
+      void unmount(component);
+    });
+
+    it('translates the labels', async () => {
+      await setLocale('ru');
+
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'a', label: 'A', enabled: false}),
+          plugin({name: 'b', label: 'B', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
+          plugin({name: 'c', label: 'C', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>),
+          plugin({name: 'd', label: 'D', ...service, runtime: runtimeOf('failed', {lastError: 'exit 1'})} as Partial<
+            PluginListEntry
+          >),
+        ],
+      });
+
+      try {
+        expect(statusOf(target, 'a')).toBe('Выключен');
+        expect(statusOf(target, 'b')).toBe('Запускается…');
+        expect(statusOf(target, 'c')).toBe('Бэкенд остановлен');
+        expect(statusOf(target, 'd')).toBe('Ошибка: exit 1');
+      } finally {
+        void unmount(component);
+        await setLocale('en');
+      }
+    });
+  });
+
+  describe('blocked backend on the row', () => {
+    const runtimeOf = (state: string) =>
+      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
+    const notGranted = {capability: 'persistent-rci-session:write', reason: 'not-granted'} as const;
+    const noToken = {
+      capability: 'persistent-rci-session:write',
+      reason: 'prerequisite-unavailable',
+      prerequisite: 'controller-token',
+    } as const;
+    const declares = {capabilities: ['persistent-rci-session:write']} as Partial<PluginListEntry>;
+
+    it('shows the reasons in the label, with a warning dot and a place in Needs attention', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('stopped'),
+            activationBlockers: [notGranted, noToken]}),
+          plugin({name: 'calm', label: 'Aaa'}),
+        ],
+      });
+      const row = rowFor(target, 'mws');
+      const status = row?.querySelector('.mndw-installed__status');
+
+      expect(row?.querySelector('.mndw-installed__details')).toBeNull();
+      expect(status?.textContent?.replace(/\s+/g, ' ').trim()).toContain(
+        'Waiting: Persistent RCI write permission; controller token unavailable',
+      );
+      expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
+      expect(row?.querySelector('.mndw-installed__dot')?.getAttribute('aria-label')).toBe(
+        'Waiting: Persistent RCI write permission; controller token unavailable',
+      );
+      expect(row?.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
+      expect(row?.querySelector('.mndw-installed__dot--running')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__runtime')).toBeNull();
+      expect(filterCounts(target).attention).toBe('1');
+      expect(shownLabels(target)).toEqual(['MWS', 'Aaa']);
+
+      void unmount(component);
+    });
+
+    it('reports a blocker whatever the runtime state says, even a ready backend, without a link for a grant', () => {
+      const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        capabilityAvailable: true,
+        items: [plugin({...service, runtime: runtimeOf('ready'), activationBlockers: [notGranted]})],
+      });
+
+      expect(target.querySelector('.mndw-installed__status')?.textContent).toContain(
+        'Waiting: Persistent RCI write permission',
+      );
+      expect(target.querySelector('.mndw-installed__status a')).toBeNull();
+      expect(target.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('names the read permission for a read blocker', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({activationBlockers: [{capability: 'persistent-rci-session:read', reason: 'not-granted'}]})],
+      });
+
+      expect(target.querySelector('.mndw-installed__status')?.textContent).toContain(
+        'Persistent RCI read permission',
+      );
+
+      void unmount(component);
+    });
+
+    it('Grant expands the row and focuses the capability switch', async () => {
+      const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        capabilityAvailable: true,
+        items: [plugin({...service, ...declares, runtime: runtimeOf('stopped'), activationBlockers: [notGranted]})],
+      });
+      const grant = target.querySelector<HTMLElement>('.mndw-installed__grant');
+
+      expect(grant?.textContent?.trim()).toBe('Grant');
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
+
+      grant?.click();
+      await tick();
+      flushSync();
+
+      const control = target.querySelector<HTMLElement>(
+        '.mndw-installed__capability-switch mndw-switch[data-capability="persistent-rci-session:write"]',
+      );
+
+      expect(target.querySelector('.mndw-installed__details')).not.toBeNull();
+      expect(control).not.toBeNull();
+      await vi.waitFor(() => {
+        expect(document.activeElement === control || control?.contains(document.activeElement)).toBe(true);
+      });
+
+      void unmount(component);
+    });
+
+    it('offers no Grant button when the capability switches are hidden or nothing waits on a grant', () => {
+      const hidden = mountInstalledPluginList({
+        capabilityVisible: false,
+        items: [plugin({...service, ...declares, activationBlockers: [notGranted]})],
+      });
+
+      expect(hidden.target.querySelector('.mndw-installed__grant')).toBeNull();
+      void unmount(hidden.component);
+
+      const token = mountInstalledPluginList({
+        capabilityVisible: true,
+        items: [plugin({...service, ...declares, activationBlockers: [noToken]})],
+      });
+
+      expect(token.target.querySelector('.mndw-installed__grant')).toBeNull();
+      expect(token.target.querySelector('.mndw-installed__status a')?.getAttribute('href')).toBe('/settings/general');
+      void unmount(token.component);
+    });
+
+    describe('a controller token the daemon cannot use', () => {
+      const props = {capabilityVisible: true, capabilityAvailable: false} as const;
+      const item = (extra: Partial<PluginListEntry> = {}): PluginListEntry =>
+        plugin({...service, ...declares, runtime: runtimeOf('ready'), activationBlockers: [notGranted], ...extra});
+
+      it('offers no Grant, only the Settings link, when the grant switch cannot be turned on', () => {
+        const {component, target} = mountInstalledPluginList({...props, items: [item()]});
+
+        expect(target.querySelector('.mndw-installed__grant')).toBeNull();
+        expect(target.querySelector('.mndw-installed__status a')?.getAttribute('href')).toBe('/settings/general');
+
+        void unmount(component);
+      });
+
+      it('names a rejected token beside the missing grant on the incident shape', () => {
+        const {component, target} = mountInstalledPluginList({...props, controllerSupport: 'invalid', items: [item()]});
+        const status = target.querySelector('.mndw-installed__status');
+
+        expect(status?.textContent?.replace(/\s+/g, ' ').trim()).toContain(
+          'Waiting: Persistent RCI write permission; controller token rejected',
+        );
+        expect(status?.textContent).not.toContain('unavailable');
+        expect(target.querySelector('.mndw-installed__grant')).toBeNull();
+        expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
+        expect(target.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
+        expect(filterCounts(target).attention).toBe('1');
+
+        void unmount(component);
+      });
+
+      it('flags a rejected token on a running backend with no blocker from the daemon', () => {
+        const {component, target} = mountInstalledPluginList({
+          ...props,
+          controllerSupport: 'invalid',
+          items: [item({activationBlockers: undefined})],
+        });
+
+        expect(target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim()).toContain(
+          'Waiting: controller token rejected',
+        );
+        expect(target.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
+        expect(filterCounts(target).attention).toBe('1');
+
+        void unmount(component);
+      });
+
+      it.each(['needs-token', 'unknown'] as const)('says the token is missing for %s support, once', (support) => {
+        const {component, target} = mountInstalledPluginList({
+          ...props,
+          controllerSupport: support,
+          items: [item({activationBlockers: [notGranted, noToken]})],
+        });
+        const text = target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ') ?? '';
+
+        expect(text).toContain('controller token missing');
+        expect(text.match(/controller token/g)).toHaveLength(1);
+        expect(target.querySelector('.mndw-installed__grant')).toBeNull();
+
+        void unmount(component);
+      });
+
+      it.each([['supported'], [undefined]] as const)('adds nothing when support is %s', (support) => {
+        const {component, target} = mountInstalledPluginList({
+          capabilityVisible: true,
+          capabilityAvailable: support === 'supported',
+          controllerSupport: support,
+          items: [item({activationBlockers: undefined})],
+        });
+
+        expect(target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
+        expect(filterCounts(target).attention).toBe('0');
+
+        void unmount(component);
+      });
+
+      it('leaves plugins that do not use persistent RCI alone', () => {
+        const {component, target} = mountInstalledPluginList({
+          ...props,
+          controllerSupport: 'invalid',
+          items: [plugin({...service, runtime: runtimeOf('ready')})],
+        });
+
+        expect(target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
+
+        void unmount(component);
+      });
+
+      it('translates the rejected and missing reasons', async () => {
+        await setLocale('ru');
+
+        const rejected = mountInstalledPluginList({...props, controllerSupport: 'invalid', items: [item()]});
+        const missing = mountInstalledPluginList({...props, controllerSupport: 'needs-token', items: [item()]});
+
+        try {
+          expect(rejected.target.querySelector('.mndw-installed__status')?.textContent).toContain(
+            'токен контроллера отклонён',
+          );
+          expect(missing.target.querySelector('.mndw-installed__status')?.textContent).toContain(
+            'токен контроллера отсутствует',
+          );
+        } finally {
+          void unmount(rejected.component);
+          void unmount(missing.component);
+          await setLocale('en');
+        }
+      });
+    });
+
+    it('keeps a failed backend red and shows nothing for a disabled plugin or an empty list', () => {
+      const failed = mountInstalledPluginList({
+        items: [plugin({...service, runtime: runtimeOf('failed'), activationBlockers: [notGranted]})],
+      });
+
+      expect(failed.target.querySelector('.mndw-installed__dot--failed')).not.toBeNull();
+      expect(failed.target.querySelector('.mndw-installed__status')?.textContent).toContain('Failed');
+      void unmount(failed.component);
+
+      const off = mountInstalledPluginList({items: [plugin({enabled: false, activationBlockers: [notGranted]})]});
+
+      expect(off.target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Disabled');
+      expect(filterCounts(off.target).attention).toBe('0');
+      void unmount(off.component);
+
+      const none = mountInstalledPluginList({
+        items: [plugin({...service, runtime: runtimeOf('ready'), activationBlockers: []})],
+      });
+
+      expect(none.target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
+      expect(filterCounts(none.target).attention).toBe('0');
+      void unmount(none.component);
+    });
+
+    it('translates the reasons and the Grant button', async () => {
+      await setLocale('ru');
+
+      const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        capabilityAvailable: true,
+        items: [
+          plugin({...service, ...declares, runtime: runtimeOf('stopped'), activationBlockers: [notGranted, noToken]}),
+        ],
+      });
+
+      try {
+        const text = target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ') ?? '';
+
+        expect(text).toContain('Ждёт:');
+        expect(text).toContain('разрешение');
+        expect(text).toContain('токен контроллера');
+        expect(target.querySelector('.mndw-installed__grant')?.textContent?.trim()).toBe('Выдать');
+      } finally {
+        void unmount(component);
+        await setLocale('en');
+      }
+    });
+  });
+
+  describe('disabled capability switch', () => {
+    it('says why and links to Settings → General when the controller token is not usable', () => {
+      const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        capabilityAvailable: false,
+        items: [plugin({capabilities: ['persistent-rci-session:write']})],
+      });
+
+      expandRows(target);
+
+      const note = target.querySelector('.mndw-installed__capability-note');
+
+      expect(note?.textContent).toContain('Needs a working controller token');
+      expect(note?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
+
+      void unmount(component);
+    });
+
+    it.each(
+      [
+        ['available', {capabilityAvailable: true}, {}],
+        ['granted', {capabilityAvailable: false}, {capabilityGrants: {'persistent-rci-session:write': true}}],
+      ] as const,
+    )('has no note when the switch is usable (%s)', (_name, props, entry) => {
+      const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        ...props,
+        items: [plugin({capabilities: ['persistent-rci-session:write'], ...entry})],
+      });
+
+      expandRows(target);
+      expect(target.querySelector('.mndw-installed__capability-note')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('stable order', () => {
+    it('counts a row with an action error as needing attention without moving it', () => {
+      const rows = new SvelteMap<string, PluginRowState>();
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'alpha', label: 'Alpha'}), plugin({name: 'zulu', label: 'Zulu'})],
+        rowStateFor: (name) => rows.get(name),
+      });
+
+      rows.set('zulu', {state: 'error', message: 'Disable failed'});
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Zulu']);
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('keeps focus on the switch of a row after its action fails', () => {
+      const rows = new SvelteMap<string, PluginRowState>();
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'alpha', label: 'Alpha'}), plugin({name: 'zulu', label: 'Zulu'})],
+        rowStateFor: (name) => rows.get(name),
+      });
+      const toggle = rowFor(target, 'zulu')?.querySelector<HTMLElement>('.mndw-installed__toggle');
+
+      toggle?.focus();
+      rows.set('zulu', {state: 'error', message: 'Disable failed'});
+      flushSync();
+
+      expect(document.activeElement).toBe(toggle);
+
+      void unmount(component);
+    });
   });
 });

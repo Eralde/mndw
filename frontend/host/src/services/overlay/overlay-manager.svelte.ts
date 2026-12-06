@@ -162,6 +162,8 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
   private repositionHandler: (() => void) | null = null;
   private anchorObserver: MutationObserver | null = null;
   private readonly runtime: OverlayRuntime;
+  /** False until the first fresh (non-repeat) keydown after open; see {@link swallowHeldKeyRepeat}. */
+  private keyboardArmed = false;
 
   constructor(
     runtime: OverlayRuntime,
@@ -202,6 +204,10 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     // For shell-backed layers, OverlayShell inserts contentElement into its body.
     if (!shell) {
       this.hostElement.appendChild(this.contentElement);
+    }
+
+    if (this.trapFocus) {
+      this.hostElement.addEventListener('keydown', this.swallowHeldKeyRepeat, true);
     }
 
     this.previousFocus = this.restoreFocus && document.activeElement instanceof HTMLElement
@@ -466,6 +472,28 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
       this.previousFocus.focus();
     }
   }
+
+  /**
+   * A key held down while this layer opened (Enter or Space on the control that opened it) keeps firing repeated
+   * keydowns, and they would land on the layer's focused button and answer it before the user has seen it. A native
+   * button clicks on every Enter repeat and on the keyup that ends a held Space. Until a fresh keydown arrives, repeats
+   * are cancelled and stopped, which also stops the button from becoming active. Capture phase, so it covers the
+   * shell, built-in dialogs and plugin content alike.
+   */
+  private readonly swallowHeldKeyRepeat = (event: KeyboardEvent): void => {
+    if (this.keyboardArmed) {
+      return;
+    }
+
+    if (event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+
+      return;
+    }
+
+    this.keyboardArmed = true;
+  };
 
   private activateFocusTrap(): void {
     if (this.state !== 'open' || this.focusTrap || !this.hostElement.isConnected) {

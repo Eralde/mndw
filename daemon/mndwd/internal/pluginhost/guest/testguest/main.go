@@ -106,6 +106,7 @@ type script struct {
 	CallPayload                  bool                      `json:"callPayload"`
 	CallPayloadBytes             int                       `json:"callPayloadBytes"`
 	CallPayloadReleaseFile       string                    `json:"callPayloadReleaseFile"`
+	CallPayloadAfterData         int                       `json:"callPayloadAfterData"`
 	OversizedDataOnWS            bool                      `json:"oversizedDataOnWs"`
 	OversizedDataBytes           int                       `json:"oversizedDataBytes"`
 	SignalProcess                bool                      `json:"signalProcess"`
@@ -645,7 +646,7 @@ func run(scriptPath string) error {
 
 			eventType := "process.result"
 
-			if behavior.CallPayload {
+			if behavior.CallPayload || behavior.CallPayloadAfterData > 0 {
 				eventType = "call.result"
 			}
 
@@ -758,11 +759,13 @@ func run(scriptPath string) error {
 
 				payload := bytes.Repeat([]byte("x"), payloadBytes)
 				var err error
+
 				if payloadBytes > frame.MaxPayloadBytes {
 					err = state.sendOversizedPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload)
 				} else {
 					err = state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload)
 				}
+
 				if err != nil {
 					return err
 				}
@@ -1137,6 +1140,12 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 		return state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": sid})
 	}
 
+	if after := state.behavior.CallPayloadAfterData; after > 0 && state.dataCount == after {
+		state.nextCallID++
+
+		return state.sendPayload("call", map[string]any{"id": state.nextCallID, "op": "future.operation"}, bytes.Repeat([]byte("x"), state.behavior.CallPayloadBytes))
+	}
+
 	return nil
 }
 
@@ -1158,36 +1167,49 @@ func (state *protocolState) sendPayload(typeName string, fields map[string]any, 
 
 func (state *protocolState) sendOversizedPayload(typeName string, fields map[string]any, payload []byte) error {
 	state.writeMu.Lock()
+
 	defer state.writeMu.Unlock()
 
 	header := map[string]json.RawMessage{"t": json.RawMessage(strconv.Quote(typeName))}
+
 	for name, value := range fields {
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
+
 		header[name] = encoded
 	}
+
 	headerBytes, err := json.Marshal(header)
 	if err != nil {
 		return err
 	}
+
 	bodyLength := len(headerBytes) + 1 + len(payload)
+
 	if len(headerBytes) > frame.MaxHeaderBytes || bodyLength > frame.MaxHeaderBytes+1+frame.MaxPayloadBytes {
 		return fmt.Errorf("test frame exceeds whole-frame ceiling")
 	}
+
 	wire := make([]byte, 4+bodyLength)
+
 	binary.BigEndian.PutUint32(wire[:4], uint32(bodyLength))
 	copy(wire[4:], headerBytes)
+
 	wire[4+len(headerBytes)] = '\n'
+
 	copy(wire[5+len(headerBytes):], payload)
+
 	written, err := state.host.Write(wire)
 	if err != nil {
 		return err
 	}
+
 	if written != len(wire) {
 		return io.ErrShortWrite
 	}
+
 	return nil
 }
 

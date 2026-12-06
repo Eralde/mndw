@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, os, sequtils, strutils, unittest]
-import mndw/private/[frame, reassembly, scopes, streams]
+import mndw/private/[frame, scopes, streams]
 
 type RecordingWriter = ref object
   frames: seq[Frame]
@@ -34,7 +34,7 @@ suite "backend streams":
   test "credit-flush fixture returns credit as soon as the last unread message is taken":
     let transcript = fixture("credit-flush")
     let recorder = RecordingWriter()
-    let stream = newStream(7, recordingWriter(recorder), newScope(), 4_194_304, 16)
+    let stream = newStream(7, recordingWriter(recorder), newScope(), 16)
     let data = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "0123456789")
 
     waitFor stream.receiveFrame(data)
@@ -46,7 +46,7 @@ suite "backend streams":
 
   test "a burst taken from the queue is acknowledged with one credit frame":
     let recorder = RecordingWriter()
-    let stream = newStream(4, recordingWriter(recorder), newScope(), 4_194_304, 64)
+    let stream = newStream(4, recordingWriter(recorder), newScope(), 64)
     for payload in ["one", "two", "three"]:
       waitFor stream.receiveFrame(Frame(
         header: %*{"kind": "text", "sid": 4, "t": "data"}, payload: payload))
@@ -60,16 +60,14 @@ suite "backend streams":
       check recorder.frames[0].header["t"].getStr == "credit"
       check recorder.frames[0].header["bytes"].getInt == 11
 
-  test "close preserves queued messages and releases their budget":
+  test "close preserves queued messages":
     let recorder = RecordingWriter()
-    let budget = newReassemblyBudget(16)
-    let stream = newStream(10, recordingWriter(recorder), newScope(), sharedBudget = budget)
+    let stream = newStream(10, recordingWriter(recorder), newScope())
     for payload in ["one", "two", "three"]:
       waitFor stream.receiveFrame(Frame(
         header: %*{"kind": "text", "sid": 10, "t": "data"}, payload: payload))
     waitFor stream.receiveFrame(Frame(header: %*{"reason": "exit", "sid": 10, "t": "close"}))
 
-    check budget.used == 0
     check (waitFor stream.receive()).get.payload == "one"
     check (waitFor stream.receive()).get.payload == "two"
     check (waitFor stream.receive()).get.payload == "three"
@@ -77,7 +75,7 @@ suite "backend streams":
 
   test "one received message returns its credit when taken":
     let recorder = RecordingWriter()
-    let stream = newStream(9, recordingWriter(recorder), newScope(), 64, 16)
+    let stream = newStream(9, recordingWriter(recorder), newScope(), 16)
     waitFor stream.receiveFrame(Frame(
       header: %*{"kind": "binary", "sid": 9, "t": "data"}, payload: "abcdef"))
 
@@ -88,39 +86,30 @@ suite "backend streams":
       check recorder.frames[0].header["t"].getStr == "credit"
       check recorder.frames[0].header["bytes"].getInt == 6
 
-  test "a whole message above the reassembly budget closes only its stream":
+  test "the SDK keeps no memory budget: a whole message is queued and never refused":
     let recorder = RecordingWriter()
-    let stream = newStream(3, recordingWriter(recorder), newScope(), 8, 16)
+    let stream = newStream(3, recordingWriter(recorder), newScope(), 16)
     waitFor stream.receiveFrame(Frame(
       header: %*{"kind": "binary", "sid": 3, "t": "data"}, payload: "123456789"))
 
-    check recorder.frames.len == 2
-    if recorder.frames.len == 2:
-      check recorder.frames[0].header["t"].getStr == "credit"
-      check recorder.frames[0].header["bytes"].getInt == 9
-      check recorder.frames[1].header["t"].getStr == "close"
-      check recorder.frames[1].header["code"].getInt == 1013
+    check not stream.closed
+    check recorder.frames.len == 0
+    check (waitFor stream.receive()).get.payload == "123456789"
 
-  test "streams share budget across whole messages and release it when taken":
+  test "several streams queue messages side by side without any refusal":
     let recorder = RecordingWriter()
-    let budget = newReassemblyBudget(8)
-    let first = newStream(30, recordingWriter(recorder), newScope(), sharedBudget = budget)
-    let second = newStream(31, recordingWriter(recorder), newScope(), sharedBudget = budget)
-    let third = newStream(32, recordingWriter(recorder), newScope(), sharedBudget = budget)
+    let first = newStream(30, recordingWriter(recorder), newScope())
+    let second = newStream(31, recordingWriter(recorder), newScope())
     waitFor first.receiveFrame(Frame(
       header: %*{"kind": "text", "sid": 30, "t": "data"}, payload: "abcdefgh"))
     waitFor second.receiveFrame(Frame(
       header: %*{"kind": "text", "sid": 31, "t": "data"}, payload: "x"))
 
-    check budget.used == 8
-    check second.closed
-    check recorder.frames.anyIt(it.header["t"].getStr == "close" and
-      it.header["sid"].getInt == 31 and it.header["code"].getInt == 1013)
+    check not first.closed
+    check not second.closed
+    check not recorder.frames.anyIt(it.header["t"].getStr == "close")
     check (waitFor first.receive()).get.payload == "abcdefgh"
-    check budget.used == 0
-    waitFor third.receiveFrame(Frame(
-      header: %*{"kind": "text", "sid": 32, "t": "data"}, payload: "x"))
-    check (waitFor third.receive()).get.payload == "x"
+    check (waitFor second.receive()).get.payload == "x"
 
   test "an outbound message may exceed the inbound route limit":
     let recorder = RecordingWriter()
@@ -170,19 +159,16 @@ suite "backend streams":
       check recorder.frames[0].header["t"].getStr == "data"
       check recorder.frames[0].payload == ""
 
-  test "a 1 MiB received message reserves and releases its whole payload":
+  test "a 1 MiB received message is delivered whole":
     let recorder = RecordingWriter()
-    let budget = newReassemblyBudget(1_048_576)
-    let stream = newStream(12, recordingWriter(recorder), newScope(), sharedBudget = budget)
+    let stream = newStream(12, recordingWriter(recorder), newScope())
     let payload = repeat('x', 1_048_576)
     waitFor stream.receiveFrame(Frame(
       header: %*{"kind": "binary", "sid": 12, "t": "data"}, payload: payload))
 
-    check budget.used == payload.len
     let message = waitFor stream.receive()
     check message.isSome
     check message.get.payload == payload
-    check budget.used == 0
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "credit"

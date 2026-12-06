@@ -568,7 +568,7 @@ func TestOversizeMessageClosesWith1009(t *testing.T) {
 func TestWebSocketRouteRejectsMessageCapAbovePluginBudget(t *testing.T) {
 	host := &Host{httpRoutes: make(map[string]map[string]int), socketRoute: make(map[string]socketRoute)}
 
-	err := host.SocketRoute("/too-large", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes + 1})
+	err := host.SocketRoute("/too-large", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes + 1})
 	var processError *ProcessError
 
 	if !errors.As(err, &processError) || processError.Code != ErrorLimit {
@@ -874,8 +874,8 @@ func TestFullQueueClosesWith1013(t *testing.T) {
 
 func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 	const smallMessageCount = websocketQueueSize + 1
-	large := make([]byte, pluginMessageBudgetBytes-smallMessageCount)
-	fullBudgetMessage := make([]byte, pluginMessageBudgetBytes)
+	large := make([]byte, PluginBudgetBytes-smallMessageCount)
+	fullBudgetMessage := make([]byte, PluginBudgetBytes)
 	firstHandle := make(chan Handle, 1)
 	firstSent := make(chan bool, 1)
 	probeSent := make(chan bool, 1)
@@ -883,7 +883,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 	var opened atomic.Int32
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		return host.SocketRoute("/queue-cap", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/queue-cap", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.opened = func(_ int, socket Handle) {
 		if opened.Add(1) == 1 {
@@ -906,7 +906,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 
 	first := dialUnixWebSocket(t, client, "/queue-cap")
 
-	first.SetReadLimit(pluginMessageBudgetBytes)
+	first.SetReadLimit(PluginBudgetBytes)
 
 	defer first.CloseNow()
 
@@ -984,7 +984,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 
 	probe := dialUnixWebSocket(t, client, "/queue-cap")
 
-	probe.SetReadLimit(pluginMessageBudgetBytes)
+	probe.SetReadLimit(PluginBudgetBytes)
 
 	defer probe.CloseNow()
 
@@ -998,7 +998,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 	}
 
 	kind, data, err = probe.Read(ctx)
-	if err != nil || kind != websocket.MessageBinary || len(data) != int(pluginMessageBudgetBytes) {
+	if err != nil || kind != websocket.MessageBinary || len(data) != int(PluginBudgetBytes) {
 		t.Fatalf("fresh full-budget message = kind %d, length %d, error %v", kind, len(data), err)
 	}
 }
@@ -1008,7 +1008,7 @@ func TestLargeMessageBehindSmallOneStaysOpen(t *testing.T) {
 	large := bytes.Repeat([]byte("x"), 300<<10)
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		return host.SocketRoute("/large", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/large", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.opened = func(_ int, socket Handle) {
 		sent <- []bool{
@@ -1022,7 +1022,7 @@ func TestLargeMessageBehindSmallOneStaysOpen(t *testing.T) {
 
 	connection := dialUnixWebSocket(t, client, "/large")
 
-	connection.SetReadLimit(pluginMessageBudgetBytes)
+	connection.SetReadLimit(PluginBudgetBytes)
 
 	defer connection.CloseNow()
 
@@ -1048,14 +1048,14 @@ func TestLargeMessageBehindSmallOneStaysOpen(t *testing.T) {
 func TestPluginBudgetClosesOnlyTheOverflowingConnection(t *testing.T) {
 	largeHandle := make(chan Handle, 1)
 	secondSend := make(chan bool, 1)
-	large := make([]byte, pluginMessageBudgetBytes)
+	large := make([]byte, PluginBudgetBytes)
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		if err := host.SocketRoute("/budget-large", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes}); err != nil {
+		if err := host.SocketRoute("/budget-large", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes}); err != nil {
 			return err
 		}
 
-		return host.SocketRoute("/budget-small", 2, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/budget-small", 2, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.opened = func(route int, socket Handle) {
 		if route == 1 {
@@ -1076,7 +1076,7 @@ func TestPluginBudgetClosesOnlyTheOverflowingConnection(t *testing.T) {
 
 	largeConnection := dialUnixWebSocket(t, client, "/budget-large")
 
-	largeConnection.SetReadLimit(pluginMessageBudgetBytes)
+	largeConnection.SetReadLimit(PluginBudgetBytes)
 
 	defer largeConnection.CloseNow()
 
@@ -1133,7 +1133,7 @@ func TestFastSenderIsSlowedNotClosed(t *testing.T) {
 	var received int
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		return host.SocketRoute("/slow", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/slow", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.opened = func(_ int, handle Handle) { guest.host.Receive(handle) }
 	guest.event = func(event Event) {
@@ -1231,7 +1231,7 @@ func TestLuaReadBudgetThreeConnections(t *testing.T) {
 	release := func() { releaseOnce.Do(func() { close(releaseEvent) }) }
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
-		return host.SocketRoute("/read-budget", 1, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/read-budget", 1, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.opened = func(_ int, socket Handle) {
 		if !guest.host.Receive(socket) {
@@ -1322,11 +1322,7 @@ func TestLuaReadBudgetThreeConnections(t *testing.T) {
 
 	// This guest uses the dispatch completion path that Lua keeps: once Event returns,
 	// its browser-message charge is released even though framed guests defer it.
-	guest.host.readBudget.mu.Lock()
-
-	chargedAfterDispatch := guest.host.readBudget.used
-
-	guest.host.readBudget.mu.Unlock()
+	chargedAfterDispatch := guest.host.budget.Used()
 
 	if chargedAfterDispatch != 0 {
 		t.Fatalf("read budget after Lua-style dispatch = %d, want 0", chargedAfterDispatch)
@@ -1336,14 +1332,14 @@ func TestLuaReadBudgetThreeConnections(t *testing.T) {
 
 	defer fresh.CloseNow()
 
-	if err := fresh.Write(ctx, websocket.MessageBinary, bytes.Repeat([]byte("z"), int(pluginMessageBudgetBytes))); err != nil {
+	if err := fresh.Write(ctx, websocket.MessageBinary, bytes.Repeat([]byte("z"), int(PluginBudgetBytes))); err != nil {
 		t.Fatalf("fresh connection full-budget write: %v", err)
 	}
 
 	select {
 	case event := <-messages:
-		if len(event.Data) != int(pluginMessageBudgetBytes) {
-			t.Fatalf("fresh message length = %d, want %d", len(event.Data), pluginMessageBudgetBytes)
+		if len(event.Data) != int(PluginBudgetBytes) {
+			t.Fatalf("fresh message length = %d, want %d", len(event.Data), PluginBudgetBytes)
 		}
 	case <-ctx.Done():
 		t.Fatal("fresh full-budget message did not reach the guest after earlier reads completed")
@@ -1368,11 +1364,11 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 			return err
 		}
 
-		if err := host.SocketRoute("/waiting-message", 2, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes}); err != nil {
+		if err := host.SocketRoute("/waiting-message", 2, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes}); err != nil {
 			return err
 		}
 
-		return host.SocketRoute("/read-budget-probe", 3, SocketRouteOptions{MaxMessageBytes: pluginMessageBudgetBytes})
+		return host.SocketRoute("/read-budget-probe", 3, SocketRouteOptions{MaxMessageBytes: PluginBudgetBytes})
 	}
 	guest.request = func(_ int, handle Handle) {
 		close(requestEntered)
@@ -1439,7 +1435,7 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 
 	defer cancel()
 
-	fullMessage := bytes.Repeat([]byte("x"), int(pluginMessageBudgetBytes))
+	fullMessage := bytes.Repeat([]byte("x"), int(PluginBudgetBytes))
 
 	if err := first.Write(ctx, websocket.MessageBinary, fullMessage); err != nil {
 		t.Fatalf("first full-budget write: %v", err)
@@ -1455,12 +1451,12 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 
 		firstSocket.readMu.Unlock()
 
-		if charged == pluginMessageBudgetBytes {
+		if charged == PluginBudgetBytes {
 			break
 		}
 
 		if time.Now().After(deadline) {
-			t.Fatalf("waiting message charge = %d, want %d", charged, pluginMessageBudgetBytes)
+			t.Fatalf("waiting message charge = %d, want %d", charged, PluginBudgetBytes)
 		}
 
 		time.Sleep(time.Millisecond)
@@ -1478,11 +1474,7 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Second)
 
 	for {
-		guest.host.readBudget.mu.Lock()
-
-		used := guest.host.readBudget.used
-
-		guest.host.readBudget.mu.Unlock()
+		used := guest.host.budget.Used()
 
 		if used == 0 {
 			break
@@ -1514,7 +1506,7 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 
 		probeSocket.readMu.Unlock()
 
-		if charged == pluginMessageBudgetBytes {
+		if charged == PluginBudgetBytes {
 			break
 		}
 
@@ -1537,8 +1529,8 @@ func TestReadBudgetReleasedWhenSocketClosesWithMessageWaiting(t *testing.T) {
 
 	select {
 	case event := <-guestMessages:
-		if event.Handle != probeHandle || len(event.Data) != int(pluginMessageBudgetBytes) {
-			t.Fatalf("probe event = handle %d, length %d; want handle %d and %d bytes", event.Handle, len(event.Data), probeHandle, pluginMessageBudgetBytes)
+		if event.Handle != probeHandle || len(event.Data) != int(PluginBudgetBytes) {
+			t.Fatalf("probe event = handle %d, length %d; want handle %d and %d bytes", event.Handle, len(event.Data), probeHandle, PluginBudgetBytes)
 		}
 	case <-ctx.Done():
 		t.Fatal("probe message did not reach the guest")

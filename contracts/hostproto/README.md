@@ -40,7 +40,8 @@ text. `payload` is the raw frame payload. Each document is one frame, up to 1 Mi
 | `rci.targets` | none | empty | JSON array of `{identity, name, mac}` objects | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs` | JSON body or empty | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 
-Any call can be answered `busy` (spec 4.8: the calls in flight and the 4 MiB budget).
+Any call can be answered `busy` (spec 4.8: the calls in flight and the 4 MiB budget). Only the host counts the budget and
+issues that refusal; the SDK keeps none and sends no `busy` or close code for memory.
 
 Lists are payloads rather than header fields, whose size is limited to 16 KiB. RCI request and response bodies use
 the payload and fit in one frame, up to 1 MiB.

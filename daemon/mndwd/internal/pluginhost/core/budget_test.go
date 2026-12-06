@@ -6,21 +6,21 @@ import (
 )
 
 func TestByteBudgetRejectsExcessWithoutChargingIt(t *testing.T) {
-	budget := newByteBudget(10)
+	budget := NewBudget(10)
 
-	if !budget.reserve(8) {
+	if !budget.Reserve(8) {
 		t.Fatal("reserve(8) = false, want true")
 	}
 
-	if budget.reserve(3) {
+	if budget.Reserve(3) {
 		t.Fatal("reserve(3) = true with only 2 bytes available, want false")
 	}
 
-	if !budget.release(8) {
+	if !budget.Release(8) {
 		t.Fatal("release(8) = false, want true")
 	}
 
-	if !budget.reserve(10) {
+	if !budget.Reserve(10) {
 		t.Fatal("reserve(10) = false after releasing 8 bytes, want true")
 	}
 }
@@ -31,7 +31,7 @@ func TestByteBudgetDoesNotOvercommitConcurrently(t *testing.T) {
 		tries = 64
 	)
 
-	budget := newByteBudget(limit)
+	budget := NewBudget(limit)
 	start := make(chan struct{})
 	release := make(chan struct{})
 	results := make(chan bool, tries)
@@ -45,11 +45,11 @@ func TestByteBudgetDoesNotOvercommitConcurrently(t *testing.T) {
 
 			<-start
 
-			if budget.reserve(1) {
+			if budget.Reserve(1) {
 				results <- true
 
 				<-release
-				budget.release(1)
+				budget.Release(1)
 
 				return
 			}
@@ -73,5 +73,33 @@ func TestByteBudgetDoesNotOvercommitConcurrently(t *testing.T) {
 
 	if accepted != limit {
 		t.Fatalf("concurrent reservations accepted %d bytes, want %d", accepted, limit)
+	}
+}
+
+func TestBudgetCountsReleasesOfBytesItDoesNotHold(t *testing.T) {
+	budget := NewBudget(10)
+
+	if !budget.Reserve(4) || !budget.Release(4) {
+		t.Fatal("a matched reserve and release must succeed")
+	}
+
+	if got := budget.Mismatches(); got != 0 {
+		t.Fatalf("mismatches after a matched release = %d, want 0", got)
+	}
+
+	if budget.Release(1) {
+		t.Fatal("release(1) with nothing held = true, want false")
+	}
+
+	if budget.Release(-1) {
+		t.Fatal("release(-1) = true, want false")
+	}
+
+	if got := budget.Mismatches(); got != 2 {
+		t.Fatalf("mismatches after two bad releases = %d, want 2", got)
+	}
+
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("a refused release changed the count: used = %d, want 0", got)
 	}
 }

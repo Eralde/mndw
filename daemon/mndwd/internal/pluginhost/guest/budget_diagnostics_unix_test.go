@@ -72,7 +72,7 @@ func TestNativeGuestRefusedHTTPAnswerIsReportedInDiagnostics(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{"replyBodyBytes": 1 << 20}, []manifest.BackendRoute{
 		{ID: "budget", Transport: "http", Method: http.MethodGet, Path: "/budget"},
 	})
-	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(maxHeldBytes)
+	releaseBudget, accepted := harness.guest.host.Budget().Hold(maxHeldBytes)
 
 	if !accepted {
 		t.Fatal("could not reserve the outbound budget for the test")
@@ -231,7 +231,7 @@ func waitForNativeGuestOutboundBudgetFull(t *testing.T, harness *streamHarness) 
 	defer timeout.Stop()
 
 	for {
-		release, accepted := harness.guest.host.HoldOutboundBytes(1)
+		release, accepted := harness.guest.host.Budget().Hold(1)
 
 		if !accepted {
 			return

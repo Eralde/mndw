@@ -1,6 +1,6 @@
 {
   "name": "busy-payload",
-  "note": "The one-frame call is refused because other calls hold the shared reassembly budget.",
+  "note": "The host refuses the one-frame call with busy because other held bytes already fill the plugin's one budget.",
   "frames": [
     {
       "from": "guest",
@@ -13,9 +13,9 @@
     },
     {
       "from": "host",
-      "header": "{\"code\":\"busy\",\"id\":7,\"message\":\"reassembly budget held by other calls\",\"t\":\"err\"}",
+      "header": "{\"code\":\"busy\",\"id\":7,\"message\":\"guest call payload budget is full\",\"t\":\"err\"}",
       "payload": "",
-      "hex": "000000537b22636f6465223a2262757379222c226964223a372c226d657373616765223a227265617373656d626c79206275646765742068656c64206279206f746865722063616c6c73222c2274223a22657272227d0a"
+      "hex": "0000004f7b22636f6465223a2262757379222c226964223a372c226d657373616765223a2267756573742063616c6c207061796c6f6164206275646765742069732066756c6c222c2274223a22657272227d0a"
     }
   ]
 }

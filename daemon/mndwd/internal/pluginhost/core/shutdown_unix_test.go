@@ -255,6 +255,7 @@ func TestServeHTTPReturns503WhenHostStopsWithQueuedRequest(t *testing.T) {
 	host := &Host{
 		ctx:         ctx,
 		config:      Config{Limiter: NewLimiter(0, 2), RequestTimeout: time.Second},
+		budget:      NewBudget(PluginBudgetBytes),
 		events:      make(chan internalEvent),
 		httpRoutes:  make(map[string]map[string]int),
 		socketRoute: make(map[string]socketRoute),
@@ -293,6 +294,7 @@ func TestServeHTTPReturns503WhenHostStopsAfterDispatch(t *testing.T) {
 	host := &Host{
 		ctx:         ctx,
 		config:      Config{Limiter: NewLimiter(0, 2), RequestTimeout: time.Second},
+		budget:      NewBudget(PluginBudgetBytes),
 		events:      make(chan internalEvent),
 		httpRoutes:  make(map[string]map[string]int),
 		socketRoute: make(map[string]socketRoute),

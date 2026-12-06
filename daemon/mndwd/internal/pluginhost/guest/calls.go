@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"mndwd/internal/pluginhost/core"
@@ -30,46 +29,6 @@ type pendingCall struct {
 	scope       *core.Scope
 	streamID    uint64
 	finished    chan struct{}
-}
-
-type byteBudget struct {
-	mu    sync.Mutex
-	used  int64
-	limit int64
-}
-
-func (budget *byteBudget) reserve(size int64) bool {
-	budget.mu.Lock()
-
-	defer budget.mu.Unlock()
-
-	if size < 0 || size > budget.limit-budget.used {
-		return false
-	}
-
-	budget.used += size
-
-	return true
-}
-
-func (budget *byteBudget) release(size int64) {
-	budget.mu.Lock()
-
-	defer budget.mu.Unlock()
-
-	budget.used -= size
-
-	if budget.used < 0 {
-		budget.used = 0
-	}
-}
-
-func (budget *byteBudget) usedBytes() int64 {
-	budget.mu.Lock()
-
-	defer budget.mu.Unlock()
-
-	return budget.used
 }
 
 func callFrame(typeName string, id uint64, operation string, fields map[string]any, payload []byte) (frame.Frame, error) {
@@ -280,23 +239,23 @@ func (guest *Guest) reserveAnswer(id uint64, size int64) (func(), bool, error) {
 		return nil, false, errors.New("guest protocol: answer arrived before host load")
 	}
 
+	if pending.op == "http.request" {
+		// The request body's charge ends when its answer arrives, before the answer is charged.
+		guest.host.ReleaseRequestBody(pending.handle)
+	}
+
 	release, accepted := guest.reservePayload(size)
 
 	return release, accepted, nil
 }
 
+// reservePayload charges a call or answer payload to the plugin's one budget (the host's, taken at Load).
 func (guest *Guest) reservePayload(size int64) (func(), bool) {
-	if guest.host != nil {
-		return guest.host.HoldOutboundBytes(size)
-	}
-
-	if !guest.callBudget.reserve(size) {
+	if guest.budget == nil {
 		return nil, false
 	}
 
-	var once sync.Once
-
-	return func() { once.Do(func() { guest.callBudget.release(size) }) }, true
+	return guest.budget.Hold(size)
 }
 
 func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, payload []byte, release func()) error {
@@ -344,7 +303,7 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 	if pending.op == "ws.open" {
 		stream, exists := guest.stream(pending.streamID)
 
-		if !exists || answer.Window != nil && (*answer.Window == 0 || *answer.Window > uint64(maxHeldBytes)) {
+		if !exists || answer.Window != nil && (*answer.Window == 0 || *answer.Window > uint64(core.PluginBudgetBytes)) {
 			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "invalid WebSocket response")
 
 			if exists {

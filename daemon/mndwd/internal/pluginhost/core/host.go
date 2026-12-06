@@ -40,8 +40,7 @@ type Host struct {
 	stopping            atomic.Bool
 	shutdownHooksActive atomic.Bool
 	serverCancel        context.CancelFunc
-	outboundBudget      *byteBudget
-	readBudget          *byteBudget
+	budget              *Budget
 	counters            hostCounters
 
 	routeMu     sync.RWMutex
@@ -86,9 +85,10 @@ type socketRoute struct {
 }
 
 type requestState struct {
-	requestCtx context.Context
-	request    Request
-	response   chan Response
+	requestCtx  context.Context
+	request     Request
+	response    chan Response
+	releaseBody func()
 }
 
 type routeMatch struct {
@@ -141,8 +141,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		ctx:              hostCtx,
 		config:           config,
 		logProcessStarts: config.LogProcessStarts,
-		outboundBudget:   newByteBudget(pluginMessageBudgetBytes),
-		readBudget:       newByteBudget(pluginMessageBudgetBytes),
+		budget:           NewBudget(PluginBudgetBytes),
 		events:           make(chan internalEvent),
 		httpRoutes:       make(map[string]map[string]int),
 		bodyLimits:       make(map[string]map[string]int64),
@@ -355,7 +354,7 @@ func (host *Host) dispatch(guest Guest, event internalEvent) {
 
 		host.requestMu.Lock()
 
-		host.requests[event.handle] = requestState{requestCtx: event.requestCtx, request: event.request, response: event.response}
+		host.requests[event.handle] = requestState{requestCtx: event.requestCtx, request: event.request, response: event.response, releaseBody: event.releaseBody}
 
 		host.requestMu.Unlock()
 
@@ -552,6 +551,18 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
+	// The body counts against the plugin budget while the guest handles the request, whichever runtime it is.
+	releaseBody, held := host.budget.Hold(int64(len(body)))
+
+	if !held {
+		host.counters.recordBudgetRefusedAnswer()
+		http.Error(writer, "request body exceeds host buffer budget", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	defer releaseBody()
+
 	handle := host.newHandle()
 	response := make(chan Response, 1)
 
@@ -560,7 +571,7 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	defer host.expireRequest(handle)
 
 	guestRequest := Request{Method: request.Method, Path: request.URL.Path, RawQuery: request.URL.RawQuery, Headers: request.Header.Clone(), Body: body}
-	event := internalEvent{kind: internalRequest, handle: handle, route: match.id, request: guestRequest, requestCtx: requestCtx, response: response}
+	event := internalEvent{kind: internalRequest, handle: handle, route: match.id, request: guestRequest, requestCtx: requestCtx, response: response, releaseBody: releaseBody}
 
 	if !host.send(event, requestCtx) {
 		if request.Context().Err() == nil {
@@ -709,6 +720,9 @@ func (host *Host) diagnosticsJSON(guest Guest) []byte {
 	result.Memory.NumGC = memory.NumGC
 	result.Goroutines = runtime.NumGoroutine()
 	result.Counters = host.counters.snapshot()
+	result.Counters.BudgetUsedBytes = host.budget.Used()
+	result.Counters.BudgetLimitBytes = PluginBudgetBytes
+	result.Counters.BudgetReleaseMismatches = host.budget.Mismatches()
 	result.Plugin = plugin
 
 	body, err := json.Marshal(result)
@@ -758,17 +772,10 @@ func (host *Host) RecordBudgetRefusedAnswer() {
 	host.counters.recordBudgetRefusedAnswer()
 }
 
-// HoldOutboundBytes reserves the plugin's shared outbound budget until its release function is called.
-func (host *Host) HoldOutboundBytes(size int64) (func(), bool) {
-	if host.outboundBudget == nil || !host.outboundBudget.reserve(size) {
-		return nil, false
-	}
-
-	var once sync.Once
-
-	return func() {
-		once.Do(func() { host.outboundBudget.release(size) })
-	}, true
+// Budget returns the plugin's one byte budget. Calls, browser messages, process lines and messages toward
+// browsers are all charged to it.
+func (host *Host) Budget() *Budget {
+	return host.budget
 }
 
 func (host *Host) matchRoute(path, method string) routeMatch {
@@ -885,10 +892,26 @@ func (host *Host) SocketCloseCode(handle Handle) (int, bool) {
 	return code, true
 }
 
-// CompleteSocketRead releases the shared read budget for a browser message and
-// allows the socket reader to receive its next message.
+// CompleteSocketRead releases what is still charged to the plugin budget for a browser message
+// and allows the socket reader to receive its next message.
 func (host *Host) CompleteSocketRead(handle Handle) {
 	host.completeSocketRead(handle)
+}
+
+// TakeSocketReadCharge hands the bytes charged for the browser message just read to the caller, and
+// returns them. The caller must release them to Budget; CompleteSocketRead then releases nothing.
+func (host *Host) TakeSocketReadCharge(handle Handle) int64 {
+	host.socketMu.Lock()
+
+	socket := host.sockets[handle]
+
+	host.socketMu.Unlock()
+
+	if socket == nil {
+		return 0
+	}
+
+	return socket.takeReadCharge()
 }
 
 // Route registers an HTTP route while the guest is loading.
@@ -954,7 +977,7 @@ func (host *Host) SocketRoute(path string, route int, options SocketRouteOptions
 		return errors.New("core: invalid WebSocket route")
 	}
 
-	if options.MaxMessageBytes > pluginMessageBudgetBytes {
+	if options.MaxMessageBytes > PluginBudgetBytes {
 		return &ProcessError{Code: ErrorLimit, Message: "WebSocket message limit exceeds plugin budget"}
 	}
 
@@ -989,6 +1012,21 @@ func (host *Host) Request(handle Handle) (Request, bool) {
 	request.Body = append([]byte(nil), request.Body...)
 
 	return request, true
+}
+
+// ReleaseRequestBody gives back the budget held for a request's body. A guest calls it when its answer to the
+// request arrives, before it reserves the answer, so the two never count together. serveHTTP releases the body
+// again when the request ends; the second release does nothing.
+func (host *Host) ReleaseRequestBody(handle Handle) {
+	host.requestMu.Lock()
+
+	state := host.requests[handle]
+
+	host.requestMu.Unlock()
+
+	if state.releaseBody != nil {
+		state.releaseBody()
+	}
 }
 
 // Respond completes a live HTTP request once. A late response is discarded.

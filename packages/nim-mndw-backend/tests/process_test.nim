@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, strutils, unittest]
-import mndw/private/[calls, frame, reassembly, scopes, streams]
+import mndw/private/[calls, frame, scopes, streams]
 import mndw/process
 
 type
@@ -116,12 +116,11 @@ suite "backend processes":
       check writer.frames[0].header["t"].getStr == "credit"
       check writer.frames[0].header["bytes"].getInt == 4
 
-  test "process line over shared budget is dropped and counted without a close frame":
+  test "the SDK drops no process line of its own: the host's dropped count is the only one":
     let calls = CallLog()
     let writer = FrameLog()
-    let budget = newReassemblyBudget(8)
     let service = newProcessService(fakeCall(calls), recordingWriter(writer),
-      registerStream(StreamLog()), newScope(%"plugin"), budget)
+      registerStream(StreamLog()), newScope(%"plugin"))
     let process = waitFor service.start(ProcessSpec(path: "probe", stdout: "lines"))
     waitFor process.stream.receiveFrame(Frame(
       header: %*{"sid": process.sid, "t": "data"}, payload: "123456789"))
@@ -129,8 +128,10 @@ suite "backend processes":
       "dropped": 2, "exitCode": 0, "reason": "exit", "sid": process.sid, "t": "close",
     }))
 
+    check (waitFor process.stream.receive()).get.payload == "123456789"
     let exit = waitFor process.wait()
-    check exit.dropped == 3
+    check exit.dropped == 2
     check writer.frames.len == 1
     if writer.frames.len == 1:
       check writer.frames[0].header["t"].getStr == "credit"
+      check writer.frames[0].header["bytes"].getInt == 9

@@ -856,7 +856,7 @@ func TestReadyBodyLimitGives413(t *testing.T) {
 }
 
 func TestTwoLargeBrowserMessagesAreForwardedWhole(t *testing.T) {
-	const messageSize = 3 << 20
+	const messageSize = 2 << 20
 	releaseFile := filepath.Join(t.TempDir(), "continue-guest")
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes":                  map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}},
@@ -936,7 +936,7 @@ func TestCallPayloadUsesTheSharedPluginBudget(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"callPayload": true, "callPayloadReleaseFile": releaseFile,
 	}, nil)
-	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(4 << 20)
+	releaseBudget, accepted := harness.guest.host.Budget().Hold(4 << 20)
 
 	if !accepted {
 		t.Fatal("could not reserve the plugin message budget for the test")
@@ -953,7 +953,7 @@ func TestCallPayloadUsesTheSharedPluginBudget(t *testing.T) {
 	}, 2*time.Second)
 
 	if eventString(result, "code") != "busy" {
-		t.Fatalf("call reassembly result = %#v, want busy while the shared budget is full", result)
+		t.Fatalf("call result = %#v, want busy while the shared budget is full", result)
 	}
 }
 
@@ -962,7 +962,7 @@ func TestCaptureReservesOutputBudgetBeforeRunning(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"processCapture": true, "captureCommand": "printf output", "captureReleaseFile": releaseFile,
 	}, nil)
-	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(4 << 20)
+	releaseBudget, accepted := harness.guest.host.Budget().Hold(4 << 20)
 
 	if !accepted {
 		t.Fatal("could not reserve the plugin message budget for the test")
@@ -2548,10 +2548,14 @@ func waitForFullPluginBudget(t *testing.T, host *core.Host) {
 	defer timeout.Stop()
 
 	for {
-		release, accepted := host.HoldOutboundBytes(4 << 20)
+		release, accepted := host.Budget().Hold(4 << 20)
 
 		if accepted {
 			release()
+
+			if mismatches := host.Budget().Mismatches(); mismatches != 0 {
+				t.Fatalf("the plugin budget saw %d releases of bytes it did not hold", mismatches)
+			}
 
 			return
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
 )
 
@@ -22,8 +23,8 @@ func newCreditWindow(requested *uint64) (creditWindow, error) {
 		window = *requested
 	}
 
-	if window == 0 || window > uint64(maxHeldBytes) {
-		return creditWindow{}, fmt.Errorf("stream window %d is outside 1..%d bytes", window, maxHeldBytes)
+	if window == 0 || window > uint64(core.PluginBudgetBytes) {
+		return creditWindow{}, fmt.Errorf("stream window %d is outside 1..%d bytes", window, core.PluginBudgetBytes)
 	}
 
 	return creditWindow{window: window, available: window}, nil
@@ -115,6 +116,7 @@ func (guest *Guest) handleCredit(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: invalid credit on stream %d: %w", header.SID, err)
 	}
 
+	stream.creditReturned(header.Bytes)
 	stream.signal()
 
 	return nil

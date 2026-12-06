@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, strutils]
-import ./private/[calls, frame, reassembly, scopes, streams]
+import ./private/[calls, frame, scopes, streams]
 
 type
   ProcessSpec* = object
@@ -42,7 +42,6 @@ type
     writer: FrameWriter
     registerStream: StreamRegistrar
     scope: Scope
-    reassemblyBudget: ReassemblyBudget
 
 const
   DefaultProcessTimeoutMs* = 30_000'i64
@@ -51,7 +50,6 @@ const
 
 proc newProcessService*(call: ScopedCall, writer: FrameWriter,
     registerStream: StreamRegistrar, scope: Scope,
-    reassemblyBudget: ReassemblyBudget = nil,
     startCall: ProcessStartCall = nil): ProcessService =
   if call.isNil or writer.isNil or registerStream.isNil or scope.isNil:
     raise newException(ValueError, "process service requires calls, streams and a scope")
@@ -61,7 +59,6 @@ proc newProcessService*(call: ScopedCall, writer: FrameWriter,
     writer: writer,
     registerStream: registerStream,
     scope: scope,
-    reassemblyBudget: if reassemblyBudget.isNil: newReassemblyBudget() else: reassemblyBudget,
   )
 
 proc requiredPositiveInt(header: JsonNode, key: string): int64 =
@@ -117,12 +114,10 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
       let sid = requiredPositiveInt(response.header, "sid")
       let pid = requiredPositiveInt(response.header, "pid")
       let stream = newStream(sid, service.writer, service.scope,
-        reassemblyBudget = service.reassemblyBudget.limit,
         window = if spec.window > 0: spec.window else: DefaultStreamWindow,
         defaultKind = stdoutMode,
         maxMessageBytes = if stdoutMode == "lines" and spec.maxLineBytes > 0:
-          spec.maxLineBytes else: MaxProcessLineBytes,
-        sharedBudget = service.reassemblyBudget)
+          spec.maxLineBytes else: MaxProcessLineBytes)
       process = Process(pid: pid, sid: sid, stream: stream, stdoutMode: stdoutMode,
         service: service)
       stream.onClose(proc() =

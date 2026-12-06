@@ -77,9 +77,10 @@ type Guest interface {
 	Event(event Event)
 }
 
-// SocketMessageHandler may be implemented by a guest that must keep a browser
-// message charged until it has finished handling the message. Returning true
-// defers the host's read completion; the guest must then call Host.CompleteSocketRead.
+// SocketMessageHandler may be implemented by a guest that keeps a browser message
+// charged to the plugin budget after the event returns. Returning true defers the
+// host's read completion: the guest must call Host.TakeSocketReadCharge to take over
+// the charge, release it to Host.Budget when done, and call Host.CompleteSocketRead.
 type SocketMessageHandler interface {
 	SocketMessage(event Event) bool
 }
@@ -241,6 +242,7 @@ type internalEvent struct {
 	request     Request
 	requestCtx  context.Context
 	response    chan Response
+	releaseBody func()
 	messageType websocket.MessageType
 	data        []byte
 	line        string

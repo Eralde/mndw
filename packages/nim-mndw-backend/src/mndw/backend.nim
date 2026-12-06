@@ -1,6 +1,6 @@
 import std/[algorithm, asyncdispatch, asyncnet, deques, json, nativesockets, options, tables]
 from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
-import mndw/private/[calls, frame, reassembly, scopes, streams, timers]
+import mndw/private/[calls, frame, scopes, streams, timers]
 import mndw/process
 import mndw/rci
 import mndw/storage
@@ -21,11 +21,9 @@ type
     scope*: Scope
     timers*: TimerManager
     timerRegistry: TimerRegistry
-    reassemblyBudget: ReassemblyBudget
     canceledRequests: Table[int64, bool]
     clockMode: string
     runningCalls: Table[int64, Future[void]]
-    responseReservations: Table[int64, int]
     responseHandlers: Table[int64, ProcessStartResponseHandler]
     controlQueue: Deque[QueuedFrame]
     dataQueues: Table[int64, Deque[QueuedFrame]]
@@ -78,11 +76,9 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     requestScopes: initTable[int64, Scope](),
     scope: newScope(%"plugin"),
     timerRegistry: newTimerRegistry(),
-    reassemblyBudget: newReassemblyBudget(),
     canceledRequests: initTable[int64, bool](),
     clockMode: "local",
     runningCalls: initTable[int64, Future[void]](),
-    responseReservations: initTable[int64, int](),
     responseHandlers: initTable[int64, ProcessStartResponseHandler](),
     dataQueues: initTable[int64, Deque[QueuedFrame]](),
   )
@@ -367,10 +363,8 @@ proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
   let maxMessageBytes = if routeLimit > 0: routeLimit else: DefaultStreamWindow
   let routeWindow = backend.websocketRoutes[route].window
   let stream = newStream(streamId, writer, scope,
-    reassemblyBudget = backend.reassemblyBudget.limit,
     window = routeWindow,
-    maxMessageBytes = maxMessageBytes,
-    sharedBudget = backend.reassemblyBudget)
+    maxMessageBytes = maxMessageBytes)
   let connection = Connection(
     backend: backend,
     scope: scope,
@@ -404,13 +398,6 @@ proc sendCallError(backend: Backend, id: int64, code, message: string): Future[v
     "message": message,
     "t": "err",
   }))
-
-# Futures passed to asyncCheck must catch their own write errors.
-proc sendBusy(backend: Backend, callId: int64): Future[void] {.async.} =
-  try:
-    await backend.sendCallError(callId, "busy", "payload exceeds reassembly limit")
-  except CatchableError:
-    discard
 
 proc runIncomingCall(backend: Backend, frame: Frame, handler: FrameHandler,
     callId: int64, operation: string): Future[void] {.async.} =
@@ -448,37 +435,9 @@ proc startCallWork(backend: Backend, frame: Frame, handler: FrameHandler) =
   if backend.runningCalls.hasKey(callId):
     raise newException(ProtocolError, "duplicate active call id")
   let operation = requiredString(frame.header, "op")
-  if not backend.reassemblyBudget.reserve(frame.payload.len):
-    asyncCheck backend.sendBusy(callId)
-    return
-  let payloadBytes = frame.payload.len
   let work = backend.runIncomingCall(frame, handler, callId, operation)
-  backend.reassemblyBudget.release(payloadBytes)
   backend.runningCalls[callId] = work
   asyncCheck finishCallWork(backend, callId, work)
-
-proc configureReassemblyBudget(backend: Backend, hello: JsonNode) =
-  var limit = DefaultReassemblyBudget
-  if hello.hasKey("limits"):
-    if hello["limits"].kind != JObject:
-      raise newException(ProtocolError, "hello limits must be an object")
-    if hello["limits"].hasKey("reassembly"):
-      let advertised = hello["limits"]["reassembly"]
-      if advertised.kind != JInt or advertised.getBiggestInt < 0 or
-          advertised.getBiggestInt > int64(high(int)):
-        raise newException(ProtocolError, "hello reassembly limit is invalid")
-      limit = int(advertised.getBiggestInt)
-
-  for route, config in backend.httpRoutes:
-    if config.maxBodyBytes > limit:
-      raise newException(ProtocolError,
-        "HTTP route body limit exceeds the host reassembly budget: " & route)
-  for route, config in backend.websocketRoutes:
-    if config.maxMessageBytes > limit:
-      raise newException(ProtocolError,
-        "WebSocket route message limit exceeds the host reassembly budget: " & route)
-
-  backend.reassemblyBudget = newReassemblyBudget(limit)
 
 proc framePayloadLimit(backend: Backend, header: JsonNode): int =
   let messageType = header["t"].getStr
@@ -539,7 +498,6 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
     raise newException(ProtocolError, "unsupported host protocol version")
 
   backend.hello = frame.header.copy()
-  backend.configureReassemblyBudget(frame.header)
   backend.clockMode = if frame.header.hasKey("clock") and frame.header["clock"].kind == JString:
     frame.header["clock"].getStr
   else:
@@ -567,11 +525,6 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
   await backend.send(Frame(header: ready))
 
 proc sendCanceledCall(backend: Backend, callId: int64): Future[void]
-
-proc releaseResponseReservation(backend: Backend, callId: int64) =
-  if backend.responseReservations.hasKey(callId):
-    backend.reassemblyBudget.release(backend.responseReservations[callId])
-    backend.responseReservations.del(callId)
 
 proc call*(backend: Backend, operation: string, fields: JsonNode,
     payload = "", scope: Scope = nil,
@@ -604,11 +557,9 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
   try:
     await backend.send(Frame(header: header, payload: payload))
     let response = await pending.future
-    backend.releaseResponseReservation(pending.id)
     return response
   except CatchableError:
     backend.responseHandlers.del(pending.id)
-    backend.releaseResponseReservation(pending.id)
     backend.calls.forgetCall(pending.id)
     raise
   finally:
@@ -643,8 +594,7 @@ proc processService(backend: Backend, scope: Scope): ProcessService =
       if backend.streams.hasKey(stream.id) and backend.streams[stream.id] == stream:
         backend.streams.del(stream.id)
     )
-  newProcessService(backend.scopedCall(scope), writer, register, scope,
-    backend.reassemblyBudget, startCall)
+  newProcessService(backend.scopedCall(scope), writer, register, scope, startCall)
 
 proc process*(backend: Backend): ProcessService =
   backend.processService(backend.scope)
@@ -712,12 +662,6 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       of "ok", "err":
         let callId = requiredCallId(frame.header)
         let pending = backend.calls.hasPending(callId)
-        if pending:
-          if not backend.reassemblyBudget.reserve(frame.payload.len):
-            backend.responseHandlers.del(callId)
-            backend.calls.failCall(callId, "busy", "payload exceeds reassembly limit")
-            continue
-          backend.responseReservations[callId] = frame.payload.len
         if backend.responseHandlers.hasKey(callId):
           let responseHandler = backend.responseHandlers[callId]
           backend.responseHandlers.del(callId)
@@ -770,9 +714,6 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
         await stream.receiveFrame(Frame(header: %*{"reason": "closed", "sid": stream.id, "t": "close"}))
       stream.scope.close()
     backend.calls.closeCalls()
-    for _, reservedBytes in backend.responseReservations:
-      backend.reassemblyBudget.release(reservedBytes)
-    backend.responseReservations.clear()
 
 proc run*(backend: Backend, beforeReady: BeforeReadyHandler = nil) =
   discard signal(SIGTERM, SIG_IGN)

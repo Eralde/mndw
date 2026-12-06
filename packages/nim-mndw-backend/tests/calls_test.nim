@@ -121,7 +121,7 @@ suite "host protocol calls":
     let handshake = Frame(header: %*{
       "args": @["--test", "one"],
       "clock": "local",
-      "limits": {"calls": 16, "frame": 4_194_304, "reassembly": 4_194_304},
+      "limits": {"calls": 16, "frame": 4_194_304},
       "plugin": {"dataDir": "/data", "dir": "/plugins/test", "id": "test"},
       "proto": 1,
       "t": "hello",
@@ -191,20 +191,6 @@ suite "host protocol calls":
       if routes.hasKey("trace"):
         check routes["trace"]["maxMessageBytes"].getInt == 2_097_152
       check not routes.hasKey("default")
-
-  test "handshake refuses a route limit above the advertised reassembly budget":
-    let recorder = RecordingWriter()
-    let handshake = Frame(header: %*{
-      "limits": {"reassembly": 8}, "proto": 1, "t": "hello",
-    })
-    let backend = newBackend(queuedReader(@[handshake]), recordingWriter(recorder))
-    backend.websocket("large", proc(connection: Connection): Future[void] {.async.} =
-      discard, maxMessageBytes = 9)
-
-    expect ProtocolError:
-      waitFor backend.handshake()
-
-    check recorder.frames.len == 0
 
   test "host errors expose all protocol error codes":
     let codes = [hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission,
@@ -329,7 +315,7 @@ suite "host protocol calls":
       check recorder.frames[2].header["status"].getInt == 200
       check recorder.frames[2].payload == "value"
 
-  test "slow whole-call handler does not hold shared reassembly budget":
+  test "slow whole-call handler does not stop the next call from being handled":
     let recorder = RecordingWriter()
     let payload = repeat('x', 1_048_576)
     let slowStarted = newFuture[void]("slow call started")
@@ -338,7 +324,7 @@ suite "host protocol calls":
     let smallHandled = newFuture[void]("small call handled")
     let allowEof = newFuture[void]("allow call reader eof")
     let frames = @[
-      Frame(header: %*{"limits": {"reassembly": payload.len}, "proto": 1, "t": "hello"}),
+      hello(1),
       Frame(header: %*{"id": 1, "op": "test.work", "t": "call"}, payload: payload),
       Frame(header: %*{"id": 2, "op": "test.work", "t": "call"}, payload: "x"),
     ]
@@ -372,11 +358,11 @@ suite "host protocol calls":
       it.header["id"].getInt == 2 and it.header["t"].getStr == "err" and
       it.header["code"].getStr == "busy")
 
-  test "a call cannot use budget held by an unread whole stream message":
+  test "a call is never answered busy for memory, whatever an unread stream message holds":
     let recorder = RecordingWriter()
     let holdHandler = newFuture[void]("hold WebSocket handler")
     let frames = @[
-      Frame(header: %*{"limits": {"reassembly": 8}, "proto": 1, "t": "hello"}),
+      hello(1),
       Frame(header: %*{"id": 4, "op": "ws.open", "route": "trace", "sid": 7, "t": "call"}),
       Frame(header: %*{"kind": "binary", "sid": 7, "t": "data"}, payload: "abcdefgh"),
       Frame(header: %*{"id": 9, "op": "storage.put", "t": "call"}, payload: "x"),
@@ -388,8 +374,9 @@ suite "host protocol calls":
     waitFor backend.handshake()
     waitFor backend.readLoop()
 
+    check not recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
     check recorder.frames.anyIt(it.header["t"].getStr == "err" and
-      it.header["id"].getInt == 9 and it.header["code"].getStr == "busy")
+      it.header["id"].getInt == 9 and it.header["code"].getStr == "unsupported")
 
   test "ping is answered while an HTTP handler is waiting":
     let recorder = RecordingWriter()
@@ -611,23 +598,17 @@ suite "host protocol calls":
     check connectionScope.state == scopeClosed
     check exitState == "process exit ran"
 
-  test "process.start err answer and budget refusal skip the response handler":
-    for refusal in ["err", "budget"]:
+  test "process.start err answer skips the response handler":
+    for refusal in ["err"]:
       let recorder = RecordingWriter()
       let processStartSent = newFuture[void]("process.start call sent")
       let startFailed = newFuture[void]("process.start failed")
-      let hostHello = if refusal == "budget":
-        Frame(header: %*{"limits": {"reassembly": 0}, "proto": 1, "t": "hello"})
-      else:
-        hello(1)
+      let hostHello = hello(1)
       let open = Frame(header: %*{
         "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
         "query": "", "route": "trace", "sid": 17, "t": "call",
       })
-      let answer = if refusal == "budget":
-        Frame(header: %*{"id": 1, "t": "ok"}, payload: "x")
-      else:
-        Frame(header: %*{"code": "bad_request", "id": 1, "t": "err"})
+      let answer = Frame(header: %*{"code": "bad_request", "id": 1, "t": "err"})
       var index = 0
       let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
         case index
@@ -663,7 +644,7 @@ suite "host protocol calls":
       waitFor backend.handshake()
       waitFor backend.readLoop()
       check waitFor withTimeout(startFailed, 1_000)
-      check startErrorCode == (if refusal == "budget": hcBusy else: hcBadRequest)
+      check startErrorCode == hcBadRequest
 
   test "scope close cancels process.start before its late ok answer":
     let recorder = RecordingWriter()
@@ -1426,9 +1407,9 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
       it.header["sid"].getInt == 30 and it.header["bytes"].getInt == 5)
 
-  test "reader continues after refusing a whole call over the shared budget":
+  test "reader hands a whole call of any size to the handler and goes on":
     let recorder = RecordingWriter()
-    let limitedHello = Frame(header: %*{"limits": {"reassembly": 8}, "proto": 1, "t": "hello"})
+    let limitedHello = hello(1)
     let oversizedCall = Frame(header: %*{"id": 4, "op": "storage.put", "t": "call"},
       payload: "123456789")
     let followingCall = Frame(header: %*{"id": 5, "op": "test.work", "t": "call"})
@@ -1441,11 +1422,11 @@ suite "host protocol calls":
     )
 
     check handlerRan
-    check recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
+    check not recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
 
-  test "failed busy reply does not bypass read loop cleanup":
-    let allowNextFrame = newFuture[void]("allow over-limit call")
-    let limitedHello = Frame(header: %*{"limits": {"reassembly": 8}, "proto": 1, "t": "hello"})
+  test "failed error reply does not bypass read loop cleanup":
+    let allowNextFrame = newFuture[void]("allow unsupported call")
+    let limitedHello = hello(1)
     let ping = Frame(header: %*{"id": 1, "op": "ping", "t": "call"})
     let oversizedCall = Frame(header: %*{"id": 2, "op": "storage.put", "t": "call"},
       payload: "123456789")
@@ -1497,37 +1478,17 @@ suite "host protocol calls":
       discard
     check closed
 
-  test "response above the shared budget fails with busy and the next frame is handled":
+  test "a response of any size completes its pending call and the next frame is handled":
     let recorder = RecordingWriter()
-    let limitedHello = Frame(header: %*{"limits": {"reassembly": 8}, "proto": 1, "t": "hello"})
     let response = Frame(header: %*{"id": 1, "t": "ok"}, payload: "123456789")
     let ping = Frame(header: %*{"id": 2, "op": "ping", "t": "call"})
-    let backend = newBackend(queuedReader(@[limitedHello, response, ping]), recordingWriter(recorder))
+    let backend = newBackend(queuedReader(@[hello(1), response, ping]), recordingWriter(recorder))
     waitFor backend.handshake()
     let pending = backend.call("storage.get", newJObject())
     check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
 
-    var busy = false
-    try:
-      discard waitFor pending
-    except HostError as error:
-      busy = error.code == hcBusy
-    check busy
+    check (waitFor pending).payload == "123456789"
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 2 and
-      it.header["t"].getStr == "ok")
-
-  test "whole call above the shared budget gets busy and next frame is handled":
-    let recorder = RecordingWriter()
-    let limitedHello = Frame(header: %*{"limits": {"reassembly": 8}, "proto": 1, "t": "hello"})
-    let oversizedCall = Frame(header: %*{"id": 4, "op": "storage.put", "t": "call"},
-      payload: "123456789")
-    let ping = Frame(header: %*{"id": 5, "op": "ping", "t": "call"})
-    let backend = newBackend(queuedReader(@[limitedHello, oversizedCall, ping]), recordingWriter(recorder))
-    waitFor backend.handshake()
-    waitFor backend.readLoop()
-
-    check recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
-    check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 5 and
       it.header["t"].getStr == "ok")
 
   test "late control frames are ignored and shutdown closes pending calls":

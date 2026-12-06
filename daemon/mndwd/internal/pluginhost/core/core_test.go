@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -761,4 +762,95 @@ func waitForReady(t *testing.T, client *http.Client) *http.Response {
 	t.Fatal("readiness did not become 200")
 
 	return nil
+}
+
+// A request body counts against the plugin budget while the handler runs, whichever runtime it is,
+// and a body that does not fit is refused with 503 before the guest sees it.
+func TestRequestBodyCountsAgainstBudgetWhileTheHandlerRuns(t *testing.T) {
+	const bodySize = 1 << 20
+
+	var seen atomic.Int64
+	var calls atomic.Int32
+
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodPost, "/upload", 1, RouteOptions{}) }
+	guest.request = func(_ int, handle Handle) {
+		calls.Add(1)
+		seen.Store(guest.host.Budget().Used())
+		guest.host.Respond(handle, Response{Status: http.StatusAccepted})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	post := func() int {
+		response, err := client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(make([]byte, bodySize)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		response.Body.Close()
+
+		return response.StatusCode
+	}
+
+	if status := post(); status != http.StatusAccepted || seen.Load() != bodySize {
+		t.Fatalf("POST with an empty budget = %d with %d bytes held in the handler, want 202 and %d", status, seen.Load(), bodySize)
+	}
+
+	if used := guest.host.Budget().Used(); used != 0 {
+		t.Fatalf("budget after the answer = %d, want 0", used)
+	}
+
+	release, ok := guest.host.Budget().Hold(PluginBudgetBytes - bodySize/2)
+
+	if !ok {
+		t.Fatal("could not hold the budget for the test")
+	}
+
+	defer release()
+
+	before := calls.Load()
+
+	if status := post(); status != http.StatusServiceUnavailable || calls.Load() != before {
+		t.Fatalf("POST that does not fit = %d, handler calls %d -> %d; want 503 and no call", status, before, calls.Load())
+	}
+
+	if got := guest.host.counters.snapshot().BudgetRefusedAnswers; got != 1 {
+		t.Fatalf("budget_refused_answers = %d, want 1", got)
+	}
+}
+
+// A guest ends a request body's charge when its answer arrives; the end of the request releases nothing more.
+func TestReleaseRequestBodyEndsTheChargeOnce(t *testing.T) {
+	const bodySize = 1 << 20
+
+	var during atomic.Int64
+
+	guest := &testGuest{}
+	guest.load = func(host *Host) error { return host.Route(http.MethodPost, "/upload", 1, RouteOptions{}) }
+	guest.request = func(_ int, handle Handle) {
+		guest.host.ReleaseRequestBody(handle)
+		guest.host.ReleaseRequestBody(handle)
+		during.Store(guest.host.Budget().Used())
+		guest.host.Respond(handle, Response{Status: http.StatusAccepted})
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	response, err := client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(make([]byte, bodySize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusAccepted || during.Load() != 0 {
+		t.Fatalf("status %d, budget after the guest released the body = %d; want 202 and 0", response.StatusCode, during.Load())
+	}
+
+	if used, mismatches := guest.host.Budget().Used(), guest.host.Budget().Mismatches(); used != 0 || mismatches != 0 {
+		t.Fatalf("after the request: used %d, release mismatches %d; want 0 and 0 (a double release must do nothing)", used, mismatches)
+	}
 }

@@ -32,8 +32,10 @@ type guestStream struct {
 	scope   *core.Scope
 	stdout  string
 	credits creditWindow
+	budget  *core.Budget
 
 	mu            sync.Mutex
+	held          int64
 	sendMu        sync.Mutex
 	closing       bool
 	reading       bool
@@ -76,6 +78,7 @@ func (guest *Guest) addStream(stream *guestStream) {
 
 	guest.streams[stream.id] = stream
 	guest.streamsByHandle[stream.handle] = stream
+	stream.budget = guest.budget
 
 	guest.streamMu.Unlock()
 }
@@ -115,14 +118,55 @@ func (stream *guestStream) finish() bool {
 		stream.mu.Lock()
 
 		stream.closing = true
+		held := stream.held
+		stream.held = 0
 
 		close(stream.done)
 		stream.mu.Unlock()
+
+		stream.releaseToBudget(held)
 
 		finished = true
 	})
 
 	return finished
+}
+
+// hold records size bytes that the stream keeps charged to the plugin budget until the guest returns
+// credit for them or the stream ends. It records nothing and reports false once the stream has ended.
+func (stream *guestStream) hold(size int64) bool {
+	stream.mu.Lock()
+
+	defer stream.mu.Unlock()
+
+	if stream.closing {
+		return false
+	}
+
+	stream.held += size
+
+	return true
+}
+
+// creditReturned gives back the held bytes that a credit of size covers. A credit can be larger than what the
+// stream holds: bytes-mode output is never charged, and a message may have been refused before it was held.
+// So it releases at most what the stream holds. The clamp to the plugin budget only keeps the uint64 to
+// int64 conversion safe; a credit is already bounded by the stream's outstanding bytes.
+func (stream *guestStream) creditReturned(size uint64) {
+	stream.mu.Lock()
+
+	given := min(int64(min(size, uint64(core.PluginBudgetBytes))), stream.held)
+	stream.held -= given
+
+	stream.mu.Unlock()
+
+	stream.releaseToBudget(given)
+}
+
+func (stream *guestStream) releaseToBudget(size int64) {
+	if size > 0 && stream.budget != nil {
+		stream.budget.Release(size)
+	}
 }
 
 func (stream *guestStream) signal() {
@@ -224,6 +268,10 @@ func (guest *Guest) handleEvent(event core.Event) {
 
 		guest.endStream(stream, makeFrame("close", fields, nil), true)
 	case core.EventProcessLine:
+		if !guest.holdProcessOutput(stream, int64(len(event.Line))) {
+			return
+		}
+
 		if !stream.enqueue(streamMessage{data: []byte(event.Line)}) {
 			guest.fail(fmt.Errorf("guest protocol: process stream %d has an unconsumed line", stream.id))
 
@@ -267,6 +315,31 @@ func (guest *Guest) handleEvent(event core.Event) {
 			guest.endStream(stream, closeFrame, false)
 		}
 	}
+}
+
+// holdProcessOutput charges a process line to the plugin budget until the guest returns its credit. A
+// line that does not fit is dropped and counted in the stream's close, and the next line is read.
+func (guest *Guest) holdProcessOutput(stream *guestStream, size int64) bool {
+	if size == 0 {
+		return true
+	}
+
+	if !guest.budget.Reserve(size) {
+		guest.host.CountDroppedLine(stream.handle)
+		stream.readComplete()
+		stream.start(guest)
+		stream.signal()
+
+		return false
+	}
+
+	if !stream.hold(size) {
+		guest.budget.Release(size)
+
+		return false
+	}
+
+	return true
 }
 
 func (guest *Guest) handleTimerEvent(event core.Event) {
@@ -314,6 +387,15 @@ func (guest *Guest) SocketMessage(event core.Event) bool {
 }
 
 func (guest *Guest) queueSocketMessage(stream *guestStream, event core.Event, deferReadCompletion bool) bool {
+	if deferReadCompletion {
+		// The message stays charged to the plugin budget until the guest returns its credit.
+		charged := guest.host.TakeSocketReadCharge(event.Handle)
+
+		if !stream.hold(charged) {
+			stream.releaseToBudget(charged)
+		}
+	}
+
 	if !stream.enqueue(streamMessage{
 		data: event.Data, kind: event.MessageType, releaseRead: deferReadCompletion,
 	}) {

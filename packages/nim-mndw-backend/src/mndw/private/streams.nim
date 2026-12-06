@@ -1,5 +1,5 @@
 import std/[asyncdispatch, deques, json, options]
-import ./[frame, reassembly, scopes]
+import ./[frame, scopes]
 
 const
   DefaultStreamWindow* = 65_536
@@ -9,13 +9,11 @@ type
   StreamMessage* = object
     kind*: string
     payload*: string
-    reservedBytes: int
   StreamWriter* = FrameWriter
   Stream* = ref object
     id*: int64
     scope*: Scope
     writer: StreamWriter
-    reassemblyBudget: ReassemblyBudget
     window: int
     maxMessageBytes: int
     pendingCredit: int
@@ -29,18 +27,15 @@ type
     defaultKind: string
 
 proc newStream*(id: int64, writer: StreamWriter, scope: Scope,
-    reassemblyBudget = DefaultReassemblyBudget,
     window = DefaultStreamWindow, defaultKind = "",
-    maxMessageBytes = MaxWebSocketMessageBytes,
-    sharedBudget: ReassemblyBudget = nil): Stream =
-  if id <= 0 or writer.isNil or reassemblyBudget < 0 or window <= 0 or
+    maxMessageBytes = MaxWebSocketMessageBytes): Stream =
+  if id <= 0 or writer.isNil or window <= 0 or
       maxMessageBytes < 0 or maxMessageBytes > MaxWebSocketMessageBytes:
     raise newException(ValueError, "invalid stream configuration")
   Stream(
     id: id,
     scope: scope,
     writer: writer,
-    reassemblyBudget: if sharedBudget.isNil: newReassemblyBudget(reassemblyBudget) else: sharedBudget,
     window: window,
     maxMessageBytes: maxMessageBytes,
     messages: initDeque[StreamMessage](),
@@ -64,20 +59,6 @@ proc notifyClosed(stream: Stream) =
     except CatchableError:
       discard
 
-proc releaseHeld(stream: Stream) =
-  while stream.messages.len > 0:
-    var message = stream.messages.popFirst()
-    stream.reassemblyBudget.release(message.reservedBytes)
-    message.reservedBytes = 0
-
-proc releaseHeldReservations(stream: Stream) =
-  let heldCount = stream.messages.len
-  for _ in 0 ..< heldCount:
-    var message = stream.messages.popFirst()
-    stream.reassemblyBudget.release(message.reservedBytes)
-    message.reservedBytes = 0
-    stream.messages.addLast(message)
-
 proc writeCredit(stream: Stream, amount: int): Future[void] {.async.} =
   if amount <= 0:
     return
@@ -99,7 +80,7 @@ proc sendClose(stream: Stream, code: int, reason: string): Future[void] {.async.
     return
   stream.closed = true
   stream.closeHeader = %*{"code": code, "reason": reason, "sid": stream.id, "t": "close"}
-  stream.releaseHeld()
+  stream.messages.clear()
   stream.notifyClosed()
   await stream.writer(Frame(header: stream.closeHeader))
   while stream.waiters.len > 0 and stream.messages.len == 0:
@@ -113,7 +94,6 @@ proc queueMessage(stream: Stream, message: StreamMessage,
     let waiter = stream.waiters.popFirst()
     if not waiter.finished:
       waiter.complete(some(message))
-    stream.reassemblyBudget.release(message.reservedBytes)
     stream.pendingCredit += creditBytes
     await stream.flushCredit()
     return
@@ -148,7 +128,6 @@ proc receiveFrame*(stream: Stream, frame: Frame): Future[void] {.async.} =
     stream.closed = true
     stream.closeHeader = frame.header.copy()
     stream.closePayload = frame.payload
-    stream.releaseHeldReservations()
     stream.notifyClosed()
     while stream.waiters.len > 0 and stream.messages.len == 0:
       let waiter = stream.waiters.popFirst()
@@ -171,17 +150,9 @@ proc receiveFrame*(stream: Stream, frame: Frame): Future[void] {.async.} =
     else:
       await stream.sendClose(1009, "message exceeds route limit")
     return
-  if not stream.reassemblyBudget.reserve(frame.payload.len):
-    await stream.writeCredit(frame.payload.len)
-    if isProcessStream:
-      inc stream.droppedLines
-    else:
-      await stream.sendClose(1013, "reassembly budget exceeded")
-    return
   await stream.queueMessage(StreamMessage(
     kind: kind,
     payload: frame.payload,
-    reservedBytes: frame.payload.len,
   ), frame.payload.len)
 
 proc receive*(stream: Stream): Future[Option[StreamMessage]] {.async.} =
@@ -189,7 +160,6 @@ proc receive*(stream: Stream): Future[Option[StreamMessage]] {.async.} =
     return none(StreamMessage)
   if stream.messages.len > 0:
     let message = stream.messages.popFirst()
-    stream.reassemblyBudget.release(message.reservedBytes)
     if stream.messages.len == 0:
       await stream.flushCredit()
     return some(message)

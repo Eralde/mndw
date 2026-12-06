@@ -50,6 +50,19 @@ func TestDiagnosticsShowsMemoryAndCounters(t *testing.T) {
 	host.counters.recordWebSocketClose1013(websocket1013Queue)
 	host.counters.recordBudgetRefusedAnswer()
 
+	const held = 3<<20 + 512<<10
+
+	releaseBudget, ok := host.Budget().Hold(held)
+
+	if !ok {
+		t.Fatal("could not hold the budget for the test")
+	}
+
+	defer releaseBudget()
+
+	// One release of more than the budget holds must show in the diagnostics.
+	host.Budget().Release(PluginBudgetBytes)
+
 	response, err := unixHTTPClient(socketPath).Get("http://unix/_mndw/diagnostics")
 	if err != nil {
 		t.Fatalf("GET diagnostics: %v", err)
@@ -72,6 +85,9 @@ func TestDiagnosticsShowsMemoryAndCounters(t *testing.T) {
 			WebSocket1013Queue  uint64  `json:"websocket_1013_queue"`
 			BudgetRefusedAnswer uint64  `json:"budget_refused_answers"`
 			LogLinesDropped     *uint64 `json:"log_lines_dropped"`
+			BudgetUsedBytes     *int64  `json:"budget_used_bytes"`
+			BudgetLimitBytes    *int64  `json:"budget_limit_bytes"`
+			BudgetMismatches    *int64  `json:"budget_release_mismatches"`
 		} `json:"counters"`
 	}
 
@@ -93,5 +109,15 @@ func TestDiagnosticsShowsMemoryAndCounters(t *testing.T) {
 
 	if result.Counters.LogLinesDropped == nil || *result.Counters.LogLinesDropped != 0 {
 		t.Fatalf("diagnostics log_lines_dropped = %v, want present zero counter", result.Counters.LogLinesDropped)
+	}
+
+	if result.Counters.BudgetMismatches == nil || *result.Counters.BudgetMismatches != 1 {
+		t.Fatalf("diagnostics budget_release_mismatches = %#v, want 1", result.Counters.BudgetMismatches)
+	}
+
+	if result.Counters.BudgetUsedBytes == nil || *result.Counters.BudgetUsedBytes != held ||
+		result.Counters.BudgetLimitBytes == nil || *result.Counters.BudgetLimitBytes != PluginBudgetBytes {
+		t.Fatalf("diagnostics budget_used_bytes = %v, budget_limit_bytes = %v; want %d and %d",
+			result.Counters.BudgetUsedBytes, result.Counters.BudgetLimitBytes, int64(held), PluginBudgetBytes)
 	}
 }

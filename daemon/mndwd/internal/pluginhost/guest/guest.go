@@ -27,7 +27,6 @@ const (
 	protocolVersion                = 1
 	maxCalls                       = 16
 	maxCallPayload                 = 1 << 20
-	maxHeldBytes                   = 4 << 20
 	maxRouteMessageBytes           = 4 << 20
 	maxRouteBodyBytes              = 1 << 20
 	maxProcessLine                 = 1 << 20
@@ -88,7 +87,7 @@ type Guest struct {
 	failure       func(error)
 	pending       map[uint64]pendingCall
 	ignored       map[uint64]struct{}
-	callBudget    byteBudget
+	budget        *core.Budget
 	nextCallID    atomic.Uint64
 	nextStreamID  atomic.Uint64
 	routeIDs      map[int]string
@@ -151,7 +150,6 @@ func New(config Config) *Guest {
 		shutdownDone:    make(chan struct{}),
 		pending:         make(map[uint64]pendingCall),
 		ignored:         make(map[uint64]struct{}),
-		callBudget:      byteBudget{limit: maxHeldBytes},
 		routeIDs:        make(map[int]string, len(config.Routes)),
 		streams:         make(map[uint64]*guestStream),
 		streamsByHandle: make(map[core.Handle]*guestStream),
@@ -268,6 +266,7 @@ func (guest *Guest) Load(host *core.Host) error {
 	}
 
 	guest.host = host
+	guest.budget = host.Budget()
 
 	connection, command, err := startGuestProcess(guest.config.Path, guest.config.Args, guest.logWriter, guest.childEnvironment(), guest.config.PluginDir)
 	if err != nil {
@@ -370,7 +369,7 @@ func (guest *Guest) helloFrame() frame.Frame {
 			"dataDir": guest.config.DataDir,
 		},
 		"args":         append(make([]string, 0, len(guest.config.Args)), guest.config.Args...),
-		"limits":       map[string]int{"frame": frame.MaxPayloadBytes, "calls": maxCalls, "reassembly": maxHeldBytes},
+		"limits":       map[string]int{"frame": frame.MaxPayloadBytes, "calls": maxCalls},
 		"services":     services.Versions(),
 		"capabilities": append(make([]string, 0, len(guest.config.Capabilities)), guest.config.Capabilities...),
 		"clock":        clock,

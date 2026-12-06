@@ -803,6 +803,13 @@ func (host *Host) StopProcess(handle Handle, grace time.Duration) bool {
 	return process.stop(grace)
 }
 
+// CountDroppedLine counts a line the guest dropped for the plugin budget; the process's exit reports it.
+func (host *Host) CountDroppedLine(handle Handle) {
+	if process := host.process(handle); process != nil {
+		process.droppedLines.Add(1)
+	}
+}
+
 // ReadLine requests one complete stdout line from a process.
 func (host *Host) ReadLine(handle Handle) bool {
 	process := host.process(handle)

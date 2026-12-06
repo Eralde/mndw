@@ -405,8 +405,8 @@ func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {
 		count, err := reader.Read(chunk)
 
 		if count > 0 {
-			if !socket.host.readBudget.reserve(int64(count)) {
-				socket.host.readBudget.release(charged)
+			if !socket.host.budget.Reserve(int64(count)) {
+				socket.host.budget.Release(charged)
 
 				return nil, 0, errWebSocketBudgetExceeded
 			}
@@ -420,7 +420,7 @@ func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {
 				return message, charged, nil
 			}
 
-			socket.host.readBudget.release(charged)
+			socket.host.budget.Release(charged)
 
 			return nil, 0, err
 		}
@@ -435,6 +435,17 @@ func (socket *socketConn) setReadCharge(size int64) {
 	socket.readMu.Unlock()
 }
 
+func (socket *socketConn) takeReadCharge() int64 {
+	socket.readMu.Lock()
+
+	defer socket.readMu.Unlock()
+
+	charged := socket.readBytes
+	socket.readBytes = 0
+
+	return charged
+}
+
 func (socket *socketConn) completeRead() {
 	socket.readMu.Lock()
 
@@ -444,7 +455,7 @@ func (socket *socketConn) completeRead() {
 	socket.readMu.Unlock()
 
 	if charged > 0 {
-		socket.host.readBudget.release(charged)
+		socket.host.budget.Release(charged)
 	}
 
 	select {
@@ -588,7 +599,7 @@ func (socket *socketConn) dequeueMessage(message outgoingMessage) {
 
 func (socket *socketConn) releaseReserved(size int64) {
 	if size > 0 {
-		socket.host.outboundBudget.release(size)
+		socket.host.budget.Release(size)
 	}
 }
 
@@ -749,7 +760,7 @@ func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) b
 
 	reserved := int64(len(data))
 
-	if !host.outboundBudget.reserve(reserved) {
+	if !host.budget.Reserve(reserved) {
 		socket.queueMu.Unlock()
 		socket.requestClose(int(websocket.StatusTryAgainLater), "message budget exceeded", websocket1013Budget)
 
@@ -769,7 +780,7 @@ func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) b
 		socket.queuedMessages--
 		socket.queuedBytes -= reserved
 
-		host.outboundBudget.release(reserved)
+		host.budget.Release(reserved)
 		socket.queueMu.Unlock()
 		socket.requestClose(int(websocket.StatusTryAgainLater), "message queue full", websocket1013Queue)
 

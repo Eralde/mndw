@@ -14,6 +14,11 @@ type counterSnapshot struct {
 	WebSocket1013Budget  uint64 `json:"websocket_1013_budget"`
 	BudgetRefusedAnswers uint64 `json:"budget_refused_answers"`
 	LogLinesDropped      uint64 `json:"log_lines_dropped"`
+	// The host fills these two from its budget when it builds the diagnostics; they are not counters.
+	BudgetUsedBytes  int64 `json:"budget_used_bytes"`
+	BudgetLimitBytes int64 `json:"budget_limit_bytes"`
+	// BudgetReleaseMismatches stays zero unless some release asked for more than was held: an accounting bug.
+	BudgetReleaseMismatches int64 `json:"budget_release_mismatches"`
 }
 
 // hostCounters belongs to one host value; atomic fields are updated by its concurrent I/O loops.

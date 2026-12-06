@@ -20,6 +20,22 @@ import (
 	"mndwd/internal/pluginhost/services"
 )
 
+// maxHeldBytes mirrors core.PluginBudgetBytes as an untyped constant for the arithmetic below.
+const maxHeldBytes = 4 << 20
+
+func newBudgetedGuest(config Config) *Guest {
+	guest := New(config)
+	guest.budget = core.NewBudget(core.PluginBudgetBytes)
+
+	return guest
+}
+
+func TestMaxHeldBytesIsThePluginBudget(t *testing.T) {
+	if maxHeldBytes != core.PluginBudgetBytes {
+		t.Fatalf("test constant %d differs from core.PluginBudgetBytes %d", maxHeldBytes, core.PluginBudgetBytes)
+	}
+}
+
 func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 	value := New(Config{
 		PluginID:     "test.plugin",
@@ -66,7 +82,7 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 		t.Fatalf("empty hello arrays args=%s capabilities=%s types=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"], emptyArrays.Header["types"])
 	}
 
-	if hello.Limits["frame"] != frame.MaxPayloadBytes || hello.Limits["calls"] != maxCalls || hello.Limits["reassembly"] != maxHeldBytes {
+	if hello.Limits["frame"] != frame.MaxPayloadBytes || hello.Limits["calls"] != maxCalls || len(hello.Limits) != 2 {
 		t.Fatalf("hello limits = %#v", hello.Limits)
 	}
 
@@ -531,7 +547,7 @@ func TestSixteenLargeCallsOverBudgetGetBusy(t *testing.T) {
 	var releaseOnce sync.Once
 	releaseWrites := func() { releaseOnce.Do(func() { close(allowWrites) }) }
 	var beforeWriteOnce sync.Once
-	guest := New(Config{
+	guest := newBudgetedGuest(Config{
 		Storage: storage,
 		GateService: func(string) error {
 			return nil
@@ -572,7 +588,7 @@ func TestSixteenLargeCallsOverBudgetGetBusy(t *testing.T) {
 		t.Fatal("writer did not reach the held-answer barrier")
 	}
 
-	if got := guest.callBudget.usedBytes(); got != maxHeldBytes {
+	if got := guest.budget.Used(); got != maxHeldBytes {
 		t.Fatalf("held whole-call budget = %d, want %d", got, maxHeldBytes)
 	}
 
@@ -623,7 +639,7 @@ func TestUnknownOpGetsUnsupported(t *testing.T) {
 
 	defer client.Close()
 
-	guest := New(Config{})
+	guest := newBudgetedGuest(Config{})
 	guest.writer = newLaneWriter(server)
 
 	defer guest.writer.close()
@@ -794,7 +810,7 @@ func TestGuestCallsBeyondSixteenAreBusy(t *testing.T) {
 			return nil, ctx.Err()
 		},
 	})
-	guest := New(Config{
+	guest := newBudgetedGuest(Config{
 		RCI: rci,
 		GateService: func(string) error {
 			return nil
@@ -890,7 +906,7 @@ func TestStorageGetAnswerCountsAgainstBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	guest := New(Config{
+	guest := newBudgetedGuest(Config{
 		Storage: storage,
 		GateService: func(string) error {
 			return nil
@@ -907,7 +923,7 @@ func TestStorageGetAnswerCountsAgainstBudget(t *testing.T) {
 
 	held := int64(maxHeldBytes) - int64(services.MaxDocumentBytes)/2
 
-	if !guest.callBudget.reserve(held) {
+	if !guest.budget.Reserve(held) {
 		t.Fatal("could not reserve the existing host budget")
 	}
 
@@ -960,7 +976,7 @@ func newBlockedStorageGet(t *testing.T) (*Guest, net.Conn, func()) {
 	releaseWrite := func() {
 		allowOnce.Do(func() { close(allowWrite) })
 	}
-	guest := New(Config{
+	guest := newBudgetedGuest(Config{
 		Storage: storage,
 		GateService: func(string) error {
 			return nil
@@ -1013,7 +1029,7 @@ func TestServiceCallLeavesCallTableBeforeAnswerWrite(t *testing.T) {
 func TestStorageGetAnswerUsesOneFrameBudget(t *testing.T) {
 	guest, client, releaseWrite := newBlockedStorageGet(t)
 
-	if used := guest.callBudget.usedBytes(); used < 1<<20 {
+	if used := guest.budget.Used(); used < 1<<20 {
 		t.Fatalf("held storage.get payload budget = %d, want at least %d", used, 1<<20)
 	}
 
@@ -1073,7 +1089,7 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			guest := New(test.config)
+			guest := newBudgetedGuest(test.config)
 			server, client := net.Pipe()
 			guest.writer = newLaneWriter(server)
 
@@ -1106,7 +1122,7 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 				t.Fatalf("storage.put answer = %s/%s, want err/%s", messageType(response), answer.Code, test.want)
 			}
 
-			if used := guest.callBudget.usedBytes(); used != 0 {
+			if used := guest.budget.Used(); used != 0 {
 				t.Fatalf("rejected storage.put buffered %d bytes", used)
 			}
 		})
@@ -1120,7 +1136,7 @@ func TestStoragePutChecksGateBeforeWrite(t *testing.T) {
 	}
 
 	gateCalls := 0
-	guest := New(Config{
+	guest := newBudgetedGuest(Config{
 		Storage: storage,
 		GateService: func(service string) error {
 			gateCalls++
@@ -1195,7 +1211,7 @@ func TestCallContractFixtures(t *testing.T) {
 				config.GateService = func(string) error { return nil }
 			}
 
-			guest := New(config)
+			guest := newBudgetedGuest(config)
 			guest.writer = newLaneWriter(server)
 
 			t.Cleanup(func() { _ = client.Close(); guest.writer.close() })
@@ -1204,7 +1220,7 @@ func TestCallContractFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if name == "busy-payload" && !guest.callBudget.reserve(maxHeldBytes) {
+			if name == "busy-payload" && !guest.budget.Reserve(maxHeldBytes) {
 				t.Fatal("could not reserve fixture budget")
 			}
 

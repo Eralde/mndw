@@ -647,8 +647,6 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		}
 	}
 
-	_, hasRuntime := fields["runtime"]
-
 	for _, field := range []string{"runtime", "hostApi", "hostServices"} {
 		raw, present := fields[field]
 
@@ -656,9 +654,6 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 			return fail(fmt.Sprintf("backend.%s must not be null", field))
 		}
 
-		if present && !hasRuntime {
-			return fail(fmt.Sprintf("backend.%s requires backend.runtime", field))
-		}
 	}
 
 	return nil
@@ -796,20 +791,31 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 }
 
 func validateHostFields(b *wire.Backend, fail func(string) error) error {
+	runtime := "native-standalone"
+
 	if b.Runtime != nil {
-		switch *b.Runtime {
-		case "lua":
-			if !strings.HasSuffix(*b.Command, ".lua") {
-				return fail("backend.command must be a .lua file when runtime is lua")
-			}
-		case "framed":
-		default:
-			return fail(fmt.Sprintf("backend.runtime must be 'lua' or 'framed', got %q", *b.Runtime))
-		}
+		runtime = *b.Runtime
 	}
 
-	if b.Runtime != nil && b.HostAPI == nil {
-		return fail("backend.hostApi is required when backend.runtime is set")
+	switch runtime {
+	case "native-standalone":
+		if b.HostAPI != nil {
+			return fail("backend.hostApi is not allowed when backend.runtime is native-standalone")
+		}
+
+		if b.HostServices != nil {
+			return fail("backend.hostServices is not allowed when backend.runtime is native-standalone")
+		}
+	case "native-guest", "embedded-lua":
+		if runtime == "embedded-lua" && !strings.HasSuffix(*b.Command, ".lua") {
+			return fail("backend.command must be a .lua file when runtime is embedded-lua")
+		}
+
+		if b.HostAPI == nil {
+			return fail("backend.hostApi is required when backend.runtime is native-guest or embedded-lua")
+		}
+	default:
+		return fail(fmt.Sprintf("backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua', got %q", runtime))
 	}
 
 	if b.HostAPI != nil && *b.HostAPI <= 0 {

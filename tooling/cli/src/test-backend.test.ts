@@ -34,7 +34,7 @@ function manifestWith(backend: Backend | undefined): LoadedManifest {
 const LUA_BACKEND: Backend = {
   kind: 'service',
   protocolVersion: 3,
-  runtime: 'lua',
+  runtime: 'embedded-lua',
   hostApi: 1,
   command: 'backend/main.lua',
   routes: [],
@@ -236,11 +236,11 @@ describe('runTestBackend: host command line', () => {
     ]);
   });
 
-  it('starts a framed host with --guest and puts backend.args after --', async () => {
+  it('starts a native guest with --guest and puts backend.args after --', async () => {
     const h = harness({
       manifest: manifestWith({
         ...LUA_BACKEND,
-        runtime: 'framed',
+        runtime: 'native-guest',
         command: 'backend/prog',
         args: ['--fast', '-x'],
       }),
@@ -400,6 +400,7 @@ describe('runTestBackend: the plugin', () => {
     ['no backend', undefined, /backend/],
     ['an exec backend', {kind: 'exec', routes: []}, /backend\.kind/],
     ['a service without a runtime', {...LUA_BACKEND, runtime: undefined}, /backend\.runtime/],
+    ['a native-standalone service', {...LUA_BACKEND, runtime: 'native-standalone'}, /native-guest.*embedded-lua/],
   ])('refuses %s', async (_name, backend, message) => {
     const h = harness({manifest: manifestWith(backend as Backend | undefined)});
     const error: unknown = await runTestBackend(PLUGIN_DIR, options({command: ['true']}), h.deps)
@@ -939,7 +940,7 @@ describe('mndw test-backend with a fake daemon', () => {
         backend: {
           kind: 'service',
           protocolVersion: 1,
-          runtime: 'lua',
+          runtime: 'embedded-lua',
           hostApi: 1,
           command: 'backend/main.lua',
           routes: [{id: 'r', transport: 'http', method: 'GET', path: 'r'}],

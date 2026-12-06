@@ -9,7 +9,7 @@
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "lua",
+    "runtime": "embedded-lua",
     "hostApi": 0,
     "command": "backend/run.lua",
     "routes": [

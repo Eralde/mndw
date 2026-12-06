@@ -62,9 +62,11 @@ let execLines = $derived(
     <p class="mndw-cap__runtime">
       {
         hostT(
-          entry.backend.runtime === 'lua'
-            ? 'settings.plugin-manager.runtime-lua'
-            : 'settings.plugin-manager.runtime-framed',
+          entry.backend.runtime === 'native-standalone'
+            ? 'settings.plugin-manager.runtime-native-standalone'
+            : entry.backend.runtime === 'native-guest'
+            ? 'settings.plugin-manager.runtime-native-guest'
+            : 'settings.plugin-manager.runtime-embedded-lua',
         )
       }
     </p>

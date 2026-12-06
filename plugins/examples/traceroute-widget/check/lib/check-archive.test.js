@@ -116,6 +116,24 @@ describe('addFakeToArchive', () => {
     expect(outputRest).toEqual(inputRest);
   });
 
+  it('treats explicit native-standalone like an omitted runtime', () => {
+    const standalone = {...MANIFEST, backend: {...MANIFEST.backend, runtime: 'native-standalone'}};
+    const archive = addFakeToArchive(inputArchive(standalone), FAKE);
+    const entries = unzipSync(archive);
+    const manifest = JSON.parse(new TextDecoder().decode(entries['manifest.json']));
+
+    expect(manifest.backend).toEqual({...standalone.backend, command: 'backend/check-entry.sh'});
+    expect(entries['backend/check-entry.sh']).toBeDefined();
+  });
+
+  it.each(['lua', 'framed'])('refuses the retired runtime %s', (runtime) => {
+    const retired = {...MANIFEST, backend: {...MANIFEST.backend, runtime}};
+
+    expect(() => addFakeToArchive(inputArchive(retired), FAKE)).toThrow(
+      'backend.runtime must be "native-standalone", "native-guest", or "embedded-lua"',
+    );
+  });
+
   it('keeps the other entries', () => {
     const entries = unzipSync(addFakeToArchive(inputArchive(), FAKE));
 
@@ -198,7 +216,7 @@ const LUA_MANIFEST = {
   backend: {
     kind: 'service',
     protocolVersion: 1,
-    runtime: 'lua',
+    runtime: 'embedded-lua',
     hostApi: 1,
     hostServices: {process: 1},
     command: 'backend/traceroute.lua',
@@ -311,15 +329,16 @@ describe('addFakeToArchive for a manifest with a runtime', () => {
     );
   });
 
-  it('treats a framed guest the same way', () => {
-    const framed = {...LUA_MANIFEST, backend: {...LUA_MANIFEST.backend, runtime: 'framed', command: 'backend/guest'}};
+  it('treats a native guest the same way', () => {
+    const nativeGuest = {...LUA_MANIFEST,
+      backend: {...LUA_MANIFEST.backend, runtime: 'native-guest', command: 'backend/guest'}};
     const archive = addFakeToArchive(
-      zipSync({'manifest.json': encodeManifest(framed), 'index.js': INDEX, 'backend/guest': BINARY}),
+      zipSync({'manifest.json': encodeManifest(nativeGuest), 'index.js': INDEX, 'backend/guest': BINARY}),
       FAKE,
     );
     const manifest = outputManifest(archive);
 
-    expect(manifest.backend).toEqual({...framed.backend, args: ['--traceroute', 'backend/fake-traceroute.sh']});
+    expect(manifest.backend).toEqual({...nativeGuest.backend, args: ['--traceroute', 'backend/fake-traceroute.sh']});
     expect(manifest.capabilities).toEqual(['exec:traceroute,./fake-traceroute.sh']);
     expect(entryModes(archive)['backend/fake-traceroute.sh']).toBe(0o100755);
   });

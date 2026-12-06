@@ -8,7 +8,7 @@
   "route": "/host-exec-kind",
   "backend": {
     "kind": "exec",
-    "runtime": "lua",
+    "runtime": "embedded-lua",
     "routes": [
       {"id": "run", "transport": "http", "method": "GET", "path": "run", "command": "backend/run.lua"}
     ]

@@ -737,7 +737,7 @@ const luaHostManifestFormat = `{
   "size": {"w": 6, "h": 4},
   "capabilities": [%q],
   "backend": {
-    "kind": "service", "protocolVersion": 1, "runtime": "lua", "hostApi": 1,
+    "kind": "service", "protocolVersion": 1, "runtime": "embedded-lua", "hostApi": 1,
     "command": "backend/main.lua",
     "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state"}]
   }

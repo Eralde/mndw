@@ -231,7 +231,7 @@ describe('packPlugin', () => {
       backend: {
         kind: 'service',
         protocolVersion: 1,
-        runtime: 'lua',
+        runtime: 'embedded-lua',
         hostApi: 1,
         hostServices: {process: 1},
         command: 'backend/main.lua',
@@ -748,7 +748,7 @@ describe('packPlugin', () => {
         backend: {
           kind: 'service',
           protocolVersion: 1,
-          runtime: 'lua',
+          runtime: 'embedded-lua',
           hostApi: 1,
           hostServices: {process: 1},
           command: 'backend/main.lua',

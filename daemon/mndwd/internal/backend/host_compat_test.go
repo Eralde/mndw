@@ -24,7 +24,7 @@ import (
 // hostedManifest is a Lua plugin that declares hostApi and the given hostServices, with one HTTP and one WebSocket
 // route (the two transports the gateway tests drive).
 func hostedManifest(name string, hostAPI int, hostServices string) string {
-	return fmt.Sprintf(`{"manifestVersion":1,"name":"%s","version":"1.0.0","type":"page","label":"Hosted","entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"lua","hostApi":%d,"hostServices":%s,"command":"backend/main.lua","routes":[{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`,
+	return fmt.Sprintf(`{"manifestVersion":1,"name":"%s","version":"1.0.0","type":"page","label":"Hosted","entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":%d,"hostServices":%s,"command":"backend/main.lua","routes":[{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`,
 		name, name, hostAPI, hostServices)
 }
 
@@ -45,7 +45,7 @@ func hostedSpec(pluginID string, hostAPI int, hostServices map[string]int) Servi
 		Dir:             "/unused",
 		Command:         "backend/main.lua",
 		ProtocolVersion: 1,
-		Runtime:         "lua",
+		Runtime:         "embedded-lua",
 		HostAPI:         hostAPI,
 		HostServices:    hostServices,
 		Enabled:         true,

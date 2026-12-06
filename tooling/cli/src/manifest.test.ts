@@ -129,7 +129,7 @@ function hostManifest(
     backend: {
       kind: 'service',
       protocolVersion: 1,
-      runtime: 'lua',
+      runtime: 'embedded-lua',
       hostApi,
       hostServices,
       command: 'backend/main.lua',

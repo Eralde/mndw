@@ -279,7 +279,7 @@ func newFramedTestPlugin(t *testing.T, name string) (*registry.Registry, *regist
 
 	writeHostFile(t, filepath.Join(pluginDir, "backend", "guest"), "guest\n", 0o755)
 
-	manifestBytes := []byte(fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"framed","hostApi":1,"hostServices":{"process":1,"storage":1},"command":"backend/guest","routes":[{"id":"state","transport":"http","method":"GET","path":"state","access":"public"}]}}`, name, name, name))
+	manifestBytes := []byte(fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostApi":1,"hostServices":{"process":1,"storage":1},"command":"backend/guest","routes":[{"id":"state","transport":"http","method":"GET","path":"state","access":"public"}]}}`, name, name, name))
 	store, err := state.Open(filepath.Join(root, "state.json"))
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)
@@ -430,7 +430,7 @@ func TestSharedLoadTimesOutAtReadinessTimeout(t *testing.T) {
 }
 
 func TestFramedOwnHostSettingSelectsOwnHost(t *testing.T) {
-	spec := hostSpec(t, "framed", "backend/guest", 0o755)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	host := newFakeSharedHost()
 	dump, loads := launchOwnPathForTest(t, spec, true, host)
 
@@ -446,7 +446,7 @@ func TestFramedOwnHostSettingSelectsOwnHost(t *testing.T) {
 }
 
 func TestLuaPluginNeverUsesSharedHost(t *testing.T) {
-	spec := hostSpec(t, "lua", "backend/main.lua", 0o644)
+	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 	host := newFakeSharedHost()
 	dump, loads := launchOwnPathForTest(t, spec, false, host)
 
@@ -462,7 +462,7 @@ func TestLuaPluginNeverUsesSharedHost(t *testing.T) {
 }
 
 func TestLoadEnvironmentMatchesSingleHost(t *testing.T) {
-	spec := hostSpec(t, "framed", "backend/guest", 0o755)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	spec.RCISessionSocket = filepath.Join(t.TempDir(), "rci=socket")
 	spec.HostServices = map[string]int{"process": 1, "storage": 1}
 	dump, load := launchBothPathsForTest(t, spec, "64MiB")
@@ -499,7 +499,7 @@ func TestLoadEnvironmentMatchesSingleHost(t *testing.T) {
 }
 
 func TestLoadArgumentsMatchSingleHost(t *testing.T) {
-	spec := hostSpec(t, "framed", "backend/guest", 0o755)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	spec.Args = []string{"space value", "--", "tail"}
 	dump, load := launchBothPathsForTest(t, spec, "")
 
@@ -656,7 +656,7 @@ func TestHostedPluginLeaseNamesGuest(t *testing.T) {
 }
 
 func TestSharedLaunchFailsWithoutHostExecutable(t *testing.T) {
-	spec := hostSpec(t, "framed", "backend/guest", 0o755)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	supervisor := newSupervisor(SupervisorConfig{RuntimeRoot: t.TempDir(), ReadinessTimeout: time.Second}, NewAdmission(Limits{}))
 	paths, err := NewRuntimePaths(supervisor.cfg.RuntimeRoot, spec.PluginID)
 	if err != nil {

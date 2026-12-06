@@ -275,7 +275,7 @@ async function waitReady(wait: ReadyWait): Promise<'ready' | 'host-exited' | 'si
 
 interface HostedBackend {
   readonly protocolVersion: number;
-  readonly runtime: 'lua' | 'framed';
+  readonly runtime: 'native-guest' | 'embedded-lua';
   readonly command: string;
   readonly args: readonly string[];
 }
@@ -290,14 +290,20 @@ function hostedBackend(manifest: LoadedManifest['manifest']): HostedBackend {
   if (backend.kind !== 'service') {
     throw new CliError(
       `${COMMAND_NAME}: backend.kind is "${backend.kind}"; the test host runs only a hosted service `
-        + '(backend.kind "service" with backend.runtime "lua" or "framed")',
+        + '(backend.kind "service" with backend.runtime "native-guest" or "embedded-lua")',
     );
   }
 
   if (backend.runtime === undefined) {
     throw new CliError(
       `${COMMAND_NAME}: backend.runtime is not set; the test host runs only a hosted service `
-        + '(backend.runtime "lua" or "framed")',
+        + '(backend.runtime "native-guest" or "embedded-lua")',
+    );
+  }
+
+  if (backend.runtime === 'native-standalone') {
+    throw new CliError(
+      `${COMMAND_NAME}: backend.runtime is "native-standalone"; the test host runs only "native-guest" or "embedded-lua"`,
     );
   }
 
@@ -357,7 +363,7 @@ export async function runTestBackend(
     scenarioPath,
     '--manifest',
     resolve(manifestPath),
-    backend.runtime === 'framed' ? '--guest' : '--lua',
+    backend.runtime === 'native-guest' ? '--guest' : '--lua',
     resolve(pluginSourceDir, backend.command),
     ...(backend.args.length > 0 ? ['--', ...backend.args] : []),
   ];

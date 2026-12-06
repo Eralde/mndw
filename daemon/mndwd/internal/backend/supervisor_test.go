@@ -365,7 +365,7 @@ func TestServiceSpecEqual(t *testing.T) {
 func TestServiceSpecEqualComparesHostFields(t *testing.T) {
 	base := ServiceSpec{
 		PluginID:     "svc",
-		Runtime:      "lua",
+		Runtime:      "embedded-lua",
 		HostAPI:      1,
 		HostServices: map[string]int{"process": 1},
 		Capabilities: []string{"exec:traceroute"},
@@ -390,7 +390,7 @@ func TestServiceSpecEqualComparesHostFields(t *testing.T) {
 	}
 
 	different := map[string]ServiceSpec{
-		"runtime":         changed(func(s *ServiceSpec) { s.Runtime = "framed" }),
+		"runtime":         changed(func(s *ServiceSpec) { s.Runtime = "native-guest" }),
 		"host API":        changed(func(s *ServiceSpec) { s.HostAPI = 2 }),
 		"service version": changed(func(s *ServiceSpec) { s.HostServices["process"] = 2 }),
 		"service name":    changed(func(s *ServiceSpec) { s.HostServices = map[string]int{"rci": 1} }),

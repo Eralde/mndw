@@ -18,7 +18,7 @@ import (
 
 func TestTestHostServesRoutesFromManifest(t *testing.T) {
 	dir := t.TempDir()
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "main.lua")
@@ -60,7 +60,7 @@ func TestTestHostServesRoutesFromManifest(t *testing.T) {
 
 func TestTestHostUsesRealStorage(t *testing.T) {
 	dir := t.TempDir()
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, map[string]int{"storage": 1}, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, map[string]int{"storage": 1}, []map[string]any{
 		{"id": "store", "transport": "http", "method": "GET", "path": "store"},
 	})
 	scriptPath := filepath.Join(dir, "main.lua")
@@ -93,7 +93,7 @@ func TestTestHostUsesRealStorage(t *testing.T) {
 
 func TestRciUnderTestHostIsUnsupported(t *testing.T) {
 	dir := t.TempDir()
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, map[string]int{"rci": 1}, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, map[string]int{"rci": 1}, []map[string]any{
 		{"id": "rci", "transport": "http", "method": "GET", "path": "rci"},
 	})
 	scriptPath := filepath.Join(dir, "main.lua")
@@ -136,7 +136,7 @@ func TestRciUnderTestHostIsUnsupported(t *testing.T) {
 func TestFramedRciUnderTestHostIsUnsupported(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "framed", nil, map[string]int{"rci": 1}, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", nil, map[string]int{"rci": 1}, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")
@@ -163,7 +163,7 @@ func TestFramedRciUnderTestHostIsUnsupported(t *testing.T) {
 
 func TestControlRouteStepsClock(t *testing.T) {
 	dir := t.TempDir()
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, []map[string]any{
 		{"id": "now", "transport": "http", "method": "GET", "path": "now"},
 	})
 	scriptPath := filepath.Join(dir, "main.lua")
@@ -197,7 +197,7 @@ func TestControlRouteStepsClock(t *testing.T) {
 
 func TestTestHostMndwNowUsesFakeClock(t *testing.T) {
 	dir := t.TempDir()
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, []map[string]any{
 		{"id": "now", "transport": "http", "method": "GET", "path": "now"},
 	})
 	scriptPath := filepath.Join(dir, "main.lua")
@@ -232,7 +232,7 @@ func TestTestHostMndwNowUsesFakeClock(t *testing.T) {
 func TestGuestTimersFollowHostClock(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "framed", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", nil, nil, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")
@@ -261,7 +261,7 @@ func TestGuestTimersFollowHostClock(t *testing.T) {
 func TestGuestRepeatingTimerCanBeCancelled(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "framed", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", nil, nil, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")
@@ -296,7 +296,7 @@ func TestGuestRepeatingTimerCanBeCancelled(t *testing.T) {
 func TestGuestImmediateTimerSetAckPrecedesFire(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "framed", nil, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", nil, nil, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")
@@ -352,7 +352,7 @@ func TestGuestImmediateTimerSetAckPrecedesFire(t *testing.T) {
 func TestGuestProcessTimeoutKeepsGuestAvailable(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "framed", []string{"exec:mndw-test-missing-program"}, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", []string{"exec:mndw-test-missing-program"}, nil, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")
@@ -394,7 +394,7 @@ func TestTestHostPreListenFailuresAreOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, nil)
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, nil)
 	validScenario := writeTestScenario(t, dir, "{\"program\":\"unused\"}")
 	missingScenario := filepath.Join(dir, "missing-scenario.json")
 	badManifest := filepath.Join(dir, "bad-manifest.json")
@@ -429,7 +429,7 @@ func TestTestHostPreListenFailuresAreOneLine(t *testing.T) {
 func TestLuaPluginCannotRegisterTestControlRoute(t *testing.T) {
 	dir := t.TempDir()
 	const controlPath = "/_mndw/test/clock"
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, nil)
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, nil)
 	scriptPath := filepath.Join(dir, "main.lua")
 	source := "local mndw = require(\"mndw\")\n" +
 		"mndw.http(\"GET\", \"/test\", function() return {body = \"manifest route\"} end)\n" +
@@ -519,7 +519,7 @@ func TestTestHostPassesBareProgramToScriptedRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manifestPath := writeTestHostManifest(t, dir, "lua", []string{"exec:" + program + ",./x.sh"}, map[string]int{"process": 1}, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", []string{"exec:" + program + ",./x.sh"}, map[string]int{"process": 1}, []map[string]any{
 		{"id": "run", "transport": "http", "method": "GET", "path": "run"},
 		{"id": "own", "transport": "http", "method": "GET", "path": "own"},
 	})
@@ -605,7 +605,7 @@ func writeTestHostManifest(t *testing.T, dir, runtime string, capabilities []str
 
 	command := "backend/main"
 
-	if runtime == "lua" {
+	if runtime == "embedded-lua" {
 		command = "backend/main.lua"
 	}
 

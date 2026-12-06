@@ -56,7 +56,7 @@ const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","versi
 const goldenEpsilonBackoffManifest = `{"manifestVersion":1,"name":"epsilon-backoff","version":"0.9.0","type":"widget","label":"Epsilon","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
 // eta-hosted is a Lua plugin whose host services this mndwd lacks: the incompatible entry with its missing names.
-const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","version":"1.1.0","type":"widget","label":"Eta","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"runtime":"lua","hostApi":1,"hostServices":{"dns":1,"process":2},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
+const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","version":"1.1.0","type":"widget","label":"Eta","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":1,"hostServices":{"dns":1,"process":2},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
 
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()

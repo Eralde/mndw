@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "host-native-guest",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-native-guest",
+  "entry": "index.js",
+  "route": "/host-native-guest",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "hostApi": 1,
+    "hostServices": {"process": 1, "storage": 1},
+    "command": "backend/probe",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

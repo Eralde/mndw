@@ -236,8 +236,10 @@ const hostServicesSchema = z.record(
     .positive(),
 );
 
-/** The runtimes a hosted backend names; the management list's decoder reuses it. */
-export const backendRuntimeSchema = z.enum(['lua', 'framed']);
+/** Runtime names for a service backend; the management list's decoder reuses them. */
+export const backendRuntimeSchema = z.enum(['native-standalone', 'native-guest', 'embedded-lua'], {
+  error: 'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+});
 
 const serviceBackendSchema = z.object({
   kind: z.literal('service'),
@@ -245,14 +247,18 @@ const serviceBackendSchema = z.object({
     .positive(),
   runtime: backendRuntimeSchema.optional()
     .describe(
-      'Who runs the command: "lua" is a script run by the host, "framed" a native program on the host protocol.',
+      'Who runs the command: "native-standalone" runs in its own process, "native-guest" runs in the plugin host, and "embedded-lua" runs a Lua script in the plugin host. Omitting runtime means "native-standalone".',
     ),
   hostApi: z.number().int()
     .positive()
     .optional()
-    .describe('Host API version the backend needs. Required when runtime is set, and only then.'),
+    .describe(
+      'Host API version the backend needs. Required for "native-guest" and "embedded-lua"; not allowed for "native-standalone".',
+    ),
   hostServices: hostServicesSchema.optional()
-    .describe('Host services the backend calls and the lowest version of each. Requires runtime.'),
+    .describe(
+      'Host services the backend calls and the lowest version of each. Allowed only for "native-guest" and "embedded-lua".',
+    ),
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
@@ -263,26 +269,38 @@ const serviceBackendSchema = z.object({
   .superRefine((backend, ctx) => {
     validateRoutes(backend.routes, ctx);
 
-    if (backend.runtime === undefined) {
+    const runtime = backend.runtime ?? 'native-standalone';
+
+    if (runtime === 'native-standalone') {
       for (const field of ['hostApi', 'hostServices'] as const) {
         if (backend[field] !== undefined) {
-          ctx.addIssue({code: 'custom', message: `backend.${field} requires backend.runtime`, path: [field]});
+          ctx.addIssue({
+            code: 'custom',
+            message: `backend.${field} is not allowed when backend.runtime is native-standalone`,
+            path: [field],
+          });
         }
       }
     }
 
-    if (backend.runtime !== undefined && backend.hostApi === undefined) {
-      ctx.addIssue({code: 'custom', message: 'backend.hostApi is required when backend.runtime is set',
-        path: ['hostApi']});
+    if ((runtime === 'native-guest' || runtime === 'embedded-lua') && backend.hostApi === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'backend.hostApi is required when backend.runtime is native-guest or embedded-lua',
+        path: ['hostApi'],
+      });
     }
 
-    if (backend.runtime === 'lua' && !backend.command.endsWith('.lua')) {
-      ctx.addIssue({code: 'custom', message: 'backend.command must be a .lua file when runtime is lua',
-        path: ['command']});
+    if (runtime === 'embedded-lua' && !backend.command.endsWith('.lua')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'backend.command must be a .lua file when runtime is embedded-lua',
+        path: ['command'],
+      });
     }
   });
 
-const backendSchema = z.union([execBackendSchema, serviceBackendSchema]);
+const backendSchema = z.discriminatedUnion('kind', [execBackendSchema, serviceBackendSchema]);
 
 const gridColumns = z.number()
   .int({message: 'gridColumns must be an integer'})

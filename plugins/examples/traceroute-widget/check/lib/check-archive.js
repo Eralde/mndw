@@ -48,7 +48,7 @@ function withFakeDeclared(capabilities) {
 /**
  * Returns a new uploadable archive: the input plus the fake traceroute.
  *
- * A manifest with a `runtime` (a Lua script or a framed guest) is declared valid as it is: the command stays, the
+ * A manifest with a hosted runtime (an embedded Lua script or a native guest) is declared valid as it is: the command stays, the
  * `exec:` entry of the manifest copy gains `./fake-traceroute.sh` and `backend.args` gains `--traceroute
  * backend/fake-traceroute.sh`. Approval makes the declared file executable, and the host's `exec:` check runs for
  * the fake as it does for any program.
@@ -77,6 +77,15 @@ export function addFakeToArchive(archive, fake) {
     throw new Error('the archive manifest has no usable backend.command (a plain relative path is needed)');
   }
 
+  const runtime = manifest.backend.runtime;
+
+  if (
+    runtime !== undefined
+    && !['native-standalone', 'native-guest', 'embedded-lua'].includes(runtime)
+  ) {
+    throw new Error('backend.runtime must be "native-standalone", "native-guest", or "embedded-lua"');
+  }
+
   const entries = {};
 
   for (const [path, contents] of Object.entries(files)) {
@@ -85,7 +94,7 @@ export function addFakeToArchive(archive, fake) {
 
   entries[FAKE_PATH] = [fake, entryOptions(FAKE_PATH)];
 
-  if (manifest.backend.runtime !== undefined) {
+  if (runtime === 'native-guest' || runtime === 'embedded-lua') {
     const backend = {...manifest.backend, args: [...(manifest.backend.args ?? []), '--traceroute', FAKE_PATH]};
 
     entries['manifest.json'] = [

@@ -542,7 +542,7 @@ function collectLuaModuleAssets(
 ): StagedAsset[] {
   const backend = manifest.backend;
 
-  if (backend === undefined || backend.kind === 'exec' || backend.runtime !== 'lua') {
+  if (backend === undefined || backend.kind === 'exec' || backend.runtime !== 'embedded-lua') {
     return [];
   }
 

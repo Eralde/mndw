@@ -133,7 +133,7 @@ func hostSpec(t *testing.T, runtime, command string, mode os.FileMode) ServiceSp
 }
 
 func TestLaunchBuildsHostCommandForLua(t *testing.T) {
-	spec := hostSpec(t, "lua", "backend/main.lua", 0o644)
+	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 
 	script := filepath.Join(spec.Dir, "backend", "main.lua")
 
@@ -158,7 +158,7 @@ func TestLaunchBuildsHostCommandForLua(t *testing.T) {
 }
 
 func TestLaunchBuildsHostCommandForFramed(t *testing.T) {
-	spec := hostSpec(t, "framed", "backend/guest", 0o755)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	spec.Args = []string{"--serve"}
 
 	guest := filepath.Join(spec.Dir, "backend", "guest")
@@ -170,7 +170,7 @@ func TestLaunchBuildsHostCommandForFramed(t *testing.T) {
 }
 
 func TestLaunchFailsWithoutHostExecutable(t *testing.T) {
-	spec := hostSpec(t, "lua", "backend/main.lua", 0o644)
+	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 	config := SupervisorConfig{RuntimeRoot: t.TempDir()}
 	supervisor := newSupervisor(config, NewAdmission(Limits{MaxSupervisedServices: 4}))
 
@@ -205,14 +205,14 @@ func TestLuaCommandNeedsNoExecBit(t *testing.T) {
 		return err
 	}
 
-	lua := hostSpec(t, "lua", "backend/main.lua", 0o644)
+	lua := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 
 	if err := prepare(lua); err != nil {
 		t.Errorf("a .lua script without the executable bit was refused: %v", err)
 	}
 
 	// A guest is executed by the host, so it keeps the rule, and so does a service that is its own process.
-	for _, runtime := range []string{"framed", ""} {
+	for _, runtime := range []string{"native-guest", ""} {
 		if err := prepare(hostSpec(t, runtime, "backend/guest", 0o644)); err == nil || !strings.Contains(err.Error(), "not executable") {
 			t.Errorf("runtime %q: a command without the executable bit: err = %v, want a refusal", runtime, err)
 		}
@@ -244,7 +244,7 @@ func TestLuaCommandNeedsNoExecBit(t *testing.T) {
 }
 
 func TestEnvironmentCarriesDeclarations(t *testing.T) {
-	spec := hostSpec(t, "lua", "backend/main.lua", 0o644)
+	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
 	dump := launchAndDump(t, SupervisorConfig{}, spec)
 
 	value, present := dump.env[services.DeclarationsEnv]
@@ -296,8 +296,8 @@ func TestHostMemoryLimitReachesOnlyHostProcesses(t *testing.T) {
 	limited := (RuntimeConfig{HostMemoryLimit: "64MiB", FramedOwnHost: true}).withDefaults().Supervisor
 
 	for _, host := range []ServiceSpec{
-		hostSpec(t, "lua", "backend/main.lua", 0o644),
-		hostSpec(t, "framed", "backend/guest", 0o755),
+		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),
+		hostSpec(t, "native-guest", "backend/guest", 0o755),
 	} {
 		if got := launchAndDump(t, limited, host).env["GOMEMLIMIT"]; got != "64MiB" {
 			t.Errorf("%s host: GOMEMLIMIT = %q, want 64MiB", host.Runtime, got)
@@ -308,7 +308,7 @@ func TestHostMemoryLimitReachesOnlyHostProcesses(t *testing.T) {
 		t.Errorf("a service that is its own process got GOMEMLIMIT=%q", got)
 	}
 
-	if got, present := launchAndDump(t, SupervisorConfig{}, hostSpec(t, "lua", "backend/main.lua", 0o644)).env["GOMEMLIMIT"]; present {
+	if got, present := launchAndDump(t, SupervisorConfig{}, hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)).env["GOMEMLIMIT"]; present {
 		t.Errorf("a host got GOMEMLIMIT=%q without a configured limit", got)
 	}
 
@@ -334,7 +334,7 @@ func TestRuntimeConfigPassesHostExecutable(t *testing.T) {
 }
 
 func TestServiceSpecFillsHostFieldsFromManifest(t *testing.T) {
-	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","capabilities":["exec:traceroute"],"backend":{"kind":"service","protocolVersion":1,"runtime":"lua","hostApi":1,"hostServices":{"process":1},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
+	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","capabilities":["exec:traceroute"],"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":1,"hostServices":{"process":1},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestServiceSpecFillsHostFieldsFromManifest(t *testing.T) {
 		t.Fatal("no service spec for a Lua plugin")
 	}
 
-	if spec.Runtime != "lua" || spec.HostAPI != 1 || !reflect.DeepEqual(spec.HostServices, map[string]int{"process": 1}) ||
+	if spec.Runtime != "embedded-lua" || spec.HostAPI != 1 || !reflect.DeepEqual(spec.HostServices, map[string]int{"process": 1}) ||
 		!reflect.DeepEqual(spec.Capabilities, []string{"exec:traceroute"}) || len(spec.Routes) != 1 || spec.Routes[0].ID != "state" {
 		t.Fatalf("host fields = %+v", spec)
 	}
@@ -383,5 +383,22 @@ func TestServiceSpecLeavesHostFieldsEmptyForPlainService(t *testing.T) {
 
 	if !spec.Equal(other) {
 		t.Error("a plain service's spec changed with its routes and capabilities")
+	}
+}
+
+func TestServiceSpecTreatsExplicitNativeStandaloneLikeAbsentRuntime(t *testing.T) {
+	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","backend":{"kind":"service","protocolVersion":1,"runtime":"native-standalone","command":"backend/server","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spec, ok := serviceSpec(&registry.Plugin{Name: "svc", Dir: "/plugins/svc", Manifest: parsed}, nil)
+
+	if !ok {
+		t.Fatal("no service spec for a native-standalone service")
+	}
+
+	if spec.Runtime != "" || spec.HostAPI != 0 || spec.HostServices != nil || spec.Capabilities != nil || spec.Routes != nil {
+		t.Fatalf("native-standalone service got host fields: %+v", spec)
 	}
 }

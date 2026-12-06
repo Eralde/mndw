@@ -190,8 +190,8 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 
 // The runtimes of a plugin that a host process serves. The manifest validator accepts exactly these two.
 const (
-	runtimeLua    = "lua"
-	runtimeFramed = "framed"
+	runtimeLua    = "embedded-lua"
+	runtimeFramed = "native-guest"
 )
 
 // hostArguments returns the target passed to `backend host`. The plugin's own arguments follow `--`, so the host's

@@ -439,7 +439,7 @@ describe('createProgram', () => {
       backend: {
         kind: 'service',
         protocolVersion: 1,
-        runtime: 'lua',
+        runtime: 'embedded-lua',
         hostApi: 2,
         hostServices: {dns: 1},
         command: 'backend/main.lua',

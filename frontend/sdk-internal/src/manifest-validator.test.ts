@@ -39,11 +39,31 @@ describe('manifest fixture corpus', () => {
   });
 
   it.each([
-    ['backend-host-api-without-runtime.json', 'backend.hostApi requires backend.runtime'],
-    ['backend-host-services-without-runtime.json', 'backend.hostServices requires backend.runtime'],
-    ['backend-host-runtime-without-api.json', 'backend.hostApi is required when backend.runtime is set'],
+    [
+      'backend-host-api-without-runtime.json',
+      'backend.hostApi is not allowed when backend.runtime is native-standalone',
+    ],
+    [
+      'backend-host-services-without-runtime.json',
+      'backend.hostServices is not allowed when backend.runtime is native-standalone',
+    ],
+    [
+      'backend-host-native-standalone-with-api.json',
+      'backend.hostApi is not allowed when backend.runtime is native-standalone',
+    ],
+    [
+      'backend-host-runtime-without-api.json',
+      'backend.hostApi is required when backend.runtime is native-guest or embedded-lua',
+    ],
+    [
+      'backend-host-old-framed.json',
+      'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+    ],
     ['backend-host-service-proto-name.json', 'backend.hostServices contains invalid service name "__proto__"'],
-    ['backend-host-lua-command-not-lua.json', 'backend.command must be a .lua file when runtime is lua'],
+    [
+      'backend-host-embedded-lua-command-not-lua.json',
+      'backend.command must be a .lua file when runtime is embedded-lua',
+    ],
   ])('rejects invalid/%s for its own reason', (name, message) => {
     expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
   });

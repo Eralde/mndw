@@ -1,18 +1,17 @@
 {
   "manifestVersion": 1,
-  "name": "host-framed",
+  "name": "host-embedded-lua-not-lua",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-framed",
+  "label": "host-embedded-lua-not-lua",
   "entry": "index.js",
-  "route": "/host-framed",
+  "route": "/host-embedded-lua-not-lua",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "framed",
+    "runtime": "embedded-lua",
     "hostApi": 1,
-    "hostServices": {"process": 1, "storage": 1},
-    "command": "backend/probe",
+    "command": "backend/run.sh",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

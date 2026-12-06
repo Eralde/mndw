@@ -89,7 +89,7 @@
           "additionalProperties": false
         },
         "backend": {
-          "anyOf": [
+          "oneOf": [
             {
               "type": "object",
               "properties": {
@@ -177,21 +177,22 @@
                   "maximum": 9007199254740991
                 },
                 "runtime": {
-                  "description": "Who runs the command: \"lua\" is a script run by the host, \"framed\" a native program on the host protocol.",
+                  "description": "Who runs the command: \"native-standalone\" runs in its own process, \"native-guest\" runs in the plugin host, and \"embedded-lua\" runs a Lua script in the plugin host. Omitting runtime means \"native-standalone\".",
                   "type": "string",
                   "enum": [
-                    "lua",
-                    "framed"
+                    "native-standalone",
+                    "native-guest",
+                    "embedded-lua"
                   ]
                 },
                 "hostApi": {
-                  "description": "Host API version the backend needs. Required when runtime is set, and only then.",
+                  "description": "Host API version the backend needs. Required for \"native-guest\" and \"embedded-lua\"; not allowed for \"native-standalone\".",
                   "type": "integer",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
                 },
                 "hostServices": {
-                  "description": "Host services the backend calls and the lowest version of each. Requires runtime.",
+                  "description": "Host services the backend calls and the lowest version of each. Allowed only for \"native-guest\" and \"embedded-lua\".",
                   "type": "object",
                   "propertyNames": {
                     "type": "string",
@@ -454,7 +455,7 @@
           "additionalProperties": false
         },
         "backend": {
-          "anyOf": [
+          "oneOf": [
             {
               "type": "object",
               "properties": {
@@ -542,21 +543,22 @@
                   "maximum": 9007199254740991
                 },
                 "runtime": {
-                  "description": "Who runs the command: \"lua\" is a script run by the host, \"framed\" a native program on the host protocol.",
+                  "description": "Who runs the command: \"native-standalone\" runs in its own process, \"native-guest\" runs in the plugin host, and \"embedded-lua\" runs a Lua script in the plugin host. Omitting runtime means \"native-standalone\".",
                   "type": "string",
                   "enum": [
-                    "lua",
-                    "framed"
+                    "native-standalone",
+                    "native-guest",
+                    "embedded-lua"
                   ]
                 },
                 "hostApi": {
-                  "description": "Host API version the backend needs. Required when runtime is set, and only then.",
+                  "description": "Host API version the backend needs. Required for \"native-guest\" and \"embedded-lua\"; not allowed for \"native-standalone\".",
                   "type": "integer",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
                 },
                 "hostServices": {
-                  "description": "Host services the backend calls and the lowest version of each. Requires runtime.",
+                  "description": "Host services the backend calls and the lowest version of each. Allowed only for \"native-guest\" and \"embedded-lua\".",
                   "type": "object",
                   "propertyNames": {
                     "type": "string",

@@ -31,7 +31,7 @@ and no router. The test host is a mode of `mndwd backend host`; the command star
 your test against it and stops it. Linux and macOS only; on Windows the host prints one line and exits, and the
 command exits with its code.
 
-The backend must be a hosted one: `backend.kind` is `"service"` and `backend.runtime` is `"lua"` or `"framed"`.
+The backend must be a hosted one: `backend.kind` is `"service"` and `backend.runtime` is `"native-guest"` or `"embedded-lua"`.
 Any other backend is refused with an error that names the field.
 
 | Option | Meaning |

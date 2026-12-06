@@ -331,9 +331,9 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 		RemovalPending:  plugin.RemovalPending,
 	}
 
-	// The host fields belong to a hosted plugin alone: for a plain service they would make a change of routes
-	// or capabilities count as a changed spec, and Reconcile would restart a service it did not restart before.
-	if backend.Runtime != "" {
+	// The host fields belong to hosted plugins alone. Native-standalone services keep the same process launch path
+	// as a service with no runtime; copying routes or capabilities there would change restart behavior.
+	if backend.Runtime == runtimeLua || backend.Runtime == runtimeFramed {
 		spec.Runtime = backend.Runtime
 		spec.HostAPI = backend.HostAPI
 		spec.HostServices = maps.Clone(backend.HostServices)

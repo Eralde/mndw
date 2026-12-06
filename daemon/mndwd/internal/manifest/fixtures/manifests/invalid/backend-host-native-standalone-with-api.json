@@ -1,17 +1,17 @@
 {
   "manifestVersion": 1,
-  "name": "host-lua-not-lua",
+  "name": "host-native-standalone-with-api",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-lua-not-lua",
+  "label": "host-native-standalone-with-api",
   "entry": "index.js",
-  "route": "/host-lua-not-lua",
+  "route": "/host-native-standalone-with-api",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "lua",
+    "runtime": "native-standalone",
     "hostApi": 1,
-    "command": "backend/run.sh",
+    "command": "backend/server",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

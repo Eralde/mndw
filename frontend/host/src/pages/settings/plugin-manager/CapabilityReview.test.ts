@@ -184,7 +184,7 @@ describe('CapabilityReview capability summary', () => {
   });
 });
 
-const review = (capabilities: string[], runtime?: 'lua' | 'framed') =>
+const review = (capabilities: string[], runtime?: 'native-standalone' | 'native-guest' | 'embedded-lua') =>
   mountReview({
     ...baseEntry,
     review: {kind: 'service'},
@@ -197,10 +197,13 @@ describe('CapabilityReview runtime', () => {
     document.body.innerHTML = '';
   });
 
-  it.each([
-    ['lua', 'Lua script in the plugin host'],
-    ['framed', 'Native program in the plugin host'],
-  ] as const)('shows the %s runtime', (runtime, text) => {
+  it.each(
+    [
+      ['native-standalone', 'Standalone native program'],
+      ['native-guest', 'Native guest program in the plugin host'],
+      ['embedded-lua', 'Embedded Lua script in the plugin host'],
+    ] as const,
+  )('shows the %s runtime', (runtime, text) => {
     const {component, target} = review([], runtime);
 
     expect(target.textContent).toContain(text);
@@ -208,22 +211,22 @@ describe('CapabilityReview runtime', () => {
     void unmount(component);
   });
 
-  it('shows no runtime line for a backend that is its own process', () => {
-    const {component, target} = review([]);
+  it('shows no runtime line when the backend descriptor has no runtime', () => {
+    const {component, target} = mountReview(baseEntry);
 
-    expect(target.textContent).not.toContain('plugin host');
+    expect(target.querySelector('.mndw-cap__runtime')).toBeNull();
 
     void unmount(component);
   });
 
   it('translates the runtime line into Russian', async () => {
-    const {component, target} = review([], 'lua');
+    const {component, target} = review([], 'embedded-lua');
 
     try {
       await setLocale('ru');
       flushSync();
 
-      expect(target.textContent).toContain('Lua-скрипт в хосте плагинов');
+      expect(target.textContent).toContain('Встроенный Lua-скрипт в хосте плагинов');
     } finally {
       await unmount(component);
       await setLocale('en');
@@ -237,7 +240,7 @@ describe('CapabilityReview host services', () => {
   });
 
   const mountHosted = (backend: Partial<PluginListEntry['backend']>) =>
-    mountReview({...baseEntry, review: {kind: 'service'}, backend: {runtime: 'lua', routes: {}, ...backend}});
+    mountReview({...baseEntry, review: {kind: 'service'}, backend: {runtime: 'native-guest', routes: {}, ...backend}});
   const hostLines = (target: HTMLElement) =>
     [...target.querySelectorAll('.mndw-cap__host li')].map((item) => item.textContent?.trim());
 
@@ -282,15 +285,17 @@ describe('CapabilityReview programs', () => {
   });
 
   // The exact lines also pin that a launcher's own name is never echoed (spec 4.12).
-  it.each([
-    [['exec:traceroute,ping'], ['runs: traceroute, ping']],
-    [['exec:sh'], ['runs any program']],
-    [['exec:*'], ['runs any program']],
-    [['exec:start-stop-daemon,traceroute'], ['runs any program', 'runs: traceroute']],
-    [['exec:./run.sh'], ['runs its own program: run.sh']],
-    [['exec:*,./run.sh,./bin/probe'], ['runs any program', 'runs its own program: run.sh, bin/probe']],
-    [['exec:traceroute', 'exec:ping'], ['runs: traceroute, ping']],
-  ] as const)('shows %j as the lines %j', (capabilities, lines) => {
+  it.each(
+    [
+      [['exec:traceroute,ping'], ['runs: traceroute, ping']],
+      [['exec:sh'], ['runs any program']],
+      [['exec:*'], ['runs any program']],
+      [['exec:start-stop-daemon,traceroute'], ['runs any program', 'runs: traceroute']],
+      [['exec:./run.sh'], ['runs its own program: run.sh']],
+      [['exec:*,./run.sh,./bin/probe'], ['runs any program', 'runs its own program: run.sh, bin/probe']],
+      [['exec:traceroute', 'exec:ping'], ['runs: traceroute, ping']],
+    ] as const,
+  )('shows %j as the lines %j', (capabilities, lines) => {
     const {component, target} = review([...capabilities]);
     const shown = [...target.querySelectorAll('.mndw-cap__exec li')].map((item) => item.textContent?.trim());
 

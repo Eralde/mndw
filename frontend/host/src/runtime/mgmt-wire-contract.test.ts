@@ -17,9 +17,9 @@ describe('management wire contract', () => {
 
   it('names what an incompatible hosted plugin lacks', () => {
     const fixture = readFixture('list.json') as {plugins: unknown[]};
-    const hosted = decodeMgmtList(fixture).find((entry) => entry.backend.runtime !== undefined);
+    const hosted = decodeMgmtList(fixture).find((entry) => entry.backend.runtime === 'embedded-lua');
 
-    expect(hosted?.backend.runtime).toBe('lua');
+    expect(hosted?.backend.runtime).toBe('embedded-lua');
     expect(hosted?.runtime?.compatible).toBe(false);
     expect(hosted?.runtime?.missing).toEqual([
       {name: 'dns', required: 1, supported: 0},

@@ -184,7 +184,7 @@ func startTestHostProcessWithOptions(t *testing.T, dir, testFlag string, nilStdi
 		t.Fatal(err)
 	}
 
-	manifestPath := writeTestHostManifest(t, dir, "lua", nil, nil, nil)
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, nil, nil)
 	scenarioPath := writeTestScenario(t, dir, "{\"program\":\"unused\"}")
 
 	if missingScenario {

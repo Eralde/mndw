@@ -1,19 +1,17 @@
 {
   "manifestVersion": 1,
-  "name": "host-lua",
+  "name": "host-old-framed",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-lua",
+  "label": "host-old-framed",
   "entry": "index.js",
-  "route": "/host-lua",
-  "capabilities": ["exec:traceroute"],
+  "route": "/host-old-framed",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "lua",
+    "runtime": "framed",
     "hostApi": 1,
-    "hostServices": {"process": 1},
-    "command": "backend/traceroute.lua",
+    "command": "backend/probe",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

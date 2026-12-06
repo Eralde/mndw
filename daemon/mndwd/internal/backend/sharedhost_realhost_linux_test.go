@@ -342,7 +342,7 @@ func (f *sharedFixture) manifestFor(spec sharedPluginSpec, scriptPath, version s
 		"manifestVersion": 1, "name": spec.name, "version": version, "type": "page", "label": spec.name,
 		"entry": "index.js", "route": "/" + spec.name,
 		"backend": map[string]any{
-			"kind": "service", "protocolVersion": 1, "runtime": "native-guest", "hostApi": 1,
+			"kind": "service", "protocolVersion": 1, "runtime": "native-guest",
 			"hostServices": hostServices, "command": "backend/guest", "args": []string{scriptPath},
 			"routes": []map[string]any{
 				{"id": "state", "transport": "http", "method": "GET", "path": "state", "access": "public"},

@@ -176,7 +176,6 @@
       },
       "backend": {
         "runtime": "embedded-lua",
-        "hostApi": 1,
         "hostServices": {
           "dns": 1,
           "process": 2

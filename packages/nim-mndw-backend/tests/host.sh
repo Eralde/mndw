@@ -53,7 +53,6 @@ cat >"$tmp/manifest.json" <<'JSON'
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostApi": 1,
     "hostServices": {"process": 1, "rci": 1, "storage": 1},
     "command": "backend/guest",
     "routes": [

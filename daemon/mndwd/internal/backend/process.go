@@ -188,7 +188,7 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 	return ValidateCommand(spec.Dir, spec.Command)
 }
 
-// The runtimes of a plugin that a host process serves. The manifest validator accepts exactly these two.
+// The two hosted runtime values accepted by the manifest validator.
 const (
 	runtimeLua    = "embedded-lua"
 	runtimeFramed = "native-guest"
@@ -225,7 +225,6 @@ func (s *Supervisor) hostCommand(spec ServiceSpec, validated ValidatedCommand) (
 func hostDeclarationsJSON(spec ServiceSpec) (string, error) {
 	encoded, err := json.Marshal(services.Declarations{
 		Capabilities: spec.Capabilities,
-		HostAPI:      spec.HostAPI,
 		HostServices: spec.HostServices,
 		Routes:       spec.Routes,
 	})

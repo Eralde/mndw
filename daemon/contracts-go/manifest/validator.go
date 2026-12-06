@@ -73,7 +73,6 @@ type Backend struct {
 	Kind            BackendKind    `json:"kind,omitempty"`
 	ProtocolVersion int            `json:"protocolVersion,omitempty"`
 	Runtime         string         `json:"runtime,omitempty"`
-	HostAPI         int            `json:"hostApi,omitempty"`
 	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         string         `json:"command,omitempty"`
 	Args            []string       `json:"args,omitempty"`
@@ -342,10 +341,6 @@ func validatedManifest(m wire.Manifest) *Manifest {
 
 		if m.Backend.Runtime != nil {
 			manifest.Backend.Runtime = *m.Backend.Runtime
-		}
-
-		if m.Backend.HostAPI != nil {
-			manifest.Backend.HostAPI = *m.Backend.HostAPI
 		}
 
 		manifest.Backend.HostServices = m.Backend.HostServices
@@ -639,7 +634,7 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		return fail("backend must be an object")
 	}
 
-	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostApi": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
+	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
 
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
@@ -647,13 +642,12 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		}
 	}
 
-	for _, field := range []string{"runtime", "hostApi", "hostServices"} {
+	for _, field := range []string{"runtime", "hostServices"} {
 		raw, present := fields[field]
 
 		if present && string(raw) == "null" {
 			return fail(fmt.Sprintf("backend.%s must not be null", field))
 		}
-
 	}
 
 	return nil
@@ -764,7 +758,7 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 			return fail("exec backend cannot declare service process fields")
 		}
 
-		if b.Runtime != nil || b.HostAPI != nil || b.HostServices != nil {
+		if b.Runtime != nil || b.HostServices != nil {
 			return fail("exec backend cannot declare host fields")
 		}
 	case wire.BackendKindService:
@@ -799,10 +793,6 @@ func validateHostFields(b *wire.Backend, fail func(string) error) error {
 
 	switch runtime {
 	case "native-standalone":
-		if b.HostAPI != nil {
-			return fail("backend.hostApi is not allowed when backend.runtime is native-standalone")
-		}
-
 		if b.HostServices != nil {
 			return fail("backend.hostServices is not allowed when backend.runtime is native-standalone")
 		}
@@ -810,16 +800,8 @@ func validateHostFields(b *wire.Backend, fail func(string) error) error {
 		if runtime == "embedded-lua" && !strings.HasSuffix(*b.Command, ".lua") {
 			return fail("backend.command must be a .lua file when runtime is embedded-lua")
 		}
-
-		if b.HostAPI == nil {
-			return fail("backend.hostApi is required when backend.runtime is native-guest or embedded-lua")
-		}
 	default:
 		return fail(fmt.Sprintf("backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua', got %q", runtime))
-	}
-
-	if b.HostAPI != nil && *b.HostAPI <= 0 {
-		return fail("backend.hostApi must be positive")
 	}
 
 	// Sorted, so a manifest with several bad entries always reports the same one.

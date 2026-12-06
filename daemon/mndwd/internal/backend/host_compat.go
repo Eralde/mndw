@@ -9,14 +9,9 @@ import (
 	"mndwd/internal/pluginhost/services"
 )
 
-// hostAPIName is the Name of the missing entry for the host API version. A service name matches
-// ^[a-z][a-z0-9]*$, so this one cannot collide with a service.
-const hostAPIName = "hostApi"
-
-// HostTable is what this mndwd's host offers: the host API version and each service's version. The daemon and
-// the host are one binary, so the default is the host's own table.
+// HostTable is what this mndwd's host offers: each service and its version. The daemon and the host are one binary,
+// so the default is the host's own table.
 type HostTable struct {
-	API      int
 	Services map[string]int
 }
 
@@ -29,22 +24,17 @@ type MissingService struct {
 }
 
 func defaultHostTable() HostTable {
-	return HostTable{API: services.HostAPI, Services: services.Versions()}
+	return HostTable{Services: services.Versions()}
 }
 
 func (table HostTable) isZero() bool {
-	return table.API == 0 && table.Services == nil
+	return table.Services == nil
 }
 
-// missing lists what a plugin's declarations ask for beyond the table, hostApi first, then services by name. A
-// version is met when the table's is the same or higher: versions only add. A plugin that is its own process declares
-// nothing (the validator rejects the fields without a runtime), so nothing is missing.
-func (table HostTable) missing(hostAPI int, hostServices map[string]int) []MissingService {
+// missing lists what a plugin's declarations ask for beyond the table. A version is met when the table's is the
+// same or higher: versions only add. A plugin that is its own process declares nothing, so nothing is missing.
+func (table HostTable) missing(hostServices map[string]int) []MissingService {
 	var missing []MissingService
-
-	if hostAPI > table.API {
-		missing = append(missing, MissingService{Name: hostAPIName, Required: hostAPI, Supported: table.API})
-	}
 
 	for _, name := range slices.Sorted(maps.Keys(hostServices)) {
 		if required := hostServices[name]; required > table.Services[name] {

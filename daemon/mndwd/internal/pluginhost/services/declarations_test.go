@@ -22,7 +22,6 @@ const testManifest = `{
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "embedded-lua",
-    "hostApi": 1,
     "hostServices": {"process": 1, "storage": 1},
     "command": "backend/traceroute.lua",
     "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state"}]
@@ -42,7 +41,7 @@ func writeManifest(t *testing.T) string {
 }
 
 func TestUndeclaredServiceIsNotPermitted(t *testing.T) {
-	declarations := Declarations{HostAPI: 1, HostServices: map[string]int{ServiceProcess: 1, "dns": 1}}
+	declarations := Declarations{HostServices: map[string]int{ServiceProcess: 1, "dns": 1}}
 
 	if err := declarations.Gate(ServiceProcess); err != nil {
 		t.Errorf("declared service: %v", err)
@@ -56,10 +55,16 @@ func TestUndeclaredServiceIsNotPermitted(t *testing.T) {
 		t.Errorf("a declared service this host lacks = %v, want unsupported", err)
 	}
 
-	newer := Declarations{HostAPI: 1, HostServices: map[string]int{ServiceProcess: Versions()[ServiceProcess] + 1}}
+	newer := Declarations{HostServices: map[string]int{ServiceProcess: Versions()[ServiceProcess] + 1}}
 
 	if err := newer.Gate(ServiceProcess); CodeOf(err) != CodeUnsupported {
 		t.Errorf("a version above this host's = %v, want unsupported", err)
+	}
+}
+
+func TestCoreIsAlwaysGranted(t *testing.T) {
+	if err := (Declarations{}).Gate("core"); err != nil {
+		t.Fatalf("core without an explicit declaration = %v, want allowed", err)
 	}
 }
 
@@ -71,7 +76,7 @@ func TestLoadReadsDaemonVariableOrManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if fromManifest.HostAPI != 1 || fromManifest.HostServices[ServiceStorage] != 1 || len(fromManifest.Routes) != 1 {
+	if fromManifest.HostServices["core"] != 1 || fromManifest.HostServices[ServiceStorage] != 1 || len(fromManifest.Routes) != 1 {
 		t.Fatalf("declarations from the manifest = %+v", fromManifest)
 	}
 
@@ -101,13 +106,13 @@ func TestLoadReadsDaemonVariableOrManifest(t *testing.T) {
 		names[index] = "p" + strings.Repeat("x", index)
 	}
 
-	tooMany := `{"hostApi":1,"capabilities":["exec:` + strings.Join(names, ",") + `"]}`
+	tooMany := `{"capabilities":["exec:` + strings.Join(names, ",") + `"]}`
 
 	for _, bad := range []string{
-		"", "{", `{"hostApi":0}`, `{"hostApi":1,"capabilities":["exec:*,traceroute"]}`,
+		"", "{", `{"hostApi":1}`, `{"hostServices":{"process":0}}`, `{"capabilities":["exec:*,traceroute"]}`,
 		tooMany,
-		`{"hostApi":1,"capabilities":["exec:a,b,a"]}`,
-		`{"hostApi":1,"capabilities":["persistent-rci-session:read","persistent-rci-session:read"]}`,
+		`{"capabilities":["exec:a,b,a"]}`,
+		`{"capabilities":["persistent-rci-session:read","persistent-rci-session:read"]}`,
 	} {
 		if _, err := Load(Source{Variable: &bad}); err == nil {
 			t.Errorf("Load accepted the variable %q", bad)
@@ -147,7 +152,7 @@ func TestExecFlagReplacesTheManifestEntry(t *testing.T) {
 }
 
 func TestFlagsRefusedWhenDaemonVariableIsSet(t *testing.T) {
-	variable := `{"hostApi":1}`
+	variable := `{"hostServices":{"core":1}}`
 	star := "*"
 
 	if _, err := Load(Source{Variable: &variable, ExecList: &star}); err == nil {

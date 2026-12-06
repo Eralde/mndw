@@ -110,7 +110,7 @@ error("arguments verified")
 			environment := map[string]string{
 				"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "socket"),
 				"MNDW_PLUGIN_DIR":        dir,
-				services.DeclarationsEnv: `{"hostApi":1}`,
+				services.DeclarationsEnv: `{}`,
 			}
 			status := mainWith(test.args, func(name string) (string, bool) {
 				value, ok := environment[name]
@@ -149,7 +149,7 @@ func TestMainWithRequiresBackendSocket(t *testing.T) {
 
 func TestMainWithAcceptsGuestMode(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"replyBody":"guest mode is running"}`, declarations)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -171,7 +171,7 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	environmentFile := filepath.Join(dir, "child-env")
 	dataDir := filepath.Join(dir, "data")
 	runtimeDir := filepath.Join(dir, "runtime")
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	args, environment := guestTestArgs(t, dir, fmt.Sprintf(`{"environmentFile":%q,"replyBody":"ok"}`, environmentFile), declarations)
 	environment["MNDW_PLUGIN_DATA_DIR"] = dataDir
 	environment["MNDW_PLUGIN_RUNTIME_DIR"] = runtimeDir
@@ -210,7 +210,7 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 
 func TestNoReadyWithinTimeoutKillsGuest(t *testing.T) {
 	dir := t.TempDir()
-	args, environment := guestTestArgs(t, dir, `{"noReady":true}`, `{"hostApi":1}`)
+	args, environment := guestTestArgs(t, dir, `{"noReady":true}`, `{}`)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	defer cancel()
@@ -239,7 +239,7 @@ func TestNoReadyWithinTimeoutKillsGuest(t *testing.T) {
 
 func TestUnknownTypeKillsGuest(t *testing.T) {
 	dir := t.TempDir()
-	args, environment := guestTestArgs(t, dir, `{"unknownType":true}`, `{"hostApi":1}`)
+	args, environment := guestTestArgs(t, dir, `{"unknownType":true}`, `{}`)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	defer cancel()
@@ -263,7 +263,7 @@ func TestUnknownTypeKillsGuest(t *testing.T) {
 
 func TestHttpRequestRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"replyStatus":202,"replyBody":"{\"ok\":true}"}`, declarations)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -280,7 +280,7 @@ func TestHttpRequestRoundTrip(t *testing.T) {
 
 func TestGuestBusyAnswerGives503(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"busyReply":true}`, declarations)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -298,7 +298,7 @@ func TestGuestBusyAnswerGives503(t *testing.T) {
 func TestGuestUnknownOpGetsUnsupported(t *testing.T) {
 	dir := t.TempDir()
 	eventPath := filepath.Join(dir, "events.jsonl")
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, fmt.Sprintf(`{"unknownOp":true,"eventFile":%q}`, eventPath), declarations)
 
 	waitForTestEventCount(t, eventPath, `"type":"unknown.op.result"`, 1)
@@ -318,7 +318,7 @@ func TestGuestUnknownOpGetsUnsupported(t *testing.T) {
 
 func TestCallsInFlightLimitGetsBusy(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"holdRepliesUntil":16}`, declarations)
 	statuses := make(chan int, 16)
 
@@ -365,7 +365,7 @@ func TestCallsInFlightLimitGetsBusy(t *testing.T) {
 
 func TestHttpResponseInPiecesArrivesWhole(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	const bodySize = 300 << 10
 	harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, bodySize), declarations)
 	response, err := harness.client.Get("http://unix/state")
@@ -384,7 +384,7 @@ func TestHttpResponseInPiecesArrivesWhole(t *testing.T) {
 
 func TestGuestDiagnosticsCall(t *testing.T) {
 	dir := t.TempDir()
-	harness := startGuestHost(t, dir, `{}`, `{"hostApi":1}`)
+	harness := startGuestHost(t, dir, `{}`, `{}`)
 	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestGuestDiagnosticsCall(t *testing.T) {
 
 func TestGuestDiagnosticsCallTooLargeReturnsEmpty(t *testing.T) {
 	dir := t.TempDir()
-	harness := startGuestHost(t, dir, `{"diagnosticsBodyBytes":65537}`, `{"hostApi":1}`)
+	harness := startGuestHost(t, dir, `{"diagnosticsBodyBytes":65537}`, `{}`)
 	response, err := harness.client.Get("http://unix/_mndw/diagnostics")
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +422,7 @@ func TestGuestDiagnosticsCallTooLargeReturnsEmpty(t *testing.T) {
 
 func TestGuestWaitDelayClosesInheritedStderr(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"spawnStderrChild":true}`, declarations)
 	response, requestErr := harness.client.Get("http://unix/state")
 
@@ -446,7 +446,7 @@ func TestGuestWaitDelayClosesInheritedStderr(t *testing.T) {
 
 func TestCallInPiecesArrivesWhole(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"upload","transport":"http","method":"POST","path":"upload"}]}`
+	declarations := `{"routes":[{"id":"upload","transport":"http","method":"POST","path":"upload"}]}`
 	harness := startGuestHost(t, dir, `{"echoRequestBody":true}`, declarations)
 	requestBody := bytes.Repeat([]byte("body"), 40<<10)
 	response, err := harness.client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(requestBody))
@@ -467,7 +467,7 @@ func TestCallInPiecesArrivesWhole(t *testing.T) {
 
 func TestOkThatDoesNotFitGives503(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"budgetReplies":true}`, declarations)
 
 	type result struct {
@@ -514,7 +514,7 @@ func TestOkThatDoesNotFitGives503(t *testing.T) {
 
 func TestOkBodyOverCallLimitGives503(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, (1<<20)+1), declarations)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -531,7 +531,7 @@ func TestOkBodyOverCallLimitGives503(t *testing.T) {
 
 func TestGuestStdoutAndStderrGoToLog(t *testing.T) {
 	dir := t.TempDir()
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"stderr":"guest stderr line","stdout":"guest stdout line","replyBody":"ok"}`, declarations)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -576,10 +576,10 @@ func TestLoadErrorPrintsOneLineAndNoSocket(t *testing.T) {
 			}
 
 			var stderr bytes.Buffer
-			declarations := `{"hostApi":1}`
+			declarations := `{}`
 
 			if test.name == "blocking call at top level" {
-				declarations = `{"hostApi":1,"capabilities":["exec:*"],"hostServices":{"process":1}}`
+				declarations = `{"capabilities":["exec:*"],"hostServices":{"process":1}}`
 			}
 
 			environment := map[string]string{
@@ -649,7 +649,7 @@ func TestMissingRouteHandlerFailsStart(t *testing.T) {
 			environment := map[string]string{
 				"MNDW_BACKEND_SOCKET":    socket,
 				"MNDW_PLUGIN_DIR":        dir,
-				services.DeclarationsEnv: `{"hostApi":1,"routes":[` + test.route + `]}`,
+				services.DeclarationsEnv: `{"routes":[` + test.route + `]}`,
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 
@@ -714,7 +714,7 @@ func TestDeclaredRouteKeysNormalizeManifestMethodsAndPaths(t *testing.T) {
 			environment := map[string]string{
 				"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "s"),
 				"MNDW_PLUGIN_DIR":        dir,
-				services.DeclarationsEnv: `{"hostApi":1,"routes":[` + test.route + `]}`,
+				services.DeclarationsEnv: `{"routes":[` + test.route + `]}`,
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 
@@ -752,7 +752,7 @@ end)`
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"hostServices":{"process":1},"routes":[{"id":"undeclared","transport":"http","method":"GET","path":"/undeclared"},{"id":"bad-path","transport":"http","method":"GET","path":"/bad-path"}]}`
+	declarations := `{"hostServices":{"process":1},"routes":[{"id":"undeclared","transport":"http","method":"GET","path":"/undeclared"},{"id":"bad-path","transport":"http","method":"GET","path":"/bad-path"}]}`
 	harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
 		"MNDW_BACKEND_SOCKET":    socket,
 		"MNDW_PLUGIN_ID":         "test.plugin",
@@ -820,7 +820,7 @@ end)
 			"MNDW_PLUGIN_ID":         "test." + id,
 			"MNDW_PLUGIN_DIR":        dir,
 			"MNDW_PLUGIN_DATA_DIR":   dataDir,
-			services.DeclarationsEnv: `{"hostApi":1,"hostServices":{"storage":1},"routes":[{"id":"route","transport":"http","method":"GET","path":"` + path + `"}]}`,
+			services.DeclarationsEnv: `{"hostServices":{"storage":1},"routes":[{"id":"route","transport":"http","method":"GET","path":"` + path + `"}]}`,
 		})
 
 		return harness, dataDir
@@ -932,7 +932,7 @@ end)`
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"capabilities":["exec:./run.sh"],"hostServices":{"process":1},"routes":[{"id":"run","transport":"http","method":"GET","path":"/run"}]}`
+	declarations := `{"capabilities":["exec:./run.sh"],"hostServices":{"process":1},"routes":[{"id":"run","transport":"http","method":"GET","path":"/run"}]}`
 	harness := startMainForTest(t, []string{"--lua", script}, map[string]string{
 		"MNDW_BACKEND_SOCKET":    socket,
 		"MNDW_PLUGIN_ID":         "test.plugin",
@@ -1005,7 +1005,7 @@ end)`
 		"MNDW_BACKEND_SOCKET":    socket,
 		"MNDW_PLUGIN_ID":         "test.plugin",
 		"MNDW_PLUGIN_DIR":        dir,
-		services.DeclarationsEnv: `{"hostApi":1,"capabilities":["exec:*"],"hostServices":{"process":1},"routes":[{"id":"argv0","transport":"http","method":"GET","path":"/argv0"}]}`,
+		services.DeclarationsEnv: `{"capabilities":["exec:*"],"hostServices":{"process":1},"routes":[{"id":"argv0","transport":"http","method":"GET","path":"/argv0"}]}`,
 	})
 	// The race-instrumented test binary needs more startup time when launched as the child.
 	harness.client.Timeout = 5 * time.Second
@@ -1242,7 +1242,7 @@ end)
 		"MNDW_PLUGIN_DIR":         dir,
 		"MNDW_PLUGIN_DATA_DIR":    dataDir,
 		"MNDW_PLUGIN_RUNTIME_DIR": runtimeDir,
-		services.DeclarationsEnv:  `{"hostApi":1,"routes":[{"id":"config","transport":"http","method":"GET","path":"/config"}]}`,
+		services.DeclarationsEnv:  `{"routes":[{"id":"config","transport":"http","method":"GET","path":"/config"}]}`,
 	}
 	lookup := func(name string) (string, bool) {
 		value, ok := environment[name]
@@ -1333,7 +1333,7 @@ func TestFramedStorageRoundTrip(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"},{"op":"storage.get","name":"state"},{"op":"storage.list"},{"op":"storage.remove","name":"state"},{"op":"storage.get","name":"state"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 5)
@@ -1351,7 +1351,7 @@ func TestFramedStorageWritesUnderPluginDataDir(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 1)
@@ -1366,7 +1366,7 @@ func TestFramedStorageRoundTripsOneMiB(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"large","payloadBytes":1048576},{"op":"storage.get","name":"large"},{"op":"storage.put","name":"too-large","payloadBytes":1048577}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"storage":1}}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 3)
@@ -1384,7 +1384,7 @@ func TestFramedStorageWithoutDeclarationIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.get","name":"state"},{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 2)
@@ -1400,7 +1400,7 @@ func TestFramedRCIWithoutDeclarationIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
@@ -1417,7 +1417,7 @@ func TestFramedRCICarriesPluginID(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"router","method":"POST","path":"rci/show/version","body":"{\"enabled\":true}"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
 	_ = harness
 
 	select {
@@ -1453,7 +1453,7 @@ func TestFramedRCITargetsReturnsTargets(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
@@ -1487,7 +1487,7 @@ func TestFramedRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"eventFile":%q,"rciRequest":{"target":"router","method":"GET","path":"rci/show/version","timeoutMs":30001}}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1504,7 +1504,7 @@ func TestFramedRCIUnreachableKeepsItsWord(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"offline","method":"GET","path":"rci/show/version"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1,"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
+	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1521,7 +1521,7 @@ func TestRCICallDoesNotBlockOtherCalls(t *testing.T) {
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), true)
 	script := fmt.Sprintf(`{"replyBody":"alive","rciRequest":{"target":"router","method":"GET","path":"rci/show/version","cancelAfterMs":3000},"eventFile":%q}`, eventsPath)
-	declarations := `{"hostApi":1,"hostServices":{"rci":1},"routes":[{"id":"health","transport":"http","method":"GET","path":"health"}]}`
+	declarations := `{"hostServices":{"rci":1},"routes":[{"id":"health","transport":"http","method":"GET","path":"health"}]}`
 	harness := startFramedServiceGuest(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.path})
 
 	select {
@@ -1591,7 +1591,7 @@ func TestFramedGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
 	harness := startFramedServiceGuest(t, dir, string(script), declarations, nil)
 	_ = harness
 
@@ -1609,7 +1609,7 @@ func TestLuaCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
 	dataDir := filepath.Join(dir, "data")
 	program := copyTrueExecutable(t, dataDir)
 	runtimeDir := filepath.Join(dir, "runtime")
-	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1},"routes":[{"id":"try","transport":"http","method":"GET","path":"try"}]}`
+	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1},"routes":[{"id":"try","transport":"http","method":"GET","path":"try"}]}`
 	scriptPath := filepath.Join(dir, "main.lua")
 	source := fmt.Sprintf(`local mndw = require("mndw")
 mndw.http("GET", "/try", function()
@@ -1657,7 +1657,7 @@ func TestFramedGuestStartOutsideExecListIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"startProcess":true,"processPath":"/bin/sh","expectProcessError":true,"eventFile":%q}`, eventsPath)
-	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
 	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
 	_ = harness
 
@@ -1674,7 +1674,7 @@ func TestFramedGuestStartsDeclaredProgram(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"startProcess":true,"processPath":"true","eventFile":%q}`, eventsPath)
-	declarations := `{"hostApi":1,"capabilities":["exec:true"],"hostServices":{"process":1}}`
+	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
 	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
 	_ = harness
 
@@ -1694,7 +1694,7 @@ func TestRelativeGuestBinaryResolvesFromHostWorkingDirectory(t *testing.T) {
 
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q}`, eventsPath)
-	args, environment := guestTestArgs(t, dir, script, `{"hostApi":1}`)
+	args, environment := guestTestArgs(t, dir, script, `{}`)
 
 	workingDirectory, err := os.Getwd()
 	if err != nil {
@@ -1717,7 +1717,7 @@ func TestGuestStartsInPluginDirectory(t *testing.T) {
 	dir := shortRunDir(t)
 	cwdFile := filepath.Join(dir, "cwd")
 	script := fmt.Sprintf(`{"cwdFile":%q}`, cwdFile)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostApi":1}`, nil)
+	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
 	_ = harness
 
 	data, err := os.ReadFile(cwdFile)
@@ -1736,7 +1736,7 @@ func TestChildEnvironmentIsPathAndPluginSet(t *testing.T) {
 			dir := shortRunDir(t)
 			dataDir := filepath.Join(dir, "data")
 			runtimeDir := filepath.Join(dir, "runtime")
-			declarations := `{"hostApi":1,"capabilities":["exec:env"],"hostServices":{"process":1},"routes":[{"id":"env","transport":"http","method":"GET","path":"env"}]}`
+			declarations := `{"capabilities":["exec:env"],"hostServices":{"process":1},"routes":[{"id":"env","transport":"http","method":"GET","path":"env"}]}`
 			hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
 			want := []string{
 				"PATH=" + hostEnvironment["PATH"],
@@ -1835,7 +1835,7 @@ func TestChildStartsInPluginDirectory(t *testing.T) {
 			dir := shortRunDir(t)
 			dataDir := filepath.Join(dir, "data")
 			runtimeDir := filepath.Join(dir, "runtime")
-			declarations := `{"hostApi":1,"capabilities":["exec:pwd"],"hostServices":{"process":1},"routes":[{"id":"cwd","transport":"http","method":"GET","path":"cwd"}]}`
+			declarations := `{"capabilities":["exec:pwd"],"hostServices":{"process":1},"routes":[{"id":"cwd","transport":"http","method":"GET","path":"cwd"}]}`
 			hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
 
 			if mode == "lua" {

@@ -185,14 +185,8 @@
                     "embedded-lua"
                   ]
                 },
-                "hostApi": {
-                  "description": "Host API version the backend needs. Required for \"native-guest\" and \"embedded-lua\"; not allowed for \"native-standalone\".",
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
-                },
                 "hostServices": {
-                  "description": "Host services the backend calls and the lowest version of each. Allowed only for \"native-guest\" and \"embedded-lua\".",
+                  "description": "Host services the backend calls and the lowest version of each. Core version 1 is implied when omitted. Allowed only for \"native-guest\" and \"embedded-lua\".",
                   "type": "object",
                   "propertyNames": {
                     "type": "string",
@@ -551,14 +545,8 @@
                     "embedded-lua"
                   ]
                 },
-                "hostApi": {
-                  "description": "Host API version the backend needs. Required for \"native-guest\" and \"embedded-lua\"; not allowed for \"native-standalone\".",
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
-                },
                 "hostServices": {
-                  "description": "Host services the backend calls and the lowest version of each. Allowed only for \"native-guest\" and \"embedded-lua\".",
+                  "description": "Host services the backend calls and the lowest version of each. Core version 1 is implied when omitted. Allowed only for \"native-guest\" and \"embedded-lua\".",
                   "type": "object",
                   "propertyNames": {
                     "type": "string",

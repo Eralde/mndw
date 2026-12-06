@@ -125,8 +125,7 @@ func hostSpec(t *testing.T, runtime, command string, mode os.FileMode) ServiceSp
 		ProtocolVersion: 1,
 		Enabled:         true,
 		Runtime:         runtime,
-		HostAPI:         1,
-		HostServices:    map[string]int{"process": 1},
+		HostServices:    map[string]int{"core": 1, "process": 1},
 		Capabilities:    []string{"exec:traceroute,./run.sh"},
 		Routes:          []manifest.BackendRoute{{ID: "state", Transport: "http", Method: "GET", Path: "state"}},
 	}
@@ -259,7 +258,7 @@ func TestEnvironmentCarriesDeclarations(t *testing.T) {
 		t.Fatalf("the host refuses the declarations: %v", err)
 	}
 
-	want := services.Declarations{Capabilities: spec.Capabilities, HostAPI: 1, HostServices: spec.HostServices, Routes: spec.Routes}
+	want := services.Declarations{Capabilities: spec.Capabilities, HostServices: spec.HostServices, Routes: spec.Routes}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("declarations = %+v, want %+v", got, want)
@@ -283,7 +282,6 @@ func hostSpecWithoutRuntime(t *testing.T) ServiceSpec {
 
 	writeHostFile(t, filepath.Join(spec.Dir, spec.Command), dumpScript, 0o755)
 
-	spec.HostAPI = 0
 	spec.HostServices = nil
 	spec.Capabilities = nil
 	spec.Routes = nil
@@ -334,7 +332,7 @@ func TestRuntimeConfigPassesHostExecutable(t *testing.T) {
 }
 
 func TestServiceSpecFillsHostFieldsFromManifest(t *testing.T) {
-	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","capabilities":["exec:traceroute"],"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":1,"hostServices":{"process":1},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
+	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","capabilities":["exec:traceroute"],"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostServices":{"process":1},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +343,7 @@ func TestServiceSpecFillsHostFieldsFromManifest(t *testing.T) {
 		t.Fatal("no service spec for a Lua plugin")
 	}
 
-	if spec.Runtime != "embedded-lua" || spec.HostAPI != 1 || !reflect.DeepEqual(spec.HostServices, map[string]int{"process": 1}) ||
+	if spec.Runtime != "embedded-lua" || !reflect.DeepEqual(spec.HostServices, map[string]int{"core": 1, "process": 1}) ||
 		!reflect.DeepEqual(spec.Capabilities, []string{"exec:traceroute"}) || len(spec.Routes) != 1 || spec.Routes[0].ID != "state" {
 		t.Fatalf("host fields = %+v", spec)
 	}
@@ -369,7 +367,7 @@ func TestServiceSpecLeavesHostFieldsEmptyForPlainService(t *testing.T) {
 		t.Fatal("no service spec for a plain service")
 	}
 
-	if spec.Runtime != "" || spec.HostAPI != 0 || spec.HostServices != nil || spec.Capabilities != nil || spec.Routes != nil {
+	if spec.Runtime != "" || spec.HostServices != nil || spec.Capabilities != nil || spec.Routes != nil {
 		t.Fatalf("a plain service got host fields: %+v", spec)
 	}
 
@@ -398,7 +396,7 @@ func TestServiceSpecTreatsExplicitNativeStandaloneLikeAbsentRuntime(t *testing.T
 		t.Fatal("no service spec for a native-standalone service")
 	}
 
-	if spec.Runtime != "" || spec.HostAPI != 0 || spec.HostServices != nil || spec.Capabilities != nil || spec.Routes != nil {
+	if spec.Runtime != "" || spec.HostServices != nil || spec.Capabilities != nil || spec.Routes != nil {
 		t.Fatalf("native-standalone service got host fields: %+v", spec)
 	}
 }

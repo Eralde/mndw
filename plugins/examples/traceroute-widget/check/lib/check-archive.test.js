@@ -217,7 +217,6 @@ const LUA_MANIFEST = {
     kind: 'service',
     protocolVersion: 1,
     runtime: 'embedded-lua',
-    hostApi: 1,
     hostServices: {process: 1},
     command: 'backend/traceroute.lua',
     routes: [{id: 'trace', transport: 'websocket', path: 'trace'}],

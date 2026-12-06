@@ -231,8 +231,8 @@ func TestSharedHostServesTwoRealTenants(t *testing.T) {
 	root := shortRunDir(t)
 	firstScript := writeGuestScript(t, root, map[string]any{"pidFile": root + "/first.pid"})
 	secondScript := writeGuestScript(t, root, map[string]any{"pidFile": root + "/second.pid"})
-	first := newTenantLoad(t, "first.shared", root, firstScript, `{"hostApi":1}`, nil)
-	second := newTenantLoad(t, "second.shared", root, secondScript, `{"hostApi":1}`, nil)
+	first := newTenantLoad(t, "first.shared", root, firstScript, `{}`, nil)
+	second := newTenantLoad(t, "second.shared", root, secondScript, `{}`, nil)
 	harness := startSharedHostProcess(t, nil)
 
 	harness.handshake(t)
@@ -304,7 +304,7 @@ func TestSharedHostUnloadKillsDetachedGroupMemberWithinOneSecond(t *testing.T) {
 		"eventFile": eventPath, "startProcess": true, "processPath": "/bin/sh",
 		"processCommand": fmt.Sprintf("sleep 30 & echo $! > %q", childPIDPath),
 	})
-	load := newTenantLoad(t, "detached.shared", root, scriptPath, `{"hostApi":1,"capabilities":["exec:*"]}`, nil)
+	load := newTenantLoad(t, "detached.shared", root, scriptPath, `{"capabilities":["exec:*"]}`, nil)
 	harness := startSharedHostProcess(t, nil)
 
 	harness.handshake(t)
@@ -361,7 +361,7 @@ func TestSharedHostStopsTenantOnTerminate(t *testing.T) {
 	root := shortRunDir(t)
 	guestPIDPath := filepath.Join(root, "guest.pid")
 	scriptPath := writeGuestScript(t, root, map[string]any{"pidFile": guestPIDPath})
-	load := newTenantLoad(t, "term.shared", root, scriptPath, `{"hostApi":1}`, nil)
+	load := newTenantLoad(t, "term.shared", root, scriptPath, `{}`, nil)
 	harness := startSharedHostProcess(t, nil)
 
 	harness.handshake(t)
@@ -441,7 +441,7 @@ func TestSharedHostClosesControlDescriptorOnExec(t *testing.T) {
 		"eventFile": events, "startProcess": true, "processPath": "sh", "processCommand": command,
 		"processEnv": []string{"MNDW_TEST_CONTROL_SOCKET=" + harness.controlSocketTarget},
 	})
-	load := newTenantLoad(t, "descriptor.shared", root, script, `{"hostApi":1,"capabilities":["exec:*"]}`, nil)
+	load := newTenantLoad(t, "descriptor.shared", root, script, `{"capabilities":["exec:*"]}`, nil)
 
 	harness.handshake(t)
 

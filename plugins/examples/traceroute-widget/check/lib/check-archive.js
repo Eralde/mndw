@@ -48,10 +48,10 @@ function withFakeDeclared(capabilities) {
 /**
  * Returns a new uploadable archive: the input plus the fake traceroute.
  *
- * A manifest with a hosted runtime (an embedded Lua script or a native guest) is declared valid as it is: the command stays, the
- * `exec:` entry of the manifest copy gains `./fake-traceroute.sh` and `backend.args` gains `--traceroute
- * backend/fake-traceroute.sh`. Approval makes the declared file executable, and the host's `exec:` check runs for
- * the fake as it does for any program.
+ * A manifest with a hosted runtime (an embedded Lua script or a native guest) stays valid as it is: the command
+ * stays, the `exec:` entry of the manifest copy gains `./fake-traceroute.sh`, and `backend.args` gains
+ * `--traceroute backend/fake-traceroute.sh`. Approval makes the declared file executable, and the host's `exec:`
+ * check runs for the fake as it does for any program.
  *
  * Any other manifest gets `backend/check-entry.sh`, which becomes the manifest's `backend.command` and starts the
  * original command with the fake. The other manifest keys, `backend.args` included, stay as they are and reach

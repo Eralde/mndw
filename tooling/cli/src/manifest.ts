@@ -6,6 +6,7 @@ import {pluginManifestSchema} from '@mndw/sdk-internal/manifest-schema';
 
 import {CliError} from './errors.js';
 import hostServiceTable from './host-services.generated.json';
+import nimSdkServiceTable from './nim-sdk-services.generated.json';
 import {resolvePluginDir} from './paths.js';
 import {resolveProductionSourceEntry} from './source-entry.js';
 
@@ -35,12 +36,6 @@ export function hostWarnings(manifest: PluginManifestOutput): string[] {
   const warnings: string[] = [];
   const backend = manifest.backend;
 
-  if (backend?.kind === 'service' && backend.hostApi !== undefined && backend.hostApi > hostServiceTable.hostApi) {
-    warnings.push(
-      `backend.hostApi is ${backend.hostApi}; this mndw version knows host API ${hostServiceTable.hostApi}`,
-    );
-  }
-
   if (backend?.kind === 'service' && backend.hostServices !== undefined) {
     for (const [name, version] of Object.entries(backend.hostServices)) {
       const known = Object.hasOwn(hostServiceTable.services, name)
@@ -52,6 +47,31 @@ export function hostWarnings(manifest: PluginManifestOutput): string[] {
       } else if (version > known) {
         warnings.push(
           `backend.hostServices asks for "${name}" version ${version}; this mndw version knows version ${known}`,
+        );
+      }
+    }
+  }
+
+  if (backend?.kind === 'service' && backend.runtime === 'native-guest') {
+    const sdkCoreVersion = nimSdkServiceTable.services.core;
+    const requestedCoreVersion = backend.hostServices?.core ?? 1;
+
+    if (requestedCoreVersion < sdkCoreVersion) {
+      warnings.push(
+        `backend.hostServices core version ${requestedCoreVersion} is below the Nim SDK service table requirement ${sdkCoreVersion}`,
+      );
+    }
+
+    for (const [name, version] of Object.entries(backend.hostServices ?? {})) {
+      const known = Object.hasOwn(nimSdkServiceTable.services, name)
+        ? nimSdkServiceTable.services[name as keyof typeof nimSdkServiceTable.services]
+        : undefined;
+
+      if (known === undefined) {
+        warnings.push(`backend.hostServices names "${name}", a service the Nim SDK service table does not include`);
+      } else if (version > known) {
+        warnings.push(
+          `backend.hostServices asks for "${name}" version ${version}; the Nim SDK service table has version ${known}`,
         );
       }
     }

@@ -249,15 +249,9 @@ const serviceBackendSchema = z.object({
     .describe(
       'Who runs the command: "native-standalone" runs in its own process, "native-guest" runs in the plugin host, and "embedded-lua" runs a Lua script in the plugin host. Omitting runtime means "native-standalone".',
     ),
-  hostApi: z.number().int()
-    .positive()
-    .optional()
-    .describe(
-      'Host API version the backend needs. Required for "native-guest" and "embedded-lua"; not allowed for "native-standalone".',
-    ),
   hostServices: hostServicesSchema.optional()
     .describe(
-      'Host services the backend calls and the lowest version of each. Allowed only for "native-guest" and "embedded-lua".',
+      'Host services the backend calls and the lowest version of each. Core version 1 is implied when omitted. Allowed only for "native-guest" and "embedded-lua".',
     ),
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
@@ -272,23 +266,13 @@ const serviceBackendSchema = z.object({
     const runtime = backend.runtime ?? 'native-standalone';
 
     if (runtime === 'native-standalone') {
-      for (const field of ['hostApi', 'hostServices'] as const) {
-        if (backend[field] !== undefined) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `backend.${field} is not allowed when backend.runtime is native-standalone`,
-            path: [field],
-          });
-        }
+      if (backend.hostServices !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'backend.hostServices is not allowed when backend.runtime is native-standalone',
+          path: ['hostServices'],
+        });
       }
-    }
-
-    if ((runtime === 'native-guest' || runtime === 'embedded-lua') && backend.hostApi === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'backend.hostApi is required when backend.runtime is native-guest or embedded-lua',
-        path: ['hostApi'],
-      });
     }
 
     if (runtime === 'embedded-lua' && !backend.command.endsWith('.lua')) {

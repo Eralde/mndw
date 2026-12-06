@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
@@ -258,8 +258,8 @@ func (r *Runtime) SupportsProtocol(protocol int) bool {
 }
 
 // MissingHost lists what a hosted plugin's declarations ask for beyond this mndwd's host. Empty means compatible.
-func (r *Runtime) MissingHost(hostAPI int, hostServices map[string]int) []MissingService {
-	return r.supervisor.MissingHost(hostAPI, hostServices)
+func (r *Runtime) MissingHost(hostServices map[string]int) []MissingService {
+	return r.supervisor.MissingHost(hostServices)
 }
 
 func (r *Runtime) SupportedProtocols() []int {
@@ -335,8 +335,7 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 	// as a service with no runtime; copying routes or capabilities there would change restart behavior.
 	if backend.Runtime == runtimeLua || backend.Runtime == runtimeFramed {
 		spec.Runtime = backend.Runtime
-		spec.HostAPI = backend.HostAPI
-		spec.HostServices = maps.Clone(backend.HostServices)
+		spec.HostServices = services.WithCore(backend.HostServices)
 		spec.Capabilities = slices.Clone(plugin.Manifest.Capabilities)
 		spec.Routes = slices.Clone(backend.Routes)
 	}

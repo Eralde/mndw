@@ -16,12 +16,11 @@ var updateHostServices = flag.Bool("update", false, "rewrite contracts/hostproto
 var hostServicesGoldenPath = filepath.Join("..", "..", "..", "..", "..", "contracts", "hostproto", "host-services.json")
 
 // TestHostServicesGolden pins the service table that mndw validate compares a manifest with. Go is the table's
-// authority, so a change to Versions or HostAPI must show up as a change to the generated file.
+// authority, so a change to Versions must show up as a change to the generated file.
 func TestHostServicesGolden(t *testing.T) {
 	want, err := json.MarshalIndent(struct {
-		HostAPI  int            `json:"hostApi"`
 		Services map[string]int `json:"services"`
-	}{HostAPI, Versions()}, "", "  ")
+	}{Versions()}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,5 +42,11 @@ func TestHostServicesGolden(t *testing.T) {
 
 	if !bytes.Equal(got, want) {
 		t.Fatalf("contracts/hostproto/host-services.json is stale; run go test ./internal/pluginhost/services -run TestHostServicesGolden -update\nwant:\n%s\ngot:\n%s", want, got)
+	}
+}
+
+func TestCoreIsInTheServiceTable(t *testing.T) {
+	if got := Versions()["core"]; got != 1 {
+		t.Fatalf("core version = %d, want 1", got)
 	}
 }

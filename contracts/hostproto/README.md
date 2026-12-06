@@ -76,7 +76,7 @@ an unknown `t`.
 
 ## Service table
 
-`host-services.json` is the host API version and the version of each host service in this release. Go owns it
+`host-services.json` lists the versions of the core and other host services in this release. Go owns it
 (`daemon/mndwd/internal/pluginhost/services/table.go`): `go test ./internal/pluginhost/services -run
 TestHostServicesGolden -update` from `daemon/mndwd` writes it, and `pnpm generate-contracts` copies it to
 `tooling/cli/src/host-services.generated.json`, which `mndw validate` uses for its warnings. Do not edit it by hand.

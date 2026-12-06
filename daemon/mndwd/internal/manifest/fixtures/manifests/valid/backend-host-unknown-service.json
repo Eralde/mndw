@@ -10,7 +10,6 @@
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostApi": 7,
     "hostServices": {"dns": 3, "futureservice2": 12},
     "command": "backend/probe",
     "routes": [

@@ -53,7 +53,7 @@ mndw.http("GET", "/state", function()
 end)
 `
 
-const luaStateManifest = `{"manifestVersion":1,"name":"luasvc","version":"1.0.0","type":"page","label":"Lua","entry":"index.js","route":"/luasvc","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":1,"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
+const luaStateManifest = `{"manifestVersion":1,"name":"luasvc","version":"1.0.0","type":"page","label":"Lua","entry":"index.js","route":"/luasvc","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
 
 // luaPlugin is a Lua plugin installed under the user's plugin directory.
 type luaPlugin struct {
@@ -175,7 +175,7 @@ mndw.websocket("/hold", {}, function(ws)
 end)
 `
 
-const closeCodesManifest = `{"manifestVersion":1,"name":"closecodes","version":"1.0.0","type":"page","label":"Close codes","entry":"index.js","route":"/closecodes","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":1,"command":"backend/main.lua","routes":[{"id":"flood","transport":"websocket","path":"flood"},{"id":"small","transport":"websocket","path":"small"},{"id":"hold","transport":"websocket","path":"hold"}]}}`
+const closeCodesManifest = `{"manifestVersion":1,"name":"closecodes","version":"1.0.0","type":"page","label":"Close codes","entry":"index.js","route":"/closecodes","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","command":"backend/main.lua","routes":[{"id":"flood","transport":"websocket","path":"flood"},{"id":"small","transport":"websocket","path":"small"},{"id":"hold","transport":"websocket","path":"hold"}]}}`
 
 // waitForStderrLine polls the plugin's recent stderr every 10 ms until a line holds marker, and returns that snapshot.
 func waitForStderrLine(t *testing.T, runtime *Runtime, pluginID, marker string) []string {

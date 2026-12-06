@@ -185,7 +185,7 @@ describe('PluginManager', () => {
     }
   });
 
-  it('reads a missing host API entry as the host version', async () => {
+  it('shows a missing core service like any other host service', async () => {
     const {component, target} = await mountManager(clientWith([
       plugin({
         runtime: {
@@ -193,14 +193,13 @@ describe('PluginManager', () => {
           restartCount: 0,
           consecutiveFailures: 0,
           compatible: false,
-          missing: [{name: 'hostApi', required: 2, supported: 1}],
+          missing: [{name: 'core', required: 2, supported: 1}],
         },
       }),
     ]));
     const item = target.querySelector('.mndw-plugin-diagnostics__item');
 
-    expect(item?.textContent).toContain('Plugin host version: requires 2, this mndw has 1');
-    expect(item?.textContent).not.toContain('hostApi');
+    expect(item?.textContent).toContain('core: requires version 2, this mndw has 1');
 
     void unmount(component);
   });

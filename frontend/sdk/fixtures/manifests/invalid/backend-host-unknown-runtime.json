@@ -10,7 +10,6 @@
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "python",
-    "hostApi": 1,
     "command": "backend/run.py",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}

@@ -35,10 +35,9 @@ const routeDescriptorSchema: z.ZodType<BackendRouteDescriptor> = z.object({
 
 /** Daemon wire-shape backend descriptor: the host runtime and the route map; SDK adds approval/enabled separately. */
 const backendDescriptorSchema = z.object({
-  // Present for a backend that a host process serves; absent for a backend that is its own process.
+  // Present for every service backend; absent for exec backends.
   runtime: backendRuntimeSchema.optional(),
   // What a hosted plugin declares it needs from the plugin host, shown at approval.
-  hostApi: z.number().optional(),
   hostServices: z.record(z.string(), z.number()).optional(),
   routes: z.record(z.string(), routeDescriptorSchema),
 });
@@ -57,7 +56,7 @@ const i18nSchema: z.ZodType<PluginManifestI18n> = z.object({
 
 /** What a hosted plugin needs that this mndwd's host lacks; `supported` is 0 when the host has no such service. */
 const missingHostServiceSchema = z.object({
-  // `hostApi` or a service name.
+  // A service name.
   name: z.string(),
   required: z.number(),
   supported: z.number(),

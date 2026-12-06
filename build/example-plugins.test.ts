@@ -41,7 +41,6 @@ const withNimExamples = (root: string): void => {
         kind: 'service',
         protocolVersion: 1,
         runtime: 'native-guest',
-        hostApi: 1,
         hostServices: {process: 1},
         command: 'backend/main',
         routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],

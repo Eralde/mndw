@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,21 +19,22 @@ import (
 	contractprotocol "mndw.local/contracts/protocol"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
 
-// hostedManifest is a Lua plugin that declares hostApi and the given hostServices, with one HTTP and one WebSocket
-// route (the two transports the gateway tests drive).
-func hostedManifest(name string, hostAPI int, hostServices string) string {
-	return fmt.Sprintf(`{"manifestVersion":1,"name":"%s","version":"1.0.0","type":"page","label":"Hosted","entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostApi":%d,"hostServices":%s,"command":"backend/main.lua","routes":[{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`,
-		name, name, hostAPI, hostServices)
+// hostedManifest is a Lua plugin that declares the given hostServices, with one HTTP and one WebSocket route (the
+// two transports the gateway tests drive).
+func hostedManifest(name string, hostServices string) string {
+	return fmt.Sprintf(`{"manifestVersion":1,"name":"%s","version":"1.0.0","type":"page","label":"Hosted","entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostServices":%s,"command":"backend/main.lua","routes":[{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`,
+		name, name, hostServices)
 }
 
-func hostedPlugin(t *testing.T, name string, hostAPI int, hostServices string) *registry.Plugin {
+func hostedPlugin(t *testing.T, name string, hostServices string) *registry.Plugin {
 	t.Helper()
 
-	parsed, canonical, err := manifest.ValidateCanonical([]byte(hostedManifest(name, hostAPI, hostServices)))
+	parsed, canonical, err := manifest.ValidateCanonical([]byte(hostedManifest(name, hostServices)))
 	if err != nil {
 		t.Fatalf("validate hosted plugin: %v", err)
 	}
@@ -39,33 +42,71 @@ func hostedPlugin(t *testing.T, name string, hostAPI int, hostServices string) *
 	return &registry.Plugin{Name: name, Dir: t.TempDir(), Manifest: parsed, ManifestJSON: canonical, Approval: state.ApprovalApproved, Enabled: true}
 }
 
-func hostedSpec(pluginID string, hostAPI int, hostServices map[string]int) ServiceSpec {
+func hostedSpec(pluginID string, hostServices map[string]int) ServiceSpec {
 	return ServiceSpec{
 		PluginID:        pluginID,
 		Dir:             "/unused",
 		Command:         "backend/main.lua",
 		ProtocolVersion: 1,
 		Runtime:         "embedded-lua",
-		HostAPI:         hostAPI,
-		HostServices:    hostServices,
+		HostServices:    services.WithCore(hostServices),
 		Enabled:         true,
 	}
 }
 
-var hostTableOne = HostTable{API: 1, Services: map[string]int{"process": 1, "storage": 1}}
+var hostTableOne = HostTable{Services: map[string]int{"core": 1, "process": 1, "storage": 1}}
+
+func TestCoreTooNewFixtureIsIncompatible(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "manifest", "fixtures", "manifests", "valid", "backend-host-core-too-new.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := manifest.Validate(data)
+	if err != nil {
+		t.Fatalf("validate fixture: %v", err)
+	}
+
+	plugin := &registry.Plugin{Name: "core-too-new", Manifest: parsed, Approval: state.ApprovalApproved, Enabled: true}
+	spec, ok := serviceSpec(plugin, nil)
+
+	if !ok {
+		t.Fatal("core-too-new fixture did not produce a service spec")
+	}
+
+	if got := spec.HostServices["core"]; got != 99 {
+		t.Fatalf("fixture core version in service spec = %d, want 99", got)
+	}
+
+	supervisor := NewSupervisor(SupervisorConfig{RuntimeRoot: t.TempDir(), SupportedProtocols: []int{1}, HostTable: hostTableOne})
+	supervisor.launchServiceFunc = func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error) {
+		t.Error("an incompatible core version was launched")
+
+		return nil, nil, errors.New("must not launch")
+	}
+
+	if err := startSupervisorForTest(supervisor, spec); err == nil {
+		t.Fatal("start with core version 99 succeeded")
+	}
+
+	want := []MissingService{{Name: "core", Required: 99, Supported: 1}}
+
+	if status := supervisor.Status(spec.PluginID); !reflect.DeepEqual(status.Missing, want) {
+		t.Fatalf("missing services = %+v, want %+v", status.Missing, want)
+	}
+}
 
 func TestStartPathSkipsPluginWithMissingService(t *testing.T) {
 	for _, test := range []struct {
 		name         string
-		hostAPI      int
 		hostServices map[string]int
 		want         []MissingService
 	}{
-		{name: "unknown service", hostAPI: 1, hostServices: map[string]int{"dns": 1}, want: []MissingService{{Name: "dns", Required: 1, Supported: 0}}},
-		{name: "version too low", hostAPI: 1, hostServices: map[string]int{"process": 2}, want: []MissingService{{Name: "process", Required: 2, Supported: 1}}},
-		{name: "host API too new", hostAPI: 2, hostServices: map[string]int{"process": 1}, want: []MissingService{{Name: "hostApi", Required: 2, Supported: 1}}},
-		{name: "all named, sorted", hostAPI: 2, hostServices: map[string]int{"storage": 3, "dns": 1, "process": 1}, want: []MissingService{
-			{Name: "hostApi", Required: 2, Supported: 1},
+		{name: "unknown service", hostServices: map[string]int{"dns": 1}, want: []MissingService{{Name: "dns", Required: 1, Supported: 0}}},
+		{name: "version too low", hostServices: map[string]int{"process": 2}, want: []MissingService{{Name: "process", Required: 2, Supported: 1}}},
+		{name: "core version too new", hostServices: map[string]int{"core": 99}, want: []MissingService{{Name: "core", Required: 99, Supported: 1}}},
+		{name: "all named, sorted", hostServices: map[string]int{"storage": 3, "dns": 1, "process": 1, "core": 99}, want: []MissingService{
+			{Name: "core", Required: 99, Supported: 1},
 			{Name: "dns", Required: 1, Supported: 0},
 			{Name: "storage", Required: 3, Supported: 1},
 		}},
@@ -84,7 +125,7 @@ func TestStartPathSkipsPluginWithMissingService(t *testing.T) {
 				return nil, nil, errors.New("must not launch")
 			}
 
-			if err := startSupervisorForTest(supervisor, hostedSpec("hosted", test.hostAPI, test.hostServices)); err == nil {
+			if err := startSupervisorForTest(supervisor, hostedSpec("hosted", test.hostServices)); err == nil {
 				t.Fatal("start of a plugin that needs a missing service succeeded")
 			}
 
@@ -111,7 +152,7 @@ func TestReconcileGivesNoSlotToPluginWithMissingService(t *testing.T) {
 	supervisor, _ := newAdmissionSupervisorForTest(t)
 	supervisor.cfg.HostTable = hostTableOne
 
-	hosted := hostedSpec("alpha", 1, map[string]int{"dns": 1})
+	hosted := hostedSpec("alpha", map[string]int{"dns": 1})
 	plain := enabledSpec("beta")
 
 	supervisor.Reconcile(context.Background(), []ServiceSpec{hosted, plain})
@@ -140,7 +181,7 @@ func TestCrashWithMissingServiceInDesiredSpecReleasesSlotToWaiter(t *testing.T) 
 
 	waiter := enabledSpec("alpha")
 	own := enabledSpec("beta")
-	incompatible := hostedSpec("beta", 1, map[string]int{"dns": 1})
+	incompatible := hostedSpec("beta", map[string]int{"dns": 1})
 	done := newProcessExit()
 
 	seedRegisteredServiceForTest(supervisor, own, RuntimeStatus{State: StateReady}, nil, done)
@@ -177,12 +218,11 @@ func TestHigherHostVersionMeetsLowerNeed(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		table        HostTable
-		hostAPI      int
 		hostServices map[string]int
 	}{
-		{name: "same versions", table: hostTableOne, hostAPI: 1, hostServices: map[string]int{"process": 1}},
-		{name: "host has higher versions", table: HostTable{API: 3, Services: map[string]int{"process": 3, "storage": 2}}, hostAPI: 1, hostServices: map[string]int{"process": 2, "storage": 2}},
-		{name: "declares no services", table: hostTableOne, hostAPI: 1},
+		{name: "same versions", table: hostTableOne, hostServices: map[string]int{"process": 1}},
+		{name: "host has higher versions", table: HostTable{Services: map[string]int{"core": 3, "process": 3, "storage": 2}}, hostServices: map[string]int{"core": 2, "process": 2, "storage": 2}},
+		{name: "declares no services", table: hostTableOne},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			supervisor := newSupervisor(
@@ -195,7 +235,7 @@ func TestHigherHostVersionMeetsLowerNeed(t *testing.T) {
 				t.Fatalf("paths: %v", err)
 			}
 
-			plan := supervisor.planStart(hostedSpec("hosted", test.hostAPI, test.hostServices), paths)
+			plan := supervisor.planStart(hostedSpec("hosted", test.hostServices), paths)
 
 			if plan.action != startProceed || plan.err != nil {
 				t.Fatalf("plan = action %d, err %v; want startProceed", plan.action, plan.err)
@@ -218,17 +258,16 @@ func TestStatusIsIncompatibleForLowServiceVersion(t *testing.T) {
 
 	for _, test := range []struct {
 		name      string
-		hostAPI   int
 		services  string
 		wantState string
 	}{
-		{name: "version too low", hostAPI: 1, services: `{"process":2}`, wantState: "incompatible"},
-		{name: "unknown service", hostAPI: 1, services: `{"dns":1}`, wantState: "incompatible"},
-		{name: "host API too new", hostAPI: 2, services: `{}`, wantState: "incompatible"},
-		{name: "met", hostAPI: 1, services: `{"process":1}`, wantState: "unavailable"},
+		{name: "version too low", services: `{"process":2}`, wantState: "incompatible"},
+		{name: "unknown service", services: `{"dns":1}`, wantState: "incompatible"},
+		{name: "core version too new", services: `{"core":99}`, wantState: "incompatible"},
+		{name: "met", services: `{"process":1}`, wantState: "unavailable"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := gateway.projectBackendStatus(hostedPlugin(t, "hosted", test.hostAPI, test.services), now)
+			got := gateway.projectBackendStatus(hostedPlugin(t, "hosted", test.services), now)
 
 			if got.State != test.wantState {
 				t.Fatalf("state = %q, want %q", got.State, test.wantState)
@@ -259,7 +298,7 @@ func newIncompatibleHostGateway(t *testing.T) *httptest.Server {
 			Source:   state.SourceUpload,
 			Approval: state.ApprovalApproved,
 			Enabled:  true,
-			Manifest: []byte(hostedManifest("hosted", 1, `{"dns":1}`)),
+			Manifest: []byte(hostedManifest("hosted", `{"dns":1}`)),
 		}
 
 		return nil

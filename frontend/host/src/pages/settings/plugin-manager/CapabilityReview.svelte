@@ -19,9 +19,6 @@ let publicRoutes = $derived(entry.review?.publicRoutes ?? []);
 // The `exec:` declaration has its own section; the raw string would repeat it.
 let capabilities = $derived((entry.capabilities ?? []).filter((capability) => !isExecCapability(capability)));
 let hostLines = $derived([
-  ...(entry.backend.hostApi === undefined
-    ? []
-    : [hostT('settings.plugin-manager.host-api', {version: entry.backend.hostApi})]),
   ...Object.entries(entry.backend.hostServices ?? {})
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, version]) => hostT('settings.plugin-manager.host-service', {name, version})),

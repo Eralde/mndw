@@ -610,7 +610,7 @@ func writeTestHostManifest(t *testing.T, dir, runtime string, capabilities []str
 	}
 
 	backend := map[string]any{
-		"kind": "service", "protocolVersion": 1, "runtime": runtime, "hostApi": 1,
+		"kind": "service", "protocolVersion": 1, "runtime": runtime,
 		"hostServices": hostServices, "command": command, "routes": routes,
 	}
 	manifest := map[string]any{

@@ -244,14 +244,22 @@ describe('CapabilityReview host services', () => {
   const hostLines = (target: HTMLElement) =>
     [...target.querySelectorAll('.mndw-cap__host li')].map((item) => item.textContent?.trim());
 
-  it('lists the host version and the services by name', () => {
-    const {component, target} = mountHosted({hostApi: 1, hostServices: {process: 2, dns: 1}});
+  it('lists the declared host services by name', () => {
+    const {component, target} = mountHosted({hostServices: {core: 1, process: 2, dns: 1}});
 
     expect(hostLines(target)).toEqual([
-      'plugin host version: 1',
+      'core, version 1',
       'dns, version 1',
       'process, version 2',
     ]);
+
+    void unmount(component);
+  });
+
+  it('does not show an implied core service', () => {
+    const {component, target} = mountHosted({hostServices: {process: 1}});
+
+    expect(hostLines(target)).toEqual(['process, version 1']);
 
     void unmount(component);
   });
@@ -265,13 +273,13 @@ describe('CapabilityReview host services', () => {
   });
 
   it('translates the host lines into Russian', async () => {
-    const {component, target} = mountHosted({hostApi: 1, hostServices: {dns: 1}});
+    const {component, target} = mountHosted({hostServices: {core: 1, dns: 1}});
 
     try {
       await setLocale('ru');
       flushSync();
 
-      expect(hostLines(target)).toEqual(['версия хоста плагинов: 1', 'dns, версия 1']);
+      expect(hostLines(target)).toEqual(['core, версия 1', 'dns, версия 1']);
     } finally {
       await unmount(component);
       await setLocale('en');

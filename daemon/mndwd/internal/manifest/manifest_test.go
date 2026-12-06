@@ -84,6 +84,22 @@ func TestDescriptorReportsNativeStandaloneForAbsentAndExplicitRuntime(t *testing
 	}
 }
 
+func TestDescriptorKeepsCoreAbsentWhenManifestOmitsIt(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(fixturesDir, "valid", "backend-host-native-guest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := Validate(data)
+	if err != nil {
+		t.Fatalf("validate fixture: %v", err)
+	}
+
+	if got := Descriptor(parsed).HostServices; got["core"] != 0 {
+		t.Fatalf("descriptor host services = %v, want core to remain absent", got)
+	}
+}
+
 func TestInvalidFixturesRejected(t *testing.T) {
 	files := readFixtures(t, "invalid")
 

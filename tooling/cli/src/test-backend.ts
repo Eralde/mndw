@@ -296,7 +296,7 @@ function hostedBackend(manifest: LoadedManifest['manifest']): HostedBackend {
 
   if (backend.runtime === undefined) {
     throw new CliError(
-      `${COMMAND_NAME}: backend.runtime is not set; the test host runs only a hosted service `
+      `${COMMAND_NAME}: backend.runtime is not set (native-standalone); the test host runs only a hosted service `
         + '(backend.runtime "native-guest" or "embedded-lua")',
     );
   }

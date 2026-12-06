@@ -1,6 +1,8 @@
 package manifest
 
-import "maps"
+import (
+	"maps"
+)
 
 // RouteDescriptor is the command-free host projection. Runtime command paths,
 // service args, package requirements, and socket/process state never cross this
@@ -18,9 +20,8 @@ type RouteDescriptor struct {
 type BackendDescriptor struct {
 	// Runtime is the canonical service runtime. Service backends with no runtime report "native-standalone".
 	Runtime string `json:"runtime,omitempty"`
-	// HostAPI and HostServices are what a hosted plugin declares it needs from the host. They are manifest metadata,
-	// shown at approval, and carry no state of this daemon.
-	HostAPI      int                        `json:"hostApi,omitempty"`
+	// HostServices are what a hosted plugin declares it needs from the host. They are manifest metadata, shown at
+	// approval, and carry no state of this daemon.
 	HostServices map[string]int             `json:"hostServices,omitempty"`
 	Routes       map[string]RouteDescriptor `json:"routes"`
 }
@@ -53,6 +54,8 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 		runtime = "native-standalone"
 	}
 
+	hostServices := maps.Clone(b.HostServices)
+
 	routes := make(map[string]RouteDescriptor)
 
 	for _, route := range b.Routes {
@@ -66,8 +69,7 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 
 	return &BackendDescriptor{
 		Runtime:      runtime,
-		HostAPI:      b.HostAPI,
-		HostServices: maps.Clone(b.HostServices),
+		HostServices: hostServices,
 		Routes:       routes,
 	}
 }

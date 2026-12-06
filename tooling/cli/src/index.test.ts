@@ -440,8 +440,7 @@ describe('createProgram', () => {
         kind: 'service',
         protocolVersion: 1,
         runtime: 'embedded-lua',
-        hostApi: 2,
-        hostServices: {dns: 1},
+        hostServices: {core: 2, dns: 1},
         command: 'backend/main.lua',
         routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
       },
@@ -454,11 +453,38 @@ describe('createProgram', () => {
       const result = await runCli(args);
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('Warning: backend.hostApi is 2; this mndw version knows host API 1');
+      expect(result.stdout).toContain(
+        'Warning: backend.hostServices asks for "core" version 2; this mndw version knows version 1',
+      );
       expect(result.stdout).toContain('Warning: backend.hostServices names "dns"');
       expect(result.stdout).toContain('Warning: capability "exec:*" lets the plugin run any program');
       expect(result.stdout).toContain('Validated source-entry-plugin');
     }
+  });
+
+  test.skipIf(skipSlowTests)('warns when native-guest requests a service version outside the Nim SDK table', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        hostServices: {process: 2},
+        command: 'backend/server',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+      },
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain(
+      'Warning: backend.hostServices asks for "process" version 2; the Nim SDK service table has version 1',
+    );
+    expect(result.stdout).toContain('Validated source-entry-plugin');
   });
 
   test.skipIf(skipSlowTests)(

@@ -371,9 +371,7 @@ onMount(() => {
             <span>
               {
                 hostT(
-                  gap.name === 'hostApi'
-                    ? 'settings.plugin-manager.missing-host-api'
-                    : gap.supported === 0
+                  gap.supported === 0
                     ? 'settings.plugin-manager.missing-service-none'
                     : 'settings.plugin-manager.missing-service',
                   {name: gap.name, required: gap.required, supported: gap.supported},

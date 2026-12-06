@@ -10,7 +10,6 @@
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "framed",
-    "hostApi": 1,
     "command": "backend/probe",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}

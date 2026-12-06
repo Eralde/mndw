@@ -1,17 +1,17 @@
 {
   "manifestVersion": 1,
-  "name": "host-native-standalone-with-api",
+  "name": "host-core",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-native-standalone-with-api",
+  "label": "host-core",
   "entry": "index.js",
-  "route": "/host-native-standalone-with-api",
+  "route": "/host-core",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "native-standalone",
-    "hostApi": 1,
-    "command": "backend/server",
+    "runtime": "native-guest",
+    "hostServices": {"core": 1},
+    "command": "backend/probe",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

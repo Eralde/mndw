@@ -434,7 +434,7 @@ end)
 		"MNDW_BACKEND_PROTOCOL=1",
 		"MNDW_PLUGIN_ID=test.plugin",
 		"MNDW_PLUGIN_DIR="+dir,
-		services.DeclarationsEnv+`={"hostApi":1,"capabilities":["exec:*"],"hostServices":{"process":1},"routes":[{"id":"block","transport":"http","method":"GET","path":"/block"}]}`,
+		services.DeclarationsEnv+`={"capabilities":["exec:*"],"hostServices":{"process":1},"routes":[{"id":"block","transport":"http","method":"GET","path":"/block"}]}`,
 	)
 	command.Stdout = io.Discard
 	stderr, err := command.StderrPipe()
@@ -629,7 +629,7 @@ end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	declarations := `{"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	transport := shutdownHTTPTransport(socket)
 
@@ -698,7 +698,7 @@ end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"hostServices":{"storage":1},"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	declarations := `{"hostServices":{"storage":1},"routes":[{"id":"updates","transport":"websocket","path":"/updates"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, dataDir)
 	transport := shutdownHTTPTransport(socket)
 	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
@@ -764,7 +764,7 @@ end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"busy","transport":"http","method":"GET","path":"/busy"}]}`
+	declarations := `{"routes":[{"id":"busy","transport":"http","method":"GET","path":"/busy"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	transport := shutdownHTTPTransport(socket)
 
@@ -825,7 +825,7 @@ mndw.websocket("/updates", {}, function() end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"},{"id":"updates","transport":"websocket","path":"/updates"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"},{"id":"updates","transport":"websocket","path":"/updates"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	client := &http.Client{Transport: shutdownHTTPTransport(socket), Timeout: time.Second}
 
@@ -885,7 +885,7 @@ end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"pending","transport":"http","method":"GET","path":"/pending"}]}`
+	declarations := `{"routes":[{"id":"pending","transport":"http","method":"GET","path":"/pending"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	client := &http.Client{Transport: shutdownHTTPTransport(socket), Timeout: 5 * time.Second}
 	responseDone := make(chan int, 1)
@@ -947,7 +947,7 @@ mndw.http("GET", "/state", function() return {body = "ready"} end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	transport := shutdownHTTPTransport(socket)
 	client := &http.Client{Transport: transport}
@@ -1010,7 +1010,7 @@ mndw.http("GET", "/state", function() return {body = "ready"} end)
 		t.Fatal(err)
 	}
 
-	declarations := `{"hostApi":1,"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
+	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"/state"}]}`
 	host := startShutdownHost(t, dir, script, socket, declarations, "")
 	termSentAt := time.Now()
 
@@ -1052,7 +1052,7 @@ end)
 			t.Fatal(err)
 		}
 
-		declarations := `{"hostApi":1,"hostServices":{"storage":1}}`
+		declarations := `{"hostServices":{"storage":1}}`
 		host := startShutdownHost(t, dir, script, socket, declarations, dataDir)
 		termSentAt := time.Now()
 
@@ -1103,7 +1103,7 @@ end)
 			t.Fatal(err)
 		}
 
-		host := startShutdownHost(t, dir, script, socket, `{"hostApi":1}`, "")
+		host := startShutdownHost(t, dir, script, socket, `{}`, "")
 		termSentAt := time.Now()
 
 		if err := host.command.Process.Signal(syscall.SIGTERM); err != nil {

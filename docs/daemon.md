@@ -22,8 +22,8 @@ mndwd
 The gateway resolves plugin, route id, transport, method, access, approval,
 and enabled state from one manifest-derived registry. Service sockets, command
 paths, process ids, args, and package requirements never enter host descriptors.
-A hosted plugin's descriptor also carries its manifest `runtime`, `hostApi` and `hostServices` (what it needs from
-the plugin host), so the approval dialog can show them.
+A service's descriptor carries its manifest `runtime`; a hosted service also carries `hostServices` (what it needs
+from the plugin host), so the approval dialog can show them.
 Request routing, listener ports, and upstream targets are owned by
 [`contracts/routing.md`](../contracts/routing.md).
 

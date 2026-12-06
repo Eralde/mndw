@@ -68,7 +68,7 @@ func TestHostDeathWithGrandchildLeavesNoProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manifest := fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":"Host death","entry":"index.js","route":"/host-death","capabilities":["exec:*"],"backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostApi":1,"hostServices":{"process":1},"command":"backend/guest","args":[%q],"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`, pluginName, scriptPath)
+	manifest := fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":"Host death","entry":"index.js","route":"/host-death","capabilities":["exec:*"],"backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostServices":{"process":1},"command":"backend/guest","args":[%q],"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`, pluginName, scriptPath)
 
 	if _, err := manifestpkg.Validate([]byte(manifest)); err != nil {
 		t.Fatalf("validate framed test plugin manifest: %v", err)

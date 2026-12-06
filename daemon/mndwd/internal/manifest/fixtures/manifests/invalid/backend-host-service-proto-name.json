@@ -10,7 +10,6 @@
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "embedded-lua",
-    "hostApi": 1,
     "hostServices": {"__proto__": 1},
     "command": "backend/run.lua",
     "routes": [

@@ -35,7 +35,6 @@ const LUA_BACKEND: Backend = {
   kind: 'service',
   protocolVersion: 3,
   runtime: 'embedded-lua',
-  hostApi: 1,
   command: 'backend/main.lua',
   routes: [],
 };
@@ -941,7 +940,6 @@ describe('mndw test-backend with a fake daemon', () => {
           kind: 'service',
           protocolVersion: 1,
           runtime: 'embedded-lua',
-          hostApi: 1,
           command: 'backend/main.lua',
           routes: [{id: 'r', transport: 'http', method: 'GET', path: 'r'}],
         },

@@ -44,11 +44,10 @@ type ServiceSpec struct {
 	Enabled          bool
 	RemovalPending   bool
 
-	// The host fields. Runtime is "lua" or "framed" for a plugin that a host process serves, and empty for a
-	// plugin that is its own process. The rest is what the host reads from its environment: the declarations. They
-	// are filled for a hosted plugin only (see serviceSpec), so a plain service keeps its restart rules.
+	// The host fields. Runtime is embedded-lua or native-guest for a hosted plugin and empty for native-standalone.
+	// The rest is what the host reads from its environment: declarations. They are filled for a hosted plugin only
+	// (see serviceSpec), so a plain service keeps its restart rules.
 	Runtime      string
-	HostAPI      int
 	HostServices map[string]int
 	Capabilities []string
 	Routes       []manifest.BackendRoute
@@ -163,7 +162,6 @@ func (s ServiceSpec) Equal(other ServiceSpec) bool {
 		s.Enabled == other.Enabled &&
 		s.RemovalPending == other.RemovalPending &&
 		s.Runtime == other.Runtime &&
-		s.HostAPI == other.HostAPI &&
 		maps.Equal(s.HostServices, other.HostServices) &&
 		slices.Equal(s.Capabilities, other.Capabilities) &&
 		slices.EqualFunc(s.Routes, other.Routes, routeEqual)
@@ -2277,19 +2275,19 @@ func (s *Supervisor) SocketPath(pluginID string) (string, bool) {
 	return socketPath, true
 }
 
-// compatibleSpec says whether the daemon can run the spec: it speaks the protocol, and a hosted plugin's host
-// version and services are all met. The start path, the reservation rules and the status read this one answer.
+// compatibleSpec says whether the daemon can run the spec: it speaks the protocol, and a hosted plugin's declared
+// host service versions are all met. The start path, the reservation rules and the status read this one answer.
 func (s *Supervisor) compatibleSpec(spec ServiceSpec) bool {
-	return s.supportedProtocol(spec.ProtocolVersion) && len(s.missingHost(spec.HostAPI, spec.HostServices)) == 0
+	return s.supportedProtocol(spec.ProtocolVersion) && len(s.missingHost(spec.HostServices)) == 0
 }
 
-func (s *Supervisor) missingHost(hostAPI int, hostServices map[string]int) []MissingService {
-	return s.cfg.HostTable.missing(hostAPI, hostServices)
+func (s *Supervisor) missingHost(hostServices map[string]int) []MissingService {
+	return s.cfg.HostTable.missing(hostServices)
 }
 
 // MissingHost lists what a hosted plugin's declarations ask for beyond this host's table. Empty means compatible.
-func (s *Supervisor) MissingHost(hostAPI int, hostServices map[string]int) []MissingService {
-	return s.missingHost(hostAPI, hostServices)
+func (s *Supervisor) MissingHost(hostServices map[string]int) []MissingService {
+	return s.missingHost(hostServices)
 }
 
 // stampCompatibilityLocked writes the compatibility fields of the status for a spec.
@@ -2299,7 +2297,7 @@ func (s *Supervisor) stampCompatibilityLocked(record *pluginRecord, spec Service
 	record.service.status.RequiredProtocol = spec.ProtocolVersion
 	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
 	record.service.status.Compatible = &compatible
-	record.service.status.Missing = s.missingHost(spec.HostAPI, spec.HostServices)
+	record.service.status.Missing = s.missingHost(spec.HostServices)
 }
 
 func (s *Supervisor) incompatibleError(spec ServiceSpec) error {
@@ -2307,7 +2305,7 @@ func (s *Supervisor) incompatibleError(spec ServiceSpec) error {
 		return fmt.Errorf("unsupported service protocol %d", spec.ProtocolVersion)
 	}
 
-	return fmt.Errorf("host does not offer what the plugin declares: %s", describeMissing(s.missingHost(spec.HostAPI, spec.HostServices)))
+	return fmt.Errorf("host does not offer what the plugin declares: %s", describeMissing(s.missingHost(spec.HostServices)))
 }
 
 func (s *Supervisor) supportedProtocol(protocol int) bool {

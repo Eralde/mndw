@@ -279,7 +279,7 @@ func newFramedTestPlugin(t *testing.T, name string) (*registry.Registry, *regist
 
 	writeHostFile(t, filepath.Join(pluginDir, "backend", "guest"), "guest\n", 0o755)
 
-	manifestBytes := []byte(fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostApi":1,"hostServices":{"process":1,"storage":1},"command":"backend/guest","routes":[{"id":"state","transport":"http","method":"GET","path":"state","access":"public"}]}}`, name, name, name))
+	manifestBytes := []byte(fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostServices":{"process":1,"storage":1},"command":"backend/guest","routes":[{"id":"state","transport":"http","method":"GET","path":"state","access":"public"}]}}`, name, name, name))
 	store, err := state.Open(filepath.Join(root, "state.json"))
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)

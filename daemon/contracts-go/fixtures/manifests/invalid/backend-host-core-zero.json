@@ -1,16 +1,17 @@
 {
   "manifestVersion": 1,
-  "name": "host-api-no-runtime",
+  "name": "host-core-zero",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-api-no-runtime",
+  "label": "host-core-zero",
   "entry": "index.js",
-  "route": "/host-api-no-runtime",
+  "route": "/host-core-zero",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "hostApi": 1,
-    "command": "backend/server",
+    "runtime": "native-guest",
+    "hostServices": {"core": 0},
+    "command": "backend/probe",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

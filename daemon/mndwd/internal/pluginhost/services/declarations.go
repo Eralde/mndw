@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,11 +19,10 @@ const (
 	maxExecNames     = 32
 )
 
-// Declarations are what a plugin's manifest says about its host: the capabilities, the host API and the
-// services it uses, and its routes. The daemon sends them as JSON in DeclarationsEnv.
+// Declarations are what a plugin's manifest says about its host: the capabilities, the services it uses, and its
+// routes. The daemon sends them as JSON in DeclarationsEnv.
 type Declarations struct {
 	Capabilities []string                `json:"capabilities,omitempty"`
-	HostAPI      int                     `json:"hostApi"`
 	HostServices map[string]int          `json:"hostServices,omitempty"`
 	Routes       []manifest.BackendRoute `json:"routes,omitempty"`
 }
@@ -76,10 +77,25 @@ func Load(source Source) (Declarations, error) {
 
 func parseVariable(value string) (Declarations, error) {
 	var declarations Declarations
+	decoder := json.NewDecoder(strings.NewReader(value))
 
-	if err := json.Unmarshal([]byte(value), &declarations); err != nil {
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&declarations); err != nil {
 		return Declarations{}, fmt.Errorf("%s is not valid JSON: %w", DeclarationsEnv, err)
 	}
+
+	var trailing any
+
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return Declarations{}, fmt.Errorf("%s is not valid JSON: trailing value", DeclarationsEnv)
+		}
+
+		return Declarations{}, fmt.Errorf("%s is not valid JSON: %w", DeclarationsEnv, err)
+	}
+
+	declarations.HostServices = WithCore(declarations.HostServices)
 
 	if err := declarations.check(); err != nil {
 		return Declarations{}, fmt.Errorf("%s: %w", DeclarationsEnv, err)
@@ -101,8 +117,7 @@ func readManifest(path string) (Declarations, error) {
 
 	declarations := Declarations{
 		Capabilities: parsed.Capabilities,
-		HostAPI:      parsed.Backend.HostAPI,
-		HostServices: parsed.Backend.HostServices,
+		HostServices: WithCore(parsed.Backend.HostServices),
 		Routes:       parsed.Backend.Routes,
 	}
 
@@ -113,10 +128,16 @@ func readManifest(path string) (Declarations, error) {
 	return declarations, nil
 }
 
-// check holds what a host needs whatever the source: a host API version, and capabilities of a known form.
+// check holds what a host needs whatever the source: service declarations and capabilities of a known form.
 func (d Declarations) check() error {
-	if d.HostAPI <= 0 {
-		return errors.New("hostApi must be a positive integer")
+	for _, name := range slices.Sorted(maps.Keys(d.HostServices)) {
+		if !validHostServiceName(name) {
+			return fmt.Errorf("invalid host service name %q", name)
+		}
+
+		if d.HostServices[name] <= 0 {
+			return fmt.Errorf("host service version for %q must be positive", name)
+		}
 	}
 
 	seen := make(map[string]struct{}, len(d.Capabilities))
@@ -147,6 +168,22 @@ func (d Declarations) check() error {
 	}
 
 	return nil
+}
+
+func validHostServiceName(name string) bool {
+	if len(name) == 0 || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+
+	for index := 1; index < len(name); index++ {
+		character := name[index]
+
+		if (character < 'a' || character > 'z') && (character < '0' || character > '9') {
+			return false
+		}
+	}
+
+	return true
 }
 
 // checkExecList repeats the two rules that the manifest validator checks beside the pattern: at most 32
@@ -203,7 +240,14 @@ func (d Declarations) withExec(list string) (Declarations, error) {
 // not_permitted on every mndwd, so a forgotten entry shows at the first test run. A service the manifest
 // names but this host lacks, or serves only at a lower version, fails with unsupported.
 func (d Declarations) Gate(service string) error {
-	if _, declared := d.HostServices[service]; !declared {
+	declared, exists := d.HostServices[service]
+
+	if !exists && service == ServiceCore {
+		declared = versions[ServiceCore]
+		exists = true
+	}
+
+	if !exists {
 		return newError(CodeNotPermitted, fmt.Sprintf("service %q is not declared in hostServices", service))
 	}
 
@@ -215,7 +259,7 @@ func (d Declarations) Gate(service string) error {
 
 	// Under the daemon the supervisor already refuses such a plugin as incompatible. Without a daemon
 	// (check.js, the test host) nobody does, and the plugin would fail later in odd ways.
-	if declared := d.HostServices[service]; declared > served {
+	if declared > served {
 		return newError(CodeUnsupported, fmt.Sprintf("service %q is declared at version %d, this host serves version %d", service, declared, served))
 	}
 

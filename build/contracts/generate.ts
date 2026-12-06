@@ -97,6 +97,8 @@ const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissi
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
 const hostServicesPath = 'contracts/hostproto/host-services.json';
 const cliHostServicesPath = 'tooling/cli/src/host-services.generated.json';
+const nimBackendServicesPath = 'packages/nim-mndw-backend/services.json';
+const cliNimBackendServicesPath = 'tooling/cli/src/nim-sdk-services.generated.json';
 const backendWebSocketCloseCodeDestinations = [
   'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
   'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
@@ -550,6 +552,12 @@ export function generateContracts(options: GenerateContractsOptions): void {
 
   mkdirSync(dirname(cliHostServicesOutput), {recursive: true});
   copyFileSync(join(repoRoot, hostServicesPath), cliHostServicesOutput);
+
+  // The CLI uses the Nim SDK's supported services to validate native-guest declarations.
+  const cliNimBackendServicesOutput = join(outputRoot, cliNimBackendServicesPath);
+
+  mkdirSync(dirname(cliNimBackendServicesOutput), {recursive: true});
+  copyFileSync(join(repoRoot, nimBackendServicesPath), cliNimBackendServicesOutput);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -121,7 +121,7 @@ describe('readManifest', () => {
 function hostManifest(
   hostServices: Record<string, number>,
   capabilities: string[] = [],
-  hostApi = 1,
+  runtime: 'embedded-lua' | 'native-guest' = 'embedded-lua',
 ): string {
   return JSON.stringify({
     ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
@@ -129,8 +129,7 @@ function hostManifest(
     backend: {
       kind: 'service',
       protocolVersion: 1,
-      runtime: 'embedded-lua',
-      hostApi,
+      runtime,
       hostServices,
       command: 'backend/main.lua',
       routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
@@ -164,10 +163,26 @@ describe('host warnings', () => {
     ]);
   });
 
-  test('warns about a host API above the table', () => {
-    expect(warningsFor(hostManifest({process: 1}, [], 2))).toEqual([
-      'backend.hostApi is 2; this mndw version knows host API 1',
+  test('warns about a core version above the table', () => {
+    expect(warningsFor(hostManifest({core: 99}))).toEqual([
+      'backend.hostServices asks for "core" version 99; this mndw version knows version 1',
     ]);
+  });
+
+  test('accepts native-guest services and the implied core version from the Nim SDK table', () => {
+    expect(warningsFor(hostManifest({process: 1, rci: 1, storage: 1}, [], 'native-guest'))).toEqual([]);
+  });
+
+  test('warns when native-guest requests a service version outside the Nim SDK table', () => {
+    expect(warningsFor(hostManifest({process: 2}, [], 'native-guest'))).toContain(
+      'backend.hostServices asks for "process" version 2; the Nim SDK service table has version 1',
+    );
+  });
+
+  test('warns when native-guest declares a service absent from the Nim SDK table', () => {
+    expect(warningsFor(hostManifest({dns: 1}, [], 'native-guest'))).toContain(
+      'backend.hostServices names "dns", a service the Nim SDK service table does not include',
+    );
   });
 
   test('does not read an inherited property as a service', () => {

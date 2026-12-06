@@ -30,7 +30,7 @@ func TestHostKillsGuestThatIgnoresEOF(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "guest.pid")
-			args, environment := guestTestArgs(t, dir, test.script(pidFile), `{"hostApi":1}`)
+			args, environment := guestTestArgs(t, dir, test.script(pidFile), `{}`)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 
 			defer cancel()

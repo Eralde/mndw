@@ -1,17 +1,16 @@
 {
   "manifestVersion": 1,
-  "name": "host-api-zero",
+  "name": "host-old-lua",
   "version": "1.0.0",
   "type": "page",
-  "label": "host-api-zero",
+  "label": "host-old-lua",
   "entry": "index.js",
-  "route": "/host-api-zero",
+  "route": "/host-old-lua",
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
-    "runtime": "embedded-lua",
-    "hostApi": 0,
-    "command": "backend/run.lua",
+    "runtime": "lua",
+    "command": "backend/probe.lua",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

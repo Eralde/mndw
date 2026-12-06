@@ -1,6 +1,6 @@
 {
-  "hostApi": 1,
   "services": {
+    "core": 1,
     "process": 1,
     "rci": 1,
     "storage": 1

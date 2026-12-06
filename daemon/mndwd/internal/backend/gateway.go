@@ -343,15 +343,15 @@ func (g *Gateway) validateCommand(plugin *registry.Plugin, relative string) (Val
 }
 
 // incompatibility says whether this mndwd cannot run a service backend, and why, in words for the error body. The
-// protocol and the host's version and services are the checks of one start path; the supervisor does not start such
+// protocol and the host service versions are the checks of one start path; the supervisor does not start such
 // a plugin and the status reports it incompatible.
 func (g *Gateway) incompatibility(backend manifest.Backend) (string, bool) {
 	if backend.ProtocolVersion <= 0 || !g.runtime.SupportsProtocol(backend.ProtocolVersion) {
 		return "service backend protocol is unsupported", true
 	}
 
-	if len(g.runtime.MissingHost(backend.HostAPI, backend.HostServices)) > 0 {
-		return "service backend needs a host version or service this mndwd lacks", true
+	if len(g.runtime.MissingHost(backend.HostServices)) > 0 {
+		return "service backend needs a host service version this mndwd lacks", true
 	}
 
 	return "", false

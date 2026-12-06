@@ -28,7 +28,6 @@ type Backend struct {
 	Kind            *BackendKind   `json:"kind,omitempty"`
 	ProtocolVersion *int           `json:"protocolVersion,omitempty"`
 	Runtime         *string        `json:"runtime,omitempty"`
-	HostAPI         *int           `json:"hostApi,omitempty"`
 	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         *string        `json:"command,omitempty"`
 	Args            []string       `json:"args,omitempty"`

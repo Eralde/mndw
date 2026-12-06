@@ -1858,7 +1858,7 @@ func panicHostWrapper(t *testing.T, directory string) string {
 }
 
 // TestSharedHostPanicReachesDaemonStderr: a shared host that panics ends every load like any host death, and its
-// panic is on the daemon's host stderr, not lost. The plugin's own ring is not a certain place for it: see the comment in the row.
+// panic is on the daemon's host stderr, not lost, and the plugin's own ring says the host failed to start.
 func TestSharedHostPanicReachesDaemonStderr(t *testing.T) {
 	directory := shortUnixSocketDir(t)
 	fixture := newSharedFixtureWith(t, panicHostWrapper(t, directory))
@@ -1866,12 +1866,26 @@ func TestSharedHostPanicReachesDaemonStderr(t *testing.T) {
 	fixture.install(sharedPluginSpec{name: "alpha"})
 	fixture.runtime.Reconcile(context.Background(), fixture.desired("alpha"))
 
-	// The host dies before its hello, so the load fails in the manager's start step. Whether the plugin's ring also
-	// gets a `shared host exited` line depends on whether its handle was still attached when the death was seen, so
-	// the row pins what is certain: the plugin does not become ready, and its failure names the host.
+	// The host dies before its hello, so the load fails in the manager's start step, which writes the reason to the
+	// plugin's ring itself, once: the line does not depend on the handle still being attached when the death is seen,
+	// and hostGone adds none for a host that never got ready.
+	// Every sample is checked, over three failed attempts: each attempt has a fresh ring, and none may hold anything
+	// but the one start line (a ring with a `shared host exited` line beside it fails at once, whichever attempt it
+	// is), so an attempt that happens to win the race cannot hide one that does not.
 	status := waitForSharedStatus(t, fixture.runtime, "alpha", func(status RuntimeStatus) bool {
-		return status.ConsecutiveFailures >= 1 && strings.Contains(status.LastError, "shared host")
-	}, 10*time.Second)
+		for _, line := range status.RecentStderr {
+			if !strings.HasPrefix(line, "shared host failed to start: ") {
+				t.Fatalf("alpha's ring holds %q, want only the start line: %+v", line, status.RecentStderr)
+			}
+		}
+
+		if len(status.RecentStderr) > 1 {
+			t.Fatalf("alpha's ring holds %d lines, want one: %q", len(status.RecentStderr), status.RecentStderr)
+		}
+
+		return status.ConsecutiveFailures >= 3 && strings.Contains(status.LastError, "shared host") &&
+			len(status.RecentStderr) == 1
+	}, 20*time.Second)
 
 	if status.State == StateReady {
 		t.Errorf("alpha is ready under a host that panics: %+v", status)

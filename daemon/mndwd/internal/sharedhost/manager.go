@@ -106,7 +106,8 @@ func New(cfg Config) *Manager {
 
 // Load starts plugin id in the shared host, starting the host first when none
 // runs, and returns once the host has loaded it. The plugin's log lines go to
-// stderr, one line each; a refusal's reason goes there too.
+// stderr, one line each; a refusal's reason goes there too, and so does the
+// reason of a host that failed to start (one line, whatever the cause).
 //
 // Any error is a failed launch of that plugin only. A refusal leaves the host
 // and the other handles untouched.
@@ -142,6 +143,12 @@ func (m *Manager) Load(
 	}
 
 	if h.startErr != nil {
+		// Every Load that waited on this start writes the line itself, before its
+		// handle leaves the table. It is the only writer for a start that failed:
+		// hostGone, which sees only the handles still attached, stays silent for a
+		// host that never got ready.
+		_, _ = fmt.Fprintf(stderr, "shared host failed to start: %v\n", h.startErr)
+
 		m.remove(h, handle)
 
 		return nil, h.startErr
@@ -264,6 +271,9 @@ func (m *Manager) attach(ctx context.Context, handle *Handle) (*host, error) {
 
 			if h, err = m.startLocked(); err != nil {
 				m.mu.Unlock()
+
+				// No host exists, so no hostGone will report this one.
+				_, _ = fmt.Fprintf(handle.stderr, "shared host failed to start: %v\n", err)
 
 				return nil, err
 			}
@@ -398,7 +408,10 @@ func (m *Manager) hostGone(h *host, cause error) {
 	gone := fmt.Errorf("%w: %v", ErrHostGone, cause)
 
 	for _, handle := range handles {
-		_, _ = fmt.Fprintf(handle.stderr, "shared host exited: %v\n", cause)
+		// A host that never got ready leaves the reason to each Load (see Load).
+		if h.startErr == nil {
+			_, _ = fmt.Fprintf(handle.stderr, "shared host exited: %v\n", cause)
+		}
 
 		handle.markExited(gone)
 		handle.deliver(loadResult{err: gone})

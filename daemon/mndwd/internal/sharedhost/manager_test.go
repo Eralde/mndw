@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -507,6 +508,145 @@ func TestLoadFailsWhenHostDoesNotSayHello(t *testing.T) {
 	_, err := manager.Load(context.Background(), "a", nil, map[string]string{}, nil)
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Load error = %v, want a deadline error", err)
+	}
+}
+
+// TestFailedStartLeavesALineForEveryWaitingPlugin: every Load that waited on a host that failed to start gets the
+// reason in its own stderr, whichever of them got the failure first, and exactly one line of it: hostGone adds none
+// for a host that never got ready.
+func TestFailedStartLeavesALineForEveryWaitingPlugin(t *testing.T) {
+	events := t.TempDir() + "/events"
+	manager := newTestManager(t, func(cfg *Config) { cfg.HelloTimeout = 300 * time.Millisecond },
+		"-hello", "none", "-events", events)
+
+	ids := []string{"a", "b", "c"}
+	writers := make([]*lockedBuffer, len(ids))
+	errs := make([]error, len(ids))
+
+	var group sync.WaitGroup
+
+	for index, id := range ids {
+		writers[index] = &lockedBuffer{}
+
+		group.Add(1)
+
+		go func() {
+			defer group.Done()
+
+			_, errs[index] = manager.Load(context.Background(), id, nil, map[string]string{}, writers[index])
+		}()
+	}
+
+	group.Wait()
+
+	content, _ := os.ReadFile(events)
+
+	if starts := strings.Count(string(content), "start\n"); starts != 1 {
+		t.Fatalf("host started %d times, want one host that all three waited on", starts)
+	}
+
+	for index, id := range ids {
+		if errs[index] == nil {
+			t.Fatalf("Load(%s) succeeded under a host that never says hello", id)
+		}
+
+		want := "shared host failed to start: wait for the shared host's hello: "
+		got := writers[index].String()
+
+		if strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, want) {
+			t.Errorf("stderr of %s = %q, want exactly one line starting %q", id, got, want)
+		}
+	}
+}
+
+// firstWriteGate blocks its first Write until release is closed and records every write.
+type firstWriteGate struct {
+	lockedBuffer
+	entered chan struct{}
+	release chan struct{}
+	first   atomic.Bool
+}
+
+func (g *firstWriteGate) Write(data []byte) (int, error) {
+	if g.first.CompareAndSwap(false, true) {
+		close(g.entered)
+		<-g.release
+	}
+
+	return g.lockedBuffer.Write(data)
+}
+
+// TestFailedStartIsNotReportedAgainByHostGone pins the order the real host only sometimes shows: Load is held in its
+// own write, so its handle is still attached when hostGone runs and finds it. hostGone must add no line then.
+func TestFailedStartIsNotReportedAgainByHostGone(t *testing.T) {
+	manager := newTestManager(t, func(cfg *Config) { cfg.HelloTimeout = 100 * time.Millisecond }, "-hello", "none")
+	writer := &firstWriteGate{entered: make(chan struct{}), release: make(chan struct{})}
+	loadErr := make(chan error, 1)
+
+	go func() {
+		_, err := manager.Load(context.Background(), "a", nil, map[string]string{}, writer)
+		loadErr <- err
+	}()
+
+	// Take the host before the hello timeout can end it: once Load is held in its write, hostGone may already have
+	// cleared manager.host.
+	var h *host
+
+	for deadline := time.Now().Add(5 * time.Second); h == nil; {
+		if time.Now().After(deadline) {
+			t.Fatal("Load did not start a host")
+		}
+
+		manager.mu.Lock()
+
+		h = manager.host
+
+		manager.mu.Unlock()
+
+		if h == nil {
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	select {
+	case <-writer.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Load did not write the start failure")
+	}
+
+	select {
+	case <-h.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("hostGone did not finish while Load held its write")
+	}
+
+	close(writer.release)
+
+	if err := <-loadErr; err == nil {
+		t.Fatal("Load succeeded under a host that never says hello")
+	}
+
+	want := "shared host failed to start: wait for the shared host's hello: "
+
+	if got := writer.String(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, want) {
+		t.Fatalf("stderr = %q, want exactly one line starting %q", got, want)
+	}
+}
+
+// TestSpawnFailureLeavesOneLine: a host that cannot be spawned has no hostGone, so Load writes the line itself.
+func TestSpawnFailureLeavesOneLine(t *testing.T) {
+	manager := newTestManager(t, func(cfg *Config) { cfg.Executable = t.TempDir() + "/no-such-host" })
+
+	var stderr lockedBuffer
+
+	if _, err := manager.Load(context.Background(), "a", nil, map[string]string{}, &stderr); err == nil {
+		t.Fatal("Load succeeded with a host that cannot be spawned")
+	}
+
+	want := "shared host failed to start: start the shared host: "
+
+	if got := stderr.String(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, want) {
+		t.Fatalf("stderr = %q, want exactly one line starting %q", got, want)
 	}
 }
 

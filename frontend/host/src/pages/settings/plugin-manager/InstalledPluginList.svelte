@@ -127,6 +127,9 @@ let stateFilter = $state<PluginStateFilter>('all');
 let revealName = $state<string | null>(null);
 // The sort priority a row had when the operator last acted on it. While set, the row sorts by it, so a change the
 // action itself caused (a disabled plugin stops failing) does not move the row from under the pointer.
+// The same entry keeps the row in the state filter: only a visible row can be acted on, so a pinned row is a member of
+// the filter that is active now, and the action's own effect (restarted, disabled, retried) does not drop it from the
+// list and its focused control with it. Like a mail client keeping a read message in "Unread".
 // Cleared on a search or filter change and on `reveal`; a remount starts empty.
 let pinnedPriority = $state<Record<string, boolean>>({});
 let searchInput: MndwInput | undefined = $state();
@@ -235,7 +238,10 @@ const visible = $derived.by(() => {
     .filter((model) => {
       const row = filterRow(model);
 
-      return matchesQuery(row, query) && matchesState(row, stateFilter);
+      // The filter counts follow the real state, so a pinned row can be listed under a filter whose count does not
+      // include it (or reads 0). The "shown of total" line counts the listed rows, so no extra hint is needed.
+      return matchesQuery(row, query)
+        && (pinnedPriority[model.item.name] !== undefined || matchesState(row, stateFilter));
     })
     .sort((left, right) => compareRows(sortRow(left), sortRow(right), appState.locale));
 });

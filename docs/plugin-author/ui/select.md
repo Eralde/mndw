@@ -92,5 +92,5 @@ Rich option nodes are cloned into the panel; content is not parsed from an HTML 
 The internal `<mndw-select-panel>` is portaled and owned by the select. `panel-class` supplies a class name to the
 overlay wrapper; it does not make a selector global. Define the global CSS selector for that class to style the
 wrapper and panel parts. The overlay wrapper owns width and height bounds, while the panel owns its visual chrome and
-nested `<mndw-scroll-area>` owns option scrolling. Without an overlay provider, standalone use falls back to a fixed
-position panel.
+nested `<mndw-scroll-area>` owns option scrolling. Without the host, a plain fixed-position panel is used. It exists
+for tests and previews only. Using `@mndw/ui` on a page without the host is not supported for now.

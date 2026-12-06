@@ -11,14 +11,18 @@ export interface UiLayerOptions {
   presentation?: UiLayerPresentation;
   title?: string;
   className?: string;
+  /**
+   * Sheets trap focus unless this is `false`. The fallback popover ignores it; the host popover traps only when it is
+   * `true`.
+   */
   trapFocus?: boolean;
-  restoreFocus?: boolean;
 }
 
 export interface UiLayer {
   readonly contentElement: HTMLElement;
   readonly closed: Promise<UiCloseReason>;
-  setTitle?(title: string): void;
+  /** Retitles an open sheet. Popovers have no title, so their layers ignore it. */
+  setTitle(title: string): void;
   close(): void;
   reposition(): void;
 }
@@ -27,6 +31,61 @@ export interface UiOverlayProvider {
   open(options: UiLayerOptions): UiLayer;
 }
 
+interface FallbackLifecycle {
+  readonly closed: Promise<UiCloseReason>;
+  isClosed(): boolean;
+  close(reason?: UiCloseReason): void;
+}
+
+/**
+ * Close state shared by both fallback presentations: one settle promise, one idempotent `close`, and the document
+ * Escape and outside-pointer listeners. `teardown` runs once, after those listeners are gone and before the promise
+ * settles.
+ */
+function createFallbackLifecycle(isInside: (path: EventTarget[]) => boolean, teardown: () => void): FallbackLifecycle {
+  let settle = (_reason: UiCloseReason): void => {};
+  const closed = new Promise<UiCloseReason>((resolve) => {
+    settle = resolve;
+  });
+  let isClosed = false;
+
+  const close = (reason: UiCloseReason = 'api'): void => {
+    if (isClosed) {
+      return;
+    }
+
+    isClosed = true;
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('keydown', onKeydown, true);
+    teardown();
+    settle(reason);
+  };
+
+  function onPointerDown(event: Event): void {
+    if (isInside(event.composedPath())) {
+      return;
+    }
+
+    close('outside');
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      close('escape');
+    }
+  }
+
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('keydown', onKeydown, true);
+
+  return {closed, isClosed: () => isClosed, close};
+}
+
+/**
+ * The provider used when the host has not set one: unit tests, e2e fixtures and the palette playground. It is not a
+ * supported way to run `@mndw/ui` outside the host. It has no scroll lock, no stacking and no styling of its own for
+ * the sheet chrome.
+ */
 export function createFallbackProvider(): UiOverlayProvider {
   return {
     open(options: UiLayerOptions): UiLayer {
@@ -43,47 +102,17 @@ export function createFallbackProvider(): UiOverlayProvider {
       contentElement.style.pointerEvents = 'none';
       document.body.appendChild(contentElement);
 
-      let settle = (_reason: UiCloseReason): void => {};
-      const closed = new Promise<UiCloseReason>((resolve) => {
-        settle = resolve;
-      });
-      let isClosed = false;
-      let trap: FocusTrap | null = null;
-
-      const close = (reason: UiCloseReason = 'api'): void => {
-        if (isClosed) {
-          return;
-        }
-
-        isClosed = true;
-        trap?.deactivate();
-        trap = null;
-        document.removeEventListener('pointerdown', onPointerDown, true);
-        document.removeEventListener('keydown', onKeydown, true);
-        window.removeEventListener('resize', position);
-        window.removeEventListener('scroll', position, true);
-        contentElement.remove();
-        settle(reason);
-      };
-
-      function onPointerDown(event: Event): void {
-        const path = event.composedPath();
-
-        if (path.includes(contentElement) || path.includes(options.anchor)) {
-          return;
-        }
-
-        close('outside');
-      }
-
-      function onKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Escape') {
-          close('escape');
-        }
-      }
+      const lifecycle = createFallbackLifecycle(
+        (path) => path.includes(contentElement) || path.includes(options.anchor),
+        () => {
+          window.removeEventListener('resize', position);
+          window.removeEventListener('scroll', position, true);
+          contentElement.remove();
+        },
+      );
 
       function position(): void {
-        if (isClosed) {
+        if (lifecycle.isClosed()) {
           return;
         }
 
@@ -104,28 +133,15 @@ export function createFallbackProvider(): UiOverlayProvider {
         contentElement.style.pointerEvents = 'auto';
       }
 
-      document.addEventListener('pointerdown', onPointerDown, true);
-      document.addEventListener('keydown', onKeydown, true);
       window.addEventListener('resize', position);
       window.addEventListener('scroll', position, true);
 
-      if (options.trapFocus === true) {
-        requestAnimationFrame(() => {
-          if (!isClosed) {
-            trap = createFocusTrap(contentElement, {
-              restoreFocus: false,
-              allowFocus: (target) => target === options.anchor || options.anchor.contains(target),
-            });
-          }
-        });
-      }
-
       return {
         contentElement,
-        closed,
+        closed: lifecycle.closed,
         setTitle: () => {},
         close: () => {
-          close('api');
+          lifecycle.close('api');
         },
         reposition: position,
       };
@@ -150,10 +166,18 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
   backdrop.style.position = 'absolute';
   backdrop.style.inset = '0';
 
+  const initialTitle = options.title ?? getMndwUiText('select.overlay.title');
   const surface = document.createElement('div');
 
   surface.className = 'mndw-ui-sheet';
   surface.setAttribute('role', 'dialog');
+  surface.setAttribute('aria-label', initialTitle);
+
+  // The page behind is only inert for a screen reader when focus really cannot leave the sheet.
+  if (options.trapFocus !== false) {
+    surface.setAttribute('aria-modal', 'true');
+  }
+
   surface.style.position = 'relative';
   surface.style.display = 'flex';
   surface.style.flexDirection = 'column';
@@ -172,7 +196,7 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
 
   const title = document.createElement('span');
 
-  title.textContent = options.title ?? getMndwUiText('select.overlay.title');
+  title.textContent = initialTitle;
 
   const closeButton = document.createElement('button');
 
@@ -201,46 +225,20 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
   contentElement.style.minHeight = '0';
   contentElement.style.overflow = 'hidden';
 
-  let settle = (_reason: UiCloseReason): void => {};
-  const closed = new Promise<UiCloseReason>((resolve) => {
-    settle = resolve;
-  });
-  let isClosed = false;
   let trap: FocusTrap | null = null;
 
-  const close = (reason: UiCloseReason = 'api'): void => {
-    if (isClosed) {
-      return;
-    }
-
-    isClosed = true;
-    trap?.deactivate();
-    trap = null;
-    document.removeEventListener('pointerdown', onPointerDown, true);
-    document.removeEventListener('keydown', onKeydown, true);
-    closeButton.removeEventListener('click', onCloseButtonClick);
-    root.remove();
-    settle(reason);
-  };
-
-  function onPointerDown(event: Event): void {
-    const path = event.composedPath();
-
-    if (path.includes(surface)) {
-      return;
-    }
-
-    close('outside');
-  }
-
-  function onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      close('escape');
-    }
-  }
+  const lifecycle = createFallbackLifecycle(
+    (path) => path.includes(surface),
+    () => {
+      trap?.deactivate();
+      trap = null;
+      closeButton.removeEventListener('click', onCloseButtonClick);
+      root.remove();
+    },
+  );
 
   function onCloseButtonClick(): void {
-    close('api');
+    lifecycle.close('api');
   }
 
   body.appendChild(contentElement);
@@ -250,12 +248,10 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
   document.body.appendChild(root);
 
   closeButton.addEventListener('click', onCloseButtonClick);
-  document.addEventListener('pointerdown', onPointerDown, true);
-  document.addEventListener('keydown', onKeydown, true);
 
   if (options.trapFocus !== false) {
     requestAnimationFrame(() => {
-      if (!isClosed) {
+      if (!lifecycle.isClosed()) {
         trap = createFocusTrap(surface, {restoreFocus: false});
       }
     });
@@ -263,12 +259,13 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
 
   return {
     contentElement,
-    closed,
+    closed: lifecycle.closed,
     setTitle: (nextTitle: string): void => {
       title.textContent = nextTitle;
+      surface.setAttribute('aria-label', nextTitle);
     },
     close: () => {
-      close('api');
+      lifecycle.close('api');
     },
     reposition: () => {},
   };

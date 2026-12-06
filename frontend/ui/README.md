@@ -24,8 +24,10 @@ mndw is a modular web dashboard for Keenetic/Netcraze routers. Everything in it 
 ## Registration
 
 The host calls `defineMndwUi()` once because custom element registration is page-global. Plugins use the tags directly;
-`@mndw/ui` is a host-provided shared dependency and is externalized when packing. For standalone use, pass
-`iconSpriteUrl` to `defineMndwUi` so `<mndw-icon>` can load the SVG sprite; see [icon setup](https://eralde.github.io/mndw/ui/icon).
+`@mndw/ui` is a host-provided shared dependency and is externalized when packing. Using it on a page without the host
+is not supported for now. In tests and previews, pass `iconSpriteUrl` to `defineMndwUi` so `<mndw-icon>` can load the
+SVG sprite; see [icon setup](https://eralde.github.io/mndw/ui/icon). Without the host, select and table menus use a
+basic fallback panel meant for tests and previews.
 
 ## Components
 

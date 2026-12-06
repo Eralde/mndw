@@ -1384,6 +1384,7 @@ describe('MndwTable column menu', () => {
       closed: new Promise(() => {}),
       close: vi.fn(),
       reposition: vi.fn(),
+      setTitle: vi.fn(),
     };
     const provider: UiOverlayProvider = {
       open(options: UiLayerOptions): UiLayer {
@@ -1414,7 +1415,7 @@ describe('MndwTable column menu', () => {
 
     expect(openCalls).toHaveLength(1);
     expect(openCalls[0].trapFocus).toBe(false);
-    expect(openCalls[0].restoreFocus).toBe(false);
+    expect(openCalls[0]).not.toHaveProperty('restoreFocus');
     expect(openCalls[0].className).toBe('demo-panel');
   });
 
@@ -1450,6 +1451,7 @@ describe('MndwTable column menu', () => {
             contentElement.remove();
           }),
           reposition: vi.fn(),
+          setTitle: vi.fn(),
         };
 
         layers.push(layer);

@@ -1903,7 +1903,6 @@ export class MndwTable<Row = unknown> extends LitElement {
       presentation: 'popover',
       className: this.columnMenuPanelClass || undefined,
       trapFocus: false,
-      restoreFocus: false,
     });
 
     const menu = document.createElement(MNDW_COLUMN_MENU_TAG);

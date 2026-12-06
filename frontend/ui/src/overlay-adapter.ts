@@ -44,6 +44,9 @@ export function adaptOverlayService(service: OverlayService): UiOverlayProvider 
         return {
           contentElement: session.contentElement,
           closed: session.closed.then((event) => toUiReason(event.reason)),
+          setTitle: (title: string): void => {
+            session.update({title});
+          },
           close: () => {
             session.close();
           },
@@ -58,7 +61,6 @@ export function adaptOverlayService(service: OverlayService): UiOverlayProvider 
         closeOnEscape: true,
         closeOnOutsideClick: true,
         trapFocus: options.trapFocus,
-        restoreFocus: options.restoreFocus,
         className: options.className,
       });
 
@@ -67,6 +69,7 @@ export function adaptOverlayService(service: OverlayService): UiOverlayProvider 
       return {
         contentElement: layer.contentElement,
         closed: layer.closed.then((event) => toUiReason(event.reason)),
+        setTitle: () => {},
         close: () => {
           layer.close();
         },

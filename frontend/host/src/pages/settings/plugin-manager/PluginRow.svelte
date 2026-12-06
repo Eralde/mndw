@@ -257,83 +257,85 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   bind:this={rowElement}
 >
   <div class="mndw-installed__row">
-    <span
-      class="mndw-installed__dot"
-      class:mndw-installed__dot--running={model.status === 'running'}
-      class:mndw-installed__dot--warning={model.status === 'warning'}
-      class:mndw-installed__dot--failed={model.status === 'failed'}
-      role="img"
-      aria-label={statusLabel}
-      title={statusLabel}
-    ></span>
+    <div class="mndw-installed__lead">
+      <span
+        class="mndw-installed__dot"
+        class:mndw-installed__dot--running={model.status === 'running'}
+        class:mndw-installed__dot--warning={model.status === 'warning'}
+        class:mndw-installed__dot--failed={model.status === 'failed'}
+        role="img"
+        aria-label={statusLabel}
+        title={statusLabel}
+      ></span>
 
-    <div class="mndw-installed__main">
-      <div class="mndw-installed__title">
-        <strong class="mndw-installed__identity">{model.label}</strong>
-        <span
-          class="mndw-installed__version"
-          title={`${hostT('settings.plugin-manager.version')}: ${item.version}`}
-        >v{item.version}</span>
-      </div>
+      <div class="mndw-installed__main">
+        <div class="mndw-installed__title">
+          <strong class="mndw-installed__identity">{model.label}</strong>
+          <span
+            class="mndw-installed__version"
+            title={`${hostT('settings.plugin-manager.version')}: ${item.version}`}
+          >v{item.version}</span>
+        </div>
 
-      <div class="mndw-installed__tags">
-        <span class="mndw-installed__tag mndw-installed__type">
-          {
-            hostT(
-              item.type === 'widget'
-                ? 'settings.plugin-manager.type-widget'
-                : 'settings.plugin-manager.type-page',
-            )
-          }
-        </span>
-        {#if item.source === 'builtin' || item.source === 'upload'}
-          <span class="mndw-installed__tag mndw-installed__builtin">
+        <div class="mndw-installed__tags">
+          <span class="mndw-installed__tag mndw-installed__type">
             {
               hostT(
-                item.source === 'builtin'
-                  ? 'settings.plugin-manager.builtin'
-                  : 'settings.plugin-manager.uploaded',
+                item.type === 'widget'
+                  ? 'settings.plugin-manager.type-widget'
+                  : 'settings.plugin-manager.type-page',
               )
             }
           </span>
-        {/if}
-        {#if model.showLoadFailure}
-          <span
-            class="mndw-installed__tag mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
-          >
-            {hostT('settings.plugin-manager.plugin-load-failed')}
-          </span>
-        {/if}
-        {#if model.versionWarnings.length > 0}
-          <span class="mndw-installed__tag mndw-installed__version-badge">
-            {hostT('settings.plugin-manager.version-mismatch')}
-          </span>
-        {/if}
-        {#if model.sdkMajorWarning !== undefined}
-          <span class="mndw-installed__tag mndw-installed__version-badge">
-            {hostT('settings.plugin-manager.sdk-major-badge')}
-          </span>
-        {/if}
-      </div>
+          {#if item.source === 'builtin' || item.source === 'upload'}
+            <span class="mndw-installed__tag mndw-installed__builtin">
+              {
+                hostT(
+                  item.source === 'builtin'
+                    ? 'settings.plugin-manager.builtin'
+                    : 'settings.plugin-manager.uploaded',
+                )
+              }
+            </span>
+          {/if}
+          {#if model.showLoadFailure}
+            <span
+              class="mndw-installed__tag mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
+            >
+              {hostT('settings.plugin-manager.plugin-load-failed')}
+            </span>
+          {/if}
+          {#if model.versionWarnings.length > 0}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.version-mismatch')}
+            </span>
+          {/if}
+          {#if model.sdkMajorWarning !== undefined}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.sdk-major-badge')}
+            </span>
+          {/if}
+        </div>
 
-      <span class="mndw-installed__status mndw-installed__status--{model.status}">
-        {statusLabel}
-        {#if grantTarget !== undefined}
-          <mndw-button
-            class="mndw-installed__grant"
-            variant="secondary"
-            onclick={() => void grant(grantTarget)}
-          >
-            {hostT('settings.plugin-manager.grant')}
-          </mndw-button>
-        {/if}
-        {#if model.statusKind === 'waiting' && showSettingsLink}
-          <a
-            class="mndw-link"
-            href={HOST_PATHS.settingsTab.general}
-          >{hostT('settings.plugin-manager.open-general-settings')}</a>
-        {/if}
-      </span>
+        <span class="mndw-installed__status mndw-installed__status--{model.status}">
+          {statusLabel}
+          {#if grantTarget !== undefined}
+            <mndw-button
+              class="mndw-installed__grant"
+              variant="secondary"
+              onclick={() => void grant(grantTarget)}
+            >
+              {hostT('settings.plugin-manager.grant')}
+            </mndw-button>
+          {/if}
+          {#if model.statusKind === 'waiting' && showSettingsLink}
+            <a
+              class="mndw-link"
+              href={HOST_PATHS.settingsTab.general}
+            >{hostT('settings.plugin-manager.open-general-settings')}</a>
+          {/if}
+        </span>
+      </div>
     </div>
 
     <div class="mndw-installed__controls">
@@ -546,10 +548,21 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   min-width: 0;
 }
 
+/* The dot and the text block share a top edge, so the dot sits on the name line: the block's first line is one
+   body line high (the tags beside the name are smaller), and the dot is centered in it. */
+.mndw-installed__lead {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--mndw-space-3);
+  align-items: flex-start;
+  min-width: 0;
+}
+
 .mndw-installed__dot {
   flex: none;
   width: 0.625rem;
   height: 0.625rem;
+  margin-block-start: calc((var(--mndw-type-body-line-height) - 0.625rem) / 2);
   border-radius: 50%;
   background: var(--mndw-text-subtle);
 }

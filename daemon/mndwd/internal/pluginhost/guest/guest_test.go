@@ -115,6 +115,46 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	}
 }
 
+func TestOversizedDataForRetiredStreamIsIgnoredAfterHeaderRead(t *testing.T) {
+	tests := []struct {
+		name   string
+		retire func(*Guest, *guestStream)
+	}{
+		{name: "removed", retire: func(guest *Guest, stream *guestStream) { guest.removeStream(stream) }},
+		{name: "ended", retire: func(_ *Guest, stream *guestStream) { stream.finish() }},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			guest := New(Config{})
+
+			guest.nextStreamID.Store(1)
+
+			stream := newGuestStream(1, streamWebSocket, 1, nil, "lines", nil)
+
+			guest.addStream(stream)
+
+			value := makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("12345"))
+
+			// The decoder reads this header and captures its limit before the stream retires during drain.
+			limit := guest.framePayloadLimit(value.Header)
+
+			test.retire(guest, stream)
+
+			if got := guest.framePayloadLimit(value.Header); got != 0 {
+				t.Fatalf("retired stream payload limit = %d, want 0", got)
+			}
+
+			err := guest.handleOversizedFrame(&frame.PayloadTooLargeError{
+				Header: value.Header, PayloadBytes: int64(len(value.Payload)), Limit: limit,
+			})
+			if err != nil {
+				t.Fatalf("oversized data for retired stream: %v", err)
+			}
+		})
+	}
+}
+
 func TestFramesForEndedStreamsAreIgnoredButFutureIDsFail(t *testing.T) {
 	guest := New(Config{})
 
@@ -133,32 +173,14 @@ func TestFramesForEndedStreamsAreIgnoredButFutureIDsFail(t *testing.T) {
 		t.Fatalf("close for ended stream: %v", err)
 	}
 
-	first := makeFrame("data", map[string]any{"sid": 1, "kind": "text", "size": 6, "more": true}, []byte("abc"))
-
-	if err := guest.handleDataPiece(first); err != nil {
-		t.Fatalf("first data piece for ended stream: %v", err)
-	}
-
-	partial := guest.inbound[callKey{typeName: "data", id: 1}]
-
-	if partial == nil || !partial.discard {
-		t.Fatalf("ended stream partial = %#v, want a discard partial", partial)
+	if err := guest.handleData(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("late"))); err != nil {
+		t.Fatalf("data for ended stream: %v", err)
 	}
 
 	guest.removeStream(stream)
 
-	continuation := makeFrame("data", map[string]any{"sid": 1, "more": false}, []byte("def"))
-
-	if err := guest.handleDataPiece(continuation); err != nil {
-		t.Fatalf("continuation for ended stream: %v", err)
-	}
-
-	if _, ok := guest.inbound[callKey{typeName: "data", id: 1}]; ok {
-		t.Fatal("ended stream continuation left a partial message allocated")
-	}
-
-	if err := guest.handleDataPiece(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("late"))); err != nil {
-		t.Fatalf("unfragmented data for removed stream: %v", err)
+	if err := guest.handleData(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("later"))); err != nil {
+		t.Fatalf("data for removed stream: %v", err)
 	}
 
 	for _, value := range []frame.Frame{
@@ -343,27 +365,9 @@ func TestDataOnLiveProcessStreamIsProtocolError(t *testing.T) {
 	guest.nextStreamID.Store(1)
 	guest.addStream(stream)
 
-	err := guest.handleDataPiece(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("wrong kind")))
+	err := guest.handleData(makeFrame("data", map[string]any{"sid": 1, "kind": "text"}, []byte("wrong kind")))
 	if err == nil {
 		t.Fatal("data on a live process stream was accepted")
-	}
-}
-
-func TestDiscardedDataContinuationCannotExceedDeclaredSize(t *testing.T) {
-	guest := New(Config{})
-
-	guest.nextStreamID.Store(1)
-
-	first := makeFrame("data", map[string]any{"sid": 1, "kind": "text", "size": 5, "more": true}, []byte("abc"))
-
-	if err := guest.handleDataPiece(first); err != nil {
-		t.Fatal(err)
-	}
-
-	continuation := makeFrame("data", map[string]any{"sid": 1, "more": false}, []byte("def"))
-
-	if err := guest.handleDataPiece(continuation); err == nil {
-		t.Fatal("discarded continuation exceeded its declared size without a protocol error")
 	}
 }
 
@@ -382,8 +386,14 @@ func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 
 	defer stream.finish()
 
-	if got := stream.reserve(6); got != 6 {
-		t.Fatalf("initial reservation = %d, want 6", got)
+	stream.mu.Lock()
+
+	reserved := stream.credits.reserve(6)
+
+	stream.mu.Unlock()
+
+	if reserved != 6 {
+		t.Fatalf("initial reservation = %d, want 6", reserved)
 	}
 
 	sent := make(chan error, 1)
@@ -449,149 +459,162 @@ func TestMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("send did not complete after writer accepted the frame")
 	}
+
+	stream.mu.Lock()
+
+	if err := stream.credits.returnBytes(uint64(len(value.Payload))); err != nil {
+		stream.mu.Unlock()
+		t.Fatal(err)
+	}
+
+	if !stream.credits.reserveAll(20) {
+		stream.mu.Unlock()
+		t.Fatal("message larger than the window was not reserved with no outstanding bytes")
+	}
+
+	if err := stream.credits.returnBytes(20); err != nil {
+		stream.mu.Unlock()
+		t.Fatal(err)
+	}
+
+	if stream.credits.available != stream.credits.window || stream.credits.outstanding != 0 {
+		stream.mu.Unlock()
+		t.Fatalf("credit after oversized message return = available %d, outstanding %d; want window %d and 0", stream.credits.available, stream.credits.outstanding, stream.credits.window)
+	}
+
+	stream.mu.Unlock()
 }
 
-func TestPieceHeaderRejectsServiceFieldsOnContinuation(t *testing.T) {
-	for _, field := range []string{
-		"target", "timeoutMs", "env", "graceMs", "maxStdoutBytes", "maxStderrBytes", "maxLineBytes", "stdout",
-		"afterMs", "everyMs", "timerId", "routes",
-	} {
-		t.Run(field, func(t *testing.T) {
-			header := map[string]json.RawMessage{
-				"t":    json.RawMessage(`"call"`),
-				"id":   json.RawMessage(`1`),
-				"more": json.RawMessage(`false`),
-				field:  json.RawMessage(`null`),
+func TestOneMiBCallIsOneFrame(t *testing.T) {
+	payload := bytes.Repeat([]byte("x"), maxCallPayload)
+
+	for _, typeName := range []string{"call", "ok"} {
+		t.Run(typeName, func(t *testing.T) {
+			value, err := callFrame(typeName, 7, "http.request", map[string]any{"route": "upload"}, payload)
+			if err != nil {
+				t.Fatal(err)
 			}
 
-			if isPieceHeader(header, "call") {
-				t.Fatalf("continuation header accepted recognized field %q", field)
+			for _, field := range []string{"more", "size"} {
+				if _, ok := value.Header[field]; ok {
+					t.Fatalf("one-frame %s has legacy %q field", typeName, field)
+				}
+			}
+
+			wire, err := frame.EncodeFrame(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			reader := bytes.NewReader(wire)
+			decoded, err := frame.DecodeFrame(reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if reader.Len() != 0 || messageType(decoded) != typeName || !bytes.Equal(decoded.Payload, payload) {
+				t.Fatalf("%s did not round-trip as one full frame: remaining=%d payload=%d", typeName, reader.Len(), len(decoded.Payload))
 			}
 		})
 	}
 }
 
-func TestCallInPiecesArrivesWhole(t *testing.T) {
-	payload := bytes.Repeat([]byte("body"), frame.MaxPayloadBytes/2)
-	frames, err := callFrames("call", 7, "http.request", map[string]any{"route": "upload", "method": "POST"}, payload)
+func TestSixteenLargeCallsOverBudgetGetBusy(t *testing.T) {
+	storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(frames) < 2 {
-		t.Fatalf("call produced %d frame(s), want pieces", len(frames))
-	}
-
-	var joined []byte
-
-	for index, value := range frames {
-		if messageType(value) != "call" {
-			t.Fatalf("piece %d type = %q", index, messageType(value))
-		}
-
-		if index == 0 {
-			var first struct {
-				ID     uint64 `json:"id"`
-				Op     string `json:"op"`
-				Route  string `json:"route"`
-				Size   int    `json:"size"`
-				More   bool   `json:"more"`
-				Method string `json:"method"`
-			}
-
-			if err := decodeHeader(value.Header, &first); err != nil {
-				t.Fatal(err)
-			}
-
-			if first.ID != 7 || first.Op != "http.request" || first.Route != "upload" || first.Method != "POST" || first.Size != len(payload) || !first.More {
-				t.Fatalf("first piece header = %+v", first)
-			}
-		} else {
-			if len(value.Header) != 3 || string(value.Header["id"]) != "7" {
-				t.Fatalf("continuation %d header = %#v", index, value.Header)
-			}
-		}
-
-		joined = append(joined, value.Payload...)
-	}
-
-	if !bytes.Equal(joined, payload) {
-		t.Fatalf("joined payload has %d bytes, want %d", len(joined), len(payload))
-	}
-}
-
-func TestSixteenLargeCallsOverBudgetGetBusy(t *testing.T) {
 	server, client := net.Pipe()
+	allowWrites := make(chan struct{})
+	writeStarted := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWrites := func() { releaseOnce.Do(func() { close(allowWrites) }) }
+	var beforeWriteOnce sync.Once
+	guest := New(Config{
+		Storage: storage,
+		GateService: func(string) error {
+			return nil
+		},
+	})
+	guest.writer = newLaneWriter(server, laneWriterOptions{
+		beforeWrite: func(frame.Frame) {
+			beforeWriteOnce.Do(func() {
+				close(writeStarted)
+				<-allowWrites
+			})
+		},
+	})
 
-	defer client.Close()
+	t.Cleanup(func() {
+		releaseWrites()
 
-	guest := New(Config{})
-	guest.writer = newLaneWriter(server)
+		_ = client.Close()
 
-	answers := make(chan frame.Frame, 32)
-	readerDone := make(chan struct{})
+		guest.writer.close()
+	})
 
-	go func() {
-		defer close(readerDone)
-
-		for {
-			value, err := frame.DecodeFrame(client)
-			if err != nil {
-				return
-			}
-
-			answers <- value
-		}
-	}()
-
-	defer guest.writer.close()
+	payload := bytes.Repeat([]byte("x"), maxCallPayload)
 
 	for id := uint64(1); id <= maxCalls; id++ {
-		value := makeCallPiece(id, 1<<20, true, bytes.Repeat([]byte("x"), frame.MaxPayloadBytes))
+		value := makeFrame("call", map[string]any{
+			"id": id, "op": "storage.put", "name": fmt.Sprintf("large-%d", id),
+		}, payload)
 
-		if err := guest.handlePiece(value); err != nil {
-			t.Fatalf("first piece for call %d: %v", id, err)
+		if err := guest.handleCallOrAnswer(value); err != nil {
+			t.Fatalf("handle call %d: %v", id, err)
 		}
 	}
 
-	for id := uint64(1); id <= maxCalls; id++ {
-		value := makeCallPiece(id, 0, false, bytes.Repeat([]byte("x"), (1<<20)-frame.MaxPayloadBytes))
-
-		if err := guest.handlePiece(value); err != nil {
-			t.Fatalf("last piece for call %d: %v", id, err)
-		}
+	select {
+	case <-writeStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not reach the held-answer barrier")
 	}
 
-	busy, unsupported := 0, 0
+	if got := guest.callBudget.usedBytes(); got != maxHeldBytes {
+		t.Fatalf("held whole-call budget = %d, want %d", got, maxHeldBytes)
+	}
+
+	releaseWrites()
+
+	if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	busy, completed := 0, 0
 
 	for index := 0; index < maxCalls; index++ {
-		select {
-		case value := <-answers:
-			var response struct {
-				Code string `json:"code"`
+		value, err := frame.DecodeFrame(client)
+		if err != nil {
+			t.Fatalf("read call response %d: %v", index+1, err)
+		}
+
+		var response struct {
+			ID   uint64 `json:"id"`
+			Code string `json:"code"`
+		}
+
+		if err := decodeHeader(value.Header, &response); err != nil {
+			t.Fatal(err)
+		}
+
+		switch messageType(value) {
+		case "err":
+			if response.Code != "busy" {
+				t.Fatalf("call %d error code = %q, want busy", response.ID, response.Code)
 			}
 
-			if err := decodeHeader(value.Header, &response); err != nil {
-				t.Fatal(err)
-			}
-
-			switch response.Code {
-			case "busy":
-				busy++
-			case "unsupported":
-				unsupported++
-			default:
-				t.Fatalf("call response code = %q", response.Code)
-			}
-		case <-readerDone:
-			t.Fatalf("writer ended after %d responses", index)
-		case <-time.After(time.Second):
-			t.Fatalf("writer did not answer call %d", index+1)
+			busy++
+		case "ok":
+			completed++
+		default:
+			t.Fatalf("call response type = %q", messageType(value))
 		}
 	}
 
-	if busy != maxCalls-maxHeldBytes/(1<<20) || unsupported != maxHeldBytes/(1<<20) {
-		t.Fatalf("responses busy=%d unsupported=%d, want 12 and 4", busy, unsupported)
+	if busy != maxCalls-maxHeldBytes/maxCallPayload || completed != maxHeldBytes/maxCallPayload {
+		t.Fatalf("responses busy=%d completed=%d, want 12 and 4", busy, completed)
 	}
 }
 
@@ -612,7 +635,7 @@ func TestUnknownOpGetsUnsupported(t *testing.T) {
 		response <- value
 	}()
 
-	if err := guest.handlePiece(makeFrame("call", map[string]any{"id": 4, "op": "future.operation"}, nil)); err != nil {
+	if err := guest.handleCallOrAnswer(makeFrame("call", map[string]any{"id": 4, "op": "future.operation"}, nil)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -645,9 +668,7 @@ func TestCancelNeverPassesItsCall(t *testing.T) {
 
 	dataDone := make(chan error, 1)
 
-	go func() {
-		dataDone <- writer.writeData(makeFrame("data", map[string]any{"sid": 2}, []byte("x")))
-	}()
+	go func() { dataDone <- writer.writeData(makeFrame("data", map[string]any{"sid": 2}, []byte("x"))) }()
 
 	select {
 	case <-connection.started:
@@ -655,21 +676,14 @@ func TestCancelNeverPassesItsCall(t *testing.T) {
 		t.Fatal("writer did not start the first data frame")
 	}
 
-	callBatch := writeBatch{frames: []frame.Frame{
-		makeFrame("call", map[string]any{"id": 9, "op": "http.request", "more": true, "size": 1}, []byte("a")),
-		makeFrame("call", map[string]any{"id": 9, "more": false}, []byte("b")),
-	}, done: make(chan error, 1)}
+	callBatch := writeBatch{frames: []frame.Frame{makeFrame("call", map[string]any{"id": 9, "op": "http.request"}, []byte("body"))}, done: make(chan error, 1)}
 	cancelBatch := writeBatch{frames: []frame.Frame{makeFrame("cancel", map[string]any{"id": 9}, nil)}, done: make(chan error, 1)}
 	writer.control <- callBatch
 	writer.control <- cancelBatch
 
 	close(connection.release)
 
-	for name, done := range map[string]<-chan error{
-		"first data frame": dataDone,
-		"call batch":       callBatch.done,
-		"cancel batch":     cancelBatch.done,
-	} {
+	for name, done := range map[string]<-chan error{"first data frame": dataDone, "call batch": callBatch.done, "cancel batch": cancelBatch.done} {
 		select {
 		case err := <-done:
 			if err != nil {
@@ -682,7 +696,7 @@ func TestCancelNeverPassesItsCall(t *testing.T) {
 
 	reader := bytes.NewReader(connection.bytes())
 
-	for _, want := range []string{"data", "call", "call", "cancel"} {
+	for _, want := range []string{"data", "call", "cancel"} {
 		value, err := frame.DecodeFrame(reader)
 		if err != nil {
 			t.Fatal(err)
@@ -996,11 +1010,11 @@ func TestServiceCallLeavesCallTableBeforeAnswerWrite(t *testing.T) {
 	}
 }
 
-func TestStorageGetKeepsBudgetUntilAnswerIsRead(t *testing.T) {
+func TestStorageGetAnswerUsesOneFrameBudget(t *testing.T) {
 	guest, client, releaseWrite := newBlockedStorageGet(t)
 
-	if guest.callBudget.used < 1<<20 {
-		t.Fatalf("held storage.get payload budget = %d, want at least %d", guest.callBudget.used, 1<<20)
+	if used := guest.callBudget.usedBytes(); used < 1<<20 {
+		t.Fatalf("held storage.get payload budget = %d, want at least %d", used, 1<<20)
 	}
 
 	releaseWrite()
@@ -1009,37 +1023,29 @@ func TestStorageGetKeepsBudgetUntilAnswerIsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := frame.DecodeFrame(client)
+	answer, err := frame.DecodeFrame(client)
 	if err != nil {
-		t.Fatalf("read first storage.get answer frame: %v", err)
+		t.Fatalf("read storage.get answer frame: %v", err)
 	}
 
-	if messageType(first) != "ok" {
-		t.Fatalf("first storage.get answer frame type = %q, want ok", messageType(first))
+	if messageType(answer) != "ok" || len(answer.Payload) != 1<<20 {
+		t.Fatalf("storage.get answer = %q with %d bytes, want one 1 MiB ok frame", messageType(answer), len(answer.Payload))
 	}
 
-	if guest.callBudget.used < 1<<20 {
-		t.Fatalf("held storage.get payload budget after first frame = %d, want at least %d", guest.callBudget.used, 1<<20)
-	}
-
-	received := len(first.Payload)
-	frameCount := (1 << 20) / frame.MaxPayloadBytes
-
-	for index := 1; index < frameCount; index++ {
-		response, err := frame.DecodeFrame(client)
-		if err != nil {
-			t.Fatalf("read storage.get answer frame %d: %v", index+1, err)
+	for _, field := range []string{"more", "size"} {
+		if _, ok := answer.Header[field]; ok {
+			t.Fatalf("one-frame storage.get answer has legacy %q field: %#v", field, answer.Header)
 		}
-
-		if messageType(response) != "ok" {
-			t.Fatalf("storage.get answer frame %d type = %q, want ok", index+1, messageType(response))
-		}
-
-		received += len(response.Payload)
 	}
 
-	if received != 1<<20 {
-		t.Fatalf("storage.get answer bytes = %d, want %d", received, 1<<20)
+	if err := client.SetReadDeadline(time.Now().Add(25 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := frame.DecodeFrame(client); err == nil {
+		t.Fatal("storage.get answer used more than one frame")
+	} else if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+		t.Fatalf("read after storage.get answer = %v, want timeout with no second frame", err)
 	}
 }
 
@@ -1057,15 +1063,10 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 		want   string
 	}{
 		{name: "above document limit", config: Config{Storage: storage, GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeLimit)},
-		{name: "above budget", config: Config{Storage: storage, GateService: allowStorage}, size: maxHeldBytes + 1, want: string(services.CodeLimit)},
-		{
-			name: "gate refuses configured storage",
-			config: Config{Storage: storage, GateService: func(string) error {
-				return &services.Error{Code: services.CodeNotPermitted, Message: "storage is not declared"}
-			}},
-			size: 1 << 20,
-			want: string(services.CodeNotPermitted),
-		},
+		{name: "above call budget", config: Config{Storage: storage, GateService: allowStorage}, size: maxHeldBytes + 1, want: string(services.CodeLimit)},
+		{name: "gate refuses configured storage", config: Config{Storage: storage, GateService: func(string) error {
+			return &services.Error{Code: services.CodeNotPermitted, Message: "storage is not declared"}
+		}}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
 		{name: "undeclared", config: Config{}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
 		{name: "storage unavailable", config: Config{GateService: allowStorage}, size: int64(services.MaxDocumentBytes + 1), want: string(services.CodeNotPermitted)},
 	}
@@ -1076,21 +1077,15 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 			server, client := net.Pipe()
 			guest.writer = newLaneWriter(server)
 
-			t.Cleanup(func() {
-				_ = client.Close()
-
-				guest.writer.close()
-			})
-
-			first := makeFrame("call", map[string]any{
-				"id": uint64(1), "op": "storage.put", "name": "state", "size": test.size, "more": true,
-			}, []byte("x"))
-
-			if err := guest.handlePiece(first); err != nil {
-				t.Fatalf("handle first storage.put piece: %v", err)
-			}
+			t.Cleanup(func() { _ = client.Close(); guest.writer.close() })
 
 			if err := client.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+				t.Fatal(err)
+			}
+
+			header := makeFrame("call", map[string]any{"id": uint64(1), "op": "storage.put", "name": "state"}, nil).Header
+
+			if err := guest.handleOversizedFrame(&frame.PayloadTooLargeError{Header: header, PayloadBytes: test.size, Limit: maxCallPayload}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1108,21 +1103,11 @@ func TestStoragePutPreflightRejectsBeforeBuffering(t *testing.T) {
 			}
 
 			if messageType(response) != "err" || answer.Code != test.want {
-				t.Fatalf("first storage.put answer = %s/%s, want err/%s", messageType(response), answer.Code, test.want)
+				t.Fatalf("storage.put answer = %s/%s, want err/%s", messageType(response), answer.Code, test.want)
 			}
 
-			if guest.callBudget.used != 0 {
-				t.Fatalf("rejected storage.put buffered %d bytes", guest.callBudget.used)
-			}
-
-			last := makeFrame("call", map[string]any{"id": uint64(1), "more": false}, nil)
-
-			if err := guest.handlePiece(last); err != nil {
-				t.Fatalf("discard remaining storage.put piece: %v", err)
-			}
-
-			if len(guest.inbound) != 0 {
-				t.Fatalf("discarded storage.put left %d partial calls", len(guest.inbound))
+			if used := guest.callBudget.usedBytes(); used != 0 {
+				t.Fatalf("rejected storage.put buffered %d bytes", used)
 			}
 		})
 	}
@@ -1192,10 +1177,10 @@ func TestStoragePutChecksGateBeforeWrite(t *testing.T) {
 	}
 }
 
-func TestCallPieceContractFixtures(t *testing.T) {
-	fixtures := readCallPieceFixtures(t)
+func TestCallContractFixtures(t *testing.T) {
+	fixtures := readCallFixtures(t)
 
-	for _, name := range []string{"call-pieces", "busy-payload"} {
+	for _, name := range []string{"large-call", "busy-payload"} {
 		t.Run(name, func(t *testing.T) {
 			server, client := net.Pipe()
 			config := Config{}
@@ -1213,7 +1198,7 @@ func TestCallPieceContractFixtures(t *testing.T) {
 			guest := New(config)
 			guest.writer = newLaneWriter(server)
 
-			t.Cleanup(guest.writer.close)
+			t.Cleanup(func() { _ = client.Close(); guest.writer.close() })
 
 			if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 				t.Fatal(err)
@@ -1252,7 +1237,7 @@ func TestCallPieceContractFixtures(t *testing.T) {
 					t.Fatalf("decode fixture protocol frame: %v", err)
 				}
 
-				if err := guest.handlePiece(value); err != nil {
+				if err := guest.handleCallOrAnswer(value); err != nil {
 					t.Fatalf("handle fixture frame: %v", err)
 				}
 			}
@@ -1288,12 +1273,17 @@ func TestCallPieceContractFixtures(t *testing.T) {
 	}
 }
 
-type callPieceFixture struct {
-	From string `json:"from"`
-	Hex  string `json:"hex"`
+type callFixtureFrame struct {
+	From          string `json:"from"`
+	Hex           string `json:"hex"`
+	HexPrefix     string `json:"hexPrefix"`
+	PayloadRepeat *struct {
+		Byte  string `json:"byte"`
+		Count int    `json:"count"`
+	} `json:"payloadRepeat"`
 }
 
-func readCallPieceFixtures(t *testing.T) map[string][]callPieceFixture {
+func readCallFixtures(t *testing.T) map[string][]callFixtureFrame {
 	t.Helper()
 
 	_, source, _, ok := runtime.Caller(0)
@@ -1303,37 +1293,45 @@ func readCallPieceFixtures(t *testing.T) map[string][]callPieceFixture {
 	}
 
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures"))
-	fixtures := make(map[string][]callPieceFixture)
+	fixtures := make(map[string][]callFixtureFrame)
 
-	for _, name := range []string{"call-pieces", "busy-payload"} {
+	for _, name := range []string{"large-call", "busy-payload"} {
 		data, err := os.ReadFile(filepath.Join(root, name+".json"))
 		if err != nil {
 			t.Fatalf("read %s fixture: %v", name, err)
 		}
 
 		var fixture struct {
-			Frames []callPieceFixture `json:"frames"`
+			Frames []callFixtureFrame `json:"frames"`
 		}
 
 		if err := json.Unmarshal(data, &fixture); err != nil {
 			t.Fatalf("decode %s fixture: %v", name, err)
 		}
 
+		for index := range fixture.Frames {
+			frame := &fixture.Frames[index]
+
+			if frame.PayloadRepeat == nil {
+				continue
+			}
+
+			if frame.Hex != "" || frame.HexPrefix == "" || len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
+				t.Fatalf("invalid repeated payload metadata in %s", name)
+			}
+
+			prefix, err := hex.DecodeString(frame.HexPrefix)
+			if err != nil {
+				t.Fatalf("decode %s frame prefix: %v", name, err)
+			}
+
+			frame.Hex = hex.EncodeToString(append(prefix, bytes.Repeat([]byte(frame.PayloadRepeat.Byte), frame.PayloadRepeat.Count)...))
+		}
+
 		fixtures[name] = fixture.Frames
 	}
 
 	return fixtures
-}
-
-func makeCallPiece(id uint64, size int, more bool, payload []byte) frame.Frame {
-	fields := map[string]any{"id": id, "more": more}
-
-	if size > 0 {
-		fields["op"] = "unknown.operation"
-		fields["size"] = size
-	}
-
-	return makeFrame("call", fields, payload)
 }
 
 func equalServices(left, right map[string]int) bool {

@@ -64,6 +64,9 @@ proc startCall*(calls: CallTable): PendingCall =
 proc pendingCount*(calls: CallTable): int =
   calls.pending.len
 
+proc hasPending*(calls: CallTable, id: int64): bool =
+  calls.pending.hasKey(id)
+
 proc forgetCall*(calls: CallTable, id: int64) =
   calls.pending.del(id)
 

@@ -363,23 +363,47 @@ func TestCallsInFlightLimitGetsBusy(t *testing.T) {
 	}
 }
 
-func TestHttpResponseInPiecesArrivesWhole(t *testing.T) {
-	dir := t.TempDir()
-	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
-	const bodySize = 300 << 10
-	harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, bodySize), declarations)
-	response, err := harness.client.Get("http://unix/state")
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestOneMiBCallPayloadsRoundTrip(t *testing.T) {
+	const bodySize = 1 << 20
 
-	body, readErr := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	want := bytes.Repeat([]byte("x"), bodySize)
+	t.Run("request", func(t *testing.T) {
+		dir := t.TempDir()
+		declarations := `{"routes":[{"id":"upload","transport":"http","method":"POST","path":"upload"}]}`
+		harness := startGuestHost(t, dir, `{"echoRequestBody":true}`, declarations)
+		requestBody := bytes.Repeat([]byte("x"), bodySize)
+		response, err := harness.client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(requestBody))
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if readErr != nil || response.StatusCode != http.StatusOK || !bytes.Equal(body, want) {
-		t.Fatalf("response status=%d body=%d bytes err=%v, want %d bytes", response.StatusCode, len(body), readErr, bodySize)
-	}
+		var result struct {
+			Received int `json:"received"`
+		}
+		decodeErr := json.NewDecoder(response.Body).Decode(&result)
+		_ = response.Body.Close()
+
+		if decodeErr != nil || response.StatusCode != http.StatusOK || result.Received != bodySize {
+			t.Fatalf("request status=%d received=%d err=%v, want %d bytes", response.StatusCode, result.Received, decodeErr, bodySize)
+		}
+	})
+
+	t.Run("answer", func(t *testing.T) {
+		dir := t.TempDir()
+		declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
+		harness := startGuestHost(t, dir, fmt.Sprintf(`{"replyBodyBytes":%d}`, bodySize), declarations)
+		response, err := harness.client.Get("http://unix/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body, readErr := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		want := bytes.Repeat([]byte("x"), bodySize)
+
+		if readErr != nil || response.StatusCode != http.StatusOK || !bytes.Equal(body, want) {
+			t.Fatalf("answer status=%d body=%d bytes err=%v, want %d bytes", response.StatusCode, len(body), readErr, bodySize)
+		}
+	})
 }
 
 func TestGuestDiagnosticsCall(t *testing.T) {
@@ -444,35 +468,14 @@ func TestGuestWaitDelayClosesInheritedStderr(t *testing.T) {
 	}
 }
 
-func TestCallInPiecesArrivesWhole(t *testing.T) {
-	dir := t.TempDir()
-	declarations := `{"routes":[{"id":"upload","transport":"http","method":"POST","path":"upload"}]}`
-	harness := startGuestHost(t, dir, `{"echoRequestBody":true}`, declarations)
-	requestBody := bytes.Repeat([]byte("body"), 40<<10)
-	response, err := harness.client.Post("http://unix/upload", "application/octet-stream", bytes.NewReader(requestBody))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var result struct {
-		Received int `json:"received"`
-	}
-	decodeErr := json.NewDecoder(response.Body).Decode(&result)
-	_ = response.Body.Close()
-
-	if decodeErr != nil || response.StatusCode != http.StatusOK || result.Received != len(requestBody) {
-		t.Fatalf("round trip status=%d received=%d err=%v, want %d bytes", response.StatusCode, result.Received, decodeErr, len(requestBody))
-	}
-}
-
 func TestOkThatDoesNotFitGives503(t *testing.T) {
 	dir := t.TempDir()
 	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`
 	harness := startGuestHost(t, dir, `{"budgetReplies":true}`, declarations)
 
 	type result struct {
-		status int
-		err    error
+		response *http.Response
+		err      error
 	}
 
 	results := make(chan result, 5)
@@ -480,18 +483,11 @@ func TestOkThatDoesNotFitGives503(t *testing.T) {
 	for index := 0; index < cap(results); index++ {
 		go func() {
 			response, err := harness.client.Get("http://unix/state")
-			if err != nil {
-				results <- result{err: err}
-
-				return
-			}
-
-			_, readErr := io.Copy(io.Discard, response.Body)
-			_ = response.Body.Close()
-			results <- result{status: response.StatusCode, err: readErr}
+			results <- result{response: response, err: err}
 		}()
 	}
 
+	responses := make([]*http.Response, 0, 5)
 	statuses := make(map[int]int)
 
 	for index := 0; index < cap(results); index++ {
@@ -501,7 +497,8 @@ func TestOkThatDoesNotFitGives503(t *testing.T) {
 				t.Fatal(result.err)
 			}
 
-			statuses[result.status]++
+			responses = append(responses, result.response)
+			statuses[result.response.StatusCode]++
 		case <-time.After(3 * time.Second):
 			t.Fatal("guest did not finish five bounded responses")
 		}
@@ -510,8 +507,16 @@ func TestOkThatDoesNotFitGives503(t *testing.T) {
 	if statuses[http.StatusOK] != 4 || statuses[http.StatusServiceUnavailable] != 1 {
 		t.Fatalf("response statuses = %v, want four 200 and one 503", statuses)
 	}
-}
 
+	for _, response := range responses {
+		_, readErr := io.Copy(io.Discard, response.Body)
+		closeErr := response.Body.Close()
+
+		if readErr != nil || closeErr != nil {
+			t.Fatalf("read response body: copy=%v close=%v", readErr, closeErr)
+		}
+	}
+}
 func TestOkBodyOverCallLimitGives503(t *testing.T) {
 	dir := t.TempDir()
 	declarations := `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`

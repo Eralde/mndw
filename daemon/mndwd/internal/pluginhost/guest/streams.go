@@ -2,7 +2,6 @@ package guest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -131,18 +130,6 @@ func (stream *guestStream) signal() {
 	case stream.wake <- struct{}{}:
 	default:
 	}
-}
-
-func (stream *guestStream) reserve(maximum uint64) uint64 {
-	stream.mu.Lock()
-
-	defer stream.mu.Unlock()
-
-	if stream.closing {
-		return 0
-	}
-
-	return stream.credits.reserve(maximum)
 }
 
 func (stream *guestStream) reserveAll(size uint64) bool {
@@ -558,107 +545,38 @@ var errStreamClosing = errors.New("stream is closing")
 func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage) error {
 	data := message.data
 
-	stream.mu.Lock()
-
-	window := stream.credits.window
-
-	stream.mu.Unlock()
-
-	fragmented := uint64(len(data)) > window || len(data) > frame.MaxPayloadBytes
-
-	if !fragmented {
-		if len(data) > 0 {
-			for !stream.reserveAll(uint64(len(data))) {
-				select {
-				case <-stream.done:
-					return errStreamClosing
-				case <-stream.wake:
-				}
-			}
-		}
-
-		fields := map[string]any{"sid": stream.id}
-
-		if stream.kind == streamWebSocket {
-			fields["kind"] = websocketKind(message.kind)
-		}
-
-		value := makeFrame("data", fields, data)
-		written, err := guest.queueStreamFrame(stream, value)
-		if err != nil {
-			return err
-		}
-
-		select {
-		case err := <-written:
-			return err
-		case <-stream.done:
-			return errStreamClosing
-		}
+	if len(data) > frame.MaxPayloadBytes {
+		return fmt.Errorf("stream message exceeds %d bytes", frame.MaxPayloadBytes)
 	}
 
-	offset := 0
-
-	for offset < len(data) {
-		select {
-		case <-stream.done:
-			return errStreamClosing
-		default:
-		}
-
-		maximum := uint64(len(data) - offset)
-
-		if maximum > frame.MaxPayloadBytes {
-			maximum = frame.MaxPayloadBytes
-		}
-
-		pieceSize := stream.reserve(maximum)
-
-		if pieceSize == 0 {
+	if len(data) > 0 {
+		for !stream.reserveAll(uint64(len(data))) {
 			select {
 			case <-stream.done:
 				return errStreamClosing
 			case <-stream.wake:
-				continue
 			}
 		}
-
-		end := offset + int(pieceSize)
-
-		more := end < len(data)
-		fields := map[string]any{"sid": stream.id}
-
-		if stream.kind == streamWebSocket {
-			fields["kind"] = websocketKind(message.kind)
-		}
-
-		if fragmented {
-			if offset == 0 {
-				fields["size"] = len(data)
-			}
-
-			fields["more"] = more
-		}
-
-		value := makeFrame("data", fields, data[offset:end])
-		written, err := guest.queueStreamFrame(stream, value)
-		if err != nil {
-			return err
-		}
-
-		select {
-		case err := <-written:
-			if err != nil {
-				return err
-			}
-		case <-stream.done:
-			return errStreamClosing
-		}
-
-		offset = end
 	}
 
-	return nil
+	fields := map[string]any{"sid": stream.id}
+
+	if stream.kind == streamWebSocket {
+		fields["kind"] = websocketKind(message.kind)
+	}
+
+	value := makeFrame("data", fields, data)
+	written, err := guest.queueStreamFrame(stream, value)
+	if err != nil {
+		return err
+	}
+
+	select {
+	case err := <-written:
+		return err
+	case <-stream.done:
+		return errStreamClosing
+	}
 }
 
 func websocketKind(kind websocket.MessageType) string {
@@ -694,8 +612,6 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 
 	go func() {
 		defer stream.closeSentOnce.Do(func() { close(stream.closeSent) })
-
-		guest.discardInboundStream(stream.id)
 
 		stream.sendMu.Lock()
 
@@ -792,16 +708,10 @@ func (guest *Guest) cancelHostCalls() {
 	}
 }
 
-func (guest *Guest) handleDataPiece(value frame.Frame) error {
-	guest.inboundMu.Lock()
-
-	defer guest.inboundMu.Unlock()
-
+func (guest *Guest) handleData(value frame.Frame) error {
 	var header struct {
-		SID  uint64  `json:"sid"`
-		Kind string  `json:"kind"`
-		More bool    `json:"more"`
-		Size *uint64 `json:"size"`
+		SID  uint64 `json:"sid"`
+		Kind string `json:"kind"`
 	}
 
 	if err := decodeHeader(value.Header, &header); err != nil {
@@ -812,19 +722,6 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 		return errors.New("guest protocol: data has no positive stream id")
 	}
 
-	key := callKey{typeName: "data", id: header.SID}
-	partial := guest.inbound[key]
-
-	if partial != nil {
-		if _, ok := value.Header["more"]; !ok || !isStreamPieceHeader(value.Header) {
-			return fmt.Errorf("guest protocol: continuation of data stream %d has invalid fields", header.SID)
-		}
-
-		if partial.discard {
-			return guest.finishDataPiece(header.SID, nil, value, partial, header.More)
-		}
-	}
-
 	stream, ok := guest.stream(header.SID)
 
 	if !ok {
@@ -832,7 +729,7 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 			return fmt.Errorf("guest protocol: data for unknown WebSocket stream %d", header.SID)
 		}
 
-		return guest.discardEndedDataPiece(header.SID, key, value, header.Kind, header.More, header.Size, partial)
+		return nil
 	}
 
 	if stream.kind != streamWebSocket {
@@ -840,11 +737,11 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 			return fmt.Errorf("guest protocol: data for unknown WebSocket stream %d", header.SID)
 		}
 
-		return guest.discardEndedDataPiece(header.SID, key, value, header.Kind, header.More, header.Size, partial)
+		return nil
 	}
 
 	if stream.isEnded() {
-		return guest.discardEndedDataPiece(header.SID, key, value, header.Kind, header.More, header.Size, partial)
+		return nil
 	}
 
 	stream.mu.Lock()
@@ -857,192 +754,13 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: data for pending WebSocket stream %d", header.SID)
 	}
 
-	if partial != nil {
-		return guest.finishDataPiece(header.SID, stream, value, partial, header.More)
-	}
-
 	if header.Kind != "text" && header.Kind != "binary" {
 		return fmt.Errorf("guest protocol: WebSocket data stream %d has invalid kind %q", header.SID, header.Kind)
 	}
 
-	if !header.More {
-		if header.Size != nil {
-			return errors.New("guest protocol: unfragmented data has a size field")
-		}
-
-		guest.host.Send(stream.handle, websocketMessageType(header.Kind), value.Payload)
-
-		return nil
-	}
-
-	if header.Size == nil || *header.Size <= uint64(len(value.Payload)) || *header.Size > uint64(maxHeldBytes) {
-		return fmt.Errorf("guest protocol: first data piece on stream %d has an invalid size", header.SID)
-	}
-
-	partial = &partialCall{size: int64(*header.Size), fields: value.Header}
-	release, accepted := guest.host.HoldOutboundBytes(int64(*header.Size))
-	partial.release = release
-
-	if !accepted {
-		partial.discard = true
-
-		guest.host.CloseSocketForBudget(stream.handle, "message budget exceeded")
-	}
-
-	guest.inbound[key] = partial
-
-	return guest.finishDataPiece(header.SID, stream, value, partial, header.More)
-}
-
-func (guest *Guest) discardEndedDataPiece(sid uint64, key callKey, value frame.Frame, kind string, more bool, size *uint64, partial *partialCall) error {
-	if partial != nil {
-		partial.discard = true
-		partial.buffer = nil
-
-		if partial.release != nil {
-			partial.release()
-
-			partial.release = nil
-		}
-
-		return guest.finishDataPiece(sid, nil, value, partial, more)
-	}
-
-	if kind != "text" && kind != "binary" {
-		return fmt.Errorf("guest protocol: WebSocket data stream %d has invalid kind %q", sid, kind)
-	}
-
-	if !more {
-		if size != nil {
-			return errors.New("guest protocol: unfragmented data has a size field")
-		}
-
-		return nil
-	}
-
-	if size == nil || *size <= uint64(len(value.Payload)) || *size > uint64(maxHeldBytes) {
-		return fmt.Errorf("guest protocol: first data piece on ended stream %d has an invalid size", sid)
-	}
-
-	partial = &partialCall{size: int64(*size), fields: value.Header, discard: true}
-	guest.inbound[key] = partial
-
-	return guest.finishDataPiece(sid, nil, value, partial, more)
-}
-
-func (guest *Guest) finishDataPiece(sid uint64, stream *guestStream, value frame.Frame, partial *partialCall, more bool) error {
-	key := callKey{typeName: "data", id: sid}
-
-	if partial.discard {
-		received := partial.size - partial.received
-
-		if received < 0 || int64(len(value.Payload)) > received {
-			delete(guest.inbound, key)
-
-			return fmt.Errorf("guest protocol: discarded data stream %d exceeds its declared size", sid)
-		}
-
-		partial.received += int64(len(value.Payload))
-
-		if !more {
-			delete(guest.inbound, key)
-
-			if partial.received != partial.size {
-				return fmt.Errorf("guest protocol: discarded data stream %d ended before its declared size", sid)
-			}
-
-			if partial.release != nil {
-				partial.release()
-			}
-		}
-
-		return nil
-	}
-
-	if partial.received+int64(len(value.Payload)) > partial.size {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		delete(guest.inbound, key)
-
-		return fmt.Errorf("guest protocol: data stream %d exceeds its declared size", sid)
-	}
-
-	partial.received += int64(len(value.Payload))
-	partial.buffer = append(partial.buffer, value.Payload...)
-
-	if more {
-		return nil
-	}
-
-	delete(guest.inbound, key)
-
-	if partial.received != partial.size {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		return fmt.Errorf("guest protocol: data stream %d ended before its declared size", sid)
-	}
-
-	if partial.release != nil {
-		partial.release()
-	}
-
-	var header struct {
-		Kind string `json:"kind"`
-	}
-
-	if err := decodeHeader(partial.fields, &header); err != nil {
-		return err
-	}
-
-	if stream == nil {
-		return fmt.Errorf("guest protocol: data stream %d outlived its WebSocket", sid)
-	}
-
-	guest.host.Send(stream.handle, websocketMessageType(header.Kind), partial.buffer)
+	guest.host.Send(stream.handle, websocketMessageType(header.Kind), value.Payload)
 
 	return nil
-}
-
-func (guest *Guest) discardInboundStream(sid uint64) {
-	guest.inboundMu.Lock()
-
-	defer guest.inboundMu.Unlock()
-
-	partial := guest.inbound[callKey{typeName: "data", id: sid}]
-
-	if partial == nil {
-		return
-	}
-
-	if !partial.discard {
-		partial.received = int64(len(partial.buffer))
-	}
-
-	partial.discard = true
-	partial.buffer = nil
-
-	if partial.release != nil {
-		partial.release()
-
-		partial.release = nil
-	}
-}
-
-func isStreamPieceHeader(header map[string]json.RawMessage) bool {
-	for name := range header {
-		switch name {
-		case "t", "sid", "more":
-			continue
-		case "kind", "size", "id", "op", "scope", "code", "reason", "window", "bytes":
-			return false
-		}
-	}
-
-	return messageType(frame.Frame{Header: header}) == "data"
 }
 
 func websocketMessageType(kind string) websocket.MessageType {
@@ -1054,10 +772,6 @@ func websocketMessageType(kind string) websocket.MessageType {
 }
 
 func (guest *Guest) handleClose(value frame.Frame) error {
-	guest.inboundMu.Lock()
-
-	defer guest.inboundMu.Unlock()
-
 	var header struct {
 		SID    uint64 `json:"sid"`
 		Code   int    `json:"code"`
@@ -1076,8 +790,6 @@ func (guest *Guest) handleClose(value frame.Frame) error {
 
 	if !ok {
 		if guest.streamIDIssued(header.SID) {
-			guest.releaseInboundStream(header.SID)
-
 			return nil
 		}
 
@@ -1085,8 +797,6 @@ func (guest *Guest) handleClose(value frame.Frame) error {
 	}
 
 	if stream.isEnded() {
-		guest.releaseInboundStream(header.SID)
-
 		return nil
 	}
 
@@ -1098,7 +808,6 @@ func (guest *Guest) handleClose(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: invalid WebSocket close on stream %d", header.SID)
 	}
 
-	guest.releaseInboundStream(header.SID)
 	guest.host.CloseSocket(stream.handle, header.Code, header.Reason)
 	guest.removeStream(stream)
 
@@ -1107,18 +816,6 @@ func (guest *Guest) handleClose(value frame.Frame) error {
 	}
 
 	return nil
-}
-
-func (guest *Guest) releaseInboundStream(sid uint64) {
-	key := callKey{typeName: "data", id: sid}
-
-	if partial := guest.inbound[key]; partial != nil {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		delete(guest.inbound, key)
-	}
 }
 
 func allowedGuestCloseCode(code int) bool {

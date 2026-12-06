@@ -1,12 +1,15 @@
 {
   "name": "busy-payload",
-  "note": "The call is refused at its first piece because other calls hold the shared reassembly budget.",
+  "note": "The one-frame call is refused because other calls hold the shared reassembly budget.",
   "frames": [
     {
       "from": "guest",
-      "header": "{\"id\":7,\"more\":true,\"op\":\"storage.put\",\"size\":1048576,\"t\":\"call\"}",
-      "payload": "first",
-      "hex": "000000477b226964223a372c226d6f7265223a747275652c226f70223a2273746f726167652e707574222c2273697a65223a313034383537362c2274223a2263616c6c227d0a6669727374"
+      "header": "{\"id\":7,\"name\":\"state\",\"op\":\"storage.put\",\"t\":\"call\"}",
+      "payloadRepeat": {
+        "byte": "x",
+        "count": 1048576
+      },
+      "hexPrefix": "001000367b226964223a372c226e616d65223a227374617465222c226f70223a2273746f726167652e707574222c2274223a2263616c6c227d0a"
     },
     {
       "from": "host",

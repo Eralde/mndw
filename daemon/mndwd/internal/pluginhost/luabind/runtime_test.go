@@ -721,6 +721,38 @@ end)
 	}
 }
 
+func TestWebSocketSendMayExceedInboundRouteLimit(t *testing.T) {
+	const messageSize = 200 << 10
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.websocket("/large", {max_message_bytes = 65536}, function(ws)
+  assert(ws:send(string.rep("x", 204800)))
+end)
+`, nil)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "ws://unix/large", &websocket.DialOptions{HTTPClient: harness.client})
+	if err != nil {
+		t.Fatalf("dial large WebSocket route: %v", err)
+	}
+
+	defer connection.CloseNow()
+
+	connection.SetReadLimit(4 << 20)
+
+	kind, data, err := connection.Read(ctx)
+	if err != nil {
+		t.Fatalf("read guest message above route limit: %v", err)
+	}
+
+	if kind != websocket.MessageText || len(data) != messageSize || string(data) != strings.Repeat("x", messageSize) {
+		t.Fatalf("guest message = kind %d and %d bytes, want text with %d bytes", kind, len(data), messageSize)
+	}
+}
+
 func TestWebSocketEchoReturnsNormalClose(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")

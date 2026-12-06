@@ -22,18 +22,20 @@ type
   TimerManager* = ref object
     mode: string
     call: ScopedCall
+    cancelCall: ScopedCall
     registry: TimerRegistry
 
 proc newTimerRegistry*(): TimerRegistry =
   TimerRegistry(nextId: 1, timers: initTable[int64, Timer]())
 
 proc newTimerManager*(clockMode: string, call: ScopedCall,
-    registry: TimerRegistry = nil): TimerManager =
+    registry: TimerRegistry = nil, cancelCall: ScopedCall = nil): TimerManager =
   if clockMode notin ["local", "host"] or call.isNil:
     raise newException(ValueError, "timer manager needs a clock mode and host call")
   TimerManager(
     mode: clockMode,
     call: call,
+    cancelCall: cancelCall,
     registry: if registry.isNil: newTimerRegistry() else: registry,
   )
 
@@ -52,7 +54,8 @@ proc removeTimer(timer: Timer) =
 
 proc cancelRemote(timer: Timer): Future[void] {.async.} =
   try:
-    discard await timer.manager.call("timer.cancel", %*{"timerId": timer.id}, "")
+    let cancelCall = if timer.manager.cancelCall.isNil: timer.manager.call else: timer.manager.cancelCall
+    discard await cancelCall("timer.cancel", %*{"timerId": timer.id}, "")
   except CatchableError:
     discard
 
@@ -104,6 +107,8 @@ proc setRemoteTimer(timer: Timer): Future[void] {.async.} =
     if not timer.ready.finished:
       timer.ready.fail(error)
     timer.removeTimer()
+    if timer.cancelRequested:
+      asyncCheck timer.cancelRemote()
 
 proc sleepMilliseconds(delayMs: int64): Future[void] {.async.} =
   var remaining = delayMs
@@ -144,7 +149,7 @@ proc createTimer(manager: TimerManager, scope: Scope, afterMs, everyMs: int64,
   )
   result = timer
   manager.registry.timers[id] = timer
-  scope.onClose(proc() = timer.removeTimer())
+  scope.onClose(proc() = timer.cancel())
   if manager.mode == "host":
     asyncCheck timer.setRemoteTimer()
   else:

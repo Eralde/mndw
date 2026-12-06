@@ -9,13 +9,6 @@ export calls, frame, process, rci, scopes, storage, streams, timers
 
 type
   WireWriter = proc(wire: string): Future[void] {.closure.}
-  ReassemblyEntry = ref object
-    messageType: string
-    size: int
-    reservedBytes: int
-    header: JsonNode
-    payload: string
-    drop: bool
   Backend* = ref object
     reader: FrameReader
     writer: WireWriter
@@ -32,7 +25,8 @@ type
     canceledRequests: Table[int64, bool]
     clockMode: string
     runningCalls: Table[int64, Future[void]]
-    reassembly: Table[string, ReassemblyEntry]
+    responseReservations: Table[int64, int]
+    responseHandlers: Table[int64, ProcessStartResponseHandler]
     controlQueue: Deque[QueuedFrame]
     dataQueues: Table[int64, Deque[QueuedFrame]]
     dataOrder: Deque[int64]
@@ -88,27 +82,41 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     canceledRequests: initTable[int64, bool](),
     clockMode: "local",
     runningCalls: initTable[int64, Future[void]](),
-    reassembly: initTable[string, ReassemblyEntry](),
+    responseReservations: initTable[int64, int](),
+    responseHandlers: initTable[int64, ProcessStartResponseHandler](),
     dataQueues: initTable[int64, Deque[QueuedFrame]](),
   )
+
+proc framePayloadLimit(backend: Backend, header: JsonNode): int
 
 proc newBackend*(reader: FrameReader, writer: FrameWriter): Backend =
   let adaptedWriter: WireWriter = proc(wire: string): Future[void] {.async.} =
     await writer(decodeFrame(wire))
   result = newBackendWithWriter(reader, adaptedWriter)
 
-proc openBackend*(): Backend =
-  let socket = newAsyncSocket(AsyncFD(3), AF_UNIX, SOCK_STREAM, IPPROTO_IP,
-    buffered = false, inheritable = false)
-  register(socket.getFd.AsyncFD)
+proc newBackend*(socket: AsyncSocket): Backend =
+  var backend: Backend
+  let payloadLimit: PayloadLimit = proc(header: JsonNode): int =
+    if backend.isNil:
+      return MaxPayloadBytes
+    backend.framePayloadLimit(header)
+  let reader = socketReader(socket, payloadLimit)
   let writer: WireWriter = proc(wire: string): Future[void] {.async.} =
     await socket.send(wire)
-  result = newBackendWithWriter(socketReader(socket), writer)
+  backend = newBackendWithWriter(reader, writer)
+  result = backend
+
+proc openBackend*(): Backend =
+  let socket = newAsyncSocket(AsyncFD(3), AF_UNIX, SOCK_STREAM, IPPROTO_IP,
+    buffered = true, inheritable = false)
+  register(socket.getFd.AsyncFD)
+  result = newBackend(socket)
 
 proc newBackend*(): Backend =
   openBackend()
 
 proc scopedCall(backend: Backend, scope: Scope): ScopedCall
+proc unscopedCall(backend: Backend): ScopedCall
 proc configureTimerManager(backend: Backend)
 
 proc hostInfo*(backend: Backend): JsonNode =
@@ -159,44 +167,6 @@ proc drainWriter(backend: Backend): Future[void] {.async.} =
       backend.writerBusy = false
       return
 
-proc splitPayload(frame: Frame): seq[Frame] =
-  if frame.payload.len <= MaxPayloadBytes:
-    return @[frame]
-
-  if not frame.header.hasKey("t") or frame.header["t"].kind != JString or
-      frame.header["t"].getStr notin ["call", "ok"]:
-    raise newException(FrameError, "only call and success payloads can be split")
-  if not frame.header.hasKey("id") or frame.header["id"].kind != JInt:
-    raise newException(ProtocolError, "piece frame has no integer id")
-
-  let messageType = frame.header["t"].getStr
-  let id = frame.header["id"].getBiggestInt
-  var offset = 0
-  while offset < frame.payload.len:
-    let finish = min(offset + MaxPayloadBytes, frame.payload.len)
-    var header: JsonNode
-    if offset == 0:
-      header = frame.header.copy()
-      header["more"] = %true
-      header["size"] = %frame.payload.len
-    else:
-      header = %*{
-        "id": id,
-        "more": finish < frame.payload.len,
-        "t": messageType,
-      }
-    result.add Frame(header: header, payload: frame.payload[offset ..< finish])
-    offset = finish
-
-proc finishWrites(completion: Future[void], writes: seq[Future[void]]): Future[void] {.async.} =
-  try:
-    for write in writes:
-      await write
-    completion.complete()
-  except CatchableError as error:
-    if not completion.finished:
-      completion.fail(error)
-
 proc queueWire(backend: Backend, frame: Frame, wire: string,
     completion: Future[void]) =
   let pending = QueuedFrame(wire: wire, completion: completion)
@@ -221,24 +191,11 @@ proc send*(backend: Backend, frame: Frame): Future[void] =
     return
 
   try:
-    let frames = splitPayload(frame)
-    var wires = newSeq[string](frames.len)
-    for index, outgoing in frames:
-      wires[index] = encodeFrame(outgoing)
-
-    if frames.len == 1:
-      queueWire(backend, frames[0], wires[0], result)
-    else:
-      var writes: seq[Future[void]]
-      for index, outgoing in frames:
-        let completion = newFuture[void]("mndw frame piece write")
-        writes.add(completion)
-        queueWire(backend, outgoing, wires[index], completion)
-      asyncCheck finishWrites(result, writes)
-
+    let wire = encodeFrame(frame)
+    backend.queueWire(frame, wire, result)
     if not backend.writerBusy:
       backend.writerBusy = true
-      asyncCheck drainWriter(backend)
+      asyncCheck backend.drainWriter()
   except CatchableError as error:
     if not result.finished:
       result.fail(error)
@@ -256,6 +213,7 @@ proc http*(backend: Backend, route: string, handler: HttpHandler, maxBodyBytes =
 
 proc websocket*(backend: Backend, route: string, handler: WebSocketHandler,
     maxMessageBytes = 0, window = DefaultStreamWindow) =
+  ## `maxMessageBytes` limits browser-to-plugin messages on this route; guest sends use the 4 MiB frame ceiling.
   if route.len == 0 or handler == nil:
     raise newException(ValueError, "WebSocket route and handler are required")
   if maxMessageBytes < 0 or maxMessageBytes > MaxWebSocketMessageBytes:
@@ -327,7 +285,7 @@ proc dispatchHttp(backend: Backend, frame: Frame): Future[void] {.async.} =
       backend: backend,
       scope: scope,
       callId: callId,
-      timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry),
+      timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
       route: route,
       `method`: requiredString(frame.header, "method"),
       query: requiredString(frame.header, "query"),
@@ -417,7 +375,7 @@ proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
     backend: backend,
     scope: scope,
     stream: stream,
-    timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry),
+    timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
   )
   backend.streams[streamId] = stream
   stream.onClose(proc() = scope.close())
@@ -490,7 +448,12 @@ proc startCallWork(backend: Backend, frame: Frame, handler: FrameHandler) =
   if backend.runningCalls.hasKey(callId):
     raise newException(ProtocolError, "duplicate active call id")
   let operation = requiredString(frame.header, "op")
+  if not backend.reassemblyBudget.reserve(frame.payload.len):
+    asyncCheck backend.sendBusy(callId)
+    return
+  let payloadBytes = frame.payload.len
   let work = backend.runIncomingCall(frame, handler, callId, operation)
+  backend.reassemblyBudget.release(payloadBytes)
   backend.runningCalls[callId] = work
   asyncCheck finishCallWork(backend, callId, work)
 
@@ -517,75 +480,42 @@ proc configureReassemblyBudget(backend: Backend, hello: JsonNode) =
 
   backend.reassemblyBudget = newReassemblyBudget(limit)
 
-proc receivePiece(backend: Backend, frame: Frame): Future[Option[Frame]] {.async.} =
-  let messageType = frame.header["t"].getStr
-  if messageType == "err" and frame.header.hasKey("more"):
-    raise newException(ProtocolError, "error responses cannot be piece frames")
-  if messageType notin ["call", "ok"] or not frame.header.hasKey("more"):
-    return some(frame)
+proc framePayloadLimit(backend: Backend, header: JsonNode): int =
+  let messageType = header["t"].getStr
+  if messageType == "call":
+    if header.hasKey("op") and header["op"].kind == JString and
+        header["op"].getStr == "http.request" and header.hasKey("route") and
+        header["route"].kind == JString and backend.httpRoutes.hasKey(header["route"].getStr):
+      let routeLimit = backend.httpRoutes[header["route"].getStr].maxBodyBytes
+      if routeLimit > 0:
+        return min(routeLimit, MaxCallPayloadBytes)
+    return MaxCallPayloadBytes
+  if messageType in ["ok", "err"]:
+    return MaxCallPayloadBytes
+  if messageType == "data" and header.hasKey("sid") and header["sid"].kind == JInt:
+    let streamId = header["sid"].getBiggestInt
+    if backend.streams.hasKey(streamId):
+      return backend.streams[streamId].incomingPayloadLimit()
+  MaxPayloadBytes
 
-  if frame.header["more"].kind != JBool:
-    raise newException(ProtocolError, "piece frame has no boolean more")
-  let more = frame.header["more"].getBool
-  let callId = requiredCallId(frame.header)
-  let direction = if messageType == "call": "call:" else: "response:"
-  let key = direction & $callId
-
-  if backend.reassembly.hasKey(key):
-    let entry = backend.reassembly[key]
-    if entry.messageType != messageType:
-      raise newException(ProtocolError, "piece message type changed during reassembly")
-    if frame.header.hasKey("size"):
-      raise newException(ProtocolError, "continuation piece repeats size")
-    if entry.drop:
-      if not more:
-        backend.reassembly.del(key)
-      return none(Frame)
-    if frame.payload.len > entry.size - entry.payload.len:
-      raise newException(ProtocolError, "reassembled payload exceeds announced size")
-    entry.payload.add(frame.payload)
-    if more:
-      if entry.payload.len >= entry.size:
-        raise newException(ProtocolError, "piece sequence exceeds announced size")
-      return none(Frame)
-    if entry.payload.len != entry.size:
-      raise newException(ProtocolError, "reassembled payload does not match announced size")
-
-    backend.reassembly.del(key)
-    backend.reassemblyBudget.release(entry.reservedBytes)
-    var header = entry.header.copy()
-    header.delete("more")
-    header.delete("size")
-    return some(Frame(header: header, payload: entry.payload))
-
-  if not more:
-    raise newException(ProtocolError, "continuation piece has no open reassembly")
-  if not frame.header.hasKey("size") or frame.header["size"].kind != JInt:
-    raise newException(ProtocolError, "first piece has no integer size")
-  let announcedSize = frame.header["size"].getBiggestInt
-  if announcedSize < int64(frame.payload.len):
-    raise newException(ProtocolError, "piece payload exceeds announced size")
-
-  let canRepresentSize = announcedSize <= int64(high(int))
-  let size = if canRepresentSize: int(announcedSize) else: high(int)
-  let entry = ReassemblyEntry(
-    messageType: messageType,
-    size: size,
-    header: frame.header.copy(),
-  )
-  if not canRepresentSize or not backend.reassemblyBudget.reserve(size):
-    entry.drop = true
-    backend.reassembly[key] = entry
-    if messageType == "call":
-      asyncCheck backend.sendBusy(callId)
-    else:
-      backend.calls.failCall(callId, "busy", "payload exceeds reassembly limit")
-    return none(Frame)
-
-  entry.payload = frame.payload
-  entry.reservedBytes = size
-  backend.reassembly[key] = entry
-  return none(Frame)
+proc handleOversizedFrame(backend: Backend, oversized: ref PayloadTooLargeError): Future[void] {.async.} =
+  let header = oversized.header
+  let messageType = header["t"].getStr
+  case messageType
+  of "call":
+    let callId = requiredCallId(header)
+    await backend.sendCallError(callId, "limit", "call payload exceeds limit")
+  of "ok", "err":
+    let callId = requiredCallId(header)
+    backend.calls.failCall(callId, "limit", "response payload exceeds limit")
+  of "data":
+    if not header.hasKey("sid") or header["sid"].kind != JInt:
+      raise newException(ProtocolError, "oversized stream frame has no integer sid")
+    let streamId = header["sid"].getBiggestInt
+    if backend.streams.hasKey(streamId):
+      await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
+  else:
+    raise newException(ProtocolError, "unsupported oversized frame type: " & messageType)
 
 proc validateMessageType(frame: Frame): string =
   if not frame.header.hasKey("t") or frame.header["t"].kind != JString:
@@ -638,8 +568,14 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
 
 proc sendCanceledCall(backend: Backend, callId: int64): Future[void]
 
+proc releaseResponseReservation(backend: Backend, callId: int64) =
+  if backend.responseReservations.hasKey(callId):
+    backend.reassemblyBudget.release(backend.responseReservations[callId])
+    backend.responseReservations.del(callId)
+
 proc call*(backend: Backend, operation: string, fields: JsonNode,
-    payload = "", scope: Scope = nil): Future[Frame] {.async.} =
+    payload = "", scope: Scope = nil,
+    responseHandler: ProcessStartResponseHandler = nil): Future[Frame] {.async.} =
   if backend.closed:
     raise backendError("closed", "host connection closed")
   if operation.len == 0 or fields.isNil or fields.kind != JObject:
@@ -648,6 +584,8 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
     raise backendError("canceled", "resource scope is closing")
 
   let pending = backend.calls.startCall()
+  if not responseHandler.isNil:
+    backend.responseHandlers[pending.id] = responseHandler
   var header = newJObject()
   for key, value in fields:
     header[key] = value
@@ -665,8 +603,12 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
     )
   try:
     await backend.send(Frame(header: header, payload: payload))
-    return await pending.future
+    let response = await pending.future
+    backend.releaseResponseReservation(pending.id)
+    return response
   except CatchableError:
+    backend.responseHandlers.del(pending.id)
+    backend.releaseResponseReservation(pending.id)
     backend.calls.forgetCall(pending.id)
     raise
   finally:
@@ -683,9 +625,16 @@ proc scopedCall(backend: Backend, scope: Scope): ScopedCall =
   result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
     backend.call(operation, fields, payload, scope)
 
+proc unscopedCall(backend: Backend): ScopedCall =
+  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
+    backend.call(operation, fields, payload)
+
 proc processService(backend: Backend, scope: Scope): ProcessService =
   let writer: FrameWriter = proc(frame: Frame): Future[void] {.closure.} =
     backend.send(frame)
+  let startCall: ProcessStartCall = proc(fields: JsonNode,
+      onResponse: ProcessStartResponseHandler): Future[Frame] {.closure.} =
+    backend.call("process.start", fields, "", scope, onResponse)
   let register: StreamRegistrar = proc(stream: Stream) =
     if backend.streams.hasKey(stream.id):
       raise newException(ProtocolError, "stream id is already registered")
@@ -694,7 +643,8 @@ proc processService(backend: Backend, scope: Scope): ProcessService =
       if backend.streams.hasKey(stream.id) and backend.streams[stream.id] == stream:
         backend.streams.del(stream.id)
     )
-  newProcessService(backend.scopedCall(scope), writer, register, scope, backend.reassemblyBudget)
+  newProcessService(backend.scopedCall(scope), writer, register, scope,
+    backend.reassemblyBudget, startCall)
 
 proc process*(backend: Backend): ProcessService =
   backend.processService(backend.scope)
@@ -742,25 +692,37 @@ proc rci*(connection: Connection): RciService =
   newRciService(connection.backend.scopedCall(connection.scope))
 
 proc configureTimerManager(backend: Backend) =
-  backend.timers = newTimerManager(backend.clockMode, backend.scopedCall(backend.scope), backend.timerRegistry)
+  backend.timers = newTimerManager(backend.clockMode, backend.scopedCall(backend.scope), backend.timerRegistry, backend.unscopedCall())
 
 proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.async.} =
   try:
     while true:
-      let incoming = await backend.reader()
+      var incoming: Option[Frame]
+      try:
+        incoming = await backend.reader()
+      except PayloadTooLargeError as oversized:
+        await backend.handleOversizedFrame(oversized)
+        continue
       if incoming.isNone:
         return
 
-      var frame = incoming.get
+      let frame = incoming.get
       let messageType = validateMessageType(frame)
-      if messageType in ["call", "ok", "err"]:
-        let assembled = await backend.receivePiece(frame)
-        if assembled.isNone:
-          continue
-        frame = assembled.get
-
       case messageType
       of "ok", "err":
+        let callId = requiredCallId(frame.header)
+        let pending = backend.calls.hasPending(callId)
+        if pending:
+          if not backend.reassemblyBudget.reserve(frame.payload.len):
+            backend.responseHandlers.del(callId)
+            backend.calls.failCall(callId, "busy", "payload exceeds reassembly limit")
+            continue
+          backend.responseReservations[callId] = frame.payload.len
+        if backend.responseHandlers.hasKey(callId):
+          let responseHandler = backend.responseHandlers[callId]
+          backend.responseHandlers.del(callId)
+          if pending and messageType == "ok":
+            responseHandler(frame)
         backend.calls.completeCall(frame)
       of "call":
         backend.startCallWork(frame, handler)
@@ -808,9 +770,9 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
         await stream.receiveFrame(Frame(header: %*{"reason": "closed", "sid": stream.id, "t": "close"}))
       stream.scope.close()
     backend.calls.closeCalls()
-    for _, entry in backend.reassembly:
-      backend.reassemblyBudget.release(entry.reservedBytes)
-    backend.reassembly.clear()
+    for _, reservedBytes in backend.responseReservations:
+      backend.reassemblyBudget.release(reservedBytes)
+    backend.responseReservations.clear()
 
 proc run*(backend: Backend, beforeReady: BeforeReadyHandler = nil) =
   discard signal(SIGTERM, SIG_IGN)

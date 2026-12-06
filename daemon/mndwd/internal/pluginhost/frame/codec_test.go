@@ -28,11 +28,16 @@ type fixtureFrame struct {
 type protocolFixtureJSON struct {
 	Name   string `json:"name"`
 	Frames []struct {
-		From       string  `json:"from"`
-		Header     string  `json:"header"`
-		Payload    *string `json:"payload"`
-		PayloadHex string  `json:"payloadHex"`
-		Hex        string  `json:"hex"`
+		From          string  `json:"from"`
+		Header        string  `json:"header"`
+		Payload       *string `json:"payload"`
+		PayloadHex    string  `json:"payloadHex"`
+		PayloadRepeat *struct {
+			Byte  string `json:"byte"`
+			Count int    `json:"count"`
+		} `json:"payloadRepeat"`
+		HexPrefix string `json:"hexPrefix"`
+		Hex       string `json:"hex"`
 	} `json:"frames"`
 }
 
@@ -44,13 +49,14 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 
 	wantNames := []string{
 		"busy-payload",
-		"call-pieces",
 		"cancel-call",
 		"capture-outputs",
 		"credit-flush",
 		"handshake",
 		"host-timers",
 		"http-call",
+		"large-answer",
+		"large-call",
 		"ping",
 		"process-stream",
 		"rci-calls",
@@ -58,6 +64,7 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"storage-calls",
 		"unknown-type",
 		"websocket-credits",
+		"websocket-route-direction",
 	}
 
 	if len(fixtures) != len(wantNames) {
@@ -125,6 +132,45 @@ func TestSizeCheckedBeforeAllocation(t *testing.T) {
 
 	if reader.reads != 1 {
 		t.Fatalf("reader calls = %d, want only the 4-byte length prefix", reader.reads)
+	}
+}
+
+func TestOversizedPayloadIsSkippedAndNextFrameDecodes(t *testing.T) {
+	oversized := testWire([]byte(`{"sid":1,"t":"data"}`), bytes.Repeat([]byte("p"), MaxPayloadBytes+1))
+	next, err := EncodeFrame(Frame{Header: map[string]json.RawMessage{"t": json.RawMessage(`"ping"`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader := bytes.NewReader(append(oversized, next...))
+
+	runtime.GC()
+
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+
+	if _, err := DecodeFrame(reader); err == nil {
+		t.Fatal("DecodeFrame accepted a payload larger than its limit")
+	}
+
+	runtime.ReadMemStats(&after)
+
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(MaxPayloadBytes/2) {
+		t.Fatalf("oversized payload allocated %d bytes before rejection", allocated)
+	}
+
+	if reader.Len() != len(next) {
+		t.Fatalf("oversized frame left %d bytes unread, want next frame's %d bytes", reader.Len()-len(next), len(next))
+	}
+
+	decoded, err := DecodeFrame(reader)
+	if err != nil {
+		t.Fatalf("decode frame after oversized payload: %v", err)
+	}
+
+	if string(decoded.Header["t"]) != `"ping"` || reader.Len() != 0 {
+		t.Fatalf("frame after oversized payload = %s with %d bytes left, want ping and no bytes", decoded.Header["t"], reader.Len())
 	}
 }
 
@@ -256,9 +302,33 @@ func readProtocolFixtures() ([]protocolFixture, error) {
 		loaded := protocolFixture{Name: fixture.Name}
 
 		for _, frame := range fixture.Frames {
-			wire, err := hex.DecodeString(frame.Hex)
-			if err != nil {
-				return nil, fmt.Errorf("decode frame hex in %s: %w", entry.Name(), err)
+			var wire []byte
+			var err error
+
+			if frame.PayloadRepeat != nil {
+				if frame.Hex != "" || frame.Payload != nil || frame.PayloadHex != "" || frame.HexPrefix == "" {
+					return nil, fmt.Errorf("repeated payload metadata is mixed or incomplete in %s", entry.Name())
+				}
+
+				if len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
+					return nil, fmt.Errorf("invalid repeated payload metadata in %s", entry.Name())
+				}
+
+				wire, err = hex.DecodeString(frame.HexPrefix)
+				if err != nil {
+					return nil, fmt.Errorf("decode frame hexPrefix in %s: %w", entry.Name(), err)
+				}
+
+				wire = append(wire, bytes.Repeat([]byte(frame.PayloadRepeat.Byte), frame.PayloadRepeat.Count)...)
+			} else {
+				if frame.HexPrefix != "" {
+					return nil, fmt.Errorf("frame in %s has hexPrefix without payloadRepeat", entry.Name())
+				}
+
+				wire, err = hex.DecodeString(frame.Hex)
+				if err != nil {
+					return nil, fmt.Errorf("decode frame hex in %s: %w", entry.Name(), err)
+				}
 			}
 
 			if len(wire) < 5 {
@@ -275,25 +345,46 @@ func readProtocolFixtures() ([]protocolFixture, error) {
 			payloadBytes := wire[5+separator:]
 
 			if string(headerBytes) != frame.Header {
-				return nil, fmt.Errorf("frame header metadata does not match hex in %s", entry.Name())
+				return nil, fmt.Errorf("frame header metadata does not match wire prefix in %s", entry.Name())
+			}
+
+			payloadKinds := 0
+
+			if frame.Payload != nil {
+				payloadKinds++
+			}
+
+			if frame.PayloadHex != "" {
+				payloadKinds++
+			}
+
+			if frame.PayloadRepeat != nil {
+				payloadKinds++
+			}
+
+			if payloadKinds != 1 {
+				return nil, fmt.Errorf("frame in %s must have exactly one payload metadata field", entry.Name())
 			}
 
 			switch {
-			case frame.Payload != nil && frame.PayloadHex != "":
-				return nil, fmt.Errorf("frame in %s has both payload and payloadHex metadata", entry.Name())
 			case frame.Payload != nil && !bytes.Equal(payloadBytes, []byte(*frame.Payload)):
-				return nil, fmt.Errorf("frame payload metadata does not match hex in %s", entry.Name())
+				return nil, fmt.Errorf("frame payload metadata does not match wire in %s", entry.Name())
 			case frame.PayloadHex != "":
-				payload, err := hex.DecodeString(frame.PayloadHex)
+				var payload []byte
+				payload, err = hex.DecodeString(frame.PayloadHex)
 				if err != nil {
 					return nil, fmt.Errorf("decode payload hex in %s: %w", entry.Name(), err)
 				}
 
 				if !bytes.Equal(payloadBytes, payload) {
-					return nil, fmt.Errorf("frame payloadHex metadata does not match hex in %s", entry.Name())
+					return nil, fmt.Errorf("frame payloadHex metadata does not match wire in %s", entry.Name())
 				}
-			case frame.Payload == nil:
-				return nil, fmt.Errorf("frame in %s has no payload metadata", entry.Name())
+			case frame.PayloadRepeat != nil:
+				payload := bytes.Repeat([]byte(frame.PayloadRepeat.Byte), frame.PayloadRepeat.Count)
+
+				if !bytes.Equal(payloadBytes, payload) {
+					return nil, fmt.Errorf("frame payloadRepeat metadata does not match wire in %s", entry.Name())
+				}
 			}
 
 			loaded.Frames = append(loaded.Frames, fixtureFrame{from: frame.From, wire: wire})

@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,6 +73,7 @@ type Guest struct {
 	mu            sync.Mutex
 	host          *core.Host
 	connection    net.Conn
+	reader        *bufio.Reader
 	writer        *laneWriter
 	liveness      *liveness
 	command       *exec.Cmd
@@ -86,8 +88,6 @@ type Guest struct {
 	failure       func(error)
 	pending       map[uint64]pendingCall
 	ignored       map[uint64]struct{}
-	inboundMu     sync.Mutex
-	inbound       map[callKey]*partialCall
 	callBudget    byteBudget
 	nextCallID    atomic.Uint64
 	nextStreamID  atomic.Uint64
@@ -151,7 +151,6 @@ func New(config Config) *Guest {
 		shutdownDone:    make(chan struct{}),
 		pending:         make(map[uint64]pendingCall),
 		ignored:         make(map[uint64]struct{}),
-		inbound:         make(map[callKey]*partialCall),
 		callBudget:      byteBudget{limit: maxHeldBytes},
 		routeIDs:        make(map[int]string, len(config.Routes)),
 		streams:         make(map[uint64]*guestStream),
@@ -278,6 +277,7 @@ func (guest *Guest) Load(host *core.Host) error {
 	guest.mu.Lock()
 
 	guest.connection = connection
+	guest.reader = bufio.NewReaderSize(connection, 64<<10)
 	guest.command = command
 	killRequested := guest.killRequested.Load()
 
@@ -317,7 +317,7 @@ func (guest *Guest) Load(host *core.Host) error {
 		return fmt.Errorf("set ready deadline: %w", err)
 	}
 
-	ready, err := frame.DecodeFrame(connection)
+	ready, err := frame.DecodeFrame(guest.reader)
 	if err != nil {
 		guest.stopProcess()
 
@@ -571,9 +571,9 @@ func (guest *Guest) Request(route int, handle core.Handle) {
 		"headers": request.Headers,
 	}
 
-	frames, err := callFrames("call", id, "http.request", fields, request.Body)
+	value, err := callFrame("call", id, "http.request", fields, request.Body)
 	if err == nil {
-		_, err = guest.writer.queueControl(frames...)
+		_, err = guest.writer.queueControl(value)
 	}
 
 	if err == nil && request.Context != nil {
@@ -660,9 +660,9 @@ func (guest *Guest) Opened(route int, handle core.Handle) {
 		"headers":  request.Headers,
 		"protocol": request.Protocol,
 	}
-	frames, err := callFrames("call", id, "ws.open", fields, nil)
+	value, err := callFrame("call", id, "ws.open", fields, nil)
 	if err == nil {
-		_, err = guest.writer.queueControl(frames...)
+		_, err = guest.writer.queueControl(value)
 	}
 
 	if err != nil {
@@ -690,9 +690,9 @@ func (guest *Guest) DiagnosticsJSON() json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 
-	frames, err := callFrames("call", id, "diagnostics", nil, nil)
+	value, err := callFrame("call", id, "diagnostics", nil, nil)
 	if err == nil {
-		err = guest.writer.writeControl(frames...)
+		err = guest.writer.writeControl(value)
 	}
 
 	if err != nil {
@@ -901,11 +901,120 @@ func (guest *Guest) stopProcess() error {
 	return nil
 }
 
+func (guest *Guest) framePayloadLimit(header map[string]json.RawMessage) int64 {
+	var typeName string
+	_ = json.Unmarshal(header["t"], &typeName)
+
+	switch typeName {
+	case "call", "ok", "err":
+		return maxCallPayload
+	case "data":
+		var streamID uint64
+
+		if json.Unmarshal(header["sid"], &streamID) == nil {
+			stream, ok := guest.stream(streamID)
+
+			if !ok && guest.streamIDIssued(streamID) {
+				return 0
+			}
+
+			if ok && stream.isEnded() {
+				return 0
+			}
+		}
+	}
+
+	return frame.MaxPayloadBytes
+}
+
+func (guest *Guest) handleOversizedFrame(oversized *frame.PayloadTooLargeError) error {
+	var header struct {
+		Type string `json:"t"`
+		ID   uint64 `json:"id"`
+		SID  uint64 `json:"sid"`
+	}
+
+	if err := decodeHeader(oversized.Header, &header); err != nil {
+		return fmt.Errorf("guest protocol: invalid oversized frame header: %w", err)
+	}
+
+	switch header.Type {
+	case "call":
+		if header.ID == 0 {
+			return errors.New("guest protocol: oversized call has no positive call id")
+		}
+
+		var call struct {
+			Op string `json:"op"`
+		}
+
+		if err := decodeHeader(oversized.Header, &call); err != nil {
+			return fmt.Errorf("guest protocol: invalid oversized call header: %w", err)
+		}
+
+		if call.Op == "storage.put" {
+			if preflightErr := guest.preflightStoragePut(oversized.PayloadBytes); preflightErr != nil {
+				return guest.writeError(header.ID, string(services.CodeOf(preflightErr)), preflightErr.Error())
+			}
+		}
+
+		return guest.writeError(header.ID, "limit", fmt.Sprintf("call payload exceeds %d bytes", maxCallPayload))
+	case "ok", "err":
+		if header.ID == 0 {
+			return fmt.Errorf("guest protocol: oversized %s has no positive call id", header.Type)
+		}
+
+		guest.completeOversizedAnswer(header.ID, oversizedAnswerPayloadLimit)
+
+		return nil
+	case "data":
+		if header.SID == 0 {
+			return errors.New("guest protocol: oversized data has no positive stream id")
+		}
+
+		stream, ok := guest.stream(header.SID)
+
+		if !ok {
+			if guest.streamIDIssued(header.SID) {
+				return nil
+			}
+
+			return fmt.Errorf("guest protocol: oversized data for unknown WebSocket stream %d", header.SID)
+		}
+
+		if stream.isEnded() {
+			return nil
+		}
+
+		if stream.kind != streamWebSocket {
+			return fmt.Errorf("guest protocol: oversized data for unknown WebSocket stream %d", header.SID)
+		}
+
+		guest.host.CloseSocketForBudget(stream.handle, "message exceeds 4 MiB frame limit")
+
+		return nil
+	default:
+		return fmt.Errorf("guest protocol: %s payload exceeds limit %d", header.Type, oversized.Limit)
+	}
+}
+
 func (guest *Guest) readLoop() {
 	for {
-		value, err := frame.DecodeFrame(guest.connection)
+		value, err := frame.DecodeFrameWithPayloadLimit(guest.reader, guest.framePayloadLimit)
 		if err != nil {
-			guest.releasePartials()
+			var oversized *frame.PayloadTooLargeError
+
+			if errors.As(err, &oversized) {
+				guest.liveness.guestFrameReceived()
+
+				recoverErr := guest.handleOversizedFrame(oversized)
+
+				if recoverErr == nil {
+					continue
+				}
+
+				err = recoverErr
+			}
 
 			if !guest.closing.Load() {
 				guest.fail(fmt.Errorf("guest connection ended: %w", err))
@@ -917,25 +1026,10 @@ func (guest *Guest) readLoop() {
 		guest.liveness.guestFrameReceived()
 
 		if err := guest.handleFrame(value); err != nil {
-			guest.releasePartials()
 			guest.fail(err)
 
 			return
 		}
-	}
-}
-
-func (guest *Guest) releasePartials() {
-	guest.inboundMu.Lock()
-
-	defer guest.inboundMu.Unlock()
-
-	for key, partial := range guest.inbound {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		delete(guest.inbound, key)
 	}
 }
 
@@ -948,13 +1042,13 @@ func (guest *Guest) handleFrame(value frame.Frame) error {
 
 	switch typeName {
 	case "call", "ok":
-		return guest.handlePiece(value)
+		return guest.handleCallOrAnswer(value)
 	case "err":
 		return guest.handleError(value)
 	case "cancel":
 		return guest.handleCancel(value)
 	case "data":
-		return guest.handleDataPiece(value)
+		return guest.handleData(value)
 	case "credit":
 		return guest.handleCredit(value)
 	case "close":

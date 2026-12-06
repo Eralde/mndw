@@ -74,7 +74,7 @@ suite "host storage and RCI services":
     check notFound
     checkGuestFixtures(recorder, "storage-calls")
 
-  test "storage.put encodes all pieces of a one MiB document":
+  test "storage.put encodes a one MiB document in one frame":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[Frame(header: %*{"id": 1, "t": "ok"})]),
       recordingWriter(recorder))
@@ -84,12 +84,12 @@ suite "host storage and RCI services":
 
     check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
     waitFor pending
-    check recorder.frames.len == 16
-    if recorder.frames.len == 16:
-      check recorder.frames[0].header["size"].getInt == document.len
-      check recorder.frames[0].header["more"].getBool
-      check not recorder.frames[^1].header["more"].getBool
-      check recorder.frames.mapIt(it.payload).join("") == document
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check recorder.frames[0].header["t"].getStr == "call"
+      check recorder.frames[0].payload == document
+      check not recorder.frames[0].header.hasKey("more")
+      check not recorder.frames[0].header.hasKey("size")
 
   test "request-scoped storage calls carry the request scope":
     let recorder = RecordingWriter()

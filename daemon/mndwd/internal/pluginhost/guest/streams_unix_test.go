@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -328,10 +329,10 @@ func TestProcessMessageWithinWindowWaitsForWholeCredit(t *testing.T) {
 	}, nil)
 
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.piece" && eventString(event, "data") == "aaaaaa"
+		return eventString(event, "type") == "data.frame" && eventString(event, "data") == "aaaaaa"
 	}, time.Second)
 	assertNoGuestEventDuring(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.piece" && eventString(event, "data") != "aaaaaa"
+		return eventString(event, "type") == "data.frame" && eventString(event, "data") != "aaaaaa"
 	}, 100*time.Millisecond, "second process message was split with only leftover credit")
 
 	if err := os.WriteFile(releaseFile, []byte("credit"), 0o600); err != nil {
@@ -370,7 +371,7 @@ func TestSlowGuestBlocksTheChildNotTheHost(t *testing.T) {
 		"processWindow": 64 << 10, "processMaxLineBytes": 60000, "pauseAfterFirstData": true, "releaseFile": releaseFile,
 	}, []manifest.BackendRoute{{ID: "health", Transport: "http", Method: http.MethodGet, Path: "/health"}})
 
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "data.piece" }, 2*time.Second)
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "data.frame" }, 2*time.Second)
 
 	responses := make(chan error, 2)
 
@@ -598,6 +599,85 @@ func TestReadyRouteLimitAllowsLargeMessage(t *testing.T) {
 	}
 }
 
+func readWebSocketRouteDirectionPayload(t *testing.T) []byte {
+	t.Helper()
+
+	_, source, _, ok := runtime.Caller(0)
+
+	if !ok {
+		t.Fatal("resolve WebSocket direction fixture path")
+	}
+
+	fixturePath := filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures/websocket-route-direction.json")
+	data, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("read WebSocket direction fixture: %v", err)
+	}
+
+	var fixture struct {
+		Frames []struct {
+			From          string `json:"from"`
+			Header        string `json:"header"`
+			PayloadRepeat *struct {
+				Byte  string `json:"byte"`
+				Count int    `json:"count"`
+			} `json:"payloadRepeat"`
+		} `json:"frames"`
+	}
+
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatalf("decode WebSocket direction fixture: %v", err)
+	}
+
+	for _, frame := range fixture.Frames {
+		if frame.From != "guest" || !strings.Contains(frame.Header, `"t":"data"`) || frame.PayloadRepeat == nil {
+			continue
+		}
+
+		if len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
+			t.Fatalf("invalid repeated WebSocket fixture payload: %#v", frame.PayloadRepeat)
+		}
+
+		return []byte(strings.Repeat(frame.PayloadRepeat.Byte, frame.PayloadRepeat.Count))
+	}
+
+	t.Fatal("WebSocket direction fixture has no repeated guest data payload")
+
+	return nil
+}
+
+func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
+	payload := readWebSocketRouteDirectionPayload(t)
+	messageSize := len(payload)
+
+	if messageSize != 200<<10 {
+		t.Fatalf("fixture message size = %d, want 200 KiB", messageSize)
+	}
+
+	harness := startStreamHarness(t, map[string]any{
+		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 64 << 10}},
+		"sendLargeOnWs": true, "largeMessageBytes": messageSize,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	connection := dialStream(t, harness, "/ws")
+
+	defer connection.CloseNow()
+
+	connection.SetReadLimit(4 << 20)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	kind, data, err := connection.Read(ctx)
+	if err != nil {
+		t.Fatalf("read guest message above route limit: %v", err)
+	}
+
+	if kind != websocket.MessageText || len(data) != messageSize || string(data) != string(payload) {
+		t.Fatalf("guest message = kind %d and %d bytes, want text with %d bytes", kind, len(data), messageSize)
+	}
+}
+
 func TestReadyRouteLimitClose1009(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
@@ -625,6 +705,65 @@ func TestReadyRouteLimitClose1009(t *testing.T) {
 
 	if eventInt(event, "sid") == 0 {
 		t.Fatalf("guest did not receive the 1009 close: %#v", event)
+	}
+}
+
+func TestOversizedCallGetsLimit(t *testing.T) {
+	releaseFile := filepath.Join(t.TempDir(), "send-call")
+	harness := startStreamHarness(t, map[string]any{
+		"callPayload": true, "callPayloadBytes": (1 << 20) + 1, "callPayloadReleaseFile": releaseFile,
+	}, nil)
+
+	if err := os.WriteFile(releaseFile, []byte("send"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "call.result"
+	}, 3*time.Second)
+
+	if eventString(result, "frameType") != "err" || eventString(result, "code") != "limit" {
+		t.Fatalf("oversized call result = %#v, want err/limit", result)
+	}
+}
+
+func TestOversizeFrameIsSkippedUnstored(t *testing.T) {
+	harness := startStreamHarness(t, map[string]any{
+		"readyRoutes":       map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
+		"oversizedDataOnWs": true, "oversizedDataBytes": (4 << 20) + 1,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	first := dialStream(t, harness, "/ws")
+
+	defer first.CloseNow()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	if _, _, err := first.Read(ctx); websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+		t.Fatalf("oversized guest frame close = %d, err=%v; want 1013", websocket.CloseStatus(err), err)
+	}
+
+	second := dialStream(t, harness, "/ws")
+
+	defer second.CloseNow()
+
+	if err := second.Write(ctx, websocket.MessageText, []byte("still alive")); err != nil {
+		t.Fatalf("second stream write after oversized frame: %v", err)
+	}
+
+	message := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "still alive"
+	}, 3*time.Second)
+
+	if eventString(message, "data") != "still alive" || harness.guest.Err() != nil {
+		t.Fatalf("other stream after oversized frame: event=%#v guest error=%v", message, harness.guest.Err())
+	}
+
+	diagnostics := readNativeGuestDiagnostics(t, harness)
+
+	if got := diagnostics.Counters["websocket_1013_budget"]; got != 1 {
+		t.Fatalf("websocket_1013_budget = %d, want 1", got)
 	}
 }
 
@@ -716,7 +855,7 @@ func TestReadyBodyLimitGives413(t *testing.T) {
 	}
 }
 
-func TestTwoLargeBrowserMessagesShareBudget(t *testing.T) {
+func TestTwoLargeBrowserMessagesAreForwardedWhole(t *testing.T) {
 	const messageSize = 3 << 20
 	releaseFile := filepath.Join(t.TempDir(), "continue-guest")
 	harness := startStreamHarness(t, map[string]any{
@@ -744,32 +883,41 @@ func TestTwoLargeBrowserMessagesShareBudget(t *testing.T) {
 		t.Fatalf("first browser message write: %v", err)
 	}
 
-	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.piece"
+	firstFrame := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame"
 	}, 3*time.Second)
+	firstSID := eventInt(firstFrame, "sid")
+
+	if firstSID == 0 || eventInt(firstFrame, "size") != messageSize {
+		t.Fatalf("first browser message frame = %#v, want one whole %d-byte frame", firstFrame, messageSize)
+	}
 
 	if err := second.Write(ctx, websocket.MessageBinary, []byte(want)); err != nil {
 		t.Fatalf("second browser message write: %v", err)
-	}
-
-	_, _, err := second.Read(ctx)
-	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
-		t.Fatalf("second connection close = %d, err=%v; want 1013 while the first message is held", websocket.CloseStatus(err), err)
 	}
 
 	if err := os.WriteFile(releaseFile, []byte("continue"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	event := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "data.complete" && eventInt(event, "sid") != 0
+	secondFrame := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventInt(event, "sid") != firstSID
 	}, 5*time.Second)
 
-	if got := eventString(event, "data"); got != want {
-		t.Fatalf("first message after credit has %d bytes, want the complete %d-byte message", len(got), messageSize)
+	if eventInt(secondFrame, "sid") == 0 || eventInt(secondFrame, "size") != messageSize {
+		t.Fatalf("second browser message frame = %#v, want one whole %d-byte frame", secondFrame, messageSize)
+	}
+
+	for _, sid := range []int64{firstSID, eventInt(secondFrame, "sid")} {
+		event := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+			return eventString(event, "type") == "data.complete" && eventInt(event, "sid") == sid
+		}, 5*time.Second)
+
+		if got := len(eventString(event, "data")); got != messageSize {
+			t.Fatalf("complete browser message has %d bytes, want %d", got, messageSize)
+		}
 	}
 }
-
 func TestCaptureReturnsExitCodeAndSplitOutput(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"processCapture": true, "captureCommand": "printf out; printf err >&2; exit 7",
@@ -783,7 +931,7 @@ func TestCaptureReturnsExitCodeAndSplitOutput(t *testing.T) {
 	}
 }
 
-func TestCallReassemblyUsesTheSharedPluginBudget(t *testing.T) {
+func TestCallPayloadUsesTheSharedPluginBudget(t *testing.T) {
 	releaseFile := filepath.Join(t.TempDir(), "send-call")
 	harness := startStreamHarness(t, map[string]any{
 		"callPayload": true, "callPayloadReleaseFile": releaseFile,
@@ -1065,7 +1213,7 @@ func TestCloseFollowsLastData(t *testing.T) {
 	}
 }
 
-func TestLargeMessageWithSmallWindow(t *testing.T) {
+func TestMessageLargerThanWindowIsSentInOneFrame(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{"window": 3}, []manifest.BackendRoute{
 		{ID: "socket", Transport: "websocket", Path: "/ws"},
 	})
@@ -1085,17 +1233,16 @@ func TestLargeMessageWithSmallWindow(t *testing.T) {
 		return eventString(event, "type") == "data.complete" && eventString(event, "data") == "hello"
 	}, time.Second)
 
-	events := readGuestEvents(t, harness.events)
-	var pieces []map[string]any
+	var frames []map[string]any
 
-	for _, event := range events {
-		if eventString(event, "type") == "data.piece" {
-			pieces = append(pieces, event)
+	for _, event := range readGuestEvents(t, harness.events) {
+		if eventString(event, "type") == "data.frame" {
+			frames = append(frames, event)
 		}
 	}
 
-	if len(pieces) != 2 || eventInt(pieces[0], "declaredSize") != 5 || eventInt(pieces[0], "size") != 3 || eventInt(pieces[1], "size") != 2 {
-		t.Fatalf("small-window pieces = %#v, want sizes 3 and 2 with declared size 5", pieces)
+	if len(frames) != 1 || eventInt(frames[0], "size") != int64(len("hello")) || eventString(frames[0], "data") != "hello" {
+		t.Fatalf("small-window data frames = %#v, want one whole 5-byte frame", frames)
 	}
 }
 
@@ -1103,6 +1250,7 @@ func TestFiveLargeMessagesOverBudgetClose1013(t *testing.T) {
 	dir := t.TempDir()
 	startFile := filepath.Join(dir, "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
+		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connections := make([]*websocket.Conn, 0, 5)

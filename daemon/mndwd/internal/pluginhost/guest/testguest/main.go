@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -103,7 +104,10 @@ type script struct {
 	CaptureTimeoutMS             int                       `json:"captureTimeoutMs"`
 	CaptureReleaseFile           string                    `json:"captureReleaseFile"`
 	CallPayload                  bool                      `json:"callPayload"`
+	CallPayloadBytes             int                       `json:"callPayloadBytes"`
 	CallPayloadReleaseFile       string                    `json:"callPayloadReleaseFile"`
+	OversizedDataOnWS            bool                      `json:"oversizedDataOnWs"`
+	OversizedDataBytes           int                       `json:"oversizedDataBytes"`
 	SignalProcess                bool                      `json:"signalProcess"`
 	SignalName                   string                    `json:"signalName"`
 	StopProcessNoGrace           bool                      `json:"stopProcessNoGrace"`
@@ -275,7 +279,7 @@ func run(scriptPath string) error {
 		return err
 	}
 
-	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, partial: make(map[uint64][]byte), processSocket: make(map[uint64]uint64), storageCallIDs: make(map[uint64]storageCall), storageReplyPartial: make(map[uint64][]byte)}
+	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, processSocket: make(map[uint64]uint64), storageCallIDs: make(map[uint64]storageCall)}
 
 	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock, "header": hello.Header})
 
@@ -428,7 +432,13 @@ func run(scriptPath string) error {
 		}
 
 		state.nextCallID++
-		payload := bytes.Repeat([]byte("x"), 1<<20)
+		payloadBytes := behavior.CallPayloadBytes
+
+		if payloadBytes == 0 {
+			payloadBytes = 1 << 20
+		}
+
+		payload := bytes.Repeat([]byte("x"), payloadBytes)
 
 		if err := writePayload(hostFile, "call", map[string]any{"id": state.nextCallID, "op": "future.operation"}, payload); err != nil {
 			return err
@@ -514,7 +524,6 @@ func run(scriptPath string) error {
 			TimerID uint64 `json:"timerId"`
 			Message string `json:"message"`
 			Op      string `json:"op"`
-			More    bool   `json:"more"`
 		}
 
 		if err := json.Unmarshal(mustJSON(value.Header), &header); err != nil {
@@ -538,7 +547,7 @@ func run(scriptPath string) error {
 		}
 
 		if header.Type == "data" {
-			if err := state.handleData(value, header.SID, header.More); err != nil {
+			if err := state.handleData(value, header.SID); err != nil {
 				return err
 			}
 
@@ -601,18 +610,6 @@ func run(scriptPath string) error {
 			if call, ok := state.storageCallIDs[header.ID]; ok {
 				payload := value.Payload
 
-				if header.More {
-					state.storageReplyPartial[header.ID] = append(state.storageReplyPartial[header.ID], payload...)
-
-					continue
-				}
-
-				if partial := state.storageReplyPartial[header.ID]; len(partial) > 0 {
-					payload = append(partial, payload...)
-
-					delete(state.storageReplyPartial, header.ID)
-				}
-
 				event := map[string]any{
 					"type": "storage.result", "id": header.ID, "op": call.Op, "name": call.Name,
 					"frameType": header.Type, "code": rawString(value.Header, "code"),
@@ -666,21 +663,7 @@ func run(scriptPath string) error {
 			continue
 		}
 
-		payload := append([]byte(nil), value.Payload...)
-
-		for header.More {
-			part, readErr := decodeFrame(reader, exitTimer)
-
-			if readErr != nil {
-				return readErr
-			}
-
-			payload = append(payload, part.Payload...)
-
-			if err := json.Unmarshal(mustJSON(part.Header), &header); err != nil {
-				return err
-			}
-		}
+		payload := value.Payload
 
 		if header.Op == "ws.open" {
 			sid := rawUint(value.Header, "sid")
@@ -765,6 +748,26 @@ func run(scriptPath string) error {
 				}
 			}
 
+			if behavior.OversizedDataOnWS && !state.oversizedDataSent {
+				state.oversizedDataSent = true
+				payloadBytes := behavior.OversizedDataBytes
+
+				if payloadBytes <= 0 {
+					payloadBytes = 4097
+				}
+
+				payload := bytes.Repeat([]byte("x"), payloadBytes)
+				var err error
+				if payloadBytes > frame.MaxPayloadBytes {
+					err = state.sendOversizedPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload)
+				} else {
+					err = state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload)
+				}
+				if err != nil {
+					return err
+				}
+			}
+
 			if behavior.SendLargeOnWS && (behavior.LargeSendRoute == "" || behavior.LargeSendRoute == rawString(value.Header, "route")) {
 				payload := bytes.Repeat([]byte("x"), behavior.LargeMessageBytes)
 
@@ -785,21 +788,13 @@ func run(scriptPath string) error {
 							}
 
 							for _, message := range pending {
-								if err := state.startLargeMessage(message.sid, message.payload); err != nil {
+								if err := state.sendLargeMessage(message.sid, message.payload); err != nil {
 									state.record(map[string]any{"type": "send.large.error", "sid": message.sid, "error": err.Error()})
 
 									return
 								}
-							}
 
-							for _, message := range pending {
-								go func(message largeMessage) {
-									if err := state.finishLargeMessage(message); err != nil {
-										state.record(map[string]any{"type": "send.large.error", "sid": message.sid, "error": err.Error()})
-									} else {
-										state.record(map[string]any{"type": "send.large.done", "sid": message.sid, "size": len(message.payload)})
-									}
-								}(message)
+								state.record(map[string]any{"type": "send.large.done", "sid": message.sid, "size": len(message.payload)})
 							}
 						}()
 					}
@@ -856,32 +851,17 @@ func run(scriptPath string) error {
 			}
 
 			if behavior.BudgetReplies {
-				first := bytes.Repeat([]byte("x"), frame.MaxPayloadBytes)
-
-				if err := writeFrameWithPayload(hostFile, "ok", map[string]any{
-					"id": header.ID, "status": 200,
-					"headers": map[string][]string{"content-type": {"text/plain"}},
-					"size":    1 << 20, "more": true,
-				}, first); err != nil {
-					return err
-				}
-
 				budgetReplyIDs = append(budgetReplyIDs, header.ID)
 
 				if len(budgetReplyIDs) == 5 {
 					for _, id := range budgetReplyIDs {
-						remaining := bytes.Repeat([]byte("x"), (1<<20)-frame.MaxPayloadBytes)
+						body := bytes.Repeat([]byte("x"), 1<<20)
 
-						for offset := 0; offset < len(remaining); offset += frame.MaxPayloadBytes {
-							end := offset + frame.MaxPayloadBytes
-
-							if end > len(remaining) {
-								end = len(remaining)
-							}
-
-							if err := writeFrameWithPayload(hostFile, "ok", map[string]any{"id": id, "more": end < len(remaining)}, remaining[offset:end]); err != nil {
-								return err
-							}
+						if err := writeFrameWithPayload(hostFile, "ok", map[string]any{
+							"id": id, "status": 200,
+							"headers": map[string][]string{"content-type": {"text/plain"}},
+						}, body); err != nil {
+							return err
 						}
 					}
 				}
@@ -965,12 +945,11 @@ type protocolState struct {
 	rciRequestCallID       uint64
 	storageCallIndex       int
 	storageCallIDs         map[uint64]storageCall
-	storageReplyPartial    map[uint64][]byte
 	processSID             uint64
 	processSocket          map[uint64]uint64
-	partial                map[uint64][]byte
 	largePending           []largeMessage
 	dataCount              int
+	oversizedDataSent      bool
 	writeMu                sync.Mutex
 	recordMu               sync.Mutex
 }
@@ -1091,10 +1070,10 @@ func (state *protocolState) startProcess(scope string, socketID uint64) (uint64,
 	return answer.SID, nil
 }
 
-func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool) error {
+func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 	state.dataCount++
 
-	state.record(map[string]any{"type": "data.piece", "sid": sid, "size": len(value.Payload), "more": more, "declaredSize": rawInt(value.Header, "size"), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
+	state.record(map[string]any{"type": "data.frame", "sid": sid, "size": len(value.Payload), "kind": rawString(value.Header, "kind"), "data": string(value.Payload), "dataHex": hex.EncodeToString(value.Payload)})
 
 	if state.behavior.PauseAfterFirstData && state.dataCount == 1 {
 		pauseTimeout := time.Duration(state.behavior.PauseAfterFirstDataTimeoutMS) * time.Millisecond
@@ -1108,40 +1087,35 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		}
 	}
 
-	joined := append(state.partial[sid], value.Payload...)
+	payload := value.Payload
 
-	if more {
-		state.partial[sid] = joined
-	} else {
-		delete(state.partial, sid)
-		state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(joined), "dataHex": hex.EncodeToString(joined), "kind": rawString(value.Header, "kind")})
-	}
+	state.record(map[string]any{"type": "data.complete", "sid": sid, "data": string(payload), "dataHex": hex.EncodeToString(payload), "kind": rawString(value.Header, "kind")})
 
 	if state.behavior.Traceroute && sid == state.processSID {
-		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(value.Payload)})
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
 
-		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(value.Payload)}); err != nil {
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)}); err != nil {
 			return err
 		}
-	} else if state.behavior.CreditOnRelease && state.dataCount == 1 && !more {
+	} else if state.behavior.CreditOnRelease && state.dataCount == 1 {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {
-				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(joined)})
+				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
 
-				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(joined)})
+				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)})
 			}
 		}()
 	} else if !state.behavior.NoCredit {
-		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(value.Payload)})
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
 
-		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(value.Payload)}); err != nil {
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)}); err != nil {
 			return err
 		}
 	}
 
-	if state.behavior.Traceroute && !more && sid == state.processSID {
+	if state.behavior.Traceroute && sid == state.processSID {
 		if socketID := state.processSocket[sid]; socketID != 0 {
-			payload, _ := json.Marshal(map[string]string{"type": "hop", "line": string(joined)})
+			payload, _ := json.Marshal(map[string]string{"type": "hop", "line": string(value.Payload)})
 
 			if err := state.sendPayload("data", map[string]any{"sid": socketID, "kind": "text"}, payload); err != nil {
 				return err
@@ -1149,7 +1123,7 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		}
 	}
 
-	if state.behavior.Traceroute && !more && rawString(value.Header, "kind") == "text" && string(joined) == `{"type":"stop"}` {
+	if state.behavior.Traceroute && rawString(value.Header, "kind") == "text" && string(value.Payload) == `{"type":"stop"}` {
 		state.nextCallID++
 
 		if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": state.processSID, "graceMs": 0}); err != nil {
@@ -1157,7 +1131,7 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64, more bool)
 		}
 	}
 
-	if state.behavior.StopAfterProcessData && sid == state.processSID && !more {
+	if state.behavior.StopAfterProcessData && sid == state.processSID {
 		state.nextCallID++
 
 		return state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": sid})
@@ -1182,79 +1156,43 @@ func (state *protocolState) sendPayload(typeName string, fields map[string]any, 
 	return writePayload(state.host, typeName, fields, payload)
 }
 
-func (state *protocolState) sendLargeMessage(sid uint64, payload []byte) error {
-	for offset := 0; offset < len(payload); offset += frame.MaxPayloadBytes {
-		end := offset + frame.MaxPayloadBytes
+func (state *protocolState) sendOversizedPayload(typeName string, fields map[string]any, payload []byte) error {
+	state.writeMu.Lock()
+	defer state.writeMu.Unlock()
 
-		if end > len(payload) {
-			end = len(payload)
-		}
-
-		fields := map[string]any{"sid": sid, "more": end < len(payload)}
-
-		if offset == 0 {
-			fields["kind"] = "text"
-			fields["size"] = len(payload)
-		}
-
-		state.writeMu.Lock()
-
-		err := writeFrameWithPayload(state.host, "data", fields, payload[offset:end])
-
-		state.writeMu.Unlock()
-
+	header := map[string]json.RawMessage{"t": json.RawMessage(strconv.Quote(typeName))}
+	for name, value := range fields {
+		encoded, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
+		header[name] = encoded
 	}
-
-	return nil
-}
-
-func (state *protocolState) startLargeMessage(sid uint64, payload []byte) error {
-	if len(payload) <= frame.MaxPayloadBytes {
-		return errors.New("testguest: staged large message must span multiple frames")
-	}
-
-	fields := map[string]any{"sid": sid, "kind": "text", "size": len(payload), "more": true}
-
-	state.writeMu.Lock()
-
-	err := writeFrameWithPayload(state.host, "data", fields, payload[:frame.MaxPayloadBytes])
-
-	state.writeMu.Unlock()
-
+	headerBytes, err := json.Marshal(header)
 	if err != nil {
 		return err
 	}
-
-	state.largePending = append(state.largePending, largeMessage{sid: sid, payload: payload})
-
+	bodyLength := len(headerBytes) + 1 + len(payload)
+	if len(headerBytes) > frame.MaxHeaderBytes || bodyLength > frame.MaxHeaderBytes+1+frame.MaxPayloadBytes {
+		return fmt.Errorf("test frame exceeds whole-frame ceiling")
+	}
+	wire := make([]byte, 4+bodyLength)
+	binary.BigEndian.PutUint32(wire[:4], uint32(bodyLength))
+	copy(wire[4:], headerBytes)
+	wire[4+len(headerBytes)] = '\n'
+	copy(wire[5+len(headerBytes):], payload)
+	written, err := state.host.Write(wire)
+	if err != nil {
+		return err
+	}
+	if written != len(wire) {
+		return io.ErrShortWrite
+	}
 	return nil
 }
 
-func (state *protocolState) finishLargeMessage(message largeMessage) error {
-	for offset := frame.MaxPayloadBytes; offset < len(message.payload); offset += frame.MaxPayloadBytes {
-		end := offset + frame.MaxPayloadBytes
-
-		if end > len(message.payload) {
-			end = len(message.payload)
-		}
-
-		fields := map[string]any{"sid": message.sid, "more": end < len(message.payload)}
-
-		state.writeMu.Lock()
-
-		err := writeFrameWithPayload(state.host, "data", fields, message.payload[offset:end])
-
-		state.writeMu.Unlock()
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+func (state *protocolState) sendLargeMessage(sid uint64, payload []byte) error {
+	return state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload)
 }
 
 func (state *protocolState) record(event map[string]any) {
@@ -1413,39 +1351,7 @@ func writeFDReport(path string) error {
 }
 
 func writePayload(writer io.Writer, typeName string, fields map[string]any, payload []byte) error {
-	if len(payload) <= frame.MaxPayloadBytes {
-		fields["more"] = false
-
-		return writeFrameWithPayload(writer, typeName, fields, payload)
-	}
-
-	fields["size"] = len(payload)
-
-	for offset := 0; offset < len(payload); offset += frame.MaxPayloadBytes {
-		end := offset + frame.MaxPayloadBytes
-
-		if end > len(payload) {
-			end = len(payload)
-		}
-
-		pieceFields := fields
-
-		if offset > 0 {
-			if typeName == "data" {
-				pieceFields = map[string]any{"sid": fields["sid"], "more": end < len(payload)}
-			} else {
-				pieceFields = map[string]any{"id": fields["id"], "more": end < len(payload)}
-			}
-		} else {
-			pieceFields["more"] = end < len(payload)
-		}
-
-		if err := writeFrameWithPayload(writer, typeName, pieceFields, payload[offset:end]); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return writeFrameWithPayload(writer, typeName, fields, payload)
 }
 
 func writeFrameWithPayload(writer io.Writer, typeName string, fields map[string]any, payload []byte) error {

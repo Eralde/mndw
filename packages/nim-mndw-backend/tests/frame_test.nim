@@ -7,6 +7,16 @@ proc decodeHex(value: string): string =
     result.add char(parseHexInt(value[index .. index + 1]))
     index += 2
 
+proc fixtureWire(item: JsonNode): string =
+  if item.hasKey("hex"):
+    return decodeHex(item["hex"].getStr)
+  let prefix = decodeHex(item["hexPrefix"].getStr)
+  let repeated = item["payloadRepeat"]
+  let byte = repeated["byte"].getStr
+  if byte.len != 1 or repeated["count"].getInt < 0:
+    raise newException(ValueError, "invalid repeated fixture payload")
+  prefix & repeat(byte[0], repeated["count"].getInt)
+
 proc frameWire(header: string, payload = ""): string =
   let bodyLength = header.len + 1 + payload.len
   result = newString(4 + bodyLength)
@@ -33,8 +43,8 @@ proc socketPair(): tuple[reader, writer: AsyncSocket] =
     raiseOSError(osLastError())
   register(AsyncFD(descriptors[0]))
   register(AsyncFD(descriptors[1]))
-  result.reader = newAsyncSocket(AsyncFD(descriptors[0]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = false)
-  result.writer = newAsyncSocket(AsyncFD(descriptors[1]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = false)
+  result.reader = newAsyncSocket(AsyncFD(descriptors[0]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = true)
+  result.writer = newAsyncSocket(AsyncFD(descriptors[1]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = true)
 
 suite "host protocol frames":
   test "every contract fixture decodes and re-encodes byte for byte":
@@ -48,7 +58,7 @@ suite "host protocol frames":
       fixtureCount += 1
       let transcript = parseJson(readFile(path))
       for fixtureFrame in transcript["frames"]:
-        let wire = decodeHex(fixtureFrame["hex"].getStr)
+        let wire = fixtureWire(fixtureFrame)
         let frame = decodeFrame(wire)
         check encodeFrame(frame) == wire
         let headerEnd = wire.find('\n', 4)
@@ -57,16 +67,27 @@ suite "host protocol frames":
 
         let hasTextPayload = fixtureFrame.hasKey("payload")
         let hasBinaryPayload = fixtureFrame.hasKey("payloadHex")
-        check hasTextPayload != hasBinaryPayload
+        let hasRepeatedPayload = fixtureFrame.hasKey("payloadRepeat")
+        check int(hasTextPayload) + int(hasBinaryPayload) + int(hasRepeatedPayload) == 1
         if hasTextPayload:
           check frame.payload == fixtureFrame["payload"].getStr
         elif hasBinaryPayload:
           check frame.payload == decodeHex(fixtureFrame["payloadHex"].getStr)
+        elif hasRepeatedPayload:
+          let repeated = fixtureFrame["payloadRepeat"]
+          let byte = repeated["byte"].getStr
+          check byte.len == 1
+          check frame.payload == repeat(byte[0], repeated["count"].getInt)
 
     check fixtureCount > 0
 
   test "decoder rejects malformed frames and invalid headers":
-    let oversizedBodyPrefix = "\x00\x01\x40\x02"
+    var oversizedBodyPrefix = newString(4)
+    let bodyLength = MaxFrameBodyBytes + 1
+    oversizedBodyPrefix[0] = char((bodyLength shr 24) and 0xff)
+    oversizedBodyPrefix[1] = char((bodyLength shr 16) and 0xff)
+    oversizedBodyPrefix[2] = char((bodyLength shr 8) and 0xff)
+    oversizedBodyPrefix[3] = char(bodyLength and 0xff)
     let oversizedHeader = "{\"t\":\"" & repeat('x', MaxHeaderBytes) & "\"}"
     let oversizedPayload = repeat('x', MaxPayloadBytes + 1)
     let invalidUtf8Header = "{\"t\":\"ok\",\"op\":\"" & "\xff" & "\"}"
@@ -89,6 +110,10 @@ suite "host protocol frames":
       expect FrameError:
         discard decodeFrame(wire)
 
+  test "encoder rejects call payloads above one MiB":
+    expect FrameError:
+      discard encodeFrame(Frame(header: %*{"t": "call"}, payload: repeat('x', MaxCallPayloadBytes + 1)))
+
   test "encoder rejects a missing or empty message type":
     for header in [newJObject(), %*{"t": ""}, %*{"t": 1}]:
       expect FrameError:
@@ -96,7 +121,13 @@ suite "host protocol frames":
 
   test "socket reader rejects an oversized prefix without waiting for a body":
     let pair = socketPair()
-    waitFor pair.writer.send("\x00\x01\x40\x02")
+    let bodyLength = MaxFrameBodyBytes + 1
+    var oversizedPrefix = newString(4)
+    oversizedPrefix[0] = char((bodyLength shr 24) and 0xff)
+    oversizedPrefix[1] = char((bodyLength shr 16) and 0xff)
+    oversizedPrefix[2] = char((bodyLength shr 8) and 0xff)
+    oversizedPrefix[3] = char(bodyLength and 0xff)
+    waitFor pair.writer.send(oversizedPrefix)
 
     expect FrameError:
       discard waitFor readFrame(pair.reader)
@@ -115,6 +146,28 @@ suite "host protocol frames":
     let decoded = waitFor readFrame(pair.reader)
     check decoded.isSome
     check decoded.get.header["op"].getStr == "ping"
+
+    pair.reader.close()
+    pair.writer.close()
+
+  test "socket reader skips a payload over its limit and decodes the next frame":
+    let pair = socketPair()
+    let payloadLimit: PayloadLimit = proc(header: JsonNode): int = 4
+    let oversized = frameWire("{\"sid\":1,\"t\":\"data\"}", "12345")
+    let next = frameWire("{\"t\":\"ping\"}")
+    waitFor pair.writer.send(oversized & next)
+
+    var skipped = false
+    try:
+      discard waitFor readFrame(pair.reader, payloadLimit)
+    except PayloadTooLargeError as error:
+      skipped = error.payloadBytes == 5 and error.limit == 4
+    check skipped
+    let decoded = waitFor readFrame(pair.reader, payloadLimit)
+    check decoded.isSome
+    if decoded.isSome:
+      check decoded.get.header["t"].getStr == "ping"
+      check decoded.get.payload.len == 0
 
     pair.reader.close()
     pair.writer.close()

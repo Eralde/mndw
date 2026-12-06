@@ -39,9 +39,12 @@ const Version = 1
 // to single-plugin hosts only, so a shared host never receives it.
 const RemoteRunnerEnv = "MNDW_DEV_EXEC_SSH"
 
+// MaxControlPayloadBytes is the maximum payload carried by one control frame.
+const MaxControlPayloadBytes = 64 << 10
+
 // MaxLogLineBytes is the longest log line one message carries. The sender
 // splits a longer stderr line, and splits at every newline.
-const MaxLogLineBytes = frame.MaxPayloadBytes
+const MaxLogLineBytes = MaxControlPayloadBytes
 
 var (
 	// ErrUnknownMessage is returned for a frame whose type this version does not

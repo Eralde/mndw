@@ -5,12 +5,21 @@ type TimerCallLog = ref object
   operations: seq[string]
   fields: seq[JsonNode]
   setAnswer: Future[Frame]
+  setScope: Scope
 
 proc fakeCall(log: TimerCallLog): ScopedCall =
   result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.async.} =
     log.operations.add(operation)
     log.fields.add(fields.copy())
     if operation == "timer.set" and log.setAnswer != nil:
+      if not log.setScope.isNil:
+        let setAnswer = log.setAnswer
+        log.setScope.onClose(proc() =
+          if not setAnswer.finished:
+            var error = newException(HostError, "resource scope ended")
+            error.code = hcCanceled
+            setAnswer.fail(error)
+        )
       return await log.setAnswer
     if operation == "timer.cancel":
       return Frame(header: %*{"cancelled": true, "id": 2, "t": "ok"})
@@ -60,5 +69,21 @@ suite "backend timers":
 
     waitFor sleepAsync(1)
 
+    check log.operations == @["timer.set", "timer.cancel"]
+
+  test "scope close fails readiness for a timer waiting on host acknowledgement":
+    let scope = newScope(%"plugin")
+    let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"), setScope: scope)
+    let manager = newTimerManager("host", fakeCall(log))
+    let timer = manager.every(scope, 1000, proc() = discard)
+    scope.close()
+
+    var canceled = false
+    try:
+      waitFor timer.ready
+    except HostError as error:
+      canceled = error.code == hcCanceled
+    check canceled
+    waitFor sleepAsync(1)
     check log.operations == @["timer.set", "timer.cancel"]
 

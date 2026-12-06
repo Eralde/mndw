@@ -63,6 +63,110 @@ func TestEveryMessageRoundTrips(t *testing.T) {
 	}
 }
 
+func TestReceiveBuffersLongFrameHeaders(t *testing.T) {
+	const headerSize = 100
+	header := []byte(`{"padding":"` + strings.Repeat("x", 68) + `","t":"hello","v":1}`)
+
+	if len(header) != headerSize {
+		t.Fatalf("test header length = %d, want %d", len(header), headerSize)
+	}
+
+	bodyLength := len(header) + 1
+	wire := make([]byte, 4+bodyLength)
+
+	binary.BigEndian.PutUint32(wire[:4], uint32(bodyLength))
+	copy(wire[4:], header)
+
+	wire[4+len(header)] = '\n'
+
+	reader, writer := io.Pipe()
+	stream := &countingPipe{reader: reader, writer: writer}
+	connection := NewConn(stream)
+	writeDone := make(chan error, 1)
+
+	go func() {
+		_, err := writer.Write(wire)
+		_ = writer.Close()
+		writeDone <- err
+	}()
+
+	message, err := connection.Receive()
+	if err != nil {
+		t.Fatalf("Receive: %v", err)
+	}
+
+	if _, ok := message.(Hello); !ok {
+		t.Fatalf("Receive = %#v, want Hello", message)
+	}
+
+	if stream.reads >= 10 {
+		t.Fatalf("one frame with a %d-byte header used %d underlying reads, want buffered reads", headerSize, stream.reads)
+	}
+
+	if err := <-writeDone; err != nil {
+		t.Fatalf("write frame: %v", err)
+	}
+}
+
+type countingPipe struct {
+	reader *io.PipeReader
+	writer *io.PipeWriter
+	reads  int
+}
+
+func (stream *countingPipe) Read(p []byte) (int, error) {
+	stream.reads++
+
+	return stream.reader.Read(p)
+}
+
+func (stream *countingPipe) Write(p []byte) (int, error) {
+	return stream.writer.Write(p)
+}
+
+func TestControlPayloadLimitIs64KiB(t *testing.T) {
+	t.Run("receive drains oversize and stays aligned", func(t *testing.T) {
+		oversized, err := frame.EncodeFrame(frame.Frame{
+			Header:  map[string]json.RawMessage{"plugin": json.RawMessage(`"test"`), "t": json.RawMessage(`"log"`)},
+			Payload: bytes.Repeat([]byte("x"), 70<<10),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := frame.EncodeFrame(frame.Frame{Header: map[string]json.RawMessage{
+			"t": json.RawMessage(`"hello"`), "v": json.RawMessage(`1`),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := NewConn(bytes.NewBuffer(append(oversized, next...)))
+
+		_, err = conn.Receive()
+		var tooLarge *frame.PayloadTooLargeError
+		if !errors.As(err, &tooLarge) {
+			t.Fatalf("Receive oversized payload error = %v, want PayloadTooLargeError", err)
+		}
+		got, err := conn.Receive()
+		if err != nil {
+			t.Fatalf("Receive after drained payload: %v", err)
+		}
+		if _, ok := got.(Hello); !ok {
+			t.Fatalf("Receive after drained payload = %#v, want Hello", got)
+		}
+	})
+
+	t.Run("send rejects oversize before writing", func(t *testing.T) {
+		var stream bytes.Buffer
+		err := NewConn(&stream).Send(Log{Plugin: "test", Line: strings.Repeat("x", 70<<10)})
+		if err == nil {
+			t.Fatal("Send accepted a 70 KiB control payload")
+		}
+		if stream.Len() != 0 {
+			t.Fatalf("Send wrote %d bytes before rejecting payload", stream.Len())
+		}
+	})
+}
+
 func TestUnknownMessageIsAnError(t *testing.T) {
 	tests := []struct {
 		name    string

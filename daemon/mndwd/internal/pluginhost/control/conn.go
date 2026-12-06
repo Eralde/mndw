@@ -1,6 +1,8 @@
 package control
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sync"
@@ -11,18 +13,19 @@ import (
 // Conn is one end of the control connection. Send may be called from several
 // goroutines; Receive belongs to one reader.
 //
-// The handshake is sequential, so it needs no buffering in the transport: the
-// host sends Hello and the daemon reads it with ExpectHello, then the daemon
-// sends its own Hello and the host reads that.
+// Keep one buffered reader for the full connection lifetime. Frame headers are
+// decoded byte by byte, and buffering also preserves any bytes read ahead during
+// the handshake for subsequent messages.
 type Conn struct {
 	stream io.ReadWriter
+	reader *bufio.Reader
 
 	writeMu sync.Mutex
 }
 
 // NewConn wraps a stream, normally the socket pair's descriptor.
 func NewConn(stream io.ReadWriter) *Conn {
-	return &Conn{stream: stream}
+	return &Conn{stream: stream, reader: bufio.NewReaderSize(stream, 64<<10)}
 }
 
 // Send writes one message as one frame.
@@ -30,6 +33,9 @@ func (c *Conn) Send(message Message) error {
 	out, err := message.encode()
 	if err != nil {
 		return err
+	}
+	if len(out.Payload) > MaxControlPayloadBytes {
+		return fmt.Errorf("control payload exceeds %d bytes (got %d)", MaxControlPayloadBytes, len(out.Payload))
 	}
 
 	wire, err := frame.EncodeFrame(out)
@@ -49,7 +55,9 @@ func (c *Conn) Send(message Message) error {
 // Receive reads the next message. After an error other than io.EOF the stream
 // is out of step and must be closed.
 func (c *Conn) Receive() (Message, error) {
-	in, err := frame.DecodeFrame(c.stream)
+	in, err := frame.DecodeFrameWithPayloadLimit(c.reader, func(map[string]json.RawMessage) int64 {
+		return MaxControlPayloadBytes
+	})
 	if err != nil {
 		return nil, err
 	}

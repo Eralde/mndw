@@ -16,11 +16,6 @@ import (
 	"mndwd/internal/pluginhost/services"
 )
 
-type callKey struct {
-	typeName string
-	id       uint64
-}
-
 type oversizedAnswerCause uint8
 
 const (
@@ -37,21 +32,17 @@ type pendingCall struct {
 	finished    chan struct{}
 }
 
-type partialCall struct {
-	size     int64
-	received int64
-	buffer   []byte
-	discard  bool
-	release  func()
-	fields   map[string]json.RawMessage
-}
-
 type byteBudget struct {
+	mu    sync.Mutex
 	used  int64
 	limit int64
 }
 
 func (budget *byteBudget) reserve(size int64) bool {
+	budget.mu.Lock()
+
+	defer budget.mu.Unlock()
+
 	if size < 0 || size > budget.limit-budget.used {
 		return false
 	}
@@ -62,6 +53,10 @@ func (budget *byteBudget) reserve(size int64) bool {
 }
 
 func (budget *byteBudget) release(size int64) {
+	budget.mu.Lock()
+
+	defer budget.mu.Unlock()
+
 	budget.used -= size
 
 	if budget.used < 0 {
@@ -69,64 +64,39 @@ func (budget *byteBudget) release(size int64) {
 	}
 }
 
-func callFrames(typeName string, id uint64, operation string, fields map[string]any, payload []byte) ([]frame.Frame, error) {
-	if len(payload) > maxCallPayload {
-		return nil, fmt.Errorf("call payload exceeds %d bytes", maxCallPayload)
-	}
+func (budget *byteBudget) usedBytes() int64 {
+	budget.mu.Lock()
 
-	first := make(map[string]any, len(fields)+3)
+	defer budget.mu.Unlock()
 
-	for name, value := range fields {
-		first[name] = value
-	}
-
-	first["id"] = id
-
-	if typeName == "call" {
-		first["op"] = operation
-	}
-
-	if len(payload) <= frame.MaxPayloadBytes {
-		return []frame.Frame{makeFrame(typeName, first, payload)}, nil
-	}
-
-	first["size"] = len(payload)
-	frames := make([]frame.Frame, 0, (len(payload)+frame.MaxPayloadBytes-1)/frame.MaxPayloadBytes)
-
-	for offset := 0; offset < len(payload); offset += frame.MaxPayloadBytes {
-		end := offset + frame.MaxPayloadBytes
-
-		if end > len(payload) {
-			end = len(payload)
-		}
-
-		partFields := first
-
-		if offset > 0 {
-			partFields = map[string]any{"id": id, "more": end < len(payload)}
-		}
-
-		if offset == 0 {
-			partFields["more"] = end < len(payload)
-		}
-
-		frames = append(frames, makeFrame(typeName, partFields, payload[offset:end]))
-	}
-
-	return frames, nil
+	return budget.used
 }
 
-func (guest *Guest) handlePiece(value frame.Frame) error {
-	guest.inboundMu.Lock()
+func callFrame(typeName string, id uint64, operation string, fields map[string]any, payload []byte) (frame.Frame, error) {
+	if len(payload) > maxCallPayload {
+		return frame.Frame{}, fmt.Errorf("call payload exceeds %d bytes", maxCallPayload)
+	}
 
-	defer guest.inboundMu.Unlock()
+	header := make(map[string]any, len(fields)+2)
 
+	for name, value := range fields {
+		header[name] = value
+	}
+
+	header["id"] = id
+
+	if typeName == "call" {
+		header["op"] = operation
+	}
+
+	return makeFrame(typeName, header, payload), nil
+}
+
+func (guest *Guest) handleCallOrAnswer(value frame.Frame) error {
 	typeName := messageType(value)
 	var header struct {
-		ID   uint64 `json:"id"`
-		More bool   `json:"more"`
-		Size *int64 `json:"size"`
-		Op   string `json:"op"`
+		ID uint64 `json:"id"`
+		Op string `json:"op"`
 	}
 
 	if err := decodeHeader(value.Header, &header); err != nil {
@@ -137,186 +107,48 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: %s has no positive call id", typeName)
 	}
 
-	key := callKey{typeName: typeName, id: header.ID}
-	partial := guest.inbound[key]
+	if len(value.Payload) > maxCallPayload {
+		if typeName == "call" {
+			return guest.writeError(header.ID, "limit", fmt.Sprintf("call payload exceeds %d bytes", maxCallPayload))
+		}
 
-	if partial == nil {
-		if header.More {
-			if header.Size == nil || *header.Size < 0 {
-				return fmt.Errorf("guest protocol: first %s piece has no valid size", typeName)
+		guest.completeOversizedAnswer(header.ID, oversizedAnswerPayloadLimit)
+
+		return nil
+	}
+
+	var release func()
+
+	if typeName == "call" {
+		if header.Op == "storage.put" {
+			if preflightErr := guest.preflightStoragePut(int64(len(value.Payload))); preflightErr != nil {
+				return guest.writeError(header.ID, string(services.CodeOf(preflightErr)), preflightErr.Error())
 			}
+		}
 
-			partial = &partialCall{size: *header.Size, fields: value.Header}
-			preflightRejected := false
+		var accepted bool
+		release, accepted = guest.reservePayload(int64(len(value.Payload)))
 
-			if typeName == "call" && header.Op == "storage.put" {
-				if preflightErr := guest.preflightStoragePut(partial.size); preflightErr != nil {
-					partial.discard = true
-					preflightRejected = true
-
-					if writeErr := guest.writeError(header.ID, string(services.CodeOf(preflightErr)), preflightErr.Error()); writeErr != nil {
-						return writeErr
-					}
-				}
-			}
-
-			if !preflightRejected {
-				cause := oversizedAnswerPayloadLimit
-
-				if partial.size > maxCallPayload {
-					partial.discard = true
-				}
-
-				if !partial.discard && typeName == "ok" {
-					var accepted bool
-					var reserveErr error
-					partial.release, accepted, reserveErr = guest.reserveAnswer(header.ID, partial.size)
-
-					if reserveErr != nil {
-						return reserveErr
-					}
-
-					partial.discard = !accepted
-
-					if !accepted {
-						cause = oversizedAnswerBudget
-					}
-				} else if !partial.discard && typeName == "call" {
-					var accepted bool
-					partial.release, accepted = guest.reservePayload(partial.size)
-					partial.discard = !accepted
-
-					if !accepted {
-						cause = oversizedAnswerBudget
-					}
-				}
-
-				if partial.discard {
-					guest.rejectOversized(typeName, header.ID, cause)
-				}
-			}
-
-			guest.inbound[key] = partial
-		} else {
-			if header.Size != nil {
-				return fmt.Errorf("guest protocol: unfragmented %s has a size field", typeName)
-			}
-
-			if typeName == "ok" && len(value.Payload) > maxCallPayload {
-				guest.completeOversizedAnswer(header.ID, oversizedAnswerPayloadLimit)
-
-				return nil
-			}
-
-			var release func()
-
-			if typeName == "ok" {
-				var accepted bool
-				var reserveErr error
-				release, accepted, reserveErr = guest.reserveAnswer(header.ID, int64(len(value.Payload)))
-
-				if reserveErr != nil {
-					return reserveErr
-				}
-
-				if !accepted {
-					guest.completeOversizedAnswer(header.ID, oversizedAnswerBudget)
-
-					return nil
-				}
-			} else if typeName == "call" {
-				var accepted bool
-				release, accepted = guest.reservePayload(int64(len(value.Payload)))
-
-				if !accepted {
-					return guest.writeError(header.ID, "busy", "guest call payload budget is full")
-				}
-			}
-
-			return guest.finishMessage(key, value.Header, value.Payload, release)
+		if !accepted {
+			return guest.writeError(header.ID, "busy", "guest call payload budget is full")
 		}
 	} else {
-		if _, ok := value.Header["more"]; !ok {
-			return fmt.Errorf("guest protocol: continuation of %s %d has no more field", typeName, header.ID)
+		var accepted bool
+		var reserveErr error
+		release, accepted, reserveErr = guest.reserveAnswer(header.ID, int64(len(value.Payload)))
+
+		if reserveErr != nil {
+			return reserveErr
 		}
 
-		if !isPieceHeader(value.Header, typeName) {
-			return fmt.Errorf("guest protocol: continuation of %s %d has extra fields", typeName, header.ID)
-		}
-	}
+		if !accepted {
+			guest.completeOversizedAnswer(header.ID, oversizedAnswerBudget)
 
-	if partial.discard {
-		if !header.More {
-			delete(guest.inbound, key)
-
-			if partial.release != nil {
-				partial.release()
-			}
-		}
-
-		return nil
-	}
-
-	if int64(len(partial.buffer))+int64(len(value.Payload)) > partial.size {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		delete(guest.inbound, key)
-
-		return fmt.Errorf("guest protocol: %s payload exceeds declared size", typeName)
-	}
-
-	partial.buffer = append(partial.buffer, value.Payload...)
-
-	if header.More {
-		return nil
-	}
-
-	delete(guest.inbound, key)
-
-	if int64(len(partial.buffer)) != partial.size {
-		if partial.release != nil {
-			partial.release()
-		}
-
-		return fmt.Errorf("guest protocol: %s payload ended at %d bytes, declared %d", typeName, len(partial.buffer), partial.size)
-	}
-
-	return guest.finishMessage(key, partial.fields, partial.buffer, partial.release)
-}
-
-func isPieceHeader(header map[string]json.RawMessage, typeName string) bool {
-	allowed := map[string]struct{}{"t": {}, "id": {}, "more": {}}
-	known := map[string]struct{}{
-		"proto": {}, "plugin": {}, "args": {}, "limits": {}, "services": {}, "capabilities": {}, "clock": {}, "types": {},
-		"op": {}, "route": {}, "method": {}, "query": {}, "headers": {}, "size": {}, "status": {}, "code": {}, "message": {},
-		"sid": {}, "window": {}, "protocol": {}, "path": {}, "target": {}, "timeoutMs": {}, "scope": {}, "name": {}, "bytes": {}, "kind": {}, "reason": {},
-		"signal": {}, "dropped": {}, "deadlineMs": {}, "env": {}, "graceMs": {}, "maxStdoutBytes": {}, "maxStderrBytes": {},
-		"maxLineBytes": {}, "stdout": {}, "afterMs": {}, "everyMs": {}, "timerId": {}, "routes": {},
-	}
-
-	for name := range header {
-		if _, ok := allowed[name]; ok {
-			continue
-		}
-
-		if _, recognized := known[name]; recognized {
-			return false
+			return nil
 		}
 	}
 
-	return messageType(frame.Frame{Header: header}) == typeName
-}
-
-func (guest *Guest) rejectOversized(typeName string, id uint64, cause oversizedAnswerCause) {
-	if typeName == "call" {
-		_ = guest.writeError(id, "busy", "guest call payload budget is full")
-
-		return
-	}
-
-	guest.completeOversizedAnswer(id, cause)
+	return guest.finishMessage(typeName, header.ID, value.Header, value.Payload, release)
 }
 
 func (guest *Guest) completeOversizedAnswer(id uint64, cause oversizedAnswerCause) {
@@ -371,8 +203,8 @@ func (guest *Guest) preflightStoragePut(size int64) error {
 	return nil
 }
 
-func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage, payload []byte, release func()) error {
-	if key.typeName == "call" {
+func (guest *Guest) finishMessage(typeName string, id uint64, fields map[string]json.RawMessage, payload []byte, release func()) error {
+	if typeName == "call" {
 		var call struct {
 			ID uint64 `json:"id"`
 			Op string `json:"op"`
@@ -413,7 +245,7 @@ func (guest *Guest) finishMessage(key callKey, fields map[string]json.RawMessage
 		return guest.handleHostCall(call.ID, call.Op, fields, payload)
 	}
 
-	return guest.finishAnswer(key.id, fields, payload, release)
+	return guest.finishAnswer(id, fields, payload, release)
 }
 
 func isStorageOrRCICall(operation string) bool {
@@ -843,24 +675,24 @@ func (guest *Guest) queueServiceAnswer(id uint64, fields map[string]any, payload
 		defer release()
 	}
 
-	var responseFrames []frame.Frame
+	var response frame.Frame
 
 	if callErr != nil {
-		responseFrames, _ = callFrames("err", id, "", map[string]any{
+		response, _ = callFrame("err", id, "", map[string]any{
 			"code": string(services.CodeOf(callErr)), "message": callErr.Error(),
 		}, nil)
 	} else {
 		var encodeErr error
-		responseFrames, encodeErr = callFrames("ok", id, "", fields, payload)
+		response, encodeErr = callFrame("ok", id, "", fields, payload)
 
 		if encodeErr != nil {
-			responseFrames, _ = callFrames("err", id, "", map[string]any{
-				"code": string(services.CodeOf(encodeErr)), "message": encodeErr.Error(),
+			response, _ = callFrame("err", id, "", map[string]any{
+				"code": string(services.CodeLimit), "message": encodeErr.Error(),
 			}, nil)
 		}
 	}
 
-	done, err := guest.writer.queueControl(responseFrames...)
+	done, err := guest.writer.queueControl(response)
 	if err != nil {
 		return
 	}
@@ -1202,41 +1034,44 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 			ProcessSpec: core.ProcessSpec{Path: request.Path, Args: request.Args, Env: request.Env, Scope: scope},
 			Timeout:     timeout, MaxStdoutBytes: request.MaxStdoutBytes, MaxStderrBytes: request.MaxStderrBytes,
 		})
-		var responseFrames []frame.Frame
+		var response frame.Frame
 
 		if captureErr != nil {
-			responseFrames, _ = guest.captureErrorFrames(id, captureErr)
+			response, _ = guest.captureErrorFrame(id, captureErr)
 		} else {
 			payload := append(append([]byte(nil), result.Stdout...), result.Stderr...)
-			responseFrames, _ = callFrames("ok", id, "", map[string]any{
+			var encodeErr error
+			response, encodeErr = callFrame("ok", id, "", map[string]any{
 				"exitCode": result.ExitCode, "signal": result.Signal, "stdoutBytes": len(result.Stdout),
 			}, payload)
+
+			if encodeErr != nil {
+				response, _ = callFrame("err", id, "", map[string]any{
+					"code": string(core.ErrorOutputLimit), "message": encodeErr.Error(),
+				}, nil)
+			}
 		}
 
 		guest.finishHostCall(id)
 
-		if len(responseFrames) > 0 {
-			done, queueErr := guest.writer.queueControl(responseFrames...)
+		done, queueErr := guest.writer.queueControl(response)
 
-			if queueErr != nil {
-				release()
-			} else {
-				select {
-				case <-done:
-					release()
-				case <-guest.writer.done:
-					release()
-				}
-			}
-		} else {
+		if queueErr != nil {
 			release()
+		} else {
+			select {
+			case <-done:
+				release()
+			case <-guest.writer.done:
+				release()
+			}
 		}
 	}()
 
 	return nil
 }
 
-func (guest *Guest) captureErrorFrames(id uint64, err error) ([]frame.Frame, error) {
+func (guest *Guest) captureErrorFrame(id uint64, err error) (frame.Frame, error) {
 	var processError *core.ProcessError
 	code := string(core.ErrorInternal)
 	var payload []byte
@@ -1246,7 +1081,15 @@ func (guest *Guest) captureErrorFrames(id uint64, err error) ([]frame.Frame, err
 		payload = processError.Stderr
 	}
 
-	return callFrames("err", id, "", map[string]any{"code": code, "message": err.Error()}, payload)
+	response, encodeErr := callFrame("err", id, "", map[string]any{"code": code, "message": err.Error()}, payload)
+
+	if encodeErr != nil {
+		return callFrame("err", id, "", map[string]any{
+			"code": string(core.ErrorOutputLimit), "message": encodeErr.Error(),
+		}, nil)
+	}
+
+	return response, nil
 }
 
 func (guest *Guest) writeProcessError(id uint64, err error) error {

@@ -1,4 +1,4 @@
-import std/[asyncdispatch, json, options, unittest]
+import std/[asyncdispatch, json, options, strutils, unittest]
 import mndw/private/[calls, frame, reassembly, scopes, streams]
 import mndw/process
 
@@ -80,6 +80,42 @@ suite "backend processes":
     check captured.stdout == "out"
     check captured.stderr == "ERR"
 
+  test "bytes-mode chunk ignores maxLineBytes":
+    let calls = CallLog()
+    let writer = FrameLog()
+    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
+      registerStream(StreamLog()), newScope(%"plugin"))
+    let process = waitFor service.start(ProcessSpec(
+      path: "probe", stdout: "bytes", maxLineBytes: 4096))
+    let chunk = repeat('b', 5000)
+    waitFor process.stream.receiveFrame(Frame(
+      header: %*{"sid": process.sid, "t": "data"}, payload: chunk))
+
+    let received = waitFor process.readBytes()
+    check received.isSome
+    if received.isSome:
+      check received.get == chunk
+    check process.stream.droppedLines == 0
+    check writer.frames.len == 1
+    if writer.frames.len == 1:
+      check writer.frames[0].header["t"].getStr == "credit"
+      check writer.frames[0].header["bytes"].getInt == chunk.len
+
+  test "process line above its configured limit is dropped and counted":
+    let calls = CallLog()
+    let writer = FrameLog()
+    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
+      registerStream(StreamLog()), newScope(%"plugin"))
+    let process = waitFor service.start(ProcessSpec(path: "probe", maxLineBytes: 3))
+    waitFor process.stream.receiveFrame(Frame(
+      header: %*{"sid": process.sid, "t": "data"}, payload: "long"))
+
+    check process.stream.droppedLines == 1
+    check writer.frames.len == 1
+    if writer.frames.len == 1:
+      check writer.frames[0].header["t"].getStr == "credit"
+      check writer.frames[0].header["bytes"].getInt == 4
+
   test "process line over shared budget is dropped and counted without a close frame":
     let calls = CallLog()
     let writer = FrameLog()
@@ -88,8 +124,7 @@ suite "backend processes":
       registerStream(StreamLog()), newScope(%"plugin"), budget)
     let process = waitFor service.start(ProcessSpec(path: "probe", stdout: "lines"))
     waitFor process.stream.receiveFrame(Frame(
-      header: %*{"more": true, "sid": process.sid, "size": 9, "t": "data"},
-      payload: "four"))
+      header: %*{"sid": process.sid, "t": "data"}, payload: "123456789"))
     waitFor process.stream.receiveFrame(Frame(header: %*{
       "dropped": 2, "exitCode": 0, "reason": "exit", "sid": process.sid, "t": "close",
     }))

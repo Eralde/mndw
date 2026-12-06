@@ -8,6 +8,7 @@ type
     env*: seq[string]
     timeoutMs*: int64
     stdout*: string
+    ## Applies only when stdout is "lines"; bytes mode uses its own chunk limit.
     maxLineBytes*: int
     window*: int
     maxStdoutBytes*: int
@@ -32,8 +33,12 @@ type
     exit: ProcessExit
     hasExit: bool
   StreamRegistrar* = proc(stream: Stream) {.closure.}
+  ProcessStartResponseHandler* = proc(frame: Frame) {.closure.}
+  ProcessStartCall* = proc(fields: JsonNode,
+      onResponse: ProcessStartResponseHandler): Future[Frame] {.closure.}
   ProcessService* = ref object
     call: ScopedCall
+    startCall: ProcessStartCall
     writer: FrameWriter
     registerStream: StreamRegistrar
     scope: Scope
@@ -46,11 +51,13 @@ const
 
 proc newProcessService*(call: ScopedCall, writer: FrameWriter,
     registerStream: StreamRegistrar, scope: Scope,
-    reassemblyBudget: ReassemblyBudget = nil): ProcessService =
+    reassemblyBudget: ReassemblyBudget = nil,
+    startCall: ProcessStartCall = nil): ProcessService =
   if call.isNil or writer.isNil or registerStream.isNil or scope.isNil:
     raise newException(ValueError, "process service requires calls, streams and a scope")
   ProcessService(
     call: call,
+    startCall: startCall,
     writer: writer,
     registerStream: registerStream,
     scope: scope,
@@ -90,7 +97,7 @@ proc processFields(spec: ProcessSpec, stdoutMode: string): JsonNode =
   }
   if spec.timeoutMs > 0:
     result["timeoutMs"] = %spec.timeoutMs
-  if spec.maxLineBytes > 0:
+  if stdoutMode == "lines" and spec.maxLineBytes > 0:
     result["maxLineBytes"] = %spec.maxLineBytes
 
 proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async.} =
@@ -105,35 +112,46 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
     raise error
   var keepScope = false
   try:
-    let response = await service.call("process.start", processFields(spec, stdoutMode), "")
-    let sid = requiredPositiveInt(response.header, "sid")
-    let pid = requiredPositiveInt(response.header, "pid")
-    let stream = newStream(sid, service.writer, service.scope,
-      reassemblyBudget = service.reassemblyBudget.limit,
-      window = if spec.window > 0: spec.window else: DefaultStreamWindow,
-      defaultKind = stdoutMode,
-      sharedBudget = service.reassemblyBudget)
-    let process = Process(pid: pid, sid: sid, stream: stream, stdoutMode: stdoutMode,
-      service: service)
-    stream.onClose(proc() =
-      let header = stream.closeHeader
-      process.exit = ProcessExit(
-        reason: if header.hasKey("reason") and header["reason"].kind == JString:
-          header["reason"].getStr
-        else:
-          "exit",
-        code: optionalInt(header, "exitCode"),
-        signal: optionalInt(header, "signal"),
-        dropped: if stream.droppedLines > high(int) - max(0, intField(header, "dropped")):
-          high(int)
-        else:
-          max(0, intField(header, "dropped")) + stream.droppedLines,
-        stderr: stream.closePayload,
+    var process: Process
+    let registerResponse: ProcessStartResponseHandler = proc(response: Frame) =
+      let sid = requiredPositiveInt(response.header, "sid")
+      let pid = requiredPositiveInt(response.header, "pid")
+      let stream = newStream(sid, service.writer, service.scope,
+        reassemblyBudget = service.reassemblyBudget.limit,
+        window = if spec.window > 0: spec.window else: DefaultStreamWindow,
+        defaultKind = stdoutMode,
+        maxMessageBytes = if stdoutMode == "lines" and spec.maxLineBytes > 0:
+          spec.maxLineBytes else: MaxProcessLineBytes,
+        sharedBudget = service.reassemblyBudget)
+      process = Process(pid: pid, sid: sid, stream: stream, stdoutMode: stdoutMode,
+        service: service)
+      stream.onClose(proc() =
+        let header = stream.closeHeader
+        process.exit = ProcessExit(
+          reason: if header.hasKey("reason") and header["reason"].kind == JString:
+            header["reason"].getStr
+          else:
+            "exit",
+          code: optionalInt(header, "exitCode"),
+          signal: optionalInt(header, "signal"),
+          dropped: if stream.droppedLines > high(int) - max(0, intField(header, "dropped")):
+            high(int)
+          else:
+            max(0, intField(header, "dropped")) + stream.droppedLines,
+          stderr: stream.closePayload,
+        )
+        process.hasExit = true
+        service.scope.release()
       )
-      process.hasExit = true
-      service.scope.release()
-    )
-    service.registerStream(stream)
+      service.registerStream(stream)
+
+    let fields = processFields(spec, stdoutMode)
+    let response = if service.startCall.isNil:
+      await service.call("process.start", fields, "")
+    else:
+      await service.startCall(fields, registerResponse)
+    if process.isNil:
+      registerResponse(response)
     keepScope = true
     return process
   finally:

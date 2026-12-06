@@ -13,7 +13,7 @@ const (
 	// MaxHeaderBytes is the largest JSON header accepted in one frame.
 	MaxHeaderBytes = 16 << 10
 	// MaxPayloadBytes is the largest raw payload accepted in one frame.
-	MaxPayloadBytes = 64 << 10
+	MaxPayloadBytes = 4 << 20
 	maxFrameSize    = MaxHeaderBytes + 1 + MaxPayloadBytes
 )
 
@@ -25,8 +25,25 @@ type Frame struct {
 	Payload []byte
 }
 
+// PayloadTooLargeError reports a frame that was fully drained without retaining its payload.
+type PayloadTooLargeError struct {
+	Header       map[string]json.RawMessage
+	PayloadBytes int64
+	Limit        int64
+}
+
+func (err *PayloadTooLargeError) Error() string {
+	return fmt.Sprintf("frame payload of %d bytes exceeds limit %d", err.PayloadBytes, err.Limit)
+}
+
 // DecodeFrame reads one length-prefixed protocol frame from reader.
 func DecodeFrame(reader io.Reader) (Frame, error) {
+	return DecodeFrameWithPayloadLimit(reader, nil)
+}
+
+// DecodeFrameWithPayloadLimit checks the parsed header's payload limit before allocating payload storage.
+// A payload over that limit is drained and returned as PayloadTooLargeError so the stream remains aligned.
+func DecodeFrameWithPayloadLimit(reader io.Reader, payloadLimit func(map[string]json.RawMessage) int64) (Frame, error) {
 	var lengthBytes [4]byte
 
 	if _, err := io.ReadFull(reader, lengthBytes[:]); err != nil {
@@ -39,9 +56,65 @@ func DecodeFrame(reader io.Reader) (Frame, error) {
 		return Frame{}, fmt.Errorf("invalid frame length %d", length)
 	}
 
-	body := make([]byte, int(length))
+	headerBytes := make([]byte, 0, min(int(length), MaxHeaderBytes+1))
+	var oneByte [1]byte
 
-	if _, err := io.ReadFull(reader, body); err != nil {
+	for uint32(len(headerBytes)) < length && len(headerBytes) <= MaxHeaderBytes {
+		if _, err := io.ReadFull(reader, oneByte[:]); err != nil {
+			if err == io.EOF {
+				return Frame{}, io.ErrUnexpectedEOF
+			}
+
+			return Frame{}, err
+		}
+
+		headerBytes = append(headerBytes, oneByte[0])
+
+		if oneByte[0] == '\n' {
+			break
+		}
+	}
+
+	if len(headerBytes) == 0 || headerBytes[len(headerBytes)-1] != '\n' || len(headerBytes)-1 > MaxHeaderBytes {
+		if err := discardFrameBytes(reader, int64(length)-int64(len(headerBytes))); err != nil {
+			return Frame{}, err
+		}
+
+		return Frame{}, fmt.Errorf("invalid frame header separator")
+	}
+
+	header, headerErr := decodeHeader(headerBytes[:len(headerBytes)-1])
+	payloadBytes := int64(length) - int64(len(headerBytes))
+
+	if headerErr != nil {
+		if err := discardFrameBytes(reader, payloadBytes); err != nil {
+			return Frame{}, err
+		}
+
+		return Frame{}, headerErr
+	}
+
+	limit := int64(MaxPayloadBytes)
+
+	if payloadLimit != nil {
+		requestedLimit := payloadLimit(header)
+
+		if requestedLimit < limit {
+			limit = requestedLimit
+		}
+	}
+
+	if payloadBytes > limit {
+		if err := discardFrameBytes(reader, payloadBytes); err != nil {
+			return Frame{}, err
+		}
+
+		return Frame{}, &PayloadTooLargeError{Header: header, PayloadBytes: payloadBytes, Limit: limit}
+	}
+
+	payload := make([]byte, int(payloadBytes))
+
+	if _, err := io.ReadFull(reader, payload); err != nil {
 		if err == io.EOF {
 			return Frame{}, io.ErrUnexpectedEOF
 		}
@@ -49,22 +122,23 @@ func DecodeFrame(reader io.Reader) (Frame, error) {
 		return Frame{}, err
 	}
 
-	separator := bytes.IndexByte(body, '\n')
+	return Frame{Header: header, Payload: payload}, nil
+}
 
-	if separator < 0 || separator > MaxHeaderBytes {
-		return Frame{}, fmt.Errorf("invalid frame header separator")
+func discardFrameBytes(reader io.Reader, size int64) error {
+	if size == 0 {
+		return nil
 	}
 
-	if len(body)-separator-1 > MaxPayloadBytes {
-		return Frame{}, fmt.Errorf("frame payload exceeds %d bytes", MaxPayloadBytes)
+	if _, err := io.CopyN(io.Discard, reader, size); err != nil {
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
+
+		return err
 	}
 
-	header, err := decodeHeader(body[:separator])
-	if err != nil {
-		return Frame{}, err
-	}
-
-	return Frame{Header: header, Payload: body[separator+1:]}, nil
+	return nil
 }
 
 // EncodeFrame returns the wire representation of frame.

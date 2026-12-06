@@ -19,6 +19,7 @@ import (
 func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) {
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
+		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connections := make([]*websocket.Conn, 0, 5)
@@ -68,87 +69,34 @@ func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) 
 }
 
 func TestNativeGuestRefusedHTTPAnswerIsReportedInDiagnostics(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{"budgetReplies": true}, []manifest.BackendRoute{
+	harness := startStreamHarness(t, map[string]any{"replyBodyBytes": 1 << 20}, []manifest.BackendRoute{
 		{ID: "budget", Transport: "http", Method: http.MethodGet, Path: "/budget"},
 	})
+	releaseBudget, accepted := harness.guest.host.HoldOutboundBytes(maxHeldBytes)
 
-	type result struct {
-		status int
-		body   []byte
-		err    error
+	if !accepted {
+		t.Fatal("could not reserve the outbound budget for the test")
 	}
 
-	results := make(chan result, 5)
+	defer releaseBudget()
 
-	for range 5 {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-
-			defer cancel()
-
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/budget", nil)
-			if err != nil {
-				results <- result{err: err}
-
-				return
-			}
-
-			response, err := harness.client.Do(request)
-			if err != nil {
-				results <- result{err: err}
-
-				return
-			}
-
-			body, readErr := io.ReadAll(response.Body)
-			closeErr := response.Body.Close()
-
-			if readErr != nil {
-				results <- result{status: response.StatusCode, err: readErr}
-
-				return
-			}
-
-			if closeErr != nil {
-				results <- result{status: response.StatusCode, err: closeErr}
-
-				return
-			}
-
-			results <- result{status: response.StatusCode, body: body}
-		}()
+	response, err := harness.client.Get("http://unix/budget")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	refused := 0
-	accepted := 0
+	body, readErr := io.ReadAll(response.Body)
+	closeErr := response.Body.Close()
 
-	for range 5 {
-		select {
-		case response := <-results:
-			if response.err != nil {
-				t.Fatalf("native guest HTTP answer: %v", response.err)
-			}
-
-			switch response.status {
-			case http.StatusOK:
-				accepted++
-
-				if len(response.body) != 1<<20 {
-					t.Fatalf("accepted answer body = %d bytes, want 1 MiB", len(response.body))
-				}
-			case http.StatusServiceUnavailable:
-				refused++
-			default:
-				t.Fatalf("native guest HTTP status = %d, want 200 or 503", response.status)
-			}
-		case <-time.After(6 * time.Second):
-			t.Fatal("native guest HTTP answers did not finish")
-		}
+	if readErr != nil || closeErr != nil {
+		t.Fatalf("read refused HTTP answer: read=%v close=%v", readErr, closeErr)
 	}
 
-	if accepted != 4 || refused != 1 {
-		t.Fatalf("accepted/refused native guest HTTP answers = %d/%d, want 4/1", accepted, refused)
+	if response.StatusCode != http.StatusServiceUnavailable || len(body) == 0 {
+		t.Fatalf("budget-refused native guest HTTP answer = %d with %d body bytes, want 503", response.StatusCode, len(body))
 	}
+
+	releaseBudget()
 
 	diagnostics := readNativeGuestDiagnostics(t, harness)
 
@@ -160,10 +108,10 @@ func TestNativeGuestRefusedHTTPAnswerIsReportedInDiagnostics(t *testing.T) {
 		t.Fatalf("websocket_1013_budget = %d, want 0", got)
 	}
 }
-
 func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) {
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
+		"readyRoutes":   map[string]any{"large": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 4,
 		"largeSendRoute": "large", "releaseLargeFile": startFile,
 		"wsOpenResponseBytes": 1 << 20, "wsOpenResponseRoute": "budget",

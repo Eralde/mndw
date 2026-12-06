@@ -71,6 +71,7 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'MNDW_TOOLTIP_TAG',
   'MndwBarChart',
   'MndwBarChartProps',
+  'MndwBeforeChangeEvent',
   'MndwButton',
   'MndwButtonVariant',
   'MndwChartBand',

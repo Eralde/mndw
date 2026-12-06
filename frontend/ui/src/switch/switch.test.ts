@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
+import {MndwBeforeChangeEvent} from '../forms/before-change.js';
 import {defineComponents, mount, press, settle} from '../testing/index.js';
 import {MNDW_SWITCH_TAG, MndwSwitch} from './switch.js';
 
@@ -478,5 +479,223 @@ describe('<mndw-switch> against ElementInternals', () => {
 
     expect(latestInternals?.labelledBy).toEqual([label]);
     expect(element.getAttribute('aria-labelledby')).toBe('external');
+  });
+});
+
+describe('<mndw-switch> mndwbeforechange', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('fires once per click, Enter, and Space with the next value, cancelable and non-bubbling', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const seen: [boolean, boolean, boolean, boolean, boolean][] = [];
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      seen.push([
+        event instanceof MndwBeforeChangeEvent && event.checked,
+        event.cancelable,
+        event.bubbles,
+        event.composed,
+        element.checked,
+      ]);
+    });
+
+    element.click();
+    await press(element, 'Enter');
+    await press(element, ' ');
+
+    // next value, cancelable, not bubbling, not composed, and `checked` still the old value inside the listener
+    expect(seen).toEqual([
+      [true, true, false, false, false],
+      [false, true, false, false, true],
+      [true, true, false, false, false],
+    ]);
+  });
+
+  it('does not bubble to ancestors', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const onAncestor = vi.fn();
+
+    document.body.addEventListener('mndwbeforechange', onAncestor);
+    element.click();
+    document.body.removeEventListener('mndwbeforechange', onAncestor);
+
+    expect(onAncestor).not.toHaveBeenCalled();
+  });
+
+  it('fires before the flip, then input, then change, and keeps the old state visible meanwhile', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const order: string[] = [];
+
+    element.addEventListener('mndwbeforechange', () => {
+      order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
+    });
+    element.addEventListener('input', () => order.push(`input:${element.checked}`));
+    element.addEventListener('change', () => order.push(`change:${element.checked}`));
+
+    element.click();
+    await element.updateComplete;
+
+    expect(order).toEqual(['before:false:false', 'input:true', 'change:true']);
+    expect(element.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the state and fires no input or change when canceled by click, Enter, or Space', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const native = vi.fn();
+
+    element.addEventListener('mndwbeforechange', (event) => event.preventDefault());
+    element.addEventListener('input', native);
+    element.addEventListener('change', native);
+
+    element.click();
+
+    const enter = await press(element, 'Enter');
+    const space = await press(element, ' ');
+
+    await element.updateComplete;
+
+    expect(element.checked).toBe(false);
+    expect(element.hasAttribute('checked')).toBe(false);
+    expect(element.getAttribute('aria-checked')).toBe('false');
+    expect(native).not.toHaveBeenCalled();
+    // the keystroke is still consumed, so the page does not scroll on Space
+    expect(enter.defaultPrevented).toBe(true);
+    expect(space.defaultPrevented).toBe(true);
+  });
+
+  it('applies a confirmed change through the property, silently, and shows it once', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const native = vi.fn();
+
+    element.addEventListener('input', native);
+    element.addEventListener('change', native);
+    element.addEventListener('mndwbeforechange', (event) => {
+      event.preventDefault();
+
+      const next = (event as MndwBeforeChangeEvent).checked;
+
+      void Promise.resolve().then(() => {
+        element.checked = next;
+      });
+    });
+
+    element.click();
+    await element.updateComplete;
+
+    expect(element.getAttribute('aria-checked')).toBe('false');
+
+    await Promise.resolve();
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
+    expect(element.getAttribute('aria-checked')).toBe('true');
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it('toggles normally again once the listener is gone', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const cancel = (event: Event): void => event.preventDefault();
+
+    element.addEventListener('mndwbeforechange', cancel);
+    element.click();
+    expect(element.checked).toBe(false);
+
+    element.removeEventListener('mndwbeforechange', cancel);
+    element.click();
+    expect(element.checked).toBe(true);
+  });
+
+  it('fires nothing while disabled, by attribute or by an ancestor fieldset', async () => {
+    const element = await mount('<mndw-switch disabled></mndw-switch>', MNDW_SWITCH_TAG);
+    const before = vi.fn();
+
+    element.addEventListener('mndwbeforechange', before);
+    element.click();
+    await press(element, 'Enter');
+    await press(element, ' ');
+
+    element.disabled = false;
+    element.formDisabledCallback(true);
+    await element.updateComplete;
+    element.click();
+    await press(element, ' ');
+
+    expect(before).not.toHaveBeenCalled();
+    expect(element.checked).toBe(false);
+  });
+
+  it('ignores a repeated Enter or Space keydown but still consumes it', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const before = vi.fn();
+    const change = vi.fn();
+
+    element.addEventListener('mndwbeforechange', before);
+    element.addEventListener('change', change);
+
+    for (const key of ['Enter', ' ']) {
+      const repeat = new KeyboardEvent('keydown', {key, repeat: true, bubbles: true, cancelable: true});
+
+      element.dispatchEvent(repeat);
+      expect(repeat.defaultPrevented).toBe(true);
+    }
+
+    await element.updateComplete;
+
+    expect(before).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    expect(element.checked).toBe(false);
+
+    await press(element, 'Enter');
+
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(element.checked).toBe(true);
+  });
+
+  it('does not fire for programmatic writes, reset, or form state restore', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const before = vi.fn();
+
+    element.addEventListener('mndwbeforechange', before);
+    element.checked = true;
+    element.formResetCallback();
+    element.formStateRestoreCallback('checked', 'restore');
+    await element.updateComplete;
+
+    expect(before).not.toHaveBeenCalled();
+  });
+
+  it('logs when preventDefault is called after dispatch finished, and the change has happened', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let captured: Event | undefined;
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      captured = event;
+    });
+    element.click();
+    await element.updateComplete;
+
+    expect(error).not.toHaveBeenCalled();
+
+    captured?.preventDefault();
+
+    expect(element.checked).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain('<mndw-switch>');
+    expect(String(error.mock.calls[0]?.[0])).toContain('synchronously');
+  });
+
+  it('applies the value it announced when a listener writes checked without canceling', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+
+    element.addEventListener('mndwbeforechange', () => {
+      element.checked = true;
+    });
+    element.click();
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
   });
 });

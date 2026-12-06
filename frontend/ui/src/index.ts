@@ -65,6 +65,7 @@ export type {
 } from './charts/chart-types.js';
 export {formatSpeed, getSpeedUpperLimit} from './charts/chart-utils.js';
 export {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
+export {MndwBeforeChangeEvent} from './forms/before-change.js';
 export {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
 export type {MndwDropzoneSize} from './dropzone/dropzone.js';
 export {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from './field/field.js';

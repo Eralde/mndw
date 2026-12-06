@@ -25,14 +25,15 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     slug: 'checkbox',
     title: '<mndw-checkbox>',
     sidebarTitle: '&lt;mndw-checkbox&gt;',
-    summary: 'Emits native input and change; form-associated with name, value, required, and invalid.',
+    summary: 'Emits native input and change; cancelable mndwbeforechange; form-associated.',
     tags: ['mndw-checkbox'],
   },
   {
     slug: 'switch',
     title: '<mndw-switch>',
     sidebarTitle: '&lt;mndw-switch&gt;',
-    summary: 'role="switch" on the host; immediate-effect toggle. Emits native input and change.',
+    summary:
+      'role="switch" on the host; immediate-effect toggle. Emits native input and change; cancelable mndwbeforechange.',
     tags: ['mndw-switch'],
   },
   {

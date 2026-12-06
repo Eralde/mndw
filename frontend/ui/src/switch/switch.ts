@@ -1,5 +1,6 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {dispatchBeforeChange} from '../forms/before-change.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
 
@@ -7,7 +8,8 @@ export const MNDW_SWITCH_TAG = 'mndw-switch';
 
 /**
  * Immediate-effect toggle, as distinct from `<mndw-checkbox>` by semantics rather than styling: a
- * switch applies its change at once, a checkbox is submitted with a form.
+ * switch applies its change at once, a checkbox is submitted with a form. A caller that must confirm
+ * first cancels the `mndwbeforechange` event, asks, and applies the change itself.
  */
 export class MndwSwitch extends LitElement {
   public static readonly formAssociated = true;
@@ -213,12 +215,23 @@ export class MndwSwitch extends LitElement {
       return;
     }
 
+    // The key is always consumed. A held key repeats keydown, and a repeat must not flip the switch again,
+    // least of all after a confirmation opened by the first press has taken the focus.
     event.preventDefault();
-    this.toggle();
+
+    if (!event.repeat) {
+      this.toggle();
+    }
   };
 
   private toggle(): void {
-    this.checked = !this.checked;
+    const next = !this.checked;
+
+    if (!dispatchBeforeChange(this, next)) {
+      return;
+    }
+
+    this.checked = next;
     dispatchNativeCommit(this);
   }
 

@@ -1,7 +1,8 @@
 # `<mndw-switch>`
 
 The host has `role="switch"`; a user toggle takes effect immediately and fires native `input` and `change` events.
-Read `.checked` for its current state.
+Read `.checked` for its current state. A caller that must ask first can cancel the toggle; see
+[Confirm a change](#confirm-a-change).
 
 ## Examples
 
@@ -46,3 +47,103 @@ Before 0.5 these were `mndwinput`/`mndwchange`; see the
 no validity flag or `aria-required`, and `<mndw-field>` owns the `aria-invalid` announcement. The accessible name
 comes from an external label or field. Slotted content is rendered in the `label` part, but a wrapping field still
 renders its own label.
+
+## Confirm a change
+
+A user toggle fires a cancelable `mndwbeforechange` event first, before the switch flips. It does not bubble. The
+event's `checked` is the value the switch would take; `event.currentTarget.checked` is still the old one. If a
+listener cancels it, nothing happens: the switch keeps its state and `aria-checked`, and no `input` or `change` fires.
+Without a listener the switch behaves as before. A disabled switch, a programmatic write, a form reset and a held key
+repeat fire nothing.
+
+Call `preventDefault()` synchronously, before the first `await`. The switch flips, and fires `input` and `change`, as
+soon as dispatch returns. A `preventDefault()` after an `await` is too late: it logs a `console.error` and changes
+nothing.
+
+**A confirmed change is applied by the caller, and it is programmatic: it fires no `input` and no `change`.** Put the
+action in the confirm path, or drive `checked` from your own state. A form `change` listener, or any other `change`
+listener on the switch, does not see a confirmed change. There is no method that applies a change as a user action.
+
+Keep the element before the first `await` (`currentTarget` is `null` after dispatch), and after the confirmation check
+that nothing changed while the dialog was open:
+
+```svelte
+<script lang="ts">
+  import type {MndwBeforeChangeEvent, MndwSwitch} from '@mndw/ui'
+
+  let enabled = $state(true)
+
+  // The path with no confirmation: the switch has already flipped, so mirror it and run the action.
+  function onChange(event: Event): void {
+    enabled = (event.currentTarget as MndwSwitch).checked
+    void enablePlugin()
+  }
+
+  async function onBeforeChange(event: Event): Promise<void> {
+    const next = (event as MndwBeforeChangeEvent).checked
+
+    if (next) {
+      return // turning on needs no confirmation: the switch flips and `change` fires as usual
+    }
+
+    event.preventDefault() // synchronous: the switch stays on, aria-checked stays "true"
+
+    const toggle = event.currentTarget as MndwSwitch
+    const previous = toggle.checked
+
+    if (!(await overlay.confirm({title: 'Disable the plugin?', danger: true}))) {
+      return // cancel: nothing changed, focus returns to the switch
+    }
+
+    if (toggle.checked !== previous || toggle.matches(':disabled')) {
+      return // the state moved while the dialog was open
+    }
+
+    await disablePlugin() // the action
+    enabled = false // `checked={enabled}` follows; the switch flips once, with the real state
+  }
+</script>
+
+<mndw-switch checked={enabled} onmndwbeforechange={onBeforeChange} onchange={onChange}></mndw-switch>
+```
+
+When `checked` is driven from state, the state must also follow the changes that need no confirmation (the `onChange`
+above), or a later confirmed write is a no-op: Svelte sees no change in `enabled` and leaves the switch where it is.
+
+Without state to bind, set `toggle.checked = next` after the check. Angular's forms adapter writes to the element from
+the `change` event, so a confirmed change goes through the control, not the element:
+
+```ts
+@Component({
+  standalone: true,
+  imports: [ReactiveFormsModule, MndwCheckedValueAccessor],
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<mndw-switch [formControl]="active" (mndwbeforechange)="onBeforeChange($event)">Active</mndw-switch>`,
+})
+export class PluginForm {
+  protected readonly active = new FormControl(true);
+
+  protected async onBeforeChange(event: Event): Promise<void> {
+    if ((event as MndwBeforeChangeEvent).checked) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const previous = this.active.value;
+
+    const toggle = event.currentTarget as MndwSwitch; // currentTarget is null after dispatch
+
+    if (await this.confirm('Disable the plugin?') && this.active.value === previous && !toggle.matches(':disabled')) {
+      // Run the action first, as the Svelte example does: if it throws, the switch stays on.
+      await this.disablePlugin();
+
+      this.active.setValue(false); // not `el.checked = false`: the control must learn about it
+      this.active.markAsDirty(); // `setValue` does not, and an unsaved-changes check reads `dirty`
+    }
+  }
+}
+```
+
+The switch keeps focus until the dialog takes it, and gets it back when a dialog that restores focus closes; the switch
+does not move focus itself. While the dialog is open the switch still reports the old state.

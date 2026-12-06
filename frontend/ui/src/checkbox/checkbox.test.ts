@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_LABEL_CHANGE_EVENT} from '../field/field.js';
+import {MndwBeforeChangeEvent} from '../forms/before-change.js';
 import {defineComponents, mount} from '../testing/index.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
@@ -437,5 +438,165 @@ describe('<mndw-checkbox> with ElementInternals available', () => {
 
     expect(ariaChecked).toBe('mixed');
     expect(states.has('checked')).toBe(false);
+  });
+});
+
+describe('<mndw-checkbox> mndwbeforechange', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('fires once per click and Space with the next value, before the flip, cancelable and non-bubbling', async () => {
+    const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const order: string[] = [];
+    const shape: [boolean, boolean, boolean][] = [];
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
+      shape.push([event instanceof MndwBeforeChangeEvent && event.checked, event.cancelable, event.bubbles]);
+    });
+    element.addEventListener('input', () => order.push(`input:${element.checked}`));
+    element.addEventListener('change', () => order.push(`change:${element.checked}`));
+
+    box(element).click();
+    await element.updateComplete;
+    element.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true}));
+    await element.updateComplete;
+
+    expect(order).toEqual([
+      'before:false:false',
+      'input:true',
+      'change:true',
+      'before:true:true',
+      'input:false',
+      'change:false',
+    ]);
+    expect(shape).toEqual([[true, true, false], [false, true, false]]);
+  });
+
+  it('keeps checked, indeterminate, and aria-checked when canceled, and fires no input or change', async () => {
+    const element = await mount('<mndw-checkbox indeterminate>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const native = vi.fn();
+    const seen: boolean[] = [];
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      seen.push((event as MndwBeforeChangeEvent).checked);
+      event.preventDefault();
+    });
+    element.addEventListener('input', native);
+    element.addEventListener('change', native);
+
+    box(element).click();
+
+    const space = new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true});
+
+    element.dispatchEvent(space);
+    await element.updateComplete;
+
+    expect(seen).toEqual([true, true]);
+    expect(element.checked).toBe(false);
+    expect(element.indeterminate).toBe(true);
+    expect(element.getAttribute('aria-checked')).toBe('mixed');
+    expect(native).not.toHaveBeenCalled();
+    expect(space.defaultPrevented).toBe(true);
+  });
+
+  it('clears indeterminate only when the change is applied', async () => {
+    const element = await mount('<mndw-checkbox indeterminate>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      event.preventDefault();
+
+      void Promise.resolve().then(() => {
+        element.indeterminate = false;
+        element.checked = (event as MndwBeforeChangeEvent).checked;
+      });
+    });
+    box(element).click();
+    await element.updateComplete;
+
+    expect(element.getAttribute('aria-checked')).toBe('mixed');
+
+    await Promise.resolve();
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
+    expect(element.indeterminate).toBe(false);
+    expect(element.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('fires nothing while disabled, by attribute or by an ancestor fieldset', async () => {
+    const element = await mount('<mndw-checkbox disabled>Off</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const before = vi.fn();
+
+    element.addEventListener('mndwbeforechange', before);
+    box(element).click();
+    element.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true}));
+
+    element.disabled = false;
+    element.formDisabledCallback(true);
+    await element.updateComplete;
+    box(element).click();
+    element.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true}));
+
+    expect(before).not.toHaveBeenCalled();
+    expect(element.checked).toBe(false);
+  });
+
+  it('ignores a repeated Space keydown but still consumes it', async () => {
+    const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const before = vi.fn();
+    const repeat = new KeyboardEvent('keydown', {key: ' ', repeat: true, bubbles: true, cancelable: true});
+
+    element.addEventListener('mndwbeforechange', before);
+    element.dispatchEvent(repeat);
+    await element.updateComplete;
+
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(before).not.toHaveBeenCalled();
+    expect(element.checked).toBe(false);
+  });
+
+  it('does not fire for programmatic writes, reset, or form state restore', async () => {
+    const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const before = vi.fn();
+
+    element.addEventListener('mndwbeforechange', before);
+    element.checked = true;
+    element.indeterminate = true;
+    element.formResetCallback();
+    element.formStateRestoreCallback('indeterminate', 'restore');
+    await element.updateComplete;
+
+    expect(before).not.toHaveBeenCalled();
+  });
+
+  it('logs when preventDefault is called after dispatch finished, and the change has happened', async () => {
+    const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let captured: Event | undefined;
+
+    element.addEventListener('mndwbeforechange', (event) => {
+      captured = event;
+    });
+    box(element).click();
+    await element.updateComplete;
+    captured?.preventDefault();
+
+    expect(element.checked).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain('<mndw-checkbox>');
+  });
+
+  it('applies the value it announced when a listener writes checked without canceling', async () => {
+    const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+
+    element.addEventListener('mndwbeforechange', () => {
+      element.checked = true;
+    });
+    box(element).click();
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
   });
 });

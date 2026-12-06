@@ -1,6 +1,7 @@
 import {LitElement, type PropertyDeclarations, css, html} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {dispatchBeforeChange} from '../forms/before-change.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
@@ -278,12 +279,21 @@ export class MndwCheckbox extends LitElement {
     }
 
     event.preventDefault();
-    this.toggle();
+
+    if (!event.repeat) {
+      this.toggle();
+    }
   };
 
   private toggle(): void {
+    const next = !this.checked;
+
+    if (!dispatchBeforeChange(this, next)) {
+      return;
+    }
+
     this.indeterminate = false;
-    this.checked = !this.checked;
+    this.checked = next;
     dispatchNativeCommit(this);
   }
 

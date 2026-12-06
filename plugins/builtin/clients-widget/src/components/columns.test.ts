@@ -161,7 +161,7 @@ describe('buildColumns', () => {
 
   it('formats durations, speeds and the "ago" message in Russian', () => {
     const columns = buildColumns(russianTranslator, DEFAULT_RSSI_THRESHOLDS);
-    const accessor = (id: string): ((row: ClientRecord) => unknown) =>
+    const accessor = (id: string): (row: ClientRecord) => unknown =>
       columns.find((candidate) => candidate.id === id)?.accessor as (row: ClientRecord) => unknown;
     const wireless: WirelessConnectionInfo = {accessPointId: 'ap0', txrate: 300, rssi: -50, txss: 2};
 

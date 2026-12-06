@@ -75,8 +75,12 @@ describe('useTranslator formatting', () => {
   // One formatter per component: if both were read in one render, a missing revision read in one of them would be
   // hidden by the other.
   it.each([
-    ['formatDuration', (translator: Translator) => translator.formatDuration(1672, {style: 'long'}),
-      '27 minutes, 52 seconds', '27 минут 52 секунды'],
+    [
+      'formatDuration',
+      (translator: Translator) => translator.formatDuration(1672, {style: 'long'}),
+      '27 minutes, 52 seconds',
+      '27 минут 52 секунды',
+    ],
     ['formatBytes', (translator: Translator) => translator.formatBytes(1500), '1.5 kB', '1,5 кБ'],
   ])('re-renders %s after a locale change', async (_name, format, before, after) => {
     const i18n = createTestI18n({}, 'en');

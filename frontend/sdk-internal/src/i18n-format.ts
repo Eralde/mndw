@@ -1,6 +1,1 @@
-export {
-  formatBytesForLocale,
-  formatDurationForLocale,
-  formatMessage,
-  normalizeFormatterLocale,
-} from './sdk-source.js';
+export {formatBytesForLocale, formatDurationForLocale, formatMessage, normalizeFormatterLocale} from './sdk-source.js';

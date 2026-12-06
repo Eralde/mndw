@@ -71,10 +71,12 @@ describe('createTranslatorSignals', () => {
     fixture.destroy();
   });
 
-  it.each([
-    ['formatDuration', DurationProbeComponent, '27 minutes, 52 seconds', '27 минут 52 секунды'],
-    ['formatBytes', BytesProbeComponent, '1.5 kB', '1,5 кБ'],
-  ] as const)('re-renders %s after a locale change', (_name, probe, before, after) => {
+  it.each(
+    [
+      ['formatDuration', DurationProbeComponent, '27 minutes, 52 seconds', '27 минут 52 секунды'],
+      ['formatBytes', BytesProbeComponent, '1.5 kB', '1,5 кБ'],
+    ] as const,
+  )('re-renders %s after a locale change', (_name, probe, before, after) => {
     const i18n = createTestI18n({}, 'en');
 
     TestBed.configureTestingModule({

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -280,6 +281,69 @@ func TestCanceledWaiterDoesNotWriteOrCloseHealthyConnection(t *testing.T) {
 	}
 }
 
+func TestCallDoesNotStartDeadlineWatcherGoroutine(t *testing.T) {
+	connection := &goroutineCountingConn{
+		closed:       make(chan struct{}),
+		writeStarted: make(chan struct{}),
+	}
+	client := NewClient(connection, WithIOTimeout(time.Second))
+
+	markClientHandshaken(client)
+
+	runtime.GC()
+
+	baseline := runtime.NumGoroutine()
+	callDone := make(chan error, 1)
+
+	go func() {
+		_, err := client.Call(context.Background(), RequestFrame{Op: "pending"})
+		callDone <- err
+	}()
+
+	select {
+	case <-connection.writeStarted:
+	case <-time.After(time.Second):
+		t.Fatal("call did not start request write")
+	}
+
+	runtime.GC()
+
+	if got := runtime.NumGoroutine(); got > baseline+1 {
+		t.Fatalf("goroutines during one pending call = %d, baseline %d; want only the call goroutine", got, baseline)
+	}
+
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-callDone; !errors.Is(err, ErrClosed) {
+		t.Fatalf("call error = %v, want ErrClosed", err)
+	}
+}
+
+func TestCallCanceledBeforeWriteDoesNotTouchConnection(t *testing.T) {
+	connection := &recordingConn{}
+	client := NewClient(connection)
+
+	markClientHandshaken(client)
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if _, err := client.Call(ctx, RequestFrame{Op: "canceled"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("call error = %v, want context.Canceled", err)
+	}
+
+	if connection.writeCalls.Load() != 0 {
+		t.Fatalf("writes = %d, want 0", connection.writeCalls.Load())
+	}
+
+	if connection.closeCalls.Load() != 0 {
+		t.Fatalf("close calls = %d, want 0", connection.closeCalls.Load())
+	}
+}
+
 func TestConcurrentCancellationDoesNotPoisonReadLoop(t *testing.T) {
 	server, clientConnection := net.Pipe()
 
@@ -426,12 +490,171 @@ func TestPendingDeliveryRaceDoesNotBlockReadLoop(t *testing.T) {
 	cancel()
 
 	select {
-	case <-callDone:
+	case err := <-callDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled call error = %v, want context.Canceled", err)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("canceled call did not return")
 	}
 
+	if !client.isClosed() {
+		t.Fatal("client remained open after in-flight cancellation")
+	}
+
 	client.Close()
+}
+
+func TestCallContextCanceledAfterResponseDoesNotCloseClient(t *testing.T) {
+	deadlineEvents := make(chan struct{}, 1)
+	client, server := startEchoClient(t, time.Second, func(connection net.Conn) net.Conn {
+		return &deadlineEventConn{Conn: connection, immediateDeadline: deadlineEvents}
+	})
+
+	defer client.Close()
+
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	response, err := client.Call(ctx, RequestFrame{Op: "answered", Body: []byte(`{"answer":true}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+
+	select {
+	case <-deadlineEvents:
+		t.Fatal("deadline callback ran after a completed call")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	if string(response.Body) != `{"answer":true}` {
+		t.Fatalf("response body = %q, want answer object", response.Body)
+	}
+
+	if client.isClosed() {
+		t.Fatal("client closed after context cancellation following the response")
+	}
+
+	if _, err := client.Call(context.Background(), RequestFrame{Op: "still-usable"}); err != nil {
+		t.Fatalf("call after completed request error = %v", err)
+	}
+}
+
+func TestCallWaitsForRunningDeadlineCallbackBeforeClearingDeadline(t *testing.T) {
+	server, rawClientConnection := net.Pipe()
+	connection := newDeadlineCallbackGateConn(rawClientConnection)
+	serverDone := make(chan error, 1)
+	requestReady := make(chan struct{})
+
+	go func() {
+		reader := NewReader[RequestFrame](server, 64*1024)
+
+		if _, err := reader.Next(); err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		if err := WriteFrame(server, ResponseFrame{Hello: &ServerHello{Proto: ProtocolVersion, OK: true}}); err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		request, err := reader.Next()
+		if err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		_ = request
+
+		close(requestReady)
+
+		serverDone <- nil
+	}()
+
+	client := NewClient(connection, WithIOTimeout(time.Second))
+
+	defer client.Close()
+
+	defer server.Close()
+
+	defer connection.allowWriteReturn()
+
+	defer connection.allowCallbackReturn()
+
+	if err := client.Handshake(context.Background(), ClientHello{Proto: ProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
+
+	connection.pauseNextWrite.Store(true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	callDone := make(chan error, 1)
+
+	go func() {
+		_, err := client.Call(ctx, RequestFrame{Op: "deadline-race"})
+		callDone <- err
+	}()
+
+	select {
+	case <-connection.writePaused:
+	case <-time.After(time.Second):
+		t.Fatal("request write did not pause after writing")
+	}
+
+	cancel()
+
+	select {
+	case <-connection.callbackStarted:
+	case <-time.After(time.Second):
+		t.Fatal("context cancellation did not start deadline callback")
+	}
+
+	connection.allowWriteReturn()
+
+	select {
+	case <-connection.writeReturned:
+	case <-time.After(time.Second):
+		t.Fatal("request write did not return")
+	}
+
+	select {
+	case <-requestReady:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive request")
+	}
+
+	if err := <-serverDone; err != nil {
+		t.Fatalf("server request handling error = %v", err)
+	}
+
+	select {
+	case <-connection.clearCalled:
+		if connection.clearBeforeCallbackDone.Load() {
+			t.Fatal("write deadline cleared while cancellation callback was still running")
+		}
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	connection.allowCallbackReturn()
+
+	select {
+	case err := <-callDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("call error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("call did not finish after deadline callback returned")
+	}
+
+	if connection.clearBeforeCallbackDone.Load() {
+		t.Fatal("write deadline cleared before cancellation callback returned")
+	}
 }
 
 func TestCloseWinsStateLinearizationBeforePendingRegistration(t *testing.T) {
@@ -672,7 +895,7 @@ func runHandshakeResponse(t *testing.T, response ResponseFrame) error {
 	return client.Handshake(context.Background(), ClientHello{Proto: ProtocolVersion})
 }
 
-func startEchoClient(t *testing.T, ioTimeout time.Duration) (*Client, net.Conn) {
+func startEchoClient(t *testing.T, ioTimeout time.Duration, wrapConnection ...func(net.Conn) net.Conn) (*Client, net.Conn) {
 	t.Helper()
 
 	server, clientConnection := net.Pipe()
@@ -708,6 +931,10 @@ func startEchoClient(t *testing.T, ioTimeout time.Duration) (*Client, net.Conn) 
 			}
 		}
 	}()
+
+	if len(wrapConnection) > 0 {
+		clientConnection = wrapConnection[0](clientConnection)
+	}
 
 	client := NewClient(clientConnection, WithIOTimeout(ioTimeout))
 
@@ -767,6 +994,139 @@ type recordingConn struct {
 	closeCalls atomic.Int32
 	writeCalls atomic.Int32
 }
+
+type goroutineCountingConn struct {
+	closed       chan struct{}
+	writeStarted chan struct{}
+	closeOnce    sync.Once
+	writeOnce    sync.Once
+}
+
+type deadlineEventConn struct {
+	net.Conn
+	immediateDeadline chan struct{}
+	once              sync.Once
+}
+
+func (c *deadlineEventConn) SetWriteDeadline(deadline time.Time) error {
+	if !deadline.IsZero() && !deadline.After(time.Now()) {
+		c.once.Do(func() { close(c.immediateDeadline) })
+	}
+
+	return c.Conn.SetWriteDeadline(deadline)
+}
+
+type deadlineCallbackGateConn struct {
+	net.Conn
+	pauseNextWrite          atomic.Bool
+	writePaused             chan struct{}
+	writeReturned           chan struct{}
+	allowWriteReturnChannel chan struct{}
+	callbackStarted         chan struct{}
+	allowCallbackReturnChan chan struct{}
+	callbackReturned        chan struct{}
+	clearCalled             chan struct{}
+	writePausedOnce         sync.Once
+	writeReturnedOnce       sync.Once
+	callbackStartedOnce     sync.Once
+	allowWriteOnce          sync.Once
+	allowCallbackOnce       sync.Once
+	callbackReturnedOnce    sync.Once
+	clearCalledOnce         sync.Once
+	clearBeforeCallbackDone atomic.Bool
+}
+
+func newDeadlineCallbackGateConn(connection net.Conn) *deadlineCallbackGateConn {
+	return &deadlineCallbackGateConn{
+		Conn:                    connection,
+		writePaused:             make(chan struct{}),
+		writeReturned:           make(chan struct{}),
+		allowWriteReturnChannel: make(chan struct{}),
+		callbackStarted:         make(chan struct{}),
+		allowCallbackReturnChan: make(chan struct{}),
+		callbackReturned:        make(chan struct{}),
+		clearCalled:             make(chan struct{}),
+	}
+}
+
+func (c *deadlineCallbackGateConn) Write(data []byte) (int, error) {
+	written, err := c.Conn.Write(data)
+	if err != nil {
+		return written, err
+	}
+
+	if c.pauseNextWrite.Swap(false) {
+		c.writePausedOnce.Do(func() { close(c.writePaused) })
+		<-c.allowWriteReturnChannel
+		c.writeReturnedOnce.Do(func() { close(c.writeReturned) })
+	}
+
+	return written, nil
+}
+
+func (c *deadlineCallbackGateConn) SetWriteDeadline(deadline time.Time) error {
+	if deadline.IsZero() {
+		select {
+		case <-c.callbackReturned:
+		default:
+			c.clearBeforeCallbackDone.Store(true)
+		}
+
+		c.clearCalledOnce.Do(func() { close(c.clearCalled) })
+
+		return c.Conn.SetWriteDeadline(deadline)
+	}
+
+	callback := !deadline.After(time.Now())
+
+	if callback {
+		c.callbackStartedOnce.Do(func() {
+			close(c.callbackStarted)
+			<-c.allowCallbackReturnChan
+		})
+	}
+
+	err := c.Conn.SetWriteDeadline(deadline)
+
+	if callback {
+		c.callbackReturnedOnce.Do(func() { close(c.callbackReturned) })
+	}
+
+	return err
+}
+
+func (c *deadlineCallbackGateConn) allowWriteReturn() {
+	c.allowWriteOnce.Do(func() { close(c.allowWriteReturnChannel) })
+}
+
+func (c *deadlineCallbackGateConn) allowCallbackReturn() {
+	c.allowCallbackOnce.Do(func() { close(c.allowCallbackReturnChan) })
+}
+
+func (c *goroutineCountingConn) Read([]byte) (int, error) {
+	<-c.closed
+
+	return 0, io.EOF
+}
+
+func (c *goroutineCountingConn) Write(data []byte) (int, error) {
+	c.writeOnce.Do(func() { close(c.writeStarted) })
+	<-c.closed
+
+	return 0, errors.New("connection closed")
+}
+
+func (c *goroutineCountingConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+
+	return nil
+}
+
+func (*goroutineCountingConn) LocalAddr() net.Addr              { return testAddr("local") }
+func (*goroutineCountingConn) RemoteAddr() net.Addr             { return testAddr("remote") }
+func (*goroutineCountingConn) SetDeadline(time.Time) error      { return nil }
+func (*goroutineCountingConn) SetReadDeadline(time.Time) error  { return nil }
+func (*goroutineCountingConn) SetWriteDeadline(time.Time) error { return nil }
 
 func (c *recordingConn) Read([]byte) (int, error) {
 	if c.closed == nil {

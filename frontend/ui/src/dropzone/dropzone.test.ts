@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {describe, expect, it, vi} from 'vitest';
 import {defineComponents, mount, press} from '../testing/index.js';
-import {MNDW_DROPZONE_FILES_EVENT, MNDW_DROPZONE_TAG, MndwDropzone, type MndwDropzoneFilesDetail} from './dropzone.js';
+import {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone.js';
 
 defineComponents([MNDW_DROPZONE_TAG, MndwDropzone]);
 
@@ -24,8 +24,8 @@ function input(element: MndwDropzone): HTMLInputElement {
 function listen(element: MndwDropzone): ReturnType<typeof vi.fn<(files: File[]) => void>> {
   const spy = vi.fn<(files: File[]) => void>();
 
-  element.addEventListener(MNDW_DROPZONE_FILES_EVENT, (event) => {
-    spy((event as CustomEvent<MndwDropzoneFilesDetail>).detail.files);
+  element.addEventListener('change', () => {
+    spy([...element.files]);
   });
 
   return spy;
@@ -140,15 +140,38 @@ describe('<mndw-dropzone> rendering details', () => {
 });
 
 describe('<mndw-dropzone> drop', () => {
-  it('emits the files in a non-bubbling event', async () => {
+  it('fires one native change that bubbles but is not composed, and sets files first', async () => {
     const element = await mount(MARKUP, MNDW_DROPZONE_TAG);
     const events: Event[] = [];
+    const seen: File[][] = [];
 
-    element.addEventListener(MNDW_DROPZONE_FILES_EVENT, (event) => events.push(event));
+    element.addEventListener('change', (event) => {
+      events.push(event);
+      seen.push([...element.files]);
+    });
     drop(element, [A]);
 
     expect(events).toHaveLength(1);
-    expect(events[0]?.bubbles).toBe(false);
+    expect(events[0]?.type).toBe('change');
+    expect(events[0]?.constructor).toBe(Event);
+    expect(events[0]?.bubbles).toBe(true);
+    expect(events[0]?.composed).toBe(false);
+    expect(events[0]?.target).toBe(element);
+    expect(seen).toEqual([[A]]);
+  });
+
+  it('lets a listener on an ancestor see the change, and no other event', async () => {
+    const element = await mount(MARKUP, MNDW_DROPZONE_TAG);
+    const parent = need(element.parentElement, 'parent');
+    const types: string[] = [];
+
+    for (const type of ['change', 'input', 'mndwdropzonefiles']) {
+      parent.addEventListener(type, () => types.push(type));
+    }
+
+    drop(element, [A]);
+
+    expect(types).toEqual(['change']);
   });
 
   it('emits the dropped files and prevents the browser default', async () => {
@@ -177,6 +200,7 @@ describe('<mndw-dropzone> drop', () => {
     drop(element, []);
 
     expect(spy).not.toHaveBeenCalled();
+    expect(element.files).toEqual([]);
   });
 });
 
@@ -226,8 +250,30 @@ describe('<mndw-dropzone> picker', () => {
 
     pick(element, [A, B]);
 
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith([A, B]);
+    expect(element.files).toEqual([A, B]);
     expect(input(element).value).toBe('');
+  });
+
+  it('lets exactly one change reach a listener per pick: the input\'s own change stays in the shadow root', async () => {
+    const element = await mount(MARKUP, MNDW_DROPZONE_TAG);
+    const targets: EventTarget[] = [];
+    const record = (event: Event): void => {
+      targets.push(event.target as EventTarget);
+    };
+
+    document.addEventListener('change', record);
+
+    try {
+      pick(element, [A]);
+      pick(element, [B]);
+    } finally {
+      document.removeEventListener('change', record);
+    }
+
+    expect(targets).toEqual([element, element]);
+    expect(element.files).toEqual([B]);
   });
 
   it('keeps only the first picked file when multiple is not set', async () => {
@@ -246,6 +292,7 @@ describe('<mndw-dropzone> picker', () => {
     pick(element, []);
 
     expect(spy).not.toHaveBeenCalled();
+    expect(element.files).toEqual([]);
   });
 
   it('opens the picker on a click on the zone, once', async () => {
@@ -264,6 +311,35 @@ describe('<mndw-dropzone> picker', () => {
     input(element).dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
 
     expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('<mndw-dropzone> files', () => {
+  it('keeps the previous files when a later pick or drop yields none', async () => {
+    const element = await mount(MARKUP, MNDW_DROPZONE_TAG);
+
+    pick(element, [A]);
+    pick(element, []);
+    drop(element, []);
+
+    expect(element.files).toEqual([A]);
+  });
+
+  it('replaces files on each pick or drop and exposes a frozen copy', async () => {
+    const element = await mount('<mndw-dropzone multiple></mndw-dropzone>', MNDW_DROPZONE_TAG);
+    const source = [A, B];
+
+    expect(element.files).toEqual([]);
+
+    pick(element, source);
+    source.length = 0;
+
+    expect(element.files).toEqual([A, B]);
+    expect(Object.isFrozen(element.files)).toBe(true);
+
+    drop(element, [B]);
+
+    expect(element.files).toEqual([B]);
   });
 });
 
@@ -306,6 +382,22 @@ describe('<mndw-dropzone> disabled', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(spy).not.toHaveBeenCalled();
+    expect(element.files).toEqual([]);
+  });
+
+  it('keeps files and fires no change for a pick while disabled', async () => {
+    const element = await mount('<mndw-dropzone multiple></mndw-dropzone>', MNDW_DROPZONE_TAG);
+
+    drop(element, [A]);
+    element.disabled = true;
+    await element.updateComplete;
+
+    const spy = listen(element);
+
+    drop(element, [B]);
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(element.files).toEqual([A]);
   });
 
   it('does not highlight on dragover', async () => {

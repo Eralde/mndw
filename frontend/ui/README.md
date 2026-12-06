@@ -46,7 +46,7 @@ The host calls `defineMndwUi()` once because custom element registration is page
 | [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
 | [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
 | [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
-| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick emits `mndwdropzonefiles` with the files. |
+| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |
 | [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
 | [`<mndw-scroll-area>`](https://eralde.github.io/mndw/ui/scroll-area) | Native viewport with a visible scrollbar when content overflows. |
 | [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; includes `<mndw-column-menu>`. |

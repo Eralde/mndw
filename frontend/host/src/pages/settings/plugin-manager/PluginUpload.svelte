@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwDropzoneFilesDetail} from '@mndw/ui';
+import type {MndwDropzone} from '@mndw/ui';
 import {onDestroy} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
@@ -272,7 +272,7 @@ async function upload(file: File): Promise<void> {
 }
 
 function onFiles(event: Event): void {
-  const file = (event as CustomEvent<MndwDropzoneFilesDetail>).detail.files[0];
+  const file = (event.currentTarget as MndwDropzone).files[0];
 
   if (file) {
     void upload(file);
@@ -297,7 +297,7 @@ function onFiles(event: Event): void {
     hint={hostT('settings.plugin-manager.upload-hint')}
     browse={hostT('settings.plugin-manager.upload-browse')}
     disabled={status === 'uploading' || status === 'busy'}
-    onmndwdropzonefiles={onFiles}
+    onchange={onFiles}
   ></mndw-dropzone>
 
   {#if status === 'uploading'}

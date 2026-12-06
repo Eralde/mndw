@@ -1,6 +1,6 @@
 <script lang="ts">
 import type {PaletteTokenMap} from '@mndw/sdk';
-import type {MndwDropzoneFilesDetail} from '@mndw/ui';
+import type {MndwDropzone} from '@mndw/ui';
 import {type PaletteContrastWarning, validateImportedPalette} from '@mndw/sdk-internal/palette';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 
@@ -63,7 +63,7 @@ function begin(file: File): void {
 }
 
 function onFiles(event: Event): void {
-  const file = (event as CustomEvent<MndwDropzoneFilesDetail>).detail.files[0];
+  const file = (event.currentTarget as MndwDropzone).files[0];
 
   if (file) {
     begin(file);
@@ -77,5 +77,5 @@ function onFiles(event: Event): void {
   hint={hostT('settings.palette.drop-hint')}
   browse={hostT('settings.palette.drop-browse')}
   {disabled}
-  onmndwdropzonefiles={onFiles}
+  onchange={onFiles}
 ></mndw-dropzone>

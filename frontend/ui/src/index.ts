@@ -65,8 +65,8 @@ export type {
 } from './charts/chart-types.js';
 export {formatSpeed, getSpeedUpperLimit} from './charts/chart-utils.js';
 export {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
-export {MNDW_DROPZONE_FILES_EVENT, MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
-export type {MndwDropzoneFilesDetail, MndwDropzoneSize} from './dropzone/dropzone.js';
+export {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
+export type {MndwDropzoneSize} from './dropzone/dropzone.js';
 export {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from './field/field.js';
 export type {MndwLabelSource} from './field/field.js';
 export {MNDW_ICON_NAMES} from './icon/generated/names.js';

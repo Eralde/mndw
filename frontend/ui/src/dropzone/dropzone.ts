@@ -4,14 +4,7 @@ import {focusRing, hostTypography} from '../styles/base.js';
 
 export const MNDW_DROPZONE_TAG = 'mndw-dropzone';
 
-/** Fires once per pick or drop that yields at least one file. Does not bubble. */
-export const MNDW_DROPZONE_FILES_EVENT = 'mndwdropzonefiles';
-
 export type MndwDropzoneSize = 'l' | 'xl';
-
-export interface MndwDropzoneFilesDetail {
-  files: File[];
-}
 
 /**
  * A dashed drop target with a pictogram, a heading, a hint and a browse button. It only collects files: it
@@ -20,8 +13,10 @@ export interface MndwDropzoneFilesDetail {
  *
  * The whole zone is one `role="button"` (Enter, Space and a click open the picker); the visible browse button is
  * a presentational duplicate and is `inert`, so there is one tab stop and no interactive element nested in
- * another. A drop and a pick both emit `mndwdropzonefiles` with `detail.files`; with `multiple` unset only the
- * first file is kept. The hidden file input is reset after a pick so the same file can be chosen again.
+ * another. A drop and a pick both set `files` and then fire one native, bubbling `change` from the host, like
+ * `<input type="file">`; with `multiple` unset only the first file is kept. The input's own `change` is not
+ * composed, so it never leaves the shadow root and listeners see exactly one. The hidden file input is reset after a
+ * pick so the same file can be chosen again.
  *
  * The attribute is `heading`, not `title`: `title` on an element is also the native tooltip text.
  */
@@ -181,6 +176,8 @@ export class MndwDropzone extends LitElement {
 
   declare private dragOver: boolean;
 
+  private pickedFiles: readonly File[] = Object.freeze([]);
+
   constructor() {
     super();
     this.accept = '';
@@ -195,6 +192,11 @@ export class MndwDropzone extends LitElement {
     this.addEventListener('dragover', this.onDragOver);
     this.addEventListener('dragleave', this.onDragLeave);
     this.addEventListener('drop', this.onDrop);
+  }
+
+  /** The files of the last pick or drop (a frozen copy); empty before the first. A disabled zone leaves it as is. */
+  public get files(): readonly File[] {
+    return this.pickedFiles;
   }
 
   /** Opens the file picker, as a click on the zone does. Does nothing while disabled. */
@@ -267,7 +269,8 @@ export class MndwDropzone extends LitElement {
       return;
     }
 
-    this.dispatchEvent(new CustomEvent<MndwDropzoneFilesDetail>(MNDW_DROPZONE_FILES_EVENT, {detail: {files: picked}}));
+    this.pickedFiles = Object.freeze([...picked]);
+    this.dispatchEvent(new Event('change', {bubbles: true}));
   }
 
   private readonly onClick = (event: Event): void => {

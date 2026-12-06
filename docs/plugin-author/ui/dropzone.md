@@ -48,13 +48,16 @@ upload them, and it has no file list or progress.
 
 The attribute is `heading`, not `title`, because `title` on an element is the browser's native tooltip.
 
-The element emits `mndwdropzonefiles` (it does not bubble) with `event.detail.files`, a `File[]`, once per drop or
-pick that yields at least one file. After a pick the hidden input is reset, so the same file can be chosen again.
-`open()` opens the file dialog from code, but browsers allow that only from a user gesture (a click or key handler), not from a timer or after an `await`.
+After a drop or a pick that yields at least one file, the element sets `files` and fires one native `change` event
+(`bubbles: true`, not `composed`, no `input` event) from the host, like `<input type="file">`. Read the files from the
+element: `files` is a read-only, frozen `File[]` holding the last pick or drop (empty before the first). A drop or pick
+without files, or on a disabled box, changes nothing and fires nothing. After a pick the hidden input is reset, so the
+same file can be chosen again. `open()` opens the file dialog from code, but browsers allow that only from a user
+gesture (a click or key handler), not from a timer or after an `await`.
 
 ```js
-dropzone.addEventListener('mndwdropzonefiles', (event) => {
-  const [file] = event.detail.files;
+dropzone.addEventListener('change', () => {
+  const [file] = dropzone.files;
 });
 ```
 

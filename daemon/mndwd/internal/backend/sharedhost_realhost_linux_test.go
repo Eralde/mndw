@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,11 +24,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"mndw.local/rcisock"
 
 	manifestpkg "mndwd/internal/manifest"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
+	"mndwd/internal/testsupport/fakerci"
 )
 
 // The rows of this file run the real shared host (the test binary, started as `backend shared-host` and dispatched by
@@ -467,6 +466,30 @@ func readPIDFile(t *testing.T, path string) int {
 	return pid
 }
 
+type procStat struct {
+	state     string
+	parentPID string
+	session   string
+}
+
+// parseProcStat extracts fields after the command name's closing parenthesis in a Linux /proc stat record.
+func parseProcStat(data []byte) (procStat, bool) {
+	text := string(data)
+	nameEnd := strings.LastIndexByte(text, ')')
+
+	if nameEnd < 0 {
+		return procStat{}, false
+	}
+
+	fields := strings.Fields(text[nameEnd+1:])
+
+	if len(fields) < 4 {
+		return procStat{}, false
+	}
+
+	return procStat{state: fields[0], parentPID: fields[1], session: fields[3]}, true
+}
+
 // processParent returns the parent pid of a live process, from /proc.
 func processParent(t *testing.T, pid int) int {
 	t.Helper()
@@ -476,14 +499,13 @@ func processParent(t *testing.T, pid int) int {
 		t.Fatalf("read the stat of process %d: %v", pid, err)
 	}
 
-	text := string(data)
-	fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+	stat, ok := parseProcStat(data)
 
-	if len(fields) < 2 {
-		t.Fatalf("stat of process %d is %q", pid, text)
+	if !ok {
+		t.Fatalf("stat of process %d is %q", pid, data)
 	}
 
-	parent, err := strconv.Atoi(fields[1])
+	parent, err := strconv.Atoi(stat.parentPID)
 	if err != nil {
 		t.Fatalf("parent of process %d: %v", pid, err)
 	}
@@ -615,10 +637,9 @@ func TestSharedHostRunsOneProcessForThreeGuests(t *testing.T) {
 			continue
 		}
 
-		text := string(data)
-		fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+		stat, ok := parseProcStat(data)
 
-		if len(fields) >= 2 && fields[1] == strconv.Itoa(hostPID) {
+		if ok && stat.parentPID == strconv.Itoa(hostPID) {
 			children++
 
 			if _, isGuest := guests[pid]; !isGuest {
@@ -727,21 +748,17 @@ func processStartPID(t *testing.T, event map[string]any) int {
 func waitForSharedStatus(t *testing.T, runtime *Runtime, pluginID string, condition func(RuntimeStatus) bool, timeout time.Duration) RuntimeStatus {
 	t.Helper()
 
-	deadline := time.Now().Add(timeout)
+	var status RuntimeStatus
 
-	for {
-		status := runtime.Status(pluginID)
+	if !pollShared(t, timeout, 5*time.Millisecond, func() bool {
+		status = runtime.Status(pluginID)
 
-		if condition(status) {
-			return status
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("%s status did not match within %s: %+v", pluginID, timeout, status)
-		}
-
-		time.Sleep(5 * time.Millisecond)
+		return condition(status)
+	}) {
+		t.Fatalf("%s status did not match within %s: %+v", pluginID, timeout, status)
 	}
+
+	return status
 }
 
 // awaitSharedProcessGone waits until the process is gone or a zombie.
@@ -752,14 +769,27 @@ func awaitSharedProcessGone(t *testing.T, pid int, timeout time.Duration) {
 		t.Fatalf("refusing to wait for pid %d", pid)
 	}
 
+	if !pollShared(t, timeout, 5*time.Millisecond, func() bool { return testPIDExited(pid) }) {
+		t.Fatalf("process %d is still there after %s", pid, timeout)
+	}
+}
+
+// pollShared checks condition until it succeeds or timeout expires.
+func pollShared(t *testing.T, timeout, interval time.Duration, condition func() bool) bool {
+	t.Helper()
+
 	deadline := time.Now().Add(timeout)
 
-	for !testPIDExited(pid) {
-		if time.Now().After(deadline) {
-			t.Fatalf("process %d is still there after %s", pid, timeout)
+	for {
+		if condition() {
+			return true
 		}
 
-		time.Sleep(5 * time.Millisecond)
+		if time.Now().After(deadline) {
+			return false
+		}
+
+		time.Sleep(interval)
 	}
 }
 
@@ -1017,20 +1047,14 @@ func TestSharedGuestDeathLeavesOtherTenantsRunning(t *testing.T) {
 func waitForServiceReplaced(t *testing.T, runtime *Runtime, pluginID string, oldPID int, timeout time.Duration) {
 	t.Helper()
 
-	deadline := time.Now().Add(timeout)
+	var pid int
 
-	for {
-		pid := servicePID(runtime.supervisor, pluginID)
+	if !pollShared(t, timeout, 20*time.Millisecond, func() bool {
+		pid = servicePID(runtime.supervisor, pluginID)
 
-		if runtime.Status(pluginID).State == StateReady && pid != 0 && pid != oldPID {
-			return
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("%s was not replaced: %+v pid %d, old pid %d", pluginID, runtime.Status(pluginID), pid, oldPID)
-		}
-
-		time.Sleep(20 * time.Millisecond)
+		return runtime.Status(pluginID).State == StateReady && pid != 0 && pid != oldPID
+	}) {
+		t.Fatalf("%s was not replaced: %+v pid %d, old pid %d", pluginID, runtime.Status(pluginID), pid, oldPID)
 	}
 }
 
@@ -1112,19 +1136,10 @@ func TestDisableUpdateRemoveBesideARunningTrace(t *testing.T) {
 	intact("the update of two")
 }
 
-// fakeRCISocket is a plugin's persistent RCI session socket. It answers every request with a body that names the
-// plugin from the hello it received, so a tenant that dialed another plugin's socket shows.
-type fakeRCISocket struct {
-	mu          sync.Mutex
-	hellos      []string
-	connections []net.Conn
-	wg          sync.WaitGroup
-}
-
 // listenFakeRCI binds the socket at the plugin's RCI session path. The daemon never removes that socket (it belongs
 // to its own reconciler), so it can be bound before the plugin starts, which keeps the guest's call at start from
 // racing the server.
-func (f *sharedFixture) listenFakeRCI(name string) *fakeRCISocket {
+func (f *sharedFixture) listenFakeRCI(name string) *fakerci.Server {
 	f.t.Helper()
 
 	paths, err := NewRuntimePaths(f.runtimeRoot, name)
@@ -1136,104 +1151,7 @@ func (f *sharedFixture) listenFakeRCI(name string) *fakeRCISocket {
 		f.t.Fatal(err)
 	}
 
-	listener, err := net.Listen("unix", paths.RCISessionSocket)
-	if err != nil {
-		f.t.Fatalf("listen on %s: %v", paths.RCISessionSocket, err)
-	}
-
-	server := &fakeRCISocket{}
-
-	go func() {
-		for {
-			connection, acceptErr := listener.Accept()
-
-			if acceptErr != nil {
-				return
-			}
-
-			server.mu.Lock()
-
-			server.connections = append(server.connections, connection)
-
-			server.mu.Unlock()
-
-			server.wg.Add(1)
-
-			go server.serve(connection)
-		}
-	}()
-
-	f.t.Cleanup(func() {
-		_ = listener.Close()
-
-		// The tenant's client keeps its connection open until the plugin stops, which is after this cleanup.
-		server.mu.Lock()
-
-		for _, connection := range server.connections {
-			_ = connection.Close()
-		}
-
-		server.mu.Unlock()
-
-		server.wg.Wait()
-	})
-
-	return server
-}
-
-func (s *fakeRCISocket) serve(connection net.Conn) {
-	defer s.wg.Done()
-
-	defer connection.Close()
-
-	reader := rcisock.NewReader[rcisock.RequestFrame](connection, 64<<10)
-	hello, err := reader.Next()
-
-	if err != nil || hello.Hello == nil {
-		return
-	}
-
-	plugin := hello.Hello.PluginID
-
-	s.mu.Lock()
-
-	s.hellos = append(s.hellos, plugin)
-
-	s.mu.Unlock()
-
-	if rcisock.WriteFrame(connection, rcisock.ResponseFrame{Hello: &rcisock.ServerHello{Proto: rcisock.ProtocolVersion, OK: true}}) != nil {
-		return
-	}
-
-	for {
-		request, readErr := reader.Next()
-
-		if readErr != nil {
-			return
-		}
-
-		id := request.ID
-		response := rcisock.ResponseFrame{ID: &id}
-
-		if request.Op == "targets" {
-			response.Targets = []rcisock.Target{{Identity: "router", Name: "router of " + plugin, MAC: "aa:bb:cc:dd:ee:ff"}}
-		} else {
-			response.Status = 200
-			response.Body = []byte(`{"servedFor":"` + plugin + `"}`)
-		}
-
-		if rcisock.WriteFrame(connection, response) != nil {
-			return
-		}
-	}
-}
-
-func (s *fakeRCISocket) helloPlugins() []string {
-	s.mu.Lock()
-
-	defer s.mu.Unlock()
-
-	return append([]string(nil), s.hellos...)
+	return fakerci.Start(f.t, paths.RCISessionSocket, fakerci.Options{})
 }
 
 func TestTenantsKeepTheirStorageRCIAndExecList(t *testing.T) {
@@ -1242,7 +1160,7 @@ func TestTenantsKeepTheirStorageRCIAndExecList(t *testing.T) {
 	fixture := newSharedFixture(t)
 	names := []string{"alpha", "beta"}
 	execLists := map[string]string{"alpha": "exec:sh", "beta": "exec:true"}
-	sockets := map[string]*fakeRCISocket{}
+	sockets := map[string]*fakerci.Server{}
 
 	for _, name := range names {
 		sockets[name] = fixture.listenFakeRCI(name)
@@ -1320,7 +1238,7 @@ func TestTenantsKeepTheirStorageRCIAndExecList(t *testing.T) {
 			t.Errorf("%s never got a request answer from its own socket: %v", name, readSharedEvents(t, events))
 		}
 
-		if got := sockets[name].helloPlugins(); len(got) == 0 || slices.ContainsFunc(got, func(plugin string) bool { return plugin != name }) {
+		if got := sockets[name].HelloPlugins(); len(got) == 0 || slices.ContainsFunc(got, func(plugin string) bool { return plugin != name }) {
 			t.Errorf("the socket of %s saw hellos from %v", name, got)
 		}
 
@@ -1347,7 +1265,7 @@ func TestTenantsKeepTheirStorageRCIAndExecList(t *testing.T) {
 	}
 
 	for _, name := range names {
-		if slices.Contains(sockets[name].helloPlugins(), "gamma") {
+		if slices.Contains(sockets[name].HelloPlugins(), "gamma") {
 			t.Errorf("the socket of %s saw a hello from gamma, which has no grant", name)
 		}
 	}
@@ -1970,14 +1888,13 @@ func processParentIfAlive(pid int) (parent int, found bool) {
 		return 0, false
 	}
 
-	text := string(data)
-	fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+	stat, ok := parseProcStat(data)
 
-	if len(fields) < 2 {
+	if !ok {
 		return 0, false
 	}
 
-	parent, err = strconv.Atoi(fields[1])
+	parent, err = strconv.Atoi(stat.parentPID)
 
 	return parent, err == nil
 }
@@ -2005,11 +1922,9 @@ func processesOfSession(t *testing.T, session int) []int {
 			continue
 		}
 
-		text := string(data)
-		fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+		stat, ok := parseProcStat(data)
 
-		// fields: state, ppid, pgrp, session, ...
-		if len(fields) >= 4 && fields[0] != "Z" && fields[3] == strconv.Itoa(session) {
+		if ok && stat.state != "Z" && stat.session == strconv.Itoa(session) {
 			found = append(found, pid)
 		}
 	}
@@ -2109,13 +2024,16 @@ func daemonDeathCase(t *testing.T, hostCrashed bool) {
 			t.Fatalf("read the old host's stat: %v", readErr)
 		}
 
-		text := string(data)
-		fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+		stat, ok := parseProcStat(data)
 
-		id, convErr := strconv.Atoi(fields[3])
+		if !ok {
+			t.Fatalf("the old host's stat is %q", data)
+		}
+
+		id, convErr := strconv.Atoi(stat.session)
 
 		if convErr != nil || id <= 1 {
-			t.Fatalf("the old host's session is %q", fields[3])
+			t.Fatalf("the old host's session is %q", stat.session)
 		}
 
 		return id

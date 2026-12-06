@@ -779,6 +779,15 @@ func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) b
 
 // CloseSocket asks the socket to close with a WebSocket code and reason.
 func (host *Host) CloseSocket(handle Handle, code int, reason string) bool {
+	return host.closeSocketWithCause(handle, code, reason, 0)
+}
+
+// CloseSocketForBudget closes the socket with 1013 and records the budget refusal.
+func (host *Host) CloseSocketForBudget(handle Handle, reason string) bool {
+	return host.closeSocketWithCause(handle, int(websocket.StatusTryAgainLater), reason, websocket1013Budget)
+}
+
+func (host *Host) closeSocketWithCause(handle Handle, code int, reason string, cause websocket1013Cause) bool {
 	socket, ok := host.socket(handle)
 
 	if !ok {
@@ -795,6 +804,10 @@ func (host *Host) CloseSocket(handle Handle, code int, reason string) bool {
 
 	socket.closeRequested.Store(true)
 	socket.closeCode.Store(int32(code))
+
+	if cause != 0 {
+		host.counters.recordWebSocketClose1013(cause)
+	}
 
 	queued := socket.enqueueCloseLocked(code, reason)
 

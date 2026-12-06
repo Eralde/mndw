@@ -753,6 +753,11 @@ func drainResponse(response <-chan Response) {
 	}
 }
 
+// RecordBudgetRefusedAnswer records an answer refused because the host buffer budget is exhausted.
+func (host *Host) RecordBudgetRefusedAnswer() {
+	host.counters.recordBudgetRefusedAnswer()
+}
+
 // HoldOutboundBytes reserves the plugin's shared outbound budget until its release function is called.
 func (host *Host) HoldOutboundBytes(size int64) (func(), bool) {
 	if host.outboundBudget == nil || !host.outboundBudget.reserve(size) {

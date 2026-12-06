@@ -21,6 +21,13 @@ type callKey struct {
 	id       uint64
 }
 
+type oversizedAnswerCause uint8
+
+const (
+	oversizedAnswerPayloadLimit oversizedAnswerCause = iota
+	oversizedAnswerBudget
+)
+
 type pendingCall struct {
 	handle      core.Handle
 	op          string
@@ -154,6 +161,8 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 			}
 
 			if !preflightRejected {
+				cause := oversizedAnswerPayloadLimit
+
 				if partial.size > maxCallPayload {
 					partial.discard = true
 				}
@@ -168,14 +177,22 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 					}
 
 					partial.discard = !accepted
+
+					if !accepted {
+						cause = oversizedAnswerBudget
+					}
 				} else if !partial.discard && typeName == "call" {
 					var accepted bool
 					partial.release, accepted = guest.reservePayload(partial.size)
 					partial.discard = !accepted
+
+					if !accepted {
+						cause = oversizedAnswerBudget
+					}
 				}
 
 				if partial.discard {
-					guest.rejectOversized(typeName, header.ID)
+					guest.rejectOversized(typeName, header.ID, cause)
 				}
 			}
 
@@ -186,7 +203,7 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 			}
 
 			if typeName == "ok" && len(value.Payload) > maxCallPayload {
-				guest.completeOversizedAnswer(header.ID)
+				guest.completeOversizedAnswer(header.ID, oversizedAnswerPayloadLimit)
 
 				return nil
 			}
@@ -203,7 +220,7 @@ func (guest *Guest) handlePiece(value frame.Frame) error {
 				}
 
 				if !accepted {
-					guest.completeOversizedAnswer(header.ID)
+					guest.completeOversizedAnswer(header.ID, oversizedAnswerBudget)
 
 					return nil
 				}
@@ -292,17 +309,17 @@ func isPieceHeader(header map[string]json.RawMessage, typeName string) bool {
 	return messageType(frame.Frame{Header: header}) == typeName
 }
 
-func (guest *Guest) rejectOversized(typeName string, id uint64) {
+func (guest *Guest) rejectOversized(typeName string, id uint64, cause oversizedAnswerCause) {
 	if typeName == "call" {
 		_ = guest.writeError(id, "busy", "guest call payload budget is full")
 
 		return
 	}
 
-	guest.completeOversizedAnswer(id)
+	guest.completeOversizedAnswer(id, cause)
 }
 
-func (guest *Guest) completeOversizedAnswer(id uint64) {
+func (guest *Guest) completeOversizedAnswer(id uint64, cause oversizedAnswerCause) {
 	pending, ok := guest.removePending(id)
 
 	if !ok {
@@ -310,10 +327,18 @@ func (guest *Guest) completeOversizedAnswer(id uint64) {
 	}
 
 	if pending.op == "http.request" {
+		if cause == oversizedAnswerBudget {
+			guest.host.RecordBudgetRefusedAnswer()
+		}
+
 		guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable, Body: []byte("backend response exceeds host buffer budget\n")})
 	} else if pending.op == "diagnostics" {
 		pending.diagnostics <- json.RawMessage(`{}`)
 	} else if pending.op == "ws.open" {
+		if cause == oversizedAnswerBudget {
+			guest.host.RecordBudgetRefusedAnswer()
+		}
+
 		guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "WebSocket answer exceeds host buffer budget")
 
 		if stream, ok := guest.stream(pending.streamID); ok {

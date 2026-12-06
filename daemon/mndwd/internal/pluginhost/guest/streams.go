@@ -886,7 +886,7 @@ func (guest *Guest) handleDataPiece(value frame.Frame) error {
 	if !accepted {
 		partial.discard = true
 
-		guest.host.CloseSocket(stream.handle, 1013, "message budget exceeded")
+		guest.host.CloseSocketForBudget(stream.handle, "message budget exceeded")
 	}
 
 	guest.inbound[key] = partial

@@ -66,6 +66,8 @@ type script struct {
 	EchoRequestBody              bool                      `json:"echoRequestBody"`
 	RefuseRoutes                 []string                  `json:"refuseRoutes"`
 	Window                       uint64                    `json:"window"`
+	WSOpenResponseBytes          int                       `json:"wsOpenResponseBytes"`
+	WSOpenResponseRoute          string                    `json:"wsOpenResponseRoute"`
 	StartProcess                 bool                      `json:"startProcess"`
 	StartProcessCount            int                       `json:"startProcessCount"`
 	RequestExtraProcess          bool                      `json:"requestExtraProcess"`
@@ -78,6 +80,7 @@ type script struct {
 	ProcessCommand               string                    `json:"processCommand"`
 	ProcessEnv                   []string                  `json:"processEnv"`
 	SendLargeOnWS                bool                      `json:"sendLargeOnWs"`
+	LargeSendRoute               string                    `json:"largeSendRoute"`
 	LargeMessageBytes            int                       `json:"largeMessageBytes"`
 	LargeSendCount               int                       `json:"largeSendCount"`
 	ReleaseLargeFile             string                    `json:"releaseLargeFile"`
@@ -726,7 +729,15 @@ func run(scriptPath string) error {
 				window = 64 << 10
 			}
 
-			if err := writeFrame(hostFile, "ok", map[string]any{"id": header.ID, "window": window}); err != nil {
+			answer := map[string]any{"id": header.ID, "window": window}
+
+			if behavior.WSOpenResponseBytes > 0 && (behavior.WSOpenResponseRoute == "" || behavior.WSOpenResponseRoute == rawString(value.Header, "route")) {
+				payload := bytes.Repeat([]byte("x"), behavior.WSOpenResponseBytes)
+
+				if err := writePayload(hostFile, "ok", answer, payload); err != nil {
+					return err
+				}
+			} else if err := writeFrame(hostFile, "ok", answer); err != nil {
 				return err
 			}
 
@@ -754,7 +765,7 @@ func run(scriptPath string) error {
 				}
 			}
 
-			if behavior.SendLargeOnWS {
+			if behavior.SendLargeOnWS && (behavior.LargeSendRoute == "" || behavior.LargeSendRoute == rawString(value.Header, "route")) {
 				payload := bytes.Repeat([]byte("x"), behavior.LargeMessageBytes)
 
 				state.record(map[string]any{"type": "send.large", "sid": sid, "size": len(payload)})

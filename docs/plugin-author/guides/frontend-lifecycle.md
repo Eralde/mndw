@@ -340,8 +340,13 @@ when `mount` returns a promise, when that promise resolves. Content must be in `
   takes focus. It stays there when your element appears. Render the heading at once and load the data below it.
 
 When the dialog closes, however it closes (Escape, the close button, a drawer's outside click, `layer.close()`, plugin
-unmount, navigation, or another layer replacing it), focus returns to the element that had focus when `open()` was
-called, as long as it is still in the page. Set `restoreFocus: false` to opt out.
+unmount, or navigation), the host returns focus to the element that had focus when `open()` was called, as long as it is
+still in the page and focus was left behind: still inside the dialog, on `body`, or nowhere. If focus has moved to
+another element by the time the dialog finishes closing, the host leaves it there. While the dialog is open its focus
+trap sends focus back, so move it in the cleanup you pass to `layer.setCleanup`, for example to the row a save just
+added, or open the dialog with `trapFocus: false`. A dialog opened from inside another dialog returns focus to the
+control in the dialog below, and that dialog returns it to the page when it closes in turn. Set `restoreFocus: false` to
+opt out.
 
 `trapFocus: false` neither moves focus into the dialog nor keeps Tab inside it, so Tab can walk out into the page behind
 the backdrop. Prefer the marker to choose where focus starts. Popovers are different: they do not move focus on open,

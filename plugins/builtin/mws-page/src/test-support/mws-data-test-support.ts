@@ -12,9 +12,9 @@ import {DEVICE_INFO, MWSD_BACKEND, MWS_MOCK_OPTIONS, type MwsMockOptions, PLUGIN
 import {MwsDataService} from '../services/mws-data.service';
 import {MwsdStatusService} from '../services/mwsd-status.service';
 import {MwsMockDataService} from '../services/mws-mock-data.service';
-import {fakeBackend} from './fake-backend';
+import {fakeBackend, readyStatus} from './fake-backend';
 
-export {fakeBackend};
+export {fakeBackend, readyStatus};
 
 export interface FakeApi {
   readonly showVersion: ReturnType<typeof vi.fn>;

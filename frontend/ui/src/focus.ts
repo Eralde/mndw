@@ -1,6 +1,9 @@
 /** @internal */
 export interface FocusTrapOptions {
-  /** Element to focus on activation when focus is not already inside. Defaults to the first tabbable. */
+  /**
+   * Element to focus on activation when focus is not already inside. Defaults to the first tabbable. If it cannot take
+   * focus, the first tabbable (or the container itself) gets focus instead, so focus always ends up inside.
+   */
   readonly initialFocus?: () => HTMLElement | null;
   /** Refocus the element that was focused at activation when deactivating. Default true. */
   readonly restoreFocus?: boolean;
@@ -351,11 +354,11 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
   }
 
   if (!active || !composedContains(container, active)) {
-    const initial = options.initialFocus?.() ?? null;
+    options.initialFocus?.()?.focus();
 
-    if (initial) {
-      initial.focus();
-    } else {
+    // focus() on an element that cannot take focus (no tabindex, hidden) does nothing and fires no focusin, so the
+    // trap would never pull focus in and it would stay on the page behind the container.
+    if (!composedContains(container, deepActiveElement())) {
       focusFirst(trap);
     }
   }

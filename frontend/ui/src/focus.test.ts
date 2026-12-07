@@ -276,6 +276,41 @@ describe('createFocusTrap', () => {
     trap.deactivate();
   });
 
+  // happy-dom focuses any element, unlike a browser, where focus() on a plain <h3> does nothing.
+  function unfocusable(parent: HTMLElement): HTMLElement {
+    const element = document.createElement('h3');
+
+    element.focus = () => {};
+    parent.appendChild(element);
+
+    return element;
+  }
+
+  it('falls back to the first tabbable when initialFocus cannot take focus', () => {
+    const {container, first} = setup();
+    const target = unfocusable(container);
+    const trap = createFocusTrap(container, {initialFocus: () => target});
+
+    expect(deepActiveElement()).toBe(first);
+    trap.deactivate();
+  });
+
+  it('falls back to the container when initialFocus cannot take focus and nothing is tabbable', () => {
+    const outside = appendButton('outside', document.body);
+    const container = document.createElement('div');
+
+    document.body.appendChild(container);
+
+    const target = unfocusable(container);
+
+    outside.focus();
+
+    const trap = createFocusTrap(container, {initialFocus: () => target});
+
+    expect(deepActiveElement()).toBe(container);
+    trap.deactivate();
+  });
+
   it('wraps Tab from the last element and Shift+Tab from the first', () => {
     const {container, first, last} = setup();
     const trap = createFocusTrap(container);

@@ -304,6 +304,52 @@ closes its Svelte dialog with `layer.close`; the built-in
 mounts a Vue component the same way. Angular keeps `mountComponentInOverlay`, described under
 [Angular lifecycle helpers and overlays](#angular-lifecycle-helpers-and-overlays).
 
+### Initial focus in dialogs and drawers
+
+When a modal or drawer opens, the host moves focus into your content. It looks for the first element inside `target`
+that has the `data-overlay-initial-focus` attribute. If there is none, it focuses the first tabbable element inside
+`target`. The shell's own title and close button never take part in this search. Focus always ends up inside the
+dialog: if the marked element cannot take focus, focus goes to the first control of the dialog as a whole, which is the
+close button when it is shown, even if your content has controls. With no close button, it is the first control in
+your content, and with no control at all, the dialog container itself. If focus is already inside the dialog when the
+host acts, for example because the user clicked a field, the host leaves it there.
+
+The marker is found only in the regular DOM under `target`, not inside a shadow root. If you put it on an element in a
+custom element's shadow tree, for example in an Angular component with `ViewEncapsulation.ShadowDom`, the host ignores
+it and uses the first-tabbable fallback. Put the marker on an element you render into `target` itself.
+
+Use the marker when the first tabbable element is not where a user should start. In a long dialog, put it on a static
+heading and give the heading `tabindex="-1"`, so a screen reader starts reading at the heading instead of at a control.
+Make the marked element focusable, so it gets the focus you chose rather than the fallback: a native control, an
+element with a `tabindex`, or an `@mndw/ui` control such as `mndw-input` or `mndw-button`. To start on a control, mark
+the control itself; do not wrap it in a `tabindex="-1"` element. The same attribute works in any framework,
+because the host only looks at the DOM:
+
+```html
+<h3 tabindex="-1" data-overlay-initial-focus>Interface eth0</h3>
+```
+
+The host picks the element one animation frame after the layer becomes ready. A layer is ready when `mount` returns, or,
+when `mount` returns a promise, when that promise resolves. Content must be in `target` by then:
+
+- Render the component synchronously in `mount`, as the Svelte and Vue examples above do, or `await` the render before
+  `mount` resolves. Both work.
+- Do not leave the marked element for later, for example inside an `{#if loaded}` block or behind a `setTimeout`. The
+  host has already chosen by then and does not look again. With nothing to find, focus goes to the first control of
+  the dialog itself, usually the close button. When there is no close button and no control at all, the dialog container
+  takes focus. It stays there when your element appears. Render the heading at once and load the data below it.
+
+When the dialog closes, however it closes (Escape, the close button, a drawer's outside click, `layer.close()`, plugin
+unmount, navigation, or another layer replacing it), focus returns to the element that had focus when `open()` was
+called, as long as it is still in the page. Set `restoreFocus: false` to opt out.
+
+`trapFocus: false` neither moves focus into the dialog nor keeps Tab inside it, so Tab can walk out into the page behind
+the backdrop. Prefer the marker to choose where focus starts. Popovers are different: they do not move focus on open,
+and when one closes while it owns focus, focus returns to its anchor.
+
+The host's own `ctx.overlay.confirm()` uses the same marker to start on Cancel for a `danger` confirmation and on
+Confirm otherwise.
+
 
 ## Canonical async state
 

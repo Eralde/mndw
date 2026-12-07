@@ -228,6 +228,6 @@ let execLines = $derived(
 
 .mndw-cap ul .mndw-cap__warning {
   color: var(--mndw-warning);
-  font-weight: 600;
+  font-weight: var(--mndw-weight-semibold);
 }
 </style>

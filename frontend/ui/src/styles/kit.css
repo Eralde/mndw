@@ -311,3 +311,55 @@
 .mndw-type-numeric {
   font-variant-numeric: tabular-nums;
 }
+
+/* === Scrollbar fallback ===
+ *
+ * For scrollers that cannot host the drawn bar of <mndw-scroll-area>: a <textarea> and third-party scrollers such
+ * as xterm's viewport. Add `mndw-scrollbar` to the scrollable element itself.
+ *
+ * The WebKit shape is the base. The standard properties (`scrollbar-width`, `scrollbar-color`) are set only on this
+ * element and only where `::-webkit-scrollbar` is unsupported (Firefox): Chromium 121+ ignores the WebKit shape on
+ * any element where either standard property is not `auto`, and `scrollbar-color` is inherited, so setting it on an
+ * ancestor (or here, unguarded) would switch the shape off for the whole subtree.
+ *
+ * Override per element with unitless or color custom properties:
+ *   --scrollbar-thumb        thumb color            (default var(--mndw-scrollbar-thumb))
+ *   --scrollbar-thumb-hover  thumb color on hover   (default var(--mndw-scrollbar-thumb-hover))
+ *   --scrollbar-track        track/background color (default var(--mndw-scrollbar-track))
+ *   --scrollbar-size         unitless 1/16-rem steps (default 10 = 0.625rem = var(--mndw-scrollbar-size))
+ *
+ * styles/base.ts holds the same rules for shadow roots; scrollbar.contract.test.ts keeps both equal.
+ */
+
+/* mndw-scrollbar:start */
+.mndw-scrollbar::-webkit-scrollbar {
+  width: calc(var(--scrollbar-size, 10) * 0.0625rem);
+  height: calc(var(--scrollbar-size, 10) * 0.0625rem);
+}
+
+.mndw-scrollbar::-webkit-scrollbar-track {
+  background: var(--scrollbar-track, var(--mndw-scrollbar-track));
+}
+
+.mndw-scrollbar::-webkit-scrollbar-thumb {
+  border: var(--mndw-focus-w) solid var(--scrollbar-track, var(--mndw-scrollbar-track));
+  border-radius: var(--mndw-scrollbar-radius);
+  background: var(--scrollbar-thumb, var(--mndw-scrollbar-thumb));
+}
+
+.mndw-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover, var(--mndw-scrollbar-thumb-hover));
+}
+
+.mndw-scrollbar::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track, var(--mndw-scrollbar-track));
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .mndw-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb, var(--mndw-scrollbar-thumb)) var(--scrollbar-track, var(--mndw-scrollbar-track));
+  }
+}
+
+/* mndw-scrollbar:end */

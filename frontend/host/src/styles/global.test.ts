@@ -1,5 +1,5 @@
-import {readFile} from 'node:fs/promises';
-import {dirname, resolve} from 'node:path';
+import {readFile, readdir} from 'node:fs/promises';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {expect, it} from 'vitest';
 
@@ -19,12 +19,25 @@ it('keeps visually hidden text available to assistive technology', async () => {
   expect(rule).not.toContain('visibility: hidden;');
 });
 
-it('keeps unitless scrollbar-size overrides while scaling fallback steps to rem', async () => {
-  const source = await readFile(globalCss, 'utf8');
+it('leaves the standard scrollbar properties to the kit class', async () => {
+  const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const files = (await readdir(srcDir, {recursive: true})).filter((file) => /\.(?:css|svelte)$/u.test(file));
+  const offenders: string[] = [];
 
-  expect(source).toContain('width: calc(var(--scrollbar-size, 10) * 0.0625rem);');
-  expect(source).toContain('height: calc(var(--scrollbar-size, 10) * 0.0625rem);');
-  expect(source).not.toContain('var(--scrollbar-size, 10) * 1px');
+  expect(files).toContain(join('styles', 'global.css'));
+
+  for (const file of files) {
+    const source = await readFile(join(srcDir, file), 'utf8');
+
+    if (/scrollbar-(?:color|width)\s*:/u.test(source)) {
+      offenders.push(file);
+    }
+  }
+
+  // `scrollbar-color` is inherited and switches Chromium's ::-webkit-scrollbar shape off for a whole subtree, so only
+  // the `.mndw-scrollbar` rule in @mndw/ui may set it (scrollbar.contract.test.ts there).
+  expect(offenders).toEqual([]);
+  expect(await readFile(globalCss, 'utf8')).not.toContain('.mndw-scrollbar');
 });
 
 it('preserves tab-panel host padding after the universal reset', async () => {

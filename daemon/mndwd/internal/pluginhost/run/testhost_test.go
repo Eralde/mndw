@@ -133,7 +133,7 @@ func TestRciUnderTestHostIsUnsupported(t *testing.T) {
 	}
 }
 
-func TestFramedRciUnderTestHostIsUnsupported(t *testing.T) {
+func TestNativeGuestRciUnderTestHostIsUnsupported(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	manifestPath := writeTestHostManifest(t, dir, "native-guest", nil, map[string]int{"rci": 1}, []map[string]any{
@@ -157,7 +157,7 @@ func TestFramedRciUnderTestHostIsUnsupported(t *testing.T) {
 	if strings.Count(events, "\"type\":\"rci.result\"") != 2 ||
 		strings.Count(events, "\"code\":\"unsupported\"") != 2 ||
 		strings.Count(events, "\"message\":\"RCI is not available under the test host\"") != 2 {
-		t.Fatalf("framed RCI results = %s, want both calls unsupported with the test-host message", events)
+		t.Fatalf("native-guest RCI results = %s, want both calls unsupported with the test-host message", events)
 	}
 }
 
@@ -417,7 +417,7 @@ func TestTestHostPreListenFailuresAreOneLine(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			environment := testHostEnvironment(dir)
 			var stderr strings.Builder
-			status := mainWith([]string{"--test", test.scenarioPath, "--manifest", test.manifestPath, "--lua", test.scriptPath}, lookupMap(environment), context.Background(), &stderr)
+			status := mainWith(context.Background(), []string{"--test", test.scenarioPath, "--manifest", test.manifestPath, "--lua", test.scriptPath}, mainConfig{lookup: lookupMap(environment), stderr: &stderr})
 
 			if status != test.wantStatus || strings.Count(stderr.String(), "\n") != 1 {
 				t.Fatalf("mainWith status=%d stderr=%q, want status %d and one line", status, stderr.String(), test.wantStatus)
@@ -447,7 +447,7 @@ func TestLuaPluginCannotRegisterTestControlRoute(t *testing.T) {
 	var stderr strings.Builder
 
 	go func() {
-		done <- mainWith([]string{"--test", scenarioPath, "--manifest", manifestPath, "--lua", scriptPath}, lookupMap(environment), ctx, &stderr)
+		done <- mainWith(ctx, []string{"--test", scenarioPath, "--manifest", manifestPath, "--lua", scriptPath}, mainConfig{lookup: lookupMap(environment), stderr: &stderr})
 	}()
 
 	t.Cleanup(func() {

@@ -46,7 +46,7 @@ func TestHostKillsGuestThatIgnoresEOF(t *testing.T) {
 					readyTimeout = 40 * time.Millisecond
 				}
 
-				done <- mainWithReadyTimeout(args, lookupMap(environment), ctx, &stderr, nil, readyTimeout)
+				done <- mainWith(ctx, args, mainConfig{lookup: lookupMap(environment), stderr: &stderr, readyTimeout: readyTimeout})
 			}()
 
 			fast := true

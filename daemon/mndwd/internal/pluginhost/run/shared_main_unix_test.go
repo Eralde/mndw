@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"mndwd/internal/pluginhost/control"
+	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginhost/shared"
 )
 
 const sharedHostHelperEnv = "MNDW_SHARED_HOST_HELPER"
@@ -528,4 +530,41 @@ func TestSharedServeStatusWritesOneLine(t *testing.T) {
 	if status != 1 || stderr.String() != "shared host: protocol error\n" {
 		t.Fatalf("status=%d stderr=%q, want one-line protocol error", status, stderr.String())
 	}
+}
+
+func TestSharedServerBudgetCountsTheCapOfTenantLimiters(t *testing.T) {
+	perTenant := int(sharedConfig(nil, 0, io.Discard).TenantDescriptors)
+	dir := t.TempDir()
+	load := control.Load{
+		Plugin: "budget.plugin",
+		Args:   []string{"--guest", filepath.Join(dir, "guest")},
+		Env: map[string]string{
+			"MNDW_BACKEND_SOCKET":    filepath.Join(dir, "socket"),
+			"MNDW_PLUGIN_DIR":        dir,
+			services.DeclarationsEnv: `{}`,
+		},
+	}
+	built, err := NewTenant(load, shared.TenantLogs{Host: io.Discard, Guest: io.Discard})
+	if err != nil {
+		t.Fatalf("NewTenant: %v", err)
+	}
+
+	host := built.(*tenant).host
+
+	t.Cleanup(host.close)
+
+	// The host keeps 4 of its cap for itself; the rest is the tenant's. The server must count the whole cap.
+	limiter := host.built.config.Limiter
+	free := perTenant - 4
+
+	if _, err := limiter.AcquireDescriptors(free + 1); err == nil {
+		t.Fatalf("a tenant's limiter grants %d descriptors, but the server counts %d per tenant less 4", free+1, perTenant)
+	}
+
+	release, err := limiter.AcquireDescriptors(free)
+	if err != nil {
+		t.Fatalf("a tenant's limiter refuses %d descriptors, but the server counts %d per tenant: %v", free, perTenant, err)
+	}
+
+	release()
 }

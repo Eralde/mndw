@@ -22,9 +22,9 @@ import (
 
 func TestHostCrashIsOneFailurePerPlugin(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	framed := newCrashFramedPlugins(t, "alpha", "beta", "gamma")
+	guests := newCrashNativeGuestPlugins(t, "alpha", "beta", "gamma")
 	plain := newCrashPlainService(t)
-	plugins := append(slices.Clone(framed), plain)
+	plugins := append(slices.Clone(guests), plain)
 
 	runtime.Reconcile(context.Background(), plugins)
 
@@ -32,9 +32,9 @@ func TestHostCrashIsOneFailurePerPlugin(t *testing.T) {
 		waitForServiceState(t, runtime, plugin.Name, StateReady, 2*time.Second)
 	}
 
-	guestStderr := make(map[string]*StderrRing, len(framed))
+	guestStderr := make(map[string]*StderrRing, len(guests))
 
-	for _, plugin := range framed {
+	for _, plugin := range guests {
 		guestStderr[plugin.Name] = waitForServiceReadySettled(t, runtime, plugin.Name, 2*time.Second)
 	}
 
@@ -46,7 +46,7 @@ func TestHostCrashIsOneFailurePerPlugin(t *testing.T) {
 		t.Fatalf("kill shared host %d: %v", oldHost, err)
 	}
 
-	for _, plugin := range framed {
+	for _, plugin := range guests {
 		status := waitForRuntimeStatus(t, runtime, plugin.Name, func(status RuntimeStatus) bool {
 			return status.ConsecutiveFailures == 1 && status.LastExit == "exited" &&
 				strings.Contains(status.LastError, "shared host exited")
@@ -69,7 +69,7 @@ func TestHostCrashIsOneFailurePerPlugin(t *testing.T) {
 
 func TestHostCrashRestartsHostOnce(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	plugins := newCrashFramedPlugins(t, "alpha", "beta", "gamma")
+	plugins := newCrashNativeGuestPlugins(t, "alpha", "beta", "gamma")
 
 	runtime.Reconcile(context.Background(), plugins)
 
@@ -108,9 +108,9 @@ func TestHostCrashRestartsHostOnce(t *testing.T) {
 
 func TestHostCrashLoopTakesHostedPluginsToFailed(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	framed := newCrashFramedPlugins(t, "alpha", "beta", "gamma")
+	guests := newCrashNativeGuestPlugins(t, "alpha", "beta", "gamma")
 	plain := newCrashPlainService(t)
-	plugins := append(slices.Clone(framed), plain)
+	plugins := append(slices.Clone(guests), plain)
 
 	runtime.Reconcile(context.Background(), plugins)
 
@@ -118,13 +118,13 @@ func TestHostCrashLoopTakesHostedPluginsToFailed(t *testing.T) {
 		waitForServiceState(t, runtime, plugin.Name, StateReady, 2*time.Second)
 	}
 
-	for _, plugin := range framed {
+	for _, plugin := range guests {
 		waitForServiceReadySettled(t, runtime, plugin.Name, 2*time.Second)
 	}
 
 	plainPID := servicePID(runtime.supervisor, plain.Name)
 
-	seedConsecutiveFailuresForTest(t, runtime, framed, maxConsecutiveFailures-1)
+	seedConsecutiveFailuresForTest(t, runtime, guests, maxConsecutiveFailures-1)
 
 	oldHost := awaitSharedHostPIDOtherThan(t, events, 0, 2*time.Second)
 
@@ -132,7 +132,7 @@ func TestHostCrashLoopTakesHostedPluginsToFailed(t *testing.T) {
 		t.Fatalf("kill shared host %d: %v", oldHost, err)
 	}
 
-	for _, plugin := range framed {
+	for _, plugin := range guests {
 		status := waitForRuntimeStatus(t, runtime, plugin.Name, func(status RuntimeStatus) bool {
 			return status.State == StateFailed
 		}, 5*time.Second)
@@ -157,7 +157,7 @@ func TestHostCrashLoopTakesHostedPluginsToFailed(t *testing.T) {
 
 func TestGuestDeathRestartsOnlyItsPlugin(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	plugins := newCrashFramedPlugins(t, "alpha", "beta", "gamma")
+	plugins := newCrashNativeGuestPlugins(t, "alpha", "beta", "gamma")
 
 	runtime.Reconcile(context.Background(), plugins)
 
@@ -210,7 +210,7 @@ func TestGuestDeathRestartsOnlyItsPlugin(t *testing.T) {
 
 func TestStopAllStopsGuestsBeforeSharedHost(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	plugins := newCrashFramedPlugins(t, "alpha", "beta", "gamma")
+	plugins := newCrashNativeGuestPlugins(t, "alpha", "beta", "gamma")
 
 	runtime.Reconcile(context.Background(), plugins)
 
@@ -288,7 +288,7 @@ func TestStopAllWithoutHostedPluginsStartsNoHost(t *testing.T) {
 
 func TestUpdateOfOnlyHostedPluginRestartsSharedHost(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	_, plugin := newFramedTestPlugin(t, "update")
+	_, plugin := newNativeGuestTestPlugin(t, "update")
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
 	waitForServiceState(t, runtime, plugin.Name, StateReady, 2*time.Second)
@@ -328,7 +328,7 @@ func TestUpdateOfOnlyHostedPluginRestartsSharedHost(t *testing.T) {
 
 func TestSharedHostLeaseNamesTheHost(t *testing.T) {
 	runtime, events := newRealSharedHostRuntime(t)
-	_, plugin := newFramedTestPlugin(t, "lease")
+	_, plugin := newNativeGuestTestPlugin(t, "lease")
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
 	waitForServiceState(t, runtime, plugin.Name, StateReady, 2*time.Second)
@@ -366,7 +366,7 @@ func TestSharedHostLeaseFailureDoesNotFailLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, plugin := newFramedTestPlugin(t, "lease-failure")
+	_, plugin := newNativeGuestTestPlugin(t, "lease-failure")
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
 	waitForServiceState(t, runtime, plugin.Name, StateReady, 2*time.Second)
@@ -428,13 +428,13 @@ func newRealSharedHostRuntimeAt(t *testing.T, runtimeRoot string, logger *slog.L
 	return runtime, events
 }
 
-func newCrashFramedPlugins(t *testing.T, names ...string) []*registry.Plugin {
+func newCrashNativeGuestPlugins(t *testing.T, names ...string) []*registry.Plugin {
 	t.Helper()
 
 	plugins := make([]*registry.Plugin, 0, len(names))
 
 	for _, name := range names {
-		_, plugin := newFramedTestPlugin(t, name)
+		_, plugin := newNativeGuestTestPlugin(t, name)
 		plugins = append(plugins, plugin)
 	}
 

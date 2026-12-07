@@ -10,8 +10,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"mndwd/internal/pluginhost/guest"
 )
 
 // Main runs one Lua backend script and returns its process exit status.
@@ -59,7 +57,13 @@ func Main(args []string) int {
 		}
 	}()
 
-	status := mainWithSignalStatusAndLifeline(args, os.LookupEnv, ctx, os.Stderr, shutdownDone, startLifeline, stdinClosed)
+	status := mainWithSignalStatus(ctx, args, mainConfig{
+		lookup:        os.LookupEnv,
+		stderr:        os.Stderr,
+		shutdownDone:  shutdownDone,
+		startLifeline: startLifeline,
+		stdinClosed:   stdinClosed,
+	})
 
 	select {
 	case <-stdinClosed:
@@ -74,17 +78,13 @@ func Main(args []string) int {
 	return status
 }
 
-func mainWithSignalStatus(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}) int {
-	return mainWithSignalStatusAndLifeline(args, getenv, ctx, stderr, shutdownDone, nil, nil)
-}
-
-func mainWithSignalStatusAndLifeline(args []string, getenv func(string) (string, bool), ctx context.Context, stderr io.Writer, shutdownDone chan struct{}, startLifeline func(), stdinClosed <-chan struct{}) int {
-	status := mainWithReadyTimeoutAndLifeline(args, getenv, ctx, stderr, shutdownDone, guest.DefaultReadyTimeout(), startLifeline)
+func mainWithSignalStatus(ctx context.Context, args []string, config mainConfig) int {
+	status := mainWith(ctx, args, config)
 
 	if ctx.Err() != nil {
-		if stdinClosed != nil {
+		if config.stdinClosed != nil {
 			select {
-			case <-stdinClosed:
+			case <-config.stdinClosed:
 				return status
 			default:
 			}

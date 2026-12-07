@@ -192,6 +192,8 @@ func newBareHarness(t *testing.T, opts options) *harness {
 		Conn:            control.NewConn(hostStream),
 		NewTenant:       h.newTenant,
 		DescriptorLimit: limit,
+		// The cap of a tenant's limiter in run; the budget rows below count with it.
+		TenantDescriptors: 128,
 		Logf: func(line string) {
 			h.mu.Lock()
 

@@ -42,13 +42,25 @@ type hostSettings struct {
 	descriptorLimit int
 }
 
-type framedHost struct {
-	guest              *guest.Guest
+// builtHost is what both runtimes get from buildHost: the plugin's paths and declarations, its services and the
+// core configuration. A native guest's host adds the process and the descriptors it holds.
+type builtHost struct {
+	pluginID           string
+	pluginDir          string
+	dataDir            string
+	runtimeDir         string
+	declarations       services.Declarations
+	storage            *services.Storage
 	rci                *services.RCI
 	config             core.Config
 	processes          *trackedRunner
 	releaseDescriptors func()
-	closeOnce          sync.Once
+}
+
+type nativeGuestHost struct {
+	built     *builtHost
+	guest     *guest.Guest
+	closeOnce sync.Once
 }
 
 func parseHostArguments(args []string, output io.Writer) (hostOptions, error) {
@@ -100,20 +112,15 @@ func parseHostArguments(args []string, output io.Writer) (hostOptions, error) {
 	return options, nil
 }
 
-func newFramedHost(options hostOptions, lookup func(string) (string, bool), logs shared.TenantLogs, settings hostSettings) (*framedHost, error) {
+// buildHost builds the host value of one plugin from its parsed options and its environment, for a Lua script and for
+// a native guest alike (options.guestBinary tells them apart). It takes no runner from outside and reads no
+// MNDW_DEV_EXEC_SSH: the daemon's remote runner never reaches a host built here.
+func buildHost(options hostOptions, lookup func(string) (string, bool), logWriter io.Writer, settings hostSettings) (*builtHost, error) {
 	if lookup == nil {
 		lookup = func(string) (string, bool) { return "", false }
 	}
 
-	if options.guestBinary == "" {
-		return nil, errors.New("--guest is required for a framed host")
-	}
-
-	guestBinary, err := filepath.Abs(options.guestBinary)
-	if err != nil {
-		return nil, fmt.Errorf("resolve guest binary: %w", err)
-	}
-
+	nativeGuest := options.guestBinary != ""
 	socketPath, ok := lookup("MNDW_BACKEND_SOCKET")
 
 	if !ok || socketPath == "" {
@@ -179,14 +186,13 @@ func newFramedHost(options hostOptions, lookup func(string) (string, bool), logs
 
 		return resolved, nil
 	}
-	var fakeClock *testhost.Clock
 	var hostClock runner.Clock
 	var processRunner runner.Runner
 	testControlPath := ""
 	var testControlHandler http.Handler
 
 	if options.testMode {
-		fakeClock = testhost.NewClock()
+		fakeClock := testhost.NewClock()
 		hostClock = fakeClock
 		scripted, scriptErr := runner.NewScriptedFile(options.testScenario, fakeClock)
 
@@ -220,14 +226,14 @@ func newFramedHost(options hostOptions, lookup func(string) (string, bool), logs
 		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
 	}
 
-	rci := services.NewRCI(rciConfig)
-	var releaseDescriptors func()
-	closeOnError := func() {
-		rci.Close()
-
-		if releaseDescriptors != nil {
-			releaseDescriptors()
-		}
+	built := &builtHost{
+		pluginID:     pluginID,
+		pluginDir:    pluginDir,
+		dataDir:      dataDir,
+		runtimeDir:   runtimeDir,
+		declarations: declarations,
+		storage:      storage,
+		rci:          services.NewRCI(rciConfig),
 	}
 	processLimit := settings.processLimit
 
@@ -242,11 +248,65 @@ func newFramedHost(options hostOptions, lookup func(string) (string, bool), logs
 	}
 
 	limiter := core.NewLimiter(processLimit, descriptorLimit)
-	releaseDescriptors, err = limiter.AcquireDescriptors(4)
+	built.config = core.Config{
+		SocketPath:         socketPath,
+		TestControlPath:    testControlPath,
+		TestControlHandler: testControlHandler,
+		PluginID:           pluginID,
+		ProtocolVersion:    protocol,
+		PluginDir:          pluginDir,
+		Args:               append([]string(nil), options.scriptArgs...),
+		LogWriter:          logWriter,
+		ProcessRunner:      processRunner,
+		ProcessResolve:     processResolve,
+		Limiter:            limiter,
+		PluginScope:        core.NewScope(),
+		Clock:              hostClock,
+	}
+
+	if !nativeGuest {
+		startLog, _ := lookup("MNDW_LUA_START_LOG")
+		built.config.LogProcessStarts = startLog == "1"
+
+		return built, nil
+	}
+
+	release, err := limiter.AcquireDescriptors(4)
 	if err != nil {
-		closeOnError()
+		built.rci.Close()
 
 		return nil, fmt.Errorf("reserve host descriptors: %w", err)
+	}
+
+	built.releaseDescriptors = release
+	built.processes = newTrackedRunner(processRunner)
+	built.config.ProcessRunner = built.processes
+
+	return built, nil
+}
+
+// release gives back what buildHost took, once the host has stopped.
+func (built *builtHost) release() {
+	built.rci.Close()
+
+	if built.releaseDescriptors != nil {
+		built.releaseDescriptors()
+	}
+}
+
+func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool), logs shared.TenantLogs, settings hostSettings) (*nativeGuestHost, error) {
+	if options.guestBinary == "" {
+		return nil, errors.New("--guest is required for a native-guest host")
+	}
+
+	guestBinary, err := filepath.Abs(options.guestBinary)
+	if err != nil {
+		return nil, fmt.Errorf("resolve guest binary: %w", err)
+	}
+
+	built, err := buildHost(options, lookup, logs.Host, settings)
+	if err != nil {
+		return nil, err
 	}
 
 	readyTimeout := settings.readyTimeout
@@ -258,41 +318,21 @@ func newFramedHost(options hostOptions, lookup func(string) (string, bool), logs
 	guestProcess := guest.New(guest.Config{
 		Path:         guestBinary,
 		Args:         append([]string(nil), options.scriptArgs...),
-		PluginID:     pluginID,
-		PluginDir:    pluginDir,
-		DataDir:      dataDir,
-		RuntimeDir:   runtimeDir,
-		Storage:      storage,
-		RCI:          rci,
-		GateService:  declarations.Gate,
+		PluginID:     built.pluginID,
+		PluginDir:    built.pluginDir,
+		DataDir:      built.dataDir,
+		RuntimeDir:   built.runtimeDir,
+		Storage:      built.storage,
+		RCI:          built.rci,
+		GateService:  built.declarations.Gate,
 		HostClock:    options.testMode,
-		Capabilities: declarations.Capabilities,
-		Routes:       declarations.Routes,
+		Capabilities: built.declarations.Capabilities,
+		Routes:       built.declarations.Routes,
 		LogWriter:    logs.Guest,
 		ReadyTimeout: readyTimeout,
 	})
-	tracked := newTrackedRunner(processRunner)
 
-	return &framedHost{
-		guest:              guestProcess,
-		rci:                rci,
-		processes:          tracked,
-		releaseDescriptors: releaseDescriptors,
-		config: core.Config{
-			SocketPath:         socketPath,
-			TestControlPath:    testControlPath,
-			TestControlHandler: testControlHandler,
-			PluginID:           pluginID,
-			ProtocolVersion:    protocol,
-			PluginDir:          pluginDir,
-			Args:               append([]string(nil), options.scriptArgs...),
-			LogWriter:          logs.Host,
-			ProcessRunner:      tracked,
-			ProcessResolve:     processResolve,
-			Limiter:            limiter,
-			Clock:              hostClock,
-		},
-	}, nil
+	return &nativeGuestHost{built: built, guest: guestProcess}, nil
 }
 
 func NewTenant(load control.Load, logs shared.TenantLogs) (shared.Tenant, error) {
@@ -319,7 +359,7 @@ func NewTenant(load control.Load, logs shared.TenantLogs) (shared.Tenant, error)
 
 		return value, ok
 	}
-	host, err := newFramedHost(options, lookup, logs, hostSettings{})
+	host, err := newNativeGuestHost(options, lookup, logs, hostSettings{})
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +367,7 @@ func NewTenant(load control.Load, logs shared.TenantLogs) (shared.Tenant, error)
 	return &tenant{host: host}, nil
 }
 
-func (host *framedHost) run(ctx context.Context, shutdownDone chan struct{}, binding core.Guest) error {
+func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}, binding core.Guest) error {
 	defer host.close()
 
 	if binding == nil {
@@ -340,11 +380,12 @@ func (host *framedHost) run(ctx context.Context, shutdownDone chan struct{}, bin
 
 	host.guest.SetFailureHandler(func(error) { cancel() })
 
-	host.config.ShutdownDone = shutdownDone
-	runErr := core.Run(runContext, host.config, binding)
+	config := host.built.config
+	config.ShutdownDone = shutdownDone
+	runErr := core.Run(runContext, config, binding)
 	_ = host.guest.Close()
 
-	host.processes.KillLive()
+	host.built.processes.KillLive()
 
 	if guestErr := host.guest.Err(); guestErr != nil {
 		if ctx.Err() != nil && errors.Is(guestErr, context.Canceled) {
@@ -361,21 +402,17 @@ func (host *framedHost) run(ctx context.Context, shutdownDone chan struct{}, bin
 	return runErr
 }
 
-func (host *framedHost) close() {
+func (host *nativeGuestHost) close() {
 	host.closeOnce.Do(func() {
 		_ = host.guest.Close()
 
-		host.processes.KillLive()
-		host.rci.Close()
-
-		if host.releaseDescriptors != nil {
-			host.releaseDescriptors()
-		}
+		host.built.processes.KillLive()
+		host.built.release()
 	})
 }
 
 type tenant struct {
-	host   *framedHost
+	host   *nativeGuestHost
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	killed atomic.Bool
@@ -430,7 +467,7 @@ func (tenant *tenant) Run(ctx context.Context, loaded func(int)) error {
 
 func (tenant *tenant) Kill() {
 	tenant.killed.Store(true)
-	tenant.host.processes.KillLive()
+	tenant.host.built.processes.KillLive()
 	tenant.host.guest.Kill()
 	tenant.mu.Lock()
 

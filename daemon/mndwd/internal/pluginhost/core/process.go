@@ -303,12 +303,6 @@ func (host *Host) admitProgram(path string) (string, error) {
 		programPath = resolvedPath
 	}
 
-	if host.config.ProcessPermit != nil {
-		if err := host.config.ProcessPermit(path); err != nil {
-			return "", processAdmissionError(err)
-		}
-	}
-
 	return programPath, nil
 }
 

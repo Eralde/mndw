@@ -65,7 +65,7 @@ type Config struct {
 	ShutdownTimeout         time.Duration
 }
 
-// Guest bridges the host event loop to a framed native guest process.
+// Guest bridges the host event loop to a native guest process.
 type Guest struct {
 	config Config
 
@@ -677,7 +677,7 @@ func (guest *Guest) Opened(route int, handle core.Handle) {
 	}
 }
 
-// Event bridges core stream events to the framed guest without blocking the host loop.
+// Event bridges core stream events to the native guest without blocking the host loop.
 func (guest *Guest) Event(event core.Event) { guest.handleEvent(event) }
 
 // DiagnosticsJSON asks the guest for its optional plugin diagnostics.

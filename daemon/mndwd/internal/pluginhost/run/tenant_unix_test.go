@@ -566,9 +566,9 @@ func TestLoadIgnoresMemoryLimitInItsMap(t *testing.T) {
 	}
 }
 
-func TestFramedHostCountsItsOwnDescriptors(t *testing.T) {
+func TestNativeGuestHostCountsItsOwnDescriptors(t *testing.T) {
 	root := shortRunDir(t)
-	socketPath := filepath.Join(root, "framed.sock")
+	socketPath := filepath.Join(root, "native-guest.sock")
 	declarations := `{"routes":[{"id":"socket","transport":"websocket","path":"/socket"}]}`
 	scriptPath := writeGuestScript(t, root, map[string]any{
 		"readyRoutes": map[string]map[string]any{"socket": {"maxMessageBytes": 1024}},
@@ -580,9 +580,9 @@ func TestFramedHostCountsItsOwnDescriptors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	host, err := newFramedHost(options, lookupMap(load.Env), shared.TenantLogs{Host: io.Discard, Guest: io.Discard}, hostSettings{descriptorLimit: 6})
+	host, err := newNativeGuestHost(options, lookupMap(load.Env), shared.TenantLogs{Host: io.Discard, Guest: io.Discard}, hostSettings{descriptorLimit: 6})
 	if err != nil {
-		t.Fatalf("build framed host: %v", err)
+		t.Fatalf("build native-guest host: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -596,13 +596,13 @@ func TestFramedHostCountsItsOwnDescriptors(t *testing.T) {
 		select {
 		case runErr := <-runDone:
 			if runErr != nil {
-				t.Errorf("framed host stopped with error: %v", runErr)
+				t.Errorf("native-guest host stopped with error: %v", runErr)
 			}
 		case <-time.After(3 * time.Second):
-			t.Error("framed host did not stop")
+			t.Error("native-guest host did not stop")
 		}
 	})
-	waitForFramedSocket(t, socketPath, runDone)
+	waitForNativeGuestSocket(t, socketPath, runDone)
 
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", socketPath)
@@ -638,7 +638,7 @@ func TestFramedHostCountsItsOwnDescriptors(t *testing.T) {
 	_ = response.Body.Close()
 }
 
-func waitForFramedSocket(t *testing.T, path string, runDone chan error) {
+func waitForNativeGuestSocket(t *testing.T, path string, runDone chan error) {
 	t.Helper()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -655,14 +655,14 @@ func waitForFramedSocket(t *testing.T, path string, runDone chan error) {
 		case runErr := <-runDone:
 			runDone <- runErr
 
-			t.Fatalf("framed host stopped before listening: %v", runErr)
+			t.Fatalf("native-guest host stopped before listening: %v", runErr)
 		default:
 		}
 
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	t.Fatalf("framed host did not listen on %s", path)
+	t.Fatalf("native-guest host did not listen on %s", path)
 }
 
 func TestTenantAtItsCapDoesNotStopAnother(t *testing.T) {

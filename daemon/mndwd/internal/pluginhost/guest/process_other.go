@@ -10,5 +10,5 @@ import (
 )
 
 func startGuestProcess(string, []string, io.Writer, []string, string) (net.Conn, *exec.Cmd, error) {
-	return nil, nil, errors.New("framed guests require Unix descriptor passing")
+	return nil, nil, errors.New("native guests require Unix descriptor passing")
 }

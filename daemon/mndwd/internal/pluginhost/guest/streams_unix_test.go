@@ -521,7 +521,7 @@ func TestProcessStartRejectsLineAboveOneMiB(t *testing.T) {
 	}
 }
 
-func TestFramedWebSocketReadLimitIs64KiB(t *testing.T) {
+func TestNativeGuestWebSocketReadLimitIs64KiB(t *testing.T) {
 	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connection := dialStream(t, harness, "/ws")
 
@@ -1271,7 +1271,7 @@ func TestProcessBytesStreamPreservesBinary(t *testing.T) {
 	}
 }
 
-func TestScopeEndStopsProcessOfFramedGuest(t *testing.T) {
+func TestScopeEndStopsProcessOfNativeGuest(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"startProcessOnWs": true, "processCommand": "printf 'running\\n'; exec sleep 30",
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
@@ -1576,7 +1576,7 @@ func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes [
 	acceptTimeout := time.Duration(numberOption(behavior["acceptTimeoutMs"])) * time.Millisecond
 	hostConfig := core.Config{
 		SocketPath: socketPath, PluginID: "test.plugin", ProtocolVersion: 1, PluginScope: core.NewScope(),
-		AcceptTimeout: acceptTimeout, ProcessPermit: func(string) error { return nil }, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
+		AcceptTimeout: acceptTimeout, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
 	}
 
 	if clock != nil {

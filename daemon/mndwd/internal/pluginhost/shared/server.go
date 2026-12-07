@@ -50,6 +50,9 @@ type Config struct {
 	NewTenant func(control.Load, TenantLogs) (Tenant, error)
 	// DescriptorLimit is the current soft descriptor limit.
 	DescriptorLimit uint64
+	// TenantDescriptors is the descriptor cap of one tenant: what its host's limiter allows. The budget counts
+	// every load for this many.
+	TenantDescriptors uint64
 	// Logf receives the shared host's own lines (its standard error). It may be nil.
 	Logf func(string)
 }
@@ -275,7 +278,7 @@ func (s *Server) load(parent context.Context, message control.Load) {
 	case s.entries[message.Plugin] != nil:
 		reason = "plugin is already loaded"
 	default:
-		reason = budgetRefusal(len(s.entries), s.config.DescriptorLimit)
+		reason = budgetRefusal(len(s.entries), s.config.TenantDescriptors, s.config.DescriptorLimit)
 	}
 
 	s.mu.Unlock()

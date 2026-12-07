@@ -190,8 +190,8 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 
 // The two hosted runtime values accepted by the manifest validator.
 const (
-	runtimeLua    = "embedded-lua"
-	runtimeFramed = "native-guest"
+	runtimeLua         = "embedded-lua"
+	runtimeNativeGuest = "native-guest"
 )
 
 // hostArguments returns the target passed to `backend host`. The plugin's own arguments follow `--`, so the host's
@@ -199,7 +199,7 @@ const (
 func hostArguments(spec ServiceSpec, validated ValidatedCommand) []string {
 	target := "--lua"
 
-	if spec.Runtime == runtimeFramed {
+	if spec.Runtime == runtimeNativeGuest {
 		target = "--guest"
 	}
 
@@ -255,7 +255,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memor
 }
 
 func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
-	if spec.Runtime == runtimeFramed && s.cfg.SharedHost {
+	if spec.Runtime == runtimeNativeGuest && s.cfg.SharedHost {
 		return s.loadIntoSharedHost(ctx, spec, paths, validated)
 	}
 

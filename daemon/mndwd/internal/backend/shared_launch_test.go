@@ -270,7 +270,7 @@ func (p *fakeSharedProcess) Terminate() error { return p.terminate() }
 
 func (p *fakeSharedProcess) Kill() error { return p.kill() }
 
-func newFramedTestPlugin(t *testing.T, name string) (*registry.Registry, *registry.Plugin) {
+func newNativeGuestTestPlugin(t *testing.T, name string) (*registry.Registry, *registry.Plugin) {
 	t.Helper()
 
 	root := t.TempDir()
@@ -339,9 +339,9 @@ func runtimeWithFakeSharedHost(t *testing.T, host *fakeSharedHost, limits Limits
 	return runtime
 }
 
-func TestFramedPluginIsLoadedIntoSharedHost(t *testing.T) {
+func TestNativeGuestPluginIsLoadedIntoSharedHost(t *testing.T) {
 	host := newFakeSharedHost()
-	reg, plugin := newFramedTestPlugin(t, "framed")
+	reg, plugin := newNativeGuestTestPlugin(t, "native")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{MaxSupervisedServices: 2})
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
@@ -359,10 +359,10 @@ func TestFramedPluginIsLoadedIntoSharedHost(t *testing.T) {
 
 	response := httptest.NewRecorder()
 
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/plugins/framed/state", nil))
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/plugins/native/state", nil))
 
-	if response.Code != http.StatusOK || response.Body.String() != "served:framed" {
-		t.Fatalf("gateway response = %d %q, want 200 served:framed", response.Code, response.Body.String())
+	if response.Code != http.StatusOK || response.Body.String() != "served:native" {
+		t.Fatalf("gateway response = %d %q, want 200 served:native", response.Code, response.Body.String())
 	}
 }
 
@@ -370,7 +370,7 @@ func TestCanceledRunEndsPendingSharedLoad(t *testing.T) {
 	host := newFakeSharedHost()
 	host.loadStarted = make(chan struct{})
 	host.loadGate = make(chan struct{})
-	_, plugin := newFramedTestPlugin(t, "pending")
+	_, plugin := newNativeGuestTestPlugin(t, "pending")
 	supervisor := newSupervisor(SupervisorConfig{
 		RuntimeRoot:      shortUnixSocketDir(t),
 		HostExecutable:   "/not-started-by-fake",
@@ -382,7 +382,7 @@ func TestCanceledRunEndsPendingSharedLoad(t *testing.T) {
 	spec, ok := serviceSpec(plugin, nil)
 
 	if !ok {
-		t.Fatal("framed plugin has no service spec")
+		t.Fatal("native-guest plugin has no service spec")
 	}
 
 	outcome := supervisor.beginLifecycle(spec.PluginID, OpStarting, IntentRun)
@@ -416,7 +416,7 @@ func TestSharedLoadTimesOutAtReadinessTimeout(t *testing.T) {
 	host := newFakeSharedHost()
 	host.loadStarted = make(chan struct{})
 	host.loadGate = make(chan struct{})
-	_, plugin := newFramedTestPlugin(t, "loadtimeout")
+	_, plugin := newNativeGuestTestPlugin(t, "loadtimeout")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{})
 	runtime.supervisor.cfg.ReadinessTimeout = 100 * time.Millisecond
 
@@ -599,7 +599,7 @@ func TestLoadArgumentsMatchSingleHost(t *testing.T) {
 func TestHostedPluginLogLinesReachRecentStderr(t *testing.T) {
 	host := newFakeSharedHost()
 	host.logLines["logged"] = "guest log line"
-	_, plugin := newFramedTestPlugin(t, "logged")
+	_, plugin := newNativeGuestTestPlugin(t, "logged")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{})
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
@@ -613,8 +613,8 @@ func TestHostedPluginLogLinesReachRecentStderr(t *testing.T) {
 func TestRefusedLoadReasonIsInRecentStderr(t *testing.T) {
 	host := newFakeSharedHost()
 	host.refusals["refused"] = "descriptor budget exhausted"
-	_, refused := newFramedTestPlugin(t, "refused")
-	_, ready := newFramedTestPlugin(t, "ready")
+	_, refused := newNativeGuestTestPlugin(t, "refused")
+	_, ready := newNativeGuestTestPlugin(t, "ready")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{MaxSupervisedServices: 2})
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{refused, ready})
@@ -635,7 +635,7 @@ func TestRefusedLoadReasonIsInRecentStderr(t *testing.T) {
 func TestStopOfHostedPluginIsUnloadThenKill(t *testing.T) {
 	host := newFakeSharedHost()
 	host.ignoreTerminate = true
-	_, plugin := newFramedTestPlugin(t, "stuck")
+	_, plugin := newNativeGuestTestPlugin(t, "stuck")
 	supervisor := newSupervisor(SupervisorConfig{
 		RuntimeRoot:        shortUnixSocketDir(t),
 		HostExecutable:     "/not-started-by-fake",
@@ -659,7 +659,7 @@ func TestStopOfHostedPluginIsUnloadThenKill(t *testing.T) {
 	spec, ok := serviceSpec(plugin, nil)
 
 	if !ok {
-		t.Fatal("framed plugin has no service spec")
+		t.Fatal("native-guest plugin has no service spec")
 	}
 
 	if err := startSupervisorForTest(supervisor, spec); err != nil {
@@ -695,9 +695,9 @@ func TestStopOfHostedPluginIsUnloadThenKill(t *testing.T) {
 
 func TestSharedHostTakesNoSlot(t *testing.T) {
 	host := newFakeSharedHost()
-	_, first := newFramedTestPlugin(t, "a")
-	_, second := newFramedTestPlugin(t, "b")
-	_, third := newFramedTestPlugin(t, "c")
+	_, first := newNativeGuestTestPlugin(t, "a")
+	_, second := newNativeGuestTestPlugin(t, "b")
+	_, third := newNativeGuestTestPlugin(t, "c")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{MaxSupervisedServices: 2})
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{first, second, third})
@@ -721,7 +721,7 @@ func TestHostedPluginLeaseNamesGuest(t *testing.T) {
 
 	host := newFakeSharedHost()
 	host.startChild = true
-	_, plugin := newFramedTestPlugin(t, "leaseguest")
+	_, plugin := newNativeGuestTestPlugin(t, "leaseguest")
 	runtime := runtimeWithFakeSharedHost(t, host, Limits{MaxSupervisedServices: 1})
 
 	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
@@ -788,7 +788,7 @@ func TestManagerLoaderReturnsNilProcessOnLoadError(t *testing.T) {
 
 	defer cancel()
 
-	process, err := loader.Load(ctx, "framed", nil, nil, io.Discard)
+	process, err := loader.Load(ctx, "native", nil, nil, io.Discard)
 	if process != nil || err == nil {
 		t.Fatalf("failed load = (%v, %v), want a nil process and an error", process, err)
 	}

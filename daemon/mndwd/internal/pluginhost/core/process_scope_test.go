@@ -13,7 +13,7 @@ import (
 	"mndwd/internal/pluginhost/runner"
 )
 
-func TestPermitErrorKeepsItsCode(t *testing.T) {
+func TestAdmissionErrorKeepsItsCode(t *testing.T) {
 	for _, operation := range []struct {
 		name string
 		run  func(*Host) error
@@ -29,43 +29,36 @@ func TestPermitErrorKeepsItsCode(t *testing.T) {
 			return err
 		}},
 	} {
-		for _, hook := range []string{"ProcessResolve", "ProcessPermit"} {
-			for _, typed := range []bool{true, false} {
-				name := operation.name + "/" + hook + "/"
-				failure := error(errors.New("denied by manifest"))
-				wantCode := ErrorNotPermitted
+		for _, typed := range []bool{true, false} {
+			name := operation.name + "/ProcessResolve/"
+			failure := error(errors.New("denied by manifest"))
+			wantCode := ErrorNotPermitted
 
-				if typed {
-					name += "typed"
-					failure = &ProcessError{Code: ErrorBadRequest, Message: "relative path is invalid"}
-					wantCode = ErrorBadRequest
-				} else {
-					name += "generic"
+			if typed {
+				name += "typed"
+				failure = &ProcessError{Code: ErrorBadRequest, Message: "relative path is invalid"}
+				wantCode = ErrorBadRequest
+			} else {
+				name += "generic"
+			}
+
+			t.Run(name, func(t *testing.T) {
+				processRunner := &recordingProcessRunner{}
+				config := Config{
+					ProcessRunner:  processRunner,
+					ProcessResolve: func(string) (string, error) { return "", failure },
+				}
+				err := operation.run(newCaptureHost(config))
+				var processError *ProcessError
+
+				if !errors.As(err, &processError) || processError.Code != wantCode {
+					t.Fatalf("%s error = %v, want %s", operation.name, err, wantCode)
 				}
 
-				t.Run(name, func(t *testing.T) {
-					processRunner := &recordingProcessRunner{}
-					config := Config{ProcessRunner: processRunner}
-
-					switch hook {
-					case "ProcessResolve":
-						config.ProcessResolve = func(string) (string, error) { return "", failure }
-					case "ProcessPermit":
-						config.ProcessPermit = func(string) error { return failure }
-					}
-
-					err := operation.run(newCaptureHost(config))
-					var processError *ProcessError
-
-					if !errors.As(err, &processError) || processError.Code != wantCode {
-						t.Fatalf("%s error = %v, want %s", operation.name, err, wantCode)
-					}
-
-					if got := len(processRunner.programs); got != 0 {
-						t.Fatalf("runner received %d programs after admission failed", got)
-					}
-				})
-			}
+				if got := len(processRunner.programs); got != 0 {
+					t.Fatalf("runner received %d programs after admission failed", got)
+				}
+			})
 		}
 	}
 }
@@ -361,24 +354,6 @@ func TestGrandchildHoldingPipeEndsAfterBound(t *testing.T) {
 
 	if elapsed := time.Since(started); elapsed >= 400*time.Millisecond {
 		t.Fatalf("grandchild pipe held process completion for %s", elapsed)
-	}
-}
-
-func TestPermitRefusalIsNotPermitted(t *testing.T) {
-	host := newCaptureHost(Config{ProcessPermit: func(string) error { return errors.New("denied by manifest") }})
-
-	if _, err := host.StartProcess(ProcessSpec{Path: "sh"}); !isProcessError(err, ErrorNotPermitted) {
-		t.Fatalf("StartProcess error = %v, want not_permitted", err)
-	}
-}
-
-func TestPermitRefusalPreservesBadRequest(t *testing.T) {
-	host := newCaptureHost(Config{ProcessPermit: func(string) error {
-		return &ProcessError{Code: ErrorBadRequest, Message: "relative path is invalid"}
-	}})
-
-	if _, err := host.StartProcess(ProcessSpec{Path: "bin/tool"}); !isProcessError(err, ErrorBadRequest) {
-		t.Fatalf("StartProcess error = %v, want bad_request", err)
 	}
 }
 

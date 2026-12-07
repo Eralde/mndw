@@ -103,8 +103,6 @@ type Config struct {
 	LogWriter        io.Writer
 	LogProcessStarts bool
 	ProcessRunner    runner.Runner
-	// ProcessPermit remains for callers that authorize the plugin spelling without resolving it.
-	ProcessPermit    func(program string) error
 	ProcessResolve   func(program string) (resolvedPath string, err error)
 	Limiter          *Limiter
 	PluginScope      *Scope

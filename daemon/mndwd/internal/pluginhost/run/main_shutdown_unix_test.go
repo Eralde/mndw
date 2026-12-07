@@ -335,9 +335,13 @@ func TestMainSignalDuringStartupErrorReturnsZero(t *testing.T) {
 
 	defer cancel()
 
-	status := mainWithSignalStatus([]string{"--lua", "main.lua"}, func(string) (string, bool) {
-		return "", false
-	}, ctx, cancelContextWriter{cancel: cancel}, make(chan struct{}))
+	status := mainWithSignalStatus(ctx, []string{"--lua", "main.lua"}, mainConfig{
+		lookup: func(string) (string, bool) {
+			return "", false
+		},
+		stderr:       cancelContextWriter{cancel: cancel},
+		shutdownDone: make(chan struct{}),
+	})
 
 	if ctx.Err() == nil {
 		t.Fatal("startup error writer did not cancel the context")

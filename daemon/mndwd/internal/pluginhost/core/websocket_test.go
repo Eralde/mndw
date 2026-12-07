@@ -1321,7 +1321,7 @@ func TestLuaReadBudgetThreeConnections(t *testing.T) {
 	}
 
 	// This guest uses the dispatch completion path that Lua keeps: once Event returns,
-	// its browser-message charge is released even though framed guests defer it.
+	// its browser-message charge is released even though native guests defer it.
 	chargedAfterDispatch := guest.host.budget.Used()
 
 	if chargedAfterDispatch != 0 {

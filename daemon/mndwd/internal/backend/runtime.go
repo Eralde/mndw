@@ -333,7 +333,7 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 
 	// The host fields belong to hosted plugins alone. Native-standalone services keep the same process launch path
 	// as a service with no runtime; copying routes or capabilities there would change restart behavior.
-	if backend.Runtime == runtimeLua || backend.Runtime == runtimeFramed {
+	if backend.Runtime == runtimeLua || backend.Runtime == runtimeNativeGuest {
 		spec.Runtime = backend.Runtime
 		spec.HostServices = services.WithCore(backend.HostServices)
 		spec.Capabilities = slices.Clone(plugin.Manifest.Capabilities)

@@ -35,12 +35,12 @@ func TestTracerouteFixtureLoadsAndRegistersRoutes(t *testing.T) {
 
 	var permitFake atomic.Bool
 	harness := startRuntimeWith(t, string(script), map[string]string{"rules.lua": string(rules)}, []string{"--traceroute", fakeProgram}, nil, func(config *core.Config) {
-		config.ProcessPermit = func(program string) error {
+		config.ProcessResolve = func(program string) (string, error) {
 			if program != fakeProgram || !permitFake.Load() {
-				return errors.New("process is not permitted")
+				return "", errors.New("process is not permitted")
 			}
 
-			return nil
+			return program, nil
 		}
 	})
 

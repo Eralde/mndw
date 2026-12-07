@@ -2,24 +2,22 @@ package shared
 
 import "fmt"
 
-// The descriptor budget of one load (spec 3.7). perTenantDescriptors is the
-// value of core.DefaultDescriptorLimit, which every tenant's limiter is built
-// with, and reserveDescriptors is what the process keeps for itself: the
-// control connection, the log and the listeners. This package does not import
-// core, so the run package pins that the per-tenant numbers agree. The
-// service limit is not in the count.
-const (
-	// TenantDescriptorLimit is the per-load descriptor cap shared with core.Limiter.
-	TenantDescriptorLimit = 128
-	perTenantDescriptors  = TenantDescriptorLimit
-	reserveDescriptors    = 64
-)
+// The descriptor budget of one load (spec 3.7). A tenant counts for Config.TenantDescriptors, the cap the host
+// that runs it gives its limiter (the run package hands over core's figure), and reserveDescriptors is what the
+// process keeps for itself: the control connection, the log and the listeners. The service limit is not in the
+// count.
+const reserveDescriptors = 64
 
 // budgetRefusal returns the one-line reason a new tenant does not fit next to
-// tenants others, or "" when it fits. limit is the process's soft descriptor
-// limit.
-func budgetRefusal(tenants int, limit uint64) string {
-	needed := uint64(tenants+1)*perTenantDescriptors + reserveDescriptors
+// tenants others, or "" when it fits. perTenant is the descriptors one tenant
+// may use and limit is the process's soft descriptor limit.
+func budgetRefusal(tenants int, perTenant uint64, limit uint64) string {
+	// An unset cap would count every tenant for nothing and admit them all; refuse instead.
+	if perTenant == 0 {
+		return "descriptor budget: the per-tenant cap is not set"
+	}
+
+	needed := uint64(tenants+1)*perTenant + reserveDescriptors
 
 	if needed <= limit {
 		return ""
@@ -27,6 +25,6 @@ func budgetRefusal(tenants int, limit uint64) string {
 
 	return fmt.Sprintf(
 		"descriptor budget: %d tenants of %d and a reserve of %d exceed the limit %d",
-		tenants+1, perTenantDescriptors, reserveDescriptors, limit,
+		tenants+1, perTenant, reserveDescriptors, limit,
 	)
 }

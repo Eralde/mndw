@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"mndwd/internal/pluginhost/control"
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/shared"
 )
 
@@ -71,14 +72,7 @@ func sharedMain(args []string, getenv func(string) (string, bool), stderr io.Wri
 
 	defer connection.Close()
 
-	server := shared.New(shared.Config{
-		Conn:            control.NewConn(connection),
-		NewTenant:       NewTenant,
-		DescriptorLimit: soft,
-		Logf: func(line string) {
-			writeLine(stderr, line)
-		},
-	})
+	server := shared.New(sharedConfig(control.NewConn(connection), soft, stderr))
 	serveContext, cancelServe := context.WithCancel(context.Background())
 
 	defer cancelServe()
@@ -100,6 +94,20 @@ func sharedMain(args []string, getenv func(string) (string, bool), stderr io.Wri
 		return 0
 	}
 }
+
+// sharedConfig is the shared host's server, with the descriptor cap that every tenant's limiter gets in newNativeGuestHost.
+func sharedConfig(conn *control.Conn, soft uint64, stderr io.Writer) shared.Config {
+	return shared.Config{
+		Conn:              conn,
+		NewTenant:         NewTenant,
+		DescriptorLimit:   soft,
+		TenantDescriptors: core.DefaultDescriptorLimit,
+		Logf: func(line string) {
+			writeLine(stderr, line)
+		},
+	}
+}
+
 func getDescriptorLimit(limit *syscall.Rlimit) error {
 	return syscall.Getrlimit(syscall.RLIMIT_NOFILE, limit)
 }

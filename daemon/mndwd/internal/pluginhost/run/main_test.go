@@ -71,7 +71,7 @@ func testGuestPath(t *testing.T) string {
 
 func TestMainWithRejectsMissingScript(t *testing.T) {
 	var stderr bytes.Buffer
-	status := mainWith(nil, func(string) (string, bool) { return "", false }, context.Background(), &stderr)
+	status := mainWith(context.Background(), nil, mainConfig{lookup: func(string) (string, bool) { return "", false }, stderr: &stderr})
 
 	if status != 2 || !strings.Contains(stderr.String(), "usage:") {
 		t.Fatalf("mainWith status=%d stderr=%q, want usage and status 2", status, stderr.String())
@@ -113,11 +113,14 @@ error("arguments verified")
 				"MNDW_PLUGIN_DIR":        dir,
 				services.DeclarationsEnv: `{}`,
 			}
-			status := mainWith(test.args, func(name string) (string, bool) {
-				value, ok := environment[name]
+			status := mainWith(context.Background(), test.args, mainConfig{
+				lookup: func(name string) (string, bool) {
+					value, ok := environment[name]
 
-				return value, ok
-			}, context.Background(), &stderr)
+					return value, ok
+				},
+				stderr: &stderr,
+			})
 
 			if status != test.wantStatus || !strings.Contains(stderr.String(), test.wantOutput) || strings.Count(stderr.String(), "usage:") != test.wantUsageCount {
 				t.Fatalf("mainWith status=%d stderr=%q, want status %d and %q", status, stderr.String(), test.wantStatus, test.wantOutput)
@@ -135,13 +138,16 @@ func TestMainWithRequiresBackendSocket(t *testing.T) {
 	}
 
 	var stderr bytes.Buffer
-	status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
-		if name == "MNDW_BACKEND_SOCKET" {
-			return "", false
-		}
+	status := mainWith(context.Background(), []string{"--lua", script}, mainConfig{
+		lookup: func(name string) (string, bool) {
+			if name == "MNDW_BACKEND_SOCKET" {
+				return "", false
+			}
 
-		return "", false
-	}, context.Background(), &stderr)
+			return "", false
+		},
+		stderr: &stderr,
+	})
 
 	if status != 1 || !strings.Contains(stderr.String(), "MNDW_BACKEND_SOCKET") {
 		t.Fatalf("mainWith status=%d stderr=%q, want required socket error and status 1", status, stderr.String())
@@ -221,7 +227,7 @@ func TestNoReadyWithinTimeoutKillsGuest(t *testing.T) {
 	started := time.Now()
 
 	go func() {
-		done <- mainWithReadyTimeout(args, lookupMap(environment), ctx, &stderr, nil, 40*time.Millisecond)
+		done <- mainWith(ctx, args, mainConfig{lookup: lookupMap(environment), stderr: &stderr, readyTimeout: 40 * time.Millisecond})
 	}()
 
 	select {
@@ -249,7 +255,7 @@ func TestUnknownTypeKillsGuest(t *testing.T) {
 	done := make(chan int, 1)
 
 	go func() {
-		done <- mainWith(args, lookupMap(environment), ctx, &stderr)
+		done <- mainWith(ctx, args, mainConfig{lookup: lookupMap(environment), stderr: &stderr})
 	}()
 
 	select {
@@ -595,11 +601,14 @@ func TestLoadErrorPrintsOneLineAndNoSocket(t *testing.T) {
 				"MNDW_BACKEND_PROTOCOL":  "1",
 				services.DeclarationsEnv: declarations,
 			}
-			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
-				value, ok := environment[name]
+			status := mainWith(context.Background(), []string{"--lua", script}, mainConfig{
+				lookup: func(name string) (string, bool) {
+					value, ok := environment[name]
 
-				return value, ok
-			}, context.Background(), &stderr)
+					return value, ok
+				},
+				stderr: &stderr,
+			})
 
 			if status != 1 || !strings.Contains(stderr.String(), test.want) {
 				t.Fatalf("mainWith status=%d stderr=%q, want %q and status 1", status, stderr.String(), test.want)
@@ -661,11 +670,14 @@ func TestMissingRouteHandlerFailsStart(t *testing.T) {
 
 			defer cancel()
 
-			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
-				value, ok := environment[name]
+			status := mainWith(ctx, []string{"--lua", script}, mainConfig{
+				lookup: func(name string) (string, bool) {
+					value, ok := environment[name]
 
-				return value, ok
-			}, ctx, &stderr)
+					return value, ok
+				},
+				stderr: &stderr,
+			})
 
 			if status != 1 || !strings.Contains(stderr.String(), test.wantError) {
 				t.Fatalf("mainWith status=%d stderr=%q, want %q and status 1", status, stderr.String(), test.wantError)
@@ -727,11 +739,14 @@ func TestDeclaredRouteKeysNormalizeManifestMethodsAndPaths(t *testing.T) {
 			defer cancel()
 
 			var stderr bytes.Buffer
-			status := mainWith([]string{"--lua", script}, func(name string) (string, bool) {
-				value, ok := environment[name]
+			status := mainWith(ctx, []string{"--lua", script}, mainConfig{
+				lookup: func(name string) (string, bool) {
+					value, ok := environment[name]
 
-				return value, ok
-			}, ctx, &stderr)
+					return value, ok
+				},
+				stderr: &stderr,
+			})
 
 			if status != 0 || stderr.Len() != 0 {
 				t.Fatalf("mainWith status=%d stderr=%q, want registered route to start", status, stderr.String())
@@ -1155,11 +1170,14 @@ func startMainForTest(t *testing.T, args []string, environment map[string]string
 	done := make(chan int, 1)
 
 	go func() {
-		done <- mainWith(args, func(name string) (string, bool) {
-			value, ok := environment[name]
+		done <- mainWith(ctx, args, mainConfig{
+			lookup: func(name string) (string, bool) {
+				value, ok := environment[name]
 
-			return value, ok
-		}, ctx, stderr)
+				return value, ok
+			},
+			stderr: stderr,
+		})
 	}()
 
 	socket := environment["MNDW_BACKEND_SOCKET"]
@@ -1260,7 +1278,7 @@ end)
 	var stderr bytes.Buffer
 
 	go func() {
-		finished <- mainWith([]string{"--lua", script, "one", "two"}, lookup, ctx, &stderr)
+		finished <- mainWith(ctx, []string{"--lua", script, "one", "two"}, mainConfig{lookup: lookup, stderr: &stderr})
 	}()
 
 	defer func() {
@@ -1335,11 +1353,11 @@ end)
 	}
 }
 
-func TestFramedStorageRoundTrip(t *testing.T) {
+func TestNativeGuestStorageRoundTrip(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"},{"op":"storage.get","name":"state"},{"op":"storage.list"},{"op":"storage.remove","name":"state"},{"op":"storage.get","name":"state"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 5)
@@ -1353,11 +1371,11 @@ func TestFramedStorageRoundTrip(t *testing.T) {
 
 }
 
-func TestFramedStorageWritesUnderPluginDataDir(t *testing.T) {
+func TestNativeGuestStorageWritesUnderPluginDataDir(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 1)
@@ -1368,11 +1386,11 @@ func TestFramedStorageWritesUnderPluginDataDir(t *testing.T) {
 	}
 }
 
-func TestFramedStorageRoundTripsOneMiB(t *testing.T) {
+func TestNativeGuestStorageRoundTripsOneMiB(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.put","name":"large","payloadBytes":1048576},{"op":"storage.get","name":"large"},{"op":"storage.put","name":"too-large","payloadBytes":1048577}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"storage":1}}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 3)
@@ -1386,11 +1404,11 @@ func TestFramedStorageRoundTripsOneMiB(t *testing.T) {
 	}
 }
 
-func TestFramedStorageWithoutDeclarationIsNotPermitted(t *testing.T) {
+func TestNativeGuestStorageWithoutDeclarationIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"eventFile":%q,"storageCalls":[{"op":"storage.get","name":"state"},{"op":"storage.put","name":"state","payload":"hello"}]}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"storage.result"`, 2)
@@ -1402,11 +1420,11 @@ func TestFramedStorageWithoutDeclarationIsNotPermitted(t *testing.T) {
 	}
 }
 
-func TestFramedRCIWithoutDeclarationIsNotPermitted(t *testing.T) {
+func TestNativeGuestRCIWithoutDeclarationIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{}`, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
@@ -1418,12 +1436,12 @@ func TestFramedRCIWithoutDeclarationIsNotPermitted(t *testing.T) {
 	}
 }
 
-func TestFramedRCICarriesPluginID(t *testing.T) {
+func TestNativeGuestRCICarriesPluginID(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"router","method":"POST","path":"rci/show/version","body":"{\"enabled\":true}"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	select {
@@ -1439,7 +1457,7 @@ func TestFramedRCICarriesPluginID(t *testing.T) {
 	case request := <-rci.Requests():
 		if request.Op != "request" || request.Target != "router" || request.Method != "POST" ||
 			request.Path != "rci/show/version" || string(request.Body) != `{"enabled":true}` {
-			t.Fatalf("RCI request = %+v, want target/method/path/body from framed call", request)
+			t.Fatalf("RCI request = %+v, want target/method/path/body from native-guest call", request)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("fake RCI socket did not receive its request")
@@ -1454,12 +1472,12 @@ func TestFramedRCICarriesPluginID(t *testing.T) {
 	}
 }
 
-func TestFramedRCITargetsReturnsTargets(t *testing.T) {
+func TestNativeGuestRCITargetsReturnsTargets(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciCalls":true,"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 2)
@@ -1488,12 +1506,12 @@ func TestFramedRCITargetsReturnsTargets(t *testing.T) {
 	}
 }
 
-func TestFramedRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
+func TestNativeGuestRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"eventFile":%q,"rciRequest":{"target":"router","method":"GET","path":"rci/show/version","timeoutMs":30001}}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1505,12 +1523,12 @@ func TestFramedRCITimeoutAboveClientMaximumIsBadRequest(t *testing.T) {
 	}
 }
 
-func TestFramedRCIUnreachableKeepsItsWord(t *testing.T) {
+func TestNativeGuestRCIUnreachableKeepsItsWord(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), false)
 	script := fmt.Sprintf(`{"rciRequest":{"target":"offline","method":"GET","path":"rci/show/version"},"eventFile":%q}`, eventsPath)
-	harness := startFramedServiceGuest(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
+	harness := startNativeGuestService(t, dir, script, `{"hostServices":{"rci":1}}`, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"rci.result"`, 1)
@@ -1528,7 +1546,7 @@ func TestRCICallDoesNotBlockOtherCalls(t *testing.T) {
 	rci := startFramedRCISocket(t, filepath.Join(dir, "rci.sock"), true)
 	script := fmt.Sprintf(`{"replyBody":"alive","rciRequest":{"target":"router","method":"GET","path":"rci/show/version","cancelAfterMs":3000},"eventFile":%q}`, eventsPath)
 	declarations := `{"hostServices":{"rci":1},"routes":[{"id":"health","transport":"http","method":"GET","path":"health"}]}`
-	harness := startFramedServiceGuest(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
+	harness := startNativeGuestService(t, dir, script, declarations, map[string]string{"MNDW_RCI_SESSION_SOCKET": rci.Path()})
 
 	select {
 	case request := <-rci.Requests():
@@ -1586,7 +1604,7 @@ func copyTrueExecutable(t *testing.T, dataDir string) string {
 	return program
 }
 
-func TestFramedGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
+func TestNativeGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
 	dir := shortRunDir(t)
 	program := copyTrueExecutable(t, filepath.Join(dir, "data"))
 	eventsPath := filepath.Join(dir, "events.jsonl")
@@ -1598,7 +1616,7 @@ func TestFramedGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
 	}
 
 	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
-	harness := startFramedServiceGuest(t, dir, string(script), declarations, nil)
+	harness := startNativeGuestService(t, dir, string(script), declarations, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"process.start.error"`, 1)
@@ -1659,12 +1677,12 @@ end)
 	}
 }
 
-func TestFramedGuestStartOutsideExecListIsNotPermitted(t *testing.T) {
+func TestNativeGuestStartOutsideExecListIsNotPermitted(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"startProcess":true,"processPath":"/bin/sh","expectProcessError":true,"eventFile":%q}`, eventsPath)
 	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
-	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
+	harness := startNativeGuestService(t, dir, script, declarations, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"process.start.error"`, 1)
@@ -1672,16 +1690,16 @@ func TestFramedGuestStartOutsideExecListIsNotPermitted(t *testing.T) {
 	events := readTestEvents(t, eventsPath)
 
 	if !strings.Contains(events, `"code":"not_permitted"`) {
-		t.Fatalf("undeclared framed process result = %s, want not_permitted", events)
+		t.Fatalf("undeclared native-guest process result = %s, want not_permitted", events)
 	}
 }
 
-func TestFramedGuestStartsDeclaredProgram(t *testing.T) {
+func TestNativeGuestStartsDeclaredProgram(t *testing.T) {
 	dir := shortRunDir(t)
 	eventsPath := filepath.Join(dir, "events.jsonl")
 	script := fmt.Sprintf(`{"startProcess":true,"processPath":"true","eventFile":%q}`, eventsPath)
 	declarations := `{"capabilities":["exec:true"],"hostServices":{"process":1}}`
-	harness := startFramedServiceGuest(t, dir, script, declarations, nil)
+	harness := startNativeGuestService(t, dir, script, declarations, nil)
 	_ = harness
 
 	waitForTestEventCount(t, eventsPath, `"type":"process.start"`, 1)
@@ -1723,7 +1741,7 @@ func TestGuestStartsInPluginDirectory(t *testing.T) {
 	dir := shortRunDir(t)
 	cwdFile := filepath.Join(dir, "cwd")
 	script := fmt.Sprintf(`{"cwdFile":%q}`, cwdFile)
-	harness := startFramedServiceGuest(t, dir, script, `{}`, nil)
+	harness := startNativeGuestService(t, dir, script, `{}`, nil)
 	_ = harness
 
 	data, err := os.ReadFile(cwdFile)
@@ -1737,7 +1755,7 @@ func TestGuestStartsInPluginDirectory(t *testing.T) {
 }
 
 func TestChildEnvironmentIsPathAndPluginSet(t *testing.T) {
-	for _, mode := range []string{"lua", "framed"} {
+	for _, mode := range []string{"lua", "native-guest"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := shortRunDir(t)
 			dataDir := filepath.Join(dir, "data")
@@ -1824,19 +1842,19 @@ end)
 
 			_ = startMainForTest(t, args, environment)
 
-			got := readFramedChildLines(t, eventsPath, len(want))
+			got := readNativeGuestChildLines(t, eventsPath, len(want))
 
 			sort.Strings(got)
 
 			if strings.Join(got, "\n") != strings.Join(want, "\n") {
-				t.Fatalf("framed child environment = %v, want %v", got, want)
+				t.Fatalf("native-guest child environment = %v, want %v", got, want)
 			}
 		})
 	}
 }
 
 func TestChildStartsInPluginDirectory(t *testing.T) {
-	for _, mode := range []string{"lua", "framed"} {
+	for _, mode := range []string{"lua", "native-guest"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := shortRunDir(t)
 			dataDir := filepath.Join(dir, "data")
@@ -1905,10 +1923,10 @@ end)
 
 			_ = startMainForTest(t, args, environment)
 
-			got := readFramedChildLines(t, eventsPath, 1)
+			got := readNativeGuestChildLines(t, eventsPath, 1)
 
 			if len(got) != 1 || got[0] != dir {
-				t.Fatalf("framed child cwd = %q, want %q", got, dir)
+				t.Fatalf("native-guest child cwd = %q, want %q", got, dir)
 			}
 		})
 	}
@@ -1933,7 +1951,7 @@ func childTestHostEnvironment(t *testing.T, dir, dataDir, runtimeDir, declaratio
 	}
 }
 
-func readFramedChildLines(t *testing.T, eventsPath string, count int) []string {
+func readNativeGuestChildLines(t *testing.T, eventsPath string, count int) []string {
 	t.Helper()
 
 	waitForTestEventCount(t, eventsPath, `"type":"data.complete"`, count)
@@ -1977,7 +1995,7 @@ func shortRunDir(t *testing.T) string {
 	return dir
 }
 
-func startFramedServiceGuest(t *testing.T, dir, script, declarations string, extraEnvironment map[string]string) *mainTestHarness {
+func startNativeGuestService(t *testing.T, dir, script, declarations string, extraEnvironment map[string]string) *mainTestHarness {
 	t.Helper()
 
 	args, environment := guestTestArgs(t, dir, script, declarations)

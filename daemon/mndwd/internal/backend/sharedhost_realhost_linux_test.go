@@ -108,7 +108,7 @@ func (b *lockedBuffer) String() string {
 	return b.data.String()
 }
 
-// sharedPluginSpec describes one framed plugin that runs under the shared host.
+// sharedPluginSpec describes one native-guest plugin that runs under the shared host.
 type sharedPluginSpec struct {
 	name string
 	// script is the test guest's behavior. eventFile, pidFile and exitAfterMs are filled in unless the spec has them.
@@ -142,7 +142,7 @@ type sharedFixture struct {
 	tracked []int
 }
 
-// newSharedFixture builds a runtime over the real shared host: the test binary as the host executable, framed plugins
+// newSharedFixture builds a runtime over the real shared host: the test binary as the host executable, native-guest plugins
 // on the shared host, short stop, reap and readiness times.
 func newSharedFixture(t *testing.T) *sharedFixture {
 	t.Helper()
@@ -205,7 +205,7 @@ func newSharedFixtureWith(t *testing.T, hostExecutable string) *sharedFixture {
 	return fixture
 }
 
-// sharedRuntimeConfig is the runtime of the rows: the given executable as the host, framed plugins on the shared host,
+// sharedRuntimeConfig is the runtime of the rows: the given executable as the host, native-guest plugins on the shared host,
 // short stop, reap and readiness times. root holds the runtime directory, the data directory and the plugins.
 func sharedRuntimeConfig(root, hostExecutable string, hostStderr io.Writer) RuntimeConfig {
 	return RuntimeConfig{
@@ -327,7 +327,7 @@ func (f *sharedFixture) writeScript(plugin *sharedPlugin, extra map[string]any, 
 	return scriptPath
 }
 
-// manifestFor builds and validates the manifest of a framed plugin whose guest takes the script.
+// manifestFor builds and validates the manifest of a native-guest plugin whose guest takes the script.
 func (f *sharedFixture) manifestFor(spec sharedPluginSpec, scriptPath, version string) []byte {
 	f.t.Helper()
 
@@ -1389,9 +1389,9 @@ func (f *sharedFixture) seedFailures(names []string, failures int) {
 
 func TestSharedHostCrashLoopTakesNativePluginsToFailed(t *testing.T) {
 	fixture := newSharedFixture(t)
-	framed := []string{"alpha", "beta", "gamma"}
+	guests := []string{"alpha", "beta", "gamma"}
 
-	for _, name := range framed {
+	for _, name := range guests {
 		fixture.install(sharedPluginSpec{name: name})
 	}
 
@@ -1409,11 +1409,11 @@ func TestSharedHostCrashLoopTakesNativePluginsToFailed(t *testing.T) {
 	}
 
 	fixture.track(luaPID)
-	fixture.seedFailures(framed, maxConsecutiveFailures-1)
+	fixture.seedFailures(guests, maxConsecutiveFailures-1)
 
 	killSharedProcess(t, host)
 
-	for _, name := range framed {
+	for _, name := range guests {
 		status := waitForSharedStatus(t, fixture.runtime, name, func(status RuntimeStatus) bool { return status.State == StateFailed }, 10*time.Second)
 
 		if status.ConsecutiveFailures != maxConsecutiveFailures {

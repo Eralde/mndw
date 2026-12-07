@@ -2801,7 +2801,7 @@ func TestHostErrorWordsIncludeSpecList(t *testing.T) {
 	}
 }
 
-func TestProcessAndCapturePermitErrorsUseNotPermitted(t *testing.T) {
+func TestProcessAndCaptureAdmissionErrorsUseNotPermitted(t *testing.T) {
 	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
 mndw.http("GET", "/permit", function()
@@ -2813,7 +2813,7 @@ mndw.http("GET", "/permit", function()
   }}
 end)
 `, nil, nil, nil, func(config *core.Config) {
-		config.ProcessPermit = func(string) error { return errors.New("outside exec grant") }
+		config.ProcessResolve = func(string) (string, error) { return "", errors.New("outside exec grant") }
 	})
 	response, err := harness.client.Get("http://unix/permit")
 	if err != nil {

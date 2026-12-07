@@ -156,7 +156,7 @@ func TestLaunchBuildsHostCommandForLua(t *testing.T) {
 	}
 }
 
-func TestLaunchBuildsHostCommandForFramed(t *testing.T) {
+func TestLaunchBuildsHostCommandForNativeGuest(t *testing.T) {
 	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
 	spec.Args = []string{"--serve"}
 

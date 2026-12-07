@@ -3,9 +3,8 @@
 # the last argument.
 set -eu
 
-if [ -n "${FAKE_TRACEROUTE_PID_FILE:-}" ]; then
-	printf '%s\n' "$$" > "$FAKE_TRACEROUTE_PID_FILE"
-fi
+pid_file=${FAKE_TRACEROUTE_PID_FILE:-$MNDW_PLUGIN_RUNTIME_DIR/fake-traceroute.pid}
+printf '%s\n' "$$" > "$pid_file"
 
 step=${FAKE_TRACEROUTE_SLEEP:-1}
 host=""

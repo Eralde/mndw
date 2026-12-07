@@ -2,26 +2,92 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
-// processExit broadcasts one command.Wait result to every lifecycle observer.
+// serviceProcess is what the supervisor holds of a running service. It is an interface so that a plugin
+// served by another process (the shared host) can sit in a record beside one that is a child of the daemon.
+type serviceProcess interface {
+	// Pid is the process whose identity the service lease records.
+	Pid() int
+	// Wait blocks until the process is gone and reaped. Every call returns the first result.
+	Wait() error
+	// Terminate asks the process to stop. It does not wait.
+	Terminate() error
+	// Kill ends the process. It does not wait.
+	Kill() error
+}
+
+// execProcess is a service that is a child of the daemon.
+type execProcess struct {
+	command     *exec.Cmd
+	reapTimeout time.Duration
+	logger      *slog.Logger
+
+	waitOnce sync.Once
+	waitErr  error
+}
+
+func newExecProcess(command *exec.Cmd, reapTimeout time.Duration, logger *slog.Logger) *execProcess {
+	return &execProcess{command: command, reapTimeout: reapTimeout, logger: logger}
+}
+
+func (p *execProcess) Pid() int {
+	if p.command.Process == nil {
+		return 0
+	}
+
+	return p.command.Process.Pid
+}
+
+// Wait also sweeps the leader's session (waitServiceProcess); exec.Cmd.Wait itself may be called only once.
+func (p *execProcess) Wait() error {
+	p.waitOnce.Do(func() {
+		p.waitErr = waitServiceProcess(p.command, p.reapTimeout, p.logger)
+	})
+
+	return p.waitErr
+}
+
+func (p *execProcess) Terminate() error {
+	if p.command.Process == nil {
+		return nil
+	}
+
+	return terminateExecProcess(p.command.Process)
+}
+
+func (p *execProcess) Kill() error {
+	if p.command.Process == nil {
+		return nil
+	}
+
+	return killExecProcess(p.command.Process)
+}
+
+// processExit broadcasts one Wait result to every lifecycle observer.
 // Closing done synchronizes publication of err with all waiters.
 type processExit struct {
 	done chan struct{}
 	err  error
 }
 
-// registeredProcess owns one exact command.Wait result until the exit is consumed.
+// registeredProcess owns one exact handle.Wait result until the exit is consumed.
 type registeredProcess struct {
 	id            uint64
 	runGeneration uint64
-	command       *exec.Cmd
+	handle        serviceProcess
 	exit          *processExit
 }
 
@@ -86,7 +152,8 @@ func validateServiceLease(lease ServiceLease, reader processReader) (bool, error
 }
 
 func completeServiceLease(lease ServiceLease) bool {
-	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != ""
+	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != "" &&
+		(!lease.Guest || lease.SessionID > 0)
 }
 
 func processIdentityMatchesLease(lease ServiceLease, identity ProcessIdentity) bool {
@@ -108,20 +175,71 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 		return ValidatedCommand{}, err
 	}
 
-	if spec.Builtin && s.cfg.AllowSymlinkedBuiltinRoot {
+	allowRootSymlink := spec.Builtin && s.cfg.AllowSymlinkedBuiltinRoot
+
+	if spec.Runtime == runtimeLua {
+		return validateHostScript(spec.Dir, spec.Command, allowRootSymlink)
+	}
+
+	if allowRootSymlink {
 		return validateBuiltinCommand(spec.Dir, spec.Command)
 	}
 
 	return ValidateCommand(spec.Dir, spec.Command)
 }
 
-func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (*exec.Cmd, *StderrRing, error) {
-	command := exec.Command(validated.Path, spec.Args...)
+// The two hosted runtime values accepted by the manifest validator.
+const (
+	runtimeLua         = "embedded-lua"
+	runtimeNativeGuest = "native-guest"
+)
 
-	configureServiceCommand(command)
+// hostArguments returns the target passed to `backend host`. The plugin's own arguments follow `--`, so the host's
+// flag parser cannot take one of them for its own.
+func hostArguments(spec ServiceSpec, validated ValidatedCommand) []string {
+	target := "--lua"
 
-	command.Dir = spec.Dir
-	command.Env = BuildChildEnvironment(EnvironmentSpec{
+	if spec.Runtime == runtimeNativeGuest {
+		target = "--guest"
+	}
+
+	arguments := []string{target, validated.Path}
+
+	if len(spec.Args) > 0 {
+		arguments = append(append(arguments, "--"), spec.Args...)
+	}
+
+	return arguments
+}
+
+func (s *Supervisor) hostCommand(spec ServiceSpec, validated ValidatedCommand) (*exec.Cmd, error) {
+	if s.cfg.HostExecutable == "" {
+		return nil, errors.New("host executable is unknown")
+	}
+
+	arguments := append([]string{"backend", "host"}, hostArguments(spec, validated)...)
+
+	return exec.Command(s.cfg.HostExecutable, arguments...), nil
+}
+
+func hostDeclarationsJSON(spec ServiceSpec) (string, error) {
+	encoded, err := json.Marshal(services.Declarations{
+		Capabilities: spec.Capabilities,
+		HostServices: spec.HostServices,
+		Routes:       spec.Routes,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode host declarations: %w", err)
+	}
+
+	return string(encoded), nil
+}
+
+func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memoryLimit string) EnvironmentSpec {
+	// Current declaration fields are JSON-safe strings, integers, maps and slices, so json.Marshal cannot fail.
+	declarations, _ := hostDeclarationsJSON(spec)
+
+	return EnvironmentSpec{
 		Path:             os.Getenv("PATH"),
 		PluginID:         spec.PluginID,
 		PluginDir:        spec.Dir,
@@ -131,7 +249,44 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 		ProtocolVersion:  spec.ProtocolVersion,
 		RCISessionSocket: spec.RCISessionSocket,
 		Service:          true,
-	})
+		HostDeclarations: declarations,
+		HostMemoryLimit:  memoryLimit,
+	}
+}
+
+func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+	if spec.Runtime == runtimeNativeGuest && s.cfg.SharedHost {
+		return s.loadIntoSharedHost(ctx, spec, paths, validated)
+	}
+
+	command := exec.Command(validated.Path, spec.Args...)
+	environment := EnvironmentSpec{
+		Path:             os.Getenv("PATH"),
+		PluginID:         spec.PluginID,
+		PluginDir:        spec.Dir,
+		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),
+		PluginRuntimeDir: paths.PluginDir,
+		BackendSocket:    paths.BackendSocket,
+		ProtocolVersion:  spec.ProtocolVersion,
+		RCISessionSocket: spec.RCISessionSocket,
+		Service:          true,
+	}
+
+	if spec.Runtime != "" {
+		var err error
+
+		command, err = s.hostCommand(spec, validated)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		environment = s.hostEnvironment(spec, paths, s.cfg.HostMemoryLimit)
+	}
+
+	configureServiceCommand(command)
+
+	command.Dir = spec.Dir
+	command.Env = BuildChildEnvironment(environment)
 	stderr := NewStderrRing(4<<10, 64)
 	command.Stderr = stderr
 	command.WaitDelay = s.cfg.FinalReapTimeout
@@ -140,7 +295,42 @@ func (s *Supervisor) launchService(spec ServiceSpec, paths RuntimePaths, validat
 		return nil, nil, err
 	}
 
-	return command, stderr, nil
+	return newExecProcess(command, s.cfg.FinalReapTimeout, s.cfg.Logger), stderr, nil
+}
+
+func (s *Supervisor) loadIntoSharedHost(
+	ctx context.Context,
+	spec ServiceSpec,
+	paths RuntimePaths,
+	validated ValidatedCommand,
+) (serviceProcess, *StderrRing, error) {
+	stderr := NewStderrRing(4<<10, 64)
+
+	if s.cfg.HostExecutable == "" {
+		return nil, stderr, errors.New("host executable is unknown")
+	}
+
+	loadCtx, cancel := context.WithTimeout(ctx, s.cfg.ReadinessTimeout)
+
+	defer cancel()
+
+	environment := BuildChildEnvironment(s.hostEnvironment(spec, paths, ""))
+	env := make(map[string]string, len(environment))
+
+	for _, entry := range environment {
+		key, value, ok := strings.Cut(entry, "=")
+
+		if ok {
+			env[key] = value
+		}
+	}
+
+	process, err := s.sharedHost.Load(loadCtx, spec.PluginID, hostArguments(spec, validated), env, stderr)
+	if err != nil {
+		return nil, stderr, err
+	}
+
+	return process, stderr, nil
 }
 
 func (s *Supervisor) reapUnregisteredProcess(pluginID string, process *registeredProcess) {
@@ -336,19 +526,80 @@ func reapProcessGroupWith(pgid int, timeout time.Duration, alive func(int) bool,
 	}
 }
 
-func writeProcessLease(path string, pid int) error {
-	reader := systemProcessReader{}
-	bootID, err := reader.BootID()
-	if err != nil || bootID == "" {
-		return err
+func reapProcessWith(pid int, timeout time.Duration, alive func(int) bool, kill func(int) error) {
+	if timeout <= 0 {
+		return
 	}
 
-	identity, err := reader.ProcessIdentity(pid)
+	deadline := time.NewTimer(timeout)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(10 * time.Millisecond)
+
+	defer ticker.Stop()
+
+	for alive(pid) {
+		select {
+		case <-deadline.C:
+			_ = kill(pid)
+
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func writeProcessLease(path string, pid int) error {
+	lease, err := serviceLeaseForPID(pid)
 	if err != nil {
 		return err
 	}
 
-	return WriteServiceLease(path, ServiceLease{
+	return WriteServiceLease(path, lease)
+}
+
+func writeLeaseFor(path string, process serviceProcess) error {
+	guest, ok := process.(guestHostProcess)
+
+	if !ok {
+		return writeProcessLease(path, process.Pid())
+	}
+
+	lease, err := serviceLeaseForPID(process.Pid())
+	if err != nil {
+		return err
+	}
+
+	hostPID := guest.HostPid()
+
+	if hostPID <= 0 {
+		return fmt.Errorf("shared host process has no positive PID")
+	}
+
+	lease.Guest = true
+	lease.SessionID = hostPID
+
+	return WriteServiceLease(path, lease)
+}
+
+func serviceLeaseForPID(pid int) (ServiceLease, error) {
+	reader := systemProcessReader{}
+	bootID, err := reader.BootID()
+	if err != nil {
+		return ServiceLease{}, err
+	}
+
+	if bootID == "" {
+		return ServiceLease{}, fmt.Errorf("boot ID is empty")
+	}
+
+	identity, err := reader.ProcessIdentity(pid)
+	if err != nil {
+		return ServiceLease{}, err
+	}
+
+	return ServiceLease{
 		BootID:         bootID,
 		PID:            identity.PID,
 		PGID:           identity.PGID,
@@ -356,5 +607,5 @@ func writeProcessLease(path string, pid int) error {
 		ExecutablePath: identity.ExecutablePath,
 		ExecutableDev:  identity.ExecutableDev,
 		ExecutableIno:  identity.ExecutableIno,
-	})
+	}, nil
 }

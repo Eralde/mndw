@@ -1,0 +1,12 @@
+{
+  "name": "unknown-type",
+  "note": "Structurally valid frame with an unknown t; the protocol layer rejects it.",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"level\":\"verbose\",\"message\":\"future type\",\"t\":\"trace.debug\"}",
+      "payload": "",
+      "hex": "0000003e7b226c6576656c223a22766572626f7365222c226d657373616765223a226675747572652074797065222c2274223a2274726163652e6465627567227d0a"
+    }
+  ]
+}

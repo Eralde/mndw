@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "exec-parent-segment-widget",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Exec parent segment",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 3},
+  "capabilities": ["exec:./bin/../x"]
+}

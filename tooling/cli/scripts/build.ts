@@ -1,11 +1,14 @@
-import {chmodSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 
 import {build} from 'esbuild';
 
 const cliRoot = resolve(import.meta.dirname, '..');
+const repoRoot = resolve(cliRoot, '..', '..');
 const outDirArgument = process.argv.findIndex((argument) => argument === '--outdir');
 const outDir = outDirArgument < 0 ? resolve(cliRoot, 'dist') : resolve(process.argv[outDirArgument + 1] ?? '');
+const nimSdkSource = resolve(repoRoot, 'packages/nim-mndw-backend/src');
+const nimSdkDestination = resolve(outDir, 'nim-mndw-backend/src');
 const bundledWorkspacePackages = ['@mndw/sdk-internal', '@mndw/angular-compiler'];
 
 async function main(): Promise<void> {
@@ -56,6 +59,8 @@ async function main(): Promise<void> {
     }],
   });
 
+  rmSync(resolve(outDir, 'nim-mndw-backend'), {recursive: true, force: true});
+  cpSync(nimSdkSource, nimSdkDestination, {recursive: true});
   writeFileSync(resolve(outDir, 'meta.json'), `${JSON.stringify(result.metafile, null, 2)}\n`);
   chmodSync(resolve(outDir, 'mndw.js'), 0o755);
 }

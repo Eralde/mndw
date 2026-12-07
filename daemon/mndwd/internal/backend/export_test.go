@@ -337,7 +337,7 @@ func setSupervisorServiceRecordLockedForTest(s *Supervisor, pluginID string, fix
 		record.service.proc = procRegistered{process: &registeredProcess{
 			id:            s.nextProcessID,
 			runGeneration: s.transitionGenerationLocked(pluginID),
-			command:       fixture.command,
+			handle:        execProcessForTest(fixture.command),
 			exit:          fixture.done,
 		}}
 	}
@@ -528,4 +528,26 @@ func seedSupervisorRetryForTest(s *Supervisor, spec ServiceSpec, delay time.Dura
 	setSupervisorTransitionLockedForTest(s, spec.PluginID, &transition{intent: IntentRun})
 
 	s.scheduleRetry(spec.PluginID, delay)
+}
+
+// execProcessForTest wraps a command as launchService does, with no reap window. A nil command stays a nil handle.
+func execProcessForTest(command *exec.Cmd) serviceProcess {
+	if command == nil {
+		return nil
+	}
+
+	return newExecProcess(command, 0, backendTestLogger())
+}
+
+// execCommandForTest returns the command behind a registered process, or nil.
+func execCommandForTest(process *registeredProcess) *exec.Cmd {
+	if process == nil {
+		return nil
+	}
+
+	if ep, ok := process.handle.(*execProcess); ok {
+		return ep.command
+	}
+
+	return nil
 }

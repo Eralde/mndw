@@ -1,0 +1,838 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+)
+
+const (
+	websocketQueueSize              = 64
+	websocketQueueByteLimit         = 256 << 10
+	websocketReadChunkSize          = 32 << 10
+	websocketWriteLimit             = 2 * time.Second
+	maxWebSocketRefusalMessageBytes = 512
+)
+
+type outgoingMessage struct {
+	kind        websocket.MessageType
+	data        []byte
+	close       bool
+	closeCode   int
+	closeReason string
+	reserved    int64
+}
+
+type socketDecision struct {
+	accept  bool
+	status  int
+	message string
+}
+
+type socketConn struct {
+	host             *Host
+	handle           Handle
+	request          Request
+	connectionMu     sync.RWMutex
+	connection       *websocket.Conn
+	receiveRequests  chan struct{}
+	writes           chan outgoingMessage
+	done             chan struct{}
+	closeOnce        sync.Once
+	closeEvent       sync.Once
+	closed           atomic.Bool
+	closeRequested   atomic.Bool
+	closeCode        atomic.Int32
+	receivePending   atomic.Bool
+	acceptDecision   chan socketDecision
+	decisionMade     atomic.Bool
+	descriptorPermit func()
+	descriptorOnce   sync.Once
+	queueMu          sync.Mutex
+	queuedMessages   int
+	queuedBytes      int64
+	readMu           sync.Mutex
+	readBytes        int64
+	readAcks         chan struct{}
+}
+
+var errWebSocketBudgetExceeded = errors.New("WebSocket read budget exceeded")
+
+func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Request, route routeMatch) {
+	descriptorPermit, err := host.config.Limiter.AcquireDescriptors(1)
+	if err != nil {
+		http.Error(writer, "WebSocket descriptor limit reached", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	socket := &socketConn{
+		host:   host,
+		handle: host.newHandle(),
+		request: Request{
+			Method:   request.Method,
+			Path:     request.URL.Path,
+			RawQuery: request.URL.RawQuery,
+			Headers:  request.Header.Clone(),
+			Protocol: request.Header.Get("Sec-WebSocket-Protocol"),
+		},
+		receiveRequests:  make(chan struct{}, 1),
+		writes:           make(chan outgoingMessage, websocketQueueSize+1),
+		done:             make(chan struct{}),
+		acceptDecision:   make(chan socketDecision, 1),
+		descriptorPermit: descriptorPermit,
+		readAcks:         make(chan struct{}, 1),
+	}
+
+	host.socketMu.Lock()
+
+	if host.stopping.Load() {
+		host.socketMu.Unlock()
+		socket.releaseDescriptor()
+		http.Error(writer, "host is stopping", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	host.sockets[socket.handle] = socket
+
+	host.socketMu.Unlock()
+
+	if !route.acceptHook {
+		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: websocketSubprotocols(request.Header.Get("Sec-WebSocket-Protocol"))})
+		if err != nil {
+			socket.abortPending()
+			host.removeSocket(socket.handle)
+
+			return
+		}
+
+		connection.SetReadLimit(route.maxBytes)
+		socket.connectionMu.Lock()
+
+		socket.connection = connection
+
+		socket.connectionMu.Unlock()
+
+		if socket.closed.Load() {
+			_ = connection.CloseNow()
+
+			return
+		}
+
+		go socket.readLoop()
+
+		go socket.writeLoop()
+
+		openContext, cancel := context.WithTimeout(request.Context(), host.config.RequestTimeout)
+		opened := host.send(internalEvent{kind: internalSocketOpened, handle: socket.handle, route: route.id}, openContext)
+
+		cancel()
+
+		if !opened {
+			socket.closeNow()
+		}
+
+		<-socket.done
+
+		return
+	}
+
+	acceptContext, cancel := context.WithTimeout(request.Context(), host.config.AcceptTimeout)
+
+	defer cancel()
+
+	opened := host.send(internalEvent{kind: internalSocketOpened, handle: socket.handle, route: route.id}, acceptContext)
+
+	if !opened {
+		socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+		socket.abortPending()
+		host.removeSocket(socket.handle)
+
+		if request.Context().Err() == nil && host.ctx.Err() == nil {
+			writeWebSocketRefusal(writer, http.StatusServiceUnavailable, "")
+		}
+
+		return
+	}
+
+	var decision socketDecision
+
+	select {
+	case decision = <-socket.acceptDecision:
+	case <-acceptContext.Done():
+		if request.Context().Err() != nil {
+			socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+			socket.abortPendingAndNotify()
+			host.removeSocket(socket.handle)
+
+			return
+		}
+
+		if host.ctx.Err() != nil {
+			socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+			socket.abortPending()
+			host.removeSocket(socket.handle)
+
+			return
+		}
+
+		var usedFallback bool
+		decision, usedFallback = socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+
+		if usedFallback && !decision.accept {
+			socket.abortPendingAndNotify()
+		}
+	case <-host.ctx.Done():
+		socket.endDecision(socketDecision{status: http.StatusServiceUnavailable})
+		socket.abortPending()
+		host.removeSocket(socket.handle)
+
+		return
+	}
+
+	if !decision.accept {
+		socket.abortPending()
+		host.removeSocket(socket.handle)
+		writeWebSocketRefusal(writer, decision.status, decision.message)
+
+		return
+	}
+
+	connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: websocketSubprotocols(request.Header.Get("Sec-WebSocket-Protocol"))})
+	if err != nil {
+		socket.abortPendingAndNotify()
+		host.removeSocket(socket.handle)
+
+		return
+	}
+
+	connection.SetReadLimit(route.maxBytes)
+	socket.connectionMu.Lock()
+
+	socket.connection = connection
+
+	socket.connectionMu.Unlock()
+
+	if socket.closed.Load() {
+		_ = connection.CloseNow()
+
+		return
+	}
+
+	go socket.readLoop()
+
+	go socket.writeLoop()
+
+	<-socket.done
+}
+
+func writeWebSocketRefusal(writer http.ResponseWriter, status int, message string) {
+	if message == "" {
+		message = "websocket refused"
+	}
+
+	message = strings.ToValidUTF8(message, "\uFFFD")
+
+	if len(message) > maxWebSocketRefusalMessageBytes {
+		message = message[:maxWebSocketRefusalMessageBytes]
+
+		for !utf8.ValidString(message) {
+			message = message[:len(message)-1]
+		}
+	}
+
+	body, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{Error: message})
+	body = append(body, '\n')
+
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(status)
+
+	_, _ = writer.Write(body)
+}
+
+func websocketSubprotocols(header string) []string {
+	if header == "" {
+		return nil
+	}
+
+	values := strings.Split(header, ",")
+	protocols := make([]string, 0, len(values))
+
+	for _, value := range values {
+		if protocol := strings.TrimSpace(value); protocol != "" {
+			protocols = append(protocols, protocol)
+		}
+	}
+
+	return protocols
+}
+
+// AcceptSocket completes an opening socket. It returns false if the opening has ended or a decision was already made.
+func (host *Host) AcceptSocket(handle Handle) bool {
+	socket, ok := host.socket(handle)
+
+	if !ok || !socket.decisionMade.CompareAndSwap(false, true) {
+		return false
+	}
+
+	socket.acceptDecision <- socketDecision{accept: true}
+
+	return true
+}
+
+func (socket *socketConn) endDecision(fallback socketDecision) (socketDecision, bool) {
+	if socket.decisionMade.CompareAndSwap(false, true) {
+		return fallback, true
+	}
+
+	return <-socket.acceptDecision, false
+}
+
+// SocketRequest returns the opening upgrade request for a live WebSocket handle.
+func (host *Host) SocketRequest(handle Handle) (Request, bool) {
+	socket, ok := host.socket(handle)
+
+	if !ok {
+		return Request{}, false
+	}
+
+	request := socket.request
+	request.Headers = request.Headers.Clone()
+
+	return request, true
+}
+
+// RefuseSocket rejects an opening WebSocket before the HTTP upgrade.
+func (host *Host) RefuseSocket(handle Handle, status int, message string) bool {
+	socket, ok := host.socket(handle)
+
+	if !ok || !socket.decisionMade.CompareAndSwap(false, true) {
+		return false
+	}
+
+	if !allowedWebSocketRefusal(status) {
+		status = http.StatusServiceUnavailable
+	}
+
+	socket.acceptDecision <- socketDecision{status: status, message: message}
+
+	return true
+}
+
+func allowedWebSocketRefusal(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+func (socket *socketConn) readLoop() {
+	for {
+		select {
+		case <-socket.done:
+			return
+		case <-socket.receiveRequests:
+		}
+
+		kind, reader, err := socket.connection.Reader(socket.host.ctx)
+		if err != nil {
+			code := int(websocket.CloseStatus(err))
+
+			if errors.Is(err, websocket.ErrMessageTooBig) {
+				code = int(websocket.StatusMessageTooBig)
+			}
+
+			socket.finishClose(code, err)
+
+			return
+		}
+
+		data, charged, err := socket.readMessage(reader)
+		if err != nil {
+			if errors.Is(err, errWebSocketBudgetExceeded) {
+				socket.requestClose(int(websocket.StatusTryAgainLater), "message budget exceeded", websocket1013Budget)
+
+				return
+			}
+
+			code := int(websocket.CloseStatus(err))
+
+			if errors.Is(err, websocket.ErrMessageTooBig) {
+				code = int(websocket.StatusMessageTooBig)
+			}
+
+			socket.finishClose(code, err)
+
+			return
+		}
+
+		socket.setReadCharge(charged)
+
+		if !socket.host.send(internalEvent{kind: internalSocketMessage, handle: socket.handle, messageType: kind, data: data}) {
+			socket.completeRead()
+
+			return
+		}
+
+		select {
+		case <-socket.readAcks:
+		case <-socket.done:
+			return
+		}
+	}
+}
+
+func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {
+	message := make([]byte, 0, websocketReadChunkSize)
+	chunk := make([]byte, websocketReadChunkSize)
+	var charged int64
+
+	for {
+		count, err := reader.Read(chunk)
+
+		if count > 0 {
+			if !socket.host.budget.Reserve(int64(count)) {
+				socket.host.budget.Release(charged)
+
+				return nil, 0, errWebSocketBudgetExceeded
+			}
+
+			charged += int64(count)
+			message = append(message, chunk[:count]...)
+		}
+
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return message, charged, nil
+			}
+
+			socket.host.budget.Release(charged)
+
+			return nil, 0, err
+		}
+	}
+}
+
+func (socket *socketConn) setReadCharge(size int64) {
+	socket.readMu.Lock()
+
+	socket.readBytes = size
+
+	socket.readMu.Unlock()
+}
+
+func (socket *socketConn) takeReadCharge() int64 {
+	socket.readMu.Lock()
+
+	defer socket.readMu.Unlock()
+
+	charged := socket.readBytes
+	socket.readBytes = 0
+
+	return charged
+}
+
+func (socket *socketConn) completeRead() {
+	socket.readMu.Lock()
+
+	charged := socket.readBytes
+	socket.readBytes = 0
+
+	socket.readMu.Unlock()
+
+	if charged > 0 {
+		socket.host.budget.Release(charged)
+	}
+
+	select {
+	case socket.readAcks <- struct{}{}:
+	default:
+	}
+}
+
+func (socket *socketConn) writeLoop() {
+	for {
+		select {
+		case <-socket.done:
+			return
+		case message := <-socket.writes:
+			if message.close {
+				_ = socket.connection.Close(websocket.StatusCode(message.closeCode), message.closeReason)
+
+				socket.finishClose(message.closeCode, nil)
+
+				return
+			}
+
+			socket.dequeueMessage(message)
+
+			if socket.closed.Load() {
+				socket.releaseReserved(message.reserved)
+
+				return
+			}
+
+			ctx, cancel := context.WithTimeout(socket.host.ctx, websocketWriteLimit)
+			err := socket.connection.Write(ctx, message.kind, message.data)
+
+			cancel()
+			socket.releaseReserved(message.reserved)
+
+			if err != nil {
+				code := int(websocket.StatusAbnormalClosure)
+
+				if requested := socket.closeCode.Load(); requested != 0 {
+					code = int(requested)
+				}
+
+				socket.finishClose(code, err)
+
+				return
+			}
+		}
+	}
+}
+
+func (socket *socketConn) closeNow() {
+	socket.connectionMu.RLock()
+
+	connection := socket.connection
+
+	socket.connectionMu.RUnlock()
+
+	var closeConnection *websocket.Conn
+
+	socket.closeOnce.Do(func() {
+		socket.closeCode.Store(int32(websocket.StatusAbnormalClosure))
+		socket.closed.Store(true)
+		close(socket.done)
+
+		closeConnection = connection
+	})
+	socket.releaseDescriptor()
+	socket.completeRead()
+	socket.discardQueued()
+	socket.notifyClosed(int(socket.closeCode.Load()), nil)
+
+	if closeConnection != nil {
+		go func() {
+			_ = closeConnection.CloseNow()
+		}()
+	}
+}
+
+func (socket *socketConn) finishClose(code int, err error) {
+	socket.connectionMu.RLock()
+
+	connection := socket.connection
+
+	socket.connectionMu.RUnlock()
+
+	socket.closeOnce.Do(func() {
+		socket.closeCode.Store(int32(code))
+		socket.closed.Store(true)
+		close(socket.done)
+
+		if connection != nil {
+			_ = connection.CloseNow()
+		}
+	})
+	socket.releaseDescriptor()
+	socket.completeRead()
+	socket.discardQueued()
+	socket.notifyClosed(int(socket.closeCode.Load()), err)
+}
+
+func (socket *socketConn) abortPending() {
+	socket.closeOnce.Do(func() {
+		socket.closeCode.Store(int32(websocket.StatusAbnormalClosure))
+		socket.closed.Store(true)
+		close(socket.done)
+	})
+	socket.releaseDescriptor()
+	socket.completeRead()
+	socket.discardQueued()
+}
+
+func (socket *socketConn) abortPendingAndNotify() {
+	socket.abortPending()
+	socket.notifyClosed(int(socket.closeCode.Load()), nil)
+}
+
+func (socket *socketConn) releaseDescriptor() {
+	socket.descriptorOnce.Do(func() {
+		if socket.descriptorPermit != nil {
+			socket.descriptorPermit()
+		}
+	})
+}
+
+func (socket *socketConn) dequeueMessage(message outgoingMessage) {
+	socket.queueMu.Lock()
+
+	if socket.queuedMessages > 0 {
+		socket.queuedMessages--
+	}
+
+	socket.queuedBytes -= int64(len(message.data))
+
+	if socket.queuedBytes < 0 {
+		socket.queuedBytes = 0
+	}
+
+	socket.queueMu.Unlock()
+}
+
+func (socket *socketConn) releaseReserved(size int64) {
+	if size > 0 {
+		socket.host.budget.Release(size)
+	}
+}
+
+func (socket *socketConn) discardQueued() {
+	socket.queueMu.Lock()
+	socket.discardQueuedLocked()
+	socket.queueMu.Unlock()
+}
+
+func (socket *socketConn) discardQueuedLocked() {
+	for {
+		select {
+		case message := <-socket.writes:
+			if message.close {
+				continue
+			}
+
+			socket.queuedMessages--
+			socket.queuedBytes -= int64(len(message.data))
+
+			socket.releaseReserved(message.reserved)
+		default:
+			if socket.queuedMessages < 0 {
+				socket.queuedMessages = 0
+			}
+
+			if socket.queuedBytes < 0 {
+				socket.queuedBytes = 0
+			}
+
+			return
+		}
+	}
+}
+
+func (socket *socketConn) requestClose(code int, reason string, cause websocket1013Cause) bool {
+	socket.queueMu.Lock()
+
+	if socket.closed.Load() || socket.closeRequested.Load() {
+		socket.queueMu.Unlock()
+
+		return false
+	}
+
+	socket.closeRequested.Store(true)
+	socket.closeCode.Store(int32(code))
+
+	socket.host.counters.recordWebSocketClose1013(cause)
+
+	socket.discardQueuedLocked()
+
+	queued := socket.enqueueCloseLocked(code, reason)
+
+	socket.queueMu.Unlock()
+
+	if !queued {
+		socket.closeNow()
+	}
+
+	return true
+}
+
+func (socket *socketConn) enqueueCloseLocked(code int, reason string) bool {
+	select {
+	case socket.writes <- outgoingMessage{close: true, closeCode: code, closeReason: reason}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (socket *socketConn) notifyClosed(code int, err error) {
+	socket.closeEvent.Do(func() {
+		go socket.host.send(internalEvent{kind: internalSocketClosed, handle: socket.handle, closeCode: code, err: err})
+	})
+}
+
+func (host *Host) socket(handle Handle) (*socketConn, bool) {
+	host.socketMu.Lock()
+
+	defer host.socketMu.Unlock()
+
+	socket, ok := host.sockets[handle]
+
+	return socket, ok && !socket.closed.Load()
+}
+
+func (host *Host) socketExists(handle Handle) bool {
+	_, ok := host.socket(handle)
+
+	return ok
+}
+
+func (host *Host) removeSocket(handle Handle) {
+	host.socketMu.Lock()
+	delete(host.sockets, handle)
+	host.socketMu.Unlock()
+}
+
+func (host *Host) completeSocketRead(handle Handle) {
+	host.socketMu.Lock()
+
+	socket := host.sockets[handle]
+
+	host.socketMu.Unlock()
+
+	if socket != nil {
+		socket.completeRead()
+	}
+}
+
+func (host *Host) closeSocket(handle Handle) {
+	if socket, ok := host.socket(handle); ok {
+		socket.closeNow()
+	}
+}
+
+// Receive asks the reader for one WebSocket message. It never reads ahead.
+func (host *Host) Receive(handle Handle) bool {
+	socket, ok := host.socket(handle)
+
+	if !ok || !socket.receivePending.CompareAndSwap(false, true) {
+		return false
+	}
+
+	select {
+	case socket.receiveRequests <- struct{}{}:
+		return true
+	default:
+		socket.receivePending.Store(false)
+
+		return false
+	}
+}
+
+// Send queues one WebSocket message without blocking the event loop.
+func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) bool {
+	socket, ok := host.socket(handle)
+
+	if !ok || (kind != websocket.MessageText && kind != websocket.MessageBinary) {
+		return false
+	}
+
+	socket.queueMu.Lock()
+
+	if socket.closed.Load() || socket.closeRequested.Load() {
+		socket.queueMu.Unlock()
+
+		return false
+	}
+
+	if socket.queuedMessages >= websocketQueueSize || socket.queuedBytes >= websocketQueueByteLimit {
+		socket.queueMu.Unlock()
+		socket.requestClose(int(websocket.StatusTryAgainLater), "message queue full", websocket1013Queue)
+
+		return false
+	}
+
+	reserved := int64(len(data))
+
+	if !host.budget.Reserve(reserved) {
+		socket.queueMu.Unlock()
+		socket.requestClose(int(websocket.StatusTryAgainLater), "message budget exceeded", websocket1013Budget)
+
+		return false
+	}
+
+	message := outgoingMessage{kind: kind, data: append([]byte(nil), data...), reserved: reserved}
+	socket.queuedMessages++
+	socket.queuedBytes += reserved
+
+	select {
+	case socket.writes <- message:
+		socket.queueMu.Unlock()
+
+		return true
+	default:
+		socket.queuedMessages--
+		socket.queuedBytes -= reserved
+
+		host.budget.Release(reserved)
+		socket.queueMu.Unlock()
+		socket.requestClose(int(websocket.StatusTryAgainLater), "message queue full", websocket1013Queue)
+
+		return false
+	}
+}
+
+// CloseSocket asks the socket to close with a WebSocket code and reason.
+func (host *Host) CloseSocket(handle Handle, code int, reason string) bool {
+	return host.closeSocketWithCause(handle, code, reason, 0)
+}
+
+// CloseSocketForBudget closes the socket with 1013 and records the budget refusal.
+func (host *Host) CloseSocketForBudget(handle Handle, reason string) bool {
+	return host.closeSocketWithCause(handle, int(websocket.StatusTryAgainLater), reason, websocket1013Budget)
+}
+
+func (host *Host) closeSocketWithCause(handle Handle, code int, reason string, cause websocket1013Cause) bool {
+	socket, ok := host.socket(handle)
+
+	if !ok {
+		return false
+	}
+
+	socket.queueMu.Lock()
+
+	if socket.closed.Load() || socket.closeRequested.Load() {
+		socket.queueMu.Unlock()
+
+		return false
+	}
+
+	socket.closeRequested.Store(true)
+	socket.closeCode.Store(int32(code))
+
+	if cause != 0 {
+		host.counters.recordWebSocketClose1013(cause)
+	}
+
+	queued := socket.enqueueCloseLocked(code, reason)
+
+	socket.queueMu.Unlock()
+
+	if !queued {
+		socket.closeNow()
+	}
+
+	return true
+}
+
+func (host *Host) finishReceive(handle Handle) {
+	if socket, ok := host.socket(handle); ok {
+		socket.receivePending.Store(false)
+	}
+}

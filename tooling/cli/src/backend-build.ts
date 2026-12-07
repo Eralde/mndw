@@ -19,7 +19,8 @@ export interface BackendBuildOptions {
 }
 
 export interface BackendSpawnResult {
-  readonly error?: Error;
+  /** `null` when the process started (cross-spawn sets it so); absent for a plain `spawnSync`. */
+  readonly error?: Error | null;
   readonly status: number | null;
 }
 
@@ -114,11 +115,11 @@ export function backendScriptError(
   label: string,
   plugin: string,
   script: string,
-  result: {readonly error?: Error; readonly status: number | null; readonly command?: string},
+  result: {readonly error?: Error | null; readonly status: number | null; readonly command?: string},
 ): CliError {
   const tried = result.command === undefined ? `script "${script}"` : `"${result.command}"`;
 
-  if (result.error !== undefined) {
+  if (result.error) {
     return new CliError(`${label} for ${plugin} could not start ${tried}: ${result.error.message}`);
   }
 

@@ -1,0 +1,11 @@
+{
+  "program": "traceroute",
+  "output": [
+    {"afterMs": 0, "stderr": "traceroute to example.test (203.0.113.7), 30 hops max, 38 byte packets\n"},
+    {"afterMs": 1000, "stdout": " 1  192.168.1.1  0.412 ms  0.301 ms\n"},
+    {"afterMs": 1000, "stdout": " 2  10.20.0.1  1.2 ms  *\n"},
+    {"afterMs": 1000, "stdout": " 3  *  *\n"},
+    {"afterMs": 1000, "stdout": " 4  203.0.113.7  8.1 ms  203.0.113.9  8.0 ms\n"}
+  ],
+  "exit": {"afterMs": 0, "code": 0}
+}

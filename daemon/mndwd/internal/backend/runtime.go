@@ -10,6 +10,7 @@ import (
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
@@ -35,6 +36,12 @@ type RuntimeConfig struct {
 	Exec                      ExecRunnerConfig
 	Supervisor                SupervisorConfig
 	OnLifecycle               LifecycleObserver
+	// HostExecutable runs `backend host` for a plugin with a runtime. No default: cmd/mndwd sets it.
+	HostExecutable string
+	// HostMemoryLimit is GOMEMLIMIT for every host process the daemon starts. Empty sets none.
+	HostMemoryLimit string
+	// SharedHost loads native-guest plugins into the shared host. The zero value gives each its own host process.
+	SharedHost bool
 }
 
 type LifecycleEvent struct {
@@ -88,6 +95,17 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 	}
 
 	config.Supervisor.PluginDataRoot = config.PluginDataRoot
+
+	if config.HostExecutable != "" {
+		config.Supervisor.HostExecutable = config.HostExecutable
+	}
+
+	if config.HostMemoryLimit != "" {
+		config.Supervisor.HostMemoryLimit = config.HostMemoryLimit
+	}
+
+	config.Supervisor.SharedHost = config.SharedHost
+
 	config.Supervisor.Limits = config.Limits
 	config.Supervisor.SupportedProtocols = slices.Clone(config.SupportedServiceProtocols)
 	config.Supervisor = config.Supervisor.withDefaults()
@@ -239,6 +257,11 @@ func (r *Runtime) SupportsProtocol(protocol int) bool {
 	return r.supervisor.SupportsProtocol(protocol)
 }
 
+// MissingHost lists what a hosted plugin's declarations ask for beyond this mndwd's host. Empty means compatible.
+func (r *Runtime) MissingHost(hostServices map[string]int) []MissingService {
+	return r.supervisor.MissingHost(hostServices)
+}
+
 func (r *Runtime) SupportedProtocols() []int {
 	return r.supervisor.SupportedProtocols()
 }
@@ -297,7 +320,7 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 		enabled = gates.Satisfied(plugin.Name, plugin.Manifest.Capabilities)
 	}
 
-	return ServiceSpec{
+	spec := ServiceSpec{
 		PluginID:        plugin.Name,
 		Dir:             plugin.Dir,
 		Command:         backend.Command,
@@ -306,7 +329,18 @@ func serviceSpec(plugin *registry.Plugin, gates *ActivationGateRegistry) (Servic
 		Builtin:         plugin.Source == state.SourceBuiltin,
 		Enabled:         enabled,
 		RemovalPending:  plugin.RemovalPending,
-	}, true
+	}
+
+	// The host fields belong to hosted plugins alone. Native-standalone services keep the same process launch path
+	// as a service with no runtime; copying routes or capabilities there would change restart behavior.
+	if backend.Runtime == runtimeLua || backend.Runtime == runtimeNativeGuest {
+		spec.Runtime = backend.Runtime
+		spec.HostServices = services.WithCore(backend.HostServices)
+		spec.Capabilities = slices.Clone(plugin.Manifest.Capabilities)
+		spec.Routes = slices.Clone(backend.Routes)
+	}
+
+	return spec, true
 }
 
 func persistentRCISocket(runtimeRoot string, plugin *registry.Plugin) string {

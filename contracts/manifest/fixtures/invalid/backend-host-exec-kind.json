@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "name": "host-exec-kind",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-exec-kind",
+  "entry": "index.js",
+  "route": "/host-exec-kind",
+  "backend": {
+    "kind": "exec",
+    "runtime": "embedded-lua",
+    "routes": [
+      {"id": "run", "transport": "http", "method": "GET", "path": "run", "command": "backend/run.lua"}
+    ]
+  }
+}

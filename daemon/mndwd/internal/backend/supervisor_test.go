@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"mndwd/internal/manifest"
 )
 
 type observedDoneContext struct {
@@ -359,6 +362,105 @@ func TestServiceSpecEqual(t *testing.T) {
 	}
 }
 
+func TestServiceSpecEqualComparesHostFields(t *testing.T) {
+	base := ServiceSpec{
+		PluginID:     "svc",
+		Runtime:      "embedded-lua",
+		HostServices: map[string]int{"core": 1, "process": 1},
+		Capabilities: []string{"exec:traceroute"},
+		Routes:       []manifest.BackendRoute{{ID: "state", Transport: "http", Method: "GET", Path: "state", Protocols: []string{"a"}}},
+	}
+
+	changed := func(change func(*ServiceSpec)) ServiceSpec {
+		spec := base
+
+		spec.HostServices = maps.Clone(base.HostServices)
+		spec.Capabilities = slices.Clone(base.Capabilities)
+		spec.Routes = slices.Clone(base.Routes)
+		spec.Routes[0].Protocols = slices.Clone(base.Routes[0].Protocols)
+
+		change(&spec)
+
+		return spec
+	}
+
+	if !base.Equal(changed(func(*ServiceSpec) {})) {
+		t.Error("a copy is not equal")
+	}
+
+	different := map[string]ServiceSpec{
+		"runtime":         changed(func(s *ServiceSpec) { s.Runtime = "native-guest" }),
+		"core version":    changed(func(s *ServiceSpec) { s.HostServices["core"] = 2 }),
+		"service version": changed(func(s *ServiceSpec) { s.HostServices["process"] = 2 }),
+		"service name":    changed(func(s *ServiceSpec) { s.HostServices = map[string]int{"rci": 1} }),
+		"capability":      changed(func(s *ServiceSpec) { s.Capabilities = []string{"exec:*"} }),
+		"route path":      changed(func(s *ServiceSpec) { s.Routes[0].Path = "other" }),
+		"route protocol":  changed(func(s *ServiceSpec) { s.Routes[0].Protocols[0] = "b" }),
+		"route count":     changed(func(s *ServiceSpec) { s.Routes = nil }),
+	}
+
+	for name, spec := range different {
+		if base.Equal(spec) {
+			t.Errorf("Equal() returned true after changing the %s", name)
+		}
+	}
+
+	empty := ServiceSpec{PluginID: "svc", HostServices: map[string]int{}, Capabilities: []string{}, Routes: []manifest.BackendRoute{}}
+
+	if !empty.Equal(ServiceSpec{PluginID: "svc"}) {
+		t.Error("nil and empty host fields differ")
+	}
+}
+
+// A route is part of the declarations the host reads, so a change in any of its fields must count as a changed
+// spec. The loop runs over the fields, so a field added to BackendRoute later fails here until Equal knows it.
+func TestServiceSpecEqualCoversEveryRouteField(t *testing.T) {
+	typeOfRoute := reflect.TypeOf(manifest.BackendRoute{})
+
+	build := func(set func(field reflect.StructField, value reflect.Value)) ServiceSpec {
+		route := reflect.New(typeOfRoute).Elem()
+
+		for index := 0; index < typeOfRoute.NumField(); index++ {
+			set(typeOfRoute.Field(index), route.Field(index))
+		}
+
+		return ServiceSpec{PluginID: "svc", Routes: []manifest.BackendRoute{route.Interface().(manifest.BackendRoute)}}
+	}
+
+	fill := func(text string) func(reflect.StructField, reflect.Value) {
+		return func(field reflect.StructField, value reflect.Value) {
+			switch value.Kind() {
+			case reflect.String:
+				value.SetString(text)
+			case reflect.Slice:
+				value.Set(reflect.ValueOf([]string{text}))
+			default:
+				t.Fatalf("BackendRoute.%s: unsupported kind %s; extend routeEqual and this test", field.Name, value.Kind())
+			}
+		}
+	}
+
+	base := build(fill("x"))
+
+	if !base.Equal(build(fill("x"))) {
+		t.Fatal("two equal routes differ")
+	}
+
+	for index := 0; index < typeOfRoute.NumField(); index++ {
+		changed := build(func(field reflect.StructField, value reflect.Value) {
+			if field.Name == typeOfRoute.Field(index).Name {
+				fill("y")(field, value)
+			} else {
+				fill("x")(field, value)
+			}
+		})
+
+		if base.Equal(changed) {
+			t.Errorf("Equal() returned true after changing BackendRoute.%s", typeOfRoute.Field(index).Name)
+		}
+	}
+}
+
 func TestServiceSpecEqualCoversEveryField(t *testing.T) {
 	typeOfSpec := reflect.TypeOf(ServiceSpec{})
 	zero := ServiceSpec{}
@@ -376,7 +478,16 @@ func TestServiceSpecEqualCoversEveryField(t *testing.T) {
 		case reflect.Bool:
 			value.SetBool(true)
 		case reflect.Slice:
-			value.Set(reflect.ValueOf([]string{"x"}))
+			value.Set(reflect.MakeSlice(value.Type(), 1, 1))
+
+			if value.Type().Elem().Kind() == reflect.String {
+				value.Index(0).SetString("x")
+			} else {
+				value.Index(0).FieldByName("ID").SetString("x")
+			}
+		case reflect.Map:
+			value.Set(reflect.MakeMap(value.Type()))
+			value.SetMapIndex(reflect.ValueOf("x"), reflect.ValueOf(1))
 		default:
 			t.Fatalf("ServiceSpec.%s: unsupported kind %s; extend Equal and this test", field.Name, value.Kind())
 		}

@@ -1,0 +1,8 @@
+{
+  "program": "traceroute",
+  "startDelayMs": 1200,
+  "output": [
+    {"afterMs": 0, "stdout": " 1  192.168.1.1  0.412 ms  0.301 ms\n"}
+  ],
+  "exit": {"afterMs": 60000, "code": 0}
+}

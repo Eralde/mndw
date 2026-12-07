@@ -476,7 +476,19 @@ onMount(() => {
             {#if runtime?.lastError}
               <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
             {/if}
-            {#if runtime?.compatible === false && runtime.supportedProtocols}
+            {#each runtime?.missing ?? [] as gap (gap.name)}
+              <span>
+                {
+                  hostT(
+                    gap.supported === 0
+                      ? 'settings.plugin-manager.missing-service-none'
+                      : 'settings.plugin-manager.missing-service',
+                    {name: gap.name, required: gap.required, supported: gap.supported},
+                  )
+                }
+              </span>
+            {/each}
+            {#if runtime?.compatible === false && runtime.supportedProtocols && !runtime.missing?.length}
               <span>
                 {
                   hostT(

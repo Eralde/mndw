@@ -218,6 +218,7 @@ A part with nothing in it is left out.
 - New `backendSocketCloseError(event, id)` in `@mndw/sdk` turns such a close into the error `ctx.backend.fetch()`
   would reject with. Its `retryAfterSeconds` is `null` and `blockers` is empty; call `ctx.backend.status()` for
   them.
+- `mndw test-backend` runs a hosted backend with scripted programs and a fake clock, without a router.
 - The host serves Vue at `/shared/vue@3.5.40.js`, and `mndw pack` stamps `vue` `3.5.40` into `mndw.lock.json`.
   Both said 3.5.39, though the bundled Vue was already 3.5.40.
 - `Translator` and `PluginI18n` have `formatDuration(seconds, {style: 'long' | 'short', maxUnits?})` and

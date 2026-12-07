@@ -115,18 +115,18 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	releaseWaitGate := func() { releaseWaitOnce.Do(func() { close(releaseWait) }) }
 	var waitCalls atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
-	runtime.supervisor.launchServiceFunc = func(spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (*exec.Cmd, *StderrRing, error) {
+	runtime.supervisor.launchServiceFunc = func(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 		close(launchEntered)
 		<-releaseLaunch
 
-		return launch(spec, paths, validated)
+		return launch(ctx, spec, paths, validated)
 	}
-	runtime.supervisor.waitProcessFunc = func(command *exec.Cmd) error {
+	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		waitCalls.Add(1)
 		close(waitEntered)
 		<-releaseWait
 
-		return command.Wait()
+		return process.Wait()
 	}
 
 	defer releaseLaunchGate()
@@ -219,12 +219,12 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 		close(registrationEntered)
 		<-releaseRegistration
 	}
-	runtime.supervisor.waitProcessFunc = func(command *exec.Cmd) error {
+	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		waitCalls.Add(1)
 		close(waitEntered)
 		<-releaseWait
 
-		return command.Wait()
+		return process.Wait()
 	}
 
 	defer releaseRegistrationGate()
@@ -887,7 +887,7 @@ func TestStopProcessLogsUnreapedPID(t *testing.T) {
 
 	current := supervisorServiceForTest(runtime.supervisor, pluginID)
 
-	if current.service.process() == nil || current.service.process().command != command ||
+	if current.service.process() == nil || execCommandForTest(current.service.process()) != command ||
 		current.service.process().exit != done || current.service.stop == nil {
 		t.Fatal("timed-out stop released process ownership before exact Wait")
 	}

@@ -420,7 +420,7 @@ func (s *Service) Resolve(_ context.Context, identity string) (proxy.Destination
 		}
 
 		if support == model.SupportInvalid {
-			return proxy.Destination{}, ErrControllerInvalid
+			return proxy.Destination{}, fmt.Errorf("%w: %w", proxy.ErrSessionInvalid, ErrControllerInvalid)
 		}
 
 		if support == model.SupportUnsupported {

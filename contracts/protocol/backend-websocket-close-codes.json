@@ -22,7 +22,7 @@
   {
     "code": 4005,
     "errorCode": "BACKEND_INCOMPATIBLE",
-    "meaning": "The service backend protocol is unsupported."
+    "meaning": "The service backend protocol, or a host version or host service it needs, is unsupported."
   },
   {
     "code": 4006,

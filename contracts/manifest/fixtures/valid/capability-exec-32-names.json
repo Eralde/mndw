@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "exec-32-names-widget",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Exec 32 names",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 3},
+  "capabilities": ["exec:program01,program02,program03,program04,program05,program06,program07,program08,program09,program10,program11,program12,program13,program14,program15,program16,program17,program18,program19,program20,program21,program22,program23,program24,program25,program26,program27,program28,program29,program30,program31,program32"]
+}

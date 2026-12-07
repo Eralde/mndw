@@ -37,6 +37,40 @@ describe('manifest fixture corpus', () => {
   it.each(invalidFixtures)('rejects invalid/$name', ({data}) => {
     expect(() => validateManifest(data)).toThrow(ManifestValidationError);
   });
+
+  it.each([
+    [
+      'backend-host-services-without-runtime.json',
+      'backend.hostServices is not allowed when backend.runtime is native-standalone',
+    ],
+    [
+      'backend-host-native-standalone-with-services.json',
+      'backend.hostServices is not allowed when backend.runtime is native-standalone',
+    ],
+    ['backend-host-api-present.json', /hostApi/],
+    ['backend-host-core-zero.json', /backend\.hostServices\.core.*>0/],
+    [
+      'backend-host-old-framed.json',
+      'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+    ],
+    [
+      'backend-host-old-lua.json',
+      'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+    ],
+    ['backend-host-service-proto-name.json', 'backend.hostServices contains invalid service name "__proto__"'],
+    [
+      'backend-host-embedded-lua-command-not-lua.json',
+      'backend.command must be a .lua file when runtime is embedded-lua',
+    ],
+  ])('rejects invalid/%s for its own reason', (name, message) => {
+    expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
+  it('reports the repeated exec name in the validation error', () => {
+    expect(() => validateManifest(loadFixture('invalid', 'capability-exec-duplicate-name.json'))).toThrow(
+      'exec capability contains duplicate name "traceroute"',
+    );
+  });
 });
 
 describe('validateManifest behavior', () => {
@@ -53,6 +87,37 @@ describe('validateManifest behavior', () => {
   it('accepts manifest version 1 and rejects another version', () => {
     expect(() => validateManifest({...base, manifestVersion: 1})).not.toThrow();
     expect(() => validateManifest({...base, manifestVersion: 999})).toThrow(ManifestValidationError);
+  });
+
+  it.each([
+    ['core implied', {}],
+    ['core declared', {hostServices: {core: 1}}],
+  ])('accepts native guests with %s', (_name, serviceFields) => {
+    expect(() => validateManifest({
+      ...base,
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        command: 'backend/main',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+        ...serviceFields,
+      },
+    })).not.toThrow();
+  });
+
+  it('rejects the removed hostApi manifest field', () => {
+    expect(() => validateManifest({
+      ...base,
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        hostApi: 1,
+        command: 'backend/main',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+      },
+    })).toThrow(/hostApi/);
   });
 
   it.each(['1', '1.2', '1.2.3-01'])('reports clear validation errors for invalid version %s', (version) => {

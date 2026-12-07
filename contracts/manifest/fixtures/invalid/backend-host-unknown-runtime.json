@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "host-unknown-runtime",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-unknown-runtime",
+  "entry": "index.js",
+  "route": "/host-unknown-runtime",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "python",
+    "command": "backend/run.py",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

@@ -50,7 +50,7 @@ const telemetryShutdownTimeout = 30 * time.Second
 var deviceProxyPrefixes = []string{"/rci", "/ci", "/auth"}
 
 func main() {
-	if handled, exitCode := dispatchBackend(os.Args[1:], builtinBackendEntries, os.Stderr, setBackendProcessName); handled {
+	if handled, exitCode := dispatchBackend(os.Args[1:], backendDispatchEntries, os.Stderr, setBackendProcessName); handled {
 		os.Exit(exitCode)
 	}
 
@@ -293,8 +293,81 @@ func assemble(cfg Config, store *state.Store, paletteStore *palette.Store, verif
 // buildComponents constructs every subsystem and mounts the route tree. It
 // always returns non-nil components holding every closer registered so far,
 // even with a startup error, so the caller decides whether to unwind them.
+// resolveHostExecutable names the program that runs `backend host`: this daemon. The backend package has no
+// default for it, so a plugin with a runtime never starts a test binary as its host.
+func resolveHostExecutable(executable func() (string, error)) (string, error) {
+	path, err := executable()
+	if err != nil {
+		return "", fmt.Errorf("find the host executable (the daemon's own path): %w", err)
+	}
+
+	if path == "" {
+		return "", errors.New("find the host executable (the daemon's own path): the path is empty")
+	}
+
+	return path, nil
+}
+
+// sharedHost reports whether native-guest plugins share one host process: only without --dev and with
+// MNDWD_SHARED_HOST set to exactly 1. With --dev the setting is ignored, and the daemon says so once.
+func sharedHost(dev bool, getenv func(string) string, logger *slog.Logger) bool {
+	if getenv("MNDWD_SHARED_HOST") != "1" {
+		return false
+	}
+
+	if dev {
+		if logger != nil {
+			logger.Info("MNDWD_SHARED_HOST is ignored with --dev: every native-guest plugin gets its own host")
+		}
+
+		return false
+	}
+
+	return true
+}
+
+func daemonBackendRuntimeConfig(
+	cfg Config,
+	getenv func(string) string,
+	hostExecutable string,
+	activationGates *backend.ActivationGateRegistry,
+	logger *slog.Logger,
+	lifetime context.Context,
+) backend.RuntimeConfig {
+	return backend.RuntimeConfig{
+		RuntimeRoot:     cfg.PluginRuntimeRoot,
+		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
+		ActivationGates: activationGates,
+		HostExecutable:  hostExecutable,
+		SharedHost:      sharedHost(cfg.Dev, getenv, logger),
+		// A soft memory limit for measurements; unset by default and in no user document.
+		HostMemoryLimit: getenv("MNDWD_HOST_GOMEMLIMIT"),
+		Limits: backend.Limits{
+			MaxConcurrentExecTotal:     cfg.MaxConcurrentExecTotal,
+			MaxConcurrentExecPerPlugin: cfg.MaxConcurrentExecPerPlugin,
+			MaxSupervisedServices:      cfg.MaxSupervisedServices,
+		},
+		Exec: backendExecConfig(cfg, logger),
+		Supervisor: backend.SupervisorConfig{
+			ReadinessTimeout:          cfg.ServiceHTTPTimeout,
+			StopTimeout:               cfg.ServiceStopTimeout,
+			FinalReapTimeout:          cfg.FinalReapTimeout,
+			AllowSymlinkedBuiltinRoot: cfg.Dev,
+			HostStderr:                os.Stderr,
+			Logger:                    logger,
+			LifetimeCtx:               lifetime,
+		},
+	}
+}
+
 func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	cfg = cfg.withDefaults()
+
+	// First, before anything is built that would need a cleanup.
+	hostExecutable, err := resolveHostExecutable(os.Executable)
+	if err != nil {
+		return nil, err
+	}
 
 	eventBus := events.NewBus()
 	normalizer := events.NewNormalizer(time.Now, nil)
@@ -322,37 +395,20 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}, opkgMgr)
 	serviceMgr := initd.New(cfg.Service, logger)
 	activationGates := backend.NewActivationGateRegistry()
-	runtime := backend.NewRuntime(backend.RuntimeConfig{
-		RuntimeRoot:     cfg.PluginRuntimeRoot,
-		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
-		ActivationGates: activationGates,
-		Limits: backend.Limits{
-			MaxConcurrentExecTotal:     cfg.MaxConcurrentExecTotal,
-			MaxConcurrentExecPerPlugin: cfg.MaxConcurrentExecPerPlugin,
-			MaxSupervisedServices:      cfg.MaxSupervisedServices,
-		},
-		Exec: backendExecConfig(cfg, logger),
-		Supervisor: backend.SupervisorConfig{
-			ReadinessTimeout:          cfg.ServiceHTTPTimeout,
-			StopTimeout:               cfg.ServiceStopTimeout,
-			FinalReapTimeout:          cfg.FinalReapTimeout,
-			AllowSymlinkedBuiltinRoot: cfg.Dev,
-			Logger:                    logger,
-			LifetimeCtx:               lifetime,
-		},
-		OnLifecycle: func(event backend.LifecycleEvent) {
-			if event.State == backend.LifecycleStarted {
-				_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
+	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutable, activationGates, logger, lifetime)
+	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
+		if event.State == backend.LifecycleStarted {
+			_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
 
-				return
-			}
+			return
+		}
 
-			_ = internalPublisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
-				Name:   event.Plugin,
-				Reason: string(event.Reason),
-			})
-		},
-	})
+		_ = internalPublisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+			Name:   event.Plugin,
+			Reason: string(event.Reason),
+		})
+	}
+	runtime := backend.NewRuntime(runtimeConfig)
 
 	var cleanup cleanupStack
 

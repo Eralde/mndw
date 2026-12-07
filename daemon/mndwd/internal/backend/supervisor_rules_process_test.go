@@ -379,6 +379,14 @@ func TestRuleObserveProcessExit(t *testing.T) {
 		}
 	}
 	crash := exited(errors.New("exit status 1"))
+	sharedHostExit := func(h *ruleHarness, ids ...string) string {
+		for _, id := range ids {
+			h.closeExit(id, errors.New("shared host exited"))
+			h.s.observeProcessExit(id, h.process[id])
+		}
+
+		return ""
+	}
 	crashed := recBackoff().with(nextAttempt("future"), withRetry())
 	cutoff := failures(maxConsecutiveFailures - 1)
 	failed := recStopped().with(inState(StateFailed), failures(maxConsecutiveFailures))
@@ -404,6 +412,31 @@ func TestRuleObserveProcessExit(t *testing.T) {
 			start: []rulePlugin{plug("beta", recRunning().with(failures(3)))},
 			drive: crash,
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": crashed.with(failures(4))}},
+		},
+		{
+			name:  "exit: one shared-host cause ends three plugins, each keeps its slot and schedules its own retry",
+			slots: 3,
+			start: []rulePlugin{plug("alpha", recRunning()), plug("beta", recRunning()), plug("gamma", recRunning())},
+			drive: func(h *ruleHarness) string { return sharedHostExit(h, "alpha", "beta", "gamma") },
+			want: ruleWant{plugins: map[string]ruleRec{
+				"alpha": crashed,
+				"beta":  crashed,
+				"gamma": crashed,
+			}},
+		},
+		{
+			name:  "exit: one shared-host cause past the cutoff fails every plugin it ended and leaves an unrelated one running",
+			slots: 3,
+			start: []rulePlugin{
+				plug("alpha", recRunning().with(cutoff)),
+				plug("beta", recRunning().with(cutoff)),
+				plug("gamma", recRunning()),
+			},
+			drive: func(h *ruleHarness) string { return sharedHostExit(h, "alpha", "beta") },
+			want: ruleWant{plugins: map[string]ruleRec{
+				"alpha": failed,
+				"beta":  failed,
+			}, free: freeSlots(2)},
 		},
 		{
 			// Mirrors TestFailedPluginReleasesSlotToWaiter.

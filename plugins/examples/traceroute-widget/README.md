@@ -159,8 +159,9 @@ Examples:
 | `fail.test` | prints one hop, writes `traceroute: bad address 'fail.test'` to stderr, exits 1 |
 | anything else | prints one hop at once, exits 0 |
 
-If `FAKE_TRACEROUTE_PID_FILE` is set, the fake writes its pid there first. `hang.test` ends in `exec`, so killing
-the program the service started leaves nothing behind.
+The fake writes its pid to `FAKE_TRACEROUTE_PID_FILE` when set, or to
+`$MNDW_PLUGIN_RUNTIME_DIR/fake-traceroute.pid` otherwise. `hang.test` ends in `exec`, so killing the program the
+service started leaves nothing behind.
 
 ## Checking a backend
 

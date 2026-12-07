@@ -46,8 +46,8 @@ func TestServiceResolveControllerCapturesEpoch(t *testing.T) {
 
 	service.InvalidateController(0)
 
-	if _, err := service.Resolve(context.Background(), "controller"); !errors.Is(err, ErrControllerInvalid) {
-		t.Fatalf("invalid controller resolve = %v", err)
+	if _, err := service.Resolve(context.Background(), "controller"); !errors.Is(err, ErrControllerInvalid) || !errors.Is(err, proxy.ErrSessionInvalid) {
+		t.Fatalf("invalid controller resolve = %v, want ErrControllerInvalid and proxy.ErrSessionInvalid", err)
 	}
 }
 

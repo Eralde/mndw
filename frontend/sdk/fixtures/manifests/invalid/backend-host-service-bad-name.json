@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "name": "host-bad-name",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-bad-name",
+  "entry": "index.js",
+  "route": "/host-bad-name",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"Process": 1},
+    "command": "backend/run.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

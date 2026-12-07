@@ -15,6 +15,18 @@ describe('management wire contract', () => {
     expect(decodeMgmtList(fixture)).toEqual(fixture.plugins);
   });
 
+  it('names what an incompatible hosted plugin lacks', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const hosted = decodeMgmtList(fixture).find((entry) => entry.backend.runtime === 'embedded-lua');
+
+    expect(hosted?.backend.runtime).toBe('embedded-lua');
+    expect(hosted?.runtime?.compatible).toBe(false);
+    expect(hosted?.runtime?.missing).toEqual([
+      {name: 'dns', required: 1, supported: 0},
+      {name: 'process', required: 2, supported: 1},
+    ]);
+  });
+
   it('decodes the capability mutation response losslessly', () => {
     const fixture = readFixture('capability-entry.json');
 

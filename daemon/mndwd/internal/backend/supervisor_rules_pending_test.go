@@ -352,7 +352,7 @@ func TestRulePendingStartEligible(t *testing.T) {
 func TestRuleSettle(t *testing.T) {
 	settle := func(h *ruleHarness) ([]effect, string) { return h.s.settleLocked("beta"), "" }
 	waiting := recBackoff().with(pending("base", "current"))
-	const noIncompatiblePending = "a pending start with an incompatible spec reaches settleLocked with a held slot through no production path: planStartLocked returns before marking it, Reconcile refuses a plugin with a stop in flight, a run in flight means the operation is set (8b report, 'Incompatible spec at the restart sites')"
+	const noIncompatiblePending = "a pending start with an incompatible spec reaches settleLocked with a held slot through no production path: planStartLocked returns before marking it, Reconcile refuses a plugin with a stop in flight, a run in flight means the operation is set"
 
 	runTable(t, []ruleRow{
 		{

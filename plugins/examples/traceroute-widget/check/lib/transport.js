@@ -235,16 +235,16 @@ const commandOf = (pid) => {
 };
 
 /**
- * Starts the backend on its own socket and pid file in `directory`. The environment is what mndwd gives a service
- * (`environment.go`: `PATH` and the `MNDW_*` variables) plus the fake's pid file. The result is a transport:
+ * Starts the backend on its own socket with the fake's pid file in its runtime directory. The environment is what
+ * mndwd gives a service (`environment.go`: `PATH` and the `MNDW_*` variables). The result is a transport:
  * `get(path)` and `connect()`, with the process helpers a check needs because here the script can see the
  * processes.
  */
 export const startBackend = ({executable, directory, name, args, pluginDir}) => {
   const socketPath = path.join(directory, `${name}.sock`);
-  const pidFile = path.join(directory, `${name}.pid`);
   const dataDir = path.join(directory, `${name}-data`);
   const runtimeDir = path.join(directory, `${name}-run`);
+  const pidFile = path.join(runtimeDir, 'fake-traceroute.pid');
 
   if (Buffer.byteLength(socketPath) > MAX_SOCKET_PATH) {
     throw new Error(
@@ -265,7 +265,6 @@ export const startBackend = ({executable, directory, name, args, pluginDir}) => 
       MNDW_PLUGIN_DIR: pluginDir,
       MNDW_PLUGIN_DATA_DIR: dataDir,
       MNDW_PLUGIN_RUNTIME_DIR: runtimeDir,
-      FAKE_TRACEROUTE_PID_FILE: pidFile,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   });

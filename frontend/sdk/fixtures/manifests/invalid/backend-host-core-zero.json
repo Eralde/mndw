@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "name": "host-core-zero",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-core-zero",
+  "entry": "index.js",
+  "route": "/host-core-zero",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "hostServices": {"core": 0},
+    "command": "backend/probe",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

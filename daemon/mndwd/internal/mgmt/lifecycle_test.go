@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
@@ -726,5 +728,130 @@ func TestRemovePluginFilesReturnsRemovalError(t *testing.T) {
 
 	if err := h.removePluginFiles("broken-plugin", "/plugins/broken-plugin"); !errors.Is(err, want) {
 		t.Fatalf("removePluginFiles error = %v, want %v", err, want)
+	}
+}
+
+const luaHostManifestFormat = `{
+  "manifestVersion": 1, "name": "svc", "version": "1.0.0",
+  "type": "widget", "label": "Lua", "entry": "index.js",
+  "size": {"w": 6, "h": 4},
+  "capabilities": [%q],
+  "backend": {
+    "kind": "service", "protocolVersion": 1, "runtime": "embedded-lua",
+    "command": "backend/main.lua",
+    "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state"}]
+  }
+}`
+
+func TestApprovalMarksDeclaredOwnFilesExecutable(t *testing.T) {
+	tests := []struct {
+		name       string
+		capability string
+		files      []string
+		marked     []string
+		bare       []string
+	}{
+		{"own files, subdirectory too", "exec:traceroute,./run.sh,./bin/probe", []string{"backend/run.sh", "backend/bin/probe", "backend/other.sh"}, []string{"backend/run.sh", "backend/bin/probe"}, []string{"backend/other.sh"}},
+		{"own file after the star", "exec:*,./run.sh", []string{"backend/run.sh", "backend/other.sh"}, []string{"backend/run.sh"}, []string{"backend/other.sh"}},
+		{"the star alone marks nothing", "exec:*", []string{"backend/run.sh"}, nil, []string{"backend/run.sh"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := &lifecycleTestRuntime{}
+			srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
+			runtime.store = store
+
+			files := map[string]string{
+				"manifest.json":    fmt.Sprintf(luaHostManifestFormat, test.capability),
+				"index.js":         "x",
+				"backend/main.lua": "-- script\n",
+			}
+
+			for _, file := range test.files {
+				files[file] = "#!/bin/sh\n"
+			}
+
+			upload(t, srv, makeZip(t, files)).Body.Close()
+
+			resp := postName(t, srv, "/api/mgmt/approve", "svc")
+
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("approve status = %d, want 200", resp.StatusCode)
+			}
+
+			for _, file := range test.marked {
+				assertExecBits(t, filepath.Join(cfg.UserPluginsDir, "svc", file), true)
+			}
+
+			for _, file := range test.bare {
+				assertExecBits(t, filepath.Join(cfg.UserPluginsDir, "svc", file), false)
+			}
+		})
+	}
+}
+
+func TestApprovalFailsWhenDeclaredOwnFileIsMissing(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store := newLifecycleServer(t, runtime, nil)
+	runtime.store = store
+
+	upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json":    fmt.Sprintf(luaHostManifestFormat, "exec:./run.sh"),
+		"index.js":         "x",
+		"backend/main.lua": "-- script\n",
+	})).Body.Close()
+
+	resp := postName(t, srv, "/api/mgmt/approve", "svc")
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("approve status = %d, want 400", resp.StatusCode)
+	}
+
+	var envelope struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		t.Fatal(err)
+	}
+
+	if envelope.Error.Code != httpx.CodeManifestInvalid {
+		t.Errorf("error code = %q, want %q", envelope.Error.Code, httpx.CodeManifestInvalid)
+	}
+
+	// The message names the file the way the author declared it, and says it is an exec: file, not a command.
+	if !strings.Contains(envelope.Error.Message, "exec: file") || !strings.Contains(envelope.Error.Message, "./run.sh") {
+		t.Errorf("error message = %q, want it to name the exec: file ./run.sh", envelope.Error.Message)
+	}
+
+	if strings.Contains(envelope.Error.Message, "backend command") {
+		t.Errorf("error message = %q, an exec: file is not a backend command", envelope.Error.Message)
+	}
+
+	record, ok := store.Get("svc")
+
+	if !ok || record.Approval == state.ApprovalApproved {
+		t.Fatalf("record after failed approval = %+v, exists=%t, want it still pending", record, ok)
+	}
+}
+
+func assertExecBits(t *testing.T, path string, want bool) {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := info.Mode().Perm()&0o111 != 0; got != want {
+		t.Errorf("%s executable = %t, want %t (mode %v)", path, got, want, info.Mode().Perm())
 	}
 }

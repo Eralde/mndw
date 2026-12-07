@@ -2,6 +2,8 @@ package backend
 
 import (
 	"strconv"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 type EnvironmentSpec struct {
@@ -14,6 +16,10 @@ type EnvironmentSpec struct {
 	ProtocolVersion  int
 	RCISessionSocket string
 	Service          bool
+	// HostDeclarations is the JSON the host reads as its declarations. Empty for a process that is not a host.
+	HostDeclarations string
+	// HostMemoryLimit becomes GOMEMLIMIT. Only a host process gets one, so the caller sets it for hosts alone.
+	HostMemoryLimit string
 }
 
 func BuildChildEnvironment(spec EnvironmentSpec) []string {
@@ -34,6 +40,14 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 		if spec.RCISessionSocket != "" {
 			env = append(env, "MNDW_RCI_SESSION_SOCKET="+spec.RCISessionSocket)
 		}
+	}
+
+	if spec.HostDeclarations != "" {
+		env = append(env, services.DeclarationsEnv+"="+spec.HostDeclarations)
+	}
+
+	if spec.HostMemoryLimit != "" {
+		env = append(env, "GOMEMLIMIT="+spec.HostMemoryLimit)
 	}
 
 	return env

@@ -4,7 +4,9 @@ import {basename, join} from 'node:path';
 import {unzipSync} from 'fflate';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
+import {runBuildBackendCommand} from './backend-build-run.js';
 import {type BackendSpawn} from './backend-build.js';
+import {type NimBuildSpawn} from './nim-backend-build.js';
 import {zipDirectory, zipPlugin, zipPluginTargets} from './zip.js';
 
 function widgetManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -66,6 +68,50 @@ const fakeBackendSpawn: BackendSpawn = (_command, args) => {
 
   return {status: 0};
 };
+
+interface NimBuildCall {
+  readonly command: string;
+  readonly args: string[];
+}
+
+function nimBackendBuildSpawn(calls: NimBuildCall[]): NimBuildSpawn {
+  return (command, args) => {
+    calls.push({command, args});
+
+    if (command === 'nim' && args[0] === '--version') {
+      return {status: 0, stdout: 'Nim Compiler Version 2.4.2'};
+    }
+
+    if (command === 'zig') {
+      return {status: 0, stdout: '0.17.1'};
+    }
+
+    if (command === 'nim' && args[0] === 'c') {
+      const outputPath = args.find((arg) => arg.startsWith('--out:'))?.slice('--out:'.length);
+
+      if (outputPath === undefined) {
+        return {status: 1};
+      }
+
+      writeFileSync(outputPath, 'nim guest');
+    }
+
+    return {status: 0};
+  };
+}
+
+function nimBackendScriptSpawn(
+  pluginDir: string,
+  nimSpawn: NimBuildSpawn,
+  calls: Array<{readonly command: string; readonly args: readonly string[]}>,
+): BackendSpawn {
+  return (command, args) => {
+    calls.push({command, args});
+    runBuildBackendCommand({pluginDir, args: args.slice(2), nimSpawn});
+
+    return {status: 0};
+  };
+}
 
 function findCentralDirectoryEntry(archive: Uint8Array, name: string): DataView {
   const archiveView = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
@@ -403,5 +449,59 @@ describe('zipPluginTargets', () => {
     for (const target of ['aarch64', 'mips', 'mipsel']) {
       expect(existsSync(join(dir, `sample-widget-${target}.zip`))).toBe(false);
     }
+  });
+});
+
+describe('zipPluginTargets with Nim', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mndw-zip-nim-'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, {recursive: true, force: true});
+  });
+
+  it('builds and zips a Nim backend through its package build script', async () => {
+    scaffold(
+      dir,
+      widgetManifest({
+        name: 'nim-widget',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          command: 'backend/guest',
+          routes: [{id: 'ready', transport: 'http', method: 'GET', path: 'ready'}],
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        scripts: {'build-backend': 'mndw build-backend'},
+        mndw: {
+          backendBuildScript: 'build-backend',
+          backend: {language: 'nim', binaryName: 'guest', entryPackage: './main.nim'},
+        },
+      }),
+    );
+    vi.stubEnv('ZIG', 'zig');
+
+    const scriptCalls: Array<{command: string; args: readonly string[]}> = [];
+    const nimCalls: NimBuildCall[] = [];
+    const backendSpawn = nimBackendScriptSpawn(dir, nimBackendBuildSpawn(nimCalls), scriptCalls);
+    const result = await zipPluginTargets(dir, {targets: ['mips'], backendSpawn});
+    const archivePath = join(dir, 'nim-widget-mips.zip');
+    const archive = readFileSync(archivePath);
+    const files = unzipSync(archive);
+
+    expect(result.archives.map((item) => item.outputPath)).toEqual([archivePath]);
+    expect(scriptCalls).toHaveLength(1);
+    expect(scriptCalls[0]?.args.slice(0, 2)).toEqual(['run', 'build-backend']);
+    expect(nimCalls.some((call) => call.command === 'nim' && call.args[0] === 'c')).toBe(true);
+    expect(Buffer.from(files['backend/guest'] ?? [])).toEqual(Buffer.from('nim guest'));
+    expect(findCentralDirectoryEntry(archive, 'backend/guest').getUint16(40, true) % 0o1000).toBe(0o755);
   });
 });

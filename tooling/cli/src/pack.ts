@@ -256,6 +256,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     const backendAssets = options.backendOverride === undefined
       ? collectBackendAssets(manifest, resolvedDir, auxiliaryBackendAssets)
       : overrideAssets?.assets ?? [];
+    const luaModules = collectLuaModuleAssets(manifest, resolvedDir, backendAssets);
     const backendMetadata = options.backendOverride === undefined
       ? undefined
       : {
@@ -329,7 +330,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
         writeStaged(staging, asset.rel, asset.contents);
       }
 
-      for (const asset of backendAssets) {
+      for (const asset of [...backendAssets, ...luaModules]) {
         writeStaged(staging, asset.rel, asset.contents, asset.mode);
       }
 
@@ -524,6 +525,48 @@ function collectBackendAssets(
   return allBackendAssetRelPaths(manifest, auxiliaryAssets).map((rel) =>
     collectSourceBackendAsset(rel, pluginDir, auxiliaryAssets.includes(rel) ? 'package metadata' : 'manifest')
   );
+}
+
+// The file names the host's `require` can load: `<name>.lua` with a name of letters, digits and `_`.
+const LUA_MODULE_FILE = /^[A-Za-z0-9_]+\.lua$/u;
+
+/**
+ * Every `<name>.lua` file in the directory of a Lua backend's script, apart from the ones already staged. The host's
+ * `require` of a plain name loads `<script directory>/<name>.lua`, so the archive needs these beside the script. Not
+ * recursive, the same as `require`. The modules are read, never run, so they keep plain file mode.
+ */
+function collectLuaModuleAssets(
+  manifest: PluginManifestOutput,
+  pluginDir: string,
+  staged: readonly StagedAsset[],
+): StagedAsset[] {
+  const backend = manifest.backend;
+
+  if (backend === undefined || backend.kind === 'exec' || backend.runtime !== 'embedded-lua') {
+    return [];
+  }
+
+  const directory = dirname(backend.command);
+  const alreadyStaged = new Set(staged.map((asset) => asset.rel));
+  const names = readdirSync(safeJoin(pluginDir, directory)).filter((name) => LUA_MODULE_FILE.test(name))
+    .sort();
+  const assets: StagedAsset[] = [];
+
+  for (const name of names) {
+    const rel = directory === '.' ? name : `${directory}/${name}`;
+
+    if (alreadyStaged.has(rel)) {
+      continue;
+    }
+
+    const source = safeJoin(pluginDir, rel);
+
+    if (statSync(source, {throwIfNoEntry: false})?.isFile() === true) {
+      assets.push({rel, contents: readFileSync(source), mode: 0o644});
+    }
+  }
+
+  return assets;
 }
 
 function collectBackendOverrideAssets(

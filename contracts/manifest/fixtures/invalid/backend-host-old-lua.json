@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "host-old-lua",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-old-lua",
+  "entry": "index.js",
+  "route": "/host-old-lua",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "lua",
+    "command": "backend/probe.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

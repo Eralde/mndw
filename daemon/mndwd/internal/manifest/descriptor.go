@@ -1,5 +1,9 @@
 package manifest
 
+import (
+	"maps"
+)
+
 // RouteDescriptor is the command-free host projection. Runtime command paths,
 // service args, package requirements, and socket/process state never cross this
 // boundary.
@@ -14,7 +18,12 @@ type RouteDescriptor struct {
 // GET /api/mgmt/list, minus approval/enabled state which the mgmt layer overlays
 // from state.json. It also drives the approval UI capability display.
 type BackendDescriptor struct {
-	Routes map[string]RouteDescriptor `json:"routes"`
+	// Runtime is the canonical service runtime. Service backends with no runtime report "native-standalone".
+	Runtime string `json:"runtime,omitempty"`
+	// HostServices are what a hosted plugin declares it needs from the host. They are manifest metadata, shown at
+	// approval, and carry no state of this daemon.
+	HostServices map[string]int             `json:"hostServices,omitempty"`
+	Routes       map[string]RouteDescriptor `json:"routes"`
 }
 
 // ApprovalReview summarizes what an owner approves. This projection exposes
@@ -39,6 +48,14 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 	}
 
 	b := m.Backend
+	runtime := b.Runtime
+
+	if b.Kind == BackendKindService && runtime == "" {
+		runtime = "native-standalone"
+	}
+
+	hostServices := maps.Clone(b.HostServices)
+
 	routes := make(map[string]RouteDescriptor)
 
 	for _, route := range b.Routes {
@@ -50,7 +67,11 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 		}
 	}
 
-	return &BackendDescriptor{Routes: routes}
+	return &BackendDescriptor{
+		Runtime:      runtime,
+		HostServices: hostServices,
+		Routes:       routes,
+	}
 }
 
 // Review derives the capability summary shown at backend approval. The same-origin

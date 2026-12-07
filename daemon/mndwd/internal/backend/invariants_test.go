@@ -16,7 +16,66 @@ type expectedInvariantViolation struct {
 	pluginID string
 }
 
+// hostMain runs `backend host` in a test binary that a test starts as a host process. realhost_test.go, which
+// carries the build tag realhost, sets it, so the ordinary suite does not link the host.
+var hostMain func(args []string) int
+
+// sharedHostMain is set when a test binary is explicitly built to run the shared host.
+var sharedHostMain func(args []string) int
+
+var staleSessionHelperMain func() int
+
+// sharedDaemonHelperMain is the helper daemon of the real shared-host rows (sharedhost_realhost_linux_test.go): a test
+// binary started with MNDW_SHARED_DAEMON_HELPER set and exactly -test.run=^TestSharedDaemonHelperProcess$.
+var sharedDaemonHelperMain func() int
+
 func TestMain(m *testing.M) {
+	if os.Getenv("MNDW_STALE_SESSION_HELPER_KIND") != "" && len(os.Args) == 2 &&
+		os.Args[1] == "-test.run=^TestStaleSessionHelperProcess$" {
+		if staleSessionHelperMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: stale-session helper is unavailable on this platform")
+			os.Exit(2)
+		}
+
+		os.Exit(staleSessionHelperMain())
+	}
+
+	if os.Getenv("MNDW_SHARED_DAEMON_HELPER") != "" {
+		// The variable marks a helper daemon and nothing else: with other arguments the binary must not fall through
+		// to the suite, whose tests start processes.
+		if len(os.Args) != 2 || os.Args[1] != "-test.run=^TestSharedDaemonHelperProcess$" {
+			fmt.Fprintln(os.Stderr, "backend.test: MNDW_SHARED_DAEMON_HELPER is set but the arguments are not the helper's; refusing to run the suite")
+			os.Exit(2)
+		}
+
+		if sharedDaemonHelperMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: shared-host daemon helper is unavailable without the realhost tag")
+			os.Exit(2)
+		}
+
+		os.Exit(sharedDaemonHelperMain())
+	}
+
+	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "shared-host" {
+		if sharedHostMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: started as `backend shared-host` without a shared-host main; refusing to run the suite")
+			os.Exit(2)
+		}
+
+		os.Exit(sharedHostMain(os.Args[3:]))
+	}
+
+	if len(os.Args) >= 3 && os.Args[1] == "backend" && os.Args[2] == "host" {
+		// This binary was started as a host. Never fall through to m.Run(): a host start that reaches the
+		// test suite runs the suite again, and its tests start more hosts (a fork bomb).
+		if hostMain == nil {
+			fmt.Fprintln(os.Stderr, "backend.test: started as `backend host` without the realhost tag; refusing to run the suite")
+			os.Exit(2)
+		}
+
+		os.Exit(hostMain(os.Args[3:]))
+	}
+
 	status := m.Run()
 
 	invariantRegistry.mu.Lock()

@@ -1,11 +1,12 @@
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {CliError} from './errors.js';
 import {type GoBuildSpawn} from './go-backend-build.js';
+import {type NimBuildSpawn} from './nim-backend-build.js';
 import {parseBackendBuildArgs, readBackendBuildConfig, runBuildBackendCommand} from './backend-build-run.js';
 
 const temporaryDirectories: string[] = [];
@@ -24,6 +25,8 @@ function pluginDirectory(options: {name?: unknown; backend?: unknown} = {}): str
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, {recursive: true, force: true});
   }
@@ -124,8 +127,6 @@ describe('readBackendBuildConfig', () => {
 });
 
 describe('runBuildBackendCommand', () => {
-  const okSpawn: GoBuildSpawn = () => ({status: 0, signal: null});
-
   it('builds the host binary from ./backend when no target is given', () => {
     const dir = pluginDirectory({name: 'demo', backend: {binaryName: 'demod', entryPackage: './cmd/demod'}});
     const calls: Array<{args: string[]; cwd: string}> = [];
@@ -135,7 +136,7 @@ describe('runBuildBackendCommand', () => {
       return {status: 0, signal: null};
     };
 
-    runBuildBackendCommand({pluginDir: dir, args: [], spawn});
+    runBuildBackendCommand({pluginDir: dir, args: [], goSpawn: spawn});
 
     expect(calls[0]?.cwd).toBe(join(dir, 'backend'));
     expect(calls[0]?.args).toEqual([
@@ -158,7 +159,7 @@ describe('runBuildBackendCommand', () => {
       return {status: 0, signal: null};
     };
 
-    runBuildBackendCommand({pluginDir: dir, args: ['--', '--target', 'aarch64', '--out-dir', outDir], spawn});
+    runBuildBackendCommand({pluginDir: dir, args: ['--', '--target', 'aarch64', '--out-dir', outDir], goSpawn: spawn});
 
     expect(calls[0]?.args).toEqual([
       'build',
@@ -169,12 +170,65 @@ describe('runBuildBackendCommand', () => {
       './cmd/demod',
     ]);
   });
+});
+
+describe('runBuildBackendCommand for Nim', () => {
+  it('uses the Nim backend builder when package metadata selects Nim', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      backend: {language: 'nim', binaryName: 'demod', entryPackage: './main.nim'},
+    });
+    const outDir = join(dir, 'out');
+    const calls: Array<{command: string; args: string[]; env: NodeJS.ProcessEnv}> = [];
+
+    vi.stubEnv('ZIG', 'zig');
+
+    const spawn: NimBuildSpawn = (command, args, options) => {
+      calls.push({command, args, env: options.env});
+
+      const stdout = command === 'nim' && args[0] === '--version'
+        ? 'Nim Compiler Version 2.4.2'
+        : command === 'zig'
+        ? '0.17.1'
+        : undefined;
+
+      return {status: 0, stdout};
+    };
+
+    runBuildBackendCommand({
+      pluginDir: dir,
+      args: ['--target', 'mips', '--out-dir', outDir],
+      nimSpawn: spawn,
+    });
+
+    const compileCall = calls.find((call) => call.command === 'nim' && call.args[0] === 'c');
+
+    expect(compileCall).toBeDefined();
+    expect(compileCall?.args).toContain('--cpu:mips');
+    expect(compileCall?.args).toContain('./main.nim');
+    expect(compileCall?.env.MNDW_ZIG_TARGET).toBe('mips');
+    expect(compileCall?.env.MNDW_ZIG).toBe('zig');
+    expect(JSON.parse(readFileSync(join(outDir, 'backend-artifact.json'), 'utf8'))).toEqual({
+      plugin: 'demo',
+      target: 'mips',
+      binaries: [{source: 'demod', destination: 'backend/demod'}],
+    });
+    expect(calls.map((call) => [call.command, call.args])).toEqual(expect.arrayContaining([
+      ['nim', ['--version']],
+      ['zig', ['version']],
+    ]));
+  });
+});
+
+describe('runBuildBackendCommand target validation', () => {
+  const okSpawn: GoBuildSpawn = () => ({status: 0, signal: null});
 
   it('rejects an unknown --target before spawning', () => {
     const dir = pluginDirectory({name: 'demo', backend: {binaryName: 'demod', entryPackage: './cmd/demod'}});
 
     expect(() =>
-      runBuildBackendCommand({pluginDir: dir, args: ['--target', 'not-a-target', '--out-dir', '/out'], spawn: okSpawn})
+      runBuildBackendCommand({pluginDir: dir, args: ['--target', 'not-a-target', '--out-dir', '/out'],
+        goSpawn: okSpawn})
     ).toThrow(CliError);
   });
 });

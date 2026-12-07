@@ -7,36 +7,53 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {buildDaemonTarget} from '../../daemon/mndwd/scripts/build-target.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
+let outputDirectory: string | undefined;
 
-describe('buildDaemonTarget', () => {
-  let outputDirectory: string;
+const buildArguments = (): {args: readonly string[]; outputPath: string} => {
+  const outputPathRoot = mkdtempSync(join(tmpdir(), 'mndw-daemon-build-test-'));
+  const outputPath = join(outputPathRoot, 'mndwd');
 
-  afterEach(() => {
-    rmSync(outputDirectory, {recursive: true, force: true});
+  outputDirectory = outputPathRoot;
+
+  let capturedArgs: readonly string[] = [];
+  const spawn = ((_command: string, args: readonly string[]) => {
+    capturedArgs = args;
+
+    return {status: 0};
+  }) as unknown as typeof spawnSync;
+
+  buildDaemonTarget({
+    repoRoot: REPO_ROOT,
+    target: 'aarch64',
+    outputPath,
+    version: 'test',
+    spawn,
   });
 
-  it('passes the HTTP/2 omission build tag to go build', () => {
-    const outputPathRoot = mkdtempSync(join(tmpdir(), 'mndw-daemon-build-test-'));
+  return {args: capturedArgs, outputPath};
+};
 
-    outputDirectory = outputPathRoot;
+describe('buildDaemonTarget', () => {
+  afterEach(() => {
+    if (outputDirectory !== undefined) {
+      rmSync(outputDirectory, {recursive: true, force: true});
+    }
 
-    let capturedArgs: readonly string[] = [];
-    const spawn = ((_command: string, args: readonly string[]) => {
-      capturedArgs = args;
+    outputDirectory = undefined;
+  });
 
-      return {status: 0};
-    }) as unknown as typeof spawnSync;
+  it('builds with the HTTP/2 omission build tag', () => {
+    const {args, outputPath} = buildArguments();
 
-    buildDaemonTarget({
-      repoRoot: REPO_ROOT,
-      target: 'aarch64',
-      outputPath: join(outputPathRoot, 'mndwd'),
-      version: 'test',
-      spawn,
-    });
-
-    const tagIndex = capturedArgs.indexOf('-tags');
-
-    expect(capturedArgs.slice(tagIndex, tagIndex + 2)).toEqual(['-tags', 'nethttpomithttp2']);
+    expect(args).toEqual([
+      'build',
+      '-tags',
+      'nethttpomithttp2',
+      '-o',
+      outputPath,
+      '-ldflags',
+      '-s -w -X main.version=test',
+      './cmd/mndwd',
+    ]);
   });
 });

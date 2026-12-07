@@ -8,6 +8,7 @@ import {buildBackend} from '../tooling/cli/src/backend-build.js';
 import {packPlugin} from '../tooling/cli/src/pack.js';
 import {readPluginPackage} from '../tooling/cli/src/plugin-package.js';
 import {promoteDirectory} from '../tooling/cli/src/promote-directory.js';
+import {type NimToolchainResult, checkNimToolchain} from '../tooling/cli/src/nim-backend-build.js';
 import {zipDirectory} from '../tooling/cli/src/zip.js';
 import {PRODUCT_TARGETS, type ProductTarget} from './targets.js';
 import {verifyElfBytes} from './packaging/build-ipk.js';
@@ -18,6 +19,7 @@ interface ExamplePlugin {
   readonly directory: string;
   readonly name: string;
   readonly hasBackendBuildScript: boolean;
+  readonly backendLanguage?: string;
 }
 
 interface RawManifest {
@@ -63,6 +65,9 @@ export function discoverExamplePlugins(sourceRoot: string): ExamplePlugin[] {
       directory,
       name: manifest.name,
       hasBackendBuildScript: typeof buildScript === 'string' && buildScript.length > 0,
+      backendLanguage: typeof pkg?.mndw?.backend?.language === 'string'
+        ? pkg.mndw.backend.language
+        : undefined,
     });
   }
 
@@ -71,21 +76,65 @@ export function discoverExamplePlugins(sourceRoot: string): ExamplePlugin[] {
 
 export function expectedExampleArchiveNames(
   sourceRoot = join(defaultRepoRoot(), 'plugins', 'examples'),
+  nimToolchain?: NimToolchainResult,
 ): string[] {
-  return discoverExamplePlugins(sourceRoot).flatMap((plugin) =>
-    plugin.hasBackendBuildScript
+  return discoverExamplePlugins(sourceRoot).flatMap((plugin) => {
+    if (plugin.backendLanguage === 'nim' && nimToolchain?.available !== true) {
+      return [];
+    }
+
+    return plugin.hasBackendBuildScript
       ? EXAMPLE_TARGETS.map((target) => `${plugin.name}-${target}.zip`)
-      : [`${plugin.name}.zip`]
-  );
+      : [`${plugin.name}.zip`];
+  });
 }
 
-interface ExampleBuildOptions {
+export interface ExampleBuildOptions {
   readonly repoRoot?: string;
   readonly outputRoot?: string;
+  readonly requireNim?: boolean;
+  readonly checkNimToolchain?: typeof checkNimToolchain;
+  readonly buildBackend?: typeof buildBackend;
+}
+
+export function requireNimFromArgs(args: readonly string[]): boolean {
+  const forwardedArgs = args[0] === '--' ? args.slice(1) : args;
+  const unknown = forwardedArgs.find((argument) => argument !== '--require-nim');
+
+  if (unknown !== undefined) {
+    throw new Error(`unknown argument: ${unknown}`);
+  }
+
+  return forwardedArgs.includes('--require-nim');
 }
 
 function writeArchive(outputRoot: string, name: string, packedRoot: string): void {
   writeFileSync(join(outputRoot, name), zipDirectory(packedRoot));
+}
+
+function resolveNimToolchain(
+  plugins: readonly ExamplePlugin[],
+  options: ExampleBuildOptions,
+): NimToolchainResult | undefined {
+  const nimPlugins = plugins.filter((plugin) => plugin.backendLanguage === 'nim');
+
+  if (nimPlugins.length === 0) {
+    return undefined;
+  }
+
+  const result = (options.checkNimToolchain ?? checkNimToolchain)();
+
+  if (result.available === false) {
+    if (options.requireNim === true) {
+      throw new Error(result.reason);
+    }
+
+    for (const plugin of nimPlugins) {
+      console.log(`skipped ${plugin.name}: ${result.reason}`);
+    }
+  }
+
+  return result;
 }
 
 export function verifyPackedBackend(
@@ -157,6 +206,8 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
   const outputRoot = resolve(options.outputRoot ?? join(repoRoot, 'out', 'example-plugins'));
   const sourceRoot = join(repoRoot, 'plugins', 'examples');
   const plugins = discoverExamplePlugins(sourceRoot);
+  const nimToolchain = resolveNimToolchain(plugins, options);
+
   const stagingRoot = mkdtempSync(join(dirname(outputRoot), '.mndw-example-'));
   const archiveRoot = join(stagingRoot, 'archives');
 
@@ -164,6 +215,10 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 
   try {
     for (const plugin of plugins) {
+      if (plugin.backendLanguage === 'nim' && nimToolchain?.available !== true) {
+        continue;
+      }
+
       if (!plugin.hasBackendBuildScript) {
         const packedRoot = join(stagingRoot, `packed-${plugin.name}`);
 
@@ -175,7 +230,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 
       for (const target of EXAMPLE_TARGETS) {
         const backendOut = join(stagingRoot, `backend-${plugin.name}-${target}`);
-        const backend = buildBackend({
+        const backend = (options.buildBackend ?? buildBackend)({
           pluginDir: plugin.directory,
           plugin: plugin.name,
           target,
@@ -205,7 +260,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
       }
     }
 
-    const names = expectedExampleArchiveNames(sourceRoot);
+    const names = expectedExampleArchiveNames(sourceRoot, nimToolchain);
 
     promoteDirectory(archiveRoot, outputRoot);
     rmSync(stagingRoot, {recursive: true, force: true});
@@ -221,7 +276,8 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  buildExamplePlugins()
+  Promise.resolve()
+    .then(() => buildExamplePlugins({requireNim: requireNimFromArgs(process.argv.slice(2))}))
     .then((names) => {
       process.stdout.write(`Built example plugin archives: ${names.join(', ')}\n`);
     })

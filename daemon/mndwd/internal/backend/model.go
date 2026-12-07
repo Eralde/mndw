@@ -66,4 +66,7 @@ type RuntimeStatus struct {
 	RequiredProtocol    int          `json:"requiredProtocol,omitempty"`
 	Compatible          *bool        `json:"compatible,omitempty"`
 	SupportedProtocols  []int        `json:"supportedProtocols,omitempty"`
+	// Missing names what a hosted plugin needs that this mndwd's host lacks: the reason it is incompatible when the
+	// protocol is not.
+	Missing []MissingService `json:"missing,omitempty"`
 }

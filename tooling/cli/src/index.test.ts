@@ -7,6 +7,7 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 const packPluginSpy = vi.hoisted(() => vi.fn());
 const buildBackendSpy = vi.hoisted(() => vi.fn());
 const zipPluginTargetsSpy = vi.hoisted(() => vi.fn());
+const runTestBackendSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('./pack.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./pack.js')>();
@@ -19,6 +20,8 @@ vi.mock('./zip.js', async (importOriginal) => {
 
   return {...actual, zipPluginTargets: zipPluginTargetsSpy};
 });
+
+vi.mock('./test-backend.js', () => ({runTestBackend: runTestBackendSpy}));
 
 vi.mock('./backend-build-run.js', () => ({runBuildBackendCommand: buildBackendSpy}));
 
@@ -92,6 +95,8 @@ afterEach(() => {
   packPluginSpy.mockReset();
   buildBackendSpy.mockReset();
   zipPluginTargetsSpy.mockReset();
+  runTestBackendSpy.mockReset();
+  process.exitCode = undefined;
 });
 
 function expectExpectedError(result: CliResult, message: string, path: string): void {
@@ -158,11 +163,63 @@ describe('createProgram', () => {
     expect(program.commands.map((command) => command.name())).toEqual([
       'create',
       'dev',
+      'test-backend',
       'validate',
       'pack',
       'zip',
       'build-backend',
     ]);
+  });
+
+  describe('test-backend', () => {
+    const RUN_ARGS = ['test-backend', 'plugin', '--scenario', 's.json'];
+
+    test.each([
+      [['--', 'node', '--test', 'x.js', '--help'], ['node', '--test', 'x.js', '--help']],
+      [['--', 'mytool', '--scenario', 'other', '--daemon', 'd', '-h'], [
+        'mytool',
+        '--scenario',
+        'other',
+        '--daemon',
+        'd',
+        '-h',
+      ]],
+      [['--', '--', 'x'], ['--', 'x']],
+    ])('passes everything after -- to the command: %j', async (tail, command) => {
+      runTestBackendSpy.mockResolvedValue(3);
+
+      await execute([...RUN_ARGS, '--daemon', '/opt/mndwd', ...tail]).run;
+
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', {
+        scenario: 's.json',
+        daemonBinary: '/opt/mndwd',
+        command,
+      });
+      expect(process.exitCode).toBe(3);
+    });
+
+    test('accepts the plugin directory after --', async () => {
+      runTestBackendSpy.mockResolvedValue(0);
+
+      await execute(['test-backend', '--scenario', 's.json', '--', 'plugin', 'node', 'x.js']).run;
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', expect.objectContaining({command: ['node', 'x.js']}));
+    });
+
+    test('runs without a command', async () => {
+      runTestBackendSpy.mockResolvedValue(0);
+
+      await execute(RUN_ARGS).run;
+      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', expect.objectContaining({command: []}));
+    });
+
+    test.each([
+      [['node', 'x.js']],
+      [['sh', '--daemon', 'd']],
+      [['node', '--', 'x.js']],
+    ])('refuses a command given without -- as the only separator: %j', async (words) => {
+      await expect(execute([...RUN_ARGS, ...words]).run).rejects.toThrow(/put the command after --/);
+      expect(runTestBackendSpy).not.toHaveBeenCalled();
+    });
   });
 
   test('passes --skip-backend-build through to packPlugin', async () => {
@@ -373,6 +430,61 @@ describe('createProgram', () => {
       'Warning: localized-command-plugin locale ru has extra key extra not present in en',
     );
     expect(result.stdout).toContain('Validated localized-command-plugin');
+  });
+
+  test.skipIf(skipSlowTests)('prints host service warnings and still succeeds, also with --strict', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      capabilities: ['exec:*'],
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'embedded-lua',
+        hostServices: {core: 2, dns: 1},
+        command: 'backend/main.lua',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+      },
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    for (const args of [['validate', pluginDir], ['validate', '--strict', pluginDir]]) {
+      const result = await runCli(args);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        'Warning: backend.hostServices asks for "core" version 2; this mndw version knows version 1',
+      );
+      expect(result.stdout).toContain('Warning: backend.hostServices names "dns"');
+      expect(result.stdout).toContain('Warning: capability "exec:*" lets the plugin run any program');
+      expect(result.stdout).toContain('Validated source-entry-plugin');
+    }
+  });
+
+  test.skipIf(skipSlowTests)('warns when native-guest requests a service version outside the Nim SDK table', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        hostServices: {process: 2},
+        command: 'backend/server',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+      },
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain(
+      'Warning: backend.hostServices asks for "process" version 2; the Nim SDK service table has version 1',
+    );
+    expect(result.stdout).toContain('Validated source-entry-plugin');
   });
 
   test.skipIf(skipSlowTests)(

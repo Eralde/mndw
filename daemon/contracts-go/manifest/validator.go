@@ -6,6 +6,7 @@ package manifest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
@@ -25,6 +26,7 @@ const (
 )
 
 var eventCapabilityRe = regexp.MustCompile(eventCapabilityPattern)
+var execCapabilityRe = regexp.MustCompile(execCapabilityPattern)
 
 func IsPersistentRCICapability(capability string) bool {
 	return slices.Contains(persistentRCICapabilities(), capability)
@@ -34,8 +36,12 @@ func IsEventCapability(capability string) bool {
 	return eventCapabilityRe.MatchString(capability)
 }
 
+func IsExecCapability(capability string) bool {
+	return execCapabilityRe.MatchString(capability)
+}
+
 func IsCapability(capability string) bool {
-	return IsPersistentRCICapability(capability) || IsEventCapability(capability)
+	return IsPersistentRCICapability(capability) || IsEventCapability(capability) || IsExecCapability(capability)
 }
 
 type Size struct {
@@ -66,6 +72,8 @@ type BackendRoute struct {
 type Backend struct {
 	Kind            BackendKind    `json:"kind,omitempty"`
 	ProtocolVersion int            `json:"protocolVersion,omitempty"`
+	Runtime         string         `json:"runtime,omitempty"`
+	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         string         `json:"command,omitempty"`
 	Args            []string       `json:"args,omitempty"`
 	Packages        []string       `json:"packages,omitempty"`
@@ -113,8 +121,12 @@ func (e *ValidationError) Error() string {
 var (
 	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	packageRe = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*$`)
-	methods   = map[string]struct{}{"GET": {}, "HEAD": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {}}
-	reserved  = map[string]struct{}{"/": {}, "/login": {}, "/packages": {}, "/packages/services": {}, "/settings": {}}
+
+	// Syntax only: a service name this release does not know is valid, so the daemon can call the plugin
+	// incompatible instead of invalid.
+	hostServiceNameRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	methods           = map[string]struct{}{"GET": {}, "HEAD": {}, "POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {}}
+	reserved          = map[string]struct{}{"/": {}, "/login": {}, "/packages": {}, "/packages/services": {}, "/settings": {}}
 )
 
 const gridColumns = 12
@@ -327,6 +339,12 @@ func validatedManifest(m wire.Manifest) *Manifest {
 			manifest.Backend.ProtocolVersion = *m.Backend.ProtocolVersion
 		}
 
+		if m.Backend.Runtime != nil {
+			manifest.Backend.Runtime = *m.Backend.Runtime
+		}
+
+		manifest.Backend.HostServices = m.Backend.HostServices
+
 		if m.Backend.Command != nil {
 			manifest.Backend.Command = *m.Backend.Command
 		}
@@ -379,6 +397,7 @@ func validate(m *wire.Manifest, data []byte) error {
 	}
 
 	capabilities := make(map[string]struct{}, len(m.Capabilities))
+	execCapabilityCount := 0
 
 	for _, capability := range m.Capabilities {
 		if !IsCapability(capability) {
@@ -390,6 +409,34 @@ func validate(m *wire.Manifest, data []byte) error {
 		}
 
 		capabilities[capability] = struct{}{}
+
+		if IsExecCapability(capability) {
+			execCapabilityCount++
+
+			if execCapabilityCount > 1 {
+				return fail("capabilities may contain only one exec capability")
+			}
+
+			names := strings.Split(strings.TrimPrefix(capability, "exec:"), ",")
+
+			if names[0] == "*" {
+				names = names[1:]
+			}
+
+			if len(names) > 32 {
+				return fail("exec capability may declare at most 32 names")
+			}
+
+			seenNames := make(map[string]struct{}, len(names))
+
+			for _, name := range names {
+				if _, exists := seenNames[name]; exists {
+					return fail(fmt.Sprintf("exec capability contains duplicate name %q", name))
+				}
+
+				seenNames[name] = struct{}{}
+			}
+		}
 	}
 
 	switch Type(*m.Type) {
@@ -587,11 +634,19 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		return fail("backend must be an object")
 	}
 
-	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
+	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
 
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
 			return fail(fmt.Sprintf("backend contains unknown field %q", field))
+		}
+	}
+
+	for _, field := range []string{"runtime", "hostServices"} {
+		raw, present := fields[field]
+
+		if present && string(raw) == "null" {
+			return fail(fmt.Sprintf("backend.%s must not be null", field))
 		}
 	}
 
@@ -702,6 +757,10 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 		if b.ProtocolVersion != nil || b.Command != nil || len(b.Args) > 0 {
 			return fail("exec backend cannot declare service process fields")
 		}
+
+		if b.Runtime != nil || b.HostServices != nil {
+			return fail("exec backend cannot declare host fields")
+		}
 	case wire.BackendKindService:
 		if b.ProtocolVersion == nil || *b.ProtocolVersion <= 0 {
 			return fail("service backend protocolVersion must be positive")
@@ -711,10 +770,50 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 			return fail("service backend command must be safe")
 		}
 
+		if err := validateHostFields(b, fail); err != nil {
+			return err
+		}
+
 		for _, arg := range b.Args {
 			if arg == "" || strings.ContainsAny(arg, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f") {
 				return fail("service backend args must be non-empty literals without control characters")
 			}
+		}
+	}
+
+	return nil
+}
+
+func validateHostFields(b *wire.Backend, fail func(string) error) error {
+	runtime := "native-standalone"
+
+	if b.Runtime != nil {
+		runtime = *b.Runtime
+	}
+
+	switch runtime {
+	case "native-standalone":
+		if b.HostServices != nil {
+			return fail("backend.hostServices is not allowed when backend.runtime is native-standalone")
+		}
+	case "native-guest", "embedded-lua":
+		if runtime == "embedded-lua" && !strings.HasSuffix(*b.Command, ".lua") {
+			return fail("backend.command must be a .lua file when runtime is embedded-lua")
+		}
+	default:
+		return fail(fmt.Sprintf("backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua', got %q", runtime))
+	}
+
+	// Sorted, so a manifest with several bad entries always reports the same one.
+	for _, name := range slices.Sorted(maps.Keys(b.HostServices)) {
+		version := b.HostServices[name]
+
+		if !hostServiceNameRe.MatchString(name) {
+			return fail(fmt.Sprintf("backend.hostServices contains invalid service name %q", name))
+		}
+
+		if version <= 0 {
+			return fail(fmt.Sprintf("backend.hostServices version for %q must be positive", name))
 		}
 	}
 

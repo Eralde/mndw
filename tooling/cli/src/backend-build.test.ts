@@ -76,6 +76,15 @@ describe('backendScriptError', () => {
       result: {status: 1},
       message: 'backend build failed for demo (script "build-backend", exit 1)',
     },
+    // cross-spawn reports `error: null`, not `undefined`, for a process that started and exited non-zero.
+    {
+      result: {error: null, status: 1},
+      message: 'backend build failed for demo (script "build-backend", exit 1)',
+    },
+    {
+      result: {error: null, status: 2, command: 'npm run build-backend'},
+      message: 'backend build failed for demo ("npm run build-backend", exit 2)',
+    },
   ])('formats failures with the tried command: $message', ({result, message}) => {
     const error = backendScriptError('backend build', 'demo', 'build-backend', result);
 

@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "host-embedded-lua",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-embedded-lua",
+  "entry": "index.js",
+  "route": "/host-embedded-lua",
+  "capabilities": ["exec:traceroute"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"process": 1},
+    "command": "backend/traceroute.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

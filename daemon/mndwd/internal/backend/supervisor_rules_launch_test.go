@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -25,12 +26,100 @@ var (
 	launchRegistered = launchIdle.with(proc("registered"))
 )
 
+func TestGuestLeaseRecordsHostSession(t *testing.T) {
+	runtimeRoot := t.TempDir()
+	paths, err := NewRuntimePaths(runtimeRoot, "beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newRuleHarness(t, 1, false)
+
+	h.s.mu.Lock()
+	h.seedLocked([]rulePlugin{plug("beta", launchIdle.with(proc("started")))}, 0)
+
+	record := h.s.plugins["beta"]
+	process := h.process["beta"]
+	process.handle = &leaseTestGuestHandle{pid: os.Getpid(), hostPID: os.Getpid()}
+	run := h.run["beta"]
+
+	h.s.unlock()
+
+	if !h.s.registerServiceProcess(run, record, "beta", paths, process, NewStderrRing(1024, 8)) {
+		t.Fatal("shared-host process was not registered")
+	}
+
+	assertLeaseKind := func(wantGuest bool, wantSession int) {
+		t.Helper()
+
+		data, err := os.ReadFile(paths.ServiceLease)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var values map[string]any
+
+		if err := json.Unmarshal(data, &values); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := values["guest"] == true; got != wantGuest {
+			t.Errorf("guest = %v, want %v; lease %s", got, wantGuest, data)
+		}
+
+		if got := intValue(values["sessionId"]); got != wantSession {
+			t.Errorf("sessionId = %d, want %d; lease %s", got, wantSession, data)
+		}
+	}
+
+	hostPID := os.Getpid()
+
+	assertLeaseKind(true, hostPID)
+
+	if !h.s.refreshServiceLease(run, record, paths, process) {
+		t.Fatal("shared-host lease was not refreshed")
+	}
+
+	assertLeaseKind(true, hostPID)
+
+	process.handle = &execProcess{command: &exec.Cmd{Process: &os.Process{Pid: os.Getpid()}}}
+
+	if !h.s.refreshServiceLease(run, record, paths, process) {
+		t.Fatal("exec-process lease was not refreshed")
+	}
+
+	assertLeaseKind(false, 0)
+}
+
+func intValue(value any) int {
+	if number, ok := value.(float64); ok {
+		return int(number)
+	}
+
+	return 0
+}
+
+type leaseTestGuestHandle struct {
+	pid     int
+	hostPID int
+}
+
+func (h *leaseTestGuestHandle) Pid() int         { return h.pid }
+func (h *leaseTestGuestHandle) HostPid() int     { return h.hostPID }
+func (h *leaseTestGuestHandle) Wait() error      { return nil }
+func (h *leaseTestGuestHandle) Terminate() error { return nil }
+func (h *leaseTestGuestHandle) Kill() error      { return nil }
+
 // newLaunchChild is a child no record owns: it has an identity of its own and an exit that never closes.
 func newLaunchChild() *registeredProcess {
 	return &registeredProcess{
-		id:      1 << 20,
-		exit:    newProcessExit(),
-		command: &exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}},
+		id:     1 << 20,
+		exit:   newProcessExit(),
+		handle: execProcessForTest(&exec.Cmd{Process: &os.Process{Pid: ruleNoSuchPID}}),
 	}
 }
 
@@ -40,7 +129,7 @@ func TestRuleFinishFailedLaunch(t *testing.T) {
 		return func(h *ruleHarness) string {
 			launch := launchOf(h)
 
-			h.s.finishFailedLaunch("beta", recordOf(h), launch)
+			h.s.finishFailedLaunch("beta", recordOf(h), launch, nil)
 
 			select {
 			case <-launch.done:
@@ -363,6 +452,22 @@ func TestRuleCleanupFailedStart(t *testing.T) {
 				return fmt.Sprintf("returned stop=%q proc=%q", inFlight.Stop, inFlight.Proc)
 			},
 			want: ruleWant{plugins: map[string]ruleRec{"beta": launchIdle}, out: `returned stop="keep" proc="registered"`},
+		},
+		{
+			name:     "cleanup: during shutdown no run is left to retry, so the stop releases the slot",
+			shutting: true,
+			start:    []rulePlugin{plug("beta", launchRegistered)},
+			drive: func(h *ruleHarness) string {
+				h.closeExit("beta", nil)
+				h.s.cleanupFailedStart("beta")
+
+				return "cleaned"
+			},
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": launchIdle.with(slot(slotNone), inState(StateStopped))},
+				free:    freeSlots(1),
+				out:     "cleaned",
+			},
 		},
 	})
 }

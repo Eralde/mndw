@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"os/exec"
+	"maps"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"mndwd/internal/manifest"
 )
 
 const (
@@ -39,6 +43,14 @@ type ServiceSpec struct {
 	Builtin          bool
 	Enabled          bool
 	RemovalPending   bool
+
+	// The host fields. Runtime is embedded-lua or native-guest for a hosted plugin and empty for native-standalone.
+	// The rest is what the host reads from its environment: declarations. They are filled for a hosted plugin only
+	// (see serviceSpec), so a plain service keeps its restart rules.
+	Runtime      string
+	HostServices map[string]int
+	Capabilities []string
+	Routes       []manifest.BackendRoute
 }
 
 type lifecycleToken struct {
@@ -148,7 +160,21 @@ func (s ServiceSpec) Equal(other ServiceSpec) bool {
 		s.RCISessionSocket == other.RCISessionSocket &&
 		s.Builtin == other.Builtin &&
 		s.Enabled == other.Enabled &&
-		s.RemovalPending == other.RemovalPending
+		s.RemovalPending == other.RemovalPending &&
+		s.Runtime == other.Runtime &&
+		maps.Equal(s.HostServices, other.HostServices) &&
+		slices.Equal(s.Capabilities, other.Capabilities) &&
+		slices.EqualFunc(s.Routes, other.Routes, routeEqual)
+}
+
+func routeEqual(left, right manifest.BackendRoute) bool {
+	return left.ID == right.ID &&
+		left.Transport == right.Transport &&
+		left.Method == right.Method &&
+		left.Path == right.Path &&
+		left.Access == right.Access &&
+		left.Command == right.Command &&
+		slices.Equal(left.Protocols, right.Protocols)
 }
 
 type SupervisorConfig struct {
@@ -164,6 +190,20 @@ type SupervisorConfig struct {
 	Logger                    *slog.Logger
 	Now                       func() time.Time
 	LifetimeCtx               context.Context
+	// HostExecutable is the program that runs `backend host` for a plugin with a runtime. There is no default:
+	// the daemon's main sets it, and a launch that needs a host fails while it is empty. A test binary that
+	// defaulted to itself would start itself as a host.
+	HostExecutable string
+	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
+	HostMemoryLimit string
+	// HostStderr receives the shared host's own stderr. Nil discards it.
+	HostStderr io.Writer
+	// SharedHost loads native-guest plugins into one shared host process. The zero value gives every native-guest
+	// plugin a host process of its own.
+	SharedHost bool
+	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
+	// a different one to meet a plugin that needs more or less.
+	HostTable HostTable
 }
 
 type Supervisor struct {
@@ -177,8 +217,9 @@ type Supervisor struct {
 	lifetimeCtx         context.Context
 	now                 func() time.Time
 	startDesired        func(ServiceSpec)
-	launchServiceFunc   func(ServiceSpec, RuntimePaths, ValidatedCommand) (*exec.Cmd, *StderrRing, error)
-	waitProcessFunc     func(*exec.Cmd) error
+	launchServiceFunc   func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
+	sharedHost          sharedHostLoader
+	waitProcessFunc     func(serviceProcess) error
 	beforeRegistration  func()
 	platformMaintenance bool
 	// retryCallbackDone marks callback completion; retryCallbackStarting marks progress before it locks.
@@ -421,6 +462,10 @@ func (cfg SupervisorConfig) withDefaults() SupervisorConfig {
 		cfg.LifetimeCtx = context.Background()
 	}
 
+	if cfg.HostTable.isZero() {
+		cfg.HostTable = defaultHostTable()
+	}
+
 	return cfg
 }
 
@@ -435,8 +480,9 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		now:         cfg.Now,
 	}
 	supervisor.launchServiceFunc = supervisor.launchService
-	supervisor.waitProcessFunc = func(command *exec.Cmd) error {
-		return waitServiceProcess(command, supervisor.cfg.FinalReapTimeout, supervisor.cfg.Logger)
+	supervisor.sharedHost = newManagerLoader(cfg)
+	supervisor.waitProcessFunc = func(process serviceProcess) error {
+		return process.Wait()
 	}
 
 	if invariantChecksEnabled {
@@ -1205,13 +1251,28 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 	stops.Wait()
 	s.waitForStopFinalizers(ctx, stopResults)
 
+	hostStopCtx, cancelHostStop := context.WithTimeout(ctx, s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
+	var sharedHostErr error
+
+	if s.sharedHost != nil {
+		sharedHostErr = s.sharedHost.Stop(hostStopCtx)
+	}
+
+	cancelHostStop()
+
+	// Stopping the shared host may be what finally ends a guest that ignored
+	// its unload and kill requests; let its stop finalizer remove that guest's lease.
+	s.waitForStopFinalizers(ctx, stopResults)
+
+	sharedHostLeaseErr := removeIfExists(filepath.Join(s.cfg.RuntimeRoot, sharedHostRuntimeDir, "service.lease"))
+
 	stopErrors := make([]error, len(stopResults))
 
 	for index, result := range stopResults {
 		stopErrors[index] = result.err
 	}
 
-	stopErrors = append(stopErrors, ctx.Err())
+	stopErrors = append(stopErrors, sharedHostErr, sharedHostLeaseErr, ctx.Err())
 
 	return errors.Join(stopErrors...)
 }
@@ -1484,9 +1545,7 @@ func (s *Supervisor) prepareReservationLocked(spec ServiceSpec) (record *pluginR
 		return record, true, false
 	}
 
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-
-	if !compatible {
+	if !s.compatibleSpec(spec) {
 		if record.service.status.State == StateCapacityBlocked {
 			record.service.status.State = StateStopped
 			record.service.status.NextAttemptAt = nil
@@ -1514,13 +1573,10 @@ func (s *Supervisor) finishReservationLocked(record *pluginRecord, spec ServiceS
 		return
 	}
 
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-
 	record.service.status.State = StateCapacityBlocked
 	record.service.status.NextAttemptAt = nil
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	record.service.status.Compatible = &compatible
+
+	s.stampCompatibilityLocked(record, spec)
 }
 
 // admissionOpenLocked says whether admission may start plugins other than a requester.
@@ -1564,7 +1620,7 @@ func (s *Supervisor) settleAndAdmitLocked(pluginID string) []effect {
 // cannot start, so the slot is released at once, as reserveForReconcileLocked does not ask for one for it, and the
 // first admissible waiter gets it in the caller's tail.
 func (s *Supervisor) keepRestartSlotLocked(record *pluginRecord, spec ServiceSpec) {
-	if s.supportedProtocol(spec.ProtocolVersion) {
+	if s.compatibleSpec(spec) {
 		record.service.unclaimSlot()
 
 		return
@@ -1752,13 +1808,10 @@ func (s *Supervisor) planStartLocked(spec ServiceSpec, paths RuntimePaths) start
 		record.service.paths = paths
 	}
 
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-	record.service.status.Compatible = &compatible
+	s.stampCompatibilityLocked(record, spec)
 
-	if !compatible {
-		unsupported := fmt.Errorf("unsupported service protocol %d", spec.ProtocolVersion)
+	if !s.compatibleSpec(spec) {
+		unsupported := s.incompatibleError(spec)
 
 		if record.service.proc != nil || record.service.slot != slotNone {
 			return startPlan{record: record, action: startStopIncompatible, err: unsupported}
@@ -1849,10 +1902,7 @@ func (s *Supervisor) restampIncompatible(run *operationRun, spec ServiceSpec) {
 		return
 	}
 
-	record.service.status.RequiredProtocol = spec.ProtocolVersion
-	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
-	compatible := s.supportedProtocol(spec.ProtocolVersion)
-	record.service.status.Compatible = &compatible
+	s.stampCompatibilityLocked(record, spec)
 }
 
 func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
@@ -1934,9 +1984,9 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		return errSuperseded
 	}
 
-	command, stderr, err := s.launchServiceFunc(spec, paths, validated)
+	handle, stderr, err := s.launchServiceFunc(run.ctx, spec, paths, validated)
 	if err != nil {
-		s.finishFailedLaunch(spec.PluginID, record, launch)
+		s.finishFailedLaunch(spec.PluginID, record, launch, stderr)
 
 		s.failStart(run, spec.PluginID, err)
 
@@ -1947,14 +1997,14 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 	process := &registeredProcess{
 		id:            launch.id,
 		runGeneration: launch.runGeneration,
-		command:       command,
+		handle:        handle,
 		exit:          done,
 	}
 
 	s.attachStartedProcess(record, launch, process)
 
 	go func() {
-		done.err = s.waitProcessFunc(command)
+		done.err = s.waitProcessFunc(handle)
 
 		close(done.done)
 	}()
@@ -2023,10 +2073,19 @@ func (s *Supervisor) beginServiceLaunch(run *operationRun, record *pluginRecord)
 
 // finishFailedLaunch decides nothing about a pending start: startService runs inside a current run, so the plugin's
 // operation is still set and the run's own end settles the pending start (terminalizeLocked).
-func (s *Supervisor) finishFailedLaunch(pluginID string, record *pluginRecord, launch *launchIdentity) {
+func (s *Supervisor) finishFailedLaunch(
+	pluginID string,
+	record *pluginRecord,
+	launch *launchIdentity,
+	stderr *StderrRing,
+) {
 	s.mu.Lock()
 
 	if s.plugins[pluginID] == record && record.service.launching() == launch {
+		if stderr != nil && len(stderr.Lines()) > 0 {
+			record.service.recentStderr = stderr
+		}
+
 		record.service.proc = nil
 
 		close(launch.done)
@@ -2054,7 +2113,19 @@ func (s *Supervisor) cleanupFailedStart(pluginID string) {
 
 	defer cancel()
 
-	_ = s.stopProcess(cleanupCtx, pluginID, stopKeep)
+	// A failed start keeps its slot for the run's own retry. Shutdown ends the
+	// run without one, so then nothing would give the slot back.
+	kind := stopKeep
+
+	s.mu.Lock()
+
+	if s.shuttingDown {
+		kind = stopRelease
+	}
+
+	s.unlock()
+
+	_ = s.stopProcess(cleanupCtx, pluginID, kind)
 }
 
 func (s *Supervisor) registerServiceProcess(
@@ -2082,7 +2153,7 @@ func (s *Supervisor) registerServiceProcess(
 		return false
 	}
 
-	if err := writeProcessLease(paths.ServiceLease, process.command.Process.Pid); err != nil {
+	if err := writeLeaseFor(paths.ServiceLease, process.handle); err != nil {
 		s.cfg.Logger.Warn("service lease unavailable", "plugin", pluginID, "error", err)
 	}
 
@@ -2108,7 +2179,7 @@ func (s *Supervisor) refreshServiceLease(
 	}
 
 	// Keep the write under s.mu so StopAll cannot remove the lease and then have this write restore it.
-	err := writeProcessLease(paths.ServiceLease, process.command.Process.Pid)
+	err := writeLeaseFor(paths.ServiceLease, process.handle)
 
 	s.unlock()
 
@@ -2202,6 +2273,39 @@ func (s *Supervisor) SocketPath(pluginID string) (string, bool) {
 	s.unlock()
 
 	return socketPath, true
+}
+
+// compatibleSpec says whether the daemon can run the spec: it speaks the protocol, and a hosted plugin's declared
+// host service versions are all met. The start path, the reservation rules and the status read this one answer.
+func (s *Supervisor) compatibleSpec(spec ServiceSpec) bool {
+	return s.supportedProtocol(spec.ProtocolVersion) && len(s.missingHost(spec.HostServices)) == 0
+}
+
+func (s *Supervisor) missingHost(hostServices map[string]int) []MissingService {
+	return s.cfg.HostTable.missing(hostServices)
+}
+
+// MissingHost lists what a hosted plugin's declarations ask for beyond this host's table. Empty means compatible.
+func (s *Supervisor) MissingHost(hostServices map[string]int) []MissingService {
+	return s.missingHost(hostServices)
+}
+
+// stampCompatibilityLocked writes the compatibility fields of the status for a spec.
+func (s *Supervisor) stampCompatibilityLocked(record *pluginRecord, spec ServiceSpec) {
+	compatible := s.compatibleSpec(spec)
+
+	record.service.status.RequiredProtocol = spec.ProtocolVersion
+	record.service.status.SupportedProtocols = slices.Clone(s.cfg.SupportedProtocols)
+	record.service.status.Compatible = &compatible
+	record.service.status.Missing = s.missingHost(spec.HostServices)
+}
+
+func (s *Supervisor) incompatibleError(spec ServiceSpec) error {
+	if !s.supportedProtocol(spec.ProtocolVersion) {
+		return fmt.Errorf("unsupported service protocol %d", spec.ProtocolVersion)
+	}
+
+	return fmt.Errorf("host does not offer what the plugin declares: %s", describeMissing(s.missingHost(spec.HostServices)))
 }
 
 func (s *Supervisor) supportedProtocol(protocol int) bool {
@@ -2656,8 +2760,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 		reaped := process == nil
 
 		if process != nil {
-			if process.command != nil && process.command.Process != nil {
-				_ = terminateExecProcess(process.command.Process)
+			if process.handle != nil {
+				_ = process.handle.Terminate()
 			}
 
 			exited, waitErr := waitForProcessExitContext(ctx, process.exit.done, s.cfg.StopTimeout)
@@ -2668,8 +2772,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 			}
 
 			if !exited {
-				if process.command != nil && process.command.Process != nil {
-					_ = killExecProcess(process.command.Process)
+				if process.handle != nil {
+					_ = process.handle.Kill()
 				}
 
 				var reapErr error
@@ -2683,8 +2787,8 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 				if !reaped {
 					stopErr = errors.Join(stopErr, fmt.Errorf("service %q did not exit after kill", pluginID))
 
-					if process.command != nil && process.command.Process != nil {
-						s.cfg.Logger.Warn("service did not exit after kill", "plugin", pluginID, "pid", process.command.Process.Pid)
+					if process.handle != nil {
+						s.cfg.Logger.Warn("service did not exit after kill", "plugin", pluginID, "pid", process.handle.Pid())
 					}
 				}
 			}

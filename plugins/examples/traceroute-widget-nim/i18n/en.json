@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "label": "Traceroute",
+    "description": "Trace the route from the router to a host."
+  },
+  "title": "Traceroute",
+  "host": {
+    "label": "Host",
+    "placeholder": "Host name or IPv4 address"
+  },
+  "action": {
+    "start": "Start",
+    "stop": "Stop"
+  },
+  "unit": {
+    "ms": "ms"
+  },
+  "status": {
+    "running": "Running, {seconds} s",
+    "completed": "Done. Hops: {hops}, time: {seconds} s",
+    "stopped": "Stopped. Hops: {hops}",
+    "timeout": "Timed out. Hops: {hops}",
+    "failed": "Failed: {message}",
+    "disconnected": "The connection to the backend was lost."
+  },
+  "error": {
+    "invalidInput": "Enter a host name or an IPv4 address.",
+    "busy": "Two traces are already running. Try again later.",
+    "missingTool": "The traceroute program was not found on the router."
+  }
+}

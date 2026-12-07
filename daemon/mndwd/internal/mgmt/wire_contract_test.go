@@ -55,6 +55,9 @@ const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","versi
 // and compatible is false.
 const goldenEpsilonBackoffManifest = `{"manifestVersion":1,"name":"epsilon-backoff","version":"0.9.0","type":"widget","label":"Epsilon","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
+// eta-hosted is a Lua plugin whose host services this mndwd lacks: the incompatible entry with its missing names.
+const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","version":"1.1.0","type":"widget","label":"Eta","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostServices":{"dns":1,"process":2},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
+
 // eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
 // both blocker shapes, with and without a prerequisite.
 const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
@@ -170,6 +173,16 @@ func TestWireGoldenFixtures(t *testing.T) {
 			Compatible:          &incompatible,
 			SupportedProtocols:  []int{2},
 		},
+		"eta-hosted": {
+			State:              backend.StateStopped,
+			RequiredProtocol:   1,
+			Compatible:         &incompatible,
+			SupportedProtocols: []int{1},
+			Missing: []backend.MissingService{
+				{Name: "dns", Required: 1, Supported: 0},
+				{Name: "process", Required: 2, Supported: 1},
+			},
+		},
 	}}
 	srv, store, _, cfg := newLifecycleHarnessWith(t, runtime, &capabilityTestController{available: true}, func(cfg *Config) {
 		cfg.ActivationGates = unmetWriteActivationGates()
@@ -182,6 +195,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "delta-rci", state.ApprovalApproved, true, goldenDeltaRCIManifest, installedAt)
 	seedGoldenPlugin(t, store, "gamma-exec", state.ApprovalPending, false, goldenGammaExecManifest, installedAt)
 	seedGoldenPlugin(t, store, "epsilon-backoff", state.ApprovalApproved, true, goldenEpsilonBackoffManifest, installedAt)
+	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 
 	for _, pluginDir := range []string{

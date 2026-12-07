@@ -45,6 +45,7 @@
         "minH": 2
       },
       "backend": {
+        "runtime": "native-standalone",
         "routes": {
           "health": {
             "transport": "http",
@@ -128,6 +129,7 @@
         "h": 3
       },
       "backend": {
+        "runtime": "native-standalone",
         "routes": {
           "status": {
             "transport": "http",
@@ -173,6 +175,7 @@
       ],
       "route": "/eta",
       "backend": {
+        "runtime": "native-standalone",
         "routes": {
           "status": {
             "transport": "http",
@@ -200,6 +203,60 @@
           "prerequisite": "controller-token"
         }
       ]
+    },
+    {
+      "name": "eta-hosted",
+      "type": "widget",
+      "version": "1.1.0",
+      "label": "Eta",
+      "entry": "index.js",
+      "source": "upload",
+      "approval": "approved",
+      "enabled": true,
+      "installedAt": "2026-09-01T09:30:00Z",
+      "size": {
+        "w": 4,
+        "h": 3
+      },
+      "backend": {
+        "runtime": "embedded-lua",
+        "hostServices": {
+          "dns": 1,
+          "process": 2
+        },
+        "routes": {
+          "state": {
+            "transport": "http",
+            "path": "state",
+            "method": "GET"
+          }
+        }
+      },
+      "review": {
+        "kind": "service"
+      },
+      "runtime": {
+        "state": "stopped",
+        "consecutiveFailures": 0,
+        "restartCount": 0,
+        "requiredProtocol": 1,
+        "compatible": false,
+        "supportedProtocols": [
+          1
+        ],
+        "missing": [
+          {
+            "name": "dns",
+            "required": 1,
+            "supported": 0
+          },
+          {
+            "name": "process",
+            "required": 2,
+            "supported": 1
+          }
+        ]
+      }
     },
     {
       "name": "gamma-exec",

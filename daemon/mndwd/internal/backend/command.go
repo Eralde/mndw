@@ -15,16 +15,27 @@ type ValidatedCommand struct {
 }
 
 func ValidateCommand(pluginDir, relative string) (ValidatedCommand, error) {
-	return validateCommand(pluginDir, relative, false)
+	return validateCommand(pluginDir, relative, commandRules{})
 }
 
 // validateBuiltinCommand permits the trusted dev-only builtin root symlink used by `mndw dev`.
 // It keeps command-path symlink rejection unchanged.
 func validateBuiltinCommand(pluginDir, relative string) (ValidatedCommand, error) {
-	return validateCommand(pluginDir, relative, true)
+	return validateCommand(pluginDir, relative, commandRules{allowRootSymlink: true})
 }
 
-func validateCommand(pluginDir, relative string, allowRootSymlink bool) (ValidatedCommand, error) {
+// validateHostScript checks a script that a host process reads (a Lua backend). The daemon never executes it,
+// so it needs no executable bit and no interpreter line; every path rule stays.
+func validateHostScript(pluginDir, relative string, allowRootSymlink bool) (ValidatedCommand, error) {
+	return validateCommand(pluginDir, relative, commandRules{allowRootSymlink: allowRootSymlink, script: true})
+}
+
+type commandRules struct {
+	allowRootSymlink bool
+	script           bool
+}
+
+func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedCommand, error) {
 	if relative == "" || filepath.IsAbs(relative) || strings.ContainsAny(relative, `\\`) || strings.Contains(relative, "..") {
 		return ValidatedCommand{}, fmt.Errorf("command path is not safe: %q", relative)
 	}
@@ -42,7 +53,7 @@ func validateCommand(pluginDir, relative string, allowRootSymlink bool) (Validat
 	}
 
 	if rootInfo.Mode()&os.ModeSymlink != 0 {
-		if !allowRootSymlink {
+		if !rules.allowRootSymlink {
 			return ValidatedCommand{}, fmt.Errorf("plugin directory is not a real directory: %q", pluginDir)
 		}
 
@@ -88,6 +99,10 @@ func validateCommand(pluginDir, relative string, allowRootSymlink bool) (Validat
 
 	if !info.Mode().IsRegular() {
 		return ValidatedCommand{}, fmt.Errorf("command is not a regular file: %q", relative)
+	}
+
+	if rules.script {
+		return ValidatedCommand{Path: path}, nil
 	}
 
 	if info.Mode().Perm()&0o111 == 0 {

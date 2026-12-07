@@ -22,6 +22,8 @@ mndwd
 The gateway resolves plugin, route id, transport, method, access, approval,
 and enabled state from one manifest-derived registry. Service sockets, command
 paths, process ids, args, and package requirements never enter host descriptors.
+A service's descriptor carries its manifest `runtime`; a hosted service also carries `hostServices` (what it needs
+from the plugin host), so the approval dialog can show them.
 Request routing, listener ports, and upstream targets are owned by
 [`contracts/routing.md`](../contracts/routing.md).
 
@@ -129,8 +131,8 @@ Runtime states are `stopped`, `capacity_blocked`, `starting`, `ready`,
 plugin, and 8 supervised services. Service HTTP timeout is 30s; HTTP drain is
 35s; daemon service-stop phase is up to 19s at defaults
 (`DefaultDaemonServiceStopTimeout` 15s, up to 2s initial reap, then one shared 2s finalizer wait).
-Unsupported protocols remain enabled in state but never start
-and report `BACKEND_INCOMPATIBLE`.
+Unsupported protocols, and a host version or host service a plugin needs that this
+mndwd lacks, remain enabled in state but never start and report `BACKEND_INCOMPATIBLE`.
 
 ## Authentication and authorization
 

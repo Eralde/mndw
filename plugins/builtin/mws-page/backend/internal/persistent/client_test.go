@@ -1535,23 +1535,27 @@ func TestClientDiagnosticsTracksTelemetryPhases(t *testing.T) {
 }
 
 func TestClientRequiresTwoConsecutiveFailuresBeforeFalse(t *testing.T) {
-	client := New(Config{PluginID: "mws-page"})
-	target := Target{Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff"}
+	for _, code := range []string{"target-unreachable", "session-invalid", "redirect-rejected", "resolver-unavailable", "secure-endpoint-unavailable", "tls-verification-failed"} {
+		t.Run(code, func(t *testing.T) {
+			client := New(Config{PluginID: "mws-page"})
+			target := Target{Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff"}
 
-	if err := client.updateTargets([]Target{target}); err != nil {
-		t.Fatal(err)
-	}
+			if err := client.updateTargets([]Target{target}); err != nil {
+				t.Fatal(err)
+			}
 
-	client.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: "target-unreachable"})
+			client.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: code})
 
-	if sessions := client.Snapshot(); len(sessions) != 0 {
-		t.Fatalf("after one miss sessions = %#v, want empty", sessions)
-	}
+			if sessions := client.Snapshot(); len(sessions) != 0 {
+				t.Fatalf("after one miss sessions = %#v, want empty", sessions)
+			}
 
-	client.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: "target-unreachable"})
+			client.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: code})
 
-	if sessions := client.Snapshot(); len(sessions) != 1 || sessions[0] != (Session{Identity: target.Identity, Mac: target.MAC, Live: false}) {
-		t.Fatalf("after two misses sessions = %#v, want configured failure", sessions)
+			if sessions := client.Snapshot(); len(sessions) != 1 || sessions[0] != (Session{Identity: target.Identity, Mac: target.MAC, Live: false}) {
+				t.Fatalf("after two misses sessions = %#v, want configured failure", sessions)
+			}
+		})
 	}
 }
 

@@ -185,7 +185,7 @@ func serveConnection(ctx context.Context, connection net.Conn, config Config, ha
 
 				targets, err := handler.Targets(connectionContext)
 				if err != nil {
-					logRequestError(config.Logger, "persistent RCI target enumeration failed", config.PluginID, protocolErrorCode(err))
+					logRequestError(config.Logger, "persistent RCI target enumeration failed", config.PluginID, err)
 
 					_ = writeError(write, frame.ID, err)
 
@@ -226,7 +226,7 @@ func serveConnection(ctx context.Context, connection net.Conn, config Config, ha
 				Target: frame.Target, Method: frame.Method, Path: frame.Path, Body: frame.Body, AllowWrite: grants.CanWrite,
 			})
 			if err != nil {
-				logRequestError(config.Logger, "persistent RCI request failed", config.PluginID, protocolErrorCode(err), "target", frame.Target, "method", frame.Method, "path", frame.Path)
+				logRequestError(config.Logger, "persistent RCI request failed", config.PluginID, err, "target", frame.Target, "method", frame.Method, "path", frame.Path)
 
 				_ = writeError(write, frame.ID, err)
 
@@ -291,7 +291,13 @@ func protocolErrorCode(err error) string {
 	case errors.Is(err, proxy.ErrSessionInvalid):
 		code = "session-invalid"
 	case errors.Is(err, proxy.ErrSecureEndpointUnavailable):
-		code = "target-unreachable"
+		code = "secure-endpoint-unavailable"
+	case errors.Is(err, proxy.ErrResolverUnavailable):
+		code = "resolver-unavailable"
+	case errors.Is(err, proxy.ErrRedirectRejected):
+		code = "redirect-rejected"
+	case errors.Is(err, proxy.ErrTLSVerificationFailed):
+		code = "tls-verification-failed"
 	case errors.Is(err, proxy.ErrTargetUnreachable):
 		code = "target-unreachable"
 	}
@@ -299,7 +305,12 @@ func protocolErrorCode(err error) string {
 	return code
 }
 
-func logRequestError(logger *slog.Logger, message, plugin, code string, attributes ...any) {
+// logRequestError records the socket word. The word alone does not say what to
+// fix for internal-error (many causes), tls-verification-failed (trust, expiry
+// or host name) or target-unreachable (DNS, refused, no route, timeout), so the
+// cause is logged for those. The cause of the others adds nothing to the word.
+func logRequestError(logger *slog.Logger, message, plugin string, err error, attributes ...any) {
+	code := protocolErrorCode(err)
 	level := slog.LevelWarn
 
 	if code == "no-session-for-target" || code == "unsupported-firmware" {
@@ -307,6 +318,10 @@ func logRequestError(logger *slog.Logger, message, plugin, code string, attribut
 	}
 
 	args := append([]any{"plugin", plugin, "code", code}, attributes...)
+
+	if code == "internal-error" || code == "target-unreachable" || code == "tls-verification-failed" {
+		args = append(args, "error", err)
+	}
 
 	logger.Log(context.Background(), level, message, args...)
 }

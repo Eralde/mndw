@@ -224,10 +224,35 @@ const execBackendSchema = z.object({
     validateRoutes(backend.routes, ctx);
   });
 
+const hostServiceNameSchema = z.string().regex(/^[a-z][a-z0-9]*$/, {
+  message: 'hostServices names must match ^[a-z][a-z0-9]*$',
+});
+
+// Syntax only: a name or a version this release does not know is valid here, so a plugin that needs a later
+// service can be reported as incompatible by the daemon instead of invalid.
+const hostServicesSchema = z.record(
+  hostServiceNameSchema,
+  z.number().int()
+    .positive(),
+);
+
+/** Runtime names for a service backend; the management list's decoder reuses them. */
+export const backendRuntimeSchema = z.enum(['native-standalone', 'native-guest', 'embedded-lua'], {
+  error: 'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+});
+
 const serviceBackendSchema = z.object({
   kind: z.literal('service'),
   protocolVersion: z.number().int()
     .positive(),
+  runtime: backendRuntimeSchema.optional()
+    .describe(
+      'Who runs the command: "native-standalone" runs in its own process, "native-guest" runs in the plugin host, and "embedded-lua" runs a Lua script in the plugin host. Omitting runtime means "native-standalone".',
+    ),
+  hostServices: hostServicesSchema.optional()
+    .describe(
+      'Host services the backend calls and the lowest version of each. Core version 1 is implied when omitted. Allowed only for "native-guest" and "embedded-lua".',
+    ),
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
@@ -237,9 +262,29 @@ const serviceBackendSchema = z.object({
 }).strict()
   .superRefine((backend, ctx) => {
     validateRoutes(backend.routes, ctx);
+
+    const runtime = backend.runtime ?? 'native-standalone';
+
+    if (runtime === 'native-standalone') {
+      if (backend.hostServices !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'backend.hostServices is not allowed when backend.runtime is native-standalone',
+          path: ['hostServices'],
+        });
+      }
+    }
+
+    if (runtime === 'embedded-lua' && !backend.command.endsWith('.lua')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'backend.command must be a .lua file when runtime is embedded-lua',
+        path: ['command'],
+      });
+    }
   });
 
-const backendSchema = z.union([execBackendSchema, serviceBackendSchema]);
+const backendSchema = z.discriminatedUnion('kind', [execBackendSchema, serviceBackendSchema]);
 
 const gridColumns = z.number()
   .int({message: 'gridColumns must be an integer'})
@@ -274,6 +319,39 @@ const capabilitySchema = pluginCapabilitySchema;
 const capabilitiesSchema = z.array(capabilitySchema).superRefine((capabilities, ctx) => {
   if (new Set(capabilities).size !== capabilities.length) {
     ctx.addIssue({code: 'custom', message: 'capabilities contains duplicate capability'});
+  }
+
+  const execCapabilities = capabilities.filter((capability) => capability.startsWith('exec:'));
+
+  if (execCapabilities.length > 1) {
+    ctx.addIssue({code: 'custom', message: 'capabilities may contain only one exec capability'});
+  }
+
+  for (const execCapability of execCapabilities) {
+    const names = execCapability.slice('exec:'.length).split(',')
+      .filter((name) => name !== '*');
+
+    if (names.length > 32) {
+      ctx.addIssue({code: 'custom', message: 'exec capability may declare at most 32 names'});
+    }
+
+    const seenNames = new Set<string>();
+    const duplicateName = names.find((name) => {
+      if (seenNames.has(name)) {
+        return true;
+      }
+
+      seenNames.add(name);
+
+      return false;
+    });
+
+    if (duplicateName !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `exec capability contains duplicate name "${duplicateName}"`,
+      });
+    }
   }
 });
 

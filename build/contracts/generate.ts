@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 
 import {
   EVENT_CAPABILITY_PATTERN,
+  EXEC_CAPABILITY_PATTERN,
+  EXEC_LAUNCHER_NAMES,
   PERSISTENT_RCI_CAPABILITIES,
   createEventSchemaDocument,
   createManifestSchemaDocument,
@@ -93,6 +95,10 @@ const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
+const hostServicesPath = 'contracts/hostproto/host-services.json';
+const cliHostServicesPath = 'tooling/cli/src/host-services.generated.json';
+const nimBackendServicesPath = 'packages/nim-mndw-backend/services.json';
+const cliNimBackendServicesPath = 'tooling/cli/src/nim-sdk-services.generated.json';
 const backendWebSocketCloseCodeDestinations = [
   'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
   'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
@@ -345,11 +351,24 @@ const goCapabilityConstName = (capability: string): string => {
   return `${goFieldName(capability.replace(/[-:]/g, '_'))}Capability`;
 };
 
-function renderGoCapabilities(): string {
-  const pattern = EVENT_CAPABILITY_PATTERN.source;
+const goLauncherConstName = (name: string): string => {
+  const suffix = name.split(/[^A-Za-z0-9]+/)
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join('');
 
-  if (EVENT_CAPABILITY_PATTERN.flags !== '' || pattern.includes('`')) {
+  return `ExecLauncher${suffix}`;
+};
+
+function renderGoCapabilities(): string {
+  const eventPattern = EVENT_CAPABILITY_PATTERN.source;
+  const execPattern = EXEC_CAPABILITY_PATTERN.source;
+
+  if (EVENT_CAPABILITY_PATTERN.flags !== '' || eventPattern.includes('`')) {
     throw new Error('EVENT_CAPABILITY_PATTERN must be flag-free and contain no backtick to render as a Go raw string.');
+  }
+
+  if (EXEC_CAPABILITY_PATTERN.flags !== '' || execPattern.includes('`')) {
+    throw new Error('EXEC_CAPABILITY_PATTERN must be flag-free and contain no backtick to render as a Go raw string.');
   }
 
   const constants = PERSISTENT_RCI_CAPABILITIES
@@ -358,12 +377,22 @@ function renderGoCapabilities(): string {
   const listItems = PERSISTENT_RCI_CAPABILITIES
     .map((capability) => `\t\t${goCapabilityConstName(capability)},`)
     .join('\n');
+  const launcherConstants = EXEC_LAUNCHER_NAMES
+    .map((name) => `\t${goLauncherConstName(name)} = "${name}"`)
+    .join('\n');
+  const launcherListItems = EXEC_LAUNCHER_NAMES
+    .map((name) => `\t\t${goLauncherConstName(name)},`)
+    .join('\n');
 
   return `// GENERATED from frontend/sdk/src/capabilities.ts — do not edit by hand.
 package manifest
 
 const (
 ${constants}
+)
+
+const (
+${launcherConstants}
 )
 
 // persistentRCICapabilities returns every grantable persistent RCI capability in
@@ -374,7 +403,14 @@ ${listItems}
 \t}
 }
 
-const eventCapabilityPattern = \`${pattern}\`
+func execLauncherNames() []string {
+\treturn []string{
+${launcherListItems}
+\t}
+}
+
+const eventCapabilityPattern = \`${eventPattern}\`
+const execCapabilityPattern = \`${execPattern}\`
 `;
 }
 
@@ -510,6 +546,18 @@ export function generateContracts(options: GenerateContractsOptions): void {
     mkdirSync(dirname(outputPath), {recursive: true});
     copyFileSync(join(repoRoot, backendWebSocketCloseCodesPath), outputPath);
   }
+
+  // Go owns the service table (pluginhost/services); the CLI reads this copy to warn about unknown services.
+  const cliHostServicesOutput = join(outputRoot, cliHostServicesPath);
+
+  mkdirSync(dirname(cliHostServicesOutput), {recursive: true});
+  copyFileSync(join(repoRoot, hostServicesPath), cliHostServicesOutput);
+
+  // The CLI uses the Nim SDK's supported services to validate native-guest declarations.
+  const cliNimBackendServicesOutput = join(outputRoot, cliNimBackendServicesPath);
+
+  mkdirSync(dirname(cliNimBackendServicesOutput), {recursive: true});
+  copyFileSync(join(repoRoot, nimBackendServicesPath), cliNimBackendServicesOutput);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

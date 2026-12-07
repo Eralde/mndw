@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "host-old-framed",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-old-framed",
+  "entry": "index.js",
+  "route": "/host-old-framed",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "framed",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

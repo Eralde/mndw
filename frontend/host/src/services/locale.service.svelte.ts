@@ -1,6 +1,6 @@
 import {setMndwUiLocale} from '@mndw/ui';
 import {SvelteSet} from 'svelte/reactivity';
-import {formatMessage, normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
+import {formatMessage, formatNumberForLocale, normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import {STORAGE_PREFIX, SUPPORTED_LOCALES} from '../constants.js';
@@ -198,8 +198,7 @@ export function createLocaleService(deps: LocaleServiceDeps): LocaleService {
     hostT: (key: string, values?: Record<string, unknown>, locale?: string): string =>
       translateHostMessage(key, values, locale ?? currentLocale),
     hostFormatNumber: (value: number, options?: Intl.NumberFormatOptions): string =>
-      new Intl.NumberFormat(normalizeFormatterLocale(currentLocale), options)
-        .format(value),
+      formatNumberForLocale(currentLocale, value, options),
     hostFormatDate: (value: Date | number, options?: Intl.DateTimeFormatOptions): string =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(currentLocale), options)
         .format(value),

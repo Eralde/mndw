@@ -171,8 +171,7 @@ describe('buildColumns', () => {
     expect(accessor('lastSeen')(client({lastSeen: 121}))).toEqual(
       {text: '2 мин 1 с назад', title: '2 минуты 1 секунда'} satisfies TitledText,
     );
-    // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
     expect((accessor('connection')(client({connectionType: 'wireless', connection: wireless})) as {rate: string}).rate)
-      .toMatch(/^300 Мбит\/[cс]$/);
+      .toBe('300 Мбит/с');
   });
 });

@@ -410,10 +410,20 @@ describe('AppComponent', () => {
 
     expect(chart.getAttribute('aria-label')).toBe('Interface traffic for WAN');
 
+    const chartProps = chart as HTMLElement & {valueFormatter?: (value: number) => string};
+
+    expect(chartProps.valueFormatter?.(1500)).toBe('1.5 Kb/s');
+
+    // The chart redraws its labels only when the property changes, so the switch must hand it a new function.
+    const formatterBefore = chartProps.valueFormatter;
+
     i18n.setLocale('ru', ruCatalog);
     fixture.detectChanges();
 
+    expect(chartProps.valueFormatter).not.toBe(formatterBefore);
+
     expect(chart.getAttribute('aria-label')).toBe('Трафик интерфейса WAN');
+    expect(chartProps.valueFormatter?.(1500)).toBe('1,5 кбит/с');
   });
 
   it('shows a loading state until the first poll returns', async () => {

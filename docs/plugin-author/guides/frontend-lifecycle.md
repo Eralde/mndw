@@ -408,8 +408,11 @@ English. `formatDuration(seconds, {style})` gives whole days, hours, minutes and
 (`'long'`: "27 minutes, 52 seconds" or "27 минут 52 секунды"; `'short'`: "27m 52s" or "27 мин 52 с").
 `maxUnits` keeps only the first N non-zero units ("1d 3h" instead of "1d 3h 15m") for narrow cells; a value below 1
 means no limit.
-`formatBytes(bytes)` scales in decimal steps ("1.5 kB", "1,5 кБ"). For any other unit, pass `style: 'unit'` to
-`formatNumber()`; a speed is `megabit-per-second` or `gigabit-per-second`.
+`formatBytes(bytes)` scales in decimal steps ("1.5 kB", "1,5 кБ"). `formatSpeed(bitsPerSecond)` does the same for a
+bit rate, in bits (not bytes) per second: "500 b/s", "1.5 Kb/s", "2.0 Mb/s" and "2.0 Gb/s" in English, "1,5 кбит/с" and
+"2,0 Мбит/с" in Russian; pass it as a chart's `valueFormatter` (see the bar and line chart pages). For any other unit,
+pass `style: 'unit'` to `formatNumber()`; a speed from a router that already reports megabits is `megabit-per-second` or
+`gigabit-per-second`, and the Russian suffix is written with a Cyrillic `с` ("100 Мбит/с").
 
 ```ts
 import type {Translator} from '@mndw/sdk';
@@ -444,9 +447,9 @@ export function bindPluginLocale(i18n: import('@mndw/sdk').PluginI18n, render: (
 ```
 
 Template-reachable code must use framework helpers or audited vanilla render modules; raw `PluginI18n.t`,
-`formatNumber`, `formatDate`, `formatDuration`, and `formatBytes` calls are prohibited there. Typed lint enforces
-this for Svelte and Angular. Vue SFCs are outside typed enforcement; generated locale-switch tests and packed smoke
-tests cover their updates. The MWS tile-label adapter is the explicit lint exemption.
+`formatNumber`, `formatDate`, `formatDuration`, `formatBytes`, and `formatSpeed` calls are prohibited there. Typed lint
+enforces this for Svelte and Angular. Vue SFCs are outside typed enforcement; generated locale-switch tests and packed
+smoke tests cover their updates. The MWS tile-label adapter is the explicit lint exemption.
 
 `@mndw/sdk/testing` exports `createTestI18n` for nested or flat dotted-key catalogs and
 `createTestPluginContext()` for widget context fixtures. Test English and Russian with distinct values and assert the

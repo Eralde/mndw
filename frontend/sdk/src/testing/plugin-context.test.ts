@@ -68,11 +68,13 @@ describe('createTestPluginContext', () => {
 
     expect(i18n.formatDuration(61, {style: 'short'})).toBe('1m 1s');
     expect(i18n.formatBytes(2_500_000)).toBe('2.5 MB');
+    expect(i18n.formatSpeed(2_500_000)).toBe('2.5 Mb/s');
 
     fixture.setLocale('ru');
 
     expect(i18n.formatDuration(61, {style: 'short'})).toBe('1 мин 1 с');
     expect(i18n.formatBytes(2_500_000)).toBe('2,5 МБ');
+    expect(i18n.formatSpeed(2_500_000)).toBe('2,5 Мбит/с');
   });
 
   it('leaves caller-supplied i18n under caller control', () => {

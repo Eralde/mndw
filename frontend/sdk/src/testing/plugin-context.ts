@@ -256,6 +256,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     formatDuration: (seconds: number, durationOptions: DurationFormatOptions) =>
       i18nSource.formatDuration(seconds, durationOptions),
     formatBytes: (bytes: number) => i18nSource.formatBytes(bytes),
+    formatSpeed: (bitsPerSecond: number) => i18nSource.formatSpeed(bitsPerSecond),
     locale$: i18nSource.locale$.pipe(takeUntil(ended.asObservable())),
   });
   const eventSubject = new Subject<MndwEvent>();

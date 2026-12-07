@@ -1,5 +1,12 @@
 import {describe, expect, it} from 'vitest';
-import {formatBytesForLocale, formatDurationForLocale, formatMessage, normalizeFormatterLocale} from './i18n-format.js';
+import {
+  formatBytesForLocale,
+  formatDurationForLocale,
+  formatMessage,
+  formatNumberForLocale,
+  formatSpeedForLocale,
+  normalizeFormatterLocale,
+} from './i18n-format.js';
 
 describe('i18n formatting', () => {
   it('returns plain messages without invoking ICU formatting', () => {
@@ -129,5 +136,59 @@ describe('formatBytesForLocale', () => {
   it('shows zero for negative and non-finite input', () => {
     expect(formatBytesForLocale('en', -1)).toBe('0 B');
     expect(formatBytesForLocale('en', Number.NaN)).toBe('0 B');
+  });
+});
+
+describe('formatSpeedForLocale', () => {
+  it.each(
+    [
+      ['en', 0, '0 b/s'],
+      ['en', 500, '500 b/s'],
+      ['en', 999.4, '999 b/s'],
+      ['en', 1500, '1.5 Kb/s'],
+      ['en', 2_000_000, '2.0 Mb/s'],
+      ['en', 2e9, '2.0 Gb/s'],
+      ['en', 1.2e12, '1200.0 Gb/s'],
+      ['en', 999_949, '999.9 Kb/s'],
+      ['en', 999_950, '1.0 Mb/s'],
+      ['en', 999_999, '1.0 Mb/s'],
+      ['en', 999.5, '1.0 Kb/s'],
+      ['en-XA', 1500, '1.5 Kb/s'],
+      ['ru', 0, '0 бит/с'],
+      ['ru', 500, '500 бит/с'],
+      ['ru', 1500, '1,5 кбит/с'],
+      ['ru', 2_000_000, '2,0 Мбит/с'],
+      ['ru', 2e9, '2,0 Гбит/с'],
+      ['ru', 999_999, '1,0 Мбит/с'],
+    ] as const,
+  )('formats %s %s as "%s"', (locale, bits, expected) => {
+    expect(formatSpeedForLocale(locale, bits)).toBe(expected);
+  });
+
+  it('shows zero for negative and non-finite input', () => {
+    expect(formatSpeedForLocale('en', -1)).toBe('0 b/s');
+    expect(formatSpeedForLocale('en', Number.NaN)).toBe('0 b/s');
+    expect(formatSpeedForLocale('ru', Number.POSITIVE_INFINITY)).toBe('0 бит/с');
+  });
+});
+
+describe('formatNumberForLocale', () => {
+  const megabits = {style: 'unit', unit: 'megabit-per-second', unitDisplay: 'short'} as const;
+
+  it('writes the Russian per-second suffix with a Cyrillic с, not the Latin c Intl uses', () => {
+    expect(formatNumberForLocale('ru', 100, megabits)).toBe('100 Мбит/с');
+    expect(formatNumberForLocale('ru-RU', 1.5, {...megabits, unit: 'gigabit-per-second'})).toBe('1,5 Гбит/с');
+  });
+
+  it('changes only the per-second suffix of a Russian unit: the Latin C of Celsius stays', () => {
+    expect(formatNumberForLocale('ru', 5, {style: 'unit', unit: 'celsius-per-second', unitDisplay: 'short'})).toBe(
+      '5 °C/с',
+    );
+    expect(formatNumberForLocale('ru', 5, {style: 'unit', unit: 'celsius', unitDisplay: 'short'})).toBe('5 °C');
+  });
+
+  it('leaves other locales and plain numbers as Intl formats them', () => {
+    expect(formatNumberForLocale('en', 100, megabits)).toBe(new Intl.NumberFormat('en', megabits).format(100));
+    expect(formatNumberForLocale('ru', 1234.5)).toBe(new Intl.NumberFormat('ru').format(1234.5));
   });
 });

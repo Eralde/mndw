@@ -213,7 +213,7 @@ describe('MwsNodesTableComponent', () => {
     await settle(table);
 
     expect(fixture.nativeElement.querySelector('[data-testid="uptime-cell"]')?.textContent?.trim()).toBe('2 мин');
-    expect(shadowRows(table)[0].textContent).toMatch(/866 Мбит\/[cс] · 11ax/);
+    expect(shadowRows(table)[0].textContent).toMatch(/866 Мбит\/с · 11ax/);
   });
 
   it('filters by node name and sorts only on explicit header interaction', async () => {

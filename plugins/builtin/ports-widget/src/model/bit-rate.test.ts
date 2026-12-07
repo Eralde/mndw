@@ -24,7 +24,6 @@ it('steps to the next unit when the shown value would round to 1000', () => {
 });
 
 it('writes the unit in the widget language', () => {
-  // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
-  expect(formatBitRate(12_000, ru)).toMatch(/^12 кбит\/[cс]$/);
-  expect(formatBitRate(1_500_000, ru)).toMatch(/^1,5 Мбит\/[cс]$/);
+  expect(formatBitRate(12_000, ru)).toBe('12 кбит/с');
+  expect(formatBitRate(1_500_000, ru)).toBe('1,5 Мбит/с');
 });

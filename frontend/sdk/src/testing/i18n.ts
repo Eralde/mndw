@@ -5,6 +5,8 @@ import {
   formatBytesForLocale,
   formatDurationForLocale,
   formatMessage,
+  formatNumberForLocale,
+  formatSpeedForLocale,
   normalizeFormatterLocale,
 } from '../i18n-format.js';
 
@@ -25,12 +27,12 @@ export function createTestI18n(catalog: TestCatalog = {}, locale = 'en'): TestI1
     },
     direction: 'ltr',
     t: (key, values) => formatMessage(currentCatalog[key] ?? key, values, currentLocale),
-    formatNumber: (value, options) =>
-      new Intl.NumberFormat(normalizeFormatterLocale(currentLocale), options).format(value),
+    formatNumber: (value, options) => formatNumberForLocale(currentLocale, value, options),
     formatDate: (value, options) =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(currentLocale), options).format(value),
     formatDuration: (seconds, options) => formatDurationForLocale(currentLocale, seconds, options),
     formatBytes: (bytes) => formatBytesForLocale(currentLocale, bytes),
+    formatSpeed: (bitsPerSecond) => formatSpeedForLocale(currentLocale, bitsPerSecond),
     locale$: localeChanges.asObservable(),
     setLocale: (next, nextCatalog) => {
       currentLocale = next;

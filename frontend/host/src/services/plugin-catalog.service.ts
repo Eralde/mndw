@@ -9,6 +9,8 @@ import {
   formatBytesForLocale,
   formatDurationForLocale,
   formatMessage,
+  formatNumberForLocale,
+  formatSpeedForLocale,
   normalizeFormatterLocale,
 } from '@mndw/sdk-internal/i18n-format';
 
@@ -508,12 +510,12 @@ export function createPluginI18n(
     },
     direction: 'ltr',
     t: (key, values) => formatPluginTranslation(cell, key, values, getHostLocale()),
-    formatNumber: (value, options) =>
-      new Intl.NumberFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
+    formatNumber: (value, options) => formatNumberForLocale(getHostLocale(), value, options),
     formatDate: (value, options) =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
     formatDuration: (seconds, options) => formatDurationForLocale(getHostLocale(), seconds, options),
     formatBytes: (bytes) => formatBytesForLocale(getHostLocale(), bytes),
+    formatSpeed: (bitsPerSecond) => formatSpeedForLocale(getHostLocale(), bitsPerSecond),
     locale$: hostValue$(getHostLocale, listen, lifetime),
   };
 

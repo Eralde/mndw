@@ -32,9 +32,8 @@ it('writes the full speed with megabit and gigabit units of the widget language'
   expect(formatSpeed(100, en)).toBe('100 Mb/s');
   expect(formatSpeed(1000, en)).toBe('1 Gb/s');
   expect(formatSpeed(2500, en)).toBe('2.5 Gb/s');
-  // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
-  expect(formatSpeed(2500, ru)).toMatch(/^2,5 Гбит\/[cс]$/);
-  expect(formatSpeed(100, ru)).toMatch(/^100 Мбит\/[cс]$/);
+  expect(formatSpeed(2500, ru)).toBe('2,5 Гбит/с');
+  expect(formatSpeed(100, ru)).toBe('100 Мбит/с');
 });
 
 it('formats compact line speeds with a fixed gigabit decimal', () => {

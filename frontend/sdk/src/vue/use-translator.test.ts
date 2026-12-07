@@ -82,6 +82,7 @@ describe('useTranslator formatting', () => {
       '27 минут 52 секунды',
     ],
     ['formatBytes', (translator: Translator) => translator.formatBytes(1500), '1.5 kB', '1,5 кБ'],
+    ['formatSpeed', (translator: Translator) => translator.formatSpeed(1500), '1.5 Kb/s', '1,5 кбит/с'],
   ])('re-renders %s after a locale change', async (_name, format, before, after) => {
     const i18n = createTestI18n({}, 'en');
     const host = document.createElement('div');

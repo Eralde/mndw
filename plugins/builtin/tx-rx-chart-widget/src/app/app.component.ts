@@ -13,7 +13,7 @@ import {
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CommonModule} from '@angular/common';
 import {type Observable, Subscription, catchError, exhaustMap, map, of, timeout, timer} from 'rxjs';
-import {type MndwSelect, formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
+import {type MndwSelect, getSpeedUpperLimit} from '@mndw/ui';
 import type {RrdTick} from '@mndw/sdk/rrd';
 import type {ClockDate, NetworkInterface} from '../types/rci.types';
 import {RciService} from '../services/rci.service';
@@ -71,7 +71,12 @@ export class AppComponent implements OnInit, OnDestroy {
       this.deviceTimeRrdTimestamp(),
     );
   });
-  protected readonly valueFormatter = formatSpeed;
+  // A new function per locale: the chart redraws its axis and tooltip only when the formatter reference changes.
+  protected readonly valueFormatter = computed(() => {
+    void this.translator.locale;
+
+    return (value: number): string => this.translator.formatSpeed(value);
+  });
   protected readonly valueDomain = computed(() => {
     const values = this.chartData().series.flatMap((series) => series.data.map((point) => point.value));
     const max = Math.max(...values, 0);

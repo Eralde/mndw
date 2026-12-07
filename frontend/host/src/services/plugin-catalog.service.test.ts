@@ -85,11 +85,16 @@ describe('plugin catalog loading', () => {
 
     expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
     expect(i18n.formatBytes(1500)).toBe('1.5 kB');
+    expect(i18n.formatSpeed(1500)).toBe('1.5 Kb/s');
 
     activeLocale = 'ru';
 
     expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
     expect(i18n.formatBytes(1500)).toBe('1,5 кБ');
+    expect(i18n.formatSpeed(1500)).toBe('1,5 кбит/с');
+    expect(i18n.formatNumber(100, {style: 'unit', unit: 'megabit-per-second', unitDisplay: 'short'})).toBe(
+      '100 Мбит/с',
+    );
     lifetime.end();
   });
 

@@ -107,6 +107,11 @@ A part with nothing in it is left out.
   (Settings → Diagnostics) shows one line about it instead of a Go stack trace, and the backend closes its session
   with mndw before it exits. The Terminal page's report now also keeps ttyd's errors and warnings, at most 8 lines
   in 10 minutes.
+- The Network traffic monitor widget's axis, tooltips and screen-reader labels follow the interface language:
+  "1,5 кбит/с" in Russian. English keeps "Kb/s" and "Mb/s"; below 1 Kb/s it shows whole bits ("150 b/s", was
+  "150.25 b/s").
+- Russian speed units are written with a Cyrillic "с" everywhere ("Мбит/с"), in the ports, clients and mesh
+  Wi-Fi views too.
 
 ### For plugin authors
 
@@ -240,6 +245,13 @@ A part with nothing in it is left out.
   out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
 - The iperf example's speed gauge hides its inner tick labels on a small tile, so they no longer run into the speed
   value.
+- `Translator` and `PluginI18n` have `formatSpeed(bitsPerSecond)`: a bit rate in decimal steps in the host
+  language ("1.5 Kb/s", "1,5 кбит/с"). Pass it as a chart's `valueFormatter`; in Angular and vanilla code build a
+  new function when the locale changes, because a chart redraws its labels only when the property changes. A
+  hand-written `Translator` or `PluginI18n` fake needs the method too, or use `createTestI18n`. The `@mndw/ui`
+  `formatSpeed` export is unchanged and stays English-only. The device-traffic example uses the translator.
+- `formatNumber` writes the Russian per-second unit suffix with a Cyrillic "с" ("100 Мбит/с") instead of the Latin
+  "c" that `Intl` returns.
 
 ## 0.4.3 — 2026-11-26
 

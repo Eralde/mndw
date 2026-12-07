@@ -1,7 +1,7 @@
 <script lang="ts">
 import {onMount} from 'svelte';
 import type {Readable} from 'svelte/store';
-import {formatSpeed, getSpeedUpperLimit} from '@mndw/ui';
+import {getSpeedUpperLimit} from '@mndw/ui';
 import type {MndwSegmented, MndwSelect} from '@mndw/ui';
 import type {PluginContext, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
@@ -266,7 +266,7 @@ onMount(() => {
         <div class="chart-wrap">
           <mndw-bar-chart
             points={chartData.points}
-            valueFormatter={formatSpeed}
+            valueFormatter={$translator.formatSpeed}
             valueDomain={trafficValueDomain}
             empty-label={t('status.no-data')}
             aria-label={t('aria.history')}
@@ -275,7 +275,7 @@ onMount(() => {
             class="traffic-summary"
             aria-label={t('aria.average')}
           >
-            ↓ {formatSpeed(chartData.averageRx)} ↑ {formatSpeed(chartData.averageTx)}
+            ↓ {$translator.formatSpeed(chartData.averageRx)} ↑ {$translator.formatSpeed(chartData.averageTx)}
           </div>
         </div>
       {/if}

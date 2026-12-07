@@ -38,6 +38,14 @@ class BytesProbeComponent {
   public readonly translator = inject(TRANSLATOR);
 }
 
+@Component({
+  standalone: true,
+  template: '<span>{{ translator.formatSpeed(1500) }}</span>',
+})
+class SpeedProbeComponent {
+  public readonly translator = inject(TRANSLATOR);
+}
+
 describe('createTranslatorSignals', () => {
   beforeAll(() => {
     getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -75,6 +83,7 @@ describe('createTranslatorSignals', () => {
     [
       ['formatDuration', DurationProbeComponent, '27 minutes, 52 seconds', '27 минут 52 секунды'],
       ['formatBytes', BytesProbeComponent, '1.5 kB', '1,5 кБ'],
+      ['formatSpeed', SpeedProbeComponent, '1.5 Kb/s', '1,5 кбит/с'],
     ] as const,
   )('re-renders %s after a locale change', (_name, probe, before, after) => {
     const i18n = createTestI18n({}, 'en');

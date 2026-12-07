@@ -13,7 +13,8 @@ Framework-agnostic custom elements for mndw plugins and host pages.
 
 ## Public helpers
 
-Besides the elements and their types, the entry point publishes `formatSpeed`, `getSpeedUpperLimit`, `mndwIconHref`,
+Besides the elements and their types, the entry point publishes `formatSpeed` (English labels only; plugins use the
+translator's `formatSpeed` for the interface language), `getSpeedUpperLimit`, `mndwIconHref`,
 `subscribeMndwIconSprite`, and `computeTooltipCoords`. See the [icon guide](https://eralde.github.io/mndw/ui/icon)
 and the [tooltip guide](https://eralde.github.io/mndw/ui/tooltip).
 

@@ -82,10 +82,11 @@ describe('TrafficWidget shared controls', () => {
     });
     const storage = storageWithSelectedDevice();
     const openSettings = vi.fn();
+    const i18n = createTestI18n(enCatalog);
     const fixture = createTestPluginContext({
       device: {rci: {queue: queue as never}},
       storage: {instance: storage},
-      i18n: createTestI18n(enCatalog),
+      i18n,
     });
     const ctx = {
       ...fixture.context,
@@ -117,6 +118,18 @@ describe('TrafficWidget shared controls', () => {
     expect(chart?.valueFormatter?.(1500)).toBe('1.5 Kb/s');
     expect(chart?.valueDomain).toEqual({min: 0, max: 5000});
     expect(host.querySelector('.traffic-summary')?.textContent).toContain('↓ 150 b/s ↑ 300 b/s');
+
+    // The chart redraws its labels only when the property changes, so the switch must hand it a new function.
+    const formatterBefore = chart?.valueFormatter;
+
+    i18n.setLocale('ru', ruCatalog);
+    flushSync();
+
+    expect(chart?.valueFormatter).not.toBe(formatterBefore);
+    expect(chart?.valueFormatter?.(1500)).toBe('1,5 кбит/с');
+    expect(host.querySelector('.traffic-summary')?.textContent).toContain('↓ 150 бит/с ↑ 300 бит/с');
+    i18n.setLocale('en', enCatalog);
+    flushSync();
 
     expect(host.querySelectorAll('button')).toHaveLength(0);
     expect(host.querySelectorAll('mndw-segment')).toHaveLength(4);

@@ -27,11 +27,13 @@ describe('createTranslator', () => {
 
     expect(get(store).formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
     expect(get(store).formatBytes(1500)).toBe('1.5 kB');
+    expect(get(store).formatSpeed(1500)).toBe('1.5 Kb/s');
 
     i18n.setLocale('ru', {});
 
     expect(get(store).formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
     expect(get(store).formatBytes(1500)).toBe('1,5 кБ');
+    expect(get(store).formatSpeed(1500)).toBe('1,5 кбит/с');
     unsubscribe();
   });
 

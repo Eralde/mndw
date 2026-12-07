@@ -22,9 +22,11 @@ are optional assignment bags, while initialized elements have concrete defaults.
 
 Line values default to locale-aware numbers, and the Y domain uses a rounded ceiling based on the data. Set
 `valueFormatter(value)` and `valueDomain` to opt into units such as network speed; `getSpeedUpperLimit(max)` keeps
-the existing 5000 minimum for speed axes. For example, set `valueFormatter = formatSpeed` and
-`valueDomain = {min: 0, max: getSpeedUpperLimit(maxValue)}`. `timeFormatter(epochMs)` customizes time labels. Use
-`value-label` and `empty-label` for chart text.
+the existing 5000 minimum for speed axes. For example, set `valueFormatter` to the translator's `formatSpeed` (bits
+per second; "1.5 Kb/s", "1,5 кбит/с") and `valueDomain = {min: 0, max: getSpeedUpperLimit(maxValue)}`. Svelte passes
+`$translator.formatSpeed`; Angular and vanilla code wrap it, `(value) => translator.formatSpeed(value)`, and build a
+new function when the locale changes, because the chart redraws its labels only when the formatter reference changes.
+`timeFormatter(epochMs)` customizes time labels. Use `value-label` and `empty-label` for chart text.
 
 `axisFormatter(value)` (property-only, optional) formats the Y-axis labels only; without it the axis uses
 `valueFormatter`, and the default tooltip and the generated `aria-label` always use `valueFormatter`. Axis text is 11 px
@@ -44,8 +46,9 @@ The chart has `role="img"`; an authored `aria-label` wins, otherwise its accessi
 `id`. The `container`, `plot`, `grid`, `axis`, `tooltip`, and `empty` parts are available for styling. Tooltips stay
 local to the plot; a data redraw replays the visible tooltip at the last pointer position with the new data, both for
 a tooltip following the mouse and for one pinned by touch. On touch screens a tap or a horizontal drag shows the
-tooltip, it stays until you tap outside the chart, and a vertical swipe scrolls the page. Import `formatSpeed` and
-`getSpeedUpperLimit` from `@mndw/ui` for speed axes.
+tooltip, it stays until you tap outside the chart, and a vertical swipe scrolls the page. Import `getSpeedUpperLimit`
+from `@mndw/ui` for speed axes. `@mndw/ui` also exports `formatSpeed`, which always returns English labels; plugins use
+the translator's `formatSpeed` instead.
 
 `tooltipFormatter(context)` is a property-only callback. It receives hovered `time` and raw `samples` for each series
 with finite points; return `{title?, rows}` to replace the body, or `null` to hide the tooltip while keeping the cursor.

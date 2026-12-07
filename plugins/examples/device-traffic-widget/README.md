@@ -13,8 +13,8 @@ connected device and remembers the selected device and time range.
 - `ctx.storage.instance` for `selected-mac` and `detail`.
 - `ctx.overlay.open({kind: 'modal', mount, ...})` plus `layer.setCleanup` for
   the device picker.
-- `ctx.setTileTitle`, `createTranslator` from `@mndw/sdk/svelte`, and
-  `formatSpeed`/`getSpeedUpperLimit` from `@mndw/ui`.
+- `ctx.setTileTitle`, `createTranslator` from `@mndw/sdk/svelte`
+  (its `formatSpeed` for the chart and the average line), and `getSpeedUpperLimit` from `@mndw/ui`.
 - Shared `mndw-bar-chart`, `mndw-select`, `mndw-segmented`, `mndw-button`, and
   `mndw-icon` elements.
 

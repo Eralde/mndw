@@ -92,8 +92,9 @@ tester.run('no-raw-plugin-i18n', rule, {
         declare const i18n: PluginI18n;
         i18n.formatDuration(61, {style: 'long'});
         i18n.formatBytes(1500);
+        i18n.formatSpeed(1500);
       `,
-      errors: [{messageId: 'rawPluginI18n'}, {messageId: 'rawPluginI18n'}],
+      errors: [{messageId: 'rawPluginI18n'}, {messageId: 'rawPluginI18n'}, {messageId: 'rawPluginI18n'}],
     },
     {
       filename: 'plugins/builtin/rule-fixture/src/raw.ts',

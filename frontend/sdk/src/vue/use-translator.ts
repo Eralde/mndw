@@ -56,6 +56,12 @@ export function useTranslator(i18n: PluginI18n): Translator {
 
       return i18n.formatBytes(bytes);
     },
+    formatSpeed: (bitsPerSecond) => {
+      renderedLocale = i18n.locale;
+      void revision.value;
+
+      return i18n.formatSpeed(bitsPerSecond);
+    },
     get locale(): string {
       renderedLocale = i18n.locale;
       void revision.value;

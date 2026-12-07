@@ -56,8 +56,7 @@ describe('telemetry formatters', () => {
 
   it('writes rates and speeds with the units of the host language', () => {
     expect(formatRssi(ru, -61.5)).toBe('−61 дБм');
-    // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
-    expect(formatRate(ru, 1201)).toMatch(/^1,2 Гбит\/[cс]$/);
-    expect(formatSpeed(ru, '100')).toMatch(/^100 Мбит\/[cс]$/);
+    expect(formatRate(ru, 1201)).toBe('1,2 Гбит/с');
+    expect(formatSpeed(ru, '100')).toBe('100 Мбит/с');
   });
 });

@@ -22,6 +22,7 @@ function createTranslator(): Translator {
     formatDate: () => 'Jan 2, 2025, 3:04 AM',
     formatDuration: () => '',
     formatBytes: () => '',
+    formatSpeed: () => '',
     locale: 'en',
     direction: 'ltr',
   };

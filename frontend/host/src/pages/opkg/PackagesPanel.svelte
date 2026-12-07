@@ -509,7 +509,7 @@ const columns = $derived.by(() => [
     label: hostT('packages.package'),
     accessor: (row) => row.name,
     sortable: true,
-    width: compactLayout ? '8rem' : '11.25rem',
+    ...(compactLayout ? {} : {width: '11.25rem'}),
     renderer: nameRenderer,
   }),
   column<PackageCellRow>()({
@@ -528,7 +528,7 @@ const columns = $derived.by(() => [
     comparator: (a, b) => STATUS_ORDER[a] - STATUS_ORDER[b],
     renderer: statusRenderer,
   }),
-  column<PackageCellRow>()({id: 'actions', label: '', ...(compactLayout ? {width: '6rem'} : {}),
+  column<PackageCellRow>()({id: 'actions', label: '', ...(compactLayout ? {width: '6.5rem'} : {}),
     renderer: packageActionsCellRenderer}),
 ]);
 const hiddenColumns = $derived(compactLayout ? ['version', 'status'] : []);
@@ -601,6 +601,7 @@ onMount(() => {
 <section
   bind:this={panelElement}
   class="packages-panel"
+  class:compact={compactLayout}
   data-locale={appState.locale}
 >
   <div
@@ -781,6 +782,9 @@ onMount(() => {
 .selection-hint, .selected-count { color: var(--mndw-text-subtle); }
 .table-wrap { min-width: 0; border: 1px solid var(--mndw-border); border-radius: 0.375rem; overflow: hidden; }
 mndw-table { display: block; min-width: 0; }
+.packages-panel.compact mndw-table::part(cell), .packages-panel.compact mndw-table::part(header-cell) { padding-inline: var(--mndw-space-1); }
+.packages-panel.compact mndw-table::part(select-cell) { width: 1.75rem; }
+.packages-panel.compact mndw-table::part(expand-cell) { width: 2rem; }
 mndw-table::part(viewport) { max-height: calc(100vh - 250px); overflow: auto; }
 mndw-table::part(header-cell) { position: sticky; top: 0; z-index: 1; background: var(--mndw-surface); }
 .msg-cell { text-align: center; padding: 2rem 0.625rem; color: var(--mndw-text-subtle); font-style: italic; }

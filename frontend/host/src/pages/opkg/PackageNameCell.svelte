@@ -24,6 +24,7 @@ const compactMetaTitle = $derived(
 >{value}</span>
 {#if row.description !== ''}<span
     class="package-description"
+    class:wrap={row.compact}
     title={row.description}
   >{row.description}</span>{/if}
 {#if row.compact}<span
@@ -48,6 +49,12 @@ const compactMetaTitle = $derived(
   font: var(--mndw-type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.package-description.wrap {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .package-compact-meta {
   display: block;

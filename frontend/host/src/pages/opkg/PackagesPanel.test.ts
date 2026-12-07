@@ -929,7 +929,7 @@ describe('PackagesPanel compact layout', () => {
     defineMndwUi();
   });
 
-  it('switches package rows and columns at the panel-width breakpoint', async () => {
+  it('switches package rows and auto-sizes the name column at the panel-width breakpoint', async () => {
     await setLocale('en');
     vi.spyOn(opkgClient, 'list').mockResolvedValue({
       packages: [{
@@ -980,8 +980,9 @@ describe('PackagesPanel compact layout', () => {
       flushSync();
 
       await vi.waitFor(() => expect(table.hiddenColumns).toEqual(['version', 'status']));
+      expect(panel.classList.contains('compact')).toBe(true);
       expect(table.rows[0]?.compact).toBe(true);
-      expect(table.columns.find((column) => column.id === 'name')?.width).toBe('8rem');
+      expect(table.columns.find((column) => column.id === 'name')?.width).toBeUndefined();
       await expectCompactMeta(host);
 
       observer.resize(640);

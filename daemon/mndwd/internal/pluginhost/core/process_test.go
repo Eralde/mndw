@@ -270,12 +270,12 @@ func assertProcessStartLog(t *testing.T, output string, path string) {
 	}
 }
 
-func TestProcessStartLinesExit(t *testing.T) {
+func TestProcessStartLinesExitWithUnterminatedLine(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh is unavailable")
 	}
 
-	harness := startProcessHarness(t, ProcessSpec{Path: "sh", Args: []string{"-c", "printf 'first\\n'; sleep 0.05; printf 'second\\n'"}}, Config{}, func(host *Host, handle Handle) {
+	harness := startProcessHarness(t, ProcessSpec{Path: "sh", Args: []string{"-c", "printf 'a\\nb'"}}, Config{}, func(host *Host, handle Handle) {
 		if !host.ReadLine(handle) {
 			t.Error("initial ReadLine returned false")
 		}
@@ -295,19 +295,13 @@ func TestProcessStartLinesExit(t *testing.T) {
 
 	first := nextProcessEvent(t, harness.events)
 
-	if first.Kind != EventProcessLine || first.Line != "first" {
+	if first.Kind != EventProcessLine || first.Line != "a" {
 		t.Fatalf("first output event = %#v", first)
-	}
-
-	select {
-	case event := <-harness.events:
-		t.Fatalf("second line arrived before child wrote it: %#v", event)
-	case <-time.After(15 * time.Millisecond):
 	}
 
 	second := nextProcessEvent(t, harness.events)
 
-	if second.Kind != EventProcessLine || second.Line != "second" {
+	if second.Kind != EventProcessLine || second.Line != "b" {
 		t.Fatalf("second output event = %#v", second)
 	}
 
@@ -319,29 +313,23 @@ func TestProcessStartLinesExit(t *testing.T) {
 
 	exited := nextProcessEvent(t, harness.events)
 
-	if exited.Kind != EventProcessExited || exited.ExitCode != 0 || exited.Signal != 0 {
+	if exited.Kind != EventProcessExited || exited.ExitCode != 0 || exited.Signal != 0 || exited.Dropped != 0 {
 		t.Fatalf("exit event = %#v", exited)
 	}
 }
 
-func TestProcessDropsLongAndUnfinishedLines(t *testing.T) {
+func TestProcessDropsLongLineAndDeliversUnterminatedLine(t *testing.T) {
 	if _, err := exec.LookPath("awk"); err != nil {
 		t.Skip("awk is unavailable")
 	}
 
-	lines := make(chan string, 4)
-	ended := make(chan struct{}, 1)
 	harness := startProcessHarness(t, ProcessSpec{Path: "awk", Args: []string{"BEGIN { for (i=0; i<65537; i++) printf \"x\"; print \"\"; print \"valid\"; printf \"unfinished\" }"}}, Config{}, func(host *Host, handle Handle) {
 		host.ReadLine(handle)
 	}, func(host *Host, event Event) {
 		switch event.Kind {
 		case EventProcessLine:
-			lines <- event.Line
-
 			host.ReadLine(event.Handle)
 		case EventProcessEnd:
-			ended <- struct{}{}
-
 			host.Wait(event.Handle)
 		}
 	})
@@ -354,20 +342,16 @@ func TestProcessDropsLongAndUnfinishedLines(t *testing.T) {
 		t.Fatalf("line event = %#v, want valid line after dropping long line", got)
 	}
 
+	if got := nextProcessEvent(t, harness.events); got.Kind != EventProcessLine || got.Line != "unfinished" {
+		t.Fatalf("line event = %#v, want unterminated final line", got)
+	}
+
 	if got := nextProcessEvent(t, harness.events); got.Kind != EventProcessEnd {
 		t.Fatalf("end event = %#v", got)
 	}
 
-	if got := nextProcessEvent(t, harness.events); got.Kind != EventProcessExited || got.ExitCode != 0 {
+	if got := nextProcessEvent(t, harness.events); got.Kind != EventProcessExited || got.ExitCode != 0 || got.Dropped != 1 {
 		t.Fatalf("exit event = %#v", got)
-	}
-
-	select {
-	case line := <-lines:
-		if line != "valid" {
-			t.Fatalf("unexpected line %q", line)
-		}
-	default:
 	}
 }
 
@@ -601,7 +585,7 @@ func TestProcessExitReportsDroppedOutputLines(t *testing.T) {
 	}
 
 	harness := startProcessHarness(t, ProcessSpec{
-		Path: "sh", Args: []string{"-c", "printf '%0200d\\nshort\\n' 1"}, MaxLineBytes: 128,
+		Path: "sh", Args: []string{"-c", "printf '%0200d' 1"}, MaxLineBytes: 128,
 	}, Config{}, nil, nil)
 
 	defer harness.stop()
@@ -612,14 +596,8 @@ func TestProcessExitReportsDroppedOutputLines(t *testing.T) {
 		t.Fatal("ReadLine returned false for a live process")
 	}
 
-	line := nextProcessEvent(t, harness.events)
-
-	if line.Kind != EventProcessLine || line.Line != "short" {
-		t.Fatalf("first readable line = %#v, want short after dropping long line", line)
-	}
-
-	if !harness.action(t, "read") {
-		t.Fatal("second ReadLine returned false")
+	if event := nextProcessEvent(t, harness.events); event.Kind != EventProcessEnd {
+		t.Fatalf("output event = %#v, want EOF after dropping oversized final line", event)
 	}
 
 	if !harness.action(t, "wait") {

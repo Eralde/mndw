@@ -437,30 +437,25 @@ func (guest *Guest) handleHostCall(id uint64, operation string, fields map[strin
 	}
 
 	switch operation {
-	case "process.start":
+	case "process.start", "process.stop", "process.signal", "process.capture":
+		if err := guest.gateService(services.ServiceProcess); err != nil {
+			return guest.writeError(id, string(services.CodeOf(err)), err.Error())
+		}
+
 		if len(payload) != 0 {
 			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
 		}
 
-		return guest.handleProcessStart(id, fields)
-	case "process.stop":
-		if len(payload) != 0 {
-			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
+		switch operation {
+		case "process.start":
+			return guest.handleProcessStart(id, fields)
+		case "process.stop":
+			return guest.handleProcessStop(id, fields)
+		case "process.signal":
+			return guest.handleProcessSignal(id, fields)
+		default:
+			return guest.handleProcessCapture(id, fields)
 		}
-
-		return guest.handleProcessStop(id, fields)
-	case "process.signal":
-		if len(payload) != 0 {
-			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
-		}
-
-		return guest.handleProcessSignal(id, fields)
-	case "process.capture":
-		if len(payload) != 0 {
-			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
-		}
-
-		return guest.handleProcessCapture(id, fields)
 	case "timer.set":
 		if len(payload) != 0 {
 			return guest.writeError(id, "bad_request", "host operation does not accept a payload")
@@ -476,6 +471,17 @@ func (guest *Guest) handleHostCall(id uint64, operation string, fields map[strin
 	default:
 		return guest.writeError(id, "unsupported", "unsupported host operation: "+operation)
 	}
+}
+
+func (guest *Guest) gateService(service string) error {
+	if guest.config.GateService == nil {
+		return &services.Error{
+			Code:    services.CodeNotPermitted,
+			Message: fmt.Sprintf("service %q is not declared in hostServices", service),
+		}
+	}
+
+	return guest.config.GateService(service)
 }
 
 func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[string]json.RawMessage, payload []byte, release func()) error {
@@ -495,11 +501,7 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 		service = services.ServiceRCI
 	}
 
-	if guest.config.GateService == nil {
-		return guest.writeError(id, string(services.CodeNotPermitted), fmt.Sprintf("service %q is not declared in hostServices", service))
-	}
-
-	if err := guest.config.GateService(service); err != nil {
+	if err := guest.gateService(service); err != nil {
 		return guest.writeError(id, string(services.CodeOf(err)), err.Error())
 	}
 

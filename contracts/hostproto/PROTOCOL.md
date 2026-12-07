@@ -86,10 +86,10 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 | `storage.list` | No fields or payload | Sorted JSON array of names in payload | `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
 | `rci.targets` | No fields or payload | JSON array of `{identity, name, mac}` objects in payload | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs`; optional JSON body in payload | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
-| `process.start` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxLineBytes`, `stdout`, `window`; required `scope`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `not_found`, `permission`, `limit`, `internal` |
-| `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_found` |
-| `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_found` |
-| `process.capture` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; required `scope`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
+| `process.start` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxLineBytes`, `stdout`, `window`; required `scope`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `internal` |
+| `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
+| `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
+| `process.capture` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; required `scope`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
 | `timer.set` | `timerId`, `afterMs`, `everyMs`; no payload | Empty `ok`; later `timer` frame reports each firing | `bad_request`, `unsupported`, `closed` |
 | `timer.cancel` | `timerId`; no payload | `cancelled` boolean | `bad_request`, `unsupported` |
 
@@ -123,9 +123,10 @@ The host advertises `core: 1`, `process: 1`, `rci: 1`, and `storage: 1` in `hell
 needs. `core: 1` is implied if omitted. The `core` service includes routes, timers, the clock, diagnostics, and base
 calls `http.request`, `ws.open`, and `ping`.
 
-The current Go dispatcher checks `hostServices` for `storage.*` and `rci.*`. Process paths for start and capture are
-separately restricted by `exec:`; this dispatcher does not check the `process` service declaration for `process.*`
-calls. Timer calls require `hello.clock: "host"`; with `clock: "local"` they return `unsupported`.
+Every `process.*`, `storage.*`, and `rci.*` call is checked against the guest manifest's `hostServices`. A missing
+declaration returns `not_permitted`; an unknown service or a declared version above the host's served version returns
+`unsupported`. Process paths for start and capture are separately restricted by `exec:`. Timer calls require
+`hello.clock: "host"`; with `clock: "local"` they return `unsupported`.
 
 ## Scopes
 
@@ -155,9 +156,10 @@ messages and process lines stay charged to the plugin budget until credited. Byt
 not charged. There is no reverse credit flow for guest-to-browser WebSocket data; that direction uses the plugin budget
 and per-connection queue limits below.
 
-Process line payloads omit the ending LF or CRLF. Lines above `maxLineBytes` or that do not fit the budget are dropped
-and counted in `close.dropped`. Bytes-mode chunks are at most 32 KiB. `discard` mode still ends with `close`. After
-process exit, `close` follows all output; after timeout or cancellation it is sent at once and queued output is dropped.
+Process line payloads omit the ending LF or CRLF. An unterminated final line is delivered at EOF. Lines above
+`maxLineBytes` or that do not fit the budget are dropped and counted in `close.dropped`. Bytes-mode chunks are at most
+32 KiB. `discard` mode still ends with `close`. After process exit, `close` follows all output; after timeout or
+cancellation it is sent at once and queued output is dropped.
 
 The writer sends control frames before queued stream frames and serializes whole frames. Each stream has at most one
 `data` frame queued and waits for it to be written before queuing the next, so the shared FIFO data lane serves streams

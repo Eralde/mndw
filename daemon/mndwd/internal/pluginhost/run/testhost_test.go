@@ -352,7 +352,7 @@ func TestGuestImmediateTimerSetAckPrecedesFire(t *testing.T) {
 func TestGuestProcessTimeoutKeepsGuestAvailable(t *testing.T) {
 	dir := t.TempDir()
 	eventsPath := filepath.Join(dir, "events.jsonl")
-	manifestPath := writeTestHostManifest(t, dir, "native-guest", []string{"exec:mndw-test-missing-program"}, nil, []map[string]any{
+	manifestPath := writeTestHostManifest(t, dir, "native-guest", []string{"exec:mndw-test-missing-program"}, map[string]int{"process": 1}, []map[string]any{
 		{"id": "state", "transport": "http", "method": "GET", "path": "state"},
 	})
 	scriptPath := filepath.Join(dir, "guest-script.json")

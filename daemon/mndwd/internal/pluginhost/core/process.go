@@ -1033,6 +1033,7 @@ func readCompleteLine(reader *bufio.Reader, beforeRead func()) ([]byte, bool, er
 func readCompleteLineWithLimit(reader *bufio.Reader, maxLineBytes int, beforeRead func()) ([]byte, bool, error) {
 	line := make([]byte, 0, 256)
 	tooLong := false
+	hasBytes := false
 
 	for {
 		if beforeRead != nil {
@@ -1040,11 +1041,13 @@ func readCompleteLineWithLimit(reader *bufio.Reader, maxLineBytes int, beforeRea
 		}
 
 		fragment, err := reader.ReadSlice('\n')
-		complete := err == nil
+		terminated := err == nil
 
-		if complete {
+		if terminated {
 			fragment = fragment[:len(fragment)-1]
 		}
+
+		hasBytes = hasBytes || len(fragment) > 0
 
 		if !tooLong {
 			if len(line)+len(fragment) > maxLineBytes+1 {
@@ -1053,6 +1056,8 @@ func readCompleteLineWithLimit(reader *bufio.Reader, maxLineBytes int, beforeRea
 				line = append(line, fragment...)
 			}
 		}
+
+		complete := terminated || (errors.Is(err, io.EOF) && hasBytes)
 
 		if complete {
 			if tooLong {

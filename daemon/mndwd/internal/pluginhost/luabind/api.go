@@ -748,6 +748,10 @@ func durationFromSeconds(seconds float64) (time.Duration, bool) {
 func (binding *Binding) processStart(state *lua.LState) int {
 	binding.assertHostCall(state)
 
+	if err := binding.serviceError(services.ServiceProcess); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
 	spec := binding.readProcessSpec(state, state.CheckTable(1))
 	handle, err := binding.host.StartProcess(spec)
 	if err != nil {
@@ -874,6 +878,11 @@ func (binding *Binding) integerOption(state *lua.LState, value lua.LValue, name 
 
 func (binding *Binding) processCapture(state *lua.LState) int {
 	current := binding.checkBlocking(state, "mndw.process.capture")
+
+	if err := binding.serviceError(services.ServiceProcess); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
 	table := state.CheckTable(1)
 
 	if table.RawGetString("stdout") != lua.LNil || table.RawGetString("max_line_bytes") != lua.LNil {
@@ -1197,6 +1206,10 @@ func (binding *Binding) processWait(state *lua.LState) int {
 func (binding *Binding) processKill(state *lua.LState) int {
 	binding.assertHostCall(state)
 
+	if err := binding.serviceError(services.ServiceProcess); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
 	handle := binding.handle(state, 1, binding.procMetatable)
 
 	state.Push(lua.LBool(binding.host.StopProcess(handle, 0)))
@@ -1206,6 +1219,10 @@ func (binding *Binding) processKill(state *lua.LState) int {
 
 func (binding *Binding) processStop(state *lua.LState) int {
 	binding.assertHostCall(state)
+
+	if err := binding.serviceError(services.ServiceProcess); err != nil {
+		return binding.pushHostError(state, err)
+	}
 
 	handle := binding.handle(state, 1, binding.procMetatable)
 	grace := 2 * time.Second
@@ -1227,6 +1244,10 @@ func (binding *Binding) processStop(state *lua.LState) int {
 
 func (binding *Binding) processSignal(state *lua.LState) int {
 	binding.assertHostCall(state)
+
+	if err := binding.serviceError(services.ServiceProcess); err != nil {
+		return binding.pushHostError(state, err)
+	}
 
 	handle := binding.handle(state, 1, binding.procMetatable)
 

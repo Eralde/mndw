@@ -1528,6 +1528,10 @@ func runGuestReadyTest(t *testing.T, behavior map[string]any, routes []manifest.
 }
 
 func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config) *streamHarness {
+	if guestConfig.GateService == nil {
+		guestConfig.GateService = func(string) error { return nil }
+	}
+
 	return startStreamHarnessWithClock(t, behavior, routes, guestConfig, nil, nil)
 }
 

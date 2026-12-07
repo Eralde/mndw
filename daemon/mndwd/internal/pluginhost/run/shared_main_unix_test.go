@@ -306,7 +306,7 @@ func TestSharedHostUnloadKillsDetachedGroupMemberWithinOneSecond(t *testing.T) {
 		"eventFile": eventPath, "startProcess": true, "processPath": "/bin/sh",
 		"processCommand": fmt.Sprintf("sleep 30 & echo $! > %q", childPIDPath),
 	})
-	load := newTenantLoad(t, "detached.shared", root, scriptPath, `{"capabilities":["exec:*"]}`, nil)
+	load := newTenantLoad(t, "detached.shared", root, scriptPath, `{"capabilities":["exec:*"],"hostServices":{"process":1}}`, nil)
 	harness := startSharedHostProcess(t, nil)
 
 	harness.handshake(t)
@@ -443,7 +443,7 @@ func TestSharedHostClosesControlDescriptorOnExec(t *testing.T) {
 		"eventFile": events, "startProcess": true, "processPath": "sh", "processCommand": command,
 		"processEnv": []string{"MNDW_TEST_CONTROL_SOCKET=" + harness.controlSocketTarget},
 	})
-	load := newTenantLoad(t, "descriptor.shared", root, script, `{"capabilities":["exec:*"]}`, nil)
+	load := newTenantLoad(t, "descriptor.shared", root, script, `{"capabilities":["exec:*"],"hostServices":{"process":1}}`, nil)
 
 	harness.handshake(t)
 

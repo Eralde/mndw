@@ -1604,6 +1604,100 @@ func copyTrueExecutable(t *testing.T, dataDir string) string {
 	return program
 }
 
+func TestNativeGuestProcessWithoutDeclarationIsNotPermitted(t *testing.T) {
+	dir := shortRunDir(t)
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	script := fmt.Sprintf(`{"startProcess":true,"processPath":"/bin/true","expectProcessError":true,"eventFile":%q}`, eventsPath)
+	declarations := `{"capabilities":["exec:*"]}`
+	harness := startNativeGuestService(t, dir, script, declarations, nil)
+	_ = harness
+
+	event := waitForTestProcessStartResult(t, eventsPath)
+
+	if !strings.Contains(event, `"type":"process.start.error"`) || !strings.Contains(event, `"code":"not_permitted"`) {
+		t.Fatalf("undeclared native-guest process call = %s, want not_permitted", event)
+	}
+}
+
+func TestLuaProcessWithoutDeclarationIsNotPermitted(t *testing.T) {
+	dir := shortRunDir(t)
+	dataDir := filepath.Join(dir, "data")
+	runtimeDir := filepath.Join(dir, "runtime")
+	declarations := `{"capabilities":["exec:*"],"routes":[{"id":"start","transport":"http","method":"GET","path":"start"}]}`
+	scriptPath := filepath.Join(dir, "main.lua")
+	source := `local mndw = require("mndw")
+mndw.http("GET", "/start", function()
+  local proc, code, message = mndw.process.start({path = "/bin/true", stdout = "discard"})
+  if proc ~= nil then
+    proc:wait()
+    code = "started"
+  end
+  return {json = {code = code, message = message}}
+end)
+`
+
+	if err := os.WriteFile(scriptPath, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	hostEnvironment := childTestHostEnvironment(t, dir, dataDir, runtimeDir, declarations)
+	harness := startMainForTest(t, []string{"--lua", scriptPath}, hostEnvironment)
+	response, err := harness.client.Get("http://unix/start")
+	if err != nil {
+		t.Fatalf("GET /start: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if readErr != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /start status=%d body=%q readErr=%v", response.StatusCode, body, readErr)
+	}
+
+	var got struct {
+		Code string `json:"code"`
+	}
+
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode /start response %q: %v", body, err)
+	}
+
+	if got.Code != "not_permitted" {
+		t.Fatalf("undeclared Lua process call code = %q, want not_permitted", got.Code)
+	}
+}
+
+func waitForTestProcessStartResult(t *testing.T, path string) string {
+	t.Helper()
+
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	var events string
+
+	for {
+		if data, err := os.ReadFile(path); err == nil {
+			events = string(data)
+
+			for _, line := range strings.Split(strings.TrimSpace(events), "\n") {
+				if strings.Contains(line, `"type":"process.start"`) || strings.Contains(line, `"type":"process.start.error"`) {
+					return line
+				}
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatalf("process start result not found in %q; events=%s", path, events)
+		case <-ticker.C:
+		}
+	}
+}
+
 func TestNativeGuestCannotUseDeclaredBareNameForAbsolutePath(t *testing.T) {
 	dir := shortRunDir(t)
 	program := copyTrueExecutable(t, filepath.Join(dir, "data"))

@@ -291,8 +291,8 @@ func TestTwoTenantsInOneProcess(t *testing.T) {
 		"eventFile": secondEvents, "storageCalls": []map[string]any{{"op": "storage.put", "name": "state", "payload": "second"}},
 		"rciCalls": true, "startProcess": true, "processPath": "sh", "processCommand": "true", "expectProcessError": true,
 	})
-	firstDeclarations := `{"capabilities":["exec:sh"],"hostServices":{"storage":1,"rci":1}}`
-	secondDeclarations := `{"hostServices":{"storage":1,"rci":1}}`
+	firstDeclarations := `{"capabilities":["exec:sh"],"hostServices":{"storage":1,"rci":1,"process":1}}`
+	secondDeclarations := `{"hostServices":{"storage":1,"rci":1,"process":1}}`
 	first := launchTenant(t, newTenantLoad(t, "first.plugin", root, firstScript, firstDeclarations, map[string]string{
 		"MNDW_RCI_SESSION_SOCKET": firstRCI.path,
 	}))
@@ -363,7 +363,7 @@ func TestTenantKillEndsGuestAndChildrenWithinOneSecond(t *testing.T) {
 		"eventFile": eventPath, "pidFile": guestPIDPath, "startProcess": true,
 		"processPath": "/bin/sh", "processCommand": command,
 	})
-	tenant := launchTenant(t, newTenantLoad(t, "kill.plugin", root, scriptPath, `{"capabilities":["exec:*"]}`, nil))
+	tenant := launchTenant(t, newTenantLoad(t, "kill.plugin", root, scriptPath, `{"capabilities":["exec:*"],"hostServices":{"process":1}}`, nil))
 	guestPID := tenant.waitLoaded(t)
 
 	waitForTestEventCount(t, eventPath, `"type":"process.start"`, 1)
@@ -455,7 +455,7 @@ func TestTenantKillEndsDetachedProcessGroupMemberWithinOneSecond(t *testing.T) {
 		"eventFile": eventPath, "startProcess": true, "processPath": "/bin/sh",
 		"processCommand": fmt.Sprintf("sleep 30 & echo $! > %q", childPIDPath),
 	})
-	tenant := launchTenant(t, newTenantLoad(t, "detached.plugin", root, scriptPath, `{"capabilities":["exec:*"]}`, nil))
+	tenant := launchTenant(t, newTenantLoad(t, "detached.plugin", root, scriptPath, `{"capabilities":["exec:*"],"hostServices":{"process":1}}`, nil))
 
 	tenant.waitLoaded(t)
 	waitForTestEventCount(t, eventPath, `"type":"process.start"`, 1)
@@ -530,7 +530,7 @@ func TestLoadIgnoresMemoryLimitInItsMap(t *testing.T) {
 		"eventFile": eventPath, "environmentFile": guestEnvironmentPath, "startProcess": true,
 		"processPath": "/usr/bin/env",
 	})
-	load := newTenantLoad(t, "memory.plugin", root, scriptPath, `{"capabilities":["exec:*"]}`, nil)
+	load := newTenantLoad(t, "memory.plugin", root, scriptPath, `{"capabilities":["exec:*"],"hostServices":{"process":1}}`, nil)
 	load.Env["GOMEMLIMIT"] = "512MiB"
 
 	delete(load.Env, "MNDW_PLUGIN_ID")
@@ -676,7 +676,7 @@ func TestTenantAtItsCapDoesNotStopAnother(t *testing.T) {
 	secondScript := writeGuestScript(t, root, map[string]any{
 		"eventFile": secondEvents, "startProcess": true, "processPath": "sh", "processCommand": "sleep 30",
 	})
-	declarations := `{"capabilities":["exec:*"]}`
+	declarations := `{"capabilities":["exec:*"],"hostServices":{"process":1}}`
 	first := launchTenant(t, newTenantLoad(t, "full.plugin", root, firstScript, declarations, nil))
 	second := launchTenant(t, newTenantLoad(t, "other.plugin", root, secondScript, declarations, nil))
 

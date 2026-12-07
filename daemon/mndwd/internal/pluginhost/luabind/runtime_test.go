@@ -1841,11 +1841,11 @@ end)
 	}
 }
 
-func TestProcessStartReadWaitKillAndErrors(t *testing.T) {
+func TestProcessStartReadWaitKillAndErrorsWithUnterminatedLine(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")
 mndw.http("GET", "/process", function()
-  local startOk, proc = pcall(mndw.process.start, {path = "/bin/sh", args = {"-c", "printf 'one\\ntwo\\n'; printf 'captured stderr\\n' >&2"}})
+  local startOk, proc = pcall(mndw.process.start, {path = "/bin/sh", args = {"-c", "printf 'a\\nb'; printf 'captured stderr\\n' >&2"}})
   local first = proc:read_line()
   local second = proc:read_line()
   local eof = proc:read_line()
@@ -1864,6 +1864,7 @@ mndw.http("GET", "/process", function()
     second = second,
     endIsNil = eof == nil,
     exitCode = exit.code,
+    dropped = exit.dropped,
     stderr = exit.stderr,
     secondWaitUnavailable = secondWait == nil and secondWaitCode == "not_found" and secondWaitError == "process is unavailable",
     killSent = killSent,
@@ -1886,7 +1887,7 @@ end)
 		t.Fatalf("process response status=%d err=%v body=%s logs=%s", response.StatusCode, err, body, harness.logText())
 	}
 
-	want := `{"endIsNil":true,"exitCode":0,"first":"one","killReady":"ready","killReason":"canceled","killSent":true,"killSignal":9,"missing":true,"pcallStart":true,"second":"two","secondWaitUnavailable":true,"stderr":"captured stderr\n"}`
+	want := `{"dropped":0,"endIsNil":true,"exitCode":0,"first":"a","killReady":"ready","killReason":"canceled","killSent":true,"killSignal":9,"missing":true,"pcallStart":true,"second":"b","secondWaitUnavailable":true,"stderr":"captured stderr\n"}`
 
 	if string(body) != want {
 		t.Fatalf("process result = %s, want %s", body, want)

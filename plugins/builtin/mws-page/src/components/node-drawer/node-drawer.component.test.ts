@@ -722,6 +722,34 @@ describe('NodeDrawerComponent', () => {
     expect(text).toContain(memory);
   });
 
+  it.each([
+    ['en', '2.4 GHz', '5 GHz', '−35 dBm'],
+    ['ru', '2,4 ГГц', '5 ГГц', '−35 дБм'],
+  ])('writes band labels and the RSSI unit in the host language (%s)', (locale, band24, band5, rssi) => {
+    if (locale === 'ru') {
+      testI18n.setLocale('ru', ruCatalog);
+    }
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected extender fixture node');
+    }
+
+    fixture.componentRef.setInput('node', node);
+    fixture.detectChanges();
+
+    const labels = Array.from(
+      fixture.nativeElement.querySelectorAll<HTMLElement & {label: string}>('mndw-field'),
+    ).map((field) => field.label);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(labels).toContain(band24);
+    expect(labels).toContain(band5);
+    expect(text).toContain(rssi);
+  });
+
   it('renders a Backhaul row only for extender nodes', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 

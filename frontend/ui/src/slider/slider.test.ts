@@ -2,6 +2,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
 import {defineComponents, mount, press, settle} from '../testing/index.js';
+import {setMndwUiLocale} from '../i18n.js';
 import {MNDW_SLIDER_TAG, MndwSlider} from './slider.js';
 
 defineComponents(
@@ -611,6 +612,7 @@ interface FakeInternals {
   values: (string | File | FormData | null)[];
   states: (string | File | FormData | null)[];
   flags: ValidityStateFlags;
+  message: string;
   role: string | null;
   ariaValueNow: string | null;
   ariaValueMin: string | null;
@@ -629,6 +631,7 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
     values: [],
     states: [],
     flags: {},
+    message: '',
     role: null,
     ariaValueNow: null,
     ariaValueMin: null,
@@ -648,8 +651,9 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
       record.values.push(value);
       record.states.push(state ?? null);
     },
-    setValidity(flags: ValidityStateFlags): void {
+    setValidity(flags: ValidityStateFlags, message = ''): void {
       record.flags = flags;
+      record.message = message;
     },
     set role(value: string | null) {
       record.role = value;
@@ -711,6 +715,7 @@ describe('<mndw-slider> against ElementInternals', () => {
 
     latestInternals = null;
     stubLabels = [];
+    setMndwUiLocale('en');
   });
 
   it('always submits the stringified value', async () => {
@@ -772,6 +777,37 @@ describe('<mndw-slider> against ElementInternals', () => {
     await element.updateComplete;
 
     expect(Object.values(latestInternals?.flags ?? {}).includes(true)).toBe(false);
+  });
+
+  it('localizes the validation message and its numbers when the locale changes', async () => {
+    document.body.innerHTML = `<${INTERNALS_TAG} min="0.5" max="0.1"></${INTERNALS_TAG}>`;
+
+    const element = document.body.firstElementChild as MndwSlider;
+
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Value must be 0.5 or more.');
+
+    setMndwUiLocale('ru');
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Значение должно быть не меньше 0,5.');
+  });
+
+  it('keeps every fraction digit of the step in the validation message', async () => {
+    document.body.innerHTML = `<${INTERNALS_TAG} min="0" max="1" step="0.0001" value="0.0003"></${INTERNALS_TAG}>`;
+
+    const element = document.body.firstElementChild as MndwSlider;
+
+    await element.updateComplete;
+
+    expect(latestInternals?.flags.stepMismatch).toBe(true);
+    expect(latestInternals?.message).toBe('Value must be a multiple of 0.0001.');
+
+    setMndwUiLocale('ru');
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Значение должно быть кратно 0,0001.');
   });
 
   it('names itself from associated labels without mutating them', async () => {

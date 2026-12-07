@@ -818,7 +818,7 @@ describe('MndwTable rendering and properties', () => {
     expect(getComputedStyle(expandToggle).fontSize).toBe('16px');
   });
 
-  it('labels the toggle with the expand/collapse label', async () => {
+  it('labels the toggle from the catalog and lets an author override win', async () => {
     const el = makeTable();
 
     el.columns = makeColumns();
@@ -829,10 +829,25 @@ describe('MndwTable rendering and properties', () => {
     el.expandedRenderer = () => ({mount() {}, update() {}, destroy() {}});
     await el.updateComplete;
 
-    expect(
-      shadowOf(el).querySelector('[part="expand-toggle"]')
-        ?.getAttribute('aria-label'),
-    ).toMatch(/expand/i);
+    const toggle = (): Element | null | undefined => shadowOf(el).querySelector('[part="expand-toggle"]');
+
+    expect(toggle()?.getAttribute('aria-label')).toBe('Expand Row 1');
+
+    setMndwUiLocale('ru');
+    await el.updateComplete;
+
+    expect(toggle()?.getAttribute('aria-label')).toBe('Развернуть Строка 1');
+
+    el.expanded = ['a'];
+    await el.updateComplete;
+
+    expect(toggle()?.getAttribute('aria-label')).toBe('Свернуть Строка 1');
+
+    el.labels = {expandRow: (rowName) => `Open ${rowName}`, collapseRow: (rowName) => `Close ${rowName}`};
+    el.expanded = [];
+    await el.updateComplete;
+
+    expect(toggle()?.getAttribute('aria-label')).toBe('Open Строка 1');
   });
 
   it('keeps header and body column counts aligned when reorderable and sorted', async () => {

@@ -11,7 +11,7 @@ describe('telemetry formatters', () => {
   it('uses a dash for missing and non-finite values', () => {
     expect(formatUptime(en, null)).toBe('—');
     expect(formatCpuLoad(Number.NaN)).toBe('—');
-    expect(formatRssi(Number.POSITIVE_INFINITY)).toBe('—');
+    expect(formatRssi(en, Number.POSITIVE_INFINITY)).toBe('—');
     expect(formatRate(en, undefined)).toBe('—');
   });
 
@@ -42,7 +42,7 @@ describe('telemetry formatters', () => {
   });
 
   it('formats rates, speeds, and RSSI with documented boundaries', () => {
-    expect(formatRssi(-61.5)).toBe('−61 dBm');
+    expect(formatRssi(en, -61.5)).toBe('−61 dBm');
     expect(formatRate(en, 0)).toBe('—');
     expect(formatRate(en, 1201)).toBe('1.2 Gb/s');
     expect(formatRate(en, 1000)).toBe('1 Gb/s');
@@ -55,6 +55,7 @@ describe('telemetry formatters', () => {
   });
 
   it('writes rates and speeds with the units of the host language', () => {
+    expect(formatRssi(ru, -61.5)).toBe('−61 дБм');
     // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
     expect(formatRate(ru, 1201)).toMatch(/^1,2 Гбит\/[cс]$/);
     expect(formatSpeed(ru, '100')).toMatch(/^100 Мбит\/[cс]$/);

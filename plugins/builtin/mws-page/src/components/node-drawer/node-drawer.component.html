@@ -165,7 +165,7 @@
           />
           <section class="wifi-power">
             <h4>{{ t('drawer.wifi-power') }}</h4>
-            <mndw-field label="2.4 GHz" [hint]="powerDisabledHint(n, 'WifiMaster0')">
+            <mndw-field [label]="t('drawer.band-24')" [hint]="powerDisabledHint(n, 'WifiMaster0')">
               <mndw-slider
                 data-radio="WifiMaster0"
                 min="0"
@@ -178,7 +178,7 @@
               ></mndw-slider>
             </mndw-field>
             @if (n.dualBand) {
-              <mndw-field label="5 GHz" [hint]="powerDisabledHint(n, 'WifiMaster1')">
+              <mndw-field [label]="t('drawer.band-5')" [hint]="powerDisabledHint(n, 'WifiMaster1')">
                 <mndw-slider
                   data-radio="WifiMaster1"
                   min="0"

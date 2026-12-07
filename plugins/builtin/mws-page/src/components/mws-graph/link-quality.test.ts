@@ -1,10 +1,12 @@
 import {createTestI18n} from '@mndw/sdk/testing';
 import {describe, expect, it} from 'vitest';
+import enCatalog from '../../../i18n/en.json';
+import ruCatalog from '../../../i18n/ru.json';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {DEFAULT_RSSI_THRESHOLDS, edgeLinkValue, edgeTooltip, edgeType, linkQuality} from './link-quality';
 
-const en = createTestI18n({});
-const ru = createTestI18n({}, 'ru');
+const en = createTestI18n(enCatalog);
+const ru = createTestI18n(ruCatalog, 'ru');
 
 function node(backhaul: MwsNode['backhaul']): MwsNode {
   return {
@@ -80,6 +82,6 @@ describe('link quality', () => {
 
     // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
     expect(edgeLinkValue(ru, wireless)).toMatch(/^1,2 Гбит\/[cс]$/);
-    expect(edgeTooltip(ru, wireless)).toMatch(/^Wireless · −35 dBm · 1,2 Гбит\/[cс] · 11ax$/);
+    expect(edgeTooltip(ru, wireless)).toMatch(/^Wireless · −35 дБм · 1,2 Гбит\/[cс] · 11ax$/);
   });
 });

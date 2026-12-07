@@ -95,7 +95,7 @@ export function edgeLinkValue(translator: Pick<Translator, 'formatNumber'>, node
 }
 
 export function edgeTooltip(
-  translator: Pick<Translator, 'formatNumber'>,
+  translator: Pick<Translator, 't' | 'formatNumber'>,
   node: MwsNode,
   translate: (key: string) => string = (key) => ({
     'graph.wireless': 'Wireless',
@@ -111,7 +111,7 @@ export function edgeTooltip(
   }
 
   if (edgeType(node) === 'wireless') {
-    includeSegment(segments, formatRssi(backhaul.rssi));
+    includeSegment(segments, formatRssi(translator, backhaul.rssi));
     includeSegment(segments, formatRate(translator, backhaul.txrate));
     includeSegment(segments, backhaul.mode);
   } else {

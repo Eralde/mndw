@@ -675,7 +675,7 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected rssi(value: number | null | undefined): string {
-    return formatRssi(value);
+    return formatRssi(this.translator, value);
   }
 
   protected powerValue(node: MwsNode, interfaceName: MwsWifiInterface): number {

@@ -1,6 +1,8 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
 import {dispatchNativeChange, dispatchNativeInput} from '../forms/native-events.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {getMndwUiLocale, getMndwUiText} from '../i18n.js';
+import {LocaleController} from '../locale-controller.js';
 import {
   type MndwControlSize,
   accentHover,
@@ -165,6 +167,7 @@ export class MndwSlider extends LitElement {
     },
   });
   private readonly labelController = new FormLabelController(this);
+  private readonly localeController = new LocaleController(this);
   private dragPointer: number | null = null;
   private dragBaseline = 0;
 
@@ -318,13 +321,19 @@ export class MndwSlider extends LitElement {
    */
   private syncValidity(): void {
     if (this.value < this.min) {
-      this.formState.setValidity({rangeUnderflow: true}, `Value must be ${this.min} or more.`);
+      this.formState.setValidity(
+        {rangeUnderflow: true},
+        this.validationMessage('slider.validation.rangeUnderflow', 'min', this.min),
+      );
 
       return;
     }
 
     if (this.value > this.max) {
-      this.formState.setValidity({rangeOverflow: true}, `Value must be ${this.max} or less.`);
+      this.formState.setValidity(
+        {rangeOverflow: true},
+        this.validationMessage('slider.validation.rangeOverflow', 'max', this.max),
+      );
 
       return;
     }
@@ -332,12 +341,22 @@ export class MndwSlider extends LitElement {
     const offset = (this.value - this.min) / this.step;
 
     if (Math.abs(offset - Math.round(offset)) > Number.EPSILON) {
-      this.formState.setValidity({stepMismatch: true}, `Value must be a multiple of ${this.step}.`);
+      this.formState.setValidity(
+        {stepMismatch: true},
+        this.validationMessage('slider.validation.stepMismatch', 'step', this.step),
+      );
 
       return;
     }
 
     this.formState.clearValidity();
+  }
+
+  /** Numbers follow the UI locale, so a `0.5` step reads `0,5` in Russian. */
+  private validationMessage(key: string, name: 'min' | 'max' | 'step', value: number): string {
+    const number = new Intl.NumberFormat(getMndwUiLocale(), {maximumFractionDigits: 20}).format(value);
+
+    return getMndwUiText(key).replace(`{${name}}`, number);
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {

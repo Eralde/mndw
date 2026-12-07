@@ -36,8 +36,17 @@
       "required": "Выберите вариант."
     }
   },
+  "slider": {
+    "validation": {
+      "rangeUnderflow": "Значение должно быть не меньше {min}.",
+      "rangeOverflow": "Значение должно быть не больше {max}.",
+      "stepMismatch": "Значение должно быть кратно {step}."
+    }
+  },
   "table": {
     "selectRow": "Выбрать {rowName}",
+    "expandRow": "Развернуть {rowName}",
+    "collapseRow": "Свернуть {rowName}",
     "selectAll": "Выбрать все",
     "sortBy": "Сортировать по {column}",
     "columnMenu": "Меню столбцов",

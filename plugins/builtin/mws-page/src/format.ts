@@ -48,7 +48,7 @@ export function formatCpuLoad(value: number | null | undefined): string {
   return `${Math.round(Math.min(100, Math.max(0, value)))}%`;
 }
 
-export function formatRssi(value: number | null | undefined): string {
+export function formatRssi(translator: Pick<Translator, 't'>, value: number | null | undefined): string {
   if (!finite(value)) {
     return DASH;
   }
@@ -56,7 +56,7 @@ export function formatRssi(value: number | null | undefined): string {
   const rounded = Math.round(value);
   const prefix = rounded < 0 ? '−' : '';
 
-  return `${prefix}${Math.abs(rounded)} dBm`;
+  return `${prefix}${Math.abs(rounded)} ${translator.t('graph.rssi-unit')}`;
 }
 
 export function formatRate(translator: Pick<Translator, 'formatNumber'>, value: number | null | undefined): string {

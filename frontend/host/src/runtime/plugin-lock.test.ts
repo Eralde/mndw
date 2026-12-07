@@ -314,6 +314,38 @@ describe('0.x patch compatibility', () => {
   });
 });
 
+describe('version comparison outputs', () => {
+  it('agrees on every major-level mismatch', () => {
+    const lock = {sdkVersion: '2.0.0', sharedDependencies: {rxjs: '6.0.0', vue: '3.5.0'}};
+    const hostVersions = {rxjs: '7.8.2', vue: '2.7.0'};
+    const hostSdkVersion = '1.3.0';
+
+    const mismatches = getPluginVersionMismatches(lock, hostVersions, hostSdkVersion);
+    const majorWarnings = getInstallVersionWarnings(lock, hostVersions, hostSdkVersion)
+      .filter((warning) => warning.kind !== 'sdk-newer-minor')
+      .map((warning) =>
+        `${warning.name} @${compatibilityLevel(warning.pluginVersion)} `
+        + `(host provides @${compatibilityLevel(warning.hostVersion)})`
+      );
+
+    expect(mismatches).toEqual([
+      'rxjs @6 (host provides @7)',
+      'vue @3 (host provides @2)',
+      '@mndw/sdk @2 (host provides @1)',
+    ]);
+    expect(majorWarnings.sort()).toEqual([...mismatches].sort());
+  });
+
+  it('drops newer-minor versions that neither output reports', () => {
+    const lock = {sdkVersion: '1.5.0', sharedDependencies: {rxjs: '7.9.0'}};
+
+    expect(getPluginVersionMismatches(lock, {rxjs: '7.8.2'}, '1.3.0')).toEqual([]);
+    expect(getInstallVersionWarnings(lock, {rxjs: '7.8.2'}, '1.3.0')).toEqual([
+      {kind: 'sdk-newer-minor', name: '@mndw/sdk', pluginVersion: '1.5.0', hostVersion: '1.3.0'},
+    ]);
+  });
+});
+
 describe('checkPluginVersions', () => {
   afterEach(() => vi.restoreAllMocks());
 

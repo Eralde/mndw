@@ -57,7 +57,7 @@ export class MndwDropzone extends LitElement {
       justify-content: center;
       box-sizing: border-box;
       width: 100%;
-      min-height: 120px;
+      min-height: 7.5rem;
       padding: var(--mndw-space-5);
       border: var(--mndw-border-w) dashed var(--mndw-accent);
       border-radius: var(--mndw-radius-lg);
@@ -71,7 +71,7 @@ export class MndwDropzone extends LitElement {
     }
 
     :host([size='xl']) .zone {
-      min-height: 160px;
+      min-height: 10rem;
       padding: var(--mndw-space-6);
       /* No token above radius-lg: one and a half times it, so the step follows the scale. */
       border-radius: calc(var(--mndw-radius-lg) * 1.5);

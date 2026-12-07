@@ -25,6 +25,11 @@ const PAGE_DIVISIONS = 10;
 /** Enough digits to keep `0.1 + 0.2` off the value while preserving any step an author can author. */
 const STEP_PRECISION = 12;
 
+/** Rounds a step count before an integer test, so `0.3 / 0.1` is `3`, not `2.9999999999999996`. */
+function roundStepCount(count: number): number {
+  return Number.parseFloat(count.toPrecision(STEP_PRECISION));
+}
+
 const INCREMENT_KEYS = ['ArrowRight', 'ArrowUp'];
 const DECREMENT_KEYS = ['ArrowLeft', 'ArrowDown'];
 
@@ -284,14 +289,22 @@ export class MndwSlider extends LitElement {
   private normalizeValue(value: number): number {
     const raw = Number.isFinite(value) ? value : this.min;
     const clamped = Math.min(Math.max(raw, this.min), this.max);
-    const steps = Math.round((clamped - this.min) / this.step);
+    const steps = Math.round(roundStepCount((clamped - this.min) / this.step));
     const snapped = this.min + steps * this.step;
     // Rounding can overshoot `max`; the last aligned step below it is what a native `range` keeps.
     // `min` is deliberately not a second floor: a `min` above `max` clamps to `max` and is then
     // reported as `rangeUnderflow` rather than silently reordered.
-    const bounded = snapped > this.max
-      ? this.min + Math.floor((this.max - this.min) / this.step) * this.step
-      : snapped;
+    let bounded = snapped;
+
+    if (snapped > this.max) {
+      const lastStep = Math.floor(roundStepCount((this.max - this.min) / this.step));
+      const lastValue = this.min + lastStep * this.step;
+
+      // A `max` just below a grid value must not round up to that value.
+      bounded = Number.parseFloat(lastValue.toPrecision(STEP_PRECISION)) > this.max
+        ? this.min + (lastStep - 1) * this.step
+        : lastValue;
+    }
 
     return Number.parseFloat(bounded.toPrecision(STEP_PRECISION));
   }
@@ -338,9 +351,7 @@ export class MndwSlider extends LitElement {
       return;
     }
 
-    const offset = (this.value - this.min) / this.step;
-
-    if (Math.abs(offset - Math.round(offset)) > Number.EPSILON) {
+    if (this.normalizeValue(this.value) !== this.value) {
       this.formState.setValidity(
         {stepMismatch: true},
         this.validationMessage('slider.validation.stepMismatch', 'step', this.step),

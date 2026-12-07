@@ -682,6 +682,29 @@ test('point 12: on a padded host the bars sit at the scrollport edges, and the g
     }, id);
     await settle(page);
 
+    // Evidence for a failure below: what the engine measured and what the layer got. If `translate` is not the
+    // negative padding, the style never applied; if it is and the layer is still off, the pin is not where assumed.
+    const diagnosis = await page.evaluate((hostId) => {
+      const host = document.getElementById(hostId) as HTMLElement;
+      const layer = host.shadowRoot?.querySelector('.layer') as HTMLElement;
+      const style = getComputedStyle(layer);
+      const client = host.getBoundingClientRect();
+
+      return {
+        stickyBase: window.__scrollProto.stickyBase,
+        translate: style.translate,
+        insetTop: style.top,
+        insetLeft: style.left,
+        layerFromCorner: [
+          layer.getBoundingClientRect().left - client.left,
+          layer.getBoundingClientRect().top - client.top,
+        ],
+      };
+    }, id);
+
+    test.info().annotations.push({type: `${entry}: layer diagnosis at scroll 0`,
+      description: JSON.stringify(diagnosis)});
+
     for (const fraction of [0, 0.5, 1]) {
       await scrollToFraction(page, id, fraction, fraction);
       expectPinned(await snapshot(page, id), `${entry} padded at ${fraction}`);

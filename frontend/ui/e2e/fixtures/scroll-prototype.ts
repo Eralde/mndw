@@ -38,6 +38,8 @@ export interface ScrollProtoApi {
   mountWidgetTile: () => WidgetTileResult;
   /** Attaches to an element that already owns a closed shadow root; returns whether the core attached. */
   attachToForeignRoot: () => boolean;
+  /** Offset of a sticky box with inset 0 from the scrollport edge in a padded scroller, per engine. */
+  stickyBase: {inline: number; block: number};
   isAttached: (id: string) => boolean;
   passes: (id: string) => number;
   settle: () => Promise<void>;
@@ -96,15 +98,16 @@ const CORE_CSS = `
     --mndw-scrollbar-gutter: var(--mndw-scrollbar-size);
   }
 
-  /* The layer is a zero-size sticky box. It rests at the content corner (inside the host padding). The sticky
-     insets are the padding, so it pins at the content-box offset from the scrollport, and a static translate of
-     minus the padding brings it to the scrollport corner. The first version used negative start margins and
-     landed one padding off the corner in all three engines (run 1). */
+  /* The layer is a zero-size sticky box. It rests at the content corner (inside the host padding), so a static
+     translate of minus the padding (--mndw-sb-tx/-ty) brings it to the scrollport corner. Run 1 and run 2 both
+     landed one padding off in all three engines, with margins and then with an inset of the padding: the engines
+     measure sticky insets from the scroll container's content box, so the inset must be 0 there (see
+     measureStickyBase, which checks it per engine instead of assuming it). */
   .layer {
     position: sticky;
     inset-block-start: var(--mndw-sb-pt, 0px);
     inset-inline-start: var(--mndw-sb-pi, 0px);
-    translate: var(--mndw-sb-tx, 0px) calc(-1 * var(--mndw-sb-pt, 0px));
+    translate: var(--mndw-sb-tx, 0px) var(--mndw-sb-ty, 0px);
     z-index: 2;
     inline-size: 0;
     block-size: 0;
@@ -313,6 +316,35 @@ interface Instance extends Parts {
 
 const stats: Stats = {flushes: 0, reads: 0, writes: 0, maxBatch: 0, violations: 0};
 const tuning = {compensatePadding: true};
+
+const STICKY_PROBE_PADDING_PX = 16;
+
+/**
+ * How far, with inset 0, a sticky box pins from the scrollport edge: the scroll container's padding where the engine
+ * measures from the content box, 0 where it measures from the scrollport. Measured once with a throwaway scroller,
+ * because both readings are plausible and run 1 and run 2 contradicted the one I assumed.
+ */
+const measureStickyBase = (): {inline: number; block: number} => {
+  const scroller = document.createElement('div');
+
+  scroller.style.cssText = 'position: fixed; inset: 0 auto auto 0; box-sizing: border-box; inline-size: 100px; '
+    + `block-size: 100px; overflow: auto; visibility: hidden; padding: ${STICKY_PROBE_PADDING_PX}px;`;
+  scroller.innerHTML = '<div style="position: sticky; inset: 0 auto auto 0; inline-size: 0; block-size: 0"></div>'
+    + '<div style="inline-size: 400px; block-size: 400px"></div>';
+  document.body.append(scroller);
+  scroller.scrollTop = 50;
+  scroller.scrollLeft = 50;
+
+  const sticky = scroller.firstElementChild?.getBoundingClientRect() ?? new DOMRect();
+  const frame = scroller.getBoundingClientRect();
+  const base = {inline: Math.round(sticky.left - frame.left), block: Math.round(sticky.top - frame.top)};
+
+  scroller.remove();
+
+  return base;
+};
+
+const stickyBase = measureStickyBase();
 const built = new WeakMap<Element, Parts>();
 const active = new Map<Element, Instance>();
 const owners = new Map<Element, Set<Instance>>();
@@ -405,23 +437,31 @@ const write = (instance: Instance, reading: Reading): void => {
 
   put(instance, 'w', px(reading.clientWidth), (value) => layer.style.setProperty('--mndw-sb-w', value));
   put(instance, 'h', px(reading.clientHeight), (value) => layer.style.setProperty('--mndw-sb-h', value));
+
+  // The layer rests at the content corner, so a translate of minus the padding puts it on the scrollport corner. The
+  // sticky inset is what the engine does not already add: the padding where insets count from the scrollport, 0
+  // where they count from the content box.
+  const padBlock = tuning.compensatePadding ? reading.paddingBlockStart : 0;
+  const padInline = tuning.compensatePadding ? reading.paddingInlineStart : 0;
+
   put(
     instance,
     'pt',
-    px(tuning.compensatePadding ? reading.paddingBlockStart : 0),
+    px(Math.max(0, padBlock - stickyBase.block)),
     (value) => layer.style.setProperty('--mndw-sb-pt', value),
   );
   put(
     instance,
     'pi',
-    px(tuning.compensatePadding ? reading.paddingInlineStart : 0),
+    px(Math.max(0, padInline - stickyBase.inline)),
     (value) => layer.style.setProperty('--mndw-sb-pi', value),
   );
+  put(instance, 'ty', px(-padBlock), (value) => layer.style.setProperty('--mndw-sb-ty', value));
   // The inline start is the left edge in LTR and the right edge in RTL, so the physical translate flips with it.
   put(
     instance,
     'tx',
-    px(tuning.compensatePadding ? (reading.rtl ? 1 : -1) * reading.paddingInlineStart : 0),
+    px((reading.rtl ? 1 : -1) * padInline),
     (value) => layer.style.setProperty('--mndw-sb-tx', value),
   );
   put(instance, 'y', String(showY), (value) => {
@@ -845,6 +885,7 @@ window.__scrollProto = {
   settle,
   stats,
   options: tuning,
+  stickyBase,
 };
 
 /* ---------------------------------------------------------------- what the owner looks at */

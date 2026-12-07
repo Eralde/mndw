@@ -278,7 +278,7 @@ export function readCliMetadata(metadata?: CliPackageMetadata): CliMetadata {
 }
 
 /** Builds the scaffold's `package.json`: everything a plugin needs is build/type-only, so it all
- * lives in `devDependencies` (spec Decision 10 — the packed artifact never ships these). */
+ * lives in `devDependencies` (the packed artifact never ships these). */
 function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown> {
   const inside = isInsideRepo(normalized.outDir);
   const cli = readCliMetadata();

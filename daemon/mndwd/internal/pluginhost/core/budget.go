@@ -2,13 +2,14 @@ package core
 
 import "sync"
 
-// PluginBudgetBytes is the one byte budget of a plugin: what the host holds for the plugin, or has
-// sent to the guest and not yet got back, never passes it (spec 4.8).
+// PluginBudgetBytes is the one byte budget of a plugin: what the host holds for the plugin, or has sent to the guest
+// and not yet got back, never passes it (see contracts/hostproto/PROTOCOL.md#limits-and-lifetime).
 const PluginBudgetBytes int64 = 4 << 20
 
-// MessageOverheadBytes is the fixed cost every message the host sends a guest on a stream carries on top of its
-// length: in the stream's credit window, in the credit that returns it, and, for a native guest's WebSocket
-// messages and process lines, in the plugin budget (spec 4.8). It is a protocol constant, not a hello field.
+// MessageOverheadBytes is the fixed cost every message the host sends a guest on a stream carries on top of its length:
+// in the stream's credit window, in the credit that returns it, and, for a native guest's WebSocket messages and
+// process lines, in the plugin budget (see contracts/hostproto/PROTOCOL.md#streams).
+// It is a protocol constant, not a hello field.
 const MessageOverheadBytes = 64
 
 // MaxSocketMessageBytes is the largest message limit a WebSocket route can set, for every runtime: the budget less

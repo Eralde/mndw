@@ -179,7 +179,7 @@ func TestRuleReleaseOwnerlessSlot(t *testing.T) {
 	released := recStopped()
 	const midOwnerless = "the tail of an event that just ended the slot's last owner, before this rule releases it"
 	const orphan = "an orphaned slot in this state is I14's violation; the checker reports it, this rule leaves it alone"
-	const noPath = "no test reaches it: the rule keeps this term so it reads as I14's violation (8b report)"
+	const noPath = "no test reaches it: the rule keeps this term so it reads as I14's violation"
 
 	runTable(t, []ruleRow{
 		{

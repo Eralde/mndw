@@ -1,6 +1,6 @@
 {
   "name": "credit-per-message",
-  "note": "Spec 4.8 rule 1: a message costs its length plus 64 bytes, in the window and in its credit. The host reads the next message while the window's remainder is above zero, and sends it at once, whole. The 10-byte message costs 74 of the 100 bytes, so the 12-byte message (76) is read and sent before any credit comes back; the remainder is then -50. The SDK returns one credit per message when the author takes it: 74, then 76, never one for both.",
+  "note": "Protocol reference (../PROTOCOL.md#streams): a message costs its length plus 64 bytes, in the window and in its credit. The host reads the next message while the window's remainder is above zero, and sends it at once, whole. The 10-byte message costs 74 of the 100 bytes, so the 12-byte message (76) is read and sent before any credit comes back; the remainder is then -50. The SDK returns one credit per message when the author takes it: 74, then 76, never one for both.",
   "frames": [
     {
       "from": "host",

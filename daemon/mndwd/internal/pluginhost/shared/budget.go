@@ -2,7 +2,7 @@ package shared
 
 import "fmt"
 
-// The descriptor budget of one load (spec 3.7). A tenant counts for Config.TenantDescriptors, the cap the host
+// The descriptor budget of one load. A tenant counts for Config.TenantDescriptors, the cap the host
 // that runs it gives its limiter (the run package hands over core's figure), and reserveDescriptors is what the
 // process keeps for itself: the control connection, the log and the listeners. The service limit is not in the
 // count.

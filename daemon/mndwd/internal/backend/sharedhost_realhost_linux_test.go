@@ -1190,7 +1190,7 @@ func TestTenantsKeepTheirStorageRCIAndExecList(t *testing.T) {
 
 	// A third tenant declares the rci service but holds no persistent-rci-session grant, so the daemon gives it no
 	// socket path. It asks at start like the others, and must get not_permitted: a tenant built with another
-	// plugin's socket path (spec 3.7, "a value built with another plugin's paths") would reach a granted one.
+	// plugin's socket path would reach a granted one.
 	fixture.install(sharedPluginSpec{
 		name:         "gamma",
 		script:       map[string]any{"rciCalls": true},
@@ -1953,7 +1953,7 @@ func daemonDeathCase(t *testing.T, hostCrashed bool) {
 	names := []string{"alpha", "beta", "gamma"}
 	trace := map[string]any{"startProcess": true, "processPath": "sh", "processCommand": "exec sleep 60"}
 	// alpha's process forks a grandchild. The parent-death signal is not inherited across a fork, so when the host
-	// cannot clean up (it crashed too) nothing but the restarted daemon's recovery ends it (spec 4.7).
+	// cannot clean up (it crashed too) nothing but the restarted daemon's recovery ends it.
 	grandchildTrace := map[string]any{"startProcess": true, "processPath": "sh", "processCommand": "sleep 60 & wait"}
 
 	for _, name := range names {

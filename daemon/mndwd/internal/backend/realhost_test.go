@@ -199,10 +199,10 @@ func waitForStderrLine(t *testing.T, runtime *Runtime, pluginID, marker string) 
 }
 
 // TestHostCloseCodesReachBrowserThroughGateway checks that the host's own close codes reach a browser through the
-// gateway's pass-through (spec 4.9): 1013 for a full queue, 1009 for an oversize message while the browser is still
-// sending (the gateway copies in 8 KiB pieces, so the close arrives mid-message), and 1012 on TERM sent to the
-// host's pid directly. A stop through the supervisor would give the browser the daemon's own 1012 and prove
-// nothing about the host.
+// gateway's pass-through; see contracts/hostproto/PROTOCOL.md#close-codes-and-stream-endings: 1013 for a full queue,
+// 1009 for an oversize message while the browser is still sending (the gateway copies in 8 KiB pieces, so the close
+// arrives mid-message), and 1012 on TERM sent to the host's pid directly. A stop through the supervisor would give the
+// browser the daemon's own 1012 and prove nothing about the host.
 func TestHostCloseCodesReachBrowserThroughGateway(t *testing.T) {
 	runtime, reg := startLuaPlugin(t, luaPlugin{name: "closecodes", script: closeCodesScript, manifest: closeCodesManifest})
 	mux := http.NewServeMux()

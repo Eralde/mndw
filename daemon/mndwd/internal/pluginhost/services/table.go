@@ -50,8 +50,8 @@ func WithCore(hostServices map[string]int) map[string]int {
 	return result
 }
 
-// Code is a host error word. The words are the spec's closed list (4.3); the Lua API returns the same ones.
-// core.ErrorCode spells the same thirteen.
+// Code is a host error word. The words are the closed list in contracts/hostproto/PROTOCOL.md#guest-calls; the Lua API
+// returns the same ones. core.ErrorCode spells the same thirteen.
 type Code string
 
 const (

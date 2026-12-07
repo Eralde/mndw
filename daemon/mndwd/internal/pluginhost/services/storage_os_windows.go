@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// Windows cannot sync a directory handle, and the host does not run there (spec 6); the file's own sync stands.
+// Windows cannot sync a directory handle, and the host does not run there; the file's own sync stands.
 func syncDirectory(string) error {
 	return nil
 }

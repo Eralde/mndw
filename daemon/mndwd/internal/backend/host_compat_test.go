@@ -157,7 +157,7 @@ func TestReconcileGivesNoSlotToPluginWithMissingService(t *testing.T) {
 
 	supervisor.Reconcile(context.Background(), []ServiceSpec{hosted, plain})
 
-	// The plan lists both; the hosted one ends at the start path's check, and the slot is the plain one's.
+	// The hosted one ends at the start path's check, and the slot is the plain one's.
 	if snapshot := supervisor.pluginSnapshot(hosted.PluginID); snapshot.serviceSlotHeld || snapshot.reservationPending {
 		t.Fatalf("plugin with a missing service owns a slot: held=%t reserved=%t", snapshot.serviceSlotHeld, snapshot.reservationPending)
 	}

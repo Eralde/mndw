@@ -6,8 +6,8 @@ const
   MaxWebSocketMessageBytes* = 4_194_304 ## The frame ceiling, and the most the SDK sends in one WebSocket message.
   MessageOverhead* = 64
     ## A message costs its length plus this in the host's window, an empty one included, and its credit is the same
-    ## amount (spec 4.8). It is a protocol constant, not a hello field. Every credit goes through `writeCredit`, so a
-    ## message the SDK refuses is credited at its cost too.
+    ## amount (see contracts/hostproto/PROTOCOL.md#streams). It is a protocol constant, not a hello field. Every credit
+    ## goes through `writeCredit`, so a message the SDK refuses is credited at its cost too.
   MaxRouteMessageBytes* = MaxWebSocketMessageBytes - MessageOverhead
     ## The largest message limit a route can set: the frame ceiling, which equals the host's 4 MiB plugin budget,
     ## less the cost of one message, so a message of exactly that size is the largest that fits an empty budget. The

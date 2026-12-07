@@ -724,7 +724,7 @@ func TestRuleLifecycle(t *testing.T) {
 // The stop × proc pairs table. A plugin has a stop kind (none, keep, restart, release) and a process phase (none,
 // launching, started, registered), and a slot; this is the sixteen pairs for each slot.
 //
-// Stop + launching is forbidden until TASK-48; the spec's target model allows it. Today the checker rejects it (I12,
+// Stop + launching is forbidden until TASK-48. Today the checker rejects it (I12,
 // enforced) because production never builds it: stopProcess waits for a launch before it creates a stop (TestRuleStopProcess,
 // "a launch in flight is waited for"), and beginServiceLaunch refuses to launch while a stop is in flight (the launch
 // rows below). TASK-48 makes the pair representable and relaxes I12; this table and the launch rows then change.

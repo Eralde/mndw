@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// ExecPolicy decides which programs a plugin may start, and which file that start is (spec 4.12). Its list is
+// ExecPolicy decides which programs a plugin may start, and which file each start resolves to. Its list is
 // the body of the manifest's exec: entry, which the manifest validators already checked against the generated
-// pattern.
+// pattern. The process call contract is in contracts/hostproto/PROTOCOL.md#guest-calls.
 type ExecPolicy struct {
 	star    bool
 	names   map[string]struct{}

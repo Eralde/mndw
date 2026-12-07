@@ -19,7 +19,7 @@ type Config struct {
 	MinValidUTC, MaxValidUTC              time.Time
 }
 
-// DefaultConfig returns the telemetry timekeeping constants from the spec.
+// DefaultConfig returns the telemetry timekeeping constants.
 func DefaultConfig() Config {
 	minValidUTC := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 

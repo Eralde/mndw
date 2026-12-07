@@ -1,0 +1,235 @@
+# Host protocol v1
+
+The native guest inherits a Unix socket at file descriptor 3 (`MNDW_HOST_FD=3`, `MNDW_HOST_PROTOCOL=1`). The host also
+sets `MNDW_PLUGIN_ID`, `MNDW_PLUGIN_DIR`, `MNDW_PLUGIN_DATA_DIR`, and `MNDW_PLUGIN_RUNTIME_DIR` when nonempty. Frame
+grammar, frame limits, and fixture encoding are in [README.md](README.md).
+
+## Handshake and messages
+
+The host sends `hello` first. The guest sends `ready` after loading its handlers. Routes start serving only after a
+valid `ready`. Each side assigns positive call IDs to its own calls, so the two directions have separate ID spaces. The
+host assigns stream IDs (`sid`). Unknown header fields are ignored. An unknown message type ends the connection; an
+unknown operation returns `err` with `unsupported`.
+
+| `t` | Sender | Header and payload | When |
+| --- | --- | --- | --- |
+| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`, `clock`, `types`; no payload | First frame. `proto` is 1; `clock` is `local` or `host`. |
+| `ready` | guest | `proto`, required `types` string array, optional `routes`; no payload | Reports readiness and route limits. |
+| `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
+| `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
+| `err` | both | `id`, `code`, `message`; capture errors may include a stderr tail in payload | Failed call answer. |
+| `data` | both | `sid`; WebSocket messages also have `kind` (`text` or `binary`); payload is one whole message | WebSocket message or process output. Host-to-guest process data has no `kind`. |
+| `credit` | guest to host | `sid`, positive `bytes`; no payload | Returns cost of host-to-guest messages the guest has taken. |
+| `close` | both | Direction-specific; see [close codes and stream endings](#close-codes-and-stream-endings) | Ends a WebSocket or process stream. |
+| `cancel` | both | `id`; no payload | Requests cancellation of a call. |
+| `shutdown` | host | `deadlineMs`; no payload | Host is stopping; guest should save state and exit. |
+| `timer` | host | `timerId`, `atMs`; no payload | A host-clock timer fires. |
+
+The host sends `hello.types: []`. It parses `ready.types` but does not use it to gate message types, so host-clock
+`timer` can arrive despite the empty list. `ready.types` must be a string array and may be empty. An unknown route in
+`ready.routes`, or a limit field that does not match that route's transport, fails the handshake. `maxBodyBytes` is for
+HTTP routes; `maxMessageBytes` is for WebSocket routes.
+
+`ping` is a host `call` with `op: "ping"`, not a message type. It has no fields or payload; the guest normally answers
+with `ok` and the same ID. No log message; guest stdout and stderr go to the plugin log.
+
+### Guest errors that end the connection
+
+| Received frame or condition | Result |
+| --- | --- |
+| Unknown message type; guest sends `hello`, `ready`, or `shutdown` after readiness | Connection ends. |
+| `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
+| `ok` or `err` answers an unknown ID, except one answer to a ping or one late answer after cancellation; a second such answer or duplicate ID among in-flight service or capture calls | Connection ends. |
+| `data`, `close`, or `credit` names a never-issued `sid`; `data` or `close` names an active process stream; `data` arrives before WebSocket acceptance | Connection ends. |
+| Invalid `data.kind`, guest close code or reason, zero credit, or credit above the outstanding bytes | Connection ends. |
+
+Frames for a stream that has already ended are dropped without error.
+
+## Calls and results
+
+### Host calls
+
+| `op` | Request | Successful answer | Error behavior |
+| --- | --- | --- | --- |
+| `http.request` | `route`, `method`, raw `query`, `headers`; request body in payload | `status`, `headers`; response body in payload | Guest `err` becomes HTTP 500, except `busy` becomes 503. |
+| `ws.open` | `sid`, `route`, raw `query`, `headers`, `protocol`; no payload | `ok` accepts; optional `window` sets host-to-guest window | Guest `err` may include `status`, `code`, `message`; allowed statuses: 400, 401, 403, 404, 409, 429, 503; missing or other status becomes 503. |
+| `diagnostics` | No fields or payload | JSON in payload, at most 64 KiB | An error, invalid or empty JSON, or 2-second timeout yields `{}`. |
+| `ping` | No fields or payload | Empty `ok` with same ID | Sent while host awaits a call result or guest activity on a stream. |
+
+For HTTP and WebSocket calls, `query` is the raw query string without `?`. Headers are objects of names to arrays of
+values. HTTP request and response bodies use raw payload bytes. A missing HTTP response status or one outside 100–999
+becomes 200. An HTTP answer over 1 MiB or one that does not fit the host budget becomes 503. If the client goes away or
+its 30-second request timeout ends, the host returns 504 when possible and sends `cancel`.
+
+For `ws.open`, `protocol` is the raw browser `Sec-WebSocket-Protocol` header: a comma-separated offer list, or `""` if
+absent. The host accepts the first offered value; the guest cannot choose it, and `ok.protocol` is ignored. A `window`
+of zero or above 4 MiB is refused with 503. If the browser leaves or the 5-second accept timeout ends before the answer,
+the guest receives `cancel` for the call and `close` for its `sid`; the close carries the browser's code when available,
+otherwise 1006. If acceptance fails after `ok`, the guest also receives `close` 1006. Sending `data` before the host
+accepts that stream is a protocol error.
+
+A GET to `/_mndw/diagnostics` sends one `diagnostics` call; its JSON becomes the response's `plugin` field. The guest
+answers with `ok` and JSON payload (up to 64 KiB). Empty `ok`, `err`, invalid JSON, or no answer within 2 seconds
+produces `{}`. This call uses one of 16 host call slots and counts toward liveness.
+
+### Guest calls
+
+The host's `err` header is `{id, code, message}`. Error codes are `bad_request`, `unsupported`, `not_permitted`,
+`not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `closed`, `busy`, `target_unreachable`, and
+`internal`. Operations use the applicable subset.
+
+| `op` | Request fields and payload | Successful answer | Common operation errors |
+| --- | --- | --- | --- |
+| `storage.get` | `name`; no payload | Document bytes in payload | `bad_request`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `busy`, `internal` |
+| `storage.put` | `name`; document bytes in payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
+| `storage.remove` | `name`; no payload | Empty; missing document succeeds | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
+| `storage.list` | No fields or payload | Sorted JSON array of names in payload | `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
+| `rci.targets` | No fields or payload | JSON array of `{identity, name, mac}` objects in payload | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `rci.request` | `target`, `method`, `path`, optional `timeoutMs`; optional JSON body in payload | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `process.start` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxLineBytes`, `stdout`, `window`; required `scope`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `not_found`, `permission`, `limit`, `internal` |
+| `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_found` |
+| `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_found` |
+| `process.capture` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; required `scope`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
+| `timer.set` | `timerId`, `afterMs`, `everyMs`; no payload | Empty `ok`; later `timer` frame reports each firing | `bad_request`, `unsupported`, `closed` |
+| `timer.cancel` | `timerId`; no payload | `cancelled` boolean | `bad_request`, `unsupported` |
+
+A process start takes no call slot or payload budget; it does not return `busy`. Capture uses both and can return
+`busy`. A process start or capture after host shutdown begins can return `closed`. A process close has `reason` `exit`,
+`timeout`, or `canceled`, and `dropped`; `exitCode` is present for `exit`, and `signal` is present when nonzero. Both
+may be present. Its payload is the last 4 KiB of stderr.
+
+Storage `name` is a plain file name, at most 128 bytes, matching `[A-Za-z0-9][A-Za-z0-9._+-]*`; it is never a path.
+Process `env` is an array of `NAME=value` strings. Process paths for start and capture are restricted by the plugin's
+`exec:` capability. Storage documents are whole payloads. `rci.request` bodies must be JSON or empty; its `timeoutMs` is
+at most 30,000, and zero uses the 30-second default. `process.start` defaults to `stdout: "lines"`; `"bytes"` sends raw
+chunks and `"discard"` sends no output data. `process.stop` defaults to a 2-second TERM grace before KILL.
+`process.capture` defaults to a 30-second timeout, 64 KiB stdout, and 4 KiB stderr.
+
+For a checked service, a missing `hostServices` declaration returns `not_permitted`; a service the host does not serve,
+or a declared version above the served version, returns `unsupported`.
+
+Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
+guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored.
+
+A guest chooses a positive `timerId` and cannot reuse it while active (`bad_request`). `afterMs` is the first delay; 0
+means now. `everyMs` of 0 makes a one-shot timer; a positive value repeats. `timer.atMs` is host wall-clock Unix time in
+milliseconds. A one-shot ID is free after it fires. Canceling an unknown ID or a fired one-shot answers `cancelled:
+false`; `cancelled` is the wire spelling.
+
+## Services
+
+The host advertises `core: 1`, `process: 1`, `rci: 1`, and `storage: 1` in `hello.services`
+([host-services.json](host-services.json)). A guest manifest's `hostServices` lists the service versions the plugin
+needs. `core: 1` is implied if omitted. The `core` service includes routes, timers, the clock, diagnostics, and base
+calls `http.request`, `ws.open`, and `ping`.
+
+The current Go dispatcher checks `hostServices` for `storage.*` and `rci.*`. Process paths for start and capture are
+separately restricted by `exec:`; this dispatcher does not check the `process` service declaration for `process.*`
+calls. Timer calls require `hello.clock: "host"`; with `clock: "local"` they return `unsupported`.
+
+## Scopes
+
+`scope` is `"plugin"`, `{"call": id}`, or `{"sid": sid}`. A call scope names the ID of a pending host `http.request`,
+not `ws.open` or `diagnostics`. A stream scope names an existing WebSocket stream that is not closing. The Go host
+checks its type and closing state, but not its acceptance state. Missing, unknown, or closing scopes return
+`bad_request`.
+
+A call scope ends when its HTTP request is answered, canceled by the client, times out, or ends through shutdown or
+guest failure. A WebSocket scope ends when either side closes it. Plugin scope ends when the host stops. Ending a scope
+cancels its captures with `canceled`; a process started in it receives TERM and then KILL after 2 seconds, and its
+output is discarded. Its stream closes with `reason: "canceled"`.
+
+## Streams
+
+`ws.open` opens a WebSocket stream when answered with `ok`; its `sid` is in the call and optional `window` is in the
+answer. `process.start` opens a process output stream and returns its `sid` and `pid`.
+
+Host-to-guest `data` carries a browser WebSocket message or process output. WebSocket data has `kind: "text"` or
+`"binary"`; process data is raw bytes. Guest-to-host `data` carries WebSocket messages only. The route's
+`maxMessageBytes` applies to browser-to-guest messages, not messages sent by the guest to the browser.
+
+Each host-to-guest message costs `payload length + 64` bytes. The guest returns that amount in one `credit` per message
+it takes. The host reads the next source message while the window remainder is positive, then sends it whole; the
+remainder can go below zero by one message. A stream can therefore use its window plus one message. Browser WebSocket
+messages and process lines stay charged to the plugin budget until credited. Bytes-mode process output is windowed but
+not charged. There is no reverse credit flow for guest-to-browser WebSocket data; that direction uses the plugin budget
+and per-connection queue limits below.
+
+Process line payloads omit the ending LF or CRLF. Lines above `maxLineBytes` or that do not fit the budget are dropped
+and counted in `close.dropped`. Bytes-mode chunks are at most 32 KiB. `discard` mode still ends with `close`. After
+process exit, `close` follows all output; after timeout or cancellation it is sent at once and queued output is dropped.
+
+The writer sends control frames before queued stream frames and serializes whole frames. Each stream has at most one
+`data` frame queued and waits for it to be written before queuing the next, so the shared FIFO data lane serves streams
+in turn. A control frame may pass queued data but cannot interrupt a frame being written.
+
+### Close codes and stream endings
+
+| Direction / code | Meaning |
+| --- | --- |
+| Host to guest, WebSocket | `close` has only `sid` and `code`, never `reason`. It carries the browser's close code or a host code below. |
+| Host to guest, 1006 | No close code was available, or acceptance failed after `ok`. |
+| Host to guest, 1009 | Browser message exceeded the route limit. |
+| Host to guest, 1012 | Host is stopping. |
+| Host to guest, 1013 | Budget or queue limit was exceeded; only that WebSocket closes. |
+| Guest to host, WebSocket | `close` has `sid`, `code`, and optional UTF-8 `reason` (at most 123 bytes). The host sends no protocol `close` back. |
+| Guest to host, process | Guest must not send `data` or `close` for a process `sid`; those frames are protocol errors. |
+
+The guest may send WebSocket close codes 1000, 1001, 1003, 1007, 1008, 1009, 1011, 1012, 1013, or 4000–4999.
+Host-to-guest process `close` has `sid`, `reason`, `dropped`, optional `exitCode` and `signal`, with the stderr tail in
+payload.
+
+## Limits and lifetime
+
+| Limit | Value |
+| --- | --- |
+| Frame payload ceiling (`hello.limits.frame`) | 4 MiB |
+| Call, answer, and HTTP body | 1 MiB |
+| HTTP route `maxBodyBytes` | 1 byte–1 MiB |
+| WebSocket `maxMessageBytes` | Default 64 KiB; 1 byte–4,194,240 bytes (4 MiB minus 64-byte cost) |
+| Stream window | Default 64 KiB; 1 byte–4 MiB |
+| Process line output | Default 64 KiB; at most 1 MiB per line |
+| Process bytes-mode chunk | At most 32 KiB |
+| `storage.*` document | 1 MiB |
+| `process.capture` stdout plus stderr | At most 1 MiB; defaults are 64 KiB plus 4 KiB |
+| Plugin budget | 4 MiB |
+| Guest-to-browser WebSocket queue | Per connection: 64 messages or 256 KiB |
+| Call slots | 16 host-to-guest pending calls; 16 asynchronous guest-to-host service/capture calls. `ping` uses no slot. |
+| Diagnostics payload | 64 KiB |
+
+| Event | Bound |
+| --- | --- |
+| Guest readiness after `hello` | 5 seconds |
+| WebSocket accept/refuse after `ws.open` | 5 seconds |
+| HTTP request | 30 seconds by default, also bounded by client cancellation |
+| Diagnostics answer | 2 seconds |
+| `rci.request` | 30 seconds by default; a smaller `timeoutMs` may be supplied |
+| `process.capture` | 30 seconds by default |
+| Host write | 10 seconds |
+| Liveness | While a host call is pending, or after host writes `data` or `cancel`, send `ping` after 5 seconds without a guest frame; kill the guest after 10 more seconds without any frame. Any guest frame resets the timer; a ping answer need not be `ok`. |
+| Shutdown | `shutdown.deadlineMs` is 5,000 ms and is an upper bound; the host may kill the guest sooner. |
+
+After taking host-to-guest `data`, the guest must send a frame (normally `credit`) within 15 seconds to avoid the
+liveness timeout.
+
+On shutdown, the host refuses new HTTP and WebSocket work, closes open WebSockets with 1012, cancels pending calls (in
+no fixed order relative to the closes), waits for WebSocket close frames, then sends `shutdown`. The 5-second host hook
+timer starts before the wait for close frames; when the host run ends, `Close` kills the guest. During shutdown, process
+starts and captures can return `closed`; stop or signal can still address an existing process stream until it ends. The
+guest may still call storage and RCI and set timers. Save state, then exit. End of file means the peer has gone; there
+is no separate connection-close message.
+
+## Fixtures
+
+| Case | Fixture |
+| --- | --- |
+| Handshake and shutdown | [handshake.json](fixtures/handshake.json) |
+| HTTP request and answer | [http-call.json](fixtures/http-call.json) |
+| WebSocket accept and route limits | [route-limits.json](fixtures/route-limits.json), [websocket-route-direction.json](fixtures/websocket-route-direction.json) |
+| WebSocket frames, close, and returned credit | [websocket-credits.json](fixtures/websocket-credits.json), [credit-per-message.json](fixtures/credit-per-message.json) |
+| Process output stream | [process-stream.json](fixtures/process-stream.json) |
+| Process capture | [capture-outputs.json](fixtures/capture-outputs.json) |
+| Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
+| Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
+| Host-clock timers | [host-timers.json](fixtures/host-timers.json) |
+| Large payloads and unknown message type | [large-call.json](fixtures/large-call.json), [large-answer.json](fixtures/large-answer.json), [unknown-type.json](fixtures/unknown-type.json) |

@@ -1,6 +1,6 @@
 {
   "name": "websocket-credits",
-  "note": "Spec 4.8 rule 1 on a 100-byte window; every message costs its length plus 64. The 3-byte message costs 67 and leaves a remainder of 33, so the host reads and sends the 2-byte message (66) at once, before any credit; the remainder is then -33. The guest returns one credit per message it takes. An empty message is not free: it costs 64, and its credit is 64, never 0.",
+  "note": "Protocol reference (../PROTOCOL.md#streams) on a 100-byte window; every message costs its length plus 64. The 3-byte message costs 67 and leaves a remainder of 33, so the host reads and sends the 2-byte message (66) at once, before any credit; the remainder is then -33. The guest returns one credit per message it takes. An empty message is not free: it costs 64, and its credit is 64, never 0.",
   "frames": [
     {
       "from": "host",

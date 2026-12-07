@@ -74,3 +74,13 @@ radio matches. The group's `label` is its accessible name, and changes emit `mnd
 
 Each `<mndw-radio>` carries required `value` and reflected `disabled`; its slotted text is its label. Parts are
 `circle`, `dot`, and `label`. A radio without a value is ignored.
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-orientation`, `aria-disabled`, `aria-required`, `aria-invalid`; on each radio `role`, `aria-checked`, `aria-disabled`, `tabindex` | Owned: the element writes them on every render. |
+| `aria-label` | The `label` property writes it unless you set your own. |

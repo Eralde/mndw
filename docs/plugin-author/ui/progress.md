@@ -39,3 +39,14 @@ Moving between the modes updates the same internals.
 The bar is sized from `value / max`, with a short width transition that is disabled under `prefers-reduced-motion`; the
 indeterminate slide slows down there instead of stopping. Parts are `track` and `bar`. Styling uses `--mndw-accent`
 for the bar, `--mndw-surface-raised` for the track, `--mndw-radius-sm`, and `--mndw-space-1` for the height.
+
+## ARIA
+
+ARIA lives on the host, set through `ElementInternals`. See
+[ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host, and take precedence over the values below. |
+| `role`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, `aria-busy` | Owned: published through `ElementInternals`, not as host attributes. |
+| `aria-label` | The `label` property publishes it. |

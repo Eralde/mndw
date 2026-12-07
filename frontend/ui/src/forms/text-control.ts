@@ -1,4 +1,17 @@
+import {AriaForwardingController} from '../aria/aria-forwarding.js';
+import {searchRoot} from '../aria/aria-resolve.js';
 import type {FormAssociatedController} from './form-associated.js';
+
+// The resolvers moved to `aria/aria-resolve.ts`; they stay importable from here for the text controls.
+export {
+  accessibleTextFrom,
+  forwardedLabel,
+  idRefsTextFrom,
+  labelTextFrom,
+  normalizeText,
+  searchRoot,
+  setOrRemove,
+} from '../aria/aria-resolve.js';
 
 /**
  * The native element a text control wraps. Both are focusable, both compute their own constraint
@@ -8,117 +21,6 @@ export type TextControlElement = HTMLInputElement | HTMLTextAreaElement;
 
 interface TextControlHost extends HTMLElement {
   requestUpdate: () => void;
-}
-
-/**
- * Naming inputs a text control reads off its own host. Changing any of them re-resolves what the
- * inner element announces, which is why they are observed rather than read once.
- */
-const NAMING_ATTRIBUTES = ['id', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-invalid', 'aria-required'];
-
-const TOKEN_SEPARATOR = /\s+/u;
-const WHITESPACE_RUN = /\s+/gu;
-
-/** ARIA reflection tells us whether the engine knows `aria-description` at all. */
-const SUPPORTS_ARIA_DESCRIPTION = 'ariaDescription' in Element.prototype;
-
-/** `instanceof Document` is unreliable across DOM implementations; probe the capability instead. */
-export function searchRoot(node: Node): Document | ShadowRoot | null {
-  const root = node.getRootNode() as Document | ShadowRoot;
-
-  return typeof root.querySelectorAll === 'function' ? root : null;
-}
-
-function elementById(root: Document | ShadowRoot, id: string): Element | null {
-  if (typeof root.getElementById === 'function') {
-    return root.getElementById(id);
-  }
-
-  return root.querySelector(`[id="${id}"]`);
-}
-
-/** An empty optional never reaches the DOM as an empty attribute. */
-export function setOrRemove(target: Element, attribute: string, value: string): void {
-  if (value === '') {
-    target.removeAttribute(attribute);
-
-    return;
-  }
-
-  if (target.getAttribute(attribute) !== value) {
-    target.setAttribute(attribute, value);
-  }
-}
-
-export function normalizeText(value: string | null | undefined): string {
-  return (value ?? '').replace(WHITESPACE_RUN, ' ').trim();
-}
-
-/**
- * `textContent` for everything the accessibility tree would read, minus `aria-hidden` subtrees —
- * `<mndw-field>`'s required marker is one, and raw `textContent` would announce its `*`. Not
- * `innerText`: CSS must not decide, so a label styled `display: none` still contributes.
- */
-export function accessibleTextFrom(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent ?? '';
-  }
-
-  if (node.nodeType !== Node.ELEMENT_NODE) {
-    return '';
-  }
-
-  if ((node as Element).getAttribute('aria-hidden') === 'true') {
-    return '';
-  }
-
-  let text = '';
-
-  for (const child of node.childNodes) {
-    text += accessibleTextFrom(child);
-  }
-
-  return text;
-}
-
-/** Accessible-name computation joins every label in DOM order, not just the first. */
-export function labelTextFrom(labels: readonly Element[]): string {
-  return labels
-    .map((label) => normalizeText(accessibleTextFrom(label)))
-    .filter((text) => text !== '')
-    .join(' ');
-}
-
-/** Missing ids are skipped silently: a stale IDREF is common mid-render and must not be announced. */
-export function idRefsTextFrom(root: Document | ShadowRoot | null, idrefs: string | null): string {
-  if (!root || idrefs === null) {
-    return '';
-  }
-
-  return idrefs
-    .split(TOKEN_SEPARATOR)
-    .filter((id) => id !== '')
-    .map((id) => elementById(root, id))
-    .filter((target): target is Element => target !== null)
-    .map((target) => normalizeText(accessibleTextFrom(target)))
-    .filter((text) => text !== '')
-    .join(' ');
-}
-
-/**
- * Where `aria-description` is unsupported the description is folded into the forwarded name — safe
- * only because the inner element carries no competing `aria-labelledby` and the control owns it.
- */
-export function forwardedLabel(
-  name: string,
-  description: string,
-  supportsAriaDescription: boolean = SUPPORTS_ARIA_DESCRIPTION,
-): string {
-  if (supportsAriaDescription) {
-    return name;
-  }
-
-  return [name, description].filter((text) => text !== '').join(' ');
 }
 
 /** The browser computes these on the inner element; the host mirrors rather than duplicates them. */
@@ -150,23 +52,36 @@ export interface TextAnnouncementOptions<Host extends HTMLElement> {
 export class TextAnnouncementController<Host extends TextControlHost> {
   private readonly host: Host;
   private readonly options: TextAnnouncementOptions<Host>;
-  private readonly hostObserver: MutationObserver;
-  private readonly referenceObserver: MutationObserver;
+  private readonly forwarding: AriaForwardingController;
 
   constructor(host: Host, options: TextAnnouncementOptions<Host>) {
     this.host = host;
     this.options = options;
-    this.hostObserver = new MutationObserver(this.onMutation);
-    this.referenceObserver = new MutationObserver(this.onMutation);
+    this.forwarding = new AriaForwardingController(host, {
+      forward: [
+        'aria-label',
+        'aria-labelledby',
+        'aria-description',
+        'aria-describedby',
+        'aria-keyshortcuts',
+        'aria-roledescription',
+        'aria-busy',
+      ],
+      idrefs: 'text',
+      labels: () => this.labels,
+      foldDescription: true,
+      // `id` matters because a `<label for>` finds the host by it; invalid and required are read below.
+      watch: ['id', 'aria-invalid', 'aria-required'],
+      computed: {'aria-invalid': () => (this.announcedInvalid() ? 'true' : '')},
+    });
   }
 
   public connect(): void {
-    this.hostObserver.observe(this.host, {attributes: true, attributeFilter: NAMING_ATTRIBUTES});
+    this.forwarding.connect();
   }
 
   public disconnect(): void {
-    this.hostObserver.disconnect();
-    this.referenceObserver.disconnect();
+    this.forwarding.disconnect();
   }
 
   /** A consumer's `aria-required` announces the same thing the property does, so it counts too. */
@@ -193,27 +108,7 @@ export class TextAnnouncementController<Host extends TextControlHost> {
   }
 
   public sync(inner: TextControlElement): void {
-    const labels = this.labels;
-    const root = searchRoot(this.host);
-    const name = this.resolveName(labels, root);
-    const description = idRefsTextFrom(root, this.host.getAttribute('aria-describedby'));
-
-    setOrRemove(inner, 'aria-label', forwardedLabel(name, description));
-    setOrRemove(inner, 'aria-description', description);
-    setOrRemove(inner, 'aria-invalid', this.announcedInvalid() ? 'true' : '');
-    this.observeReferences(labels, root);
-  }
-
-  private resolveName(labels: readonly Element[], root: Document | ShadowRoot | null): string {
-    if (this.host.hasAttribute('aria-labelledby')) {
-      return idRefsTextFrom(root, this.host.getAttribute('aria-labelledby'));
-    }
-
-    if (this.host.hasAttribute('aria-label')) {
-      return normalizeText(this.host.getAttribute('aria-label'));
-    }
-
-    return labelTextFrom(labels);
+    this.forwarding.sync(inner);
   }
 
   /** Highest first: the host attribute a consumer or `<mndw-field>` set, the property, then validity. */
@@ -230,37 +125,6 @@ export class TextAnnouncementController<Host extends TextControlHost> {
 
     return this.options.formState.internals?.validity.valid === false;
   }
-
-  /** The observed set is exactly what the last resolve read, so it is rebuilt on every resolve. */
-  private observeReferences(labels: readonly Element[], root: Document | ShadowRoot | null): void {
-    this.referenceObserver.disconnect();
-
-    const targets = new Set<Node>(labels);
-
-    for (const attribute of ['aria-labelledby', 'aria-describedby']) {
-      const idrefs = this.host.getAttribute(attribute);
-
-      if (idrefs === null || !root) {
-        continue;
-      }
-
-      for (const id of idrefs.split(TOKEN_SEPARATOR).filter((token) => token !== '')) {
-        const target = elementById(root, id);
-
-        if (target) {
-          targets.add(target);
-        }
-      }
-    }
-
-    for (const target of targets) {
-      this.referenceObserver.observe(target, {childList: true, subtree: true, characterData: true});
-    }
-  }
-
-  private readonly onMutation = (): void => {
-    this.host.requestUpdate();
-  };
 }
 
 /**

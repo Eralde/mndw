@@ -63,3 +63,12 @@ normally clear because writes are normalized; they can expose contradictory conf
 `max`. The output part and `aria-valuetext` both use `valueFormatter(value)` when set, otherwise `String(value)`. If
 the formatter throws or returns a non-string, the slider falls back to `String(value)`. The accessible name comes from
 an external `<label for>` or `<mndw-field>`.
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, `aria-orientation`, `aria-disabled`, and `aria-valuetext` with a `valueFormatter` | Owned: the element writes them on every render. |

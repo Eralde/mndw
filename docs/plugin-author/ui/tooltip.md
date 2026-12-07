@@ -81,3 +81,13 @@ The closed bubble is invisible, takes no pointer events, and remains in the acce
 describe the trigger; setting `display: none` or `hidden` would break that relationship. Positioning uses the same
 shared coordinate logic as select: it centers on the requested side, flips when clipped, clamps into the viewport,
 and reports the settled side through `data-placement`.
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `role="tooltip"` | Owned: set while `text` is non-empty. |
+| `id` | Yours if you set one; otherwise generated once and kept. |
+| `aria-describedby` on the trigger | The tooltip adds its id to the token list and keeps yours. |

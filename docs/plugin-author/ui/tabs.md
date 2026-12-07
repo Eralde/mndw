@@ -100,3 +100,15 @@ function handleTabChange(event: CustomEvent<MndwTabChangeDetail>): void {
 ```
 
 Content measured while its panel is hidden has a 0×0 size. Measure it after the tab is shown.
+
+## ARIA
+
+ARIA lives on the host of each tab and panel. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set on a `<mndw-tab>` or `<mndw-tab-panel>` | Work on that host. |
+| On a tab: `role`, `aria-selected`, `aria-controls`, `aria-disabled`, `tabindex` | Owned: written by `<mndw-tabs>`. |
+| On a panel: `role`, `aria-labelledby`, `hidden` | Owned: written by `<mndw-tabs>`. |
+
+`<mndw-tabs>` itself carries no role; its tab list is inside the shadow root.

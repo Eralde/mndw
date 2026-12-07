@@ -1,10 +1,16 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html, nothing} from 'lit';
+import {AriaForwardingController, type AriaForwardingOptions, ariaObservedAttributes} from '../aria/aria-forwarding.js';
 import {composedContains} from '../focus.js';
 import {focusRing, hostTypography} from '../styles/base.js';
 
 export const MNDW_DROPZONE_TAG = 'mndw-dropzone';
 
 export type MndwDropzoneSize = 'l' | 'xl';
+
+const ARIA_OPTIONS = {
+  forward: ['aria-description', 'aria-describedby', 'aria-keyshortcuts', 'aria-roledescription', 'aria-busy'],
+  observeHost: false,
+} as const satisfies AriaForwardingOptions;
 
 /**
  * A dashed drop target with a pictogram, a heading, a hint and a browse button. It only collects files: it
@@ -25,6 +31,10 @@ export class MndwDropzone extends LitElement {
     mode: 'open',
     delegatesFocus: true,
   };
+
+  public static override get observedAttributes(): string[] {
+    return [...new Set([...super.observedAttributes, ...ariaObservedAttributes(ARIA_OPTIONS)])];
+  }
 
   public static readonly properties: PropertyDeclarations = {
     accept: {type: String, reflect: true},
@@ -178,6 +188,12 @@ export class MndwDropzone extends LitElement {
 
   private pickedFiles: readonly File[] = Object.freeze([]);
 
+  /**
+   * The zone is the `role="button"` element. Its name stays the dropzone's own (`aria-label` property or
+   * the visible texts) and its disabled state follows `disabled`, so neither is forwarded.
+   */
+  private readonly aria = new AriaForwardingController(this, ARIA_OPTIONS);
+
   constructor() {
     super();
     this.accept = '';
@@ -192,6 +208,25 @@ export class MndwDropzone extends LitElement {
     this.addEventListener('dragover', this.onDragOver);
     this.addEventListener('dragleave', this.onDragLeave);
     this.addEventListener('drop', this.onDrop);
+  }
+
+  public override attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    super.attributeChangedCallback(name, previous, value);
+
+    if (ARIA_OPTIONS.forward.includes(name as never)) {
+      this.requestUpdate();
+    }
+  }
+
+  public override connectedCallback(): void {
+    super.connectedCallback();
+    this.aria.connect();
+    this.requestUpdate();
+  }
+
+  public override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.aria.disconnect();
   }
 
   /** The files of the last pick or drop (a frozen copy); empty before the first. A disabled zone leaves it as is. */
@@ -253,6 +288,14 @@ export class MndwDropzone extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  protected override updated(): void {
+    const zone = this.renderRoot.querySelector('[part="zone"]');
+
+    if (zone) {
+      this.aria.sync(zone);
+    }
   }
 
   // Every visible text is in the name (the browse button is aria-hidden), so "click Browse" works by voice.

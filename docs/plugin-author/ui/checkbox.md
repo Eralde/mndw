@@ -115,3 +115,12 @@ it is.
 With Angular's forms adapter, which listens to `change`, apply a confirmed change through the control and not the
 element: `this.control.setValue(false)`, not `el.checked = false`. Otherwise the element and the control disagree.
 See the Angular example on the [switch page](/ui/switch#confirm-a-change).
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-checked`, `aria-disabled`, `aria-required`, `aria-invalid` | Owned: the element writes them on every render. |

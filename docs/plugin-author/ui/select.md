@@ -55,15 +55,26 @@ string from `.value`.
 </div>
 ```
 
+## ARIA
+
+ARIA lives on the inner trigger button, and the host does not forward author `aria-*` to it. See
+[ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `label` property, then an associated `<label>` | Name the trigger. |
+| `aria-haspopup`, `aria-expanded`, `aria-invalid` | Owned: `aria-invalid` follows `invalid` and `required`. |
+| Other `aria-*` on the host, such as `aria-describedby` | Not forwarded to the trigger. |
+
 ## Reference
 
 `<mndw-select>` is form-associated. `size` accepts `sm` or `md` and defaults to `md`. Its properties are `value`, `placeholder`, `label`, `name`, `disabled`, `required`,
 `invalid`, and `panelClass` (attribute `panel-class`). `value` is state and does not reflect; the authored `value`
 attribute is the form-reset default. An empty or unmatched select is omitted from `FormData`; a disabled `<fieldset>`
 disables it. A changed selection fires `input` then `change`; selecting the already selected option fires neither.
-Read the current value from `event.currentTarget.value`. The host carries `role="combobox"`, focus, and the accessible
-name, so an external `<label for>` works. `<mndw-field>` treats `label` as the control's own name and leaves its label
-hidden when that property is non-empty.
+Read the current value from `event.currentTarget.value`. The inner trigger button carries the role, focus, and the
+accessible name, so an external `<label for>` works. `<mndw-field>` treats `label` as the control's own name and
+leaves its label hidden when that property is non-empty.
 
 Opening the panel fires `mndwselectopen` (`MNDW_SELECT_OPEN_EVENT`). Closing it fires `mndwselectclose`
 (`MNDW_SELECT_CLOSE_EVENT`) as the last event of the close, after `change` and after the select has moved focus back

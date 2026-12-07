@@ -70,3 +70,14 @@ Hover and drag-over use the accent border and `--mndw-info-bg`; keyboard focus u
 and the kit's focus outline; disabled uses `--mndw-border` and `--mndw-surface` and dims the pictogram, heading and hint. Parts: `zone`, `input`, `content`,
 `pictogram`, `instructions`, `heading`, `hint`, `browse`. The pictogram and the browse icon are `<mndw-icon>`, so the
 host must supply `iconSpriteUrl` as for any icon.
+
+## ARIA
+
+ARIA is forwarded to the `role="button"` zone. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label` | Overrides the name, which is otherwise the heading, the hint and the browse text. |
+| `aria-describedby`, `aria-description` | Describe the zone; the name stays. |
+| `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |
+| `role`, `tabindex`, `aria-disabled` | Owned: `aria-disabled` follows `disabled`. |

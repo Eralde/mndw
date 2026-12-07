@@ -155,3 +155,12 @@ export class PluginForm {
 
 The switch keeps focus until the dialog takes it, and gets it back when a dialog that restores focus closes; the switch
 does not move focus itself. While the dialog is open the switch still reports the old state.
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-checked`, `aria-disabled` | Owned: the element writes them on every render. |

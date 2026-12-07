@@ -5,6 +5,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,6 +32,21 @@ type launchDump struct {
 	env  map[string]string
 }
 
+func waitServiceProcessForTest(t *testing.T, process serviceProcess, timeout time.Duration) error {
+	t.Helper()
+
+	done := make(chan error, 1)
+
+	go func() { done <- process.Wait() }()
+
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(timeout):
+		return fmt.Errorf("process wait exceeded %s", timeout)
+	}
+}
+
 func writeHostFile(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
 
@@ -45,13 +61,9 @@ func writeHostFile(t *testing.T, path, content string, mode os.FileMode) {
 
 // launchAndDump prepares and launches spec the way startService does, then returns what the child wrote.
 func launchAndDump(t *testing.T, config SupervisorConfig, spec ServiceSpec) launchDump {
-	config.RuntimeRoot = t.TempDir()
-
-	return launchAndDumpWithSharedHost(t, config, spec, nil)
-}
-
-func launchAndDumpWithSharedHost(t *testing.T, config SupervisorConfig, spec ServiceSpec, host sharedHostLoader) launchDump {
 	t.Helper()
+
+	config.RuntimeRoot = t.TempDir()
 
 	// The dump script stands in for the host; the test binary never does (see TestMain).
 	if config.HostExecutable == "" {
@@ -60,17 +72,9 @@ func launchAndDumpWithSharedHost(t *testing.T, config SupervisorConfig, spec Ser
 		writeHostFile(t, config.HostExecutable, dumpScript, 0o755)
 	}
 
-	if config.RuntimeRoot == "" {
-		config.RuntimeRoot = t.TempDir()
-	}
-
 	config.Logger = backendTestLogger()
 
 	supervisor := newSupervisor(config, NewAdmission(Limits{MaxSupervisedServices: 4}))
-
-	if host != nil {
-		supervisor.sharedHost = host
-	}
 
 	paths, err := NewRuntimePaths(config.RuntimeRoot, spec.PluginID)
 	if err != nil {
@@ -158,10 +162,10 @@ func TestLaunchBuildsHostCommandForLua(t *testing.T) {
 
 func TestLaunchBuildsHostCommandForNativeGuest(t *testing.T) {
 	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
-	spec.Args = []string{"--serve"}
+	spec.Args = []string{"space value", "--", "tail"}
 
 	guest := filepath.Join(spec.Dir, "backend", "guest")
-	want := []string{"backend", "host", "--guest", guest, "--", "--serve"}
+	want := []string{"backend", "host", "--guest", guest, "--", "space value", "--", "tail"}
 
 	if got := launchAndDump(t, SupervisorConfig{}, spec).args; !reflect.DeepEqual(got, want) {
 		t.Fatalf("host arguments = %q, want %q", got, want)
@@ -243,8 +247,10 @@ func TestLuaCommandNeedsNoExecBit(t *testing.T) {
 }
 
 func TestEnvironmentCarriesDeclarations(t *testing.T) {
-	spec := hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)
-	dump := launchAndDump(t, SupervisorConfig{}, spec)
+	spec := hostSpec(t, "native-guest", "backend/guest", 0o755)
+	spec.RCISessionSocket = filepath.Join(t.TempDir(), "rci.sock")
+	pluginDataRoot := t.TempDir()
+	dump := launchAndDump(t, SupervisorConfig{PluginDataRoot: pluginDataRoot}, spec)
 
 	value, present := dump.env[services.DeclarationsEnv]
 
@@ -262,6 +268,24 @@ func TestEnvironmentCarriesDeclarations(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("declarations = %+v, want %+v", got, want)
+	}
+
+	for key, value := range map[string]string{
+		"MNDW_BACKEND_PROTOCOL":   "1",
+		"MNDW_PLUGIN_ID":          spec.PluginID,
+		"MNDW_PLUGIN_DIR":         spec.Dir,
+		"MNDW_PLUGIN_DATA_DIR":    filepath.Join(pluginDataRoot, spec.PluginID),
+		"MNDW_RCI_SESSION_SOCKET": spec.RCISessionSocket,
+	} {
+		if got := dump.env[key]; got != value {
+			t.Errorf("native guest host environment %s = %q, want %q", key, got, value)
+		}
+	}
+
+	runtimeDir := dump.env["MNDW_PLUGIN_RUNTIME_DIR"]
+
+	if filepath.Base(runtimeDir) != spec.PluginID || filepath.Dir(dump.env["MNDW_BACKEND_SOCKET"]) != runtimeDir {
+		t.Errorf("native guest runtime paths = runtime %q, backend socket %q", runtimeDir, dump.env["MNDW_BACKEND_SOCKET"])
 	}
 
 	plain := launchAndDump(t, SupervisorConfig{}, hostSpecWithoutRuntime(t))

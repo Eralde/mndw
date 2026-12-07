@@ -1,23 +1,10 @@
 package backend
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 )
-
-func TestCompleteServiceLeaseRequiresGuestSession(t *testing.T) {
-	var lease ServiceLease
-
-	if err := json.Unmarshal([]byte(`{"bootId":"boot","pid":10,"pgid":10,"startTimeTicks":1,"executablePath":"/service","guest":true}`), &lease); err != nil {
-		t.Fatal(err)
-	}
-
-	if completeServiceLease(lease) {
-		t.Fatal("guest lease without a positive sessionId was accepted")
-	}
-}
 
 func TestWaitForProcessExitHasBoundedFinalReap(t *testing.T) {
 	done := make(chan struct{})

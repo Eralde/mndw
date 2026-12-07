@@ -40,8 +40,6 @@ type RuntimeConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is GOMEMLIMIT for every host process the daemon starts. Empty sets none.
 	HostMemoryLimit string
-	// SharedHost loads native-guest plugins into the shared host. The zero value gives each its own host process.
-	SharedHost bool
 }
 
 type LifecycleEvent struct {
@@ -103,8 +101,6 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 	if config.HostMemoryLimit != "" {
 		config.Supervisor.HostMemoryLimit = config.HostMemoryLimit
 	}
-
-	config.Supervisor.SharedHost = config.SharedHost
 
 	config.Supervisor.Limits = config.Limits
 	config.Supervisor.SupportedProtocols = slices.Clone(config.SupportedServiceProtocols)

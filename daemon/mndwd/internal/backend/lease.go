@@ -19,8 +19,6 @@ type ServiceLease struct {
 	ExecutablePath string `json:"executablePath"`
 	ExecutableDev  uint64 `json:"executableDev"`
 	ExecutableIno  uint64 `json:"executableIno"`
-	Guest          bool   `json:"guest,omitempty"`
-	SessionID      int    `json:"sessionId,omitempty"`
 }
 
 func WriteServiceLease(path string, lease ServiceLease) error {
@@ -121,7 +119,7 @@ func recoverStaleRuntimeRoot(runtimeRoot string, timeout time.Duration, logger *
 	}
 }
 
-// recoverStaleRuntimeRootWith visits the shared-host lease before plugin leases, then each plugin directory.
+// recoverStaleRuntimeRootWith visits each plugin directory and recovers any lease it contains.
 func recoverStaleRuntimeRootWith(
 	runtimeRoot string,
 	recover func(RuntimePaths) error,
@@ -150,16 +148,8 @@ func recoverStaleRuntimeRootWith(
 		}
 	}
 
-	if sharedHostPaths, pathsErr := NewRuntimePaths(runtimeRoot, sharedHostRuntimeDir); pathsErr == nil {
-		if info, err := os.Lstat(sharedHostPaths.PluginDir); err == nil && info.IsDir() {
-			recoverLease(sharedHostPaths)
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			onError(sharedHostRuntimeDir, err)
-		}
-	}
-
 	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == sharedHostRuntimeDir {
+		if !entry.IsDir() {
 			continue
 		}
 

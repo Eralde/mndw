@@ -24,24 +24,10 @@ import (
 
 // The tests of this file start the real host: the test binary is the host executable. A start of the form
 // `<test binary> backend host --lua <script>` is dispatched by TestMain to run.Main (see invariants_test.go), so the
-// ordinary suite does not link the host. P3.5 and P4.4 add their real-host tests here.
-//
-// The shared host is dispatched the same way, to run.SharedMain. The panic row needs a shared host that panics before
-// its hello: a test starts the binary with MNDW_TEST_SHARED_HOST_PANIC=1, and this wrapper, which exists only in the
-// test binary, panics then. No production code has such a hook.
+// ordinary suite does not link the host. Real-host-specific cases live here.
 func init() {
 	hostMain = run.Main
-	sharedHostMain = func(args []string) int {
-		if os.Getenv(sharedHostPanicEnv) == "1" {
-			panic("test shared host: panic before hello")
-		}
-
-		return run.SharedMain(args)
-	}
 }
-
-// sharedHostPanicEnv makes the test binary's shared-host dispatch panic.
-const sharedHostPanicEnv = "MNDW_TEST_SHARED_HOST_PANIC"
 
 // `...` is the script's own arguments and exists only in the main chunk; a handler is a plain function, so the
 // chunk keeps them in a local first.

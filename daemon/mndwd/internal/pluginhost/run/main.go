@@ -9,7 +9,6 @@ import (
 
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/luabind"
-	"mndwd/internal/pluginhost/shared"
 )
 
 func childBaseEnvironment(lookup func(string) (string, bool)) []string {
@@ -86,7 +85,7 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 	settings := hostSettings{readyTimeout: config.readyTimeout}
 
 	if options.guestBinary != "" {
-		host, buildErr := newNativeGuestHost(options, config.lookup, shared.TenantLogs{Host: logWriter, Guest: logWriter}, settings)
+		host, buildErr := newNativeGuestHost(options, config.lookup, logWriter, settings)
 
 		if buildErr != nil {
 			_, _ = fmt.Fprintln(logWriter, buildErr)
@@ -94,7 +93,7 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 			return 1
 		}
 
-		if runErr := host.run(ctx, config.shutdownDone, nil); runErr != nil {
+		if runErr := host.run(ctx, config.shutdownDone); runErr != nil {
 			_, _ = fmt.Fprintln(logWriter, runErr)
 
 			return 1

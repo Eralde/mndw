@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -196,11 +194,6 @@ type SupervisorConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
 	HostMemoryLimit string
-	// HostStderr receives the shared host's own stderr. Nil discards it.
-	HostStderr io.Writer
-	// SharedHost loads native-guest plugins into one shared host process. The zero value gives every native-guest
-	// plugin a host process of its own.
-	SharedHost bool
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable
@@ -218,7 +211,6 @@ type Supervisor struct {
 	now                 func() time.Time
 	startDesired        func(ServiceSpec)
 	launchServiceFunc   func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
-	sharedHost          sharedHostLoader
 	waitProcessFunc     func(serviceProcess) error
 	beforeRegistration  func()
 	platformMaintenance bool
@@ -480,7 +472,6 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		now:         cfg.Now,
 	}
 	supervisor.launchServiceFunc = supervisor.launchService
-	supervisor.sharedHost = newManagerLoader(cfg)
 	supervisor.waitProcessFunc = func(process serviceProcess) error {
 		return process.Wait()
 	}
@@ -1251,28 +1242,13 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 	stops.Wait()
 	s.waitForStopFinalizers(ctx, stopResults)
 
-	hostStopCtx, cancelHostStop := context.WithTimeout(ctx, s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
-	var sharedHostErr error
-
-	if s.sharedHost != nil {
-		sharedHostErr = s.sharedHost.Stop(hostStopCtx)
-	}
-
-	cancelHostStop()
-
-	// Stopping the shared host may be what finally ends a guest that ignored
-	// its unload and kill requests; let its stop finalizer remove that guest's lease.
-	s.waitForStopFinalizers(ctx, stopResults)
-
-	sharedHostLeaseErr := removeIfExists(filepath.Join(s.cfg.RuntimeRoot, sharedHostRuntimeDir, "service.lease"))
-
 	stopErrors := make([]error, len(stopResults))
 
 	for index, result := range stopResults {
 		stopErrors[index] = result.err
 	}
 
-	stopErrors = append(stopErrors, sharedHostErr, sharedHostLeaseErr, ctx.Err())
+	stopErrors = append(stopErrors, ctx.Err())
 
 	return errors.Join(stopErrors...)
 }
@@ -1986,7 +1962,7 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 
 	handle, stderr, err := s.launchServiceFunc(run.ctx, spec, paths, validated)
 	if err != nil {
-		s.finishFailedLaunch(spec.PluginID, record, launch, stderr)
+		s.finishFailedLaunch(spec.PluginID, record, launch)
 
 		s.failStart(run, spec.PluginID, err)
 
@@ -2077,15 +2053,10 @@ func (s *Supervisor) finishFailedLaunch(
 	pluginID string,
 	record *pluginRecord,
 	launch *launchIdentity,
-	stderr *StderrRing,
 ) {
 	s.mu.Lock()
 
 	if s.plugins[pluginID] == record && record.service.launching() == launch {
-		if stderr != nil && len(stderr.Lines()) > 0 {
-			record.service.recentStderr = stderr
-		}
-
 		record.service.proc = nil
 
 		close(launch.done)

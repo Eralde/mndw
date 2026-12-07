@@ -9,15 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"mndwd/internal/pluginhost/services"
 )
 
-// serviceProcess is what the supervisor holds of a running service. It is an interface so that a plugin
-// served by another process (the shared host) can sit in a record beside one that is a child of the daemon.
+// serviceProcess is what the supervisor holds of a running service.
 type serviceProcess interface {
 	// Pid is the process whose identity the service lease records.
 	Pid() int
@@ -152,8 +150,7 @@ func validateServiceLease(lease ServiceLease, reader processReader) (bool, error
 }
 
 func completeServiceLease(lease ServiceLease) bool {
-	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != "" &&
-		(!lease.Guest || lease.SessionID > 0)
+	return lease.BootID != "" && lease.PID > 0 && lease.PGID > 0 && lease.StartTimeTicks != 0 && lease.ExecutablePath != ""
 }
 
 func processIdentityMatchesLease(lease ServiceLease, identity ProcessIdentity) bool {
@@ -235,7 +232,7 @@ func hostDeclarationsJSON(spec ServiceSpec) (string, error) {
 	return string(encoded), nil
 }
 
-func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memoryLimit string) EnvironmentSpec {
+func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) EnvironmentSpec {
 	// Current declaration fields are JSON-safe strings, integers, maps and slices, so json.Marshal cannot fail.
 	declarations, _ := hostDeclarationsJSON(spec)
 
@@ -250,15 +247,11 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths, memor
 		RCISessionSocket: spec.RCISessionSocket,
 		Service:          true,
 		HostDeclarations: declarations,
-		HostMemoryLimit:  memoryLimit,
+		HostMemoryLimit:  s.cfg.HostMemoryLimit,
 	}
 }
 
 func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
-	if spec.Runtime == runtimeNativeGuest && s.cfg.SharedHost {
-		return s.loadIntoSharedHost(ctx, spec, paths, validated)
-	}
-
 	command := exec.Command(validated.Path, spec.Args...)
 	environment := EnvironmentSpec{
 		Path:             os.Getenv("PATH"),
@@ -280,7 +273,7 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 			return nil, nil, err
 		}
 
-		environment = s.hostEnvironment(spec, paths, s.cfg.HostMemoryLimit)
+		environment = s.hostEnvironment(spec, paths)
 	}
 
 	configureServiceCommand(command)
@@ -296,41 +289,6 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 	}
 
 	return newExecProcess(command, s.cfg.FinalReapTimeout, s.cfg.Logger), stderr, nil
-}
-
-func (s *Supervisor) loadIntoSharedHost(
-	ctx context.Context,
-	spec ServiceSpec,
-	paths RuntimePaths,
-	validated ValidatedCommand,
-) (serviceProcess, *StderrRing, error) {
-	stderr := NewStderrRing(4<<10, 64)
-
-	if s.cfg.HostExecutable == "" {
-		return nil, stderr, errors.New("host executable is unknown")
-	}
-
-	loadCtx, cancel := context.WithTimeout(ctx, s.cfg.ReadinessTimeout)
-
-	defer cancel()
-
-	environment := BuildChildEnvironment(s.hostEnvironment(spec, paths, ""))
-	env := make(map[string]string, len(environment))
-
-	for _, entry := range environment {
-		key, value, ok := strings.Cut(entry, "=")
-
-		if ok {
-			env[key] = value
-		}
-	}
-
-	process, err := s.sharedHost.Load(loadCtx, spec.PluginID, hostArguments(spec, validated), env, stderr)
-	if err != nil {
-		return nil, stderr, err
-	}
-
-	return process, stderr, nil
 }
 
 func (s *Supervisor) reapUnregisteredProcess(pluginID string, process *registeredProcess) {
@@ -526,30 +484,6 @@ func reapProcessGroupWith(pgid int, timeout time.Duration, alive func(int) bool,
 	}
 }
 
-func reapProcessWith(pid int, timeout time.Duration, alive func(int) bool, kill func(int) error) {
-	if timeout <= 0 {
-		return
-	}
-
-	deadline := time.NewTimer(timeout)
-
-	defer deadline.Stop()
-
-	ticker := time.NewTicker(10 * time.Millisecond)
-
-	defer ticker.Stop()
-
-	for alive(pid) {
-		select {
-		case <-deadline.C:
-			_ = kill(pid)
-
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
 func writeProcessLease(path string, pid int) error {
 	lease, err := serviceLeaseForPID(pid)
 	if err != nil {
@@ -560,27 +494,7 @@ func writeProcessLease(path string, pid int) error {
 }
 
 func writeLeaseFor(path string, process serviceProcess) error {
-	guest, ok := process.(guestHostProcess)
-
-	if !ok {
-		return writeProcessLease(path, process.Pid())
-	}
-
-	lease, err := serviceLeaseForPID(process.Pid())
-	if err != nil {
-		return err
-	}
-
-	hostPID := guest.HostPid()
-
-	if hostPID <= 0 {
-		return fmt.Errorf("shared host process has no positive PID")
-	}
-
-	lease.Guest = true
-	lease.SessionID = hostPID
-
-	return WriteServiceLease(path, lease)
+	return writeProcessLease(path, process.Pid())
 }
 
 func serviceLeaseForPID(pid int) (ServiceLease, error) {

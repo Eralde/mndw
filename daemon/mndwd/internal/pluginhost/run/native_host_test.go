@@ -6,40 +6,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
-	"mndwd/internal/pluginhost/control"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
-	"mndwd/internal/pluginhost/shared"
 )
 
-func TestLoadWithHostOnlyFlagsIsRefused(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-		flag string
-	}{
-		{name: "lua", args: []string{"--lua", "plugin.lua"}, flag: "--lua"},
-		{name: "test", args: []string{"--test", "scenario.json", "--guest", "/guest"}, flag: "--test"},
-		{name: "manifest", args: []string{"--manifest", "manifest.json", "--guest", "/guest"}, flag: "--manifest"},
-		{name: "exec", args: []string{"--exec", "sh", "--guest", "/guest"}, flag: "--exec"},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := NewTenant(control.Load{Plugin: "test.plugin", Args: test.args}, shared.TenantLogs{Host: io.Discard, Guest: io.Discard})
-			if err == nil || !strings.Contains(err.Error(), test.flag) {
-				t.Fatalf("NewTenant error = %v, want refusal mentioning %s", err, test.flag)
-			}
-		})
-	}
-}
-
-func TestBuildHostGivesEachRuntimeItsFields(t *testing.T) {
+func TestBuildHostGivesLuaAndNativeHostTheirFields(t *testing.T) {
 	dir := t.TempDir()
 	environment := map[string]string{
 		"MNDW_BACKEND_SOCKET":     filepath.Join(dir, "socket"),

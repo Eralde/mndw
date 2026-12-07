@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -69,30 +68,29 @@ type Config struct {
 type Guest struct {
 	config Config
 
-	mu            sync.Mutex
-	host          *core.Host
-	connection    net.Conn
-	reader        *bufio.Reader
-	writer        *laneWriter
-	liveness      *liveness
-	command       *exec.Cmd
-	waitDone      chan struct{}
-	closeOnce     sync.Once
-	shutdownOnce  sync.Once
-	shutdownDone  chan struct{}
-	closing       atomic.Bool
-	killRequested atomic.Bool
-	failed        error
-	failureOnce   sync.Once
-	failure       func(error)
-	pending       map[uint64]pendingCall
-	ignored       map[uint64]struct{}
-	budget        *core.Budget
-	nextCallID    atomic.Uint64
-	nextStreamID  atomic.Uint64
-	routeIDs      map[int]string
-	readyRoutes   map[string]readyRouteLimits
-	readyTypes    []string
+	mu           sync.Mutex
+	host         *core.Host
+	connection   net.Conn
+	reader       *bufio.Reader
+	writer       *laneWriter
+	liveness     *liveness
+	command      *exec.Cmd
+	waitDone     chan struct{}
+	closeOnce    sync.Once
+	shutdownOnce sync.Once
+	shutdownDone chan struct{}
+	closing      atomic.Bool
+	failed       error
+	failureOnce  sync.Once
+	failure      func(error)
+	pending      map[uint64]pendingCall
+	ignored      map[uint64]struct{}
+	budget       *core.Budget
+	nextCallID   atomic.Uint64
+	nextStreamID atomic.Uint64
+	routeIDs     map[int]string
+	readyRoutes  map[string]readyRouteLimits
+	readyTypes   []string
 
 	streamMu       sync.Mutex
 	processStartMu sync.Mutex
@@ -219,35 +217,8 @@ func (guest *Guest) Err() error {
 	return guest.failed
 }
 
-// PID returns the guest process id after it starts, or zero before then.
-func (guest *Guest) PID() int {
-	guest.mu.Lock()
-
-	defer guest.mu.Unlock()
-
-	if guest.command == nil || guest.command.Process == nil {
-		return 0
-	}
-
-	return guest.command.Process.Pid
-}
-
-// ProcessState returns the guest's process state after it has been reaped.
-func (guest *Guest) ProcessState() *os.ProcessState {
-	guest.mu.Lock()
-
-	defer guest.mu.Unlock()
-
-	if guest.command == nil {
-		return nil
-	}
-
-	return guest.command.ProcessState
-}
-
 // Kill requests an immediate guest-process kill and never waits for it.
 func (guest *Guest) Kill() {
-	guest.killRequested.Store(true)
 	guest.mu.Lock()
 
 	command := guest.command
@@ -261,10 +232,6 @@ func (guest *Guest) Kill() {
 
 // Load starts the guest, exchanges hello/ready, and registers its declared routes.
 func (guest *Guest) Load(host *core.Host) error {
-	if guest.killRequested.Load() {
-		return context.Canceled
-	}
-
 	guest.host = host
 	guest.budget = host.Budget()
 
@@ -278,7 +245,6 @@ func (guest *Guest) Load(host *core.Host) error {
 	guest.connection = connection
 	guest.reader = bufio.NewReaderSize(connection, 64<<10)
 	guest.command = command
-	killRequested := guest.killRequested.Load()
 
 	guest.mu.Unlock()
 
@@ -295,12 +261,6 @@ func (guest *Guest) Load(host *core.Host) error {
 			guest.fail(fmt.Errorf("guest process ended: %w", err))
 		}
 	}()
-
-	if killRequested {
-		guest.Kill()
-
-		return context.Canceled
-	}
 
 	guest.writer = guest.newProtocolWriter(connection)
 

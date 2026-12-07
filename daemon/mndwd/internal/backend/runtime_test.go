@@ -21,18 +21,6 @@ func TestRuntimeLimitsExposeConfiguredCapacityWithoutProcessDetails(t *testing.T
 	}
 }
 
-func TestRuntimeConfigPassesSharedHost(t *testing.T) {
-	config := (RuntimeConfig{SharedHost: true}).withDefaults()
-
-	if !config.Supervisor.SharedHost {
-		t.Fatal("runtime config did not pass SharedHost to the supervisor")
-	}
-
-	if (RuntimeConfig{}).withDefaults().Supervisor.SharedHost {
-		t.Fatal("a zero runtime config turned the shared host on")
-	}
-}
-
 func TestRuntimeLimitsCombineExecAndSupervisorServiceCounts(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot: t.TempDir(),

@@ -10,15 +10,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"mndwd/internal/pluginhost/control"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/guest"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
-	"mndwd/internal/pluginhost/shared"
 	"mndwd/internal/pluginhost/testhost"
 )
 
@@ -30,9 +27,6 @@ type hostOptions struct {
 	scriptArgs   []string
 	execList     *string
 	testMode     bool
-	luaSet       bool
-	testSet      bool
-	manifestSet  bool
 	execSet      bool
 }
 
@@ -42,8 +36,8 @@ type hostSettings struct {
 	descriptorLimit int
 }
 
-// builtHost is what both runtimes get from buildHost: the plugin's paths and declarations, its services and the
-// core configuration. A native guest's host adds the process and the descriptors it holds.
+// builtHost holds one plugin's paths, declarations, services and core configuration. A native guest host adds its
+// child process and descriptors.
 type builtHost struct {
 	pluginID           string
 	pluginDir          string
@@ -93,13 +87,8 @@ func parseHostArguments(args []string, output io.Writer) (hostOptions, error) {
 
 	flags.Visit(func(parsed *flag.Flag) {
 		switch parsed.Name {
-		case "lua":
-			options.luaSet = true
 		case "test":
 			options.testMode = true
-			options.testSet = true
-		case "manifest":
-			options.manifestSet = true
 		case "exec":
 			options.execSet = true
 			value := execList
@@ -294,7 +283,7 @@ func (built *builtHost) release() {
 	}
 }
 
-func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool), logs shared.TenantLogs, settings hostSettings) (*nativeGuestHost, error) {
+func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool), logWriter io.Writer, settings hostSettings) (*nativeGuestHost, error) {
 	if options.guestBinary == "" {
 		return nil, errors.New("--guest is required for a native-guest host")
 	}
@@ -304,7 +293,7 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		return nil, fmt.Errorf("resolve guest binary: %w", err)
 	}
 
-	built, err := buildHost(options, lookup, logs.Host, settings)
+	built, err := buildHost(options, lookup, logWriter, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -328,51 +317,15 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		HostClock:    options.testMode,
 		Capabilities: built.declarations.Capabilities,
 		Routes:       built.declarations.Routes,
-		LogWriter:    logs.Guest,
+		LogWriter:    logWriter,
 		ReadyTimeout: readyTimeout,
 	})
 
 	return &nativeGuestHost{built: built, guest: guestProcess}, nil
 }
 
-func NewTenant(load control.Load, logs shared.TenantLogs) (shared.Tenant, error) {
-	options, err := parseHostArguments(load.Args, logs.Host)
-	if err != nil {
-		return nil, fmt.Errorf("host arguments: %w", err)
-	}
-
-	for _, hostOnly := range []struct {
-		present bool
-		name    string
-	}{{options.luaSet, "--lua"}, {options.testSet, "--test"}, {options.manifestSet, "--manifest"}, {options.execSet, "--exec"}} {
-		if hostOnly.present {
-			return nil, fmt.Errorf("%s is not available in a shared host", hostOnly.name)
-		}
-	}
-
-	if options.guestBinary == "" {
-		return nil, errors.New("--guest is required in a shared host")
-	}
-
-	lookup := func(name string) (string, bool) {
-		value, ok := load.Env[name]
-
-		return value, ok
-	}
-	host, err := newNativeGuestHost(options, lookup, logs, hostSettings{})
-	if err != nil {
-		return nil, err
-	}
-
-	return &tenant{host: host}, nil
-}
-
-func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}, binding core.Guest) error {
+func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}) error {
 	defer host.close()
-
-	if binding == nil {
-		binding = host.guest
-	}
 
 	runContext, cancel := context.WithCancel(ctx)
 
@@ -382,7 +335,7 @@ func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}
 
 	config := host.built.config
 	config.ShutdownDone = shutdownDone
-	runErr := core.Run(runContext, config, binding)
+	runErr := core.Run(runContext, config, host.guest)
 	_ = host.guest.Close()
 
 	host.built.processes.KillLive()
@@ -409,77 +362,4 @@ func (host *nativeGuestHost) close() {
 		host.built.processes.KillLive()
 		host.built.release()
 	})
-}
-
-type tenant struct {
-	host   *nativeGuestHost
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	killed atomic.Bool
-}
-
-type tenantBinding struct {
-	*guest.Guest
-	ctx    context.Context
-	tenant *tenant
-	loaded func(int)
-}
-
-func (binding *tenantBinding) Load(host *core.Host) error {
-	if binding.ctx.Err() != nil || binding.tenant.killed.Load() {
-		return context.Canceled
-	}
-
-	if err := binding.Guest.Load(host); err != nil {
-		return err
-	}
-
-	if binding.ctx.Err() != nil || binding.tenant.killed.Load() {
-		return context.Canceled
-	}
-
-	binding.loaded(binding.Guest.PID())
-
-	return nil
-}
-
-func (tenant *tenant) Run(ctx context.Context, loaded func(int)) error {
-	runContext, cancel := context.WithCancel(ctx)
-
-	tenant.mu.Lock()
-
-	tenant.cancel = cancel
-
-	tenant.mu.Unlock()
-
-	defer cancel()
-
-	if tenant.killed.Load() {
-		tenant.host.close()
-
-		return nil
-	}
-
-	binding := &tenantBinding{Guest: tenant.host.guest, ctx: runContext, tenant: tenant, loaded: loaded}
-
-	return tenant.host.run(runContext, nil, binding)
-}
-
-func (tenant *tenant) Kill() {
-	tenant.killed.Store(true)
-	tenant.host.built.processes.KillLive()
-	tenant.host.guest.Kill()
-	tenant.mu.Lock()
-
-	cancel := tenant.cancel
-
-	tenant.mu.Unlock()
-
-	if cancel != nil {
-		cancel()
-	}
-}
-
-func (tenant *tenant) Exit() (int, string) {
-	return guestExitStatus(tenant.host.guest.ProcessState())
 }

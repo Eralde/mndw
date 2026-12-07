@@ -70,7 +70,7 @@ func TestLocalEnvironmentAndPluginID(t *testing.T) {
 		Path:     "sh",
 		Args:     []string{"-c", "printf '%s\\n' \"$CORE_CHILD_VALUE\"; printf '%s\\n' \"$MNDW_PLUGIN_ID\""},
 		Env:      []string{"MNDW_PLUGIN_ID=spoofed"},
-		PluginID: "tenant-a",
+		PluginID: "runner-plugin",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -97,7 +97,7 @@ func TestLocalEnvironmentAndPluginID(t *testing.T) {
 		t.Fatalf("Wait error: %v", exit.Err)
 	}
 
-	if string(output) != "inherited\ntenant-a\n" {
+	if string(output) != "inherited\nrunner-plugin\n" {
 		t.Fatalf("child environment = %q, want copied base value and pinned plugin id", output)
 	}
 

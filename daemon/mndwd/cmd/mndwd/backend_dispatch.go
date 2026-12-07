@@ -26,9 +26,6 @@ var builtinBackendEntries = []backendEntry{
 var backendDispatchEntries = append(append([]backendEntry(nil), builtinBackendEntries...), backendEntry{
 	name: "host",
 	main: hostrun.Main,
-}, backendEntry{
-	name: "shared-host",
-	main: hostrun.SharedMain,
 })
 
 func dispatchBackend(args []string, entries []backendEntry, stderr io.Writer, setProcessName func(string)) (bool, int) {

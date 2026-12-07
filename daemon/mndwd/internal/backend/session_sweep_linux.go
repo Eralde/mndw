@@ -39,10 +39,9 @@ type staleRecoveryReader interface {
 }
 
 type sessionSweepGuard struct {
-	pluginID      string
-	minimumStart  uint64
-	requireMark   bool
-	anyPluginMark bool
+	pluginID     string
+	minimumStart uint64
+	requireMark  bool
 }
 
 func waitServiceProcess(command *exec.Cmd, timeout time.Duration, logger *slog.Logger) error {
@@ -106,10 +105,6 @@ func sweepSession(sessionID int, guard sessionSweepGuard, timeout time.Duration,
 
 				hasMark := processHasPluginMark(environment, guard.pluginID)
 
-				if guard.anyPluginMark {
-					hasMark = processHasAnyPluginMark(environment)
-				}
-
 				if !hasMark {
 					continue
 				}
@@ -155,18 +150,6 @@ func processHasPluginMark(environment []byte, pluginID string) bool {
 
 	for _, entry := range strings.Split(string(environment), "\x00") {
 		if entry == want {
-			return true
-		}
-	}
-
-	return false
-}
-
-func processHasAnyPluginMark(environment []byte) bool {
-	const prefix = "MNDW_PLUGIN_ID="
-
-	for _, entry := range strings.Split(string(environment), "\x00") {
-		if strings.HasPrefix(entry, prefix) && len(entry) > len(prefix) {
 			return true
 		}
 	}
@@ -314,14 +297,6 @@ func recoverStaleRuntimeLinuxWithReader(paths RuntimePaths, timeout time.Duratio
 		return removeRuntimeEvidence(paths)
 	}
 
-	if paths.PluginID == sharedHostRuntimeDir {
-		return recoverStaleSharedHostLease(paths, lease, timeout, reader, logger)
-	}
-
-	if lease.Guest {
-		return recoverStaleGuestLease(paths, lease, timeout, reader, logger)
-	}
-
 	identity, identityErr := reader.ProcessIdentity(lease.PID)
 	leaderMatches := identityErr == nil && processIdentityMatchesLease(lease, identity)
 
@@ -342,81 +317,6 @@ func recoverStaleRuntimeLinuxWithReader(paths RuntimePaths, timeout time.Duratio
 		pluginID:     paths.PluginID,
 		minimumStart: lease.StartTimeTicks,
 		requireMark:  true,
-	}, timeout, reader, logger)
-
-	return removeRuntimeEvidence(paths)
-}
-
-func recoverStaleGuestLease(
-	paths RuntimePaths,
-	lease ServiceLease,
-	timeout time.Duration,
-	reader staleRecoveryReader,
-	logger *slog.Logger,
-) error {
-	identity, identityErr := reader.ProcessIdentity(lease.PID)
-	leaderMatches := identityErr == nil && processIdentityMatchesLease(lease, identity)
-
-	if leaderMatches {
-		if err := reader.SignalProcess(lease.PID, syscall.SIGTERM); err != nil {
-			return err
-		}
-
-		stillMatches := func(pid int) bool {
-			identity, err := reader.ProcessIdentity(pid)
-
-			return err == nil && processIdentityMatchesLease(lease, identity)
-		}
-
-		reapProcessWith(lease.PID, timeout, stillMatches, func(pid int) error {
-			if !stillMatches(pid) {
-				return nil
-			}
-
-			return reader.SignalProcess(pid, syscall.SIGKILL)
-		})
-	}
-
-	sweepSession(lease.SessionID, sessionSweepGuard{
-		pluginID:     paths.PluginID,
-		minimumStart: lease.StartTimeTicks,
-		requireMark:  true,
-	}, timeout, reader, logger)
-
-	return removeRuntimeEvidence(paths)
-}
-
-func recoverStaleSharedHostLease(
-	paths RuntimePaths,
-	lease ServiceLease,
-	timeout time.Duration,
-	reader staleRecoveryReader,
-	logger *slog.Logger,
-) error {
-	if lease.Guest {
-		return removeRuntimeEvidence(paths)
-	}
-
-	identity, identityErr := reader.ProcessIdentity(lease.PID)
-	leaderMatches := identityErr == nil && processIdentityMatchesLease(lease, identity)
-
-	if leaderMatches && lease.PGID == lease.PID {
-		if err := reader.SignalProcessGroup(lease.PGID, syscall.SIGTERM); err != nil {
-			return err
-		}
-
-		reapProcessGroupWith(
-			lease.PGID,
-			timeout,
-			reader.ProcessGroupAlive,
-			func(pgid int) error { return reader.SignalProcessGroup(pgid, syscall.SIGKILL) },
-		)
-	}
-
-	sweepSession(lease.PID, sessionSweepGuard{
-		minimumStart:  lease.StartTimeTicks,
-		requireMark:   true,
-		anyPluginMark: true,
 	}, timeout, reader, logger)
 
 	return removeRuntimeEvidence(paths)

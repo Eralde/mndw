@@ -279,7 +279,7 @@ func waitForTestPIDExit(t *testing.T, pid int, deadline time.Time) {
 	remaining := time.Until(deadline)
 
 	if remaining <= 0 {
-		t.Fatalf("shared host-death deadline elapsed before checking process %d", pid)
+		t.Fatalf("host-death deadline elapsed before checking process %d", pid)
 	}
 
 	timer := time.NewTimer(remaining)
@@ -293,7 +293,7 @@ func waitForTestPIDExit(t *testing.T, pid int, deadline time.Time) {
 		select {
 		case <-ticker.C:
 		case <-timer.C:
-			t.Fatalf("process %d remained live after the shared 5 s host-death deadline", pid)
+			t.Fatalf("process %d remained live after the 5 s host-death deadline", pid)
 		}
 	}
 }

@@ -159,15 +159,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 
 	go host.writeLogs(writeLogsDone)
 
-	shutdownRequest := make(chan struct{})
-	shutdownLoopReady := make(chan struct{})
-	shutdownHooksStarted := make(chan struct{})
-	shutdownHooksDone := make(chan struct{})
-	shutdownComplete := make(chan struct{})
-	var shutdownOnce sync.Once
-	var shutdownLoopReadyOnce sync.Once
-	var shutdownLoopReadyMu sync.Mutex
-	var shutdownHooksOnce sync.Once
+	shutdownState := newRunShutdownState()
 	var serverMu sync.Mutex
 	serverStarted := false
 	serverDone := make(chan struct{})
@@ -175,17 +167,17 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 	var serverDoneCase <-chan struct{}
 
 	requestShutdown := func() {
-		shutdownOnce.Do(func() {
+		if !shutdownState.requestShutdown(func() {
 			serverMu.Lock()
 			host.beginShutdown()
 			serverMu.Unlock()
+		}) {
+			return
+		}
 
-			close(shutdownRequest)
-
-			if interruptor, ok := guest.(guestInterruptor); ok {
-				go interruptIfLoopStuck(shutdownLoopReady, interruptor, &shutdownLoopReadyMu)
-			}
-		})
+		if interruptor, ok := guest.(guestInterruptor); ok {
+			go shutdownState.interruptIfLoopStuck(interruptor)
+		}
 	}
 	serverStartedSnapshot := func() bool {
 		serverMu.Lock()
@@ -210,21 +202,17 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		}
 	}()
 
-	go runShutdownCoordinator(host, shutdownRequest, shutdownLoopReady, shutdownHooksStarted, shutdownHooksDone, serverStartedSnapshot, serverDone, writeLogsDone, cancel, config.ShutdownDone, shutdownComplete)
+	go runShutdownCoordinator(host, shutdownState, serverStartedSnapshot, serverDone, writeLogsDone, cancel, config.ShutdownDone)
 
 	// Remove stale sockets before loading, when no listener exists yet.
 	_ = os.Remove(config.SocketPath)
 
 	if err := guest.Load(host); err != nil {
 		requestShutdown()
-		shutdownLoopReadyMu.Lock()
-		shutdownLoopReadyOnce.Do(func() { close(shutdownLoopReady) })
-		shutdownLoopReadyMu.Unlock()
-		shutdownHooksOnce.Do(func() {
-			close(shutdownHooksStarted)
-			close(shutdownHooksDone)
-		})
-		<-shutdownComplete
+		shutdownState.markLoopReady()
+		shutdownState.skipHooks()
+		<-shutdownState.complete
+		shutdownState.markComplete()
 
 		return err
 	}
@@ -259,18 +247,13 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 
 	serverMu.Unlock()
 
-	shutdownPending := false
-	shutdownRequestCase := (<-chan struct{})(shutdownRequest)
+	shutdownRequestCase := (<-chan struct{})(shutdownState.request)
 	startShutdownHooks := func() {
-		if !shutdownPending {
-			return
-		}
-
 		if host.hasOpenSockets() {
 			return
 		}
 
-		shutdownHooksOnce.Do(func() { host.startShutdownHooks(guest, shutdownHooksStarted, shutdownHooksDone) })
+		host.startShutdownHooks(guest, shutdownState)
 	}
 
 	for {
@@ -291,11 +274,8 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 			startShutdownHooks()
 		case <-shutdownRequestCase:
 			shutdownRequestCase = nil
-			shutdownPending = true
 
-			shutdownLoopReadyMu.Lock()
-			shutdownLoopReadyOnce.Do(func() { close(shutdownLoopReady) })
-			shutdownLoopReadyMu.Unlock()
+			shutdownState.markLoopReady()
 			startShutdownHooks()
 		case <-serverDoneCase:
 			serverDoneCase = nil
@@ -303,10 +283,13 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 			if serverErrorSnapshot() != nil {
 				requestShutdown()
 			}
-		case <-shutdownComplete:
+		case <-shutdownState.complete:
+			shutdownState.markComplete()
+
 			return serverErrorSnapshot()
 		case <-hostCtx.Done():
-			<-shutdownComplete
+			<-shutdownState.complete
+			shutdownState.markComplete()
 
 			return serverErrorSnapshot()
 		}

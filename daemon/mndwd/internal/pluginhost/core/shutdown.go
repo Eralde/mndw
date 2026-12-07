@@ -31,6 +31,167 @@ type guestInterruptor interface {
 	Interrupt()
 }
 
+type runShutdownPhase uint8
+
+const (
+	runShutdownRunning runShutdownPhase = iota
+	runShutdownRequested
+	runShutdownHooksRunning
+	runShutdownHooksDone
+	runShutdownComplete
+)
+
+type runShutdownState struct {
+	mu              sync.Mutex
+	phase           runShutdownPhase
+	request         chan struct{}
+	loopReady       chan struct{}
+	hooksStarted    chan struct{}
+	hooksDone       chan struct{}
+	complete        chan struct{}
+	loopReadyClosed bool
+}
+
+func newRunShutdownState() *runShutdownState {
+	return &runShutdownState{
+		request:      make(chan struct{}),
+		loopReady:    make(chan struct{}),
+		hooksStarted: make(chan struct{}),
+		hooksDone:    make(chan struct{}),
+		complete:     make(chan struct{}),
+	}
+}
+
+func (state *runShutdownState) requestShutdown(begin func()) bool {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	if state.phase != runShutdownRunning {
+		return false
+	}
+
+	state.phase = runShutdownRequested
+
+	if begin != nil {
+		begin()
+	}
+
+	close(state.request)
+
+	return true
+}
+
+func (state *runShutdownState) markLoopReady() {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	if state.loopReadyClosed {
+		return
+	}
+
+	state.loopReadyClosed = true
+
+	close(state.loopReady)
+}
+
+func (state *runShutdownState) startHooks(beforeStarted func()) bool {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	if state.phase != runShutdownRequested || !state.loopReadyClosed {
+		return false
+	}
+
+	if beforeStarted != nil {
+		beforeStarted()
+	}
+
+	state.phase = runShutdownHooksRunning
+
+	close(state.hooksStarted)
+
+	return true
+}
+
+func (state *runShutdownState) skipHooks() {
+	if state.startHooks(nil) {
+		state.finishHooks()
+	}
+}
+
+func (state *runShutdownState) finishHooks() bool {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	if state.phase != runShutdownHooksRunning {
+		return false
+	}
+
+	state.phase = runShutdownHooksDone
+
+	close(state.hooksDone)
+
+	return true
+}
+
+func (state *runShutdownState) signalComplete() bool {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	select {
+	case <-state.complete:
+		return false
+	default:
+	}
+
+	close(state.complete)
+
+	return true
+}
+
+func (state *runShutdownState) markComplete() bool {
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	if state.phase == runShutdownRunning || state.phase == runShutdownComplete {
+		return false
+	}
+
+	// This records that Run observed completion; the channel remains the synchronization signal.
+	state.phase = runShutdownComplete
+
+	return true
+}
+
+func (state *runShutdownState) interruptIfLoopStuck(interruptor guestInterruptor) {
+	timer := time.NewTimer(shutdownInterruptGrace)
+
+	defer timer.Stop()
+
+	select {
+	case <-state.loopReady:
+		return
+	case <-timer.C:
+	}
+
+	state.mu.Lock()
+
+	defer state.mu.Unlock()
+
+	select {
+	case <-state.loopReady:
+		return
+	default:
+		interruptor.Interrupt()
+	}
+}
+
 func (host *Host) beginShutdown() {
 	if host.stopping.Swap(true) {
 		return
@@ -92,35 +253,40 @@ func (host *Host) closeRemainingSocketsNow() {
 	}
 }
 
-func (host *Host) startShutdownHooks(guest Guest, started chan<- struct{}, finished chan<- struct{}) {
-	if canceler, ok := guest.(requestCanceler); ok {
-		canceler.CancelRequests()
-	}
-
+func (host *Host) startShutdownHooks(guest Guest, state *runShutdownState) {
 	shutdown, ok := guest.(shutdownGuest)
 
+	if !state.startHooks(func() {
+		if canceler, ok := guest.(requestCanceler); ok {
+			canceler.CancelRequests()
+		}
+
+		if ok {
+			host.shutdownHooksActive.Store(true)
+		}
+	}) {
+		return
+	}
+
 	if !ok {
-		close(started)
-		close(finished)
+		state.finishHooks()
 
 		return
 	}
 
-	host.shutdownHooksActive.Store(true)
-	close(started)
 	shutdown.Shutdown()
 
 	done := shutdown.ShutdownDone()
 
 	if done == nil {
-		close(finished)
+		state.finishHooks()
 
 		return
 	}
 
 	go func() {
 		<-done
-		close(finished)
+		state.finishHooks()
 	}()
 }
 
@@ -166,13 +332,13 @@ func (host *Host) waitProcesses(timeout time.Duration) {
 	}
 }
 
-func runShutdownCoordinator(host *Host, request <-chan struct{}, loopReady <-chan struct{}, hooksStarted <-chan struct{}, hooksDone <-chan struct{}, serverStarted func() bool, serverDone <-chan struct{}, logsDone <-chan struct{}, cancel context.CancelFunc, shutdownDone chan struct{}, complete chan<- struct{}) {
-	<-request
+func runShutdownCoordinator(host *Host, shutdown *runShutdownState, serverStarted func() bool, serverDone <-chan struct{}, logsDone <-chan struct{}, cancel context.CancelFunc, shutdownDone chan struct{}) {
+	<-shutdown.request
 
 	loopTimer := time.NewTimer(shutdownLoopTimeout)
 
 	select {
-	case <-loopReady:
+	case <-shutdown.loopReady:
 		if !loopTimer.Stop() {
 			<-loopTimer.C
 		}
@@ -180,30 +346,30 @@ func runShutdownCoordinator(host *Host, request <-chan struct{}, loopReady <-cha
 		socketTimer := time.NewTimer(shutdownSocketWait)
 
 		select {
-		case <-hooksStarted:
+		case <-shutdown.hooksStarted:
 			if !socketTimer.Stop() {
 				<-socketTimer.C
 			}
 
-			waitShutdownHooks(hooksDone)
+			waitShutdownHooks(shutdown.hooksDone)
 		case <-socketTimer.C:
 			host.closeRemainingSocketsNow()
 
 			hookStartTimer := time.NewTimer(shutdownLoopTimeout)
 
 			select {
-			case <-hooksStarted:
+			case <-shutdown.hooksStarted:
 				hookStartTimer.Stop()
-				waitShutdownHooks(hooksDone)
+				waitShutdownHooks(shutdown.hooksDone)
 			case <-hookStartTimer.C:
 			}
 		}
-	case <-hooksStarted:
+	case <-shutdown.hooksStarted:
 		if !loopTimer.Stop() {
 			<-loopTimer.C
 		}
 
-		waitShutdownHooks(hooksDone)
+		waitShutdownHooks(shutdown.hooksDone)
 	case <-loopTimer.C:
 	}
 
@@ -252,30 +418,7 @@ func runShutdownCoordinator(host *Host, request <-chan struct{}, loopReady <-cha
 		close(shutdownDone)
 	}
 
-	close(complete)
-}
-
-func interruptIfLoopStuck(loopReady <-chan struct{}, interruptor guestInterruptor, loopReadyMu *sync.Mutex) {
-	timer := time.NewTimer(shutdownInterruptGrace)
-
-	defer timer.Stop()
-
-	select {
-	case <-loopReady:
-		return
-	case <-timer.C:
-	}
-
-	loopReadyMu.Lock()
-
-	defer loopReadyMu.Unlock()
-
-	select {
-	case <-loopReady:
-		return
-	default:
-		interruptor.Interrupt()
-	}
+	shutdown.signalComplete()
 }
 
 func waitShutdownHooks(done <-chan struct{}) {

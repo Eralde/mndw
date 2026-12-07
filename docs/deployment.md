@@ -136,6 +136,46 @@ Publishing an IPK/feed entry does not provision a device architecture. The
 configured opkg architecture list and Entware feed must include the matching
 kernel-suffixed target, including `mips-3.4` for big-endian MIPS.
 
+## Adding an architecture or npm platform
+
+### Device architecture
+
+A new bare target needs a Go cross-build environment, an opkg architecture, and
+an Entware feed name. Edit these files together:
+
+1. `tooling/cli/src/go-target.ts` — add the target to `PRODUCT_TARGETS` and
+   `ZIP_TARGET_CHOICES`, and its toolchain environment to `GO_TARGETS`.
+2. `build/targets.ts` — add its `PRODUCT_TARGET_CONFIG` entry with the
+   kernel-suffixed `opkgArch` and `entwareFeed` names, and widen the
+   `ProductTargetConfig` unions.
+3. `build/packaging/feed/index.html` — add the published feed path.
+4. `build/packaging/feed/add_repo.sh` — add the kernel-suffixed architecture
+   to the accepted list used to pick `FEED_ARCH`.
+5. `.github/workflows/publish-opkg-feed.yml` — add it to the signing loop and
+   update the hard-coded `arch_dir_count` check.
+6. `build/packaging/ci/collect-self-update-opkg-spike.sh` — add it to the
+   self-update spike's architecture list.
+
+Build it with `pnpm build-ipk --arch <target>`, then run `pnpm test:build`.
+Publishing an IPK or feed entry does not provision the router: its opkg
+architecture list and Entware feed must already provide the matching
+kernel-suffixed target.
+
+### `mndwd` npm platform package
+
+The CLI ships one prebuilt daemon package per OS and CPU pair:
+
+1. `tooling/cli/src/mndwd-platforms.ts` — add an `MNDWD_PLATFORMS` entry with
+   the package name, `os`, `cpu`, `goos`, `goarch`, and binary name. Widen
+   `MndwdPlatform['cpu']` when the CPU is neither `arm64` nor `x64`.
+2. `tooling/cli/package.json` — add the package to `optionalDependencies` so
+   installing `@mndw/cli` selects the matching binary.
+3. `build/npm/mndwd/mndwd-<os>-<cpu>/` — run `pnpm build-mndwd-npm` to generate the
+   package manifest, README, and binary; commit the manifest and README.
+4. `build/npm/pack-all.ts` — add the package to `PUBLISHED_PACKAGES`.
+
+Run `pnpm test:npm` and `pnpm pack-npm` before publishing.
+
 ## Install and upgrade
 
 `install.sh` configures the feed, runs `opkg update`, and installs mndw. It no

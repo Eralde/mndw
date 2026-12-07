@@ -90,9 +90,10 @@ function verifyNimCompileCall(
     readonly cpu?: string;
     readonly binaryPath: string;
     readonly backendDir: string;
+    readonly zigGlobalCache?: string;
   },
 ): void {
-  const {target, cpu, binaryPath, backendDir} = options;
+  const {target, cpu, binaryPath, backendDir, zigGlobalCache} = options;
   const wrapper = resolve(cliPackageRoot(), 'scripts/zig-cc-wrapper.sh');
   const sdkPath = resolve(cliPackageRoot(), '../../packages/nim-mndw-backend/src');
 
@@ -116,9 +117,14 @@ function verifyNimCompileCall(
   expect(compileCall?.env.MNDW_ZIG_TARGET).toBe(target ?? 'native');
   expect(compileCall?.env.MNDW_ZIG).toBe('/toolchain/zig');
   expect(compileCall?.env.ZIG_LOCAL_CACHE_DIR).toMatch(/mndw-nim-build-.*\/zig-local$/);
-  expect(compileCall?.env.ZIG_GLOBAL_CACHE_DIR).toMatch(/mndw-nim-build-.*\/zig-global$/);
   expect(existsSync(compileCall?.env.ZIG_LOCAL_CACHE_DIR ?? '')).toBe(false);
-  expect(existsSync(compileCall?.env.ZIG_GLOBAL_CACHE_DIR ?? '')).toBe(false);
+
+  if (zigGlobalCache === undefined) {
+    expect(compileCall?.env.ZIG_GLOBAL_CACHE_DIR).toBeUndefined();
+  } else {
+    expect(compileCall?.env.ZIG_GLOBAL_CACHE_DIR).toBe(zigGlobalCache);
+    expect(existsSync(zigGlobalCache)).toBe(true);
+  }
 
   const nimCacheArg = compileCall?.args.find((arg) => arg.startsWith('--nimcache:'));
 
@@ -126,12 +132,24 @@ function verifyNimCompileCall(
   expect(existsSync(nimCacheArg?.slice('--nimcache:'.length) ?? '')).toBe(false);
 }
 
-function verifyNimBuild(options: {readonly target?: ProductTarget; readonly cpu?: string}): void {
-  const {target, cpu} = options;
+function verifyNimBuild(options: {
+  readonly target?: ProductTarget;
+  readonly cpu?: string;
+  readonly reuseZigGlobalCache?: boolean;
+}): void {
+  const {target, cpu, reuseZigGlobalCache} = options;
   const root = mkdtempSync(join(tmpdir(), 'mndw-nim-build-test-'));
 
   temporaryDirectories.push(root);
   vi.stubEnv('ZIG', '/toolchain/zig');
+
+  const zigGlobalCache = reuseZigGlobalCache === true ? join(root, 'zig-global') : undefined;
+
+  vi.stubEnv('ZIG_GLOBAL_CACHE_DIR', zigGlobalCache);
+
+  if (zigGlobalCache !== undefined) {
+    mkdirSync(zigGlobalCache);
+  }
 
   const backendDir = join(root, 'backend');
   const buildOutDir = join(root, 'out');
@@ -172,7 +190,7 @@ function verifyNimBuild(options: {readonly target?: ProductTarget; readonly cpu?
     expect(result).toEqual({binaryPath, artifactPath: join(buildOutDir, 'backend-artifact.json')});
   }
 
-  verifyNimCompileCall(compileCall, {target, cpu, binaryPath, backendDir});
+  verifyNimCompileCall(compileCall, {target, cpu, binaryPath, backendDir, zigGlobalCache});
 
   if (target !== undefined) {
     expect(existsSync(join(buildOutDir, 'backend-artifact.json'))).toBe(true);
@@ -194,6 +212,10 @@ describe('buildNimBackend', () => {
     ] as const,
   )('builds a $name backend with the expected complete command', ({target, cpu}) => {
     verifyNimBuild({target, cpu});
+  });
+
+  it('passes the caller ZIG_GLOBAL_CACHE_DIR through and keeps the cache after the build', () => {
+    verifyNimBuild({reuseZigGlobalCache: true});
   });
 });
 

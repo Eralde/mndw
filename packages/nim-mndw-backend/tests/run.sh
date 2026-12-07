@@ -11,8 +11,9 @@ tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 trap 'exit 130' HUP INT TERM
 export ZIG_LOCAL_CACHE_DIR="$tmp/zig-local"
-export ZIG_GLOBAL_CACHE_DIR="$tmp/zig-global"
-mkdir -p "$ZIG_LOCAL_CACHE_DIR" "$ZIG_GLOBAL_CACHE_DIR"
+# Zig's global cache (musl and libc++ per target) stays out of the temp directory: an inherited
+# ZIG_GLOBAL_CACHE_DIR is used as is, otherwise Zig falls back to its default cache location.
+mkdir -p "$ZIG_LOCAL_CACHE_DIR"
 
 cd "$root"
 

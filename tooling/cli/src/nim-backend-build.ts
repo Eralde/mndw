@@ -287,16 +287,15 @@ export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBacken
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'mndw-nim-build-'));
   const nimCache = join(temporaryDirectory, 'nimcache');
   const zigLocalCache = join(temporaryDirectory, 'zig-local');
-  const zigGlobalCache = join(temporaryDirectory, 'zig-global');
 
   mkdirSync(nimCache);
   mkdirSync(zigLocalCache);
-  mkdirSync(zigGlobalCache);
 
+  // Zig's global cache holds its musl and libc++ builds per target, so it survives the build: the caller's
+  // ZIG_GLOBAL_CACHE_DIR passes through untouched, and without one Zig uses its own default.
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ZIG_LOCAL_CACHE_DIR: zigLocalCache,
-    ZIG_GLOBAL_CACHE_DIR: zigGlobalCache,
   };
 
   env.MNDW_ZIG_TARGET = target ?? 'native';

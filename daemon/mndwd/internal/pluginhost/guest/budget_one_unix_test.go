@@ -138,14 +138,15 @@ func TestHostRefusesWhatTheSdkUsedTo(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-
-	defer cancel()
-
 	for index := range 5 {
 		connections = append(connections, dialStream(t, harness, "/ws"))
 
-		if err := connections[index].Write(ctx, websocket.MessageBinary, []byte(strings.Repeat("b", size))); err != nil {
+		writeCtx, cancelWrite := context.WithTimeout(context.Background(), 10*time.Second)
+		err := connections[index].Write(writeCtx, websocket.MessageBinary, []byte(strings.Repeat("b", size)))
+
+		cancelWrite()
+
+		if err != nil {
 			t.Fatalf("browser message %d write: %v", index+1, err)
 		}
 
@@ -160,7 +161,7 @@ func TestHostRefusesWhatTheSdkUsedTo(t *testing.T) {
 		}, 5*time.Second, "browser message did not reach the guest")
 	}
 
-	readCtx, cancelRead := context.WithTimeout(ctx, 3*time.Second)
+	readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
 
 	defer cancelRead()
 

@@ -7,7 +7,6 @@ import {TOKENS_REQUIRED} from './tokens-required.js';
 const TOKEN_REFERENCE = /var\(\s*(--mndw-[a-z0-9-]+)([^)]*)\)/g;
 const KIT_LOCAL_PERIOD_FALLBACKS = new Map([
   ['--mndw-spinner-period', ', 900ms'],
-  ['--mndw-progress-period', ', 1.35s'],
 ]);
 
 interface SourceFile {

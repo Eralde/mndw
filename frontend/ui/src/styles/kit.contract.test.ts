@@ -1,14 +1,39 @@
+// @vitest-environment happy-dom
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
+import * as ui from '../index.js';
 import {TOKENS_REQUIRED} from '../tokens-required.js';
 
 const TOKEN_REFERENCE = /var\(\s*(--mndw-[a-z0-9-]+)([^)]*)\)/g;
 
 const ROLES = ['heading-1', 'heading-2', 'heading-3', 'body', 'caption', 'micro', 'metric'] as const;
 
+const CLASS_NAME_SOURCE = /\.(mndw-[a-z0-9-]+)/gu;
+
+// <mndw-field> styles itself with this class, so it is the one allowed class/element name overlap.
+const INTERNAL_CLASSES = new Set(['mndw-field']);
+
+// Proves the tag source is populated, so the rule cannot pass with an empty element set.
+const KNOWN_ELEMENT_TAGS = ['mndw-field', 'mndw-progress', 'mndw-table'] as const;
+
 const ruleBody = (css: string, selector: string): string => {
   return css.match(new RegExp(`${selector.replace('.', '\\.')} \\{([^}]*)\\}`, 'u'))?.[1].trim() ?? '';
+};
+
+/** BEM block name, so a modifier alone cannot outlive the base class check. */
+const blockName = (className: string): string => className.replace(/(?:--|__).*$/u, '');
+
+const exportedElementTags = (): Set<string> => {
+  const tags = new Set<string>();
+
+  for (const [name, value] of Object.entries(ui)) {
+    if (name.startsWith('MNDW_') && name.endsWith('_TAG') && typeof value === 'string') {
+      tags.add(value);
+    }
+  }
+
+  return tags;
 };
 
 const contracts = [
@@ -89,24 +114,20 @@ const contracts = [
     markup: 'empty-state container with consumer-owned heading/status semantics',
   },
   {
-    selector: '.mndw-progress',
-    markup: 'indeterminate progress container with consumer-owned progressbar/aria-busy semantics',
-  },
-  {
     selector: '.mndw-field',
-    markup: 'field containing first non-owned control plus label/hint/error children',
+    markup: 'internal: <mndw-field> adds this class to itself around its label/hint/error children',
   },
   {
     selector: '.mndw-field__label',
-    markup: 'field label child',
+    markup: 'internal: label <mndw-field> creates',
   },
   {
     selector: '.mndw-field__hint',
-    markup: 'field hint child',
+    markup: 'internal: hint <mndw-field> creates',
   },
   {
     selector: '.mndw-field__error',
-    markup: 'field error child with role=alert and control aria wiring',
+    markup: 'internal: error <mndw-field> creates with role=alert and control aria wiring',
   },
   {
     selector: '.mndw-card',
@@ -121,28 +142,28 @@ const contracts = [
     markup: 'semantic toolbar container with consumer-owned role/name',
   },
   {
-    selector: '.mndw-table',
-    markup: 'table with caption, thead, tbody, tr, th, and td children',
+    selector: '.mndw-simple-table',
+    markup: 'native simple table with caption, thead, tbody, tr, th, and td children',
   },
   {
-    selector: '.mndw-table--sticky-head',
+    selector: '.mndw-simple-table--sticky-head',
     markup: 'opt-in sticky header modifier using --mndw-table-sticky-top',
   },
   {
-    selector: '.mndw-table thead',
-    markup: 'semantic table header styling',
+    selector: '.mndw-simple-table thead',
+    markup: 'semantic simple-table header styling',
   },
   {
-    selector: '.mndw-table th',
-    markup: 'semantic table header-cell styling',
+    selector: '.mndw-simple-table th',
+    markup: 'semantic simple-table header-cell styling',
   },
   {
-    selector: '.mndw-table td',
-    markup: 'semantic table data-cell styling',
+    selector: '.mndw-simple-table td',
+    markup: 'semantic simple-table data-cell styling',
   },
   {
-    selector: '.mndw-table tr',
-    markup: 'semantic table row styling',
+    selector: '.mndw-simple-table tr',
+    markup: 'semantic simple-table row styling',
   },
   ...ROLES.map((role) => {
     return {selector: `.mndw-type-${role}`, markup: `${role} typography role class`};
@@ -187,7 +208,7 @@ describe('kit.css class contract', () => {
 
     for (const match of css.matchAll(TOKEN_REFERENCE)) {
       const token = match[1];
-      const kitLocalPeriod = token === '--mndw-spinner-period' || token === '--mndw-progress-period';
+      const kitLocalPeriod = token === '--mndw-spinner-period';
 
       if (!required.has(token) && !kitLocalPeriod) {
         undeclared.push(token);
@@ -195,11 +216,6 @@ describe('kit.css class contract', () => {
 
       if (token === '--mndw-spinner-period') {
         expect(match[2]).toBe(', 900ms');
-        continue;
-      }
-
-      if (token === '--mndw-progress-period') {
-        expect(match[2]).toBe(', 1.35s');
         continue;
       }
 
@@ -224,26 +240,37 @@ describe('kit.css class contract', () => {
     );
   });
 
-  it('uses dedicated loop periods and reduced-motion handling for spinner and progress', async () => {
+  it('uses a dedicated loop period and reduced-motion handling for the spinner', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
 
     const spinner = css.match(/\.mndw-spinner\s*\{([^}]*)\}/u)?.[1] ?? '';
-    const progress = css.match(/\.mndw-progress::before\s*\{([^}]*)\}/u)?.[1] ?? '';
 
     expect(spinner).toContain('--mndw-spinner-period');
     expect(spinner).toMatch(/animation:\s*mndw-spin\s+var\(--mndw-spinner-period,\s*900ms\)\s+linear\s+infinite/u);
     expect(spinner).not.toMatch(/animation:[^;]*var\(--mndw-duration-/u);
-    expect(progress).toContain('--mndw-progress-period');
-    expect(progress).toMatch(
-      /animation:\s*mndw-progress\s+var\(--mndw-progress-period,\s*1\.35s\)\s+ease-in-out\s+infinite\s+alternate/u,
-    );
-    expect(progress).not.toMatch(/animation:[^;]*var\(--mndw-duration-/u);
+    expect(css).not.toContain('.mndw-progress');
 
     const reducedMotion = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/u)?.[1] ?? '';
 
     expect(reducedMotion).toContain('.mndw-spinner');
-    expect(reducedMotion).toContain('.mndw-progress::before');
-    expect(reducedMotion).toMatch(/animation-duration:\s*(?:2\.4s|3s)/u);
+    expect(reducedMotion).toMatch(/animation-duration:\s*2\.4s/u);
+  });
+});
+
+describe('kit.css element names', () => {
+  it('declares no class that shares a name with a custom element', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const tags = exportedElementTags();
+
+    for (const tag of KNOWN_ELEMENT_TAGS) {
+      expect(tags.has(tag), tag).toBe(true);
+    }
+
+    const shared = [...css.matchAll(CLASS_NAME_SOURCE)]
+      .map((match) => blockName(match[1]))
+      .filter((className) => tags.has(className) && !INTERNAL_CLASSES.has(className));
+
+    expect(shared).toEqual([]);
   });
 });
 

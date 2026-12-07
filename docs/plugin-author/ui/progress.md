@@ -28,8 +28,8 @@ in `ElementInternals`, so the bar and the announced values cannot drift.
 ## Reference
 
 `value` is a number, `max` defaults to `100`, and `label` is the accessible name. A `value` that is missing or not a
-finite number makes the bar indeterminate, drawn like `.mndw-progress`. `max` falls back to `100` when it is zero,
-negative, or not finite. A finite `value` is clamped into `[0, max]`; the authored attribute is left as written.
+finite number makes the bar indeterminate. `max` falls back to `100` when it is zero, negative, or not finite. A
+finite `value` is clamped into `[0, max]`; the authored attribute is left as written.
 
 The element sets `role="progressbar"` and `ariaLabel` through `ElementInternals` and puts no ARIA attributes on the
 host. A determinate bar publishes `ariaValueNow` (the clamped value), `ariaValueMin` (`0`), and `ariaValueMax` (the
@@ -37,6 +37,5 @@ effective max), and clears `ariaBusy`. An indeterminate bar clears those three v
 Moving between the modes updates the same internals.
 
 The bar is sized from `value / max`, with a short width transition that is disabled under `prefers-reduced-motion`; the
-indeterminate slide slows down there instead of stopping. Parts are `track` and `bar`. Styling uses the same tokens as
-`.mndw-progress`: `--mndw-accent` for the bar, `--mndw-surface-raised` for the track, `--mndw-radius-sm`, and
-`--mndw-space-1` for the height.
+indeterminate slide slows down there instead of stopping. Parts are `track` and `bar`. Styling uses `--mndw-accent`
+for the bar, `--mndw-surface-raised` for the track, `--mndw-radius-sm`, and `--mndw-space-1` for the height.

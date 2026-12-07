@@ -106,7 +106,6 @@ describe('TransitionLogTabComponent', () => {
     const csvAction = fixture.nativeElement.querySelector('[data-action="download-csv"]');
 
     expect(legend?.textContent?.trim()).toBe('Event types');
-    expect(legend?.classList.contains('mndw-field__label')).toBe(true);
     expect(eventOptions?.previousElementSibling).toBe(legend);
     expect(eventOptions?.querySelector('mndw-checkbox')).not.toBeNull();
     expect(fieldset.parentElement).toBe(eventFilterRow);

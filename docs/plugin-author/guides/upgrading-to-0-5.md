@@ -4,7 +4,8 @@ Version 0.5 adds typography roles and removes the old size tokens. It has breaki
 `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are gone, and `MNDW_SCALE.text` and
 `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Text in the host and in `@mndw/ui` is also a little larger.
 It also replaces the value events of eight `@mndw/ui` elements; see [Native `input` and `change`
-events](#native-input-and-change-events).
+events](#native-input-and-change-events). It removes, renames, or makes internal the CSS classes that shared a name
+with an element; see [Stop using classes that name an element](#stop-using-classes-that-name-an-element).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 
 ## Update package ranges
@@ -102,6 +103,58 @@ In 0.4 the same code read `MNDW_SCALE.text.sm` for the size and `MNDW_SCALE.lead
 
 The values are rem strings, such as `'0.875rem'`, and the weight is a string, such as `'600'`. They are not pixel
 numbers. Style text with the CSS properties where you can.
+
+## Stop using classes that name an element
+
+`@mndw/ui/styles.css` no longer defines a public class with the same name as a custom element. Use the element for
+behavior and state, and a class only for looks.
+
+| Old | Use instead |
+| --- | --- |
+| `.mndw-progress` | `<mndw-progress>`, without `value` for the indeterminate bar |
+| `.mndw-field`, `.mndw-field__label`, `.mndw-field__hint`, `.mndw-field__error` | `<mndw-field>` with `label`, `hint`, and `error` |
+| `.mndw-table` | `.mndw-simple-table` on a plain native table; `<mndw-table>` for the data grid |
+| `.mndw-table--sticky-head` | `.mndw-simple-table--sticky-head` |
+
+A leftover `.mndw-progress` div renders nothing while its markup still announces a busy progressbar; a leftover
+`.mndw-table` is an unstyled native table; leftover `.mndw-field` markup keeps working for now.
+
+The `.mndw-field` classes are internal to `<mndw-field>`: hand-built field markup is no longer supported and misses
+the automatic label, description, and invalid-state wiring.
+
+```html
+<div class="mndw-field">
+  <label class="mndw-field__label" for="network-name">Network name</label>
+  <input id="network-name" />
+</div>
+```
+
+```html
+<mndw-field label="Network name">
+  <mndw-input id="network-name"></mndw-input>
+</mndw-field>
+```
+
+An indeterminate progress bar is `<mndw-progress>` without a finite `value`; it sets `role="progressbar"` and
+`aria-busy` itself.
+
+```html
+<div class="mndw-progress" role="progressbar" aria-label="Applying update" aria-busy="true"></div>
+```
+
+```html
+<mndw-progress label="Applying update"></mndw-progress>
+```
+
+For a static table, rename the class. Native `aria-sort` keeps communicating the sort state.
+
+```html
+<table class="mndw-table mndw-table--sticky-head">
+```
+
+```html
+<table class="mndw-simple-table mndw-simple-table--sticky-head">
+```
 
 ## Native `input` and `change` events
 

@@ -5,7 +5,7 @@
  * `position: sticky` layer with a drawn vertical bar, a horizontal bar and the corner. Two entries share the core:
  * `attachScrollbar(el)` for an existing element and `<proto-scroll-area>`.
  */
-/* eslint id-blacklist: 0 -- `x` is the horizontal axis name throughout */
+/* eslint id-blacklist: 0, max-lines-per-function: 0 -- `x` is the horizontal axis name; scenarios are long */
 import '@mndw/sdk/tokens.css';
 
 export type Entry = 'attach' | 'element' | 'none';
@@ -96,17 +96,18 @@ const CORE_CSS = `
     --mndw-scrollbar-gutter: var(--mndw-scrollbar-size);
   }
 
-  /* The layer is a zero-size sticky box. Its block size and start margins cancel the host padding, so the layer
-     rests at the scrollport corner (sticky pins it there) and the slotted content keeps its place. */
+  /* The layer is a zero-size sticky box. It rests at the content corner (inside the host padding). The sticky
+     insets are the padding, so it pins at the content-box offset from the scrollport, and a static translate of
+     minus the padding brings it to the scrollport corner. The first version used negative start margins and
+     landed one padding off the corner in all three engines (run 1). */
   .layer {
     position: sticky;
-    inset-block-start: 0;
-    inset-inline-start: 0;
+    inset-block-start: var(--mndw-sb-pt, 0px);
+    inset-inline-start: var(--mndw-sb-pi, 0px);
+    translate: var(--mndw-sb-tx, 0px) calc(-1 * var(--mndw-sb-pt, 0px));
     z-index: 2;
     inline-size: 0;
-    block-size: var(--mndw-sb-pt, 0px);
-    margin-block-start: calc(-1 * var(--mndw-sb-pt, 0px));
-    margin-inline-start: calc(-1 * var(--mndw-sb-pi, 0px));
+    block-size: 0;
     overflow-anchor: none;
     pointer-events: none;
   }
@@ -415,6 +416,13 @@ const write = (instance: Instance, reading: Reading): void => {
     'pi',
     px(tuning.compensatePadding ? reading.paddingInlineStart : 0),
     (value) => layer.style.setProperty('--mndw-sb-pi', value),
+  );
+  // The inline start is the left edge in LTR and the right edge in RTL, so the physical translate flips with it.
+  put(
+    instance,
+    'tx',
+    px(tuning.compensatePadding ? (reading.rtl ? 1 : -1) * reading.paddingInlineStart : 0),
+    (value) => layer.style.setProperty('--mndw-sb-tx', value),
   );
   put(instance, 'y', String(showY), (value) => {
     barY.hidden = value !== 'true';

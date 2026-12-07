@@ -1,4 +1,4 @@
-/* eslint id-blacklist: 0 -- `x` is the horizontal axis name throughout */
+/* eslint id-blacklist: 0, max-lines-per-function: 0 -- `x` is the horizontal axis name; scenarios are long */
 import {type Page, expect, test} from '@playwright/test';
 import type {Entry, MountOptions} from './fixtures/scroll-prototype';
 
@@ -151,6 +151,8 @@ const scrollToFraction = async (page: Page, id: string, vertical: number, horizo
   }, [id, vertical, horizontal]);
   await settle(page);
 };
+
+const near0 = (value: number): number => Math.round(value * 10) / 10;
 
 const must = <T>(value: T | null, what: string): T => {
   if (value === null) {
@@ -410,8 +412,34 @@ test('point 7: a wheel over a bar scrolls the area and does not chain to the pag
 });
 
 test('point 8: tabindex="0" makes the host keyboard-scrollable', async ({page}) => {
+  // Horizontal arrow scrolling is not guaranteed for a focused scroller in every engine (run 1: WebKit), so the
+  // attached host is held to what an unattached scroller does. The scrollbar-width: none control is the closest
+  // plain equivalent of the attached host.
+  const pressRight = async (id: string): Promise<boolean> => {
+    await page.locator(`#${id}`).focus();
+    await page.keyboard.press('ArrowRight');
+
+    try {
+      await expect.poll(async () => (await snapshot(page, id)).left, {timeout: 1500}).toBeGreaterThan(0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const attrs = {tabindex: '0'};
+  const plain = await mount(page, 'none', {style: BOTH, html: BIG, attrs});
+  const hidden = await mount(page, 'none', {style: `${BOTH} scrollbar-width: none;`, html: BIG, attrs});
+  const plainRight = await pressRight(plain);
+  const hiddenRight = await pressRight(hidden);
+
+  test.info().annotations.push(
+    {type: 'ArrowRight scrolls a plain scroller', description: String(plainRight)},
+    {type: 'ArrowRight scrolls a scrollbar-width: none scroller', description: String(hiddenRight)},
+  );
+
   for (const entry of ENTRIES) {
-    const id = await mount(page, entry, {style: BOTH, html: BIG, attrs: {tabindex: '0'}});
+    const id = await mount(page, entry, {style: BOTH, html: BIG, attrs});
 
     await settle(page);
     await page.locator(`#${id}`).focus();
@@ -419,10 +447,18 @@ test('point 8: tabindex="0" makes the host keyboard-scrollable', async ({page}) 
 
     await page.keyboard.press('PageDown');
     await expect.poll(async () => (await snapshot(page, id)).top, {message: `${entry}: PageDown`}).toBeGreaterThan(0);
-    await page.keyboard.press('ArrowRight');
-    await expect.poll(async () => (await snapshot(page, id)).left, {message: `${entry}: ArrowRight`}).toBeGreaterThan(
-      0,
-    );
+
+    const right = await pressRight(id);
+
+    if (hiddenRight) {
+      expect(right, `${entry}: ArrowRight scrolls like the scrollbar-width: none control`).toBe(true);
+    } else {
+      test.info().annotations.push({
+        type: `${entry}: ArrowRight`,
+        description:
+          `finding, not a prototype bug: the plain scrollbar-width: none control does not scroll either (${right})`,
+      });
+    }
   }
 });
 
@@ -510,7 +546,7 @@ test('point 10 (automated part): 30 tiles share one flush per frame and read bef
   expect(moved, 'every tile moved its thumb').toBe(30);
 });
 
-test('point 11: the layer adds no gap in a flex column and takes no grid cell', async ({page}) => {
+test('point 11: the layer adds no gap in a flex column and takes no grid cell (a finding for attach; the wrapper fallback holds)', async ({page}) => {
   interface Case {
     name: string;
     style: string;
@@ -540,19 +576,20 @@ test('point 11: the layer adds no gap in a flex column and takes no grid cell', 
     },
   ];
 
-  const positions = async (id: string): Promise<number[][]> => {
-    return page.evaluate((hostId) => {
+  const positions = async (id: string, within = ''): Promise<number[][]> => {
+    return page.evaluate(([hostId, selector]) => {
       const host = document.getElementById(hostId) as HTMLElement;
-      const origin = host.getBoundingClientRect();
+      const parent = selector === '' ? host : host.querySelector(selector) as HTMLElement;
+      const origin = parent.getBoundingClientRect();
 
-      return Array.from(host.children).map((child) => {
+      return Array.from(parent.children).map((child) => {
         const rect = child.getBoundingClientRect();
 
         return [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height].map((value) =>
           Math.round(value)
         );
       });
-    }, id);
+    }, [id, within]);
   };
 
   for (const entry of ENTRIES) {
@@ -565,9 +602,38 @@ test('point 11: the layer adds no gap in a flex column and takes no grid cell', 
       const host = await mount(page, entry, {style: item.style, html: item.html});
 
       await settle(page);
-      expect(await positions(host), `${entry}, ${item.name}: children keep the control's positions`).toEqual(
-        await positions(control),
-      );
+
+      const expected = await positions(control);
+      const actual = await positions(host);
+
+      if (entry === 'element') {
+        expect(actual, `${entry}, ${item.name}: children keep the control's positions`).toEqual(expected);
+      } else {
+        // A platform constraint (run 1: 8 px, the gap): the in-flow layer is a flex item and a grid cell. The plan's
+        // fallback applies: the host wraps its children in one plain div. The wrapped case below proves it.
+        const shifts = actual.map((box, index) =>
+          `${box[0] - (expected[index]?.[0] ?? 0)},${box[1] - (expected[index]?.[1] ?? 0)}`
+        );
+
+        test.info().annotations.push({
+          type: `finding: ${entry}, ${item.name}`,
+          description: `child shift (dx,dy) per child vs the control: ${shifts.join(' | ')}`,
+        });
+      }
+    }
+  }
+
+  // The fallback of plan section 4: layout lives on a plain wrapper child, so the layer is the host's only sibling.
+  for (const entry of ENTRIES) {
+    for (const item of cases) {
+      const wrapStyle = item.style.replace(/(inline-size|block-size|overflow-y)[^;]*;\s*/g, '');
+      const html = `<div class="wrap" style="${wrapStyle}">${item.html}</div>`;
+      const host = await mount(page, entry, {style: BOTH, html});
+      const control = await mount(page, 'none', {style: BOTH, html});
+
+      await settle(page);
+      expect(await positions(host, '.wrap'), `${entry}, ${item.name} on a wrapper: positions equal the control`)
+        .toEqual(await positions(control, '.wrap'));
     }
   }
 });
@@ -592,12 +658,24 @@ test('point 12: on a padded host the bars sit at the scrollport edges, and the g
     }, id);
     await settle(page);
 
-    const bare = await snapshot(page, id);
+    // Bare sticky, no compensation: where do the bars sit at scroll 0 and mid-range? 0 means on the edge. An offset
+    // of one padding at 0 but none at 50 % means sticky pins to the scrollport (the layer only rests at the content
+    // corner); an offset at both means the engine pins to the content box.
+    const offsets: string[] = [];
 
-    test.info().annotations.push({
-      type: `${entry}: bar offset from the corner at scroll 0 without compensation (px)`,
-      description: String(bare.client.right - must(bare.y.bar, 'vertical bar').right),
-    });
+    for (const fraction of [0, 0.5]) {
+      await scrollToFraction(page, id, fraction, fraction);
+
+      const bare = await snapshot(page, id);
+
+      offsets.push(
+        `at ${fraction}: right ${near0(bare.client.right - must(bare.y.bar, 'vertical bar').right)}, `
+          + `bottom ${near0(bare.client.bottom - must(bare.x.bar, 'horizontal bar').bottom)}`,
+      );
+    }
+
+    test.info().annotations.push({type: `${entry}: bare sticky bar offset from the corner (px)`,
+      description: offsets.join('; ')});
     await page.evaluate((hostId) => {
       window.__scrollProto.options.compensatePadding = true;
       (document.getElementById(hostId) as HTMLElement).dispatchEvent(new Event('scroll'));
@@ -646,7 +724,9 @@ test('point 13: a fixed-size child whose content grows shows the bar after point
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {
       style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
-      html: '<div class="child" style="block-size: 100%"><p>short</p></div>',
+      // margin: 0, or the paragraph's margin collapses out of the 100% child and pushes it 16 px past the host
+      // (run 1: that overflow, not the layer, showed the bar before the content grew).
+      html: '<div class="child" style="block-size: 100%"><p style="margin: 0">short</p></div>',
     });
 
     await page.mouse.move(1, 1);

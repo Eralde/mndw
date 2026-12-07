@@ -1,7 +1,7 @@
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, expect, it, vi} from 'vitest';
 import {computeTooltipCoords} from '@mndw/ui';
-import type {DeviceInfo, OverlayOpenOptions, OverlaySession, PluginInstance, RciQuery, Switchports} from '@mndw/sdk';
+import type {DeviceInfo, PluginInstance, RciQuery, Switchports} from '@mndw/sdk';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
@@ -175,13 +175,6 @@ interface HarnessOptions {
   readonly useInstance?: boolean;
 }
 
-interface OpenedOverlay {
-  readonly target: HTMLDivElement;
-  readonly title: string;
-  readonly closed: boolean;
-  close(): void;
-}
-
 async function createHarness(options: HarnessOptions = {}) {
   const switchports = options.switchports ?? inventory();
   const state = options.state ?? defaultState(switchports);
@@ -202,57 +195,6 @@ async function createHarness(options: HarnessOptions = {}) {
     i18n,
     device: {info: deviceInfo(switchports), rci: {queue: queue as never}},
   });
-  const openedOverlays: OpenedOverlay[] = [];
-  const openOverlay = (overlayOptions: OverlayOpenOptions<unknown>): OverlaySession<unknown> => {
-    const target = document.createElement('div');
-    let cleanup: () => void | Promise<void> = () => undefined;
-    let closed = false;
-    const controller = new AbortController();
-    const session = {
-      hostElement: target,
-      contentElement: target,
-      isOpen: true,
-      state: 'open',
-      closed: Promise.resolve({reason: 'api' as const}),
-      signal: controller.signal,
-      close: () => {
-        if (!closed) {
-          closed = true;
-          void cleanup();
-          target.remove();
-        }
-      },
-      setCleanup: (next: (() => void | Promise<void>) | Promise<() => void | Promise<void>>) => {
-        if (typeof next === 'function') {
-          cleanup = next;
-        } else {
-          void next.then((resolved) => {
-            cleanup = resolved;
-          });
-        }
-      },
-      markReady: () => undefined,
-      update: () => undefined,
-      onClose: () => (): void => undefined,
-    };
-    const overlay: OpenedOverlay = {
-      target,
-      title: overlayOptions.title ?? '',
-      get closed(): boolean {
-        return closed;
-      },
-      close: () => session.close(),
-    };
-
-    document.body.append(target);
-    openedOverlays.push(overlay);
-    overlayOptions.mount(target, session, controller.signal);
-
-    return session;
-  };
-
-  Object.defineProperty(fixture.context.overlay, 'open', {value: vi.fn(openOverlay)});
-
   const target = document.createElement('div');
 
   document.body.append(target);
@@ -273,15 +215,12 @@ async function createHarness(options: HarnessOptions = {}) {
   return {
     app,
     batches,
-    openedOverlays,
     close: async (): Promise<void> => {
       if (instance !== undefined) {
         await instance.unmount();
       } else if (app !== undefined) {
         await unmount(app);
       }
-
-      openedOverlays.forEach((overlay) => overlay.close());
 
       fixture.unmount();
       target.remove();
@@ -803,25 +742,31 @@ it('does not open a tooltip or hotspot request for a down port', async () => {
 
 it('saves and clears a port name from the rename modal only after Save', async () => {
   const harness = await createHarness();
+  const overlay = harness.fixture.overlay;
 
   try {
     harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
 
-    const overlay = harness.openedOverlays[0];
-    const input = overlay?.target.querySelector<HTMLElement & {value: string}>('mndw-input');
+    const renameLayer = overlay.layers[0];
 
-    if (overlay === undefined || input === null) {
+    if (renameLayer === undefined) {
+      throw new Error('rename modal not rendered');
+    }
+
+    const input = renameLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (input === null) {
       throw new Error('rename modal not rendered');
     }
 
     input.value = '  Office uplink  ';
     input.dispatchEvent(new Event('input', {bubbles: true}));
-    overlay.target.querySelector('mndw-button.save')?.click();
+    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
     await flush();
 
     expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toEqual({description: 'Office uplink'});
     expect(harness.target.querySelector('[data-port-id="LAN4"] .description-text')?.textContent).toBe('Office uplink');
-    expect(overlay.closed).toBe(true);
+    expect(renameLayer.state).toBe('closed');
     expect(harness.batches.some((batch) => batch.some((query) => query.path === 'interface'))).toBe(true);
     expect(harness.batches.some((batch) => batch.some((query) => query.path === 'system.configuration.save'))).toBe(
       true,
@@ -829,19 +774,19 @@ it('saves and clears a port name from the rename modal only after Save', async (
 
     harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
 
-    const clearOverlay = harness.openedOverlays[1];
+    const clearLayer = overlay.layers[1];
 
-    clearOverlay?.target.querySelector('mndw-button.clear')?.click();
+    clearLayer?.contentElement.querySelector('mndw-button.clear')?.click();
     await flush();
 
     expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toEqual({description: 'Office uplink'});
     expect(harness.batches.filter((batch) => batch.some((query) => query.path === 'interface'))).toHaveLength(1);
 
-    clearOverlay?.target.querySelector('mndw-button.save')?.click();
+    clearLayer?.contentElement.querySelector('mndw-button.save')?.click();
     await flush();
 
     expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toBeUndefined();
-    expect(clearOverlay?.closed).toBe(true);
+    expect(clearLayer?.state).toBe('closed');
 
     const writeBatch = harness.batches.findLast((batch) => batch.some((query) => query.path === 'interface'));
 
@@ -849,21 +794,26 @@ it('saves and clears a port name from the rename modal only after Save', async (
 
     harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
 
-    const cancelOverlay = harness.openedOverlays[2];
-    const cancelInput = cancelOverlay?.target.querySelector<HTMLElement & {value: string}>('mndw-input');
+    const cancelLayer = overlay.layers[2];
 
-    if (cancelOverlay === undefined || cancelInput === null) {
+    if (cancelLayer === undefined) {
+      throw new Error('rename modal not rendered for cancel');
+    }
+
+    const cancelInput = cancelLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (cancelInput === null) {
       throw new Error('rename modal not rendered for cancel');
     }
 
     cancelInput.value = 'Do not save';
     cancelInput.dispatchEvent(new Event('input', {bubbles: true}));
-    cancelOverlay.target.querySelector('mndw-button.cancel')?.click();
+    cancelLayer.contentElement.querySelector('mndw-button.cancel')?.click();
     await flush();
 
     expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toBeUndefined();
     expect(harness.batches.filter((batch) => batch.some((query) => query.path === 'interface'))).toHaveLength(2);
-    expect(cancelOverlay.closed).toBe(true);
+    expect(cancelLayer.state).toBe('closed');
   } finally {
     await harness.close();
   }
@@ -871,33 +821,41 @@ it('saves and clears a port name from the rename modal only after Save', async (
 
 it('keeps validation and router errors inside the rename modal', async () => {
   const harness = await createHarness();
+  const overlay = harness.fixture.overlay;
 
   try {
     harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
 
-    const overlay = harness.openedOverlays[0];
-    const input = overlay?.target.querySelector<HTMLElement & {value: string}>('mndw-input');
+    const renameLayer = overlay.layers[0];
 
-    if (overlay === undefined || input === null) {
+    if (renameLayer === undefined) {
+      throw new Error('rename modal not rendered');
+    }
+
+    const input = renameLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (input === null) {
       throw new Error('rename modal not rendered');
     }
 
     input.value = 'x'.repeat(65);
     input.dispatchEvent(new Event('input', {bubbles: true}));
-    overlay.target.querySelector('mndw-button.save')?.click();
+    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
     await flush();
 
-    expect(overlay.target.querySelector('[role="alert"]')?.textContent).toContain('64 characters or fewer');
+    expect(renameLayer.contentElement.querySelector('[role="alert"]')?.textContent).toContain(
+      '64 characters or fewer',
+    );
     expect(harness.batches.some((batch) => batch.some((query) => query.path === 'interface'))).toBe(false);
 
     input.value = 'Office uplink';
     input.dispatchEvent(new Event('input', {bubbles: true}));
     harness.state.fail = true;
-    overlay.target.querySelector('mndw-button.save')?.click();
+    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
     await flush();
 
-    expect(overlay.target.querySelector('[role="alert"]')?.textContent).toContain('rci unavailable');
-    expect(overlay.closed).toBe(false);
+    expect(renameLayer.contentElement.querySelector('[role="alert"]')?.textContent).toContain('rci unavailable');
+    expect(renameLayer.isOpen).toBe(true);
   } finally {
     await harness.close();
   }
@@ -909,38 +867,38 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
   try {
     harness.target.querySelector('.settings-button')?.click();
 
-    const overlay = harness.openedOverlays[0];
+    const settingsLayer = harness.fixture.overlay.layers[0];
 
-    if (overlay === undefined) {
+    if (settingsLayer === undefined) {
       throw new Error('settings modal not rendered');
     }
 
-    expect(overlay.title).toBe('Port display settings');
+    expect(settingsLayer.options.title).toBe('Port display settings');
 
     const rowNames = (): string[] =>
-      Array.from(overlay.target.querySelectorAll('.rows .row-name'))
+      Array.from(settingsLayer.contentElement.querySelectorAll('.rows .row-name'))
         .map((row) => row.textContent?.trim() ?? '');
 
     expect(rowNames()).toEqual(['Description', 'Speed', 'Duplex']);
 
-    const firstButton = overlay.target.querySelector<HTMLElement & {disabled: boolean}>(
+    const firstButton = settingsLayer.contentElement.querySelector<HTMLElement & {disabled: boolean}>(
       '.rows li:first-child mndw-button',
     );
-    const lastButton = overlay.target.querySelector<HTMLElement & {disabled: boolean}>(
+    const lastButton = settingsLayer.contentElement.querySelector<HTMLElement & {disabled: boolean}>(
       '.rows li:last-child mndw-button:nth-of-type(2)',
     );
 
     expect(firstButton?.disabled).toBe(true);
     expect(lastButton?.disabled).toBe(true);
 
-    overlay.target.querySelector('mndw-button[aria-label="Move Description down"]')?.click();
+    settingsLayer.contentElement.querySelector('mndw-button[aria-label="Move Description down"]')?.click();
     await flush();
     expect(rowNames()).toEqual(['Speed', 'Description', 'Duplex']);
-    overlay.target.querySelector('mndw-button[aria-label="Remove Duplex"]')?.click();
+    settingsLayer.contentElement.querySelector('mndw-button[aria-label="Remove Duplex"]')?.click();
     await flush();
     expect(rowNames()).toEqual(['Speed', 'Description']);
 
-    const settingsSelect = overlay.target.querySelector<HTMLElement & {value: string}>('mndw-select');
+    const settingsSelect = settingsLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-select');
 
     if (settingsSelect === null) {
       throw new Error('settings select not rendered');
@@ -948,7 +906,7 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
 
     settingsSelect.value = 'rx-total';
     settingsSelect.dispatchEvent(new Event('change', {bubbles: true}));
-    overlay.target.querySelector('mndw-button[variant="primary"]')?.click();
+    settingsLayer.contentElement.querySelector('mndw-button[variant="primary"]')?.click();
     await flush();
     expect(rowNames()).toEqual(['Speed', 'Description', 'Received total']);
     await flush();
@@ -975,7 +933,7 @@ it('falls back from legacy settings and restores valid ordered rows', async () =
     expect(harness.target.querySelector('.settings-button')?.getAttribute('aria-label')).toBe('Port display settings');
 
     harness.target.querySelector('.settings-button')?.click();
-    expect(harness.openedOverlays[0]?.target.querySelectorAll('.rows .row-name')).toHaveLength(3);
+    expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows .row-name')).toHaveLength(3);
   } finally {
     await harness.close();
   }
@@ -1001,8 +959,8 @@ it('hides Add when eight valid rows are configured', async () => {
   try {
     harness.target.querySelector('.settings-button')?.click();
 
-    expect(harness.openedOverlays[0]?.target.querySelectorAll('.rows li')).toHaveLength(8);
-    expect(harness.openedOverlays[0]?.target.querySelector('mndw-select')).toBeNull();
+    expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows li')).toHaveLength(8);
+    expect(harness.fixture.overlay.layers[0]?.contentElement.querySelector('mndw-select')).toBeNull();
   } finally {
     await harness.close();
   }
@@ -1151,7 +1109,7 @@ it('provides one roving description stop and opens rename from that row', async 
     );
     expect(document.activeElement).toBe(harness.target.querySelector('[data-port-id="LAN5"] .description'));
     (document.activeElement as HTMLButtonElement).click();
-    expect(harness.openedOverlays[0]?.title).toBe('Rename port 5');
+    expect(harness.fixture.overlay.layers[0]?.options.title).toBe('Rename port 5');
   } finally {
     await harness.close();
   }

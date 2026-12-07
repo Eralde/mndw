@@ -204,7 +204,13 @@ function buildArguments(options: {
   args.push('-d:release', '--opt:size', '--mm:orc', '--threads:off');
 
   if (options.crossMode) {
-    args.push('--passL:-static', '--passL:-s');
+    args.push(
+      '--passC:-ffunction-sections',
+      '--passC:-fdata-sections',
+      '--passL:-Wl,--gc-sections',
+      '--passL:-static',
+      '--passL:-s',
+    );
   }
 
   args.push(

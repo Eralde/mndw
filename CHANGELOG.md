@@ -252,6 +252,8 @@ A part with nothing in it is left out.
   `formatSpeed` export is unchanged and stays English-only. The device-traffic example uses the translator.
 - `formatNumber` writes the Russian per-second unit suffix with a Cyrillic "с" ("100 Мбит/с") instead of the Latin
   "c" that `Intl` returns.
+- Nim backends built by `mndw build-backend` for aarch64, mips and mipsel are about 30% smaller (for example
+  1,256 kB → 861 kB on mips): unused functions and data are no longer linked in.
 - `mndw build-backend` keeps Zig's global cache between Nim backend builds, so a rebuild no longer compiles musl and
   libc++ again for every target. The cache is in `ZIG_GLOBAL_CACHE_DIR` when it is set, otherwise in Zig's default
   place (`$XDG_CACHE_HOME/zig`, usually `~/.cache/zig`). Set `ZIG_GLOBAL_CACHE_DIR` to move it.

@@ -356,6 +356,67 @@ describe('createAppRouter', () => {
     expect(router.pluginPages.baseRouteOf('new-page')).toBeUndefined();
   });
 
+  it('mounts a page when its plugin is installed at the not-found URL', async () => {
+    let pages: LoadedPage[] = [];
+    const injectedRegistry = {getPages: vi.fn(() => pages)};
+    const routerService = createAppRouterService();
+    const router = routerService.create(injectedRegistry);
+
+    await router.navigate('/later', {search: {node: '007'}, hash: '#details'});
+    expect(resolvePageRoute(router.route.pathname, router.pluginPages)).toBeNull();
+
+    const notFoundState = router.route.state;
+
+    const navigate = vi.spyOn(router, 'navigate');
+
+    pages = [page('later-page', 'Later page', '/later')];
+    routerService.refresh(injectedRegistry);
+
+    expect(navigate).toHaveBeenCalledWith('/later', {replace: true, search: '?node=007', hash: '#details'});
+    expect(navigate.mock.results).toHaveLength(1);
+
+    await navigate.mock.results[0]?.value;
+
+    expect(router.route.pathname).toBe('/later');
+    expect(router.route.state).not.toBe(notFoundState);
+    expect(router.route.state).toEqual({});
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
+      '/later?node=007#details',
+    );
+  });
+
+  it('does not re-navigate a page that already resolved when the routes refresh', async () => {
+    let pages = [page('live-page', 'Live page', '/live')];
+    const injectedRegistry = {getPages: vi.fn(() => pages)};
+    const routerService = createAppRouterService();
+    const router = routerService.create(injectedRegistry);
+
+    await router.navigate('/live');
+
+    const navigate = vi.spyOn(router, 'navigate');
+
+    pages = [...pages, page('other-page', 'Other page', '/other')];
+    routerService.refresh(injectedRegistry);
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('does not re-navigate an unknown host path when unrelated plugins appear', async () => {
+    let pages: LoadedPage[] = [];
+    const injectedRegistry = {getPages: vi.fn(() => pages)};
+    const routerService = createAppRouterService();
+    const router = routerService.create(injectedRegistry);
+
+    await router.navigate('/missing-page');
+
+    const navigate = vi.spyOn(router, 'navigate');
+
+    pages = [page('other-page', 'Other page', '/other')];
+    routerService.refresh(injectedRegistry);
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('repairs malformed page paths before initial router navigation', () => {
     window.history.replaceState(null, '', '/mws/%GG?mode=large#node-7');
     vi.mocked(pluginRegistry).getPages.mockReturnValue([page('mws-page', 'MWS', '/mws')]);

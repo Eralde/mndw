@@ -244,6 +244,8 @@ export function createAppRouterService(): AppRouterService {
     Object.assign(authenticatedRouteBranch, nextHostRoutes);
     currentPageTable = pageTable;
 
+    const nextPage = resolvePageRoute(currentPath, pageTable);
+
     if (currentPage !== null && pageTable.baseRouteOf(currentPage.name) === undefined) {
       void currentRouter.navigate(currentPath, {
         replace: true,
@@ -252,8 +254,8 @@ export function createAppRouterService(): AppRouterService {
         state: notFoundState({key: PLUGIN_UNAVAILABLE_REASON_KEY}),
       });
     } else if (
-      currentNotFoundReason?.key === PLUGIN_UNAVAILABLE_REASON_KEY
-      && resolvePageRoute(currentPath, pageTable) !== null
+      nextPage !== null
+      && (currentPage === null || currentNotFoundReason?.key === PLUGIN_UNAVAILABLE_REASON_KEY)
     ) {
       void currentRouter.navigate(currentPath, {replace: true, search, hash});
     }

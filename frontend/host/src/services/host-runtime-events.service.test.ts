@@ -143,6 +143,44 @@ function registerInFlightRequestTests(): void {
         service.stop();
       }
     });
+
+    it('keeps the new lifetime in flight when a stopped lifetime resolves', async () => {
+      vi.useFakeTimers();
+
+      let resolveFirst: ((plugins: PluginListEntry[]) => void) | undefined;
+      let resolveSecond: ((plugins: PluginListEntry[]) => void) | undefined;
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
+        .mockImplementationOnce(() => new Promise((resolve) => resolveFirst = resolve))
+        .mockImplementationOnce(() => new Promise((resolve) => resolveSecond = resolve))
+        .mockResolvedValue(entries);
+      const {service, events, syncPlugins} = createHarness(listPlugins);
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('first-widget'));
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        service.stop();
+        service.start();
+        events.next(pluginInstalled('second-widget'));
+        events.next(pluginInstalled('third-widget'));
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+
+        resolveFirst?.(entries);
+        await settlePromises();
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+        expect(syncPlugins).not.toHaveBeenCalled();
+
+        resolveSecond?.(entries);
+        await settlePromises();
+      } finally {
+        service.stop();
+      }
+    });
   });
 }
 

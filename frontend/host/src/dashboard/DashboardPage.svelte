@@ -816,8 +816,6 @@ function reconcileTilesWithPluginList(): boolean {
           `${parsed.pluginName}:${parsed.counter}`,
         );
       }
-
-      continue;
     }
   }
 

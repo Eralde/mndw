@@ -1,6 +1,6 @@
 import {z} from 'zod';
 
-const mwsMemberFocusedSchema = z.object({
+export const mwsMemberSchema = z.object({
   'cid': z.string().optional(),
   'mac': z.string().optional(),
   'ip': z.string().optional(),
@@ -8,8 +8,6 @@ const mwsMemberFocusedSchema = z.object({
   'fqdn-certificate-valid': z.boolean().optional(),
   'capabilities': z.record(z.string(), z.unknown()).optional(),
 }).passthrough();
-
-export const mwsMemberSchema = mwsMemberFocusedSchema;
 
 export type MwsMember = z.infer<typeof mwsMemberSchema>;
 

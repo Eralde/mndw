@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {buildPluginBackends} from './plugin-backends.js';
 import {BUILTIN_BACKEND_NAMES} from './builtin-backends.js';
@@ -82,5 +82,35 @@ describe('buildPluginBackends', () => {
     const daemonNames = [...source.matchAll(/^\s*\{name: "([^"]+)", main:/gm)].map((match) => match[1]).sort();
 
     expect([...BUILTIN_BACKEND_NAMES].sort()).toEqual(daemonNames);
+  });
+});
+
+describe('buildPluginBackends with Windows path rules', () => {
+  afterEach(() => {
+    vi.doUnmock('node:path');
+    vi.resetModules();
+  });
+
+  it('keeps archive destinations POSIX-separated when join returns backslashes', async () => {
+    vi.resetModules();
+    vi.doMock('node:path', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('node:path')>();
+      const join = (...segments: string[]): string =>
+        segments[0] === 'opt/share/www/mndw/plugins' ? segments.join('\\') : actual.join(...segments);
+
+      return {...actual, join};
+    });
+
+    const {buildPluginBackends: buildWithWindowsJoin} = await import('./plugin-backends.js');
+    const fixture = makeFixture();
+    const binaries = buildWithWindowsJoin(fixture.repoRoot, 'aarch64', fixture.outputRoot, (options) => ({
+      plugin: options.plugin,
+      target: 'aarch64',
+      binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
+    }));
+
+    expect(binaries.find(({plugin}) => plugin === 'fallback-plugin')?.destination).toBe(
+      'opt/share/www/mndw/plugins/fallback-plugin/backend/compiled-backend',
+    );
   });
 });

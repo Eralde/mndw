@@ -931,6 +931,14 @@ describe('createBackendClient.status', () => {
     await expect(client(undefined, fetchImpl).status()).rejects.toBeInstanceOf(BackendStatusQueryError);
   });
 
+  it('wraps a status body that is not JSON as BackendStatusQueryError', async () => {
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response('not-json', {status: 200, headers: {'content-type': 'application/json'}}),
+    );
+
+    await expect(client(undefined, fetchImpl).status()).rejects.toBeInstanceOf(BackendStatusQueryError);
+  });
+
   it.each([
     {state: 'blocked', blockers: undefined},
     {state: 'blocked', blockers: []},

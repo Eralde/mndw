@@ -4,9 +4,9 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import zlib from 'node:zlib';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {GO_TARGETS} from '@mndw/cli/go-target';
 import {SHARED_DEPENDENCIES} from '@mndw/sdk-internal/shared-dependencies';
 import {
-  ARCH_MAP,
   buildControlTar,
   buildDataTar,
   buildIpk,
@@ -124,21 +124,21 @@ const expectUstarArchive = (archivePath: string): void => {
     .toBe(true);
 };
 
-describe('ARCH_MAP', () => {
+describe('GO_TARGETS', () => {
   it('maps mipsel to mipsle softfloat', () => {
-    expect(ARCH_MAP.mipsel).toEqual({GOARCH: 'mipsle', GOMIPS: 'softfloat'});
+    expect(GO_TARGETS.mipsel).toEqual({GOARCH: 'mipsle', GOMIPS: 'softfloat'});
   });
 
   it('maps aarch64 to arm64', () => {
-    expect(ARCH_MAP.aarch64).toEqual({GOARCH: 'arm64'});
+    expect(GO_TARGETS.aarch64).toEqual({GOARCH: 'arm64'});
   });
 
   it('maps mips to big-endian softfloat MIPS', () => {
-    expect(ARCH_MAP.mips).toEqual({GOARCH: 'mips', GOMIPS: 'softfloat'});
+    expect(GO_TARGETS.mips).toEqual({GOARCH: 'mips', GOMIPS: 'softfloat'});
   });
 
   it('returns undefined for unknown arch', () => {
-    expect((ARCH_MAP as Record<string, unknown>)['legacy-target']).toBeUndefined();
+    expect((GO_TARGETS as Record<string, unknown>)['legacy-target']).toBeUndefined();
   });
 });
 

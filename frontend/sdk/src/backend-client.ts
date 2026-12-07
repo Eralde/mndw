@@ -599,11 +599,7 @@ export function createBackendClient(
 
         try {
           return backendStatusSchema.parse(await response.json());
-        } catch (error) {
-          if (error instanceof BackendStatusQueryError) {
-            throw error;
-          }
-
+        } catch {
           throw new BackendStatusQueryError(response.status, 'Backend status response is invalid');
         }
       });

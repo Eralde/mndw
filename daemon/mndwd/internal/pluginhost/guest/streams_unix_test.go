@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -573,60 +572,11 @@ func TestReadyRouteLimitAllowsLargeMessage(t *testing.T) {
 	}
 }
 
-func readWebSocketRouteDirectionPayload(t *testing.T) []byte {
-	t.Helper()
-
-	_, source, _, ok := runtime.Caller(0)
-
-	if !ok {
-		t.Fatal("resolve WebSocket direction fixture path")
-	}
-
-	fixturePath := filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures/websocket-route-direction.json")
-	data, err := os.ReadFile(fixturePath)
-	if err != nil {
-		t.Fatalf("read WebSocket direction fixture: %v", err)
-	}
-
-	var fixture struct {
-		Frames []struct {
-			From          string `json:"from"`
-			Header        string `json:"header"`
-			PayloadRepeat *struct {
-				Byte  string `json:"byte"`
-				Count int    `json:"count"`
-			} `json:"payloadRepeat"`
-		} `json:"frames"`
-	}
-
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatalf("decode WebSocket direction fixture: %v", err)
-	}
-
-	for _, frame := range fixture.Frames {
-		if frame.From != "guest" || !strings.Contains(frame.Header, `"t":"data"`) || frame.PayloadRepeat == nil {
-			continue
-		}
-
-		if len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
-			t.Fatalf("invalid repeated WebSocket fixture payload: %#v", frame.PayloadRepeat)
-		}
-
-		return []byte(strings.Repeat(frame.PayloadRepeat.Byte, frame.PayloadRepeat.Count))
-	}
-
-	t.Fatal("WebSocket direction fixture has no repeated guest data payload")
-
-	return nil
-}
-
 func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
-	payload := readWebSocketRouteDirectionPayload(t)
-	messageSize := len(payload)
+	// 200 KiB: above the route's 64 KiB cap, which applies to browser-to-guest messages only.
+	const messageSize = 200 << 10
 
-	if messageSize != 200<<10 {
-		t.Fatalf("fixture message size = %d, want 200 KiB", messageSize)
-	}
+	payload := []byte(strings.Repeat("x", messageSize))
 
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 64 << 10}},

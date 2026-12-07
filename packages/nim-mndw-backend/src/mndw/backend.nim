@@ -301,23 +301,19 @@ proc dispatchHttp(backend: Backend, frame: Frame): Future[void] {.async.} =
       scope.close()
       scope.release()
 
-  let responseHeaders = if response.headers != nil and response.headers.kind == JObject:
-    response.headers
-  else:
-    newJObject()
-  let responseFrame = Frame(
-    header: %*{
-      "headers": responseHeaders,
-      "id": callId,
-      "status": response.status,
-      "t": "ok",
-    },
-    payload: response.body,
-  )
+  var responseHeader = %*{
+    "id": callId,
+    "status": response.status,
+    "t": "ok",
+  }
+  # An answer without headers has no headers field (contracts/hostproto/PROTOCOL.md).
+  if response.headers != nil and response.headers.kind == JObject and response.headers.len > 0:
+    responseHeader["headers"] = response.headers
+  let responseFrame = Frame(header: responseHeader, payload: response.body)
   try:
     if backend.canceledRequests.hasKey(callId):
       backend.canceledRequests.del(callId)
-      await backend.sendCallError(callId, "canceled", "request was canceled")
+      await backend.sendCallError(callId, "canceled", "request canceled")
       return
     await backend.send(responseFrame)
   finally:
@@ -377,17 +373,15 @@ proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
   stream.onClose(proc() = scope.close())
   if not scope.retain():
     raise backendError("canceled", "connection scope is closed")
-  await backend.send(Frame(header: %*{
-    "id": callId,
-    "t": "ok",
-    "window": routeWindow,
-  }))
+  var openHeader = %*{"id": callId, "t": "ok"}
+  if routeWindow > 0:
+    openHeader["window"] = %routeWindow
+  await backend.send(Frame(header: openHeader))
   let work = backend.websocketRoutes[route].handler(connection)
   asyncCheck backend.finishWebSocketHandler(connection, work)
 
 proc sendHttpFailure(backend: Backend, id: int64): Future[void] {.async.} =
   await backend.send(Frame(header: %*{
-    "headers": newJObject(),
     "id": id,
     "status": 500,
     "t": "ok",

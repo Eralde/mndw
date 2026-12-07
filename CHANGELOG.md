@@ -144,6 +144,11 @@ A part with nothing in it is left out.
   plugin without such a file has no `index.css`. Nodes created outside Angular templates (d3,
   `document.createElement`) get no encapsulation attribute: style them from such a sheet, scoped under the plugin
   class. See [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
+- **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
+  header up by its lowercase name.
+- Nim backends: `Process.stop()` without `graceMs` leaves the grace to the host (2 s, as before), and a negative
+  `graceMs` now means the same instead of raising `ValueError`. An `RciRequest` with `timeoutMs` of 0 or less uses
+  the host's default timeout.
 - The gateway may split a WebSocket message into fragments (currently those over 8 KiB); a service backend's
   WebSocket reader must reassemble them (RFC 6455).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,

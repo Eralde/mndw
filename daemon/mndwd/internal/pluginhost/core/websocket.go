@@ -493,13 +493,7 @@ func (socket *socketConn) writeLoop() {
 			socket.releaseReserved(message.reserved)
 
 			if err != nil {
-				code := int(websocket.StatusAbnormalClosure)
-
-				if requested := socket.closeCode.Load(); requested != 0 {
-					code = int(requested)
-				}
-
-				socket.finishClose(code, err)
+				socket.finishClose(int(websocket.StatusAbnormalClosure), err)
 
 				return
 			}
@@ -536,6 +530,14 @@ func (socket *socketConn) closeNow() {
 }
 
 func (socket *socketConn) finishClose(code int, err error) {
+	// A close the host asked for keeps its code. The read loop can see the connection die first, with no code
+	// of its own, and the guest would learn 1006 for a close that was 1012 (the host is stopping).
+	if socket.closeRequested.Load() {
+		if requested := int(socket.closeCode.Load()); requested > 0 {
+			code = requested
+		}
+	}
+
 	socket.connectionMu.RLock()
 
 	connection := socket.connection

@@ -1,60 +1,60 @@
 {
   "name": "process-stream",
-  "note": "Process lines on a 64 KiB window: a line costs its length plus 64 bytes, and the author credit is the same, one per line, when the author takes it. The line \"hop 1\" costs 5 + 64 = 69; an empty line costs 64. A line that did not fit the budget or maxLineBytes was dropped by the host and is counted in the close.",
+  "note": "Process lines on a 64 KiB window: a line costs its length plus 64 bytes, and the author credit is the same, one per line, when the author takes it. The line \"hop 1\" costs 5 + 64 = 69; an empty line costs 64. A line that did not fit the budget or maxLineBytes was dropped by the host and is counted in the close. The pid is the scripted runner's, so it is 1, not a real process id.",
   "frames": [
     {
       "from": "guest",
-      "header": "{\"args\":[\"-n\",\"example.org\"],\"id\":3,\"op\":\"process.start\",\"path\":\"traceroute\",\"scope\":\"plugin\",\"stdout\":\"lines\",\"t\":\"call\",\"window\":65536}",
+      "header": "{\"args\":[\"-n\",\"example.org\"],\"id\":1,\"op\":\"process.start\",\"path\":\"traceroute\",\"scope\":\"plugin\",\"stdout\":\"lines\",\"t\":\"call\"}",
       "payload": "",
-      "hex": "0000008a7b2261726773223a5b222d6e222c226578616d706c652e6f7267225d2c226964223a332c226f70223a2270726f636573732e7374617274222c2270617468223a227472616365726f757465222c2273636f7065223a22706c7567696e222c227374646f7574223a226c696e6573222c2274223a2263616c6c222c2277696e646f77223a36353533367d0a"
+      "hex": "0000007b7b2261726773223a5b222d6e222c226578616d706c652e6f7267225d2c226964223a312c226f70223a2270726f636573732e7374617274222c2270617468223a227472616365726f757465222c2273636f7065223a22706c7567696e222c227374646f7574223a226c696e6573222c2274223a2263616c6c227d0a"
     },
     {
       "from": "host",
-      "header": "{\"id\":3,\"pid\":4242,\"sid\":8,\"t\":\"ok\"}",
+      "header": "{\"id\":1,\"pid\":1,\"sid\":1,\"t\":\"ok\"}",
       "payload": "",
-      "hex": "000000257b226964223a332c22706964223a343234322c22736964223a382c2274223a226f6b227d0a"
+      "hex": "000000227b226964223a312c22706964223a312c22736964223a312c2274223a226f6b227d0a"
     },
     {
       "from": "host",
-      "header": "{\"sid\":8,\"t\":\"data\"}",
+      "header": "{\"sid\":1,\"t\":\"data\"}",
       "payload": "hop 1",
-      "hex": "0000001a7b22736964223a382c2274223a2264617461227d0a686f702031"
+      "hex": "0000001a7b22736964223a312c2274223a2264617461227d0a686f702031"
     },
     {
       "from": "host",
-      "header": "{\"sid\":8,\"t\":\"data\"}",
+      "header": "{\"sid\":1,\"t\":\"data\"}",
       "payload": "hop 2",
-      "hex": "0000001a7b22736964223a382c2274223a2264617461227d0a686f702032"
+      "hex": "0000001a7b22736964223a312c2274223a2264617461227d0a686f702032"
     },
     {
       "from": "host",
-      "header": "{\"sid\":8,\"t\":\"data\"}",
+      "header": "{\"sid\":1,\"t\":\"data\"}",
       "payload": "",
-      "hex": "000000157b22736964223a382c2274223a2264617461227d0a"
+      "hex": "000000157b22736964223a312c2274223a2264617461227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":69,\"sid\":8,\"t\":\"credit\"}",
+      "header": "{\"bytes\":69,\"sid\":1,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000227b226279746573223a36392c22736964223a382c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36392c22736964223a312c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":69,\"sid\":8,\"t\":\"credit\"}",
+      "header": "{\"bytes\":69,\"sid\":1,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000227b226279746573223a36392c22736964223a382c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36392c22736964223a312c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":64,\"sid\":8,\"t\":\"credit\"}",
+      "header": "{\"bytes\":64,\"sid\":1,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000227b226279746573223a36342c22736964223a382c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36342c22736964223a312c2274223a22637265646974227d0a"
     },
     {
       "from": "host",
-      "header": "{\"dropped\":2,\"exitCode\":0,\"reason\":\"exit\",\"sid\":8,\"t\":\"close\"}",
+      "header": "{\"dropped\":2,\"exitCode\":0,\"reason\":\"exit\",\"sid\":1,\"t\":\"close\"}",
       "payload": "stderr tail",
-      "hex": "0000004a7b2264726f70706564223a322c2265786974436f6465223a302c22726561736f6e223a2265786974222c22736964223a382c2274223a22636c6f7365227d0a737464657272207461696c"
+      "hex": "0000004a7b2264726f70706564223a322c2265786974436f6465223a302c22726561736f6e223a2265786974222c22736964223a312c2274223a22636c6f7365227d0a737464657272207461696c"
     }
   ]
 }

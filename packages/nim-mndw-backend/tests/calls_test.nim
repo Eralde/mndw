@@ -1600,15 +1600,30 @@ suite "host protocol calls":
     waitFor handshakeBackend.readLoop()
     checkGuestFixtures(handshakeRecorder, "handshake")
 
+    # The host pings while an HTTP request is pending, so the ping is answered before the request is.
     let pingRecorder = RecordingWriter()
-    let pingBackend = newBackend(queuedReader(fixtureFrames("ping", "host")), recordingWriter(pingRecorder))
+    let releaseRequest = newFuture[void]("release ping fixture request")
+    let answered = newFuture[void]("ping fixture answers sent")
+    let pingBackend = newBackend(queuedReader(fixtureFrames("ping", "host")),
+      proc(frame: Frame): Future[void] {.async.} =
+        pingRecorder.frames.add(frame)
+        if pingRecorder.frames.len == 2:
+          answered.complete()
+    )
+    pingBackend.http("state", proc(request: Request): Future[Response] {.async.} =
+      await releaseRequest
+      return Response(status: 200, headers: newJObject())
+    )
     waitFor pingBackend.readLoop()
+    releaseRequest.complete()
+    check waitFor withTimeout(answered, TestTimeoutMs)
     checkGuestFixtures(pingRecorder, "ping")
 
     let httpRecorder = RecordingWriter()
     let httpBackend = newBackend(queuedReader(fixtureFrames("http-call", "host")), recordingWriter(httpRecorder))
     httpBackend.http("state", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 200, headers: %*{"content-type": @["application/json"]},
+      return Response(status: 200,
+        headers: %*{"content-type": @["application/json"], "x-reply": @["1", "2"]},
         body: "{\"activeRuns\":0}")
     )
     waitFor httpBackend.readLoop()
@@ -1624,6 +1639,67 @@ suite "host protocol calls":
       waitFor largeCallBackend.send(frame)
     waitFor largeCallBackend.readLoop()
     checkGuestFixtures(largeCallRecorder, "large-call")
+
+  test "guest error texts match the shared transcripts":
+    # The text of a guest err is part of the contract, so a core written in another language says the same.
+    for name in ["unsupported-operation", "diagnostics-unsupported"]:
+      let recorder = RecordingWriter()
+      let backend = newBackend(queuedReader(fixtureFrames(name, "host")), recordingWriter(recorder))
+      waitFor backend.readLoop()
+      checkGuestFixtures(recorder, name)
+
+    let limitRecorder = RecordingWriter()
+    var hostFrames: seq[Frame]
+    let transcript = parseJson(readFile(getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures") /
+      "call-payload-limit.json"))
+    for item in transcript["frames"]:
+      if item["from"].getStr == "host":
+        let repeated = item["payloadRepeat"]
+        hostFrames.add Frame(header: parseJson(item["header"].getStr),
+          payload: repeat(repeated["byte"].getStr[0], repeated["count"].getInt))
+    let limitFor: PayloadLimit = proc(header: JsonNode): int =
+      if header["t"].getStr in ["call", "ok", "err"]: MaxCallPayloadBytes else: MaxPayloadBytes
+    let limitBackend = newBackend(payloadLimitedReader(hostFrames, limitFor), recordingWriter(limitRecorder))
+    waitFor limitBackend.readLoop()
+    checkGuestFixtures(limitRecorder, "call-payload-limit")
+
+    # The host answers a call it does not know with unsupported: the guest sees the code.
+    let unknownRecorder = RecordingWriter()
+    let unknownBackend = newBackend(queuedReader(fixtureFrames("unknown-guest-operation", "host")),
+      recordingWriter(unknownRecorder))
+    let unknownCall = unknownBackend.call("future.op", newJObject())
+    waitFor unknownBackend.readLoop()
+    var unknownCode = hcInternal
+    try:
+      discard waitFor unknownCall
+    except HostError as error:
+      unknownCode = error.code
+    check unknownCode == hcUnsupported
+    checkGuestFixtures(unknownRecorder, "unknown-guest-operation")
+
+    # A canceled request is answered with the same text once its handler returns.
+    let cancelRecorder = RecordingWriter()
+    let release = newFuture[void]("release canceled fixture request")
+    let cancelFrames = fixtureFrames("cancel-call", "host")
+    var cancelIndex = 0
+    let allCanceled = newFuture[void]("cancel fixture read")
+    let cancelReader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if cancelIndex < cancelFrames.len:
+        inc cancelIndex
+        return some(cancelFrames[cancelIndex - 1])
+      allCanceled.complete()
+      await release
+      return none(Frame)
+    let cancelBackend = newBackend(cancelReader, recordingWriter(cancelRecorder))
+    cancelBackend.http("state", proc(request: Request): Future[Response] {.async.} =
+      await release
+      return Response(status: 200, headers: newJObject())
+    )
+    let cancelRead = cancelBackend.readLoop()
+    waitFor allCanceled
+    release.complete()
+    check waitFor withTimeout(cancelRead, TestTimeoutMs)
+    checkGuestFixtures(cancelRecorder, "cancel-call")
 
   test "oversized response headers do not poison later ping traffic":
     let recorder = RecordingWriter()

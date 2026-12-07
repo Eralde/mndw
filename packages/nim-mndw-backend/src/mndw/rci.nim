@@ -50,7 +50,8 @@ proc request*(rci: RciService, request: RciRequest): Future[RciResponse] {.async
     "path": request.path,
     "target": request.target,
   }
-  if request.timeoutMs.isSome:
+  # A zero timeout is the host default, so it is left out like any other zero (PROTOCOL.md).
+  if request.timeoutMs.isSome and request.timeoutMs.get > 0:
     fields["timeoutMs"] = %request.timeoutMs.get
   let payload = if request.body.isSome: $request.body.get else: ""
   let response = await rci.call("rci.request", fields, payload)

@@ -48,9 +48,10 @@ suite "backend streams":
   test "credit-per-message fixture returns one credit for each message the author takes":
     let transcript = fixture("credit-per-message")
     let recorder = RecordingWriter()
-    let stream = newStream(7, recordingWriter(recorder), newScope(), 100)
-    let first = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "0123456789")
-    let second = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "abcdefghijkl")
+    let sid = hostDataFrames(transcript)[0].header["sid"].getBiggestInt
+    let stream = newStream(sid, recordingWriter(recorder), newScope(), 100)
+    let first = Frame(header: %*{"kind": "text", "sid": sid, "t": "data"}, payload: "0123456789")
+    let second = Frame(header: %*{"kind": "text", "sid": sid, "t": "data"}, payload: "abcdefghijkl")
 
     # The host sent both before any credit: the remainder of the 100-byte window went below zero.
     waitFor stream.receiveFrame(first)
@@ -69,9 +70,9 @@ suite "backend streams":
   test "websocket-credits fixture: every message, an empty one included, is credited its length plus 64":
     let transcript = fixture("websocket-credits")
     let recorder = RecordingWriter()
-    let stream = newStream(7, recordingWriter(recorder), newScope(), 100)
     let frames = hostDataFrames(transcript)
     check frames.len == 3
+    let stream = newStream(frames[0].header["sid"].getBiggestInt, recordingWriter(recorder), newScope(), 100)
 
     for frame in frames:
       waitFor stream.receiveFrame(frame)
@@ -87,9 +88,10 @@ suite "backend streams":
   test "process-stream fixture: every line, an empty one included, is credited its length plus 64":
     let transcript = fixture("process-stream")
     let recorder = RecordingWriter()
-    let stream = newStream(8, recordingWriter(recorder), newScope(), 65_536, "lines")
     let frames = hostDataFrames(transcript)
     check frames.len == 3
+    let stream = newStream(frames[0].header["sid"].getBiggestInt, recordingWriter(recorder), newScope(), 65_536,
+      "lines")
 
     for frame in frames:
       waitFor stream.receiveFrame(frame)
@@ -175,7 +177,8 @@ suite "backend streams":
     let transcript = fixture("websocket-route-direction")
     let wire = fixtureWire(transcript, "guest", "data")
     let outgoing = decodeFrame(wire)
-    let stream = newStream(7, recordingWriter(recorder), newScope(), maxMessageBytes = 64 * 1024)
+    let stream = newStream(outgoing.header["sid"].getBiggestInt, recordingWriter(recorder), newScope(),
+      maxMessageBytes = 64 * 1024)
     waitFor stream.send(outgoing.payload, outgoing.header["kind"].getStr)
 
     check recorder.frames.len == 1

@@ -1,0 +1,19 @@
+{
+  "name": "unsupported-operation",
+  "note": "A guest answers a host operation it does not know with unsupported; the text is part of the contract.",
+  "handMade": "the Go host sends only the operations of PROTOCOL.md, so it never makes an unknown one",
+  "frames": [
+    {
+      "from": "host",
+      "header": "{\"id\":1,\"op\":\"future.op\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000257b226964223a312c226f70223a226675747572652e6f70222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"code\":\"unsupported\",\"id\":1,\"message\":\"unsupported operation\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "0000004a7b22636f6465223a22756e737570706f72746564222c226964223a312c226d657373616765223a22756e737570706f72746564206f7065726174696f6e222c2274223a22657272227d0a"
+    }
+  ]
+}

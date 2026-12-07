@@ -57,7 +57,12 @@ Frames for a stream that has already ended are dropped without error.
 | `ping` | No fields or payload | Empty `ok` with same ID | Sent while host awaits a call result or guest activity on a stream. |
 
 For HTTP and WebSocket calls, `query` is the raw query string without `?`. Headers are objects of names to arrays of
-values. HTTP request and response bodies use raw payload bytes. A missing HTTP response status or one outside 100–999
+values. In a call to the guest the host writes every header name in lowercase (`content-type`), repeated names form
+one array, and the values are unchanged; a guest's answer may use any case. An `http.request` carries the browser's
+request headers as the host's server saw them, `content-length` included. A `ws.open` carries them without the
+handshake headers, which are the host's business: `connection`, `upgrade`, `sec-websocket-key`,
+`sec-websocket-version`, `sec-websocket-extensions` and `sec-websocket-protocol` (the last is the `protocol` field).
+HTTP request and response bodies use raw payload bytes. A missing HTTP response status or one outside 100–999
 becomes 200. An HTTP answer over 1 MiB or one that does not fit the host budget becomes 503. If the client goes away or
 its 30-second request timeout ends, the host returns 504 when possible and sends `cancel`.
 
@@ -86,12 +91,30 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 | `storage.list` | No fields or payload | Sorted JSON array of names in payload | `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
 | `rci.targets` | No fields or payload | JSON array of `{identity, name, mac}` objects in payload | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs`; optional JSON body in payload | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
-| `process.start` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxLineBytes`, `stdout`, `window`; required `scope`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `internal` |
+| `process.start` | `path`, `args`, `stdout`, `scope`; optional `env` string array, `timeoutMs`, `maxLineBytes`, `window`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `internal` |
 | `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
 | `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
-| `process.capture` | `path`, `args`, `env` string array, optional `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; required `scope`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
+| `process.capture` | `path`, `args`, `scope`; optional `env` string array, `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
 | `timer.set` | `timerId`, `afterMs`, `everyMs`; no payload | Empty `ok`; later `timer` frame reports each firing | `bad_request`, `unsupported`, `closed` |
 | `timer.cancel` | `timerId`; no payload | `cancelled` boolean | `bad_request`, `unsupported` |
+
+**Optional fields on the wire.** A guest writes the fields below only when they carry a value, so every guest
+produces the same bytes for the same call (the fixtures compare bytes):
+
+- `process.start` always has `path`, `args`, `scope` and `stdout`; `env` only when not empty; `timeoutMs`,
+  `maxLineBytes` and `window` only when not zero.
+- `process.capture` always has `path`, `args` and `scope`; `env` only when not empty; `timeoutMs`, `maxStdoutBytes`
+  and `maxStderrBytes` only when not zero.
+- `process.stop` has `graceMs` only when the guest sets one: absent means the host default (2 seconds), and a
+  present value must be 0 or more.
+- `rci.request` has `timeoutMs` only when it is not zero.
+- The `ok` of a `ws.open` has `window` only when it is not zero.
+- An HTTP answer without headers has no `headers` field. Repeated header names go into one array, in the order the
+  guest added them.
+
+The host accepts a missing field wherever the table says optional.
+
+A guest branches on the `code` of an `err` the host sends; the host's `message` is for people and may change.
 
 A process start takes no call slot or payload budget; it does not return `busy`. Capture uses both and can return
 `busy`. A process start or capture after host shutdown begins can return `closed`. A process close has `reason` `exit`,
@@ -107,6 +130,11 @@ chunks and `"discard"` sends no output data. `process.stop` defaults to a 2-seco
 
 For a checked service, a missing `hostServices` declaration returns `not_permitted`; a service the host does not serve,
 or a declared version above the served version, returns `unsupported`.
+
+The `message` of an `err` a guest sends is part of the contract, as the `code` is. A guest answers a canceled
+call with `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
+`unsupported operation` (`diagnostics` included, when the guest has none); a call whose payload is above 1 MiB with
+`limit` and `call payload exceeds limit`.
 
 Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
 guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored.
@@ -233,5 +261,6 @@ is no separate connection-close message.
 | Process capture | [capture-outputs.json](fixtures/capture-outputs.json) |
 | Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
 | Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
+| Guest `err` texts for an unknown operation and for an oversized call, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [call-payload-limit.json](fixtures/call-payload-limit.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
 | Host-clock timers | [host-timers.json](fixtures/host-timers.json) |
 | Large payloads and unknown message type | [large-call.json](fixtures/large-call.json), [large-answer.json](fixtures/large-answer.json), [unknown-type.json](fixtures/unknown-type.json) |

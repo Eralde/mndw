@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,6 +63,9 @@ type Config struct {
 	LivenessResponseTimeout time.Duration
 	WriteTimeout            time.Duration
 	ShutdownTimeout         time.Duration
+
+	// launch replaces startGuestProcess so a test can play the guest's side of the socket itself.
+	launch func(path string, args []string, output io.Writer, environment []string, directory string) (net.Conn, *exec.Cmd, error)
 }
 
 // Guest bridges the host event loop to a native guest process.
@@ -235,7 +239,13 @@ func (guest *Guest) Load(host *core.Host) error {
 	guest.host = host
 	guest.budget = host.Budget()
 
-	connection, command, err := startGuestProcess(guest.config.Path, guest.config.Args, guest.logWriter, guest.childEnvironment(), guest.config.PluginDir)
+	launch := guest.config.launch
+
+	if launch == nil {
+		launch = startGuestProcess
+	}
+
+	connection, command, err := launch(guest.config.Path, guest.config.Args, guest.logWriter, guest.childEnvironment(), guest.config.PluginDir)
 	if err != nil {
 		return fmt.Errorf("start guest: %w", err)
 	}
@@ -527,7 +537,7 @@ func (guest *Guest) Request(route int, handle core.Handle) {
 		"route":   routeID,
 		"method":  request.Method,
 		"query":   request.RawQuery,
-		"headers": request.Headers,
+		"headers": wireHeaders(request.Headers, nil),
 	}
 
 	value, err := callFrame("call", id, "http.request", fields, request.Body)
@@ -616,7 +626,7 @@ func (guest *Guest) Opened(route int, handle core.Handle) {
 		"sid":      streamID,
 		"route":    routeID,
 		"query":    request.RawQuery,
-		"headers":  request.Headers,
+		"headers":  wireHeaders(request.Headers, handshakeHeaders),
 		"protocol": request.Protocol,
 	}
 	value, err := callFrame("call", id, "ws.open", fields, nil)
@@ -1024,6 +1034,38 @@ func knownType(typeName string) bool {
 	default:
 		return false
 	}
+}
+
+// handshakeHeaders are the browser's WebSocket upgrade headers. The handshake is the host's, and a guest cannot
+// act on them; the subprotocol offer reaches the guest as ws.open's protocol field.
+var handshakeHeaders = map[string]bool{
+	"connection": true, "upgrade": true, "sec-websocket-key": true, "sec-websocket-version": true,
+	"sec-websocket-extensions": true, "sec-websocket-protocol": true,
+}
+
+// wireHeaders lowercases the header names for the guest, so a guest in any language looks a header up the same
+// way, and leaves out the names in skip. The values stay as they are. Names that differ only in case (net/http
+// does not produce them) join into one array, in the order of the sorted names.
+func wireHeaders(headers http.Header, skip map[string]bool) map[string][]string {
+	names := make([]string, 0, len(headers))
+
+	for name := range headers {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	lowered := make(map[string][]string, len(headers))
+
+	for _, name := range names {
+		key := strings.ToLower(name)
+
+		if !skip[key] {
+			lowered[key] = append(lowered[key], headers[name]...)
+		}
+	}
+
+	return lowered
 }
 
 func messageType(value frame.Frame) string {

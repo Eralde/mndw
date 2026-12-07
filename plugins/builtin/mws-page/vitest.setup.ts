@@ -4,8 +4,14 @@ import {getTestBed} from '@angular/core/testing';
 import {BrowserTestingModule, platformBrowserTesting} from '@angular/platform-browser/testing';
 import {installDomObserverStubs} from '@mndw/sdk/testing';
 import {defineMndwTestComponents} from '@mndw/ui/testing';
+import {beforeEach} from 'vitest';
+import {assertNoUnexpectedFakeBackendRequests} from './src/test-support/fake-backend';
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
 installDomObserverStubs();
 defineMndwTestComponents();
+
+beforeEach(({onTestFinished}) => {
+  onTestFinished(() => assertNoUnexpectedFakeBackendRequests());
+});

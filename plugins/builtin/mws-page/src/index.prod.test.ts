@@ -102,7 +102,7 @@ describe('production createInstance', () => {
     const call = vi.fn(() =>
       Promise.resolve({lastRefreshAt: new Date().toISOString(), persistentAvailable: true, persistentSessions: []})
     );
-    const backend = fakeBackend(call, vi.fn());
+    const backend = fakeBackend(call);
     const {ctx, queue} = fakeContext(backend);
     const el = document.createElement('div');
     const instance = await createInstance(el, ctx);

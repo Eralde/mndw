@@ -155,7 +155,7 @@ describe('createInstance', () => {
     window.history.replaceState({}, '', '/mws?mock=large&extenders=3&clients=7');
 
     const call = vi.fn();
-    const backend = fakeBackend(call, vi.fn());
+    const backend = fakeBackend(call);
     const {ctx, queue} = fakeContext(backend);
     const el = document.createElement('div');
     const instance = await createInstance(el, ctx);
@@ -175,7 +175,7 @@ describe('createInstance', () => {
     const call = vi.fn(() =>
       Promise.resolve({lastRefreshAt: new Date().toISOString(), persistentAvailable: true, persistentSessions: []})
     );
-    const backend = fakeBackend(call, vi.fn());
+    const backend = fakeBackend(call);
     const {ctx, queue} = fakeContext(backend);
     const el = document.createElement('div');
     const instance = await createInstance(el, ctx);

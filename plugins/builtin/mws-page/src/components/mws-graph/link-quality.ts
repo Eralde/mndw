@@ -97,14 +97,11 @@ export function edgeLinkValue(translator: Pick<Translator, 'formatNumber'>, node
 export function edgeTooltip(
   translator: Pick<Translator, 't' | 'formatNumber'>,
   node: MwsNode,
-  translate: (key: string) => string = (key) => ({
-    'graph.wireless': 'Wireless',
-    'graph.wired': 'Wired',
-    'graph.duplex': 'duplex',
-  }[key] ?? key),
 ): string {
   const backhaul = node.backhaul;
-  const segments: string[] = [edgeType(node) === 'wireless' ? translate('graph.wireless') : translate('graph.wired')];
+  const segments: string[] = [
+    edgeType(node) === 'wireless' ? translator.t('graph.wireless') : translator.t('graph.wired'),
+  ];
 
   if (backhaul === null) {
     return segments[0];
@@ -120,7 +117,7 @@ export function edgeTooltip(
       segments,
       backhaul.duplex === null || backhaul.duplex === ''
         ? null
-        : `${backhaul.duplex} ${translate('graph.duplex')}`,
+        : `${backhaul.duplex} ${translator.t('graph.duplex')}`,
     );
   }
 

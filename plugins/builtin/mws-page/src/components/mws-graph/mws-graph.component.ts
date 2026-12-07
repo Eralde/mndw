@@ -657,7 +657,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
           target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions),
         }))
       .select('title')
-      .text((edge) => edgeTooltip(this.translator, edge.target.node, (key) => this.t(key)));
+      .text((edge) => edgeTooltip(this.translator, edge.target.node));
   }
 
   private renderEdgeLabels(

@@ -79,9 +79,11 @@ describe('link quality', () => {
 
   it('writes link rates and tooltip speeds in the host language', () => {
     const wireless = node({ap: 'ap', rssi: -35, txrate: 1201, mode: '11ax'} as MwsNode['backhaul']);
+    const wired = node({ap: null, speed: '1000', duplex: 'full'} as MwsNode['backhaul']);
 
     // CLDR spells the Russian "per second" with a Latin or a Cyrillic "c" depending on the ICU release.
     expect(edgeLinkValue(ru, wireless)).toMatch(/^1,2 Гбит\/[cс]$/);
-    expect(edgeTooltip(ru, wireless)).toMatch(/^Wireless · −35 дБм · 1,2 Гбит\/[cс] · 11ax$/);
+    expect(edgeTooltip(ru, wireless)).toMatch(/^Беспроводное · −35 дБм · 1,2 Гбит\/[cс] · 11ax$/);
+    expect(edgeTooltip(ru, wired)).toMatch(/^Проводное · 1 Гбит\/[cс] · full дуплекс$/);
   });
 });

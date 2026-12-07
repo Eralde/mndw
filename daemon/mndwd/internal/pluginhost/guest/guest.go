@@ -27,7 +27,7 @@ const (
 	protocolVersion                = 1
 	maxCalls                       = 16
 	maxCallPayload                 = 1 << 20
-	maxRouteMessageBytes           = 4 << 20
+	maxRouteMessageBytes           = core.MaxSocketMessageBytes
 	maxRouteBodyBytes              = 1 << 20
 	maxProcessLine                 = 1 << 20
 	maxSocketRead                  = 64 << 10

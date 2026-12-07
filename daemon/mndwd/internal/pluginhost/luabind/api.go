@@ -82,7 +82,7 @@ __mndw_process_capture_wrapper = function(spec)
 end
 `
 
-const maxWebSocketMessageBytes = int64(4 * 1024 * 1024)
+const maxWebSocketMessageBytes = core.MaxSocketMessageBytes
 
 func (binding *Binding) installAPI() error {
 	state := binding.state
@@ -339,7 +339,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 		messageBytes := float64(number)
 
 		if !ok || math.IsNaN(messageBytes) || math.IsInf(messageBytes, 0) || messageBytes < 1 || math.Trunc(messageBytes) != messageBytes || messageBytes > float64(maxWebSocketMessageBytes) {
-			state.ArgError(2, "max_message_bytes must be an integer from 1 to 4194304")
+			state.ArgError(2, fmt.Sprintf("max_message_bytes must be an integer from 1 to %d", maxWebSocketMessageBytes))
 		}
 
 		maxBytes = int64(messageBytes)

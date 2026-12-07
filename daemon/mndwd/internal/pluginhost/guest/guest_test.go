@@ -451,6 +451,39 @@ func TestCreditWindowRemainderMayGoBelowZero(t *testing.T) {
 	}
 }
 
+// Every message costs its length plus 64 bytes, an empty one included, and a credit of 0 is still a
+// protocol error: a credit is never below 64.
+func TestMessageCostIsLengthPlus64(t *testing.T) {
+	for size, want := range map[int]uint64{0: 64, 10: 74, 65536: 65600, frame.MaxPayloadBytes: frame.MaxPayloadBytes + 64} {
+		if got := messageCost(size); got != want {
+			t.Fatalf("messageCost(%d) = %d, want %d", size, got, want)
+		}
+	}
+
+	window := uint64(200)
+	credits, err := newCreditWindow(&window)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	credits.charge(messageCost(10))
+	credits.charge(messageCost(10))
+
+	if credits.window-credits.outstanding != 52 || !credits.canRead() {
+		t.Fatalf("after two 10-byte messages on a 200-byte window outstanding = %d, want 148 (remainder 52, readable)", credits.outstanding)
+	}
+
+	credits.charge(messageCost(10))
+
+	if credits.canRead() {
+		t.Fatal("a window of 200 bytes can be read after three 10-byte messages (remainder -22)")
+	}
+
+	if credits.returnBytes(0) == nil {
+		t.Fatal("a credit of 0 was accepted")
+	}
+}
+
 // A message is sent at once, whole, whatever the remainder: the read already found it above zero.
 func TestSendStreamMessageDoesNotWaitForCredit(t *testing.T) {
 	hostConnection, guestConnection := net.Pipe()
@@ -521,8 +554,9 @@ func TestSendStreamMessageDoesNotWaitForCredit(t *testing.T) {
 
 	stream.mu.Unlock()
 
-	if outstanding != 14 {
-		t.Fatalf("outstanding bytes = %d, want 14 (the remainder is now below zero)", outstanding)
+	// 6 already outstanding, and the message costs its 8 bytes plus 64.
+	if outstanding != 78 {
+		t.Fatalf("outstanding bytes = %d, want 78 (the remainder is now below zero)", outstanding)
 	}
 }
 

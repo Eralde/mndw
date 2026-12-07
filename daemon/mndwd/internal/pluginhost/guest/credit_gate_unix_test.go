@@ -16,14 +16,14 @@ import (
 )
 
 // The host reads a stream's next message from its source only while the window's remainder is above
-// zero, and sends what it read at once, whole. The remainder may go below zero by that one message. The
-// guest of this row never returns credit until the release file appears, so what it sees before is
-// exactly what the host was willing to read and send.
+// zero, and sends what it read at once, whole. The remainder may go below zero by that one message. Every
+// message costs its length plus 64 bytes. The guest of this row never returns credit until the release
+// file appears, so what it sees before is exactly what the host was willing to read and send.
 func TestSourceReadWaitsForPositiveRemainder(t *testing.T) {
 	releaseFile := filepath.Join(t.TempDir(), "release")
 	harness := startStreamHarness(t, map[string]any{
-		"startProcess": true, "processCommand": "printf 'aaaaaa\\nbbbbbbbb\\ncccc\\n'", "processWindow": 10,
-		"creditAllOnRelease": true, "releaseFile": releaseFile,
+		"startProcess": true, "processCommand": "printf 'line000001\\nline000002\\nline000003\\nline000004\\n'",
+		"processWindow": 200, "creditAllOnRelease": true, "releaseFile": releaseFile,
 	}, nil)
 
 	dataFrame := func(data string) func(map[string]any) bool {
@@ -32,23 +32,25 @@ func TestSourceReadWaitsForPositiveRemainder(t *testing.T) {
 		}
 	}
 
-	// 6 of 10 bytes are outstanding, so the remainder is 4: the second line is read and sent whole.
-	waitGuestEvent(t, harness.events, dataFrame("aaaaaa"), 2*time.Second)
-	waitGuestEvent(t, harness.events, dataFrame("bbbbbbbb"), 2*time.Second)
+	// A 10-byte line costs 74 bytes of the 200. After two the remainder is 52, so the third is read
+	// and sent whole; it takes the remainder to -22.
+	waitGuestEvent(t, harness.events, dataFrame("line000001"), 2*time.Second)
+	waitGuestEvent(t, harness.events, dataFrame("line000002"), 2*time.Second)
+	waitGuestEvent(t, harness.events, dataFrame("line000003"), 2*time.Second)
 
-	// 14 of 10 bytes are outstanding, so the remainder is -4: the third line stays in the child's pipe.
-	assertNoGuestEventDuring(t, harness.events, dataFrame("cccc"), 150*time.Millisecond,
-		"the host read the third line while the remainder was below zero")
+	// The remainder is below zero: the fourth line stays in the child's pipe.
+	assertNoGuestEventDuring(t, harness.events, dataFrame("line000004"), 150*time.Millisecond,
+		"the host read the fourth line while the remainder was below zero")
 
-	if used := harness.guest.host.Budget().Used(); used != 14 {
-		t.Fatalf("plugin budget in use = %d, want the 14 bytes of the two lines read", used)
+	if used, want := harness.guest.host.Budget().Used(), int64(3*(10+64)); used != want {
+		t.Fatalf("plugin budget in use = %d, want %d (three lines read, 64 bytes each over their length)", used, want)
 	}
 
 	if err := os.WriteFile(releaseFile, []byte("credit"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	waitGuestEvent(t, harness.events, dataFrame("cccc"), 2*time.Second)
+	waitGuestEvent(t, harness.events, dataFrame("line000004"), 2*time.Second)
 
 	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
 		return eventString(event, "type") == "close"
@@ -66,9 +68,11 @@ func TestSourceReadWaitsForPositiveRemainder(t *testing.T) {
 		}
 	}
 
-	if fmt.Sprint(completed) != "[aaaaaa bbbbbbbb cccc]" {
-		t.Fatalf("completed lines = %v, want all three, in order", completed)
+	if fmt.Sprint(completed) != "[line000001 line000002 line000003 line000004]" {
+		t.Fatalf("completed lines = %v, want all four, in order", completed)
 	}
+
+	waitForFullPluginBudget(t, harness.guest.host)
 }
 
 // A 1 MiB message on a 64 KiB window is read while the remainder is above zero and sent whole. It takes
@@ -118,7 +122,7 @@ func TestMessageLargerThanWindowIsSentWhole(t *testing.T) {
 	assertNoGuestEventDuring(t, harness.events, dataFrameOfSize(100), 150*time.Millisecond,
 		"the host read the next message while the remainder was far below zero")
 
-	if used, want := harness.guest.host.Budget().Used(), int64(firstSize+bigSize); used != want {
+	if used, want := harness.guest.host.Budget().Used(), int64(firstSize+bigSize+2*64); used != want {
 		t.Fatalf("plugin budget in use = %d, want %d (the two messages read, not the third)", used, want)
 	}
 

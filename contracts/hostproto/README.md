@@ -86,6 +86,12 @@ so it sends a second message before any credit, and the SDK returns one credit p
 `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers, process
 capture, cancellation, `busy`, `ping`, host-clock timers, and an unknown `t`.
 
+**The cost of a message on a stream.** Every `data` message the host sends a guest costs `len(payload) + 64` bytes
+in the stream's window, and its `credit` is the same amount. The 64 is a protocol constant (spec 4.8), not a `hello`
+field. An empty message therefore costs 64 and is credited 64; a `credit` of 0 is a protocol error. The transcripts
+with a `credit` frame (`credit-per-message`, `websocket-credits`, `process-stream`) use these amounts, and
+`websocket-credits` has an empty message.
+
 ## Service table
 
 `host-services.json` lists the versions of the core and other host services in this release. Go owns it

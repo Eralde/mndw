@@ -6,6 +6,17 @@ import "sync"
 // sent to the guest and not yet got back, never passes it (spec 4.8).
 const PluginBudgetBytes int64 = 4 << 20
 
+// MessageOverheadBytes is the fixed cost every message the host sends a guest on a stream carries on top of its
+// length: in the stream's credit window, in the credit that returns it, and, for a native guest's WebSocket
+// messages and process lines, in the plugin budget (spec 4.8). It is a protocol constant, not a hello field.
+const MessageOverheadBytes = 64
+
+// MaxSocketMessageBytes is the largest message limit a WebSocket route can set, for every runtime: the budget less
+// the cost of one message. A native guest holds a browser message for its length plus MessageOverheadBytes, so a
+// message of exactly this size is the largest that fits an otherwise empty budget. Lua is not charged the cost, but
+// has the same ceiling, so a plugin ported between runtimes keeps its route settings.
+const MaxSocketMessageBytes = PluginBudgetBytes - MessageOverheadBytes
+
 // Budget counts bytes held against a limit. Host owns the one Budget of a plugin; every refusal
 // for memory is decided against it. A mutex guards the counter, not an atomic, so it is safe on
 // 32-bit targets, where a 64-bit atomic needs 8-byte alignment.

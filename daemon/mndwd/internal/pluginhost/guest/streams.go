@@ -275,7 +275,7 @@ func (guest *Guest) handleEvent(event core.Event) {
 
 		guest.endStream(stream, makeFrame("close", fields, nil), true)
 	case core.EventProcessLine:
-		if !guest.holdProcessOutput(stream, int64(len(event.Line))) {
+		if !guest.holdProcessOutput(stream, len(event.Line)) {
 			return
 		}
 
@@ -324,12 +324,10 @@ func (guest *Guest) handleEvent(event core.Event) {
 	}
 }
 
-// holdProcessOutput charges a process line to the plugin budget until the guest returns its credit. A
-// line that does not fit is dropped and counted in the stream's close, and the next line is read.
-func (guest *Guest) holdProcessOutput(stream *guestStream, size int64) bool {
-	if size == 0 {
-		return true
-	}
+// holdProcessOutput charges a process line, its length plus messageOverhead, to the plugin budget until
+// the guest returns its credit. An empty line is charged too. A line that does not fit is dropped and counted in the stream's close, and the next line is read.
+func (guest *Guest) holdProcessOutput(stream *guestStream, length int) bool {
+	size := int64(messageCost(length))
 
 	if !guest.budget.Reserve(size) {
 		guest.host.CountDroppedLine(stream.handle)
@@ -395,8 +393,19 @@ func (guest *Guest) SocketMessage(event core.Event) bool {
 
 func (guest *Guest) queueSocketMessage(stream *guestStream, event core.Event, deferReadCompletion bool) bool {
 	if deferReadCompletion {
-		// The message stays charged to the plugin budget until the guest returns its credit.
+		// The message stays charged to the plugin budget until the guest returns its credit. The host read
+		// charged its length; its messageOverhead is added here, and a message that cannot get it is refused
+		// like one that did not fit while it was read.
 		charged := guest.host.TakeSocketReadCharge(event.Handle)
+
+		if !guest.budget.Reserve(int64(messageOverhead)) {
+			stream.releaseToBudget(charged)
+			guest.host.CloseSocketForBudget(event.Handle, "message budget exceeded")
+
+			return false
+		}
+
+		charged += int64(messageOverhead)
 
 		if !stream.hold(charged) {
 			stream.releaseToBudget(charged)
@@ -640,7 +649,7 @@ func (guest *Guest) sendStreamMessage(stream *guestStream, message streamMessage
 
 	// Nothing waits for credit here: the read that produced this message already found the remainder
 	// above zero, and the message goes out whole. Its credit brings the remainder back.
-	if len(data) > 0 && !stream.charge(uint64(len(data))) {
+	if !stream.charge(messageCost(len(data))) {
 		return errStreamClosing
 	}
 

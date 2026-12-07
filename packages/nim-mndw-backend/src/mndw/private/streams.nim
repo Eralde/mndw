@@ -2,8 +2,17 @@ import std/[asyncdispatch, deques, json, options]
 import ./[frame, scopes]
 
 const
-  DefaultStreamWindow* = 65_536
-  MaxWebSocketMessageBytes* = 4_194_304
+  DefaultStreamWindow* = 65_536 ## The credit window a stream gets when its author sets none.
+  MaxWebSocketMessageBytes* = 4_194_304 ## The frame ceiling, and the most the SDK sends in one WebSocket message.
+  MessageOverhead* = 64
+    ## A message costs its length plus this in the host's window, an empty one included, and its credit is the same
+    ## amount (spec 4.8). It is a protocol constant, not a hello field. Every credit goes through `writeCredit`, so a
+    ## message the SDK refuses is credited at its cost too.
+  MaxRouteMessageBytes* = MaxWebSocketMessageBytes - MessageOverhead
+    ## The largest message limit a route can set: the frame ceiling, which equals the host's 4 MiB plugin budget,
+    ## less the cost of one message, so a message of exactly that size is the largest that fits an empty budget. The
+    ## host holds the same number (`core.MaxSocketMessageBytes`, derived from its budget) and refuses a route above it;
+    ## the SDK keeps its own copy because the hello carries no such field. Only the route-limit check uses it.
 
 type
   StreamMessage* = object
@@ -58,11 +67,9 @@ proc notifyClosed(stream: Stream) =
     except CatchableError:
       discard
 
-proc writeCredit(stream: Stream, amount: int): Future[void] {.async.} =
-  if amount <= 0:
-    return
+proc writeCredit(stream: Stream, payloadBytes: int): Future[void] {.async.} =
   await stream.writer(Frame(header: %*{
-    "bytes": amount,
+    "bytes": payloadBytes + MessageOverhead,
     "sid": stream.id,
     "t": "credit",
   }))

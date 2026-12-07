@@ -34,15 +34,25 @@ proc fixtureWires(transcript: JsonNode, direction, tag: string): seq[string] =
 proc fixtureWire(transcript: JsonNode, direction, tag: string): string =
   fixtureWires(transcript, direction, tag)[0]
 
+proc hostDataFrames(transcript: JsonNode): seq[Frame] =
+  for item in transcript["frames"]:
+    if item["from"].getStr != "host":
+      continue
+    let header = parseJson(item["header"].getStr)
+    if header["t"].getStr != "data":
+      continue
+    let payload = if item.hasKey("payloadHex"): decodeHex(item["payloadHex"].getStr) else: item["payload"].getStr
+    result.add Frame(header: header, payload: payload)
+
 suite "backend streams":
   test "credit-per-message fixture returns one credit for each message the author takes":
     let transcript = fixture("credit-per-message")
     let recorder = RecordingWriter()
-    let stream = newStream(7, recordingWriter(recorder), newScope(), 16)
+    let stream = newStream(7, recordingWriter(recorder), newScope(), 100)
     let first = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "0123456789")
     let second = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "abcdefghijkl")
 
-    # The host sent both before any credit: the remainder of the 16-byte window went below zero.
+    # The host sent both before any credit: the remainder of the 100-byte window went below zero.
     waitFor stream.receiveFrame(first)
     waitFor stream.receiveFrame(second)
     check recorder.frames.len == 0
@@ -54,6 +64,41 @@ suite "backend streams":
     check recorder.frames.mapIt(encodeFrame(it)) == expected[0 ..< 1]
 
     check (waitFor stream.receive()).get.payload == "abcdefghijkl"
+    check recorder.frames.mapIt(encodeFrame(it)) == expected
+
+  test "websocket-credits fixture: every message, an empty one included, is credited its length plus 64":
+    let transcript = fixture("websocket-credits")
+    let recorder = RecordingWriter()
+    let stream = newStream(7, recordingWriter(recorder), newScope(), 100)
+    let frames = hostDataFrames(transcript)
+    check frames.len == 3
+
+    for frame in frames:
+      waitFor stream.receiveFrame(frame)
+
+    check recorder.frames.len == 0
+    for frame in frames:
+      check (waitFor stream.receive()).get.payload == frame.payload
+
+    let expected = fixtureWires(transcript, "guest", "credit")
+    check expected.len == 3
+    check recorder.frames.mapIt(encodeFrame(it)) == expected
+
+  test "process-stream fixture: every line, an empty one included, is credited its length plus 64":
+    let transcript = fixture("process-stream")
+    let recorder = RecordingWriter()
+    let stream = newStream(8, recordingWriter(recorder), newScope(), 65_536, "lines")
+    let frames = hostDataFrames(transcript)
+    check frames.len == 3
+
+    for frame in frames:
+      waitFor stream.receiveFrame(frame)
+
+    for frame in frames:
+      check (waitFor stream.receive()).get.payload == frame.payload
+
+    let expected = fixtureWires(transcript, "guest", "credit")
+    check expected.len == 3
     check recorder.frames.mapIt(encodeFrame(it)) == expected
 
   test "a burst read before the author takes it costs one credit per message":
@@ -72,7 +117,7 @@ suite "backend streams":
     check recorder.frames.len == 3
 
     check recorder.frames.mapIt(it.header["t"].getStr) == @["credit", "credit", "credit"]
-    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[3, 3, 5]
+    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[3 + 64, 3 + 64, 5 + 64]
 
   test "close preserves queued messages":
     let recorder = RecordingWriter()
@@ -98,7 +143,7 @@ suite "backend streams":
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "credit"
-      check recorder.frames[0].header["bytes"].getInt == 6
+      check recorder.frames[0].header["bytes"].getInt == 6 + 64
 
   test "the SDK keeps no memory budget: a whole message is queued and never refused":
     let recorder = RecordingWriter()
@@ -173,6 +218,41 @@ suite "backend streams":
       check recorder.frames[0].header["t"].getStr == "data"
       check recorder.frames[0].payload == ""
 
+  test "an empty received message still returns a credit of 64 when taken":
+    let recorder = RecordingWriter()
+    let stream = newStream(13, recordingWriter(recorder), newScope())
+    waitFor stream.receiveFrame(Frame(
+      header: %*{"kind": "text", "sid": 13, "t": "data"}, payload: ""))
+
+    check recorder.frames.len == 0
+    check (waitFor stream.receive()).get.payload == ""
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check recorder.frames[0].header["t"].getStr == "credit"
+      check recorder.frames[0].header["bytes"].getInt == 64
+
+  test "an empty message that goes straight to a waiting reader is credited 64 at once":
+    let recorder = RecordingWriter()
+    let stream = newStream(14, recordingWriter(recorder), newScope())
+    let waiting = stream.receive()
+    waitFor stream.receiveFrame(Frame(
+      header: %*{"kind": "text", "sid": 14, "t": "data"}, payload: ""))
+
+    check (waitFor waiting).get.payload == ""
+    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[64]
+
+  test "a message refused for the route limit is credited its length plus 64":
+    let recorder = RecordingWriter()
+    let stream = newStream(15, recordingWriter(recorder), newScope(), maxMessageBytes = 4)
+    waitFor stream.receiveFrame(Frame(
+      header: %*{"kind": "text", "sid": 15, "t": "data"}, payload: "too long"))
+
+    check stream.closed
+    check recorder.frames.len >= 1
+    if recorder.frames.len >= 1:
+      check recorder.frames[0].header["t"].getStr == "credit"
+      check recorder.frames[0].header["bytes"].getInt == 8 + 64
+
   test "a 1 MiB received message is delivered whole":
     let recorder = RecordingWriter()
     let stream = newStream(12, recordingWriter(recorder), newScope())
@@ -186,5 +266,5 @@ suite "backend streams":
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "credit"
-      check recorder.frames[0].header["bytes"].getInt == payload.len
+      check recorder.frames[0].header["bytes"].getInt == payload.len + 64
 

@@ -10,12 +10,25 @@ import (
 
 const defaultStreamWindow uint64 = 64 << 10
 
+// messageOverhead is the fixed cost, in bytes, that every message the host sends a guest on a stream carries
+// on top of its length: in the credit window, in the plugin budget (WebSocket messages and process lines),
+// and in the credit the SDK returns for it. It is a protocol constant (spec 4.8), not a hello field. It
+// makes an empty message cost something, so the gate closes for a flood of them: a 64 KiB window admits
+// about a thousand messages, however small. The Go and Nim sides must agree on it.
+const messageOverhead = core.MessageOverheadBytes
+
+// messageCost is what a message of size bytes costs the window, the budget and its credit.
+func messageCost(size int) uint64 {
+	return uint64(size) + messageOverhead
+}
+
 // creditWindow counts the bytes the host has sent on a stream and not yet got credit for. The window's
 // remainder is the window less those bytes. The host reads the stream's next message from its source only
 // while the remainder is above zero, and sends it whole, so the remainder goes below zero by at most that
-// one message: a stream holds its window plus one message. The remainder is never stored as a signed
-// number; outstanding grows past window instead, and every value stays below 8 MiB (a window is at most
-// the 4 MiB plugin budget and a message at most the 4 MiB frame), so a 32-bit target holds them whole.
+// one message: a stream holds its window plus one message. A message costs its length plus
+// messageOverhead. The remainder is never stored as a signed number; outstanding grows past window
+// instead, and every value stays below 8 MiB (a window is at most the 4 MiB plugin budget and a message
+// at most the 4 MiB frame plus 64 bytes), so a 32-bit target holds them whole.
 type creditWindow struct {
 	window      uint64
 	outstanding uint64

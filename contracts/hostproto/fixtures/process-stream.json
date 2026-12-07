@@ -1,6 +1,6 @@
 {
   "name": "process-stream",
-  "note": "Process lines on a 64 KiB window: one credit per line, when the author takes it. A line that did not fit the budget or maxLineBytes was dropped by the host and is counted in the close.",
+  "note": "Process lines on a 64 KiB window: a line costs its length plus 64 bytes, and the author credit is the same, one per line, when the author takes it. The line \"hop 1\" costs 5 + 64 = 69; an empty line costs 64. A line that did not fit the budget or maxLineBytes was dropped by the host and is counted in the close.",
   "frames": [
     {
       "from": "guest",
@@ -27,16 +27,28 @@
       "hex": "0000001a7b22736964223a382c2274223a2264617461227d0a686f702032"
     },
     {
-      "from": "guest",
-      "header": "{\"bytes\":5,\"sid\":8,\"t\":\"credit\"}",
+      "from": "host",
+      "header": "{\"sid\":8,\"t\":\"data\"}",
       "payload": "",
-      "hex": "000000217b226279746573223a352c22736964223a382c2274223a22637265646974227d0a"
+      "hex": "000000157b22736964223a382c2274223a2264617461227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":5,\"sid\":8,\"t\":\"credit\"}",
+      "header": "{\"bytes\":69,\"sid\":8,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000217b226279746573223a352c22736964223a382c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36392c22736964223a382c2274223a22637265646974227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"bytes\":69,\"sid\":8,\"t\":\"credit\"}",
+      "payload": "",
+      "hex": "000000227b226279746573223a36392c22736964223a382c2274223a22637265646974227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"bytes\":64,\"sid\":8,\"t\":\"credit\"}",
+      "payload": "",
+      "hex": "000000227b226279746573223a36342c22736964223a382c2274223a22637265646974227d0a"
     },
     {
       "from": "host",

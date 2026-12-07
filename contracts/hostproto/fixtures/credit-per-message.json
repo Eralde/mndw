@@ -1,6 +1,6 @@
 {
   "name": "credit-per-message",
-  "note": "Spec 4.8 rule 1: the host reads the next message while the window's remainder is above zero, and sends it at once, whole. The 10-byte message leaves 6 of the 16 bytes, so the 12-byte message is read and sent before any credit comes back; the remainder is then -6. The SDK returns one credit per message when the author takes it, never one for both.",
+  "note": "Spec 4.8 rule 1: a message costs its length plus 64 bytes, in the window and in its credit. The host reads the next message while the window's remainder is above zero, and sends it at once, whole. The 10-byte message costs 74 of the 100 bytes, so the 12-byte message (76) is read and sent before any credit comes back; the remainder is then -50. The SDK returns one credit per message when the author takes it: 74, then 76, never one for both.",
   "frames": [
     {
       "from": "host",
@@ -10,9 +10,9 @@
     },
     {
       "from": "guest",
-      "header": "{\"id\":1,\"t\":\"ok\",\"window\":16}",
+      "header": "{\"id\":1,\"t\":\"ok\",\"window\":100}",
       "payload": "",
-      "hex": "0000001e7b226964223a312c2274223a226f6b222c2277696e646f77223a31367d0a"
+      "hex": "0000001f7b226964223a312c2274223a226f6b222c2277696e646f77223a3130307d0a"
     },
     {
       "from": "host",
@@ -28,15 +28,15 @@
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":10,\"sid\":7,\"t\":\"credit\"}",
+      "header": "{\"bytes\":74,\"sid\":7,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000227b226279746573223a31302c22736964223a372c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a37342c22736964223a372c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":12,\"sid\":7,\"t\":\"credit\"}",
+      "header": "{\"bytes\":76,\"sid\":7,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000227b226279746573223a31322c22736964223a372c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a37362c22736964223a372c2274223a22637265646974227d0a"
     }
   ]
 }

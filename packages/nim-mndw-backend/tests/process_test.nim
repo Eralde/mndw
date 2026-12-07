@@ -99,7 +99,7 @@ suite "backend processes":
     check writer.frames.len == 1
     if writer.frames.len == 1:
       check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == chunk.len
+      check writer.frames[0].header["bytes"].getInt == chunk.len + 64
 
   test "process line above its configured limit is dropped and counted":
     let calls = CallLog()
@@ -114,7 +114,7 @@ suite "backend processes":
     check writer.frames.len == 1
     if writer.frames.len == 1:
       check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == 4
+      check writer.frames[0].header["bytes"].getInt == 4 + 64
 
   test "the SDK drops no process line of its own: the host's dropped count is the only one":
     let calls = CallLog()
@@ -134,4 +134,4 @@ suite "backend processes":
     check writer.frames.len == 1
     if writer.frames.len == 1:
       check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == 9
+      check writer.frames[0].header["bytes"].getInt == 9 + 64

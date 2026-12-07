@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -506,6 +507,28 @@ func TestRouteKindsCannotSharePath(t *testing.T) {
 
 	if err := host.Route(http.MethodGet, "/same", 2, RouteOptions{}); err == nil {
 		t.Fatal("HTTP route reused a registered WebSocket path")
+	}
+}
+
+// A browser message is held for its length plus 64 bytes of the 4 MiB budget by a native guest, so the
+// largest route limit is the budget less that cost, 4 MiB - 64 = 4194240, for every runtime.
+func TestSocketRouteCeilingIsTheBudgetLessOneMessageCost(t *testing.T) {
+	host := &Host{httpRoutes: make(map[string]map[string]int), socketRoute: make(map[string]socketRoute)}
+
+	if MaxSocketMessageBytes != 4194240 || MessageOverheadBytes != 64 {
+		t.Fatalf("ceiling = %d and cost = %d, want 4194240 and 64", MaxSocketMessageBytes, MessageOverheadBytes)
+	}
+
+	err := host.SocketRoute("/over", 1, SocketRouteOptions{MaxMessageBytes: 4194304})
+
+	var processError *ProcessError
+
+	if !errors.As(err, &processError) || processError.Code != ErrorLimit {
+		t.Fatalf("SocketRoute with a 4 MiB limit = %v, want a limit error", err)
+	}
+
+	if err := host.SocketRoute("/at", 2, SocketRouteOptions{MaxMessageBytes: 4194240}); err != nil {
+		t.Fatalf("SocketRoute with a limit of 4 MiB - 64 = %v, want it accepted", err)
 	}
 }
 

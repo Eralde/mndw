@@ -192,6 +192,24 @@ suite "host protocol calls":
         check routes["trace"]["maxMessageBytes"].getInt == 2_097_152
       check not routes.hasKey("default")
 
+  test "a WebSocket route limit is at most 4 MiB less the cost of one message":
+    let recorder = RecordingWriter()
+    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
+    let handler: WebSocketHandler = proc(connection: Connection): Future[void] {.async.} =
+      discard
+    var refused = false
+    try:
+      backend.websocket("over", handler, maxMessageBytes = 4_194_304)
+    except ValueError as error:
+      refused = true
+      check "4194240" in error.msg
+    check refused
+    backend.websocket("ceiling", handler, maxMessageBytes = 4_194_240)
+    waitFor backend.handshake()
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check recorder.frames[0].header["routes"]["ceiling"]["maxMessageBytes"].getInt == 4_194_240
+
   test "host errors expose all protocol error codes":
     let codes = [hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission,
       hcLimit, hcOutputLimit, hcTimeout, hcCanceled, hcClosed, hcBusy, hcTargetUnreachable,
@@ -477,7 +495,7 @@ suite "host protocol calls":
 
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 8 and
       it.header["t"].getStr == "ok" and it.header["window"].getInt == DefaultStreamWindow)
-    check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5)
+    check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5 + 64)
     check recorder.frames.anyIt(it.header["t"].getStr == "data" and it.payload == "received")
 
   test "credit-per-message fixture replays through a configurable WebSocket window":
@@ -515,7 +533,7 @@ suite "host protocol calls":
         received = first.get.payload & second.get.payload
       handlerFinished.complete()
       await holdHandler
-    , window = 16)
+    , window = 100)
     waitFor backend.handshake()
     waitFor backend.readLoop()
 
@@ -769,7 +787,7 @@ suite "host protocol calls":
 
     check receivedWholeMessage
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
-      it.header["bytes"].getInt == payload.len)
+      it.header["bytes"].getInt == payload.len + 64)
 
   test "hello host clock registers timers and dispatches timer frames":
     let recorder = RecordingWriter()
@@ -1332,7 +1350,7 @@ suite "host protocol calls":
     waitFor backend.handshake()
     waitFor backend.readLoop()
     check waitFor withTimeout(handlerFinished, 1_000)
-    check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5)
+    check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5 + 64)
     check recorder.frames.anyIt(it.header["t"].getStr == "close" and
       it.header["sid"].getInt == 7 and it.header["code"].getInt == 1009)
 
@@ -1398,7 +1416,7 @@ suite "host protocol calls":
     check waitFor withTimeout(processFinished, 1_000)
     check dropped == 1
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
-      it.header["sid"].getInt == 30 and it.header["bytes"].getInt == 5)
+      it.header["sid"].getInt == 30 and it.header["bytes"].getInt == 5 + 64)
 
   test "reader hands a whole call of any size to the handler and goes on":
     let recorder = RecordingWriter()

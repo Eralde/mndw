@@ -27,7 +27,7 @@ func TestPluginHoldsAtMostOneBudget(t *testing.T) {
 	)
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}},
+		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 		"window":      uint64(size), "noCredit": true,
 		"callPayloadAfterData": 1, "callPayloadBytes": callSize,
 	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
@@ -58,13 +58,13 @@ func TestPluginHoldsAtMostOneBudget(t *testing.T) {
 func TestOneBudgetAcrossCallsMessagesAndLines(t *testing.T) {
 	const (
 		messageSize = 3 << 20
-		lineBytes   = 1<<20 - 1
+		lineBytes   = 1<<20 - 128 // costs 1 MiB - 64: with the message and its 64 bytes, exactly 4 MiB
 	)
 
 	flag := filepath.Join(t.TempDir(), "emit-lines")
 	command := fmt.Sprintf("until [ -f %s ]; do sleep 0.02; done; for n in 1 2; do head -c %d /dev/zero | tr '\\0' x; echo; done; sleep 1", flag, lineBytes)
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}},
+		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 		"window":      uint64(messageSize), "noCredit": true,
 		"startProcess": true, "processCommand": command, "processMaxLineBytes": 1 << 20, "processWindow": uint64(4 << 20),
 		"callPayloadAfterData": 2, "callPayloadBytes": 1 << 20,
@@ -124,7 +124,7 @@ func TestOneBudgetAcrossCallsMessagesAndLines(t *testing.T) {
 // A browser burst the SDK used to refuse for its own reassembly budget is now refused by the host:
 // the fifth 1 MiB message closes only its connection with 1013 and never reaches the guest.
 func TestHostRefusesWhatTheSdkUsedTo(t *testing.T) {
-	const size = 1 << 20
+	const size = 1<<20 - 64 // held for 1 MiB with its 64 bytes: four fill the budget
 
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
@@ -190,7 +190,7 @@ func TestHeldBytesGoBackOnCreditOrStreamEnd(t *testing.T) {
 	}{{"credit returns", true}, {"stream ends", false}} {
 		t.Run(test.name, func(t *testing.T) {
 			harness := startStreamHarness(t, map[string]any{
-				"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}},
+				"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 				"window":      uint64(4 << 20), "noCredit": !test.credit,
 			}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 			connection := dialStream(t, harness, "/ws")
@@ -232,7 +232,7 @@ func TestHostCallBodyCountsAgainstBudget(t *testing.T) {
 	releaseFile := filepath.Join(t.TempDir(), "credit-now")
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes": map[string]any{
-			"socket": map[string]any{"maxMessageBytes": 4 << 20},
+			"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead},
 			"upload": map[string]any{"maxBodyBytes": bodySize},
 		},
 		"window": uint64(messageSize), "noCredit": true, "creditOnRelease": true, "releaseFile": releaseFile,
@@ -381,12 +381,12 @@ func TestBytesModeCreditDoesNotReleaseOtherHolders(t *testing.T) {
 	}
 
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
-		return eventString(event, "type") == "credit.sent" && eventInt(event, "bytes") == int64(len("hello"))
+		return eventString(event, "type") == "credit.sent" && eventInt(event, "bytes") == int64(len("hello")+messageOverhead)
 	}, 5*time.Second)
 
 	for range 20 {
-		if used := harness.guest.budget.Used(); used != size {
-			t.Fatalf("budget after the bytes-mode credit = %d, want the browser message's %d", used, size)
+		if used := harness.guest.budget.Used(); used != size+messageOverhead {
+			t.Fatalf("budget after the bytes-mode credit = %d, want the browser message's %d", used, size+messageOverhead)
 		}
 
 		time.Sleep(10 * time.Millisecond)
@@ -396,7 +396,7 @@ func TestBytesModeCreditDoesNotReleaseOtherHolders(t *testing.T) {
 // The host's counters block shows how full the plugin's budget is, even when the budget is so full that the
 // guest's own diagnostics answer is refused and the plugin block comes back empty.
 func TestDiagnosticsShowBudgetUseWhileTheBudgetIsFull(t *testing.T) {
-	const size = 4 << 20
+	const size = 4<<20 - messageOverhead // held for exactly the 4 MiB limit
 
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
@@ -436,10 +436,10 @@ func TestDiagnosticsShowBudgetUseWhileTheBudgetIsFull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if diagnostics.Counters.Used == nil || *diagnostics.Counters.Used != size ||
-		diagnostics.Counters.Limit == nil || *diagnostics.Counters.Limit != size {
+	if diagnostics.Counters.Used == nil || *diagnostics.Counters.Used != 4<<20 ||
+		diagnostics.Counters.Limit == nil || *diagnostics.Counters.Limit != 4<<20 {
 		t.Fatalf("budget_used_bytes = %v, budget_limit_bytes = %v with the budget full; want %d and %d",
-			diagnostics.Counters.Used, diagnostics.Counters.Limit, size, size)
+			diagnostics.Counters.Used, diagnostics.Counters.Limit, 4<<20, 4<<20)
 	}
 }
 
@@ -448,13 +448,13 @@ func TestDiagnosticsShowBudgetUseWhileTheBudgetIsFull(t *testing.T) {
 // browser gets the 200 for work the guest did.
 func TestHostCallBodyIsReleasedBeforeItsAnswerIsReserved(t *testing.T) {
 	const (
-		messageSize = 3<<20 + 512<<10
+		messageSize = 3<<20 + 512<<10 - messageOverhead // held for 3.5 MiB with its 64 bytes
 		bodySize    = 512 << 10
 	)
 
 	harness := startStreamHarness(t, map[string]any{
 		"readyRoutes": map[string]any{
-			"socket": map[string]any{"maxMessageBytes": 4 << 20},
+			"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead},
 			"upload": map[string]any{"maxBodyBytes": bodySize},
 		},
 		"window": uint64(messageSize), "noCredit": true, "replyBody": "ok",

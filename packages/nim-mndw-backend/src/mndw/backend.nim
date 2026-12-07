@@ -209,11 +209,13 @@ proc http*(backend: Backend, route: string, handler: HttpHandler, maxBodyBytes =
 
 proc websocket*(backend: Backend, route: string, handler: WebSocketHandler,
     maxMessageBytes = 0, window = DefaultStreamWindow) =
-  ## `maxMessageBytes` limits browser-to-plugin messages on this route; guest sends use the 4 MiB frame ceiling.
+  ## `maxMessageBytes` limits browser-to-plugin messages on this route, at most `MaxRouteMessageBytes` (4 MiB less
+  ## the 64-byte cost of one message); guest sends use the 4 MiB frame ceiling.
   if route.len == 0 or handler == nil:
     raise newException(ValueError, "WebSocket route and handler are required")
-  if maxMessageBytes < 0 or maxMessageBytes > MaxWebSocketMessageBytes:
-    raise newException(ValueError, "WebSocket route message limit must be between 1 and 4194304 bytes")
+  if maxMessageBytes < 0 or maxMessageBytes > MaxRouteMessageBytes:
+    raise newException(ValueError, "WebSocket route message limit must be between 1 and " &
+      $MaxRouteMessageBytes & " bytes")
   if window <= 0:
     raise newException(ValueError, "WebSocket stream window must be positive")
   if backend.websocketRoutes.hasKey(route):

@@ -3088,16 +3088,20 @@ end)
 local sixteenMiBOk = pcall(function()
   mndw.websocket("/sixteen-mib", {max_message_bytes = 16777216}, function() end)
 end)
-local fourMiBOk = pcall(function()
+local fourMiBOk, fourMiBError = pcall(function()
   mndw.websocket("/four-mib", {max_message_bytes = 4194304}, function() end)
+end)
+local ceilingOk = pcall(function()
+  mndw.websocket("/ceiling", {max_message_bytes = 4194240}, function() end)
 end)
 local afterOk, afterError = pcall(function() mndw.after(1e300, function() end) end)
 local everyOk, everyError = pcall(function() mndw.every(1e300, function() end) end)
 mndw.http("GET", "/limits", function()
   return {json = {
-    fraction = not fractionOk and string.find(tostring(fractionError), "integer from 1 to 4194304", 1, true) ~= nil,
-    fourMiB = fourMiBOk,
-    overLimit = not overLimitOk and string.find(tostring(overLimitError), "integer from 1 to 4194304", 1, true) ~= nil,
+    fraction = not fractionOk and string.find(tostring(fractionError), "integer from 1 to 4194240", 1, true) ~= nil,
+    ceiling = ceilingOk,
+    fourMiB = not fourMiBOk and string.find(tostring(fourMiBError), "integer from 1 to 4194240", 1, true) ~= nil,
+    overLimit = not overLimitOk and string.find(tostring(overLimitError), "integer from 1 to 4194240", 1, true) ~= nil,
     sixteenMiB = not sixteenMiBOk,
     after = not afterOk and string.find(tostring(afterError), "duration bounds", 1, true) ~= nil,
     every = not everyOk and string.find(tostring(everyError), "duration bounds", 1, true) ~= nil
@@ -3112,7 +3116,7 @@ end)
 	body, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 
-	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"every":true,"fourMiB":true,"fraction":true,"overLimit":true,"sixteenMiB":true}` {
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"ceiling":true,"every":true,"fourMiB":true,"fraction":true,"overLimit":true,"sixteenMiB":true}` {
 		t.Fatalf("limit response = %d %q err=%v", response.StatusCode, body, err)
 	}
 }

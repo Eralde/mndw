@@ -752,15 +752,16 @@ func TestReadyBadRouteLimitFailsStart(t *testing.T) {
 		wantRoute   string
 		wantCeiling string
 	}{
-		{name: "unknown route", routes: map[string]any{"missing": map[string]any{"maxMessageBytes": 1}}, wantRoute: "missing", wantCeiling: "4194304"},
+		{name: "unknown route", routes: map[string]any{"missing": map[string]any{"maxMessageBytes": 1}}, wantRoute: "missing", wantCeiling: "4194240"},
 		{name: "body limit on WebSocket", routes: map[string]any{"socket": map[string]any{"maxBodyBytes": 1}}, wantRoute: "socket", wantCeiling: "1048576"},
-		{name: "message limit on HTTP", routes: map[string]any{"state": map[string]any{"maxMessageBytes": 1}}, wantRoute: "state", wantCeiling: "4194304"},
-		{name: "zero", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 0}}, wantRoute: "socket", wantCeiling: "4194304"},
-		{name: "negative", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": -1}}, wantRoute: "socket", wantCeiling: "4194304"},
-		{name: "fractional", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 1.5}}, wantRoute: "socket", wantCeiling: "4194304"},
-		{name: "string", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": "4096"}}, wantRoute: "socket", wantCeiling: "4194304"},
-		{name: "null", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": nil}}, wantRoute: "socket", wantCeiling: "4194304"},
-		{name: "message above ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": (4 << 20) + 1}}, wantRoute: "socket", wantCeiling: "4194304"},
+		{name: "message limit on HTTP", routes: map[string]any{"state": map[string]any{"maxMessageBytes": 1}}, wantRoute: "state", wantCeiling: "4194240"},
+		{name: "zero", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 0}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "negative", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": -1}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "fractional", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 1.5}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "string", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": "4096"}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "null", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": nil}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "message at the old 4 MiB ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}}, wantRoute: "socket", wantCeiling: "4194240"},
+		{name: "message above ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": (4 << 20) + 1}}, wantRoute: "socket", wantCeiling: "4194240"},
 		{name: "body above ceiling", routes: map[string]any{"state": map[string]any{"maxBodyBytes": (1 << 20) + 1}}, wantRoute: "state", wantCeiling: "1048576"},
 	}
 
@@ -830,10 +831,11 @@ func TestReadyBodyLimitGives413(t *testing.T) {
 }
 
 func TestTwoLargeBrowserMessagesAreForwardedWhole(t *testing.T) {
-	const messageSize = 2 << 20
+	// Each message is held for its length plus 64 bytes, so two of them fill the 4 MiB budget exactly.
+	const messageSize = 2<<20 - 64
 	releaseFile := filepath.Join(t.TempDir(), "continue-guest")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":                  map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}},
+		"readyRoutes":                  map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 		"window":                       uint64(messageSize),
 		"noCredit":                     true,
 		"pauseAfterFirstData":          true,

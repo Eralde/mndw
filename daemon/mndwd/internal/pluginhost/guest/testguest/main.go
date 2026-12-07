@@ -22,6 +22,9 @@ import (
 	"mndwd/internal/pluginhost/frame"
 )
 
+// messageOverhead is the protocol's fixed cost per message on a stream: a credit is the payload length plus this.
+const messageOverhead = 64
+
 type storageCall struct {
 	Op           string `json:"op"`
 	Name         string `json:"name"`
@@ -1106,31 +1109,31 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 	}
 
 	if state.behavior.Traceroute && sid == state.processSID {
-		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload) + messageOverhead})
 
-		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)}); err != nil {
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload) + messageOverhead}); err != nil {
 			return err
 		}
 	} else if state.behavior.CreditAllOnRelease {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 10*time.Second) == nil {
-				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
+				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload) + messageOverhead})
 
-				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)})
+				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload) + messageOverhead})
 			}
 		}()
 	} else if state.behavior.CreditOnRelease && state.dataCount == 1 {
 		go func() {
 			if waitForRelease(state.behavior.ReleaseFile, 3*time.Second) == nil {
-				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
+				state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload) + messageOverhead})
 
-				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)})
+				_ = state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload) + messageOverhead})
 			}
 		}()
 	} else if !state.behavior.NoCredit {
-		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload)})
+		state.record(map[string]any{"type": "credit.sent", "sid": sid, "bytes": len(payload) + messageOverhead})
 
-		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload)}); err != nil {
+		if err := state.sendFrame("credit", map[string]any{"sid": sid, "bytes": len(payload) + messageOverhead}); err != nil {
 			return err
 		}
 	}

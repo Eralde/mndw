@@ -977,8 +977,8 @@ func (host *Host) SocketRoute(path string, route int, options SocketRouteOptions
 		return errors.New("core: invalid WebSocket route")
 	}
 
-	if options.MaxMessageBytes > PluginBudgetBytes {
-		return &ProcessError{Code: ErrorLimit, Message: "WebSocket message limit exceeds plugin budget"}
+	if options.MaxMessageBytes > MaxSocketMessageBytes {
+		return &ProcessError{Code: ErrorLimit, Message: fmt.Sprintf("WebSocket message limit exceeds %d bytes, the plugin budget less one message cost", MaxSocketMessageBytes)}
 	}
 
 	host.routeMu.Lock()

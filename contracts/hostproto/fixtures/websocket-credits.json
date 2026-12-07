@@ -1,6 +1,6 @@
 {
   "name": "websocket-credits",
-  "note": "Spec 4.8 rule 1 on a 4-byte window. The 3-byte message leaves a remainder of 1, so the host reads and sends the 2-byte message at once, before any credit, and the remainder is then -1. The guest returns one credit per message it takes.",
+  "note": "Spec 4.8 rule 1 on a 100-byte window; every message costs its length plus 64. The 3-byte message costs 67 and leaves a remainder of 33, so the host reads and sends the 2-byte message (66) at once, before any credit; the remainder is then -33. The guest returns one credit per message it takes. An empty message is not free: it costs 64, and its credit is 64, never 0.",
   "frames": [
     {
       "from": "host",
@@ -10,9 +10,9 @@
     },
     {
       "from": "guest",
-      "header": "{\"id\":2,\"t\":\"ok\",\"window\":4}",
+      "header": "{\"id\":2,\"t\":\"ok\",\"window\":100}",
       "payload": "",
-      "hex": "0000001d7b226964223a322c2274223a226f6b222c2277696e646f77223a347d0a"
+      "hex": "0000001f7b226964223a322c2274223a226f6b222c2277696e646f77223a3130307d0a"
     },
     {
       "from": "host",
@@ -28,15 +28,27 @@
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":3,\"sid\":7,\"t\":\"credit\"}",
+      "header": "{\"bytes\":67,\"sid\":7,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000217b226279746573223a332c22736964223a372c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36372c22736964223a372c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"bytes\":2,\"sid\":7,\"t\":\"credit\"}",
+      "header": "{\"bytes\":66,\"sid\":7,\"t\":\"credit\"}",
       "payload": "",
-      "hex": "000000217b226279746573223a322c22736964223a372c2274223a22637265646974227d0a"
+      "hex": "000000227b226279746573223a36362c22736964223a372c2274223a22637265646974227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"kind\":\"text\",\"sid\":7,\"t\":\"data\"}",
+      "payload": "",
+      "hex": "000000237b226b696e64223a2274657874222c22736964223a372c2274223a2264617461227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"bytes\":64,\"sid\":7,\"t\":\"credit\"}",
+      "payload": "",
+      "hex": "000000227b226279746573223a36342c22736964223a372c2274223a22637265646974227d0a"
     },
     {
       "from": "guest",

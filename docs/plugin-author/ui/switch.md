@@ -114,6 +114,11 @@ Without state to bind, set `toggle.checked = next` after the check. Angular's fo
 the `change` event, so a confirmed change goes through the control, not the element:
 
 ```ts
+import {CUSTOM_ELEMENTS_SCHEMA, Component} from '@angular/core';
+import {FormControl, ReactiveFormsModule} from '@angular/forms';
+import {type MndwBeforeChangeEvent, type MndwSwitch} from '@mndw/ui';
+import {MndwCheckedValueAccessor} from '@mndw/ui-angular/forms';
+
 @Component({
   standalone: true,
   imports: [ReactiveFormsModule, MndwCheckedValueAccessor],
@@ -122,6 +127,9 @@ the `change` event, so a confirmed change goes through the control, not the elem
 })
 export class PluginForm {
   protected readonly active = new FormControl(true);
+
+  declare private confirm: (text: string) => Promise<boolean>; // your dialog
+  declare private disablePlugin: () => Promise<void>; // your backend call
 
   protected async onBeforeChange(event: Event): Promise<void> {
     if ((event as MndwBeforeChangeEvent).checked) {

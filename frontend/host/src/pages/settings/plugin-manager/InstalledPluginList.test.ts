@@ -675,7 +675,7 @@ describe('InstalledPluginList', () => {
     await unmount(component);
   });
 
-  it('shows short runtime state without protocol details or error text', () => {
+  it('shows short runtime state without protocol details, with a long error shown whole', () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({
         runtime: {
@@ -696,7 +696,7 @@ describe('InstalledPluginList', () => {
     expect(target.textContent).not.toContain('Protocol 2');
     expect(target.textContent).not.toContain('incompatible');
     expect(target.textContent).not.toContain('Supported service protocols: 1');
-    expect(target.textContent).not.toContain('x'.repeat(300));
+    expect(target.textContent).toContain(`Last error: ${'x'.repeat(300)}`);
     expect(target.textContent).not.toContain('…');
 
     void unmount(component);
@@ -2469,6 +2469,121 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(document.activeElement).toBe(toggle);
+
+      void unmount(component);
+    });
+  });
+
+  describe('why the backend stopped', () => {
+    const failed = (extra: Partial<NonNullable<PluginListEntry['runtime']>> = {}): Partial<PluginListEntry> => ({
+      review: {kind: 'service'},
+      runtime: {state: 'failed', restartCount: 2, consecutiveFailures: 3, ...extra},
+    } as Partial<PluginListEntry>);
+
+    const details = (target: HTMLElement): HTMLDetailsElement | null =>
+      target.querySelector<HTMLDetailsElement>('.mndw-installed__stderr');
+
+    it('puts the recent stderr in a closed block under the backend line', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin(failed({lastExit: 'exit status 1', lastError: 'bind failed', recentStderr: ['boom', 'bang']}))],
+      });
+
+      expandRows(target);
+
+      const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
+
+      expect(text).not.toContain('Last exit');
+      expect(text).not.toContain('Last error');
+      expect(rowFor(target, 'network-tools')?.textContent).toContain('Error: bind failed');
+      expect(text).not.toContain('Next attempt');
+      expect(details(target)?.open).toBe(false);
+      expect(details(target)?.querySelector('summary')?.textContent?.trim()).toBe('Recent error output');
+      expect(details(target)?.querySelector('pre')?.textContent).toBe('boom\nbang');
+
+      details(target)
+        ?.querySelector('summary')
+        ?.click();
+
+      expect(details(target)?.open).toBe(true);
+
+      void unmount(component);
+    });
+
+    it.each([
+      {locale: 'en', time: '2:05:09 PM', error: 'Last error: no port', next: 'Next attempt at'},
+      {
+        locale: 'ru',
+        time: '14:05:09',
+        error: 'Последняя ошибка: no port',
+        next: 'Следующая попытка в',
+      },
+    ])('formats the next attempt in $locale', async ({locale, time, error, next}) => {
+      await setLocale(locale);
+
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({
+            review: {kind: 'service'},
+            runtime: {
+              state: 'backoff',
+              restartCount: 1,
+              consecutiveFailures: 1,
+              lastExit: 'exit status 2',
+              lastError: 'no port',
+              nextAttemptAt: new Date(2026, 11, 7, 14, 5, 9).toISOString(),
+            },
+          } as Partial<PluginListEntry>),
+        ],
+      });
+
+      try {
+        expandRows(target);
+
+        const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
+
+        expect(text).toContain(`${next} ${time}`);
+        expect(text).not.toContain('exit status 2');
+        expect(text).toContain(error);
+      } finally {
+        await unmount(component);
+        await setLocale('en');
+      }
+    });
+
+    it('renders nothing extra for a ready backend or a failure without details', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({
+            name: 'ready',
+            review: {kind: 'service'},
+            runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0, lastExit: 'old', recentStderr: ['x']},
+          } as Partial<PluginListEntry>),
+          plugin({name: 'bare', ...failed()}),
+        ],
+      });
+
+      expandRows(target);
+
+      expect(target.textContent).not.toContain('Last exit');
+      expect(target.textContent).not.toContain('Recent error output');
+      expect(target.querySelector('.mndw-installed__stop')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('plugin type tags', () => {
+    it('tell a widget from a page by the icon in front of the text, not by the tag style', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'w', type: 'widget'}), plugin({name: 'p', type: 'page'} as Partial<PluginListEntry>)],
+      });
+      const widget = rowFor(target, 'w')?.querySelector('.mndw-installed__type');
+      const page = rowFor(target, 'p')?.querySelector('.mndw-installed__type');
+
+      expect(widget?.querySelector<HTMLElement & {name: string}>('mndw-icon')?.name).toBe('layout-dashboard');
+      expect(page?.querySelector<HTMLElement & {name: string}>('mndw-icon')?.name).toBe('app-window');
+      expect(widget?.textContent?.trim()).toBe('Widget');
+      expect(page?.textContent?.trim()).toBe('Page');
 
       void unmount(component);
     });

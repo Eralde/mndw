@@ -107,6 +107,51 @@ export function deriveRowStatus(
   }
 }
 
+/** What the expanded row says about why a backend stopped; every field is absent when the daemon gave nothing. */
+export interface BackendStopDetails {
+  error?: string;
+  /** Only in `backoff`: when the supervisor starts the backend again. */
+  nextAttemptAt?: Date;
+  /** Already redacted by the daemon. */
+  stderr?: string[];
+}
+
+/**
+ * The facts under the backend line. A running or starting backend has no stop to explain, so it shows none, even
+ * when the daemon still carries the previous exit. A disabled plugin shows none either: "Disabled" is its reason, and
+ * the stderr ring still holds the last run's lines, which would suggest a failure that did not happen.
+ * `shownError` is the error the status label already shows; it is not repeated. Returns `undefined` when there is
+ * nothing to show.
+ */
+export function backendStopDetails(item: PluginListEntry, shownError?: string): BackendStopDetails | undefined {
+  const runtime = item.runtime;
+
+  if (!item.enabled || runtime === undefined || runtime.state === 'ready' || runtime.state === 'starting') {
+    return undefined;
+  }
+
+  const details: BackendStopDetails = {};
+  const error = runtime.lastError?.trim();
+
+  if (error && error !== shownError?.trim()) {
+    details.error = error;
+  }
+
+  if (runtime.state === 'backoff' && runtime.nextAttemptAt !== undefined) {
+    const next = new Date(runtime.nextAttemptAt);
+
+    if (!Number.isNaN(next.getTime())) {
+      details.nextAttemptAt = next;
+    }
+  }
+
+  if (runtime.recentStderr !== undefined && runtime.recentStderr.length > 0) {
+    details.stderr = runtime.recentStderr;
+  }
+
+  return Object.keys(details).length > 0 ? details : undefined;
+}
+
 /** Everything a plugin row shows, computed once by the list so filtering and sorting use the same facts. */
 export interface PluginRowModel {
   item: PluginListEntry;

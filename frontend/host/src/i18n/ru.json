@@ -291,7 +291,9 @@
       "empty-zip": "ZIP-файл пуст.",
       "zip-too-large": "Размер ZIP-файла превышает лимит загрузки {limit}.",
       "upload-limit-unit": "МБ",
-      "upload-target-mismatch": "Файл {filename} предназначен для {archiveTarget}, но устройство сообщает {deviceTarget}. Выберите подходящий архив."
+      "upload-target-mismatch": "Файл {filename} предназначен для {archiveTarget}, но устройство сообщает {deviceTarget}. Выберите подходящий архив.",
+      "backend-next-attempt": "Следующая попытка в {time}",
+      "backend-recent-stderr": "Последний вывод ошибок"
     },
     "theme": {
       "label": "Тема",

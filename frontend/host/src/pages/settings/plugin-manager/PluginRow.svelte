@@ -1,13 +1,15 @@
 <script lang="ts">
 import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability, isPersistentRciCapability} from '@mndw/sdk-internal';
 import type {MndwBeforeChangeEvent} from '@mndw/ui';
+import {normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
 import {tick} from 'svelte';
+import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
 import PluginRowMenu, {type PluginRowMenuItem} from './PluginRowMenu.svelte';
-import type {PluginRowModel} from './plugin-row-model.js';
+import {type PluginRowModel, backendStopDetails} from './plugin-row-model.js';
 
 interface Props {
   model: PluginRowModel;
@@ -89,6 +91,20 @@ const row = $derived(model.row);
 const panelId = $derived(`mndw-installed-details-${item.name}`);
 const rowTone = $derived(row?.state === 'error' ? 'danger' : row?.state === 'notice-rejected' ? 'warning' : 'info');
 const rowRole = $derived(row?.state === 'error' ? 'alert' : 'status');
+const stopDetails = $derived(backendStopDetails(item, model.statusKind === 'error' ? model.statusReason : undefined));
+const nextAttemptTime = $derived.by(() => {
+  const at = stopDetails?.nextAttemptAt;
+
+  if (at === undefined) {
+    return undefined;
+  }
+
+  return new Intl.DateTimeFormat(normalizeFormatterLocale(appState.locale), {
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).format(at);
+});
 const canManage = $derived(item.source !== 'builtin');
 const canRestart = $derived(canManage && item.runtime !== undefined && item.runtime.state !== 'stopped');
 const menuItems = $derived.by(() => {
@@ -279,6 +295,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
         <div class="mndw-installed__tags">
           <span class="mndw-installed__tag mndw-installed__type">
+            <mndw-icon name={item.type === 'widget' ? 'layout-dashboard' : 'app-window'}></mndw-icon>
             {
               hostT(
                 item.type === 'widget'
@@ -471,6 +488,27 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         </p>
       {/if}
 
+      {#if stopDetails !== undefined}
+        <div class="mndw-installed__stop">
+          {#if stopDetails.error !== undefined}
+            <p class="mndw-installed__runtime">
+              {hostT('settings.plugin-manager.last-error')}: {stopDetails.error}
+            </p>
+          {/if}
+          {#if nextAttemptTime !== undefined}
+            <p class="mndw-installed__runtime">
+              {hostT('settings.plugin-manager.backend-next-attempt', {time: nextAttemptTime})}
+            </p>
+          {/if}
+          {#if stopDetails.stderr !== undefined}
+            <details class="mndw-installed__stderr">
+              <summary>{hostT('settings.plugin-manager.backend-recent-stderr')}</summary>
+              <pre>{stopDetails.stderr.join('\n')}</pre>
+            </details>
+          {/if}
+        </div>
+      {/if}
+
       {#if capabilityVisible}
         {#each PERSISTENT_RCI_CAPABILITIES as capability (capability)}
           {#if item.capabilities?.includes(capability)}
@@ -621,6 +659,18 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font: var(--mndw-type-caption);
 }
 
+/* Both type tags stay quiet, muted outlined tags; only the icon in front of the text tells them apart. The icon box
+   is sized so the glyph is about the caption's cap height. */
+.mndw-installed__type {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mndw-space-1);
+}
+
+.mndw-installed__type mndw-icon {
+  font-size: 0.875em; /* type-exception: icon */
+}
+
 .mndw-installed__builtin {
   color: var(--mndw-accent);
   font-weight: var(--mndw-weight-semibold);
@@ -703,6 +753,38 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
+}
+
+.mndw-installed__stop {
+  display: grid;
+  gap: var(--mndw-space-1);
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__stderr {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.mndw-installed__stderr summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+/* The grids above the row take their automatic minimum from the longest content line, so a long stderr line would
+   widen the whole settings page. Inline-size containment hides the line from them; the block fills the row and
+   scrolls sideways. */
+.mndw-installed__stderr pre {
+  contain: inline-size;
+  overflow: auto;
+  max-block-size: 12rem;
+  margin: var(--mndw-space-1) 0 0;
+  padding: var(--mndw-space-2);
+  border: 1px solid var(--mndw-border);
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-surface);
+  font-family: var(--mndw-font-mono);
+  white-space: pre;
 }
 
 .mndw-installed__actions {

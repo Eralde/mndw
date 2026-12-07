@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
+import {backendStopDetails, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
 
 type Runtime = NonNullable<PluginListEntry['runtime']>;
 
@@ -149,5 +149,60 @@ describe('deriveRowStatus during a restart', () => {
 
     expect(deriveRowStatus(failed, [], {...noFailure, restarting: true}).kind).toBe('error');
     expect(deriveRowStatus(stopped, noGrant, {...noFailure, restarting: true}).kind).toBe('waiting');
+  });
+});
+
+describe('backendStopDetails', () => {
+  const stopped = {exit: 'exit status 1', error: 'bind: address in use', stderr: ['boom', 'bang']};
+  const details = (state: Runtime['state'], extra: Partial<Runtime> = {}, over: Partial<PluginListEntry> = {}) =>
+    backendStopDetails(entry({...service, runtime: runtime(state, extra), ...over}));
+
+  it('shows the error and stderr of a failed backend, but no next attempt', () => {
+    expect(details('failed', {
+      lastError: stopped.error,
+      recentStderr: stopped.stderr,
+      nextAttemptAt: '2026-12-07T10:00:05Z',
+    })).toEqual({error: stopped.error, stderr: stopped.stderr});
+  });
+
+  it('never shows lastExit: the daemon only sends "exited" or "start failed" there, the cause is the error', () => {
+    expect(details('failed', {lastExit: stopped.exit})).toBeUndefined();
+    expect(details('failed', {lastExit: stopped.exit, lastError: stopped.error})).toEqual({error: stopped.error});
+  });
+
+  it('adds the next attempt in backoff only', () => {
+    const result = details('backoff', {lastError: stopped.error, nextAttemptAt: '2026-12-07T10:00:05Z'});
+
+    expect(result?.error).toBe(stopped.error);
+    expect(result?.nextAttemptAt?.toISOString()).toBe('2026-12-07T10:00:05.000Z');
+  });
+
+  it.each(['ready', 'starting'] as const)('shows nothing for a %s backend', (state) => {
+    expect(details(state, {lastError: stopped.error, recentStderr: ['x']})).toBeUndefined();
+  });
+
+  it('shows nothing without a runtime or without any field', () => {
+    expect(backendStopDetails(entry())).toBeUndefined();
+    expect(details('failed')).toBeUndefined();
+  });
+
+  it('leaves out empty, blank and unparsable fields', () => {
+    expect(details('failed', {lastError: ' ', recentStderr: [], nextAttemptAt: 'soon'})).toBeUndefined();
+    expect(details('backoff', {lastError: stopped.error, nextAttemptAt: 'soon'})).toEqual({error: stopped.error});
+  });
+
+  it('keeps the last words of an enabled backend that stopped', () => {
+    expect(details('stopped', {recentStderr: ['x']})).toEqual({stderr: ['x']});
+  });
+
+  it('shows nothing for a disabled plugin: its stderr is from an ordinary earlier run', () => {
+    expect(details('stopped', {recentStderr: ['x']}, {enabled: false})).toBeUndefined();
+  });
+
+  it('does not repeat the error the status label already shows', () => {
+    const item = entry({...service, runtime: runtime('failed', {lastError: stopped.error, recentStderr: ['x']})});
+
+    expect(backendStopDetails(item, stopped.error)).toEqual({stderr: ['x']});
+    expect(backendStopDetails(item, 'another reason')).toEqual({error: stopped.error, stderr: ['x']});
   });
 });

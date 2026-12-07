@@ -1,12 +1,17 @@
 {
   "name": "host-timers",
-  "note": "hello trimmed to the clock field",
   "frames": [
     {
       "from": "host",
-      "header": "{\"clock\":\"host\",\"t\":\"hello\"}",
+      "header": "{\"args\":[],\"capabilities\":[\"exec:traceroute\"],\"clock\":\"host\",\"limits\":{\"calls\":16,\"frame\":4194304},\"plugin\":{\"dataDir\":\"/data\",\"dir\":\"/plugins/traceroute\",\"id\":\"traceroute-nim\"},\"proto\":1,\"services\":{\"core\":1,\"process\":1,\"rci\":1,\"storage\":1},\"t\":\"hello\",\"types\":[]}",
       "payload": "",
-      "hex": "0000001d7b22636c6f636b223a22686f7374222c2274223a2268656c6c6f227d0a"
+      "hex": "0000010a7b2261726773223a5b5d2c226361706162696c6974696573223a5b22657865633a7472616365726f757465225d2c22636c6f636b223a22686f7374222c226c696d697473223a7b2263616c6c73223a31362c226672616d65223a343139343330347d2c22706c7567696e223a7b2264617461446972223a222f64617461222c22646972223a222f706c7567696e732f7472616365726f757465222c226964223a227472616365726f7574652d6e696d227d2c2270726f746f223a312c227365727669636573223a7b22636f7265223a312c2270726f63657373223a312c22726369223a312c2273746f72616765223a317d2c2274223a2268656c6c6f222c227479706573223a5b5d7d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"proto\":1,\"t\":\"ready\",\"types\":[]}",
+      "payload": "",
+      "hex": "000000237b2270726f746f223a312c2274223a227265616479222c227479706573223a5b5d7d0a"
     },
     {
       "from": "guest",

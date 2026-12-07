@@ -25,6 +25,14 @@ type streamMessage struct {
 	releaseRead bool
 }
 
+type streamQueueOutcome uint8
+
+const (
+	streamQueueQueued streamQueueOutcome = iota
+	streamQueueClosing
+	streamQueueFull
+)
+
 type guestStream struct {
 	id      uint64
 	kind    streamKind
@@ -148,6 +156,37 @@ func (stream *guestStream) hold(size int64) bool {
 	return true
 }
 
+// holdAndEnqueue charges a socket message and queues it without allowing stream close to split the operation.
+func (stream *guestStream) holdAndEnqueue(size int64, message streamMessage) streamQueueOutcome {
+	stream.mu.Lock()
+
+	if stream.closing {
+		stream.reading = false
+
+		stream.mu.Unlock()
+
+		return streamQueueClosing
+	}
+
+	stream.held += size
+
+	select {
+	case stream.messages <- message:
+		stream.reading = false
+
+		stream.mu.Unlock()
+		stream.signal()
+
+		return streamQueueQueued
+	default:
+		stream.reading = false
+
+		stream.mu.Unlock()
+
+		return streamQueueFull
+	}
+}
+
 // creditReturned gives back the held bytes that a credit of size covers. A credit can be larger than what the
 // stream holds: bytes-mode output is never charged, and a message may have been refused before it was held.
 // So it releases at most what the stream holds. The clamp to the plugin budget only keeps the uint64 to
@@ -260,8 +299,6 @@ func (guest *Guest) handleEvent(event core.Event) {
 	}
 
 	switch event.Kind {
-	case core.EventSocketMessage:
-		guest.queueSocketMessage(stream, event, false)
 	case core.EventSocketClosed:
 		guest.cancelPendingOpen(event.Handle)
 
@@ -378,9 +415,7 @@ func (guest *Guest) handleTimerEvent(event core.Event) {
 
 var _ core.SocketMessageHandler = (*Guest)(nil)
 
-// SocketMessage queues a browser message and keeps it charged until its last
-// frame is written to the guest. It returns true when the guest takes over read
-// completion; otherwise the host completes the read after dispatch.
+// SocketMessage queues a browser message and keeps it charged until its last frame is written to the guest.
 func (guest *Guest) SocketMessage(event core.Event) bool {
 	stream, ok := guest.streamForHandle(event.Handle)
 
@@ -388,41 +423,42 @@ func (guest *Guest) SocketMessage(event core.Event) bool {
 		return false
 	}
 
-	return guest.queueSocketMessage(stream, event, true)
+	return guest.queueSocketMessage(stream, event)
 }
 
-func (guest *Guest) queueSocketMessage(stream *guestStream, event core.Event, deferReadCompletion bool) bool {
-	if deferReadCompletion {
-		// The message stays charged to the plugin budget until the guest returns its credit. The host read
-		// charged its length; its messageOverhead is added here, and a message that cannot get it is refused
-		// like one that did not fit while it was read.
-		charged := guest.host.TakeSocketReadCharge(event.Handle)
+func (guest *Guest) queueSocketMessage(stream *guestStream, event core.Event) bool {
+	// The message stays charged to the plugin budget until the guest returns its credit. The host read charged its
+	// length; its messageOverhead is added here, and a message that cannot get it is refused like one that did not fit
+	// while it was read.
+	charged := guest.host.TakeSocketReadCharge(event.Handle)
 
-		if !guest.budget.Reserve(int64(messageOverhead)) {
-			stream.releaseToBudget(charged)
-			guest.host.CloseSocketForBudget(event.Handle, "message budget exceeded")
+	if !guest.budget.Reserve(int64(messageOverhead)) {
+		stream.releaseToBudget(charged)
+		guest.host.CloseSocketForBudget(event.Handle, "message budget exceeded")
 
-			return false
-		}
-
-		charged += int64(messageOverhead)
-
-		if !stream.hold(charged) {
-			stream.releaseToBudget(charged)
-		}
+		return false
 	}
 
-	if !stream.enqueue(streamMessage{
-		data: event.Data, kind: event.MessageType, releaseRead: deferReadCompletion,
+	charged += int64(messageOverhead)
+
+	switch stream.holdAndEnqueue(charged, streamMessage{
+		data: event.Data, kind: event.MessageType, releaseRead: true,
 	}) {
+	case streamQueueQueued:
+		stream.start(guest)
+
+		return true
+	case streamQueueClosing:
+		stream.releaseToBudget(charged)
+
+		return false
+	case streamQueueFull:
 		guest.fail(fmt.Errorf("guest protocol: WebSocket stream %d has an unconsumed message", stream.id))
 
 		return false
 	}
 
-	stream.start(guest)
-
-	return deferReadCompletion
+	return false
 }
 
 func (guest *Guest) cancelPendingOpen(handle core.Handle) {

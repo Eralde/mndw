@@ -18,7 +18,6 @@ import {getTileController} from './tile-controller.js';
 import {type WidgetTileHandle} from './widget-mount.js';
 import DashboardPage from './DashboardPage.svelte';
 import OverlayHost from '../components/overlay/OverlayHost.svelte';
-import {toast} from '../services/toast/toast.svelte.js';
 
 const disposeWidget = vi.hoisted(() => vi.fn());
 const getNextInstanceId = vi.hoisted(() => vi.fn((name: string) => `${name}:1`));
@@ -58,6 +57,7 @@ const catalog = {
 };
 const registry = new PluginRegistry({catalog});
 const services = {...createHostServices(), registry};
+const toast = services.toast;
 
 let mobileListener: ((event: MediaQueryListEvent) => void) | undefined;
 let mobileMatches = false;
@@ -386,7 +386,7 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     assertDesktopIdentity(activeTarget);
   });
 
-  it('keeps dormant geometry and mobile slot through list recovery after a pending grid change', async () => {
+  it('keeps unavailable geometry and mobile slot through list recovery after a pending grid change', () => {
     const clock = PRIMARY_WIDGETS[2];
     const dormant = {name: 'dormant-widget', label: 'Dormant', size: {w: 4, h: 3}};
     const clockTile = storedTile('widget-clock-widget:1', 0, 0);
@@ -428,19 +428,19 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadState(clock.name, 'loaded');
     setPluginLoadListOutcome('ok');
     flushSync();
-    await waitForPersist();
 
-    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id]);
+    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id, dormantTile.id]);
+    expect(getTileController(dormantTile.id)?.body.textContent).toContain('Plugin removed or disabled');
     expect(readStoredTiles()).toEqual(originalLayout.tiles);
     expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id]);
 
     const persistedLayout = JSON.parse(localStorage.getItem(GRID_LAYOUT_KEY) ?? '') as {mobileOrder: string[]};
 
     expect(persistedLayout.mobileOrder).toEqual(originalLayout.mobileOrder);
-    expect(setItemSpy.mock.calls.filter(([key]) => key === GRID_LAYOUT_KEY)).toHaveLength(1);
+    expect(setItemSpy.mock.calls.filter(([key]) => key === GRID_LAYOUT_KEY)).toHaveLength(0);
   });
 
-  it('removes deleted and disabled controllers on recovery and keeps only dormant storage after later grid changes', async () => {
+  it('keeps deleted and disabled placeholders and storage through recovery and later grid changes', async () => {
     const clock = PRIMARY_WIDGETS[2];
     const dormant = {name: 'dormant-widget', label: 'Dormant', size: {w: 4, h: 3}};
     const deleted = {name: 'deleted-widget', label: 'Deleted', size: {w: 4, h: 3}};
@@ -481,20 +481,21 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadListOutcome('ok');
     flushSync();
 
-    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id]);
-    expect(getTileController(dormantTile.id)).toBeUndefined();
-    expect(getTileController(deletedTile.id)).toBeUndefined();
+    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id, dormantTile.id, deletedTile.id]);
+    expect(getTileController(dormantTile.id)?.body.textContent).toContain('Plugin removed or disabled');
+    expect(getTileController(deletedTile.id)?.body.textContent).toContain('Plugin removed or disabled');
     expect(disposeWidget).toHaveBeenCalledTimes(2);
     expect(disposeWidget).toHaveBeenNthCalledWith(1, {
       clearStorage: false,
       closeReason: 'plugin-unmount',
     });
     expect(disposeWidget).toHaveBeenNthCalledWith(2, {
-      clearStorage: true,
+      clearStorage: false,
       closeReason: 'plugin-unmount',
     });
-    expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id]);
+    expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id, deletedTile.id]);
     expect(readStoredTiles().find((tile) => tile.id === dormantTile.id)).toEqual(dormantTile);
+    expect(readStoredTiles().find((tile) => tile.id === deletedTile.id)).toEqual(deletedTile);
 
     const grid = getDesktopGrid(activeTarget);
     const clockItem = grid.getGridItems().find((item) => item.gridstackNode?.id === clockTile.id);
@@ -507,12 +508,13 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     flushSync();
     await waitForPersist();
 
-    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id]);
-    expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id]);
-    expect(readStoredTiles().find((tile) => tile.id === dormantTile.id)).toEqual(dormantTile);
+    expect(readDesktopIds(activeTarget)).toEqual([clockTile.id, dormantTile.id, deletedTile.id]);
+    expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id, deletedTile.id]);
+    expect(readStoredTiles().find((tile) => tile.id === dormantTile.id)).toEqual({...dormantTile, y: 3});
+    expect(readStoredTiles().find((tile) => tile.id === deletedTile.id)).toEqual({...deletedTile, y: 6});
   });
 
-  it('clears storage when previously loaded and initially dormant tiles are later deleted', () => {
+  it('preserves storage when previously loaded and initially dormant plugins disappear', () => {
     const clock = PRIMARY_WIDGETS[2];
     const previouslyLoaded = {name: 'previously-loaded-widget', label: 'Previously Loaded', size: {w: 4, h: 3}};
     const initiallyDormant = {name: 'initially-dormant-widget', label: 'Initially Dormant', size: {w: 4, h: 3}};
@@ -540,7 +542,7 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     );
     mountPage();
 
-    expect(getTileController(dormantTile.id)).toBeUndefined();
+    expect(getTileController(dormantTile.id)?.body.textContent).toContain('Plugin removed or disabled');
     expect(localStorage.getItem(loadedStorageKey)).toBe('settings for previously-loaded-widget');
     expect(localStorage.getItem(dormantStorageKey)).toBe('settings for initially-dormant-widget');
 
@@ -565,9 +567,9 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadListOutcome('ok');
     flushSync();
 
-    expect(localStorage.getItem(loadedStorageKey)).toBeNull();
-    expect(localStorage.getItem(dormantStorageKey)).toBeNull();
-    expect(readStoredIds()).toEqual([clockTile.id]);
+    expect(localStorage.getItem(loadedStorageKey)).toBe('settings for previously-loaded-widget');
+    expect(localStorage.getItem(dormantStorageKey)).toBe('settings for initially-dormant-widget');
+    expect(readStoredIds()).toEqual([clockTile.id, loadedTile.id, dormantTile.id]);
   });
 
   it('clears storage when the user removes a failed-load placeholder', () => {

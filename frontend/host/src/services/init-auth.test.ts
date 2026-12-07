@@ -2,7 +2,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('./host-info.service.js', () => ({fetchHostInfo: vi.fn(), fetchDeviceInfo: vi.fn()}));
-vi.mock('../runtime/plugin-loader.js', () => ({loadPlugins: vi.fn()}));
+vi.mock('../runtime/plugin-loader.js', () => ({
+  loadPlugins: vi.fn(),
+  syncPlugins: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../runtime/sandbox-loader.js', () => ({loadSandboxPlugin: vi.fn()}));
 vi.mock('../runtime/sandbox-virtual.js', () => ({
   setupSandboxHmr: vi.fn(),
@@ -81,6 +84,9 @@ describe('initAuthenticated', () => {
     const loaded: LoaderDeps[] = [];
     let routedRegistry: unknown;
 
+    // A previous logout muted this graph's store; the new auth run must unmute the same store.
+    services.toast.setMuted(true);
+
     await initAuthenticated(services, {
       loadPlugins: (deps) => {
         loaded.push(deps);
@@ -95,6 +101,8 @@ describe('initAuthenticated', () => {
     expect(loaded[0]?.registry).toBe(services.registry);
     expect(loaded[0]?.catalogService).toBe(services.catalog);
     expect(loaded[0]?.getLocale?.()).toBe(services.locale.getLocale());
+    expect(loaded[0]?.toast).toBe(services.toast);
+    expect(services.toast.info('after login')).not.toBe(0);
     expect(routedRegistry).toBe(services.registry);
     expect(fetchDeviceInfo).toHaveBeenCalledWith(services.mgmtClient, services.rci);
   });

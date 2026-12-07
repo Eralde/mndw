@@ -5,3 +5,29 @@ export {createTestPluginContext} from './plugin-context.js';
 export type {TestPluginContext, TestPluginContextOptions, TestPluginToastCall} from './plugin-context.js';
 export {clearBody, nonNull, shadowOf, shadowQuery, shadowQueryAll} from './dom.js';
 export {installDomObserverStubs} from './observers.js';
+export {createTestOverlay} from './overlay.js';
+export type {
+  TestOverlay,
+  TestOverlayConfirm,
+  TestOverlayLayer,
+  TestOverlayLayerOptions,
+  TestOverlayOptions,
+} from './overlay.js';
+export {createTestBackend, testBackendErrors} from './backend.js';
+export type {
+  TestBackend,
+  TestBackendCall,
+  TestBackendHttpCall,
+  TestBackendOptions,
+  TestBackendReply,
+  TestBackendRoute,
+  TestBackendSocketCall,
+  TestBackendSocketReply,
+  TestBackendSocketRoute,
+  TestBackendStatusCall,
+  TestBackendStatusReply,
+  TestBackendStatusRoute,
+} from './backend.js';
+export {createTestRci} from './rci.js';
+export type {TestRci, TestRciAnswer, TestRciAnswerFunction, TestRciReply, TestRciRequest} from './rci.js';
+export {TestUnexpectedRequestError} from './unexpected-request.js';

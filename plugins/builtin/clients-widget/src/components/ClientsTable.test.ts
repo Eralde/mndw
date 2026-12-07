@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import type {Column} from '@mndw/ui';
@@ -127,6 +129,29 @@ describe('ClientsTable', () => {
     expect(el?.getAttribute('layout')).toBe('auto');
     expect(el?.getAttribute('min-width')).toBe('36rem');
     expect(el?.hasAttribute('sticky-header')).toBe(true);
+  });
+
+  // happy-dom has no layout, so the rule is read from the stylesheet: a viewport that fills the tile leaves an
+  // empty strip below the last row whenever the rows are shorter than the tile.
+  describe('viewport height', () => {
+    const source = readFileSync(join(import.meta.dirname, 'ClientsTable.vue'), 'utf8');
+    const rule = (selector: string): string => {
+      const match = new RegExp(`(?:^|\\n)${selector.replace(/[.()]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(source);
+
+      return match?.[1] ?? '';
+    };
+
+    it('lets the table hug its rows and scroll only past the tile height', () => {
+      const tableRule = rule('.clients-table');
+
+      expect(tableRule).toMatch(/max-height:\s*100%/);
+      expect(tableRule).toMatch(/align-self:\s*start/);
+      expect(tableRule).not.toMatch(/(?<!max-)height:\s*100%/);
+    });
+
+    it('does not stretch the scrolling viewport to the tile height', () => {
+      expect(rule('.clients-table::part(viewport)')).not.toMatch(/(?<!max-|min-)height:\s*100%/);
+    });
   });
 
   it('derives hiddenColumns from columnVisibility', async () => {

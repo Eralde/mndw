@@ -9,6 +9,8 @@ import type {
   TickerTick,
 } from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {createApp, nextTick} from 'vue';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Observable, Subject, forkJoin, of, throwError} from 'rxjs';
@@ -56,6 +58,20 @@ const projectedTelemetrySnapshot = (end = projectionEnd): ProjectedSnapshot => {
     sessionConfigured: true,
   };
 };
+
+interface StaleNoticeState {
+  tone: string | null;
+  liveRole: string | null;
+  action: string | null;
+}
+
+function staleNoticeState(notice: Element | null | undefined): StaleNoticeState {
+  return {
+    tone: notice?.getAttribute('tone') ?? null,
+    liveRole: notice?.shadowRoot?.querySelector('[part="message"]')?.getAttribute('role') ?? null,
+    action: notice?.querySelector('mndw-button')?.getAttribute('slot') ?? null,
+  };
+}
 
 function successfulResponse(query: RciQuery): Observable<unknown> {
   switch (query.path) {
@@ -228,6 +244,32 @@ describe('App', () => {
     app.unmount();
   });
 
+  it('scrolls the content under a fixed header inside a scroll area that shows a thumb', async () => {
+    const app = mountWidget(successfulResponse);
+
+    await flushPromises();
+
+    const area = document.querySelector('.app > mndw-scroll-area');
+
+    expect(area).not.toBeNull();
+    expect(area?.querySelector('.app__loads')).not.toBeNull();
+    expect(area?.querySelector('.app__identity')).not.toBeNull();
+    expect(area?.querySelector('.app__header')).toBeNull();
+    expect(document.querySelector('.app > .app__header')).not.toBeNull();
+
+    app.unmount();
+  });
+
+  // happy-dom has no layout, so the rule is read from the stylesheet: a root that only has a minimum height grows with
+  // its content and leaves the scrolling to the tile body, whose scrollbar the OS may hide.
+  it('gives the root the tile height instead of a minimum, so the scroll area owns the overflow', () => {
+    const source = readFileSync(join(import.meta.dirname, 'App.vue'), 'utf8');
+    const root = /\n\.app\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
+
+    expect(root).toMatch(/(?<!min-|max-)height:\s*100%/);
+    expect(root).not.toMatch(/min-height:\s*100%/);
+  });
+
   it('keeps settings access without drawing the widget title', async () => {
     const i18n = createTestI18n(enCatalog);
     const setTileTitle = vi.fn();
@@ -281,6 +323,23 @@ describe('App', () => {
     expect(document.body.textContent).toContain('RAM');
     expect(document.body.textContent).toContain('61%');
     expect(document.querySelectorAll('.load-bar-chart')).toHaveLength(2);
+
+    app.unmount();
+  });
+
+  it('formats the uptime in the host language and follows a locale switch', async () => {
+    const i18n = createTestI18n(enCatalog);
+    const app = mountWidget(successfulResponse, i18n);
+
+    await flushPromises();
+
+    expect(document.body.textContent).toContain('1 minute, 1 second');
+
+    i18n.setLocale('ru', ruCatalog);
+    await nextTick();
+
+    expect(document.body.textContent).toContain('1 минута 1 секунда');
+    expect(document.body.textContent).not.toContain('1 minute');
 
     app.unmount();
   });
@@ -480,18 +539,14 @@ describe('App', () => {
     );
     const uptimeValue = uptimeLabel?.nextElementSibling;
 
-    expect(notice?.getAttribute('role')).toBe('status');
+    expect(staleNoticeState(notice)).toEqual({tone: 'warning', liveRole: 'status', action: 'actions'});
     expect(notice?.textContent).toContain('Not updated since 09:42');
     expect(notice?.textContent).toContain('Retry');
     expect(document.body.textContent).toContain('Keenetic Giga');
     expect(uptimeValue?.textContent).toContain('≈');
     expect(uptimeValue?.getAttribute('title')).toBe('Estimated, not confirmed by the router');
 
-    if (notice === null) {
-      throw new Error('Stale notice was not rendered');
-    }
-
-    expect(getComputedStyle(notice).flexWrap).toBe('wrap');
+    expect(notice?.localName).toBe('mndw-status-notice');
 
     notice?.querySelector<HTMLElement>('mndw-button')?.click();
     await flushPromises();
@@ -714,7 +769,7 @@ describe('App', () => {
     );
     const uptimeValue = uptimeLabel?.nextElementSibling;
 
-    expect(notice?.getAttribute('role')).toBe('status');
+    expect(staleNoticeState(notice)).toEqual({tone: 'warning', liveRole: 'status', action: 'actions'});
     expect(notice?.textContent).toContain('Not updated since 10:00');
     expect(host.querySelectorAll('.load-bar-chart')).toHaveLength(2);
     expect(uptimeValue?.textContent).not.toContain('≈');

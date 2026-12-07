@@ -221,4 +221,60 @@ describe('overlay manager', () => {
 
     expect(focus).not.toHaveBeenCalled();
   });
+
+  describe('held key repeats', () => {
+    function layerWithButton(kind: 'modal' | 'popover') {
+      const {service} = createService('probe', 'probe:1');
+      const layer = service.createLayer(kind === 'popover' ? {kind, anchor: {element: document.body}} : {kind});
+      const button = document.createElement('button');
+      const keydown = vi.fn();
+
+      layer.contentElement.appendChild(button);
+      button.addEventListener('keydown', keydown);
+      layer.setCleanup(() => {});
+      layer.markReady();
+
+      return {button, keydown};
+    }
+
+    function press(button: HTMLElement, repeat: boolean, key = 'Enter'): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', {key, repeat, bubbles: true, composed: true, cancelable: true});
+
+      button.dispatchEvent(event);
+
+      return event;
+    }
+
+    it('swallows a repeated keydown right after a modal opens, so the focused button gets nothing', () => {
+      const {button, keydown} = layerWithButton('modal');
+
+      for (const key of ['Enter', ' ']) {
+        const event = press(button, true, key);
+
+        expect(event.defaultPrevented).toBe(true);
+      }
+
+      expect(keydown).not.toHaveBeenCalled();
+    });
+
+    it('lets repeats through once a fresh keydown has arrived', () => {
+      const {button, keydown} = layerWithButton('modal');
+
+      press(button, true);
+      expect(keydown).not.toHaveBeenCalled();
+
+      expect(press(button, false).defaultPrevented).toBe(false);
+      expect(keydown).toHaveBeenCalledTimes(1);
+
+      expect(press(button, true).defaultPrevented).toBe(false);
+      expect(keydown).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not touch a layer without a focus trap', () => {
+      const {button, keydown} = layerWithButton('popover');
+
+      expect(press(button, true).defaultPrevented).toBe(false);
+      expect(keydown).toHaveBeenCalledTimes(1);
+    });
+  });
 });

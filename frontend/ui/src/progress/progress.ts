@@ -4,12 +4,12 @@ export const MNDW_PROGRESS_TAG = 'mndw-progress';
 
 const DEFAULT_MAX = 100;
 
-/** Width of the sliding bar while indeterminate, as the `.mndw-progress` class draws it. */
+/** Width of the sliding bar while indeterminate, in percent. */
 const INDETERMINATE_BAR_WIDTH = 40;
 
 /**
  * Progress bar whose ARIA lives in `ElementInternals`, so the bar and its `aria-value*` cannot drift.
- * Without a finite `value` it is indeterminate, like the `.mndw-progress` class.
+ * Without a finite `value` it is indeterminate and slides a fixed-width bar.
  */
 export class MndwProgress extends LitElement {
   public static readonly properties: PropertyDeclarations = {

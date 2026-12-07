@@ -7,3 +7,20 @@ else
 	connected_json=false
 fi
 post "{\"hook\":\"ifipchanged.d\",\"action\":\"\",\"payload\":{\"interface\":\"$(escape "${id:-}")\",\"systemName\":\"$(escape "${system_name:-}")\",\"address\":\"$(escape "${address:-}")\",\"mask\":\"$(escape "${mask:-}")\",\"link\":\"$(escape "${link:-}")\",\"connected\":$connected_json}}"
+
+if [ "${system_name:-}" = br0 ] && [ "${connected:-}" = yes ] && [ -n "${address:-}" ]; then
+	device_url_file="$MNDW_ROOT/var/run/mndwd-device-url"
+	if [ -f "$device_url_file" ]; then
+		device_url=$(cat "$device_url_file" 2>/dev/null) || device_url=
+		device_host=${device_url#*://}
+		device_host=${device_host%%:*}
+		if [ -n "$device_host" ] && [ "$device_host" != "$address" ]; then
+			printf 'http://%s\n' "$address" > "$device_url_file"
+			MNDW_INIT_SCRIPT=${MNDW_INIT_SCRIPT:-$MNDW_ROOT/etc/init.d/S70mndwd}
+			( "$MNDW_INIT_SCRIPT" restart </dev/null >/dev/null 2>&1 & )
+			if command -v logger >/dev/null 2>&1; then
+				logger -t mndw "mndw: br0 address changed from $device_host to $address; restarting" >/dev/null 2>&1 || true
+			fi
+		fi
+	fi
+fi

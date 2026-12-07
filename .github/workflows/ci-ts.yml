@@ -79,10 +79,15 @@ jobs:
       - name: Test workspace packages
         env:
           SCOPE: ${{ steps.scope.outputs.scope }}
+        # --no-sort: with the default topological order pnpm skips every dependent of a failed package, even
+        # with --no-bail. Tests build nothing that a dependent reads, so the order does not matter here.
         run: |
           set --
           [ "$SCOPE" = affected ] && set -- --filter '...[HEAD~1]'
-          pnpm -r "$@" --workspace-concurrency=2 --no-bail --if-present test
+          status=0
+          pnpm -r "$@" --no-sort --workspace-concurrency=2 --no-bail --report-summary --if-present test || status=$?
+          node --import tsx build/ci/report-failed-packages.ts
+          exit "$status"
 
       - name: Test build scripts
         run: pnpm test:build

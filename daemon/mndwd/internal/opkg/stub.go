@@ -181,56 +181,6 @@ func (m *stubManager) Update(ctx context.Context) error {
 	return nil
 }
 
-func (m *stubManager) ListInstalled(ctx context.Context) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-
-	defer m.mu.Unlock()
-
-	out := make([]string, 0, len(m.installed))
-
-	for p := range m.installed {
-		out = append(out, p)
-	}
-
-	slices.Sort(out)
-
-	return out, nil
-}
-
-func (m *stubManager) ListAvailable(ctx context.Context) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-
-	defer m.mu.Unlock()
-
-	seen := map[string]struct{}{}
-
-	for p := range stubCatalog {
-		seen[p] = struct{}{}
-	}
-
-	for p := range m.installed {
-		seen[p] = struct{}{}
-	}
-
-	out := make([]string, 0, len(seen))
-
-	for p := range seen {
-		out = append(out, p)
-	}
-
-	slices.Sort(out)
-
-	return out, nil
-}
-
 func (m *stubManager) List(ctx context.Context) (PackageList, error) {
 	if err := ctx.Err(); err != nil {
 		return PackageList{}, err

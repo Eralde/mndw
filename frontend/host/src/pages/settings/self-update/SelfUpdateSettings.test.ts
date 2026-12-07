@@ -6,15 +6,17 @@ import {type SelfUpdateClient, SelfUpdateError} from '../../../services/self-upd
 import {createHostServices} from '../../../host-services.js';
 import {createHostServicesContext} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
+import {ToastStore} from '../../../services/toast/toast.svelte.js';
 import SelfUpdateSettings from './SelfUpdateSettings.svelte';
 
+// The graph owns its store; the tests keep one here and inject it into each graph they mount.
+const toast = new ToastStore();
 let activeServices!: ReturnType<typeof createHostServices>;
 
 const mountSettings = (client: SelfUpdateClient, options: {pollIntervalMs?: number; pollAttempts?: number} = {}) => {
   const target = document.createElement('div');
 
-  activeServices = createHostServices();
+  activeServices = {...createHostServices(), toast};
 
   document.body.appendChild(target);
 

@@ -57,3 +57,15 @@ Before 0.5 these were `mndwinput`/`mndwchange`; see the
 
 `autosize` is opt-in because it uses a `ResizeObserver` to recompute height when width changes and text reflows. While
 enabled, it drives height from content and drops `rows`; turning it off restores row sizing and clears inline height.
+
+## ARIA
+
+ARIA is forwarded to the inner native control. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-labelledby`, `aria-label` | Name the control, in that order, before an associated `<label>`. |
+| `aria-describedby`, `aria-description` | Describe the control; the referenced text is resolved and followed. |
+| `aria-invalid` | Wins over the `invalid` property and the validity state. |
+| `aria-required="true"` | Makes the inner control `required`, like the `required` property. |
+| `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |

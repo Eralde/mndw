@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import type {LoginDetails} from '@rci-tools/core';
 import {type Observable, of} from 'rxjs';
 import {defineMndwUi} from '@mndw/ui';
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-const login = vi.fn<(user: string, password: string) => Observable<boolean>>();
+const login = vi.fn<(user: string, password: string) => Observable<LoginDetails>>();
 const initAuthenticated = vi.fn<() => Promise<unknown>>();
 
 vi.mock('./services/init-auth.js', () => ({
@@ -30,7 +31,7 @@ function render(): void {
   document.body.appendChild(target);
   services = createHostServices();
   defineMndwUi({overlay: services.overlay, initialLocale: 'en'});
-  vi.spyOn(services.rci, 'login').mockImplementation((user, password) => login(user, password));
+  vi.spyOn(services.rci, 'loginDetailed').mockImplementation((user, password) => login(user, password));
   component = mount(App, {target, props: {services}});
   flushSync();
 }
@@ -74,7 +75,7 @@ afterEach(() => {
 
 describe('App login', () => {
   it('shows the connection error with the kept username after authenticated initialization fails', async () => {
-    login.mockReturnValue(of(true));
+    login.mockReturnValue(of({success: true, protocol: null}));
     initAuthenticated
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValue(undefined);
@@ -113,7 +114,7 @@ describe('App login', () => {
     appState.loginUsername = 'admin';
 
     // Logout (and any other path back to login) goes through resetToLogin.
-    resetToLogin();
+    resetToLogin(services.toast);
     render();
 
     expect(target.querySelector('.mndw-alert')).toBeNull();

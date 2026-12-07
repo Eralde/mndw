@@ -1,6 +1,7 @@
 package ttyd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -521,6 +522,12 @@ func TestWaitReadyTimesOutWhileProcessRuns(t *testing.T) {
 func newManagerWithScript(t *testing.T, scriptBody string) (*Manager, *fakeClock) {
 	t.Helper()
 
+	return newManagerWithOptions(t, scriptBody, ManagerOptions{})
+}
+
+func newManagerWithOptions(t *testing.T, scriptBody string, options ManagerOptions) (*Manager, *fakeClock) {
+	t.Helper()
+
 	bin := filepath.Join(t.TempDir(), "ttyd")
 
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+scriptBody), 0o755); err != nil {
@@ -528,15 +535,83 @@ func newManagerWithScript(t *testing.T, scriptBody string) (*Manager, *fakeClock
 	}
 
 	clock := &fakeClock{}
+	options.AfterFunc = clock.AfterFunc
 	manager := NewManager(func(name string) string {
 		if name == "MNDW_TTYD_BIN" {
 			return bin
 		}
 
 		return ""
-	}, shortSocketDir(t), ManagerOptions{AfterFunc: clock.AfterFunc})
+	}, shortSocketDir(t), options)
 
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
 
 	return manager, clock
+}
+
+func TestConsolesShareOneForwardBudget(t *testing.T) {
+	var out bytes.Buffer
+
+	wall := &fakeNow{current: time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)}
+	manager, _ := newManagerWithOptions(t, "for i in 1 2 3 4 5; do echo \"ttyd line $i\" >&2; done\nexit 1\n",
+		ManagerOptions{Log: &out, Now: wall.now})
+
+	exitAndWait := func(console Console) {
+		t.Helper()
+
+		if err := manager.Start(context.Background(), console); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+		defer cancel()
+
+		var exitErr *ExitError
+
+		if err := manager.WaitReady(ctx, console); !errors.As(err, &exitErr) {
+			t.Fatalf("WaitReady(%s) error = %v, want *ExitError", console, err)
+		}
+	}
+
+	exitAndWait(ConsoleNDMC)
+	exitAndWait(ConsoleEntware)
+
+	if got := outputLines(&out); len(got) != 8 {
+		t.Fatalf("forwarded %d lines %q, want 8 for both consoles together", len(got), got)
+	}
+
+	wall.current = wall.current.Add(10 * time.Minute)
+
+	exitAndWait(ConsoleNDMC)
+
+	got := outputLines(&out)
+
+	if len(got) != 8+1+5 || got[8] != "ttyd: 2 lines not shown" || got[9] != "ttyd: ttyd line 1" {
+		t.Fatalf("lines after the window = %q", got[8:])
+	}
+}
+
+func TestForwardsAnUnterminatedLastLineWhenTtydExits(t *testing.T) {
+	var out bytes.Buffer
+
+	manager, _ := newManagerWithOptions(t, "printf 'fatal: no newline' >&2\nexit 1\n", ManagerOptions{Log: &out})
+
+	if err := manager.Start(context.Background(), ConsoleNDMC); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	defer cancel()
+
+	var exitErr *ExitError
+
+	if err := manager.WaitReady(ctx, ConsoleNDMC); !errors.As(err, &exitErr) {
+		t.Fatalf("WaitReady() error = %v, want *ExitError", err)
+	}
+
+	if got := outputLines(&out); len(got) != 1 || got[0] != "ttyd: fatal: no newline" {
+		t.Fatalf("lines = %q, want the unterminated line forwarded", got)
+	}
 }

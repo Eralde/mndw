@@ -10,6 +10,31 @@ import {SIDEBAR_ID, SIDEBAR_TOGGLE_ID} from './ids.js';
 const services = getHostServices();
 const mobileQuery = mobileMediaQuery();
 let isMobile = $state(mobileQuery.matches);
+let themePreference = $state(services.theme.getThemePreference());
+let nextThemePreference = $state(services.theme.getNextThemePreference());
+
+// The tooltip and icon name the step a click takes, which depends on the OS theme too (see getNextThemePreference).
+const nextThemeTitle = $derived(hostT(`nav.${nextThemePreference}-theme`));
+// Back to System changes nothing on the page, so that step keeps the icon of the applied theme.
+const toggleIcon = $derived.by(() => {
+  const showsDark = nextThemePreference === 'system' ? appState.theme === 'light' : nextThemePreference === 'dark';
+
+  return showsDark ? 'moon' : 'sun';
+});
+
+$effect(() => {
+  const stopPreference = services.theme.subscribeThemePreference((preference) => {
+    themePreference = preference;
+  });
+  const stopNext = services.theme.subscribeNextThemePreference((next) => {
+    nextThemePreference = next;
+  });
+
+  return () => {
+    stopPreference();
+    stopNext();
+  };
+});
 
 onMount(() => {
   const handleBreakpointChange = (event: MediaQueryListEvent): void => {
@@ -41,7 +66,7 @@ async function handleLogout(): Promise<void> {
         });
     });
   } finally {
-    resetToLogin();
+    resetToLogin(services.toast);
   }
 }
 </script>
@@ -77,19 +102,19 @@ async function handleLogout(): Promise<void> {
       aria-busy={String(appState.localeSwitchPending)}
       onchange={handleLocaleChange}
     >
-      <mndw-option value="en">EN</mndw-option>
-      <mndw-option value="ru">RU</mndw-option>
+      <!-- The same names Settings uses, each in its own language; codes only where the header has no room. -->
+      <mndw-option value="en">{isMobile ? 'EN' : hostT('settings.language.english')}</mndw-option>
+      <mndw-option value="ru">{isMobile ? 'RU' : hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
     <mndw-button
       variant="ghost"
       class="mndw-header__theme-toggle"
-      title={appState.theme === 'dark'
-      ? hostT('nav.light-theme')
-      : hostT('nav.dark-theme')}
-      aria-label={hostT('nav.color-theme')}
-      onclick={services.theme.toggleTheme}
+      title={nextThemeTitle}
+      aria-label={hostT('nav.color-theme-state', {theme: hostT(`settings.theme.${themePreference}`)})}
+      data-theme-preference={themePreference}
+      onclick={services.theme.cycleThemePreference}
     >
-      <mndw-icon name={appState.theme === 'dark' ? 'sun' : 'moon'}></mndw-icon>
+      <mndw-icon name={toggleIcon}></mndw-icon>
     </mndw-button>
     <mndw-button
       variant="ghost"

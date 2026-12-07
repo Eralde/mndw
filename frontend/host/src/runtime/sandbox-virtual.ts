@@ -87,6 +87,7 @@ export function scheduleSandboxReload(
               theme: services.theme,
               tickerPool: services.tickerPool,
               overlayRuntime: services.overlayRuntime,
+              toast: services.toast,
               navigation: () => services.router.navigation(),
             },
           })

@@ -38,7 +38,7 @@ func (c *Coordinator) ActivationBlockers(pluginName, capability string) []backen
 	if snapshot == nil {
 		return []backend.ActivationBlocker{
 			{Capability: capability, Reason: backend.BlockerNotGranted},
-			{Capability: capability, Reason: backend.BlockerPrerequisiteUnavailable, Prerequisite: "controller-token"},
+			{Capability: capability, Reason: backend.BlockerPrerequisiteUnavailable, Prerequisite: backend.BlockerPrerequisiteControllerToken},
 		}
 	}
 
@@ -59,7 +59,7 @@ func (c *Coordinator) ActivationBlockers(pluginName, capability string) []backen
 		blockers = append(blockers, backend.ActivationBlocker{
 			Capability:   capability,
 			Reason:       backend.BlockerPrerequisiteUnavailable,
-			Prerequisite: "controller-token",
+			Prerequisite: backend.BlockerPrerequisiteControllerToken,
 		})
 	}
 

@@ -1,4 +1,5 @@
-import {LitElement, type PropertyDeclarations, type TemplateResult, css, html, nothing} from 'lit';
+import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
+import {AriaForwardingController, type AriaForwardingOptions, ariaObservedAttributes} from '../aria/aria-forwarding.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {
   type MndwControlSize,
@@ -14,6 +15,25 @@ import {
 
 export const MNDW_BUTTON_TAG = 'mndw-button';
 
+const ARIA_OPTIONS = {
+  forward: [
+    'aria-label',
+    'aria-labelledby',
+    'aria-description',
+    'aria-describedby',
+    'aria-controls',
+    'aria-expanded',
+    'aria-pressed',
+    'aria-haspopup',
+    'aria-current',
+    'aria-keyshortcuts',
+    'aria-roledescription',
+    'aria-busy',
+    'aria-disabled',
+  ],
+  observeHost: false,
+} as const satisfies AriaForwardingOptions;
+
 export type MndwButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 export class MndwButton extends LitElement {
@@ -24,16 +44,15 @@ export class MndwButton extends LitElement {
     delegatesFocus: true,
   };
 
+  public static override get observedAttributes(): string[] {
+    return [...new Set([...super.observedAttributes, ...ariaObservedAttributes(ARIA_OPTIONS)])];
+  }
+
   public static properties: PropertyDeclarations = {
     variant: {type: String, reflect: true},
     size: {type: String, reflect: true},
     disabled: {type: Boolean, reflect: true},
     type: {type: String},
-    ariaLabel: {type: String, attribute: 'aria-label'},
-    ariaExpanded: {type: String, attribute: 'aria-expanded'},
-    ariaPressed: {type: String, attribute: 'aria-pressed'},
-    ariaHaspopup: {type: String, attribute: 'aria-haspopup'},
-    ariaControls: {type: String, attribute: 'aria-controls'},
   };
 
   public static styles = css`
@@ -116,11 +135,6 @@ export class MndwButton extends LitElement {
   declare public size: MndwControlSize;
   declare public disabled: boolean;
   declare public type: 'button' | 'submit' | 'reset';
-  declare public ariaLabel: string;
-  declare public ariaExpanded: string;
-  declare public ariaPressed: string;
-  declare public ariaHaspopup: string;
-  declare public ariaControls: string;
 
   private readonly formState = new FormAssociatedController(this, {
     isExplicitlyDisabled: () => this.disabled,
@@ -131,6 +145,12 @@ export class MndwButton extends LitElement {
     },
   });
 
+  /**
+   * The inner button is what assistive technology reports, so author ARIA on the host has to reach it. The
+   * button keeps its slotted content as its name; only an authored name replaces it.
+   */
+  private readonly aria = new AriaForwardingController(this, ARIA_OPTIONS);
+
   constructor() {
     super();
 
@@ -138,12 +158,26 @@ export class MndwButton extends LitElement {
     this.size = 'md';
     this.disabled = false;
     this.type = 'button';
-    this.ariaLabel = '';
-    this.ariaExpanded = '';
-    this.ariaPressed = '';
-    this.ariaHaspopup = '';
-    this.ariaControls = '';
     this.addEventListener('click', this.onClick);
+  }
+
+  public override attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    super.attributeChangedCallback(name, previous, value);
+
+    if (ARIA_OPTIONS.forward.includes(name as never)) {
+      this.requestUpdate();
+    }
+  }
+
+  public override connectedCallback(): void {
+    super.connectedCallback();
+    this.aria.connect();
+    this.requestUpdate();
+  }
+
+  public override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.aria.disconnect();
   }
 
   public formDisabledCallback(disabled: boolean): void {
@@ -163,10 +197,6 @@ export class MndwButton extends LitElement {
       <button
         part="button"
         type="button"
-        aria-label=${this.ariaLabel || nothing}
-        aria-expanded=${this.ariaExpanded || nothing}
-        aria-pressed=${this.ariaPressed || nothing}
-        aria-haspopup=${this.ariaHaspopup || nothing}
         ?disabled=${this.formState.effectiveDisabled}
       >
         <slot></slot>
@@ -182,45 +212,7 @@ export class MndwButton extends LitElement {
     }
 
     inner.disabled = this.formState.effectiveDisabled;
-    this.syncAriaControls(inner);
-  }
-
-  /**
-   * `aria-controls` is an IDREF list, so it cannot cross the shadow boundary as a plain
-   * attribute: the inner button lives in the shadow root while the controlled element is in
-   * the light DOM. Where the platform supports `ariaControlsElements` the references are
-   * resolved in the document and exposed on the inner button directly. Browsers without it
-   * get the string attribute copied over; it may not reach assistive technology there.
-   */
-  private syncAriaControls(inner: HTMLButtonElement): void {
-    const ids = this.ariaControls
-      ?.trim()
-      .split(/\s+/)
-      .filter((id) => id !== '')
-      ?? [];
-
-    // The cast is only for feature detection: with the property present in the DOM lib typings,
-    // a plain `in` check would narrow the else branch to `never`.
-    const supportsAriaControlsElements = 'ariaControlsElements' in (inner as unknown as object);
-
-    if (supportsAriaControlsElements) {
-      const elements = ids
-        .map((id) => this.ownerDocument.getElementById(id))
-        .filter((element): element is HTMLElement => element !== null);
-
-      // The setter manages the content attribute itself: per the HTML spec, any change or
-      // removal of the attribute afterwards would null the explicitly set elements, so the
-      // attribute must not be touched here. Clearing the relation means assigning null.
-      inner.ariaControlsElements = elements.length > 0 ? elements : null;
-    } else {
-      const value = ids.join(' ');
-
-      if (value === '') {
-        inner.removeAttribute('aria-controls');
-      } else {
-        inner.setAttribute('aria-controls', value);
-      }
-    }
+    this.aria.sync(inner);
   }
 
   private readonly onClick = (event: Event): void => {

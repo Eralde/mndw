@@ -34,33 +34,97 @@ describe('host service composition', () => {
     expect(Object.isFrozen(first)).toBe(true);
   });
 
+  it('keeps toast creation, replacement, dismissal, timers, mute and teardown inside their graph', () => {
+    vi.useFakeTimers();
+
+    try {
+      const first = createHostServices();
+      const second = createHostServices();
+
+      expect(first.toast).not.toBe(second.toast);
+
+      const firstId = first.toast.info('first', {key: 'shared-key', duration: 1000});
+      const secondId = second.toast.error('second', {key: 'shared-key'});
+
+      expect(first.toast.toasts.map((item) => item.message)).toEqual(['first']);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second']);
+
+      // A keyed show in one graph replaces only that graph's entry.
+      expect(first.toast.info('first again', {key: 'shared-key', duration: 1000})).toBe(firstId);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second']);
+
+      // Dismissing by key or id in one graph leaves the other untouched.
+      first.toast.dismissKey('shared-key');
+      expect(first.toast.toasts).toHaveLength(0);
+      expect(second.toast.toasts).toHaveLength(1);
+
+      // The auto-dismiss timer of one graph never fires on the other.
+      first.toast.info('timed', {duration: 1000});
+      second.toast.info('timed', {duration: 5000});
+      vi.advanceTimersByTime(1000);
+      expect(first.toast.toasts).toHaveLength(0);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['second', 'timed']);
+
+      // Mute and teardown stay inside the graph.
+      first.toast.setMuted(true);
+      expect(first.toast.info('dropped')).toBe(0);
+      expect(second.toast.info('kept')).not.toBe(0);
+
+      first.toast.clear();
+      second.toast.dismiss(secondId);
+      expect(second.toast.toasts.map((item) => item.message)).toEqual(['timed', 'kept']);
+
+      // The first graph's teardown leaves the second graph's timers running.
+      vi.advanceTimersByTime(4000);
+      expect(second.toast.toasts).toHaveLength(0);
+
+      // A graph's own teardown cancels its pending timers.
+      second.toast.info('pending', {duration: 1000});
+      second.toast.clear();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps locale and theme changes inside their service graph', async () => {
     const firstStorage = new Map<string, string>();
     const secondStorage = new Map<string, string>();
-    const first = createHostServices({
-      storage: {
-        getItem: (key) => firstStorage.get(key) ?? null,
-        setItem: (key, value) => firstStorage.set(key, value),
-      },
-    });
-    const second = createHostServices({
-      storage: {
-        getItem: (key) => secondStorage.get(key) ?? null,
-        setItem: (key, value) => secondStorage.set(key, value),
-      },
-    });
+    // System is the default theme, so the second graph's result comes from prefers-color-scheme: pin it to dark.
+    const darkScheme = {matches: true, addEventListener: vi.fn(),
+      removeEventListener: vi.fn()} as unknown as MediaQueryList;
 
-    first.locale.initLocale();
-    second.locale.initLocale();
-    first.theme.initTheme();
-    second.theme.initTheme();
-    await first.locale.setLocale('ru');
-    first.theme.setTheme('light');
+    vi.stubGlobal('matchMedia', () => darkScheme);
 
-    expect(first.locale.getLocale()).toBe('ru');
-    expect(second.locale.getLocale()).toBe('en');
-    expect(first.theme.getTheme()).toBe('light');
-    expect(second.theme.getTheme()).toBe('dark');
+    try {
+      const first = createHostServices({
+        storage: {
+          getItem: (key) => firstStorage.get(key) ?? null,
+          setItem: (key, value) => firstStorage.set(key, value),
+        },
+      });
+      const second = createHostServices({
+        storage: {
+          getItem: (key) => secondStorage.get(key) ?? null,
+          setItem: (key, value) => secondStorage.set(key, value),
+        },
+      });
+
+      first.locale.initLocale();
+      second.locale.initLocale();
+      first.theme.initTheme();
+      second.theme.initTheme();
+      await first.locale.setLocale('ru');
+      first.theme.setTheme('light');
+
+      expect(first.locale.getLocale()).toBe('ru');
+      expect(second.locale.getLocale()).toBe('en');
+      expect(first.theme.getTheme()).toBe('light');
+      expect(second.theme.getThemePreference()).toBe('system');
+      expect(second.theme.getTheme()).toBe('dark');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('connects injected environment boundaries to one service graph', () => {

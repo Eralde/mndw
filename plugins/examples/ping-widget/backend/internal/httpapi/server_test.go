@@ -19,12 +19,13 @@ import (
 
 type fakeService struct {
 	hosts        []model.Host
+	stats        []model.HostStats
 	running      bool
 	persistCalls int
 	persistErr   error
 }
 
-func (service *fakeService) Stats() []model.HostStats { return []model.HostStats{} }
+func (service *fakeService) Stats() []model.HostStats { return service.stats }
 func (service *fakeService) Hosts() []model.Host      { return service.hosts }
 func (service *fakeService) Running() bool            { return service.running }
 func (service *fakeService) SetRunning(running bool)  { service.running = running }
@@ -112,6 +113,61 @@ func TestControlRoutes(t *testing.T) {
 
 	if response.Code != http.StatusBadRequest || controlError["error"] != "BAD_REQUEST" {
 		t.Fatalf("invalid control JSON = %d %#v", response.Code, controlError)
+	}
+}
+
+func TestDataRoutesUseEnvelope(t *testing.T) {
+	service := &fakeService{
+		hosts: []model.Host{{IP: "192.0.2.1", Name: "router"}},
+		stats: []model.HostStats{{IP: "192.0.2.1", Name: "router"}},
+	}
+	handler := newMux(&Server{service: service})
+
+	cases := []struct {
+		name     string
+		method   string
+		target   string
+		body     string
+		wantData int
+	}{
+		{name: "stats", method: http.MethodGet, target: "http://mndw/stats", wantData: 1},
+		{name: "hosts", method: http.MethodGet, target: "http://mndw/hosts", wantData: 1},
+		{
+			name:     "hosts update",
+			method:   http.MethodPost,
+			target:   "http://mndw/hosts",
+			body:     `{"action":"add","ip":"192.0.2.2","name":"new"}`,
+			wantData: 2,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			request := httptest.NewRequest(testCase.method, testCase.target, strings.NewReader(testCase.body))
+
+			request.Header.Set("Content-Type", "application/json")
+
+			response := httptest.NewRecorder()
+
+			handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %q", response.Code, response.Body.String())
+			}
+
+			var envelope struct {
+				Success bool              `json:"success"`
+				Data    []json.RawMessage `json:"data"`
+			}
+
+			if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+				t.Fatal(err)
+			}
+
+			if !envelope.Success || len(envelope.Data) != testCase.wantData {
+				t.Fatalf("envelope = %#v, want success with %d rows", envelope, testCase.wantData)
+			}
+		})
 	}
 }
 

@@ -9,7 +9,7 @@ import type {
   OverlayService,
   OverlaySession,
 } from '@mndw/sdk';
-import {type FocusTrap, composedContains, createFocusTrap, tabbableElements} from '@mndw/ui';
+import {type FocusTrap, composedContains, createFocusTrap, deepActiveElement, tabbableElements} from '@mndw/ui';
 import {
   type ResolvedSizing,
   coercePlacement,
@@ -162,6 +162,8 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
   private repositionHandler: (() => void) | null = null;
   private anchorObserver: MutationObserver | null = null;
   private readonly runtime: OverlayRuntime;
+  /** False until the first fresh (non-repeat) keydown after open; see {@link swallowHeldKeyRepeat}. */
+  private keyboardArmed = false;
 
   constructor(
     runtime: OverlayRuntime,
@@ -202,6 +204,10 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     // For shell-backed layers, OverlayShell inserts contentElement into its body.
     if (!shell) {
       this.hostElement.appendChild(this.contentElement);
+    }
+
+    if (this.trapFocus) {
+      this.hostElement.addEventListener('keydown', this.swallowHeldKeyRepeat, true);
     }
 
     this.previousFocus = this.restoreFocus && document.activeElement instanceof HTMLElement
@@ -417,6 +423,7 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     this.clearOpenTimeout();
     this.abortController.abort();
     this.detachAnchorObservers();
+    this.closeAnchoredLayers();
 
     const cleanup = this.cleanup;
 
@@ -448,24 +455,65 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     }
   }
 
-  private restoreFocusOnClose(): void {
-    const active = document.activeElement;
-
-    if (this.kind === 'popover' && this.anchorElement?.isConnected) {
-      const insidePopover = this.contentElement.contains(active);
-      const focusLost = !active || active === document.body;
-
-      if (insidePopover || focusLost) {
-        this.anchorElement.focus();
+  /**
+   * A popover anchored to a control in this layer is a separate layer that would close with `anchor-lost` once this
+   * layer's DOM goes. Close it now, while its anchor is still attached, so it hands focus back into this layer first.
+   */
+  private closeAnchoredLayers(): void {
+    for (const layer of [...this.runtime.store.layers]) {
+      if (layer.id > this.id && layer.anchorElement && composedContains(this.hostElement, layer.anchorElement)) {
+        layer.closeWithReason('anchor-lost');
       }
+    }
+  }
+
+  private restoreFocusOnClose(): void {
+    const target = this.kind === 'popover' ? this.anchorElement : this.restoreFocus ? this.previousFocus : null;
+
+    if (target?.isConnected && this.focusWasLeftBehind()) {
+      target.focus();
+    }
+  }
+
+  /**
+   * True when nothing else claimed focus: it is nowhere, on `body`, or still in this layer, so closing the layer is
+   * what lost it. Focus the plugin or the user moved to another element on purpose is left alone. Focus in a layer
+   * above that is closing too counts as left behind: when a whole stack closes, the lower layer must hand focus back
+   * to the page before the upper one tries to use an opener that is about to disappear.
+   */
+  private focusWasLeftBehind(): boolean {
+    const active = deepActiveElement();
+
+    if (!active || active === document.body || composedContains(this.hostElement, active)) {
+      return true;
+    }
+
+    return this.runtime.store.layers.some(
+      (layer) => layer.id > this.id && layer.state === 'closing' && composedContains(layer.hostElement, active),
+    );
+  }
+
+  /**
+   * A key held down while this layer opened (Enter or Space on the control that opened it) keeps firing repeated
+   * keydowns, and they would land on the layer's focused button and answer it before the user has seen it. A native
+   * button clicks on every Enter repeat and on the keyup that ends a held Space. Until a fresh keydown arrives, repeats
+   * are cancelled and stopped, which also stops the button from becoming active. Capture phase, so it covers the
+   * shell, built-in dialogs and plugin content alike.
+   */
+  private readonly swallowHeldKeyRepeat = (event: KeyboardEvent): void => {
+    if (this.keyboardArmed) {
+      return;
+    }
+
+    if (event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
 
       return;
     }
 
-    if (this.restoreFocus && this.previousFocus?.isConnected) {
-      this.previousFocus.focus();
-    }
-  }
+    this.keyboardArmed = true;
+  };
 
   private activateFocusTrap(): void {
     if (this.state !== 'open' || this.focusTrap || !this.hostElement.isConnected) {
@@ -549,8 +597,9 @@ export function createPluginOverlayService(
     }
   }
 
+  // Topmost first: a layer opened from another layer's content must give focus back before that layer goes away.
   function instanceLayers(): OverlayLayerView[] {
-    return runtime.store.layers.filter((layer) => layer.instanceId === instanceId);
+    return runtime.store.layers.filter((layer) => layer.instanceId === instanceId).reverse();
   }
 
   const service: OverlayService = {

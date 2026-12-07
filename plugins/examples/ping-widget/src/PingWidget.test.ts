@@ -2,20 +2,20 @@
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BackendClient, PluginContext, PluginI18n} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import PingWidget from './PingWidget.svelte';
 import {createInstance} from './index.js';
 
-interface MockCallOptions {
-  body?: unknown;
-}
-
 interface MockHostUpdate {
   action: 'add' | 'remove' | 'update';
   ip: string;
   name?: string;
+}
+
+function isHostUpdate(body: unknown): body is MockHostUpdate {
+  return typeof body === 'object' && body !== null && 'action' in body && 'ip' in body;
 }
 
 interface Deferred<T> {
@@ -32,19 +32,13 @@ function mountPingWidget(
   backend: BackendClient,
   i18n: PluginI18n,
 ): ReturnType<typeof mount<typeof PingWidget>> {
-  const fixture = createTestPluginContext();
+  const fixture = createTestPluginContext({backend, i18n});
 
   pluginContexts.push(fixture);
 
   return mount(PingWidget, {
     target,
-    props: {
-      backend,
-      i18n,
-      timers: fixture.context.timers,
-      signal: fixture.context.signal,
-      setTileTitle: fixture.context.kind === 'widget' ? fixture.context.setTileTitle : () => {},
-    },
+    props: {ctx: fixture.context},
   });
 }
 
@@ -91,17 +85,15 @@ function backendWithHosts(initialHosts: Array<{ip: string; name?: string}>) {
   let stats = hosts.map((host) => hostStats(host.ip, host.name));
   const updateBodies: MockHostUpdate[] = [];
   const queuedUpdates: Array<Promise<unknown>> = [];
-  const callMock = vi.fn((id: string, options?: MockCallOptions) => {
-    if (id === 'stats') {
-      return Promise.resolve({success: true, data: stats});
-    }
+  const backend = createTestBackend({
+    stats: () => ({success: true, data: stats}),
+    hosts: () => ({success: true, data: hosts}),
+    hostsUpdate: (call) => {
+      const body = call.options.body;
 
-    if (id === 'hosts') {
-      return Promise.resolve({success: true, data: hosts});
-    }
-
-    if (id === 'hostsUpdate') {
-      const body = options?.body as MockHostUpdate;
+      if (!isHostUpdate(body)) {
+        throw new Error('hostsUpdate expects an update object body');
+      }
 
       updateBodies.push(body);
 
@@ -115,14 +107,12 @@ function backendWithHosts(initialHosts: Array<{ip: string; name?: string}>) {
         stats = stats.filter((row) => row.ip !== body.ip);
       }
 
-      return queuedUpdates.shift() ?? Promise.resolve({success: true, data: hosts});
-    }
-
-    return Promise.resolve({success: true, data: []});
+      return queuedUpdates.shift() ?? {success: true, data: hosts};
+    },
   });
 
   return {
-    backend: {call: callMock} as unknown as BackendClient,
+    backend,
     updateBodies,
     queueUpdate: (update: Promise<unknown>) => queuedUpdates.push(update),
     currentHostsResponse: () => ({success: true, data: hosts}),
@@ -166,9 +156,11 @@ function pressKey(element: HTMLElement, key: string): void {
 }
 
 function backendReturning(byId: Record<string, unknown>) {
-  const callMock = vi.fn((id: string) => Promise.resolve({success: true, data: byId[id] ?? []}));
+  const answer = (id: string) => () => ({success: true, data: byId[id] ?? []});
 
-  return {backend: {call: callMock} as unknown as BackendClient};
+  return {
+    backend: createTestBackend({stats: answer('stats'), hosts: answer('hosts'), hostsUpdate: answer('hostsUpdate')}),
+  };
 }
 
 function changingI18n(): {i18n: PluginI18n; setLocale(locale: 'en' | 'ru'): void} {
@@ -313,13 +305,13 @@ describe('PingWidget', () => {
     await unmount(app);
   });
 
-  it('renders two hosts when backend routes return raw arrays', async () => {
+  it('renders two hosts from envelope data', async () => {
     const stats = [hostStats('1.1.1.1'), hostStats('9.9.9.9')];
     const hosts = [{ip: '1.1.1.1'}, {ip: '9.9.9.9'}];
-    const callMock = vi.fn((id: string) => {
-      return Promise.resolve(id === 'stats' ? stats : hosts);
+    const backend = createTestBackend({
+      stats: {success: true, data: stats},
+      hosts: {success: true, data: hosts},
     });
-    const backend = {call: callMock} as unknown as BackendClient;
 
     await mountWithHosts(host, backend, ['1.1.1.1', '9.9.9.9']);
 

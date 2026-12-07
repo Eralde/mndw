@@ -1,4 +1,4 @@
-import type {PluginRciManager, RciQuery} from '@mndw/sdk';
+import type {PluginContext, PluginRciManager, RciQuery} from '@mndw/sdk';
 import {type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
 import {flushSync, mount, unmount} from 'svelte';
 import {Observable, Subject, of, throwError} from 'rxjs';
@@ -27,11 +27,13 @@ function mountApp(
   fixture: TestPluginContext = createTestPluginContext({overlay: {confirm: () => Promise.resolve(false)}}),
 ): HTMLElement {
   const container = createContainer();
+  const ctx: PluginContext = {
+    ...fixture.context,
+    device: {...fixture.context.device, rci},
+    i18n: createI18n(),
+  };
 
-  mounted.push(mount(App, {
-    target: container,
-    props: {rci, i18n: createI18n(), toast: fixture.context.toast, overlay: fixture.context.overlay},
-  }));
+  mounted.push(mount(App, {target: container, props: {ctx}}));
   flushSync();
 
   return container;

@@ -1,3 +1,5 @@
+// Package events ingests NDMS hook posts, device log records, and storage alerts into a bounded, deduplicated bus. It
+// serves replay and WebSocket delivery to the host.
 package events
 
 import (

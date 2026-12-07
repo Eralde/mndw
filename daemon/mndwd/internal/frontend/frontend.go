@@ -2,13 +2,17 @@
 package frontend
 
 import (
+	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -127,8 +131,7 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	var full string
-	var ok bool
+	resolve := func(name string) (string, bool) { return safeJoin(h.frontendDir, name) }
 
 	if pluginName, isPluginFile := builtinPluginPath(relative); isPluginFile {
 		if !h.isPluginEnabled(pluginName) {
@@ -137,10 +140,12 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 			return
 		}
 
-		full, ok = safePluginJoin(h.frontendDir, filepath.Join("plugins", pluginName), relative)
-	} else {
-		full, ok = safeJoin(h.frontendDir, relative)
+		resolve = func(name string) (string, bool) {
+			return safePluginJoin(h.frontendDir, filepath.Join("plugins", pluginName), name)
+		}
 	}
+
+	full, ok := resolve(relative)
 
 	if !ok {
 		http.NotFound(writer, request)
@@ -148,20 +153,24 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
+	// A gzip-only asset has no plain file on disk, so the .gz sibling counts as the file and must not
+	// fall through to the SPA fallback.
+	gz := gzipSibling(resolve, relative)
 	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
+
+	if err != nil && gz == "" || err == nil && info.IsDir() {
 		h.serveIndex(writer, request)
 
 		return
 	}
 
-	if !info.Mode().IsRegular() {
+	if err == nil && !info.Mode().IsRegular() {
 		http.NotFound(writer, request)
 
 		return
 	}
 
-	h.serveFile(writer, request, full)
+	h.serveAsset(writer, request, full, gz)
 }
 
 func (h *Handler) isPluginEnabled(name string) bool {
@@ -282,7 +291,8 @@ func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, f
 }
 
 func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) {
-	full, ok := safeJoin(h.frontendDir, "index.html")
+	resolve := func(name string) (string, bool) { return safeJoin(h.frontendDir, name) }
+	full, ok := resolve("index.html")
 
 	if !ok {
 		http.NotFound(writer, request)
@@ -291,11 +301,248 @@ func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) 
 	}
 
 	writer.Header().Set("Cache-Control", "no-store")
-	h.serveFile(writer, request, full)
+	h.serveAsset(writer, request, full, gzipSibling(resolve, "index.html"))
+}
+
+// gzipSibling returns the validated path of <relative>.gz when it is a regular file, or "". The build ships
+// large text assets as gzip only; the sibling goes through the same root/symlink checks as the plain path,
+// so a symlinked .gz that leaves the root is ignored.
+func gzipSibling(resolve func(string) (string, bool), relative string) string {
+	full, ok := resolve(relative + ".gz")
+
+	if !ok {
+		return ""
+	}
+
+	info, err := os.Stat(full)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+
+	return full
+}
+
+// serveAsset serves full, or its precompressed sibling gz when there is one. The response varies by
+// Accept-Encoding whichever representation is chosen, so caches keep the encodings apart. Each representation
+// has its own strong ETag.
+func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, full, gz string) {
+	if gz == "" {
+		h.serveFile(writer, request, full)
+
+		return
+	}
+
+	writer.Header().Add("Vary", "Accept-Encoding")
+
+	if acceptsGzip(request.Header) {
+		serveGzip(writer, request, full, gz, false)
+
+		return
+	}
+
+	if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
+		h.serveFile(writer, request, full)
+
+		return
+	}
+
+	serveGzip(writer, request, full, gz, true)
+}
+
+// serveGzip answers from the .gz file: as is with Content-Encoding for clients that accept gzip, or
+// decompressed on the fly (decode) for the rare client that does not. name is the plain path, so the
+// Content-Type follows the real extension.
+func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz string, decode bool) {
+	file, err := os.Open(gz)
+	if err != nil {
+		http.NotFound(writer, request)
+
+		return
+	}
+
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(writer, request)
+
+		return
+	}
+
+	var content io.ReadSeeker = file
+	var out http.ResponseWriter = writer
+
+	if decode {
+		// Every range re-inflates the file from byte 0, so a request with many ranges would cost one full
+		// decompression each. Ignoring a multi-range header (the client gets the whole body, which RFC 9110
+		// allows) caps a request at one decode; the gzip path keeps ranges because they are only seeks.
+		if strings.Contains(request.Header.Get("Range"), ",") {
+			request = request.Clone(request.Context())
+
+			request.Header.Del("Range")
+		}
+
+		content, err = newGunzipSeeker(file, info.Size())
+		if err != nil {
+			http.Error(writer, "corrupt precompressed asset", http.StatusInternalServerError)
+
+			return
+		}
+
+		writer.Header().Set("ETag", etagWith(info, "-id"))
+	} else {
+		out = gzipEncodingWriter{writer}
+
+		writer.Header().Set("ETag", etagWith(info, "-gz"))
+	}
+
+	http.ServeContent(out, request, filepath.Base(name), info.ModTime(), content)
+}
+
+// gzipEncodingWriter adds Content-Encoding only when the status line is written. http.ServeContent leaves
+// Content-Length out when Content-Encoding is already set (it cannot tell a handler-set encoding from a
+// compressing wrapper), which would drop the length of the stored .gz bytes; 304 and error responses carry
+// no encoding.
+type gzipEncodingWriter struct {
+	http.ResponseWriter
+}
+
+func (w gzipEncodingWriter) WriteHeader(status int) {
+	if status == http.StatusOK || status == http.StatusPartialContent {
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w gzipEncodingWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// acceptsGzip reports whether Accept-Encoding allows gzip: an explicit gzip entry decides (q=0 refuses),
+// otherwise a wildcard with q>0 does.
+func acceptsGzip(header http.Header) bool {
+	gzipWeight, starWeight := -1.0, -1.0
+
+	for _, entry := range strings.Split(strings.Join(header.Values("Accept-Encoding"), ","), ",") {
+		parts := strings.Split(entry, ";")
+		coding := strings.ToLower(strings.TrimSpace(parts[0]))
+		weight := 1.0
+
+		for _, param := range parts[1:] {
+			key, value, found := strings.Cut(strings.TrimSpace(param), "=")
+
+			if !found || !strings.EqualFold(strings.TrimSpace(key), "q") {
+				continue
+			}
+
+			parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil {
+				parsed = 0
+			}
+
+			weight = parsed
+		}
+
+		switch coding {
+		case "gzip", "x-gzip":
+			gzipWeight = weight
+		case "*":
+			starWeight = weight
+		}
+	}
+
+	if gzipWeight >= 0 {
+		return gzipWeight > 0
+	}
+
+	return starWeight > 0
+}
+
+// gunzipSeeker presents the decompressed content of a gzip file as an io.ReadSeeker without buffering it.
+// The size comes from the gzip trailer (ISIZE), so Content-Length, Range and HEAD work; a backward or
+// random seek restarts decompression, which only happens for Range requests from clients without gzip.
+type gunzipSeeker struct {
+	file   *os.File
+	size   int64
+	offset int64
+	reader *gzip.Reader
+}
+
+func newGunzipSeeker(file *os.File, compressedSize int64) (*gunzipSeeker, error) {
+	if compressedSize < 18 {
+		return nil, errors.New("gzip file is too short")
+	}
+
+	var trailer [4]byte
+
+	if _, err := file.ReadAt(trailer[:], compressedSize-4); err != nil {
+		return nil, err
+	}
+
+	return &gunzipSeeker{file: file, size: int64(binary.LittleEndian.Uint32(trailer[:]))}, nil
+}
+
+func (g *gunzipSeeker) Read(buf []byte) (int, error) {
+	if g.offset >= g.size {
+		return 0, io.EOF
+	}
+
+	if g.reader == nil {
+		if _, err := g.file.Seek(0, io.SeekStart); err != nil {
+			return 0, err
+		}
+
+		reader, err := gzip.NewReader(g.file)
+		if err != nil {
+			return 0, err
+		}
+
+		if _, err := io.CopyN(io.Discard, reader, g.offset); err != nil {
+			return 0, err
+		}
+
+		g.reader = reader
+	}
+
+	n, err := g.reader.Read(buf)
+	g.offset += int64(n)
+
+	return n, err
+}
+
+func (g *gunzipSeeker) Seek(offset int64, whence int) (int64, error) {
+	var target int64
+
+	switch whence {
+	case io.SeekStart:
+		target = offset
+	case io.SeekCurrent:
+		target = g.offset + offset
+	case io.SeekEnd:
+		target = g.size + offset
+	default:
+		return 0, errors.New("invalid whence")
+	}
+
+	if target < 0 {
+		return 0, errors.New("negative position")
+	}
+
+	if target != g.offset {
+		g.reader = nil
+		g.offset = target
+	}
+
+	return target, nil
 }
 
 func etagFor(info os.FileInfo) string {
-	return fmt.Sprintf("\"%x-%x\"", info.ModTime().UnixNano(), info.Size())
+	return etagWith(info, "")
+}
+
+func etagWith(info os.FileInfo, suffix string) string {
+	return fmt.Sprintf("\"%x-%x%s\"", info.ModTime().UnixNano(), info.Size(), suffix)
 }
 
 func isReadMethod(method string) bool {

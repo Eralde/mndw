@@ -1,3 +1,5 @@
+// Package persistence stores ping-widget hosts and sample history as JSON files in the plugin data directory. The
+// daemon loads them at start and periodically saves new samples.
 package persistence
 
 import (

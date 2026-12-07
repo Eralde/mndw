@@ -24,6 +24,16 @@ export function createTranslatorSignals(i18n: PluginI18n, destroyRef: DestroyRef
 
       return i18n.formatDate(value, options);
     },
+    formatDuration: (seconds, options) => {
+      revision();
+
+      return i18n.formatDuration(seconds, options);
+    },
+    formatBytes: (bytes) => {
+      revision();
+
+      return i18n.formatBytes(bytes);
+    },
     get locale(): string {
       revision();
 

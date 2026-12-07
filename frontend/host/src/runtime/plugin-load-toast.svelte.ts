@@ -1,6 +1,6 @@
 import {hostT} from '../services/host-i18n.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
-import {toast} from '../services/toast/toast.svelte.js';
+import type {ToastStore} from '../services/toast/toast.svelte.js';
 import {appState} from '../state/app.svelte.js';
 import {getPluginLoadStates} from './plugin-load-state.svelte.js';
 
@@ -48,7 +48,12 @@ function failureMessage(names: string[]): string {
   return hostT('plugin-load.failed', {names: displayNames});
 }
 
-function showFailureToast(message: () => string, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
+function showFailureToast(
+  toast: ToastStore,
+  message: () => string,
+  retryPlugin: RetryPlugin,
+  isCurrent: IsCurrent,
+): void {
   toast.error(message(), {
     key: PLUGIN_LOAD_TOAST_KEY,
     getMessage: message,
@@ -56,19 +61,19 @@ function showFailureToast(message: () => string, retryPlugin: RetryPlugin, isCur
       label: hostT('common.retry'),
       getLabel: () => hostT('common.retry'),
       busy: isRetryBusy(),
-      onAction: () => retryFailedPlugins(retryPlugin, isCurrent),
+      onAction: () => retryFailedPlugins(toast, retryPlugin, isCurrent),
     },
   });
 }
 
-async function retryFailedPlugins(retryPlugin: RetryPlugin, isCurrent: IsCurrent): Promise<void> {
+async function retryFailedPlugins(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): Promise<void> {
   if (!isCurrent() || batchRetrying) {
     return;
   }
 
   batchRetrying = true;
   retryOccurred = true;
-  syncPluginLoadFailureToast(retryPlugin, isCurrent);
+  syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 
   const names = failedPlugins().map(({name}) => name);
 
@@ -85,10 +90,10 @@ async function retryFailedPlugins(retryPlugin: RetryPlugin, isCurrent: IsCurrent
   }
 
   batchRetrying = false;
-  syncPluginLoadFailureToast(retryPlugin, isCurrent);
+  syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
-export function syncPluginLoadFailureToast(retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
+export function syncPluginLoadFailureToast(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
   if (!isCurrent()) {
     return;
   }
@@ -97,7 +102,7 @@ export function syncPluginLoadFailureToast(retryPlugin: RetryPlugin, isCurrent: 
 
   if (failed.length > 0) {
     const failedNames = failed.map(({name}) => name);
-    showFailureToast(() => failureMessage(failedNames), retryPlugin, isCurrent);
+    showFailureToast(toast, () => failureMessage(failedNames), retryPlugin, isCurrent);
 
     return;
   }
@@ -106,7 +111,7 @@ export function syncPluginLoadFailureToast(retryPlugin: RetryPlugin, isCurrent: 
     const current = toast.toasts.find(({key}) => key === PLUGIN_LOAD_TOAST_KEY);
 
     if (current !== undefined) {
-      showFailureToast(() => current.message, retryPlugin, isCurrent);
+      showFailureToast(toast, () => current.message, retryPlugin, isCurrent);
     }
 
     return;
@@ -126,20 +131,20 @@ export function syncPluginLoadFailureToast(retryPlugin: RetryPlugin, isCurrent: 
 }
 
 /** Starts retry tracking for manual page retries as well as the toast's batch action. */
-export function beginPluginLoadRetry(retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
+export function beginPluginLoadRetry(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
   activeRetryCount += 1;
   retryOccurred = true;
-  syncPluginLoadFailureToast(retryPlugin, isCurrent);
+  syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
 /** Ends one retry after its load state has been updated. */
-export function finishPluginLoadRetry(retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
+export function finishPluginLoadRetry(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
   activeRetryCount = Math.max(0, activeRetryCount - 1);
-  syncPluginLoadFailureToast(retryPlugin, isCurrent);
+  syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
 /** Clears prior notification state and returns ownership token for the next load run. */
-export function resetPluginLoadFailureToast(): number {
+export function resetPluginLoadFailureToast(toast: ToastStore): number {
   toastOwnerGeneration += 1;
   activeRetryCount = 0;
   batchRetrying = false;
@@ -150,7 +155,7 @@ export function resetPluginLoadFailureToast(): number {
 }
 
 /** Dismisses a run's notification only while that run still owns the keyed toast. */
-export function dismissPluginLoadFailureToast(ownerGeneration: number): void {
+export function dismissPluginLoadFailureToast(toast: ToastStore, ownerGeneration: number): void {
   if (ownerGeneration !== toastOwnerGeneration) {
     return;
   }

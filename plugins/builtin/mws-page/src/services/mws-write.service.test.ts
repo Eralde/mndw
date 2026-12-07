@@ -1,10 +1,11 @@
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {BackendClient, PluginRciManager} from '@mndw/sdk';
+import type {PluginRciManager} from '@mndw/sdk';
 import {createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {MWSD_BACKEND, RCI_MANAGER} from '../tokens';
+import {fakeBackend} from '../test-support/fake-backend';
 import {type ExtraFeaturesAvailability, MwsDataService} from './mws-data.service';
 import {type MwsWriteResult, MwsWriteService} from './mws-write.service';
 
@@ -30,7 +31,7 @@ describe('MwsWriteService', () => {
       ok: false,
       steps: [{step: 'set-power', ok: true, status: []}, {step: 'save', ok: false, status: []}],
     });
-    const backend = {call, socket: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(call);
 
     TestBed.configureTestingModule({providers: [
       MwsWriteService,
@@ -63,7 +64,7 @@ describe('MwsWriteService', () => {
     ] as const,
   )('rejects %s availability before dispatch', async (availability) => {
     const call = vi.fn();
-    const backend = {call, socket: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(call);
 
     TestBed.configureTestingModule({providers: [
       MwsWriteService,
@@ -83,7 +84,7 @@ describe('MwsWriteService', () => {
       resolveResponse = resolve;
     });
     const callMock = vi.fn(() => pending);
-    const backend = {call: callMock, socket: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(callMock);
 
     TestBed.configureTestingModule({providers: [
       MwsWriteService,
@@ -106,7 +107,7 @@ describe('MwsWriteService', () => {
     ]));
 
     const call = vi.fn();
-    const backend = {call, socket: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(call);
 
     TestBed.configureTestingModule({providers: [
       MwsWriteService,
@@ -131,7 +132,7 @@ describe('MwsWriteService', () => {
     ]));
 
     const call = vi.fn();
-    const backend = {call, socket: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(call);
 
     TestBed.configureTestingModule({providers: [
       MwsWriteService,

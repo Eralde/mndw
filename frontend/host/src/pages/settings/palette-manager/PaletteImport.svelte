@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {PaletteTokenMap} from '@mndw/sdk';
+import type {MndwDropzone} from '@mndw/ui';
 import {type PaletteContrastWarning, validateImportedPalette} from '@mndw/sdk-internal/palette';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 
@@ -61,20 +62,8 @@ function begin(file: File): void {
   void read(file);
 }
 
-function onInput(event: Event): void {
-  const input = event.currentTarget as HTMLInputElement;
-  const file = input.files?.[0];
-
-  if (file) {
-    begin(file);
-  }
-
-  input.value = '';
-}
-
-function onDrop(event: DragEvent): void {
-  event.preventDefault();
-  const file = event.dataTransfer?.files[0];
+function onFiles(event: Event): void {
+  const file = (event.currentTarget as MndwDropzone).files[0];
 
   if (file) {
     begin(file);
@@ -82,35 +71,11 @@ function onDrop(event: DragEvent): void {
 }
 </script>
 
-<label
-  class="mndw-palette-import"
-  ondragover={(event) => event.preventDefault()}
-  ondrop={onDrop}
->
-  <input
-    accept=".json,application/json"
-    aria-label={hostT('settings.palette-import-aria-label')}
-    {disabled}
-    type="file"
-    onchange={onInput}
-  />
-  <span>{hostT('settings.palette.drop')}</span>
-</label>
-
-<style>
-.mndw-palette-import {
-  display: grid;
-  gap: var(--mndw-space-2);
-  border: 1px dashed var(--mndw-border);
-  border-radius: var(--mndw-radius-sm);
-  padding: var(--mndw-space-4);
-  cursor: pointer;
-}
-
-.mndw-palette-import input {
-  min-height: var(--mndw-control-h);
-  box-sizing: border-box;
-  padding: var(--mndw-space-1) var(--mndw-space-2);
-  max-width: 100%;
-}
-</style>
+<mndw-dropzone
+  accept=".json,application/json"
+  heading={hostT('settings.palette.drop-title')}
+  hint={hostT('settings.palette.drop-hint')}
+  browse={hostT('settings.palette.drop-browse')}
+  {disabled}
+  onchange={onFiles}
+></mndw-dropzone>

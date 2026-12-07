@@ -101,7 +101,7 @@ describe('metadata', () => {
 });
 
 describe('contrastRatio', () => {
-  it('returns 21 for black on white and 1 for a colour on itself', () => {
+  it('returns 21 for black on white and 1 for a color on itself', () => {
     expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 5);
     expect(contrastRatio('#016ca5', '#016ca5')).toBeCloseTo(1, 5);
   });

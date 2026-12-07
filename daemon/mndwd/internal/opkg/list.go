@@ -11,31 +11,6 @@ import (
 	"time"
 )
 
-func (m *execManager) ListInstalled(ctx context.Context) ([]string, error) {
-	return m.list(ctx, "list-installed")
-}
-
-func (m *execManager) ListAvailable(ctx context.Context) ([]string, error) {
-	return m.list(ctx, "list")
-}
-
-func (m *execManager) list(ctx context.Context, verb string) ([]string, error) {
-	out, exitCode, err := m.run(ctx, "opkg", verb)
-	if err != nil {
-		m.logger.Error("opkg list failed", "verb", verb, "output", tailOutput(out))
-
-		return nil, fmt.Errorf("opkg %s: %w", verb, err)
-	}
-
-	if exitCode != 0 {
-		m.logger.Error("opkg list failed", "verb", verb, "output", tailOutput(out), "exitCode", exitCode)
-
-		return nil, fmt.Errorf("opkg %s exited %d", verb, exitCode)
-	}
-
-	return parseNames(out), nil
-}
-
 func (m *execManager) List(ctx context.Context) (PackageList, error) {
 	installedMap, installedErr := m.listMap(ctx, "list-installed")
 

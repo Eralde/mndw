@@ -19,8 +19,7 @@
   "field": {
     "interface": "Интерфейс",
     "select-interface": "Выберите интерфейс…",
-    "refresh-interval": "Интервал обновления",
-    "seconds": "с"
+    "refresh-interval": "Интервал обновления"
   },
   "error": {
     "load-traffic": "Не удалось загрузить трафик",

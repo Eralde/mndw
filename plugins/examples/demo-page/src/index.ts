@@ -1,48 +1,59 @@
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
+import './index.css';
+
+type NoticeKey = 'restored' | 'saved';
+
+interface Notice {
+  readonly key: NoticeKey;
+  readonly count: number;
+}
 
 export async function createInstance(el: HTMLElement, ctx: PluginContext): Promise<PluginInstance> {
   const i18n = ctx.i18n;
   const saved = await ctx.storage.instance.get('count');
-  let count = saved ? parseInt(saved, 10) || 0 : 0;
+  const parsed = saved === null ? null : Number.parseInt(saved, 10);
+  const restored = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+  let count = restored ?? 0;
+  let notice: Notice | null = restored === null ? null : {key: 'restored', count: restored};
 
   el.innerHTML = `
-    <div
-      class="demo-page"
-      style="display: grid; gap: var(--mndw-space-3); padding: var(--mndw-space-4); font-family: var(--mndw-font-sans);"
-    >
-      <div class="demo-page__content" style="display: grid; gap: var(--mndw-space-2);">
-        <div><b id="hello-page-instance-label"></b> ${ctx.instanceId}</div>
-
-        <p id="hello-page-device"></p>
-        <p id="hello-page-vendor"></p>
-        <div id="hello-page-counter"></div>
-        <div id="hello-page-stored"></div>
+    <div class="demo-page">
+      <div class="demo-page__content">
+        <div class="demo-page__instance">
+          <b id="demo-page-instance-label"></b>
+          <span id="demo-page-instance-id"></span>
+        </div>
+        <p id="demo-page-device"></p>
+        <p id="demo-page-vendor"></p>
+        <div id="demo-page-counter"></div>
+        <div id="demo-page-stored" class="demo-page__notice"></div>
       </div>
       <div class="demo-page__actions">
-        <mndw-button id="hello-page-save" variant="primary"></mndw-button>
+        <mndw-button id="demo-page-save" variant="primary"></mndw-button>
       </div>
     </div>
   `;
 
-  const instanceLabelEl = el.querySelector('#hello-page-instance-label');
-  const deviceEl = el.querySelector('#hello-page-device');
-  const vendorEl = el.querySelector('#hello-page-vendor');
-  const counterEl = el.querySelector('#hello-page-counter');
-  const storedEl = el.querySelector('#hello-page-stored');
-  const saveBtn = el.querySelector('#hello-page-save');
+  const instanceLabelEl = el.querySelector<HTMLElement>('#demo-page-instance-label');
+  const instanceIdEl = el.querySelector<HTMLElement>('#demo-page-instance-id');
+  const deviceEl = el.querySelector<HTMLElement>('#demo-page-device');
+  const vendorEl = el.querySelector<HTMLElement>('#demo-page-vendor');
+  const counterEl = el.querySelector<HTMLElement>('#demo-page-counter');
+  const storedEl = el.querySelector<HTMLElement>('#demo-page-stored');
+  const saveBtn = el.querySelector<HTMLElement>('#demo-page-save');
 
-  if (!instanceLabelEl || !deviceEl || !vendorEl || !counterEl || !storedEl || !saveBtn) {
+  if (!instanceLabelEl || !instanceIdEl || !deviceEl || !vendorEl || !counterEl || !storedEl || !saveBtn) {
     return {unmount() {}};
   }
 
-  storedEl.textContent = saved ? `(restored from storage: ${saved})` : '';
-
   const render = (): void => {
     instanceLabelEl.textContent = i18n.t('instance-id');
+    instanceIdEl.textContent = ctx.instanceId;
     deviceEl.textContent = `${i18n.t('device')}: ${ctx.device.info.deviceName}`;
     vendorEl.textContent = `${i18n.t('vendor')}: ${ctx.device.info.vendor}`;
     counterEl.textContent = i18n.t('count', {count});
+    storedEl.textContent = notice === null ? '' : i18n.t(notice.key, {count: notice.count});
     saveBtn.textContent = i18n.t('save');
   };
 
@@ -58,14 +69,15 @@ export async function createInstance(el: HTMLElement, ctx: PluginContext): Promi
 
   saveBtn.addEventListener('click', async () => {
     await ctx.storage.instance.set('count', String(count));
-    storedEl.textContent = `(saved: ${count})`;
+    notice = {key: 'saved', count};
+    render();
   });
 
   return {
     unmount() {
       unsubscribeLocale();
       tickerSubscription.unsubscribe();
-      el.innerHTML = '';
+      el.replaceChildren();
     },
   };
 }

@@ -534,7 +534,7 @@ test('CSS classes previews use kit table and toolbar styles', async ({page}) => 
   await page.setViewportSize({width: 1280, height: 900});
   await page.goto('ui/css-classes');
 
-  const table = page.locator('.ui-demo__preview table.mndw-table').first();
+  const table = page.locator('.ui-demo__preview table.mndw-simple-table').first();
   const cell = table.locator('td').first();
   const heading = page.locator('.ui-demo__preview .mndw-toolbar h3').first();
 

@@ -1,0 +1,804 @@
+<script lang="ts">
+import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability, isPersistentRciCapability} from '@mndw/sdk-internal';
+import type {MndwBeforeChangeEvent} from '@mndw/ui';
+import {normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
+import {tick} from 'svelte';
+import {appState} from '../../../state/app.svelte.js';
+import {hostT} from '../../../services/host-i18n.svelte.js';
+import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
+import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import {HOST_PATHS} from '../../../router/host-routes.js';
+import PluginRowMenu, {type PluginRowMenuItem} from './PluginRowMenu.svelte';
+import {type PluginRowModel, backendStopDetails} from './plugin-row-model.js';
+
+interface Props {
+  model: PluginRowModel;
+  expanded: boolean;
+  confirming: boolean;
+  capabilityVisible: boolean;
+  capabilityAvailable: boolean;
+  onToggleExpanded: () => void;
+  onEnable: (name: string) => void;
+  onDisable: (name: string) => void;
+  onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
+  onRestart: (name: string) => void;
+  onDelete: (name: string) => void;
+  onRequestConfirm: (name: string) => void;
+  onCancelConfirm: () => void;
+  onRefresh: () => void;
+  onKeepNotice: (name: string) => void;
+  onRetry: (name: string) => void;
+}
+
+type RuntimeState = NonNullable<PluginListEntry['runtime']>['state'];
+
+function runtimeStateLabel(state: RuntimeState): string {
+  switch (state) {
+    case 'stopped':
+      return hostT('settings.plugin-manager.runtime-state-stopped');
+    case 'capacity_blocked':
+      return hostT('settings.plugin-manager.runtime-state-capacity-blocked');
+    case 'starting':
+      return hostT('settings.plugin-manager.runtime-state-starting');
+    case 'ready':
+      return hostT('settings.plugin-manager.runtime-state-ready');
+    case 'backoff':
+      return hostT('settings.plugin-manager.runtime-state-backoff');
+    case 'failed':
+      return hostT('settings.plugin-manager.runtime-state-failed');
+  }
+}
+
+function capabilityLabel(capability: PluginCapability): string {
+  return capability.endsWith(':write')
+    ? hostT('settings.plugin-manager.persistent-rci-write')
+    : hostT('settings.plugin-manager.persistent-rci-read');
+}
+
+function blockerText(blocker: PluginActivationBlocker): string {
+  if (blocker.reason === 'not-granted') {
+    return hostT('settings.plugin-manager.blocker-not-granted', {
+      capability: isPersistentRciCapability(blocker.capability)
+        ? capabilityLabel(blocker.capability)
+        : blocker.capability,
+    });
+  }
+
+  return hostT('settings.plugin-manager.blocker-controller-token');
+}
+
+let {
+  model,
+  expanded,
+  confirming,
+  capabilityVisible,
+  capabilityAvailable,
+  onToggleExpanded,
+  onEnable,
+  onDisable,
+  onCapabilityChange,
+  onRestart,
+  onDelete,
+  onRequestConfirm,
+  onCancelConfirm,
+  onRefresh,
+  onKeepNotice,
+  onRetry,
+}: Props = $props();
+
+const item = $derived(model.item);
+const row = $derived(model.row);
+const panelId = $derived(`mndw-installed-details-${item.name}`);
+const rowTone = $derived(row?.state === 'error' ? 'danger' : row?.state === 'notice-rejected' ? 'warning' : 'info');
+const rowRole = $derived(row?.state === 'error' ? 'alert' : 'status');
+const stopDetails = $derived(backendStopDetails(item, model.statusKind === 'error' ? model.statusReason : undefined));
+const nextAttemptTime = $derived.by(() => {
+  const at = stopDetails?.nextAttemptAt;
+
+  if (at === undefined) {
+    return undefined;
+  }
+
+  return new Intl.DateTimeFormat(normalizeFormatterLocale(appState.locale), {
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).format(at);
+});
+const canManage = $derived(item.source !== 'builtin');
+const canRestart = $derived(canManage && item.runtime !== undefined && item.runtime.state !== 'stopped');
+const menuItems = $derived.by(() => {
+  const entries: PluginRowMenuItem[] = [];
+
+  if (canRestart) {
+    entries.push({
+      id: 'restart',
+      label: hostT('settings.plugin-manager.restart-backend'),
+      onSelect: () => onRestart(item.name),
+    });
+  }
+
+  if (canManage) {
+    entries.push({
+      id: 'delete',
+      label: hostT('settings.plugin-manager.delete'),
+      danger: true,
+      onSelect: () => onRequestConfirm(item.name),
+    });
+  }
+
+  return entries;
+});
+
+// The host's own view of the token (rejected / missing) replaces the daemon's generic "unavailable", so it is said once.
+const waitingFor = $derived.by(() => {
+  const reasons = model.blockers
+    .filter((blocker) => model.tokenIssue === undefined || blocker.reason !== 'prerequisite-unavailable')
+    .map(blockerText);
+
+  if (model.tokenIssue !== undefined) {
+    reasons.push(hostT(`settings.plugin-manager.blocker-controller-token-${model.tokenIssue}`));
+  }
+
+  return reasons.join('; ');
+});
+const statusLabel = $derived.by(() => {
+  switch (model.statusKind) {
+    case 'disabled':
+      return hostT('settings.plugin-manager.status-disabled');
+    case 'running':
+      return hostT('settings.plugin-manager.status-running');
+    case 'enabled':
+      return hostT('settings.plugin-manager.status-enabled');
+    case 'starting':
+      return hostT('settings.plugin-manager.status-starting');
+    case 'waiting':
+      return hostT('settings.plugin-manager.waiting-for', {reasons: waitingFor});
+    case 'capacity':
+      return runtimeStateLabel('capacity_blocked');
+    case 'restarting':
+      return runtimeStateLabel('backoff');
+    case 'incompatible':
+      return hostT('settings.plugin-manager.status-incompatible');
+    case 'error':
+      return model.statusReason === undefined
+        ? hostT('settings.plugin-manager.status-failed')
+        : hostT('settings.plugin-manager.status-error', {reason: model.statusReason});
+    case 'stopped':
+      return hostT('settings.plugin-manager.status-stopped');
+  }
+});
+
+function capabilityGranted(capability: PluginCapability): boolean {
+  return item.capabilityGrants?.[capability] ?? false;
+}
+
+const waitingOnPrerequisite = $derived(model.blockers.some((blocker) => blocker.reason === 'prerequisite-unavailable'));
+// "Grant" targets the first missing grant, and only when the row can show that capability's switch.
+const grantTarget = $derived.by(() => {
+  const blocker = model.blockers.find((entry) => entry.reason === 'not-granted');
+
+  // Grant leads to a switch the daemon will not turn on without a usable token: link to the token instead.
+  return capabilityVisible && capabilityAvailable && blocker !== undefined
+      && isPersistentRciCapability(blocker.capability)
+      && item.capabilities?.includes(blocker.capability)
+    ? blocker.capability
+    : undefined;
+});
+
+const grantBlockedByToken = $derived(
+  !capabilityAvailable && model.blockers.some((blocker) => blocker.reason === 'not-granted'),
+);
+const showSettingsLink = $derived(waitingOnPrerequisite || model.tokenIssue !== undefined || grantBlockedByToken);
+
+let rowElement: HTMLLIElement | undefined = $state();
+let retryButton: (HTMLElement & {updateComplete?: Promise<unknown>}) | undefined = $state();
+// Set by a Retry the operator clicked, so an automatic retry never moves focus.
+let retryClicked = false;
+
+function retry(): void {
+  retryClicked = true;
+  onRetry(item.name);
+}
+
+// Retry disables itself while it runs and disappears when the plugin loads. Once it settles, keep the operator in
+// the row: the expand control after a success (it only opens the details), Retry itself after a failure.
+$effect(() => {
+  // Read before the early return, so the effect keeps tracking the model while no Retry is pending.
+  const retrying = model.loadRetrying;
+
+  if (!retryClicked || retrying) {
+    return;
+  }
+
+  retryClicked = false;
+
+  if (!model.showLoadFailure) {
+    rowElement?.querySelector<HTMLElement>('.mndw-installed__expand')?.focus({preventScroll: true});
+
+    return;
+  }
+
+  const button = retryButton;
+
+  // The button is enabled again only after its own update.
+  void (button?.updateComplete ?? Promise.resolve()).then(() => button?.focus({preventScroll: true}));
+});
+
+async function grant(capability: PluginCapability): Promise<void> {
+  if (!expanded) {
+    onToggleExpanded();
+  }
+
+  await tick();
+
+  const control = rowElement?.querySelector<HTMLElement & {updateComplete?: Promise<unknown>}>(
+    `mndw-switch[data-capability="${capability}"]`,
+  );
+
+  // A freshly rendered custom element becomes focusable (tabindex) only after its first update.
+  await control?.updateComplete;
+  control?.focus();
+}
+// A grant switch that cannot be turned on says why: the daemon has no usable controller token.
+const capabilityNeedsToken = $derived(
+  !capabilityAvailable
+    && PERSISTENT_RCI_CAPABILITIES.some((capability) =>
+      item.capabilities?.includes(capability) && !capabilityGranted(capability)
+    ),
+);
+
+// The daemon decides, so a switch never flips on its own: the change is cancelled here and only requested, and
+// `checked` follows the list once the daemon has answered. A failed or rejected change leaves the switch where it was,
+// so there is nothing to put back. A row with a pending change is busy, which disables its switches.
+function onToggle(event: Event): void {
+  event.preventDefault();
+
+  if ((event as MndwBeforeChangeEvent).checked) {
+    onEnable(item.name);
+  } else {
+    onDisable(item.name);
+  }
+}
+
+function onCapabilityToggle(capability: PluginCapability, event: Event): void {
+  event.preventDefault();
+  onCapabilityChange(item.name, capability, (event as MndwBeforeChangeEvent).checked);
+}
+</script>
+
+<li
+  class="mndw-installed__item"
+  data-plugin={item.name}
+  bind:this={rowElement}
+>
+  <div class="mndw-installed__row">
+    <div class="mndw-installed__lead">
+      <span
+        class="mndw-installed__dot"
+        class:mndw-installed__dot--running={model.status === 'running'}
+        class:mndw-installed__dot--warning={model.status === 'warning'}
+        class:mndw-installed__dot--failed={model.status === 'failed'}
+        role="img"
+        aria-label={statusLabel}
+        title={statusLabel}
+      ></span>
+
+      <div class="mndw-installed__main">
+        <div class="mndw-installed__title">
+          <strong class="mndw-installed__identity">{model.label}</strong>
+          <span
+            class="mndw-installed__version"
+            title={`${hostT('settings.plugin-manager.version')}: ${item.version}`}
+          >v{item.version}</span>
+        </div>
+
+        <div class="mndw-installed__tags">
+          <span class="mndw-installed__tag mndw-installed__type">
+            <mndw-icon name={item.type === 'widget' ? 'layout-dashboard' : 'app-window'}></mndw-icon>
+            {
+              hostT(
+                item.type === 'widget'
+                  ? 'settings.plugin-manager.type-widget'
+                  : 'settings.plugin-manager.type-page',
+              )
+            }
+          </span>
+          {#if item.source === 'builtin' || item.source === 'upload'}
+            <span class="mndw-installed__tag mndw-installed__builtin">
+              {
+                hostT(
+                  item.source === 'builtin'
+                    ? 'settings.plugin-manager.builtin'
+                    : 'settings.plugin-manager.uploaded',
+                )
+              }
+            </span>
+          {/if}
+          {#if model.showLoadFailure}
+            <span
+              class="mndw-installed__tag mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
+            >
+              {hostT('settings.plugin-manager.plugin-load-failed')}
+            </span>
+          {/if}
+          {#if model.versionWarnings.length > 0}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.version-mismatch')}
+            </span>
+          {/if}
+          {#if model.sdkMajorWarning !== undefined}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.sdk-major-badge')}
+            </span>
+          {/if}
+        </div>
+
+        <span class="mndw-installed__status mndw-installed__status--{model.status}">
+          {statusLabel}
+          {#if grantTarget !== undefined}
+            <mndw-button
+              class="mndw-installed__grant"
+              variant="secondary"
+              onclick={() => void grant(grantTarget)}
+            >
+              {hostT('settings.plugin-manager.grant')}
+            </mndw-button>
+          {/if}
+          {#if model.statusKind === 'waiting' && showSettingsLink}
+            <a
+              class="mndw-link"
+              href={HOST_PATHS.settingsTab.general}
+            >{hostT('settings.plugin-manager.open-general-settings')}</a>
+          {/if}
+        </span>
+      </div>
+    </div>
+
+    <div class="mndw-installed__controls">
+      <mndw-switch
+        class="mndw-installed__toggle"
+        checked={item.enabled}
+        disabled={model.busy}
+        aria-label={model.label}
+        title={item.enabled ? hostT('settings.plugin-manager.disable') : hostT('settings.plugin-manager.enable')}
+        onmndwbeforechange={onToggle}
+      >
+      </mndw-switch>
+      {#if menuItems.length > 0}
+        <PluginRowMenu
+          label={hostT('settings.plugin-manager.row-actions', {label: model.label})}
+          items={menuItems}
+          disabled={model.busy}
+        />
+      {/if}
+      <mndw-button
+        class="mndw-installed__expand"
+        variant="ghost"
+        aria-label={hostT('settings.plugin-manager.row-details', {label: model.label})}
+        aria-expanded={expanded ? 'true' : 'false'}
+        aria-controls={expanded ? panelId : undefined}
+        onclick={onToggleExpanded}
+      >
+        <mndw-icon name={expanded ? 'chevron-up' : 'chevron-down'}></mndw-icon>
+      </mndw-button>
+    </div>
+  </div>
+
+  {#if model.showLoadFailure}
+    <div class="mndw-installed__problem">
+      {#if model.loadFailureReason !== undefined}
+        <p class="mndw-installed__load-failed-reason">
+          {model.loadFailureReason}
+        </p>
+      {/if}
+      <mndw-button
+        bind:this={retryButton}
+        class="mndw-installed__load-retry"
+        variant="secondary"
+        disabled={model.loadRetrying}
+        aria-busy={model.loadRetrying}
+        onclick={retry}
+      >
+        {hostT('settings.plugin-manager.retry')}
+      </mndw-button>
+    </div>
+  {/if}
+
+  {#if model.versionWarnings.length > 0}
+    <p class="mndw-installed__version-warning">
+      {
+        hostT(
+          'settings.plugin-manager.load-version-warning',
+          {
+            versions: model.versionWarnings.join(', '),
+          },
+        )
+      }
+    </p>
+  {/if}
+
+  {#if model.sdkMajorWarning !== undefined}
+    <p class="mndw-installed__version-warning">{model.sdkMajorWarning}</p>
+  {/if}
+
+  {#if row !== undefined && row.message !== ''}
+    <div
+      class="mndw-alert mndw-alert--{rowTone}"
+      role={rowRole}
+    >
+      <span>{row.message}</span>
+      {#if row.state === 'notice-finishing' || row.state === 'outcome-unknown'}
+        <mndw-button
+          class="mndw-installed__refresh"
+          variant="ghost"
+          onclick={onRefresh}
+        >
+          {hostT('settings.plugin-manager.refresh')}
+        </mndw-button>
+        <mndw-button
+          class="mndw-installed__keep"
+          variant="ghost"
+          onclick={() => onKeepNotice(item.name)}
+        >
+          {hostT('settings.plugin-manager.keep-notice')}
+        </mndw-button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if canManage && confirming}
+    <div class="mndw-installed__confirmation">
+      <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
+      <mndw-button
+        class="mndw-installed__cancel"
+        variant="ghost"
+        disabled={model.busy}
+        onclick={onCancelConfirm}
+      >
+        {hostT('settings.plugin-manager.cancel')}
+      </mndw-button>
+      <mndw-button
+        class="mndw-installed__confirm"
+        variant="danger"
+        disabled={model.busy}
+        onclick={() => onDelete(item.name)}
+      >
+        {hostT('settings.plugin-manager.delete-plugin')}
+      </mndw-button>
+    </div>
+  {/if}
+
+  {#if expanded}
+    <div
+      id={panelId}
+      class="mndw-installed__details"
+    >
+      {#if model.description !== undefined}
+        <p class="mndw-installed__description">{model.description}</p>
+      {/if}
+
+      {#if model.backendSummary.length > 0}
+        <p class="mndw-installed__backend">{model.backendSummary.join(', ')}</p>
+      {/if}
+
+      {#if item.runtime}
+        <p class="mndw-installed__runtime">
+          {hostT('settings.plugin-manager.backend')}: {runtimeStateLabel(item.runtime.state)}
+        </p>
+      {/if}
+
+      {#if stopDetails !== undefined}
+        <div class="mndw-installed__stop">
+          {#if stopDetails.error !== undefined}
+            <p class="mndw-installed__runtime">
+              {hostT('settings.plugin-manager.last-error')}: {stopDetails.error}
+            </p>
+          {/if}
+          {#if nextAttemptTime !== undefined}
+            <p class="mndw-installed__runtime">
+              {hostT('settings.plugin-manager.backend-next-attempt', {time: nextAttemptTime})}
+            </p>
+          {/if}
+          {#if stopDetails.stderr !== undefined}
+            <details class="mndw-installed__stderr">
+              <summary>{hostT('settings.plugin-manager.backend-recent-stderr')}</summary>
+              <pre>{stopDetails.stderr.join('\n')}</pre>
+            </details>
+          {/if}
+        </div>
+      {/if}
+
+      {#if capabilityVisible}
+        {#each PERSISTENT_RCI_CAPABILITIES as capability (capability)}
+          {#if item.capabilities?.includes(capability)}
+            <mndw-field
+              class="mndw-installed__capability-switch"
+              label={capabilityLabel(capability)}
+            >
+              <mndw-switch
+                data-capability={capability}
+                checked={capabilityGranted(capability)}
+                disabled={model.busy || (!capabilityGranted(capability) && !capabilityAvailable)}
+                onmndwbeforechange={(event: Event) => onCapabilityToggle(capability, event)}
+              >
+              </mndw-switch>
+            </mndw-field>
+          {/if}
+        {/each}
+        {#if capabilityNeedsToken}
+          <p class="mndw-installed__capability-note">
+            {hostT('settings.plugin-manager.capability-needs-token')}
+            <a
+              class="mndw-link"
+              href={HOST_PATHS.settingsTab.general}
+            >{hostT('settings.plugin-manager.open-general-settings')}</a>
+          </p>
+        {/if}
+      {/if}
+
+      {#if canRestart || (canManage && !confirming)}
+        <div class="mndw-installed__actions">
+          {#if canRestart}
+            <mndw-button
+              class="mndw-installed__restart"
+              variant="secondary"
+              disabled={model.busy}
+              onclick={() => onRestart(item.name)}
+            >
+              {hostT('settings.plugin-manager.restart-backend')}
+            </mndw-button>
+          {/if}
+          {#if canManage && !confirming}
+            <mndw-button
+              class="mndw-installed__delete"
+              variant="danger"
+              disabled={model.busy}
+              onclick={() => onRequestConfirm(item.name)}
+            >
+              {hostT('settings.plugin-manager.delete')}
+            </mndw-button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+</li>
+
+<style>
+.mndw-installed__item {
+  display: grid;
+  gap: var(--mndw-space-2);
+  padding: var(--mndw-space-2) var(--mndw-space-3);
+  border: 1px solid var(--mndw-border);
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-surface-raised);
+}
+
+.mndw-installed__item p {
+  margin: 0;
+}
+
+.mndw-installed__row {
+  display: flex;
+  align-items: center;
+  gap: var(--mndw-space-3);
+  min-width: 0;
+}
+
+/* The dot and the text block share a top edge, so the dot sits on the name line: the block's first line is one
+   body line high (the tags beside the name are smaller), and the dot is centered in it. */
+.mndw-installed__lead {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--mndw-space-3);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.mndw-installed__dot {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-block-start: calc((var(--mndw-type-body-line-height) - 0.625rem) / 2);
+  border-radius: 50%;
+  background: var(--mndw-text-subtle);
+}
+
+.mndw-installed__dot--running {
+  background: var(--mndw-success);
+}
+
+.mndw-installed__dot--warning {
+  background: var(--mndw-warning);
+}
+
+.mndw-installed__dot--failed {
+  background: var(--mndw-danger);
+}
+
+.mndw-installed__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-1) var(--mndw-space-3);
+  min-width: 0;
+}
+
+.mndw-installed__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mndw-space-2);
+  min-width: 0;
+}
+
+.mndw-installed__identity {
+  overflow-wrap: anywhere;
+  font: var(--mndw-type-body);
+  font-weight: var(--mndw-weight-semibold);
+}
+
+.mndw-installed__version {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+  font-family: var(--mndw-font-mono);
+}
+
+.mndw-installed__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-1) var(--mndw-space-2);
+}
+
+.mndw-installed__tag {
+  padding: 0 var(--mndw-space-2);
+  border: 1px solid var(--mndw-border);
+  border-radius: var(--mndw-radius-sm);
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+/* Both type tags stay quiet, muted outlined tags; only the icon in front of the text tells them apart. The icon box
+   is sized so the glyph is about the caption's cap height. */
+.mndw-installed__type {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mndw-space-1);
+}
+
+.mndw-installed__type mndw-icon {
+  font-size: 0.875em; /* type-exception: icon */
+}
+
+.mndw-installed__builtin {
+  color: var(--mndw-accent);
+  font-weight: var(--mndw-weight-semibold);
+}
+
+.mndw-installed__version-badge {
+  border-color: var(--mndw-warning);
+  color: var(--mndw-warning);
+  font-weight: var(--mndw-weight-semibold);
+}
+
+.mndw-installed__deps-badge--failed {
+  border-color: var(--mndw-danger);
+  color: var(--mndw-danger);
+  font-weight: var(--mndw-weight-semibold);
+}
+
+.mndw-installed__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mndw-space-1);
+  margin-inline-start: auto;
+}
+
+.mndw-installed__problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__load-failed-reason {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-body);
+}
+
+.mndw-installed__version-warning {
+  color: var(--mndw-warning);
+  font: var(--mndw-type-body);
+}
+
+.mndw-installed__details {
+  display: grid;
+  gap: var(--mndw-space-2);
+  padding-block-start: var(--mndw-space-2);
+  border-block-start: 1px solid var(--mndw-border);
+}
+
+.mndw-installed__description {
+  color: var(--mndw-text);
+  font: var(--mndw-type-body);
+}
+
+.mndw-installed__backend {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-body);
+}
+
+.mndw-installed__status {
+  flex-basis: 100%;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-body);
+}
+
+.mndw-installed__status--warning {
+  color: var(--mndw-warning);
+}
+
+.mndw-installed__status--failed {
+  color: var(--mndw-danger);
+}
+
+.mndw-installed__capability-note {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.mndw-installed__runtime {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+  font-family: var(--mndw-font-mono);
+}
+
+.mndw-installed__stop {
+  display: grid;
+  gap: var(--mndw-space-1);
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__stderr {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.mndw-installed__stderr summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+/* The grids above the row take their automatic minimum from the longest content line, so a long stderr line would
+   widen the whole settings page. Inline-size containment hides the line from them; the block fills the row and
+   scrolls sideways. */
+.mndw-installed__stderr pre {
+  contain: inline-size;
+  overflow: auto;
+  max-block-size: 12rem;
+  margin: var(--mndw-space-1) 0 0;
+  padding: var(--mndw-space-2);
+  border: 1px solid var(--mndw-border);
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-surface);
+  font-family: var(--mndw-font-mono);
+  white-space: pre;
+}
+
+.mndw-installed__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__confirmation {
+  display: grid;
+  gap: var(--mndw-space-2);
+  padding: var(--mndw-space-2);
+  border: 1px solid var(--mndw-warning);
+  border-radius: var(--mndw-radius-sm);
+  font: var(--mndw-type-body);
+}
+</style>

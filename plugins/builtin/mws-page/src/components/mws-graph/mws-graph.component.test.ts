@@ -765,7 +765,7 @@ describe('MwsGraphComponent', () => {
     const element = fixture.nativeElement as HTMLElement;
     const labels = [...element.querySelectorAll<SVGTextElement>('text.edge-label')];
 
-    expect(labels.map((label) => label.textContent).sort()).toEqual(['1 Gbit/s', '1.2 Gbit/s']);
+    expect(labels.map((label) => label.textContent).sort()).toEqual(['1 Gb/s', '1.2 Gb/s']);
 
     for (const label of labels) {
       const id = label.getAttribute('data-target-id') ?? '';
@@ -900,7 +900,7 @@ describe('MwsGraphComponent', () => {
     );
   });
 
-  it('recolours edges when the RSSI thresholds change', () => {
+  it('recolors edges when the RSSI thresholds change', () => {
     const store = TestBed.inject(RssiThresholdsStore);
     const fixture = TestBed.createComponent(MwsGraphComponent);
 

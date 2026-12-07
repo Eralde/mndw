@@ -2,7 +2,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
-vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad: vi.fn()}));
+vi.mock('../runtime/plugin-loader.js', () => ({
+  retryPluginLoad: vi.fn(),
+  syncPlugins: vi.fn().mockResolvedValue(false),
+}));
 
 vi.mock('../runtime/plugin-context.js', () => ({
   createPluginContext: vi.fn((options: {instanceId: string; pageRoute: unknown}) => {
@@ -27,7 +30,7 @@ vi.mock('../services/storage.service.js', async (importOriginal) => ({
 
 import type {MndwPlugin, PluginContext, PluginInstance} from '@mndw/sdk';
 import {type PluginContextHandle, createPluginContext} from '../runtime/plugin-context.js';
-import {type LoadedPage, type PluginRegistry} from '../runtime/plugin-registry.js';
+import {type LoadedPage, type PluginRegistry, createPluginRegistry} from '../runtime/plugin-registry.js';
 import type {PageListEntry} from '../runtime/plugin-types.js';
 import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox-loader.js';
 import {PAGE_PLUGIN_LOADING_DELAY_MS, PAGE_PLUGIN_SLOW_TIMEOUT_MS} from '../constants.js';
@@ -42,7 +45,7 @@ import {hostT} from '../services/host-i18n.svelte.js';
 
 const emptyBackend = {routes: {}};
 
-function pagePlugin(name: string): LoadedPage {
+function pagePlugin(name: string, route = `/${name}`): LoadedPage {
   const entry: PageListEntry = {
     name,
     version: '1.0.0',
@@ -53,7 +56,7 @@ function pagePlugin(name: string): LoadedPage {
     enabled: true,
     backend: emptyBackend,
     type: 'page',
-    route: `/${name}`,
+    route,
   };
   const createInstance = vi.fn((_container: HTMLElement, _context: PluginContext): PluginInstance => ({
     unmount: vi.fn(),
@@ -464,6 +467,37 @@ describe('PagePluginHost', () => {
     expect(target.querySelector('.mndw-page-plugin__notice')).toBeNull();
     expect(target.querySelector('.mndw-page-plugin__mount')).not.toBeNull();
     await unmountTracked(component);
+    consoleError.mockRestore();
+  });
+
+  it('leaves the page that superseded a pending candidate alone when the candidate fails', async () => {
+    const next = pagePlugin('page-a');
+    const prior = pagePlugin('page-a');
+    const candidate = deferred<PluginInstance>();
+    const pageBUnmount = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    createInstanceMock(next).mockImplementationOnce(() => candidate.promise);
+    createInstanceMock(pageB).mockReturnValueOnce({unmount: pageBUnmount});
+
+    const {component, target} = await setup();
+    const registered = dispatchReload({pluginName: 'page-a', next, prior});
+
+    await router.navigate('/page-b');
+    flushSync();
+    expect(createInstanceMock(pageB)).toHaveBeenCalledOnce();
+
+    candidate.reject(new Error('candidate failed'));
+
+    // The transaction still reports the candidate's own result.
+    expect(await registered).toBe(false);
+    flushSync();
+
+    expect(pageBUnmount).not.toHaveBeenCalled();
+    expect(createInstanceMock(prior)).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('.mndw-page-plugin__mount')).toHaveLength(1);
+    await unmountTracked(component);
+    expect(pageBUnmount).toHaveBeenCalledOnce();
     consoleError.mockRestore();
   });
 
@@ -902,6 +936,70 @@ describe('PagePluginHost', () => {
 
       pending.resolve({unmount: vi.fn()});
       await settle();
+    });
+  });
+
+  describe('page replaced at the same route', () => {
+    it('mounts the replacement plugin page after the registry swaps it at the current URL', async () => {
+      const realRegistry = createPluginRegistry({
+        catalog: {
+          registerPluginCatalogCell: vi.fn(),
+          unregisterPluginCatalogCell: vi.fn(),
+          clearPluginCatalogCells: vi.fn(),
+        },
+      });
+      const swapServices = {...createHostServices(), registry: realRegistry};
+      const oldPage = pagePlugin('page-a', '/later');
+      const newPage = pagePlugin('page-b', '/later');
+
+      realRegistry.register(oldPage);
+      router = swapServices.router.create(realRegistry);
+      await router.navigate('/later');
+
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+      components.push(mount(PagePluginHost, {target, context: createHostServicesContext(swapServices)}));
+      flushSync();
+      expect(createInstanceMock(oldPage)).toHaveBeenCalledOnce();
+
+      const navigate = vi.spyOn(router, 'navigate');
+      const newPageUnmount = vi.fn();
+
+      createInstanceMock(newPage).mockReturnValueOnce({unmount: newPageUnmount});
+
+      // syncPlugins removes A, then awaits B's module load; effects flush in between.
+      realRegistry.remove('page-a');
+      await Promise.resolve();
+      flushSync();
+      realRegistry.register(newPage);
+      await Promise.resolve();
+      flushSync();
+      swapServices.router.refresh(realRegistry);
+
+      expect(navigate.mock.results).toHaveLength(1);
+
+      await navigate.mock.results[0]?.value;
+
+      for (let i = 0; i < 8; i += 1) {
+        await Promise.resolve();
+      }
+
+      flushSync();
+
+      expect(createInstanceMock(newPage)).toHaveBeenCalledOnce();
+      expect(createInstanceMock(newPage)).toHaveBeenCalledWith(
+        target.querySelector('.mndw-page-plugin__mount'),
+        expect.objectContaining({instanceId: 'page-b:1'}),
+      );
+
+      // A later refresh with an unchanged table (the Plugin Manager issues two per refresh) keeps the open page.
+      swapServices.router.refresh(realRegistry);
+      await Promise.resolve();
+      flushSync();
+
+      expect(createInstanceMock(newPage)).toHaveBeenCalledOnce();
+      expect(newPageUnmount).not.toHaveBeenCalled();
     });
   });
 });

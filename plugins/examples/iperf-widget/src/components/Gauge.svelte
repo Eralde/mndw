@@ -15,6 +15,7 @@ const angle = $derived(gaugeAngle(speed, top));
 const progress = $derived((angle / 180) * 100);
 const formattedSpeed = $derived(formatBitRate(speed, locale));
 const ticks = [0, 5, 10, 50, 100, 250, 500, 750, 1000, 2500, 10000];
+const visibleTicks = $derived(ticks.filter((tick) => tick <= top));
 const TICK_START_RADIUS = 81;
 const TICK_END_RADIUS = 78;
 const TICK_LABEL_RADIUS = 62;
@@ -69,7 +70,7 @@ function point(value: number, radius: number): {x: number; y: number} {
         pathLength="100"
         stroke-dasharray={`${progress} 100`}
       />
-      {#each ticks.filter((tick) => tick <= top) as tick (tick)}
+      {#each visibleTicks as tick, index (tick)}
         {@const tickPoint = point(tick, TICK_START_RADIUS)}
         {@const innerPoint = point(tick, TICK_END_RADIUS)}
         {@const labelPoint = point(tick, TICK_LABEL_RADIUS)}
@@ -83,6 +84,7 @@ function point(value: number, radius: number): {x: number; y: number} {
         <!-- type-exception: svg-scaled -->
         <text
           class="tick-label"
+          class:edge={index === 0 || index === visibleTicks.length - 1}
           font-size="11"
           x={labelPoint.x}
           y={labelPoint.y}
@@ -129,6 +131,15 @@ function point(value: number, radius: number): {x: number; y: number} {
 
 .tick-label {
   fill: var(--mndw-text-muted);
+}
+
+/* The speed value keeps its 14px floor while the arc shrinks, so on a small arc it reaches the inner tick labels.
+   Only the end labels stay: they sit at the arc's feet, clear of the centered copy. The arc is as wide as
+   the smaller of the container's width and its height times 200 / 126, so either side can be the limit. */
+@container (max-width: 200px) or (max-height: 126px) {
+  .tick-label:not(.edge) {
+    display: none;
+  }
 }
 
 .fill {

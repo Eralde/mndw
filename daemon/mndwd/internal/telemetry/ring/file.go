@@ -1,3 +1,5 @@
+// Package ring stores telemetry history and pending samples in fixed-format, checksummed files. It provides schemas,
+// row encoding, filesystem checks, and the directory lock used by the telemetry engine.
 package ring
 
 import (

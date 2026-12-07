@@ -1,6 +1,8 @@
 // Package httpx holds the daemon's HTTP plumbing: the structured error envelope
-// and request-logging middleware. Everything mndwd serves goes through these
-// helpers so responses stay uniform and greppable in the device log.
+// and request-logging middleware. JSON API handlers write through these helpers
+// so responses stay uniform and greppable in the device log. Static assets,
+// event hooks and WebSocket handshakes use net/http directly because their
+// callers do not read JSON.
 package httpx
 
 import (
@@ -81,8 +83,11 @@ const (
 	CodeRCISocketStartFailed          = "RCI_SOCKET_START_FAILED"
 )
 
-// APIError is the single shape of every non-2xx response body. It also implements
-// error so handlers can build one and return it up the stack.
+// APIError is the single shape of every non-2xx response body written by the
+// daemon's own JSON API. Static assets, event hooks and WebSocket handshakes use
+// net/http's plain text errors because their callers are browsers, shell hooks
+// and WebSocket clients rather than JSON clients. APIError also implements error
+// so handlers can build one and return it up the stack.
 type APIError struct {
 	// Status is the HTTP status code to send; not part of the wire envelope.
 	Status int `json:"-"`

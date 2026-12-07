@@ -681,17 +681,11 @@ func (g *Gateway) pluginTrafficBlocked(pluginID string) bool {
 // activationBlockers returns the unmet activation prerequisites for a plugin's
 // declared capabilities, in manifest order, or nil when all are satisfied.
 func (g *Gateway) activationBlockers(plugin *registry.Plugin) []ActivationBlocker {
-	if g.activationGates == nil || plugin == nil || plugin.Manifest == nil || plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
+	if g.activationGates == nil || plugin == nil {
 		return nil
 	}
 
-	// Activation gates are enforced only for service backends (see serviceSpec);
-	// exec backends are never gated, so never report them as blocked.
-	if plugin.Manifest.Backend.Kind != manifest.BackendKindService {
-		return nil
-	}
-
-	return g.activationGates.Evaluate(plugin.Name, plugin.Manifest.Capabilities)
+	return g.activationGates.EvaluateManifest(plugin.Name, plugin.Manifest)
 }
 
 func (g *Gateway) admitWebSocket(connection socketCloser, pluginID string) (func(), bool) {
@@ -913,7 +907,7 @@ func (g *Gateway) writeBlocked(writer http.ResponseWriter, blockers []Activation
 		detail = append(detail, backendStatusBlocker{
 			Capability:   blocker.Capability,
 			Reason:       string(blocker.Reason),
-			Prerequisite: blocker.Prerequisite,
+			Prerequisite: string(blocker.Prerequisite),
 		})
 	}
 

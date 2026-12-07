@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -386,5 +387,74 @@ func waitForProcessExit(t *testing.T, process *Process, timeout time.Duration) {
 
 	if process.Running() {
 		t.Fatal("process still reports running after wait completed")
+	}
+}
+
+// lineSignal is a writer that tells the test when a forwarded line has arrived.
+type lineSignal struct {
+	mu    sync.Mutex
+	text  strings.Builder
+	wrote chan struct{}
+}
+
+func (signal *lineSignal) Write(data []byte) (int, error) {
+	signal.mu.Lock()
+	signal.text.Write(data)
+	signal.mu.Unlock()
+
+	select {
+	case signal.wrote <- struct{}{}:
+	default:
+	}
+
+	return len(data), nil
+}
+
+func (signal *lineSignal) String() string {
+	signal.mu.Lock()
+
+	defer signal.mu.Unlock()
+
+	return signal.text.String()
+}
+
+func TestProcessStartsTtydWithErrorLevelAndForwardsStdout(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ttyd")
+
+	// The fake prints its command line on stdout and exits by itself.
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"args: $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	socketPath := filepath.Join(shortSocketDir(t), ConsoleNDMC.SocketName())
+	signal := &lineSignal{wrote: make(chan struct{}, 1)}
+	process := New(func(name string) string {
+		if name == "MNDW_TTYD_BIN" {
+			return bin
+		}
+
+		return ""
+	}, ConsoleNDMC, socketPath)
+
+	process.forwardTo(NewForwarder(signal, time.Now))
+
+	t.Cleanup(func() { _ = process.Stop(context.Background()) })
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(10 * time.Second)
+
+	for !strings.Contains(signal.String(), "args: ") {
+		select {
+		case <-signal.wrote:
+		case <-deadline:
+			t.Fatalf("forwarded output = %q, want ttyd's stdout line", signal.String())
+		}
+	}
+
+	if got := signal.String(); !strings.Contains(got, "ttyd: args: -d 3 -i "+socketPath+" -W ndmc") {
+		t.Fatalf("forwarded output = %q, want the command line with -d 3", got)
 	}
 }

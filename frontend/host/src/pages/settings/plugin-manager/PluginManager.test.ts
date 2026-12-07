@@ -7,13 +7,14 @@ import {flushSync, mount, unmount} from 'svelte';
 
 import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import PluginManager from './PluginManager.svelte';
 
 const {services, context, setLocale} = createTestLocaleController();
+const toast = services.toast;
 const pluginRegistry = services.registry;
 
 const emptyBackend = {routes: {}};
@@ -67,7 +68,7 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
 
 async function mountManager(
   client: Mocked<MgmtClient>,
-  capabilities: {capabilityVisible?: boolean; capabilityAvailable?: boolean} = {},
+  capabilities: {capabilityVisible?: boolean; capabilityAvailable?: boolean; controllerSupport?: 'invalid'} = {},
 ): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
   const target = document.createElement('div');
 
@@ -89,7 +90,52 @@ function dropPlugin(target: HTMLElement): void {
   const event = new DragEvent('drop', {bubbles: true});
 
   Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
-  target.querySelector<HTMLElement>('.mndw-upload__zone')?.dispatchEvent(event);
+  // With plugins installed the dropzone is collapsed: a drop on the list area is the same upload.
+  (target.querySelector<HTMLElement>('mndw-dropzone') ?? target.querySelector<HTMLElement>('.mndw-plugin-list-area'))
+    ?.dispatchEvent(event);
+}
+
+function dragEvent(type: string, files: File[], init: DragEventInit = {}): DragEvent {
+  const dataTransfer = new DataTransfer();
+
+  for (const file of files) {
+    dataTransfer.items.add(file);
+  }
+
+  const event = new DragEvent(type, {bubbles: true, cancelable: true, ...init});
+
+  Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
+
+  return event;
+}
+
+// happy-dom reports no `Files` type for a DataTransfer that holds files, which a browser always does.
+function fileDrag(type: string, files: File[]): DragEvent {
+  const event = new DragEvent(type, {bubbles: true, cancelable: true});
+
+  Object.defineProperty(event, 'dataTransfer', {value: {types: files.length > 0 ? ['Files'] : [], files}});
+
+  return event;
+}
+
+const zipFile = (): File => new File(['plugin'], 'plugin.zip', {type: 'application/zip'});
+
+function listArea(target: HTMLElement): HTMLElement {
+  const area = target.querySelector<HTMLElement>('.mndw-plugin-list-area');
+
+  if (area === null) {
+    throw new Error('plugin list area is missing');
+  }
+
+  return area;
+}
+
+function expandRows(target: HTMLElement): void {
+  for (const button of target.querySelectorAll<HTMLElement>('.mndw-installed__expand')) {
+    button.click();
+  }
+
+  flushSync();
 }
 
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
@@ -225,6 +271,23 @@ describe('PluginManager', () => {
     void unmount(component);
   });
 
+  it('updates from the shared plugin list without another manager request', async () => {
+    const client = clientWith([plugin()]);
+
+    applyPluginListSnapshot([plugin()]);
+
+    const {component, target} = await mountManager(client);
+
+    client.listPlugins.mockClear();
+    applyPluginListSnapshot([plugin({label: 'Updated in another tab'})]);
+    flushSync();
+
+    expect(target.querySelector('.mndw-installed')?.textContent).toContain('Updated in another tab');
+    expect(client.listPlugins.mock.calls).toHaveLength(0);
+
+    void unmount(component);
+  });
+
   it('does not render pending approvals when none are pending', async () => {
     const {component, target} = await mountManager(clientWith([plugin()]));
 
@@ -318,7 +381,7 @@ describe('PluginManager', () => {
 
     client.listPlugins.mockClear();
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
     await vi.waitFor(() => expect(client.disablePlugin.mock.calls).toContainEqual(['network-tools']));
     await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
 
@@ -341,7 +404,7 @@ describe('PluginManager', () => {
     client.approvePlugin = approvePlugin;
 
     const {component, target} = await mountManager(client);
-    const toggle = target.querySelector<HTMLButtonElement>('.mndw-installed__toggle');
+    const toggle = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle');
 
     toggle?.click();
     await vi.waitFor(() => expect(disablePlugin).toHaveBeenCalledWith('network-tools'));
@@ -371,7 +434,7 @@ describe('PluginManager', () => {
 
     client.listPlugins.mockClear();
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
     await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
 
     expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('Disable failed');
@@ -388,7 +451,7 @@ describe('PluginManager', () => {
       .mockRejectedValueOnce(new Error('private refresh detail'))
       .mockResolvedValueOnce([plugin({enabled: false})]);
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
 
     await vi.waitFor(() =>
       expect(target.querySelector('[role="alert"]')?.textContent).toContain('private refresh detail')
@@ -418,12 +481,12 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(client);
 
     client.listPlugins.mockClear();
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
 
     await vi.waitFor(() => expect(target.textContent).toContain('another maintenance operation'));
     expect(client.listPlugins.mock.calls).toHaveLength(0);
 
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
     await vi.waitFor(() => expect(client.disablePlugin.mock.calls).toHaveLength(2));
     expect(target.textContent).not.toContain('another maintenance operation');
 
@@ -441,10 +504,10 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(client);
 
     client.listPlugins.mockClear();
-    target.querySelector<HTMLButtonElement>('.mndw-installed__toggle')?.click();
+    target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle')?.click();
     await vi.waitFor(() => expect(target.textContent).toContain('still finishing'), {timeout: 4000});
 
-    const toggle = target.querySelector<HTMLButtonElement>('.mndw-installed__toggle');
+    const toggle = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle');
 
     expect(toggle?.disabled).toBe(false);
     target.querySelector<HTMLButtonElement>('.mndw-installed__refresh')?.click();
@@ -474,6 +537,7 @@ describe('PluginManager', () => {
     });
 
     client.listPlugins.mockClear();
+    expandRows(target);
     target.querySelector<HTMLElement>('.mndw-installed__capability-switch mndw-switch')?.click();
     await vi.waitFor(() =>
       expect(client.setPluginCapability.mock.calls).toContainEqual([
@@ -485,6 +549,21 @@ describe('PluginManager', () => {
     await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
 
     expect(target.querySelector('.mndw-reload')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('passes a rejected controller token down to the rows of plugins that use persistent RCI', async () => {
+    const client = clientWith([
+      plugin({
+        capabilities: ['persistent-rci-session:write'],
+        review: {kind: 'service'},
+        runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0},
+      }),
+    ]);
+    const {component, target} = await mountManager(client, {capabilityVisible: true, controllerSupport: 'invalid'});
+
+    expect(target.querySelector('.mndw-installed__status')?.textContent).toContain('controller token rejected');
 
     void unmount(component);
   });
@@ -506,6 +585,7 @@ describe('PluginManager', () => {
     });
 
     client.listPlugins.mockClear();
+    expandRows(target);
     target.querySelector<HTMLElement>('.mndw-installed__capability-switch mndw-switch')?.click();
     await vi.waitFor(() =>
       expect(client.setPluginCapability.mock.calls).toContainEqual([
@@ -580,5 +660,321 @@ describe('PluginManager', () => {
     expect(target.querySelector('.mndw-reload')).toBeNull();
 
     void unmount(component);
+  });
+  describe('upload and list area', () => {
+    it('shows the full dropzone and the empty state when no plugin is installed', async () => {
+      const {component, target} = await mountManager(clientWith([]));
+
+      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(target.querySelector('.mndw-upload__open')).toBeNull();
+      expect(target.querySelector('.mndw-installed .mndw-empty-state')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('collapses the dropzone behind an Upload plugin button once plugins are installed', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+
+      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      expect(target.querySelector('.mndw-upload__open')?.textContent).toContain('Upload plugin');
+
+      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
+      flushSync();
+      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
+
+      target.querySelector<HTMLElement>('.mndw-upload__close')?.click();
+      flushSync();
+      expect(target.querySelector('mndw-dropzone')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('highlights the list area while a file is dragged over it and clears it on leave', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+      const area = listArea(target);
+
+      area.dispatchEvent(fileDrag('dragover', [zipFile()]));
+      flushSync();
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(true);
+
+      area.dispatchEvent(fileDrag('dragleave', []));
+      flushSync();
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+
+      void unmount(component);
+    });
+
+    it('does not highlight the area for a drag that carries no file', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+      const area = listArea(target);
+      const event = new DragEvent('dragover', {bubbles: true, cancelable: true});
+
+      Object.defineProperty(event, 'dataTransfer', {value: {types: ['text/plain'], files: []}});
+      area.dispatchEvent(event);
+      flushSync();
+
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+      expect(event.defaultPrevented).toBe(false);
+
+      void unmount(component);
+    });
+
+    it('uploads a .zip dropped on the list area through the same path, and clears the highlight', async () => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockResolvedValue({status: 'installed', entry: plugin({name: 'fresh', label: 'Fresh'})});
+
+      const {component, target} = await mountManager(client);
+      const area = listArea(target);
+
+      area.dispatchEvent(fileDrag('dragover', [zipFile()]));
+      flushSync();
+
+      const drop = dragEvent('drop', [zipFile()]);
+
+      area.dispatchEvent(drop);
+      flushSync();
+
+      expect(drop.defaultPrevented).toBe(true);
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+      await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
+      expect(client.uploadPlugin.mock.calls[0]?.[0]).toBeInstanceOf(File);
+      await vi.waitFor(() => expect(toast.toasts[0]?.message).toContain('Installed'));
+
+      void unmount(component);
+    });
+
+    it('rejects a non-ZIP file dropped on the list area with the usual message', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+
+      listArea(target).dispatchEvent(dragEvent('drop', [new File(['x'], 'notes.txt')]));
+      flushSync();
+
+      expect(client.uploadPlugin.mock.calls).toHaveLength(0);
+      expect(target.querySelector('.mndw-upload [role="alert"]')?.textContent).toContain('Choose a ZIP file.');
+
+      void unmount(component);
+    });
+
+    it('uploads once when the file lands on the open dropzone inside the area', async () => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockResolvedValue({status: 'installed', entry: plugin()});
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
+      flushSync();
+      target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
+
+      await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
+      await vi.waitFor(() => expect(toast.toasts[0]?.message).toContain('Installed'));
+      expect(client.uploadPlugin.mock.calls).toHaveLength(1);
+
+      void unmount(component);
+    });
+
+    it('collapses the zone after an upload and shows the new plugin even through a filter', async () => {
+      const client = clientWith([plugin()]);
+      const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
+
+      client.uploadPlugin.mockResolvedValue({status: 'installed', entry: fresh});
+
+      const {component, target} = await mountManager(client);
+      const input = target.querySelector<HTMLElement & {value: string}>('.mndw-installed__search');
+
+      if (input === null) {
+        throw new Error('search input is missing');
+      }
+
+      input.value = 'network';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      flushSync();
+
+      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
+      flushSync();
+      client.listPlugins.mockResolvedValue([plugin(), fresh]);
+      target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
+
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
+      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      expect(input.value).toBe('');
+      expect(target.querySelector('[data-plugin="fresh"] .mndw-installed__details')).not.toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('compact list actions', () => {
+    it('enables a disabled plugin from its switch at once, with no confirmation', async () => {
+      const client = clientWith([plugin({enabled: false})]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
+
+      await vi.waitFor(() => expect(client.enablePlugin.mock.calls).toContainEqual(['network-tools']));
+      expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('deletes through the menu only after the confirmation', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-row-menu__trigger')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-row-menu__item--delete')?.click();
+      flushSync();
+
+      expect(client.deletePlugin.mock.calls).toHaveLength(0);
+      expect(target.querySelector('.mndw-installed__confirmation')).not.toBeNull();
+
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools']));
+
+      void unmount(component);
+    });
+
+    it('deletes through the visible button of the expanded row after the confirmation', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+
+      expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools']));
+
+      void unmount(component);
+    });
+
+    it('restarts a running backend from the menu', async () => {
+      const client = clientWith([plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-row-menu__trigger')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-row-menu__item--restart')?.click();
+
+      await vi.waitFor(() => expect(client.restartPlugin.mock.calls).toContainEqual(['network-tools']));
+
+      void unmount(component);
+    });
+
+    it('keeps the row in place after a failed action and shows its error without expanding', async () => {
+      const client = clientWith([plugin({name: 'alpha', label: 'Alpha'}), plugin({name: 'zulu', label: 'Zulu'})]);
+
+      client.disablePlugin.mockRejectedValue(new Error('Disable failed'));
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('[data-plugin="zulu"] .mndw-installed__toggle')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin="zulu"] > .mndw-alert--danger')?.textContent).toContain(
+          'Disable failed',
+        )
+      );
+      expect(Array.from(target.querySelectorAll('.mndw-installed__identity')).map((node) => node.textContent?.trim()))
+        .toEqual(['Alpha', 'Zulu']);
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+  describe('area drop details', () => {
+    it('opens the collapsed zone with the risk warning when a file lands on the list area', async () => {
+      const client = clientWith([plugin()]);
+      const upload = deferred<UploadResult>();
+
+      client.uploadPlugin.mockReturnValue(upload.promise);
+
+      const {component, target} = await mountManager(client);
+
+      expect(target.querySelector('[role="note"]')).toBeNull();
+
+      listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+      flushSync();
+
+      expect(target.querySelector('.mndw-upload [role="note"]')?.textContent).toContain(
+        'Plugins run with full access.',
+      );
+      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
+
+      upload.resolve({status: 'installed', entry: plugin()});
+      await vi.waitFor(() => expect(target.querySelector('mndw-dropzone')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('keeps the zone with its error open when a dropped file is rejected', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+
+      listArea(target).dispatchEvent(dragEvent('drop', [new File(['x'], 'notes.txt')]));
+      flushSync();
+
+      expect(target.querySelector('.mndw-upload [role="note"]')).not.toBeNull();
+      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(target.querySelector('.mndw-upload [role="alert"]')?.textContent).toContain('Choose a ZIP file.');
+
+      void unmount(component);
+    });
+
+    it('neither highlights nor accepts a drop while an upload is running', async () => {
+      const client = clientWith([plugin()]);
+      const upload = deferred<UploadResult>();
+
+      client.uploadPlugin.mockReturnValue(upload.promise);
+
+      const {component, target} = await mountManager(client);
+      const area = listArea(target);
+
+      area.dispatchEvent(dragEvent('drop', [zipFile()]));
+      flushSync();
+      await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
+
+      const over = fileDrag('dragover', [zipFile()]);
+
+      area.dispatchEvent(over);
+      flushSync();
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+      expect((over.dataTransfer as unknown as {dropEffect?: string}).dropEffect).toBe('none');
+
+      const second = dragEvent('drop', [zipFile()]);
+
+      area.dispatchEvent(second);
+      expect(second.defaultPrevented).toBe(true);
+      expect(client.uploadPlugin.mock.calls).toHaveLength(1);
+
+      upload.resolve({status: 'installed', entry: plugin()});
+      void unmount(component);
+    });
+
+    it('moves focus to the new plugin row after an upload', async () => {
+      const client = clientWith([plugin()]);
+      const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
+
+      client.uploadPlugin.mockResolvedValue({status: 'installed', entry: fresh});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([plugin(), fresh]);
+      listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
+      await vi.waitFor(() => {
+        const expand = target.querySelector('[data-plugin="fresh"] .mndw-installed__expand');
+
+        expect(expand !== null && (document.activeElement === expand || expand.contains(document.activeElement)))
+          .toBe(true);
+      });
+
+      void unmount(component);
+    });
   });
 });

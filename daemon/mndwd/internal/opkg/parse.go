@@ -169,30 +169,6 @@ func selectInfoBlock(blocks []packageInfoBlock, name, installedVersion string) (
 	return packageInfoBlock{}, &PackageNotFoundError{Name: name}
 }
 
-// parseNames extracts the first whitespace field of each non-empty line, the package
-// name in `opkg list` / `opkg list-installed` output ("name - version - desc").
-func parseNames(out string) []string {
-	names := make([]string, 0)
-
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-
-		if line == "" || isArchitectureWarning(line) {
-			continue
-		}
-
-		fields := strings.Fields(line)
-
-		if len(fields) == 0 {
-			continue
-		}
-
-		names = append(names, fields[0])
-	}
-
-	return names
-}
-
 func parseEntries(out string) ([]PackageEntry, error) {
 	entries := make([]PackageEntry, 0)
 

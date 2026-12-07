@@ -77,6 +77,13 @@ Manifest validation remains Zod-owned at runtime. JSON Schema is an
 editor/tooling output. Go and TypeScript tests consume generated copies of
 fixtures; neither binding mounts or imports files from another module.
 
+Every `version` in `shared-dependencies.ts` must equal the exact version of the
+package the host bundles. `frontend/host/scripts/bundle-shared.ts` checks this
+before it builds (all specifiers, subpaths and co-bundled entries, resolved the
+way esbuild resolves them) and fails with the package, the declared version and
+the resolved version. After a dependency update, run the host `bundle-shared`
+script, edit the stamps it reports, then run `pnpm generate-contracts`.
+
 Run `pnpm generate-contracts` from repository root after changing an authority
 or a canonical fixture. The command copies files in sorted order and rewrites
 only its generated destinations. `pnpm generate-manifest-schema` remains a

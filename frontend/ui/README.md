@@ -2,6 +2,21 @@
 
 Framework-agnostic custom elements for mndw plugins and host pages.
 
+## Where it fits
+
+| Piece | Comes from |
+| --- | --- |
+| Design tokens | `@mndw/sdk/tokens.css` and `@mndw/sdk/tokens`. Palette values are generated from `tooling/palette-core`; components consume the inherited `--mndw-*` custom properties. |
+| Dialogs, sheets, and toasts | The host `OverlayService` from `@mndw/sdk`. `defineMndwUi({overlay})` adapts it for select panels; dialog chrome and toasts stay in the host. |
+| Tooltips | `<mndw-tooltip>` in this package. Custom fixed-position bubbles use `computeTooltipCoords()` from the same entry point. |
+| Table adapters | `@mndw/ui-svelte` (`svelteCell`), `@mndw/ui-vue` (`vueCell`), and `@mndw/ui-angular` (`mndwCell`). |
+
+## Public helpers
+
+Besides the elements and their types, the entry point publishes `formatSpeed`, `getSpeedUpperLimit`, `mndwIconHref`,
+`subscribeMndwIconSprite`, and `computeTooltipCoords`. See the [icon guide](https://eralde.github.io/mndw/ui/icon)
+and the [tooltip guide](https://eralde.github.io/mndw/ui/tooltip).
+
 ## Part of mndw
 
 mndw is a modular web dashboard for Keenetic/Netcraze routers. Everything in it is a plugin: a dashboard widget or a full page. See [the plugin author site](https://eralde.github.io/mndw/).
@@ -18,8 +33,8 @@ The host calls `defineMndwUi()` once because custom element registration is page
 | --- | --- |
 | [`<mndw-button>`](https://eralde.github.io/mndw/ui/button) | `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; `type` accepts `button`, `submit`, or `reset`. |
 | [`<mndw-icon>`](https://eralde.github.io/mndw/ui/icon) | Renders a Lucide symbol from the shared sprite; host supplies `iconSpriteUrl`. |
-| [`<mndw-checkbox>`](https://eralde.github.io/mndw/ui/checkbox) | Form-associated checkbox; fires native `input` and `change`. |
-| [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`. |
+| [`<mndw-checkbox>`](https://eralde.github.io/mndw/ui/checkbox) | Form-associated checkbox; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
+| [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-switchport>`](https://eralde.github.io/mndw/ui/switchport) | Decorative Ethernet, SFP, DSL, and combo port art; the caller owns the button. |
 | [`<mndw-input>`](https://eralde.github.io/mndw/ui/input) | Native input with delegated focus; fires native `input` and `change`. |
 | [`<mndw-textarea>`](https://eralde.github.io/mndw/ui/textarea) | Native textarea with optional autosize; fires native `input` and `change`. |
@@ -31,6 +46,8 @@ The host calls `defineMndwUi()` once because custom element registration is page
 | [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
 | [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
 | [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
+| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |
+| [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
 | [`<mndw-scroll-area>`](https://eralde.github.io/mndw/ui/scroll-area) | Native viewport with a visible scrollbar when content overflows. |
 | [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; includes `<mndw-column-menu>`. |
 | [`<mndw-line-chart>`](https://eralde.github.io/mndw/ui/line-chart) | Timestamped multi-series line and area chart. |

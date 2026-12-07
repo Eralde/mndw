@@ -56,9 +56,63 @@ A part with nothing in it is left out.
 - Fixed: an IPK built with `pnpm build-ipk` from a Windows checkout was refused by opkg ("incompatible with the
   architectures configured"), and its shell scripts failed on the router. The build now converts CRLF line ends
   in the control files, the scripts, `mndw.conf` and the NDMS hooks, and says how many files it converted.
+- Fixed: the mesh Wi-Fi page backend notices at once when its connection to the mesh nodes drops, and reconnects.
+  While the page was closed, this could take up to 60 seconds, and until then its diagnostics still showed it as
+  connected.
+- An unknown address shows a "Page not found" page with a link to the dashboard. It used to show the dashboard
+  under the wrong address.
+- Fixed: on a phone, a tile's remove (×) button covered the first control of the widget, such as the ports
+  widget's settings gear.
+- Fixed: after you removed a tile, the remove button of the tile that moved into its place was already red under
+  the mouse, and a second click removed that widget too.
+- Fixed: on a desktop screen, notifications covered the language picker, the theme toggle and Log out. They now
+  appear below the header.
+- Fixed: switching the language while mndw starts could leave plugin texts in the previous language.
+- Fixed: the mesh Wi-Fi page showed a radio's Wi-Fi TX power as 100% when it could not read it. It now shows
+  "Unknown", and you can still set the power.
+- Durations, sizes and speeds in the built-in widgets and on the mesh Wi-Fi page follow the interface language:
+  uptime, last seen, link and Wi-Fi speeds, traffic totals, free space and refresh intervals. English speeds read
+  "Mb/s" and "Gb/s" (were "Mbps" and "Mbit/s"), and the free space in the event log counts 1 MB as 1000 KB.
+- The web interface loads faster on slow links: mndwd sends its scripts, styles and translations gzip-compressed
+  (the login page downloads about 150 KB instead of 520 KB), and mndw takes about 3 MB less space on the router.
+- The login page says why Log in does nothing. Pressing it with an empty field marks that field with a message,
+  and after a wrong username or password a line under the error asks you to change one of them before trying
+  again.
+- mndw follows your device's light or dark setting, also when it changes while the page is open, and shows the
+  right theme from the first moment the page loads. Settings → General has a Theme choice (System, Light, Dark);
+  System is the default, and a Light or Dark choice saved earlier is kept. The theme button in the header switches
+  to the other theme first, then back to System.
+- Open mndw tabs now follow plugin changes made elsewhere. Installing, removing, enabling or disabling a plugin
+  in another tab or by another administrator shows up in the plugin manager, the menu and the dashboard without
+  reloading the page. A widget or page whose plugin was removed or disabled stays where it is with a "Plugin
+  removed or disabled" note: you remove the tile yourself, and the page comes back at the same address when the
+  plugin returns. Tiles of a deleted plugin are no longer removed from the dashboard automatically, and their
+  settings are kept. After mndw updates itself, open tabs ask you to reload the page.
+- The browser tab shows the page and the router's name, such as "Settings — Keenetic Giga", and just the router's
+  name on the dashboard. Before login it still says "mndw".
+- The language menu names the language ("English", "Русский") in the header and on the login page, as Settings
+  does. On a phone the header still shows EN / RU.
+- The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
+  before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
+  chosen console stays the one filled button.
+- Device info and CPU temperature keep the selected period highlighted when you narrow the window and widen it
+  again.
+- Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.
+- Clients no longer leaves an empty strip under the last row of the table.
+- Ports at its smallest size shows whole port icons; the settings button moved to the side.
+- DNS Lookup gives up after 5 seconds and says the lookup timed out (it waited up to 30), rejects names that are
+  not valid hostnames with a clear message, looks up names with non-Latin letters and shows the CNAME only when it
+  differs from the name.
+- Fixed: when the mesh Wi-Fi page's backend fails to start or stops on an error, the diagnostics report
+  (Settings → Diagnostics) shows one line about it instead of a Go stack trace, and the backend closes its session
+  with mndw before it exits. The Terminal page's report now also keeps ttyd's errors and warnings, at most 8 lines
+  in 10 minutes.
 
 ### For plugin authors
 
+- **Breaking.** `@mndw/ui` no longer publishes its internal focus, positioning, locale, generated-label, and
+  test-geometry helpers in the package type declarations and subpaths; runtime exports and the shared bundle are
+  unchanged, and `computeTooltipCoords`, `mndwIconHref`, and `subscribeMndwIconSprite` stay public.
 - **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
   removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
   roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.
@@ -165,6 +219,27 @@ A part with nothing in it is left out.
   would reject with. Its `retryAfterSeconds` is `null` and `blockers` is empty; call `ctx.backend.status()` for
   them.
 - `mndw test-backend` runs a hosted backend with scripted programs and a fake clock, without a router.
+- The host serves Vue at `/shared/vue@3.5.40.js`, and `mndw pack` stamps `vue` `3.5.40` into `mndw.lock.json`.
+  Both said 3.5.39, though the bundled Vue was already 3.5.40.
+- `Translator` and `PluginI18n` have `formatDuration(seconds, {style: 'long' | 'short', maxUnits?})` and
+  `formatBytes(bytes)`: durations and sizes in the host language, built on `Intl.NumberFormat` units, in the
+  Svelte, Angular and Vue adapters and in `@mndw/sdk/testing`. For speeds and other units, use `formatNumber`
+  with `style: 'unit'`. A `Translator` or `PluginI18n` built by hand, such as a test fake, needs the two methods
+  too, or use `createTestI18n`.
+- The daemon no longer serves `GET /api/mgmt/opkg/list-installed`, `GET /api/mgmt/opkg/list-available` and
+  `/api/mndw/rci-session/extenders`, which nothing called. Use `GET /api/mgmt/opkg/list` and
+  `/api/mndw/rci-session/capability`.
+- A plugin made with `mndw create --framework vanilla` builds its markup with DOM APIs instead of `innerHTML`, and
+  the Angular starter explains its `zone.js` and compiler imports and when it sets the device name input.
+- New `<mndw-status-notice>` element: an info, warning or error notice with a message, `details` and `actions`.
+  Only the message is announced (polite for info and warning, an alert for error), so a countdown in `details`
+  is not read every second and buttons in `actions` keep their tab order. With an empty message it draws
+  nothing, so it can stay mounted and be filled when there is something to say. Pass your own localized text and
+  controls, such as `<mndw-button>`; the element has no events and makes no requests.
+- The example plugins pass the whole plugin context (`ctx`) to their root component instead of picking services
+  out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
+- The iperf example's speed gauge hides its inner tick labels on a small tile, so they no longer run into the speed
+  value.
 
 ## 0.4.3 — 2026-11-26
 

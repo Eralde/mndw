@@ -87,7 +87,7 @@ function emitThresholds(): void {
 }
 
 function formatRefreshInterval(value: number): string {
-  return `${value}s`;
+  return props.translator.formatDuration(value, {style: 'short'});
 }
 </script>
 

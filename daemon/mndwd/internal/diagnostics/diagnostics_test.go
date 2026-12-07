@@ -1,9 +1,11 @@
 package diagnostics
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -220,6 +222,39 @@ func TestDiagnosticsConfigDefaults(t *testing.T) {
 		t.Fatalf("limits = (%d, %d, %d), want (65536, 262144, 1048576)", h.config.MaxLogBytes, h.config.MaxPluginBytes, h.config.MaxTotalPluginBytes)
 	}
 }
+
+func TestDiagnosticsLogsResponseEncodingFailure(t *testing.T) {
+	var output bytes.Buffer
+
+	h := New(Config{Logger: slog.New(slog.NewJSONHandler(&output, nil))})
+	mux := http.NewServeMux()
+
+	h.Register(mux)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mndw/diagnostics", nil)
+
+	request.Header.Set("X-Mndw-Csrf", "1")
+
+	mux.ServeHTTP(errorResponseWriter{header: http.Header{}}, request)
+
+	var record map[string]any
+
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
+		t.Fatalf("log record %q: %v", output.String(), err)
+	}
+
+	if record["level"] != slog.LevelError.String() || record["msg"] != "failed to encode response body" {
+		t.Fatalf("log record = %#v, want level %s message %q", record, slog.LevelError, "failed to encode response body")
+	}
+}
+
+type errorResponseWriter struct {
+	header http.Header
+}
+
+func (w errorResponseWriter) Header() http.Header       { return w.header }
+func (w errorResponseWriter) WriteHeader(int)           {}
+func (w errorResponseWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
 
 func responseFor(t *testing.T, h *Handler) Response {
 	t.Helper()

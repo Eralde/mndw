@@ -1,3 +1,5 @@
+// Package session orchestrates one iperf-widget speed test: it validates the request, tries ports in the requested
+// range, runs a latency probe, and streams progress messages. The HTTP API calls its Manager.
 package session
 
 import (

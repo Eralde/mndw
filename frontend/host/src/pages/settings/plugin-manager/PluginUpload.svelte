@@ -1,9 +1,9 @@
 <script lang="ts">
-import {onDestroy} from 'svelte';
+import type {MndwDropzone} from '@mndw/ui';
+import {onDestroy, tick} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
@@ -28,6 +28,10 @@ interface Props {
   onApprove: (name: string) => Promise<boolean>;
   onDeny: (name: string) => Promise<boolean>;
   onDismiss: () => void;
+  /** Called with the plugin's name once an upload (or its approval) succeeded. */
+  onUploaded?: (name: string) => void;
+  /** True while plugins are installed: the dropzone then hides behind an "Upload plugin" button. */
+  collapsible?: boolean;
   architecture?: string;
   openApproval?: (
     entry: PluginListEntry,
@@ -41,10 +45,13 @@ let {
   onApprove,
   onDeny,
   onDismiss,
+  onUploaded = () => {},
+  collapsible = false,
   architecture,
   openApproval: providedOpenApproval,
 }: Props = $props();
 const services = getHostServices();
+const toast = services.toast;
 const hostT = services.locale.hostT;
 
 function openApproval(
@@ -63,6 +70,11 @@ function formatError(error: unknown): string {
 }
 
 let status = $state<UploadStatus>('idle');
+let open = $state(false);
+let openButton: HTMLElement | undefined = $state();
+let dropzone: HTMLElement | undefined = $state();
+const panelId = 'mndw-plugin-upload-panel';
+const showZone = $derived(!collapsible || open);
 let error = $state('');
 let installedEntry = $state<PluginListEntry | null>(null);
 let approvalController: AbortController | undefined;
@@ -132,7 +144,9 @@ function markInstalled(entry: PluginListEntry): void {
   );
 
   status = 'success';
+  open = false;
   onInstalled();
+  onUploaded(entry.name);
 }
 
 async function requestApproval(
@@ -188,6 +202,8 @@ async function resolvePending(
     );
 
     status = 'success';
+    open = false;
+    onUploaded(entry.name);
   } else if (decision === 'deny') {
     await onDeny(entry.name);
 
@@ -270,51 +286,99 @@ async function upload(file: File): Promise<void> {
   await resolvePending(result.entry, approval.decision);
 }
 
-function onInput(event: Event): void {
-  const input = event.currentTarget as HTMLInputElement;
-  const file = input.files?.[0];
-
-  input.value = '';
+function onFiles(event: Event): void {
+  const file = (event.currentTarget as MndwDropzone).files[0];
 
   if (file) {
     void upload(file);
   }
 }
 
-function onDrop(event: DragEvent): void {
-  event.preventDefault();
-  const file = event.dataTransfer?.files[0];
-  if (file) {
-    void upload(file);
+/** Upload a file that was dropped on the plugin list area instead of on the dropzone. */
+export function submit(file: File): void {
+  // A collapsed zone opens first, so the risk warning is on screen with the upload's status and errors.
+  open = true;
+  void upload(file);
+}
+
+/** True while an upload or its approval is in flight; a further file would be ignored. */
+export function isBusy(): boolean {
+  return status === 'uploading' || status === 'busy';
+}
+
+async function openZone(): Promise<void> {
+  if (open) {
+    closeZone();
+
+    return;
   }
+
+  open = true;
+  await tick();
+  dropzone?.focus();
+}
+
+function closeZone(): void {
+  open = false;
+  openButton?.focus();
 }
 </script>
 
 <div class="mndw-upload">
-  <div
-    class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
-    role="note"
-  >
-    <p>{hostT('settings.plugin-risk-warning-intro')}</p>
-    <p>{hostT('settings.plugin-risk-warning-page')}</p>
-    <p>{hostT('settings.plugin-risk-warning-trust')}</p>
-  </div>
+  {#if collapsible}
+    <div class="mndw-upload__bar">
+      <mndw-button
+        class="mndw-upload__open"
+        bind:this={openButton}
+        variant="secondary"
+        aria-expanded={open ? 'true' : 'false'}
+        aria-controls={open ? panelId : undefined}
+        onclick={() => void openZone()}
+      >
+        <mndw-icon name="upload"></mndw-icon>
+        {hostT('settings.plugin-manager.upload-open')}
+      </mndw-button>
+    </div>
+  {/if}
 
-  <label
-    id="mndw-plugin-upload"
-    class="mndw-upload__zone"
-    ondragover={(event) => event.preventDefault()}
-    ondrop={onDrop}
-  >
-    <input
-      accept=".zip"
-      aria-label={hostT('settings.upload-plugin-zip')}
-      disabled={status === 'uploading' || status === 'busy'}
-      type="file"
-      onchange={onInput}
-    />
-    <span>{hostT('settings.plugin-manager.upload-drop')}</span>
-  </label>
+  {#if showZone}
+    <div
+      id={collapsible ? panelId : undefined}
+      class="mndw-upload__panel"
+    >
+      <div
+        class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
+        role="note"
+      >
+        <p>{hostT('settings.plugin-risk-warning-intro')}</p>
+        <p>{hostT('settings.plugin-risk-warning-page')}</p>
+        <p>{hostT('settings.plugin-risk-warning-trust')}</p>
+      </div>
+
+      <mndw-dropzone
+        id="mndw-plugin-upload"
+        bind:this={dropzone}
+        accept=".zip"
+        heading={hostT('settings.plugin-manager.upload-title')}
+        hint={hostT('settings.plugin-manager.upload-hint')}
+        browse={hostT('settings.plugin-manager.upload-browse')}
+        disabled={status === 'uploading' || status === 'busy'}
+        onchange={onFiles}
+      ></mndw-dropzone>
+
+      {#if collapsible}
+        <div class="mndw-upload__close-row">
+          <mndw-button
+            class="mndw-upload__close"
+            variant="ghost"
+            onclick={closeZone}
+          >
+            {hostT('settings.plugin-manager.upload-close')}
+          </mndw-button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if status === 'uploading'}
     <p
@@ -352,28 +416,27 @@ function onDrop(event: DragEvent): void {
   font-family: var(--mndw-font-sans);
 }
 
+/* The open button starts the block's left edge like the rest of the plugin manager. */
+.mndw-upload__bar {
+  display: flex;
+}
+
+.mndw-upload__close-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mndw-upload__panel {
+  display: grid;
+  gap: var(--mndw-space-2);
+}
+
 .mndw-plugin-risk-warning > p {
   margin: 0;
 }
 
 .mndw-plugin-risk-warning > p + p {
   margin-top: var(--mndw-space-2);
-}
-
-.mndw-upload__zone {
-  display: grid;
-  gap: var(--mndw-space-2);
-  border: 1px dashed var(--mndw-border);
-  border-radius: var(--mndw-radius-sm);
-  padding: var(--mndw-space-4);
-  cursor: pointer;
-}
-
-.mndw-upload__zone input {
-  min-height: var(--mndw-control-h);
-  box-sizing: border-box;
-  padding: var(--mndw-space-1) var(--mndw-space-2);
-  max-width: 100%;
 }
 
 .mndw-upload__status {

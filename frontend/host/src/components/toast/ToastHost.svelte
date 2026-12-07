@@ -2,15 +2,9 @@
 import {onMount} from 'svelte';
 import {mobileMediaQuery} from '../../layout/breakpoint.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
-import {
-  type Toast,
-  type ToastAction,
-  type ToastStore,
-  shouldDismissSwipe,
-  toast as defaultStore,
-} from '../../services/toast/toast.svelte.js';
+import {type Toast, type ToastAction, type ToastStore, shouldDismissSwipe} from '../../services/toast/toast.svelte.js';
 
-let {store = defaultStore}: {store?: ToastStore} = $props();
+let {store}: {store: ToastStore} = $props();
 
 const mobileQuery = mobileMediaQuery();
 let isMobile = $state(mobileQuery.matches);
@@ -193,7 +187,7 @@ onMount(() => {
 .mndw-toast-host {
   position: fixed;
   z-index: 900; /* below the overlay layer base (1000) so modals stay above toasts */
-  top: var(--mndw-space-4);
+  top: calc(var(--mndw-header-height) + var(--mndw-space-4)); /* below the header controls */
   right: var(--mndw-space-4);
   display: flex;
   flex-direction: column;

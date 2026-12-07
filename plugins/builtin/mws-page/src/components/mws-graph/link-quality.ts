@@ -1,3 +1,4 @@
+import type {Translator} from '@mndw/sdk';
 import type {MwsBackhaul, MwsNode} from '../../domain/mws/mws.types';
 import {DASH, formatRate, formatRssi, formatSpeed} from '../../format';
 
@@ -79,44 +80,44 @@ function includeSegment(segments: string[], value: string | null | undefined): v
 }
 
 /** The rate shown next to a link, matching the Nodes tab, or null when there is none. */
-export function edgeLinkValue(node: MwsNode): string | null {
+export function edgeLinkValue(translator: Pick<Translator, 'formatNumber'>, node: MwsNode): string | null {
   const backhaul = node.backhaul;
 
   if (backhaul === null) {
     return null;
   }
 
-  const value = isWirelessBackhaul(backhaul) ? formatRate(backhaul.txrate) : formatSpeed(backhaul.speed);
+  const value = isWirelessBackhaul(backhaul)
+    ? formatRate(translator, backhaul.txrate)
+    : formatSpeed(translator, backhaul.speed);
 
   return value === DASH ? null : value;
 }
 
 export function edgeTooltip(
+  translator: Pick<Translator, 't' | 'formatNumber'>,
   node: MwsNode,
-  translate: (key: string) => string = (key) => ({
-    'graph.wireless': 'Wireless',
-    'graph.wired': 'Wired',
-    'graph.duplex': 'duplex',
-  }[key] ?? key),
 ): string {
   const backhaul = node.backhaul;
-  const segments: string[] = [edgeType(node) === 'wireless' ? translate('graph.wireless') : translate('graph.wired')];
+  const segments: string[] = [
+    edgeType(node) === 'wireless' ? translator.t('graph.wireless') : translator.t('graph.wired'),
+  ];
 
   if (backhaul === null) {
     return segments[0];
   }
 
   if (edgeType(node) === 'wireless') {
-    includeSegment(segments, formatRssi(backhaul.rssi));
-    includeSegment(segments, formatRate(backhaul.txrate));
+    includeSegment(segments, formatRssi(translator, backhaul.rssi));
+    includeSegment(segments, formatRate(translator, backhaul.txrate));
     includeSegment(segments, backhaul.mode);
   } else {
-    includeSegment(segments, formatSpeed(backhaul.speed));
+    includeSegment(segments, formatSpeed(translator, backhaul.speed));
     includeSegment(
       segments,
       backhaul.duplex === null || backhaul.duplex === ''
         ? null
-        : `${backhaul.duplex} ${translate('graph.duplex')}`,
+        : `${backhaul.duplex} ${translator.t('graph.duplex')}`,
     );
   }
 

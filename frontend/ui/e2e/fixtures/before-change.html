@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Before-change fixture</title>
+    <style>
+      body {
+        display: grid;
+        gap: 12px;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        color: var(--mndw-text);
+        background: var(--mndw-bg);
+      }
+
+      #dialog {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--mndw-border);
+      }
+
+      #dialog[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <mndw-switch id="toggle" checked aria-label="Plugin enabled"></mndw-switch>
+    <!-- Stands in for the host confirm dialog: same two buttons, focus moves in after the mount. -->
+    <div id="dialog" role="alertdialog" aria-label="Disable the plugin?" hidden>
+      <mndw-button id="cancel" variant="secondary">Cancel</mndw-button>
+      <mndw-button id="confirm" variant="danger">Disable</mndw-button>
+    </div>
+    <script type="module" src="./before-change.ts"></script>
+  </body>
+</html>

@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"mndwd/internal/opkg"
+	"mndwd/internal/state"
 )
 
 func TestOpkgList(t *testing.T) {
@@ -42,6 +45,38 @@ func TestOpkgList(t *testing.T) {
 
 	if body.Packages[3].Name != "jq" || body.Packages[3].Status != "update_available" || body.Packages[3].Version != "1.6-2" || body.Packages[3].NewVersion != "1.7-1" {
 		t.Errorf("jq entry = %+v", body.Packages[3])
+	}
+}
+
+func TestRemovedManagementRoutesReturnNotFound(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+
+	New(Config{
+		Store:       store,
+		OpkgManager: opkg.NewStub(discardLogger()),
+		Builtins:    emptyBuiltinSource{},
+		Runtime:     passthroughRuntime{},
+	}).Register(mux)
+
+	for _, path := range []string{
+		"/api/mgmt/opkg/list-installed",
+		"/api/mgmt/opkg/list-available",
+	} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			response := httptest.NewRecorder()
+
+			mux.ServeHTTP(response, request)
+
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("GET %s status = %d, want 404", path, response.Code)
+			}
+		})
 	}
 }
 

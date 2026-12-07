@@ -78,6 +78,21 @@ describe('plugin catalog loading', () => {
     expect(formatPluginManifestText(cell, 'manifest.label', 'Manifest Label', 'en')).toBe('Manifest Label');
   });
 
+  it('formats durations and sizes in the committed host locale', () => {
+    let activeLocale = 'en';
+    const lifetime = createPluginLifetime();
+    const i18n = createPluginI18n(undefined, () => activeLocale, () => () => {}, lifetime);
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 minutes, 52 seconds');
+    expect(i18n.formatBytes(1500)).toBe('1.5 kB');
+
+    activeLocale = 'ru';
+
+    expect(i18n.formatDuration(1672, {style: 'long'})).toBe('27 минут 52 секунды');
+    expect(i18n.formatBytes(1500)).toBe('1,5 кБ');
+    lifetime.end();
+  });
+
   it('completes i18n.locale$ when the plugin lifetime ends', () => {
     const lifetime = createPluginLifetime();
     const i18n = createPluginI18n(undefined, () => 'en', () => () => {}, lifetime);
@@ -287,6 +302,86 @@ describe('plugin catalog loading', () => {
 });
 
 describe('plugin catalog generation', () => {
+  it('keeps the loaded catalog when a locale switch is abandoned during the initial load', async () => {
+    const ruDefaultSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
+      defaultLocale: 'ru',
+      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+    });
+
+    if (ruDefaultSource === undefined) {
+      throw new Error('test source was not created');
+    }
+
+    let resolveEnglish: ((catalog: Record<string, string>) => void) | undefined;
+
+    catalogService = createPluginCatalogService({fetchCatalog: (url) => {
+      if (url.includes('/en.json')) {
+        return new Promise((resolve) => {
+          resolveEnglish = resolve;
+        });
+      }
+
+      return Promise.resolve({title: 'Привет'});
+    }});
+
+    const cell = catalogService.createPluginCatalogCell(ruDefaultSource, 'en');
+    const initialLoad = catalogService.loadInitialPluginCatalog(cell, 'en');
+
+    const generation = catalogService.preparePluginCatalogGeneration('ru');
+
+    if (resolveEnglish === undefined) {
+      throw new Error('the initial load did not request the English catalog');
+    }
+
+    resolveEnglish({title: 'Hello'});
+    await initialLoad;
+    catalogService.discardPluginCatalogGeneration(generation);
+
+    expect(cell.readCurrentState()).toMatchObject({hostLocale: 'en', primaryCatalog: {title: 'Hello'}});
+  });
+
+  it('keeps a newer locale when the initial load settles after a locale switch', async () => {
+    const ruDefaultSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
+      defaultLocale: 'ru',
+      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+    });
+
+    if (ruDefaultSource === undefined) {
+      throw new Error('test source was not created');
+    }
+
+    let resolveEnglish: ((catalog: Record<string, string>) => void) | undefined;
+
+    catalogService = createPluginCatalogService({fetchCatalog: (url) => {
+      if (url.includes('/en.json')) {
+        return new Promise((resolve) => {
+          resolveEnglish = resolve;
+        });
+      }
+
+      return Promise.resolve({title: 'Привет'});
+    }});
+
+    const cell = catalogService.createPluginCatalogCell(ruDefaultSource, 'en');
+    const initialLoad = catalogService.loadInitialPluginCatalog(cell, 'en');
+
+    const generation = catalogService.preparePluginCatalogGeneration('ru');
+
+    await generation.promise;
+    catalogService.commitPluginCatalogGeneration(generation, () => {});
+
+    expect(cell.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
+
+    if (resolveEnglish === undefined) {
+      throw new Error('the initial load did not request the English catalog');
+    }
+
+    resolveEnglish({title: 'Hello'});
+    await initialLoad;
+
+    expect(cell.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
+  });
+
   it('does not emit a superseded locale when a newer generation commits', async () => {
     const extendedSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
       defaultLocale: 'en',

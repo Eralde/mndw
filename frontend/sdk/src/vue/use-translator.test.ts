@@ -3,6 +3,7 @@
 import {createApp, h, nextTick, onMounted} from 'vue';
 import {describe, expect, it} from 'vitest';
 import {createTestI18n} from '../testing/i18n.js';
+import type {Translator} from '../translator.js';
 import {useTranslator} from './use-translator.js';
 
 describe('useTranslator', () => {
@@ -66,6 +67,40 @@ describe('useTranslator', () => {
 
     expect(host.textContent).toBe('Привет');
     expect(renderCount).toBe(2);
+    app.unmount();
+  });
+});
+
+describe('useTranslator formatting', () => {
+  // One formatter per component: if both were read in one render, a missing revision read in one of them would be
+  // hidden by the other.
+  it.each([
+    [
+      'formatDuration',
+      (translator: Translator) => translator.formatDuration(1672, {style: 'long'}),
+      '27 minutes, 52 seconds',
+      '27 минут 52 секунды',
+    ],
+    ['formatBytes', (translator: Translator) => translator.formatBytes(1500), '1.5 kB', '1,5 кБ'],
+  ])('re-renders %s after a locale change', async (_name, format, before, after) => {
+    const i18n = createTestI18n({}, 'en');
+    const host = document.createElement('div');
+    const app = createApp({
+      setup() {
+        const translator = useTranslator(i18n);
+
+        return () => h('span', format(translator));
+      },
+    });
+
+    app.mount(host);
+    await nextTick();
+
+    expect(host.textContent).toBe(before);
+    i18n.setLocale('ru', {});
+    await nextTick();
+
+    expect(host.textContent).toBe(after);
     app.unmount();
   });
 });

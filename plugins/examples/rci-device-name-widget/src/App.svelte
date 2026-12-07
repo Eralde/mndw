@@ -1,7 +1,7 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import {EMPTY, Subject, Subscription, catchError, defer, exhaustMap, filter, finalize, map, switchMap, tap} from 'rxjs';
-import type {OverlayService, PluginI18n, PluginRciManager, PluginToasts} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {
   type DescriptionValidation,
@@ -10,17 +10,10 @@ import {
   validateDescription,
 } from './device-description.js';
 
-interface Props {
-  rci: PluginRciManager;
-  i18n: PluginI18n;
-  toast: PluginToasts;
-  overlay: OverlayService;
-}
-
-let {rci, i18n, toast, overlay}: Props = $props();
-const translator = $derived(createTranslator(i18n));
+let {ctx}: {ctx: PluginContext} = $props();
+const translator = $derived(createTranslator(ctx.i18n));
 // svelte-ignore state_referenced_locally
-const api = createDeviceDescriptionApi(rci);
+const api = createDeviceDescriptionApi(ctx.device.rci);
 
 let description = $state('');
 let confirmedDescription = $state('');
@@ -78,7 +71,7 @@ async function restoreOriginal(): Promise<void> {
     return;
   }
 
-  const confirmed = await overlay.confirm({
+  const confirmed = await ctx.overlay.confirm({
     title: translate('confirm.restore-title'),
     message: translate('confirm.restore-message', {value: originalDescription}),
     confirmLabel: translate('confirm.restore-label'),
@@ -144,7 +137,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
-            toast.success(translate('status.saved'), {key: 'saved'});
+            ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {
             saveError = getSaveError(error);

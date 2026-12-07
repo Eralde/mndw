@@ -38,6 +38,9 @@ export default defineConfig(({mode}) => {
 
   const proxy = devProxies({deviceUrl: deviceHost, daemonUrl: daemonHost});
   const sandboxMode = mode === 'dev-host' ? 'url' : sandboxPluginPath === null ? false : 'virtual';
+  const packageMetadata = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'package.json'), 'utf8')) as {
+    version: string;
+  };
 
   return {
     plugins: [
@@ -107,6 +110,7 @@ export default defineConfig(({mode}) => {
     define: {
       __MNDW_SANDBOX__: JSON.stringify(sandboxMode),
       __MNDW_PSEUDO_LOCALE_ENABLED__: JSON.stringify(mode === 'development'),
+      __MNDW_VERSION__: JSON.stringify(packageMetadata.version),
     },
     build: {
       rollupOptions: {

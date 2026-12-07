@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-event-logger-widget",
+  "name": "@mndw/event-logger-widget",
   "version": "0.1.2",
   "private": true,
   "type": "module",

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {BackendClient, OverlayOpenOptions, PluginContext, PluginStorage} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {OverlayOpenOptions, PluginContext, PluginStorage} from '@mndw/sdk';
+import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import IperfWidget from './IperfWidget.svelte';
@@ -34,7 +34,7 @@ class FakeSocket {
 interface MountedWidget {
   app: ReturnType<typeof mount<typeof IperfWidget>>;
   appUnmounted: boolean;
-  context: PluginContext;
+  ctx: PluginContext;
   readonly observer: FakeResizeObserver | null;
   socket: FakeSocket;
   storage: PluginStorage;
@@ -93,7 +93,7 @@ beforeEach(() => {
 
 function createWidget(locale: 'en' | 'ru' = 'en'): MountedWidget {
   const socket = new FakeSocket();
-  const backend = {socket: vi.fn(() => socket as unknown as WebSocket)} as unknown as BackendClient;
+  const backend = createTestBackend({}, {sockets: {test: () => socket as unknown as WebSocket}});
   const catalog = locale === 'ru' ? ruCatalog : enCatalog;
   const fixture = createTestPluginContext({i18n: createTestI18n(catalog, locale)});
   const overlayTargets: HTMLElement[] = [];
@@ -120,19 +120,19 @@ function createWidget(locale: 'en' | 'ru' = 'en'): MountedWidget {
       return layer as never;
     },
   };
-  const context = {...fixture.context, backend, overlay} as PluginContext;
+  const ctx = {...fixture.context, backend, overlay} as PluginContext;
   const target = document.createElement('div');
 
   document.body.append(target);
 
   const app = mount(IperfWidget, {
     target,
-    props: {context},
+    props: {ctx},
   });
   const entry: MountedWidget = {
     app,
     appUnmounted: false,
-    context,
+    ctx,
     get observer(): FakeResizeObserver | null {
       const widgetRoot = target.querySelector('.widget');
 

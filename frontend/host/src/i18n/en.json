@@ -2,7 +2,8 @@
   "app": {
     "loading": "Loading…",
     "error": "Something went wrong.",
-    "plugin-load-error": "Couldn't load plugins."
+    "plugin-load-error": "Couldn't load plugins.",
+    "daemon-updated": "mndw was updated. Reload the page to use the new version."
   },
   "nav": {
     "toggle-menu": "Toggle menu",
@@ -13,7 +14,8 @@
     "settings": "Settings",
     "light-theme": "Switch to light theme",
     "dark-theme": "Switch to dark theme",
-    "color-theme": "Toggle color theme",
+    "system-theme": "Switch to system theme",
+    "color-theme-state": "Color theme: {theme}",
     "language": "Language",
     "language-english": "Switch to English",
     "language-russian": "Switch to Russian",
@@ -37,7 +39,9 @@
     "empty-title": "Dashboard is empty",
     "empty-add-widget": "Add a widget to get started.",
     "widget-removed": "Widget “{label}” removed",
-    "layout-save-failed": "Dashboard changes were not saved. Browser storage may be unavailable or full."
+    "layout-save-failed": "Dashboard changes were not saved. Browser storage may be unavailable or full.",
+    "plugin-unavailable": "Plugin removed or disabled",
+    "remove-unavailable-plugin": "Remove"
   },
   "settings": {
     "title": "Settings",
@@ -83,7 +87,6 @@
       "pending": "Applying language…"
     },
     "appearance": "Interface",
-    "dark-theme": "Dark theme",
     "device": "Device",
     "telemetry-label": "Background telemetry",
     "telemetry-toggle": "Enable telemetry",
@@ -108,6 +111,9 @@
     "controller-token": "Controller token",
     "controller-token-hint": "Create a token in the router's web interface on the Users & Access page, or in the router's command line.",
     "controller-token-set-placeholder": "Token is set",
+    "controller-token-invalid-alert": "The router rejected the saved controller token, so background router access is paused. Re-check the saved token, or enter a new one.",
+    "controller-token-invalid-placeholder": "Saved token was rejected",
+    "recheck-controller-token": "Re-check saved token",
     "test": "Test",
     "save": "Save",
     "clear-controller-session": "Clear controller access",
@@ -131,13 +137,14 @@
     "controller-token-rejected": "Controller token rejected",
     "firmware-unsupported": "Device firmware does not support background router access",
     "device-unreachable": "Device unreachable",
-    "palette-import-aria-label": "Import palette JSON",
     "palette": {
       "title": "Palette",
       "loading": "Loading palette…",
       "reading": "Reading palette…",
       "saved": "Saved.",
-      "drop": "Drop a palette JSON file here or choose one.",
+      "drop-title": "Import a palette",
+      "drop-hint": "Drag a palette JSON file here or",
+      "drop-browse": "Browse",
       "read-failed": "Could not read palette file.",
       "invalid-json": "Invalid JSON file.",
       "invalid-structure": "The palette file is invalid.",
@@ -150,7 +157,7 @@
       "theme-light": "Light theme",
       "confirm": "Confirm",
       "discard": "Discard",
-      "reset-confirmation": "Discard the imported palette and return to the built-in colours?",
+      "reset-confirmation": "Discard the imported palette and return to the built-in colors?",
       "reset-confirm": "Yes, reset",
       "reset": "Reset to default",
       "export": "Export palette"
@@ -213,6 +220,25 @@
       "websocket": "{count, plural, one {# websocket} other {# websockets}}",
       "persistent-rci-read": "Persistent RCI read",
       "persistent-rci-write": "Persistent RCI write",
+      "upload-open": "Upload plugin",
+      "upload-close": "Close",
+      "search-label": "Search plugins",
+      "search-placeholder": "Search by name, description or ID",
+      "filter-label": "Filter by state",
+      "filter-all": "All",
+      "filter-enabled": "Enabled",
+      "filter-disabled": "Disabled",
+      "filter-attention": "Needs attention",
+      "results-count": "Showing {shown} of {total}",
+      "no-matches": "No plugins match the current search and filter.",
+      "clear-filters": "Clear filters",
+      "row-details": "Details: {label}",
+      "row-actions": "Actions: {label}",
+      "status-running": "Running",
+      "status-failed": "Failed",
+      "status-disabled": "Disabled",
+      "status-incompatible": "Incompatible backend",
+      "status-enabled": "Enabled",
       "refresh": "Refresh",
       "enable": "Enable",
       "disable": "Disable",
@@ -233,6 +259,17 @@
       "runtime-state-ready": "Running",
       "runtime-state-backoff": "Restarting after a failure",
       "runtime-state-failed": "Failed",
+      "status-starting": "Starting…",
+      "status-error": "Error: {reason}",
+      "status-stopped": "Backend stopped",
+      "grant": "Grant",
+      "waiting-for": "Waiting: {reasons}",
+      "blocker-not-granted": "{capability} permission",
+      "blocker-controller-token": "controller token unavailable",
+      "blocker-controller-token-rejected": "controller token rejected",
+      "blocker-controller-token-missing": "controller token missing",
+      "open-general-settings": "Open Settings → General",
+      "capability-needs-token": "Needs a working controller token.",
       "pending-title": "Pending approvals",
       "deny-confirmation": "Deny {label}? This cannot be undone.",
       "deny-plugin": "Deny plugin",
@@ -254,7 +291,9 @@
       "exec-runs": "runs: {names}",
       "exec-any": "runs any program",
       "exec-own": "runs its own program: {names}",
-      "upload-drop": "Drop a plugin ZIP here or choose a file.",
+      "upload-title": "Upload a plugin",
+      "upload-hint": "Drag a plugin ZIP here or",
+      "upload-browse": "Browse",
       "uploading": "Uploading plugin…",
       "waiting-approval": "Waiting for approval…",
       "installed-success": "Installed “{label}”.",
@@ -263,7 +302,15 @@
       "empty-zip": "The ZIP file is empty.",
       "zip-too-large": "The ZIP file exceeds the {limit} upload limit.",
       "upload-limit-unit": "MiB",
-      "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive."
+      "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive.",
+      "backend-next-attempt": "Next attempt at {time}",
+      "backend-recent-stderr": "Recent error output"
+    },
+    "theme": {
+      "label": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
     }
   },
   "page-plugin": {
@@ -292,11 +339,20 @@
     "logging-in": "Logging in…",
     "invalid-credentials": "Invalid credentials",
     "connection-failed": "Connection failed",
-    "session-expired": "Your session has expired. Please log in again."
+    "session-expired": "Your session has expired. Please log in again.",
+    "username-required": "Enter your username.",
+    "password-required": "Enter your password.",
+    "change-to-retry": "Change the username or password to try again."
   },
   "toast": {
     "region": "Notifications",
     "dismiss": "Dismiss"
+  },
+  "not-found": {
+    "title": "Page not found",
+    "text": "Nothing is served at {path}.",
+    "back": "Go to the dashboard",
+    "plugin-unavailable": "This plugin was removed or disabled."
   },
   "packages": {
     "tab": "Packages",

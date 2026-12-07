@@ -4,9 +4,9 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import zlib from 'node:zlib';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {GO_TARGETS} from '@mndw/cli/go-target';
 import {SHARED_DEPENDENCIES} from '@mndw/sdk-internal/shared-dependencies';
 import {
-  ARCH_MAP,
   buildControlTar,
   buildDataTar,
   buildIpk,
@@ -16,6 +16,7 @@ import {
   isMainModule,
   opkgArchForTarget,
   parseArgs,
+  precompressStagedWebRoot,
   readVersion,
   stageDeployFiles,
   substituteControl,
@@ -123,21 +124,21 @@ const expectUstarArchive = (archivePath: string): void => {
     .toBe(true);
 };
 
-describe('ARCH_MAP', () => {
+describe('GO_TARGETS', () => {
   it('maps mipsel to mipsle softfloat', () => {
-    expect(ARCH_MAP.mipsel).toEqual({GOARCH: 'mipsle', GOMIPS: 'softfloat'});
+    expect(GO_TARGETS.mipsel).toEqual({GOARCH: 'mipsle', GOMIPS: 'softfloat'});
   });
 
   it('maps aarch64 to arm64', () => {
-    expect(ARCH_MAP.aarch64).toEqual({GOARCH: 'arm64'});
+    expect(GO_TARGETS.aarch64).toEqual({GOARCH: 'arm64'});
   });
 
   it('maps mips to big-endian softfloat MIPS', () => {
-    expect(ARCH_MAP.mips).toEqual({GOARCH: 'mips', GOMIPS: 'softfloat'});
+    expect(GO_TARGETS.mips).toEqual({GOARCH: 'mips', GOMIPS: 'softfloat'});
   });
 
   it('returns undefined for unknown arch', () => {
-    expect((ARCH_MAP as Record<string, unknown>)['legacy-target']).toBeUndefined();
+    expect((GO_TARGETS as Record<string, unknown>)['legacy-target']).toBeUndefined();
   });
 });
 
@@ -414,6 +415,51 @@ describe('verifyStage', () => {
     stageRequired();
     stageDir('opt/share/www/mndw/plugins');
     expect(() => verifyStage(tmpDir)).toThrow('builtin plugins');
+  });
+});
+
+describe('precompressStagedWebRoot', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-precompress-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  });
+
+  it('gzips web-root bundles and leaves the daemon, helpers and manifests alone', () => {
+    const text = 'export const value = 1;\n'.repeat(200);
+    const files = [
+      'opt/share/www/mndw/assets/index.js',
+      'opt/share/www/mndw/shared/d3@7.9.0.js',
+      'opt/share/www/mndw/plugins/demo/index.js',
+      'opt/share/www/mndw/plugins/demo/manifest.json',
+      'opt/share/www/mndw/plugins/demo/backend/data.json',
+      'opt/share/www/mndw/bin/helper-config.json',
+      'opt/sbin/mndwd',
+    ];
+
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(path.join(tmpDir, file)), {recursive: true});
+      fs.writeFileSync(path.join(tmpDir, file), text);
+    }
+
+    const result = precompressStagedWebRoot(tmpDir);
+    const exists = (file: string): boolean => fs.existsSync(path.join(tmpDir, file));
+
+    expect(result.files).toBe(3);
+
+    for (const file of files.slice(0, 3)) {
+      expect(exists(file)).toBe(false);
+      expect(zlib.gunzipSync(fs.readFileSync(path.join(tmpDir, `${file}.gz`))).toString()).toBe(text);
+    }
+
+    for (const file of files.slice(3)) {
+      expect(exists(file)).toBe(true);
+      expect(exists(`${file}.gz`)).toBe(false);
+    }
   });
 });
 

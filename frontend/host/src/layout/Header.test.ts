@@ -35,6 +35,87 @@ function restoreMatchMedia(): void {
   }
 }
 
+interface ColorScheme {
+  setDark: (dark: boolean) => void;
+}
+
+// Answers the dark-scheme query with the given OS setting and any other query with `false`.
+function stubColorScheme(initialDark: boolean): ColorScheme {
+  let dark = initialDark;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const darkList = {
+    get matches(): boolean {
+      return dark;
+    },
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.delete(listener);
+    },
+  };
+  const otherList = {matches: false, addEventListener: () => {}, removeEventListener: () => {}};
+
+  vi.stubGlobal(
+    'matchMedia',
+    (query: string) => (query === '(prefers-color-scheme: dark)' ? darkList : otherList),
+  );
+
+  return {
+    setDark: (value) => {
+      dark = value;
+
+      for (const listener of [...listeners]) {
+        listener({matches: dark} as MediaQueryListEvent);
+      }
+    },
+  };
+}
+
+// Answers the phone-width query with the given state; the dark-scheme query stays false.
+function stubMobileViewport(initialMobile = true): {setMobile: (mobile: boolean) => void} {
+  let mobile = initialMobile;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const mobileList = {
+    get matches(): boolean {
+      return mobile;
+    },
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.delete(listener);
+    },
+  };
+  const otherList = {matches: false, addEventListener: () => {}, removeEventListener: () => {}};
+
+  vi.stubGlobal('matchMedia', (query: string) => (query.includes('max-width') ? mobileList : otherList));
+
+  return {
+    setMobile: (value) => {
+      mobile = value;
+
+      for (const listener of [...listeners]) {
+        listener({matches: mobile} as MediaQueryListEvent);
+      }
+    },
+  };
+}
+
+// `mndw-icon` reflects `name` to its attribute after a Lit update, so wait for it before reading.
+async function iconName(toggle: Element | null): Promise<string | null | undefined> {
+  const icon = toggle?.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>('mndw-icon');
+
+  await icon?.updateComplete;
+
+  return icon?.getAttribute('name');
+}
+
+interface ToggleState {
+  icon: string | null | undefined;
+  title: string | null | undefined;
+}
+
 beforeAll(() => {
   defineMndwUi();
 });
@@ -49,11 +130,12 @@ afterEach(() => {
 
   restoreMatchMedia();
 
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('Header locale controls', () => {
-  it('offers one language selector with EN and RU options', () => {
+  it('offers one language selector that names the languages the way Settings does', () => {
     const setLocale = vi.fn().mockResolvedValue(undefined);
     const services = createHostServices();
     const target = document.createElement('div');
@@ -69,7 +151,8 @@ describe('Header locale controls', () => {
 
     expect(select).not.toBeNull();
     expect(select?.value).toBe('en');
-    expect(options.map((option) => option.textContent?.trim())).toEqual(['EN', 'RU']);
+    expect(options.map((option) => option.textContent?.trim())).toEqual(['English', 'Русский']);
+    expect(options.map((option) => option.getAttribute('value'))).toEqual(['en', 'ru']);
 
     if (select === null) {
       throw new Error('locale select not rendered');
@@ -79,6 +162,95 @@ describe('Header locale controls', () => {
     select.dispatchEvent(new Event('change', {bubbles: true}));
     expect(setLocale).toHaveBeenCalledWith('ru');
     void unmount(component);
+  });
+
+  it('keeps the language names in their own language whatever the interface language is', async () => {
+    const services = createHostServices({setUiLocale: (locale) => {
+      appState.locale = locale;
+    }});
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      await services.locale.setLocale('ru');
+      flushSync();
+
+      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+        'English',
+        'Русский',
+      ]);
+    } finally {
+      await unmount(component);
+      await services.locale.setLocale('en');
+    }
+  });
+
+  it('shows the short codes on a phone, where the header has no room for names, and keeps the accessible name', () => {
+    stubMobileViewport();
+
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      flushSync();
+
+      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+        'EN',
+        'RU',
+      ]);
+      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-header__locale-select')?.label).toBe(
+        'Language',
+      );
+    } finally {
+      void unmount(component);
+    }
+  });
+
+  it('switches between names and codes when the window crosses the phone breakpoint', async () => {
+    const viewport = stubMobileViewport(false);
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+    const optionTexts = (): Array<string | undefined> =>
+      [...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim());
+    // What the closed control shows, which is rebuilt from the options when their text changes.
+    const triggerText = async (): Promise<string | undefined> => {
+      const select = target.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
+        '.mndw-header__locale-select',
+      );
+
+      await select?.updateComplete;
+
+      return select?.shadowRoot?.querySelector('[part="value"]')?.textContent?.trim();
+    };
+
+    try {
+      flushSync();
+      expect(optionTexts()).toEqual(['English', 'Русский']);
+      expect(await triggerText()).toBe('English');
+
+      viewport.setMobile(true);
+      flushSync();
+      expect(optionTexts()).toEqual(['EN', 'RU']);
+      await vi.waitFor(async () => expect(await triggerText()).toBe('EN'));
+
+      viewport.setMobile(false);
+      flushSync();
+      expect(optionTexts()).toEqual(['English', 'Русский']);
+      await vi.waitFor(async () => expect(await triggerText()).toBe('English'));
+    } finally {
+      void unmount(component);
+    }
   });
 
   it('keeps language selector focus through an atomic locale switch', async () => {
@@ -158,28 +330,160 @@ describe('Header locale controls', () => {
     }
   });
 
-  it('renders the theme toggle as an icon matching the target theme', async () => {
-    const originalTheme = appState.theme;
+  it('renders the theme toggle as an icon for the theme the click switches to', async () => {
+    stubColorScheme(true);
+
+    const services = createHostServices();
     const target = document.createElement('div');
 
     document.body.appendChild(target);
-    appState.theme = 'dark';
+    services.theme.initTheme();
 
-    const component = mount(Header, {target, context: createHostServicesContext(createHostServices())});
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
     const toggle = target.querySelector('.mndw-header__theme-toggle');
 
     try {
-      await Promise.resolve();
-      expect(toggle?.querySelector('mndw-icon')?.getAttribute('name')).toBe('sun');
+      flushSync();
+      expect(await iconName(toggle)).toBe('sun');
       expect(toggle?.textContent?.trim()).toBe('');
 
-      appState.theme = 'light';
+      services.theme.setThemePreference('light');
       flushSync();
-      await Promise.resolve();
-      expect(toggle?.querySelector('mndw-icon')?.getAttribute('name')).toBe('moon');
+      expect(await iconName(toggle)).toBe('moon');
     } finally {
       await unmount(component);
+      localStorage.clear();
+    }
+  });
+
+  const walkThemeToggle = async (): Promise<{states: ToggleState[]; applied: Array<string | undefined>}> => {
+    const services = createHostServices();
+    const target = document.createElement('div');
+    const originalTheme = appState.theme;
+
+    document.body.appendChild(target);
+    localStorage.clear();
+    services.theme.initTheme();
+    appState.theme = services.theme.getTheme();
+
+    const stop = services.theme.subscribeTheme((theme) => {
+      appState.theme = theme;
+    });
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+    const toggle = target.querySelector<HTMLElement>('.mndw-header__theme-toggle');
+    const states: ToggleState[] = [];
+    const applied: Array<string | undefined> = [];
+
+    try {
+      flushSync();
+
+      for (let index = 0; index < 4; index += 1) {
+        states.push({
+          icon: await iconName(toggle),
+          title: toggle?.getAttribute('title'),
+        });
+        toggle?.click();
+        flushSync();
+        applied.push(document.documentElement.dataset.theme);
+      }
+
+      expect(target.querySelectorAll('.mndw-header__theme-toggle')).toHaveLength(1);
+    } finally {
+      stop();
+      await unmount(component);
       appState.theme = originalTheme;
+      localStorage.clear();
+    }
+
+    return {states, applied};
+  };
+
+  it('on a light OS the default click goes dark, then back to light, then to System, and each title and icon match', async () => {
+    stubColorScheme(false);
+
+    const {states, applied} = await walkThemeToggle();
+
+    expect(states).toEqual([
+      {icon: 'moon', title: 'Switch to dark theme'},
+      {icon: 'sun', title: 'Switch to light theme'},
+      {icon: 'moon', title: 'Switch to system theme'},
+      {icon: 'moon', title: 'Switch to dark theme'},
+    ]);
+    expect(applied).toEqual(['dark', 'light', 'light', 'dark']);
+  });
+
+  it('on a dark OS the default click goes light, then back to dark, then to System, and each title and icon match', async () => {
+    stubColorScheme(true);
+
+    const {states, applied} = await walkThemeToggle();
+
+    expect(states).toEqual([
+      {icon: 'sun', title: 'Switch to light theme'},
+      {icon: 'moon', title: 'Switch to dark theme'},
+      {icon: 'sun', title: 'Switch to system theme'},
+      {icon: 'sun', title: 'Switch to light theme'},
+    ]);
+    expect(applied).toEqual(['light', 'dark', 'dark', 'light']);
+  });
+
+  it('updates the tooltip and icon when the OS theme changes while the header is open', async () => {
+    const scheme = stubColorScheme(false);
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+    localStorage.clear();
+    services.theme.initTheme();
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+    const toggle = target.querySelector('.mndw-header__theme-toggle');
+
+    try {
+      flushSync();
+      expect(toggle?.getAttribute('title')).toBe('Switch to dark theme');
+
+      scheme.setDark(true);
+      flushSync();
+      expect(toggle?.getAttribute('title')).toBe('Switch to light theme');
+      expect(await iconName(toggle)).toBe('sun');
+    } finally {
+      await unmount(component);
+      localStorage.clear();
+    }
+  });
+
+  it('names the current theme choice for assistive tech and the next step in the tooltip', async () => {
+    stubColorScheme(false);
+
+    const services = createHostServices();
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+    localStorage.clear();
+    services.theme.initTheme();
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+    const toggle = target.querySelector('.mndw-header__theme-toggle');
+    const states: Array<[string, string]> = [];
+
+    try {
+      // The header subscribes in an effect; the first choice below must not run before it.
+      flushSync();
+
+      for (const preference of ['dark', 'light', 'system'] as const) {
+        services.theme.setThemePreference(preference);
+        flushSync();
+        states.push([toggle?.getAttribute('aria-label') ?? '', toggle?.getAttribute('title') ?? '']);
+      }
+
+      expect(states).toEqual([
+        ['Color theme: Dark', 'Switch to light theme'],
+        ['Color theme: Light', 'Switch to system theme'],
+        ['Color theme: System', 'Switch to dark theme'],
+      ]);
+    } finally {
+      await unmount(component);
+      localStorage.clear();
     }
   });
 

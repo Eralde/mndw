@@ -1,3 +1,5 @@
+// Package httpapi serves the ping-widget backend on the daemon-provided Unix socket. It exposes readiness, stats, host
+// editing, and sampling control routes.
 package httpapi
 
 import (
@@ -69,11 +71,11 @@ func (server *Server) ready(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (server *Server) stats(writer http.ResponseWriter, _ *http.Request) {
-	writeJSON(writer, http.StatusOK, server.service.Stats())
+	writeData(writer, server.service.Stats())
 }
 
 func (server *Server) hosts(writer http.ResponseWriter, _ *http.Request) {
-	writeJSON(writer, http.StatusOK, server.service.Hosts())
+	writeData(writer, server.service.Hosts())
 }
 
 func (server *Server) control(writer http.ResponseWriter, _ *http.Request) {
@@ -129,7 +131,11 @@ func (server *Server) updateHosts(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	writeJSON(writer, http.StatusOK, hosts)
+	writeData(writer, hosts)
+}
+
+func writeData(writer http.ResponseWriter, data any) {
+	writeJSON(writer, http.StatusOK, model.Response{Success: true, Data: data})
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

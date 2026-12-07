@@ -1,3 +1,5 @@
+// Package ringtest is an in-memory, fault-injecting filesystem for telemetry ring tests. It models crash and sync
+// boundaries so durability behavior can be tested without real storage.
 package ringtest
 
 import (

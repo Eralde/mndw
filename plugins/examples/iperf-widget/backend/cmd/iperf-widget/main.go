@@ -1,3 +1,5 @@
+// Command iperf-widget is the standalone iperf-widget backend binary. It wires the session manager to the Unix-socket
+// HTTP API and stops on SIGINT or SIGTERM.
 package main
 
 import (

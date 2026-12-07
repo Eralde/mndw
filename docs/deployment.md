@@ -23,6 +23,12 @@ The installed layout is centered under `/opt`:
 /opt/var/mndw/                               self-update lock, intent, pending, installed, rollback
 ```
 
+Large text assets in the web root (scripts, styles, JSON, SVG, `index.html`) ship
+as `<file>.gz` only. `mndwd` sends them with `Content-Encoding: gzip`, or decoded
+for a client that does not accept gzip, so `ls /opt/share/www/mndw/shared` shows
+`.js.gz` files. Manifests, `bin/` and plugin `backend/` files stay plain. A broken
+`.gz` is fixed by reinstalling the package.
+
 The init script at `/opt/etc/init.d/S70mndwd` supports `status` (`check` is an
 alias). At boot, it shares a 60-second readiness deadline between waiting for
 the router's `br0` IPv4 address and identifying the device `/auth` listener.
@@ -130,6 +136,46 @@ Publishing an IPK/feed entry does not provision a device architecture. The
 configured opkg architecture list and Entware feed must include the matching
 kernel-suffixed target, including `mips-3.4` for big-endian MIPS.
 
+## Adding an architecture or npm platform
+
+### Device architecture
+
+A new bare target needs a Go cross-build environment, an opkg architecture, and
+an Entware feed name. Edit these files together:
+
+1. `tooling/cli/src/go-target.ts` — add the target to `PRODUCT_TARGETS` and
+   `ZIP_TARGET_CHOICES`, and its toolchain environment to `GO_TARGETS`.
+2. `build/targets.ts` — add its `PRODUCT_TARGET_CONFIG` entry with the
+   kernel-suffixed `opkgArch` and `entwareFeed` names, and widen the
+   `ProductTargetConfig` unions.
+3. `build/packaging/feed/index.html` — add the published feed path.
+4. `build/packaging/feed/add_repo.sh` — add the kernel-suffixed architecture
+   to the accepted list used to pick `FEED_ARCH`.
+5. `.github/workflows/publish-opkg-feed.yml` — add it to the signing loop and
+   update the hard-coded `arch_dir_count` check.
+6. `build/packaging/ci/collect-self-update-opkg-spike.sh` — add it to the
+   self-update spike's architecture list.
+
+Build it with `pnpm build-ipk --arch <target>`, then run `pnpm test:build`.
+Publishing an IPK or feed entry does not provision the router: its opkg
+architecture list and Entware feed must already provide the matching
+kernel-suffixed target.
+
+### `mndwd` npm platform package
+
+The CLI ships one prebuilt daemon package per OS and CPU pair:
+
+1. `tooling/cli/src/mndwd-platforms.ts` — add an `MNDWD_PLATFORMS` entry with
+   the package name, `os`, `cpu`, `goos`, `goarch`, and binary name. Widen
+   `MndwdPlatform['cpu']` when the CPU is neither `arm64` nor `x64`.
+2. `tooling/cli/package.json` — add the package to `optionalDependencies` so
+   installing `@mndw/cli` selects the matching binary.
+3. `build/npm/mndwd/mndwd-<os>-<cpu>/` — run `pnpm build-mndwd-npm` to generate the
+   package manifest, README, and binary; commit the manifest and README.
+4. `build/npm/pack-all.ts` — add the package to `PUBLISHED_PACKAGES`.
+
+Run `pnpm test:npm` and `pnpm pack-npm` before publishing.
+
 ## Install and upgrade
 
 `install.sh` configures the feed, runs `opkg update`, and installs mndw. It no
@@ -205,6 +251,14 @@ grep -a -- '--frontend-dir' /tmp/mndwd.log
 sh /opt/share/www/mndw/bin/mndw-device-port.sh detect 192.168.1.1
 netstat -lnt 2>/dev/null
 ```
+
+## Troubleshooting
+
+- After the router's LAN address changes, mndwd restarts itself in the
+  background with the new `br0` address; wait for the restart, then open the
+  dashboard at the new address.
+- The device web-interface port is detected only at startup. After changing
+  that port, run `/opt/etc/init.d/S70mndwd restart`.
 
 ## Security boundary
 

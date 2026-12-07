@@ -1,10 +1,14 @@
 package frontend
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -495,5 +499,405 @@ func TestSymlinkedIndexEscapeRejected(t *testing.T) {
 
 	if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), "TOP SECRET INDEX") {
 		t.Fatalf("symlinked index escaped docroot: %q", rec.Body.String())
+	}
+}
+
+const precompressedBody = "export const answer = 42; // precompressed asset body, long enough to be a plausible bundle"
+
+// writeGzipOnly stores a gzip-only asset: <rel>.gz exists, <rel> does not.
+func writeGzipOnly(t *testing.T, root, rel, body string) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+
+	if _, err := zw.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	full := filepath.Join(root, filepath.FromSlash(rel)+".gz")
+
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(full, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	return buf.Bytes()
+}
+
+func serveWith(h *Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
+	mux := http.NewServeMux()
+
+	h.Register(mux)
+
+	req := httptest.NewRequest(method, target, nil)
+
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+
+	rec := httptest.NewRecorder()
+
+	mux.ServeHTTP(rec, req)
+
+	return rec
+}
+
+func gunzipBody(t *testing.T, body []byte) string {
+	t.Helper()
+
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("body is not gzip: %v", err)
+	}
+
+	plain, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(plain)
+}
+
+func TestPrecompressedGzipResponse(t *testing.T) {
+	h, fdir, _ := setup(t)
+	compressed := writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+	rec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip"})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+
+	if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Fatalf("Vary = %q, want Accept-Encoding", got)
+	}
+
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "javascript") {
+		t.Fatalf("Content-Type = %q, want the type of the plain name", got)
+	}
+
+	if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(len(compressed)) {
+		t.Fatalf("Content-Length = %q, want %d", got, len(compressed))
+	}
+
+	if got := gunzipBody(t, rec.Body.Bytes()); got != precompressedBody {
+		t.Fatalf("decoded body = %q", got)
+	}
+}
+
+func TestPrecompressedIdentityResponse(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	for _, acceptEncoding := range []string{"", "identity", "br", "gzip;q=0", "gzip; q=0.0, br"} {
+		rec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": acceptEncoding})
+
+		if rec.Code != http.StatusOK || rec.Body.String() != precompressedBody {
+			t.Fatalf("Accept-Encoding %q: got %d %q", acceptEncoding, rec.Code, rec.Body.String())
+		}
+
+		if got := rec.Header().Get("Content-Encoding"); got != "" {
+			t.Fatalf("Accept-Encoding %q: Content-Encoding = %q, want none", acceptEncoding, got)
+		}
+
+		if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+			t.Fatalf("Accept-Encoding %q: Vary = %q", acceptEncoding, got)
+		}
+
+		if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(len(precompressedBody)) {
+			t.Fatalf("Accept-Encoding %q: Content-Length = %q, want %d", acceptEncoding, got, len(precompressedBody))
+		}
+	}
+}
+
+func TestPrecompressedAcceptEncodingForms(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	for _, acceptEncoding := range []string{"gzip, deflate, br", "br;q=1, gzip;q=0.5", "*", "GZIP", "identity, gzip;q=0.1"} {
+		rec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": acceptEncoding})
+
+		if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+			t.Fatalf("Accept-Encoding %q: Content-Encoding = %q, want gzip", acceptEncoding, got)
+		}
+	}
+}
+
+func TestPrecompressedETagsPerEncoding(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	gzipHeaders := map[string]string{"Accept-Encoding": "gzip"}
+	identityHeaders := map[string]string{}
+	gzipETag := serveWith(h, http.MethodGet, "/assets/app.js", gzipHeaders).Header().Get("ETag")
+	identityETag := serveWith(h, http.MethodGet, "/assets/app.js", identityHeaders).Header().Get("ETag")
+
+	if gzipETag == "" || identityETag == "" || gzipETag == identityETag {
+		t.Fatalf("ETags must exist and differ per encoding: gzip %q identity %q", gzipETag, identityETag)
+	}
+
+	cases := []struct {
+		name    string
+		headers map[string]string
+		etag    string
+		other   string
+	}{
+		{"gzip", gzipHeaders, gzipETag, identityETag},
+		{"identity", identityHeaders, identityETag, gzipETag},
+	}
+
+	for _, tc := range cases {
+		match := map[string]string{"If-None-Match": tc.etag}
+		other := map[string]string{"If-None-Match": tc.other}
+
+		for name, value := range tc.headers {
+			match[name] = value
+			other[name] = value
+		}
+
+		rec := serveWith(h, http.MethodGet, "/assets/app.js", match)
+
+		if rec.Code != http.StatusNotModified {
+			t.Fatalf("%s: matching If-None-Match got %d, want 304", tc.name, rec.Code)
+		}
+
+		if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+			t.Fatalf("%s: 304 Vary = %q, want Accept-Encoding", tc.name, got)
+		}
+
+		if got := rec.Header().Get("Content-Encoding"); got != "" {
+			t.Fatalf("%s: 304 Content-Encoding = %q, want none", tc.name, got)
+		}
+
+		if rec := serveWith(h, http.MethodGet, "/assets/app.js", other); rec.Code != http.StatusOK {
+			t.Fatalf("%s: other encoding's ETag got %d, want 200", tc.name, rec.Code)
+		}
+	}
+}
+
+func TestPrecompressedHead(t *testing.T) {
+	h, fdir, _ := setup(t)
+	compressed := writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	gzipRec := serveWith(h, http.MethodHead, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip"})
+
+	if gzipRec.Code != http.StatusOK || gzipRec.Body.Len() != 0 ||
+		gzipRec.Header().Get("Content-Encoding") != "gzip" ||
+		gzipRec.Header().Get("Content-Length") != strconv.Itoa(len(compressed)) {
+		t.Fatalf("gzip HEAD: %d len=%d headers=%v", gzipRec.Code, gzipRec.Body.Len(), gzipRec.Header())
+	}
+
+	identityRec := serveWith(h, http.MethodHead, "/assets/app.js", nil)
+
+	if identityRec.Code != http.StatusOK || identityRec.Body.Len() != 0 ||
+		identityRec.Header().Get("Content-Encoding") != "" ||
+		identityRec.Header().Get("Content-Length") != strconv.Itoa(len(precompressedBody)) {
+		t.Fatalf("identity HEAD: %d len=%d headers=%v", identityRec.Code, identityRec.Body.Len(), identityRec.Header())
+	}
+}
+
+func TestPrecompressedRange(t *testing.T) {
+	h, fdir, _ := setup(t)
+	compressed := writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	gzipRec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=2-9"})
+
+	if gzipRec.Code != http.StatusPartialContent || !bytes.Equal(gzipRec.Body.Bytes(), compressed[2:10]) {
+		t.Fatalf("gzip range: %d %x, want 206 of the compressed bytes %x", gzipRec.Code, gzipRec.Body.Bytes(), compressed[2:10])
+	}
+
+	if gzipRec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatal("gzip range lost Content-Encoding")
+	}
+
+	identityRec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Range": "bytes=7-12"})
+
+	if identityRec.Code != http.StatusPartialContent || identityRec.Body.String() != precompressedBody[7:13] {
+		t.Fatalf("identity range: %d %q, want 206 %q", identityRec.Code, identityRec.Body.String(), precompressedBody[7:13])
+	}
+}
+
+// Every range on the decode path would inflate the file again from byte 0, so a request with many ranges
+// could pin the CPU of a router. Multi-range requests there get the whole body; the gzip path keeps them
+// because each range is only a seek over the stored bytes.
+func TestPrecompressedMultiRangeIsNotServedOnDecodePath(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	writeGzipOnly(t, fdir, "assets/app.js", precompressedBody)
+
+	identity := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Range": "bytes=0-0,5-5"})
+
+	if identity.Code != http.StatusOK || identity.Body.String() != precompressedBody ||
+		strings.HasPrefix(identity.Header().Get("Content-Type"), "multipart/") {
+		t.Fatalf("identity multi-range: %d %q %v, want 200 with the full decoded body", identity.Code, identity.Body.String(), identity.Header())
+	}
+
+	gzipRec := serveWith(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-0,5-5"})
+
+	if gzipRec.Code != http.StatusPartialContent || !strings.HasPrefix(gzipRec.Header().Get("Content-Type"), "multipart/byteranges") {
+		t.Fatalf("gzip multi-range: %d %v, want 206 multipart", gzipRec.Code, gzipRec.Header())
+	}
+}
+
+func TestPrecompressedPrefersPlainForIdentityAndFallsBackWithoutGz(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	if err := os.WriteFile(filepath.Join(fdir, "assets-plain.js"), []byte("plain copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGzipOnly(t, fdir, "assets-plain.js", precompressedBody)
+
+	identity := serveWith(h, http.MethodGet, "/assets-plain.js", nil)
+
+	if identity.Body.String() != "plain copy" || identity.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("identity with both copies: %q %v", identity.Body.String(), identity.Header())
+	}
+
+	if got := identity.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Fatalf("identity from the plain copy next to a .gz: Vary = %q, want Accept-Encoding", got)
+	}
+
+	if got := gunzipBody(t, serveWith(h, http.MethodGet, "/assets-plain.js", map[string]string{"Accept-Encoding": "gzip"}).Body.Bytes()); got != precompressedBody {
+		t.Fatalf("gzip with both copies decoded to %q", got)
+	}
+
+	// app.js under plugins/demo has no .gz: it must be served exactly as before, with no Vary.
+	plain := serveWith(h, http.MethodGet, "/plugins/demo/app.js", map[string]string{"Accept-Encoding": "gzip"})
+
+	if plain.Body.String() != "console.log(1)" || plain.Header().Get("Content-Encoding") != "" || plain.Header().Get("Vary") != "" {
+		t.Fatalf("file without .gz: %q %v", plain.Body.String(), plain.Header())
+	}
+}
+
+func TestPrecompressedIndexAndSPAFallback(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	if err := os.Remove(filepath.Join(fdir, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGzipOnly(t, fdir, "index.html", "<spa-compressed/>")
+
+	for _, target := range []string{"/", "/dashboard/settings", "/missing.js"} {
+		gzipRec := serveWith(h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"})
+
+		if gzipRec.Header().Get("Content-Encoding") != "gzip" || gunzipBody(t, gzipRec.Body.Bytes()) != "<spa-compressed/>" {
+			t.Fatalf("%s gzip: %d %v", target, gzipRec.Code, gzipRec.Header())
+		}
+
+		if gzipRec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s Cache-Control = %q, want no-store", target, gzipRec.Header().Get("Cache-Control"))
+		}
+
+		if identityRec := serveWith(h, http.MethodGet, target, nil); identityRec.Body.String() != "<spa-compressed/>" {
+			t.Fatalf("%s identity body = %q", target, identityRec.Body.String())
+		}
+	}
+}
+
+func TestPrecompressedGateAndRoutingRulesStillApply(t *testing.T) {
+	fdir := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(fdir, "index.html"), []byte("<spa/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGzipOnly(t, fdir, "plugins/off/index.js", precompressedBody)
+	writeGzipOnly(t, fdir, "plugins/off/backend/tool.js", precompressedBody)
+	writeGzipOnly(t, fdir, "plugins/on/backend/tool.js", precompressedBody)
+
+	h, err := New(fdir, t.TempDir(), func(name string) bool { return name == "on" })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{"/plugins/off/index.js", "/plugins/off/backend/tool.js", "/plugins/on/backend/tool.js"} {
+		rec := serveWith(h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"})
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s got %d, want 404", target, rec.Code)
+		}
+	}
+
+	// The sibling lookup itself must keep the plugin gate and the backend rule: a .gz symlink inside an
+	// enabled plugin that points at a disabled plugin's or a backend file must not be followed.
+	for link, target := range map[string]string{
+		"plugins/on/x.js.gz": "../off/index.js.gz",
+		"plugins/on/y.js.gz": "backend/tool.js.gz",
+	} {
+		if err := os.Symlink(target, filepath.Join(fdir, filepath.FromSlash(link))); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+
+	for _, target := range []string{"/plugins/on/x.js", "/plugins/on/y.js"} {
+		rec := serveWith(h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"})
+
+		if rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "<spa/>" {
+			t.Fatalf("%s followed a .gz symlink out of its plugin: %d %v %q", target, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+}
+
+func TestPrecompressedSymlinkedGzIsIgnored(t *testing.T) {
+	h, fdir, _ := setup(t)
+	outside := t.TempDir()
+
+	writeGzipOnly(t, outside, "secret.js", "outside secret")
+
+	if err := os.Symlink(filepath.Join(outside, "secret.js.gz"), filepath.Join(fdir, "leak.js.gz")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	rec := serveWith(h, http.MethodGet, "/leak.js", map[string]string{"Accept-Encoding": "gzip"})
+
+	if strings.Contains(rec.Body.String(), "outside secret") || rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "<spa/>" {
+		t.Fatalf("symlinked .gz served: %d %v %q", rec.Code, rec.Header(), rec.Body.String())
+	}
+}
+
+func TestUserPluginsIgnoreGzSiblings(t *testing.T) {
+	h, _, udir := setup(t)
+
+	writeGzipOnly(t, udir, "myplugin/u.js", "shadow")
+	writeGzipOnly(t, udir, "myplugin/only.js", "gzip only")
+
+	rec := serveWith(h, http.MethodGet, "/user-plugins/myplugin/u.js", map[string]string{"Accept-Encoding": "gzip"})
+
+	if rec.Body.String() != "// user" || rec.Header().Get("Content-Encoding") != "" || rec.Header().Get("Vary") != "" {
+		t.Fatalf("user plugin .gz sibling was used: %q %v", rec.Body.String(), rec.Header())
+	}
+
+	if rec := serveWith(h, http.MethodGet, "/user-plugins/myplugin/only.js", map[string]string{"Accept-Encoding": "gzip"}); rec.Code != http.StatusNotFound {
+		t.Fatalf("user plugin gzip-only file got %d, want 404", rec.Code)
+	}
+}
+
+func TestPrecompressedIdentityRestartsAfterContentSniff(t *testing.T) {
+	h, fdir, _ := setup(t)
+	body := strings.Repeat("sniffed payload ", 64)
+
+	// An extension without a registered type makes ServeContent read the head of the body and seek back.
+	writeGzipOnly(t, fdir, "assets/blob.zzunknown", body)
+
+	rec := serveWith(h, http.MethodGet, "/assets/blob.zzunknown", nil)
+
+	if rec.Code != http.StatusOK || rec.Body.String() != body {
+		t.Fatalf("got %d, body len %d, want 200 with the full %d bytes", rec.Code, rec.Body.Len(), len(body))
 	}
 }

@@ -19,7 +19,7 @@ func (requester powerRequesterFunc) Do(ctx context.Context, request Request) (Re
 	return requester(ctx, request)
 }
 
-func TestParseInterfacePowerUsesCapturedResponseShape(t *testing.T) {
+func TestParseInterfacePowerReadsStringPowerAndMissingAs100(t *testing.T) {
 	results := loadInterfacePowerFixture(t)
 
 	first, err := rci.Extract(results[0], "show.sc.interface")
@@ -46,7 +46,18 @@ func TestParseInterfacePowerUsesCapturedResponseShape(t *testing.T) {
 	assertPower(t, secondPower, 100, true)
 }
 
-func TestParseInterfacePowerDefaultsInvalidPowerTo100(t *testing.T) {
+func TestParseInterfacePowerTreatsMissingInterfaceAsUnknown(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"WifiMaster0":null}`, `{"WifiMaster0":"unexpected"}`} {
+		power, err := parseInterfacePower(json.RawMessage(raw), "WifiMaster0")
+		if err != nil {
+			t.Fatalf("parseInterfacePower(%s) error = %v", raw, err)
+		}
+
+		assertUnknownPower(t, power)
+	}
+}
+
+func TestParseInterfacePowerReturnsUnknownForInvalidPower(t *testing.T) {
 	for _, raw := range []string{
 		`{"WifiMaster0":{"power":""}}`,
 		`{"WifiMaster0":{"power":"not-a-number"}}`,
@@ -54,15 +65,24 @@ func TestParseInterfacePowerDefaultsInvalidPowerTo100(t *testing.T) {
 		`{"WifiMaster0":{"power":-1}}`,
 		`{"WifiMaster0":{"power":101}}`,
 		`{"WifiMaster0":{"power":true}}`,
-		`{"WifiMaster0":{}}`,
-		`{}`,
 	} {
 		power, err := parseInterfacePower(json.RawMessage(raw), "WifiMaster0")
 		if err != nil {
 			t.Fatalf("parseInterfacePower(%s) error = %v", raw, err)
 		}
 
-		assertPower(t, power, 100, true)
+		assertUnknownPower(t, power)
+	}
+}
+
+func TestUnknownPowerHasDistinctWireValue(t *testing.T) {
+	encoded, err := json.Marshal(unknownPower())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(encoded) != `{"value":null,"available":true}` {
+		t.Fatalf("unknown power JSON = %s", encoded)
 	}
 }
 
@@ -173,5 +193,13 @@ func assertPower(t *testing.T, state PowerState, value int, available bool) {
 
 	if state.Value == nil || *state.Value != value {
 		t.Fatalf("power value = %v, want %d", state.Value, value)
+	}
+}
+
+func assertUnknownPower(t *testing.T, state PowerState) {
+	t.Helper()
+
+	if state.Available != true || state.Value != nil {
+		t.Fatalf("unknown power = %#v, want available with no value", state)
 	}
 }

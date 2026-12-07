@@ -306,6 +306,56 @@ describe('createInstance', () => {
     });
   });
 
+  it.each([
+    ['TIMEOUT', 'timed out'],
+    ['INVALID_HOSTNAME', 'not a valid hostname'],
+  ])('shows specific copy for the %s backend code', async (error, copy) => {
+    const container = document.createElement('div');
+    const ctx = fakeContext();
+
+    ctx.backend.call = vi.fn().mockResolvedValue({success: false, error, message: 'details'});
+
+    createInstance(container, ctx);
+
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
+
+    input.value = 'example.com';
+    submitForm(container);
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain(copy);
+      expect(container.textContent).not.toContain('details');
+    });
+  });
+
+  it('sends an internationalized name as punycode and shows it as typed', async () => {
+    const container = document.createElement('div');
+    const ctx = fakeContext();
+    const call = vi.fn().mockResolvedValue({
+      success: true,
+      hostname: 'xn--bcher-kva.example',
+      addresses: ['192.0.2.1'],
+      durationMs: 2,
+    });
+
+    ctx.backend.call = call;
+
+    createInstance(container, ctx);
+
+    const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
+
+    input.value = 'bücher.example';
+    submitForm(container);
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('192.0.2.1');
+    });
+
+    expect(call).toHaveBeenCalledWith('lookup', {as: 'json', query: {hostname: 'xn--bcher-kva.example'}});
+    expect(container.textContent).toContain('bücher.example');
+    expect(container.textContent).not.toContain('xn--');
+  });
+
   it('cleans up event listeners on unmount', () => {
     const container = document.createElement('div');
     const ctx = fakeContext();

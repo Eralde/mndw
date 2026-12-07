@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
+	"mndw.local/rcisock"
 	"mws-page/internal/config"
 	"mws-page/internal/persistent"
 )
@@ -127,7 +129,17 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		assertOperationStatus(t, err, 503)
 	})
-	t.Run(`write rejected`, func(t *testing.T) {
+	t.Run(`write rejected by remote code`, func(t *testing.T) {
+		source := &writeSource{target: true, err: &rcisock.RemoteError{Code: `write-not-permitted`}}
+		service := New(config.Config{})
+
+		service.SetPersistentSource(source)
+
+		_, err := service.Write(context.Background(), validWriteRequest())
+
+		assertOperationCode(t, err, `write_not_permitted`)
+	})
+	t.Run(`write permission phrase without remote code`, func(t *testing.T) {
 		source := &writeSource{target: true, err: errors.New(`write not permitted`)}
 		service := New(config.Config{})
 
@@ -135,7 +147,20 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
-		assertOperationStatus(t, err, 403)
+		assertOperationCode(t, err, `persistent_session_unavailable`)
+	})
+	t.Run(`write permission phrase with another remote code`, func(t *testing.T) {
+		source := &writeSource{
+			target: true,
+			err:    fmt.Errorf(`write not permitted: %w`, &rcisock.RemoteError{Code: `busy`}),
+		}
+		service := New(config.Config{})
+
+		service.SetPersistentSource(source)
+
+		_, err := service.Write(context.Background(), validWriteRequest())
+
+		assertOperationCode(t, err, `persistent_session_unavailable`)
 	})
 	t.Run(`non-200`, func(t *testing.T) {
 		source := &writeSource{target: true, response: persistent.Response{Status: 503, Body: []byte(`busy`)}}
@@ -225,6 +250,30 @@ func TestWriteRefreshesPowerBeforeUnwrapStatusFailure(t *testing.T) {
 	}
 }
 
+func TestWriteMapsResponseStepCountMismatchToInvalidResponse(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "more responses", body: `[{},{}]`},
+		{name: "fewer responses", body: `[]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := &writeSource{
+				target:   true,
+				response: persistent.Response{Status: 200, Body: []byte(test.body)},
+			}
+			service := New(config.Config{})
+
+			service.SetPersistentSource(source)
+
+			_, err := service.Write(context.Background(), validWriteRequest())
+
+			assertOperationCode(t, err, `device_response_invalid`)
+		})
+	}
+}
+
 func validWriteRequest() WriteRequest {
 	return WriteRequest{
 		Operation: `wifi.set-power`,
@@ -244,5 +293,19 @@ func assertOperationStatus(t *testing.T, err error, status int) {
 
 	if !errors.As(err, &operationErr) || operationErr.Status() != status {
 		t.Fatalf(`error = %v, want status %d`, err, status)
+	}
+}
+
+func assertOperationCode(t *testing.T, err error, code string) {
+	t.Helper()
+
+	if err == nil {
+		t.Fatalf("error = nil, want code %q", code)
+	}
+
+	var operationErr *OperationError
+
+	if !errors.As(err, &operationErr) || operationErr.Code() != code {
+		t.Fatalf("error = %v, want code %q", err, code)
 	}
 }

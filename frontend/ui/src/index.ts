@@ -5,6 +5,7 @@ import {MNDW_LINE_CHART_TAG, MndwLineChart} from './charts/line-chart.js';
 import {MNDW_SPARKLINE_TAG, MndwSparkline} from './charts/sparkline.js';
 import {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
+import {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
 import {MNDW_FIELD_TAG, MndwField} from './field/field.js';
 import {MNDW_ICON_TAG, MndwIcon} from './icon/icon.js';
 import {setIconSpriteUrl} from './icon/sprite-config.js';
@@ -21,6 +22,7 @@ import {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js
 import {MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 import {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 import {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
+import {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
 import {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 import {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 import {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tabs/tab-panel.js';
@@ -63,6 +65,9 @@ export type {
 } from './charts/chart-types.js';
 export {formatSpeed, getSpeedUpperLimit} from './charts/chart-utils.js';
 export {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
+export {MndwBeforeChangeEvent} from './forms/before-change.js';
+export {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
+export type {MndwDropzoneSize} from './dropzone/dropzone.js';
 export {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from './field/field.js';
 export type {MndwLabelSource} from './field/field.js';
 export {MNDW_ICON_NAMES} from './icon/generated/names.js';
@@ -83,6 +88,8 @@ export {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js
 export {MNDW_SEGMENT_CHANGE_EVENT, MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 export {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 export {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
+export {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
+export type {MndwStatusNoticeTone} from './status-notice/status-notice.js';
 export {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 export {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 export type {
@@ -101,15 +108,14 @@ export type {MndwTooltipPlacement} from './tooltip/tooltip.js';
 export {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './table/column-menu.js';
 export {MNDW_TABLE_TAG, MndwTable} from './table/table.js';
 export {getMndwUiLocale, getMndwUiText, setMndwUiLocale, subscribeMndwUiLocale} from './i18n.js';
-export {
-  composedContains,
-  createFocusTrap,
-  deepActiveElement,
-  type FocusTrap,
-  type FocusTrapOptions,
-  tabbableElements,
-} from './focus.js';
-export {LocaleController, type LocaleControllerOptions} from './locale-controller.js';
+/** @internal */
+export {composedContains, createFocusTrap, deepActiveElement, tabbableElements} from './focus.js';
+/** @internal */
+export type {FocusTrap, FocusTrapOptions} from './focus.js';
+/** @internal */
+export {LocaleController} from './locale-controller.js';
+/** @internal */
+export type {LocaleControllerOptions} from './locale-controller.js';
 export {column} from './table/table-builder.js';
 export type {ColumnBuilder} from './table/table-builder.js';
 export {
@@ -146,13 +152,16 @@ export type {
   StringKeyOf,
   Violation,
 } from './table/table-types.js';
+/** @internal */
 export {createGeneratedAttribute, createLocalizedProperty} from './localized-property.js';
 export type {UiCloseReason, UiLayer, UiLayerOptions, UiLayerPresentation, UiOverlayProvider} from './overlay.js';
+export {computeTooltipCoords} from './position/position.js';
+export type {AnchorRect, PositionSize, TooltipCoords, TooltipPlacement, ViewportSize} from './position/position.js';
+/** @internal */
 export {
   availablePopoverHeight,
   coercePlacement,
   computePopoverCoords,
-  computeTooltipCoords,
   isMobileSheet,
   MOBILE_OVERLAY_MAX_WIDTH,
   POPOVER_ANCHOR_GAP,
@@ -164,15 +173,8 @@ export {
   selectPresentation,
   VIEWPORT_PADDING,
 } from './position/position.js';
-export type {
-  AnchorRect,
-  PopoverCoords,
-  PositionSize,
-  ResolvedSizing,
-  TooltipCoords,
-  TooltipPlacement,
-  ViewportSize,
-} from './position/position.js';
+/** @internal */
+export type {PopoverCoords, ResolvedSizing} from './position/position.js';
 
 export interface MndwUiDeps {
   overlay?: OverlayService;
@@ -184,6 +186,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_BAR_CHART_TAG, MndwBarChart],
   [MNDW_BUTTON_TAG, MndwButton],
   [MNDW_CHECKBOX_TAG, MndwCheckbox],
+  [MNDW_DROPZONE_TAG, MndwDropzone],
   [MNDW_FIELD_TAG, MndwField],
   [MNDW_ICON_TAG, MndwIcon],
   [MNDW_INPUT_TAG, MndwInput],
@@ -200,6 +203,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_HEAT_STRIP_TAG, MndwHeatStrip],
   [MNDW_SLIDER_TAG, MndwSlider],
   [MNDW_SPARKLINE_TAG, MndwSparkline],
+  [MNDW_STATUS_NOTICE_TAG, MndwStatusNotice],
   [MNDW_SWITCH_TAG, MndwSwitch],
   [MNDW_SWITCHPORT_TAG, MndwSwitchport],
   [MNDW_TAB_PANEL_TAG, MndwTabPanel],

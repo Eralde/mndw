@@ -657,14 +657,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
           target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions),
         }))
       .select('title')
-      .text((edge) => edgeTooltip(edge.target.node, (key) => this.t(key)));
+      .text((edge) => edgeTooltip(this.translator, edge.target.node));
   }
 
   private renderEdgeLabels(
     group: d3.Selection<SVGGElement, unknown, null, undefined>,
     edges: PositionedEdge[],
   ): void {
-    const labelled = edges.filter((edge) => edgeLinkValue(edge.target.node) !== null);
+    const labelled = edges.filter((edge) => edgeLinkValue(this.translator, edge.target.node) !== null);
     const layer = group.selectAll<SVGGElement, null>('g.edge-labels')
       .data([null])
       .join('g')
@@ -685,7 +685,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         'y',
         (edge) => edgeLabelPosition(effectivePosition(edge.target, this.nodePositions(), this.dragPositions)).y,
       )
-      .text((edge) => edgeLinkValue(edge.target.node) ?? '');
+      .text((edge) => edgeLinkValue(this.translator, edge.target.node) ?? '');
   }
 
   private renderNodes(

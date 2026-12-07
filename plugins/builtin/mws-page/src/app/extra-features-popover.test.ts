@@ -84,7 +84,7 @@ describe('openExtraFeaturesPopover', () => {
     expect(createLayer).toHaveBeenCalledWith({
       kind: 'popover',
       anchor: {element: anchor},
-      placement: 'bottom-end',
+      placement: 'bottom-start',
       closeOnEscape: true,
       closeOnOutsideClick: true,
       trapFocus: false,
@@ -146,6 +146,20 @@ describe('openExtraFeaturesPopover', () => {
 
     expect(navigate).toHaveBeenCalledWith(target);
     expect(preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it('styles the Settings link with the shared theme link class', () => {
+    const popover = createOverlay();
+    const navigation: HostNavigation = {
+      href: () => '/host/settings/general',
+      navigate: () => true,
+    };
+
+    openPopover(popover.overlay, popover.anchor, 'blocked', (key) => key, navigation);
+
+    const link = popover.layer.contentElement.querySelector<HTMLAnchorElement>('a');
+
+    expect(link?.classList.contains('mndw-link')).toBe(true);
   });
 
   it('does not render the Settings action when host navigation has no href', () => {

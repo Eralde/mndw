@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {SHARED_DEPENDENCIES} from '@mndw/sdk-internal/shared-dependencies';
 import {type BuildOptions, build} from 'esbuild';
+import {SHARED_BUILD_CONTEXT, verifySharedVersions} from './shared-versions.js';
 
 // Builds the host-provided shared-dependency bundles into a selected directory, one versioned
 // file per entry (`<bundle>@<version>.js`) matching the import map the host injects.
 // All frameworks' bundles ship (base + vue + angular). The Angular identity invariant is encoded by
-// SHARED_DEPENDENCIES and must not be changed here.
+// SHARED_DEPENDENCIES and must not be changed here. Before building, every declared version is checked
+// against the package esbuild resolves from the working directory, so a stale stamp fails the build.
 function outputDirectory(args: readonly string[]): string {
   const outIndex = args.indexOf('--out');
 
@@ -26,17 +28,16 @@ function outputDirectory(args: readonly string[]): string {
 const outDir = outputDirectory(process.argv.slice(2));
 
 async function bundleShared(): Promise<void> {
-  fs.mkdirSync(outDir, {recursive: true});
-
   const entries = SHARED_DEPENDENCIES;
+
+  await verifySharedVersions(entries, process.cwd());
+
+  fs.mkdirSync(outDir, {recursive: true});
 
   await Promise.all(entries.map((entry) => {
     const options: BuildOptions = {
-      bundle: true,
-      format: 'esm',
+      ...SHARED_BUILD_CONTEXT,
       outfile: path.join(outDir, `${entry.bundle}@${entry.version}.js`),
-      platform: 'browser',
-      target: 'es2022',
       minify: true,
       external: entry.external,
     };

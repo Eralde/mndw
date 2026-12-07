@@ -60,3 +60,13 @@ segment, skipping disabled choices.
 Nothing selected is a valid initial state. `FormData` omits the group, and `required` reports a missing value only
 while no segment matches. Reset restores the authored `value` attribute or clears selection. The group's `label` is
 its accessible name, and changes emit `mndwlabelchange` for a wrapping `<mndw-field>`.
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-orientation`, `aria-disabled`, `aria-required`, `aria-invalid`; on each segment `role`, `aria-checked`, `aria-disabled`, `tabindex` | Owned: the element writes them on every render. |
+| `aria-label` | The `label` property writes it unless you set your own. |

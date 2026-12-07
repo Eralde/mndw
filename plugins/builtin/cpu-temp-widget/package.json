@@ -1,5 +1,5 @@
 {
-  "name": "@mndw/example-cpu-temp-widget",
+  "name": "@mndw/cpu-temp-widget",
   "version": "0.1.4",
   "private": true,
   "type": "module",

@@ -120,7 +120,7 @@ func (c *Client) Handshake(ctx context.Context, hello ClientHello) error {
 		return err
 	}
 
-	stop, watcherDone := startDeadlineWatcher(ctx, func() {
+	stopDeadlineCallback := startDeadlineCallback(ctx, func() {
 		_ = c.conn.SetDeadline(time.Now())
 	})
 
@@ -132,8 +132,7 @@ func (c *Client) Handshake(ctx context.Context, hello ClientHello) error {
 		response, readErr = c.responseReader.Next()
 	}
 
-	close(stop)
-	<-watcherDone
+	stopDeadlineCallback()
 
 	clearErr := c.conn.SetDeadline(time.Time{})
 
@@ -230,13 +229,12 @@ func (c *Client) Call(ctx context.Context, frame RequestFrame) (ResponseFrame, e
 	var clearErr error
 
 	if writeErr == nil {
-		stop, watcherDone := startDeadlineWatcher(ctx, func() {
+		stopDeadlineCallback := startDeadlineCallback(ctx, func() {
 			_ = c.conn.SetWriteDeadline(time.Now())
 		})
 		writeErr = WriteFrame(c.conn, frame)
 
-		close(stop)
-		<-watcherDone
+		stopDeadlineCallback()
 
 		clearErr = c.conn.SetWriteDeadline(time.Time{})
 	}
@@ -299,6 +297,11 @@ func (c *Client) Close() error {
 	return c.closeErr
 }
 
+// Done returns a channel that closes when the client closes or its read loop ends.
+func (c *Client) Done() <-chan struct{} {
+	return c.done
+}
+
 func (c *Client) readLoop() {
 	for {
 		frame, err := c.responseReader.Next()
@@ -334,19 +337,17 @@ func (c *Client) removePending(id int64) {
 	c.stateMu.Unlock()
 }
 
-func startDeadlineWatcher(ctx context.Context, setImmediate func()) (chan struct{}, chan struct{}) {
-	stop := make(chan struct{})
+func startDeadlineCallback(ctx context.Context, setImmediate func()) func() {
 	done := make(chan struct{})
-
-	go func() {
+	stop := context.AfterFunc(ctx, func() {
 		defer close(done)
 
-		select {
-		case <-ctx.Done():
-			setImmediate()
-		case <-stop:
-		}
-	}()
+		setImmediate()
+	})
 
-	return stop, done
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }

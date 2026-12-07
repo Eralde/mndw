@@ -2,6 +2,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
 import {defineComponents, mount, press, settle} from '../testing/index.js';
+import {setMndwUiLocale} from '../i18n.js';
 import {MNDW_SLIDER_TAG, MndwSlider} from './slider.js';
 
 defineComponents(
@@ -243,6 +244,104 @@ describe('<mndw-slider> value normalization', () => {
     await element.updateComplete;
 
     expect(element.value).toBe(0.7);
+  });
+
+  it('reaches max on a decimal step grid', async () => {
+    const element = await mount(
+      '<mndw-slider min="0" max="0.7" step="0.1" value="0.7"></mndw-slider>',
+      MNDW_SLIDER_TAG,
+    );
+
+    expect(element.value).toBe(0.7);
+  });
+
+  it('rounds half steps up like a native range', async () => {
+    const cases: [number, number][] = [[0.15, 0.2], [0.25, 0.3], [0.35, 0.4], [0.95, 1]];
+
+    for (const [value, expected] of cases) {
+      const element = await mount(
+        `<mndw-slider min="0" max="1" step="0.1" value="${value}"></mndw-slider>`,
+        MNDW_SLIDER_TAG,
+      );
+
+      expect(element.value, `value ${value}`).toBe(expected);
+    }
+  });
+
+  it('rounds every half step up with a large min', async () => {
+    const mins = [0, 10, 273.15, 1000, 100000, -273.15, 1234567];
+    const steps = [0.1, 0.01, 0.0001];
+
+    for (const min of mins) {
+      for (const step of steps) {
+        const element = await mount(
+          `<mndw-slider min="${min}" max="${min + 100 * step}" step="${step}"></mndw-slider>`,
+          MNDW_SLIDER_TAG,
+        );
+
+        for (let index = 0; index < 20; index += 1) {
+          const value = min + (index + 0.5) * step;
+          const expected = Number.parseFloat((min + (index + 1) * step).toPrecision(12));
+
+          element.value = value;
+          await element.updateComplete;
+
+          expect(element.value, `min ${min}, step ${step}, value ${value}`).toBe(expected);
+        }
+      }
+    }
+  });
+
+  it('rounds a half step bound from a decimal attribute up', async () => {
+    const element = await mount(
+      '<mndw-slider min="10" max="11" step="0.0001" value="10.00005"></mndw-slider>',
+      MNDW_SLIDER_TAG,
+    );
+
+    expect(element.value).toBe(10.0001);
+  });
+
+  it('keeps snapping values that are not half steps exactly as before', async () => {
+    const cases: [value: number, min: number, step: number, expected: number][] = [
+      [10.00004, 10, 0.0001, 10],
+      [10.00006, 10, 0.0001, 10.0001],
+      [0.44999999999999957, 0, 0.1, 0.5],
+      [100000.14, 100000, 0.1, 100000.1],
+      [100000.149, 100000, 0.1, 100000.1],
+      [100000.151, 100000, 0.1, 100000.2],
+      [100000.16, 100000, 0.1, 100000.2],
+      [1000.184, 1000, 0.01, 1000.18],
+      [1000.186, 1000, 0.01, 1000.19],
+      [273.344, 273.15, 0.01, 273.34],
+      [273.346, 273.15, 0.01, 273.35],
+      [-0.66, -1, 0.1, -0.7],
+    ];
+
+    for (const [value, min, step, expected] of cases) {
+      const element = await mount(
+        `<mndw-slider min="${min}" max="${min + 1000 * step}" step="${step}" value="${value}"></mndw-slider>`,
+        MNDW_SLIDER_TAG,
+      );
+
+      expect(element.value, `min ${min}, step ${step}, value ${value}`).toBe(expected);
+    }
+  });
+
+  it('keeps off-grid snapping and integer steps unchanged', async () => {
+    const offGrid = await mount('<mndw-slider min="0" max="1" step="0.1" value="0.34"></mndw-slider>', MNDW_SLIDER_TAG);
+    const integer = await mount('<mndw-slider min="0" max="10" step="2" value="5"></mndw-slider>', MNDW_SLIDER_TAG);
+
+    expect(offGrid.value).toBe(0.3);
+    expect(integer.value).toBe(6);
+  });
+
+  it('stops below a max that is just below a grid value', async () => {
+    const element = await mount(
+      '<mndw-slider min="0" max="0.6999999999999" step="0.1" value="0.7"></mndw-slider>',
+      MNDW_SLIDER_TAG,
+    );
+
+    expect(element.value).toBe(0.6);
   });
 
   it('stops at the last aligned step below max', async () => {
@@ -611,6 +710,7 @@ interface FakeInternals {
   values: (string | File | FormData | null)[];
   states: (string | File | FormData | null)[];
   flags: ValidityStateFlags;
+  message: string;
   role: string | null;
   ariaValueNow: string | null;
   ariaValueMin: string | null;
@@ -629,6 +729,7 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
     values: [],
     states: [],
     flags: {},
+    message: '',
     role: null,
     ariaValueNow: null,
     ariaValueMin: null,
@@ -648,8 +749,9 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
       record.values.push(value);
       record.states.push(state ?? null);
     },
-    setValidity(flags: ValidityStateFlags): void {
+    setValidity(flags: ValidityStateFlags, message = ''): void {
       record.flags = flags;
+      record.message = message;
     },
     set role(value: string | null) {
       record.role = value;
@@ -682,7 +784,15 @@ describe('<mndw-slider> against ElementInternals', () => {
 
   beforeAll(() => {
     if (!customElements.get(INTERNALS_TAG)) {
-      customElements.define(INTERNALS_TAG, class extends MndwSlider {});
+      customElements.define(
+        INTERNALS_TAG,
+        class extends MndwSlider {
+          public reportValueForValidity(value: number): void {
+            (this as unknown as {value: number}).value = value;
+            (this as unknown as {syncValidity(): void}).syncValidity();
+          }
+        },
+      );
     }
   });
 
@@ -711,6 +821,7 @@ describe('<mndw-slider> against ElementInternals', () => {
 
     latestInternals = null;
     stubLabels = [];
+    setMndwUiLocale('en');
   });
 
   it('always submits the stringified value', async () => {
@@ -759,6 +870,36 @@ describe('<mndw-slider> against ElementInternals', () => {
     expect(Object.values(latestInternals?.flags ?? {}).includes(true)).toBe(false);
   });
 
+  it('sets no validity flag for any grid value with a decimal step', async () => {
+    const grids = [
+      {min: 0, max: 10, step: 0.1, count: 100},
+      {min: 0, max: 1, step: 0.0001, count: 10_000},
+      {min: 10, max: 11, step: 0.0001, count: 10_000},
+      {min: 273.15, max: 283.15, step: 0.01, count: 1000},
+    ];
+
+    for (const grid of grids) {
+      document.body.innerHTML =
+        `<${INTERNALS_TAG} min="${grid.min}" max="${grid.max}" step="${grid.step}"></${INTERNALS_TAG}>`;
+
+      const element = document.body.firstElementChild as MndwSlider;
+      const flagged: string[] = [];
+
+      await element.updateComplete;
+
+      for (let index = 0; index <= grid.count; index += 1) {
+        element.value = grid.min + index * grid.step;
+        await element.updateComplete;
+
+        if (Object.values(latestInternals?.flags ?? {}).includes(true)) {
+          flagged.push(`${grid.step} × ${index} (${element.value})`);
+        }
+      }
+
+      expect(flagged).toEqual([]);
+    }
+  }, 30_000);
+
   it('reports rangeUnderflow when the configuration contradicts itself', async () => {
     document.body.innerHTML = `<${INTERNALS_TAG} min="50" max="10"></${INTERNALS_TAG}>`;
 
@@ -772,6 +913,55 @@ describe('<mndw-slider> against ElementInternals', () => {
     await element.updateComplete;
 
     expect(Object.values(latestInternals?.flags ?? {}).includes(true)).toBe(false);
+  });
+
+  it('localizes the validation message and its numbers when the locale changes', async () => {
+    document.body.innerHTML = `<${INTERNALS_TAG} min="0.5" max="0.1"></${INTERNALS_TAG}>`;
+
+    const element = document.body.firstElementChild as MndwSlider;
+
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Value must be 0.5 or more.');
+
+    setMndwUiLocale('ru');
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Значение должно быть не меньше 0,5.');
+  });
+
+  it('keeps every fraction digit of the bound in the validation message', async () => {
+    document.body.innerHTML = `<${INTERNALS_TAG} min="0.0001" max="0"></${INTERNALS_TAG}>`;
+
+    const element = document.body.firstElementChild as MndwSlider;
+
+    await element.updateComplete;
+
+    expect(latestInternals?.flags.rangeUnderflow).toBe(true);
+    expect(latestInternals?.message).toBe('Value must be 0.0001 or more.');
+
+    setMndwUiLocale('ru');
+    await element.updateComplete;
+
+    expect(latestInternals?.message).toBe('Значение должно быть не меньше 0,0001.');
+  });
+
+  it('shows the step message for an off-grid value', async () => {
+    document.body.innerHTML = `<${INTERNALS_TAG} min="0" max="1" step="0.1" value="0.3"></${INTERNALS_TAG}>`;
+
+    const element = document.body.firstElementChild as MndwSlider & {
+      reportValueForValidity(value: number): void;
+    };
+
+    await element.updateComplete;
+    element.reportValueForValidity(0.35);
+
+    // The assertion must run before the next Lit update: that update re-normalizes 0.35 to 0.4 and
+    // clears the step flag this check just raised.
+    expect(latestInternals?.flags.stepMismatch).toBe(true);
+    expect(latestInternals?.message).toBe('Value must be a multiple of 0.1.');
+
+    await element.updateComplete;
   });
 
   it('names itself from associated labels without mutating them', async () => {

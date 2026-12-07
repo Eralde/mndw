@@ -1,11 +1,13 @@
 package backend
 
+import "mndwd/internal/manifest"
+
 // ActivationBlocker is a machine-readable reason a declared activation
 // capability is not currently available.
 type ActivationBlocker struct {
 	Capability   string
 	Reason       BlockerReason
-	Prerequisite string
+	Prerequisite BlockerPrerequisite
 }
 
 // ActivationGate evaluates one declared capability for one plugin.
@@ -79,6 +81,17 @@ func (r *ActivationGateRegistry) Evaluate(pluginName string, capabilities []stri
 	return blockers
 }
 
+// EvaluateManifest returns the unmet activation prerequisites for an installed
+// plugin. Gates are enforced only for service backends (see serviceSpec); exec
+// and backend-less plugins are never gated, so they never report blockers.
+func (r *ActivationGateRegistry) EvaluateManifest(pluginName string, m *manifest.Manifest) []ActivationBlocker {
+	if r == nil || m == nil || m.Backend.Kind != manifest.BackendKindService {
+		return nil
+	}
+
+	return r.Evaluate(pluginName, m.Capabilities)
+}
+
 func (r *ActivationGateRegistry) Satisfied(pluginName string, capabilities []string) bool {
 	return len(r.Evaluate(pluginName, capabilities)) == 0
 }
@@ -86,5 +99,5 @@ func (r *ActivationGateRegistry) Satisfied(pluginName string, capabilities []str
 type activationBlockerKey struct {
 	capability   string
 	reason       BlockerReason
-	prerequisite string
+	prerequisite BlockerPrerequisite
 }

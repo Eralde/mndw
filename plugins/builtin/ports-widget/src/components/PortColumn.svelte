@@ -2,7 +2,7 @@
 import {computeTooltipCoords} from '@mndw/ui';
 import type {Switchport} from '@mndw/sdk';
 import type {Translator} from '@mndw/sdk/svelte';
-import {formatBitRate, formatBytes} from '../model/bytes.js';
+import {formatBitRate} from '../model/bit-rate.js';
 import {formatPortSpeed, formatSpeed} from '../model/speed.js';
 import type {RowKind} from '../model/settings.js';
 import type {Rates} from '../model/rates.js';
@@ -101,13 +101,13 @@ function rowValue(kind: RowKind): string {
     case 'rx-total':
       return showStats && counters?.rxBytes != null
         ? translator.t('row.rx-total', {
-          value: formatBytes(counters.rxBytes, translator),
+          value: translator.formatBytes(counters.rxBytes),
         })
         : MISSING_VALUE;
     case 'tx-total':
       return showStats && counters?.txBytes != null
         ? translator.t('row.tx-total', {
-          value: formatBytes(counters.txBytes, translator),
+          value: translator.formatBytes(counters.txBytes),
         })
         : MISSING_VALUE;
     case 'rx-rate':

@@ -1,3 +1,5 @@
+// Package activity tracks whether the mws-page UI has requested data recently. The service uses it to poll
+// persistent radio telemetry quickly while active and slowly while idle.
 package activity
 
 import (

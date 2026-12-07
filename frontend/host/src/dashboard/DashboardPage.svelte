@@ -9,6 +9,7 @@ import FloatingAddPanel from './FloatingAddPanel.svelte';
 import MobileDashboard from './MobileDashboard.svelte';
 import MobileOrderOverlay from './MobileOrderOverlay.svelte';
 import {addWidgetTile, resizeWidgetTile} from './grid-dashboard-setup.js';
+import {type RemovalHoverGuard, createRemovalHoverGuard} from './removal-hover-guard.js';
 import {
   type PersistedGridTile,
   loadDashboardLayout,
@@ -33,7 +34,6 @@ import {
   getInstanceStorageRevision,
 } from '../services/storage.service.js';
 import {openHostModal} from '../services/overlay/host-overlay.js';
-import {toast} from '../services/toast/toast.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServicesContext, getHostServices} from '../host-services-context.js';
@@ -50,6 +50,7 @@ const LAYOUT_SAVE_TOAST_KEY = 'dashboard-layout-save';
 const REMOVAL_TOAST_KEY = 'dashboard-widget-removal';
 const REMOVAL_TOAST_DURATION_MS = 8000;
 const services = getHostServices();
+const toast = services.toast;
 const hostModalContext = createHostServicesContext(services);
 const registry = services.registry;
 const pluginContextServices = {
@@ -63,6 +64,7 @@ const pluginContextServices = {
   theme: services.theme,
   tickerPool: services.tickerPool,
   overlayRuntime: services.overlayRuntime,
+  toast: services.toast,
   navigation: services.router.navigation,
 };
 
@@ -75,6 +77,7 @@ function resolveWidgetSize(pluginName: string): WidgetSize | undefined {
 const mobileQuery = mobileMediaQuery();
 
 let dashboardRoot: HTMLDivElement | undefined;
+let removalHoverGuard: RemovalHoverGuard | undefined;
 let grid: GridStackType | null = $state(null);
 let orderOverlayOpen = $state(false);
 let addPanelSession: OverlaySession<undefined> | null = null;
@@ -158,11 +161,11 @@ function isTileVisible(tileId: string): boolean {
   const status = getPluginLoadState(parsed.pluginName);
 
   if (status !== undefined) {
-    return status.runnable && status.type === 'widget'
-      && status.status !== 'not-runnable';
+    return status.type === 'widget';
   }
 
-  return registry.get(parsed.pluginName)?.entry.type === 'widget';
+  return getPluginLoadListOutcome() === 'ok'
+    || registry.get(parsed.pluginName)?.entry.type === 'widget';
 }
 
 function isHiddenTile(tile: PersistedGridTile): boolean {
@@ -174,7 +177,8 @@ function isHiddenTile(tile: PersistedGridTile): boolean {
 
   const status = getPluginLoadState(parsed.pluginName);
 
-  return status !== undefined && status.type === 'widget' && !status.runnable;
+  return getPluginLoadListOutcome() === 'ok'
+    && (status === undefined || (status.type === 'widget' && !status.runnable));
 }
 
 function mergeHiddenTiles(
@@ -386,6 +390,8 @@ function requestRemoveTile(tileId: string): void {
 
   const activeGrid = grid;
 
+  removalHoverGuard?.arm();
+
   if (!isMobile && activeGrid !== null) {
     const gridItem = activeGrid
       .getGridItems()
@@ -468,7 +474,8 @@ function syncDesktopGridToTiles(): void {
         const status = parsed === null
           ? undefined
           : getPluginLoadState(parsed.pluginName);
-        const preserveStorage = status?.type === 'widget' && !status.runnable;
+        const preserveStorage = getPluginLoadListOutcome() === 'ok'
+          && (status === undefined || (status.type === 'widget' && !status.runnable));
 
         removeTileController(id, {clearStorage: !preserveStorage});
 
@@ -788,9 +795,9 @@ function reconcileTilesWithPluginList(): boolean {
 
   const nextTiles = tiles.filter((tile) => {
     const parsed = parseWidgetTileId(tile.id);
+    const status = parsed === null ? undefined : getPluginLoadState(parsed.pluginName);
 
-    return parsed !== null
-      && getPluginLoadState(parsed.pluginName)?.type === 'widget';
+    return parsed !== null && (status === undefined || status.type === 'widget');
   });
   const tileIds = new Set(nextTiles.map((tile) => tile.id));
   const nextMobileOrder = mobileOrder.filter((id) => tileIds.has(id));
@@ -809,14 +816,6 @@ function reconcileTilesWithPluginList(): boolean {
           `${parsed.pluginName}:${parsed.counter}`,
         );
       }
-
-      continue;
-    }
-
-    const status = getPluginLoadState(parsed.pluginName);
-
-    if (status?.type === 'widget' && !status.runnable) {
-      removeTileController(tile.id, {clearStorage: false});
     }
   }
 
@@ -844,12 +843,11 @@ $effect(() => {
       || previousPluginListOutcome !== 'ok'
       || previousPluginListRevision !== pluginListRevision
     ) {
-      const recoveredList = previousPluginListOutcome !== 'ok';
       const layoutChanged = reconcileTilesWithPluginList();
       hasReconciledSuccessfulPluginList = true;
       syncDesktopGridToTiles();
 
-      if (recoveredList || layoutChanged) {
+      if (layoutChanged) {
         persistNow();
       }
     }
@@ -876,7 +874,13 @@ onMount(() => {
   mobileQuery.addEventListener('change', handleBreakpointChange);
   window.addEventListener('pagehide', handlePageHide);
 
+  if (dashboardRoot !== undefined) {
+    removalHoverGuard = createRemovalHoverGuard(dashboardRoot);
+  }
+
   return () => {
+    removalHoverGuard?.dispose();
+    removalHoverGuard = undefined;
     mobileQuery.removeEventListener('change', handleBreakpointChange);
     window.removeEventListener('pagehide', handlePageHide);
   };

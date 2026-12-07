@@ -1,7 +1,12 @@
 import {BehaviorSubject} from 'rxjs';
 import type {PluginI18n} from '../i18n.js';
 import {parseCatalog} from '../catalog.js';
-import {formatMessage, normalizeFormatterLocale} from '../i18n-format.js';
+import {
+  formatBytesForLocale,
+  formatDurationForLocale,
+  formatMessage,
+  normalizeFormatterLocale,
+} from '../i18n-format.js';
 
 export type TestCatalog = Record<string, string> | Record<string, unknown>;
 
@@ -24,6 +29,8 @@ export function createTestI18n(catalog: TestCatalog = {}, locale = 'en'): TestI1
       new Intl.NumberFormat(normalizeFormatterLocale(currentLocale), options).format(value),
     formatDate: (value, options) =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(currentLocale), options).format(value),
+    formatDuration: (seconds, options) => formatDurationForLocale(currentLocale, seconds, options),
+    formatBytes: (bytes) => formatBytesForLocale(currentLocale, bytes),
     locale$: localeChanges.asObservable(),
     setLocale: (next, nextCatalog) => {
       currentLocale = next;

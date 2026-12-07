@@ -1,10 +1,16 @@
 import {type PluginLifetime, hostValue$} from '../runtime/plugin-lifetime.js';
+import {untrack} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import type {PluginI18n} from '@mndw/sdk';
 import type {PluginManifestI18n} from '@mndw/sdk-internal';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
-import {formatMessage, normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
+import {
+  formatBytesForLocale,
+  formatDurationForLocale,
+  formatMessage,
+  normalizeFormatterLocale,
+} from '@mndw/sdk-internal/i18n-format';
 
 export type {PluginCatalog};
 export type PluginCatalogFallbackStatus = 'primary' | 'default' | 'key';
@@ -294,7 +300,16 @@ async function loadInitialPluginCatalogForRuntime(
   activeLocale: string,
   timeoutMs = CATALOG_TIMEOUT_MS,
 ): Promise<void> {
-  cell.commit(await loadState(runtime, cell.source, activeLocale, runtime.now() + timeoutMs));
+  // A locale switch that commits this cell while the load is in flight wins;
+  // one that is abandoned, or did not enroll the cell, must not cost it its catalog.
+  const before = untrack(() => cell.readCurrentState());
+  const state = await loadState(runtime, cell.source, activeLocale, runtime.now() + timeoutMs);
+
+  if (cell.readCurrentState() !== before) {
+    return;
+  }
+
+  cell.commit(state);
 }
 
 class Generation implements CatalogGeneration {
@@ -497,6 +512,8 @@ export function createPluginI18n(
       new Intl.NumberFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
     formatDate: (value, options) =>
       new Intl.DateTimeFormat(normalizeFormatterLocale(getHostLocale()), options).format(value),
+    formatDuration: (seconds, options) => formatDurationForLocale(getHostLocale(), seconds, options),
+    formatBytes: (bytes) => formatBytesForLocale(getHostLocale(), bytes),
     locale$: hostValue$(getHostLocale, listen, lifetime),
   };
 

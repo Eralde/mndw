@@ -1,0 +1,40 @@
+# Example plugins
+
+Uploadable examples, in reading order from simplest to most involved.
+
+1. [hello-widget](./hello-widget/README.md): the smallest widget. Svelte, a
+   shell `exec` backend, typed `ctx.backend.call`, and `BackendError` states.
+2. [demo-page](./demo-page/README.md): a page plugin with `ctx.device.info`,
+   instance storage, a host ticker, and locale re-rendering.
+3. [backend-echo](./backend-echo/README.md): vanilla TypeScript and a CGI
+   reflector. Raw `ctx.backend.fetch`, GET and POST, and custom headers.
+4. [rci-device-name-widget](./rci-device-name-widget/README.md): direct RCI
+   reads and validated writes, read-after-write, overlay confirm, and toast.
+5. [ping-widget](./ping-widget/README.md): a Go service backend, polling,
+   persisted ping samples, and add, rename, and remove host actions.
+6. [device-traffic-widget](./device-traffic-widget/README.md): RCI traffic
+   charts, refresh loops, instance storage, and modal settings.
+7. [iperf-widget](./iperf-widget/README.md): a WebSocket speed test, a Go
+   service wrapping `iperf3`, responsive layouts, and history.
+8. [smart-page](./smart-page/README.md): a page for S.M.A.R.T. disk discovery;
+   it needs Entware `smartmontools` on the router.
+9. [traceroute-widget](./traceroute-widget/README.md): streaming hop results,
+   run slots, a contract check script, and a fake `traceroute`.
+
+## Vue and Angular
+
+```sh
+npx mndw create my-vue-widget --framework vue
+npx mndw create my-angular-widget --framework angular
+```
+
+The built-in plugins are larger, production examples:
+
+- Vue: [clients-widget](../builtin/clients-widget/) (client table),
+  [device-info-widget](../builtin/device-info-widget/) (telemetry and charts),
+  and [cpu-temp-widget](../builtin/cpu-temp-widget/) (temperature ranges).
+- Angular: [tx-rx-chart-widget](../builtin/tx-rx-chart-widget/) (RRD chart) and
+  [mws-page](../builtin/mws-page/) (persistent service, RCI, and telemetry).
+
+See [project setup](../../docs/plugin-author/guides/project-setup.md) and
+[plugin anatomy](../../docs/plugin-author/guides/plugin-anatomy.md).

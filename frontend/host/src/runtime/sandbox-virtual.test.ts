@@ -124,7 +124,7 @@ describe('setupSandboxHmr', () => {
   it('keeps HMR guarded by its auth run across logout and re-login', async () => {
     const hot = fakeHot();
     const services = createHostServices();
-    const oldRun = beginAuthRun();
+    const oldRun = beginAuthRun(services.toast);
     const isOldRunCurrent = (): boolean => oldRun === getAuthRunGeneration();
     const pluginImport = deferred<unknown>();
     const importStarted = deferred<void>();
@@ -156,8 +156,8 @@ describe('setupSandboxHmr', () => {
 
     await importStarted.promise;
 
-    resetToLogin();
-    beginAuthRun();
+    resetToLogin(services.toast);
+    beginAuthRun(services.toast);
     pluginImport.resolve({createInstance: vi.fn()});
     await reloadFinished.promise;
 

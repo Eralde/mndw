@@ -5,7 +5,7 @@ import {flushSync, mount, unmount} from 'svelte';
 
 const retryPluginLoad = vi.hoisted(() => vi.fn());
 
-vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad}));
+vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad, syncPlugins: vi.fn().mockResolvedValue(false)}));
 
 import {destroyAllTiles} from './tile-controller.js';
 import MobileDashboard from './MobileDashboard.svelte';

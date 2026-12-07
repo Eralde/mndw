@@ -241,7 +241,7 @@ export class MndwHeatStrip extends LitElement {
 
     // Measure from the plot's left edge so the box gets the full plot width to
     // lay out in and does not wrap because it starts near the right end.
-    tooltip.style.left = '0px';
+    tooltip.style.left = '0';
     tooltip.style.transform = 'none';
 
     const plotBounds = plot.getBoundingClientRect();

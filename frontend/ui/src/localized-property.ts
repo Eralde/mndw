@@ -18,11 +18,13 @@ interface PropertyTracker {
 const trackers = new WeakMap<HTMLElement, Map<string, PropertyTracker>>();
 const wrappedProperties = new WeakMap<object, Map<string, PropertyDescriptorWithAccessors>>();
 
+/** @internal */
 export interface LocalizedPropertyState<T> {
   readonly dirty: boolean;
   setGenerated(value: T): void;
 }
 
+/** @internal */
 export interface GeneratedAttributeState {
   readonly dirty: boolean;
   setGenerated(value: string | null): void;
@@ -132,6 +134,7 @@ function trackAttribute(
   };
 }
 
+/** @internal */
 export function createLocalizedProperty<T>(
   host: HTMLElement,
   property: string,
@@ -180,6 +183,7 @@ export function createLocalizedProperty<T>(
   };
 }
 
+/** @internal */
 export function createGeneratedAttribute(host: HTMLElement, attribute: string): GeneratedAttributeState {
   let dirty = host.hasAttribute(attribute);
   const withInternalAttributeWrite = trackAttribute(host, attribute, () => {

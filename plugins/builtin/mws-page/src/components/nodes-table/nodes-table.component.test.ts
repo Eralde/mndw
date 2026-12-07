@@ -1,7 +1,7 @@
 import '@angular/compiler';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {createTestI18n} from '@mndw/sdk/testing';
+import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
@@ -11,6 +11,7 @@ import tableStyles from './nodes-table.component.scss?raw';
 import tableTemplate from './nodes-table.component.html?raw';
 import {MwsNodesTableComponent} from './nodes-table.component';
 import enCatalog from '../../../i18n/en.json';
+import ruCatalog from '../../../i18n/ru.json';
 
 function node(id: string, name: string, children: MwsNode[] = []): MwsNode {
   return {
@@ -89,8 +90,11 @@ async function settle(table: TableElement): Promise<void> {
 }
 
 describe('MwsNodesTableComponent', () => {
+  let testI18n: TestI18n;
+
   beforeEach(async () => {
     TestBed.resetTestingModule();
+    testI18n = createTestI18n(enCatalog);
     await resolveComponentResources((url: string) => {
       if (url.endsWith('nodes-table.component.html')) {
         return Promise.resolve(tableTemplate);
@@ -107,7 +111,7 @@ describe('MwsNodesTableComponent', () => {
       providers: [
         NodeTableColumnsStore,
         {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
-        {provide: TRANSLATOR, useValue: createTestI18n(enCatalog)},
+        {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();
   });
@@ -190,6 +194,26 @@ describe('MwsNodesTableComponent', () => {
     const uptimeMarker = table.querySelector('[data-testid="uptime-cell"]');
 
     expect(uptimeMarker?.textContent?.trim()).toBe('2m');
+  });
+
+  it('writes the connection rate in the host units', async () => {
+    const table = tableOf(render(roots()));
+
+    await settle(table);
+
+    expect(shadowRows(table)[0].textContent).toContain('866 Mb/s · 11ax');
+  });
+
+  it('writes uptime and the connection rate in the host language', async () => {
+    testI18n.setLocale('ru', ruCatalog);
+
+    const fixture = render(roots());
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="uptime-cell"]')?.textContent?.trim()).toBe('2 мин');
+    expect(shadowRows(table)[0].textContent).toMatch(/866 Мбит\/[cс] · 11ax/);
   });
 
   it('filters by node name and sorts only on explicit header interaction', async () => {

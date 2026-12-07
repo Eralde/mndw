@@ -76,7 +76,7 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 				response.Blockers = append(response.Blockers, backendStatusBlocker{
 					Capability:   blocker.Capability,
 					Reason:       string(blocker.Reason),
-					Prerequisite: blocker.Prerequisite,
+					Prerequisite: string(blocker.Prerequisite),
 				})
 			}
 

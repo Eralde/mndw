@@ -8,6 +8,7 @@ vi.mock('./rci/show-version/index.js', () => ({getShowVersion: vi.fn()}));
 
 import {getShowVersion} from './rci/show-version/index.js';
 import {fetchDeviceInfo, fetchHostInfo} from './host-info.service.js';
+import {FALLBACK_DEVICE_INFO} from '../constants.js';
 
 const hostServices = createHostServices();
 
@@ -44,6 +45,23 @@ const showVersion = {
   device: 'Hopper',
   region: 'WW',
   description: 'Hopper',
+};
+
+const UNKNOWN_DEVICE = {
+  deviceName: 'Unknown',
+  vendor: 'Unknown',
+  manufacturer: 'Unknown',
+  model: 'Unknown',
+  series: 'Unknown',
+  region: 'Unknown',
+  hwId: 'Unknown',
+  hwVersion: 'Unknown',
+  firmwareVersion: 'Unknown',
+  firmwareRelease: 'Unknown',
+  features: [],
+  components: [],
+  switchports: {list: [], layout: [], hasPortStats: false},
+  usb: {ports: []},
 };
 
 function managementClient(result: typeof switchports, usbPortCount = 2): Pick<MgmtClient, 'getDeviceHardware'> {
@@ -106,26 +124,29 @@ describe('fetchDeviceInfo', () => {
     expect(result.usb).toEqual({ports: []});
   });
 
-  it('always resolves with complete fallback data when both reads fail', async () => {
+  it('always resolves with the exact unknown-device shape when both reads fail', async () => {
     vi.mocked(getShowVersion).mockReturnValue(throwError(() => new Error('rci down')));
 
     const client = {getDeviceHardware: vi.fn().mockRejectedValue(new Error('daemon down'))};
 
-    await expect(fetchDeviceInfo(client, hostServices.rci)).resolves.toEqual(expect.objectContaining({
-      deviceName: 'Unknown',
-      vendor: 'Unknown',
-      manufacturer: 'Unknown',
-      model: 'Unknown',
-      series: 'Unknown',
-      region: 'Unknown',
-      hwId: 'Unknown',
-      hwVersion: 'Unknown',
-      firmwareVersion: 'Unknown',
-      firmwareRelease: 'Unknown',
-      features: [],
-      components: [],
-      switchports: {list: [], layout: [], hasPortStats: false},
-      usb: {ports: []},
-    }));
+    await expect(fetchDeviceInfo(client, hostServices.rci)).resolves.toStrictEqual(UNKNOWN_DEVICE);
+  });
+
+  it('returns a fresh mutable copy of the fallback capability arrays', async () => {
+    vi.mocked(getShowVersion).mockReturnValue(throwError(() => new Error('rci down')));
+
+    const client = {getDeviceHardware: vi.fn().mockRejectedValue(new Error('daemon down'))};
+
+    const result = await fetchDeviceInfo(client, hostServices.rci);
+    const features = result.features as string[];
+    const components = result.components as string[];
+
+    expect(features).not.toBe(FALLBACK_DEVICE_INFO.features);
+    expect(components).not.toBe(FALLBACK_DEVICE_INFO.components);
+    expect(Object.isFrozen(features)).toBe(false);
+    expect(Object.isFrozen(components)).toBe(false);
+
+    features.push('wifi');
+    expect(FALLBACK_DEVICE_INFO.features).toStrictEqual([]);
   });
 });

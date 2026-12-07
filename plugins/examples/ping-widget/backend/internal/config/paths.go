@@ -1,3 +1,5 @@
+// Package config resolves the ping-widget backend's state directory and data file paths. The paths can be overridden
+// for development with MNDW_PLUGIN_DATA_DIR or MNDW_PING_STATE_DIR.
 package config
 
 import (

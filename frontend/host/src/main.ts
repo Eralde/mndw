@@ -84,7 +84,7 @@ async function init(): Promise<void> {
     initAuthenticated: () => initAuthenticated(services),
     getAuthRunGeneration,
     subscribeAuthErrors,
-    resetToLogin,
+    resetToLogin: () => resetToLogin(services.toast),
     mountApp,
   });
 }

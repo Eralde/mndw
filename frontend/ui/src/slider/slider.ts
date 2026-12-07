@@ -1,6 +1,8 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
 import {dispatchNativeChange, dispatchNativeInput} from '../forms/native-events.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
+import {getMndwUiLocale, getMndwUiText} from '../i18n.js';
+import {LocaleController} from '../locale-controller.js';
 import {
   type MndwControlSize,
   accentHover,
@@ -22,6 +24,11 @@ const PAGE_DIVISIONS = 10;
 
 /** Enough digits to keep `0.1 + 0.2` off the value while preserving any step an author can author. */
 const STEP_PRECISION = 12;
+
+/** Rounds a step count before an integer test, so `0.3 / 0.1` is `3`, not `2.9999999999999996`. */
+function roundStepCount(count: number): number {
+  return Number.parseFloat(count.toPrecision(STEP_PRECISION));
+}
 
 const INCREMENT_KEYS = ['ArrowRight', 'ArrowUp'];
 const DECREMENT_KEYS = ['ArrowLeft', 'ArrowDown'];
@@ -165,6 +172,7 @@ export class MndwSlider extends LitElement {
     },
   });
   private readonly labelController = new FormLabelController(this);
+  private readonly localeController = new LocaleController(this);
   private dragPointer: number | null = null;
   private dragBaseline = 0;
 
@@ -281,14 +289,32 @@ export class MndwSlider extends LitElement {
   private normalizeValue(value: number): number {
     const raw = Number.isFinite(value) ? value : this.min;
     const clamped = Math.min(Math.max(raw, this.min), this.max);
-    const steps = Math.round((clamped - this.min) / this.step);
-    const snapped = this.min + steps * this.step;
+    const steps = roundStepCount((clamped - this.min) / this.step);
+    const lowerStep = Math.floor(steps);
+    const lower = this.min + lowerStep * this.step;
+    const upper = this.min + (lowerStep + 1) * this.step;
+    // Decide the tie in value space as well. With a large `min`, the divided count can sit just
+    // below `.5` for an exact half step; comparing distances within the operands' float resolution
+    // still sends that tie up, as a native `range` does. The 12-digit count keeps the old rounding
+    // window for values whose count already reads as a half step.
+    const tieTolerance = Number.EPSILON * Math.max(Math.abs(clamped), Math.abs(this.min), this.step) * 4;
+    const snapped = steps - lowerStep >= 0.5 || clamped - lower >= upper - clamped - tieTolerance
+      ? upper
+      : lower;
     // Rounding can overshoot `max`; the last aligned step below it is what a native `range` keeps.
     // `min` is deliberately not a second floor: a `min` above `max` clamps to `max` and is then
     // reported as `rangeUnderflow` rather than silently reordered.
-    const bounded = snapped > this.max
-      ? this.min + Math.floor((this.max - this.min) / this.step) * this.step
-      : snapped;
+    let bounded = snapped;
+
+    if (snapped > this.max) {
+      const lastStep = Math.floor(roundStepCount((this.max - this.min) / this.step));
+      const lastValue = this.min + lastStep * this.step;
+
+      // A `max` just below a grid value must not round up to that value.
+      bounded = Number.parseFloat(lastValue.toPrecision(STEP_PRECISION)) > this.max
+        ? this.min + (lastStep - 1) * this.step
+        : lastValue;
+    }
 
     return Number.parseFloat(bounded.toPrecision(STEP_PRECISION));
   }
@@ -318,26 +344,40 @@ export class MndwSlider extends LitElement {
    */
   private syncValidity(): void {
     if (this.value < this.min) {
-      this.formState.setValidity({rangeUnderflow: true}, `Value must be ${this.min} or more.`);
+      this.formState.setValidity(
+        {rangeUnderflow: true},
+        this.validationMessage('slider.validation.rangeUnderflow', 'min', this.min),
+      );
 
       return;
     }
 
     if (this.value > this.max) {
-      this.formState.setValidity({rangeOverflow: true}, `Value must be ${this.max} or less.`);
+      this.formState.setValidity(
+        {rangeOverflow: true},
+        this.validationMessage('slider.validation.rangeOverflow', 'max', this.max),
+      );
 
       return;
     }
 
-    const offset = (this.value - this.min) / this.step;
-
-    if (Math.abs(offset - Math.round(offset)) > Number.EPSILON) {
-      this.formState.setValidity({stepMismatch: true}, `Value must be a multiple of ${this.step}.`);
+    if (this.normalizeValue(this.value) !== this.value) {
+      this.formState.setValidity(
+        {stepMismatch: true},
+        this.validationMessage('slider.validation.stepMismatch', 'step', this.step),
+      );
 
       return;
     }
 
     this.formState.clearValidity();
+  }
+
+  /** Numbers follow the UI locale, so a `0.5` step reads `0,5` in Russian. */
+  private validationMessage(key: string, name: 'min' | 'max' | 'step', value: number): string {
+    const number = new Intl.NumberFormat(getMndwUiLocale(), {maximumFractionDigits: 20}).format(value);
+
+    return getMndwUiText(key).replace(`{${name}}`, number);
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {

@@ -4,23 +4,45 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
 import './index.css';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
-  const rootTag = ctx.kind === 'page' ? 'section' : 'div';
-  const heading = ctx.kind === 'page' ? '<h1 id="plugin-title" class="mndw-__MNDW_NAME____title"></h1>' : '';
-  const labelledBy = ctx.kind === 'page' ? 'aria-labelledby="plugin-title"' : '';
+  const root = document.createElement(ctx.kind === 'page' ? 'section' : 'div');
 
-  container.innerHTML = `
-    <${rootTag} class="__MNDW_NAME__" ${labelledBy}>
-      ${heading}
-      <p class="mndw-__MNDW_NAME____device">Device: <span class="mndw-__MNDW_NAME____device-name"></span></p>
-      <mndw-button class="mndw-__MNDW_NAME____button" variant="primary" type="button"></mndw-button>
-      <p class="mndw-__MNDW_NAME____result" data-testid="l10n-result"></p>
-    </${rootTag}>
-  `;
+  root.className = '__MNDW_NAME__';
 
-  const title = container.querySelector('.mndw-__MNDW_NAME____title');
-  const deviceEl = container.querySelector('.mndw-__MNDW_NAME____device-name');
-  const button = container.querySelector('.mndw-__MNDW_NAME____button');
-  const result = container.querySelector('.mndw-__MNDW_NAME____result');
+  if (ctx.kind === 'page') {
+    root.setAttribute('aria-labelledby', 'plugin-title');
+  }
+
+  const title = ctx.kind === 'page' ? document.createElement('h1') : null;
+
+  if (title !== null) {
+    title.id = 'plugin-title';
+    title.className = 'mndw-__MNDW_NAME____title';
+    root.append(title);
+  }
+
+  const device = document.createElement('p');
+
+  device.className = 'mndw-__MNDW_NAME____device';
+  device.append('Device: ');
+
+  const deviceName = document.createElement('span');
+
+  deviceName.className = 'mndw-__MNDW_NAME____device-name';
+  device.append(deviceName);
+
+  const button = document.createElement('mndw-button');
+
+  button.className = 'mndw-__MNDW_NAME____button';
+  button.setAttribute('variant', 'primary');
+  button.setAttribute('type', 'button');
+
+  const result = document.createElement('p');
+
+  result.className = 'mndw-__MNDW_NAME____result';
+  result.setAttribute('data-testid', 'l10n-result');
+
+  root.append(device, button, result);
+  container.replaceChildren(root);
 
   let backendMessage: string | undefined;
   let backendError = false;
@@ -35,22 +57,15 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
       ctx.setTileTitle(ctx.i18n.t('l10n.title'));
     }
 
-    if (deviceEl !== null) {
-      deviceEl.textContent = ctx.device.info.deviceName;
-    }
+    deviceName.textContent = ctx.device.info.deviceName;
+    button.textContent = ctx.i18n.t('l10n.button');
 
-    if (button !== null) {
-      button.textContent = ctx.i18n.t('l10n.button');
-    }
-
-    if (result !== null) {
-      if (backendError) {
-        result.textContent = ctx.i18n.t('l10n.error');
-      } else if (backendMessage !== undefined) {
-        result.textContent = `${ctx.i18n.t('l10n.result')}: ${backendMessage}`;
-      } else {
-        result.textContent = ctx.i18n.t('l10n.result');
-      }
+    if (backendError) {
+      result.textContent = ctx.i18n.t('l10n.error');
+    } else if (backendMessage !== undefined) {
+      result.textContent = `${ctx.i18n.t('l10n.result')}: ${backendMessage}`;
+    } else {
+      result.textContent = ctx.i18n.t('l10n.result');
     }
   };
 
@@ -73,16 +88,16 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     void load();
   };
 
-  button?.addEventListener('click', onClick);
+  button.addEventListener('click', onClick);
   const teardown = bindLocale(ctx.i18n, render);
 
   return {
     unmount() {
       mounted = false;
       teardown();
-      button?.removeEventListener('click', onClick);
+      button.removeEventListener('click', onClick);
 
-      container.innerHTML = '';
+      container.replaceChildren();
     },
   };
 }

@@ -58,6 +58,10 @@ const goldenEpsilonBackoffManifest = `{"manifestVersion":1,"name":"epsilon-backo
 // eta-hosted is a Lua plugin whose host services this mndwd lacks: the incompatible entry with its missing names.
 const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","version":"1.1.0","type":"widget","label":"Eta","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","hostServices":{"dns":1,"process":2},"command":"backend/main.lua","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`
 
+// eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
+// both blocker shapes, with and without a prerequisite.
+const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()
 
@@ -180,7 +184,9 @@ func TestWireGoldenFixtures(t *testing.T) {
 			},
 		},
 	}}
-	srv, store, _, cfg := newLifecycleHarness(t, runtime, &capabilityTestController{available: true})
+	srv, store, _, cfg := newLifecycleHarnessWith(t, runtime, &capabilityTestController{available: true}, func(cfg *Config) {
+		cfg.ActivationGates = unmetWriteActivationGates()
+	})
 
 	installedAt := time.Date(2026, 9, 1, 9, 30, 0, 0, time.UTC)
 
@@ -190,6 +196,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "gamma-exec", state.ApprovalPending, false, goldenGammaExecManifest, installedAt)
 	seedGoldenPlugin(t, store, "epsilon-backoff", state.ApprovalApproved, true, goldenEpsilonBackoffManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
+	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 
 	for _, pluginDir := range []string{
 		filepath.Join(cfg.UserPluginsDir, "alpha-page"),
@@ -492,9 +499,11 @@ func sortedCopy(values []string) []string {
 
 func TestWireEnumsMatchContract(t *testing.T) {
 	var enums struct {
-		Source       []string `json:"source"`
-		Approval     []string `json:"approval"`
-		RuntimeState []string `json:"runtimeState"`
+		Source                        []string `json:"source"`
+		Approval                      []string `json:"approval"`
+		RuntimeState                  []string `json:"runtimeState"`
+		ActivationBlockerReason       []string `json:"activationBlockerReason"`
+		ActivationBlockerPrerequisite []string `json:"activationBlockerPrerequisite"`
 	}
 
 	if err := json.Unmarshal(readWireFixture(t, "enums.json"), &enums); err != nil {
@@ -508,6 +517,8 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		{filepath.Join("..", "state"), "Source", enums.Source},
 		{filepath.Join("..", "state"), "Approval", enums.Approval},
 		{filepath.Join("..", "backend"), "ServiceState", enums.RuntimeState},
+		{filepath.Join("..", "backend"), "BlockerReason", enums.ActivationBlockerReason},
+		{filepath.Join("..", "backend"), "BlockerPrerequisite", enums.ActivationBlockerPrerequisite},
 	} {
 		declared := declaredStringConsts(t, tc.dir, tc.typeName)
 

@@ -106,37 +106,47 @@ export interface InstallVersionWarning {
   readonly hostVersion: string;
 }
 
-/** Collects non-blocking install warnings for SDK and host-provided shared dependency versions. */
-export function getInstallVersionWarnings(
-  lock: HostLock,
-  hostVersions: Record<string, string> = sharedDependencyVersions(),
-  hostSdkVersion: string = SDK_VERSION,
-): InstallVersionWarning[] {
-  const warnings: InstallVersionWarning[] = [];
-  const pluginSdk = parseVersion(lock.sdkVersion);
-  const hostSdk = parseVersion(hostSdkVersion);
-  const pluginSdkLevel = compatibilityLevel(lock.sdkVersion);
-  const hostSdkLevel = compatibilityLevel(hostSdkVersion);
+interface LockVersionMismatch {
+  readonly kind: 'major' | 'newer-minor';
+  readonly name: string;
+  readonly pluginVersion: string;
+  readonly hostVersion: string;
+  readonly pluginLevel: string;
+  readonly hostLevel: string;
+}
 
-  if (pluginSdk !== null && hostSdk !== null && pluginSdkLevel !== null && hostSdkLevel !== null) {
-    if (pluginSdkLevel !== hostSdkLevel) {
-      warnings.push({
-        kind: 'sdk-major',
-        name: '@mndw/sdk',
-        pluginVersion: lock.sdkVersion,
-        hostVersion: hostSdkVersion,
-      });
-    } else if (
-      pluginSdk.major > 0 && pluginSdk.minor !== null && hostSdk.minor !== null && pluginSdk.minor > hostSdk.minor
-    ) {
-      warnings.push({
-        kind: 'sdk-newer-minor',
-        name: '@mndw/sdk',
-        pluginVersion: lock.sdkVersion,
-        hostVersion: hostSdkVersion,
-      });
-    }
+interface LockVersionComparison {
+  readonly sdk: LockVersionMismatch | null;
+  readonly shared: readonly LockVersionMismatch[];
+}
+
+function compareVersion(name: string, pluginVersion: string, hostVersion: string): LockVersionMismatch | null {
+  const plugin = parseVersion(pluginVersion);
+  const host = parseVersion(hostVersion);
+  const pluginLevel = compatibilityLevel(pluginVersion);
+  const hostLevel = compatibilityLevel(hostVersion);
+
+  if (plugin === null || host === null || pluginLevel === null || hostLevel === null) {
+    return null;
   }
+
+  const newerMinor = plugin.major > 0 && plugin.minor !== null && host.minor !== null && plugin.minor > host.minor;
+  const kind = pluginLevel === hostLevel ? 'newer-minor' : 'major';
+
+  if (kind === 'newer-minor' && !newerMinor) {
+    return null;
+  }
+
+  return {kind, name, pluginVersion, hostVersion, pluginLevel, hostLevel};
+}
+
+/** The one lock-to-host comparison; each output keeps only the parts its contract needs. */
+function compareLockVersions(
+  lock: HostLock,
+  hostVersions: Record<string, string>,
+  hostSdkVersion: string,
+): LockVersionComparison {
+  const shared: LockVersionMismatch[] = [];
 
   for (const [specifier, pluginVersion] of Object.entries(lock.sharedDependencies)) {
     const hostVersion = hostVersions[specifier];
@@ -145,13 +155,42 @@ export function getInstallVersionWarnings(
       continue;
     }
 
-    const plugin = parseVersion(pluginVersion);
-    const host = parseVersion(hostVersion);
-    const pluginLevel = compatibilityLevel(pluginVersion);
-    const hostLevel = compatibilityLevel(hostVersion);
+    const mismatch = compareVersion(specifier, pluginVersion, hostVersion);
 
-    if (plugin !== null && host !== null && pluginLevel !== null && hostLevel !== null && pluginLevel !== hostLevel) {
-      warnings.push({kind: 'shared-major', name: specifier, pluginVersion, hostVersion});
+    if (mismatch !== null) {
+      shared.push(mismatch);
+    }
+  }
+
+  return {sdk: compareVersion('@mndw/sdk', lock.sdkVersion, hostSdkVersion), shared};
+}
+
+/** Collects non-blocking install warnings for SDK and host-provided shared dependency versions. */
+export function getInstallVersionWarnings(
+  lock: HostLock,
+  hostVersions: Record<string, string> = sharedDependencyVersions(),
+  hostSdkVersion: string = SDK_VERSION,
+): InstallVersionWarning[] {
+  const warnings: InstallVersionWarning[] = [];
+  const {sdk, shared} = compareLockVersions(lock, hostVersions, hostSdkVersion);
+
+  if (sdk !== null) {
+    warnings.push({
+      kind: sdk.kind === 'newer-minor' ? 'sdk-newer-minor' : 'sdk-major',
+      name: sdk.name,
+      pluginVersion: sdk.pluginVersion,
+      hostVersion: sdk.hostVersion,
+    });
+  }
+
+  for (const mismatch of shared) {
+    if (mismatch.kind === 'major') {
+      warnings.push({
+        kind: 'shared-major',
+        name: mismatch.name,
+        pluginVersion: mismatch.pluginVersion,
+        hostVersion: mismatch.hostVersion,
+      });
     }
   }
 
@@ -168,32 +207,13 @@ export function getPluginVersionMismatches(
   hostVersions: Record<string, string> = sharedDependencyVersions(),
   hostSdkVersion: string = SDK_VERSION,
 ): string[] {
-  const mismatches: string[] = [];
+  const {sdk, shared} = compareLockVersions(lock, hostVersions, hostSdkVersion);
+  const mismatches = shared
+    .filter((mismatch) => mismatch.kind === 'major')
+    .map((mismatch) => `${mismatch.name} @${mismatch.pluginLevel} (host provides @${mismatch.hostLevel})`);
 
-  for (const [specifier, locked] of Object.entries(lock.sharedDependencies)) {
-    const host = hostVersions[specifier];
-
-    if (host === undefined) {
-      continue;
-    }
-
-    const a = compatibilityLevel(locked);
-    const b = compatibilityLevel(host);
-
-    if (a === null || b === null) {
-      continue;
-    }
-
-    if (a !== b) {
-      mismatches.push(`${specifier} @${a} (host provides @${b})`);
-    }
-  }
-
-  const sdkA = compatibilityLevel(lock.sdkVersion);
-  const sdkB = compatibilityLevel(hostSdkVersion);
-
-  if (sdkA !== null && sdkB !== null && sdkA !== sdkB) {
-    mismatches.push(`@mndw/sdk @${sdkA} (host provides @${sdkB})`);
+  if (sdk !== null && sdk.kind === 'major') {
+    mismatches.push(`${sdk.name} @${sdk.pluginLevel} (host provides @${sdk.hostLevel})`);
   }
 
   return mismatches;

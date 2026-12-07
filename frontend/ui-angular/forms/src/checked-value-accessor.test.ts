@@ -114,4 +114,31 @@ describe('MndwCheckedValueAccessor', () => {
     expect(fixture.componentInstance.checkbox.touched).toBe(true);
     expect(fixture.componentInstance.switchControl.touched).toBe(true);
   });
+
+  it('keeps the control value while a change is canceled, and follows control.setValue after a confirm', () => {
+    const {fixture, checkbox, toggle} = createHost();
+    const {checkbox: checkboxControl, switchControl} = fixture.componentInstance;
+    const changes: string[] = [];
+
+    for (const element of [checkbox, toggle]) {
+      element.addEventListener('mndwbeforechange', (event) => event.preventDefault());
+      element.addEventListener('change', () => changes.push(element.localName));
+    }
+
+    checkbox.click();
+    toggle.click();
+
+    // canceled: the elements, the controls and the dirty flags are all untouched
+    expect([checkbox.checked, toggle.checked]).toEqual([true, true]);
+    expect([checkboxControl.value, switchControl.value]).toEqual([true, true]);
+    expect([checkboxControl.dirty, switchControl.dirty]).toEqual([false, false]);
+
+    // confirmed: the caller applies it through the control, which writes the element without a change event
+    checkboxControl.setValue(false);
+    switchControl.setValue(false);
+
+    expect([checkbox.checked, toggle.checked]).toEqual([false, false]);
+    expect([checkboxControl.value, switchControl.value]).toEqual([false, false]);
+    expect(changes).toEqual([]);
+  });
 });

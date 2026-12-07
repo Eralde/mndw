@@ -1,3 +1,5 @@
+// Package smartctl runs smartctl with bounded time and output and decodes its JSON into smart-page samples. The
+// monitor uses its runner, and ResolveBinary locates the utility on the device.
 package smartctl
 
 import (

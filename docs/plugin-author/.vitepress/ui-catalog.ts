@@ -25,14 +25,15 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     slug: 'checkbox',
     title: '<mndw-checkbox>',
     sidebarTitle: '&lt;mndw-checkbox&gt;',
-    summary: 'Emits native input and change; form-associated with name, value, required, and invalid.',
+    summary: 'Emits native input and change; cancelable mndwbeforechange; form-associated.',
     tags: ['mndw-checkbox'],
   },
   {
     slug: 'switch',
     title: '<mndw-switch>',
     sidebarTitle: '&lt;mndw-switch&gt;',
-    summary: 'role="switch" on the host; immediate-effect toggle. Emits native input and change.',
+    summary:
+      'role="switch" on the host; immediate-effect toggle. Emits native input and change; cancelable mndwbeforechange.',
     tags: ['mndw-switch'],
   },
   {
@@ -111,6 +112,21 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     sidebarTitle: '&lt;mndw-progress&gt;',
     summary: 'role="progressbar" through ElementInternals; value/max when known, indeterminate without a value.',
     tags: ['mndw-progress'],
+  },
+  {
+    slug: 'dropzone',
+    title: '<mndw-dropzone>',
+    sidebarTitle: '&lt;mndw-dropzone&gt;',
+    summary: 'Dashed drop target with a browse button; a drop or a pick emits one event with the files.',
+    tags: ['mndw-dropzone'],
+  },
+  {
+    slug: 'status-notice',
+    title: '<mndw-status-notice>',
+    sidebarTitle: '&lt;mndw-status-notice&gt;',
+    summary:
+      'Info, warning, or error notice with message, details, and actions slots; only the message is a live region.',
+    tags: ['mndw-status-notice'],
   },
   {
     slug: 'scroll-area',

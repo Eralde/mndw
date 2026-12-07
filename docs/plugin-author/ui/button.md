@@ -46,17 +46,22 @@ Buttons support four visual variants and native button types.
 `submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled` disables the control. The inner native button exposes
 `part="button"`; `aria-label` names it when its slotted content is only an icon.
 
-ARIA state attributes authored on the host — `aria-label`, `aria-expanded`, `aria-pressed`, `aria-haspopup` — are
-forwarded to the inner native button and follow later attribute changes and removals. `aria-controls` is forwarded too:
-where the browser implements `Element.ariaControlsElements`, the referenced element ids are resolved in
-the document and exposed on the inner button through `ariaControlsElements`; on browsers without it the string
-attribute is copied to the inner button, but ARIA IDREFs do not cross the shadow boundary, so the association may not
-reach assistive technology there. The ids are resolved when the button renders, not live: a controlled element that is
-added or replaced after that point only becomes linked on the button's next render.
-
 `danger` is for destructive actions and uses a tinted `--mndw-danger-bg` background with `--mndw-danger` text and
 border. It is not a solid fill; the palette does not define a validated contrast pair for a solid danger background.
 
 The inner native button is in the shadow root. The component uses `ElementInternals` only to reach its containing
 form: `type="submit"` calls `requestSubmit()` and `type="reset"` calls `reset()`. It contributes no name/value pair
 and is not a native submitter. Use a native `<button>` when submitter data is required.
+
+## ARIA
+
+ARIA is forwarded to the inner native button. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label` | Names the button; without it the slotted content names it. |
+| `aria-labelledby` | Names the button from the referenced elements. |
+| `aria-describedby`, `aria-description` | Describe the button; the name stays the slotted content. |
+| `aria-controls` | The controlled elements. |
+| `aria-expanded`, `aria-pressed`, `aria-haspopup`, `aria-current`, `aria-disabled` | Copied. |
+| `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |

@@ -4,7 +4,13 @@ import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsMemberResult} from '../api/mws-api.service';
 import {findNodeById} from '../domain/mws/map-builder';
-import {fakeBackend, goodApi, makeLiveService, makeLiveServiceWithBackend} from '../test-support/mws-data-test-support';
+import {
+  fakeBackend,
+  goodApi,
+  makeLiveService,
+  makeLiveServiceWithBackend,
+  readyStatus,
+} from '../test-support/mws-data-test-support';
 import {MWSD_STATUS_POLL_INTERVAL_MS, MWSD_STATUS_REQUEST_TIMEOUT_MS, POLL_INTERVAL_MS} from './mws-data.service';
 
 const activeResponse = () => ({
@@ -89,7 +95,8 @@ describe('MwsDataService', () => {
       .mockResolvedValueOnce(activeResponse())
       .mockRejectedValueOnce(new BackendBadGateway('nodes'))
       .mockRejectedValueOnce(new BackendBadGateway('nodes'));
-    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch, status));
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -371,7 +378,8 @@ describe('MwsDataService', () => {
         persistentAvailable: true,
         persistentSessions: [{mac: '02:7d:4a:91:c3:21', live: true, telemetry: {sampledAt: new Date().toISOString()}}],
       });
-    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch, status));
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -395,7 +403,8 @@ describe('MwsDataService', () => {
         persistentAvailable: true,
         persistentSessions: [],
       });
-    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch, status));
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);

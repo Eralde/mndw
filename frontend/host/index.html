@@ -4,6 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>mndw</title>
+  <script>
+    // First paint, before any CSS or module runs: stored Light/Dark wins, otherwise the OS scheme, otherwise dark.
+    // theme.service.ts builds the same storage key and takes over after mount; change the two together.
+    (function () {
+      try {
+        var stored = localStorage.getItem('mndw:theme');
+        var dark = typeof matchMedia !== 'function' || matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = stored === 'light' || stored === 'dark' ? stored : dark ? 'dark' : 'light';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
 </head>
 <body>
   <div id="app"></div>

@@ -33,7 +33,7 @@ vi.mock('./widget-context.js', () => ({
 }));
 
 vi.mock('./widget-mount.js', () => ({mountWidgetTile}));
-vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad}));
+vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad, syncPlugins: vi.fn().mockResolvedValue(false)}));
 vi.mock('../runtime/sandbox-loader.js', () => ({retrySandboxPlugin}));
 
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
@@ -582,6 +582,45 @@ describe('tile controller', () => {
     removeTileController('widget-retry:1');
 
     expect(mountedHandle.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('unmounts a removed widget into a removable placeholder without retry', async () => {
+    const plugin = widgetPlugin('vanishing', (container) => {
+      container.textContent = 'Mounted widget';
+
+      return noop();
+    });
+    const onRemove = vi.fn();
+
+    replacePluginLoadStates([plugin.entry]);
+    setPluginLoadState('vanishing', 'loaded');
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      'vanishing',
+      'vanishing:1',
+      onRemove,
+    );
+
+    await controller?.handle.whenReady();
+
+    const mountedHandle = mountWidgetTile.mock.results[0]?.value as {dispose: ReturnType<typeof vi.fn>};
+
+    replacePluginLoadStates([]);
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+    refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
+
+    expect(mountedHandle.dispose).toHaveBeenCalledWith({clearStorage: false, closeReason: 'plugin-unmount'});
+    expect(controller?.body.textContent).toContain('Plugin removed or disabled');
+    expect(controller?.body.querySelector('.mndw-grid-tile__retry')).toBeNull();
+    expect(controller?.body.querySelector('.mndw-grid-tile__remove-unavailable')?.textContent).toBe('Remove');
+
+    controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__remove-unavailable')?.click();
+
+    expect(onRemove).toHaveBeenCalledWith('widget-vanishing:1');
   });
 
   it('shows a mount failure and retries with a fresh context', async () => {

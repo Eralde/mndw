@@ -6,6 +6,7 @@
   "licenseFile": "LICENSE",
   "names": [
     "activity",
+    "app-window",
     "arrow-down",
     "arrow-left",
     "arrow-right",
@@ -27,6 +28,7 @@
     "eye",
     "eye-off",
     "info",
+    "layout-dashboard",
     "log-out",
     "menu",
     "minus",
@@ -39,6 +41,7 @@
     "sun",
     "trash",
     "unlink",
+    "upload",
     "x"
   ]
 }

@@ -1,5 +1,5 @@
-import {describe, expect, it, vi} from 'vitest';
-import type {BackendClient} from '@mndw/sdk';
+import {describe, expect, it} from 'vitest';
+import {createTestBackend} from '@mndw/sdk/testing';
 import {type ServerMessage, TestClient} from './test-client.js';
 
 class FakeSocket {
@@ -26,7 +26,7 @@ class FakeSocket {
 describe('TestClient', () => {
   it('parses indexed ping samples and failed null slots from fake socket messages', () => {
     const socket = new FakeSocket();
-    const backend = {socket: () => socket as unknown as WebSocket} as unknown as BackendClient;
+    const backend = createTestBackend({}, {sockets: {test: () => socket as unknown as WebSocket}});
     const client = new TestClient(backend);
     const messages: ServerMessage[] = [];
     const errors: Error[] = [];
@@ -52,8 +52,7 @@ describe('TestClient', () => {
 
   it('sends start and stop and delivers typed frames while reporting unknown frames', () => {
     const socket = new FakeSocket();
-    const socketFactory = vi.fn(() => socket as unknown as WebSocket);
-    const backend = {socket: socketFactory} as unknown as BackendClient;
+    const backend = createTestBackend({}, {sockets: {test: () => socket as unknown as WebSocket}});
     const client = new TestClient(backend);
     const messages: ServerMessage[] = [];
     const protocolErrors: Error[] = [];
@@ -64,7 +63,7 @@ describe('TestClient', () => {
     socket.emit({type: 'unexpected'});
     client.stop();
 
-    expect(socketFactory.mock.calls).toEqual([['test']]);
+    expect(backend.calls).toEqual([{kind: 'socket', id: 'test', options: {}}]);
     expect(socket.sent).toEqual([
       JSON.stringify({type: 'start', host: 'example.net', portFrom: 5201, portTo: 5209, duration: 10, streams: 4}),
       JSON.stringify({type: 'stop'}),
@@ -82,7 +81,7 @@ describe('TestClient', () => {
 
     socket.readyState = 0;
 
-    const backend = {socket: () => socket as unknown as WebSocket} as unknown as BackendClient;
+    const backend = createTestBackend({}, {sockets: {test: () => socket as unknown as WebSocket}});
     const client = new TestClient(backend);
 
     client.start({host: 'example.net', portFrom: 5201, portTo: 5201}, {duration: 5, streams: 1});

@@ -21,7 +21,7 @@ export function openExtraFeaturesPopover(
   const layer = overlay.createLayer({
     kind: 'popover',
     anchor: {element: anchor},
-    placement: 'bottom-end',
+    placement: 'bottom-start',
     closeOnEscape: true,
     closeOnOutsideClick: true,
     trapFocus: false,
@@ -36,6 +36,7 @@ export function openExtraFeaturesPopover(
   let cleaned = false;
 
   group.className = 'extra-features-popover';
+  action.className = 'mndw-link';
   group.setAttribute('role', 'group');
   nextPopoverId += 1;
   title.id = `extra-features-popover-title-${nextPopoverId}`;
@@ -43,7 +44,7 @@ export function openExtraFeaturesPopover(
   group.style.display = 'grid';
   group.style.gap = 'var(--mndw-space-3, 0.75rem)';
   group.style.padding = 'var(--mndw-space-4, 1rem)';
-  group.style.maxWidth = '22rem';
+  group.style.maxWidth = 'min(22rem, calc(100vw - 4rem))';
   group.style.background = 'var(--mndw-surface-raised)';
   group.style.color = 'var(--mndw-text)';
   group.style.borderWidth = '1px';

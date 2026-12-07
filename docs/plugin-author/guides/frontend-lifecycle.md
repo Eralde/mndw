@@ -186,22 +186,28 @@ const readUnitLabels = async (): Promise<string[]> => {
 
 ## Framework helpers
 
-Svelte treats an Observable as a store. Assign the context stream to a local store variable, then use
-`$theme$` in markup:
+Svelte treats an Observable as a store. The context object itself is not reactive; assign a context
+stream to a local variable and read it with the `$` prefix:
 
 ```svelte
 <script lang="ts">
-  import type {PluginContext} from '@mndw/sdk';
+import type {PluginContext} from '@mndw/sdk';
 
-  export let ctx: PluginContext;
-  const theme$ = ctx.appearance.theme$;
+let {ctx}: {ctx: PluginContext} = $props();
+// The host passes one context for the plugin's lifetime.
+// svelte-ignore state_referenced_locally
+const theme$ = ctx.appearance.theme$;
 </script>
 
 <p>Theme: {$theme$}</p>
 ```
 
-Vue helpers convert context Observables into scope-bound refs. `useTranslator` makes localization
-updates reactive in the same component:
+`theme$` still emits the current theme on subscribe, so it is ready at first render. Use the same
+pattern for `ctx.i18n.locale$` and `ctx.appearance.palette$`.
+
+Vue helpers convert context Observables into scope-bound refs. `useTheme` and `useLocale` read the
+matching stream; `useObservable` adapts any other context stream. `useTranslator` makes
+localization updates reactive in the same component:
 
 ```vue
 <script setup lang="ts">
@@ -243,6 +249,111 @@ asynchronous; return or await that promise if teardown must finish before the ho
 rely on removing DOM nodes alone to stop plugin-owned work. The
 [Hello widget entry](https://github.com/Eralde/mndw/blob/master/plugins/examples/hello-widget/src/index.ts)
 shows the Svelte adapter; its component also invalidates an in-flight request on destroy.
+
+### Components in overlays
+
+`ctx.overlay.open()` calls `mount(target, layer)` after the host creates the dialog shell. Mount
+the component into `target`, then pass `layer.setCleanup` a function that unmounts it. The host
+runs the cleanup when the overlay closes, the plugin unmounts, or mounting fails.
+
+Svelte:
+
+```ts
+import {mount, unmount} from 'svelte';
+import type {PluginContext} from '@mndw/sdk';
+import SettingsDialog from './SettingsDialog.svelte';
+
+export function openSettings(ctx: PluginContext): void {
+  ctx.overlay.open({
+    kind: 'modal',
+    title: 'Settings',
+    mount(target, layer) {
+      const app = mount(SettingsDialog, {target, props: {ctx}});
+      layer.setCleanup(() => unmount(app));
+    },
+  });
+}
+```
+
+Vue:
+
+```ts
+import {createApp} from 'vue';
+import type {PluginContext} from '@mndw/sdk';
+import SettingsDialog from './SettingsDialog.vue';
+
+export function openSettings(ctx: PluginContext): void {
+  ctx.overlay.open({
+    kind: 'modal',
+    title: 'Settings',
+    mount(target, layer) {
+      const app = createApp(SettingsDialog, {ctx});
+      app.mount(target);
+      layer.setCleanup(() => app.unmount());
+    },
+  });
+}
+```
+
+The host owns focus, dismissal, backdrop, and accessibility. A dialog closes by calling
+`layer.close(result, 'action')` from a component callback; await `session.closed` if the caller
+needs the result. The
+[device-traffic example](https://github.com/Eralde/mndw/blob/master/plugins/examples/device-traffic-widget/src/open-settings-dialog.ts)
+closes its Svelte dialog with `layer.close`; the built-in
+[device-info widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/services/open-settings-dialog.ts)
+mounts a Vue component the same way. Angular keeps `mountComponentInOverlay`, described under
+[Angular lifecycle helpers and overlays](#angular-lifecycle-helpers-and-overlays).
+
+### Initial focus in dialogs and drawers
+
+When a modal or drawer opens, the host moves focus into your content. It looks for the first element inside `target`
+that has the `data-overlay-initial-focus` attribute. If there is none, it focuses the first tabbable element inside
+`target`. The shell's own title and close button never take part in this search. Focus always ends up inside the
+dialog: if the marked element cannot take focus, focus goes to the first control of the dialog as a whole, which is the
+close button when it is shown, even if your content has controls. With no close button, it is the first control in
+your content, and with no control at all, the dialog container itself. If focus is already inside the dialog when the
+host acts, for example because the user clicked a field, the host leaves it there.
+
+The marker is found only in the regular DOM under `target`, not inside a shadow root. If you put it on an element in a
+custom element's shadow tree, for example in an Angular component with `ViewEncapsulation.ShadowDom`, the host ignores
+it and uses the first-tabbable fallback. Put the marker on an element you render into `target` itself.
+
+Use the marker when the first tabbable element is not where a user should start. In a long dialog, put it on a static
+heading and give the heading `tabindex="-1"`, so a screen reader starts reading at the heading instead of at a control.
+Make the marked element focusable, so it gets the focus you chose rather than the fallback: a native control, an
+element with a `tabindex`, or an `@mndw/ui` control such as `mndw-input` or `mndw-button`. To start on a control, mark
+the control itself; do not wrap it in a `tabindex="-1"` element. The same attribute works in any framework,
+because the host only looks at the DOM:
+
+```html
+<h3 tabindex="-1" data-overlay-initial-focus>Interface eth0</h3>
+```
+
+The host picks the element one animation frame after the layer becomes ready. A layer is ready when `mount` returns, or,
+when `mount` returns a promise, when that promise resolves. Content must be in `target` by then:
+
+- Render the component synchronously in `mount`, as the Svelte and Vue examples above do, or `await` the render before
+  `mount` resolves. Both work.
+- Do not leave the marked element for later, for example inside an `{#if loaded}` block or behind a `setTimeout`. The
+  host has already chosen by then and does not look again. With nothing to find, focus goes to the first control of
+  the dialog itself, usually the close button. When there is no close button and no control at all, the dialog container
+  takes focus. It stays there when your element appears. Render the heading at once and load the data below it.
+
+When the dialog closes, however it closes (Escape, the close button, a drawer's outside click, `layer.close()`, plugin
+unmount, or navigation), the host returns focus to the element that had focus when `open()` was called, as long as it is
+still in the page and focus was left behind: still inside the dialog, on `body`, or nowhere. If focus has moved to
+another element by the time the dialog finishes closing, the host leaves it there. While the dialog is open its focus
+trap sends focus back, so move it in the cleanup you pass to `layer.setCleanup`, for example to the row a save just
+added, or open the dialog with `trapFocus: false`. A dialog opened from inside another dialog returns focus to the
+control in the dialog below, and that dialog returns it to the page when it closes in turn. Set `restoreFocus: false` to
+opt out.
+
+`trapFocus: false` neither moves focus into the dialog nor keeps Tab inside it, so Tab can walk out into the page behind
+the backdrop. Prefer the marker to choose where focus starts. Popovers are different: they do not move focus on open,
+and when one closes while it owns focus, focus returns to its anchor.
+
+The host's own `ctx.overlay.confirm()` uses the same marker to start on Cancel for a `danger` confirmation and on
+Confirm otherwise.
 
 
 ## Canonical async state
@@ -292,6 +403,25 @@ lookup follows the tree and hyphens remain inside one key part. Missing translat
 an empty string. `formatNumber()` and `formatDate()` follow the host locale; `direction` is the reserved literal
 `'ltr'`.
 
+Durations, sizes and speeds are formatted by the translator too, so units follow the language instead of staying in
+English. `formatDuration(seconds, {style})` gives whole days, hours, minutes and seconds without the zero parts
+(`'long'`: "27 minutes, 52 seconds" or "27 минут 52 секунды"; `'short'`: "27m 52s" or "27 мин 52 с").
+`maxUnits` keeps only the first N non-zero units ("1d 3h" instead of "1d 3h 15m") for narrow cells; a value below 1
+means no limit.
+`formatBytes(bytes)` scales in decimal steps ("1.5 kB", "1,5 кБ"). For any other unit, pass `style: 'unit'` to
+`formatNumber()`; a speed is `megabit-per-second` or `gigabit-per-second`.
+
+```ts
+import type {Translator} from '@mndw/sdk';
+
+export function describeLink(t: Translator, speedMbps: number, uptimeSeconds: number, rxBytes: number): string {
+  const speed = t.formatNumber(speedMbps, {style: 'unit', unit: 'megabit-per-second'});
+  const uptime = t.formatDuration(uptimeSeconds, {style: 'long'});
+
+  return `${speed}, ${t.formatBytes(rxBytes)}, ${uptime}`;
+}
+```
+
 ```json
 {
   "wifi": {"encryption": {"disabled": "Unsecured"}, "band": {"2": "2.4 GHz Wi-Fi"}},
@@ -314,14 +444,15 @@ export function bindPluginLocale(i18n: import('@mndw/sdk').PluginI18n, render: (
 ```
 
 Template-reachable code must use framework helpers or audited vanilla render modules; raw `PluginI18n.t`,
-`formatNumber`, and `formatDate` calls are prohibited there. Typed lint enforces this for Svelte and Angular. Vue SFCs
-are outside typed enforcement; generated locale-switch tests and packed smoke tests cover their updates. The MWS
-tile-label adapter is the explicit lint exemption.
+`formatNumber`, `formatDate`, `formatDuration`, and `formatBytes` calls are prohibited there. Typed lint enforces
+this for Svelte and Angular. Vue SFCs are outside typed enforcement; generated locale-switch tests and packed smoke
+tests cover their updates. The MWS tile-label adapter is the explicit lint exemption.
 
 `@mndw/sdk/testing` exports `createTestI18n` for nested or flat dotted-key catalogs and
 `createTestPluginContext()` for widget context fixtures. Test English and Russian with distinct values and assert the
 values differ before switching locale. The context fixture exposes `setTheme`, `setLocale`, `setPalette`, `unmount`,
-`tick`, and, with `{events: true}`, `emitEvent` and `resync`.
+`tick`, and, with `{events: true}`, `emitEvent` and `resync`. For overlays, the backend client, and RCI answers see
+[testing overlays, backends, and RCI](#testing-overlays-backends-and-rci).
 
 ```ts
 import {createTestPluginContext} from '@mndw/sdk/testing';
@@ -409,13 +540,121 @@ if (confirmed) {
 }
 ```
 
-Preset the result in plugin tests through `createTestPluginContext({overlay: {confirm}})`:
+Preset the result in plugin tests through `createTestPluginContext({overlay: {confirm}})`, or answer each call from
+the test; see [testing overlays, backends, and RCI](#testing-overlays-backends-and-rci).
 
 ```ts
 import {createTestPluginContext} from '@mndw/sdk/testing';
 
 const fixture = createTestPluginContext({overlay: {confirm: async () => true}});
 ```
+
+## Testing overlays, backends, and RCI
+
+`@mndw/sdk/testing` fakes the three services a plugin cannot get without the host. Each fake records what the plugin
+did and fails the test when the plugin asks for something the test did not describe.
+
+### Overlays
+
+`createTestPluginContext()` gives `ctx.overlay` a test overlay. `open()` and `createLayer()` mount the plugin's
+content into a container in `document.body`, so a test can query fields and click buttons. The fixture exposes the
+same service as `fixture.overlay`:
+
+- `layers` lists every layer in opening order; `openLayers` lists those still open. Each layer is the
+  `OverlaySession` the plugin received, plus `options` (the recorded options, with `title` and `description` as last
+  set by `update()`), `closeEvent`, and `mountError`. `hostElement` and `contentElement` are the layer's DOM.
+- Close a layer with a result with `layer.close(result, 'action')`, or dismiss it as the host does with
+  `layer.cancel()` (reason `escape`; pass `'outside-click'` or another host reason). `await layer.closed` to see the
+  `{reason, result}` event. `ctx.overlay.closeAll()` closes every open layer; `fixture.unmount()` closes them with
+  `plugin-unmount` and removes the container.
+- `confirm()` calls are recorded in `fixture.overlay.confirms`. Without a preset `confirm`, a call stays pending until
+  the test calls `confirms[i].answer(true)` or `answer(false)`. As in the host, where a confirmation is a dialog that
+  any dismissal resolves to `false`, `ctx.overlay.closeAll()` and `fixture.unmount()` settle every pending confirm with
+  `false`. A test that awaits a confirm and never answers it waits until the test times out. Confirms are a separate
+  list, not entries of `layers`.
+
+```ts
+import type {PluginContext} from '@mndw/sdk';
+import {createTestPluginContext} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+declare const openSettingsDialog: (ctx: PluginContext) => void;
+
+const fixture = createTestPluginContext();
+
+openSettingsDialog(fixture.context); // calls ctx.overlay.open({kind: 'modal', title: 'Settings', mount})
+
+const [layer] = fixture.overlay.openLayers;
+
+expect(layer?.options.title).toBe('Settings');
+layer?.contentElement.querySelector<HTMLInputElement>('input[name="host"]')?.focus();
+layer?.contentElement.querySelector<HTMLElement>('[data-testid="save"]')?.click();
+
+await expect(layer?.closed).resolves.toEqual({reason: 'action', result: {host: '1.1.1.1'}});
+```
+
+The test overlay follows the host's layer lifecycle (`opening` until `markReady()`, the signal aborts and the cleanup
+runs on close) but has no stacking, focus trap, positioning, or backdrop. A `mount` callback that throws or rejects
+closes its layer as `mount-failed`, as in the host; the error is kept in `layer.mountError`. Use `createTestOverlay()`
+for code that takes an `OverlayService` without a plugin context.
+
+### Backend
+
+`createTestBackend(routes)` returns a `BackendClient`. Each key is a route id; the value is the answer, or a function
+of the call (`{kind, id, options}`) that may be async:
+
+- a `Response` is cloned for each request (`call()` decodes it like the real client, so a non-OK status rejects with
+  `HTTP_ERROR`);
+- a string is a `text/plain` response, and any other value is a JSON response;
+- a `BackendError` rejects the request. `testBackendErrors` builds the real error classes: `starting`, `unavailable`,
+  `incompatible`, `maintenance`, `blocked`, `badGateway`, `disabled`, `notApproved`, and `unknownId`.
+
+A function or a promise is awaited. If the request's `signal` aborts first, the request rejects with the signal's reason,
+as `fetch` does, and an already aborted request never runs the route. WebSocket routes go in `{sockets}` and `status()`
+answers from `{status}`. `backend.calls` is the call log in order;
+`callsOf('fetch')` narrows it to one kind.
+
+```ts
+import {BackendStarting} from '@mndw/sdk';
+import {createTestBackend, createTestPluginContext, testBackendErrors} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+const backend = createTestBackend({
+  stats: {hosts: []},
+  save: (call) => (call.options.body === undefined ? testBackendErrors.badGateway('save') : {ok: true}),
+  start: testBackendErrors.starting('start', 3),
+});
+const fixture = createTestPluginContext({backend});
+
+await expect(fixture.context.backend.call('start')).rejects.toBeInstanceOf(BackendStarting);
+expect(backend.calls).toEqual([{kind: 'call', id: 'start', options: {}}]);
+```
+
+### RCI
+
+`createTestRci(answers)` maps a command path to the router's answer: an object, `undefined`, an `Error` to fail with,
+or a function of the query. Pass it as `device.rci`; `query()`, `queue()`, and `execute()` use it, and a batch gets one
+result per query. `rci.requests` logs each call and `rci.queries` logs the queries one by one.
+
+```ts
+import {createTestPluginContext, createTestRci} from '@mndw/sdk/testing';
+import {expect} from 'vitest';
+
+const rci = createTestRci({
+  'show.version': {title: '5.0'},
+  'show.clock': (query) => ({echo: query.data}),
+});
+const fixture = createTestPluginContext({device: {rci}});
+
+await expect(fixture.context.device.rci.query({path: 'show.version'})).resolves.toEqual({title: '5.0'});
+```
+
+### Unexpected requests
+
+A route or command the test did not describe rejects with `TestUnexpectedRequestError`, so an uncaught call fails the
+test. A plugin often catches backend and RCI errors and shows an error state, which would hide the mistake, so the
+fakes also record every unexpected request; call `backend.assertNoUnexpected()` or `rci.assertNoUnexpected()` at the end
+of the test (for example in `afterEach`) to fail on those.
 
 ## Page routes and backend errors
 

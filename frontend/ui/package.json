@@ -40,10 +40,6 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       },
-      "./test-geometry": {
-        "types": "./dist/table/table-test-geometry.d.ts",
-        "default": "./dist/table/table-test-geometry.js"
-      },
       "./testing": {
         "types": "./dist/testing/index.d.ts",
         "default": "./dist/testing/index.js"

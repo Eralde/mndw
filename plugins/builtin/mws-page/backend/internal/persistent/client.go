@@ -365,6 +365,12 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 				timer.Stop()
 
 				return pollCtx.Err()
+			case <-rpc.Done():
+				timer.Stop()
+				c.recordError(DiagnosticError{Phase: "connection", Code: "socket-closed", Message: "persistent session socket closed"})
+				workers.Wait()
+
+				return rcisock.ErrClosed
 			case err := <-failures:
 				timer.Stop()
 

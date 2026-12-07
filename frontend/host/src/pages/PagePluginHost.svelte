@@ -1,17 +1,10 @@
 <script lang="ts">
 import {onDestroy} from 'svelte';
-import {
-  FALLBACK_DEVICE_INFO,
-  FALLBACK_HOST_INFO,
-  PAGE_PLUGIN_LOADING_DELAY_MS,
-  PAGE_PLUGIN_SLOW_TIMEOUT_MS,
-} from '../constants.js';
+import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {createPluginContext} from '../runtime/plugin-context.js';
 import type {HostInfo} from '../runtime/device-info-context.js';
-import {type PluginMountHandle, mountPluginWithContext} from '../runtime/plugin-lifecycle.js';
-import type {LoadedPlugin} from '../runtime/plugin-registry.js';
+import {mountPluginWithContext} from '../runtime/plugin-lifecycle.js';
 import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox-loader.js';
-import {PageRouteController} from '../router/page-route-controller.js';
 import {resolvePageRoute} from '../router/create-app-router.js';
 import {appState} from '../state/app.svelte.js';
 import {getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
@@ -19,39 +12,8 @@ import {getPluginManifestPresentation} from '../services/plugin-catalog.service.
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import {getHostServices} from '../host-services-context.js';
 import {hostT} from '../services/host-i18n.svelte.js';
+import {PageMountCoordinator} from './page-mount-coordinator.svelte.js';
 
-interface ActiveMount {
-  generation: number;
-  pluginName: string;
-  child: HTMLElement;
-  controller: PageRouteController;
-  mount: PluginMountHandle | null;
-  unsubscribeTheme: () => void;
-}
-
-/**
- * Host-owned state for the current mount generation. `pending` renders nothing;
- * `loading` is the 300 ms-grace indicator, `slow` replaces it after 10 s, and
- * `error` replaces it when createInstance fails.
- */
-type MountStatus = 'none' | 'pending' | 'loading' | 'slow' | 'error';
-
-/**
- * How a mount participates in the host-owned status UI. `full` reports loading, slow,
- * and error; `loading-only` reports loading/slow but keeps a failure silent.
- */
-type MountStatusReporting = 'full' | 'loading-only';
-
-const UNMOUNT_OPTIONS = {clearStorage: false, closeReason: 'host-navigation'} as const;
-
-let host: HTMLElement | undefined;
-let currentPluginName: string | null = null;
-let generation = 0;
-let active: ActiveMount | null = null;
-let mountStatus = $state<MountStatus>('none');
-let mountStatusPlugin = $state.raw<LoadedPlugin | null>(null);
-let loadingTimer: ReturnType<typeof setTimeout> | undefined;
-let slowTimer: ReturnType<typeof setTimeout> | undefined;
 const services = getHostServices();
 const registry = services.registry;
 const pluginContextServices = {
@@ -65,18 +27,47 @@ const pluginContextServices = {
   theme: services.theme,
   tickerPool: services.tickerPool,
   overlayRuntime: services.overlayRuntime,
+  toast: services.toast,
   navigation: services.router.navigation,
 };
+const coordinator = new PageMountCoordinator({
+  getPlugin: (name) => registry.get(name),
+  getRouteDefinition: (name) => services.router.pageRouteDefinitions(registry).find((route) => route.name === name),
+  getNavigate: () => {
+    const router = services.router.current;
+
+    return router === undefined ? undefined : (pathname, options) => router.navigate(pathname as never, options);
+  },
+  getLocation: () => ({search: globalThis.location.search, hash: globalThis.location.hash}),
+  theme: services.theme,
+  mount: ({plugin, child, controller}) => {
+    const hostInfo: HostInfo = appState.hostInfo ?? FALLBACK_HOST_INFO;
+    const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
+    const contextHandle = createPluginContext({
+      entry: plugin.entry,
+      instanceId: `${plugin.entry.name}:1`,
+      hostInfo,
+      deviceInfo,
+      pageRoute: controller.pageRoute,
+      catalogCell: plugin.catalog,
+      services: pluginContextServices,
+    });
+
+    return mountPluginWithContext(child, plugin, contextHandle, {
+      pluginStylesheets: services.pluginStylesheets,
+    });
+  },
+});
 
 // Capture the host node via an action (not bind:this) so host-managed child containers
 // can be appended imperatively — Svelte never renders into this element, so it does not
 // diff the children the plugin runtime mounts (see OverlayShell for the same pattern).
 function bindHost(node: HTMLElement): {destroy(): void} {
-  host = node;
+  coordinator.attach(node);
 
   return {
     destroy() {
-      host = undefined;
+      coordinator.detach();
     },
   };
 }
@@ -121,20 +112,23 @@ const pluginLoadTitle = $derived.by(() => {
  * Title shown by status panels. Resolve it from the same current catalog as navigation.
  */
 const mountStatusTitle = $derived.by(() => {
-  return mountStatusPlugin === null
+  const plugin = coordinator.statusPlugin;
+
+  return plugin === null
     ? ''
     : getPluginManifestPresentation(
-      mountStatusPlugin.entry,
-      mountStatusPlugin.catalog,
+      plugin.entry,
+      plugin.catalog,
       appState.locale,
     ).label;
 });
 
 /** The page region is busy while a mount is pending, loading, or past its deadline. */
-const pageBusy = $derived(
-  pluginLoadRetrying || mountStatus === 'pending' || mountStatus === 'loading'
-    || mountStatus === 'slow',
-);
+const pageBusy = $derived.by(() => {
+  const status = coordinator.status;
+
+  return pluginLoadRetrying || status === 'pending' || status === 'loading' || status === 'slow';
+});
 
 async function retryFailedPlugin(): Promise<void> {
   if (
@@ -145,264 +139,20 @@ async function retryFailedPlugin(): Promise<void> {
   }
 }
 
-function clearMountTimers(): void {
-  if (loadingTimer !== undefined) {
-    clearTimeout(loadingTimer);
-    loadingTimer = undefined;
-  }
-
-  if (slowTimer !== undefined) {
-    clearTimeout(slowTimer);
-    slowTimer = undefined;
-  }
-}
-
-function resetMountStatus(): void {
-  clearMountTimers();
-  mountStatus = 'none';
-  mountStatusPlugin = null;
-}
-
-/**
- * Arms the grace and slow-deadline timers for a mount generation. Both callbacks are
- * generation-guarded so no state from a superseded mount may ever show.
- */
-function beginMountStatus(thisGeneration: number, plugin: LoadedPlugin): void {
-  clearMountTimers();
-  mountStatus = 'pending';
-  mountStatusPlugin = plugin;
-
-  loadingTimer = setTimeout(() => {
-    if (thisGeneration === generation && mountStatus === 'pending') {
-      mountStatus = 'loading';
-    }
-  }, PAGE_PLUGIN_LOADING_DELAY_MS);
-
-  slowTimer = setTimeout(() => {
-    if (
-      thisGeneration === generation
-      && (mountStatus === 'pending' || mountStatus === 'loading')
-    ) {
-      mountStatus = 'slow';
-    }
-  }, PAGE_PLUGIN_SLOW_TIMEOUT_MS);
-}
-
-// Each mount lives in its own child container inside the stable host, so disposing a
-// stale generation only clears that generation's DOM — never the current page.
-function disposeActive(): void {
-  // A plugin load failure can dispose without a replacement mount. Invalidate
-  // pending async createInstance calls so late resolutions are always torn down.
-  generation += 1;
-  resetMountStatus();
-
-  if (active === null) {
-    return;
-  }
-
-  active.controller.complete();
-  active.mount?.dispose(UNMOUNT_OPTIONS);
-  active.unsubscribeTheme();
-  active.child.remove();
-  active = null;
-}
-
-function mountCurrent(target: string | null): void {
-  currentPluginName = target;
-
-  if (target === null) {
-    return;
-  }
-
-  const plugin = registry.get(target);
-
-  if (
-    host === undefined || plugin === undefined || plugin.entry.type !== 'page'
-  ) {
-    return;
-  }
-
-  void mountPluginRecord(
-    plugin,
-    routeMatch?.name === target ? routeMatch.childPath : '',
-  );
-}
-
-/**
- * Mounts a page plugin into a fresh child container, tracking it as the active mount, and
- * resolves once the mount settles: `true` when `createInstance` succeeded, `false` on
- * failure. A navigation that supersedes this mount before an async `createInstance` resolves
- * disposes the stale instance against its own child, leaving the current page untouched.
- *
- * When `statusReporting` is `loading-only` (sandbox hot-reload candidate) a failed mount
- * leaves no host-owned error panel; loading/slow still report so a hung candidate is visible
- * while the transaction waits.
- */
-function mountPluginRecord(
-  plugin: LoadedPlugin,
-  initialChildPath: string,
-  statusReporting: MountStatusReporting = 'full',
-): Promise<boolean> {
-  if (host === undefined) {
-    return Promise.resolve(false);
-  }
-
-  generation += 1;
-  const thisGeneration = generation;
-
-  const child = document.createElement('div');
-
-  child.className = 'mndw-page-plugin__mount';
-  child.dataset.theme = services.theme.getTheme();
-  const unsubscribeTheme = services.theme.subscribeTheme((theme) => {
-    child.dataset.theme = theme;
-  });
-  host.appendChild(child);
-
-  const definition = services.router.pageRouteDefinitions(services.registry)
-    .find((route) => route.name === plugin.entry.name);
-  if (definition === undefined) {
-    unsubscribeTheme();
-    child.remove();
-
-    return Promise.resolve(false);
-  }
-
-  beginMountStatus(thisGeneration, plugin);
-
-  const router = services.router.current;
-  const controller = new PageRouteController(
-    definition.route,
-    initialChildPath,
-    {
-      navigate: (pathname, options) => {
-        if (router === undefined) {
-          return Promise.reject(new Error('Host router is unavailable'));
-        }
-
-        return router.navigate(pathname as never, options);
-      },
-      getLocation: () => ({search: globalThis.location.search, hash: globalThis.location.hash}),
-    },
-  );
-  const record: ActiveMount = {
-    generation: thisGeneration,
-    pluginName: plugin.entry.name,
-    child,
-    controller,
-    mount: null,
-    unsubscribeTheme,
-  };
-
-  active = record;
-
-  const hostInfo: HostInfo = appState.hostInfo ?? FALLBACK_HOST_INFO;
-  const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
-  const contextHandle = createPluginContext({
-    entry: plugin.entry,
-    instanceId: `${plugin.entry.name}:1`,
-    hostInfo,
-    deviceInfo,
-    pageRoute: controller.pageRoute,
-    catalogCell: plugin.catalog,
-    services: pluginContextServices,
-  });
-  const mount = mountPluginWithContext(child, plugin, contextHandle, {
-    pluginStylesheets: services.pluginStylesheets,
-  });
-
-  record.mount = mount;
-
-  return mount.whenReady().then((ready) => {
-    if (thisGeneration !== generation) {
-      // The shared mount handle tears down late instances against their own child.
-      child.remove();
-    } else {
-      clearMountTimers();
-
-      if (ready) {
-        mountStatus = 'none';
-        mountStatusPlugin = null;
-      } else if (statusReporting === 'full') {
-        // Plugin-side error DOM (a partial render before createInstance failed)
-        // must not stay visible alongside the host-owned error panel.
-        child.replaceChildren();
-        mountStatus = 'error';
-      } else {
-        // A failed hot-reload candidate stays silent: the caller immediately
-        // disposes it and mounts the prior module, whose status is the final one.
-        mountStatus = 'none';
-        mountStatusPlugin = null;
-      }
-    }
-
-    return ready;
-  });
-}
-
-/**
- * Re-mounts the active page with a hot-reloaded module as one transaction: dispose the live
- * instance, mount the candidate, and on failure dispose it and remount the prior module (same
- * instance id, storage preserved). Reports success/failure back to the sandbox reload
- * coordinator so it can commit or roll back the registry.
- *
- * The candidate reports loading/slow but never its error: a failed candidate is followed by
- * a rollback, and the rollback reports the full status. A broken prior module therefore shows
- * the error panel + Retry instead of leaving the page blank.
- */
-async function remountActivePage(
-  next: LoadedPlugin,
-  prior: LoadedPlugin,
-): Promise<boolean> {
-  disposeActive();
-
-  if (
-    await mountPluginRecord(next, routeMatch?.childPath ?? '', 'loading-only')
-  ) {
-    return true;
-  }
-
-  disposeActive();
-  await mountPluginRecord(prior, routeMatch?.childPath ?? '', 'full');
-
-  return false;
-}
-
-/**
- * Disposes the failed/pending mount (its context signal aborts) and mounts again in a fresh
- * child container with the same instance id and preserved storage.
- */
-function retryMount(): void {
-  disposeActive();
-  mountCurrent(mountTarget);
-}
-
 function handleSandboxReload(event: Event): void {
-  const {detail} = event as CustomEvent<SandboxReloadDetail>;
-
-  // Only the host currently showing the reloaded page acts; others leave it to their own.
-  if (active === null || detail.pluginName !== currentPluginName) {
-    return;
-  }
-
-  detail.register(remountActivePage(detail.next, detail.prior));
+  coordinator.handleSandboxReload((event as CustomEvent<SandboxReloadDetail>).detail);
 }
 
 $effect(() => {
-  // Track route + load state; remount only when effective target changes.
-  if (mountTarget === currentPluginName) {
-    return;
-  }
-
-  disposeActive();
-  mountCurrent(mountTarget);
+  // Track route + load state; the coordinator remounts only when the effective target changes.
+  coordinator.setTarget(mountTarget, routeMatch?.name === mountTarget ? routeMatch.childPath : '');
 });
 
 $effect(() => {
   const match = routeMatch;
 
-  if (match !== null && active?.pluginName === match.name) {
-    active.controller.setPath(match.childPath);
+  if (match !== null) {
+    coordinator.setPath(match.name, match.childPath);
   }
 });
 
@@ -412,7 +162,7 @@ $effect(() => {
   return () => window.removeEventListener(SANDBOX_RELOAD_EVENT, handleSandboxReload);
 });
 
-onDestroy(disposeActive);
+onDestroy(() => coordinator.dispose());
 </script>
 
 <div class="mndw-page-plugin-wrap">
@@ -431,14 +181,14 @@ onDestroy(disposeActive);
         {hostT('common.retry')}
       </mndw-button>
     </div>
-  {:else if mountStatus === 'loading'}
+  {:else if coordinator.status === 'loading'}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       role="status"
     >
       {hostT('page-plugin.opening', {title: mountStatusTitle})}
     </div>
-  {:else if mountStatus === 'slow'}
+  {:else if coordinator.status === 'slow'}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       role="status"
@@ -446,12 +196,12 @@ onDestroy(disposeActive);
       <span>{hostT('page-plugin.slow')}</span>
       <mndw-button
         variant="secondary"
-        onclick={retryMount}
+        onclick={() => coordinator.retry()}
       >
         {hostT('common.retry')}
       </mndw-button>
     </div>
-  {:else if mountStatus === 'error'}
+  {:else if coordinator.status === 'error'}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       role="alert"
@@ -459,7 +209,7 @@ onDestroy(disposeActive);
       <span>{hostT('page-plugin.open-error', {title: mountStatusTitle})}</span>
       <mndw-button
         variant="secondary"
-        onclick={retryMount}
+        onclick={() => coordinator.retry()}
       >
         {hostT('common.retry')}
       </mndw-button>

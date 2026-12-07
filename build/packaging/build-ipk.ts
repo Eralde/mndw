@@ -8,16 +8,13 @@ import {pathToFileURL} from 'node:url';
 import {pack as tarPack} from 'tar-stream';
 import crossSpawn from 'cross-spawn';
 import {hasShebang, toLf, toLfBuffer} from '../../tooling/cli/src/line-endings.js';
-import {GO_TARGETS} from '@mndw/cli/go-target';
 import {PRODUCT_TARGETS, PRODUCT_TARGET_CONFIG, type ProductTarget, isProductTarget} from '../targets.js';
 import {discoverBuiltinPlugins} from '../builtin-plugins.js';
+import {type PrecompressResult, precompressWebRoot} from './precompress.js';
 import {buildProductTargetWithDefaults} from '../index.js';
 import type {ArtifactDescriptor, SharedArtifacts} from '../artifacts/descriptor.js';
 
 export {toLf};
-
-/** Compatibility export; values derive from shared product target metadata. */
-export const ARCH_MAP = GO_TARGETS;
 
 export function opkgArchForTarget(target: ProductTarget): string {
   return PRODUCT_TARGET_CONFIG[target].opkgArch;
@@ -717,6 +714,14 @@ function stageSharedArtifacts(repoRoot: string, stagingDir: string, shared: Shar
   }
 }
 
+/**
+ * Ships large text assets of the staged web root (host, shared bundles, built-in plugin bundles) as gzip only.
+ * Runs after `verifyStage`, which checks the plain paths; mndwd serves the `.gz` siblings.
+ */
+export function precompressStagedWebRoot(stagingDir: string): PrecompressResult {
+  return precompressWebRoot(path.join(stagingDir, 'opt', 'share', 'www', 'mndw'));
+}
+
 function stageTargetArtifacts(
   repoRoot: string,
   stagingDir: string,
@@ -774,6 +779,12 @@ export async function buildOneArch(
     stageDeployFiles(repoRoot, stagingDir);
     stageTargetArtifacts(repoRoot, stagingDir, descriptor, arch);
     verifyStage(stagingDir, descriptor.shared.frontend.sharedBundles);
+
+    const precompressed = precompressStagedWebRoot(stagingDir);
+
+    console.log(
+      `precompressed ${precompressed.files} web files: ${precompressed.bytesBefore} -> ${precompressed.bytesAfter} bytes`,
+    );
     verifyAllElf(stagingDir, arch);
 
     const normalizedFiles = new Set<string>();

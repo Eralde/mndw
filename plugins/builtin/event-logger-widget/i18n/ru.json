@@ -17,7 +17,6 @@
   "category.storage": "USB и накопители",
   "category.router": "Роутер",
   "category.mndw": "mndw",
-  "size": {"b": "Б", "kb": "КБ", "mb": "МБ", "gb": "ГБ", "tb": "ТБ"},
   "repeated": "Повторено {count, plural, one {# раз} few {# раза} many {# раз} other {# раза}}",
   "summary": {
     "wan": {

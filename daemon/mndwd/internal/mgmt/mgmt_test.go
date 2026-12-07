@@ -380,6 +380,13 @@ func newLifecycleServer(t *testing.T, runtime PluginRuntime, controller Persiste
 func newLifecycleHarness(t *testing.T, runtime PluginRuntime, controller PersistentRCICapabilityController) (*httptest.Server, *state.Store, *Handler, Config) {
 	t.Helper()
 
+	return newLifecycleHarnessWith(t, runtime, controller, nil)
+}
+
+// newLifecycleHarnessWith lets a test adjust the Config before the handler is built.
+func newLifecycleHarnessWith(t *testing.T, runtime PluginRuntime, controller PersistentRCICapabilityController, adjust func(*Config)) (*httptest.Server, *state.Store, *Handler, Config) {
+	t.Helper()
+
 	root := t.TempDir()
 	cfg := Config{
 		StagingDir:                        filepath.Join(root, "staging"),
@@ -400,6 +407,10 @@ func newLifecycleHarness(t *testing.T, runtime PluginRuntime, controller Persist
 	cfg.OpkgManager = opkg.NewStub(logger)
 	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
 	cfg.Logger = logger
+
+	if adjust != nil {
+		adjust(&cfg)
+	}
 
 	handler := New(cfg)
 
@@ -1368,7 +1379,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	postName(t, srv, "/api/mgmt/approve", "svc").Body.Close()
 
 	// The stub opkg should now report curl installed.
-	resp, err := http.Get(srv.URL + "/api/mgmt/opkg/list-installed")
+	resp, err := http.Get(srv.URL + "/api/mgmt/opkg/list")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1376,7 +1387,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	defer resp.Body.Close()
 
 	var out struct {
-		Packages []string `json:"packages"`
+		Packages []opkg.PackageEntry `json:"packages"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -1386,7 +1397,7 @@ func TestApproveInstallsOpkgDeps(t *testing.T) {
 	found := false
 
 	for _, p := range out.Packages {
-		if p == "curl" {
+		if p.Name == "curl" && p.Status == "installed" {
 			found = true
 		}
 	}

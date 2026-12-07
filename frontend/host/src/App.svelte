@@ -3,6 +3,7 @@ import {onDestroy, untrack} from 'svelte';
 import {Router} from 'sv-router';
 import OverlayHost from './components/overlay/OverlayHost.svelte';
 import ToastHost from './components/toast/ToastHost.svelte';
+import DaemonUpdatedBanner from './components/DaemonUpdatedBanner.svelte';
 import LoginPage from './pages/login/LoginPage.svelte';
 import {appState} from './state/app.svelte.js';
 import {hostT} from './services/host-i18n.svelte.js';
@@ -33,11 +34,22 @@ onDestroy(() => {
   unsubscribeLocale();
   unsubscribeLocalePending();
 });
+
+$effect(() => {
+  if (!appState.authenticated || !appState.ready) {
+    return;
+  }
+
+  hostServices.runtimeEvents.start();
+
+  return () => hostServices.runtimeEvents.stop();
+});
 </script>
 
 <!-- Global top-layer host stays mounted across login, loading, and navigation. -->
 <OverlayHost runtime={hostServices.overlayRuntime} />
-<ToastHost />
+<ToastHost store={hostServices.toast} />
+<DaemonUpdatedBanner />
 
 {#if !appState.authenticated}
   <LoginPage />

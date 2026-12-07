@@ -1,5 +1,9 @@
+/** @internal */
 export interface FocusTrapOptions {
-  /** Element to focus on activation when focus is not already inside. Defaults to the first tabbable. */
+  /**
+   * Element to focus on activation when focus is not already inside. Defaults to the first tabbable. If it cannot take
+   * focus, the first tabbable (or the container itself) gets focus instead, so focus always ends up inside.
+   */
   readonly initialFocus?: () => HTMLElement | null;
   /** Refocus the element that was focused at activation when deactivating. Default true. */
   readonly restoreFocus?: boolean;
@@ -7,6 +11,7 @@ export interface FocusTrapOptions {
   readonly allowFocus?: (target: Node) => boolean;
 }
 
+/** @internal */
 export interface FocusTrap {
   deactivate(): void;
 }
@@ -24,6 +29,7 @@ const NATURALLY_FOCUSABLE = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'S
 // nested trap's deactivation resumes its parent without re-registration.
 const trapStack: ActiveTrap[] = [];
 
+/** @internal */
 export function deepActiveElement(): Element | null {
   let element = document.activeElement;
 
@@ -34,7 +40,7 @@ export function deepActiveElement(): Element | null {
   return element;
 }
 
-/** True when `node` is `container` or sits beneath it, crossing open shadow boundaries upward. */
+/** True when `node` is `container` or sits beneath it, crossing open shadow boundaries upward. @internal */
 export function composedContains(container: Node, node: Node | null): boolean {
   let current: Node | null = node;
 
@@ -49,7 +55,7 @@ export function composedContains(container: Node, node: Node | null): boolean {
   return false;
 }
 
-/** Focus `container`'s active control again on animation frames until focus lands or the owner changes. */
+/** Focus `container`'s active control again on animation frames until focus lands or the owner changes. @internal */
 export function focusWithinWithRetry(
   container: HTMLElement,
   focus: () => void,
@@ -235,7 +241,7 @@ function collectTabbables(node: Node, out: HTMLElement[]): void {
   }
 }
 
-/** Keyboard-reachable elements inside `container`, in composed tree order. */
+/** Keyboard-reachable elements inside `container`, in composed tree order. @internal */
 export function tabbableElements(container: HTMLElement): HTMLElement[] {
   const out: HTMLElement[] = [];
 
@@ -327,6 +333,8 @@ function onFocusIn(event: FocusEvent): void {
  * cycle through {@link tabbableElements}; focus that escapes (click, script) returns to
  * the last element focused inside, or the first tabbable if that is gone. The keydown listener runs in the bubble phase and skips handled events, so
  * components that own Tab (such as the select panel's dismiss) keep working.
+ *
+ * @internal
  */
 export function createFocusTrap(container: HTMLElement, options: FocusTrapOptions = {}): FocusTrap {
   const previous = deepActiveElement();
@@ -346,11 +354,11 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
   }
 
   if (!active || !composedContains(container, active)) {
-    const initial = options.initialFocus?.() ?? null;
+    options.initialFocus?.()?.focus();
 
-    if (initial) {
-      initial.focus();
-    } else {
+    // focus() on an element that cannot take focus (no tabindex, hidden) does nothing and fires no focusin, so the
+    // trap would never pull focus in and it would stay on the page behind the container.
+    if (!composedContains(container, deepActiveElement())) {
       focusFirst(trap);
     }
   }

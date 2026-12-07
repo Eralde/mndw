@@ -408,8 +408,8 @@ describe('cell formatting', () => {
     mountWidget();
     await flush();
 
-    expect(text()).toContain('1000 Mbps');
-    expect(text().replace(/\s+/g, ' ')).toContain('1000 Mbps Port 2');
+    expect(text()).toContain('1,000 Mb/s');
+    expect(text().replace(/\s+/g, ' ')).toContain('1,000 Mb/s Port 2');
   });
 });
 

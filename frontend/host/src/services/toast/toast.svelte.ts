@@ -233,6 +233,3 @@ export class ToastStore {
     }
   }
 }
-
-/** Shared host toast store; the ToastHost renders it and pages call its methods. */
-export const toast = new ToastStore();

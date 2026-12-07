@@ -3,8 +3,15 @@
   "compilerOptions": {
     "noEmit": false,
     "rootDir": "./src",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "stripInternal": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts", "src/**/fixtures/**", "src/**/*.integration.test.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test-support.ts",
+    "src/**/fixtures/**",
+    "src/**/*.integration.test.ts",
+    "src/table/table-test-geometry.ts"
+  ]
 }

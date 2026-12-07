@@ -1,3 +1,5 @@
+// Package httpapi serves the mws-page backend on the daemon-provided Unix socket. It exposes readiness, diagnostics,
+// node, and write routes and maps service errors to HTTP responses.
 package httpapi
 
 import (

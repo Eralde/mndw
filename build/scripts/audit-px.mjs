@@ -1,5 +1,6 @@
 import {readdirSync, readFileSync, statSync} from 'node:fs';
 import {relative, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 const DEFAULT_ROOTS = [
   'frontend/host/src',
@@ -367,7 +368,7 @@ export const auditPx = ({roots = DEFAULT_ROOTS} = {}) => {
   return {violations};
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = auditPx({roots: process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_ROOTS});
   for (const violation of result.violations) {
     console.error(`${violation.path}:${violation.line}: ${violation.reason}`);

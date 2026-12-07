@@ -160,15 +160,15 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
     const wireless = isWirelessBackhaul(backhaul);
 
     const values = wireless
-      ? [formatRate(backhaul.txrate), backhaul.mode]
-      : [formatSpeed(backhaul.speed), backhaul.duplex, backhaul.portLabel];
+      ? [formatRate(this.translator, backhaul.txrate), backhaul.mode]
+      : [formatSpeed(this.translator, backhaul.speed), backhaul.duplex, backhaul.portLabel];
     const present = values.filter((value) => value !== null && value !== DASH);
 
     return present.length === 0 ? DASH : present.join(' · ');
   }
 
   protected formatUptimeValue(seconds: number | null | undefined): string {
-    return formatUptime(seconds);
+    return formatUptime(this.translator, seconds);
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {

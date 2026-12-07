@@ -17,7 +17,6 @@
   "category.storage": "USB & storage",
   "category.router": "Router",
   "category.mndw": "mndw",
-  "size": {"b": "B", "kb": "KB", "mb": "MB", "gb": "GB", "tb": "TB"},
   "repeated": "Repeated {count, plural, one {# time} other {# times}}",
   "summary": {
     "wan": {

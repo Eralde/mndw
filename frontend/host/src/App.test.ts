@@ -5,8 +5,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MndwPlugin} from '@mndw/sdk';
 import App from './App.svelte';
 import {createHostServices} from './host-services.js';
+import {HOST_VERSION} from './services/host-version.js';
 import type {PageListEntry} from './runtime/plugin-types.js';
 import {appState} from './state/app.svelte.js';
+import {FakeWebSocket} from './testing/fake-web-socket.js';
 
 type MndwSelectElement = HTMLElement & {
   open: boolean;
@@ -16,8 +18,14 @@ type MndwSelectElement = HTMLElement & {
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount>;
 let services: ReturnType<typeof createHostServices>;
+let hostEventSequence = 0;
 
-function render(hostServices = createHostServices()): void {
+function render(hostServices?: ReturnType<typeof createHostServices>): void {
+  if (hostServices === undefined) {
+    vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+    hostServices = createHostServices();
+  }
+
   services = hostServices;
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -47,13 +55,104 @@ beforeEach(() => {
   appState.localeSwitchPending = false;
 });
 
-afterEach(() => {
+afterEach(async () => {
   if (component !== undefined) {
-    void unmount(component);
+    await unmount(component);
   }
 
   services?.registry.clear();
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+});
+
+function renderForHostEvents(useFakeTimers = false): {
+  socket: FakeWebSocket;
+  listPlugins: ReturnType<typeof vi.spyOn>;
+} {
+  const sockets: FakeWebSocket[] = [];
+
+  if (useFakeTimers) {
+    vi.useFakeTimers();
+  }
+
+  class TrackingWebSocket extends FakeWebSocket {
+    constructor() {
+      super();
+      sockets.push(this);
+    }
+  }
+
+  vi.stubGlobal('WebSocket', TrackingWebSocket as unknown as typeof WebSocket);
+  services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+
+  const listPlugins = vi.spyOn(services.mgmtClient, 'listPlugins').mockResolvedValue([]);
+
+  services.router.create(services.registry);
+  appState.authenticated = true;
+  appState.ready = true;
+  render(services);
+
+  const socket = sockets[0];
+
+  if (socket === undefined) {
+    throw new Error('Expected the host event stream to open a socket');
+  }
+
+  socket.open();
+  socket.receive({type: 'replay', events: [], hasMore: false});
+
+  return {socket, listPlugins};
+}
+
+function sendHostEvent(
+  socket: FakeWebSocket,
+  topic: 'plugin.installed' | 'daemon.updated',
+  payload: {name: string; version: string} | {version: string},
+): void {
+  socket.receive({
+    type: 'event',
+    event: {
+      id: `01J5KZ0000000000000000000${++hostEventSequence}`,
+      ts: 1725552000123,
+      topic,
+      source: 'internal',
+      payload,
+    },
+  });
+}
+
+describe('host runtime events', () => {
+  it('refetches the plugin list after a plugin event', async () => {
+    const {socket, listPlugins} = renderForHostEvents();
+
+    sendHostEvent(socket, 'plugin.installed', {name: 'new-widget', version: '1.0.0'});
+
+    await vi.waitFor(() => expect(listPlugins).toHaveBeenCalledTimes(1));
+  });
+
+  it('coalesces a plugin event burst into one refetch inside the throttle window', () => {
+    const {socket, listPlugins} = renderForHostEvents(true);
+
+    sendHostEvent(socket, 'plugin.installed', {name: 'first-widget', version: '1.0.0'});
+    sendHostEvent(socket, 'plugin.installed', {name: 'second-widget', version: '1.0.0'});
+    sendHostEvent(socket, 'plugin.installed', {name: 'third-widget', version: '1.0.0'});
+
+    expect(listPlugins).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the update banner only when daemon version differs from the host bundle', () => {
+    const {socket} = renderForHostEvents();
+
+    sendHostEvent(socket, 'daemon.updated', {version: HOST_VERSION});
+    flushSync();
+    expect(target.querySelector('.mndw-daemon-updated')).toBeNull();
+
+    sendHostEvent(socket, 'daemon.updated', {version: `${HOST_VERSION}-next`});
+    flushSync();
+    expect(target.querySelector('.mndw-daemon-updated')?.textContent).toBe(
+      'mndw was updated. Reload the page to use the new version.',
+    );
+  });
 });
 
 describe('App login overlays', () => {
@@ -110,6 +209,8 @@ describe('App loading state', () => {
 
 describe('App shell service graph', () => {
   it('switches host and mounted plugin language through the header', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
     const hostServices = createHostServices();
 
     hostServices.locale.initLocale();

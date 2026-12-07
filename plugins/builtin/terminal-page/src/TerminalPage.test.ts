@@ -6,6 +6,7 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import TerminalPage from './TerminalPage.svelte';
+import {fakeBackend} from './test-support/fake-backend';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,7 +21,7 @@ function notInstalledBackend(): {backend: BackendClient; fetch: ReturnType<typeo
     }),
   );
 
-  return {backend: {fetch, socket: vi.fn()} as unknown as BackendClient, fetch};
+  return {backend: fakeBackend({fetch}), fetch};
 }
 
 function startFailureBackend(detail?: string): BackendClient {
@@ -38,7 +39,7 @@ function startFailureBackend(detail?: string): BackendClient {
     ),
   );
 
-  return {fetch, socket: vi.fn()} as unknown as BackendClient;
+  return fakeBackend({fetch});
 }
 
 function clickButton(host: HTMLElement, label: RegExp): void {
@@ -49,6 +50,10 @@ function clickButton(host: HTMLElement, label: RegExp): void {
   }
 
   button.click();
+}
+
+function buttonVariant(button: HTMLElement & {variant?: string}): string | undefined {
+  return button.variant ?? button.getAttribute('variant') ?? undefined;
 }
 
 function changingI18n(): {i18n: PluginI18n; setLocale(locale: 'en' | 'ru'): void} {
@@ -84,6 +89,99 @@ describe('TerminalPage (dev path)', () => {
 
     void unmount(app);
     host.remove();
+  });
+
+  it('makes the selected console the primary button and the other one secondary', async () => {
+    const {backend} = notInstalledBackend();
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
+    const variants = (): Array<string | undefined> =>
+      [...host.querySelectorAll<HTMLElement & {variant?: string}>('.console-choice mndw-button')].map((button) =>
+        button.variant ?? button.getAttribute('variant') ?? undefined
+      );
+
+    flushSync();
+    expect(variants()).toEqual(['primary', 'secondary']);
+
+    clickButton(host, /entware shell/i);
+    flushSync();
+    expect(variants()).toEqual(['secondary', 'primary']);
+
+    clickButton(host, /router cli/i);
+    flushSync();
+    expect(variants()).toEqual(['primary', 'secondary']);
+
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    void unmount(app);
+    host.remove();
+  });
+
+  it('keeps the selected console as the only primary on the error screen', async () => {
+    const {backend} = notInstalledBackend();
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
+
+    flushSync();
+    clickButton(host, /router cli/i);
+
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+
+    const buttons = [...host.querySelectorAll<HTMLElement & {variant?: string}>('mndw-button')];
+    const retry = buttons.find((button) => /retry/i.test(button.textContent ?? ''));
+
+    if (retry === undefined) {
+      throw new Error('Retry button not found');
+    }
+
+    expect(buttonVariant(buttons[0])).toBe('primary');
+    expect(buttonVariant(retry)).toBe('secondary');
+    expect(buttons.filter((button) => buttonVariant(button) === 'primary')).toHaveLength(1);
+
+    void unmount(app);
+    host.remove();
+  });
+
+  it('explains the two consoles in one line on the idle screen, in the interface language', async () => {
+    const {backend} = notInstalledBackend();
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
+
+    flushSync();
+
+    const hints = host.querySelectorAll('.console-hint');
+
+    expect(hints).toHaveLength(1);
+    expect(hints[0]?.textContent?.trim()).toBe(enCatalog.hint['console-choice']);
+    expect(enCatalog.hint['console-choice']).not.toBe('');
+
+    clickButton(host, /router cli/i);
+    flushSync();
+    expect(host.querySelector('.console-hint')).toBeNull();
+
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    void unmount(app);
+    host.remove();
+
+    const ruHost = document.createElement('div');
+
+    document.body.appendChild(ruHost);
+
+    const ruApp = mount(TerminalPage, {target: ruHost, props: {backend, i18n: createTestI18n(ruCatalog)}});
+
+    flushSync();
+    expect(ruHost.querySelector('.console-hint')?.textContent?.trim()).toBe(ruCatalog.hint['console-choice']);
+
+    void unmount(ruApp);
+    ruHost.remove();
   });
 
   it('updates console buttons when locale changes', () => {
@@ -249,7 +347,7 @@ describe('TerminalPage (dev path)', () => {
 
     try {
       const fetch = vi.fn().mockRejectedValue(new TypeError('network error: failed to fetch'));
-      const backend = {fetch, socket: vi.fn()} as unknown as BackendClient;
+      const backend = fakeBackend({fetch});
       const host = document.createElement('div');
 
       document.body.appendChild(host);

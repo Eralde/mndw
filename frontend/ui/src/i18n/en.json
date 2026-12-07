@@ -36,8 +36,17 @@
       "required": "Please select an option."
     }
   },
+  "slider": {
+    "validation": {
+      "rangeUnderflow": "Value must be {min} or more.",
+      "rangeOverflow": "Value must be {max} or less.",
+      "stepMismatch": "Value must be a multiple of {step}."
+    }
+  },
   "table": {
     "selectRow": "Select {rowName}",
+    "expandRow": "Expand {rowName}",
+    "collapseRow": "Collapse {rowName}",
     "selectAll": "Select all",
     "sortBy": "Sort by {column}",
     "columnMenu": "Column menu",

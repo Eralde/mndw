@@ -3,7 +3,7 @@ import {type PluginContextServices, createPluginContext} from '../runtime/plugin
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
 import {type LoadedPlugin, type PluginRegistry} from '../runtime/plugin-registry.js';
 import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
-import {getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import {retrySandboxPlugin} from '../runtime/sandbox-loader.js';
 import {type PluginCatalogCell, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
@@ -37,6 +37,8 @@ export interface TileController {
   getTileTitle: () => string;
   /** True while no plugin module is mounted and the host shows a load failure placeholder. */
   pluginLoadPlaceholder: boolean;
+  /** True while the plugin is absent or disabled and its saved tile remains on screen. */
+  pluginUnavailablePlaceholder: boolean;
   retrying: boolean;
   onRemoveRequest: (tileId: string) => void;
   hostT: PluginContextServices['locale']['hostT'];
@@ -104,6 +106,9 @@ function renderPluginLoadFailure(
   retry: () => void,
   hostT: PluginContextServices['locale']['hostT'],
 ): void {
+  controller.pluginLoadPlaceholder = true;
+  controller.pluginUnavailablePlaceholder = false;
+
   const state = getPluginLoadState(controller.pluginName);
   const retrying = state?.status === 'loading';
   const label = state === undefined
@@ -157,6 +162,40 @@ function renderPluginLoadFailure(
   notice.append(heading, retryButton, removeButton);
   controller.body.replaceChildren(notice);
   controller.retrying = retrying;
+}
+
+function renderPluginUnavailable(
+  controller: TileController,
+  onRemoveRequest: (tileId: string) => void,
+  hostT: PluginContextServices['locale']['hostT'],
+): void {
+  if (
+    controller.body.querySelector('.mndw-grid-tile__notice--plugin-unavailable') !== null
+  ) {
+    return;
+  }
+
+  const notice = document.createElement('section');
+
+  notice.className = 'mndw-grid-tile__notice mndw-grid-tile__notice--plugin-unavailable';
+  notice.setAttribute('role', 'status');
+
+  const heading = document.createElement('h3');
+
+  heading.textContent = hostT('dashboard.plugin-unavailable');
+
+  const removeButton = document.createElement('button');
+
+  removeButton.type = 'button';
+  removeButton.className = 'mndw-grid-tile__remove-unavailable';
+  removeButton.textContent = hostT('dashboard.remove-unavailable-plugin');
+  removeButton.onclick = () => onRemoveRequest(controller.id);
+
+  notice.append(heading, removeButton);
+  controller.body.replaceChildren(notice);
+  controller.pluginLoadPlaceholder = false;
+  controller.pluginUnavailablePlaceholder = true;
+  controller.retrying = false;
 }
 
 async function retryFailedPlugin(controller: TileController): Promise<void> {
@@ -279,6 +318,7 @@ function hydrateLoadedPlugin(
   registry: Pick<PluginRegistry, 'get'>,
 ): void {
   controller.pluginLoadPlaceholder = false;
+  controller.pluginUnavailablePlaceholder = false;
   controller.retrying = false;
   controller.body.textContent = '';
 
@@ -350,9 +390,12 @@ export function ensureTileController(
   const plugin = registry.get(pluginName);
   const loadedWidget = plugin?.entry.type === 'widget' ? plugin : undefined;
   const loadState = getPluginLoadState(pluginName);
+  const unavailableWidget = getPluginLoadListOutcome() === 'ok'
+    && (loadState === undefined || (loadState.type === 'widget' && !loadState.runnable));
 
   if (
     loadedWidget === undefined
+    && !unavailableWidget
     && !(loadState?.runnable === true
       && loadState.type === 'widget'
       && (loadState.status === 'failed' || loadState.status === 'loading'))
@@ -389,7 +432,8 @@ export function ensureTileController(
     setTileTitle,
     getTileTitle,
     setManifestLabel,
-    pluginLoadPlaceholder: loadedWidget === undefined,
+    pluginLoadPlaceholder: loadedWidget === undefined && !unavailableWidget,
+    pluginUnavailablePlaceholder: unavailableWidget,
     retrying: loadState?.status === 'loading',
     onRemoveRequest,
     hostT: pluginContextServices.locale.hostT,
@@ -402,7 +446,9 @@ export function ensureTileController(
     updateControllerManifestLabel(controller, loadedWidget, loadedWidget.catalog);
   }
 
-  if (controller.pluginLoadPlaceholder) {
+  if (controller.pluginUnavailablePlaceholder) {
+    renderPluginUnavailable(controller, onRemoveRequest, controller.hostT);
+  } else if (controller.pluginLoadPlaceholder) {
     renderPluginLoadFailure(controller, onRemoveRequest, () => {
       void retryFailedPlugin(controller);
     }, controller.hostT);
@@ -419,11 +465,28 @@ function refreshPluginLoadPlaceholder(
   registry: Pick<PluginRegistry, 'get'>,
   pluginContextServices: PluginContextServices,
 ): void {
-  if (controllers.get(controller.id) !== controller || !controller.pluginLoadPlaceholder) {
+  if (controllers.get(controller.id) !== controller) {
     return;
   }
 
   const state = getPluginLoadState(controller.pluginName);
+  const unavailable = getPluginLoadListOutcome() === 'ok'
+    && (state === undefined || (state.type === 'widget' && !state.runnable));
+
+  if (unavailable) {
+    if (!controller.pluginUnavailablePlaceholder) {
+      controller.handle.dispose({clearStorage: false, closeReason: 'plugin-unmount'});
+      controller.handle = placeholderTileHandle();
+    }
+
+    renderPluginUnavailable(controller, onRemoveRequest, pluginContextServices.locale.hostT);
+
+    return;
+  }
+
+  if (!controller.pluginLoadPlaceholder && !controller.pluginUnavailablePlaceholder) {
+    return;
+  }
 
   if (state?.status === 'loaded') {
     const plugin = registry.get(controller.pluginName);
@@ -435,7 +498,16 @@ function refreshPluginLoadPlaceholder(
     return;
   }
 
-  if (state?.status === 'failed' || state?.status === 'loading') {
+  if (state?.status === 'failed') {
+    if (controller.pluginUnavailablePlaceholder) {
+      controller.pluginUnavailablePlaceholder = false;
+      controller.pluginLoadPlaceholder = true;
+    }
+
+    renderPluginLoadFailure(controller, onRemoveRequest, () => {
+      void retryFailedPlugin(controller);
+    }, pluginContextServices.locale.hostT);
+  } else if (state?.status === 'loading' && controller.pluginLoadPlaceholder) {
     renderPluginLoadFailure(controller, onRemoveRequest, () => {
       void retryFailedPlugin(controller);
     }, pluginContextServices.locale.hostT);
@@ -448,10 +520,6 @@ export function refreshPluginLoadPlaceholders(
   registry: Pick<PluginRegistry, 'get'>,
 ): void {
   for (const controller of controllers.values()) {
-    if (!controller.pluginLoadPlaceholder) {
-      continue;
-    }
-
     refreshPluginLoadPlaceholder(
       controller,
       controller.onRemoveRequest,

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"mndw.local/rcisock"
 	"mws-page/internal/persistent"
@@ -177,10 +176,6 @@ func classifyWriteTransportError(err error) error {
 	var remote *rcisock.RemoteError
 
 	if errors.As(err, &remote) && remote.Code == "write-not-permitted" {
-		return &OperationError{status: 403, code: "write_not_permitted", message: "persistent RCI write permission is not granted", err: err}
-	}
-
-	if strings.Contains(err.Error(), "write not permitted") {
 		return &OperationError{status: 403, code: "write_not_permitted", message: "persistent RCI write permission is not granted", err: err}
 	}
 

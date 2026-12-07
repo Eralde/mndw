@@ -13,7 +13,7 @@ import {
 import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
-import {formatCpuLoad, formatMemory, formatRate, formatRssi, formatSpeed, formatUptime} from '../../format';
+import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
 import {MwsDataService} from '../../services/mws-data.service';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeSettingsStore} from '../../services/node-settings.store';
@@ -45,6 +45,7 @@ interface PowerControlState {
 }
 
 const UNAVAILABLE_POWER: MwsRadioPower = {value: null, available: false};
+const POWER_FALLBACK = 100;
 
 function responseRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -537,7 +538,7 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected memory(node: MwsNode): string {
-    return formatMemory(node.system?.memoryUsed, node.system?.memoryTotal);
+    return formatMemory(this.translator, node.system?.memoryUsed, node.system?.memoryTotal);
   }
 
   protected showUtilization(node: MwsNode): boolean {
@@ -666,7 +667,7 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected uptime(value: number | null | undefined): string {
-    return formatUptime(value);
+    return formatUptime(this.translator, value);
   }
 
   protected cpuLoad(value: number | null | undefined): string {
@@ -674,27 +675,27 @@ export class NodeDrawerComponent implements OnDestroy {
   }
 
   protected rssi(value: number | null | undefined): string {
-    return formatRssi(value);
-  }
-
-  protected rate(value: number | null | undefined): string {
-    return formatRate(value);
-  }
-
-  protected speed(value: string | null | undefined): string {
-    return formatSpeed(value);
+    return formatRssi(this.translator, value);
   }
 
   protected powerValue(node: MwsNode, interfaceName: MwsWifiInterface): number {
     const state = this.powerState[interfaceName];
 
-    return state.optimistic ?? this.powerFor(node, interfaceName).value ?? 100;
+    return state.optimistic ?? this.powerFor(node, interfaceName).value ?? POWER_FALLBACK;
   }
 
   private formatPowerValue(value: number, interfaceName: MwsWifiInterface): string {
     const power = this.powerFor(this.node(), interfaceName);
 
-    return power.available ? String(value) : this.t('drawer.unavailable');
+    if (!power.available) {
+      return this.t('drawer.unavailable');
+    }
+
+    const untouched = power.value === null
+      && this.powerState[interfaceName].optimistic === null
+      && value === POWER_FALLBACK;
+
+    return untouched ? this.t('drawer.unknown') : String(value);
   }
 
   protected powerDisabled(node: MwsNode, interfaceName: MwsWifiInterface): boolean {

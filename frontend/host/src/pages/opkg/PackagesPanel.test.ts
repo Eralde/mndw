@@ -3,7 +3,6 @@ import {MNDW_TAB_CHANGE_EVENT, defineMndwUi} from '@mndw/ui';
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {OpkgError, type PackageEntry, type PackageInfo} from '../../services/opkg-client.js';
-import {toast} from '../../services/toast/toast.svelte.js';
 import {createHostServices} from '../../host-services.js';
 import {createTestLocaleController} from '../../testing/test-locale.js';
 import {TestResizeObserver} from './test-resize-observer.js';
@@ -15,6 +14,7 @@ vi.mock('../../services/overlay/host-overlay.js', () => ({confirmHost}));
 import PackagesPanel from './PackagesPanel.svelte';
 
 const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
+const toast = services.toast;
 const opkgClient = services.opkgClient;
 const {context, setLocale} = createTestLocaleController(services);
 
@@ -929,7 +929,7 @@ describe('PackagesPanel compact layout', () => {
     defineMndwUi();
   });
 
-  it('switches package rows and columns at the panel-width breakpoint', async () => {
+  it('switches package rows and auto-sizes the name column at the panel-width breakpoint', async () => {
     await setLocale('en');
     vi.spyOn(opkgClient, 'list').mockResolvedValue({
       packages: [{
@@ -980,8 +980,9 @@ describe('PackagesPanel compact layout', () => {
       flushSync();
 
       await vi.waitFor(() => expect(table.hiddenColumns).toEqual(['version', 'status']));
+      expect(panel.classList.contains('compact')).toBe(true);
       expect(table.rows[0]?.compact).toBe(true);
-      expect(table.columns.find((column) => column.id === 'name')?.width).toBe('8rem');
+      expect(table.columns.find((column) => column.id === 'name')?.width).toBeUndefined();
       await expectCompactMeta(host);
 
       observer.resize(640);

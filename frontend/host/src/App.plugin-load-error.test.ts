@@ -8,6 +8,7 @@ import type {PluginListEntry} from './runtime/plugin-types.js';
 import {appState, beginAuthRun, getAuthRunGeneration, resetToLogin} from './state/app.svelte.js';
 import {type HostEnv, createHostServices} from './host-services.js';
 import App from './App.svelte';
+import {FakeWebSocket} from './testing/fake-web-socket.js';
 
 const grid = vi.hoisted(() => ({
   on: vi.fn(),
@@ -27,6 +28,7 @@ let component: ReturnType<typeof mount>;
 let services: ReturnType<typeof createHostServices>;
 
 async function render(withRouter = false, env: HostEnv = {}): Promise<void> {
+  vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
   target = document.createElement('div');
   document.body.appendChild(target);
   services = createHostServices(env);
@@ -60,12 +62,13 @@ beforeEach(() => {
   vi.mocked(initAuthenticated).mockReset();
 });
 
-afterEach(() => {
-  void unmount(component);
+afterEach(async () => {
+  await unmount(component);
   services.overlay.closeAll();
   document.body.innerHTML = '';
   services.registry.clear();
   globalThis.history.replaceState({}, '', '/');
+  vi.unstubAllGlobals();
 });
 
 describe('plugin list failure alert', () => {
@@ -98,6 +101,7 @@ describe('plugin list failure alert', () => {
         registry: retryServices.registry,
         catalogService: retryServices.catalog,
         pluginStylesheets: retryServices.pluginStylesheets,
+        toast: retryServices.toast,
         getLocale: () => retryServices.locale.getLocale(),
         importModule: () => Promise.resolve({createInstance: () => ({unmount() {}})}),
         acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
@@ -380,7 +384,7 @@ describe('plugin list failure alert', () => {
     await staleLoadStarted;
 
     // Log out and log back in while the retry is still parked on the plugin list.
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
     await initAuthenticated(services, {});
     await vi.waitFor(() => expect(appState.ready).toBe(true), {timeout: 5000});
@@ -404,7 +408,7 @@ describe('plugin list failure alert', () => {
     });
 
     vi.mocked(initAuthenticated).mockImplementation(() => {
-      beginAuthRun(true);
+      beginAuthRun(services.toast, true);
 
       return staleRetry;
     });
@@ -413,9 +417,9 @@ describe('plugin list failure alert', () => {
     await vi.waitFor(() => expect(retryButton(target)).not.toBeNull());
 
     retryButton(target)?.click();
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
-    beginAuthRun();
+    beginAuthRun(services.toast);
     appState.ready = true;
     rejectRetry(new Error('stale failure'));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -427,7 +431,7 @@ describe('plugin list failure alert', () => {
 
   it('resets login when the current plugin retry rejects', async () => {
     vi.mocked(initAuthenticated).mockImplementation(() => {
-      beginAuthRun(true);
+      beginAuthRun(services.toast, true);
 
       return Promise.reject(new Error('current failure'));
     });
@@ -449,7 +453,7 @@ describe('plugin list failure alert', () => {
       expect(target.querySelector('[role="alert"]')).not.toBeNull();
     });
 
-    resetToLogin();
+    resetToLogin(services.toast);
     appState.authenticated = true;
     flushSync();
 

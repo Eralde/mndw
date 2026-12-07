@@ -5,15 +5,20 @@ import {flushSync, mount, unmount} from 'svelte';
 import {type HostServices, createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
-import {toast} from '../../services/toast/toast.svelte.js';
+import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../testing/test-locale.js';
-import type {ControllerTestResult, PersistentRciCapability} from '../../services/persistent-rci-session.service.js';
+import {
+  type ControllerTestResult,
+  type PersistentRciCapability,
+  PersistentRciSessionError,
+} from '../../services/persistent-rci-session.service.js';
 import GeneralSettings from './GeneralSettings.svelte';
 
 const {services: localeServices, setLocale} = createTestLocaleController();
 
 const getCapability = vi.fn<() => Promise<PersistentRciCapability>>();
 const testController = vi.fn<(token: string) => Promise<ControllerTestResult>>();
+const recheckController = vi.fn<() => Promise<ControllerTestResult>>();
 const getTelemetry = vi.fn<() => Promise<{enabled: boolean}>>();
 const setTelemetry = vi.fn<(enabled: boolean) => Promise<void>>();
 const reportTelemetryGathering = vi.fn<(enabled: boolean) => void>();
@@ -43,14 +48,22 @@ const enabledCapability: PersistentRciCapability = {
   controller: {...disabledCapability.controller, enabled: true},
 };
 
+// The graph owns its store; the tests keep one here and inject it into the graph they mount.
+const toast = new ToastStore();
+
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount> | undefined;
+
+const onCapabilityStateChange = vi.fn<
+  (state: {visible: boolean; available: boolean; controllerSupport?: string}) => void
+>();
 
 function createServices(): HostServices {
   const services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
 
   vi.spyOn(services.persistentRci, 'getCapability').mockImplementation(getCapability);
   vi.spyOn(services.persistentRci, 'testController').mockImplementation(testController);
+  vi.spyOn(services.persistentRci, 'recheckController').mockImplementation(recheckController);
 
   return {
     ...services,
@@ -64,6 +77,7 @@ function createServices(): HostServices {
     },
     palette: {...services.palette, refreshPalette},
     persistentRci: services.persistentRci,
+    toast,
   };
 }
 
@@ -72,7 +86,7 @@ function render(): void {
   document.body.appendChild(target);
   component = mount(GeneralSettings, {
     target,
-    props: {onCapabilityStateChange: vi.fn()},
+    props: {onCapabilityStateChange},
     context: createHostServicesContext(createServices()),
   });
   flushSync();
@@ -116,6 +130,8 @@ beforeEach(() => {
   toast.clear();
   getCapability.mockReset().mockResolvedValue(disabledCapability);
   testController.mockReset();
+  recheckController.mockReset();
+  onCapabilityStateChange.mockReset();
   getTelemetry.mockReset().mockResolvedValue({enabled: false});
   setTelemetry.mockReset().mockResolvedValue(undefined);
   reportTelemetryGathering.mockReset();
@@ -442,6 +458,172 @@ describe('GeneralSettings controller-token placeholder', () => {
     });
 
     expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('');
+  });
+});
+
+const invalidCapability: PersistentRciCapability = {
+  ...enabledCapability,
+  controller: {support: 'invalid', auth: 'token', enabled: true},
+};
+
+function recheckButton(): HTMLElement | undefined {
+  return [...target.querySelectorAll<HTMLElement>('mndw-button')].find((button) =>
+    button.textContent?.trim() === 'Re-check saved token'
+  );
+}
+
+describe('GeneralSettings capability state for the plugin list', () => {
+  it.each(
+    [
+      ['invalid', {support: 'invalid', auth: 'token', enabled: true}, {visible: true, available: false}],
+      ['needs-token', {support: 'needs-token', auth: 'token', enabled: true}, {visible: true, available: false}],
+      ['supported', {support: 'supported', auth: 'token', enabled: true}, {visible: true, available: true}],
+    ] as const,
+  )('reports %s support', async (support, controller, expected) => {
+    getCapability.mockResolvedValue({...enabledCapability, controller});
+    render();
+
+    await vi.waitFor(() => {
+      expect(onCapabilityStateChange).toHaveBeenLastCalledWith({...expected, controllerSupport: support});
+    });
+  });
+
+  it('reports no support while the auth mode is unknown', async () => {
+    getCapability.mockResolvedValue({...enabledCapability,
+      controller: {support: 'unknown', auth: 'unknown', enabled: false}});
+    render();
+
+    await vi.waitFor(() => expect(getCapability).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(onCapabilityStateChange).toHaveBeenLastCalledWith({
+        visible: false,
+        available: false,
+        controllerSupport: undefined,
+      });
+    });
+  });
+});
+
+describe('GeneralSettings rejected controller token', () => {
+  it('says the device rejected the saved token and stops claiming a token is set', async () => {
+    getCapability.mockResolvedValue(invalidCapability);
+    await setLocale('en');
+    render();
+
+    await vi.waitFor(() => {
+      expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+    });
+
+    const alert = target.querySelector('.persistent-rci-invalid[role="alert"]');
+
+    expect(alert?.textContent).toContain('The router rejected the saved controller token');
+    expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe(
+      'Saved token was rejected',
+    );
+    expect(recheckButton()).toBeDefined();
+  });
+
+  it('localizes the alert, placeholder and re-check action in Russian', async () => {
+    getCapability.mockResolvedValue(invalidCapability);
+    await setLocale('ru');
+    render();
+
+    try {
+      await vi.waitFor(() => {
+        expect(target.querySelector('.persistent-rci-invalid')).not.toBeNull();
+      });
+
+      expect(target.querySelector('.persistent-rci-invalid')?.textContent).toContain('Роутер отклонил');
+      expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe(
+        'Сохранённый токен отклонён',
+      );
+      expect(
+        [...target.querySelectorAll('mndw-button')].some((button) =>
+          button.textContent?.trim() === 'Перепроверить сохранённый токен'
+        ),
+      ).toBe(true);
+    } finally {
+      await setLocale('en');
+    }
+  });
+
+  it.each(['supported', 'needs-token', 'unsupported'] as const)(
+    'shows neither the alert nor the re-check action for %s support',
+    async (support) => {
+      getCapability.mockResolvedValue({...enabledCapability, controller: {support, auth: 'token', enabled: true}});
+      render();
+
+      await vi.waitFor(() => {
+        expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+      });
+
+      expect(target.querySelector('.persistent-rci-invalid')).toBeNull();
+      expect(recheckButton()).toBeUndefined();
+    },
+  );
+
+  it('re-checks the stored token without a typed one and returns to supported', async () => {
+    getCapability.mockResolvedValueOnce(invalidCapability).mockResolvedValue({
+      ...enabledCapability,
+      controller: {support: 'supported', auth: 'token', enabled: true},
+    });
+    recheckController.mockResolvedValueOnce({result: 'valid'});
+    await setLocale('en');
+    render();
+
+    await vi.waitFor(() => expect(recheckButton()).toBeDefined());
+
+    recheckButton()?.click();
+
+    await vi.waitFor(() => expect(recheckController).toHaveBeenCalledOnce());
+    expect(recheckController).toHaveBeenCalledWith();
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('.persistent-rci-invalid')).toBeNull();
+    });
+
+    expect(recheckButton()).toBeUndefined();
+    expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('Token is set');
+    expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Controller token is valid'});
+  });
+
+  it('keeps the alert when the device still rejects the stored token', async () => {
+    getCapability.mockResolvedValue(invalidCapability);
+    recheckController.mockResolvedValueOnce({result: 'invalid-token'});
+    await setLocale('en');
+    render();
+
+    await vi.waitFor(() => expect(recheckButton()).toBeDefined());
+
+    recheckButton()?.click();
+
+    await vi.waitFor(() => expect(recheckController).toHaveBeenCalledOnce());
+    await vi.waitFor(() => {
+      flushSync();
+      expect(toast.toasts[0]).toMatchObject({variant: 'error', message: 'Controller token rejected'});
+    });
+
+    expect(target.querySelector('.persistent-rci-invalid[role="alert"]')).not.toBeNull();
+    expect(recheckButton()).toBeDefined();
+  });
+
+  it('reports an unreachable device from the re-check and keeps the alert', async () => {
+    getCapability.mockResolvedValue(invalidCapability);
+    recheckController.mockRejectedValueOnce(new PersistentRciSessionError('RCI_DEVICE_UNREACHABLE', 502));
+    await setLocale('en');
+    render();
+
+    await vi.waitFor(() => expect(recheckButton()).toBeDefined());
+
+    recheckButton()?.click();
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(toast.toasts[0]).toMatchObject({variant: 'error', message: 'Device unreachable'});
+    });
+
+    expect(target.querySelector('.persistent-rci-invalid')).not.toBeNull();
   });
 });
 

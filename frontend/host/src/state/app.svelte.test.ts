@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {ToastStore} from '../services/toast/toast.svelte.js';
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 
@@ -78,7 +79,7 @@ describe('app state mobile default', () => {
       usb: {ports: []},
     };
 
-    resetToLogin();
+    resetToLogin(new ToastStore());
 
     expect(appState.hostInfo).toBeNull();
     expect(appState.deviceInfo).toBeNull();
@@ -86,14 +87,14 @@ describe('app state mobile default', () => {
 
   it('mutes toasts on reset to login and unmutes on the next auth run', async () => {
     const {beginAuthRun, resetToLogin} = await loadAppState(false);
-    const {toast} = await import('../services/toast/toast.svelte.js');
+    const toast = new ToastStore();
 
     toast.clear();
-    resetToLogin();
+    resetToLogin(toast);
     toast.error('late 401');
     expect(toast.toasts).toHaveLength(0);
 
-    beginAuthRun();
+    beginAuthRun(toast);
     toast.error('real failure');
     expect(toast.toasts).toHaveLength(1);
 

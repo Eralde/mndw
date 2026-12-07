@@ -278,14 +278,14 @@ onMount(() => {
 <div class="terminal-page">
   <div class="console-choice">
     <mndw-button
-      variant="primary"
+      variant={consoleChoice === 'router' ? 'primary' : 'secondary'}
       aria-pressed={consoleChoice === 'router'}
       onclick={() => selectConsole('router')}
     >
       {t('action.router-cli')}
     </mndw-button>
     <mndw-button
-      variant="primary"
+      variant={consoleChoice === 'entware' ? 'primary' : 'secondary'}
       aria-pressed={consoleChoice === 'entware'}
       onclick={() => selectConsole('entware')}
     >
@@ -293,7 +293,9 @@ onMount(() => {
     </mndw-button>
   </div>
   {#if state === 'idle'}
-    <div class="screen"></div>
+    <div class="screen">
+      <p class="console-hint">{t('hint.console-choice')}</p>
+    </div>
   {:else if state === 'starting'}
     <div class="screen">
       <div
@@ -361,7 +363,7 @@ onMount(() => {
         {/if}
       </div>
       <mndw-button
-        variant="primary"
+        variant="secondary"
         onclick={retryTerminal}
       >
         {t('action.retry')}
@@ -380,7 +382,7 @@ onMount(() => {
         }
       </div>
       <mndw-button
-        variant="primary"
+        variant="secondary"
         onclick={retryTerminal}
       >
         {t('action.reconnect')}
@@ -418,6 +420,14 @@ onMount(() => {
 .terminal-page .mndw-alert--danger {
   display: grid;
   gap: var(--mndw-space-1);
+}
+
+.terminal-page .console-hint {
+  max-width: 32rem;
+  margin: 0;
+  font: var(--mndw-type-caption);
+  font-family: inherit;
+  color: var(--mndw-text-subtle);
 }
 
 .terminal-page .terminal-error-detail {

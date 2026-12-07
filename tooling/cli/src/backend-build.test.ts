@@ -106,6 +106,10 @@ describe('buildBackend', () => {
     const dir = pluginDirectory();
     const outDir = join(dir, 'out');
     const calls: string[][] = [];
+
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), '');
+    vi.stubEnv('npm_config_user_agent', '');
+
     const spawn = (command: string, args: readonly string[]): {status: number; error?: Error} => {
       calls.push([command, ...args]);
       mkdirSync(outDir, {recursive: true});

@@ -19,8 +19,7 @@
   "field": {
     "interface": "Interface",
     "select-interface": "Select interface…",
-    "refresh-interval": "Refresh interval",
-    "seconds": "seconds"
+    "refresh-interval": "Refresh interval"
   },
   "error": {
     "load-traffic": "Failed to load traffic data",

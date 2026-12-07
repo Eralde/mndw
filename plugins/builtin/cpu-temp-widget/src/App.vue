@@ -226,9 +226,10 @@ onUnmounted(() => {
         </mndw-segment>
       </mndw-segmented>
     </div>
-    <div v-if="stale" class="app__stale mndw-alert mndw-alert--warning" role="status">
-      <span class="app__stale-message">{{ t('stale.message', {time: lastSuccessTime}) }}</span>
+    <mndw-status-notice v-if="stale" class="app__stale" tone="warning">
+      {{ t('stale.message', {time: lastSuccessTime}) }}
       <mndw-button
+        slot="actions"
         class="app__stale-retry"
         size="sm"
         variant="ghost"
@@ -236,7 +237,7 @@ onUnmounted(() => {
         :aria-busy="requestInFlight ? 'true' : null"
         @click="retry"
       >{{ t('stale.retry') }}</mndw-button>
-    </div>
+    </mndw-status-notice>
     <TelemetryNote
       v-if="showTelemetryNote"
       :session-configured="sessionConfigured"
@@ -305,8 +306,7 @@ onUnmounted(() => {
   color: var(--mndw-text-subtle);
 }
 
-.app__error,
-.app__stale {
+.app__error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -314,12 +314,6 @@ onUnmounted(() => {
   gap: var(--mndw-space-2);
   min-width: 0;
   font: var(--mndw-type-body);
-}
-
-.app__stale-message {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .app__stale-retry {

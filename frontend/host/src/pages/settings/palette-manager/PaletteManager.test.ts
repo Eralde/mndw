@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {MNDW_TOKENS, type PaletteTokenMap} from '@mndw/sdk';
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwDropzone, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import type {PaletteService} from '../../../services/palette.service.js';
@@ -15,10 +15,10 @@ const getExportable = vi.fn<() => PaletteTokenMap>();
 import PaletteManager from './PaletteManager.svelte';
 import {createHostServicesContext} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 
 const {services, setLocale} = createTestLocaleController();
+const toast = services.toast;
 
 const valid = JSON.parse(JSON.stringify(MNDW_TOKENS)) as PaletteTokenMap;
 
@@ -51,10 +51,26 @@ function render(): void {
   flushSync();
 }
 
+function dropzone(): MndwDropzone | null {
+  return target.querySelector<MndwDropzone>('mndw-dropzone');
+}
+
+async function fileInput(): Promise<HTMLInputElement> {
+  await dropzone()?.updateComplete;
+
+  const input = dropzone()?.shadowRoot?.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (!input) {
+    throw new Error('no file input rendered');
+  }
+
+  return input;
+}
+
 async function waitForIdle(): Promise<void> {
   await vi.waitFor(() => {
     flushSync();
-    expect(target.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false);
+    expect(dropzone()?.disabled).toBe(false);
   });
 }
 
@@ -73,11 +89,7 @@ function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
 }
 
 async function chooseFile(contents: string): Promise<void> {
-  const input = target.querySelector<HTMLInputElement>('input[type="file"]');
-
-  if (!input) {
-    throw new Error('no file input rendered');
-  }
+  const input = await fileInput();
 
   const file = new File([contents], 'mndw-palette.json', {type: 'application/json'});
 
@@ -138,7 +150,7 @@ describe('PaletteManager', () => {
     render();
 
     expect(target.querySelector('[role="status"]')?.textContent).toContain(hostT('settings.palette.loading'));
-    expect(target.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
+    expect(dropzone()?.disabled).toBe(true);
     expect(button(hostT('settings.palette.export')).disabled).toBe(true);
     expect(button(hostT('settings.palette.reset')).disabled).toBe(true);
 
@@ -216,19 +228,16 @@ describe('PaletteManager', () => {
     render();
     await waitForIdle();
 
-    const input = target.querySelector<HTMLInputElement>('input[type="file"]');
-
-    if (!input) {
-      throw new Error('no file input rendered');
-    }
-
+    const input = await fileInput();
     const file = new File([JSON.stringify(valid)], 'mndw-palette.json', {type: 'application/json'});
 
     vi.spyOn(file, 'text').mockReturnValue(text.promise);
     Object.defineProperty(input, 'files', {value: [file], configurable: true});
     input.dispatchEvent(new Event('change', {bubbles: true}));
     flushSync();
+    await dropzone()?.updateComplete;
 
+    expect(dropzone()?.disabled).toBe(true);
     expect(input.disabled).toBe(true);
     expect(target.querySelector('[role="status"]')?.textContent).toContain(hostT('settings.palette.reading'));
     text.resolve(JSON.stringify(valid));
@@ -268,7 +277,7 @@ describe('PaletteManager', () => {
     expect(consoleError).toHaveBeenCalled();
     expect(previewOverride).not.toHaveBeenCalled();
     expect(commitOverride).not.toHaveBeenCalled();
-    expect(target.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false);
+    expect(dropzone()?.disabled).toBe(false);
     expect(button(hostT('settings.palette.export')).disabled).toBe(true);
     expect(button(hostT('settings.palette.reset')).disabled).toBe(true);
 
@@ -310,7 +319,7 @@ describe('PaletteManager', () => {
     const resetButton = button(hostT('settings.palette.reset'));
 
     expect(resetButton.disabled).toBe(true);
-    expect(target.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
+    expect(dropzone()?.disabled).toBe(true);
     expect(button(hostT('settings.palette.export')).disabled).toBe(true);
     resetButton.click();
     flushSync();
@@ -353,7 +362,7 @@ describe('PaletteManager', () => {
 
     expect(consoleError).toHaveBeenCalled();
     expect(target.textContent).not.toContain('device offline');
-    expect(target.querySelector('input[type="file"]')).not.toBeNull();
+    expect(dropzone()).not.toBeNull();
     expect(button(hostT('settings.palette.export')).disabled).toBe(false);
 
     const retry = deferred<void>();
@@ -414,7 +423,9 @@ describe('PaletteManager', () => {
 
       expect(target.textContent).toContain('Палитра');
       expect(target.textContent).toContain('Экспорт палитры');
-      expect(target.textContent).toContain('Перетащите JSON-файл палитры сюда или выберите файл.');
+      expect(dropzone()?.heading).toBe('Импорт палитры');
+      expect(dropzone()?.hint).toBe('Перетащите JSON-файл палитры сюда или');
+      expect(dropzone()?.browse).toBe('Выбрать файл');
       expect(button('Сбросить к встроенным цветам')).toBeTruthy();
       expect(target.textContent).not.toContain('Export palette');
       expect(target.textContent).not.toContain('Reset to default');

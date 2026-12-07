@@ -14,6 +14,7 @@ import graphStyles from './components/mws-graph/mws-graph.component.scss?raw';
 import appStyles from './app/app.component.scss?raw';
 import appTemplate from './app/app.component.html?raw';
 import {createInstance} from './index';
+import {fakeBackend} from './test-support/fake-backend';
 import {FakePluginStorage} from './test-support/plugin-storage.fake';
 import enCatalog from '../i18n/en.json';
 
@@ -154,7 +155,7 @@ describe('createInstance', () => {
     window.history.replaceState({}, '', '/mws?mock=large&extenders=3&clients=7');
 
     const call = vi.fn();
-    const backend = {call, socket: vi.fn(), status: vi.fn()} as unknown as BackendClient;
+    const backend = fakeBackend(call);
     const {ctx, queue} = fakeContext(backend);
     const el = document.createElement('div');
     const instance = await createInstance(el, ctx);
@@ -174,11 +175,7 @@ describe('createInstance', () => {
     const call = vi.fn(() =>
       Promise.resolve({lastRefreshAt: new Date().toISOString(), persistentAvailable: true, persistentSessions: []})
     );
-    const backend = {
-      call,
-      socket: vi.fn(),
-      status: vi.fn(),
-    } as unknown as BackendClient;
+    const backend = fakeBackend(call);
     const {ctx, queue} = fakeContext(backend);
     const el = document.createElement('div');
     const instance = await createInstance(el, ctx);

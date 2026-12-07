@@ -105,6 +105,8 @@ export class MndwSegmented extends LitElement {
     super.connectedCallback();
     this.formState.captureInitialAttributes(['value']);
     this.addEventListener(MNDW_SEGMENT_CHANGE_EVENT, this.onSegmentChange);
+    // Disconnecting released the segments; a moved node keeps its slot assignment, so no slotchange would rewire them.
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

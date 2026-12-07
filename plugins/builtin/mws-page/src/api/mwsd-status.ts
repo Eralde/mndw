@@ -217,10 +217,6 @@ function parsePersistentRadioPower(value: unknown): PersistentRadioPower {
     return unavailableRadioPower();
   }
 
-  if (available && parsedValue === null) {
-    return unavailableRadioPower();
-  }
-
   return {value: parsedValue, available};
 }
 

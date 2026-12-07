@@ -83,8 +83,8 @@ function defaultLabels(): MndwTableLabels {
     rowFallback: (index1Based) => formatTemplate(getMndwUiText('table.rowFallback'), {index: index1Based}),
     reordered: (rowName, pos, total) => formatTemplate(getMndwUiText('table.reordered'), {rowName, pos, total}),
     invalidData: getMndwUiText('table.invalidData'),
-    expandRow: (rowName) => `Expand ${rowName}`,
-    collapseRow: (rowName) => `Collapse ${rowName}`,
+    expandRow: (rowName) => formatTemplate(getMndwUiText('table.expandRow'), {rowName}),
+    collapseRow: (rowName) => formatTemplate(getMndwUiText('table.collapseRow'), {rowName}),
   };
 }
 

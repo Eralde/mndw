@@ -694,6 +694,62 @@ describe('NodeDrawerComponent', () => {
     expect(panel?.textContent).toContain('12%');
   });
 
+  it.each([
+    ['en', '53m 21s', '167 / 256 MiB'],
+    ['ru', '53 мин 21 с', '167 / 256 МиБ'],
+  ])('writes uptime and memory in the host language (%s)', (locale, uptime, memory) => {
+    const controller = findNodeById(roots(), CONTROLLER.mac);
+
+    if (controller === null) {
+      throw new Error('expected controller fixture node');
+    }
+
+    if (locale === 'ru') {
+      testI18n.setLocale('ru', ruCatalog);
+    }
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', {
+      ...controller,
+      system: {cpuload: 12, memoryUsed: 171_412, memoryTotal: 262_144, uptime: 3201},
+    });
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain(uptime);
+    expect(text).toContain(memory);
+  });
+
+  it.each([
+    ['en', '2.4 GHz', '5 GHz', '−35 dBm'],
+    ['ru', '2,4 ГГц', '5 ГГц', '−35 дБм'],
+  ])('writes band labels and the RSSI unit in the host language (%s)', (locale, band24, band5, rssi) => {
+    if (locale === 'ru') {
+      testI18n.setLocale('ru', ruCatalog);
+    }
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected extender fixture node');
+    }
+
+    fixture.componentRef.setInput('node', node);
+    fixture.detectChanges();
+
+    const labels = Array.from(
+      fixture.nativeElement.querySelectorAll<HTMLElement & {label: string}>('mndw-field'),
+    ).map((field) => field.label);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(labels).toContain(band24);
+    expect(labels).toContain(band5);
+    expect(text).toContain(rssi);
+  });
+
   it('renders a Backhaul row only for extender nodes', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
@@ -960,17 +1016,33 @@ describe('NodeDrawerComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('mndw-slider')).toHaveLength(0);
   });
 
-  it('renders missing power as enabled 100 and failed reads as disabled Unavailable', async () => {
+  it('renders unknown power as enabled Unknown and failed reads as disabled Unavailable', async () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
 
     fixture.componentRef.setInput(
       'node',
-      node === null ? null : withPower(node, true, {value: 100, available: true}),
+      node === null ? null : withPower(node, true, {value: null, available: true}),
     );
     fixture.detectChanges();
-    expect(slider(fixture, 'WifiMaster0').value).toBe(100);
-    expect(slider(fixture, 'WifiMaster0').disabled).toBe(false);
+
+    const unknownSlider = slider(fixture, 'WifiMaster0');
+
+    expect(unknownSlider.value).toBe(100);
+    expect(unknownSlider.disabled).toBe(false);
+    await unknownSlider.updateComplete;
+    expect(unknownSlider.getAttribute('aria-valuetext')).toBe('Unknown');
+    expect(unknownSlider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('Unknown');
+
+    unknownSlider.value = 65;
+    await unknownSlider.updateComplete;
+    expect(unknownSlider.getAttribute('aria-valuetext')).toBe('65');
+    expect(unknownSlider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('65');
+
+    unknownSlider.value = 100;
+    await unknownSlider.updateComplete;
+    expect(unknownSlider.getAttribute('aria-valuetext')).toBe('Unknown');
+    expect(unknownSlider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('Unknown');
 
     fixture.componentRef.setInput(
       'node',
@@ -985,6 +1057,73 @@ describe('NodeDrawerComponent', () => {
     await radioSlider.updateComplete;
     expect(radioSlider.getAttribute('aria-valuetext')).toBe('Unavailable');
     expect(radioSlider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('Unavailable');
+
+    testI18n.setLocale('ru', ruCatalog);
+    expect(testI18n.t('drawer.unknown')).toBe('Неизвестно');
+  });
+
+  it('renders a known 100 as 100, not Unknown', async () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    fixture.componentRef.setInput(
+      'node',
+      node === null ? null : withPower(node, true, {value: 100, available: true}),
+    );
+    fixture.detectChanges();
+
+    const radioSlider = slider(fixture, 'WifiMaster0');
+
+    await radioSlider.updateComplete;
+    expect(radioSlider.getAttribute('aria-valuetext')).toBe('100');
+    expect(radioSlider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('100');
+  });
+
+  it('allows a power write when the current value is unknown', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    fixture.componentRef.setInput(
+      'node',
+      node === null ? null : withPower(node, true, {value: null, available: true}),
+    );
+    fixture.detectChanges();
+
+    const radioSlider = slider(fixture, 'WifiMaster0');
+
+    radioSlider.value = 65;
+    radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
+
+    expect(setPower).toHaveBeenCalledWith(
+      '1a2c405a-fabb-11ee-911a-2559b061cca4',
+      'WifiMaster0',
+      65,
+      true,
+    );
+  });
+
+  it('shows 100 after the user writes 100 while the read is still unknown', async () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    fixture.componentRef.setInput(
+      'node',
+      node === null ? null : withPower(node, true, {value: null, available: true}),
+    );
+    fixture.detectChanges();
+
+    const radioSlider = slider(fixture, 'WifiMaster0');
+
+    radioSlider.value = 65;
+    radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
+    await vi.waitFor(() => expect(radioSlider.disabled).toBe(false));
+    fixture.detectChanges();
+    radioSlider.value = 100;
+    radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
+    expect(setPower).toHaveBeenLastCalledWith('1a2c405a-fabb-11ee-911a-2559b061cca4', 'WifiMaster0', 100, true);
+    radioSlider.requestUpdate();
+    await radioSlider.updateComplete;
+    expect(radioSlider.getAttribute('aria-valuetext')).toBe('100');
   });
 
   it('disables live controls when persistent session is not live', () => {

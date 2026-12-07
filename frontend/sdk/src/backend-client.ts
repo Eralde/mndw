@@ -402,7 +402,8 @@ const doFetch = async (
   return mapResponse(ctx, id, res);
 };
 
-const closedBackendSocket = (code: number, reason: string): WebSocket => {
+/** @internal Shared with the `@mndw/sdk/testing` backend fake. */
+export const closedBackendSocket = (code: number, reason: string): WebSocket => {
   const target = new EventTarget();
   const socket = Object.assign(target, {
     binaryType: 'blob' as BinaryType,
@@ -435,6 +436,57 @@ const closedBackendSocket = (code: number, reason: string): WebSocket => {
 
   return socket;
 };
+
+/** @internal Decodes a `call()` response; shared with the `@mndw/sdk/testing` backend fake. */
+export async function decodeCallResponse<T = unknown>(
+  id: string,
+  response: Response,
+  options: BackendCallOptions,
+): Promise<T | string | Blob> {
+  if (!response.ok) {
+    const details = await response.text();
+
+    throw new BackendError(
+      `Backend route "${id}" returned HTTP ${response.status}`,
+      'HTTP_ERROR',
+      id,
+      {status: response.status, details},
+    );
+  }
+
+  const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const format = options.as
+    ?? (mediaType === 'application/json' || mediaType.endsWith('+json')
+      ? 'json'
+      : mediaType.startsWith('text/')
+      ? 'text'
+      : 'blob');
+
+  if (format === 'text') {
+    return response.text();
+  }
+
+  if (format === 'blob') {
+    return response.blob();
+  }
+
+  const body = await response.text();
+
+  try {
+    return JSON.parse(body) as T;
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+
+    throw new BackendError(
+      `Backend route "${id}" returned invalid JSON`,
+      'INVALID_RESPONSE',
+      id,
+      {status: response.status, details: body},
+    );
+  }
+}
 
 export function createBackendClient(
   pluginName: string,
@@ -485,51 +537,7 @@ export function createBackendClient(
   function call(id: string, options: BackendCallOptions & {as: 'blob'}): Promise<Blob>;
   function call<T = unknown>(id: string, options?: BackendCallOptions): Promise<T | string | Blob>;
   function call<T = unknown>(id: string, options: BackendCallOptions = {}): Promise<T | string | Blob> {
-    return fetchRoute(id, options).then(async (response) => {
-      if (!response.ok) {
-        const details = await response.text();
-
-        throw new BackendError(
-          `Backend route "${id}" returned HTTP ${response.status}`,
-          'HTTP_ERROR',
-          id,
-          {status: response.status, details},
-        );
-      }
-
-      const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-      const format = options.as
-        ?? (mediaType === 'application/json' || mediaType.endsWith('+json')
-          ? 'json'
-          : mediaType.startsWith('text/')
-          ? 'text'
-          : 'blob');
-
-      if (format === 'text') {
-        return response.text();
-      }
-
-      if (format === 'blob') {
-        return response.blob();
-      }
-
-      const body = await response.text();
-
-      try {
-        return JSON.parse(body) as T;
-      } catch (error) {
-        if (isAbortError(error)) {
-          throw error;
-        }
-
-        throw new BackendError(
-          `Backend route "${id}" returned invalid JSON`,
-          'INVALID_RESPONSE',
-          id,
-          {status: response.status, details: body},
-        );
-      }
-    });
+    return fetchRoute(id, options).then((response) => decodeCallResponse<T>(id, response, options));
   }
 
   return {
@@ -592,7 +600,7 @@ export function createBackendClient(
         try {
           return backendStatusSchema.parse(await response.json());
         } catch (error) {
-          if (error instanceof BackendStatusQueryError) {
+          if (options.signal?.aborted) {
             throw error;
           }
 

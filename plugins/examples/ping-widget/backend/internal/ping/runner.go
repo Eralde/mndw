@@ -1,3 +1,5 @@
+// Package ping runs one system ping command and converts its output into a latency sample. The ping-widget daemon
+// calls it for each configured host.
 package ping
 
 import (

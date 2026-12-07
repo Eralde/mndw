@@ -2,7 +2,6 @@
 import {onDestroy, onMount} from 'svelte';
 import type {OverlaySession} from '@mndw/sdk';
 import {type SelfUpdateClient, SelfUpdateError, type SelfUpdateStatus} from '../../../services/self-update-client.js';
-import {toast} from '../../../services/toast/toast.svelte.js';
 import {confirmHost, openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getHostServices} from '../../../host-services-context.js';
 import {appState} from '../../../state/app.svelte.js';
@@ -26,6 +25,7 @@ const SELF_UPDATE_APPLY_TOAST_KEY = 'settings.self-update.apply';
 const SELF_UPDATE_REVERT_TOAST_KEY = 'settings.self-update.revert';
 const SELF_UPDATE_STATUS_TOAST_KEY = 'settings.self-update.status';
 const services = getHostServices();
+const toast = services.toast;
 const hostT = services.locale.hostT;
 
 let client = $derived(providedClient ?? services.selfUpdateClient);

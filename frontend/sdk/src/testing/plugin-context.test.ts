@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import {Subject, of} from 'rxjs';
 import {describe, expect, it, vi} from 'vitest';
 import type {MndwEvent} from '../event-schema.js';
@@ -61,6 +62,19 @@ describe('createTestPluginContext', () => {
     expect(seen).toEqual(['en', 'ru']);
   });
 
+  it('formats durations and sizes in the fixture locale', () => {
+    const fixture = createTestPluginContext();
+    const {i18n} = fixture.context;
+
+    expect(i18n.formatDuration(61, {style: 'short'})).toBe('1m 1s');
+    expect(i18n.formatBytes(2_500_000)).toBe('2.5 MB');
+
+    fixture.setLocale('ru');
+
+    expect(i18n.formatDuration(61, {style: 'short'})).toBe('1 мин 1 с');
+    expect(i18n.formatBytes(2_500_000)).toBe('2,5 МБ');
+  });
+
   it('leaves caller-supplied i18n under caller control', () => {
     const i18n = createTestI18n({}, 'en');
     const fixture = createTestPluginContext({i18n});
@@ -80,11 +94,20 @@ describe('createTestPluginContext', () => {
     expect(confirm).toHaveBeenCalledWith(options);
   });
 
-  it('keeps overlay methods unconfigured except for the injected confirm fake', async () => {
+  it('exposes a mounting overlay on the fixture and closes its layers on unmount', async () => {
     const fixture = createTestPluginContext({overlay: {confirm: () => Promise.resolve(false)}});
 
     await expect(fixture.context.overlay.confirm({title: 'Continue?'})).resolves.toBe(false);
-    expect(() => fixture.context.overlay.closeAll()).toThrow('test overlay.closeAll not configured');
+
+    const session = fixture.context.overlay.open({kind: 'modal', title: 'Edit', mount: () => {}});
+
+    expect(fixture.overlay.openLayers).toHaveLength(1);
+    expect(Object.keys(fixture.context.overlay).sort()).toEqual(['closeAll', 'confirm', 'createLayer', 'open']);
+
+    fixture.unmount();
+
+    await expect(session.closed).resolves.toMatchObject({reason: 'plugin-unmount'});
+    expect(() => fixture.context.overlay.open({kind: 'modal', mount: () => {}})).toThrow('disposed');
   });
 
   it('completes streams on unmount', () => {

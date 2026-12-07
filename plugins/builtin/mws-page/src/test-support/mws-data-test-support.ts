@@ -12,6 +12,9 @@ import {DEVICE_INFO, MWSD_BACKEND, MWS_MOCK_OPTIONS, type MwsMockOptions, PLUGIN
 import {MwsDataService} from '../services/mws-data.service';
 import {MwsdStatusService} from '../services/mwsd-status.service';
 import {MwsMockDataService} from '../services/mws-mock-data.service';
+import {fakeBackend, readyStatus} from './fake-backend';
+
+export {fakeBackend, readyStatus};
 
 export interface FakeApi {
   readonly showVersion: ReturnType<typeof vi.fn>;
@@ -77,16 +80,6 @@ export function makeLiveServiceWithBackend(api: FakeApi, backend: BackendClient 
   TestBed.inject(DestroyRef).onDestroy(() => fixture.unmount());
 
   return service;
-}
-
-export function fakeBackend(call: BackendClient['call'], status?: BackendClient['status']): BackendClient {
-  const backend = {call, socket: vi.fn()} as unknown as BackendClient;
-
-  if (status !== undefined) {
-    backend.status = status;
-  }
-
-  return backend;
 }
 
 export function makeMockService(

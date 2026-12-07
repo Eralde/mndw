@@ -18,7 +18,7 @@ import (
 const powerReadInterval = time.Minute
 
 type PowerState struct {
-	Value     *int `json:"value,omitempty"`
+	Value     *int `json:"value"`
 	Available bool `json:"available"`
 }
 
@@ -34,31 +34,36 @@ func parseInterfacePower(raw json.RawMessage, interfaceName string) (PowerState,
 			return PowerState{}, fmt.Errorf("parse interface response: %w", err)
 		}
 
-		return availablePower(100), nil
+		return unknownPower(), nil
 	}
 
 	interfaceRaw, ok := interfaces[interfaceName]
 
 	if !ok {
-		return availablePower(100), nil
+		return unknownPower(), nil
 	}
 
 	var fields map[string]json.RawMessage
 
 	if err := json.Unmarshal(interfaceRaw, &fields); err != nil {
-		return availablePower(100), nil
+		return unknownPower(), nil
+	}
+
+	if fields == nil {
+		return unknownPower(), nil
 	}
 
 	powerRaw, ok := fields["power"]
 
 	if !ok {
+		// The device omits this field at its confirmed 100% default.
 		return availablePower(100), nil
 	}
 
 	value, ok := parsePowerValue(powerRaw)
 
 	if !ok {
-		return availablePower(100), nil
+		return unknownPower(), nil
 	}
 
 	return availablePower(value), nil
@@ -98,6 +103,10 @@ func parsePowerValue(raw json.RawMessage) (int, bool) {
 
 func availablePower(value int) PowerState {
 	return PowerState{Value: intPointer(value), Available: true}
+}
+
+func unknownPower() PowerState {
+	return PowerState{Available: true}
 }
 
 func unavailablePower(previous PowerState) PowerState {

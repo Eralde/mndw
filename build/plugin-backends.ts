@@ -1,5 +1,5 @@
 import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join, posix} from 'node:path';
 
 import {buildBackend} from '../tooling/cli/src/backend-build.js';
 import type {BuiltPluginBinary} from './index.js';
@@ -67,8 +67,7 @@ export function buildPluginBackends(
       binaries.push({
         plugin,
         source: join(pluginOutput, binary.source),
-        destination: join('opt/share/www/mndw/plugins', plugin, binary.destination).split('/')
-          .join('/'),
+        destination: posix.join('opt/share/www/mndw/plugins', plugin, binary.destination),
       });
     }
   }

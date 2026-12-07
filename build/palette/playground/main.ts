@@ -125,13 +125,13 @@ function gallery(prefix: string): string {
         <span class="mndw-status-dot mndw-status-dot--danger" aria-hidden="true"></span>
         <span class="mndw-spinner" aria-hidden="true"></span>
       </div>
-      <div class="mndw-progress" role="progressbar" aria-busy="true"></div>
+      <mndw-progress></mndw-progress>
       <div class="mndw-toolbar">
         <span class="mndw-badge mndw-badge--info">3 selected</span>
         <mndw-button variant="secondary">Update</mndw-button>
       </div>
       <div class="mndw-card">
-        <table class="mndw-table mndw-table--sticky-head">
+        <table class="mndw-simple-table mndw-simple-table--sticky-head">
           <caption>Connected clients</caption>
           <thead>
             <tr><th aria-sort="ascending">Name</th><th>Address</th><th>Link</th></tr>

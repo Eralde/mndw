@@ -353,7 +353,7 @@ it('shows down, slow and full-speed links in the view and the accessible name', 
     const slow = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .port-trigger');
 
     expect(slow?.getAttribute('aria-label')).toBe(
-      'Port 4, LAN: link up, 100 Mbps full duplex, slower than the 1 Gbps maximum',
+      'Port 4, LAN: link up, 100 Mb/s full duplex, slower than the 1 Gb/s maximum',
     );
     expect(harness.target.querySelector('[data-port-id="LAN4"] .speed')?.textContent).toContain('100 M');
     expect(harness.target.querySelector('[data-port-id="LAN4"] .speed')?.classList.contains('warning')).toBe(true);
@@ -361,7 +361,7 @@ it('shows down, slow and full-speed links in the view and the accessible name', 
 
     const full = harness.target.querySelector<HTMLElement>('[data-port-id="WAN"] .port-trigger');
 
-    expect(full?.getAttribute('aria-label')).toBe('Port 0, WAN: link up, 1 Gbps full duplex');
+    expect(full?.getAttribute('aria-label')).toBe('Port 0, WAN: link up, 1 Gb/s full duplex');
     expect(harness.target.querySelector('[data-port-id="WAN"] .speed')?.textContent).toContain('1.0 G');
     expect(harness.target.querySelector('[data-port-id="WAN"] .speed mndw-icon')).toBeNull();
   } finally {
@@ -452,7 +452,7 @@ it('opens the linked port tooltip with statistics, description, and active devic
     expect(tooltip?.textContent).toContain('Mesh client');
     expect(tooltip?.textContent).not.toContain('Offline client');
     expect(tooltip?.textContent).toContain('Link changed 2 hours ago');
-    expect(tooltip?.textContent).toContain('Maximum 1 Gbps');
+    expect(tooltip?.textContent).toContain('Maximum 1 Gb/s');
     expect(portColumnSource).toMatch(
       /\.tooltip\s*\{[^}]*padding:\s*var\(--mndw-space-1\)\s+var\(--mndw-space-2\)[^}]*font:\s*var\(--mndw-type-caption\)/su,
     );
@@ -619,6 +619,20 @@ it('keeps the widget header fixed at settings-button height', async () => {
     expect(portsWidgetSource).toMatch(
       /\.settings-button\s*\{[^}]*height:\s*1\.75rem/su,
     );
+  } finally {
+    await harness.close();
+  }
+});
+
+// The 3x2 minimum leaves about 60px under the tile title; a settings row above the ports would take 36px of it and
+// cut the port icons (55px). The gear sits beside the grid instead, in a gutter the grid cannot grow into.
+it('puts the settings button in a side gutter instead of a row above the ports', async () => {
+  const harness = await createHarness();
+
+  try {
+    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*position:\s*absolute/su);
+    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*position:\s*relative/su);
+    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*padding-inline-end:\s*2rem/su);
   } finally {
     await harness.close();
   }
@@ -1062,8 +1076,8 @@ it('shows receive and send rates in their configured rows after the next poll', 
     harness.fixture.tick();
     await flush();
 
-    expect(harness.target.querySelector('[data-port-id="LAN4"] .rx-rate')?.textContent).toContain('RX 12 kbit/s');
-    expect(harness.target.querySelector('[data-port-id="LAN4"] .tx-rate')?.textContent).toContain('TX 4 kbit/s');
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .rx-rate')?.textContent).toContain('RX 12 kb/s');
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .tx-rate')?.textContent).toContain('TX 4 kb/s');
   } finally {
     await harness.close();
   }

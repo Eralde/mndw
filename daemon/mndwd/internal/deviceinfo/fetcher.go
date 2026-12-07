@@ -1,3 +1,5 @@
+// Package deviceinfo fetches the controller's ndmConstants hardware inventory and caches the switchport snapshot. It
+// serves the device-hardware management endpoint consumed by the host.
 package deviceinfo
 
 import (

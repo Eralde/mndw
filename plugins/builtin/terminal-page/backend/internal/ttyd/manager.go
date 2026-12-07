@@ -1,9 +1,12 @@
+// Package ttyd starts, tracks, and stops the ttyd processes that back terminal-page consoles. It owns per-console
+// sockets and grace and idle timers so a console stops after its last client leaves.
 package ttyd
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -55,6 +58,10 @@ type Timer interface {
 // ManagerOptions injects test seams. Zero values keep the production behavior.
 type ManagerOptions struct {
 	AfterFunc func(time.Duration, func()) Timer
+	// Log receives the forwarded ttyd lines; nil means the backend's stderr.
+	Log io.Writer
+	// Now is the forwarder's clock; nil means time.Now.
+	Now func() time.Time
 }
 
 type consoleState struct {
@@ -78,6 +85,7 @@ type Manager struct {
 	afterFunc        func(time.Duration, func()) Timer
 	gracePeriod      time.Duration
 	spawnIdleTimeout time.Duration
+	forwarder        *Forwarder
 }
 
 func NewManager(getenv func(string) string, socketDir string, options ...ManagerOptions) *Manager {
@@ -95,7 +103,20 @@ func NewManager(getenv func(string) string, socketDir string, options ...Manager
 		}
 	}
 
+	var logWriter io.Writer = stderrWriter{}
+
+	if settings.Log != nil {
+		logWriter = settings.Log
+	}
+
+	now := settings.Now
+
+	if now == nil {
+		now = time.Now
+	}
+
 	return &Manager{
+		forwarder:        NewForwarder(logWriter, now),
 		getenv:           getenv,
 		socketDir:        socketDir,
 		consoles:         make(map[Console]*consoleState),
@@ -376,7 +397,11 @@ func (manager *Manager) stateLocked(console Console) *consoleState {
 	state, ok := manager.consoles[console]
 
 	if !ok {
-		state = &consoleState{process: New(manager.getenv, console, manager.SocketPath(console))}
+		process := New(manager.getenv, console, manager.SocketPath(console))
+
+		process.forwardTo(manager.forwarder)
+
+		state = &consoleState{process: process}
 		manager.consoles[console] = state
 	}
 

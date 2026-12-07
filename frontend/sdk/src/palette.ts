@@ -44,7 +44,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function validateTheme(input: unknown, theme: ThemeName, errors: string[]): boolean {
   if (!isPlainObject(input)) {
-    errors.push(`"${theme}" must be an object of palette colour tokens.`);
+    errors.push(`"${theme}" must be an object of palette color tokens.`);
 
     return false;
   }
@@ -73,7 +73,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[]): bool
     }
 
     if (!HEX_PATTERN.test(value)) {
-      errors.push(`"${theme}.${token}" must be a hex colour like #1a2b3c, got "${value}".`);
+      errors.push(`"${theme}.${token}" must be a hex color like #1a2b3c, got "${value}".`);
       ok = false;
     }
   }

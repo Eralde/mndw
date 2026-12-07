@@ -44,6 +44,83 @@ the checkbox. `required` participates in native form validation.
 The host carries the checkbox role and focus target, so an external `<label for>` works. Slotted content provides its
 accessible name. A user action that changes checked or indeterminate state fires `input` then `change`; read both
 values from `event.currentTarget`. Programmatic writes emit neither event. Parts are `box`, `mark`, and `label`.
+A caller that must ask first can cancel the change; see [Confirm a change](#confirm-a-change).
 
 Before 0.5 these were `mndwinput`/`mndwchange`; see the
 [upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
+
+## Confirm a change
+
+A user change fires a cancelable `mndwbeforechange` event first, before the checkbox flips. It does not bubble. The
+event's `checked` is the value the checkbox would take; `event.currentTarget.checked` and `.indeterminate` are still
+the old ones. If a listener cancels it, nothing happens: `checked`, `indeterminate` and `aria-checked` stay, and no
+`input` or `change` fires. Without a listener the checkbox behaves as before. A disabled checkbox, a programmatic
+write, a form reset and a held key repeat fire nothing.
+
+Call `preventDefault()` synchronously, before the first `await`. The checkbox flips, and fires `input` and `change`,
+as soon as dispatch returns. A `preventDefault()` after an `await` is too late: it logs a `console.error` and changes
+nothing.
+
+**A confirmed change is applied by the caller, and it is programmatic: it fires no `input` and no `change`.** A
+`change` listener, including a form's, never sees a confirmed change. Put the action in the confirm path, or drive
+`checked` from your own state. This is the main difference from an unconfirmed click, so do not rely on `change` for
+anything that must also run after a confirmation. There is no method that applies a change as a user action.
+
+Applying it yourself also means clearing `indeterminate`. A user change clears it; a write to `checked` does not.
+
+```svelte
+<script lang="ts">
+  import type {MndwBeforeChangeEvent, MndwCheckbox} from '@mndw/ui'
+
+  let sendReports = $state(true)
+
+  // The path with no confirmation: the checkbox has already flipped, so mirror it.
+  function onChange(event: Event): void {
+    sendReports = (event.currentTarget as MndwCheckbox).checked
+  }
+
+  async function onBeforeChange(event: Event): Promise<void> {
+    if ((event as MndwBeforeChangeEvent).checked) {
+      return
+    }
+
+    event.preventDefault() // synchronous, before the first await
+
+    const box = event.currentTarget as MndwCheckbox // currentTarget is null after dispatch
+    const previous = box.checked
+
+    if (!(await overlay.confirm({title: 'Stop sending reports?'}))) {
+      return
+    }
+
+    if (box.checked !== previous || box.matches(':disabled')) {
+      return // the state moved while the dialog was open
+    }
+
+    await stopReports() // the action
+    box.indeterminate = false
+    sendReports = false // `checked={sendReports}` follows
+  }
+</script>
+
+<mndw-checkbox checked={sendReports} onmndwbeforechange={onBeforeChange} onchange={onChange}>
+  Send reports
+</mndw-checkbox>
+```
+
+When `checked` is driven from state, the state must also follow the changes that need no confirmation (the `onChange`
+above), or a later confirmed write is a no-op: Svelte sees no change in `sendReports` and leaves the checkbox where
+it is.
+
+With Angular's forms adapter, which listens to `change`, apply a confirmed change through the control and not the
+element: `this.control.setValue(false)`, not `el.checked = false`. Otherwise the element and the control disagree.
+See the Angular example on the [switch page](/ui/switch#confirm-a-change).
+
+## ARIA
+
+ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+
+| Attribute | Behavior |
+| --- | --- |
+| `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
+| `role`, `aria-checked`, `aria-disabled`, `aria-required`, `aria-invalid` | Owned: the element writes them on every render. |

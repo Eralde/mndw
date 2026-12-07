@@ -156,6 +156,13 @@ function sanitizeTiles(
 
     const state = pluginState?.(widget.pluginName);
 
+    if (pluginState !== undefined && state === undefined) {
+      tileIds.add(tile.id);
+      tiles.push({id: tile.id, x: tile.x, y: tile.y, w: tile.w, h: tile.h});
+
+      continue;
+    }
+
     if (pluginState !== undefined && state?.type !== 'widget') {
       continue;
     }

@@ -98,12 +98,14 @@ type Config struct {
 	RuntimeResolver RuntimeResolver
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController
-	ServiceActionRoot                 context.Context
-	ServiceActionTimeout              time.Duration
-	SelfUpdate                        SelfUpdateService
-	TelemetryController               TelemetryController
-	TelemetrySession                  TelemetrySession
-	EventPublisher                    ManagementEventPublisher
+	// ActivationGates evaluates the unmet activation prerequisites reported on list entries; nil reports none.
+	ActivationGates      *backend.ActivationGateRegistry
+	ServiceActionRoot    context.Context
+	ServiceActionTimeout time.Duration
+	SelfUpdate           SelfUpdateService
+	TelemetryController  TelemetryController
+	TelemetrySession     TelemetrySession
+	EventPublisher       ManagementEventPublisher
 }
 
 // Handler serves the management API over a shared state store.
@@ -127,6 +129,7 @@ type pluginsAPI struct {
 	runtime              PluginRuntime
 	runtimeResolver      RuntimeResolver
 	capabilityController PersistentRCICapabilityController
+	activationGates      *backend.ActivationGateRegistry
 	logger               *slog.Logger
 	events               managementPublisher
 	removeAll            func(string) error
@@ -222,6 +225,7 @@ func New(cfg Config) *Handler {
 			runtime:              cfg.Runtime,
 			runtimeResolver:      cfg.RuntimeResolver,
 			capabilityController: cfg.PersistentRCICapabilityController,
+			activationGates:      cfg.ActivationGates,
 			logger:               logger,
 			events:               publisher,
 			removeAll:            os.RemoveAll,
@@ -283,6 +287,15 @@ func opkgContext(root context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(root, opkgTimeout)
 }
 
+// ActivationBlocker is one unmet activation prerequisite of an approved, enabled service backend: the
+// backend will not start (or serve) until it is resolved. Reason and Prerequisite values are pinned by
+// contracts/mgmt/fixtures/enums.json.
+type ActivationBlocker struct {
+	Capability   string                      `json:"capability"`
+	Reason       backend.BlockerReason       `json:"reason"`
+	Prerequisite backend.BlockerPrerequisite `json:"prerequisite,omitempty"`
+}
+
 // ListEntry is one plugin as surfaced by list/pending. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor.
 type ListEntry struct {
@@ -304,7 +317,10 @@ type ListEntry struct {
 	Backend          *manifest.BackendDescriptor `json:"backend"`
 	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
 	Runtime          *backend.RuntimeStatus      `json:"runtime,omitempty"`
-	Lock             *PluginLock                 `json:"lock,omitempty"`
+	// ActivationBlockers is non-empty only while an approved, enabled service backend waits on an unmet
+	// activation prerequisite, whatever its runtime state.
+	ActivationBlockers []ActivationBlocker `json:"activationBlockers,omitempty"`
+	Lock               *PluginLock         `json:"lock,omitempty"`
 }
 
 func (h *pluginsAPI) handleList(w http.ResponseWriter, _ *http.Request) {
@@ -454,6 +470,16 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 	if m.Backend.Kind != manifest.BackendKindNone {
 		status := h.runtime.Status(e.Name)
 		e.Runtime = &status
+	}
+
+	if approval == state.ApprovalApproved && enabled {
+		for _, blocker := range h.activationGates.EvaluateManifest(e.Name, m) {
+			e.ActivationBlockers = append(e.ActivationBlockers, ActivationBlocker{
+				Capability:   blocker.Capability,
+				Reason:       blocker.Reason,
+				Prerequisite: blocker.Prerequisite,
+			})
+		}
 	}
 
 	return e

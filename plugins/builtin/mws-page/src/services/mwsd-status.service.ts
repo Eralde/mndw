@@ -1,5 +1,5 @@
 import {DestroyRef, Injectable, type Signal, type WritableSignal, inject, signal} from '@angular/core';
-import {BackendBlocked, type BackendBlocker, type BackendClient, type BackendStatus} from '@mndw/sdk';
+import {type BackendBlocker, type BackendClient, type BackendStatus} from '@mndw/sdk';
 import {
   type Observable,
   Subject,
@@ -50,16 +50,6 @@ type MwsdPollOutcome =
     availability: Exclude<ExtraFeaturesAvailability, 'checking' | 'active'>;
     setupReasons?: ExtraFeaturesSetupReason[];
   };
-
-const backendErrorCode = (error: unknown): string | null => {
-  if (typeof error !== 'object' || error === null) {
-    return null;
-  }
-
-  const candidate = error as {code?: unknown};
-
-  return typeof candidate.code === 'string' ? candidate.code : null;
-};
 
 @Injectable()
 export class MwsdStatusService {
@@ -178,7 +168,7 @@ export class MwsdStatusService {
             ? this.classifyPersistentSnapshot(backend, controller.signal, outcome.snapshot)
             : of(outcome)
         ),
-        catchError((error: unknown) => this.queryBackendStatus(backend, controller.signal, error)),
+        catchError(() => this.queryBackendStatus(backend, controller.signal)),
         finalize(() => controller.abort()),
       );
   }
@@ -188,17 +178,11 @@ export class MwsdStatusService {
     abortSignal: AbortSignal,
     snapshot: PersistentSessionSnapshot,
   ): Observable<MwsdPollOutcome> {
-    if (
-      !snapshot.available
-      || !snapshot.countsKnown
-      || snapshot.targetCount === 0
-      || snapshot.sessionCount > 0
-      || typeof backend.status !== 'function'
-    ) {
+    if (!snapshot.available || !snapshot.countsKnown || snapshot.targetCount === 0 || snapshot.sessionCount > 0) {
       return of({kind: 'snapshot', snapshot});
     }
 
-    return defer(() => from(backend.status?.({signal: abortSignal})))
+    return defer(() => from(backend.status({signal: abortSignal})))
       .pipe(
         timeout({each: MWSD_STATUS_REQUEST_TIMEOUT_MS}),
         map((status): MwsdPollOutcome =>
@@ -211,19 +195,7 @@ export class MwsdStatusService {
       );
   }
 
-  private queryBackendStatus(
-    backend: BackendClient,
-    abortSignal: AbortSignal,
-    nodesError?: unknown,
-  ): Observable<MwsdPollOutcome> {
-    if (typeof backend.status !== 'function') {
-      return of(
-        nodesError === undefined
-          ? {kind: 'availability', availability: 'limited'}
-          : this.classifyMwsdError(nodesError),
-      );
-    }
-
+  private queryBackendStatus(backend: BackendClient, abortSignal: AbortSignal): Observable<MwsdPollOutcome> {
     return defer(() => from(backend.status({signal: abortSignal})))
       .pipe(
         timeout({each: MWSD_STATUS_REQUEST_TIMEOUT_MS}),
@@ -270,38 +242,6 @@ export class MwsdStatusService {
     }
 
     return [...reasons];
-  }
-
-  private classifyMwsdError(error: unknown): MwsdPollOutcome {
-    const code = backendErrorCode(error);
-
-    if (code === 'BACKEND_STARTING' || code === 'BACKEND_MAINTENANCE') {
-      return {kind: 'availability', availability: 'starting'};
-    }
-
-    if (code === 'BACKEND_UNAVAILABLE') {
-      return {kind: 'availability', availability: 'unavailable'};
-    }
-
-    if (code === 'BACKEND_BLOCKED') {
-      const blockers = error instanceof BackendBlocked ? error.blockers : [];
-
-      return {
-        kind: 'availability',
-        availability: 'blocked',
-        setupReasons: blockers.length > 0 ? this.classifySetupReasons(blockers) : ['generic'],
-      };
-    }
-
-    if (code === 'DISABLED' || code === 'NOT_APPROVED') {
-      return {kind: 'availability', availability: 'blocked', setupReasons: ['generic']};
-    }
-
-    if (code === 'BACKEND_INCOMPATIBLE') {
-      return {kind: 'availability', availability: 'incompatible'};
-    }
-
-    return {kind: 'availability', availability: 'limited'};
   }
 
   private applyMwsdOutcome(outcome: MwsdPollOutcome): void {

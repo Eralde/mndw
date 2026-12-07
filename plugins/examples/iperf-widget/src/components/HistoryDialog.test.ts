@@ -20,6 +20,8 @@ function createTranslator(): Translator {
     t: (key) => labels[key] ?? key,
     formatNumber: (value, options) => new Intl.NumberFormat('en', options).format(value),
     formatDate: () => 'Jan 2, 2025, 3:04 AM',
+    formatDuration: () => '',
+    formatBytes: () => '',
     locale: 'en',
     direction: 'ltr',
   };

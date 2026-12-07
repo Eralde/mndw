@@ -29,6 +29,7 @@ import {PluginRegistry} from '../runtime/plugin-registry.js';
 import {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
+import {ToastStore} from './toast/toast.svelte.js';
 import {appState, resetToLogin} from '../state/app.svelte.js';
 
 function widget(name: string): PluginListEntry {
@@ -46,11 +47,15 @@ function widget(name: string): PluginListEntry {
   } as PluginListEntry;
 }
 
+// Stands in for the host graph's store: the loader announces failures there and resets mute it.
+const toast = new ToastStore();
+
 function loaderDeps(fetchList: (signal: AbortSignal) => Promise<PluginListEntry[]>, registry: PluginRegistry) {
   return {
     fetchList,
     registry,
     pluginStylesheets: new PluginStylesheets(),
+    toast,
     importModule: vi.fn(() => Promise.resolve({createInstance: () => ({unmount() {}})})),
     acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
     catalogService: createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
@@ -65,7 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetToLogin();
+  resetToLogin(toast);
   vi.clearAllMocks();
 });
 
@@ -179,7 +184,7 @@ describe('plugin load generation', () => {
         }), registry),
     );
 
-    resetToLogin();
+    resetToLogin(toast);
     expect(requestSignal?.aborted).toBe(true);
     finishList([widget('logged-out')]);
     await pending;
@@ -192,7 +197,7 @@ describe('plugin load generation', () => {
     appState.pluginLoadError = 'list';
     appState.authInitInFlight = true;
 
-    resetToLogin();
+    resetToLogin(toast);
 
     expect(appState.pluginLoadError).toBeNull();
     expect(appState.authInitInFlight).toBe(false);
@@ -219,7 +224,7 @@ describe('plugin load generation', () => {
     expect(appState.pluginLoadError).toBeNull();
     expect(appState.authInitInFlight).toBe(true);
 
-    resetToLogin();
+    resetToLogin(toast);
 
     expect(appState.pluginLoadError).toBeNull();
     expect(appState.authInitInFlight).toBe(false);

@@ -1,3 +1,5 @@
+// Command smart-page is the standalone smart-page backend binary. It locates smartctl, wires the device registry and
+// monitor, and serves the API on the daemon-provided Unix socket.
 package main
 
 import (

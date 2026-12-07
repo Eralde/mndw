@@ -8,8 +8,18 @@ import enCatalog from '../i18n/en.json';
 
 type Backend = NonNullable<PluginContext['backend']>;
 
+const fixtures: Array<{unmount(): void}> = [];
+
 function fakeBackend(fetchImpl: Backend['fetch']): Backend {
   return {fetch: fetchImpl, socket: vi.fn()} as unknown as Backend;
+}
+
+function pluginContext(backend: Backend, i18n = createTestI18n(enCatalog)): PluginContext {
+  const fixture = createTestPluginContext({backend, i18n});
+
+  fixtures.push(fixture);
+
+  return fixture.context;
 }
 
 function container(): HTMLElement {
@@ -22,6 +32,11 @@ function container(): HTMLElement {
 
 afterEach(() => {
   document.body.replaceChildren();
+
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+
   vi.clearAllMocks();
 });
 
@@ -29,7 +44,7 @@ describe('mountEchoWidget', () => {
   it('uses shared input and button controls', () => {
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(vi.fn()), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(vi.fn())));
 
     expect(el.querySelector('mndw-input')).not.toBeNull();
     expect(el.querySelectorAll('mndw-button')).toHaveLength(2);
@@ -49,7 +64,7 @@ describe('mountEchoWidget', () => {
     );
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(fetchImpl), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(fetchImpl)));
 
     el.querySelector<HTMLButtonElement>('.mndw-echo__get')?.click();
 
@@ -64,7 +79,7 @@ describe('mountEchoWidget', () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', {status: 418}));
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(fetchImpl), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(fetchImpl)));
 
     const input = el.querySelector<MndwInput>('.mndw-echo__status-input');
 
@@ -82,7 +97,7 @@ describe('mountEchoWidget', () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', {status: 200}));
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(fetchImpl), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(fetchImpl)));
 
     el.querySelector<HTMLButtonElement>('.mndw-echo__post')?.click();
 
@@ -94,7 +109,7 @@ describe('mountEchoWidget', () => {
     const fetchImpl = vi.fn().mockRejectedValue(new BackendNotApproved('echoGet'));
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(fetchImpl), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(fetchImpl)));
 
     el.querySelector<HTMLButtonElement>('.mndw-echo__get')?.click();
 
@@ -107,7 +122,7 @@ describe('mountEchoWidget', () => {
     const fetchImpl = vi.fn().mockRejectedValue(new BackendDisabled('echoGet'));
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(fetchImpl), createTestI18n(enCatalog));
+    mountEchoWidget(el, pluginContext(fakeBackend(fetchImpl)));
 
     el.querySelector<HTMLButtonElement>('.mndw-echo__get')?.click();
 
@@ -120,7 +135,7 @@ describe('mountEchoWidget', () => {
     const fixture = createTestPluginContext();
     const el = container();
 
-    mountEchoWidget(el, fixture.context.backend, createTestI18n(enCatalog));
+    mountEchoWidget(el, fixture.context);
 
     el.querySelector<HTMLButtonElement>('.mndw-echo__get')?.click();
 
@@ -134,7 +149,7 @@ describe('mountEchoWidget', () => {
     const i18n = createTestI18n({status: 'Status EN', get: 'Get EN', post: 'Post EN', idle: 'Idle EN'});
     const el = container();
 
-    mountEchoWidget(el, fakeBackend(vi.fn()), i18n);
+    mountEchoWidget(el, pluginContext(fakeBackend(vi.fn()), i18n));
 
     const input = el.querySelector<HTMLInputElement>('.mndw-echo__status-input');
     const get = el.querySelector<HTMLButtonElement>('.mndw-echo__get');

@@ -1,6 +1,6 @@
 'use strict';
 
-const FORBIDDEN_METHODS = new Set(['t', 'formatNumber', 'formatDate']);
+const FORBIDDEN_METHODS = new Set(['t', 'formatNumber', 'formatDate', 'formatDuration', 'formatBytes']);
 
 /** @type {import('eslint').Rule.RuleModule} */
 module.exports = {

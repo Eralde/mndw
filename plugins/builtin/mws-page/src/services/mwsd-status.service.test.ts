@@ -1,18 +1,8 @@
 import {TestBed} from '@angular/core/testing';
-import {
-  BackendBadGateway,
-  BackendBlocked,
-  type BackendClient,
-  BackendDisabled,
-  BackendIncompatible,
-  BackendMaintenance,
-  BackendNotApproved,
-  BackendStarting,
-  type BackendStatus,
-  BackendUnavailable,
-} from '@mndw/sdk';
+import {BackendBadGateway, type BackendClient, type BackendStatus} from '@mndw/sdk';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MWSD_BACKEND} from '../tokens';
+import {fakeBackend, readyStatus} from '../test-support/fake-backend';
 import type {MwsNode} from '../domain/mws/mws.types';
 import {
   EXTRA_FEATURES_STARTING_TIMEOUT_MS,
@@ -26,16 +16,6 @@ const activeResponse = () => ({
   persistentAvailable: true,
   persistentSessions: [{mac: '02:7d:4a:91:c3:21', live: true}],
 });
-
-function fakeBackend(call: BackendClient['call'], status?: BackendClient['status']): BackendClient {
-  const backend = {call, socket: vi.fn()} as unknown as BackendClient;
-
-  if (status !== undefined) {
-    backend.status = status;
-  }
-
-  return backend;
-}
 
 function makeStatusService(backend: BackendClient | null): MwsdStatusService {
   TestBed.configureTestingModule({
@@ -69,30 +49,6 @@ describe('MwsdStatusService', () => {
     expect(service.extraFeaturesPresentation()).toBe('unavailable');
     expect(service.extraFeaturesSetupReasons()).toEqual([]);
     expect(outcome).not.toHaveBeenCalled();
-  });
-
-  it.each(
-    [
-      ['starting', new BackendStarting('nodes', null)],
-      ['starting', new BackendMaintenance('nodes', 4)],
-      ['unavailable', new BackendUnavailable('nodes')],
-      ['blocked', new BackendDisabled('nodes')],
-      ['blocked', new BackendNotApproved('nodes')],
-      [
-        'blocked',
-        new BackendBlocked('nodes', [{capability: 'persistent-rci-session:write', reason: 'not-granted'}], 2),
-      ],
-      ['incompatible', new BackendIncompatible('nodes')],
-    ] as const,
-  )('maps lifecycle error to %s availability', async (expected, error) => {
-    const service = makeStatusService(fakeBackend(vi.fn().mockRejectedValue(error)));
-
-    service.resetForStart();
-    service.start();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(service.extraFeaturesAvailability()).toBe(expected);
-    expect(service.extraFeaturesPresentation()).toBe(expected);
   });
 
   it('maps backend status and blocker reasons', async () => {
@@ -172,9 +128,7 @@ describe('MwsdStatusService', () => {
       persistentSessionCount: 0,
       persistentSessions: [],
     };
-    const status = vi.fn().mockResolvedValue(
-      {kind: 'service', state: 'ready', retryAfterSeconds: null} as BackendStatus,
-    );
+    const status = vi.fn().mockResolvedValue(readyStatus());
     const service = makeStatusService(fakeBackend(vi.fn().mockResolvedValue(response), status));
 
     service.resetForStart();
@@ -185,53 +139,8 @@ describe('MwsdStatusService', () => {
     expect(service.extraFeaturesSetupReasons()).toEqual(['extender-session']);
   });
 
-  it('preserves setup reasons from a BACKEND_BLOCKED nodes error', async () => {
-    const error = new BackendBlocked(
-      'nodes',
-      [
-        {capability: 'persistent-rci-session:write', reason: 'not-granted'},
-        {capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
-          prerequisite: 'controller-token'},
-      ],
-      2,
-    );
-    const service = makeStatusService(fakeBackend(vi.fn().mockRejectedValue(error)));
-
-    service.resetForStart();
-    service.start();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(service.extraFeaturesAvailability()).toBe('blocked');
-    expect(service.extraFeaturesSetupReasons()).toEqual(['capability', 'controller-token']);
-  });
-
-  it.each(
-    [
-      ['blocked', 'DISABLED'],
-      ['blocked', 'NOT_APPROVED'],
-      ['starting', 'BACKEND_STARTING'],
-      ['starting', 'BACKEND_MAINTENANCE'],
-      ['unavailable', 'BACKEND_UNAVAILABLE'],
-      ['incompatible', 'BACKEND_INCOMPATIBLE'],
-      ['limited', 'BAD_GATEWAY'],
-    ] as const,
-  )('classifies backend error code %s without relying on SDK error identity', async (expected, code) => {
-    const error = code === 'DISABLED' || code === 'NOT_APPROVED'
-      ? Object.assign(new Error(code), {code})
-      : Object.assign(new Error(code), {code});
-    const service = makeStatusService(fakeBackend(vi.fn().mockRejectedValue(error)));
-
-    service.resetForStart();
-    service.start();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(service.extraFeaturesAvailability()).toBe(expected);
-  });
-
   it('keeps a ready backend with failed nodes access in limited state', async () => {
-    const status = vi.fn().mockResolvedValue(
-      {kind: 'service', state: 'ready', retryAfterSeconds: null} as BackendStatus,
-    );
+    const status = vi.fn().mockResolvedValue(readyStatus());
     const service = makeStatusService(fakeBackend(vi.fn().mockRejectedValue(new Error('nodes unavailable')), status));
 
     service.resetForStart();
@@ -244,7 +153,8 @@ describe('MwsdStatusService', () => {
 
   it('debounces limited presentation until the second consecutive poll', async () => {
     const fetch = vi.fn().mockRejectedValue(new BackendBadGateway('nodes'));
-    const service = makeStatusService(fakeBackend(fetch));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeStatusService(fakeBackend(fetch, status));
 
     service.resetForStart();
     service.start();
@@ -260,8 +170,11 @@ describe('MwsdStatusService', () => {
   });
 
   it('shows taking-longer after continuous starting and resets on a new start', async () => {
-    const fetch = vi.fn().mockRejectedValue(new BackendStarting('nodes', null));
-    const service = makeStatusService(fakeBackend(fetch));
+    const fetch = vi.fn().mockRejectedValue(new BackendBadGateway('nodes'));
+    const status = vi.fn().mockResolvedValue(
+      {kind: 'service', state: 'starting', retryAfterSeconds: null} as BackendStatus,
+    );
+    const service = makeStatusService(fakeBackend(fetch, status));
 
     service.resetForStart();
     service.start();
@@ -310,7 +223,10 @@ describe('MwsdStatusService', () => {
   });
 
   it('emits synchronously after every applied outcome, including repeated unchanged limited outcomes', async () => {
-    const service = makeStatusService(fakeBackend(vi.fn().mockRejectedValue(new BackendBadGateway('nodes'))));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeStatusService(
+      fakeBackend(vi.fn().mockRejectedValue(new BackendBadGateway('nodes')), status),
+    );
     const seen: Array<[string, string]> = [];
 
     service.resetForStart();
@@ -334,7 +250,8 @@ describe('MwsdStatusService', () => {
     const fetch = vi.fn()
       .mockReturnValueOnce(pending)
       .mockResolvedValueOnce(activeResponse());
-    const service = makeStatusService(fakeBackend(fetch));
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeStatusService(fakeBackend(fetch, status));
 
     service.resetForStart();
     service.start();
@@ -357,7 +274,7 @@ describe('MwsdStatusService', () => {
     const pending = new Promise<BackendStatus>(() => undefined);
     const status = vi.fn()
       .mockReturnValueOnce(pending)
-      .mockResolvedValueOnce({kind: 'service', state: 'ready', retryAfterSeconds: null} as BackendStatus);
+      .mockResolvedValueOnce(readyStatus());
     const service = makeStatusService(fakeBackend(fetch, status));
 
     service.resetForStart();

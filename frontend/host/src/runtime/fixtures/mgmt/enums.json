@@ -1,6 +1,8 @@
 {
-  "_note": "source, approval and runtimeState must equal the daemon constants exactly (Go parses internal/state and internal/backend).",
+  "_note": "source, approval, runtimeState, activationBlockerReason and activationBlockerPrerequisite must equal the daemon constants exactly (Go parses internal/state and internal/backend).",
   "source": ["builtin", "registry", "upload"],
   "approval": ["pending", "approved"],
-  "runtimeState": ["stopped", "capacity_blocked", "starting", "ready", "backoff", "failed"]
+  "runtimeState": ["stopped", "capacity_blocked", "starting", "ready", "backoff", "failed"],
+  "activationBlockerReason": ["not-granted", "prerequisite-unavailable"],
+  "activationBlockerPrerequisite": ["controller-token"]
 }

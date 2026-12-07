@@ -86,7 +86,7 @@ describe('ConnectionCell through vueCell', () => {
       ['fair', 'connection-cell__rssi--fair', 'Signal: fair'],
       ['weak', 'connection-cell__rssi--weak', 'Signal: weak'],
     ] as const,
-  )('colours a %s RSSI and names the level in its title', (quality: RssiQuality, className, title) => {
+  )('colors a %s RSSI and names the level in its title', (quality: RssiQuality, className, title) => {
     const {node, destroy} = mount(wireless({quality, title}));
     const span = rssiSpan(node);
 
@@ -95,7 +95,7 @@ describe('ConnectionCell through vueCell', () => {
     destroy();
   });
 
-  it('renders an unknown RSSI without colour or title', () => {
+  it('renders an unknown RSSI without color or title', () => {
     const {node, destroy} = mount(wireless({rssi: '—', quality: 'unknown', title: undefined}));
     const span = rssiSpan(node);
 

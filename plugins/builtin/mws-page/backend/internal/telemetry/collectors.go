@@ -1,3 +1,5 @@
+// Package telemetry parses and caches persistent-session telemetry for mws-page: system load, CPU and memory RRD
+// history, and per-radio channel utilization. The service publishes the decoded samples to the host.
 package telemetry
 
 import (

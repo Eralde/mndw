@@ -71,6 +71,16 @@ export class PersistentRciSessionService {
     return await this.read<ControllerTestResult>(await this.post('/controller/test', {token}));
   }
 
+  /** Asks the daemon to test the token it already stores. No token is sent or returned. */
+  public async recheckController(): Promise<ControllerTestResult> {
+    return await this.read<ControllerTestResult>(
+      await this.request(`${BASE_URL}/controller/recheck`, {
+        method: 'POST',
+        headers: {...CSRF_HEADERS},
+      }),
+    );
+  }
+
   public async saveController(token: string): Promise<ControllerTestResult> {
     return await this.read<ControllerTestResult>(await this.post('/controller', {token}));
   }

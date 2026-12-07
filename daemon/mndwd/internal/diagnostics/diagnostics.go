@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
@@ -71,11 +72,13 @@ type Config struct {
 	MaxLogBytes         int64
 	MaxPluginBytes      int64
 	MaxTotalPluginBytes int64
+	Logger              *slog.Logger
 }
 
 // Handler serves bounded diagnostics data.
 type Handler struct {
 	config Config
+	logger *slog.Logger
 }
 
 // Response is the JSON contract returned by the diagnostics endpoints.
@@ -114,18 +117,25 @@ func New(config Config) *Handler {
 		config.MaxTotalPluginBytes = defaultMaxTotalPluginBytes
 	}
 
-	return &Handler{config: config}
+	logger := config.Logger
+
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	return &Handler{config: config, logger: logger}
 }
 
 // Register mounts protected diagnostics routes. Session protection is applied
 // by the caller's /api/mndw/ middleware; this handler enforces CSRF.
 func (h *Handler) Register(mux *http.ServeMux) {
+	// Keep GET for manual diagnosis with curl on the device.
 	mux.HandleFunc("GET /api/mndw/diagnostics", h.handle)
 	mux.HandleFunc("POST /api/mndw/diagnostics/export", h.handle)
 }
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
-	if !httpx.RequireCSRF(w, nil, r) {
+	if !httpx.RequireCSRF(w, h.logger, r) {
 		return
 	}
 
@@ -133,7 +143,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	httpx.WriteJSON(w, nil, http.StatusOK, response)
+	httpx.WriteJSON(w, h.logger, http.StatusOK, response)
 }
 
 func (h *Handler) collect(ctx context.Context) Response {

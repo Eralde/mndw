@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {dirname, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
@@ -144,5 +147,16 @@ describe('ToastHost', () => {
 
     expect(target.querySelector('.mndw-toast-host--mobile')).not.toBeNull();
     expect(setMax).toHaveBeenCalledWith(3);
+  });
+
+  it('places the desktop host below the header so the language picker, theme toggle and Log out stay reachable', () => {
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'ToastHost.svelte'), 'utf8');
+    const rule = source.match(/\n\.mndw-toast-host\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+    const globalCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../styles/global.css'), 'utf8');
+
+    expect(rule).toMatch(/top:\s*calc\(var\(--mndw-header-height\)\s*\+/u);
+    // Declared outside any media query: on desktop an undefined variable would void the whole `top`.
+    expect(globalCss).toMatch(/^:root\s*\{[^}]*--mndw-header-height:\s*[\d.]+rem;/mu);
   });
 });

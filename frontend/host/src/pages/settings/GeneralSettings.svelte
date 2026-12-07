@@ -3,18 +3,20 @@ import {onDestroy, onMount} from 'svelte';
 import type {MndwInput, MndwSelect, MndwSwitch} from '@mndw/ui';
 import PaletteManager from './palette-manager/PaletteManager.svelte';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
-import {toast} from '../../services/toast/toast.svelte.js';
 import {appState} from '../../state/app.svelte.js';
 import {getHostServices} from '../../host-services-context.js';
 import {
   type ControllerTestResult,
   type PersistentRciCapability,
   PersistentRciSessionError,
+  type PersistentSupport,
 } from '../../services/persistent-rci-session.service.js';
 
 interface CapabilityState {
   visible: boolean;
   available: boolean;
+  /** Undefined until the auth mode is known: the plugin list flags nothing then. */
+  controllerSupport: PersistentSupport | undefined;
 }
 
 interface Props {
@@ -26,9 +28,11 @@ const TOKENLESS_TOGGLE_TOAST_KEY = 'settings.router-access.toggle';
 const CONTROLLER_TEST_TOAST_KEY = 'settings.controller.test';
 const CONTROLLER_SAVE_TOAST_KEY = 'settings.controller.save';
 const CONTROLLER_CLEAR_TOAST_KEY = 'settings.controller.clear';
+const CONTROLLER_RECHECK_TOAST_KEY = 'settings.controller.recheck';
 
 let {onCapabilityStateChange}: Props = $props();
 const services = getHostServices();
+const toast = services.toast;
 const locale = services.locale;
 const persistentRci = services.persistentRci;
 const hostT = locale.hostT;
@@ -42,11 +46,25 @@ let controllerSessionConfigured = $derived.by(() => {
   return support === 'supported' || support === 'invalid';
 });
 
+let controllerTokenInvalid = $derived(persistentCapability?.controller.support === 'invalid');
+
 let controllerTokenPlaceholder = $derived.by(() => {
+  if (controllerTokenInvalid) {
+    return hostT('settings.controller-token-invalid-placeholder');
+  }
+
   return controllerSessionConfigured
     ? hostT('settings.controller-token-set-placeholder')
     : '';
 });
+
+let themePreference = $state(services.theme.getThemePreference());
+
+$effect(() =>
+  services.theme.subscribeThemePreference((preference) => {
+    themePreference = preference;
+  })
+);
 
 let persistentEnabled = $state(false);
 let persistentLoading = $state(true);
@@ -81,6 +99,7 @@ $effect(() => {
   onCapabilityStateChange({
     visible: persistentAuth !== 'unknown',
     available: persistentCapability?.controller.support === 'supported',
+    controllerSupport: persistentAuth === 'unknown' ? undefined : persistentCapability?.controller.support,
   });
 });
 
@@ -299,6 +318,37 @@ async function testController(): Promise<void> {
   }
 }
 
+async function recheckController(): Promise<void> {
+  persistentActionLoading = true;
+  controllerResult = null;
+
+  try {
+    const result = await persistentRci.recheckController();
+
+    if (destroyed) {
+      return;
+    }
+
+    if (result.result === 'valid') {
+      toast.success(hostT('settings.controller-token-valid'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+      await refreshPersistentCapability();
+    } else if (result.result === 'unsupported-firmware') {
+      toast.error(hostT('settings.firmware-unsupported'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+    } else {
+      // Still rejected: the alert stays, the toast says the check ran.
+      toast.error(hostT('settings.controller-token-rejected'), {key: CONTROLLER_RECHECK_TOAST_KEY});
+    }
+  } catch (error) {
+    if (!destroyed) {
+      toast.error(persistentErrorMessage(error), {key: CONTROLLER_RECHECK_TOAST_KEY});
+    }
+  } finally {
+    if (!destroyed) {
+      persistentActionLoading = false;
+    }
+  }
+}
+
 async function saveController(): Promise<void> {
   persistentActionLoading = true;
   controllerResult = null;
@@ -383,6 +433,14 @@ function showControllerResult(
     toast.error(hostT('settings.device-unreachable'), {key: toastKey});
   } else {
     toast.dismissKey(toastKey);
+  }
+}
+
+function handleThemeChange(event: Event): void {
+  const value = (event.currentTarget as MndwSelect).value;
+
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    services.theme.setThemePreference(value);
   }
 }
 
@@ -475,13 +533,22 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 >
   <section>
     <h2>{hostT('settings.appearance')}</h2>
-    <mndw-field label={hostT('settings.dark-theme')}>
-      <mndw-switch
-        id="mndw-theme-switch"
-        checked={appState.theme === 'dark'}
-        onchange={services.theme.toggleTheme}
+    <mndw-field label={hostT('settings.theme.label')}>
+      <mndw-select
+        id="mndw-theme-select"
+        value={themePreference}
+        onchange={handleThemeChange}
       >
-      </mndw-switch>
+        <mndw-option value="system">
+          {hostT('settings.theme.system')}
+        </mndw-option>
+        <mndw-option value="light">
+          {hostT('settings.theme.light')}
+        </mndw-option>
+        <mndw-option value="dark">
+          {hostT('settings.theme.dark')}
+        </mndw-option>
+      </mndw-select>
     </mndw-field>
     <mndw-field label={hostT('settings.language.label')}>
       <mndw-select
@@ -583,6 +650,14 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         {#if persistentCapability?.controller.support === 'needs-token'}
           <p role="status">{hostT('settings.persistent-needs-token')}</p>
         {/if}
+        {#if controllerTokenInvalid}
+          <p
+            class="persistent-rci-invalid unsupported-banner"
+            role="alert"
+          >
+            {hostT('settings.controller-token-invalid-alert')}
+          </p>
+        {/if}
         {#if persistentEnabled
         || persistentCapability?.controller.support === 'needs-token'}
           <mndw-field label={hostT('settings.controller-token')}>
@@ -618,6 +693,15 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             >
               {hostT('settings.save')}
             </mndw-button>
+            {#if controllerTokenInvalid}
+              <mndw-button
+                variant="secondary"
+                disabled={persistentActionLoading}
+                onclick={() => void recheckController()}
+              >
+                {hostT('settings.recheck-controller-token')}
+              </mndw-button>
+            {/if}
             {#if controllerSessionConfigured}
               <mndw-button
                 variant="danger"

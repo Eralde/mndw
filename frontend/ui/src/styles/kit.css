@@ -117,8 +117,14 @@
   }
 }
 
-/* Text colour + underline: --mndw-accent on --mndw-bg is below 4.5:1 in the dark theme. Hover thickens the
-   underline instead of changing colour, so contrast holds in both states. */
+@media (prefers-reduced-motion: reduce) {
+  .mndw-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Text color + underline: --mndw-accent on --mndw-bg is below 4.5:1 in the dark theme. Hover thickens the
+   underline instead of changing color, so contrast holds in both states. */
 .mndw-link {
   border-radius: var(--mndw-radius-sm);
   color: var(--mndw-text);
@@ -137,7 +143,7 @@
   outline-offset: 0.0625rem;
 }
 
-/* Inside a coloured alert the link keeps the alert colour; the underline marks it. */
+/* Inside a colored alert the link keeps the alert color; the underline marks it. */
 .mndw-alert .mndw-link {
   color: inherit;
 }
@@ -151,44 +157,8 @@
   text-align: center;
 }
 
-.mndw-progress {
-  overflow: hidden;
-  width: 100%;
-  height: var(--mndw-space-1);
-  border-radius: var(--mndw-radius-sm);
-  background: var(--mndw-surface-raised);
-}
-
-.mndw-progress::before {
-  content: '';
-  display: block;
-  width: 40%;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--mndw-accent);
-  animation: mndw-progress var(--mndw-progress-period, 1.35s) ease-in-out infinite alternate;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mndw-spinner {
-    animation-duration: 2.4s;
-  }
-
-  .mndw-progress::before {
-    animation-duration: 3s;
-  }
-}
-
-@keyframes mndw-progress {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(250%);
-  }
-}
-
+/* Internal: <mndw-field> adds this class to itself and to its label, hint, and error children. Use the element;
+   these names are not a styling API. */
 .mndw-field {
   display: flex;
   flex-direction: column;
@@ -244,61 +214,61 @@
   margin: 0;
 }
 
-.mndw-table {
+.mndw-simple-table {
   width: 100%;
   border-collapse: collapse;
   color: var(--mndw-text);
 }
 
-.mndw-table caption {
+.mndw-simple-table caption {
   margin-block-end: var(--mndw-space-2);
   color: var(--mndw-text);
   font: var(--mndw-type-heading-3);
   text-align: start;
 }
 
-.mndw-table thead {
+.mndw-simple-table thead {
   border-block-end: var(--mndw-border-w) solid var(--mndw-border);
 }
 
-.mndw-table th,
-.mndw-table td {
+.mndw-simple-table th,
+.mndw-simple-table td {
   vertical-align: middle;
   padding: var(--mndw-space-2) var(--mndw-space-3);
   text-align: start;
 }
 
-.mndw-table th {
+.mndw-simple-table th {
   color: var(--mndw-text-muted);
   font-weight: var(--mndw-weight-semibold);
 }
 
-.mndw-table tr {
+.mndw-simple-table tr {
   border-block-end: var(--mndw-border-w) solid var(--mndw-border);
 }
 
-.mndw-table tbody tr:hover {
+.mndw-simple-table tbody tr:hover {
   background: var(--mndw-surface-hover);
 }
 
-.mndw-table--sticky-head thead {
+.mndw-simple-table--sticky-head thead {
   position: sticky;
   top: var(--mndw-table-sticky-top);
   z-index: 1;
   background: var(--mndw-surface-raised);
 }
 
-.mndw-table [aria-sort]::after {
+.mndw-simple-table [aria-sort]::after {
   content: '↕';
   margin-inline-start: var(--mndw-space-1);
   color: var(--mndw-text-subtle);
 }
 
-.mndw-table [aria-sort='ascending']::after {
+.mndw-simple-table [aria-sort='ascending']::after {
   content: '↑';
 }
 
-.mndw-table [aria-sort='descending']::after {
+.mndw-simple-table [aria-sort='descending']::after {
   content: '↓';
 }
 

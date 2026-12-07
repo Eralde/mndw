@@ -22,7 +22,7 @@ let onChange: ReturnType<typeof vi.fn>;
 let onRefreshIntervalChange: ReturnType<typeof vi.fn>;
 let onRssiThresholdsChange: ReturnType<typeof vi.fn>;
 
-function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS): void {
+function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS, locale = 'en'): void {
   host = document.createElement('div');
   document.body.append(host);
   onChange = vi.fn();
@@ -47,7 +47,7 @@ function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS)
       'column.connection': 'Connection',
       'column.uptime': 'Uptime',
       'column.last-seen': 'Last seen',
-    })),
+    }, locale)),
   });
   app.mount(host);
 }
@@ -151,6 +151,14 @@ describe('ColumnSettings shared controls', () => {
     expect(slider.getAttribute('aria-valuetext')).toBe('7s');
     expect(host.querySelector('.clients-settings__value')).toBeNull();
     expect(onRefreshIntervalChange).toHaveBeenCalledWith(7);
+  });
+
+  it('formats the refresh interval in the host language', () => {
+    mountSettings(DEFAULT_RSSI_THRESHOLDS, 'ru');
+
+    const slider = host.querySelector<MndwSliderHost>('mndw-slider');
+
+    expect(slider?.valueFormatter(7)).toBe('7 с');
   });
 });
 

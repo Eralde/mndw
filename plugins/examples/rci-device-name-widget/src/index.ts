@@ -6,7 +6,7 @@ import App from './App.svelte';
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
   const app = mount(App, {
     target: container,
-    props: {rci: ctx.device.rci, i18n: ctx.i18n, toast: ctx.toast, overlay: ctx.overlay},
+    props: {ctx},
   });
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {

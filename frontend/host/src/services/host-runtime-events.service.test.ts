@@ -149,10 +149,11 @@ function registerInFlightRequestTests(): void {
 
       let resolveFirst: ((plugins: PluginListEntry[]) => void) | undefined;
       let resolveSecond: ((plugins: PluginListEntry[]) => void) | undefined;
+      const updatedEntries = entries.map((entry) => ({...entry, enabled: false}));
       const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
         .mockImplementationOnce(() => new Promise((resolve) => resolveFirst = resolve))
         .mockImplementationOnce(() => new Promise((resolve) => resolveSecond = resolve))
-        .mockResolvedValue(entries);
+        .mockResolvedValue(updatedEntries);
       const {service, events, syncPlugins} = createHarness(listPlugins);
 
       service.start();
@@ -177,6 +178,11 @@ function registerInFlightRequestTests(): void {
 
         resolveSecond?.(entries);
         await settlePromises();
+
+        // The third request is the refresh the third event left pending; its distinct result must reach the sync.
+        expect(listPlugins).toHaveBeenCalledTimes(3);
+        expect(syncPlugins).toHaveBeenCalledTimes(2);
+        expect(syncPlugins).toHaveBeenLastCalledWith(updatedEntries);
       } finally {
         service.stop();
       }

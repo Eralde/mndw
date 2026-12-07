@@ -385,6 +385,32 @@ describe('createAppRouter', () => {
     );
   });
 
+  it('mounts another plugin page when the plugin at the current URL is replaced', async () => {
+    let pages = [page('old-page', 'Old page', '/later')];
+    const injectedRegistry = {getPages: vi.fn(() => pages)};
+    const routerService = createAppRouterService();
+    const router = routerService.create(injectedRegistry);
+
+    await router.navigate('/later', {search: {node: '007'}, hash: '#details'});
+    expect(resolvePageRoute(router.route.pathname, router.pluginPages)?.name).toBe('old-page');
+
+    const navigate = vi.spyOn(router, 'navigate');
+
+    pages = [page('b-page', 'B page', '/later')];
+    routerService.refresh(injectedRegistry);
+
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith('/later', {replace: true, search: '?node=007', hash: '#details'});
+
+    await navigate.mock.results[0]?.value;
+
+    expect(readNotFoundReason(router.route.state)).toBeUndefined();
+    expect(resolvePageRoute(router.route.pathname, router.pluginPages)?.name).toBe('b-page');
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
+      '/later?node=007#details',
+    );
+  });
+
   it('does not re-navigate a page that already resolved when the routes refresh', async () => {
     let pages = [page('live-page', 'Live page', '/live')];
     const injectedRegistry = {getPages: vi.fn(() => pages)};

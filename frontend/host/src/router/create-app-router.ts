@@ -1,4 +1,6 @@
 import {isReservedPageRoute} from '@mndw/sdk-internal';
+import {untrack} from 'svelte';
+import {SvelteMap} from 'svelte/reactivity';
 import {type RouteComponent, createRouter} from 'sv-router';
 import DashboardPage from '../dashboard/DashboardPage.svelte';
 import AppShell from '../layout/AppShell.svelte';
@@ -193,7 +195,9 @@ function repairMalformedPagePath(router: AppRouter): void {
  */
 export function createAppRouterService(): AppRouterService {
   let currentRouter: AppRouter | undefined;
-  let currentPageTable: PluginPageTable | undefined;
+  // Reactive so PagePluginHost re-derives its route match when a refresh swaps the table: the registry
+  // changes before the table does, and a swap that keeps the URL changes nothing else the host reads.
+  const pageTableCell = new SvelteMap<'current', PluginPageTable>();
   let authenticatedRouteBranch: Record<string, RouteComponent> | undefined;
 
   const create = (registry: Pick<PluginRegistry, 'getPages'>): AppRouter => {
@@ -203,30 +207,38 @@ export function createAppRouterService(): AppRouterService {
     const routeTree = {[HOST_PATHS.dashboard]: branch};
     const router = createRouter(routeTree);
 
-    currentPageTable = pageTable;
+    pageTableCell.set('current', pageTable);
     authenticatedRouteBranch = branch;
-    currentRouter = Object.defineProperty(router, 'pluginPages', {
+
+    const createdRouter = Object.defineProperty(router, 'pluginPages', {
       configurable: true,
       enumerable: true,
       get: () => {
-        if (currentPageTable === undefined) {
+        const table = pageTableCell.get('current');
+
+        if (table === undefined) {
           throw new Error('Plugin page table is unavailable before router creation');
         }
 
-        return currentPageTable;
+        return table;
       },
     }) as AppRouter;
-    repairMalformedPagePath(currentRouter);
 
-    return currentRouter;
+    currentRouter = createdRouter;
+    // Reads pluginPages, which reads the cell written above; untracked for the same reason as in refresh().
+    untrack(() => repairMalformedPagePath(createdRouter));
+
+    return createdRouter;
   };
 
   const refresh = (registry: Pick<PluginRegistry, 'getPages'>): void => {
-    if (authenticatedRouteBranch === undefined || currentRouter === undefined || currentPageTable === undefined) {
+    // Untracked: refresh() writes the cell, so a tracked read would make a synchronous call from an effect loop.
+    const previousPageTable = untrack(() => pageTableCell.get('current'));
+
+    if (authenticatedRouteBranch === undefined || currentRouter === undefined || previousPageTable === undefined) {
       return;
     }
 
-    const previousPageTable = currentPageTable;
     const currentPage = resolvePageRoute(currentRouter.route.pathname, previousPageTable);
     const currentPath = currentRouter.route.pathname as `/${string}`;
     const search = globalThis.location.search;
@@ -242,17 +254,17 @@ export function createAppRouterService(): AppRouterService {
     }
 
     Object.assign(authenticatedRouteBranch, nextHostRoutes);
-    currentPageTable = pageTable;
+    pageTableCell.set('current', pageTable);
 
     const nextPage = resolvePageRoute(currentPath, pageTable);
 
     if (currentPage !== null && pageTable.baseRouteOf(currentPage.name) === undefined) {
-      void currentRouter.navigate(currentPath, {
-        replace: true,
-        search,
-        hash,
-        state: notFoundState({key: PLUGIN_UNAVAILABLE_REASON_KEY}),
-      });
+      void currentRouter.navigate(
+        currentPath,
+        nextPage === null
+          ? {replace: true, search, hash, state: notFoundState({key: PLUGIN_UNAVAILABLE_REASON_KEY})}
+          : {replace: true, search, hash},
+      );
     } else if (
       nextPage !== null
       && (currentPage === null || currentNotFoundReason?.key === PLUGIN_UNAVAILABLE_REASON_KEY)
@@ -280,7 +292,7 @@ export function createAppRouterService(): AppRouterService {
       };
     },
     pageRouteDefinitions: (registry): readonly PageRouteDefinition[] => {
-      const pageTable = currentPageTable;
+      const pageTable = pageTableCell.get('current');
 
       return pageTable === undefined ? [] : getPageRouteDefinitions(registry, pageTable);
     },

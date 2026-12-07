@@ -939,6 +939,50 @@ describe('createBackendClient.status', () => {
     await expect(client(undefined, fetchImpl).status()).rejects.toBeInstanceOf(BackendStatusQueryError);
   });
 
+  it('propagates an abort raised while reading the status body', async () => {
+    const abort = new DOMException('Aborted', 'AbortError');
+    const controller = new AbortController();
+    const response = {
+      ok: true,
+      status: 200,
+      json: vi.fn().mockImplementation(() => {
+        controller.abort();
+
+        return Promise.reject(abort);
+      }),
+    } as unknown as Response;
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+
+    await expect(client(undefined, fetchImpl).status({signal: controller.signal})).rejects.toBe(abort);
+  });
+
+  it('propagates a custom abort reason raised while reading the status body', async () => {
+    const reason = new Error('plugin disposed');
+    const controller = new AbortController();
+    const response = {
+      ok: true,
+      status: 200,
+      json: vi.fn().mockImplementation(() => {
+        controller.abort(reason);
+
+        return Promise.reject(reason);
+      }),
+    } as unknown as Response;
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+
+    await expect(client(undefined, fetchImpl).status({signal: controller.signal})).rejects.toBe(reason);
+  });
+
+  it('wraps a status body failure while the signal is not aborted', async () => {
+    const error = new Error('body failed');
+    const controller = new AbortController();
+    const response = {ok: true, status: 200, json: vi.fn().mockRejectedValue(error)} as unknown as Response;
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+
+    await expect(client(undefined, fetchImpl).status({signal: controller.signal}))
+      .rejects.toBeInstanceOf(BackendStatusQueryError);
+  });
+
   it.each([
     {state: 'blocked', blockers: undefined},
     {state: 'blocked', blockers: []},

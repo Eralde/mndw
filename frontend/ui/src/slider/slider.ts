@@ -289,8 +289,18 @@ export class MndwSlider extends LitElement {
   private normalizeValue(value: number): number {
     const raw = Number.isFinite(value) ? value : this.min;
     const clamped = Math.min(Math.max(raw, this.min), this.max);
-    const steps = Math.round(roundStepCount((clamped - this.min) / this.step));
-    const snapped = this.min + steps * this.step;
+    const steps = roundStepCount((clamped - this.min) / this.step);
+    const lowerStep = Math.floor(steps);
+    const lower = this.min + lowerStep * this.step;
+    const upper = this.min + (lowerStep + 1) * this.step;
+    // Decide the tie in value space as well. With a large `min`, the divided count can sit just
+    // below `.5` for an exact half step; comparing distances within the operands' float resolution
+    // still sends that tie up, as a native `range` does. The 12-digit count keeps the old rounding
+    // window for values whose count already reads as a half step.
+    const tieTolerance = Number.EPSILON * Math.max(Math.abs(clamped), Math.abs(this.min), this.step) * 4;
+    const snapped = steps - lowerStep >= 0.5 || clamped - lower >= upper - clamped - tieTolerance
+      ? upper
+      : lower;
     // Rounding can overshoot `max`; the last aligned step below it is what a native `range` keeps.
     // `min` is deliberately not a second floor: a `min` above `max` clamps to `max` and is then
     // reported as `rangeUnderflow` rather than silently reordered.

@@ -268,6 +268,65 @@ describe('<mndw-slider> value normalization', () => {
     }
   });
 
+  it('rounds every half step up with a large min', async () => {
+    const mins = [0, 10, 273.15, 1000, 100000, -273.15, 1234567];
+    const steps = [0.1, 0.01, 0.0001];
+
+    for (const min of mins) {
+      for (const step of steps) {
+        const element = await mount(
+          `<mndw-slider min="${min}" max="${min + 100 * step}" step="${step}"></mndw-slider>`,
+          MNDW_SLIDER_TAG,
+        );
+
+        for (let index = 0; index < 20; index += 1) {
+          const value = min + (index + 0.5) * step;
+          const expected = Number.parseFloat((min + (index + 1) * step).toPrecision(12));
+
+          element.value = value;
+          await element.updateComplete;
+
+          expect(element.value, `min ${min}, step ${step}, value ${value}`).toBe(expected);
+        }
+      }
+    }
+  });
+
+  it('rounds a half step bound from a decimal attribute up', async () => {
+    const element = await mount(
+      '<mndw-slider min="10" max="11" step="0.0001" value="10.00005"></mndw-slider>',
+      MNDW_SLIDER_TAG,
+    );
+
+    expect(element.value).toBe(10.0001);
+  });
+
+  it('keeps snapping values that are not half steps exactly as before', async () => {
+    const cases: [value: number, min: number, step: number, expected: number][] = [
+      [10.00004, 10, 0.0001, 10],
+      [10.00006, 10, 0.0001, 10.0001],
+      [0.44999999999999957, 0, 0.1, 0.5],
+      [100000.14, 100000, 0.1, 100000.1],
+      [100000.149, 100000, 0.1, 100000.1],
+      [100000.151, 100000, 0.1, 100000.2],
+      [100000.16, 100000, 0.1, 100000.2],
+      [1000.184, 1000, 0.01, 1000.18],
+      [1000.186, 1000, 0.01, 1000.19],
+      [273.344, 273.15, 0.01, 273.34],
+      [273.346, 273.15, 0.01, 273.35],
+      [-0.66, -1, 0.1, -0.7],
+    ];
+
+    for (const [value, min, step, expected] of cases) {
+      const element = await mount(
+        `<mndw-slider min="${min}" max="${min + 1000 * step}" step="${step}" value="${value}"></mndw-slider>`,
+        MNDW_SLIDER_TAG,
+      );
+
+      expect(element.value, `min ${min}, step ${step}, value ${value}`).toBe(expected);
+    }
+  });
+
   it('keeps off-grid snapping and integer steps unchanged', async () => {
     const offGrid = await mount('<mndw-slider min="0" max="1" step="0.1" value="0.34"></mndw-slider>', MNDW_SLIDER_TAG);
     const integer = await mount('<mndw-slider min="0" max="10" step="2" value="5"></mndw-slider>', MNDW_SLIDER_TAG);
@@ -897,6 +956,8 @@ describe('<mndw-slider> against ElementInternals', () => {
     await element.updateComplete;
     element.reportValueForValidity(0.35);
 
+    // The assertion must run before the next Lit update: that update re-normalizes 0.35 to 0.4 and
+    // clears the step flag this check just raised.
     expect(latestInternals?.flags.stepMismatch).toBe(true);
     expect(latestInternals?.message).toBe('Value must be a multiple of 0.1.');
 

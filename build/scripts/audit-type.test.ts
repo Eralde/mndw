@@ -1,4 +1,5 @@
-import {mkdir, mkdtemp, writeFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {copyFile, mkdir, mkdtemp, realpath, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
@@ -19,6 +20,24 @@ const makeFixture = async (contents: string, relativePath = 'fixture.css'): Prom
 
   await mkdir(join(file, '..'), {recursive: true});
   await writeFile(file, contents, 'utf8');
+
+  return root;
+};
+
+// Node resolves module URLs through symlinks (macOS `/var` -> `/private/var`), so spawn the real checkout path.
+const makeScriptCheckout = async (): Promise<string> => {
+  const directory = await mkdtemp(join(tmpdir(), 'mndw audit проверка-'));
+  const root = await realpath(directory);
+
+  temporaryDirectories.push(root);
+
+  await mkdir(join(root, 'build/scripts'), {recursive: true});
+
+  await Promise.all(
+    ['audit-px.mjs', 'audit-type.mjs'].map((name) =>
+      copyFile(new URL(`./${name}`, import.meta.url), join(root, 'build/scripts', name))
+    ),
+  );
 
   return root;
 };
@@ -327,6 +346,30 @@ describe('auditType scope', () => {
 
     expect(auditType({roots: [root]}).violations).toEqual([]);
     expect(auditType({roots: [fixtureRoot]}).violations).toEqual([]);
+  });
+
+  it('runs from a checkout path with a space and non-ASCII letters', async () => {
+    const root = await makeScriptCheckout();
+
+    for (
+      const directory of [
+        'frontend/ui/src',
+        'frontend/host/src',
+        'plugins/builtin',
+        'plugins/examples',
+        'tooling/cli/templates',
+      ]
+    ) {
+      await mkdir(join(root, directory), {recursive: true});
+    }
+
+    const result = spawnSync(process.execPath, [join(root, 'build/scripts/audit-type.mjs')], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('type audit: 0 violations');
   });
 
   it('has no violations in the repository', () => {

@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {extname, relative, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 import {collectFiles, isExcluded, lineNumberAt, stripComments} from './audit-px.mjs';
 
@@ -462,7 +462,7 @@ export const auditType = ({roots = DEFAULT_ROOTS, base = REPO_ROOT} = {}) => {
   return {violations};
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = auditType();
 
   for (const violation of result.violations) {

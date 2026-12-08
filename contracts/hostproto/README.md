@@ -24,7 +24,8 @@ guest-to-browser data is limited only by the 4 MiB frame ceiling. A payload over
 outer frame limit is drained without storing it, so the next frame stays aligned. A guest-to-browser payload over
 4 MiB is skipped without storing and closes that connection with 1013; other streams continue.
 The receiver rejects a missing separator, a header over 16,384 bytes, invalid UTF-8 or JSON, a non-object header, or
-a missing, empty, or non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. An
+a missing, empty, or non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. A header
+must not repeat a key; a receiver may reject a frame that does, and a sender must not rely on which value survives. An
 unknown nonempty `t` value is a protocol error handled above the frame codec.
 
 ## Storage and RCI calls
@@ -35,10 +36,10 @@ text. `payload` is the raw frame payload. Each document is one frame, up to 1 Mi
 
 | Op | Guest call header | Call payload | `ok` answer | Errors |
 | --- | --- | --- | --- | --- |
-| `storage.get` | `name` | empty | document bytes | `not_found`, `bad_request` (name), `limit`, `not_permitted`, `permission`, `internal` |
-| `storage.put` | `name` | document bytes in one frame, at most 1 MiB | empty | `bad_request`, `limit`, `not_permitted`, `permission`, `internal` |
-| `storage.remove` | `name` | empty | empty; a missing document is removed | `bad_request`, `not_permitted`, `permission`, `limit`, `internal` |
-| `storage.list` | none | empty | JSON array of sorted names | `not_permitted`, `permission`, `limit`, `internal` |
+| `storage.get` | `name` | empty | document bytes | `not_found`, `bad_request` (name), `limit`, `not_permitted`, `unsupported`, `permission`, `internal` |
+| `storage.put` | `name` | document bytes in one frame, at most 1 MiB | empty | `bad_request`, `limit`, `not_permitted`, `unsupported`, `permission`, `internal` |
+| `storage.remove` | `name` | empty | empty; a missing document is removed | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `internal` |
+| `storage.list` | none | empty | JSON array of sorted names | `not_permitted`, `unsupported`, `permission`, `limit`, `internal` |
 | `rci.targets` | none | empty | JSON array of `{identity, name, mac}` objects | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs` | JSON body or empty | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 
@@ -93,7 +94,8 @@ Use `payload` for UTF-8 text (including the empty string), `payloadHex` for bina
 repeated single-byte payload; exactly one is required per frame. `payloadRepeat` has `byte` and `count` fields and
 uses `hexPrefix` instead of `hex`. `hexPrefix` contains the complete 4-byte length prefix, header, and line feed;
 replayers append the repeated byte `count` times. Fixture headers use sorted keys for byte-for-byte checks; this is a
-fixture convention, not a protocol requirement. A host frame is the Go host's own bytes, so it writes `<`, `>` and
+fixture convention, not a protocol requirement. A guest that replays the fixtures writes headers with sorted keys and
+no spaces; the host accepts any order. A host frame is the Go host's own bytes, so it writes `<`, `>` and
 `&` as `\u003c`, `\u003e` and `\u0026`; a guest frame does not escape them. Both are valid JSON, and readers must
 accept either. `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note`
 when it intentionally records only part of an interaction.

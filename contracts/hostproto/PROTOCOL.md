@@ -1,20 +1,21 @@
 # Host protocol v1
 
-The native guest inherits a Unix socket at file descriptor 3 (`MNDW_HOST_FD=3`, `MNDW_HOST_PROTOCOL=1`). The host also
-sets `MNDW_PLUGIN_ID`, `MNDW_PLUGIN_DIR`, `MNDW_PLUGIN_DATA_DIR`, and `MNDW_PLUGIN_RUNTIME_DIR` when nonempty. Frame
-grammar, frame limits, and fixture encoding are in [README.md](README.md).
+The native guest inherits a Unix stream socket at file descriptor 3 (`MNDW_HOST_FD=3`, `MNDW_HOST_PROTOCOL=1`).
+The host also sets `MNDW_PLUGIN_ID`, `MNDW_PLUGIN_DIR`, `MNDW_PLUGIN_DATA_DIR`, and `MNDW_PLUGIN_RUNTIME_DIR` when
+nonempty. Frame grammar, frame limits, and fixture encoding are in [README.md](README.md).
 
 ## Handshake and messages
 
 The host sends `hello` first. The guest sends `ready` after loading its handlers; it is the guest's first frame, and
 any other frame before it ends the connection. Routes start serving only after a valid `ready`. Each side assigns
 positive call IDs to its own calls, so the two directions have separate ID spaces. The host assigns stream IDs (`sid`).
+WebSocket and process streams share one `sid` space; a refused `ws.open` still uses its `sid`.
 Unknown header fields are ignored. An unknown message type ends the connection; an unknown operation returns `err` with
 `unsupported`.
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
-| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`; no payload | First frame. `proto` is 1. |
+| `hello` | host | `proto` (number), `plugin` (`id`, `dir`, `dataDir`; strings), `args` (array of strings), `limits` (`frame`, `calls`; numbers), `services` (`core`, `process`, `rci`, `storage`; version numbers), `capabilities` (array of strings); no payload | First frame. `proto` is 1. `plugin.dataDir` is always present and is `""` when the plugin has no data dir; the runtime dir is only in `MNDW_PLUGIN_RUNTIME_DIR`. `args` are the guest's own command-line arguments. |
 | `ready` | guest | `proto`; no payload | Reports readiness. |
 | `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
 | `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
@@ -69,16 +70,17 @@ A guest checks the host's frames the same way:
 | `op` | Request | Successful answer | Error behavior |
 | --- | --- | --- | --- |
 | `http.request` | `route`, `method`, raw `query`, `headers`; request body in payload | `status`, `headers`; response body in payload | Guest `err` becomes HTTP 500, except `busy` becomes 503. |
-| `ws.open` | `sid`, `route`, raw `query`, `headers`, `protocol`; no payload | `ok` accepts; optional `window` sets host-to-guest window | Guest `err` may include `status`, `code`, `message`; allowed statuses: 400, 401, 403, 404, 409, 429, 503; missing or other status becomes 503. |
+| `ws.open` | `sid`, `route`, raw `query`, `headers`, `protocol`; no payload | `ok` accepts; optional `window` sets host-to-guest window | Guest `err` may include `status`, `code`, `message`; allowed statuses: 400, 401, 403, 404, 409, 429, 503; missing or other status becomes 503. A refusal is an `err` with any `code`, an optional `status`, and a `message`; the host ignores `code` and sends `message` (at most 512 bytes, made valid UTF-8) in the JSON refusal body. |
 | `diagnostics` | No fields or payload | JSON in payload, at most 64 KiB | An error, invalid or empty JSON, or 2-second timeout yields `{}`. |
 | `ping` | No fields or payload | Empty `ok` with same ID | Sent while host awaits a call result or guest activity on a stream. |
 
-For HTTP and WebSocket calls, `query` is the raw query string without `?`. Headers are objects of names to arrays of
-values. In a call to the guest the host writes every header name in lowercase (`content-type`), repeated names form
-one array, and the values are unchanged; a guest's answer may use any case. An `http.request` carries the browser's
-request headers as the host's server saw them, `content-length` included. A `ws.open` carries them without the
-handshake headers, which are the host's business: `connection`, `upgrade`, `sec-websocket-key`,
-`sec-websocket-version`, `sec-websocket-extensions` and `sec-websocket-protocol` (the last is the `protocol` field).
+For HTTP and WebSocket calls, `route` is the route's `id` in the manifest. `query` is the raw query string without `?`.
+Headers are objects of names to arrays of values. In a call to the guest the host writes every header name in lowercase
+(`content-type`), repeated names form one array, and the values are unchanged; a guest's answer may use any case.
+An `http.request` carries the browser's request headers as the host's server saw them, `content-length` included. A
+`ws.open` carries them without the handshake headers, which are the host's business: `connection`, `upgrade`,
+`sec-websocket-key`, `sec-websocket-version`, `sec-websocket-extensions` and `sec-websocket-protocol` (the last is
+the `protocol` field).
 HTTP request and response bodies use raw payload bytes. A missing HTTP response status or one outside 100–999
 becomes 200. A request body above the route's `maxBodyBytes` is refused with 413 before the guest sees it. An HTTP
 answer over 1 MiB or one that does not fit the host budget becomes 503. If the client goes away or its 30-second
@@ -89,7 +91,8 @@ absent. The host accepts the first offered value; the guest cannot choose it, an
 of zero or above 4 MiB is refused with 503. If the browser leaves or the 5-second accept timeout ends before the answer,
 the guest receives `cancel` for the call and `close` for its `sid`; the close carries the browser's code when available,
 otherwise 1006. If acceptance fails after `ok`, the guest also receives `close` 1006. Sending `data` before the host
-accepts that stream is a protocol error.
+accepts that stream is a protocol error. The guest may send `data` as soon as it has sent its `ok`; the host takes the
+`ok` as acceptance.
 
 A GET to `/_mndw/diagnostics` sends one `diagnostics` call; its JSON becomes the response's `plugin` field. The guest
 answers with `ok` and JSON payload (up to 64 KiB). Empty `ok`, `err`, invalid JSON, or no answer within 2 seconds
@@ -119,6 +122,7 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 **Optional fields on the wire.** A guest writes the fields below only when they carry a value, so every guest
 produces the same bytes for the same call (the fixtures compare bytes):
 
+- The one exception is `timer.set`, which always has `timerId`, `afterMs`, and `everyMs`, even when 0.
 - `process.start` always has `path`, `args`, `scope` and `stdout`; `env` only when not empty; `timeoutMs`,
   `maxLineBytes` and `window` only when not zero.
 - `process.capture` always has `path`, `args` and `scope`; `env` only when not empty; `timeoutMs`, `maxStdoutBytes`
@@ -128,7 +132,8 @@ produces the same bytes for the same call (the fixtures compare bytes):
 - `rci.request` has `timeoutMs` only when it is not zero.
 - The `ok` of a `ws.open` has `window` only when it is not zero.
 - An HTTP answer without headers has no `headers` field. Repeated header names go into one array, in the order the
-  guest added them.
+  guest added them. Header values are always arrays of strings. A wrong field type in an answer (a string header
+  value, a non-integer `status`) ends the connection.
 
 The host accepts a missing field wherever the table says optional.
 
@@ -137,7 +142,8 @@ A guest branches on the `code` of an `err` the host sends; the host's `message` 
 A process start takes no call slot or payload budget; it does not return `busy`. Capture uses both and can return
 `busy`. A process start or capture after host shutdown begins can return `closed`. A process close has `reason` `exit`,
 `timeout`, or `canceled`, and `dropped`; `exitCode` is present for `exit`, and `signal` is present when nonzero. Both
-may be present. Its payload is the last 4 KiB of stderr.
+may be present. With `reason` `exit`, `exitCode` is always present; it is -1 when a signal ended the process, and
+`signal` names it. Its payload is the last 4 KiB of stderr.
 
 Storage `name` is a plain file name, at most 128 bytes, matching `[A-Za-z0-9][A-Za-z0-9._+-]*`; it is never a path.
 Process `env` is an array of `NAME=value` strings. Process paths for start and capture are restricted by the plugin's
@@ -149,10 +155,14 @@ chunks and `"discard"` sends no output data. `process.stop` defaults to a 2-seco
 For a checked service, a missing `hostServices` declaration returns `not_permitted`; a service the host does not serve,
 or a declared version above the served version, returns `unsupported`.
 
-The `message` of an `err` a guest sends is part of the contract, as the `code` is. A guest answers a canceled
+The `message` of an `err` a guest sends is part of the contract, as the `code` is. Apart from the three texts below,
+the `code` and `message` of a guest `err` are free; the host reads only the `busy` code. A guest answers a canceled
 call with `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
 `unsupported operation` (`diagnostics` included, when the guest has none); a call whose payload is above 1 MiB with
-`limit` and `call payload exceeds limit`.
+`limit` and `call payload exceeds limit`. A guest need not answer a canceled call. If it does, it answers once, with its
+result or `canceled` / `request canceled`; the host frees that call's slot when it sends the `cancel`. When the host
+refuses an oversized guest call, its text is `call payload exceeds 1048576 bytes`; that text need not match the guest's
+`call payload exceeds limit`.
 
 Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
 guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored. The host answers
@@ -211,8 +221,9 @@ process at the end of shutdown.
 answer. `process.start` opens a process output stream and returns its `sid` and `pid`.
 
 Host-to-guest `data` carries a browser WebSocket message or process output. WebSocket data has `kind: "text"` or
-`"binary"`; process data is raw bytes. Guest-to-host `data` carries WebSocket messages only. The route's
-`maxMessageBytes` applies to browser-to-guest messages, not messages sent by the guest to the browser.
+`"binary"`; process data is raw bytes. Guest-to-host `data` carries WebSocket messages only. The host does not check
+that guest `text` data is UTF-8; sending invalid text is the guest's fault. The route's `maxMessageBytes` applies to
+browser-to-guest messages, not messages sent by the guest to the browser.
 
 Each host-to-guest message costs `payload length + 64` bytes. The guest returns that amount in one `credit` per message
 it takes. The host reads the next source message while the window remainder is positive, then sends it whole; the
@@ -237,7 +248,7 @@ the stream can queue anything, so a process that prints or ends at once still gi
 
 | Direction / code | Meaning |
 | --- | --- |
-| Host to guest, WebSocket | `close` has only `sid` and `code`, never `reason`. It carries the browser's close code or a host code below. |
+| Host to guest, WebSocket | `close` has only `sid` and `code`, never `reason`. It carries the browser's close code or a host code below. The guest sends nothing back. |
 | Host to guest, 1006 | No close code was available, or acceptance failed after `ok`. |
 | Host to guest, 1009 | Browser message exceeded the route limit. |
 | Host to guest, 1012 | Never a host code: at shutdown the browser gets 1012 and the guest gets `shutdown`, not a `close` ([limits and lifetime](#limits-and-lifetime)). |
@@ -247,7 +258,7 @@ the stream can queue anything, so a process that prints or ends at once still gi
 
 The guest may send WebSocket close codes 1000, 1001, 1003, 1007, 1008, 1009, 1011, 1012, 1013, or 4000–4999.
 Host-to-guest process `close` has `sid`, `reason`, `dropped`, optional `exitCode` and `signal`, with the stderr tail in
-payload.
+payload. `dropped` is always present.
 
 ## Limits and lifetime
 
@@ -264,7 +275,7 @@ payload.
 | `process.capture` stdout plus stderr | At most 1 MiB; defaults are 64 KiB plus 4 KiB |
 | Plugin budget | 4 MiB |
 | Guest-to-browser WebSocket queue | Per connection: 64 messages or 256 KiB |
-| Call slots | 16 host-to-guest pending calls; 16 asynchronous guest-to-host service/capture calls. `ping` uses no slot. |
+| Call slots | 16 host-to-guest pending calls; 16 asynchronous guest-to-host service/capture calls. `ping` uses no slot. Timer calls and process start, stop, and signal use no slot. |
 | Active timers per guest | 64 |
 | Repeating timer period (`everyMs`) | At least 100 ms |
 | Diagnostics payload | 64 KiB |
@@ -277,7 +288,7 @@ payload.
 | Diagnostics answer | 2 seconds |
 | `rci.request` | 30 seconds by default; a smaller `timeoutMs` may be supplied |
 | `process.capture` | 30 seconds by default |
-| Host write | 10 seconds |
+| Host write | 10 seconds. A guest must keep reading while it writes; the host fails a guest that takes no bytes for 10 seconds. |
 | Liveness | While a host call is pending, or after host writes `data` or `cancel`, send `ping` after 5 seconds without a guest frame; kill the guest after 10 more seconds without any frame. Any guest frame resets the timer; a ping answer need not be `ok`. |
 | Shutdown | `shutdown.deadlineMs` is 5,000 ms and is an upper bound; the host may kill the guest sooner. |
 
@@ -306,7 +317,8 @@ for a stream it has ended, and owes no `credit` for them. Process `data` and `cl
 During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
 timers. `timer.set` answers `closed` only in two spans: after the host starts to stop and before it has queued the
 `cancel`s of its shutdown sequence, and after the host has stopped. Between them it sets timers as usual. Save state,
-then exit. End of file means the peer has gone; there is no separate connection-close message.
+then exit. End of file means the peer has gone; there is no separate connection-close message. The exit status is not
+read; a guest that exits before `shutdown` has failed.
 
 ## Fixtures
 

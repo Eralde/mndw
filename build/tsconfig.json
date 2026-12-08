@@ -35,6 +35,7 @@
     "targets.ts",
     "targets.test.ts",
     "test-build.test.ts",
+    "mndw-core-fixtures.test.ts",
     "docs/**/*.ts",
     "docs-e2e/**/*.ts"
   ]

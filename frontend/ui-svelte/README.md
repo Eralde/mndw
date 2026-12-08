@@ -8,7 +8,7 @@ mndw is a modular web dashboard for Keenetic/Netcraze routers. Everything in it 
 
 ## Install
 
-`mndw create` adds this adapter to `dependencies` for Svelte plugins. To add it by hand, install it in the plugin project; peer dependency: `svelte >=5.0.0`.
+`mndw create` adds this adapter to `dependencies` for Svelte plugins. To add it by hand, install it in the plugin project; peer dependency: `svelte >=5.29.0` (for `{@attach}`).
 
 ```sh
 npm i @mndw/ui-svelte
@@ -23,6 +23,16 @@ import {svelteCell} from '@mndw/ui-svelte';
 import NameCell from './NameCell.svelte';
 
 const renderer = svelteCell<Row, string>()(NameCell);
+```
+
+`scrollbar(options?)` draws the shared mndw scrollbar on an element you own:
+
+```svelte
+<script lang="ts">
+  import {scrollbar} from '@mndw/ui-svelte';
+</script>
+
+<nav class="menu" {@attach scrollbar({overscroll: 'contain'})}>...</nav>
 ```
 
 ## Read on

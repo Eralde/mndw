@@ -1,6 +1,23 @@
-import {type ScrollbarOptions, activateScrollbar} from './scrollbar-core.js';
+import {type ScrollbarOptions, type ScrollbarOverscroll, activateScrollbar} from './scrollbar-core.js';
 
 export type {ScrollbarOptions, ScrollbarOverscroll} from './scrollbar-core.js';
+
+/**
+ * What {@link attachScrollbar} returns: call it (or its `detach`) to stop the bar. It also carries the handle's
+ * methods, for wrappers that keep one attachment while the options change. Every method is a no-op after detach, and
+ * all of them are no-ops when the element could not be attached.
+ */
+export interface AttachedScrollbar {
+  (): void;
+  /** The same as calling the attachment. */
+  detach: () => void;
+  /** Changes the element's `overscroll-behavior` without re-attaching (`auto` leaves the page's CSS in charge). */
+  setOverscroll: (overscroll: ScrollbarOverscroll) => void;
+  /** Re-measures on the next frame, for content that changed without a resize or a scroll. */
+  refresh: () => void;
+}
+
+const noop = (): void => undefined;
 
 /**
  * Draws the shared scrollbar on an element you own, and returns the function that stops it.
@@ -25,16 +42,22 @@ export type {ScrollbarOptions, ScrollbarOverscroll} from './scrollbar-core.js';
  * - **Touch and forced colors:** the native bar is used, and `--mndw-scrollbar-gutter` is `0rem`. Printing hides the
  *   bar.
  * - **One attachment per element:** activating an element that is already active only updates its overscroll, and a
- *   second `attachScrollbar` call without options resets that to `auto`. Do not attach a `<mndw-scroll-area>`, which
- *   manages its own bar and `overscroll` attribute.
+ *   second `attachScrollbar` call without options resets that to `auto`. To change the overscroll of a live
+ *   attachment, call its `setOverscroll`. Do not attach a `<mndw-scroll-area>`, which manages its own bar and
+ *   `overscroll` attribute.
  * - `overscroll` sets the element's `overscroll-behavior` (`auto` leaves the page's CSS in charge).
  *
  * Detaching removes the bar and the host-only sheet (the native bar and the gutter come back) and restores
  * `overscroll-behavior`; call the returned function when you remove the element. The shadow root cannot be removed, so
  * it is reused if the element is attached again.
  */
-export const attachScrollbar = (element: HTMLElement, options: ScrollbarOptions = {}): () => void => {
+export const attachScrollbar = (element: HTMLElement, options: ScrollbarOptions = {}): AttachedScrollbar => {
   const handle = activateScrollbar(element, options);
+  const detach = handle?.detach ?? noop;
 
-  return handle ? handle.detach : () => undefined;
+  return Object.assign((): void => detach(), {
+    detach,
+    setOverscroll: handle?.setOverscroll ?? noop,
+    refresh: handle?.refresh ?? noop,
+  });
 };

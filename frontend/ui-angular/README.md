@@ -57,6 +57,20 @@ export class TableComponent {
 }
 ```
 
+`MndwScrollbarDirective` draws the shared mndw scrollbar on an element you own:
+
+```ts
+import {Component} from '@angular/core';
+import {MndwScrollbarDirective} from '@mndw/ui-angular';
+
+@Component({
+  standalone: true,
+  imports: [MndwScrollbarDirective],
+  template: `<nav class="menu" mndwScrollbar overscroll="contain">...</nav>`,
+})
+export class MenuComponent {}
+```
+
 ## Read on
 
 See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#angular) and [UI components overview](https://eralde.github.io/mndw/ui/).

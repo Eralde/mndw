@@ -298,6 +298,25 @@ describe('attaching', () => {
     expect(frames).toHaveLength(0);
   });
 
+  it('makes a stale handle inert, even after the element is attached again', () => {
+    const {host, scheduler, frames} = mount();
+    const stale = activateScrollbar(host, {}, scheduler);
+
+    stale?.detach();
+    stale?.setOverscroll('none');
+    stale?.refresh();
+
+    expect(host.style.overscrollBehavior).toBe('');
+    expect(frames).toHaveLength(0);
+
+    activateScrollbar(host, {overscroll: 'contain'}, scheduler);
+    stale?.setOverscroll('none');
+    stale?.detach();
+
+    expect(host.style.overscrollBehavior).toBe('contain');
+    expect(isScrollbarActive(host)).toBe(true);
+  });
+
   it('takes the host-only sheet off a live element on detach', () => {
     const {host, scheduler} = mount();
     const adopted = (): string =>

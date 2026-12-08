@@ -14,6 +14,7 @@ const INDEX_SOURCE = resolve(PACKAGE_ROOT, 'src/index.ts');
 
 const EXPECTED_PUBLIC_EXPORTS = [
   'AnchorRect',
+  'AttachedScrollbar',
   'BadgeTone',
   'CellAlign',
   'CellContext',

@@ -1,6 +1,6 @@
 import {CUSTOM_ELEMENTS_SCHEMA, Component, signal} from '@angular/core';
-import type {Column} from '@mndw/ui';
-import {MndwCellDirective, MndwTableDirective} from '../src/index.js';
+import type {Column, ScrollbarOverscroll} from '@mndw/ui';
+import {MndwCellDirective, MndwScrollbarDirective, MndwTableDirective} from '../src/index.js';
 
 interface NodeRow {
   id: string;
@@ -10,7 +10,7 @@ interface NodeRow {
 @Component({
   selector: 'strict-templates',
   standalone: true,
-  imports: [MndwTableDirective, MndwCellDirective],
+  imports: [MndwTableDirective, MndwCellDirective, MndwScrollbarDirective],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <mndw-table [columns]="columns" [rows]="rows()" rowKey="id">
@@ -18,9 +18,13 @@ interface NodeRow {
         {{ row.node.name }} / {{ value }} / {{ colId }}
       </ng-template>
     </mndw-table>
+    <nav mndwScrollbar overscroll="contain"></nav>
+    <div mndwScrollbar [overscroll]="overscroll()"></div>
+    <section mndwScrollbar></section>
   `,
 })
 export class StrictTemplatesComponent {
   public columns: Column<unknown>[] = [];
   public rows = signal<readonly NodeRow[]>([]);
+  public overscroll = signal<ScrollbarOverscroll>('none');
 }

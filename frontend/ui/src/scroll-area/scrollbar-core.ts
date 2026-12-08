@@ -335,16 +335,27 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
   }
 }
 
+// Every method is a no-op once the instance is detached, so a stale handle cannot write to a host it no longer owns.
 const handleFor = (host: HTMLElement, instance: ScrollbarInstance): ScrollbarHandle => {
+  const live = (): boolean => active.get(host) === instance;
+
   return {
     detach: () => {
-      if (active.get(host) === instance) {
+      if (live()) {
         active.delete(host);
         instance.stop();
       }
     },
-    setOverscroll: (overscroll) => instance.setOverscroll(overscroll),
-    refresh: () => instance.mark(),
+    setOverscroll: (overscroll) => {
+      if (live()) {
+        instance.setOverscroll(overscroll);
+      }
+    },
+    refresh: () => {
+      if (live()) {
+        instance.mark();
+      }
+    },
   };
 };
 

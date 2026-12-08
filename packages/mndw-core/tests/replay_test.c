@@ -15,10 +15,19 @@ struct frame {
 const struct frame *fixture_frames(const char *name);
 const char *const *fixture_names(size_t *count);
 
+/* alloc_hook.cpp */
+void test_fail_allocation(long index, int every_later);
+long test_allocation_refused(void);
+long test_live_allocations(void);
+
 static const struct frame *frames;
+
+/* The bytes of `frame`, in a buffer kept for the next call, so a CHECK that jumps out leaks nothing. */
 static unsigned char *whole(const struct frame *frame, size_t *len) {
+  static unsigned char *bytes;
+  free(bytes);
   *len = frame->len + frame->repeat_count;
-  unsigned char *bytes = malloc(*len + 1);
+  bytes = malloc(*len + 1);
   CHECK(bytes != NULL);
   memcpy(bytes, frame->bytes, frame->len);
   memset(bytes + frame->len, frame->repeat_byte, frame->repeat_count);
@@ -28,9 +37,7 @@ static unsigned char *whole(const struct frame *frame, size_t *len) {
 static void host(size_t index) {
   size_t len = 0;
   CHECK(frames[index].from_host);
-  unsigned char *bytes = whole(&frames[index], &len);
-  feed_bytes(bytes, len);
-  free(bytes);
+  feed_bytes(whole(&frames[index], &len), len);
 }
 
 static void guest(size_t index) {
@@ -38,7 +45,6 @@ static void guest(size_t index) {
   CHECK(!frames[index].from_host);
   unsigned char *want = whole(&frames[index], &want_len);
   expect_output(want, want_len);
-  free(want);
 }
 
 /* The event hands out the header bytes of host frame `index`: everything up to the separator. */
@@ -78,14 +84,6 @@ static void diagnostics_unsupported(void) {
 static void unsupported_operation(void) {
   greet();
   frames = fixture_frames("unsupported-operation");
-  host(0);
-  guest(1);
-  quiet();
-}
-
-static void call_payload_limit(void) {
-  greet();
-  frames = fixture_frames("call-payload-limit");
   host(0);
   guest(1);
   quiet();
@@ -141,23 +139,23 @@ static void storage_calls(void) {
   uint64_t id = 0;
   greet();
   frames = fixture_frames("storage-calls");
-  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), MNDW_LIT("document"), &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), MNDW_LIT("document"), 0, &id) == MNDW_OK && id == 1);
   guest(0);
   host(1);
   CHECK(expect_result(1, MNDW_OK).payload.len == 0);
-  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 2);
+  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), 0, &id) == MNDW_OK && id == 2);
   guest(2);
   host(3);
   CHECK(str_is(expect_result(2, MNDW_OK).payload, "document"));
-  CHECK(mndw_core_storage_list(test_core, &id) == MNDW_OK && id == 3);
+  CHECK(mndw_core_storage_list(test_core, 0, &id) == MNDW_OK && id == 3);
   guest(4);
   host(5);
   CHECK(str_is(expect_result(3, MNDW_OK).payload, "[\"state\"]"));
-  CHECK(mndw_core_storage_remove(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 4);
+  CHECK(mndw_core_storage_remove(test_core, MNDW_LIT("state"), 0, &id) == MNDW_OK && id == 4);
   guest(6);
   host(7);
   (void)expect_result(4, MNDW_OK);
-  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 5);
+  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), 0, &id) == MNDW_OK && id == 5);
   guest(8);
   host(9);
   const mndw_event missing = expect_result(5, MNDW_E_NOT_FOUND);
@@ -169,20 +167,20 @@ static void rci_calls(void) {
   uint64_t id = 0;
   greet();
   frames = fixture_frames("rci-calls");
-  CHECK(mndw_core_rci_targets(test_core, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_rci_targets(test_core, 0, &id) == MNDW_OK && id == 1);
   guest(0);
   host(1);
   CHECK(str_is(expect_result(1, MNDW_OK).payload,
                "[{\"identity\":\"node-1\",\"name\":\"Node 1\",\"mac\":\"aa:bb:cc:dd:ee:ff\"}]"));
   CHECK(mndw_core_rci_request(test_core, MNDW_LIT("node-1"), MNDW_LIT("POST"), MNDW_LIT("rci/show/version"), 0,
-                              MNDW_LIT("{\"enabled\":true}"), &id) == MNDW_OK &&
+                              MNDW_LIT("{\"enabled\":true}"), 0, &id) == MNDW_OK &&
         id == 2);
   guest(2);
   host(3);
   const mndw_event answer = expect_result(2, MNDW_OK);
   CHECK(answer.status == 200 && str_is(answer.payload, "{\"ok\":true}"));
   CHECK(mndw_core_rci_request(test_core, MNDW_LIT("offline"), MNDW_LIT("GET"), MNDW_LIT("rci/show/version"), 0, NULL, 0,
-                              &id) == MNDW_OK &&
+                              0, &id) == MNDW_OK &&
         id == 3);
   guest(4);
   host(5);
@@ -200,7 +198,7 @@ static void capture_outputs(void) {
   spec.arg_count = 1;
   greet();
   frames = fixture_frames("capture-outputs");
-  CHECK(mndw_core_process_capture(test_core, &spec, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_process_capture(test_core, &spec, 0, &id) == MNDW_OK && id == 1);
   guest(0);
   host(1);
   const mndw_event captured = expect_result(1, MNDW_OK);
@@ -220,7 +218,8 @@ static void busy_payload(void) {
   uint64_t id = 0;
   greet();
   frames = fixture_frames("busy-payload");
-  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), large_document(), 1024 * 1024, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), large_document(), 1024 * 1024, 0, &id) == MNDW_OK &&
+        id == 1);
   guest(0);
   host(1);
   CHECK(str_is(expect_result(1, MNDW_E_BUSY).message, "guest call payload budget is full"));
@@ -231,7 +230,8 @@ static void large_call(void) {
   uint64_t id = 0;
   greet();
   frames = fixture_frames("large-call");
-  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("large"), large_document(), 1024 * 1024, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("large"), large_document(), 1024 * 1024, 0, &id) == MNDW_OK &&
+        id == 1);
   guest(0);
   host(1);
   CHECK(expect_result(1, MNDW_OK).payload.len == 0);
@@ -243,24 +243,13 @@ static void large_answer(void) {
   greet();
   frames = fixture_frames("large-answer");
   CHECK(mndw_core_rci_request(test_core, MNDW_LIT("router"), MNDW_LIT("POST"), MNDW_LIT("rci/show/version"), 0,
-                              MNDW_LIT("{}"), &id) == MNDW_OK &&
+                              MNDW_LIT("{}"), 0, &id) == MNDW_OK &&
         id == 1);
   guest(0);
   host(1);
   const mndw_event answer = expect_result(1, MNDW_OK);
   CHECK(answer.status == 200 && answer.payload.len == 1024 * 1024 && answer.payload.ptr[answer.payload.len] == '\0');
   CHECK(answer.payload.ptr[0] == '1' && answer.payload.ptr[answer.payload.len - 1] == '1');
-  quiet();
-}
-
-static void unknown_guest_operation(void) {
-  uint64_t id = 0;
-  greet();
-  frames = fixture_frames("unknown-guest-operation");
-  CHECK(mndw_core_call(test_core, "future.op", NULL, 0, NULL, 0, &id) == MNDW_OK && id == 1);
-  guest(0);
-  host(1);
-  CHECK(str_is(expect_result(1, MNDW_E_UNSUPPORTED).message, "unsupported host operation: future.op"));
   quiet();
 }
 
@@ -271,14 +260,14 @@ static void host_timers(void) {
   (void)expect_event(MNDW_EV_HELLO);
   CHECK(mndw_core_ready(test_core) == MNDW_OK);
   guest(1);
-  CHECK(mndw_core_timer_set(test_core, 1, 0, 1000, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_timer_set(test_core, 1, 0, 1000, 0, &id) == MNDW_OK && id == 1);
   guest(2);
   host(3);
   host(4);
   (void)expect_result(1, MNDW_OK);
   const mndw_event timer = expect_event(MNDW_EV_TIMER);
   CHECK(timer.id == 1 && timer.at_ms == 0 && wire_header(timer, 4));
-  CHECK(mndw_core_timer_cancel(test_core, 1, &id) == MNDW_OK && id == 2);
+  CHECK(mndw_core_timer_cancel(test_core, 1, 0, &id) == MNDW_OK && id == 2);
   guest(5);
   host(6);
   CHECK(expect_result(2, MNDW_OK).timer_canceled == 1);
@@ -291,7 +280,6 @@ static const struct {
   void (*run)(void);
 } DRIVERS[] = {
     {"busy-payload", busy_payload},
-    {"call-payload-limit", call_payload_limit},
     {"cancel-call", cancel_call},
     {"capture-outputs", capture_outputs},
     {"credit-per-message", NULL},
@@ -306,7 +294,6 @@ static const struct {
     {"rci-calls", rci_calls},
     {"route-limits", NULL},
     {"storage-calls", storage_calls},
-    {"unknown-guest-operation", unknown_guest_operation},
     {"unsupported-operation", unsupported_operation},
     {"websocket-credits", NULL},
     {"websocket-route-direction", NULL},
@@ -315,7 +302,10 @@ static const struct {
 static const struct {
   const char *name;
   const char *reason;
-} HOST_ONLY[] = {{"unknown-type", "guest sends a message type that the host never emits"}};
+} HOST_ONLY[] = {
+    {"unknown-guest-operation", "the core has no call for an operation it does not know"},
+    {"unknown-type", "guest sends a message type that the host never emits"},
+};
 
 static int known_fixture(const char *name) {
   for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
@@ -325,6 +315,45 @@ static int known_fixture(const char *name) {
     if (strcmp(HOST_ONLY[index].name, name) == 0) { return 1; }
   }
   return 0;
+}
+
+/* One run of a driver with allocation k failing. A run that refused one ends in MNDW_E_MEMORY, wherever a CHECK first
+ * saw it; one that refused none passes every CHECK. Destroy frees everything either way. Returns the count refused. */
+static long sweep_once(void (*run)(void), long k) {
+  jmp_buf escape;
+  mndw_event event;
+  const long live = test_live_allocations();
+  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+  check_escape = &escape;
+  test_fail_allocation(k, 0);
+  volatile int escaped = 1;
+  if (setjmp(escape) == 0) {
+    run();
+    escaped = 0;
+  }
+  const long refused = test_allocation_refused();
+  check_escape = NULL;
+  if (refused == 0 && escaped) {
+    fprintf(stderr, "FAIL %s, allocation %ld of the sweep: line %d failed with no allocation refused [%s]\n", test_name,
+            k, check_failed_line, mndw_core_error_text(test_core));
+    exit(1);
+  }
+  if (refused > 0) { CHECK(mndw_core_next_event(test_core, &event) == MNDW_E_MEMORY); }
+  mndw_core_destroy(test_core);
+  test_core = NULL;
+  CHECK(test_live_allocations() == live);
+  return refused;
+}
+
+/* The driver with allocation k failing, for k = 0, 1, 2 and on until a run refuses none. */
+static long sweep(void (*run)(void)) {
+  long refused_total = 0;
+  for (long k = 0;; k++) {
+    CHECK(k < 100000);
+    const long refused = sweep_once(run, k);
+    if (refused == 0) { return refused_total; }
+    refused_total += refused;
+  }
 }
 
 static void basic_end(void) {
@@ -396,6 +425,15 @@ void replay_test(void) {
     }
     basic_end();
   }
+
+  chunk = 0;
+  long refused = 0;
+  for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
+    if (DRIVERS[index].run == NULL) { continue; }
+    test_name = DRIVERS[index].name;
+    refused += sweep(DRIVERS[index].run);
+  }
+  printf("replay under the failing allocator: %ld refused allocations\n", refused);
 
   size_t count = 0;
   const char *const *names = fixture_names(&count);

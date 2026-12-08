@@ -13,8 +13,8 @@
  * All three end at mndw_core_destroy. Borrowed text and payloads have a NUL after the last byte, not counted in
  * `len`.
  *
- * Text and bytes go in as pointer plus length. Only `op` and the JSON pointer of the lookups are NUL-terminated,
- * because they are constants in every caller. No struct crosses the boundary by value.
+ * Text and bytes go in as pointer plus length. Only the JSON pointer of the lookups is NUL-terminated, because it is a
+ * constant in every caller. No struct crosses the boundary by value.
  *
  * States: created, HELLO, ready (mndw_core_ready, once), SHUTDOWN, END. The host takes exactly one frame after
  * `hello` and it must be `ready`, so before mndw_core_ready every answer, stream function and call returns
@@ -60,7 +60,7 @@ enum {
   MNDW_OK = 0,
   /* The host's error codes (PROTOCOL.md "Guest calls"), in the same order. An event's `code` holds one of
    * these; a code the core does not know becomes MNDW_E_INTERNAL. Functions return three of them too:
-   * MNDW_E_NOT_FOUND (an id that was never in use), MNDW_E_LIMIT and MNDW_E_CLOSED (mndw_core_end was called). */
+   * MNDW_E_NOT_FOUND (a lookup found nothing), MNDW_E_LIMIT and MNDW_E_CLOSED (mndw_core_end was called). */
   MNDW_E_BAD_REQUEST = 1,
   MNDW_E_UNSUPPORTED,
   MNDW_E_NOT_PERMITTED,
@@ -76,12 +76,14 @@ enum {
   MNDW_E_INTERNAL,
   /* The library's own. */
   MNDW_E_ARGUMENT = 100, /* a null, a value out of range, invalid JSON or UTF-8 */
-  MNDW_E_STATE,          /* not valid in this state: before mndw_core_ready, a second mndw_core_ready, a second
-                            answer to a host call, a stream the plugin has closed */
+  MNDW_E_STATE,          /* not valid in this state: before mndw_core_ready, a second mndw_core_ready, an id with
+                            no open call or stream (answered or closed already, or never used; the error text says
+                            which) */
   /* Only from mndw_core_create, which then gives no handle. */
   MNDW_E_ABI, /* the caller was built for another MNDW_CORE_ABI */
-  /* These three are final: every later call on the handle returns the same code. Close the descriptor and exit. */
-  MNDW_E_PROTOCOL, /* the host broke the protocol (PROTOCOL.md "Guest errors that end the connection") */
+  /* These three are final: every later call on the handle returns the same code, but mndw_core_dropped still reads.
+   * Close the descriptor and exit. */
+  MNDW_E_PROTOCOL, /* the host broke the protocol (PROTOCOL.md "Host frames that end the connection") */
   MNDW_E_MEMORY,   /* an allocation failed */
   MNDW_E_FAILED    /* any other error caught at the boundary */
 };
@@ -96,8 +98,8 @@ enum {
   MNDW_EV_NONE = 0,      /* the queue is empty */
   MNDW_EV_HELLO,         /* "Handshake and messages": read it, then mndw_core_ready. Nothing else goes out before,
                             so state needed that early comes from files in /plugin/dataDir, not from storage calls. */
-  MNDW_EV_HTTP_REQUEST,  /* "Host calls", http.request: answer with mndw_core_http_respond or mndw_core_refuse */
-  MNDW_EV_WS_OPEN,       /* "Host calls", ws.open: answer with mndw_core_ws_accept or mndw_core_refuse */
+  MNDW_EV_HTTP_REQUEST,  /* "Host calls", http.request: answer with mndw_core_http_respond */
+  MNDW_EV_WS_OPEN,       /* "Host calls", ws.open: answer with mndw_core_ws_accept or mndw_core_ws_refuse */
   MNDW_EV_CANCELED,      /* stop the work for host call `id`: the host sent `cancel` and the core has answered
                             `canceled`, or the connection ended (nothing is sent then) */
   MNDW_EV_CALL_RESULT,   /* `ok` or `err` for a call of ours; exactly one per call */
@@ -128,6 +130,9 @@ typedef struct mndw_event {
   uint64_t id;             /* HTTP_REQUEST, WS_OPEN, CANCELED: the host's call id. CALL_RESULT: our call id.
                               TIMER: the timerId. */
   uint64_t sid;            /* WS_OPEN, STREAM_DATA, STREAM_CLOSED; CALL_RESULT of process.start */
+  uint64_t tag;            /* the caller's own value, which the core never reads. CALL_RESULT: the call's tag.
+                              TIMER: the tag of the timer_set that made the timer. STREAM_DATA, STREAM_CLOSED: the tag
+                              of the mndw_core_ws_accept, or of the process.start. */
   mndw_str header;         /* the frame's JSON header, for what this struct does not name: the bytes the host sent,
                               with its key order, spacing and numbers */
   mndw_str payload;        /* request body, answer payload, WebSocket message, process output, stderr tail */
@@ -173,6 +178,11 @@ mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes); /* everythi
 /* MNDW_OK with kind MNDW_EV_NONE when the queue is empty. Handing out a STREAM_DATA event queues its credit
  * (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. */
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
+/* Host frames the core dropped (PROTOCOL.md "Host frames that end the connection": the well-formed frames a host must
+ * not send), and why it dropped the last one, "" before any; the text lives until mndw_core_destroy. Either pointer
+ * may be null. For a plugin's log: a dropped frame is a host bug and changes nothing the plugin sees. It reads also a
+ * handle with a final code and then returns MNDW_OK; only a null handle is MNDW_E_ARGUMENT, with 0 and "". */
+mndw_status mndw_core_dropped(mndw_core *core, uint64_t *count, mndw_str *last);
 /* A field of the current event's header by JSON pointer: "/services/process", "/plugin/dataDir",
  * "/headers/content-type/0". MNDW_E_NOT_FOUND when it is absent or of another type, an array index past the end
  * included; MNDW_E_ARGUMENT for a pointer that is not RFC 6901. The host writes the names of request headers in
@@ -209,8 +219,8 @@ mndw_status mndw_core_event_type(mndw_core *core, const char *pointer, uint32_t 
  * Races pass, mistakes return a code. When the host cancels a call the core answers `canceled` at once, and the
  * CANCELED event may still be in the queue: the plugin's answer for that id returns MNDW_OK and sends nothing. The
  * core remembers the last 256 such ids, each until it is answered. Any other answer for a call that is no longer
- * open (a second answer, or a canceled id pushed out of the 256) returns MNDW_E_STATE. An id the host never used
- * returns MNDW_E_NOT_FOUND. A host `cancel` for a call that is already answered is ignored.
+ * open (a second answer, or a canceled id pushed out of the 256), and an id the host never used, return MNDW_E_STATE.
+ * A host `cancel` for a call that is already answered is ignored.
  * When the race drops a mndw_core_ws_accept, the plugin still holds that sid, so the core queues its
  * STREAM_CLOSED itself, with code MNDW_E_CANCELED. */
 mndw_status mndw_core_ready(mndw_core *core); /* once, after MNDW_EV_HELLO */
@@ -223,50 +233,47 @@ typedef struct mndw_header {
  * given. */
 mndw_status mndw_core_http_respond(mndw_core *core, uint64_t id, uint32_t status, const mndw_header *headers,
                                    size_t header_count, const void *body, size_t body_len);
-/* `window` up to 4 MiB; 0 leaves it out and the host uses its default. */
-mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window);
-/* An `err` answer with one of the host's 13 codes. To http.request: `busy` becomes 503, anything else 500, and
- * `http_status` must be 0. To ws.open: `http_status` is 400, 401, 403, 404, 409, 429 or 503, or 0 to leave it
- * out. */
-mndw_status mndw_core_refuse(mndw_core *core, uint64_t id, mndw_status code, uint32_t http_status, const char *message,
-                             size_t message_len);
+/* `window` up to 4 MiB; 0 leaves it out and the host uses its default. `tag` comes back in the stream's events. */
+mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window, uint64_t tag);
+/* Refuses a ws.open: the browser gets `http_status` (400, 401, 403, 404, 409, 429 or 503; 0 leaves it out and the
+ * host uses 503) and `message`, which the host cuts at 512 bytes, as the refusal's `error`. An id of an http.request is
+ * MNDW_E_ARGUMENT, as in mndw_core_ws_accept: an HTTP request is refused through mndw_core_http_respond. */
+mndw_status mndw_core_ws_refuse(mndw_core *core, uint64_t id, uint32_t http_status, const char *message,
+                                size_t message_len);
 
 /* ---- WebSocket streams ----
  * The same rule. When the host ends a stream (its `close`, a canceled ws.open, shutdown), the data still queued
  * here is dropped, and ws_send and ws_close for that sid return MNDW_OK and send nothing: the STREAM_CLOSED event
  * may still be in the queue. The core remembers the last 256 such sids, each until its ws_close. On a stream the
- * plugin closed or refused itself, or has not accepted yet: MNDW_E_STATE. A sid the host never gave:
- * MNDW_E_NOT_FOUND. */
+ * plugin closed or refused itself, or has not accepted yet, and on a sid the host never gave: MNDW_E_STATE. */
 mndw_status mndw_core_ws_send(mndw_core *core, uint64_t sid, uint32_t data_kind, const void *bytes, size_t len);
 /* Queued behind the stream's data. From its MNDW_OK on, the core hands out no event for this sid. */
 mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_code, const char *reason,
                                size_t reason_len);
 
 /* ---- Calls to the host. Each puts the call's id in *call_id; its answer is a CALL_RESULT event. ----
+ * `tag` is the caller's own value, an enum or a pointer cast through uintptr_t, so the result can be matched without a
+ * table of call ids;
+ * the core never reads it and hands it back in the CALL_RESULT (and in a timer's TIMER events, a process's stream
+ * events).
  * Each call stays pending until the host's answer, also after mndw_core_cancel, and at END a pending call gets a
- * CALL_RESULT with code MNDW_E_CLOSED. A call's payload above 1 MiB is MNDW_E_LIMIT; an answer whose payload is above
- * 1 MiB gives a CALL_RESULT with code MNDW_E_LIMIT, the host's header and no payload. */
-/* Any operation but timer.set and timer.cancel, which are MNDW_E_ARGUMENT: their answers change what the core
- * delivers, so they go through the typed functions. `fields_json` is a JSON object, or empty; it must not set `t`, `id`
- * or `op`, and no object in it may repeat a key. The frame has its top-level keys, `t`, `id` and `op` among them,
- * sorted by their bytes; nested objects keep the order given, and numbers are written as given. */
-mndw_status mndw_core_call(mndw_core *core, const char *op, const char *fields_json, size_t fields_len,
-                           const void *payload, size_t payload_len, uint64_t *call_id);
+ * CALL_RESULT with code MNDW_E_CLOSED. A call's payload above 1 MiB is MNDW_E_LIMIT. */
 /* A request; the CALL_RESULT still comes. Only storage, RCI and capture calls stop early: the host ignores a
  * cancel of process.start, stop, signal and of timer calls. MNDW_OK and nothing sent when the call already has
- * its result or was canceled before; MNDW_E_NOT_FOUND for an id the core never gave. */
+ * its result or was canceled before; MNDW_E_STATE for an id the core never gave. */
 mndw_status mndw_core_cancel(mndw_core *core, uint64_t call_id);
 
-mndw_status mndw_core_storage_get(mndw_core *core, const char *name, size_t name_len, uint64_t *call_id);
+mndw_status mndw_core_storage_get(mndw_core *core, const char *name, size_t name_len, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_storage_put(mndw_core *core, const char *name, size_t name_len, const void *document,
-                                  size_t document_len, uint64_t *call_id);
-mndw_status mndw_core_storage_remove(mndw_core *core, const char *name, size_t name_len, uint64_t *call_id);
-mndw_status mndw_core_storage_list(mndw_core *core, uint64_t *call_id);
+                                  size_t document_len, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_storage_remove(mndw_core *core, const char *name, size_t name_len, uint64_t tag,
+                                     uint64_t *call_id);
+mndw_status mndw_core_storage_list(mndw_core *core, uint64_t tag, uint64_t *call_id);
 
-mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t *call_id);
+mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_rci_request(mndw_core *core, const char *target, size_t target_len, const char *method,
                                   size_t method_len, const char *path, size_t path_len, uint32_t timeout_ms,
-                                  const char *body_json, size_t body_len, uint64_t *call_id);
+                                  const char *body_json, size_t body_len, uint64_t tag, uint64_t *call_id);
 
 /* A zeroed struct with a path starts a process in the plugin scope with the host's defaults. On the wire `path`,
  * `args`, `scope` and (for start) `stdout` are always written; every other field only when it is not zero or
@@ -286,11 +293,11 @@ typedef struct mndw_process {
   uint32_t max_stdout_bytes; /* capture */
   uint32_t max_stderr_bytes; /* capture */
 } mndw_process;
-mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, uint64_t *call_id);
-mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec, uint64_t *call_id);
+mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id);
 /* grace_ms below zero leaves `graceMs` out and the host uses its default; zero is written. */
-mndw_status mndw_core_process_stop(mndw_core *core, uint64_t sid, int32_t grace_ms, uint64_t *call_id);
-mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t signal, uint64_t *call_id);
+mndw_status mndw_core_process_stop(mndw_core *core, uint64_t sid, int32_t grace_ms, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t signal, uint64_t tag, uint64_t *call_id);
 
 /* Host timers; the firing is a TIMER event with `id` == timer_id. every_ms 0 makes a one-shot timer. timer_id 0 is
  * MNDW_E_ARGUMENT; the host checks the rest (PROTOCOL.md "Timers") and answers with the CALL_RESULT. A timer is
@@ -298,19 +305,24 @@ mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t sig
  * firing for an id with no active timer is dropped. Once timer_cancel returns MNDW_OK, no TIMER for that id is handed
  * out, also one already in the queue, and until the host answers the cancel (its CALL_RESULT then waits in the queue),
  * a timer_set of that id returns MNDW_E_STATE. */
-mndw_status mndw_core_timer_set(mndw_core *core, uint64_t timer_id, uint64_t after_ms, uint64_t every_ms,
+mndw_status mndw_core_timer_set(mndw_core *core, uint64_t timer_id, uint64_t after_ms, uint64_t every_ms, uint64_t tag,
                                 uint64_t *call_id);
-mndw_status mndw_core_timer_cancel(mndw_core *core, uint64_t timer_id, uint64_t *call_id);
+mndw_status mndw_core_timer_cancel(mndw_core *core, uint64_t timer_id, uint64_t tag, uint64_t *call_id);
 
-/* ---- The optional loop (mndw_run.c; uses only the functions above) ----
+/* ---- The optional loop (mndw_run.c, Linux only; uses only the functions above) ----
  * Polls `fd`, feeds the core and calls `on_event` for every event, between calls into the core, so the function
- * may call any mndw_core_* function. It never blocks in send or recv (MSG_DONTWAIT; the descriptor's flags are not
- * changed), sets no signal disposition and starts no thread.
+ * may call any mndw_core_* function except mndw_core_destroy, mndw_core_received, mndw_core_end,
+ * mndw_core_written, mndw_core_next_event and mndw_run. To stop, it returns nonzero. mndw_run never blocks in send
+ * or recv (MSG_DONTWAIT; the descriptor's flags are not changed), raises no SIGPIPE (MSG_NOSIGNAL), sets no signal
+ * disposition and starts no thread. It reads into a 64 KiB buffer on its own stack, so a thread that runs it needs
+ * that much more stack than its callback uses.
  * It returns MNDW_OK in two cases: right after MNDW_EV_END (any failure of the descriptor counts as the end of
- * the connection), or when `on_event` returns nonzero. In the second case it first writes what is queued and
- * reads nothing meanwhile, so no event and no `ping` answer comes during that. It keeps no state: it can be
- * called again, and then starts with the events still in the queue; after MNDW_EV_END it returns at once. Any
- * other result is MNDW_E_ARGUMENT (a null) or one of the three final codes of the handle. */
+ * the connection), or when `on_event` returns nonzero. In the second case it first writes what is queued, or
+ * until the descriptor fails, and reads nothing meanwhile, so no event and no `ping` answer comes during that; after
+ * such a failure END comes in the next run. It keeps no state: it can be called again, and then starts with the
+ * events still in the queue; after MNDW_EV_END it hands out nothing and returns as soon as `fd` reports its end
+ * again or the host sends anything, at once for the descriptor that gave the END. Any other result is
+ * MNDW_E_ARGUMENT (a null) or one of the three final codes of the handle. */
 typedef int (*mndw_event_fn)(mndw_core *core, const mndw_event *event, void *user);
 mndw_status mndw_run(mndw_core *core, int fd, mndw_event_fn on_event, void *user);
 

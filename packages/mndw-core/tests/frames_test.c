@@ -52,14 +52,7 @@ static const char *const BAD_HEADERS[] = {
     "{\"id\":1}\n",
     "{\"t\":\"\"}\n",
     "{\"t\":7}\n",
-    "{\"id\":0,\"op\":\"ping\",\"t\":\"call\"}\n",
-    "{\"id\":0,\"t\":\"ok\"}\n",
-    "{\"id\":0,\"t\":\"err\"}\n",
-    "{\"id\":0,\"t\":\"cancel\"}\n",
-    "{\"proto\":1,\"t\":\"hello\"}\n",
-    "{\"proto\":1,\"t\":\"ready\"}\n",
     "{\"t\":\"trace.debug\"}\n",
-    "{\"bytes\":1,\"sid\":1,\"t\":\"credit\"}\n",
     /* UTF-8 that only a validating reader refuses: an encoded surrogate, an overlong '/', above U+10FFFF. */
     "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xed\xa0\x80\"}\n",
     "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xc0\xaf\"}\n",
@@ -113,6 +106,50 @@ static void bad_frame(size_t which) {
   free(bytes);
 }
 
+/* Well-formed frames the host must not send: each is dropped and counted, and the connection goes on. */
+static void dropped_frames(void) {
+  static const char *const rows[][2] = {
+      {"{\"id\":0,\"op\":\"ping\",\"t\":\"call\"}", "a host call without a positive id"},
+      {"{\"op\":\"ping\",\"t\":\"call\"}", "a host call without a positive id"},
+      {"{\"id\":1,\"t\":\"call\"}", "a host call without a string op"},
+      {"{\"id\":0,\"t\":\"ok\"}", "an answer without a positive id"},
+      {"{\"id\":0,\"t\":\"err\"}", "an answer without a positive id"},
+      {"{\"id\":0,\"t\":\"cancel\"}", "a cancel without a positive id"},
+      {"{\"proto\":1,\"t\":\"hello\"}", "a second hello"},
+      {"{\"proto\":1,\"t\":\"ready\"}", "a ready or credit from the host"},
+      {"{\"bytes\":1,\"sid\":1,\"t\":\"credit\"}", "a ready or credit from the host"},
+      {"{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "data or close for a sid the core does not hold"},
+      {"{\"code\":1000,\"sid\":1,\"t\":\"close\"}", "data or close for a sid the core does not hold"},
+  };
+  const size_t count = sizeof rows / sizeof rows[0];
+  uint64_t dropped = 7;
+  mndw_str last = {NULL, 1};
+  test_name = "dropped host frames";
+  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+  greet();
+  expect_dropped(0, "");
+  for (size_t at = 0; at < count; at++) {
+    feed_header(rows[at][0]);
+    expect_dropped(at + 1, rows[at][1]);
+    quiet();
+  }
+  (void)expect_event(MNDW_EV_NONE);
+  feed_header("{\"id\":1,\"op\":\"ping\",\"t\":\"call\"}");
+  expect_header("{\"id\":1,\"t\":\"ok\"}");
+  /* A field the core cannot read is as absent: the shutdown still comes. */
+  feed_header("{\"deadlineMs\":\"soon\",\"t\":\"shutdown\"}");
+  CHECK(expect_event(MNDW_EV_SHUTDOWN).deadline_ms == 0);
+  CHECK(mndw_core_dropped(test_core, NULL, NULL) == MNDW_OK);
+  /* After a final code it still reads, for the plugin's last log line. */
+  CHECK(mndw_core_received(test_core, NULL, 0) == MNDW_OK);
+  unsigned char frame[64];
+  CHECK(mndw_core_received(test_core, frame, frame_of("{\"t\":\"trace.debug\"}", frame)) == MNDW_E_PROTOCOL);
+  expect_dropped(count, rows[count - 1][1]);
+  CHECK(mndw_core_dropped(NULL, &dropped, &last) == MNDW_E_ARGUMENT && dropped == 0 && str_is(last, ""));
+  mndw_core_destroy(test_core);
+  test_core = NULL;
+}
+
 static void accepted_boundary(size_t header_len, size_t body_len) {
   static const char prefix[] = "{\"id\":1,\"t\":\"cancel\",\"x\":\"";
   static const char suffix[] = "\"}";
@@ -146,6 +183,7 @@ static void exact_limits(void) {
   mndw_core_destroy(test_core);
   test_core = NULL;
 
+  /* A guest checks only the frame ceiling: the host sends no call payload above 1 MiB, and one that comes is read. */
   test_name = "host body at limit";
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
   greet();
@@ -163,7 +201,7 @@ static void exact_limits(void) {
   const void *body_output = NULL;
   size_t body_output_len = 0;
   CHECK(mndw_core_pending_output(test_core, &body_output, &body_output_len) == MNDW_OK && body_output_len > 0);
-  CHECK(contains_bytes(body_output, body_output_len, "limit"));
+  CHECK(contains_bytes(body_output, body_output_len, "unsupported"));
   free(frame_at_limit);
   free(body_at_limit);
   mndw_core_destroy(test_core);
@@ -210,4 +248,5 @@ void frames_test(void) {
     }
   }
   exact_limits();
+  dropped_frames();
 }

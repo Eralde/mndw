@@ -49,7 +49,6 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 
 	wantNames := []string{
 		"busy-payload",
-		"call-payload-limit",
 		"cancel-call",
 		"capture-outputs",
 		"credit-per-message",

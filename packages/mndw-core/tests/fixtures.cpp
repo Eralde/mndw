@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <yyjson.h>
@@ -38,7 +39,12 @@ struct frame {
   size_t repeat_count;
 };
 
+// A fixture is read once: a second lookup allocates nothing, so the replay's allocation sweep fails only the core's.
 const struct frame *fixture_frames(const char *name) {
+  static std::deque<std::pair<std::string, std::vector<frame>>> tables;
+  for (const auto &table : tables) {
+    if (table.first == name) { return table.second.data(); }
+  }
   const char *directory = std::getenv("MNDW_FIXTURE_DIR");
   if (directory == nullptr) {
     std::fprintf(stderr, "MNDW_FIXTURE_DIR is not set\n");
@@ -54,9 +60,8 @@ const struct frame *fixture_frames(const char *name) {
     std::exit(2);
   }
 
-  static std::deque<std::vector<frame>> tables;
   static std::deque<std::string> storage;
-  std::vector<frame> &frames = tables.emplace_back();
+  std::vector<frame> &frames = tables.emplace_back(name, std::vector<frame>()).second;
   size_t index = 0;
   size_t count = 0;
   yyjson_val *item = nullptr;

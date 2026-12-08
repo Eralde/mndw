@@ -1649,21 +1649,6 @@ suite "host protocol calls":
       waitFor backend.readLoop()
       checkGuestFixtures(recorder, name)
 
-    let limitRecorder = RecordingWriter()
-    var hostFrames: seq[Frame]
-    let transcript = parseJson(readFile(getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures") /
-      "call-payload-limit.json"))
-    for item in transcript["frames"]:
-      if item["from"].getStr == "host":
-        let repeated = item["payloadRepeat"]
-        hostFrames.add Frame(header: parseJson(item["header"].getStr),
-          payload: repeat(repeated["byte"].getStr[0], repeated["count"].getInt))
-    let limitFor: PayloadLimit = proc(header: JsonNode): int =
-      if header["t"].getStr in ["call", "ok", "err"]: MaxCallPayloadBytes else: MaxPayloadBytes
-    let limitBackend = newBackend(payloadLimitedReader(hostFrames, limitFor), recordingWriter(limitRecorder))
-    waitFor limitBackend.readLoop()
-    checkGuestFixtures(limitRecorder, "call-payload-limit")
-
     # The host answers a call it does not know with unsupported: the guest sees the code.
     let unknownRecorder = RecordingWriter()
     let unknownBackend = newBackend(queuedReader(fixtureFrames("unknown-guest-operation", "host")),

@@ -26,6 +26,9 @@ target and natively under UBSan.
 sh tests/run.sh
 ```
 
+`sh tests/asan.sh` builds the same suites natively with gcc and runs them under AddressSanitizer and LeakSanitizer
+(Zig 0.17.1 ships no ASan runtime).
+
 `yyjson.c` is C11. It and every source that includes `yyjson.h` are built with three defines, so they all see one
 configuration of the header:
 
@@ -52,3 +55,10 @@ find include src tests -type f \( -name '*.h' -o -name '*.c' -o -name '*.cpp' \)
 The core does no I/O and starts no thread. A caller reads descriptor 3, passes received bytes to
 `mndw_core_received`, writes the span returned by `mndw_core_pending_output`, reports the written count, and drains
 events with `mndw_core_next_event`.
+
+## Writing your own loop
+
+`src/mndw_run.c` is the optional loop: `poll` on the host's descriptor (3), one callback per event. A plugin with its own loop
+leaves that file out and runs the four steps above. One rule for such a loop: the core answers the host's `ping` only
+when the loop feeds it bytes. A handler that blocks for more than about 5 s while a host call is pending misses the
+`ping`, and the host kills the plugin after 15 s. `run_test` in `tests/run.sh` drives `mndw_run` over a socketpair.

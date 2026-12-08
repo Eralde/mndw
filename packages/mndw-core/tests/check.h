@@ -1,6 +1,7 @@
 #ifndef MNDW_CORE_TEST_CHECK_H
 #define MNDW_CORE_TEST_CHECK_H
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,15 +13,36 @@ extern size_t chunk;
 extern const char *test_name;
 extern mndw_core *test_core;
 
+/* Set only by the replay's allocation sweep: a failed CHECK then records its line and jumps back, since a refused
+ * allocation may be the cause. Static, so each test file has its own and none needs to define it. */
+static jmp_buf *check_escape;
+static int check_failed_line;
+
 #define CHECK(condition)                                                                                \
   do {                                                                                                  \
     if (!(condition)) {                                                                                 \
+      if (check_escape != NULL) {                                                                       \
+        check_failed_line = __LINE__;                                                                   \
+        longjmp(*check_escape, 1);                                                                      \
+      }                                                                                                 \
       fprintf(stderr, "FAIL %s (chunk %zu) line %d: %s [%s]\n", test_name, chunk, __LINE__, #condition, \
               mndw_core_error_text(test_core));                                                         \
       exit(1);                                                                                          \
     }                                                                                                   \
     checks++;                                                                                           \
   } while (0)
+
+/* A buffer of at least `len` bytes, the same one each time, so a CHECK that jumps out of a helper leaks nothing. */
+static inline unsigned char *check_scratch(size_t len) {
+  static unsigned char *buffer;
+  static size_t size;
+  if (len > size) {
+    free(buffer);
+    buffer = malloc(len);
+    size = buffer != NULL ? len : 0;
+  }
+  return buffer;
+}
 
 /* Feeds `bytes` to test_core in pieces of `chunk` bytes (0: whole). Byte by byte becomes 4,093-byte pieces above
  * 64 KiB, which keeps the large frames fast under QEMU. */
@@ -47,11 +69,9 @@ static inline size_t frame_of(const char *header, unsigned char *out) {
 
 /* Feeds one host frame of `header` and no payload. */
 static inline void feed_header(const char *header) {
-  const size_t len = strlen(header) + 5;
-  unsigned char *frame = malloc(len);
+  unsigned char *frame = check_scratch(strlen(header) + 5);
   CHECK(frame != NULL);
   feed_bytes(frame, frame_of(header, frame));
-  free(frame);
 }
 
 /* The core's next output is exactly `want`, taken in halves. */
@@ -71,11 +91,9 @@ static inline void expect_output(const unsigned char *want, size_t want_len) {
 
 /* The core's next output is one frame of `header` and no payload. */
 static inline void expect_header(const char *header) {
-  const size_t len = strlen(header) + 5;
-  unsigned char *frame = malloc(len);
+  unsigned char *frame = check_scratch(strlen(header) + 5);
   CHECK(frame != NULL);
   expect_output(frame, frame_of(header, frame));
-  free(frame);
 }
 
 /* Nothing is queued for the host. */
@@ -118,6 +136,14 @@ static inline void greet(void) {
 
 static inline int str_is(mndw_str got, const char *want) {
   return got.len == strlen(want) && memcmp(got.ptr, want, got.len) == 0 && got.ptr[got.len] == '\0';
+}
+
+/* The core has dropped `want` host frames, the last with text `last` (any text when NULL). */
+static inline void expect_dropped(uint64_t want, const char *last) {
+  uint64_t count = 0;
+  mndw_str text = {NULL, 0};
+  CHECK(mndw_core_dropped(test_core, &count, &text) == MNDW_OK && count == want);
+  CHECK(last != NULL ? str_is(text, last) : text.len > 0);
 }
 
 #endif

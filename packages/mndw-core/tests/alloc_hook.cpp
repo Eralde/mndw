@@ -69,3 +69,5 @@ void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
 
 void operator delete(void *memory) noexcept { release(memory); }
 void operator delete(void *memory, std::size_t) noexcept { release(memory); }
+// AddressSanitizer brings its own nothrow delete, which would free this hook's memory without it.
+void operator delete(void *memory, const std::nothrow_t &) noexcept { release(memory); }

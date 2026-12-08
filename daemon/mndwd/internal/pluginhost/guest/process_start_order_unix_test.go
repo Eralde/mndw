@@ -14,7 +14,7 @@ import (
 
 // TestProcessStartOkPrecedesStreamFrames holds process.start after the process has started and before the host
 // has its pid, lets the process end in that gap, and checks the wire: the ok that gives the guest the stream id
-// comes before the stream's close. A guest that sees a frame for a sid it was never given must end the connection.
+// comes before the stream's close. A guest drops a frame for a sid it was never given, so its stream would never close.
 func TestProcessStartOkPrecedesStreamFrames(t *testing.T) {
 	tests := []struct {
 		name    string

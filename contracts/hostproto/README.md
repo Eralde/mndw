@@ -17,12 +17,13 @@ The outer body length must be between 3 and 4,210,689 bytes, inclusive (16,384 h
 4,194,304 payload bytes). The separator is the first line feed. JSON whitespace is accepted in the header, but a line
 feed cannot appear in the header because it terminates the header. Payload bytes are never interpreted as text.
 
-A receiver rejects an outer length above 4,210,689 immediately after reading the 4-byte prefix. It reads and parses
-headers before accepting payloads. Call, success, and error payloads are limited to 1 MiB; process output lines are
+A receiver rejects an outer length above 4,210,689 immediately after reading the 4-byte prefix. The host reads and
+parses headers before accepting payloads; a guest may wait for the whole frame. Call, success, and error payloads are limited to 1 MiB; process output lines are
 limited to 1 MiB; browser-to-plugin WebSocket data is limited by its route and the 4 MiB frame ceiling;
-guest-to-browser data is limited only by the 4 MiB frame ceiling. A payload over its message limit but within the
-outer frame limit is drained without storing it, so the next frame stays aligned. A guest-to-browser payload over
-4 MiB is skipped without storing and closes that connection with 1013; other streams continue.
+guest-to-browser data is limited only by the 4 MiB frame ceiling. The host drains a guest payload over its message
+limit but within the outer frame limit without storing it, so the next frame stays aligned. A guest-to-browser payload
+over 4 MiB is skipped without storing and closes that connection with 1013; other streams continue. The host sends no
+call or answer payload above 1 MiB, so a guest checks only the frame ceiling.
 The receiver rejects a missing separator, a header over 16,384 bytes, invalid UTF-8 or JSON, a non-object header, or
 a missing, empty, or non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. A header
 must not repeat a key; a receiver may reject a frame that does, and a sender must not rely on which value survives. An
@@ -107,8 +108,8 @@ also cover the `credit-per-message` transcript from [the stream rules](PROTOCOL.
 remainder is above zero, so it sends a second message before any credit, and the SDK returns one credit per message
 taken), the `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers,
 process capture, cancellation, `busy`, `ping`, timers, an unknown `t`, and the texts a guest answers with
-for an unknown operation, for `diagnostics` it does not have, and for a call payload above 1 MiB. The host's
-answer to an unknown guest operation is there too.
+for an unknown operation and for `diagnostics` it does not have. The host's answer to an unknown guest operation is
+there too.
 
 **The cost of a message on a stream.** Every `data` message the host sends a guest costs `len(payload) + 64` bytes
 in the stream's window, and its `credit` is the same amount. The 64 is a protocol constant

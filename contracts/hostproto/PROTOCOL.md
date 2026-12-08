@@ -52,18 +52,20 @@ host's `data` or `close` for that `sid` can cross. A guest owes no `credit` for 
 
 ### Host frames that end the connection
 
-A guest checks the host's frames the same way:
+A guest must end the connection for these host frames, the ones it cannot go on from:
 
 | Received frame | Result |
 | --- | --- |
-| Unknown message type; a type the host never sends (`ready`, `credit`); a second `hello` | Connection ends. |
-| Host `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
-| Host `http.request` without a string `route`, `method` or `query`; host `ws.open` without a string `route`, `query` or `protocol`, or without a positive integer `sid` | Connection ends. |
-| Host `http.request` or `ws.open` whose ID is that of a host call still pending: neither answered by the guest nor canceled by the host | Connection ends. |
-| `ok` or `err` names an ID with no pending guest call | Connection ends. |
-| `data` or `close` names a `sid` the host never issued in a `ws.open` call or a `process.start` answer | Connection ends. |
-| `timer` names a `timerId` with no active timer, or one whose `timer.cancel` awaits its answer | Dropped. |
-| `cancel` names an ID the guest does not know | Ignored, as the host ignores an unknown guest `cancel`. |
+| Bad framing: a length out of range, no separator, a header over 16 KiB | Connection ends. |
+| A header that is not a UTF-8 JSON object with a nonempty string `t` | Connection ends. |
+| A first frame other than `hello`, or a `hello` with another `proto` | Connection ends. |
+| Unknown message type | Connection ends. |
+
+A guest should drop every other host frame it cannot use, and it may end the connection for one instead: an ID 0, a
+frame without a field it needs, a host call whose ID is still pending, an answer with no pending guest call, `data` or
+`close` for a `sid` it does not hold, `ready`, `credit`, a second `hello`. It drops a `timer` for no active timer or
+one whose `timer.cancel` awaits its answer, and it ignores a `cancel` for an ID it does not know, as the host ignores
+an unknown guest `cancel`.
 
 ## Calls and results
 
@@ -158,13 +160,12 @@ chunks and `"discard"` sends no output data. `process.stop` defaults to a 2-seco
 For a checked service, a missing `hostServices` declaration returns `not_permitted`; a service the host does not serve,
 or a declared version above the served version, returns `unsupported`.
 
-The `message` of an `err` a guest sends is part of the contract, as the `code` is. Apart from the three texts below,
+The `message` of an `err` a guest sends is part of the contract, as the `code` is. Apart from the two texts below,
 the `code` and `message` of a guest `err` are free; the host reads only the `busy` code. A guest that answers a canceled
 call with an error uses `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
-`unsupported operation` (`diagnostics` included, when the guest has none); a call whose payload is above 1 MiB with
-`limit` and `call payload exceeds limit`. The host's own `limit` answer to an oversized guest call has a different text
-(today `call payload exceeds 1048576 bytes`); like every host `message`, it is for people, and a guest reads only the
-`code`.
+`unsupported operation` (`diagnostics` included, when the guest has none). The host's `limit` answer to an oversized
+guest call has its own text (today `call payload exceeds 1048576 bytes`); like every host `message`, it is for people,
+and a guest reads only the `code`.
 
 Cancellation is a request; a receiver may still finish. When the host cancels a call, the guest need not answer it; if
 it does, it answers once, with its result or `canceled` / `request canceled`. The host frees that call's slot when it
@@ -283,6 +284,8 @@ payload. `dropped` is always present.
 | Repeating timer period (`everyMs`) | At least 100 ms |
 | Diagnostics payload | 64 KiB |
 
+The host sends no call or answer payload above 1 MiB, so a guest checks only the frame ceiling on what it reads.
+
 | Event | Bound |
 | --- | --- |
 | Guest readiness after `hello` | 5 seconds |
@@ -335,6 +338,6 @@ matter; a guest that exits before `shutdown` has failed.
 | Process capture | [capture-outputs.json](fixtures/capture-outputs.json) |
 | Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
 | Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
-| Guest `err` texts for an unknown operation and for an oversized call, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [call-payload-limit.json](fixtures/call-payload-limit.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
+| Guest `err` texts for an unknown operation, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
 | Timers | [host-timers.json](fixtures/host-timers.json) |
 | Large payloads and unknown message type | [large-call.json](fixtures/large-call.json), [large-answer.json](fixtures/large-answer.json), [unknown-type.json](fixtures/unknown-type.json) |

@@ -1,4 +1,4 @@
-/* The answers to host calls: the ready, http_respond, ws_accept and refuse rows of the "races pass, mistakes return
+/* The answers to host calls: the ready, http_respond, ws_accept and ws_refuse rows of the "races pass, mistakes return
  * a code" table, the rules under it, and the host's cancel. */
 #include <stdio.h>
 #include <string.h>
@@ -48,8 +48,8 @@ static mndw_status respond(uint64_t id, uint32_t status) {
   return mndw_core_http_respond(test_core, id, status, NULL, 0, NULL, 0);
 }
 
-static mndw_status refuse(uint64_t id, mndw_status code, uint32_t http_status) {
-  return mndw_core_refuse(test_core, id, code, http_status, MNDW_LIT("no"));
+static mndw_status refuse(uint64_t id, uint32_t http_status) {
+  return mndw_core_ws_refuse(test_core, id, http_status, MNDW_LIT("no"));
 }
 
 static void ready_row(void) {
@@ -82,6 +82,7 @@ static void http_respond_row(void) {
   CHECK(respond(1, 204) == MNDW_OK);
   expect_header("{\"id\":1,\"status\":204,\"t\":\"ok\"}");
   CHECK(respond(1, 200) == MNDW_E_STATE);
+  CHECK(strcmp(mndw_core_error_text(test_core), "the host call is answered already") == 0);
   quiet();
   finish();
 
@@ -94,8 +95,9 @@ static void http_respond_row(void) {
 
   begin("http_respond: an id the host never used");
   request(1);
-  CHECK(respond(2, 200) == MNDW_E_NOT_FOUND);
-  CHECK(respond(0, 200) == MNDW_E_NOT_FOUND);
+  CHECK(respond(2, 200) == MNDW_E_STATE);
+  CHECK(strcmp(mndw_core_error_text(test_core), "the host never used this call id") == 0);
+  CHECK(respond(0, 200) == MNDW_E_STATE);
   quiet();
   CHECK(respond(1, 200) == MNDW_OK);
   finish();
@@ -202,36 +204,36 @@ static void ws_accept_row(void) {
   mndw_event open = expect_event(MNDW_EV_WS_OPEN);
   CHECK(open.id == 1 && open.sid == 7 && str_is(open.route, "trace") && str_is(open.query, "a=1"));
   CHECK(str_is(open.protocol, "chat, json") && open.method.len == 0 && open.payload.len == 0);
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_OK);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_OK);
   expect_header("{\"id\":1,\"t\":\"ok\"}");
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_E_STATE);
-  CHECK(refuse(1, MNDW_E_BUSY, 0) == MNDW_E_STATE);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_E_STATE);
+  CHECK(refuse(1, 0) == MNDW_E_STATE);
   quiet();
   finish();
 
   begin("ws_accept: window");
   ws_open(1, 7);
   ws_open(2, 8);
-  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024 + 1) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024 + 1, 0) == MNDW_E_ARGUMENT);
   quiet();
-  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024) == MNDW_OK);
+  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024, 0) == MNDW_OK);
   expect_header("{\"id\":1,\"t\":\"ok\",\"window\":4194304}");
-  CHECK(mndw_core_ws_accept(test_core, 2, 65536) == MNDW_OK);
+  CHECK(mndw_core_ws_accept(test_core, 2, 65536, 0) == MNDW_OK);
   expect_header("{\"id\":2,\"t\":\"ok\",\"window\":65536}");
   finish();
 
   begin("ws_accept: canceled by the host");
   ws_open(1, 7);
   host_cancel(1);
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_OK);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_OK);
   quiet();
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_E_STATE);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_E_STATE);
   finish();
 
   begin("ws_accept: an id the host never used, or an http.request");
   request(1);
-  CHECK(mndw_core_ws_accept(test_core, 2, 0) == MNDW_E_NOT_FOUND);
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_ws_accept(test_core, 2, 0, 0) == MNDW_E_STATE);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_E_ARGUMENT);
   quiet();
   CHECK(respond(1, 200) == MNDW_OK);
   finish();
@@ -239,84 +241,72 @@ static void ws_accept_row(void) {
   test_name = "ws_accept: before ready";
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
   feed_header("{\"proto\":1,\"t\":\"hello\"}");
-  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024 + 1) == MNDW_E_ARGUMENT);
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_E_STATE);
+  CHECK(mndw_core_ws_accept(test_core, 1, 4 * 1024 * 1024 + 1, 0) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_E_STATE);
   finish();
 
   begin("ws_accept: after end");
   ws_open(1, 7);
   CHECK(mndw_core_end(test_core) == MNDW_OK);
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_E_CLOSED);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_E_CLOSED);
   quiet();
   finish();
 }
 
+/* The host reads only the status and the message of a refused ws.open; the code is always not_permitted. */
 static void refuse_row(void) {
-  static const char *const names[] = {"",           "bad_request", "unsupported",        "not_permitted", "not_found",
-                                      "permission", "limit",       "output_limit",       "timeout",       "canceled",
-                                      "closed",     "busy",        "target_unreachable", "internal"};
-  begin("refuse: the 13 codes");
-  for (mndw_status code = MNDW_E_BAD_REQUEST; code <= MNDW_E_INTERNAL; code++) {
-    char want[128];
-    request((uint64_t)code);
-    CHECK(refuse((uint64_t)code, code, 0) == MNDW_OK);
-    snprintf(want, sizeof want, "{\"code\":\"%s\",\"id\":%d,\"message\":\"no\",\"t\":\"err\"}", names[code], code);
-    expect_header(want);
-  }
-  CHECK(refuse(1, MNDW_E_BUSY, 0) == MNDW_E_STATE);
-  quiet();
-  finish();
-
-  begin("refuse: arguments");
-  request(1);
-  ws_open(2, 7);
-  CHECK(refuse(1, MNDW_OK, 0) == MNDW_E_ARGUMENT);
-  CHECK(refuse(1, MNDW_E_INTERNAL + 1, 0) == MNDW_E_ARGUMENT);
-  CHECK(refuse(1, MNDW_E_ARGUMENT, 0) == MNDW_E_ARGUMENT);
-  CHECK(refuse(1, MNDW_E_BUSY, 503) == MNDW_E_ARGUMENT);
-  CHECK(refuse(2, MNDW_E_BUSY, 402) == MNDW_E_ARGUMENT);
-  CHECK(refuse(2, MNDW_E_BUSY, 200) == MNDW_E_ARGUMENT);
-  CHECK(mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, NULL, 1) == MNDW_E_ARGUMENT);
-  quiet();
-  CHECK(mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, NULL, 0) == MNDW_OK);
-  expect_header("{\"code\":\"busy\",\"id\":1,\"message\":\"\",\"t\":\"err\"}");
-  CHECK(refuse(2, MNDW_E_PERMISSION, 0) == MNDW_OK);
-  expect_header("{\"code\":\"permission\",\"id\":2,\"message\":\"no\",\"t\":\"err\"}");
-  finish();
-
-  begin("refuse: the ws.open statuses");
+  begin("ws_refuse: the ws.open statuses, and none");
   static const uint32_t statuses[] = {400, 401, 403, 404, 409, 429, 503};
   for (size_t at = 0; at < sizeof statuses / sizeof statuses[0]; at++) {
     char want[128];
     ws_open(at + 1, at + 1);
-    CHECK(refuse(at + 1, MNDW_E_NOT_PERMITTED, statuses[at]) == MNDW_OK);
+    CHECK(refuse(at + 1, statuses[at]) == MNDW_OK);
     snprintf(want, sizeof want,
              "{\"code\":\"not_permitted\",\"id\":%zu,\"message\":\"no\",\"status\":%u,\"t\":\"err\"}", at + 1,
              (unsigned)statuses[at]);
     expect_header(want);
   }
-  finish();
-
-  begin("refuse: canceled by the host, or never used");
-  ws_open(1, 7);
-  host_cancel(1);
-  CHECK(refuse(2, MNDW_E_BUSY, 0) == MNDW_E_NOT_FOUND);
-  CHECK(refuse(1, MNDW_E_BUSY, 503) == MNDW_OK);
-  CHECK(refuse(1, MNDW_E_BUSY, 503) == MNDW_E_STATE);
+  ws_open(8, 8);
+  CHECK(refuse(8, 0) == MNDW_OK);
+  expect_header("{\"code\":\"not_permitted\",\"id\":8,\"message\":\"no\",\"t\":\"err\"}");
+  CHECK(refuse(8, 0) == MNDW_E_STATE);
   quiet();
   finish();
 
-  test_name = "refuse: before ready";
-  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
-  feed_header("{\"proto\":1,\"t\":\"hello\"}");
-  CHECK(refuse(1, MNDW_OK, 0) == MNDW_E_ARGUMENT);
-  CHECK(refuse(1, MNDW_E_BUSY, 0) == MNDW_E_STATE);
+  /* An HTTP request is refused through http_respond: ws_refuse on its id is the wrong kind, as ws_accept is. */
+  begin("ws_refuse: arguments");
+  request(1);
+  ws_open(2, 7);
+  CHECK(refuse(2, 402) == MNDW_E_ARGUMENT);
+  CHECK(refuse(2, 200) == MNDW_E_ARGUMENT);
+  CHECK(refuse(1, 0) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_ws_refuse(test_core, 2, 0, NULL, 1) == MNDW_E_ARGUMENT);
+  quiet();
+  CHECK(mndw_core_ws_refuse(test_core, 2, 0, NULL, 0) == MNDW_OK);
+  expect_header("{\"code\":\"not_permitted\",\"id\":2,\"message\":\"\",\"t\":\"err\"}");
+  CHECK(respond(1, 503) == MNDW_OK);
   finish();
 
-  begin("refuse: after end");
-  request(1);
+  begin("ws_refuse: canceled by the host, or never used");
+  ws_open(1, 7);
+  host_cancel(1);
+  CHECK(refuse(2, 0) == MNDW_E_STATE);
+  CHECK(refuse(1, 503) == MNDW_OK);
+  CHECK(refuse(1, 503) == MNDW_E_STATE);
+  quiet();
+  finish();
+
+  test_name = "ws_refuse: before ready";
+  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+  feed_header("{\"proto\":1,\"t\":\"hello\"}");
+  CHECK(refuse(1, 402) == MNDW_E_ARGUMENT);
+  CHECK(refuse(1, 0) == MNDW_E_STATE);
+  finish();
+
+  begin("ws_refuse: after end");
+  ws_open(1, 7);
   CHECK(mndw_core_end(test_core) == MNDW_OK);
-  CHECK(refuse(1, MNDW_E_BUSY, 0) == MNDW_E_CLOSED);
+  CHECK(refuse(1, 0) == MNDW_E_CLOSED);
   quiet();
   finish();
 }
@@ -372,10 +362,10 @@ static void dropped_answers(void) {
   host_cancel(1);
   host_cancel(2);
   CHECK(respond(1, 200) == MNDW_E_ARGUMENT);
-  CHECK(mndw_core_ws_accept(test_core, 2, 0) == MNDW_E_ARGUMENT);
-  CHECK(refuse(2, MNDW_E_BUSY, 503) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_ws_accept(test_core, 2, 0, 0) == MNDW_E_ARGUMENT);
+  CHECK(refuse(2, 503) == MNDW_E_ARGUMENT);
   quiet();
-  CHECK(mndw_core_ws_accept(test_core, 1, 0) == MNDW_OK);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0, 0) == MNDW_OK);
   CHECK(respond(2, 200) == MNDW_OK);
   quiet();
   finish();
@@ -387,45 +377,32 @@ static void dropped_answers(void) {
   host_cancel(1);
   host_cancel(2);
   CHECK(mndw_core_http_respond(test_core, 1, 200, &not_utf8, 1, NULL, 0) == MNDW_OK);
-  CHECK(mndw_core_refuse(test_core, 2, MNDW_E_BUSY, 0, MNDW_LIT("\xc3(")) == MNDW_OK);
+  CHECK(mndw_core_ws_refuse(test_core, 2, 0, MNDW_LIT("\xc3(")) == MNDW_OK);
   quiet();
   finish();
 }
 
-/* The core answers a ping, an unknown operation and an oversized call itself: their ids were used, so a plugin's
- * answer to one is a second answer, not an unknown id. Each is checked while its id is the highest so far. */
+/* The core answers a ping and an unknown operation itself: their ids were used, so a plugin's answer to one is a
+ * second answer, not an unknown id. Each is checked while its id is the highest so far. */
 static void ids_the_core_answered(void) {
-  static const char oversized[] = "{\"id\":7,\"op\":\"http.request\",\"t\":\"call\"}";
-  const size_t header_len = sizeof oversized - 1;
-  const size_t body = header_len + 1 + 1024 * 1024 + 1;
-  unsigned char *frame = calloc(1, 4 + body);
-  CHECK(frame != NULL);
-  frame[0] = (unsigned char)(body >> 24);
-  frame[1] = (unsigned char)(body >> 16);
-  frame[2] = (unsigned char)(body >> 8);
-  frame[3] = (unsigned char)body;
-  memcpy(frame + 4, oversized, header_len);
-  frame[4 + header_len] = '\n';
-
-  begin("answers to the ids of a ping, an unknown operation and an oversized call");
+  begin("answers to the ids of a ping and an unknown operation");
   feed_header("{\"id\":5,\"op\":\"ping\",\"t\":\"call\"}");
   expect_header("{\"id\":5,\"t\":\"ok\"}");
   CHECK(respond(5, 200) == MNDW_E_STATE);
   feed_header("{\"id\":6,\"op\":\"diagnostics\",\"t\":\"call\"}");
   expect_header("{\"code\":\"unsupported\",\"id\":6,\"message\":\"unsupported operation\",\"t\":\"err\"}");
   CHECK(respond(6, 200) == MNDW_E_STATE);
-  feed_bytes(frame, 4 + body);
-  free(frame);
-  expect_header("{\"code\":\"limit\",\"id\":7,\"message\":\"call payload exceeds limit\",\"t\":\"err\"}");
-  CHECK(respond(7, 200) == MNDW_E_STATE);
   (void)expect_event(MNDW_EV_NONE);
-  CHECK(respond(8, 200) == MNDW_E_NOT_FOUND);
+  CHECK(respond(7, 200) == MNDW_E_STATE);
   quiet();
   finish();
 }
 
-/* Host frames the answers rely on: each one is the host's mistake and final. */
+/* Host calls the plugin cannot answer: each one is the host's mistake, dropped and counted. */
 static void bad_host_calls(void) {
+  static const char *const missing = "an http.request or ws.open without a string route, method, query or protocol";
+  static const char *const no_sid = "a ws.open without a positive sid";
+  static const char *const reasons[] = {missing, missing, no_sid, no_sid, missing, missing};
   static const char *const headers[] = {
       "{\"headers\":{},\"id\":1,\"op\":\"http.request\",\"query\":\"\",\"route\":\"state\",\"t\":\"call\"}",
       "{\"headers\":{},\"id\":1,\"method\":\"GET\",\"op\":\"http.request\",\"query\":\"\",\"route\":7,\"t\":\"call\"}",
@@ -437,18 +414,23 @@ static void bad_host_calls(void) {
   for (size_t at = 0; at < sizeof headers / sizeof headers[0]; at++) {
     unsigned char frame[256];
     begin(headers[at]);
-    CHECK(mndw_core_received(test_core, frame, frame_of(headers[at], frame)) == MNDW_E_PROTOCOL);
+    CHECK(mndw_core_received(test_core, frame, frame_of(headers[at], frame)) == MNDW_OK);
+    expect_dropped(1, reasons[at]);
+    (void)expect_event(MNDW_EV_NONE);
+    quiet();
+    /* The dropped call's id was never used: it does not count as the highest the host used. */
+    CHECK(respond(1, 200) == MNDW_E_STATE);
+    CHECK(strcmp(mndw_core_error_text(test_core), "the host never used this call id") == 0);
     finish();
   }
 
   begin("a second http.request with a pending id");
   request(1);
-  unsigned char frame[256];
-  const size_t len = frame_of(
-      "{\"headers\":{},\"id\":1,\"method\":\"GET\",\"op\":\"http.request\",\"query\":\"\",\"route\":\"state\","
-      "\"t\":\"call\"}",
-      frame);
-  CHECK(mndw_core_received(test_core, frame, len) == MNDW_E_PROTOCOL);
+  request(1);
+  expect_dropped(1, "a host call whose id is still pending");
+  CHECK(expect_event(MNDW_EV_HTTP_REQUEST).id == 1);
+  (void)expect_event(MNDW_EV_NONE);
+  CHECK(respond(1, 200) == MNDW_OK);
   finish();
 }
 

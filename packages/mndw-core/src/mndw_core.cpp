@@ -65,10 +65,10 @@ using Doc = std::unique_ptr<yyjson_doc, DocFree>;
 // Null for text that is not one JSON object. A host header is read with YYJSON_READ_BIGNUM_AS_RAW: an integer beyond
 // 64 bits, or a real too large for a double, stays its text (a raw value), so event_type can still tell an integer
 // from a real.
-Doc parse_object(std::string_view text, yyjson_read_flag flags = YYJSON_READ_BIGNUM_AS_RAW) {
+Doc parse_object(std::string_view text) {
   yyjson_read_err err{};
   // Without YYJSON_READ_INSITU the reader does not write to the text.
-  Doc doc(yyjson_read_opts(const_cast<char *>(text.data()), text.size(), flags, &allocator, &err));
+  Doc doc(yyjson_read_opts(const_cast<char *>(text.data()), text.size(), YYJSON_READ_BIGNUM_AS_RAW, &allocator, &err));
   if (!doc && err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) { throw std::bad_alloc(); }
   if (doc && !yyjson_is_obj(yyjson_doc_get_root(doc.get()))) { doc.reset(); }
   return doc;
@@ -84,15 +84,13 @@ std::string_view view(const void *bytes, size_t len) {
   return {static_cast<const char *>(bytes), len};
 }
 
-// One guest header. yyjson writes keys in the order they are added, and the host's transcripts have them sorted, so an
-// answer adds them sorted and a call sorts them once complete (sorted()). Keys and values added are not copied: they
-// must outlive the Header; a copy of the caller's fields is.
+// One guest header. yyjson writes keys in the order they are added, and the host's transcripts have them sorted, so
+// every builder adds them sorted by their bytes. Keys and values added are not copied: they must outlive the Header.
 class Header {
  public:
-  // An empty header, or a copy of `fields`, a JSON object.
-  explicit Header(yyjson_val *fields = nullptr) : doc_(yyjson_mut_doc_new(&allocator)) {
+  Header() : doc_(yyjson_mut_doc_new(&allocator)) {
     if (!doc_) { throw std::bad_alloc(); }
-    root_ = fields != nullptr ? yyjson_val_mut_copy(doc_.get(), fields) : yyjson_mut_obj(doc_.get());
+    root_ = yyjson_mut_obj(doc_.get());
     if (root_ == nullptr) { throw std::bad_alloc(); }
     yyjson_mut_doc_set_root(doc_.get(), root_);
   }
@@ -129,32 +127,6 @@ class Header {
       throw std::bad_alloc();
     }
     return added(yyjson_mut_obj_add_val(doc_.get(), root_, "scope", object));
-  }
-
-  // Puts the members in the order of their keys' bytes, the order of the host's transcripts. False when two keys are
-  // the same, which a header must not have (hostproto README).
-  bool sorted() {
-    using Member = std::pair<yyjson_mut_val *, yyjson_mut_val *>;
-    const auto key = [](const Member &member) {
-      return std::string_view(yyjson_mut_get_str(member.first), yyjson_mut_get_len(member.first));
-    };
-    std::vector<Member> members;
-    members.reserve(yyjson_mut_obj_size(root_));
-    yyjson_mut_obj_iter iter = yyjson_mut_obj_iter_with(root_);
-    while (yyjson_mut_val *name = yyjson_mut_obj_iter_next(&iter)) {
-      members.emplace_back(name, yyjson_mut_obj_iter_get_val(name));
-    }
-    std::sort(members.begin(), members.end(),
-              [&](const Member &left, const Member &right) { return key(left) < key(right); });
-    for (size_t at = 1; at < members.size(); at++) {
-      if (key(members[at - 1]) == key(members[at])) { return false; }
-    }
-    // Clearing only resets the count; adding again relinks the same keys and values, which allocates nothing.
-    yyjson_mut_obj_clear(root_);
-    for (const Member &member : members) {
-      yyjson_mut_obj_add(root_, member.first, member.second);
-    }
-    return true;
   }
 
   // An HTTP answer's `headers`: one array per name, the names sorted by their bytes, the values of a name in the
@@ -228,17 +200,21 @@ struct Event {
 
 mndw_str borrowed(const std::string &text) { return {text.c_str(), text.size()}; }
 
-uint64_t positive(const Doc &header, const char *key) {
+// A host frame that is well-formed but wrong (PROTOCOL.md "Host frames that end the connection"): the core drops it and
+// counts it. `reason` is static text, so dropping allocates nothing.
+struct Drop {
+  const char *reason;
+};
+
+uint64_t positive(const Doc &header, const char *key, const char *reason) {
   yyjson_val *found = field(header, key);
-  if (!yyjson_is_uint(found) || yyjson_get_uint(found) == 0) {
-    throw Fail{MNDW_E_PROTOCOL, std::string("frame has no positive ") + key};
-  }
+  if (!yyjson_is_uint(found) || yyjson_get_uint(found) == 0) { throw Drop{reason}; }
   return yyjson_get_uint(found);
 }
 
-std::string_view text(const Doc &header, const char *key) {
+std::string_view text(const Doc &header, const char *key, const char *reason) {
   yyjson_val *found = field(header, key);
-  if (!yyjson_is_str(found)) { throw Fail{MNDW_E_PROTOCOL, std::string("frame has no string ") + key}; }
+  if (!yyjson_is_str(found)) { throw Drop{reason}; }
   return str_of(found);
 }
 
@@ -266,35 +242,6 @@ mndw_status error_code(yyjson_val *code) {
   return MNDW_E_INTERNAL;
 }
 
-// True when an object anywhere in `root` has a key twice: a header must not repeat a key (hostproto README). Each
-// container is walked from a list, not by recursion, so deep nesting cannot exhaust the stack. Each object's keys are
-// sorted and neighbours compared, so a large object costs n log n, not the n² of a lookup per key.
-bool repeats_a_key(yyjson_val *root) {
-  std::vector<yyjson_val *> containers{root};
-  std::vector<std::string_view> keys;
-  while (!containers.empty()) {
-    yyjson_val *container = containers.back();
-    containers.pop_back();
-    if (yyjson_is_obj(container)) {
-      keys.clear();
-      yyjson_obj_iter members = yyjson_obj_iter_with(container);
-      while (yyjson_val *key = yyjson_obj_iter_next(&members)) {
-        keys.push_back(str_of(key));
-        yyjson_val *value = yyjson_obj_iter_get_val(key);
-        if (yyjson_is_ctn(value)) { containers.push_back(value); }
-      }
-      std::sort(keys.begin(), keys.end());
-      if (std::adjacent_find(keys.begin(), keys.end()) != keys.end()) { return true; }
-    } else {
-      yyjson_arr_iter items = yyjson_arr_iter_with(container);
-      while (yyjson_val *item = yyjson_arr_iter_next(&items)) {
-        if (yyjson_is_ctn(item)) { containers.push_back(item); }
-      }
-    }
-  }
-  return false;
-}
-
 // RFC 6901 syntax, checked whole: yyjson stops at the first token it cannot resolve, and a pointer the caller got
 // wrong must be MNDW_E_ARGUMENT whatever the header holds.
 bool valid_pointer(std::string_view pointer) {
@@ -303,16 +250,6 @@ bool valid_pointer(std::string_view pointer) {
     if (at + 1 == pointer.size() || (pointer[at + 1] != '0' && pointer[at + 1] != '1')) { return false; }
   }
   return true;
-}
-
-int64_t number(const Doc &header, const char *key, int64_t fallback) {
-  yyjson_val *found = field(header, key);
-  if (found == nullptr) { return fallback; }
-  if (!yyjson_is_int(found)) { throw Fail{MNDW_E_PROTOCOL, std::string("frame has no integer ") + key}; }
-  if (yyjson_is_uint(found) && yyjson_get_uint(found) > uint64_t(INT64_MAX)) {
-    throw Fail{MNDW_E_PROTOCOL, std::string("frame integer out of range: ") + key};
-  }
-  return yyjson_get_sint(found);
 }
 
 uint32_t json_type(yyjson_val *value) {
@@ -343,11 +280,13 @@ struct GuestCall {
   uint64_t timer_id = 0;  // timer_set, timer_cancel
   bool cancel_sent = false;
   bool repeating = false;  // timer_set
+  uint64_t tag = 0;        // the caller's
 };
 
 // An active host timer.
 struct Timer {
   bool repeating = false;
+  uint64_t tag = 0;  // its timer_set's
 };
 
 // The last 256 ids of one kind, each with a note, the oldest pushed out: enough to tell a race from a mistake, and
@@ -376,7 +315,7 @@ class Recent {
   std::deque<uint64_t> order_;
 };
 
-enum class Answer { http, websocket, either };
+enum class Answer { http, websocket };
 
 // The statuses a refused ws.open may carry (PROTOCOL.md "Host calls"), and 0 for none.
 bool refusal_status(uint32_t status) {
@@ -387,13 +326,12 @@ bool refusal_status(uint32_t status) {
 
 struct mndw_core {
   std::string input;
-  Doc partial_header;
-  size_t header_end = 0;
-  size_t skip_payload = 0;
   bool greeted = false;
   bool ready_sent = false;
   bool ended = false;
   mndw_status dead = MNDW_OK;
+  uint64_t dropped = 0;        // host frames dropped (Drop)
+  const char *last_drop = "";  // why the last one was
   const char *error = "";
   std::string error_text;  // the text `error` points at when it is not fixed
 
@@ -450,70 +388,32 @@ struct mndw_core {
     current.pub.message = borrowed(current.message);
   }
 
+  // A frame is read once it is whole. Only the frame ceiling is checked: the host sends no call or answer payload above
+  // 1 MiB (PROTOCOL.md "Limits and lifetime").
   void feed(std::string_view bytes) {
     input.append(bytes);
     size_t at = 0;
-    for (;;) {
-      const size_t have = input.size() - at;
-      if (skip_payload > 0) {
-        const size_t drop = std::min(skip_payload, have);
-        skip_payload -= drop;
-        at += drop;
-        if (skip_payload > 0) { break; }
-        continue;
-      }
-      if (have < 4) { break; }
-
+    while (input.size() - at >= 4) {
       const auto *raw = reinterpret_cast<const unsigned char *>(input.data() + at);
       const size_t body = (size_t(raw[0]) << 24) | (size_t(raw[1]) << 16) | (size_t(raw[2]) << 8) | size_t(raw[3]);
       if (body < 3 || body > max_body) { throw Fail{MNDW_E_PROTOCOL, "frame length out of range"}; }
+      if (input.size() - at - 4 < body) { break; }
 
-      if (!partial_header) {
-        const size_t window = std::min({have - 4, body, max_header + 1});
-        const std::string_view seen(input.data() + at + 4, window);
-        const size_t separator = seen.find('\n');
-        if (separator == std::string_view::npos) {
-          if (window == std::min(body, max_header + 1)) { throw Fail{MNDW_E_PROTOCOL, "frame has no separator"}; }
-          break;
-        }
-
-        Doc header = parse_object(seen.substr(0, separator));
-        yyjson_val *type = header ? field(header, "t") : nullptr;
-        if (!yyjson_is_str(type) || yyjson_get_len(type) == 0) {
-          throw Fail{MNDW_E_PROTOCOL, "frame header is not an object with a type"};
-        }
-
-        const size_t payload = body - separator - 1;
-        if (str_of(type) == "call" && payload > max_call_payload) {
-          const uint64_t id = positive(header, "id");
-          highest_host_id = std::max(highest_host_id, id);
-          send_control(Header()
-                           .str("code", "limit")
-                           .uint("id", id)
-                           .str("message", "call payload exceeds limit")
-                           .str("t", "err"));
-          skip_payload = payload;
-          at += 4 + separator + 1;
-          continue;
-        }
-        // hostproto README: an answer's payload is limited to 1 MiB too. It is drained unstored, and the call
-        // completes with MNDW_E_LIMIT; the header stays for the lookups.
-        if ((str_of(type) == "ok" || str_of(type) == "err") && payload > max_call_payload) {
-          answer(str_of(type) == "ok", std::move(header), seen.substr(0, separator), {}, true);
-          skip_payload = payload;
-          at += 4 + separator + 1;
-          continue;
-        }
-        partial_header = std::move(header);
-        header_end = separator;
+      const std::string_view frame(input.data() + at + 4, body);
+      const size_t separator = frame.substr(0, max_header + 1).find('\n');
+      if (separator == std::string_view::npos) { throw Fail{MNDW_E_PROTOCOL, "frame has no separator"}; }
+      Doc header = parse_object(frame.substr(0, separator));
+      yyjson_val *type = header ? field(header, "t") : nullptr;
+      if (!yyjson_is_str(type) || yyjson_get_len(type) == 0) {
+        throw Fail{MNDW_E_PROTOCOL, "frame header is not an object with a type"};
       }
-
-      if (have - 4 < body) { break; }
-      Doc header = std::move(partial_header);
-      const char *frame = input.data() + at + 4;
-      std::string payload(frame + header_end + 1, body - header_end - 1);
-      receive(std::move(header), std::string_view(frame, header_end), std::move(payload));
       at += 4 + body;
+      try {
+        receive(std::move(header), frame.substr(0, separator), std::string(frame.substr(separator + 1)));
+      } catch (const Drop &drop) {
+        dropped++;
+        last_drop = drop.reason;
+      }
     }
     input.erase(0, at);
   }
@@ -537,9 +437,8 @@ struct mndw_core {
     }
 
     if (type_name == "call") {
-      const uint64_t id = positive(header, "id");
-      highest_host_id = std::max(highest_host_id, id);
-      const std::string_view op = text(header, "op");
+      const uint64_t id = positive(header, "id", "a host call without a positive id");
+      const std::string_view op = text(header, "op", "a host call without a string op");
       if (op == "ping") {
         send_control(Header().uint("id", id).str("t", "ok"));
       } else if (op == "http.request" || op == "ws.open") {
@@ -548,10 +447,11 @@ struct mndw_core {
         send_control(
             Header().str("code", "unsupported").uint("id", id).str("message", "unsupported operation").str("t", "err"));
       }
+      highest_host_id = std::max(highest_host_id, id);
       return;
     }
     if (type_name == "shutdown") {
-      const int64_t deadline_ms = number(header, "deadlineMs", 0);
+      const int64_t deadline_ms = optional_int(header, "deadlineMs", 0);
       std::string header_text(wire);
       Event &event = push(MNDW_EV_SHUTDOWN);
       event.pub.deadline_ms = deadline_ms;
@@ -561,7 +461,7 @@ struct mndw_core {
     }
     if (type_name == "cancel") {
       // A call answered or canceled already, or one the host never made, is ignored.
-      const auto found = serving.find(positive(header, "id"));
+      const auto found = serving.find(positive(header, "id", "a cancel without a positive id"));
       if (found == serving.end()) { return; }
       const uint64_t id = found->first;
       send_control(Header().str("code", "canceled").uint("id", id).str("message", "request canceled").str("t", "err"));
@@ -578,18 +478,20 @@ struct mndw_core {
       fire(std::move(header), wire);
       return;
     }
-    if (type_name == "credit") { throw Fail{MNDW_E_PROTOCOL, "unexpected host message type: credit"}; }
-    if (type_name == "hello") { throw Fail{MNDW_E_PROTOCOL, "second hello"}; }
-    throw Fail{MNDW_E_PROTOCOL, "unknown or unexpected message type: " + std::string(type_name)};
+    if (type_name == "data" || type_name == "close") { throw Drop{"data or close for a sid the core does not hold"}; }
+    if (type_name == "hello") { throw Drop{"a second hello"}; }
+    if (type_name == "ready" || type_name == "credit") { throw Drop{"a ready or credit from the host"}; }
+    throw Fail{MNDW_E_PROTOCOL, "unknown message type: " + std::string(type_name)};
   }
 
   void host_call(uint64_t id, bool websocket, Doc header, std::string_view wire, std::string payload) {
-    if (serving.count(id) != 0) { throw Fail{MNDW_E_PROTOCOL, "a host call id that is still pending"}; }
-    const uint64_t sid = websocket ? positive(header, "sid") : 0;
-    std::string route(text(header, "route"));
-    std::string method(websocket ? std::string_view() : text(header, "method"));
-    std::string query(text(header, "query"));
-    std::string protocol(websocket ? text(header, "protocol") : std::string_view());
+    if (serving.count(id) != 0) { throw Drop{"a host call whose id is still pending"}; }
+    static const char *const missing = "an http.request or ws.open without a string route, method, query or protocol";
+    const uint64_t sid = websocket ? positive(header, "sid", "a ws.open without a positive sid") : 0;
+    std::string route(text(header, "route", missing));
+    std::string method(websocket ? std::string_view() : text(header, "method", missing));
+    std::string query(text(header, "query", missing));
+    std::string protocol(websocket ? text(header, "protocol", missing) : std::string_view());
     std::string header_text(wire);
     Event &event = push(websocket ? MNDW_EV_WS_OPEN : MNDW_EV_HTTP_REQUEST);
     event.pub.id = id;
@@ -605,10 +507,10 @@ struct mndw_core {
   }
 
   // The host's answer to a call of ours: exactly one CALL_RESULT per call. An answer for an id with no pending call,
-  // a second answer among them, ends the connection. `oversized`: its payload was above 1 MiB and is not stored.
-  void answer(bool ok, Doc header, std::string_view wire, std::string payload, bool oversized = false) {
-    const auto found = pending.find(positive(header, "id"));
-    if (found == pending.end()) { throw Fail{MNDW_E_PROTOCOL, "an answer for no pending guest call"}; }
+  // a second answer among them, is dropped.
+  void answer(bool ok, Doc header, std::string_view wire, std::string payload) {
+    const auto found = pending.find(positive(header, "id", "an answer without a positive id"));
+    if (found == pending.end()) { throw Drop{"an answer for no pending guest call"}; }
     const uint64_t id = found->first;
     const GuestCall call = found->second;
     std::string header_text(wire);
@@ -618,9 +520,8 @@ struct mndw_core {
 
     Event &event = push(MNDW_EV_CALL_RESULT);
     event.pub.id = id;
-    if (oversized) {
-      event.pub.code = MNDW_E_LIMIT;
-    } else if (ok) {
+    event.pub.tag = call.tag;
+    if (ok) {
       event.pub.sid = optional_uint(header, "sid");
       event.pub.status = optional_int(header, "status", 0);
       event.pub.pid = optional_int(header, "pid", 0);
@@ -642,23 +543,23 @@ struct mndw_core {
     if (call.kind == GuestCall::timer_cancel) {
       const auto waiting = timer_cancels.find(call.timer_id);
       if (waiting != timer_cancels.end() && waiting->second == id) { timer_cancels.erase(waiting); }
-    } else if (call.kind == GuestCall::timer_set && ok && !oversized && timer_cancels.count(call.timer_id) == 0) {
+    } else if (call.kind == GuestCall::timer_set && ok && timer_cancels.count(call.timer_id) == 0) {
       // Active from the ok of its set: the host fires nothing before it (PROTOCOL.md "Timers"). A one-shot id is free
       // on the host once it fires, so this set may cross the old timer's firing; a set of an id still active gets an
       // err and changes nothing. While a cancel of the id waits for its answer, the cancel wins.
-      timers[call.timer_id] = Timer{call.repeating};
+      timers[call.timer_id] = Timer{call.repeating, call.tag};
     }
   }
 
   // A firing for no active timer is dropped: a timerId the core never set, a one-shot timer that fired, a timer whose
   // set has no ok yet or failed, or one the plugin has canceled (PROTOCOL.md "Host frames that end the connection").
   void fire(Doc header, std::string_view wire) {
-    yyjson_val *timer_id = field(header, "timerId");
-    const auto found = yyjson_is_uint(timer_id) ? timers.find(yyjson_get_uint(timer_id)) : timers.end();
+    const auto found = timers.find(positive(header, "timerId", "a timer without a positive timerId"));
     if (found == timers.end()) { return; }
     std::string header_text(wire);
     Event &event = push(MNDW_EV_TIMER);
     event.pub.id = found->first;
+    event.pub.tag = found->second.tag;
     event.pub.at_ms = optional_int(header, "atMs", 0);
     event.header = std::move(header);
     event.header_text = std::move(header_text);
@@ -681,7 +582,7 @@ struct mndw_core {
       call = HostCall{*sid != 0, *sid};
       open = false;
     } else if (id == 0 || id > highest_host_id) {
-      throw Fail{MNDW_E_NOT_FOUND, "the host never used this call id"};
+      throw Fail{MNDW_E_STATE, "the host never used this call id"};
     } else {
       throw Fail{MNDW_E_STATE, "the host call is answered already"};
     }
@@ -697,13 +598,12 @@ struct mndw_core {
     return current.header ? yyjson_doc_ptr_getn(current.header.get(), path.data(), path.size()) : nullptr;
   }
 
-  // Queues a call after the state check: `t`, `id` and `op` join the caller's fields and every key is sorted. Returns
-  // the call's id, which is used only once the frame is queued.
-  uint64_t call(const char *op, Header &header, std::string_view payload = {}, GuestCall kind = {}) {
+  // Queues a call after the state check. `header` is the whole frame header, its `id` next_call_id, which is taken
+  // only once the frame is queued. Returns the call's id.
+  uint64_t call(const Header &header, uint64_t tag, std::string_view payload = {}, GuestCall kind = {}) {
     serving_state();
     const uint64_t id = next_call_id;
-    header.uint("id", id).str("op", op).str("t", "call");
-    if (!header.sorted()) { throw Fail{MNDW_E_ARGUMENT, "the fields set t, id or op"}; }
+    kind.tag = tag;
     std::string wire = encode(header, payload);
     pending.emplace(id, kind);
     control.push_back(std::move(wire));
@@ -718,6 +618,7 @@ struct mndw_core {
     for (const auto &waiting : pending) {
       Event &event = push(MNDW_EV_CALL_RESULT);
       event.pub.id = waiting.first;
+      event.pub.tag = waiting.second.tag;
       event.pub.code = MNDW_E_CLOSED;
     }
     pending.clear();
@@ -787,16 +688,28 @@ std::string_view call_payload(const void *bytes, size_t len) {
   return payload;
 }
 
-// The fields process.start and process.capture share: `path`, `args` and `scope` always.
-void process_fields(Header &header, const mndw_process *spec) {
+// The header of process.start (`start`) or process.capture with call id `id`: `path`, `args` and `scope` always, the
+// rest only when set, every key in sorted order.
+void process_header(Header &header, uint64_t id, const mndw_process *spec, bool start) {
+  static const char *const modes[] = {"lines", "bytes", "discard"};
   require(spec != nullptr, "null process");
   require(spec->path.len > 0, "no process path");
-  header.str("path", view(spec->path.ptr, spec->path.len)).strs("args", spec->args, spec->arg_count);
-  if (spec->env_count > 0) { header.strs("env", spec->env, spec->env_count); }
-  header.scope(spec->scope, spec->scope_id);
   // The host reads timeoutMs as a signed 64-bit number.
   require(spec->timeout_ms <= uint64_t(INT64_MAX), "timeout_ms above INT64_MAX");
+  require(!start || spec->stdout_mode <= MNDW_STDOUT_DISCARD, "unknown stdout mode");
+  header.strs("args", spec->args, spec->arg_count);
+  if (spec->env_count > 0) { header.strs("env", spec->env, spec->env_count); }
+  header.uint("id", id);
+  if (start && spec->max_line_bytes > 0) { header.uint("maxLineBytes", spec->max_line_bytes); }
+  if (!start && spec->max_stderr_bytes > 0) { header.uint("maxStderrBytes", spec->max_stderr_bytes); }
+  if (!start && spec->max_stdout_bytes > 0) { header.uint("maxStdoutBytes", spec->max_stdout_bytes); }
+  header.str("op", start ? "process.start" : "process.capture")
+      .str("path", view(spec->path.ptr, spec->path.len))
+      .scope(spec->scope, spec->scope_id);
+  if (start) { header.str("stdout", modes[spec->stdout_mode]); }
+  header.str("t", "call");
   if (spec->timeout_ms > 0) { header.uint("timeoutMs", spec->timeout_ms); }
+  if (start && spec->window > 0) { header.uint("window", spec->window); }
 }
 }  // namespace
 
@@ -891,6 +804,15 @@ mndw_status mndw_core_next_event(mndw_core *core, mndw_event *out) {
   });
 }
 
+// Not guarded: it also reads a handle with a final code, when a plugin writes its last log line. It cannot fail.
+mndw_status mndw_core_dropped(mndw_core *core, uint64_t *count, mndw_str *last) {
+  if (count != nullptr) { *count = core != nullptr ? core->dropped : 0; }
+  if (last != nullptr) {
+    *last = core != nullptr ? mndw_str{core->last_drop, std::strlen(core->last_drop)} : mndw_str{"", 0};
+  }
+  return core != nullptr ? MNDW_OK : MNDW_E_ARGUMENT;
+}
+
 mndw_status mndw_core_event_int(mndw_core *core, const char *pointer, int64_t *out) {
   return guarded(core, [&](mndw_core &self) {
     require(pointer != nullptr && out != nullptr, "null argument");
@@ -983,7 +905,9 @@ mndw_status mndw_core_http_respond(mndw_core *core, uint64_t id, uint32_t status
   });
 }
 
-mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window) {
+mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window, uint64_t tag) {
+  // No stream events are delivered yet; the stream table that hands `tag` back comes with them.
+  (void)tag;
   return guarded(core, [&](mndw_core &self) {
     require(window <= max_payload, "window above 4 MiB");
     HostCall call;
@@ -999,44 +923,22 @@ mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window) {
   });
 }
 
-mndw_status mndw_core_refuse(mndw_core *core, uint64_t id, mndw_status code, uint32_t http_status, const char *message,
-                             size_t message_len) {
+mndw_status mndw_core_ws_refuse(mndw_core *core, uint64_t id, uint32_t http_status, const char *message,
+                                size_t message_len) {
   return guarded(core, [&](mndw_core &self) {
-    require(code >= MNDW_E_BAD_REQUEST && code <= MNDW_E_INTERNAL, "not one of the host's 13 error codes");
     require(refusal_status(http_status), "not a status a refused ws.open can have");
     const std::string_view text = view(message, message_len);
     HostCall call;
-    const bool open = self.open_call(id, Answer::either, call);
-    require(call.websocket || http_status == 0, "a refused http.request takes no status");
-    if (!open) {
+    if (!self.open_call(id, Answer::websocket, call)) {
       self.canceled.take(id);
       return;
     }
+    // The host reads only the status and the message of a refused ws.open; `code` is there because every err has one.
     Header header;
-    header.str("code", code_names[code]).uint("id", id).str("message", text);
+    header.str("code", "not_permitted").uint("id", id).str("message", text);
     if (http_status > 0) { header.uint("status", http_status); }
     self.send_control(header.str("t", "err"));
     self.serving.erase(id);
-  });
-}
-
-mndw_status mndw_core_call(mndw_core *core, const char *op, const char *fields_json, size_t fields_len,
-                           const void *payload, size_t payload_len, uint64_t *call_id) {
-  return guarded_call(core, call_id, [&](mndw_core &self) {
-    require(op != nullptr && *op != '\0', "empty op");
-    // The core keeps its timer table from these calls' answers; sent from here they would bypass it.
-    require(std::strcmp(op, "timer.set") != 0 && std::strcmp(op, "timer.cancel") != 0, "use the typed timer call");
-    const std::string_view fields = view(fields_json, fields_len);
-    const std::string_view body = call_payload(payload, payload_len);
-    // Numbers are read raw, so they are written as the caller wrote them.
-    Doc parsed;
-    if (!fields.empty()) {
-      parsed = parse_object(fields, YYJSON_READ_NUMBER_AS_RAW);
-      require(parsed != nullptr, "fields are not a JSON object");
-      require(!repeats_a_key(yyjson_doc_get_root(parsed.get())), "the fields repeat a key");
-    }
-    Header header(parsed ? yyjson_doc_get_root(parsed.get()) : nullptr);
-    return self.call(op, header, body);
   });
 }
 
@@ -1045,7 +947,7 @@ mndw_status mndw_core_cancel(mndw_core *core, uint64_t call_id) {
     self.serving_state();
     const auto found = self.pending.find(call_id);
     if (found == self.pending.end()) {
-      if (call_id == 0 || call_id >= self.next_call_id) { throw Fail{MNDW_E_NOT_FOUND, "the core never gave this id"}; }
+      if (call_id == 0 || call_id >= self.next_call_id) { throw Fail{MNDW_E_STATE, "the core never gave this id"}; }
       return;  // the call has its result
     }
     if (found->second.cancel_sent) { return; }
@@ -1054,117 +956,125 @@ mndw_status mndw_core_cancel(mndw_core *core, uint64_t call_id) {
   });
 }
 
-mndw_status mndw_core_storage_get(mndw_core *core, const char *name, size_t name_len, uint64_t *call_id) {
+mndw_status mndw_core_storage_get(mndw_core *core, const char *name, size_t name_len, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    header.str("name", view(name, name_len));
-    return self.call("storage.get", header);
+    header.uint("id", self.next_call_id).str("name", view(name, name_len)).str("op", "storage.get").str("t", "call");
+    return self.call(header, tag);
   });
 }
 
 mndw_status mndw_core_storage_put(mndw_core *core, const char *name, size_t name_len, const void *document,
-                                  size_t document_len, uint64_t *call_id) {
+                                  size_t document_len, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    header.str("name", view(name, name_len));
-    return self.call("storage.put", header, call_payload(document, document_len));
+    header.uint("id", self.next_call_id).str("name", view(name, name_len)).str("op", "storage.put").str("t", "call");
+    return self.call(header, tag, call_payload(document, document_len));
   });
 }
 
-mndw_status mndw_core_storage_remove(mndw_core *core, const char *name, size_t name_len, uint64_t *call_id) {
+mndw_status mndw_core_storage_remove(mndw_core *core, const char *name, size_t name_len, uint64_t tag,
+                                     uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    header.str("name", view(name, name_len));
-    return self.call("storage.remove", header);
+    header.uint("id", self.next_call_id).str("name", view(name, name_len)).str("op", "storage.remove").str("t", "call");
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_storage_list(mndw_core *core, uint64_t *call_id) {
+mndw_status mndw_core_storage_list(mndw_core *core, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    return self.call("storage.list", header);
+    header.uint("id", self.next_call_id).str("op", "storage.list").str("t", "call");
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t *call_id) {
+mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    return self.call("rci.targets", header);
+    header.uint("id", self.next_call_id).str("op", "rci.targets").str("t", "call");
+    return self.call(header, tag);
   });
 }
 
 mndw_status mndw_core_rci_request(mndw_core *core, const char *target, size_t target_len, const char *method,
                                   size_t method_len, const char *path, size_t path_len, uint32_t timeout_ms,
-                                  const char *body_json, size_t body_len, uint64_t *call_id) {
+                                  const char *body_json, size_t body_len, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    header.str("target", view(target, target_len))
+    header.uint("id", self.next_call_id)
         .str("method", view(method, method_len))
-        .str("path", view(path, path_len));
+        .str("op", "rci.request")
+        .str("path", view(path, path_len))
+        .str("t", "call")
+        .str("target", view(target, target_len));
     if (timeout_ms > 0) { header.uint("timeoutMs", timeout_ms); }
-    return self.call("rci.request", header, call_payload(body_json, body_len));
+    return self.call(header, tag, call_payload(body_json, body_len));
   });
 }
 
-mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, uint64_t *call_id) {
+mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
-    static const char *const modes[] = {"lines", "bytes", "discard"};
     Header header;
-    process_fields(header, spec);
-    require(spec->stdout_mode <= MNDW_STDOUT_DISCARD, "unknown stdout mode");
-    header.str("stdout", modes[spec->stdout_mode]);
-    if (spec->max_line_bytes > 0) { header.uint("maxLineBytes", spec->max_line_bytes); }
-    if (spec->window > 0) { header.uint("window", spec->window); }
-    return self.call("process.start", header);
+    process_header(header, self.next_call_id, spec, true);
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec, uint64_t *call_id) {
+mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    process_fields(header, spec);
-    if (spec->max_stdout_bytes > 0) { header.uint("maxStdoutBytes", spec->max_stdout_bytes); }
-    if (spec->max_stderr_bytes > 0) { header.uint("maxStderrBytes", spec->max_stderr_bytes); }
-    return self.call("process.capture", header);
+    process_header(header, self.next_call_id, spec, false);
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_process_stop(mndw_core *core, uint64_t sid, int32_t grace_ms, uint64_t *call_id) {
+mndw_status mndw_core_process_stop(mndw_core *core, uint64_t sid, int32_t grace_ms, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
-    header.uint("sid", sid);
     if (grace_ms >= 0) { header.sint("graceMs", grace_ms); }
-    return self.call("process.stop", header);
+    header.uint("id", self.next_call_id).str("op", "process.stop").uint("sid", sid).str("t", "call");
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t signal, uint64_t *call_id) {
+mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t signal, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     require(signal == MNDW_SIGNAL_TERM || signal == MNDW_SIGNAL_KILL, "unknown signal");
     Header header;
-    header.uint("sid", sid).str("name", signal == MNDW_SIGNAL_TERM ? "TERM" : "KILL");
-    return self.call("process.signal", header);
+    header.uint("id", self.next_call_id)
+        .str("name", signal == MNDW_SIGNAL_TERM ? "TERM" : "KILL")
+        .str("op", "process.signal")
+        .uint("sid", sid)
+        .str("t", "call");
+    return self.call(header, tag);
   });
 }
 
-mndw_status mndw_core_timer_set(mndw_core *core, uint64_t timer_id, uint64_t after_ms, uint64_t every_ms,
+mndw_status mndw_core_timer_set(mndw_core *core, uint64_t timer_id, uint64_t after_ms, uint64_t every_ms, uint64_t tag,
                                 uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     require(timer_id > 0, "timer id 0");
     Header header;
-    header.uint("timerId", timer_id).uint("afterMs", after_ms).uint("everyMs", every_ms);
+    header.uint("afterMs", after_ms)
+        .uint("everyMs", every_ms)
+        .uint("id", self.next_call_id)
+        .str("op", "timer.set")
+        .str("t", "call")
+        .uint("timerId", timer_id);
     self.serving_state();
     if (self.timer_cancels.count(timer_id) != 0) { throw Fail{MNDW_E_STATE, "the timer's cancel awaits its answer"}; }
-    return self.call("timer.set", header, {}, GuestCall{GuestCall::timer_set, timer_id, false, every_ms > 0});
+    return self.call(header, tag, {}, GuestCall{GuestCall::timer_set, timer_id, false, every_ms > 0});
   });
 }
 
-mndw_status mndw_core_timer_cancel(mndw_core *core, uint64_t timer_id, uint64_t *call_id) {
+mndw_status mndw_core_timer_cancel(mndw_core *core, uint64_t timer_id, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     require(timer_id > 0, "timer id 0");
     Header header;
-    header.uint("timerId", timer_id);
-    const uint64_t id = self.call("timer.cancel", header, {}, GuestCall{GuestCall::timer_cancel, timer_id});
+    header.uint("id", self.next_call_id).str("op", "timer.cancel").str("t", "call").uint("timerId", timer_id);
+    const uint64_t id = self.call(header, tag, {}, GuestCall{GuestCall::timer_cancel, timer_id});
     // A firing that crosses the cancel is for the canceled timer (PROTOCOL.md "Timers"): those in the queue go now,
     // later ones find no active timer.
     self.timers.erase(timer_id);

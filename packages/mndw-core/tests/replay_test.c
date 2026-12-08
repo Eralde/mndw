@@ -41,11 +41,9 @@ static void host(size_t index) {
   free(bytes);
 }
 
-static void guest(size_t index) {
-  size_t want_len = 0;
+/* The core's next output is exactly `want`, taken in halves. */
+static void expect_output(const unsigned char *want, size_t want_len) {
   size_t got = 0;
-  CHECK(!frames[index].from_host);
-  unsigned char *want = whole(&frames[index], &want_len);
   while (got < want_len) {
     const void *out = NULL;
     size_t out_len = 0;
@@ -56,7 +54,33 @@ static void guest(size_t index) {
     CHECK(mndw_core_written(test_core, part) == MNDW_OK);
     got += part;
   }
+}
+
+static void guest(size_t index) {
+  size_t want_len = 0;
+  CHECK(!frames[index].from_host);
+  unsigned char *want = whole(&frames[index], &want_len);
+  expect_output(want, want_len);
   free(want);
+}
+
+/* A frame of `header` and no payload; `out` has room for it. */
+static size_t frame_of(const char *header, unsigned char *out) {
+  const size_t len = strlen(header);
+  const uint32_t body = (uint32_t)(len + 1);
+  out[0] = (unsigned char)(body >> 24);
+  out[1] = (unsigned char)(body >> 16);
+  out[2] = (unsigned char)(body >> 8);
+  out[3] = (unsigned char)body;
+  memcpy(out + 4, header, len);
+  out[4 + len] = '\n';
+  return 4 + len + 1;
+}
+
+/* The event hands out the header bytes of host frame `index`, which has no payload. */
+static int wire_header(mndw_event got, size_t index) {
+  return got.header.len + 5 == frames[index].len &&
+         memcmp(got.header.ptr, frames[index].bytes + 4, got.header.len) == 0;
 }
 
 static void quiet(void) {
@@ -96,6 +120,7 @@ static void handshake(void) {
   host(0);
   mndw_event hello = event(MNDW_EV_HELLO);
   CHECK(hello.id == 0 && hello.sid == 0);
+  CHECK(wire_header(hello, 0));
   int64_t proto = 0;
   CHECK(mndw_core_event_int(test_core, "/proto", &proto) == MNDW_OK && proto == MNDW_CORE_PROTO);
   mndw_str plugin_id;
@@ -104,7 +129,8 @@ static void handshake(void) {
   CHECK(mndw_core_ready(test_core) == MNDW_OK);
   guest(1);
   host(2);
-  CHECK(event(MNDW_EV_SHUTDOWN).deadline_ms == 5000);
+  mndw_event shutdown = event(MNDW_EV_SHUTDOWN);
+  CHECK(shutdown.deadline_ms == 5000 && wire_header(shutdown, 2));
   quiet();
 }
 
@@ -198,24 +224,43 @@ static void basic_end(void) {
   test_core = NULL;
 }
 
-static void integer_lookup_range(void) {
-  static const char header[] = "{\"large\":18446744073709551615,\"proto\":1,\"t\":\"hello\"}\n";
-  test_name = "unsigned integer lookup range";
+static void header_lookups(void) {
+  /* Keys out of order, a space, and a number above 64 bits: what a re-serialized copy would change. */
+  static const char header[] =
+      "{\"t\":\"hello\", \"proto\":1,\"large\":18446744073709551615,\"big\":18446744073709551616,\"x\":[7]}";
+  test_name = "header bytes and lookups";
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
-  const uint32_t body = (uint32_t)(sizeof header - 1);
-  unsigned char frame[4 + sizeof header - 1];
-  frame[0] = (unsigned char)(body >> 24);
-  frame[1] = (unsigned char)(body >> 16);
-  frame[2] = (unsigned char)(body >> 8);
-  frame[3] = (unsigned char)body;
-  memcpy(frame + 4, header, sizeof header - 1);
-  CHECK(mndw_core_received(test_core, frame, sizeof frame) == MNDW_OK);
+  unsigned char frame[4 + sizeof header];
+  CHECK(mndw_core_received(test_core, frame, frame_of(header, frame)) == MNDW_OK);
   mndw_event hello;
   CHECK(mndw_core_next_event(test_core, &hello) == MNDW_OK && hello.kind == MNDW_EV_HELLO);
+  CHECK(hello.header.len == sizeof header - 1 && memcmp(hello.header.ptr, header, hello.header.len) == 0);
+  CHECK(hello.header.ptr[hello.header.len] == '\0');
   int64_t value = 0;
+  mndw_str text;
   CHECK(mndw_core_event_int(test_core, "/large", &value) == MNDW_E_NOT_FOUND);
+  CHECK(mndw_core_event_int(test_core, "/big", &value) == MNDW_E_NOT_FOUND);
+  CHECK(mndw_core_event_int(test_core, "/x/0", &value) == MNDW_OK && value == 7);
+  /* An index past the end is absent on every target, also one that does not fit a 32-bit size_t. */
+  CHECK(mndw_core_event_int(test_core, "/x/5000000000", &value) == MNDW_E_NOT_FOUND);
+  CHECK(mndw_core_event_int(test_core, "/x/99999999999999999999", &value) == MNDW_E_NOT_FOUND);
+  /* A pointer's syntax is checked whole: past a key that is absent, and on an event without a header. */
+  CHECK(mndw_core_event_str(test_core, "/absent/~2", &text) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_next_event(test_core, &hello) == MNDW_OK && hello.kind == MNDW_EV_NONE);
+  CHECK(mndw_core_event_str(test_core, "t", &text) == MNDW_E_ARGUMENT);
   mndw_core_destroy(test_core);
   test_core = NULL;
+}
+
+/* The ping fixture needs http.request, which the core does not speak yet; this pins the answer's key order, which
+ * the core writes by hand. */
+static void ping_answer(void) {
+  unsigned char call[64];
+  unsigned char answer[64];
+  greet();
+  feed(call, frame_of("{\"id\":2,\"op\":\"ping\",\"t\":\"call\"}", call));
+  expect_output(answer, frame_of("{\"id\":2,\"t\":\"ok\"}", answer));
+  quiet();
 }
 
 void replay_test(void) {
@@ -233,6 +278,11 @@ void replay_test(void) {
       test_core = NULL;
     }
     basic_end();
+    test_name = "ping answer";
+    CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+    ping_answer();
+    mndw_core_destroy(test_core);
+    test_core = NULL;
   }
 
   size_t count = 0;
@@ -255,5 +305,5 @@ void replay_test(void) {
   }
   printf("replay: %zu driven, %zu pending, %zu host-only\n", driven, sizeof DRIVERS / sizeof DRIVERS[0] - driven,
          sizeof HOST_ONLY / sizeof HOST_ONLY[0]);
-  integer_lookup_range();
+  header_lookups();
 }

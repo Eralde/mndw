@@ -66,25 +66,32 @@ static void receive_bad_frame(const unsigned char *bytes, size_t len) {
   CHECK(mndw_core_end(test_core) == MNDW_E_PROTOCOL);
 }
 
+/* Headers refused once whole; rows 5 and on of bad_frame. */
+static const char *const BAD_HEADERS[] = {
+    "[]\n",
+    "{\"id\":1}\n",
+    "{\"t\":\"\"}\n",
+    "{\"t\":7}\n",
+    "{\"id\":0,\"op\":\"ping\",\"t\":\"call\"}\n",
+    "{\"id\":0,\"t\":\"ok\"}\n",
+    "{\"id\":0,\"t\":\"err\"}\n",
+    "{\"id\":0,\"t\":\"cancel\"}\n",
+    "{\"proto\":1,\"t\":\"hello\"}\n",
+    "{\"proto\":1,\"t\":\"ready\"}\n",
+    "{\"t\":\"trace.debug\"}\n",
+    "{\"bytes\":1,\"sid\":1,\"t\":\"credit\"}\n",
+    /* UTF-8 that only a validating reader refuses: an encoded surrogate, an overlong '/', above U+10FFFF. */
+    "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xed\xa0\x80\"}\n",
+    "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xc0\xaf\"}\n",
+    "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xf4\x90\x80\x80\"}\n",
+};
+static const size_t BAD_FRAMES = 5 + sizeof BAD_HEADERS / sizeof BAD_HEADERS[0];
+
 static void bad_frame(size_t which) {
   static const unsigned char too_long[] = {0, 0x40, 0x40, 0x02}; /* max body + 1 */
   static const unsigned char too_short[] = {0, 0, 0, 2, '{', '}'};
   static const unsigned char valid_cancel[] = "{\"id\":1,\"t\":\"cancel\"}";
   static const unsigned char invalid_utf8[] = "{\"id\":1,\"t\":\"cancel\",\"x\":\"\xff\"}\n";
-  static const char *const headers[] = {
-      "[]\n",
-      "{\"id\":1}\n",
-      "{\"t\":\"\"}\n",
-      "{\"t\":7}\n",
-      "{\"id\":0,\"op\":\"ping\",\"t\":\"call\"}\n",
-      "{\"id\":0,\"t\":\"ok\"}\n",
-      "{\"id\":0,\"t\":\"err\"}\n",
-      "{\"id\":0,\"t\":\"cancel\"}\n",
-      "{\"proto\":1,\"t\":\"hello\"}\n",
-      "{\"proto\":1,\"t\":\"ready\"}\n",
-      "{\"t\":\"trace.debug\"}\n",
-      "{\"bytes\":1,\"sid\":1,\"t\":\"credit\"}\n",
-  };
   unsigned char *bytes = NULL;
   size_t len = 0;
 
@@ -116,7 +123,7 @@ static void bad_frame(size_t which) {
     CHECK(bytes != NULL);
     len = make_frame(bytes, invalid_utf8, sizeof invalid_utf8 - 1);
   } else {
-    const char *header = headers[which - 5];
+    const char *header = BAD_HEADERS[which - 5];
     bytes = malloc(4 + strlen(header));
     CHECK(bytes != NULL);
     len = make_frame(bytes, (const unsigned char *)header, strlen(header));
@@ -209,7 +216,7 @@ static void exact_limits(void) {
 }
 
 void frames_test(void) {
-  for (size_t which = 0; which < 17; which++) {
+  for (size_t which = 0; which < BAD_FRAMES; which++) {
     static char label[32];
     snprintf(label, sizeof label, "bad host frame %zu", which);
     test_name = label;

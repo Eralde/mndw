@@ -66,7 +66,9 @@ describe.skipIf(tarball === undefined)('CLI tarball', () => {
     expect(files).toEqual(expect.arrayContaining([
       'package/dist/mndw-core/include/mndw_core.h',
       'package/dist/mndw-core/src/mndw_core.cpp',
-      'package/dist/mndw-core/third_party/nlohmann/LICENSE.MIT',
+      'package/dist/mndw-core/third_party/yyjson/LICENSE',
+      'package/dist/mndw-core/third_party/yyjson/yyjson.c',
+      'package/dist/mndw-core/third_party/yyjson/yyjson.h',
     ]));
     expect(files.filter((path) => path.startsWith('package/dist/mndw-core/tests/'))).toEqual([]);
   });

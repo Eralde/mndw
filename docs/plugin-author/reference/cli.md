@@ -46,12 +46,14 @@ The build reads `mndw.backend` in the plugin's `package.json`:
 skipped, and symbolic links are not followed. A directory without sources is an error.
 
 The mndw core comes with `@mndw/cli` and is compiled into every binary: `mndw_core.cpp` speaks the host protocol, and
-`mndw_run.c` is its optional event loop. Include `mndw_core.h` to use them. The include path holds the source
-directory, the core's headers and nlohmann/json, so C++ sources can use `<nlohmann/json.hpp>`.
+`mndw_run.c` is its optional event loop. Include `mndw_core.h` to use them. The core reads and writes JSON with
+yyjson 0.13.0, which is compiled in as C11 too. The include path holds the source directory, the core's header and
+yyjson's `yyjson.h`.
 
 Each target is one `zig build-exe` run, with fixed flags: `-O ReleaseSmall -fstrip -static -lc -lc++`, and
-`-Wall -Wextra -ffunction-sections -fdata-sections` for every source. Your own flags, defines and libraries cannot be
-added yet. The binary is static, so it runs on the router as it is.
+`-Wall -Wextra -ffunction-sections -fdata-sections` for every source. Every source also gets yyjson's build defines:
+`-DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FAST_FP_CONV=1`. Your own flags,
+defines and libraries cannot be added yet. The binary is static, so it runs on the router as it is.
 
 The only toolchain is Zig 0.17.1, for both languages and every target; no system C compiler is used. `ZIG` names
 another Zig binary. A native build, without `--target`, works on Linux only, because `mndw_run.c` uses Linux socket

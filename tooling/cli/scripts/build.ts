@@ -11,8 +11,8 @@ const nimSdkSource = resolve(repoRoot, 'packages/nim-mndw-backend/src');
 const nimSdkDestination = resolve(outDir, 'nim-mndw-backend/src');
 const mndwCoreSource = resolve(repoRoot, 'packages/mndw-core');
 const mndwCoreDestination = resolve(outDir, 'mndw-core');
-// Plugins compile the core from these; its tests stay in the repo.
-const mndwCoreShipped = ['include', 'src', 'third_party'];
+// Plugins compile the core and its JSON library from these; its tests stay in the repo.
+const mndwCoreShipped = ['include', 'src', 'third_party/yyjson'];
 const bundledWorkspacePackages = ['@mndw/sdk-internal', '@mndw/angular-compiler'];
 
 async function main(): Promise<void> {

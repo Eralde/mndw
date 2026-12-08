@@ -78,7 +78,14 @@ else
 fi
 
 export MNDW_FIXTURE_DIR=${MNDW_FIXTURE_DIR:-$repo_root/contracts/hostproto/fixtures}
-include="-I$here/include -I$here/third_party -I$here/tests"
+include="-I$here/include -I$here/third_party/yyjson -I$here/tests"
+yyjson="$here/third_party/yyjson/yyjson.c"
+# yyjson without its incremental and non-standard readers, and with libc in place of its fast float code: the core
+# reads no floats. FILE stays because 0.13.0 does not build with both FILE and FAST_FP_CONV disabled. The section
+# flags let a static link drop what the core does not call; without them a plugin grows.
+# The C++ sources that include yyjson.h get the defines too, so they see the header as yyjson.c was built with it.
+yyjson_defines="-DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FAST_FP_CONV=1"
+yyjson_flags="-std=c11 $yyjson_defines -ffunction-sections -fdata-sections"
 
 triple() {
   case "$1" in
@@ -112,12 +119,13 @@ run_target() {
 build_core_test() {
   output=$1
   shift
-  set -- "$zig" build-exe "$@" -lc -lc++ "-I$here/include" "-I$here/third_party" "-I$here/tests"
-  set -- "$@" -cflags -std=c++17 -Wall -Wextra -Werror --
+  set -- "$zig" build-exe "$@" -lc -lc++ $include
+  set -- "$@" -cflags -std=c++17 -Wall -Wextra -Werror $yyjson_defines --
   for source in "$here"/src/*.cpp "$here"/tests/*.cpp; do
     [ -f "$source" ] || continue
     set -- "$@" "$source"
   done
+  set -- "$@" -cflags $yyjson_flags -- "$yyjson"
   set -- "$@" -cflags -std=c11 -Wall -Wextra -Werror -pedantic -- "$here/tests/main.c"
   for source in "$here"/tests/*_test.c; do
     [ -f "$source" ] || continue
@@ -136,11 +144,14 @@ build_ubsan_test() {
   for source in "$here"/src/*.cpp "$here"/tests/*.cpp; do
     [ -f "$source" ] || continue
     object="$test_dir/ubsan-$object_index.o"
-    "$zig" c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -g -O1 \
-      "-I$here/include" "-I$here/third_party" "-I$here/tests" -c "$source" -o "$object"
+    "$zig" c++ -std=c++17 -Wall -Wextra -Werror $yyjson_defines -fsanitize=undefined -fno-sanitize-recover=all -g \
+      -O1 $include -c "$source" -o "$object"
     set -- "$@" "$object"
     object_index=$((object_index + 1))
   done
+  "$zig" cc $yyjson_flags -fsanitize=undefined -fno-sanitize-recover=all -g -O1 -c "$yyjson" \
+    -o "$test_dir/ubsan-yyjson.o"
+  set -- "$@" "$test_dir/ubsan-yyjson.o"
   for source in "$here"/tests/main.c "$here"/tests/*_test.c; do
     [ -f "$source" ] || continue
     case "$source" in
@@ -148,7 +159,7 @@ build_ubsan_test() {
     esac
     object="$test_dir/ubsan-$object_index.o"
     "$zig" cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -g -O1 \
-      "-I$here/include" "-I$here/third_party" "-I$here/tests" -c "$source" -o "$object"
+      $include -c "$source" -o "$object"
     set -- "$@" "$object"
     object_index=$((object_index + 1))
   done
@@ -195,9 +206,12 @@ for target in aarch64 mips mipsel; do
     exit 1
   fi
 
-  "$zig" c++ -target "$target_triple" -mcpu="$target_cpu" -std=c++17 -Os $include \
+  "$zig" c++ -target "$target_triple" -mcpu="$target_cpu" -std=c++17 -Os $yyjson_defines $include \
     -c "$here/src/mndw_core.cpp" -o "$test_dir/mndw-core-$target.o"
-  symbols=$("$readelf_tool" -sW "$test_dir/mndw-core-$target.o" | awk '$7 == "UND" { print $8 }')
+  "$zig" cc -target "$target_triple" -mcpu="$target_cpu" $yyjson_flags -Os -c "$yyjson" \
+    -o "$test_dir/yyjson-$target.o"
+  symbols=$("$readelf_tool" -sW "$test_dir/mndw-core-$target.o" "$test_dir/yyjson-$target.o" |
+    awk '$7 == "UND" { print $8 }')
   if printf '%s\n' "$symbols" | grep -E '^(pthread_|thrd_|signal$|sigaction|sigprocmask|fork$|vfork|clone|timer_|setitimer|alarm$)' ; then
     echo "the core refers to a thread, signal, process, or timer function" >&2
     exit 1

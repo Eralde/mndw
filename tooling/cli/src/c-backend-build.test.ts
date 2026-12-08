@@ -11,7 +11,19 @@ import {type BuildSpawn} from './zig-toolchain.js';
 
 const temporaryDirectories: string[] = [];
 
-const CORE_FILES = ['include/mndw_core.h', 'src/mndw_core.cpp', 'src/mndw_run.c'];
+const YYJSON_DEFINES = [
+  '-DYYJSON_DISABLE_INCR_READER=1',
+  '-DYYJSON_DISABLE_NON_STANDARD=1',
+  '-DYYJSON_DISABLE_FAST_FP_CONV=1',
+];
+
+const CORE_FILES = [
+  'include/mndw_core.h',
+  'third_party/yyjson/yyjson.h',
+  'src/mndw_core.cpp',
+  'src/mndw_run.c',
+  'third_party/yyjson/yyjson.c',
+];
 
 interface SpawnCall {
   readonly command: string;
@@ -141,7 +153,7 @@ describe('buildCBackend command', () => {
       '-lc',
       '-lc++',
       `-I${core}/include`,
-      `-I${core}/third_party`,
+      `-I${core}/third_party/yyjson`,
       `-I${sourceDir}`,
       '-cflags',
       '-std=c++17',
@@ -149,6 +161,7 @@ describe('buildCBackend command', () => {
       '-Wextra',
       '-ffunction-sections',
       '-fdata-sections',
+      ...YYJSON_DEFINES,
       '--',
       `${core}/src/mndw_core.cpp`,
       `${sourceDir}/wrap.cpp`,
@@ -158,8 +171,10 @@ describe('buildCBackend command', () => {
       '-Wextra',
       '-ffunction-sections',
       '-fdata-sections',
+      ...YYJSON_DEFINES,
       '--',
       `${core}/src/mndw_run.c`,
+      `${core}/third_party/yyjson/yyjson.c`,
       `${sourceDir}/main.c`,
       `-femit-bin=${binaryPath}`,
     ]);
@@ -312,7 +327,10 @@ describe('buildCBackend errors', () => {
         cliRoot,
         spawn: recordingSpawn([]),
       })
-    ).toThrow(`mndw core sources are missing from ${join(root, 'packages', 'mndw-core')}: src/mndw_run.c`);
+    ).toThrow(
+      `mndw core sources are missing from ${join(root, 'packages', 'mndw-core')}: third_party/yyjson/yyjson.h, `
+        + 'src/mndw_run.c, third_party/yyjson/yyjson.c',
+    );
   });
 });
 

@@ -7,7 +7,7 @@ state and queues; the plugin owns descriptor 3 and feeds bytes into the core.
 
 - `include/mndw_core.h` defines ABI 1, events, and the C interface.
 - `src/mndw_core.cpp` contains the frame codec and core state machine.
-- `third_party/nlohmann/` contains nlohmann/json 3.12.0 and its MIT license.
+- `third_party/yyjson/` contains yyjson 0.13.0 (`yyjson.c`, `yyjson.h`) and its MIT license, unchanged.
 - `tests/` contains the fixture replay, malformed-frame tests, and cross-target runner.
 
 `MNDW_CORE_ABI` guards a compiled core against hand-written or vendored declarations.
@@ -25,6 +25,18 @@ target and natively under UBSan.
 ```sh
 sh tests/run.sh
 ```
+
+`yyjson.c` is C11. It and every source that includes `yyjson.h` are built with three defines, so they all see one
+configuration of the header:
+
+```sh
+-DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FAST_FP_CONV=1
+```
+
+`yyjson.c` also gets `-ffunction-sections -fdata-sections`. A plugin build uses the same flags. The core reads no
+floats, so libc replaces the fast float code. `YYJSON_DISABLE_FILE` stays off, because 0.13.0 does not compile with
+both it and `YYJSON_DISABLE_FAST_FP_CONV` set. Without the section flags the static link keeps all of yyjson. The core
+relies on yyjson's UTF-8 check, so `YYJSON_DISABLE_UTF8_VALIDATION` must stay off; a bad-frame test pins it.
 
 `ZIG_GLOBAL_CACHE_DIR` overrides Zig's persistent global cache. `ZIG_LOCAL_CACHE_DIR` overrides the runner's
 temporary local cache; the runner removes only its own local cache when that variable is unset. Set

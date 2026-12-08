@@ -32,14 +32,27 @@ export interface BuildCcBackendResult {
   readonly artifactPath?: string;
 }
 
-// The core's own sources, compiled into every binary, by language group.
-const CORE_SOURCES = {cpp: ['src/mndw_core.cpp'], c: ['src/mndw_run.c']} as const;
+// The core's own sources, compiled into every binary, by language group; yyjson is the core's JSON library.
+const CORE_SOURCES = {cpp: ['src/mndw_core.cpp'], c: ['src/mndw_run.c', 'third_party/yyjson/yyjson.c']} as const;
 
-const CORE_FILES = ['include/mndw_core.h', ...CORE_SOURCES.cpp, ...CORE_SOURCES.c] as const;
+const CORE_FILES = [
+  'include/mndw_core.h',
+  'third_party/yyjson/yyjson.h',
+  ...CORE_SOURCES.cpp,
+  ...CORE_SOURCES.c,
+] as const;
 
-// Section flags let the linker drop the core functions a plugin never calls; Zig already collects unused sections in
-// release builds, so `--gc-sections` would add nothing.
+// Section flags let the linker drop the core functions a plugin never calls, and most of yyjson; Zig already collects
+// unused sections in release builds, so `--gc-sections` would add nothing.
 const COMPILE_FLAGS = ['-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections'] as const;
+
+// The defines packages/mndw-core/tests/run.sh builds yyjson.c with. Both groups get them, so a source that includes
+// yyjson.h sees the same configuration as the compiled yyjson.c.
+const YYJSON_DEFINES = [
+  '-DYYJSON_DISABLE_INCR_READER=1',
+  '-DYYJSON_DISABLE_NON_STANDARD=1',
+  '-DYYJSON_DISABLE_FAST_FP_CONV=1',
+] as const;
 
 function mndwCoreSource(cliRoot: string): string {
   const packaged = resolve(cliRoot, 'dist/mndw-core');
@@ -132,17 +145,19 @@ function buildArguments(options: {
     '-lc',
     '-lc++',
     `-I${join(core, 'include')}`,
-    `-I${join(core, 'third_party')}`,
+    `-I${join(core, 'third_party', 'yyjson')}`,
     `-I${sourceDir}`,
     '-cflags',
     '-std=c++17',
     ...COMPILE_FLAGS,
+    ...YYJSON_DEFINES,
     '--',
     ...CORE_SOURCES.cpp.map((file) => join(core, file)),
     ...sources.cpp,
     '-cflags',
     '-std=c11',
     ...COMPILE_FLAGS,
+    ...YYJSON_DEFINES,
     '--',
     ...CORE_SOURCES.c.map((file) => join(core, file)),
     ...sources.c,

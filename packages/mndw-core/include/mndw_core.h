@@ -127,7 +127,8 @@ typedef struct mndw_event {
   uint64_t id;             /* HTTP_REQUEST, WS_OPEN, CANCELED: the host's call id. CALL_RESULT: our call id.
                               TIMER: the timerId. */
   uint64_t sid;            /* WS_OPEN, STREAM_DATA, STREAM_CLOSED; CALL_RESULT of process.start */
-  mndw_str header;         /* the frame's JSON header, for what this struct does not name */
+  mndw_str header;         /* the frame's JSON header, for what this struct does not name: the bytes the host sent,
+                              with its key order, spacing and numbers */
   mndw_str payload;        /* request body, answer payload, WebSocket message, process output, stderr tail */
   mndw_str route;          /* HTTP_REQUEST, WS_OPEN */
   mndw_str method;         /* HTTP_REQUEST */
@@ -171,8 +172,9 @@ mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes); /* everythi
  * (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. */
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
 /* A field of the current event's header by JSON pointer: "/services/process", "/plugin/dataDir",
- * "/headers/content-type/0". MNDW_E_NOT_FOUND when it is absent or of another type. The host writes the names of
- * request headers in lowercase (http.request, ws.open); the core does not change them. */
+ * "/headers/content-type/0". MNDW_E_NOT_FOUND when it is absent or of another type, an array index past the end
+ * included; MNDW_E_ARGUMENT for a pointer that is not RFC 6901. The host writes the names of request headers in
+ * lowercase (http.request, ws.open); the core does not change them. */
 mndw_status mndw_core_event_int(mndw_core *core, const char *pointer, int64_t *out);
 mndw_status mndw_core_event_str(mndw_core *core, const char *pointer, mndw_str *out);
 

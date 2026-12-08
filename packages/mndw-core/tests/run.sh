@@ -1,5 +1,6 @@
 #!/bin/sh
-# Header checks, the core replay and symbol check on aarch64, mips and mipsel; then native UBSan.
+# Header checks, the core replay, mndw_run over a socketpair and the symbol check on aarch64, mips and mipsel; then
+# native UBSan.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -137,6 +138,40 @@ build_core_test() {
   "$@" "-femit-bin=$output"
 }
 
+# The core, mndw_run.c and the socketpair test: no suite of core_test, no allocation hook.
+build_run_test() {
+  output=$1
+  shift
+  "$zig" build-exe "$@" -lc -lc++ $include -cflags -std=c++17 -Wall -Wextra -Werror $yyjson_defines -- \
+    "$here/src/mndw_core.cpp" -cflags $yyjson_flags -- "$yyjson" -cflags -std=c11 -Wall -Wextra -Werror -pedantic -- \
+    "$here/src/mndw_run.c" "$here/tests/run_test.c" "-femit-bin=$output"
+}
+
+build_ubsan_run_test() {
+  output=$1
+  san="-fsanitize=undefined -fno-sanitize-recover=all -g -O1"
+  "$zig" c++ -std=c++17 -Wall -Wextra -Werror $yyjson_defines $san $include -c "$here/src/mndw_core.cpp" \
+    -o "$test_dir/ubsan-run-core.o"
+  "$zig" cc $yyjson_flags $san -c "$yyjson" -o "$test_dir/ubsan-run-yyjson.o"
+  "$zig" cc -std=c11 -Wall -Wextra -Werror -pedantic $san $include -c "$here/src/mndw_run.c" \
+    -o "$test_dir/ubsan-run-loop.o"
+  "$zig" cc -std=c11 -Wall -Wextra -Werror -pedantic $san $include -c "$here/tests/run_test.c" \
+    -o "$test_dir/ubsan-run-test.o"
+  "$zig" c++ $san "$test_dir/ubsan-run-core.o" "$test_dir/ubsan-run-yyjson.o" "$test_dir/ubsan-run-loop.o" \
+    "$test_dir/ubsan-run-test.o" -o "$output"
+}
+
+# Runs a test binary with its log kept; prints the log, or fails with it.
+run_logged() {
+  log=$1
+  shift
+  if ! "$@" >"$log" 2>&1; then
+    cat "$log" >&2
+    exit 1
+  fi
+  cat "$log"
+}
+
 build_ubsan_test() {
   output=$1
   object_index=0
@@ -206,12 +241,18 @@ for target in aarch64 mips mipsel; do
     exit 1
   fi
 
+  build_run_test "$test_dir/run-test-$target" -target "$target_triple" -mcpu="$target_cpu" -O ReleaseSmall -fstrip \
+    -static
+  run_logged "$test_dir/run-test-$target.log" run_target "$target" "$test_dir/run-test-$target"
+
   "$zig" c++ -target "$target_triple" -mcpu="$target_cpu" -std=c++17 -Os $yyjson_defines $include \
     -c "$here/src/mndw_core.cpp" -o "$test_dir/mndw-core-$target.o"
   "$zig" cc -target "$target_triple" -mcpu="$target_cpu" $yyjson_flags -Os -c "$yyjson" \
     -o "$test_dir/yyjson-$target.o"
-  symbols=$("$readelf_tool" -sW "$test_dir/mndw-core-$target.o" "$test_dir/yyjson-$target.o" |
-    awk '$7 == "UND" { print $8 }')
+  "$zig" cc -target "$target_triple" -mcpu="$target_cpu" -std=c11 -Os -ffunction-sections -fdata-sections $include \
+    -c "$here/src/mndw_run.c" -o "$test_dir/mndw-run-$target.o"
+  symbols=$("$readelf_tool" -sW "$test_dir/mndw-core-$target.o" "$test_dir/yyjson-$target.o" \
+    "$test_dir/mndw-run-$target.o" | awk '$7 == "UND" { print $8 }')
   if printf '%s\n' "$symbols" | grep -E '^(pthread_|thrd_|signal$|sigaction|sigprocmask|fork$|vfork|clone|timer_|setitimer|alarm$)' ; then
     echo "the core refers to a thread, signal, process, or timer function" >&2
     exit 1
@@ -232,3 +273,7 @@ if [ "$actual_suites" -ne "$expected_suites" ]; then
   printf 'suite count mismatch on native UBSan: ran %s, expected %s\n' "$actual_suites" "$expected_suites" >&2
   exit 1
 fi
+
+echo "--- native, UBSan (no recovery): mndw_run"
+build_ubsan_run_test "$test_dir/run-test-ubsan"
+run_logged "$test_dir/run-test-ubsan.log" "$test_dir/run-test-ubsan"

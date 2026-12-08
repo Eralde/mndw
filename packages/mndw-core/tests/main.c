@@ -16,6 +16,7 @@ void lookups_test(void);
 void calls_test(void);
 void streams_test(void);
 void lifecycle_test(void);
+void lifetime_test(void);
 
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "frames") == 0) {
@@ -90,6 +91,10 @@ int main(int argc, char **argv) {
   before = checks;
   lifecycle_test();
   printf("suite: lifecycle (%d checks)\n", checks - before);
+
+  before = checks;
+  lifetime_test();
+  printf("suite: lifetime (%d checks)\n", checks - before);
 
   before = checks;
   boundary_test();

@@ -27,7 +27,8 @@ sh tests/run.sh
 ```
 
 `sh tests/asan.sh` builds the same suites natively with gcc and runs them under AddressSanitizer and LeakSanitizer
-(Zig 0.17.1 ships no ASan runtime).
+(Zig 0.17.1 ships no ASan runtime). It requires gcc/g++ (GCC 13 on the build machine); clang/clang++ are optional
+alternatives selected with `CC=clang CXX=clang++`.
 
 `yyjson.c` is C11. It and every source that includes `yyjson.h` are built with three defines, so they all see one
 configuration of the header:

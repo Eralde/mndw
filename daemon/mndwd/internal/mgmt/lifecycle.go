@@ -118,6 +118,13 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if prerequisites := h.deviceConditions(name, m); len(prerequisites) > 0 {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendBlocked,
+			"plugin "+name+" cannot run on this device: "+strings.Join(prerequisites, ", ")))
+
+		return
+	}
+
 	desired := &registry.Plugin{
 		Name: name, Dir: h.togglePluginDir(p), Manifest: m,
 		Source: p.Source, Approval: state.ApprovalApproved, Enabled: true,
@@ -548,4 +555,18 @@ func (h *pluginsAPI) isBuiltin(name string) bool {
 	_, err := os.Stat(filepath.Join(h.builtinPluginsDir, name, manifestFileName))
 
 	return err == nil
+}
+
+// deviceConditions lists the prerequisites the device itself does not meet for this plugin (router-mode,
+// mws-component, device-mode). Enabling is refused while any is unmet: the operator cannot clear it from mndw.
+func (h *pluginsAPI) deviceConditions(name string, m *manifest.Manifest) []string {
+	prerequisites := make([]string, 0)
+
+	for _, blocker := range h.activationGates.EvaluateManifest(name, m) {
+		if blocker.DeviceCondition() {
+			prerequisites = append(prerequisites, string(blocker.Prerequisite))
+		}
+	}
+
+	return prerequisites
 }

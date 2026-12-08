@@ -99,7 +99,10 @@ type Config struct {
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController
 	// ActivationGates evaluates the unmet activation prerequisites reported on list entries; nil reports none.
-	ActivationGates      *backend.ActivationGateRegistry
+	ActivationGates *backend.ActivationGateRegistry
+	// DeviceFacts learns, with the operator's cookie, whether the device can be an MWS controller before the list
+	// reports device-condition blockers; nil skips it.
+	DeviceFacts          DeviceFactsLearner
 	ServiceActionRoot    context.Context
 	ServiceActionTimeout time.Duration
 	SelfUpdate           SelfUpdateService
@@ -117,6 +120,12 @@ type Handler struct {
 	service    *serviceAPI
 }
 
+// DeviceFactsLearner reads the device facts the activation gates depend on (device mode, firmware components) while
+// they are still unknown.
+type DeviceFactsLearner interface {
+	LearnDeviceFactsWithCookie(ctx context.Context, cookie string)
+}
+
 type pluginsAPI struct {
 	stagingDir           string
 	userPluginsDir       string
@@ -130,6 +139,7 @@ type pluginsAPI struct {
 	runtimeResolver      RuntimeResolver
 	capabilityController PersistentRCICapabilityController
 	activationGates      *backend.ActivationGateRegistry
+	deviceFacts          DeviceFactsLearner
 	logger               *slog.Logger
 	events               managementPublisher
 	removeAll            func(string) error
@@ -227,6 +237,7 @@ func New(cfg Config) *Handler {
 			runtimeResolver:      cfg.RuntimeResolver,
 			capabilityController: cfg.PersistentRCICapabilityController,
 			activationGates:      cfg.ActivationGates,
+			deviceFacts:          cfg.DeviceFacts,
 			logger:               logger,
 			events:               publisher,
 			removeAll:            os.RemoveAll,
@@ -289,7 +300,7 @@ func opkgContext(root context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(root, opkgTimeout)
 }
 
-// ActivationBlocker is one unmet activation prerequisite of an approved, enabled service backend: the
+// ActivationBlocker is one unmet activation prerequisite of an approved service backend: the
 // backend will not start (or serve) until it is resolved. Reason and Prerequisite values are pinned by
 // contracts/mgmt/fixtures/enums.json.
 type ActivationBlocker struct {
@@ -322,13 +333,18 @@ type ListEntry struct {
 	Backend          *manifest.BackendDescriptor `json:"backend"`
 	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
 	Runtime          *backend.RuntimeStatus      `json:"runtime,omitempty"`
-	// ActivationBlockers is non-empty only while an approved, enabled service backend waits on an unmet
-	// activation prerequisite, whatever its runtime state.
+	// ActivationBlockers lists the unmet activation prerequisites of an approved service backend, whatever its runtime
+	// state: all of them while it is enabled, only the device conditions (router-mode, mws-component, device-mode)
+	// while it is disabled.
 	ActivationBlockers []ActivationBlocker `json:"activationBlockers,omitempty"`
 	Lock               *PluginLock         `json:"lock,omitempty"`
 }
 
-func (h *pluginsAPI) handleList(w http.ResponseWriter, _ *http.Request) {
+func (h *pluginsAPI) handleList(w http.ResponseWriter, r *http.Request) {
+	if h.deviceFacts != nil {
+		h.deviceFacts.LearnDeviceFactsWithCookie(r.Context(), r.Header.Get("Cookie"))
+	}
+
 	entries, err := h.buildList()
 	if err != nil {
 		httpx.WriteError(w, h.logger, err)
@@ -486,8 +502,13 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 		e.Runtime = &status
 	}
 
-	if approval == state.ApprovalApproved && enabled {
+	if approval == state.ApprovalApproved {
 		for _, blocker := range h.activationGates.EvaluateManifest(e.Name, m) {
+			// A disabled entry carries only what the device sets, so its row can say why it cannot be enabled.
+			if !enabled && !blocker.DeviceCondition() {
+				continue
+			}
+
 			e.ActivationBlockers = append(e.ActivationBlockers, ActivationBlocker{
 				Capability:   blocker.Capability,
 				Reason:       blocker.Reason,

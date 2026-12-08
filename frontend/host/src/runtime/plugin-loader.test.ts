@@ -800,6 +800,30 @@ describe('loadPlugins', () => {
     expect(h.importModule).toHaveBeenCalledTimes(1);
   });
 
+  it('does not load a plugin the device cannot run, and drops it when a later list says so', async () => {
+    const unavailable = {
+      activationBlockers: [{capability: 'mws-controller', reason: 'prerequisite-unavailable',
+        prerequisite: 'router-mode'}],
+    } as Partial<PluginListEntry>;
+    const waiting = {
+      activationBlockers: [{capability: 'persistent-rci-session:write', reason: 'not-granted'}],
+    } as Partial<PluginListEntry>;
+    const h = harness([page('mws', '/mws', unavailable), page('waiting', '/waiting', waiting), widget('on')]);
+
+    await loadPlugins(h);
+
+    expect(
+      pluginRegistry.getAll().map((p) => p.entry.name)
+        .sort(),
+    ).toEqual(['on', 'waiting']);
+    expect(getPluginLoadState('mws')).toMatchObject({runnable: false, status: 'not-runnable'});
+
+    await syncPlugins([page('mws', '/mws', unavailable), page('waiting', '/waiting', unavailable), widget('on')]);
+
+    expect(pluginRegistry.getAll().map((p) => p.entry.name)).toEqual(['on']);
+    expect(getPluginLoadState('waiting')).toMatchObject({runnable: false, status: 'not-runnable'});
+  });
+
   it('dedupes duplicate names and page routes', async () => {
     const h = harness([
       widget('dup'),

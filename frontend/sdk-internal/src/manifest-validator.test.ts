@@ -75,6 +75,8 @@ describe('manifest fixture corpus', () => {
     ['backend-route-limit-zero.json', 'backend.routes.0.maxBodyBytes: Too small: expected number to be >=1'],
     ['backend-route-message-zero.json', 'backend.routes.0.maxMessageBytes: Too small: expected number to be >=1'],
     ['backend-route-limit-fraction.json', 'backend.routes.0.maxMessageBytes: Invalid input: expected int'],
+    ['capability-mws-controller-no-backend.json', 'capability "mws-controller" requires a service backend'],
+    ['capability-mws-controller-exec-backend.json', 'capability "mws-controller" requires a service backend'],
   ])('rejects invalid/%s for its own reason', (name, message) => {
     expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
   });
@@ -106,31 +108,35 @@ describe('validateManifest behavior', () => {
     ['core implied', {}],
     ['core declared', {hostServices: {core: 1}}],
   ])('accepts native guests with %s', (_name, serviceFields) => {
-    expect(() => validateManifest({
-      ...base,
-      backend: {
-        kind: 'service',
-        protocolVersion: 1,
-        runtime: 'native-guest',
-        command: 'backend/main',
-        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
-        ...serviceFields,
-      },
-    })).not.toThrow();
+    expect(() =>
+      validateManifest({
+        ...base,
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          runtime: 'native-guest',
+          command: 'backend/main',
+          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+          ...serviceFields,
+        },
+      })
+    ).not.toThrow();
   });
 
   it('rejects the removed hostApi manifest field', () => {
-    expect(() => validateManifest({
-      ...base,
-      backend: {
-        kind: 'service',
-        protocolVersion: 1,
-        runtime: 'native-guest',
-        hostApi: 1,
-        command: 'backend/main',
-        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
-      },
-    })).toThrow(/hostApi/);
+    expect(() =>
+      validateManifest({
+        ...base,
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          runtime: 'native-guest',
+          hostApi: 1,
+          command: 'backend/main',
+          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+        },
+      })
+    ).toThrow(/hostApi/);
   });
 
   it.each(['1', '1.2', '1.2.3-01'])('reports clear validation errors for invalid version %s', (version) => {

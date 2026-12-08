@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "mws-controller-no-backend",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "mws-controller-no-backend",
+  "entry": "index.js",
+  "route": "/mws-controller-no-backend",
+  "capabilities": ["mws-controller"]
+}

@@ -107,7 +107,8 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     opkgClient: createOpkgClient(fetchImpl, restOptions),
     serviceClient: createServiceClient(fetchImpl, restOptions),
     selfUpdateClient: createSelfUpdateClient(fetchImpl, restOptions),
-    persistentRci: createPersistentRciSessionService(sessionExpiry.guard),
+    // Reading the capability can teach the daemon the device facts, which decide whether the MWS page may load.
+    persistentRci: createPersistentRciSessionService(sessionExpiry.guard, () => runtimeEvents.refreshPlugins()),
     rci: createRciService(),
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({

@@ -32,6 +32,20 @@ const noGrant = [{capability: 'persistent-rci-session:write', reason: 'not-grant
 const noFailure = {showLoadFailure: false, loadFailureReason: undefined};
 
 describe('deriveRowStatus', () => {
+  it('reports a plugin the device cannot run as unavailable, enabled or not, ahead of every runtime state', () => {
+    const routerMode = [{capability: 'mws-controller', reason: 'prerequisite-unavailable',
+      prerequisite: 'router-mode'}] as const;
+
+    expect(deriveRowStatus(entry({...service, runtime: runtime('failed')}), routerMode, noFailure)).toEqual({
+      kind: 'unavailable',
+      tone: 'disabled',
+    });
+    expect(deriveRowStatus(entry({enabled: false, ...service}), routerMode, noFailure)).toEqual({
+      kind: 'unavailable',
+      tone: 'disabled',
+    });
+  });
+
   it.each(
     [
       ['disabled', entry({enabled: false, ...service, runtime: runtime('failed')}), 'disabled', 'disabled'],

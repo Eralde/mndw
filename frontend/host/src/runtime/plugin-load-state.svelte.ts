@@ -1,6 +1,7 @@
 import type {PluginListEntry} from './plugin-types.js';
 import type {WidgetSize} from '../dashboard/widget-size.js';
 import type {PluginCatalogCell} from '../services/plugin-catalog.service.js';
+import {isRunnableEntry} from './device-condition.js';
 
 export type PluginLoadListOutcome = 'pending' | 'ok' | 'failed';
 export type PluginLoadStatus = 'loaded' | 'failed' | 'loading' | 'not-runnable';
@@ -48,7 +49,7 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
   }
 
   for (const entry of entries) {
-    const runnable = entry.enabled && entry.approval === 'approved';
+    const runnable = isRunnableEntry(entry);
     pluginLoadStates[entry.name] = {
       runnable,
       status: runnable ? 'loading' : 'not-runnable',

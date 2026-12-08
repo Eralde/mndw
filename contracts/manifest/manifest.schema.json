@@ -55,6 +55,13 @@
               },
               {
                 "type": "string",
+                "enum": [
+                  "mws-controller"
+                ],
+                "description": "Device condition, never granted. Requires a service backend. \"mws-controller\": the plugin runs only on a router whose firmware has the MWS component."
+              },
+              {
+                "type": "string",
                 "pattern": "^events:(\\*|[a-z][a-z0-9]*(?:,[a-z][a-z0-9]*)*)$"
               },
               {
@@ -439,6 +446,13 @@
                   "persistent-rci-session:read",
                   "persistent-rci-session:write"
                 ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "mws-controller"
+                ],
+                "description": "Device condition, never granted. Requires a service backend. \"mws-controller\": the plugin runs only on a router whose firmware has the MWS component."
               },
               {
                 "type": "string",

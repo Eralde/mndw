@@ -122,6 +122,12 @@ A part with nothing in it is left out.
 - Fixed: plugins in Settings stay in one order, by their name in your language. Enabling, disabling or approving a
   plugin, a load error or a warning no longer moves its row, and a disabled or not yet approved plugin shows its
   translated name.
+- Fixed: on a Keenetic that is not a router (extender, access point, repeater) or whose firmware has no MWS
+  component, mndw no longer fills the system log with "command not found" for `show mws member`. The MWS page is
+  not loaded and its backend does not start there; Settings shows it as "Not available" with the reason ("this
+  device is not in router mode", "this firmware has no MWS component", or "device mode not known yet") and does
+  not let you turn it on. Background router access still works on such a device; instead of the extender list,
+  Settings says why there are no extenders to list.
 
 ### For plugin authors
 
@@ -297,6 +303,11 @@ A part with nothing in it is left out.
 - `mndw build-backend` keeps Zig's global cache between Nim backend builds, so a rebuild no longer compiles musl and
   libc++ again for every target. The cache is in `ZIG_GLOBAL_CACHE_DIR` when it is set, otherwise in Zig's default
   place (`$XDG_CACHE_HOME/zig`, usually `~/.cache/zig`). Set `ZIG_GLOBAL_CACHE_DIR` to move it.
+- New capability `mws-controller`: a device condition, never granted. A plugin that declares it is started and loaded
+  only on a router whose firmware has the MWS component, and only a plugin with a `service` backend may declare it.
+  Persistent RCI `targets` answers `target-unreachable` while mndw does not know yet whether the device is such a
+  router, and an empty list once it knows it is not. Needs mndw ≥ this release: an older mndw rejects the manifest
+  with "unknown capability".
 
 ## 0.4.3 — 2026-11-26
 

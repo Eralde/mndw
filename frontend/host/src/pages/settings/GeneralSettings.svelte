@@ -89,6 +89,42 @@ let extenders = $derived(
     ? persistentCapability.extenders
     : [],
 );
+// The firmware's mode names that have a translation; any other is shown as the device names it.
+const deviceModeName = (active: string): string => {
+  switch (active) {
+    case 'extender':
+      return hostT('settings.device-mode-extender');
+    case 'ap':
+      return hostT('settings.device-mode-ap');
+    default:
+      return active;
+  }
+};
+// Why this device has no extenders to list: it is not a router, its firmware has no mws component, or mndwd has
+// not read that yet. Empty on a router with the component, and when mndwd sends no device facts.
+let noExtenderReasons = $derived.by((): string[] => {
+  const device = persistentCapability?.device;
+
+  if (device === undefined || (device.mode === 'router' && device.mwsComponent === 'present')) {
+    return [];
+  }
+
+  const reasons: string[] = [];
+
+  if (device.mode === 'other') {
+    reasons.push(hostT('settings.device-not-router', {mode: deviceModeName(device.active ?? '')}));
+  }
+
+  if (device.mwsComponent === 'missing') {
+    reasons.push(hostT('settings.device-no-mws-component'));
+  }
+
+  if (reasons.length === 0) {
+    reasons.push(hostT('settings.device-mode-unknown'));
+  }
+
+  return reasons;
+});
 let extendersWithoutAccess = $derived(
   extenders.filter((extender) => {
     return !extender.eligible || extender.state !== 'live';
@@ -728,7 +764,14 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           {/if}
         {/if}
       {/if}
-      {#if persistentCapability?.controller.support === 'supported'}
+      {#if persistentCapability?.controller.support === 'supported' && noExtenderReasons.length > 0}
+        <p
+          class="persistent-rci-no-extenders"
+          role="status"
+        >
+          {hostT('settings.persistent-extenders-unavailable', {reasons: noExtenderReasons.join('; ')})}
+        </p>
+      {:else if persistentCapability?.controller.support === 'supported'}
         <mndw-accordion class="persistent-rci-extenders">
           <mndw-accordion-item heading-level={3}>
             <span slot="title">

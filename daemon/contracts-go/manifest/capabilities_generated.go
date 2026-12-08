@@ -4,6 +4,7 @@ package manifest
 const (
 	PersistentRCISessionReadCapability  = "persistent-rci-session:read"
 	PersistentRCISessionWriteCapability = "persistent-rci-session:write"
+	MWSControllerCapability             = "mws-controller"
 )
 
 const (
@@ -37,6 +38,14 @@ func persistentRCICapabilities() []string {
 	return []string{
 		PersistentRCISessionReadCapability,
 		PersistentRCISessionWriteCapability,
+	}
+}
+
+// deviceConditionCapabilities returns every device condition a manifest may declare. A condition is never granted:
+// mndwd starts the backend only while the device meets it. It returns a fresh slice.
+func deviceConditionCapabilities() []string {
+	return []string{
+		MWSControllerCapability,
 	}
 }
 

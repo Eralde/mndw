@@ -1,0 +1,7 @@
+{
+  "store": {"state": "empty"},
+  "controller": {"support": "unknown", "auth": "token", "enabled": false},
+  "extenders": [],
+  "stale": false,
+  "device": {"mode": "unknown", "mwsComponent": "unknown"}
+}

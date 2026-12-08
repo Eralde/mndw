@@ -180,7 +180,8 @@ function buildModel(item: PluginListEntry): PluginRowModel {
   const loadRetrying = retryingPlugins[item.name] !== undefined;
   const showLoadFailure = loadRunnable && (loadFailed || loadRetrying);
   const loadFailureKind = loadFailed ? loadState?.failureKind : retryingPlugins[item.name];
-  const blockers = item.enabled && item.approval === 'approved' ? item.activationBlockers ?? [] : [];
+  // A disabled entry carries only device conditions, so its row can say why it cannot be enabled.
+  const blockers = item.approval === 'approved' ? item.activationBlockers ?? [] : [];
   const loadFailureReason = loadFailureKind === undefined ? undefined : pluginLoadFailureText(loadFailureKind);
   const tokenIssue = controllerTokenIssue(item, controllerSupport);
   const restarting = row?.operation?.kind === 'restart'

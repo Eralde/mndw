@@ -2224,6 +2224,43 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
+    it('says a plugin the device cannot run is not available, with no attention and a locked switch while off', () => {
+      const routerMode = {
+        capability: 'mws-controller',
+        reason: 'prerequisite-unavailable',
+        prerequisite: 'router-mode',
+      } as const;
+      const noComponent = {...routerMode, prerequisite: 'mws-component'} as const;
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('stopped'),
+            activationBlockers: [routerMode, noComponent, notGranted]}),
+          plugin({name: 'mws-off', label: 'MWS off', ...service, enabled: false, activationBlockers: [routerMode]}),
+          plugin({name: 'unknown', label: 'Unknown', ...service, enabled: false,
+            activationBlockers: [{...routerMode, prerequisite: 'device-mode'}]}),
+        ],
+      });
+      const statusOf = (name: string): string | undefined =>
+        rowFor(target, name)?.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim();
+      const switchOf = (name: string): (HTMLElement & {disabled?: boolean}) | null | undefined =>
+        rowFor(target, name)?.querySelector<HTMLElement & {disabled?: boolean}>('.mndw-installed__toggle');
+
+      expect(statusOf('mws')).toBe(
+        'Not available: this device is not in router mode; this firmware has no MWS component',
+      );
+      expect(statusOf('mws-off')).toBe('Not available: this device is not in router mode');
+      expect(statusOf('unknown')).toBe('Not available: device mode not known yet');
+      expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__status a')).toBeNull();
+      expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__dot--warning')).toBeNull();
+      expect(filterCounts(target).attention).toBe('0');
+      // Turning it off stays possible; turning it on is refused by the daemon, so the switch is locked.
+      expect(switchOf('mws')?.disabled).toBe(false);
+      expect(switchOf('mws-off')?.disabled).toBe(true);
+      expect(switchOf('mws-off')?.getAttribute('title')).toBe('Not available: this device is not in router mode');
+
+      void unmount(component);
+    });
+
     it('reports a blocker whatever the runtime state says, even a ready backend, without a link for a grant', () => {
       const {component, target} = mountInstalledPluginList({
         capabilityVisible: true,

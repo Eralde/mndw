@@ -1,4 +1,5 @@
 import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
+import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import {isPersistentRciCapability} from '@mndw/sdk-internal';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
@@ -9,6 +10,7 @@ export type PluginRowStatus = 'running' | 'warning' | 'failed' | 'disabled';
 /** What the backend actually does, as opposed to the enable switch, which is the operator's intent. */
 export type PluginStatusKind =
   | 'disabled'
+  | 'unavailable'
   | 'running'
   | 'enabled'
   | 'starting'
@@ -66,6 +68,12 @@ export function deriveRowStatus(
     tokenIssue?: ControllerTokenIssue | undefined;
   },
 ): PluginStatus {
+  // The device cannot run it (mode, firmware, or not read yet): nothing the operator does in mndw changes that, so it
+  // is neither a warning nor "needs attention", whatever the switch or the runtime says.
+  if (blockers.some(isDeviceConditionBlocker)) {
+    return {kind: 'unavailable', tone: 'disabled'};
+  }
+
   if (!item.enabled) {
     return {kind: 'disabled', tone: 'disabled'};
   }
@@ -166,8 +174,9 @@ export interface PluginRowModel {
   loadRetrying: boolean;
   loadFailureReason: string | undefined;
   /**
-   * Unmet activation prerequisites of an enabled, approved backend, whatever its runtime state; empty when none.
-   * A blocked row gets the warning tone and counts as needing attention.
+   * Unmet activation prerequisites of an approved backend, whatever its runtime state; empty when none. A disabled
+   * row carries only the device conditions. A device condition makes the row `unavailable`; any other blocker gets
+   * the warning tone and counts as needing attention.
    */
   blockers: readonly PluginActivationBlocker[];
   /** The controller token cannot serve this persistent-RCI plugin (rejected or missing); undefined when fine. */

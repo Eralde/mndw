@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "name": "mws-controller-page",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "MWS Controller Page",
+  "entry": "index.js",
+  "route": "/mws-controller",
+  "capabilities": ["mws-controller", "persistent-rci-session:write"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/server",
+    "routes": [{"id": "nodes", "transport": "http", "method": "GET", "path": "nodes"}]
+  }
+}

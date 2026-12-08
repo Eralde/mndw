@@ -8,7 +8,7 @@
 import {z} from 'zod';
 import type {$ZodErrorMap} from 'zod/v4/core';
 import {isReservedPageRoute} from './page-routes.js';
-import {pluginCapabilitySchema} from './sdk-source.js';
+import {isDeviceConditionCapability, pluginCapabilitySchema} from './sdk-source.js';
 
 const strictObjectError = (scope: 'manifest' | 'size'): $ZodErrorMap => (issue) => {
   if (issue.code !== 'unrecognized_keys') {
@@ -409,17 +409,36 @@ const baseFields = {
   backend: backendSchema.optional(),
 };
 
+// A device condition gates only a service backend: mndwd evaluates activation gates for service backends, and the host
+// loader skips a plugin by the blockers those gates report. On any other plugin it would gate nothing.
+const requireServiceBackendForDeviceConditions = (
+  manifest: {capabilities?: readonly string[] | undefined; backend?: {kind: string} | undefined},
+  ctx: z.RefinementCtx,
+): void => {
+  for (const capability of manifest.capabilities ?? []) {
+    if (isDeviceConditionCapability(capability) && manifest.backend?.kind !== 'service') {
+      ctx.addIssue({
+        code: 'custom',
+        message: `capability "${capability}" requires a service backend`,
+        path: ['capabilities'],
+      });
+    }
+  }
+};
+
 const widgetManifestSchema = z.object({
   ...baseFields,
   type: z.literal('widget'),
   size: sizeSchema,
-}, {error: strictObjectError('manifest')}).strict();
+}, {error: strictObjectError('manifest')}).strict()
+  .superRefine(requireServiceBackendForDeviceConditions);
 
 const pageManifestSchema = z.object({
   ...baseFields,
   type: z.literal('page'),
   route: pageRouteSchema,
-}, {error: strictObjectError('manifest')}).strict();
+}, {error: strictObjectError('manifest')}).strict()
+  .superRefine(requireServiceBackendForDeviceConditions);
 
 export const pluginManifestSchema = z.discriminatedUnion('type', [widgetManifestSchema, pageManifestSchema]);
 

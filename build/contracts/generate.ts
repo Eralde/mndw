@@ -4,6 +4,7 @@ import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
+  DEVICE_CONDITION_CAPABILITIES,
   EVENT_CAPABILITY_PATTERN,
   EXEC_CAPABILITY_PATTERN,
   EXEC_LAUNCHER_NAMES,
@@ -216,6 +217,7 @@ const initialisms: Readonly<Record<string, string>> = {
   id: 'ID',
   ip: 'IP',
   mac: 'MAC',
+  mws: 'MWS',
   rci: 'RCI',
   ssid: 'SSID',
   usb: 'USB',
@@ -371,10 +373,13 @@ function renderGoCapabilities(): string {
     throw new Error('EXEC_CAPABILITY_PATTERN must be flag-free and contain no backtick to render as a Go raw string.');
   }
 
-  const constants = PERSISTENT_RCI_CAPABILITIES
+  const constants = [...PERSISTENT_RCI_CAPABILITIES, ...DEVICE_CONDITION_CAPABILITIES]
     .map((capability) => `\t${goCapabilityConstName(capability)} = "${capability}"`)
     .join('\n');
   const listItems = PERSISTENT_RCI_CAPABILITIES
+    .map((capability) => `\t\t${goCapabilityConstName(capability)},`)
+    .join('\n');
+  const conditionListItems = DEVICE_CONDITION_CAPABILITIES
     .map((capability) => `\t\t${goCapabilityConstName(capability)},`)
     .join('\n');
   const launcherConstants = EXEC_LAUNCHER_NAMES
@@ -400,6 +405,14 @@ ${launcherConstants}
 func persistentRCICapabilities() []string {
 \treturn []string{
 ${listItems}
+\t}
+}
+
+// deviceConditionCapabilities returns every device condition a manifest may declare. A condition is never granted:
+// mndwd starts the backend only while the device meets it. It returns a fresh slice.
+func deviceConditionCapabilities() []string {
+\treturn []string{
+${conditionListItems}
 \t}
 }
 

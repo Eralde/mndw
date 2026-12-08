@@ -9,6 +9,19 @@ export type PersistentSupport = 'supported' | 'invalid' | 'unsupported' | 'unkno
 export type PersistentSessionState = 'offline' | 'establishing' | 'live' | 'dead';
 export type PersistentEligibilityReason = 'certificate-invalid' | 'no-auth-token' | 'missing-fqdn';
 export type PersistentFailureCategory = (typeof persistentFailureCategories)[number];
+export type DeviceModeState = 'router' | 'other' | 'unknown';
+export type MwsComponentState = 'present' | 'missing' | 'unknown';
+
+/**
+ * Whether the device can be an MWS controller: `show system mode` → `active` is "router" (`mode`), and the firmware
+ * has the `mws` component (`show version` → `ndw.components`). `unknown` means mndwd has not read it yet.
+ */
+export interface PersistentDeviceFacts {
+  mode: DeviceModeState;
+  active?: string;
+  selected?: string;
+  mwsComponent: MwsComponentState;
+}
 
 export interface PersistentRciCapability {
   store: {state: PersistentStoreState};
@@ -25,7 +38,12 @@ export interface PersistentRciCapability {
   stale: boolean;
   lastEnumerationError?: PersistentFailureCategory;
   lastEnumerationErrorAt?: string;
+  /** Absent only from an mndwd without the device-fact store; then nothing is restricted. */
+  device?: PersistentDeviceFacts;
 }
+
+const DEVICE_MODE_STATES: readonly DeviceModeState[] = ['router', 'other', 'unknown'];
+const MWS_COMPONENT_STATES: readonly MwsComponentState[] = ['present', 'missing', 'unknown'];
 
 export interface ControllerTestResult {
   result: 'valid' | 'invalid-token' | 'unsupported-firmware' | 'unreachable';
@@ -52,9 +70,16 @@ const storeStates = ['ok', 'empty', 'disabled', 'decrypt-failed'] as const;
 
 export class PersistentRciSessionService {
   private readonly sessionGuard: SessionGuard | undefined;
+  private readonly onDeviceFactsChanged: (() => void) | undefined;
+  private lastDeviceFacts: string | undefined;
 
-  constructor(sessionGuard?: SessionGuard) {
+  /**
+   * `onDeviceFactsChanged` runs when a capability report's device facts differ from the previous report's, the first
+   * report included. The daemon may learn them while answering: the plugin list it gave earlier can then be stale.
+   */
+  constructor(sessionGuard?: SessionGuard, onDeviceFactsChanged?: () => void) {
     this.sessionGuard = sessionGuard;
+    this.onDeviceFactsChanged = onDeviceFactsChanged;
   }
 
   public async getCapability(): Promise<PersistentRciCapability> {
@@ -63,8 +88,11 @@ export class PersistentRciSessionService {
         headers: {...CSRF_HEADERS},
       }),
     );
+    const capability = this.parseCapability(payload);
 
-    return this.parseCapability(payload);
+    this.noteDeviceFacts(capability.device);
+
+    return capability;
   }
 
   public async testController(token: string): Promise<ControllerTestResult> {
@@ -102,6 +130,21 @@ export class PersistentRciSessionService {
         body: JSON.stringify({enabled}),
       }),
     );
+  }
+
+  private noteDeviceFacts(device: PersistentDeviceFacts | undefined): void {
+    if (device === undefined) {
+      return;
+    }
+
+    const facts = JSON.stringify([device.mode, device.active, device.selected, device.mwsComponent]);
+
+    if (facts === this.lastDeviceFacts) {
+      return;
+    }
+
+    this.lastDeviceFacts = facts;
+    this.onDeviceFactsChanged?.();
   }
 
   private async request(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -190,7 +233,37 @@ export class PersistentRciSessionService {
       result.lastEnumerationErrorAt = payload.lastEnumerationErrorAt;
     }
 
+    if (payload.device !== undefined) {
+      result.device = this.parseDevice(payload.device);
+    }
+
     return result;
+  }
+
+  private parseDevice(value: unknown): PersistentDeviceFacts {
+    if (
+      !this.isRecord(value) || !DEVICE_MODE_STATES.includes(value.mode as DeviceModeState)
+      || !MWS_COMPONENT_STATES.includes(value.mwsComponent as MwsComponentState)
+      || (value.active !== undefined && typeof value.active !== 'string')
+      || (value.selected !== undefined && typeof value.selected !== 'string')
+    ) {
+      throw new PersistentRciSessionError('MALFORMED_RESPONSE', 200);
+    }
+
+    const device: PersistentDeviceFacts = {
+      mode: value.mode as DeviceModeState,
+      mwsComponent: value.mwsComponent as MwsComponentState,
+    };
+
+    if (typeof value.active === 'string') {
+      device.active = value.active;
+    }
+
+    if (typeof value.selected === 'string') {
+      device.selected = value.selected;
+    }
+
+    return device;
   }
 
   private parseExtender(value: unknown): PersistentRciCapability['extenders'][number] {
@@ -278,6 +351,9 @@ export class PersistentRciSessionService {
   }
 }
 
-export function createPersistentRciSessionService(sessionGuard?: SessionGuard): PersistentRciSessionService {
-  return new PersistentRciSessionService(sessionGuard);
+export function createPersistentRciSessionService(
+  sessionGuard?: SessionGuard,
+  onDeviceFactsChanged?: () => void,
+): PersistentRciSessionService {
+  return new PersistentRciSessionService(sessionGuard, onDeviceFactsChanged);
 }

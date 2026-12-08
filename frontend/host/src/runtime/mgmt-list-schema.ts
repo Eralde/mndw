@@ -13,7 +13,7 @@ const sourceSchema = z.enum(['builtin', 'registry', 'upload']);
 const approvalSchema = z.enum(['pending', 'approved']);
 const runtimeStateSchema = z.enum(['stopped', 'capacity_blocked', 'starting', 'ready', 'backoff', 'failed']);
 const activationBlockerReasonSchema = z.enum(['not-granted', 'prerequisite-unavailable']);
-const activationBlockerPrerequisiteSchema = z.enum(['controller-token']);
+const activationBlockerPrerequisiteSchema = z.enum(['controller-token', 'router-mode', 'mws-component', 'device-mode']);
 const activationBlockerSchema = z.object({
   capability: z.string(),
   reason: activationBlockerReasonSchema,
@@ -118,7 +118,10 @@ const baseFields = {
   // Host-populated after decode; omitted by daemon wire responses but required by the loader.
   catalogBaseUrl: z.string().optional(),
   runtime: runtimeStatusSchema.optional(),
-  /** Unmet activation prerequisites of an approved, enabled service backend, whatever its runtime state. */
+  /**
+   * Unmet activation prerequisites of an approved service backend, whatever its runtime state: all of them while it is
+   * enabled, only the device conditions (router-mode, mws-component, device-mode) while it is disabled.
+   */
   activationBlockers: z.array(activationBlockerSchema).optional(),
   lock: lockSchema.optional(),
 };

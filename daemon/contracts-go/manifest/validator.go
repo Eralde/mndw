@@ -32,6 +32,11 @@ func IsPersistentRCICapability(capability string) bool {
 	return slices.Contains(persistentRCICapabilities(), capability)
 }
 
+// IsDeviceConditionCapability reports a declarable device condition such as mws-controller. It is never granted.
+func IsDeviceConditionCapability(capability string) bool {
+	return slices.Contains(deviceConditionCapabilities(), capability)
+}
+
 func IsEventCapability(capability string) bool {
 	return eventCapabilityRe.MatchString(capability)
 }
@@ -41,7 +46,8 @@ func IsExecCapability(capability string) bool {
 }
 
 func IsCapability(capability string) bool {
-	return IsPersistentRCICapability(capability) || IsEventCapability(capability) || IsExecCapability(capability)
+	return IsPersistentRCICapability(capability) || IsDeviceConditionCapability(capability) || IsEventCapability(capability) ||
+		IsExecCapability(capability)
 }
 
 type Size struct {
@@ -475,6 +481,15 @@ func validate(m *wire.Manifest, data []byte) error {
 	if m.Backend != nil {
 		if err := validateBackend(m.Backend, fail); err != nil {
 			return err
+		}
+	}
+
+	// A device condition gates only a service backend: activation gates are evaluated for service backends, and the
+	// host skips a plugin by the blockers they report. On any other plugin it would gate nothing.
+	for _, capability := range m.Capabilities {
+		if IsDeviceConditionCapability(capability) && (m.Backend == nil || m.Backend.Kind == nil ||
+			*m.Backend.Kind != wire.BackendKindService) {
+			return fail(fmt.Sprintf("capability %q requires a service backend", capability))
 		}
 	}
 

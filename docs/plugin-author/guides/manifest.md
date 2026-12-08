@@ -47,10 +47,15 @@ rejected by SDK validation and host routing.
 
 ## Capabilities and trust
 
-`capabilities` describes the capabilities a plugin requests. Event capabilities control which topics are available through
-`ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting. These declarations do
-not sandbox plugin code. A plugin page runs inside the dashboard and can call the router API; when present, a plugin
-backend runs on the router as root. Install plugins only from authors you trust.
+`capabilities` describes the capabilities a plugin requests. Event capabilities control which topics are available
+through `ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting.
+
+`mws-controller` is a device condition, never granted, and only a plugin with a `service` backend may declare it
+(validation rejects it otherwise). That backend starts, and the dashboard loads the plugin, only on a router whose
+firmware has the MWS component. An older mndw rejects the manifest with "unknown capability".
+
+These declarations do not sandbox plugin code. A plugin page runs inside the dashboard and can call the router API; when
+present, a plugin backend runs on the router as root. Install plugins only from authors you trust.
 
 ## Backend routes
 

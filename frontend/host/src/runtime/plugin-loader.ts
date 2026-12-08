@@ -27,6 +27,7 @@ import {
   setPluginLoadListOutcome,
   setPluginLoadState,
 } from './plugin-load-state.svelte.js';
+import {isRunnableEntry} from './device-condition.js';
 
 /**
  * Injectable dependencies so the loader is unit-testable without real HTTP or DOM. In
@@ -350,7 +351,7 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
   }
 
   const previousStates = {...getPluginLoadStates()};
-  const runnable = dedupe(entries.filter((entry) => entry.enabled && entry.approval === 'approved'));
+  const runnable = dedupe(entries.filter(isRunnableEntry));
   const nextEntries = new Map(runnable.map((entry) => [entry.name, entry]));
   let reloadRequired = false;
 
@@ -562,9 +563,9 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
   applyPluginListSnapshot(entries);
   setPluginLoadListOutcome('ok');
 
-  // Only enabled+approved plugins are runnable and served on disk; pending/disabled
+  // Only enabled+approved plugins the device can run are runnable; pending, disabled and device-blocked
   // ones appear in the list (for the settings UI) but must not load into the runtime.
-  const runnable = dedupe(entries.filter((entry) => entry.enabled && entry.approval === 'approved'));
+  const runnable = dedupe(entries.filter(isRunnableEntry));
 
   const run: ActiveLoaderRun = {
     generation,

@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/devicemode"
 	"mndwd/internal/httpx"
 	"mndwd/internal/mgmt"
 	"mndwd/internal/rcisession"
@@ -66,6 +68,7 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 		Manager:          manager,
 		EnabledStore:     store,
 		AuthModeSource:   detector,
+		DeviceFacts:      core.deviceFacts,
 		Logger:           logger,
 	})
 
@@ -117,6 +120,39 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 	return registration
 }
 
+// newDeviceFacts builds the store that says whether the device can be an MWS controller, and registers it as the
+// mws-controller activation gate. The operator's cookie reads go to the device URL, like the device-hardware reads.
+// Reads run on the daemon lifetime, so an aborted request or a coordinator poke does not cancel them.
+func newDeviceFacts(cfg Config, logger *slog.Logger, gates *backend.ActivationGateRegistry, lifetime context.Context) *devicemode.Store {
+	client := &http.Client{Timeout: deviceFactsReadTimeout, CheckRedirect: httpx.NoRedirect}
+	facts := devicemode.NewStore(devicemode.Options{
+		Context:    lifetime,
+		Logger:     logger,
+		CookieRead: devicemode.CookieReader(client, cfg.DeviceURL),
+	})
+
+	facts.RegisterActivationGates(gates)
+
+	return facts
+}
+
+// reconcileOnDeviceFacts reconciles backends whenever a device fact is learned: a fact can open or close the
+// mws-controller gate, and nothing else would start mwsd until the next poke.
+func reconcileOnDeviceFacts(core daemonCore) {
+	core.deviceFacts.Subscribe(reconcileBackends(core))
+}
+
+// sessionDeviceFacts returns the session service as the mgmt list's fact learner, or nil without a service: a nil
+// *rcisession.Service must not become a non-nil interface.
+func sessionDeviceFacts(service *rcisession.Service) mgmt.DeviceFactsLearner {
+	if service == nil {
+		return nil
+	}
+
+	return service
+}
+
+const deviceFactsReadTimeout = 5 * time.Second
 const rciHeartbeatTimeout = 5 * time.Second
 const rciAuthModeProbeTimeout = 5 * time.Second
 

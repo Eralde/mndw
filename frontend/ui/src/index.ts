@@ -1,4 +1,6 @@
 import type {OverlayService} from '@mndw/sdk';
+import {MNDW_ACCORDION_ITEM_TAG, MndwAccordionItem} from './accordion/accordion-item.js';
+import {MNDW_ACCORDION_TAG, MndwAccordion} from './accordion/accordion.js';
 import {MNDW_BAR_CHART_TAG, MndwBarChart} from './charts/bar-chart.js';
 import {MNDW_HEAT_STRIP_TAG, MndwHeatStrip} from './charts/heat-strip.js';
 import {MNDW_LINE_CHART_TAG, MndwLineChart} from './charts/line-chart.js';
@@ -34,6 +36,10 @@ import {setMndwUiLocale} from './i18n.js';
 import {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './table/column-menu.js';
 import {MNDW_TABLE_TAG, MndwTable} from './table/table.js';
 
+export {MNDW_ACCORDION_ITEM_TAG, MNDW_ACCORDION_TOGGLE_EVENT, MndwAccordionItem} from './accordion/accordion-item.js';
+export type {MndwAccordionToggleDetail} from './accordion/accordion-item.js';
+export {MNDW_ACCORDION_TAG, MndwAccordion} from './accordion/accordion.js';
+export type {MndwAccordionChevron} from './accordion/accordion.js';
 export {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 export type {MndwButtonVariant} from './button/button.js';
 export type {MndwControlSize} from './styles/base.js';
@@ -183,6 +189,8 @@ export interface MndwUiDeps {
 }
 
 const REGISTRY: [string, CustomElementConstructor][] = [
+  [MNDW_ACCORDION_ITEM_TAG, MndwAccordionItem],
+  [MNDW_ACCORDION_TAG, MndwAccordion],
   [MNDW_BAR_CHART_TAG, MndwBarChart],
   [MNDW_BUTTON_TAG, MndwButton],
   [MNDW_CHECKBOX_TAG, MndwCheckbox],

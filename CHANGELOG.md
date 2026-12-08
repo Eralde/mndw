@@ -152,6 +152,10 @@ A part with nothing in it is left out.
   Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
 - **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
   header up by its lowercase name.
+- `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
+  chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
+  `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,
+  does not bubble). See [Accordion](https://eralde.github.io/mndw/ui/accordion).
 - Nim backends: `Process.stop()` without `graceMs` leaves the grace to the host (2 s, as before), and a negative
   `graceMs` now means the same instead of raising `ValueError`. An `RciRequest` with `timeoutMs` of 0 or less uses
   the host's default timeout.

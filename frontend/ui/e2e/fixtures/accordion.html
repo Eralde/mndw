@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Accordion fixture</title>
+    <style>
+      body {
+        padding: 24px;
+        color: var(--mndw-text);
+        background: var(--mndw-bg);
+      }
+    </style>
+  </head>
+  <body>
+    <mndw-accordion id="accordion">
+      <mndw-accordion-item id="first">
+        <span slot="title">First</span>
+        <input id="closed-input" />
+      </mndw-accordion-item>
+      <mndw-accordion-item id="second">
+        <span slot="title">Second</span>
+        Second body
+      </mndw-accordion-item>
+    </mndw-accordion>
+    <script type="module" src="./accordion.ts"></script>
+  </body>
+</html>

@@ -45,6 +45,7 @@ The host calls `defineMndwUi()` once because custom element registration is page
 | [`<mndw-radio-group>`](https://eralde.github.io/mndw/ui/radio-group) | Radiogroup with slotted `<mndw-radio>` children; fires native `input` and `change`. |
 | [`<mndw-slider>`](https://eralde.github.io/mndw/ui/slider) | Numeric range with pointer drag; fires native `input` and `change`. |
 | [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
+| [`<mndw-accordion>`](https://eralde.github.io/mndw/ui/accordion) | Collapsible blocks, one or several open, with title, actions, and always-visible status slots. |
 | [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
 | [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
 | [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |

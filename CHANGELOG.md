@@ -95,6 +95,8 @@ A part with nothing in it is left out.
 - The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
   before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
   chosen console stays the one filled button.
+- Fixed: the Terminal page's console hint and keyboard focus ring were hard to read in the light theme; both now use
+  the page's fixed dark palette.
 - Device info and CPU temperature keep the selected period highlighted when you narrow the window and widen it
   again.
 - Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.

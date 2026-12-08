@@ -89,22 +89,20 @@ test('keeps table controls outside the bounded horizontal scroll owner', async (
 
 test('keeps shared scroll-area scrolling bounded and exposes a visible themed thumb', async ({page}) => {
   const area = page.locator('#geometry-scroll-area');
-  const viewport = area.locator('[part="viewport"]');
-  const thumb = area.locator('[part="thumb"]');
+  // The scroll area is its own viewport; the shadow root only holds the bar layer.
+  const bar = area.locator('[part="scrollbar"][data-axis="y"]');
+  const thumb = bar.locator('[part="thumb"]');
 
-  await expect(viewport).toBeAttached();
-  await expect.poll(async () => viewport.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
-    await viewport.evaluate((element) => element.clientHeight),
+  await expect(area).toBeAttached();
+  await expect.poll(async () => area.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
+    await area.evaluate((element) => element.clientHeight),
   );
-  await expect.poll(async () =>
-    area.locator('[part="scrollbar"]').evaluate((element) => getComputedStyle(element).display)
-  )
-    .toBe('block');
+  await expect.poll(async () => bar.evaluate((element) => getComputedStyle(element).display)).toBe('block');
 
-  await viewport.evaluate((element) => {
+  await area.evaluate((element) => {
     element.scrollTop = 100;
   });
-  await expect.poll(async () => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(async () => area.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
   const thumbColor = await thumb.evaluate((element) => getComputedStyle(element).backgroundColor);
 

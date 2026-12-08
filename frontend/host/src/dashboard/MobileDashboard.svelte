@@ -1,4 +1,5 @@
 <script lang="ts">
+import {scrollbar} from '@mndw/ui-svelte';
 import {parseWidgetTileId} from './grid-layout-persistence.js';
 import {ensureTileController} from './tile-controller.js';
 import {getHostServices} from '../host-services-context.js';
@@ -60,12 +61,18 @@ function adoptTile(node: HTMLElement, tileId: string): void {
 }
 </script>
 
-<div class="mndw-mobile-dashboard mndw-scrollbar">
-  {#each order as tileId (tileId)}
-    <div
-      class="mndw-mobile-tile"
-      use:adoptTile={tileId}
-    >
-    </div>
-  {/each}
+<!-- The outer element scrolls and draws the bar; the flex column lives on the plain child. -->
+<div
+  class="mndw-mobile-dashboard-scroll"
+  {@attach scrollbar()}
+>
+  <div class="mndw-mobile-dashboard">
+    {#each order as tileId (tileId)}
+      <div
+        class="mndw-mobile-tile"
+        use:adoptTile={tileId}
+      >
+      </div>
+    {/each}
+  </div>
 </div>

@@ -275,8 +275,14 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
   if (hasSuffix(file, 'frontend/ui/src/textarea/textarea.ts')) {
     return /style\.height/u.test(line);
   }
-  if (hasSuffix(file, 'frontend/ui/src/scroll-area/scroll-area.ts')) {
-    return /thumb\.style\.(?:height|transform)/u.test(line);
+  // The bar core writes runtime lengths: `px()` formats the thumb sizes and transforms, the layer's `--_mndw-sb-*`
+  // properties and the host-size it reads back. Nothing else in the file may use a literal or template px.
+  if (hasSuffix(file, 'frontend/ui/src/scroll-area/scrollbar-core.ts')) {
+    return /^const px = \(value: number\): string => `\$\{Math\.round\(value \* 100\) \/ 100\}px`;/u.test(line.trim());
+  }
+  // The throwaway probe that asks the engine where sticky boxes pin in a padded scroller.
+  if (hasSuffix(file, 'frontend/ui/src/scroll-area/sticky-base.ts')) {
+    return /\$\{PROBE_[A-Z_]+(?: \* \d+)?\}px/u.test(occurrence);
   }
   if (hasSuffix(file, 'frontend/ui/src/table/table.ts')) {
     return /style="height:|style\.height/u.test(line);

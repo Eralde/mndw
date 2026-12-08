@@ -14,6 +14,7 @@ const INDEX_SOURCE = resolve(PACKAGE_ROOT, 'src/index.ts');
 
 const EXPECTED_PUBLIC_EXPORTS = [
   'AnchorRect',
+  'AttachedScrollbar',
   'BadgeTone',
   'CellAlign',
   'CellContext',
@@ -155,6 +156,9 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'PositionSize',
   'RowKey',
   'ScrollToRowOptions',
+  'ScrollbarController',
+  'ScrollbarOptions',
+  'ScrollbarOverscroll',
   'SortState',
   'StringKeyOf',
   'TooltipCoords',
@@ -166,6 +170,7 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'UiOverlayProvider',
   'ViewportSize',
   'Violation',
+  'attachScrollbar',
   'column',
   'computeTooltipCoords',
   'defineMndwUi',

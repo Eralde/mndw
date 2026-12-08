@@ -1,3 +1,4 @@
+import {type AttachedScrollbar, attachScrollbar} from '@mndw/ui';
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {type PluginContextServices, createPluginContext} from '../runtime/plugin-context.js';
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
@@ -12,9 +13,9 @@ import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
 
 /**
- * A renderer-agnostic dashboard tile: the host-owned frame (title, close control,
- * plugin body) plus the mounted plugin handle. Desktop (GridStack) and mobile (flow
- * list) renderers reparent {@link TileController.frame} into their own shells; the
+ * A renderer-agnostic dashboard tile: the host-owned frame (title, close control, the scrolling
+ * body and the plugin container inside it) plus the mounted plugin handle. Desktop (GridStack) and
+ * mobile (flow list) renderers reparent {@link TileController.frame} into their own shells; the
  * controller — and therefore the live plugin instance — survives breakpoint switches.
  */
 export interface TileController {
@@ -22,7 +23,15 @@ export interface TileController {
   pluginName: string;
   instanceId: string;
   frame: HTMLElement;
+  /** The tile's scroller. It draws the shared scrollbar in its own shadow root, so no plugin ever mounts here. */
   body: HTMLElement;
+  /**
+   * The plugin container: a plain host-made child of {@link body}, so a widget keeps `attachShadow` and `slot`
+   * attributes. Host notices (load failure, unavailable plugin) render here too.
+   */
+  mount: HTMLElement;
+  /** Stops the body's drawn scrollbar; called when the tile is destroyed. */
+  detachScrollbar: AttachedScrollbar;
   handle: WidgetTileHandle;
   /** Latest desktop GridStack dimensions, absent while the mobile renderer is active. */
   gridSize?: {w: number; h: number};
@@ -115,7 +124,7 @@ function renderPluginLoadFailure(
     ? controller.pluginName
     : getPluginManifestPresentation(state, state.catalog, appState.locale).label;
 
-  const currentNotice = controller.body.querySelector<HTMLElement>('.mndw-grid-tile__notice--plugin-load-failed');
+  const currentNotice = controller.mount.querySelector<HTMLElement>('.mndw-grid-tile__notice--plugin-load-failed');
 
   if (
     currentNotice?.getAttribute('aria-busy') === String(retrying)
@@ -160,7 +169,7 @@ function renderPluginLoadFailure(
   removeButton.onclick = () => onRemoveRequest(controller.id);
 
   notice.append(heading, retryButton, removeButton);
-  controller.body.replaceChildren(notice);
+  controller.mount.replaceChildren(notice);
   controller.retrying = retrying;
 }
 
@@ -170,7 +179,7 @@ function renderPluginUnavailable(
   hostT: PluginContextServices['locale']['hostT'],
 ): void {
   if (
-    controller.body.querySelector('.mndw-grid-tile__notice--plugin-unavailable') !== null
+    controller.mount.querySelector('.mndw-grid-tile__notice--plugin-unavailable') !== null
   ) {
     return;
   }
@@ -192,7 +201,7 @@ function renderPluginUnavailable(
   removeButton.onclick = () => onRemoveRequest(controller.id);
 
   notice.append(heading, removeButton);
-  controller.body.replaceChildren(notice);
+  controller.mount.replaceChildren(notice);
   controller.pluginLoadPlaceholder = false;
   controller.pluginUnavailablePlaceholder = true;
   controller.retrying = false;
@@ -219,7 +228,19 @@ async function retryFailedPlugin(controller: TileController): Promise<void> {
   }
 }
 
-/** Builds the host-owned tile frame and returns the frame root and plugin body. */
+/** The scrolling tile body and, inside it, the plain container the widget mounts into. */
+function buildTileBody(): {body: HTMLElement; mount: HTMLElement} {
+  const body = document.createElement('div');
+  const mount = document.createElement('div');
+
+  body.className = 'mndw-grid-tile__body';
+  mount.className = 'mndw-grid-tile__mount';
+  body.append(mount);
+
+  return {body, mount};
+}
+
+/** Builds the host-owned tile frame and returns the frame root, the scrolling body and the plugin container. */
 function buildTileFrame(
   label: string,
   onRemove: () => void,
@@ -227,6 +248,7 @@ function buildTileFrame(
 ): {
   frame: HTMLElement;
   body: HTMLElement;
+  mount: HTMLElement;
   setTileTitle: (title: string) => void;
   getTileTitle: () => string;
   setManifestLabel: (label: string) => void;
@@ -256,9 +278,7 @@ function buildTileFrame(
     onRemove();
   };
 
-  const body = document.createElement('div');
-
-  body.className = 'mndw-grid-tile__body';
+  const {body, mount} = buildTileBody();
 
   let manifestLabel = label;
   let currentTitle = label;
@@ -291,7 +311,7 @@ function buildTileFrame(
 
   frame.append(title, removeBtn, body);
 
-  return {frame, body, setTileTitle, getTileTitle, setManifestLabel};
+  return {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel};
 }
 
 function updateControllerManifestLabel(
@@ -320,10 +340,10 @@ function hydrateLoadedPlugin(
   controller.pluginLoadPlaceholder = false;
   controller.pluginUnavailablePlaceholder = false;
   controller.retrying = false;
-  controller.body.textContent = '';
+  controller.mount.textContent = '';
 
   const handle = mountWidgetTile(
-    controller.body,
+    controller.mount,
     plugin,
     createWidgetContext(
       pluginContextServices,
@@ -364,6 +384,56 @@ function hydrateLoadedPlugin(
       hydrateLoadedPlugin(controller, plugin, pluginContextServices, registry);
     }, pluginContextServices.locale.hostT);
   });
+}
+
+/**
+ * Builds a new tile's frame and its controller with no plugin state yet: the plugin container follows the host
+ * theme, and the body draws the shared scrollbar.
+ */
+function createTileController(tile: {
+  id: string;
+  pluginName: string;
+  instanceId: string;
+  label: string;
+  pluginContextServices: PluginContextServices;
+  onRemoveRequest: (tileId: string) => void;
+  pluginStylesheets?: PluginStylesheets;
+}): TileController {
+  const {id, pluginContextServices, onRemoveRequest} = tile;
+  const {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
+    tile.label,
+    () => onRemoveRequest(id),
+    pluginContextServices.locale.hostT,
+  );
+
+  frame.dataset.widgetId = id;
+  mount.dataset.theme = pluginContextServices.theme.getTheme();
+
+  return {
+    id,
+    pluginName: tile.pluginName,
+    instanceId: tile.instanceId,
+    frame,
+    body,
+    mount,
+    // The body is the tile's only scroller and stays attached across breakpoint switches: on mobile it is
+    // `overflow: visible`, so it draws no bar there. `contain` keeps a wheel at the tile's end from scrolling the grid.
+    detachScrollbar: attachScrollbar(body, {overscroll: 'contain'}),
+    themeUnsubscribe: pluginContextServices.theme.subscribeTheme((theme) => {
+      mount.dataset.theme = theme;
+    }),
+    catalogUnsubscribe: () => {},
+    handle: placeholderTileHandle(),
+    setTileTitle,
+    getTileTitle,
+    setManifestLabel,
+    pluginLoadPlaceholder: false,
+    pluginUnavailablePlaceholder: false,
+    retrying: false,
+    onRemoveRequest,
+    hostT: pluginContextServices.locale.hostT,
+    pluginStylesheets: tile.pluginStylesheets,
+  };
 }
 
 /**
@@ -408,38 +478,19 @@ export function ensureTileController(
       ? pluginName
       : getPluginManifestPresentation(loadState, loadState.catalog, appState.locale).label
     : getPluginManifestPresentation(loadedWidget.entry, loadedWidget.catalog, appState.locale).label;
-  const {frame, body, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
-    label,
-    () => onRemoveRequest(id),
-    pluginContextServices.locale.hostT,
-  );
-
-  frame.dataset.widgetId = id;
-  body.dataset.theme = pluginContextServices.theme.getTheme();
-
-  const themeUnsubscribe = pluginContextServices.theme.subscribeTheme((theme) => {
-    body.dataset.theme = theme;
-  });
-  const controller: TileController = {
+  const controller = createTileController({
     id,
     pluginName,
     instanceId,
-    frame,
-    body,
-    themeUnsubscribe,
-    catalogUnsubscribe: () => {},
-    handle: placeholderTileHandle(),
-    setTileTitle,
-    getTileTitle,
-    setManifestLabel,
-    pluginLoadPlaceholder: loadedWidget === undefined && !unavailableWidget,
-    pluginUnavailablePlaceholder: unavailableWidget,
-    retrying: loadState?.status === 'loading',
+    label,
+    pluginContextServices,
     onRemoveRequest,
-    hostT: pluginContextServices.locale.hostT,
     pluginStylesheets,
-  };
+  });
 
+  controller.pluginLoadPlaceholder = loadedWidget === undefined && !unavailableWidget;
+  controller.pluginUnavailablePlaceholder = unavailableWidget;
+  controller.retrying = loadState?.status === 'loading';
   controllers.set(id, controller);
 
   if (loadedWidget !== undefined) {
@@ -600,6 +651,7 @@ export function removeTileController(
   controllers.delete(tileId);
   controller.themeUnsubscribe();
   controller.catalogUnsubscribe();
+  controller.detachScrollbar();
   controller.frame.remove();
   controller.handle.dispose({
     clearStorage: options.clearStorage ?? true,
@@ -609,7 +661,7 @@ export function removeTileController(
 
 /**
  * Re-mounts every live tile of `pluginName` with the hot-reloaded `next` module,
- * reusing each controller's body, instance id, and storage. If any candidate
+ * reusing each controller's plugin container, instance id, and storage. If any candidate
  * `createInstance` fails, candidates are disposed and `prior` is remounted; reports
  * `false` in that case. No-op returning `true` when no tile matches.
  */
@@ -640,7 +692,7 @@ export async function remountWidgetTiles(
       const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
 
       controller.handle = mountWidgetTile(
-        controller.body,
+        controller.mount,
         plugin,
         createPluginContext({
           entry: plugin.entry,
@@ -693,6 +745,7 @@ export function destroyAllTiles(closeReason: OverlayTeardownReason = 'plugin-unm
     } finally {
       controller.themeUnsubscribe();
       controller.catalogUnsubscribe();
+      controller.detachScrollbar();
     }
   }
 

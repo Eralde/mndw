@@ -1,45 +1,3 @@
-/* === Scrollbar utility ===
- *
- * Add class `mndw-scrollbar` to any scrollable element to theme its scrollbar
- * in Chrome/Safari/Edge (WebKit) and Firefox.
- *
- * Override colors per element via CSS custom properties:
- *   --scrollbar-thumb        thumb color            (default var(--mndw-accent))
- *   --scrollbar-thumb-hover  thumb color on hover   (default var(--mndw-accent-hover))
- *   --scrollbar-track        track/background color (default var(--mndw-surface))
- *   --scrollbar-size         unitless 1/16-rem steps (default 10 = 0.625rem)
- */
-
-.mndw-scrollbar {
-  /* Firefox */
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, var(--mndw-accent)) var(--scrollbar-track, var(--mndw-surface));
-}
-
-/* Chrome / Safari / Edge */
-.mndw-scrollbar::-webkit-scrollbar {
-  width: calc(var(--scrollbar-size, 10) * 0.0625rem);
-  height: calc(var(--scrollbar-size, 10) * 0.0625rem);
-}
-
-.mndw-scrollbar::-webkit-scrollbar-track {
-  background: var(--scrollbar-track, var(--mndw-surface));
-}
-
-.mndw-scrollbar::-webkit-scrollbar-thumb {
-  border: 2px solid var(--scrollbar-track, var(--mndw-surface));
-  border-radius: 0.375rem;
-  background: var(--scrollbar-thumb, var(--mndw-accent));
-}
-
-.mndw-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, var(--mndw-accent-hover));
-}
-
-.mndw-scrollbar::-webkit-scrollbar-corner {
-  background: var(--scrollbar-track, var(--mndw-surface));
-}
-
 .mndw-visually-hidden {
   position: absolute;
   overflow: hidden;
@@ -56,6 +14,9 @@
 
 :root {
   --mndw-header-height: 3rem;
+
+  /* The content area's padding. The dashboard moves it inside its scrollers, so their bars reach the edge. */
+  --mndw-content-inset: 1rem;
 }
 
 *,
@@ -118,10 +79,19 @@ h4 {
   overflow: hidden;
 }
 
+/* The content area draws the shared scrollbar (`attachScrollbar`) in its own shadow root, as do the side menu, the
+   grid and mobile dashboard scrollers, the tile bodies and the add-widget panel. The bar's layer is an in-flow box, so
+   an attached element that needs a flex or grid layout keeps that layout on one plain child. */
 .mndw-app-shell__content {
   flex: 1;
   overflow: auto;
-  padding: 1rem;
+  padding: var(--mndw-content-inset);
+}
+
+/* The dashboard's grid and mobile scrollers reach the content area's right and bottom edges, so their bars sit on the
+   edge, not inside the padding. The toolbar and the scrollers take the inset back themselves. */
+.mndw-app-shell__content:has(> .mndw-dashboard-page) {
+  padding: 0;
 }
 
 /* === Header === */
@@ -187,9 +157,7 @@ h4 {
 /* === Sidebar === */
 
 .mndw-sidebar {
-  display: flex;
   flex-shrink: 0;
-  flex-direction: column;
   overflow-y: auto;
   width: 12.5rem;
   padding: 0.5rem 0;
@@ -202,6 +170,13 @@ h4 {
   overflow: hidden;
   width: 0;
   padding: 0;
+}
+
+/* The nav's column layout; the spacer pushes Settings to the bottom while the links fit. */
+.mndw-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .mndw-sidebar__link {
@@ -379,9 +354,13 @@ h4 {
   min-height: 0;
 }
 
+/* The content area's inset is padding here, not on `.grid-stack`: GridStack places tiles from the grid's padding box,
+   so padding there would not move them. Padding keeps the grid this element's child for GridStack's auto-scroll, and
+   the drawn bar sits on the padding edge. */
 .mndw-dashboard-page .mndw-grid-scroll {
   overflow: auto;
   height: 100%;
+  padding: 0 var(--mndw-content-inset) var(--mndw-content-inset);
 }
 
 .mndw-dashboard-page .grid-stack {
@@ -417,6 +396,13 @@ h4 {
   border: 1px solid var(--mndw-border);
   border-radius: 0.25rem;
   background: var(--mndw-surface);
+}
+
+/* The tile body's drawn bar layer is z-index 2 (its shadow root, `scrollbar-styles.ts`), and the handle sits on the
+   body's bottom-right corner: above the bar, a press there resizes the tile instead of dragging the thumb. The tile
+   content box gets no stacking context, so a widget's `position: fixed` tooltip can still hang over the next tile. */
+.mndw-dashboard-page .grid-stack-item > .ui-resizable-handle {
+  z-index: 3;
 }
 
 /* Host-owned tile frame: title, plugin body, and remove control. */
@@ -472,11 +458,20 @@ h4 {
   cursor: grabbing;
 }
 
+/* `--mndw-tile-inset` is the body's padding, public to widgets: one that scrolls an inner element stretches it by this
+   much, so its bar sits on the tile's edge as the body's own bar does. The mobile tile keeps the same inset. */
 .mndw-grid-tile__body {
+  --mndw-tile-inset: 0.5rem;
+
   flex: 1;
   overflow: auto;
   min-height: 0;
-  padding: 0.5rem;
+  padding: var(--mndw-tile-inset);
+}
+
+/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body. */
+.mndw-grid-tile__mount {
+  height: 100%;
 }
 
 .mndw-grid-tile__notice {
@@ -573,16 +568,20 @@ h4 {
 
 /* Mobile dashboard: one-column intrinsic-height flow (720px matches
    MOBILE_BREAKPOINT_PX in layout/breakpoint.ts; the host renders this shell instead
-   of GridStack below it). Tiles take their content height — no row quantization. */
+   of GridStack below it). Tiles take their content height — no row quantization.
+   The scroller draws the bar; the flex column with its gap is the plain child inside it. */
+.mndw-mobile-dashboard-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* The content area's inset joins the column's own padding at the sides and bottom (the scroller reaches the edges). */
 .mndw-mobile-dashboard {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   gap: 0.625rem;
-  overflow-y: auto;
-  height: auto;
-  min-height: 0;
-  padding: 0.625rem;
+  padding: 0.625rem calc(var(--mndw-content-inset) + 0.625rem) calc(var(--mndw-content-inset) + 0.625rem);
 }
 
 .mndw-mobile-tile {
@@ -608,6 +607,10 @@ h4 {
   min-height: auto;
 }
 
+.mndw-mobile-tile .mndw-grid-tile__mount {
+  height: auto;
+}
+
 .mndw-mobile-tile .mndw-grid-tile__notice {
   height: auto;
 }
@@ -622,6 +625,9 @@ h4 {
   flex-shrink: 0;
   gap: 0.5rem;
   align-items: center;
+
+  /* Where the content area's padding put it before the dashboard took that padding off. */
+  margin: var(--mndw-content-inset) var(--mndw-content-inset) 0;
   padding: 0.5rem 0.75rem;
   border-top: 1px solid var(--mndw-border);
   background: var(--mndw-surface);
@@ -674,6 +680,9 @@ h4 {
   max-height: 80vh;
   margin: calc(0rem - var(--mndw-focus-w) - 0.0625rem);
   padding: calc(var(--mndw-focus-w) + 0.0625rem);
+
+  /* Keep the drawn bar off the buttons' edge. */
+  padding-inline-end: calc(var(--mndw-focus-w) + 0.0625rem + var(--mndw-scrollbar-gutter, 0rem));
 }
 
 .mndw-floating-panel > mndw-button {

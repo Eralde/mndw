@@ -25,6 +25,18 @@ import NameCell from './NameCell.vue';
 const renderer = vueCell<Row, string>()(NameCell);
 ```
 
+`v-mndw-scrollbar` draws the shared mndw scrollbar on an element you own:
+
+```vue
+<script setup lang="ts">
+import {vMndwScrollbar} from '@mndw/ui-vue';
+</script>
+
+<template>
+  <nav class="menu" v-mndw-scrollbar="{overscroll: 'contain'}">...</nav>
+</template>
+```
+
 ## Read on
 
 See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#vue) and [UI components overview](https://eralde.github.io/mndw/ui/).

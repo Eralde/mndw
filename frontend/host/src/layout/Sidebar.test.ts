@@ -147,6 +147,18 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
+    it('draws the shared bar on the nav, contains overscroll there and keeps the links on one plain child', () => {
+      const {component, target} = mountSidebar();
+      const nav = target.querySelector<HTMLElement>('nav.mndw-sidebar');
+
+      expect(nav?.shadowRoot).not.toBeNull();
+      expect(nav?.style.overscrollBehavior).toBe('contain');
+      expect(nav?.children).toHaveLength(1);
+      expect(nav?.firstElementChild?.className).toBe('mndw-sidebar__list');
+
+      void unmount(component);
+    });
+
     it('renders a separator before plugin links', () => {
       const {component, target} = mountSidebar();
 

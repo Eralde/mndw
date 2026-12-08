@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scrollbar prototype (TASK-159)</title>
+    <style>
+      html {
+        font-size: 16px;
+      }
+
+      body {
+        margin: 0;
+        padding: 16px;
+        background: white;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+
+      h2 {
+        margin: 16px 0 8px;
+        font-size: 14px;
+      }
+
+      /* Fixed to the corner so it never moves a host; pointer-events none so it never takes a hit. */
+      #hud {
+        position: fixed;
+        inset-block-end: 0;
+        inset-inline-end: 0;
+        z-index: 100;
+        margin: 0;
+        padding: 4px 8px;
+        background: rgb(0 0 0 / 80%);
+        color: white;
+        font: 12px/1.3 ui-monospace, monospace;
+        pointer-events: none;
+      }
+
+      #stage,
+      #gallery {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+      }
+
+      /* A tile like the host's: a fixed box, live content, a mount child that fills it. */
+      #tiles {
+        display: grid;
+        grid-template-columns: repeat(6, 150px);
+        gap: 8px;
+      }
+
+      .tile {
+        block-size: 120px;
+        overflow-y: auto;
+        outline: 1px solid #999;
+      }
+
+      .tile > .mount {
+        block-size: 100%;
+      }
+
+      .tile .widget {
+        block-size: 100%;
+      }
+
+      /* Hosts get an outline, never a border: offsetWidth must be able to equal clientWidth. */
+      .gallery-box {
+        inline-size: 240px;
+        block-size: 160px;
+        overflow: auto;
+        outline: 1px solid #999;
+      }
+
+      .gallery-big {
+        inline-size: 640px;
+        block-size: 480px;
+        background: repeating-linear-gradient(45deg, #dde 0 20px, #eef 20px 40px);
+      }
+
+      /* Lets the page scroll, so a wheel that chains out of a host would move window.scrollY. */
+      #filler {
+        block-size: 1600px;
+      }
+    </style>
+  </head>
+  <body>
+    <pre id="hud"></pre>
+    <h2>Gallery (by eye): attach, element, RTL, padded host. The bar must stay glued to the edges while you wheel.</h2>
+    <div id="gallery"></div>
+    <h2>Tiles (point 10, by eye): open with <code>?tiles=30</code> and record a trace while wheeling over the tiles.</h2>
+    <div id="tiles"></div>
+    <h2>Stage (the spec mounts its scenarios here)</h2>
+    <div id="stage"></div>
+    <div id="filler"></div>
+    <script type="module" src="./scroll-prototype.ts"></script>
+  </body>
+</html>

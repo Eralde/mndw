@@ -2,6 +2,7 @@
 import type {GridItemHTMLElement, GridStack as GridStackType, GridStackNode, GridStackWidget} from 'gridstack';
 import {GridStack} from 'gridstack';
 import 'gridstack/dist/gridstack.min.css';
+import {scrollbar} from '@mndw/ui-svelte';
 import {onMount} from 'svelte';
 import {type PersistedGridTile, projectPersistedTile} from './grid-layout-persistence.js';
 
@@ -150,7 +151,11 @@ onMount(() => {
 });
 </script>
 
-<div class="mndw-grid-scroll mndw-scrollbar">
+<!-- GridStack's drag auto-scroll finds this element through `parentElement` and its computed `overflow-y`. -->
+<div
+  class="mndw-grid-scroll"
+  {@attach scrollbar()}
+>
   <div
     class="grid-stack"
     bind:this={container}

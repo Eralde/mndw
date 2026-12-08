@@ -227,7 +227,7 @@ describe('tile controller', () => {
     expect(title?.classList.contains('mndw-type-heading-3')).toBe(true);
     expect(controller?.frame.querySelector('.mndw-grid-tile__close')).not.toBeNull();
     expect(mountWidgetTile).toHaveBeenCalledWith(
-      controller?.body,
+      controller?.mount,
       expect.anything(),
       expect.anything(),
       expect.objectContaining({
@@ -465,22 +465,55 @@ describe('tile controller', () => {
     expect(onResize).toHaveBeenNthCalledWith(2, {w: 6, h: 4});
   });
 
-  it('sets the host theme on the plugin body and updates it until removal', () => {
+  // Plugin contract: the tile body draws the scrollbar in its own shadow root, so the widget's container must be a
+  // plain host-made child where the widget can still attach a shadow root and render `slot`-attributed children.
+  it('mounts a widget that attaches a shadow root to its container inside a body that draws the bar', () => {
+    let widgetRoot: ShadowRoot | undefined;
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('shadowed', (container) => {
+      const slotted = document.createElement('span');
+
+      widgetRoot = container.attachShadow({mode: 'open'});
+      widgetRoot.innerHTML = '<p>inside</p><slot name="value"></slot>';
+      slotted.slot = 'value';
+      slotted.textContent = '42';
+      container.append(slotted);
+
+      return noop();
+    }));
+
+    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'shadowed', 'shadowed:1', vi.fn());
+    const body = controller?.body;
+
+    expect(controller?.handle.getMounted()).not.toBeNull();
+    expect(widgetRoot?.host.className).toBe('mndw-grid-tile__mount');
+    expect(widgetRoot?.host.parentElement).toBe(body);
+    expect(widgetRoot?.host.textContent).toBe('42');
+    expect(body?.shadowRoot).not.toBeNull();
+    expect(body?.style.overscrollBehavior).toBe('contain');
+
+    removeTileController('widget-shadowed:1');
+
+    // Detached with the tile: the body's own overscroll-behavior is back.
+    expect(body?.style.overscrollBehavior).toBe('');
+  });
+
+  it('sets the host theme on the plugin container and updates it until removal', () => {
     const priorTheme = hostServices.theme.getTheme();
 
     hostServices.theme.setTheme('dark');
     vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('clock', noop));
 
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'clock', 'clock:1', vi.fn());
-    const body = controller?.body;
+    const container = controller?.mount;
 
-    expect(body?.dataset.theme).toBe('dark');
+    expect(container?.dataset.theme).toBe('dark');
     hostServices.theme.setTheme('light');
-    expect(body?.dataset.theme).toBe('light');
+    expect(container?.dataset.theme).toBe('light');
 
     removeTileController('widget-clock:1');
     hostServices.theme.setTheme('dark');
-    expect(body?.dataset.theme).toBe('light');
+    expect(container?.dataset.theme).toBe('light');
     hostServices.theme.setTheme(priorTheme);
   });
 
@@ -615,6 +648,10 @@ describe('tile controller', () => {
 
     expect(mountedHandle.dispose).toHaveBeenCalledWith({clearStorage: false, closeReason: 'plugin-unmount'});
     expect(controller?.body.textContent).toContain('Plugin removed or disabled');
+    // The notice goes into the plugin container, which stays the body's only child.
+    expect(controller?.mount.querySelector('.mndw-grid-tile__notice--plugin-unavailable')).not.toBeNull();
+    expect(controller?.body.firstElementChild).toBe(controller?.mount);
+    expect(controller?.body.childElementCount).toBe(1);
     expect(controller?.body.querySelector('.mndw-grid-tile__retry')).toBeNull();
     expect(controller?.body.querySelector('.mndw-grid-tile__remove-unavailable')?.textContent).toBe('Remove');
 
@@ -823,6 +860,8 @@ describe('tile controller', () => {
     const first = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
     const second = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:2', vi.fn());
 
+    expect(first?.body.style.overscrollBehavior).toBe('contain');
+
     destroyAllTiles('host-navigation');
 
     expect(first?.handle.dispose).toHaveBeenCalledWith({
@@ -833,6 +872,9 @@ describe('tile controller', () => {
       clearStorage: false,
       closeReason: 'host-navigation',
     });
+    // Leaving the dashboard detaches every body's drawn bar: its own overscroll-behavior is back.
+    expect(first?.body.style.overscrollBehavior).toBe('');
+    expect(second?.body.style.overscrollBehavior).toBe('');
   });
 
   it('remountWidgetTiles preserves controllers on success and rolls back on failure', async () => {
@@ -868,6 +910,13 @@ describe('tile controller', () => {
 
     expect(ok).toBe(true);
     expect(controller?.body.textContent).toBe('after');
+    // The hot-reloaded module mounts into the same plugin container, never into the body that draws the bar.
+    expect(mountWidgetTile).toHaveBeenLastCalledWith(
+      controller?.mount,
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
     expect(getTileController('widget-traffic:1')).toBe(controller);
     expect(afterResize).toHaveBeenCalledOnce();
     expect(afterResize).toHaveBeenCalledWith({w: 4, h: 2});

@@ -1,5 +1,5 @@
-import {readFile} from 'node:fs/promises';
-import {dirname, resolve} from 'node:path';
+import {readFile, readdir} from 'node:fs/promises';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {expect, it} from 'vitest';
 
@@ -19,12 +19,25 @@ it('keeps visually hidden text available to assistive technology', async () => {
   expect(rule).not.toContain('visibility: hidden;');
 });
 
-it('keeps unitless scrollbar-size overrides while scaling fallback steps to rem', async () => {
-  const source = await readFile(globalCss, 'utf8');
+it('leaves the standard scrollbar properties to the kit class', async () => {
+  const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const files = (await readdir(srcDir, {recursive: true})).filter((file) => /\.(?:css|svelte)$/u.test(file));
+  const offenders: string[] = [];
 
-  expect(source).toContain('width: calc(var(--scrollbar-size, 10) * 0.0625rem);');
-  expect(source).toContain('height: calc(var(--scrollbar-size, 10) * 0.0625rem);');
-  expect(source).not.toContain('var(--scrollbar-size, 10) * 1px');
+  expect(files).toContain(join('styles', 'global.css'));
+
+  for (const file of files) {
+    const source = await readFile(join(srcDir, file), 'utf8');
+
+    if (/scrollbar-(?:color|width)\s*:/u.test(source)) {
+      offenders.push(file);
+    }
+  }
+
+  // `scrollbar-color` is inherited and switches Chromium's ::-webkit-scrollbar shape off for a whole subtree, so only
+  // the `.mndw-scrollbar` rule in @mndw/ui may set it (scrollbar.contract.test.ts there).
+  expect(offenders).toEqual([]);
+  expect(await readFile(globalCss, 'utf8')).not.toContain('.mndw-scrollbar');
 });
 
 it('preserves tab-panel host padding after the universal reset', async () => {
@@ -165,4 +178,64 @@ it('makes the remove buttons ignore the pointer while the removal guard is on', 
   const rule = source.match(/\.mndw-dashboard-page--removal-guard \.mndw-grid-tile__close\s*\{([^}]*)\}/u)?.[1] ?? '';
 
   expect(rule).toContain('pointer-events: none;');
+});
+
+const cssRuleBody = (source: string, selector: string): string => {
+  const start = source.indexOf(`\n${selector} {`);
+
+  expect(start, selector).toBeGreaterThanOrEqual(0);
+
+  return source.slice(start, source.indexOf('}', start));
+};
+
+it('lets the dashboard scrollers reach the content area edges and moves the inset inside them', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const rule = (selector: string): string => cssRuleBody(source, selector);
+
+  expect(rule(':root')).toContain('--mndw-content-inset: 1rem;');
+  expect(rule('.mndw-app-shell__content')).toContain('padding: var(--mndw-content-inset);');
+  // On the dashboard the content area has no padding, so the grid and mobile scrollers' bars sit on its edges.
+  expect(rule('.mndw-app-shell__content:has(> .mndw-dashboard-page)')).toContain('padding: 0;');
+  // The toolbar, the grid's tiles and the mobile tiles stay where the content area's padding put them.
+  expect(rule('.mndw-dashboard__toolbar')).toContain('margin: var(--mndw-content-inset) var(--mndw-content-inset) 0;');
+  expect(rule('.mndw-dashboard-page .mndw-grid-scroll')).toContain('overflow: auto;');
+  expect(rule('.mndw-dashboard-page .mndw-grid-scroll')).toContain(
+    'padding: 0 var(--mndw-content-inset) var(--mndw-content-inset);',
+  );
+  // GridStack places tiles from the grid's padding box, so the grid itself must not take the inset as a margin.
+  expect(rule('.mndw-dashboard-page .grid-stack')).not.toMatch(/margin|--mndw-content-inset/u);
+  expect(rule('.mndw-mobile-dashboard-scroll')).toContain('overflow-y: auto;');
+  expect(rule('.mndw-mobile-dashboard-scroll')).not.toContain('padding');
+  expect(rule('.mndw-mobile-dashboard')).toContain(
+    'padding: 0.625rem calc(var(--mndw-content-inset) + 0.625rem) calc(var(--mndw-content-inset) + 0.625rem);',
+  );
+});
+
+it('pads the tile body with the public inset widgets use to stretch their own scroller to the tile edge', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const body = cssRuleBody(source, '.mndw-grid-tile__body');
+
+  expect(body).toContain('--mndw-tile-inset: 0.5rem;');
+  expect(body).toContain('padding: var(--mndw-tile-inset);');
+  // A second padding or inset on the mobile tile would leave a stretched widget scroller short of the edge or past it.
+  expect(cssRuleBody(source, '.mndw-mobile-tile .mndw-grid-tile__body')).not.toMatch(/padding|--mndw-tile-inset/u);
+});
+
+it('keeps GridStack\'s resize handle above the tile body\'s bar without isolating the tile', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const barStyles = await readFile(
+    resolve(dirname(globalCss), '../../../ui/src/scroll-area/scrollbar-styles.ts'),
+    'utf8',
+  );
+  const barLayerZ = Number(barStyles.match(/\.layer \{[^}]*?z-index: (\d+);/u)?.[1]);
+  const handleZ = Number(
+    cssRuleBody(source, '.mndw-dashboard-page .grid-stack-item > .ui-resizable-handle').match(/z-index: (\d+);/u)?.[1],
+  );
+
+  // The handle sits on the body's bottom-right corner. Without its own z-index it paints under the body's bar layer
+  // and the press there drags the thumb instead of resizing the tile.
+  expect(barLayerZ).toBeGreaterThan(0);
+  expect(handleZ).toBeGreaterThan(barLayerZ);
+  // A stacking context on the tile would trap a widget's `position: fixed` tooltip under the tiles after it.
+  expect(cssRuleBody(source, '.mndw-dashboard-page .grid-stack-item-content')).not.toContain('isolation');
 });

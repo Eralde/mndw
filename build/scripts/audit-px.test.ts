@@ -110,17 +110,38 @@ describe('auditPx', () => {
     expect(unexpected.violations).toHaveLength(1);
   });
 
-  it('allows translateY(0px) only in scroll-area runtime code and allows breakpoint concatenation', async () => {
-    const root = await makeFixture(
-      'thumb.style.transform = \'translateY(0px)\';',
+  it('allows the bar core\'s own px formatter and sticky probe, and nothing else in those files', async () => {
+    const formatter = await makeFixture(
+      'const px = (value: number): string => `${Math.round(value * 100) / 100}px`;',
+      'frontend/ui/src/scroll-area/scrollbar-core.ts',
+    );
+    const probe = await makeFixture(
+      'frame.style.cssText = `inline-size: ${PROBE_SIZE_PX}px; padding: ${PROBE_PADDING_PX}px;`;',
+      'frontend/ui/src/scroll-area/sticky-base.ts',
+    );
+    const stray = await makeFixture('const label = `${value}px`;', 'frontend/ui/src/scroll-area/scrollbar-core.ts');
+    const strayProbe = await makeFixture(
+      'const label = `${PROBE_SIZE_PX}px ${value}px`;',
+      'frontend/ui/src/scroll-area/sticky-base.ts',
+    );
+    const strayElsewhere = await makeFixture(
+      'const px = (value: number): string => `${Math.round(value * 100) / 100}px`;',
       'frontend/ui/src/scroll-area/scroll-area.ts',
     );
+
+    expect(auditPx({roots: [formatter]}).violations).toEqual([]);
+    expect(auditPx({roots: [probe]}).violations).toEqual([]);
+    expect(auditPx({roots: [stray]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayProbe]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayElsewhere]}).violations).toHaveLength(1);
+  });
+
+  it('allows breakpoint concatenation', async () => {
     const breakpointRoot = await makeFixture(
       'const query = \'(max-width: \' + MOBILE_BREAKPOINT_PX + \'px)\';',
       'frontend/host/src/layout/breakpoint.ts',
     );
 
-    expect(auditPx({roots: [root]}).violations).toEqual([]);
     expect(auditPx({roots: [breakpointRoot]}).violations).toEqual([]);
   });
 

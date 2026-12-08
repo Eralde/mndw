@@ -165,6 +165,10 @@ const contracts = [
     selector: '.mndw-simple-table tr',
     markup: 'semantic simple-table row styling',
   },
+  {
+    selector: '.mndw-scrollbar',
+    markup: 'scroll fallback class on a <textarea> or a third-party scroller; the drawn bar is <mndw-scroll-area>',
+  },
   ...ROLES.map((role) => {
     return {selector: `.mndw-type-${role}`, markup: `${role} typography role class`};
   }),

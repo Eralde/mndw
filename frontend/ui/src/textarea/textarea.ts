@@ -2,7 +2,14 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {dispatchNativeChange} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {CommitTracker, TextAnnouncementController, setOrRemove, validityFlagsFrom} from '../forms/text-control.js';
-import {type MndwControlSize, fieldHover, focusRing, hostTypography, invalidField} from '../styles/base.js';
+import {
+  type MndwControlSize,
+  fieldHover,
+  focusRing,
+  hostTypography,
+  invalidField,
+  scrollbarFallback,
+} from '../styles/base.js';
 
 export const MNDW_TEXTAREA_TAG = 'mndw-textarea';
 
@@ -88,6 +95,9 @@ export class MndwTextarea extends LitElement {
     textarea::placeholder {
       color: var(--mndw-text-subtle);
     }
+
+    /* A <textarea> cannot host the drawn bar of <mndw-scroll-area>, so it takes the shared CSS fallback. */
+    ${scrollbarFallback}
   `;
 
   declare public size: MndwControlSize;
@@ -171,6 +181,7 @@ export class MndwTextarea extends LitElement {
     return html`
       <div part="field">
         <textarea
+          class="mndw-scrollbar"
           part="textarea"
           @input=${this.onInnerInput}
           @focus=${this.onInnerFocus}

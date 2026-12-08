@@ -475,3 +475,23 @@ describe('plugin list failure alert', () => {
     expect(button?.getAttribute('aria-busy')).toBe('true');
   });
 });
+
+describe('app shell content area', () => {
+  it('draws the shared bar on the content area and renders the dashboard page as its direct child', async () => {
+    appState.ready = true;
+    await render(true);
+
+    await vi.waitFor(() => {
+      expect(target.querySelector('.mndw-dashboard-page')).not.toBeNull();
+    });
+
+    const content = target.querySelector<HTMLElement>('main.mndw-app-shell__content');
+
+    expect(content?.shadowRoot).not.toBeNull();
+    // Overscroll stays `auto` here: the attachment leaves the page's CSS in charge.
+    expect(content?.style.overscrollBehavior).toBe('');
+    // global.css drops the content area's padding with `:has(> .mndw-dashboard-page)`, so the page must stay a
+    // direct child for the dashboard scrollers to reach the content area's edges.
+    expect(target.querySelector('.mndw-dashboard-page')?.parentElement).toBe(content);
+  });
+});

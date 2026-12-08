@@ -1,4 +1,5 @@
 <script lang="ts">
+import {scrollbar} from '@mndw/ui-svelte';
 import EmptyState from '../components/EmptyState.svelte';
 import {appState} from '../state/app.svelte.js';
 import {hostT} from '../services/host-i18n.svelte.js';
@@ -39,7 +40,10 @@ function getWidgetAccessibleName(label: string, description: string | undefined)
 }
 </script>
 
-<div class="mndw-floating-panel">
+<div
+  class="mndw-floating-panel"
+  {@attach scrollbar({overscroll: 'contain'})}
+>
   {#if availableWidgets.length === 0}
     <EmptyState
       mode="compact"

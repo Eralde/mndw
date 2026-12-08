@@ -44,6 +44,42 @@ export const textHover: CSSResult = css`
   color: var(--mndw-text);
 `;
 
+/**
+ * The `.mndw-scrollbar` rules of kit.css for a shadow root, where the page stylesheet does not reach. Put the class
+ * on the scrollable element. The rules stay equal to kit.css (scrollbar.contract.test.ts).
+ */
+export const scrollbarFallback: CSSResult = css`
+  .mndw-scrollbar::-webkit-scrollbar {
+    width: calc(var(--scrollbar-size, 10) * 0.0625rem);
+    height: calc(var(--scrollbar-size, 10) * 0.0625rem);
+  }
+
+  .mndw-scrollbar::-webkit-scrollbar-track {
+    background: var(--scrollbar-track, var(--mndw-scrollbar-track));
+  }
+
+  .mndw-scrollbar::-webkit-scrollbar-thumb {
+    border: var(--mndw-focus-w) solid var(--scrollbar-track, var(--mndw-scrollbar-track));
+    border-radius: var(--mndw-scrollbar-radius);
+    background: var(--scrollbar-thumb, var(--mndw-scrollbar-thumb));
+  }
+
+  .mndw-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover, var(--mndw-scrollbar-thumb-hover));
+  }
+
+  .mndw-scrollbar::-webkit-scrollbar-corner {
+    background: var(--scrollbar-track, var(--mndw-scrollbar-track));
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .mndw-scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb, var(--mndw-scrollbar-thumb)) var(--scrollbar-track, var(--mndw-scrollbar-track));
+    }
+  }
+`;
+
 export type MndwControlSize = 'sm' | 'md';
 
 /**

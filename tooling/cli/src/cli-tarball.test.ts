@@ -65,6 +65,8 @@ describe.skipIf(tarball === undefined)('CLI tarball', () => {
 
     expect(files).toEqual(expect.arrayContaining([
       'package/dist/mndw-core/include/mndw_core.h',
+      'package/dist/mndw-core/include/mndw.hpp',
+      'package/dist/mndw-core/include/mndw_json.hpp',
       'package/dist/mndw-core/src/mndw_core.cpp',
       'package/dist/mndw-core/third_party/yyjson/LICENSE',
       'package/dist/mndw-core/third_party/yyjson/yyjson.c',

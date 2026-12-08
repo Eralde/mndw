@@ -50,8 +50,12 @@ temporary output directory.
 To format the core's own source and tests, run:
 
 ```sh
-find include src tests -type f \( -name '*.h' -o -name '*.c' -o -name '*.cpp' \) -exec clang-format -i {} +
+find include src tests -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' \) -exec clang-format -i {} +
 ```
+
+The C++ wrapper is header-only: include `mndw.hpp` for the plugin API and `mndw_json.hpp` for the JSON helpers.
+`sh tests/wrapper/run.sh` runs its suites on aarch64, mips and under UBSan and prints the size of a C and a C++ echo
+plugin on mips; `sh tests/wrapper/asan.sh` runs them under AddressSanitizer and LeakSanitizer.
 
 The core does no I/O and starts no thread. A caller reads descriptor 3, passes received bytes to
 `mndw_core_received`, writes the span returned by `mndw_core_pending_output`, reports the written count, and drains

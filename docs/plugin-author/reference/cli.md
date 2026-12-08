@@ -46,7 +46,8 @@ The build reads `mndw.backend` in the plugin's `package.json`:
 skipped, and symbolic links are not followed. A directory without sources is an error.
 
 The mndw core comes with `@mndw/cli` and is compiled into every binary: `mndw_core.cpp` speaks the host protocol, and
-`mndw_run.c` is its optional event loop. Include `mndw_core.h` to use them. The core reads and writes JSON with
+`mndw_run.c` is its optional event loop. Include `mndw_core.h` to call the C interface directly. C++ sources use
+`mndw.hpp` for the wrapper and `mndw_json.hpp` for JSON helpers. The core reads and writes JSON with
 yyjson 0.13.0, which is compiled in as C11 too. The include path holds the source directory, the core's header and
 yyjson's `yyjson.h`.
 

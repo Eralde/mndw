@@ -1,5 +1,5 @@
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
-import {join, relative, resolve} from 'node:path';
+import {basename, join, relative, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
 import {writeBackendArtifact} from './backend-artifact.js';
@@ -37,6 +37,8 @@ const CORE_SOURCES = {cpp: ['src/mndw_core.cpp'], c: ['src/mndw_run.c', 'third_p
 
 const CORE_FILES = [
   'include/mndw_core.h',
+  'include/mndw.hpp',
+  'include/mndw_json.hpp',
   'third_party/yyjson/yyjson.h',
   ...CORE_SOURCES.cpp,
   ...CORE_SOURCES.c,
@@ -219,6 +221,15 @@ export function buildCBackend(options: BuildCcBackendOptions): BuildCcBackendRes
   const core = mndwCoreSource(resolve(options.cliRoot ?? cliPackageRoot()));
   const sourceDir = resolve(backendDir, entryPackage);
   const sources = findCSources(plugin, sourceDir);
+
+  const yyjsonSource = sources.c.find((path) => basename(path) === 'yyjson.c');
+
+  if (yyjsonSource !== undefined) {
+    throw new CliError(
+      `${plugin}: ${relative(sourceDir, yyjsonSource)} is a core source; mndw core already compiles yyjson`,
+    );
+  }
+
   const destinationDir = outDir === undefined ? resolve(backendDir) : resolve(outDir);
   const binaryPath = join(destinationDir, binaryName);
 

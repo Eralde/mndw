@@ -19,6 +19,8 @@ const YYJSON_DEFINES = [
 
 const CORE_FILES = [
   'include/mndw_core.h',
+  'include/mndw.hpp',
+  'include/mndw_json.hpp',
   'third_party/yyjson/yyjson.h',
   'src/mndw_core.cpp',
   'src/mndw_run.c',
@@ -320,9 +322,45 @@ describe('buildCBackend errors', () => {
         spawn: recordingSpawn([]),
       })
     ).toThrow(
-      `mndw core sources are missing from ${join(root, 'packages', 'mndw-core')}: third_party/yyjson/yyjson.h, `
-        + 'src/mndw_run.c, third_party/yyjson/yyjson.c',
+      `mndw core sources are missing from ${join(root, 'packages', 'mndw-core')}: include/mndw.hpp, `
+        + 'include/mndw_json.hpp, third_party/yyjson/yyjson.h, src/mndw_run.c, third_party/yyjson/yyjson.c',
     );
+  });
+
+  it('requires the C++ wrapper header in the core sources', () => {
+    const {root, cliRoot, backendDir} = fixture({
+      workspaceCore: CORE_FILES.filter((file) => file !== 'include/mndw.hpp'),
+    });
+
+    expect(() =>
+      buildCBackend({
+        plugin: 'demo',
+        backendDir,
+        binaryName: 'demod',
+        entryPackage: 'src',
+        target: 'aarch64',
+        outDir: join(root, 'out'),
+        cliRoot,
+        spawn: recordingSpawn([]),
+      })
+    ).toThrow(`mndw core sources are missing from ${join(root, 'packages', 'mndw-core')}: include/mndw.hpp`);
+  });
+
+  it('refuses a plugin source named yyjson.c because the core already compiles yyjson', () => {
+    const {root, cliRoot, backendDir} = fixture({sources: ['yyjson.c'], workspaceCore: CORE_FILES});
+
+    expect(() =>
+      buildCBackend({
+        plugin: 'demo',
+        backendDir,
+        binaryName: 'demod',
+        entryPackage: 'src',
+        target: 'aarch64',
+        outDir: join(root, 'out'),
+        cliRoot,
+        spawn: recordingSpawn([]),
+      })
+    ).toThrow('demo: yyjson.c is a core source; mndw core already compiles yyjson');
   });
 });
 

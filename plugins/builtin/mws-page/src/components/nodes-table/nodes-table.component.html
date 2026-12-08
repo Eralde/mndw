@@ -14,10 +14,10 @@
   <p class="status" role="status">{{ t('nodes.no-match') }}</p>
 } @else {
   <mndw-table
+    layout="auto"
     [columns]="columns"
     [rows]="rows()"
     rowKey="id"
-    min-width="960px"
     [sort]="sort()"
     [hiddenColumns]="hiddenColumns()"
     [label]="t('nodes.caption')"

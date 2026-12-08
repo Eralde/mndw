@@ -7,6 +7,7 @@ import {
   createPluginI18n,
   formatPluginManifestText,
   formatPluginTranslation,
+  getPluginListPresentation,
 } from './plugin-catalog.service.js';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 
@@ -532,5 +533,59 @@ describe('plugin catalog generation', () => {
     expect(completion).toHaveBeenCalledTimes(1);
     catalogService.commitPluginCatalogGeneration(generation, () => {});
     expect(cell.readCurrentState().fallbackStatus).toBe('key');
+  });
+});
+
+describe('getPluginListPresentation', () => {
+  const i18n = {defaultLocale: 'en', locales: {'en': 'i18n/en.json', 'ru': 'i18n/ru.json', 'pt-BR': 'i18n/pt.json'}};
+  const entry = {
+    label: 'Manifest label',
+    description: 'Manifest description',
+    i18n,
+    names: {
+      'en': {label: 'English', description: 'English description'},
+      'ru': {label: 'Русский'},
+      'pt-BR': {label: 'Português'},
+    },
+  };
+
+  it('reads the name of the host locale from the list', () => {
+    expect(getPluginListPresentation(entry, 'en')).toEqual({label: 'English', description: 'English description'});
+    expect(getPluginListPresentation(entry, 'pt-BR')).toEqual({label: 'Português', description: 'English description'});
+  });
+
+  it('resolves the locale as a catalog cell does: exact, then the language, then the default', () => {
+    expect(getPluginListPresentation(entry, 'ru-RU').label).toBe('Русский');
+    expect(getPluginListPresentation(entry, 'de').label).toBe('English');
+  });
+
+  it('falls back per field to the default locale and then to the manifest text', () => {
+    expect(getPluginListPresentation(entry, 'ru')).toEqual({label: 'Русский', description: 'English description'});
+    expect(getPluginListPresentation({...entry, names: {ru: {label: 'Русский'}}}, 'ru')).toEqual({
+      label: 'Русский',
+      description: 'Manifest description',
+    });
+    expect(getPluginListPresentation({...entry, names: {ru: {label: 'Русский'}}}, 'en')).toEqual({
+      label: 'Manifest label',
+      description: 'Manifest description',
+    });
+  });
+
+  it('uses the manifest text without names or i18n, and omits an empty description', () => {
+    expect(getPluginListPresentation({label: 'Plain', names: {en: {label: 'Ignored'}}}, 'en')).toEqual({
+      label: 'Plain',
+    });
+    expect(getPluginListPresentation({label: 'Plain', i18n}, 'ru')).toEqual({label: 'Plain'});
+  });
+
+  it('shows a name as the catalog cell shows the same message', () => {
+    const message = 'Bob\'\'s {kind} tools';
+    const cell = createPluginCatalogService().createPluginCatalogCell(source, 'en');
+
+    cell.commit({hostLocale: 'en', resolvedCatalogLocale: 'en', primaryCatalog: {'manifest.label': message},
+      fallbackStatus: 'primary'});
+
+    expect(getPluginListPresentation({label: 'x', i18n, names: {en: {label: message}}}, 'en').label)
+      .toBe(formatPluginManifestText(cell, 'manifest.label', 'x', 'en'));
   });
 });

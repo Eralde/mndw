@@ -49,9 +49,11 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 
 	wantNames := []string{
 		"busy-payload",
+		"call-payload-limit",
 		"cancel-call",
 		"capture-outputs",
 		"credit-per-message",
+		"diagnostics-unsupported",
 		"handshake",
 		"host-timers",
 		"http-call",
@@ -62,7 +64,9 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"rci-calls",
 		"route-limits",
 		"storage-calls",
+		"unknown-guest-operation",
 		"unknown-type",
+		"unsupported-operation",
 		"websocket-credits",
 		"websocket-route-direction",
 	}

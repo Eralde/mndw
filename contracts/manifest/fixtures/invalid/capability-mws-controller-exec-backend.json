@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "name": "mws-controller-exec-backend",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "mws-controller-exec-backend",
+  "entry": "index.js",
+  "size": {"w": 2, "h": 2},
+  "capabilities": ["mws-controller"],
+  "backend": {
+    "kind": "exec",
+    "routes": [
+      {"id": "run", "transport": "http", "method": "GET", "path": "run", "command": "backend/run.sh"}
+    ]
+  }
+}

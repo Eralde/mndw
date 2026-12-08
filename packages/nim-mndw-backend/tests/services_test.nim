@@ -266,6 +266,20 @@ suite "host storage and RCI services":
     else:
       check false
 
+  test "RCI request leaves a zero timeoutMs out of the frame":
+    let recorder = RecordingWriter()
+    let backend = newBackend(queuedReader(@[Frame(header: %*{"id": 1, "status": 200, "t": "ok"})]),
+      recordingWriter(recorder))
+    let rci = newRciService(unscopedCall(backend))
+    let pending = rci.request(RciRequest(target: "node-1", `method`: "GET", path: "rci/show/version",
+      timeoutMs: some(0'i64)))
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    discard waitFor pending
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check not recorder.frames[0].header.hasKey("timeoutMs")
+
   test "storage and RCI preserve empty list, status, and body answers":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[

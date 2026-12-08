@@ -64,6 +64,14 @@ Declare one foreground command and one or more HTTP/WebSocket routes:
 are literal arguments. `packages` names device packages installed during approval. Route paths are
 relative and do not include the public plugin prefix. Route IDs are what frontend code uses.
 
+A route may set its own size limit: `maxBodyBytes` on an HTTP route (1 byte to 1 MiB) or `maxMessageBytes` on a
+WebSocket route (1 byte to 4,194,240 bytes, the 4 MiB frame less the 64-byte cost of one message). A field on the
+other transport is invalid. The daemon refuses an HTTP body above `maxBodyBytes` with 413 before the backend sees it;
+without the field the limit is the daemon-wide request limit (`--max-request-bytes`, 1 MiB by default), which a route
+can only lower. A WebSocket message above `maxMessageBytes` closes the connection with 1009: the plugin host closes
+it for a `native-guest` or `embedded-lua` backend (default 64 KiB), and the daemon for a `native-standalone` one
+(default 32 MiB, the gateway's read limit). A backend does not set these limits itself.
+
 Routes use session access by default. A public HTTP route must be `GET` or
 `HEAD`; public access never bypasses approval or enabled state. Service routes may use `http` or
 `websocket`. The manifest model and validation rules are in
@@ -209,7 +217,8 @@ Selected representation and cache headers, range information, and
 `X-Mndw-Csrf`, arbitrary browser headers, or CORS headers reaching the child; pass application data
 explicitly in the declared query or body when needed.
 
-The default service HTTP timeout is 30 seconds and the default request-body limit is 1 MiB. The
+The default service HTTP timeout is 30 seconds and the default request-body limit is 1 MiB (a route's
+`maxBodyBytes` can lower it). The
 daemon filters CORS, hop-by-hop, `Set-Cookie`, and
 `Content-Length` response headers and sets `Cache-Control: no-store`. See
 [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go) and

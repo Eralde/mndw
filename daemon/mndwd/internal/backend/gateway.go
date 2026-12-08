@@ -295,7 +295,7 @@ func (g *Gateway) serveExec(writer http.ResponseWriter, request *http.Request, p
 	defer reservation.Release()
 
 	if apiErr := g.cfg.BodyIntake.Read(writer, request, httpx.BodyLimit{
-		MaxBytes:     g.cfg.MaxRequestBytes,
+		MaxBytes:     g.bodyLimit(route),
 		Timeout:      g.cfg.BodyReadTimeout,
 		TooLargeCode: httpx.CodeBackendBodyTooLarge,
 	}); apiErr != nil {
@@ -332,6 +332,29 @@ func (g *Gateway) serveExec(writer http.ResponseWriter, request *http.Request, p
 	if apiErr != nil {
 		g.writeError(writer, apiErr)
 	}
+}
+
+// browserMessageLimit is the largest message the gateway takes from a browser on a WebSocket route. A plugin host
+// enforces the route's maxMessageBytes itself, and the guest sees its close, so the gateway leaves those routes at
+// its own read limit. A standalone backend has no host, so the gateway applies the manifest's limit.
+func browserMessageLimit(backend manifest.Backend, route manifest.BackendRoute) int64 {
+	standalone := backend.Runtime == "" || backend.Runtime == "native-standalone"
+
+	if standalone && route.MaxMessageBytes > 0 && route.MaxMessageBytes < websocketProxyReadLimit {
+		return route.MaxMessageBytes
+	}
+
+	return websocketProxyReadLimit
+}
+
+// bodyLimit is the largest request body the route takes: the manifest's limit for the route, but never above the
+// daemon-wide one.
+func (g *Gateway) bodyLimit(route manifest.BackendRoute) int64 {
+	if route.MaxBodyBytes > 0 && route.MaxBodyBytes < g.cfg.MaxRequestBytes {
+		return route.MaxBodyBytes
+	}
+
+	return g.cfg.MaxRequestBytes
 }
 
 func (g *Gateway) validateCommand(plugin *registry.Plugin, relative string) (ValidatedCommand, error) {
@@ -397,7 +420,7 @@ func (g *Gateway) serveService(writer http.ResponseWriter, request *http.Request
 	}
 
 	if apiErr := g.cfg.BodyIntake.Read(writer, request, httpx.BodyLimit{
-		MaxBytes:     g.cfg.MaxRequestBytes,
+		MaxBytes:     g.bodyLimit(route),
 		Timeout:      g.cfg.BodyReadTimeout,
 		TooLargeCode: httpx.CodeBackendBodyTooLarge,
 	}); apiErr != nil {
@@ -499,7 +522,7 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 	dialOptions := &websocket.DialOptions{HTTPClient: client, Host: "mndw", HTTPHeader: http.Header{
 		"X-Mndw-Plugin-Id": []string{plugin.Name},
 		"X-Mndw-Route-Id":  []string{route.ID},
-	}}
+	}, OnPingReceived: dropBackendPing}
 
 	if protocol != "" {
 		dialOptions.Subprotocols = []string{protocol}
@@ -552,7 +575,7 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 
 	defer untrack()
 
-	clientConn.SetReadLimit(websocketProxyReadLimit)
+	clientConn.SetReadLimit(browserMessageLimit(plugin.Manifest.Backend, route))
 	upstream.SetReadLimit(websocketProxyReadLimit)
 	proxyWebSocket(request.Context(), clientConn, upstream)
 }
@@ -700,6 +723,13 @@ func (g *Gateway) admitWebSocket(connection socketCloser, pluginID string) (func
 	}
 
 	return untrack, true
+}
+
+// dropBackendPing takes a ping from the backend without a pong. A plugin host pings a WebSocket stream that it is
+// not reading, to find out if the gateway has closed it; only the write matters to it. It reads no pong while it
+// waits, so pongs would pile up in backend.sock until the gateway's pong write blocked and killed the stream.
+func dropBackendPing(context.Context, []byte) bool {
+	return false
 }
 
 func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {

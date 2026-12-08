@@ -94,7 +94,7 @@ proc main() {.async.} =
     let message = await connection.receive()
     if message.isSome:
       await connection.send($message.get.payload.len)
-  , maxMessageBytes = 2_097_152)
+  )
   appBackend.websocket("small", proc(connection: Connection): Future[void] {.async.} =
     discard await connection.receive()
   )

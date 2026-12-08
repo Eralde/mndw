@@ -42,7 +42,14 @@ function node(id: string, name: string, ip: string | null = null, clients: numbe
 
 function columns(): Column<unknown>[] {
   return [
-    column<NodeRow>()({id: 'name', label: 'Node name', accessor: (row) => row.node.name, sortable: true}),
+    column<NodeRow>()({
+      id: 'name',
+      label: 'Node name',
+      accessor: (row) => row.node.name,
+      sortable: true,
+      width: '300px',
+      sticky: 'start',
+    }),
     column<NodeRow>()({id: 'ip', label: 'IP', accessor: (row) => row.node.ip, sortable: true}),
     column<NodeRow>()({id: 'clients', label: 'Clients', accessor: (row) => row.node.clients.length, kind: 'number',
       sortable: true}),
@@ -56,6 +63,7 @@ function columns(): Column<unknown>[] {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <mndw-table
+      layout="auto"
       [columns]="columns"
       [rows]="rows()"
       rowKey="id"
@@ -120,6 +128,21 @@ describe('nodes-table table contract', () => {
     const nameCell = table.querySelector('.node-name');
 
     expect(nameCell?.textContent).toBe('Node A');
+  });
+
+  it('keeps the pinned name column active under content layout', async () => {
+    const {table} = render(buildNodeRows([node('node-a', 'Node A')]));
+
+    await settled(table);
+
+    const shadow = (table as unknown as {shadowRoot: ShadowRoot}).shadowRoot;
+    const nameCell = shadow.querySelector<HTMLElement>('[part~="cell"]');
+
+    expect(table.getAttribute('layout')).toBe('auto');
+    expect(table.hasAttribute('data-mndw-layout-inactive')).toBe(false);
+    expect(table.hasAttribute('data-mndw-sticky-inactive')).toBe(false);
+    expect(nameCell?.classList.contains('pinned')).toBe(true);
+    expect(nameCell?.style.maxWidth).toBe('300px');
   });
 
   it('writes controlled sort back and reorders rows', async () => {

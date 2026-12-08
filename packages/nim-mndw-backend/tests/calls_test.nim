@@ -120,7 +120,6 @@ suite "host protocol calls":
   test "handshake retains host information behind a read-only accessor":
     let handshake = Frame(header: %*{
       "args": @["--test", "one"],
-      "clock": "local",
       "limits": {"calls": 16, "frame": 4_194_304},
       "plugin": {"dataDir": "/data", "dir": "/plugins/test", "id": "test"},
       "proto": 1,
@@ -131,7 +130,6 @@ suite "host protocol calls":
 
     when compiles(backend.hostInfo()):
       let info = backend.hostInfo()
-      check info["clock"].getStr == "local"
       check info["plugin"]["dataDir"].getStr == "/data"
       check info["args"][1].getStr == "one"
       info["plugin"]["dataDir"] = %"/changed"
@@ -170,45 +168,18 @@ suite "host protocol calls":
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "ready"
 
-  test "ready includes route limits and omits limits for routes using defaults":
+  test "ready carries only the protocol version, whatever routes the backend has":
     let recorder = RecordingWriter()
     let handshake = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
     handshake.http("state", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 200, headers: newJObject()), maxBodyBytes = 32_768)
+      return Response(status: 200, headers: newJObject()))
     handshake.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
-      discard, maxMessageBytes = 2_097_152)
-    handshake.http("default", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 204, headers: newJObject()))
+      discard)
     waitFor handshake.handshake()
 
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      let routes = recorder.frames[0].header["routes"]
-      check routes.hasKey("state")
-      check routes.hasKey("trace")
-      if routes.hasKey("state"):
-        check routes["state"]["maxBodyBytes"].getInt == 32_768
-      if routes.hasKey("trace"):
-        check routes["trace"]["maxMessageBytes"].getInt == 2_097_152
-      check not routes.hasKey("default")
-
-  test "a WebSocket route limit is at most 4 MiB less the cost of one message":
-    let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
-    let handler: WebSocketHandler = proc(connection: Connection): Future[void] {.async.} =
-      discard
-    var refused = false
-    try:
-      backend.websocket("over", handler, maxMessageBytes = 4_194_304)
-    except ValueError as error:
-      refused = true
-      check "4194240" in error.msg
-    check refused
-    backend.websocket("ceiling", handler, maxMessageBytes = 4_194_240)
-    waitFor backend.handshake()
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["routes"]["ceiling"]["maxMessageBytes"].getInt == 4_194_240
+      check recorder.frames[0].header == %*{"proto": 1, "t": "ready"}
 
   test "host errors expose all protocol error codes":
     let codes = [hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission,
@@ -780,7 +751,7 @@ suite "host protocol calls":
       let message = await connection.receive()
       receivedWholeMessage = message.isSome and message.get.payload == payload
       handlerFinished.complete()
-    , maxMessageBytes = 2_097_152)
+    )
 
     waitFor backend.handshake()
     waitFor backend.readLoop()
@@ -789,9 +760,36 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
       it.header["bytes"].getInt == payload.len + 64)
 
-  test "hello host clock registers timers and dispatches timer frames":
+  test "every timer goes through the host, whatever an older hello says about a clock":
+    for hello in [%*{"proto": 1, "t": "hello"}, %*{"clock": "local", "proto": 1, "t": "hello"}]:
+      let recorder = RecordingWriter()
+      let setSent = newFuture[void]("timer set sent")
+      let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+        recorder.frames.add(frame)
+        if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.set" and not setSent.finished:
+          setSent.complete()
+      let backend = newBackend(queuedReader(@[Frame(header: hello)]), writer)
+      var ticks = 0
+      waitFor backend.handshake()
+      discard backend.after(0, proc() = inc ticks)
+      discard backend.every(100, proc() = inc ticks)
+
+      check waitFor withTimeout(setSent, TestTimeoutMs)
+      check recorder.frames.countIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.set") == 2
+      check ticks == 0
+
+  test "a repeating timer below 100 ms is refused before it reaches the host":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
+    waitFor backend.handshake()
+
+    expect ValueError:
+      discard backend.every(99, proc() = discard)
+    check not recorder.frames.anyIt(it.header.hasKey("op"))
+
+  test "timers register with the host and dispatch timer frames":
+    let recorder = RecordingWriter()
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let setAnswer = Frame(header: %*{"id": 1, "t": "ok"})
     let fired = Frame(header: %*{"atMs": 1000, "timerId": 1, "t": "timer"})
     let setSent = newFuture[void]("timer set sent")
@@ -829,7 +827,7 @@ suite "host protocol calls":
 
   test "HTTP request timers receive host timer frames":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let request = Frame(header: %*{
       "id": 5,
       "method": "GET",
@@ -890,7 +888,7 @@ suite "host protocol calls":
 
   test "connection timers fire through the read loop and stop after connection close":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 5, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",
@@ -951,7 +949,7 @@ suite "host protocol calls":
 
   test "connection close during timer.set sends timer.cancel":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 9, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",
@@ -1006,9 +1004,9 @@ suite "host protocol calls":
     check timerError == hcCanceled
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.cancel")
 
-  test "connection scope close cancels an acknowledged host-clock timer":
+  test "connection scope close cancels an acknowledged host timer":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 9, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",
@@ -1238,45 +1236,6 @@ suite "host protocol calls":
         sendFailed = true
     check sendFailed
 
-  test "backend frame limit applies the configured HTTP route limit":
-    let sockets = socketPair()
-    defer:
-      sockets.guest.close()
-      sockets.host.close()
-    let backend = newBackend(sockets.guest)
-    let hostReader = socketReader(sockets.host)
-    let hostWriter = socketWriter(sockets.host)
-    var handlerRan = false
-    backend.http("small", proc(request: Request): Future[Response] {.async.} =
-      handlerRan = true
-      return Response(status: 200, headers: newJObject())
-    , maxBodyBytes = 4)
-
-    let handshake = backend.handshake()
-    waitFor hostWriter(hello(1))
-    waitFor handshake
-    let ready = waitFor hostReader()
-    check ready.isSome and ready.get.header["t"].getStr == "ready"
-
-    let read = backend.readLoop()
-    asyncCheck read
-    waitFor hostWriter(Frame(header: %*{
-      "id": 4, "method": "POST", "op": "http.request", "query": "", "route": "small", "t": "call",
-    }, payload: "12345"))
-    let refused = waitFor hostReader()
-    check refused.isSome and refused.get.header["id"].getInt == 4
-    check refused.isSome and refused.get.header["t"].getStr == "err"
-    check refused.isSome and refused.get.header["code"].getStr == "limit"
-
-    waitFor hostWriter(Frame(header: %*{"id": 5, "op": "ping", "t": "call"}))
-    let ping = waitFor hostReader()
-    check ping.isSome and ping.get.header["id"].getInt == 5
-    check ping.isSome and ping.get.header["t"].getStr == "ok"
-    check not handlerRan
-
-    waitFor hostWriter(Frame(header: %*{"t": "shutdown"}))
-    check waitFor withTimeout(read, 1_000)
-
   test "payload-limited reader refuses an oversized HTTP call and continues":
     let recorder = RecordingWriter()
     let oversized = Frame(header: %*{
@@ -1297,7 +1256,7 @@ suite "host protocol calls":
     backend.http("small", proc(request: Request): Future[Response] {.async.} =
       handlerRan = true
       return Response(status: 200, headers: newJObject())
-    , maxBodyBytes = 4)
+    )
     waitFor backend.handshake()
     waitFor backend.readLoop()
 
@@ -1346,7 +1305,7 @@ suite "host protocol calls":
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
       discard await connection.receive()
       handlerFinished.complete()
-    , maxMessageBytes = 4)
+    )
     waitFor backend.handshake()
     waitFor backend.readLoop()
     check waitFor withTimeout(handlerFinished, 1_000)
@@ -1502,6 +1461,48 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 2 and
       it.header["t"].getStr == "ok")
 
+  test "shutdown ends an open WebSocket without a close from the host":
+    let recorder = RecordingWriter()
+    let accepted = newFuture[void]("ws.open answered")
+    let handlerDone = newFuture[void]("WebSocket handler finished")
+    let open = Frame(header: %*{
+      "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
+      "query": "", "route": "trace", "sid": 17, "t": "call",
+    })
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case index
+      of 0:
+        inc index
+        return some(hello(1))
+      of 1:
+        inc index
+        return some(open)
+      of 2:
+        await accepted
+        inc index
+        return some(Frame(header: %*{"deadlineMs": 5000, "t": "shutdown"}))
+      else:
+        # Nothing follows shutdown: the host sends no close for the stream.
+        await sleepAsync(10 * TestTimeoutMs)
+        return none(Frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header["t"].getStr == "ok" and frame.header["id"].getInt == 9 and not accepted.finished:
+        accepted.complete()
+    let backend = newBackend(reader, writer)
+    var received = some(StreamMessage())
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      received = await connection.receive()
+      handlerDone.complete()
+    )
+    waitFor backend.handshake()
+    let loop = backend.readLoop()
+    check waitFor withTimeout(handlerDone, 5 * TestTimeoutMs)
+    check received.isNone
+    check loop.finished
+    check not recorder.frames.anyIt(it.header["t"].getStr == "close")
+
   test "late control frames are ignored and shutdown closes pending calls":
     let recorder = RecordingWriter()
     let controlFrames = @[
@@ -1600,15 +1601,30 @@ suite "host protocol calls":
     waitFor handshakeBackend.readLoop()
     checkGuestFixtures(handshakeRecorder, "handshake")
 
+    # The host pings while an HTTP request is pending, so the ping is answered before the request is.
     let pingRecorder = RecordingWriter()
-    let pingBackend = newBackend(queuedReader(fixtureFrames("ping", "host")), recordingWriter(pingRecorder))
+    let releaseRequest = newFuture[void]("release ping fixture request")
+    let answered = newFuture[void]("ping fixture answers sent")
+    let pingBackend = newBackend(queuedReader(fixtureFrames("ping", "host")),
+      proc(frame: Frame): Future[void] {.async.} =
+        pingRecorder.frames.add(frame)
+        if pingRecorder.frames.len == 2:
+          answered.complete()
+    )
+    pingBackend.http("state", proc(request: Request): Future[Response] {.async.} =
+      await releaseRequest
+      return Response(status: 200, headers: newJObject())
+    )
     waitFor pingBackend.readLoop()
+    releaseRequest.complete()
+    check waitFor withTimeout(answered, TestTimeoutMs)
     checkGuestFixtures(pingRecorder, "ping")
 
     let httpRecorder = RecordingWriter()
     let httpBackend = newBackend(queuedReader(fixtureFrames("http-call", "host")), recordingWriter(httpRecorder))
     httpBackend.http("state", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 200, headers: %*{"content-type": @["application/json"]},
+      return Response(status: 200,
+        headers: %*{"content-type": @["application/json"], "x-reply": @["1", "2"]},
         body: "{\"activeRuns\":0}")
     )
     waitFor httpBackend.readLoop()
@@ -1624,6 +1640,67 @@ suite "host protocol calls":
       waitFor largeCallBackend.send(frame)
     waitFor largeCallBackend.readLoop()
     checkGuestFixtures(largeCallRecorder, "large-call")
+
+  test "guest error texts match the shared transcripts":
+    # The text of a guest err is part of the contract, so a core written in another language says the same.
+    for name in ["unsupported-operation", "diagnostics-unsupported"]:
+      let recorder = RecordingWriter()
+      let backend = newBackend(queuedReader(fixtureFrames(name, "host")), recordingWriter(recorder))
+      waitFor backend.readLoop()
+      checkGuestFixtures(recorder, name)
+
+    let limitRecorder = RecordingWriter()
+    var hostFrames: seq[Frame]
+    let transcript = parseJson(readFile(getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures") /
+      "call-payload-limit.json"))
+    for item in transcript["frames"]:
+      if item["from"].getStr == "host":
+        let repeated = item["payloadRepeat"]
+        hostFrames.add Frame(header: parseJson(item["header"].getStr),
+          payload: repeat(repeated["byte"].getStr[0], repeated["count"].getInt))
+    let limitFor: PayloadLimit = proc(header: JsonNode): int =
+      if header["t"].getStr in ["call", "ok", "err"]: MaxCallPayloadBytes else: MaxPayloadBytes
+    let limitBackend = newBackend(payloadLimitedReader(hostFrames, limitFor), recordingWriter(limitRecorder))
+    waitFor limitBackend.readLoop()
+    checkGuestFixtures(limitRecorder, "call-payload-limit")
+
+    # The host answers a call it does not know with unsupported: the guest sees the code.
+    let unknownRecorder = RecordingWriter()
+    let unknownBackend = newBackend(queuedReader(fixtureFrames("unknown-guest-operation", "host")),
+      recordingWriter(unknownRecorder))
+    let unknownCall = unknownBackend.call("future.op", newJObject())
+    waitFor unknownBackend.readLoop()
+    var unknownCode = hcInternal
+    try:
+      discard waitFor unknownCall
+    except HostError as error:
+      unknownCode = error.code
+    check unknownCode == hcUnsupported
+    checkGuestFixtures(unknownRecorder, "unknown-guest-operation")
+
+    # A canceled request is answered with the same text once its handler returns.
+    let cancelRecorder = RecordingWriter()
+    let release = newFuture[void]("release canceled fixture request")
+    let cancelFrames = fixtureFrames("cancel-call", "host")
+    var cancelIndex = 0
+    let allCanceled = newFuture[void]("cancel fixture read")
+    let cancelReader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if cancelIndex < cancelFrames.len:
+        inc cancelIndex
+        return some(cancelFrames[cancelIndex - 1])
+      allCanceled.complete()
+      await release
+      return none(Frame)
+    let cancelBackend = newBackend(cancelReader, recordingWriter(cancelRecorder))
+    cancelBackend.http("state", proc(request: Request): Future[Response] {.async.} =
+      await release
+      return Response(status: 200, headers: newJObject())
+    )
+    let cancelRead = cancelBackend.readLoop()
+    waitFor allCanceled
+    release.complete()
+    check waitFor withTimeout(cancelRead, TestTimeoutMs)
+    checkGuestFixtures(cancelRecorder, "cancel-call")
 
   test "oversized response headers do not poison later ping traffic":
     let recorder = RecordingWriter()

@@ -17,6 +17,8 @@ export interface HostRuntimeEventsDependencies {
 export interface HostRuntimeEventsService {
   start(): void;
   stop(): void;
+  /** Reloads the plugin list as a `plugin.*` event does, for news that arrives some other way; no-op until started. */
+  refreshPlugins(): void;
   hasDaemonVersionMismatch(): boolean;
   subscribe(listener: (hasMismatch: boolean) => void): () => void;
 }
@@ -181,6 +183,7 @@ export function createHostRuntimeEventsService(
   return {
     start,
     stop,
+    refreshPlugins: pluginRefresh.request,
     hasDaemonVersionMismatch: (): boolean => daemonVersionMismatch,
     subscribe: (listener): () => void => {
       listeners.add(listener);

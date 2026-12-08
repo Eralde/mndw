@@ -11,6 +11,7 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, and locale catalogs. | [Validation and packaging](/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
+| `build-backend` | `npx mndw build-backend [<plugin-dir>]` builds the plugin's backend (Go, Nim, C or C++). | [`mndw build-backend`](#mndw-build-backend) |
 
 For example, validate and package the `hello-widget` plugin folder from the plugins project:
 
@@ -19,6 +20,49 @@ npx mndw validate hello-widget
 npx mndw pack hello-widget
 npx mndw zip hello-widget
 ```
+
+## `mndw build-backend`
+
+```sh
+npx mndw build-backend [<plugin-dir>]
+```
+
+Builds the plugin's backend for your machine into `backend/<binaryName>`. With `--target mipsel|mips|aarch64` and
+`--out-dir <dir>`, given together, it cross-builds for a router instead: the binary goes to `<dir>/<binaryName>`, next
+to a `backend-artifact.json` that `mndw zip` reads. The plugin directory defaults to the current one.
+
+The build reads `mndw.backend` in the plugin's `package.json`:
+
+| Field | Meaning |
+| --- | --- |
+| `binaryName` | File name of the built binary, without a directory. |
+| `entryPackage` | Relative path under `backend/`: the Go package, the Nim main file, or the C and C++ source directory (`.` for `backend/` itself). |
+| `language` | `"go"` (the default), `"nim"`, `"c"` or `"cpp"`. |
+
+### C and C++ backends
+
+`"c"` and `"cpp"` build the same way. Every `*.c` file (as C11) and `*.cpp` file (as C++17) under
+`backend/<entryPackage>/` is compiled, in subdirectories too. Files and directories whose names start with a dot are
+skipped, and symbolic links are not followed. A directory without sources is an error.
+
+The mndw core comes with `@mndw/cli` and is compiled into every binary: `mndw_core.cpp` speaks the host protocol, and
+`mndw_run.c` is its optional event loop. Include `mndw_core.h` to use them. The core reads and writes JSON with
+yyjson 0.13.0, which is compiled in as C11 too. The include path holds the source directory, the core's header and
+yyjson's `yyjson.h`.
+
+Each target is one `zig build-exe` run, with fixed flags: `-O ReleaseSmall -fstrip -static -lc -lc++`, and
+`-Wall -Wextra -ffunction-sections -fdata-sections` for every source. Every source also gets yyjson's build defines:
+`-DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FAST_FP_CONV=1`. Your own flags,
+defines and libraries cannot be added yet. The binary is static, so it runs on the router as it is.
+
+The only toolchain is Zig 0.17.1, for both languages and every target; no system C compiler is used. `ZIG` names
+another Zig binary. A native build, without `--target`, works on Linux only, because `mndw_run.c` uses Linux socket
+flags. On another system, cross-build with `--target` and run the result on the router. The native build also uses
+musl, linked statically, like the router builds.
+
+Zig keeps the musl and libc++ it builds for each target in its global cache: its default place, or
+`ZIG_GLOBAL_CACHE_DIR` when set. The first build for a target takes about 26 s; later builds take 2 to 3 s. The
+cache holds 200 to 300 MB for the three targets. Each build uses a temporary local cache and removes it at the end.
 
 ## `mndw test-backend`
 

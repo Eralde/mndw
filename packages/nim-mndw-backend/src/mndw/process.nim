@@ -85,13 +85,17 @@ proc processFields(spec: ProcessSpec, stdoutMode: string): JsonNode =
     raise newException(ValueError, "process path is required")
   if spec.timeoutMs < 0 or spec.maxLineBytes < 0 or spec.maxLineBytes > MaxProcessLineBytes:
     raise newException(ValueError, "process limits are invalid")
+  # The wire form is fixed so every guest writes the same bytes: path, args and stdout always; the rest
+  # only when set (contracts/hostproto/PROTOCOL.md, "Optional fields on the wire").
   result = %*{
     "args": spec.args,
-    "env": spec.env,
     "path": spec.path,
     "stdout": stdoutMode,
-    "window": if spec.window > 0: spec.window else: DefaultStreamWindow,
   }
+  if spec.env.len > 0:
+    result["env"] = %spec.env
+  if spec.window > 0:
+    result["window"] = %spec.window
   if spec.timeoutMs > 0:
     result["timeoutMs"] = %spec.timeoutMs
   if stdoutMode == "lines" and spec.maxLineBytes > 0:
@@ -156,7 +160,9 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
 proc capture*(service: ProcessService, spec: ProcessSpec): Future[ProcessCapture] {.async.} =
   if spec.path.len == 0 or spec.timeoutMs < 0 or spec.maxStdoutBytes < 0 or spec.maxStderrBytes < 0:
     raise newException(ValueError, "process capture fields are invalid")
-  var fields = %*{"args": spec.args, "env": spec.env, "path": spec.path}
+  var fields = %*{"args": spec.args, "path": spec.path}
+  if spec.env.len > 0:
+    fields["env"] = %spec.env
   if spec.timeoutMs > 0:
     fields["timeoutMs"] = %spec.timeoutMs
   if spec.maxStdoutBytes > 0:
@@ -201,13 +207,15 @@ proc wait*(process: Process): Future[ProcessExit] {.async.} =
     raise newException(ProtocolError, "process stream ended without exit metadata")
   return process.exit
 
-proc stop*(process: Process, graceMs = DefaultProcessStopGraceMs): Future[void] {.async.} =
-  if process.isNil or graceMs < 0:
-    raise newException(ValueError, "process stop grace is invalid")
-  discard await process.service.call("process.stop", %*{
-    "graceMs": graceMs,
-    "sid": process.sid,
-  }, "")
+proc stop*(process: Process, graceMs = -1'i64): Future[void] {.async.} =
+  ## Stops the process: TERM, then KILL after `graceMs`. A negative `graceMs` leaves the grace out of the call,
+  ## and the host uses its default, `DefaultProcessStopGraceMs`.
+  if process.isNil:
+    raise newException(ValueError, "process is required")
+  var fields = %*{"sid": process.sid}
+  if graceMs >= 0:
+    fields["graceMs"] = %graceMs
+  discard await process.service.call("process.stop", fields, "")
 
 proc signal*(process: Process, name: string): Future[void] {.async.} =
   if process.isNil:

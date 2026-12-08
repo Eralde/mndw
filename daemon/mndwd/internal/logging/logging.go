@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
@@ -455,7 +456,30 @@ func (s *repeatState) flushSummary(ctx context.Context, now time.Time) error {
 }
 
 func sameRecord(state *repeatState, record slog.Record, attrs []repeatAttribute) bool {
-	return state.lastHandler != nil && state.level == record.Level && state.message == record.Message && reflect.DeepEqual(state.key, attrs)
+	return state.lastHandler != nil && state.level == record.Level && state.message == record.Message &&
+		slices.EqualFunc(state.key, attrs, sameAttribute)
+}
+
+// sameAttribute compares one flattened attribute by group path, key and value. The value is compared by content:
+// reflect.DeepEqual on a slog.Value compares a string by its length and first byte only, and slog.Value.Equal panics on
+// a value of kind Any that is not comparable (a slice), so Any values go through reflect.DeepEqual on what they hold.
+// flattenAttribute has resolved every value, so no LogValuer kind reaches here.
+func sameAttribute(left, right repeatAttribute) bool {
+	if !slices.Equal(left.groups, right.groups) || left.attr.Key != right.attr.Key {
+		return false
+	}
+
+	leftValue, rightValue := left.attr.Value, right.attr.Value
+
+	if leftValue.Kind() != rightValue.Kind() {
+		return false
+	}
+
+	if leftValue.Kind() == slog.KindAny {
+		return reflect.DeepEqual(leftValue.Any(), rightValue.Any())
+	}
+
+	return leftValue.Equal(rightValue)
 }
 
 func flattenAttribute(attr slog.Attr, groups []string) []repeatAttribute {

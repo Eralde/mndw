@@ -24,7 +24,8 @@ guest-to-browser data is limited only by the 4 MiB frame ceiling. A payload over
 outer frame limit is drained without storing it, so the next frame stays aligned. A guest-to-browser payload over
 4 MiB is skipped without storing and closes that connection with 1013; other streams continue.
 The receiver rejects a missing separator, a header over 16,384 bytes, invalid UTF-8 or JSON, a non-object header, or
-a missing, empty, or non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. An
+a missing, empty, or non-string `t`. Header fields unknown to a receiver are ignored by its protocol layer. A header
+must not repeat a key; a receiver may reject a frame that does, and a sender must not rely on which value survives. An
 unknown nonempty `t` value is a protocol error handled above the frame codec.
 
 ## Storage and RCI calls
@@ -35,10 +36,10 @@ text. `payload` is the raw frame payload. Each document is one frame, up to 1 Mi
 
 | Op | Guest call header | Call payload | `ok` answer | Errors |
 | --- | --- | --- | --- | --- |
-| `storage.get` | `name` | empty | document bytes | `not_found`, `bad_request` (name), `limit`, `not_permitted`, `permission`, `internal` |
-| `storage.put` | `name` | document bytes in one frame, at most 1 MiB | empty | `bad_request`, `limit`, `not_permitted`, `permission`, `internal` |
-| `storage.remove` | `name` | empty | empty; a missing document is removed | `bad_request`, `not_permitted`, `permission`, `limit`, `internal` |
-| `storage.list` | none | empty | JSON array of sorted names | `not_permitted`, `permission`, `limit`, `internal` |
+| `storage.get` | `name` | empty | document bytes | `not_found`, `bad_request` (name), `limit`, `not_permitted`, `unsupported`, `permission`, `internal` |
+| `storage.put` | `name` | document bytes in one frame, at most 1 MiB | empty | `bad_request`, `limit`, `not_permitted`, `unsupported`, `permission`, `internal` |
+| `storage.remove` | `name` | empty | empty; a missing document is removed | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `internal` |
+| `storage.list` | none | empty | JSON array of sorted names | `not_permitted`, `unsupported`, `permission`, `limit`, `internal` |
 | `rci.targets` | none | empty | JSON array of `{identity, name, mac}` objects | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs` | JSON body or empty | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `internal`, `unsupported` |
 
@@ -51,7 +52,21 @@ the payload and fit in one frame, up to 1 MiB.
 
 ## Fixtures
 
-Each `fixtures/*.json` file is one protocol transcript:
+Each `fixtures/*.json` file is one protocol transcript. The Go host produces them. From `daemon/mndwd`,
+
+```sh
+go test ./internal/pluginhost/guest -run TestHostProtocolFixtures [-update]
+```
+
+plays the guest's side of every transcript against the real adapter and fails when a frame the host sends differs
+from the file by one byte. After the last frame the host may send only the 1012 close of a stream still open, and
+`shutdown`; any other frame fails the test. With `-update` it writes the host's frames back, and the host-issued
+ids and the `hex` of the guest's frames; it writes nothing when a check fails. The guest frames, and what the
+browser and the services do around them, are written by hand (the test's scenario table). A guest call id starts
+at 1 in every transcript; a host call id and a stream id are the ones the host issued in a fresh run.
+
+A transcript the Go host cannot produce has a top-level `"handMade": "<reason>"`, and the test skips it with that
+reason. A transcript may be a fragment: one that does not start with `hello` begins after the handshake.
 
 ```json
 {
@@ -79,15 +94,21 @@ Use `payload` for UTF-8 text (including the empty string), `payloadHex` for bina
 repeated single-byte payload; exactly one is required per frame. `payloadRepeat` has `byte` and `count` fields and
 uses `hexPrefix` instead of `hex`. `hexPrefix` contains the complete 4-byte length prefix, header, and line feed;
 replayers append the repeated byte `count` times. Fixture headers use sorted keys for byte-for-byte checks; this is a
-fixture convention, not a protocol requirement. Fixture headers do not escape `<`, `>`, or `&`; the Go host
-escapes them (`<`, `>`, `&`). Both are valid JSON, and readers must accept either. `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note` when it
-intentionally records only part of an interaction.
+fixture convention, not a protocol requirement. A guest that replays the fixtures writes headers with sorted keys and
+no spaces; the host accepts any order. A host frame is the Go host's own bytes, so it writes `<`, `>` and
+`&` as `\u003c`, `\u003e` and `\u0026`; a guest frame does not escape them. Both are valid JSON, and readers must
+accept either. `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note`
+when it intentionally records only part of an interaction.
 
-These fixtures cover the handshake, HTTP, WebSocket credits, route limits, and `websocket-route-direction`. They
+These fixtures cover the handshake, HTTP, WebSocket credits, route limits, and `websocket-route-direction`. A route's
+limits are not on the wire: they come from the plugin manifest, so the replay gives its scenario routes the limit
+(`route-limits` sets `maxMessageBytes` 4096) and the transcript records only the effect, the host's 1009 close. They
 also cover the `credit-per-message` transcript from [the stream rules](PROTOCOL.md#streams) (the host reads while the
 remainder is above zero, so it sends a second message before any credit, and the SDK returns one credit per message
 taken), the `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers,
-process capture, cancellation, `busy`, `ping`, host-clock timers, and an unknown `t`.
+process capture, cancellation, `busy`, `ping`, timers, an unknown `t`, and the texts a guest answers with
+for an unknown operation, for `diagnostics` it does not have, and for a call payload above 1 MiB. The host's
+answer to an unknown guest operation is there too.
 
 **The cost of a message on a stream.** Every `data` message the host sends a guest costs `len(payload) + 64` bytes
 in the stream's window, and its `credit` is the same amount. The 64 is a protocol constant

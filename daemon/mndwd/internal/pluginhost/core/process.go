@@ -340,6 +340,8 @@ func processStartError(err error) error {
 		code = ErrorNotFound
 	case errors.Is(err, os.ErrPermission):
 		code = ErrorPermission
+	case errors.Is(err, runner.ErrLimit):
+		code = ErrorLimit
 	}
 
 	return &ProcessError{Code: code, Cause: err}
@@ -830,7 +832,7 @@ func (process *managedProcess) requestRead(host *Host) bool {
 
 	defer process.readMu.Unlock()
 
-	if process.pendingRead || process.outputEnded || process.discarding.Load() || host.stopping.Load() {
+	if process.pendingRead || process.outputEnded || process.discarding.Load() {
 		return false
 	}
 
@@ -880,7 +882,7 @@ func (host *Host) SignalProcess(handle Handle, signal runner.Signal) bool {
 func (host *Host) Wait(handle Handle) bool {
 	process := host.process(handle)
 
-	if process == nil || host.stopping.Load() {
+	if process == nil {
 		return false
 	}
 

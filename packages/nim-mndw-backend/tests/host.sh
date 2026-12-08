@@ -66,7 +66,7 @@ cat >"$tmp/manifest.json" <<'JSON'
       {"id": "storage-denied", "transport": "http", "method": "GET", "path": "storage-denied"},
       {"id": "rci-targets", "transport": "http", "method": "GET", "path": "rci-targets"},
       {"id": "rci-request", "transport": "http", "method": "POST", "path": "rci-request"},
-      {"id": "big", "transport": "websocket", "path": "big"},
+      {"id": "big", "transport": "websocket", "path": "big", "maxMessageBytes": 2097152},
       {"id": "small", "transport": "websocket", "path": "small"},
       {"id": "outbound", "transport": "websocket", "path": "outbound"},
       {"id": "process", "transport": "websocket", "path": "process"}

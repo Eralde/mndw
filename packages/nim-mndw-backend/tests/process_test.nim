@@ -1,4 +1,4 @@
-import std/[asyncdispatch, json, options, strutils, unittest]
+import std/[asyncdispatch, json, options, os, strutils, unittest]
 import mndw/private/[calls, frame, scopes, streams]
 import mndw/process
 
@@ -28,7 +28,33 @@ proc recordingWriter(log: FrameLog): FrameWriter =
 proc registerStream(log: StreamLog): StreamRegistrar =
   result = proc(stream: Stream) = log.streams.add(stream)
 
+proc fixtureFields(name, operation: string): JsonNode =
+  ## The fields of a guest call in a shared transcript: its header without what the call layer adds.
+  let directory = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
+  let transcript = parseJson(readFile(directory / (name & ".json")))
+  for item in transcript["frames"]:
+    let header = parseJson(item["header"].getStr)
+    if item["from"].getStr == "guest" and header{"op"}.getStr == operation:
+      for key in ["id", "op", "scope", "t"]:
+        header.delete(key)
+      return header
+  raise newException(ValueError, "no " & operation & " call in " & name)
+
 suite "backend processes":
+  test "start, capture and stop write only the fields the transcripts show":
+    let calls = CallLog()
+    let service = newProcessService(fakeCall(calls), recordingWriter(FrameLog()),
+      registerStream(StreamLog()), newScope(%"plugin"))
+    let process = waitFor service.start(ProcessSpec(path: "traceroute", args: @["-n", "example.org"]))
+    discard waitFor service.capture(ProcessSpec(path: "traceroute", args: @["--version"]))
+    waitFor process.stop()
+    waitFor process.stop(graceMs = 0)
+
+    check calls.fields[0] == fixtureFields("process-stream", "process.start")
+    check calls.fields[1] == fixtureFields("capture-outputs", "process.capture")
+    check not calls.fields[2].hasKey("graceMs")
+    check calls.fields[3]["graceMs"].getInt == 0
+
   test "connection process remains readable through scope close and reports its exit":
     let calls = CallLog()
     let registered = StreamLog()

@@ -3,16 +3,21 @@ package backend
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"mndwd/internal/httpx"
+	"mndwd/internal/state"
 )
 
 func TestServiceProxyAbortsDownstreamAfterPartialResponse(t *testing.T) {
@@ -242,5 +247,137 @@ func TestServiceRequestHeadersUseAllowlist(t *testing.T) {
 
 	if filtered.Get("Content-Type") != "application/json" {
 		t.Fatalf("content type removed: %#v", filtered)
+	}
+}
+
+// proxyLimitGateway is a gateway in front of a service on socketPath whose demo manifest has its route lines changed
+// by edit.
+func proxyLimitGateway(t *testing.T, socketPath string, cfg GatewayConfig, edit func(string) string) http.Handler {
+	t.Helper()
+
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	setSupervisorServiceRecordForTest(runtime.supervisor, "demo", &serviceRecord{
+		paths:  RuntimePaths{BackendSocket: socketPath},
+		status: RuntimeStatus{State: StateReady},
+	})
+
+	gateway, store := newPreludeGatewayWithStore(t, authPass(), cfg, runtime)
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["demo"].Manifest = json.RawMessage(edit(demoManifest))
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+
+	gateway.Register(mux)
+
+	return mux
+}
+
+func TestServiceRouteBodyLimitRefusesBeforeTheBackendSeesTheRequest(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		routeLimit  int
+		globalLimit int64
+		body        string
+		wantStatus  int
+	}{
+		{name: "at the route limit", routeLimit: 8, body: "12345678", wantStatus: http.StatusNoContent},
+		{name: "above the route limit", routeLimit: 8, body: "123456789", wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "a lower daemon-wide limit wins", routeLimit: 16, globalLimit: 8, body: "1234567890", wantStatus: http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var reached atomic.Int32
+
+			socketPath := startProxyTestService(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				reached.Add(1)
+				writer.WriteHeader(http.StatusNoContent)
+			}))
+			mux := proxyLimitGateway(t, socketPath, GatewayConfig{MaxRequestBytes: test.globalLimit}, func(manifestJSON string) string {
+				return strings.Replace(manifestJSON, `"path":"mutate"`, fmt.Sprintf(`"path":"mutate","maxBodyBytes":%d`, test.routeLimit), 1)
+			})
+			request := httptest.NewRequest(http.MethodPost, "/api/plugins/demo/mutate", strings.NewReader(test.body))
+
+			request.Header.Set("X-Mndw-Csrf", "1")
+
+			recorder := httptest.NewRecorder()
+
+			mux.ServeHTTP(recorder, request)
+
+			wantReached := int32(0)
+
+			if test.wantStatus == http.StatusNoContent {
+				wantReached = 1
+			}
+
+			if recorder.Code != test.wantStatus || reached.Load() != wantReached {
+				t.Fatalf("%d-byte body: status %d with %d requests at the backend, want %d with %d", len(test.body), recorder.Code, reached.Load(), test.wantStatus, wantReached)
+			}
+
+			if test.wantStatus == http.StatusRequestEntityTooLarge && !strings.Contains(recorder.Body.String(), CodeBackendBodyTooLarge) {
+				t.Fatalf("refusal body = %s, want code %s", recorder.Body.String(), CodeBackendBodyTooLarge)
+			}
+		})
+	}
+}
+
+func TestStandaloneWebSocketRouteLimitClosesTheBrowserWith1009(t *testing.T) {
+	socketPath := startProxyTestService(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: []string{"tty"}})
+		if err != nil {
+			return
+		}
+
+		defer connection.CloseNow()
+
+		for {
+			kind, data, err := connection.Read(request.Context())
+			if err != nil {
+				return
+			}
+
+			if connection.Write(request.Context(), kind, data) != nil {
+				return
+			}
+		}
+	}))
+	frontDoor := httptest.NewServer(proxyLimitGateway(t, socketPath, GatewayConfig{}, func(manifestJSON string) string {
+		return strings.Replace(manifestJSON, `"path":"terminal"`, `"path":"terminal","maxMessageBytes":1024`, 1)
+	}))
+
+	t.Cleanup(frontDoor.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(frontDoor.URL, "http")+"/ws/plugins/demo/terminal", &websocket.DialOptions{
+		Subprotocols: []string{"tty"},
+	})
+	if err != nil {
+		t.Fatalf("dial plugin websocket route: %v", err)
+	}
+
+	defer connection.CloseNow()
+
+	if err := connection.Write(ctx, websocket.MessageBinary, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, data, err := connection.Read(ctx); err != nil || len(data) != 1024 {
+		t.Fatalf("message at the limit: %d bytes, %v; want it echoed", len(data), err)
+	}
+
+	if err := connection.Write(ctx, websocket.MessageBinary, make([]byte, 1025)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := connection.Read(ctx); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
+		t.Fatalf("message above the limit: close = %d, err = %v; want 1009", websocket.CloseStatus(err), err)
 	}
 }

@@ -8,7 +8,7 @@
   "route": "/mws",
   "entry": "index.js",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
-  "capabilities": ["persistent-rci-session:write"],
+  "capabilities": ["mws-controller", "persistent-rci-session:write"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,

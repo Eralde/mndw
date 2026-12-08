@@ -217,6 +217,12 @@ func (c *Coordinator) reconcileSessions(ctx context.Context) {
 	controller := c.service.CaptureController()
 
 	if controller.Active {
+		// show mws member is a controller-only command: learn the device facts first, and enumerate only on a router
+		// whose firmware has the mws component.
+		c.service.LearnDeviceFacts(ctx)
+	}
+
+	if controller.Active && c.service.ControllerOnlyAllowed() {
 		listContext, cancel := context.WithTimeout(ctx, listDeadline)
 		members, err := c.enumerator.List(listContext)
 

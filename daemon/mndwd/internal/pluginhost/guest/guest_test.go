@@ -3,14 +3,14 @@ package guest
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"os"
+	"net/http"
 	"path/filepath"
-	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,7 +36,7 @@ func TestMaxHeldBytesIsThePluginBudget(t *testing.T) {
 	}
 }
 
-func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
+func TestHelloCarriesLimitsAndServices(t *testing.T) {
 	value := New(Config{
 		PluginID:     "test.plugin",
 		PluginDir:    "/plugins/test",
@@ -56,8 +56,6 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 		Limits       map[string]int `json:"limits"`
 		Services     map[string]int `json:"services"`
 		Capabilities []string       `json:"capabilities"`
-		Clock        string         `json:"clock"`
-		Types        []string       `json:"types"`
 	}
 
 	if err := decodeHeader(value.Header, &hello); err != nil {
@@ -68,18 +66,26 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 		t.Fatalf("hello identity = %#v", hello)
 	}
 
-	if fmt.Sprint(hello.Args) != "[one two]" || hello.Clock != "local" || len(hello.Types) != 0 {
-		t.Fatalf("hello args/clock/types = %v, %q, %v", hello.Args, hello.Clock, hello.Types)
+	if fmt.Sprint(hello.Args) != "[one two]" {
+		t.Fatalf("hello args = %v", hello.Args)
 	}
 
-	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["types"]) != `[]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {
-		t.Fatalf("hello arrays args=%s types=%s capabilities=%s", value.Header["args"], value.Header["types"], value.Header["capabilities"])
+	if _, exists := value.Header["clock"]; exists {
+		t.Fatalf("hello names a clock: %s", value.Header["clock"])
+	}
+
+	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {
+		t.Fatalf("hello arrays args=%s capabilities=%s", value.Header["args"], value.Header["capabilities"])
+	}
+
+	if _, exists := value.Header["types"]; exists {
+		t.Fatalf("hello announces message types: %s", value.Header["types"])
 	}
 
 	emptyArrays := New(Config{}).helloFrame()
 
-	if string(emptyArrays.Header["args"]) != `[]` || string(emptyArrays.Header["capabilities"]) != `[]` || string(emptyArrays.Header["types"]) != `[]` {
-		t.Fatalf("empty hello arrays args=%s capabilities=%s types=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"], emptyArrays.Header["types"])
+	if string(emptyArrays.Header["args"]) != `[]` || string(emptyArrays.Header["capabilities"]) != `[]` {
+		t.Fatalf("empty hello arrays args=%s capabilities=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"])
 	}
 
 	if hello.Limits["frame"] != frame.MaxPayloadBytes || hello.Limits["calls"] != maxCalls || len(hello.Limits) != 2 {
@@ -91,16 +97,31 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 	}
 }
 
-func TestReadyWithUnknownTypesIsAccepted(t *testing.T) {
-	ready := makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}}, nil)
-
-	types, _, err := validateReady(ready, nil)
-	if err != nil {
-		t.Fatalf("ready with an unknown announced type was rejected: %v", err)
+func TestReadyNeedsOnlyTheProtocolVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   frame.Frame
+		wantErr string
+	}{
+		{name: "bare", value: makeFrame("ready", map[string]any{"proto": 1}, nil)},
+		{name: "fields of an older guest are ignored", value: makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}, "routes": map[string]any{"missing": 7}}, nil)},
+		{name: "other protocol", value: makeFrame("ready", map[string]any{"proto": 2}, nil), wantErr: "ready protocol 2, want 1"},
+		{name: "no protocol", value: makeFrame("ready", map[string]any{}, nil), wantErr: "ready protocol 0, want 1"},
+		{name: "other message", value: makeFrame("shutdown", map[string]any{"proto": 1}, nil), wantErr: `expected ready, received "shutdown"`},
 	}
 
-	if len(types) != 1 || types[0] != "trace.debug" {
-		t.Fatalf("ready types = %v, want [trace.debug]", types)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateReady(test.value)
+
+			if test.wantErr == "" && err != nil {
+				t.Fatalf("validateReady() = %v, want nil", err)
+			}
+
+			if test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("validateReady() = %v, want %q", err, test.wantErr)
+			}
+		})
 	}
 }
 
@@ -1252,163 +1273,6 @@ func TestStoragePutChecksGateBeforeWrite(t *testing.T) {
 	}
 }
 
-func TestCallContractFixtures(t *testing.T) {
-	fixtures := readCallFixtures(t)
-
-	for _, name := range []string{"large-call", "busy-payload"} {
-		t.Run(name, func(t *testing.T) {
-			server, client := net.Pipe()
-			config := Config{}
-
-			if name == "busy-payload" {
-				storage, err := services.NewStorage(filepath.Join(t.TempDir(), "data"))
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				config.Storage = storage
-				config.GateService = func(string) error { return nil }
-			}
-
-			guest := newBudgetedGuest(config)
-			guest.writer = newLaneWriter(server)
-
-			t.Cleanup(func() { _ = client.Close(); guest.writer.close() })
-
-			if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
-				t.Fatal(err)
-			}
-
-			if name == "busy-payload" && !guest.budget.Reserve(maxHeldBytes) {
-				t.Fatal("could not reserve fixture budget")
-			}
-
-			responses := make(chan frame.Frame, 1)
-			readErrors := make(chan error, 1)
-
-			go func() {
-				value, err := frame.DecodeFrame(client)
-				if err != nil {
-					readErrors <- err
-
-					return
-				}
-
-				responses <- value
-			}()
-
-			for _, fixtureFrame := range fixtures[name] {
-				if fixtureFrame.From != "guest" {
-					continue
-				}
-
-				wire, err := hex.DecodeString(fixtureFrame.Hex)
-				if err != nil {
-					t.Fatalf("decode fixture frame: %v", err)
-				}
-
-				value, err := frame.DecodeFrame(bytes.NewReader(wire))
-				if err != nil {
-					t.Fatalf("decode fixture protocol frame: %v", err)
-				}
-
-				if err := guest.handleCallOrAnswer(value); err != nil {
-					t.Fatalf("handle fixture frame: %v", err)
-				}
-			}
-
-			var response frame.Frame
-
-			select {
-			case response = <-responses:
-			case err := <-readErrors:
-				t.Fatalf("read fixture response: %v", err)
-			case <-time.After(time.Second):
-				t.Fatal("guest did not answer contract fixture")
-			}
-
-			var result struct {
-				Code string `json:"code"`
-			}
-
-			if err := decodeHeader(response.Header, &result); err != nil {
-				t.Fatal(err)
-			}
-
-			want := "not_permitted"
-
-			if name == "busy-payload" {
-				want = "busy"
-			}
-
-			if messageType(response) != "err" || result.Code != want {
-				t.Fatalf("fixture response type=%q code=%q, want err/%s", messageType(response), result.Code, want)
-			}
-		})
-	}
-}
-
-type callFixtureFrame struct {
-	From          string `json:"from"`
-	Hex           string `json:"hex"`
-	HexPrefix     string `json:"hexPrefix"`
-	PayloadRepeat *struct {
-		Byte  string `json:"byte"`
-		Count int    `json:"count"`
-	} `json:"payloadRepeat"`
-}
-
-func readCallFixtures(t *testing.T) map[string][]callFixtureFrame {
-	t.Helper()
-
-	_, source, _, ok := runtime.Caller(0)
-
-	if !ok {
-		t.Fatal("resolve guest test source path")
-	}
-
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures"))
-	fixtures := make(map[string][]callFixtureFrame)
-
-	for _, name := range []string{"large-call", "busy-payload"} {
-		data, err := os.ReadFile(filepath.Join(root, name+".json"))
-		if err != nil {
-			t.Fatalf("read %s fixture: %v", name, err)
-		}
-
-		var fixture struct {
-			Frames []callFixtureFrame `json:"frames"`
-		}
-
-		if err := json.Unmarshal(data, &fixture); err != nil {
-			t.Fatalf("decode %s fixture: %v", name, err)
-		}
-
-		for index := range fixture.Frames {
-			frame := &fixture.Frames[index]
-
-			if frame.PayloadRepeat == nil {
-				continue
-			}
-
-			if frame.Hex != "" || frame.HexPrefix == "" || len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
-				t.Fatalf("invalid repeated payload metadata in %s", name)
-			}
-
-			prefix, err := hex.DecodeString(frame.HexPrefix)
-			if err != nil {
-				t.Fatalf("decode %s frame prefix: %v", name, err)
-			}
-
-			frame.Hex = hex.EncodeToString(append(prefix, bytes.Repeat([]byte(frame.PayloadRepeat.Byte), frame.PayloadRepeat.Count)...))
-		}
-
-		fixtures[name] = fixture.Frames
-	}
-
-	return fixtures
-}
-
 func equalServices(left, right map[string]int) bool {
 	if len(left) != len(right) {
 		return false
@@ -1471,3 +1335,49 @@ type fakeAddr string
 
 func (address fakeAddr) Network() string { return string(address) }
 func (address fakeAddr) String() string  { return string(address) }
+
+func TestStorageCallWithoutServiceIsNotPermitted(t *testing.T) {
+	guest := newBudgetedGuest(Config{GateService: func(string) error { return nil }})
+	server, client := net.Pipe()
+	guest.writer = newLaneWriter(server)
+
+	t.Cleanup(func() { _ = client.Close(); guest.writer.close() })
+
+	if err := guest.handleServiceCall(1, "storage.put", map[string]json.RawMessage{"name": json.RawMessage(`"large"`)}, []byte("value"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := frame.DecodeFrame(client)
+	if err != nil {
+		t.Fatalf("read answer: %v", err)
+	}
+
+	var answer struct {
+		Code string `json:"code"`
+	}
+
+	if err := decodeHeader(response.Header, &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if messageType(response) != "err" || answer.Code != "not_permitted" {
+		t.Fatalf("storage.put without a storage service = %s/%s, want err/not_permitted", messageType(response), answer.Code)
+	}
+}
+
+func TestWireHeaders(t *testing.T) {
+	headers := http.Header{"Content-Type": {"application/json"}, "X-Trace-Id": {"a", "b"}, "x-trace-id": {"c"}, "Upgrade": {"websocket"}}
+	got := wireHeaders(headers, map[string]bool{"upgrade": true})
+
+	if len(got) != 2 || !slices.Equal(got["x-trace-id"], []string{"a", "b", "c"}) {
+		t.Fatalf("wireHeaders = %v, want content-type and one array of a, b, c for x-trace-id, no upgrade", got)
+	}
+
+	if wireHeaders(nil, nil) == nil {
+		t.Fatal("no headers must be an empty object, not null")
+	}
+}

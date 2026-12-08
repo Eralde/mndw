@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-route-body-on-websocket",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "backend-route-body-on-websocket",
+  "entry": "index.js",
+  "route": "/backend-route-body-on-websocket",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxBodyBytes": 1024}
+    ]
+  }
+}

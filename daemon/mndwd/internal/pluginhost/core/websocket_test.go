@@ -1680,3 +1680,28 @@ func TestSocketDescriptorReleasedAfterNormalClose(t *testing.T) {
 		}
 	}
 }
+
+// A close the host asked for keeps its code for the guest, whichever goroutine reaches finishClose first. The
+// read loop can lose the connection with no code of its own (-1) while the write loop is still closing it.
+func TestFinishCloseKeepsTheCodeTheHostRequested(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	host := &Host{ctx: ctx, events: make(chan internalEvent, 1), budget: NewBudget(1 << 20)}
+	socket := &socketConn{host: host, handle: 7, done: make(chan struct{}), writes: make(chan outgoingMessage, 1)}
+
+	socket.closeRequested.Store(true)
+	socket.closeCode.Store(1012)
+	socket.finishClose(-1, errors.New("read failed"))
+
+	select {
+	case event := <-host.events:
+		if event.kind != internalSocketClosed || event.handle != 7 || event.closeCode != 1012 {
+			t.Fatalf("close event = kind %v handle %d code %d, want internalSocketClosed 7 with 1012",
+				event.kind, event.handle, event.closeCode)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("finishClose delivered no close event")
+	}
+}

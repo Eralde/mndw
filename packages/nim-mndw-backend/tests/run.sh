@@ -25,7 +25,7 @@ run_tests() {
   if [ "$target" != native ]; then
     export MNDW_ZIG_TARGET="$target"
     export MNDW_ZIG="$zig_bin"
-    common="--cc:clang --clang.exe:$wrapper --clang.linkerexe:$wrapper --os:linux --cpu:$cpu -d:release --opt:size --mm:orc --threads:off --passL:-static"
+    common="--cc:clang --clang.exe:$wrapper --clang.linkerexe:$wrapper --os:linux --cpu:$cpu -d:release --opt:size --mm:orc --threads:off --passC:-ffunction-sections --passC:-fdata-sections --passL:-Wl,--gc-sections --passL:-static"
   fi
 
   for suite in frame calls scopes streams timers process services; do

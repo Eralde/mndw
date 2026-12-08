@@ -1,5 +1,11 @@
 import {describe, expect, it} from 'vitest';
-import {EVENT_CAPABILITY_PATTERN, PERSISTENT_RCI_CAPABILITIES, isPersistentRciCapability} from './capabilities.js';
+import {
+  DEVICE_CONDITION_CAPABILITIES,
+  EVENT_CAPABILITY_PATTERN,
+  PERSISTENT_RCI_CAPABILITIES,
+  isDeviceConditionCapability,
+  isPersistentRciCapability,
+} from './capabilities.js';
 import {persistentRciCapabilitySchema, pluginCapabilitySchema} from './capability-schema.js';
 
 describe('capability authority', () => {
@@ -23,6 +29,15 @@ describe('capability authority', () => {
     expect(pluginCapabilitySchema.safeParse('events:wan\n').success).toBe(false);
     expect(pluginCapabilitySchema.safeParse('events:wan\r\n').success).toBe(false);
     expect(pluginCapabilitySchema.safeParse('rci:read').success).toBe(false);
+  });
+
+  it('accepts the mws-controller device condition, which is never a grantable capability', () => {
+    expect(DEVICE_CONDITION_CAPABILITIES).toEqual(['mws-controller']);
+    expect(pluginCapabilitySchema.parse('mws-controller')).toBe('mws-controller');
+    expect(isDeviceConditionCapability('mws-controller')).toBe(true);
+    expect(isPersistentRciCapability('mws-controller')).toBe(false);
+    expect(isDeviceConditionCapability('mws-extender')).toBe(false);
+    expect(pluginCapabilitySchema.safeParse('mws-extender').success).toBe(false);
   });
 
   it('exposes the event capability pattern as an anchored, flag-free source Go can reuse', () => {

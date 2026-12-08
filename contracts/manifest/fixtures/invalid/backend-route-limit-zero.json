@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-route-limit-zero",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "backend-route-limit-zero",
+  "entry": "index.js",
+  "route": "/backend-route-limit-zero",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "upload", "transport": "http", "method": "POST", "path": "upload", "maxBodyBytes": 0}
+    ]
+  }
+}

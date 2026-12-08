@@ -60,6 +60,54 @@ describe('PersistentRciSessionService', () => {
     await expect(new PersistentRciSessionService().getCapability()).resolves.toEqual(tokenless);
   });
 
+  it('parses the device facts and rejects a malformed device', async () => {
+    const extender = {
+      ...capability,
+      device: {mode: 'other', active: 'extender', selected: 'extender', mwsComponent: 'present'},
+    };
+
+    fetchWithDeadline.mockResolvedValueOnce(new Response(JSON.stringify(extender), {status: 200}));
+    await expect(new PersistentRciSessionService().getCapability()).resolves.toEqual(extender);
+
+    for (
+      const device of [{mode: 'bridge', mwsComponent: 'present'}, {mode: 'router'}, {mode: 'router',
+        mwsComponent: 'present', active: 1}]
+    ) {
+      fetchWithDeadline.mockResolvedValueOnce(new Response(JSON.stringify({...capability, device}), {status: 200}));
+      await expect(new PersistentRciSessionService().getCapability()).rejects.toMatchObject({
+        code: 'MALFORMED_RESPONSE',
+      });
+    }
+  });
+
+  it('reports a change of the device facts, so the host can reload the plugin list', async () => {
+    const onDeviceFactsChanged = vi.fn<() => void>();
+    const service = new PersistentRciSessionService(undefined, onDeviceFactsChanged);
+    const report = (device?: object): Response => new Response(JSON.stringify({...capability, device}), {status: 200});
+    const unknown = {mode: 'unknown', mwsComponent: 'unknown'};
+    const router = {mode: 'router', active: 'router', selected: 'router', mwsComponent: 'present'};
+
+    fetchWithDeadline.mockResolvedValueOnce(report());
+    await service.getCapability();
+    expect(onDeviceFactsChanged).not.toHaveBeenCalled();
+
+    fetchWithDeadline.mockResolvedValueOnce(report(unknown));
+    await service.getCapability();
+    expect(onDeviceFactsChanged).toHaveBeenCalledTimes(1);
+
+    fetchWithDeadline.mockResolvedValueOnce(report(unknown));
+    await service.getCapability();
+    expect(onDeviceFactsChanged).toHaveBeenCalledTimes(1);
+
+    fetchWithDeadline.mockResolvedValueOnce(report(router));
+    await service.getCapability();
+    expect(onDeviceFactsChanged).toHaveBeenCalledTimes(2);
+
+    fetchWithDeadline.mockResolvedValueOnce(report({...router}));
+    await service.getCapability();
+    expect(onDeviceFactsChanged).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects capability with unknown auth mode', async () => {
     fetchWithDeadline.mockResolvedValue(
       new Response(JSON.stringify({...capability, controller: {support: 'supported', auth: 'basic', enabled: true}}), {

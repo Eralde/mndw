@@ -4,6 +4,8 @@ import {afterEach, describe, expect, expectTypeOf, it, vi} from 'vitest';
 import {
   LocaleController,
   type LocaleControllerOptions,
+  type MndwAccordion,
+  type MndwAccordionItem,
   MndwBarChart,
   type MndwBarChartProps,
   type MndwButton,
@@ -96,6 +98,8 @@ describe('defineMndwUi', () => {
   });
 
   it('types shipped custom elements by tag name', () => {
+    expectTypeOf(document.querySelector('mndw-accordion')).toEqualTypeOf<MndwAccordion | null>();
+    expectTypeOf(document.querySelector('mndw-accordion-item')).toEqualTypeOf<MndwAccordionItem | null>();
     expectTypeOf(document.querySelector('mndw-button')).toEqualTypeOf<MndwButton | null>();
     expectTypeOf(document.querySelector('mndw-checkbox')).toEqualTypeOf<MndwCheckbox | null>();
     expectTypeOf(document.querySelector('mndw-dropzone')).toEqualTypeOf<MndwDropzone | null>();

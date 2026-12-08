@@ -15,6 +15,7 @@ const (
 	TypePage                            = contractmanifest.TypePage
 	PersistentRCISessionReadCapability  = contractmanifest.PersistentRCISessionReadCapability
 	PersistentRCISessionWriteCapability = contractmanifest.PersistentRCISessionWriteCapability
+	MWSControllerCapability             = contractmanifest.MWSControllerCapability
 	BackendKindNone                     = contractmanifest.BackendKindNone
 	BackendKindExec                     = contractmanifest.BackendKindExec
 	BackendKindService                  = contractmanifest.BackendKindService

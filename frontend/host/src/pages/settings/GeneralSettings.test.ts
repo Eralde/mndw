@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import {type HostServices, createHostServices} from '../../host-services.js';
@@ -230,18 +230,112 @@ describe('GeneralSettings telemetry section', () => {
 
     render();
 
-    await vi.waitFor(() => expect(target.querySelector('details')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-extenders mndw-accordion-item')).not.toBeNull()
+    );
 
-    const details = target.querySelector<HTMLDetailsElement>('details');
+    const item = target.querySelector<MndwAccordionItem>('.persistent-rci-extenders mndw-accordion-item');
 
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector('summary')?.textContent).toContain('Extenders (2)');
-    expect(details?.querySelector('summary')?.textContent).toContain('1 without access');
-    expect(details?.textContent).toContain('Blocked extender');
+    await item?.updateComplete;
+
+    const title = (): string => item?.querySelector('[slot="title"]')?.textContent ?? '';
+
+    expect(item?.open).toBe(false);
+    expect(item?.headingLevel).toBe(3);
+    expect(item?.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('3');
+    expect(title()).toContain('Extenders (2)');
+    expect(title()).toContain('1 without access');
+    expect(item?.textContent).toContain('Blocked extender');
 
     await setLocale('ru');
-    await vi.waitFor(() => expect(details?.querySelector('summary')?.textContent).toContain('Ретрансляторы (2)'));
-    expect(details?.querySelector('summary')?.textContent).toContain('без доступа: 1');
+    await vi.waitFor(() => expect(title()).toContain('Ретрансляторы (2)'));
+    expect(title()).toContain('без доступа: 1');
+  });
+
+  it('replaces the extender list with one line naming what a non-controller device lacks', async () => {
+    getCapability.mockResolvedValueOnce({
+      ...enabledCapability,
+      device: {mode: 'other', active: 'extender', selected: 'extender', mwsComponent: 'missing'},
+    });
+
+    render();
+
+    await vi.waitFor(() => expect(target.querySelector('.persistent-rci-no-extenders')).not.toBeNull());
+
+    const line = (): string => target.querySelector('.persistent-rci-no-extenders')?.textContent?.trim() ?? '';
+
+    expect(line()).toBe(
+      'No extenders to list: this device is in extender mode, not router mode; this firmware has no MWS component',
+    );
+    expect(target.querySelector('.persistent-rci-extenders')).toBeNull();
+    // The session itself stays available on such a device.
+    expect(target.querySelector('#mndw-persistent-rci-enabled')).not.toBeNull();
+
+    await setLocale('ru');
+    await vi.waitFor(() =>
+      expect(line()).toBe(
+        'Список ретрансляторов недоступен: устройство работает в режиме «ретранслятор», а не в режиме роутера; '
+          + 'в прошивке нет компонента MWS',
+      )
+    );
+  });
+
+  it('names a known device mode in the interface language', async () => {
+    getCapability.mockResolvedValueOnce({...enabledCapability,
+      device: {mode: 'other', active: 'ap', mwsComponent: 'present'}});
+
+    render();
+
+    const line = (): string => target.querySelector('.persistent-rci-no-extenders')?.textContent?.trim() ?? '';
+
+    await vi.waitFor(() =>
+      expect(line()).toBe('No extenders to list: this device is in access point mode, not router mode')
+    );
+
+    await setLocale('ru');
+    await vi.waitFor(() => expect(line()).toContain('в режиме «точка доступа»'));
+  });
+
+  it('keeps a device mode it does not know as the device names it', async () => {
+    getCapability.mockResolvedValueOnce({
+      ...enabledCapability,
+      device: {mode: 'other', active: 'bridge', mwsComponent: 'present'},
+    });
+
+    render();
+
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-no-extenders')?.textContent?.trim()).toBe(
+        'No extenders to list: this device is in bridge mode, not router mode',
+      )
+    );
+  });
+
+  it('says the device mode is not known yet instead of listing extenders', async () => {
+    getCapability.mockResolvedValueOnce({...enabledCapability, device: {mode: 'unknown', mwsComponent: 'unknown'}});
+
+    render();
+
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-no-extenders')?.textContent?.trim()).toBe(
+        'No extenders to list: device mode not known yet',
+      )
+    );
+    expect(target.querySelector('.persistent-rci-extenders')).toBeNull();
+  });
+
+  it('keeps the extender list on a router with the MWS component', async () => {
+    getCapability.mockResolvedValueOnce({
+      ...enabledCapability,
+      device: {mode: 'router', active: 'router', selected: 'router', mwsComponent: 'present'},
+    });
+
+    render();
+
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-extenders mndw-accordion-item')).not.toBeNull()
+    );
+    expect(target.querySelector('.persistent-rci-no-extenders')).toBeNull();
   });
 
   it('counts eligible extenders still establishing access in the collapsed summary', async () => {
@@ -255,12 +349,19 @@ describe('GeneralSettings telemetry section', () => {
 
     render();
 
-    await vi.waitFor(() => expect(target.querySelector('details')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-extenders mndw-accordion-item')).not.toBeNull()
+    );
 
-    const details = target.querySelector<HTMLDetailsElement>('details');
+    const item = target.querySelector<MndwAccordionItem>('.persistent-rci-extenders mndw-accordion-item');
 
-    expect(details?.querySelector('summary')?.textContent).toContain('Extenders (2)');
-    expect(details?.querySelector('summary')?.textContent).toContain('2 without access');
+    await item?.updateComplete;
+
+    const title = item?.querySelector('[slot="title"]')?.textContent ?? '';
+
+    expect(item?.open).toBe(false);
+    expect(title).toContain('Extenders (2)');
+    expect(title).toContain('2 without access');
   });
 
   it('reflects the telemetry state returned by the management client', async () => {

@@ -99,7 +99,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 			return nil
 		})
 	if err != nil {
-		return nil, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed")
+		return nil, h.lifecycleError(name, "approve", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed")
 	}
 
 	return m, nil

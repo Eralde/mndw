@@ -47,10 +47,15 @@ rejected by SDK validation and host routing.
 
 ## Capabilities and trust
 
-`capabilities` describes the capabilities a plugin requests. Event capabilities control which topics are available through
-`ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting. These declarations do
-not sandbox plugin code. A plugin page runs inside the dashboard and can call the router API; when present, a plugin
-backend runs on the router as root. Install plugins only from authors you trust.
+`capabilities` describes the capabilities a plugin requests. Event capabilities control which topics are available
+through `ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting.
+
+`mws-controller` is a device condition, never granted, and only a plugin with a `service` backend may declare it
+(validation rejects it otherwise). That backend starts, and the dashboard loads the plugin, only on a router whose
+firmware has the MWS component. An older mndw rejects the manifest with "unknown capability".
+
+These declarations do not sandbox plugin code. A plugin page runs inside the dashboard and can call the router API; when
+present, a plugin backend runs on the router as root. Install plugins only from authors you trust.
 
 ## Backend routes
 
@@ -84,6 +89,19 @@ The frontend calls the stable route id (`context.backend.call('hello', {as: 'jso
 URL. Route paths are canonical, relative, and cannot use the daemon-reserved `_mndw` namespace.
 Route IDs and route tuples must be unique. An `exec` route always needs a command; a `service` route
 does not, because the service owns its declared route table.
+
+A route can bound the size of what a browser sends it. `maxBodyBytes` is for an HTTP route and `maxMessageBytes` for
+a WebSocket route; both are positive integers, a field on the wrong transport is invalid, and neither is required.
+A body may be at most 1 MiB, and without the field it is limited by the daemon's `--max-request-bytes` (1 MiB by
+default); a route can only lower that. A WebSocket message may be at most 4,194,240 bytes. Without the field the limit
+is 64 KiB for a `native-guest` or `embedded-lua` backend and 32 MiB for a `native-standalone` one. The daemon refuses a
+larger body with 413 before the backend sees it, and a WebSocket that sends a larger message is closed with 1009 (by
+the plugin host, or by the daemon for a standalone backend). The limits belong to the manifest: a backend's code does
+not set them.
+
+```json
+{"id": "upload", "transport": "http", "method": "POST", "path": "upload", "maxBodyBytes": 65536}
+```
 
 ## Validate changes
 

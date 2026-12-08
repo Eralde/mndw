@@ -1,8 +1,8 @@
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 
-import {type BackendBuildResult} from './backend-artifact.js';
+import {writeBackendArtifact} from './backend-artifact.js';
 import {CliError} from './errors.js';
 import {type ProductTarget, goTargetEnvironment} from './go-target.js';
 
@@ -77,17 +77,7 @@ export function buildGoBackend(options: BuildGoBackendOptions): BuildGoBackendRe
     throw new CliError(`${plugin}: cross build requires both --target and --out-dir`);
   }
 
-  const artifactPath = join(destinationDir, 'backend-artifact.json');
-  const artifact: BackendBuildResult = {
-    plugin,
-    target,
-    binaries: [{source: binaryName, destination: `backend/${binaryName}`}],
-  };
-
-  writeFileSync(
-    artifactPath,
-    `${JSON.stringify(artifact, null, 2)}\n`,
-  );
+  const artifactPath = writeBackendArtifact(plugin, target, destinationDir, binaryName);
 
   return {binaryPath, artifactPath};
 }

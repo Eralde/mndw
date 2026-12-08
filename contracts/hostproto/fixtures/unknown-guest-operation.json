@@ -1,0 +1,18 @@
+{
+  "name": "unknown-guest-operation",
+  "note": "The host answers a guest call it does not know with unsupported. A guest branches on the code; the message is for people.",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"id\":1,\"op\":\"future.op\",\"t\":\"call\"}",
+      "payload": "",
+      "hex": "000000257b226964223a312c226f70223a226675747572652e6f70222c2274223a2263616c6c227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"code\":\"unsupported\",\"id\":1,\"message\":\"unsupported host operation: future.op\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "0000005a7b22636f6465223a22756e737570706f72746564222c226964223a312c226d657373616765223a22756e737570706f7274656420686f7374206f7065726174696f6e3a206675747572652e6f70222c2274223a22657272227d0a"
+    }
+  ]
+}

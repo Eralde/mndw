@@ -613,7 +613,7 @@ end)
 	}
 }
 
-func TestTermClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
+func TestTermClosesSocketsWith1012AndRunsShutdownHook(t *testing.T) {
 	dir := shortShutdownTempDir(t)
 	script := filepath.Join(dir, "main.lua")
 	socket := filepath.Join(dir, "s")
@@ -621,11 +621,7 @@ func TestTermClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
 mndw.on_shutdown(function() mndw.log("shutdown-hook-start") end)
 mndw.websocket("/updates", {}, function(ws)
   mndw.log("socket-handler-open")
-  -- Keep the handler active after the marker so TERM lands before the receive yield.
-  local receiveAt = mndw.now() + 0.05
-  while mndw.now() < receiveAt do end
-  local data, code = ws:receive()
-  if data == nil then mndw.log("socket-closed-event:" .. tostring(code)) end
+  ws:receive()
 end)
 `
 
@@ -672,15 +668,12 @@ end)
 
 	host.readRemainingLines()
 
-	closedAt := host.lineIndex("socket-closed-event:")
-	hookAt := host.lineIndex("shutdown-hook-start")
-
-	if closedAt < 0 || hookAt < 0 || closedAt >= hookAt {
-		t.Fatalf("shutdown output order = %q, want socket close event before shutdown hook", host.output())
+	if host.lineIndex("shutdown-hook-start") < 0 {
+		t.Fatalf("shutdown hook did not run: %q", host.output())
 	}
 }
 
-func TestTermClosesUnresponsiveSocketThenRunsStorageHook(t *testing.T) {
+func TestTermRunsStorageHookWithUnresponsiveSocket(t *testing.T) {
 	dir := shortShutdownTempDir(t)
 	dataDir := filepath.Join(dir, "data")
 	script := filepath.Join(dir, "main.lua")
@@ -693,8 +686,7 @@ mndw.on_shutdown(function()
 end)
 mndw.websocket("/updates", {}, function(ws)
   mndw.log("socket-handler-open")
-  local data, code = ws:receive()
-  if data == nil then mndw.log("socket-handler-closed:" .. tostring(code)) end
+  ws:receive()
 end)
 `
 
@@ -730,8 +722,8 @@ end)
 		t.Fatalf("host exit after TERM with an unresponsive WebSocket peer: %v", err)
 	}
 
-	if elapsed := time.Since(termSentAt); elapsed >= 2500*time.Millisecond {
-		t.Fatalf("host exited after %s with an unresponsive WebSocket peer, want under 2.5 seconds (1 s socket wait plus 1.5 s margin)", elapsed)
+	if elapsed := time.Since(termSentAt); elapsed >= time.Second {
+		t.Fatalf("host exited after %s with an unresponsive WebSocket peer, want under 1 second: shutdown does not wait for the peer", elapsed)
 	}
 
 	host.readRemainingLines()
@@ -743,13 +735,6 @@ end)
 
 	if host.lineIndex("shutdown-hook-storage-written") < 0 {
 		t.Fatalf("shutdown hook log missing before exit: %q", host.output())
-	}
-
-	closedAt := host.lineIndex("socket-handler-closed:")
-	hookAt := host.lineIndex("shutdown-hook-start")
-
-	if closedAt < 0 || hookAt < 0 || closedAt >= hookAt {
-		t.Fatalf("shutdown output order = %q, want socket scope closed before shutdown hook", host.output())
 	}
 }
 

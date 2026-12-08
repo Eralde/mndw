@@ -50,7 +50,11 @@ let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let reloadPrompt = $state(false);
 let areaDragging = $state(false);
-let uploader: {submit: (file: File) => void; isBusy: () => boolean} | undefined = $state();
+let uploader: {
+  submit: (file: File) => void;
+  isBusy: () => boolean;
+  reveal: () => Promise<void>;
+} | undefined = $state();
 let list: {reveal: (name: string) => void} | undefined = $state();
 let latestRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
@@ -380,7 +384,6 @@ onMount(() => {
   >
     <PluginUpload
       bind:this={uploader}
-      collapsible={loading || installed.length > 0}
       {onUploaded}
       architecture={appState.deviceInfo?.architecture}
       uploadFile={(file) => client.uploadPlugin(file)}
@@ -432,75 +435,79 @@ onMount(() => {
         </div>
       {/if}
 
-      <details class="mndw-plugin-diagnostics">
-        <summary>{hostT('settings.plugin-manager.diagnostics')}</summary>
-        {#if runtimeLimits}
-          <section aria-label={hostT('settings.backend-capacity')}>
-            <strong>{hostT('settings.backend-capacity')}</strong>
-            <span>
-              {hostT('settings.plugin-manager.exec')}:
-              {runtimeLimits.currentExec}/{runtimeLimits.maxConcurrentExecTotal}
-            </span>
-            <span>
-              {hostT('settings.plugin-manager.services')}:
-              {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
-            </span>
-            <span>
-              {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
-              {runtimeLimits.maxConcurrentExecPerPlugin}
-            </span>
-            <span>
-              {hostT('settings.plugin-manager.service-protocols')}:
-              {runtimeLimits.supportedServiceProtocols.join(', ')}
-            </span>
-          </section>
-        {:else if runtimeError}
-          <p>
-            {
-              hostT('settings.plugin-manager.runtime-status-unavailable', {
-                error: runtimeError,
-              })
-            }
-          </p>
-        {/if}
-        {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
-          {@const runtime = item.runtime}
-          <section class="mndw-plugin-diagnostics__item">
-            <strong>{item.name}</strong>
-            {#if runtime?.requiredProtocol !== undefined}
-              <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
-            {/if}
-            {#if runtime?.compatible === false}
-              <span>{hostT('settings.plugin-manager.incompatible')}</span>
-            {/if}
-            {#if runtime?.lastError}
-              <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
-            {/if}
-            {#each runtime?.missing ?? [] as gap (gap.name)}
-              <span>
+      <mndw-accordion class="mndw-plugin-diagnostics">
+        <mndw-accordion-item heading-level={3}>
+          <span slot="title">{hostT('settings.plugin-manager.diagnostics')}</span>
+          <div class="mndw-plugin-diagnostics__panel">
+            {#if runtimeLimits}
+              <section aria-label={hostT('settings.backend-capacity')}>
+                <strong>{hostT('settings.backend-capacity')}</strong>
+                <span>
+                  {hostT('settings.plugin-manager.exec')}:
+                  {runtimeLimits.currentExec}/{runtimeLimits.maxConcurrentExecTotal}
+                </span>
+                <span>
+                  {hostT('settings.plugin-manager.services')}:
+                  {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
+                </span>
+                <span>
+                  {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
+                  {runtimeLimits.maxConcurrentExecPerPlugin}
+                </span>
+                <span>
+                  {hostT('settings.plugin-manager.service-protocols')}:
+                  {runtimeLimits.supportedServiceProtocols.join(', ')}
+                </span>
+              </section>
+            {:else if runtimeError}
+              <p>
                 {
-                  hostT(
-                    gap.supported === 0
-                      ? 'settings.plugin-manager.missing-service-none'
-                      : 'settings.plugin-manager.missing-service',
-                    {name: gap.name, required: gap.required, supported: gap.supported},
-                  )
+                  hostT('settings.plugin-manager.runtime-status-unavailable', {
+                    error: runtimeError,
+                  })
                 }
-              </span>
-            {/each}
-            {#if runtime?.compatible === false && runtime.supportedProtocols && !runtime.missing?.length}
-              <span>
-                {
-                  hostT(
-                    'settings.plugin-manager.supported-service-protocols',
-                  )
-                }:
-                {runtime.supportedProtocols.join(', ')}
-              </span>
+              </p>
             {/if}
-          </section>
-        {/each}
-      </details>
+            {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
+              {@const runtime = item.runtime}
+              <section class="mndw-plugin-diagnostics__item">
+                <strong>{item.name}</strong>
+                {#if runtime?.requiredProtocol !== undefined}
+                  <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
+                {/if}
+                {#if runtime?.compatible === false}
+                  <span>{hostT('settings.plugin-manager.incompatible')}</span>
+                {/if}
+                {#if runtime?.lastError}
+                  <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
+                {/if}
+                {#each runtime?.missing ?? [] as gap (gap.name)}
+                  <span>
+                    {
+                      hostT(
+                        gap.supported === 0
+                          ? 'settings.plugin-manager.missing-service-none'
+                          : 'settings.plugin-manager.missing-service',
+                        {name: gap.name, required: gap.required, supported: gap.supported},
+                      )
+                    }
+                  </span>
+                {/each}
+                {#if runtime?.compatible === false && runtime.supportedProtocols && !runtime.missing?.length}
+                  <span>
+                    {
+                      hostT(
+                        'settings.plugin-manager.supported-service-protocols',
+                      )
+                    }:
+                    {runtime.supportedProtocols.join(', ')}
+                  </span>
+                {/if}
+              </section>
+            {/each}
+          </div>
+        </mndw-accordion-item>
+      </mndw-accordion>
 
       {#if pending.length > 0}
         <PendingApprovals
@@ -538,6 +545,7 @@ onMount(() => {
         onDelete={(name) => mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
         onRequestConfirm={(name) => (confirmingName = name)}
         onCancelConfirm={() => (confirmingName = null)}
+        onRequestUpload={() => void uploader?.reveal()}
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}
       />
@@ -582,19 +590,17 @@ onMount(() => {
 }
 
 .mndw-plugin-diagnostics {
+  margin-block: var(--mndw-space-2);
+}
+
+.mndw-plugin-diagnostics__panel {
   display: grid;
-  flex-wrap: wrap;
   gap: var(--mndw-space-2);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
 
-.mndw-plugin-diagnostics summary {
-  width: fit-content;
-  cursor: pointer;
-}
-
-.mndw-plugin-diagnostics section {
+.mndw-plugin-diagnostics__panel section {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mndw-space-2);

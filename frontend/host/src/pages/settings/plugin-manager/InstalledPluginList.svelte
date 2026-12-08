@@ -11,7 +11,7 @@ import {getPluginVersionWarnings} from '../../../runtime/plugin-version-warnings
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
-import {getPluginManifestPresentation} from '../../../services/plugin-catalog.service.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import EmptyState from '../../../components/EmptyState.svelte';
 import PluginRow from './PluginRow.svelte';
 import {
@@ -45,6 +45,8 @@ interface Props {
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
+  onRequestUpload?: () => void;
 }
 
 const STATE_FILTERS: PluginStateFilter[] = ['all', 'enabled', 'disabled', 'attention'];
@@ -118,6 +120,7 @@ let {
   onCancelConfirm,
   onRefresh = () => {},
   onKeepNotice = () => {},
+  onRequestUpload,
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
@@ -125,13 +128,12 @@ let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
 let query = $state('');
 let stateFilter = $state<PluginStateFilter>('all');
 let revealName = $state<string | null>(null);
-// The sort priority a row had when the operator last acted on it. While set, the row sorts by it, so a change the
-// action itself caused (a disabled plugin stops failing) does not move the row from under the pointer.
-// The same entry keeps the row in the state filter: only a visible row can be acted on, so a pinned row is a member of
-// the filter that is active now, and the action's own effect (restarted, disabled, retried) does not drop it from the
-// list and its focused control with it. Like a mail client keeping a read message in "Unread".
+// The rows the operator acted on. A pin keeps a row a member of the state filter it was visible under, so the
+// action's own effect (restarted, disabled, retried) does not drop the row and its focused control from the list.
+// Like a mail client keeping a read message in "Unread". Order does not need a pin: every row sorts by its displayed
+// name, and attention is only a filter and a row marker.
 // Cleared on a search or filter change and on `reveal`; a remount starts empty.
-let pinnedPriority = $state<Record<string, boolean>>({});
+let pinnedRows = $state<Record<string, true>>({});
 let searchInput: MndwInput | undefined = $state();
 let listElement: HTMLElement | undefined = $state();
 const expanded = new SvelteSet<string>();
@@ -156,13 +158,12 @@ function retryPlugin(name: string): void {
     });
 }
 
-/** Remember where the row sits before the operator's action changes what the sort looks at. */
+/** Keep the row under the active state filter once the operator has acted on it. */
 function pin(name: string | null): void {
   const model = models.find((candidate) => candidate.item.name === name);
 
   if (model !== undefined) {
-    // A second action keeps the first pin: the row is displayed with it, and the unpinned priority would move it.
-    pinnedPriority[model.item.name] ??= model.priority;
+    pinnedRows[model.item.name] = true;
   }
 }
 
@@ -171,27 +172,30 @@ function buildModel(item: PluginListEntry): PluginRowModel {
   const sdkMajorWarning = sdkMajorWarningText(item.lock);
   const row = rowStateFor(item.name);
   const loadState = getPluginLoadState(item.name);
-  const presentation = getPluginManifestPresentation(item, loadState?.catalog, appState.locale);
+  // The list's translated names, not the running plugin's catalog cell: every row, running or not, has them from
+  // the same snapshot, so enabling, approving or a catalog load never changes a row's label or place.
+  const presentation = getPluginListPresentation(item, appState.locale);
   const loadRunnable = item.enabled && item.approval === 'approved' && loadState?.runnable === true;
   const loadFailed = loadRunnable && loadState?.status === 'failed';
   const loadRetrying = retryingPlugins[item.name] !== undefined;
   const showLoadFailure = loadRunnable && (loadFailed || loadRetrying);
   const loadFailureKind = loadFailed ? loadState?.failureKind : retryingPlugins[item.name];
-  const blockers = item.enabled && item.approval === 'approved' ? item.activationBlockers ?? [] : [];
+  // A disabled entry carries only device conditions, so its row can say why it cannot be enabled.
+  const blockers = item.approval === 'approved' ? item.activationBlockers ?? [] : [];
   const loadFailureReason = loadFailureKind === undefined ? undefined : pluginLoadFailureText(loadFailureKind);
   const tokenIssue = controllerTokenIssue(item, controllerSupport);
   const restarting = row?.operation?.kind === 'restart'
     && (row.state === 'working' || row.state === 'reconciling' || row.state === 'outcome-unknown');
   const status = deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
-  // `starting` counts as attention but does not sort first: enabling a plugin must not move its row twice.
-  const priority = showLoadFailure
+  // Attention is the filter and the row marker. The order never looks at it: enabling a plugin or a problem
+  // appearing must not move any row.
+  const attention = showLoadFailure
     || versionWarnings.length > 0
     || sdkMajorWarning !== undefined
-    || (status.tone === 'warning' && status.kind !== 'starting')
+    || status.tone === 'warning'
     || status.tone === 'failed'
-    || item.approval !== 'approved';
-  const needsAttention = priority || status.kind === 'starting';
-  const attention = needsAttention || row?.state === 'error';
+    || item.approval !== 'approved'
+    || row?.state === 'error';
 
   return {
     item,
@@ -208,7 +212,6 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     blockers,
     tokenIssue,
     attention,
-    priority,
     status: status.tone,
     statusKind: status.kind,
     statusReason: status.reason,
@@ -222,18 +225,12 @@ function filterRow(model: PluginRowModel): PluginFilterRow {
     description: model.description,
     enabled: model.item.enabled,
     attention: model.attention,
-    priority: model.priority,
   };
 }
 
 const models = $derived.by(() => items.map(buildModel));
 const counts = $derived.by(() => countByState(models.map(filterRow), query));
 const visible = $derived.by(() => {
-  const sortRow = (model: PluginRowModel): PluginFilterRow => ({
-    ...filterRow(model),
-    priority: pinnedPriority[model.item.name] ?? model.priority,
-  });
-
   return models
     .filter((model) => {
       const row = filterRow(model);
@@ -241,19 +238,19 @@ const visible = $derived.by(() => {
       // The filter counts follow the real state, so a pinned row can be listed under a filter whose count does not
       // include it (or reads 0). The "shown of total" line counts the listed rows, so no extra hint is needed.
       return matchesQuery(row, query)
-        && (pinnedPriority[model.item.name] !== undefined || matchesState(row, stateFilter));
+        && (pinnedRows[model.item.name] === true || matchesState(row, stateFilter));
     })
-    .sort((left, right) => compareRows(sortRow(left), sortRow(right), appState.locale));
+    .sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
 });
 
-// A pin must not outlive its row: the same name coming back later (an approval, another tab's install) sorts afresh.
+// A pin must not outlive its row: the same name coming back later (an approval, another tab's install) starts clean.
 $effect(() => {
   const names = new Set(items.map((item) => item.name));
-  const stale = Object.keys(untrack(() => pinnedPriority)).filter((name) => !names.has(name));
+  const stale = Object.keys(untrack(() => pinnedRows)).filter((name) => !names.has(name));
 
   if (stale.length > 0) {
     for (const name of stale) {
-      delete pinnedPriority[name];
+      delete pinnedRows[name];
     }
   }
 });
@@ -264,7 +261,7 @@ function stateLabel(state: PluginStateFilter): string {
 }
 
 function onSearch(event: Event): void {
-  pinnedPriority = {};
+  pinnedRows = {};
   query = (event.currentTarget as MndwInput).value;
 }
 
@@ -273,13 +270,13 @@ function onStateChange(event: Event): void {
   const next = STATE_FILTERS.find((state) => state === value);
 
   if (next !== undefined) {
-    pinnedPriority = {};
+    pinnedRows = {};
     stateFilter = next;
   }
 }
 
 function clearFilters(): void {
-  pinnedPriority = {};
+  pinnedRows = {};
   query = '';
   stateFilter = 'all';
 
@@ -288,7 +285,7 @@ function clearFilters(): void {
   }
 }
 
-/** Wrap a row handler so the row keeps its place once the operator has used it. */
+/** Wrap a row handler so the row stays under the active state filter once the operator has used it. */
 function pinned(handler: (name: string) => void): (name: string) => void {
   return (name) => {
     pin(name);
@@ -355,7 +352,10 @@ $effect(() => {
       headingLevel={4}
       title={hostT('settings.plugin-manager.no-installed')}
       text={hostT('settings.plugin-manager.no-installed-next')}
-      action={{label: hostT('settings.upload-plugin-zip'), href: '#mndw-plugin-upload'}}
+      action={{
+        label: hostT('settings.upload-plugin-zip'),
+        onActivate: () => onRequestUpload?.(),
+      }}
     />
   {:else}
     <div class="mndw-installed__toolbar">

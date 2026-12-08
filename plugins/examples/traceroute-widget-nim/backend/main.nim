@@ -339,5 +339,5 @@ proc initialize(backend: Backend): Future[void] {.async.} =
 when isMainModule:
   let service = newBackend()
   service.http("state", state)
-  service.websocket("trace", trace, maxMessageBytes = 4096)
+  service.websocket("trace", trace)
   service.run(initialize)

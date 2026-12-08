@@ -42,22 +42,20 @@ type guestStream struct {
 	credits creditWindow
 	budget  *core.Budget
 
-	mu            sync.Mutex
-	held          int64
-	sendMu        sync.Mutex
-	closing       bool
-	reading       bool
-	sending       bool
-	done          chan struct{}
-	closeSent     chan struct{}
-	wake          chan struct{}
-	messages      chan streamMessage
-	ended         bool
-	accepted      bool
-	pendingClose  *frame.Frame
-	startOnce     sync.Once
-	finishOnce    sync.Once
-	closeSentOnce sync.Once
+	mu           sync.Mutex
+	held         int64
+	sendMu       sync.Mutex
+	closing      bool
+	reading      bool
+	sending      bool
+	done         chan struct{}
+	wake         chan struct{}
+	messages     chan streamMessage
+	ended        bool
+	accepted     bool
+	pendingClose *frame.Frame
+	startOnce    sync.Once
+	finishOnce   sync.Once
 }
 
 func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, requestedWindow *uint64) *guestStream {
@@ -68,16 +66,15 @@ func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.
 
 func newGuestStreamWithCredits(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, credits creditWindow) *guestStream {
 	return &guestStream{
-		id:        id,
-		kind:      kind,
-		handle:    handle,
-		scope:     scope,
-		stdout:    stdout,
-		credits:   credits,
-		done:      make(chan struct{}),
-		closeSent: make(chan struct{}),
-		wake:      make(chan struct{}, 1),
-		messages:  make(chan streamMessage, 1),
+		id:       id,
+		kind:     kind,
+		handle:   handle,
+		scope:    scope,
+		stdout:   stdout,
+		credits:  credits,
+		done:     make(chan struct{}),
+		wake:     make(chan struct{}, 1),
+		messages: make(chan streamMessage, 1),
 	}
 }
 
@@ -302,6 +299,17 @@ func (guest *Guest) handleEvent(event core.Event) {
 	case core.EventSocketClosed:
 		guest.cancelPendingOpen(event.Handle)
 
+		if guest.host.Stopping() {
+			// Shutdown ends every WebSocket stream; the guest learns it from `shutdown`, not from a close.
+			guest.removeStream(stream)
+
+			if stream.scope != nil {
+				stream.scope.End()
+			}
+
+			return
+		}
+
 		code := event.CloseCode
 
 		if code <= 0 {
@@ -384,34 +392,61 @@ func (guest *Guest) holdProcessOutput(stream *guestStream, length int) bool {
 	return true
 }
 
+// handleTimerEvent writes one firing. A repeating timer keeps at most one firing queued: while its last firing waits
+// in the control lane, not yet taken for writing, the next ones are dropped. The writer clears the mark as it takes
+// the firing, so a firing the guest has received never holds back the next one. The firing is queued under timerMu,
+// so a timer.cancel that has not yet taken the lock queues its ok after it, and one that has finds no timer here.
 func (guest *Guest) handleTimerEvent(event core.Event) {
 	guest.timerMu.Lock()
 
 	timerID, exists := guest.timerIDs[event.Handle]
 
-	if exists {
-		timer := guest.timers[timerID]
-
-		if !timer.repeating {
-			delete(guest.timerIDs, event.Handle)
-			delete(guest.timers, timerID)
-		}
-	}
-
-	guest.timerMu.Unlock()
-
 	if !exists {
+		guest.timerMu.Unlock()
+
 		return
 	}
 
-	_, err := guest.writer.queueControl(makeFrame("timer", map[string]any{
+	timer := guest.timers[timerID]
+
+	switch {
+	case !timer.repeating:
+		delete(guest.timerIDs, event.Handle)
+		delete(guest.timers, timerID)
+	case !timer.queued.CompareAndSwap(false, true):
+		guest.timerMu.Unlock()
+
+		return
+	}
+
+	if testTimerEventGap != nil {
+		testTimerEventGap()
+	}
+
+	var taken func()
+
+	if timer.repeating {
+		taken = func() { timer.queued.Store(false) }
+	}
+
+	_, err := guest.writer.queueControlTaken(taken, makeFrame("timer", map[string]any{
 		"timerId": timerID,
 		"atMs":    event.At.UnixMilli(),
 	}, nil))
+
+	guest.timerMu.Unlock()
+
 	if err != nil {
 		guest.fail(fmt.Errorf("send timer event: %w", err))
 	}
 }
+
+// Test hooks for the order of a firing and a timer.cancel: testTimerEventGap runs between taking a firing and
+// queueing it (under timerMu), testTimerCancelEntry when a timer.cancel arrives. Both are nil outside tests.
+var (
+	testTimerEventGap    func()
+	testTimerCancelEntry func()
+)
 
 var _ core.SocketMessageHandler = (*Guest)(nil)
 
@@ -741,8 +776,6 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 	}
 
 	go func() {
-		defer stream.closeSentOnce.Do(func() { close(stream.closeSent) })
-
 		stream.sendMu.Lock()
 
 		done, err := guest.writer.queueData(value)

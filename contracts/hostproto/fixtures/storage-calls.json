@@ -57,9 +57,9 @@
     },
     {
       "from": "host",
-      "header": "{\"code\":\"not_found\",\"id\":5,\"message\":\"not_found: no document \\\"state\\\": open /data/plugin/state: no such file or directory\",\"t\":\"err\"}",
+      "header": "{\"code\":\"not_found\",\"id\":5,\"message\":\"not_found: no document \\\"state\\\"\",\"t\":\"err\"}",
       "payload": "",
-      "hex": "000000877b22636f6465223a226e6f745f666f756e64222c226964223a352c226d657373616765223a226e6f745f666f756e643a206e6f20646f63756d656e74205c2273746174655c223a206f70656e202f646174612f706c7567696e2f73746174653a206e6f20737563682066696c65206f72206469726563746f7279222c2274223a22657272227d0a"
+      "hex": "000000537b22636f6465223a226e6f745f666f756e64222c226964223a352c226d657373616765223a226e6f745f666f756e643a206e6f20646f63756d656e74205c2273746174655c22222c2274223a22657272227d0a"
     }
   ]
 }

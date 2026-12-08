@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-route-message-above-ceiling",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "backend-route-message-above-ceiling",
+  "entry": "index.js",
+  "route": "/backend-route-message-above-ceiling",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4194241}
+    ]
+  }
+}

@@ -186,7 +186,7 @@ mndw.http("GET", "/state", function()
   }
 end)
 
-mndw.websocket("/trace", {max_message_bytes = 4096}, function(ws)
+mndw.websocket("/trace", {}, function(ws)
   local connection = {run = nil}
 
   while true do

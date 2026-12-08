@@ -59,9 +59,23 @@ suite "host protocol frames":
       let transcript = parseJson(readFile(path))
       for fixtureFrame in transcript["frames"]:
         let wire = fixtureWire(fixtureFrame)
-        let frame = decodeFrame(wire)
-        check encodeFrame(frame) == wire
         let headerEnd = wire.find('\n', 4)
+        let wireHeader = parseJson(wire[4 ..< headerEnd])
+        if wireHeader["t"].getStr in ["call", "ok", "err"] and wire.len - headerEnd - 1 > MaxCallPayloadBytes:
+          # A call payload above 1 MiB is what the decoder refuses; the transcript shows the guest's answer.
+          expect FrameError:
+            discard decodeFrame(wire)
+          check fixtureFrame["header"].getStr == wire[4 ..< headerEnd]
+          continue
+        let frame = decodeFrame(wire)
+        if fixtureFrame["header"].getStr.contains("\\u00"):
+          # The Go host writes <, > and & as \u003c, \u003e and \u0026; this encoder writes them as they are.
+          # Both are the same JSON, so the frame must survive its own encoding.
+          let reencoded = decodeFrame(encodeFrame(frame))
+          check reencoded.header == frame.header
+          check reencoded.payload == frame.payload
+        else:
+          check encodeFrame(frame) == wire
         check fixtureFrame["header"].getStr == wire[4 ..< headerEnd]
         check frame.header == parseJson(fixtureFrame["header"].getStr)
 

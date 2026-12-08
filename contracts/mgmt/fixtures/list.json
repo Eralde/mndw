@@ -5,6 +5,15 @@
       "type": "page",
       "version": "1.2.0",
       "label": "Alpha",
+      "names": {
+        "en": {
+          "label": "Alpha",
+          "description": "The alpha page."
+        },
+        "ru": {
+          "label": "Альфа"
+        }
+      },
       "entry": "index.js",
       "source": "upload",
       "approval": "approved",

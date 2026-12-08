@@ -393,6 +393,18 @@ onMount(() => {
 
 <style>
 .terminal-page {
+  /* The terminal surface stays dark in every theme, so its colors are fixed here instead of coming from theme tokens. */
+  --terminal-bg: #13161c;
+  --terminal-fg: #ebedf0;
+  --terminal-fg-muted: #b9c0c7;
+  --terminal-chrome: #1f242d;
+  --terminal-border: #2a3039;
+  --terminal-accent: #2f81f7;
+  --terminal-focus: #338ac5;
+  --terminal-success: #7ee787;
+  /* The kit focus ring follows the theme; the light-theme ring is unreadable on this fixed dark surface. */
+  --mndw-focus-ring: var(--terminal-focus);
+
   width: 100%;
   height: 100%;
   display: flex;
@@ -400,8 +412,8 @@ onMount(() => {
   min-height: 0;
   overflow: hidden;
   contain: layout paint;
-  color: #ebedf0;
-  background: #13161c;
+  color: var(--terminal-fg);
+  background: var(--terminal-bg);
   font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
 }
 
@@ -427,7 +439,7 @@ onMount(() => {
   margin: 0;
   font: var(--mndw-type-caption);
   font-family: inherit;
-  color: var(--mndw-text-subtle);
+  color: var(--terminal-fg-muted);
 }
 
 .terminal-page .terminal-error-detail {
@@ -448,8 +460,8 @@ onMount(() => {
   gap: 0.75rem;
   flex: 0 0 auto;
   padding: 0.5rem 0.625rem;
-  background: #1f242d;
-  border-bottom: 1px solid #2a3039;
+  background: var(--terminal-chrome);
+  border-bottom: 1px solid var(--terminal-border);
 }
 
 .terminal-page :global(mndw-button) {
@@ -473,13 +485,13 @@ onMount(() => {
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 0.625rem;
-  background: #1f242d;
-  border-bottom: 1px solid #2a3039;
+  background: var(--terminal-chrome);
+  border-bottom: 1px solid var(--terminal-border);
 }
 
 .terminal-page .status {
   font: var(--mndw-type-caption);
-  color: #7ee787;
+  color: var(--terminal-success);
 }
 
 .terminal-page .terminal-content {
@@ -532,8 +544,8 @@ onMount(() => {
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 624.9375rem;
-  border: 2px solid #2a3039;
-  border-top-color: #2f81f7;
+  border: 2px solid var(--terminal-border);
+  border-top-color: var(--terminal-accent);
   animation: spin 0.8s linear infinite;
 }
 

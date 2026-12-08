@@ -1,4 +1,5 @@
 import '@angular/compiler';
+import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
@@ -12,6 +13,9 @@ import tableTemplate from './nodes-table.component.html?raw';
 import {MwsNodesTableComponent} from './nodes-table.component';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
+
+// The Angular compiler treats a relative `.scss` import as a component stylesheet, so the raw import is empty.
+const tableScss = readFileSync('src/components/nodes-table/nodes-table.component.scss', 'utf8');
 
 function node(id: string, name: string, children: MwsNode[] = []): MwsNode {
   return {
@@ -142,6 +146,22 @@ describe('MwsNodesTableComponent', () => {
     expect(table.getAttribute('aria-label')).toBeNull();
     expect(controls).not.toBeNull();
     expect(controls?.contains(table)).toBe(false);
+  });
+
+  it('keeps the fill floor while columns size by content with the name column pinned', async () => {
+    const table = tableOf(render(roots()));
+
+    await settle(table);
+
+    expect(tableScss).toMatch(/mndw-table::part\(table\)\s*\{[^}]*min-width: 100%;/);
+    expect(tableScss).toMatch(
+      /\.node-name\s*\{[^}]*max-width: calc\(300px - 2 \* var\(--mndw-space-2\)\);/s,
+    );
+    expect(table.getAttribute('layout')).toBe('auto');
+    expect(table.hasAttribute('min-width')).toBe(false);
+    expect(table.hasAttribute('data-mndw-layout-inactive')).toBe(false);
+    expect(table.hasAttribute('data-mndw-sticky-inactive')).toBe(false);
+    expect(table.shadowRoot.querySelector('th[part~="header-cell"]')?.classList.contains('pinned')).toBe(true);
   });
 
   it('starts unsorted with the controller first and restores natural order when sorting is cleared', async () => {

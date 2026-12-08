@@ -251,10 +251,9 @@ func TestGuestTimersFollowHostClock(t *testing.T) {
 
 	events := readTestEvents(t, eventsPath)
 
-	if !strings.Contains(events, "\"clock\":\"host\"") ||
-		!strings.Contains(events, "\"type\":\"timer.fired\"") ||
+	if !strings.Contains(events, "\"type\":\"timer.fired\"") ||
 		!strings.Contains(events, "\"atMs\":1000") {
-		t.Fatalf("guest timer events = %s, want a host-clock notification at 1000 ms", events)
+		t.Fatalf("guest timer events = %s, want a firing at 1000 ms fake time", events)
 	}
 }
 

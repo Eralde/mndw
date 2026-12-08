@@ -194,10 +194,8 @@ func TestTrackedRunnerDropsExitedGroupWithoutKillLive(t *testing.T) {
 func TestNativeGuestHostCountsItsOwnDescriptors(t *testing.T) {
 	root := shortRunDir(t)
 	socketPath := filepath.Join(root, "native-guest.sock")
-	declarations := `{"routes":[{"id":"socket","transport":"websocket","path":"/socket"}]}`
-	scriptPath := writeGuestScript(t, root, map[string]any{
-		"readyRoutes": map[string]map[string]any{"socket": {"maxMessageBytes": 1024}},
-	})
+	declarations := `{"routes":[{"id":"socket","transport":"websocket","path":"/socket","maxMessageBytes":1024}]}`
+	scriptPath := writeGuestScript(t, root, map[string]any{})
 	pluginDir := filepath.Join(root, "descriptor.plugin")
 
 	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
@@ -302,4 +300,57 @@ func waitForNativeGuestSocket(t *testing.T, path string, runDone chan error) {
 	}
 
 	t.Fatalf("native-guest host did not listen on %s", path)
+}
+
+// A native guest on the production host (no test host, the real clock) sets a timer and receives its firing.
+func TestNativeHostDeliversAGuestTimerOnTheRealClock(t *testing.T) {
+	root := shortRunDir(t)
+	eventPath := filepath.Join(root, "events.jsonl")
+	scriptPath := writeGuestScript(t, root, map[string]any{
+		"eventFile": eventPath, "startHostTimer": true, "hostTimerAfterMs": 50,
+	})
+	pluginDir := filepath.Join(root, "test.plugin")
+
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	environment := map[string]string{
+		"PATH":                   os.Getenv("PATH"),
+		"MNDW_BACKEND_SOCKET":    filepath.Join(root, "own.sock"),
+		"MNDW_BACKEND_PROTOCOL":  "1",
+		"MNDW_PLUGIN_ID":         "test.plugin",
+		"MNDW_PLUGIN_DIR":        pluginDir,
+		"MNDW_PLUGIN_DATA_DIR":   filepath.Join(pluginDir, "data"),
+		services.DeclarationsEnv: `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`,
+	}
+	before := time.Now().UnixMilli()
+	harness := startMainForTest(t, []string{"--guest", testGuestPath(t), "--", scriptPath}, environment)
+
+	defer stopMainHarness(t, harness)
+
+	waitForTestEvent(t, eventPath, `"type":"timer.set"`)
+
+	events := readTestEvents(t, eventPath)
+
+	if !strings.Contains(events, `"type":"timer.set"`) || !strings.Contains(events, `"frameType":"ok"`) {
+		t.Fatalf("timer.set on the production host = %s, want ok", events)
+	}
+
+	waitForTestEvent(t, eventPath, `"type":"timer.fired"`)
+
+	for _, line := range strings.Split(strings.TrimSpace(readTestEvents(t, eventPath)), "\n") {
+		var event struct {
+			Type string `json:"type"`
+			AtMs int64  `json:"atMs"`
+		}
+
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("decode event %q: %v", line, err)
+		}
+
+		if event.Type == "timer.fired" && (event.AtMs < before+50 || event.AtMs > time.Now().UnixMilli()) {
+			t.Fatalf("firing atMs = %d, want real wall-clock time at least 50 ms after %d", event.AtMs, before)
+		}
+	}
 }

@@ -55,6 +55,13 @@
               },
               {
                 "type": "string",
+                "enum": [
+                  "mws-controller"
+                ],
+                "description": "Device condition, never granted. Requires a service backend. \"mws-controller\": the plugin runs only on a router whose firmware has the MWS component."
+              },
+              {
+                "type": "string",
                 "pattern": "^events:(\\*|[a-z][a-z0-9]*(?:,[a-z][a-z0-9]*)*)$"
               },
               {
@@ -140,6 +147,15 @@
                           "public"
                         ]
                       },
+                      "maxBodyBytes": {
+                        "description": "Largest request body the route accepts, in bytes, at most 1 MiB. Absent means the daemon-wide request limit, 1 MiB by default.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1048576
+                      },
+                      "maxMessageBytes": {
+                        "not": {}
+                      },
                       "command": {
                         "type": "string",
                         "minLength": 1,
@@ -221,7 +237,7 @@
                   "minItems": 1,
                   "type": "array",
                   "items": {
-                    "anyOf": [
+                    "oneOf": [
                       {
                         "type": "object",
                         "properties": {
@@ -254,6 +270,15 @@
                               "session",
                               "public"
                             ]
+                          },
+                          "maxBodyBytes": {
+                            "description": "Largest request body the route accepts, in bytes, at most 1 MiB. Absent means the daemon-wide request limit, 1 MiB by default.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1048576
+                          },
+                          "maxMessageBytes": {
+                            "not": {}
                           }
                         },
                         "required": [
@@ -293,6 +318,15 @@
                               "type": "string",
                               "minLength": 1
                             }
+                          },
+                          "maxMessageBytes": {
+                            "description": "Largest message a browser may send on the route, in bytes. Absent means 64 KiB for \"native-guest\" and \"embedded-lua\" backends and 32 MiB for \"native-standalone\" ones.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4194240
+                          },
+                          "maxBodyBytes": {
+                            "not": {}
                           }
                         },
                         "required": [
@@ -415,6 +449,13 @@
               },
               {
                 "type": "string",
+                "enum": [
+                  "mws-controller"
+                ],
+                "description": "Device condition, never granted. Requires a service backend. \"mws-controller\": the plugin runs only on a router whose firmware has the MWS component."
+              },
+              {
+                "type": "string",
                 "pattern": "^events:(\\*|[a-z][a-z0-9]*(?:,[a-z][a-z0-9]*)*)$"
               },
               {
@@ -500,6 +541,15 @@
                           "public"
                         ]
                       },
+                      "maxBodyBytes": {
+                        "description": "Largest request body the route accepts, in bytes, at most 1 MiB. Absent means the daemon-wide request limit, 1 MiB by default.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1048576
+                      },
+                      "maxMessageBytes": {
+                        "not": {}
+                      },
                       "command": {
                         "type": "string",
                         "minLength": 1,
@@ -581,7 +631,7 @@
                   "minItems": 1,
                   "type": "array",
                   "items": {
-                    "anyOf": [
+                    "oneOf": [
                       {
                         "type": "object",
                         "properties": {
@@ -614,6 +664,15 @@
                               "session",
                               "public"
                             ]
+                          },
+                          "maxBodyBytes": {
+                            "description": "Largest request body the route accepts, in bytes, at most 1 MiB. Absent means the daemon-wide request limit, 1 MiB by default.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1048576
+                          },
+                          "maxMessageBytes": {
+                            "not": {}
                           }
                         },
                         "required": [
@@ -653,6 +712,15 @@
                               "type": "string",
                               "minLength": 1
                             }
+                          },
+                          "maxMessageBytes": {
+                            "description": "Largest message a browser may send on the route, in bytes. Absent means 64 KiB for \"native-guest\" and \"embedded-lua\" backends and 32 MiB for \"native-standalone\" ones.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4194240
+                          },
+                          "maxBodyBytes": {
+                            "not": {}
                           }
                         },
                         "required": [

@@ -239,6 +239,30 @@ function registerEventFacadeLifecycleTests(): void {
   });
 }
 
+function registerRefreshRequestTests(): void {
+  describe('refresh on request', () => {
+    it('reloads the plugin list when another host service asks, once started', async () => {
+      const {service, listPlugins, syncPlugins} = createHarness();
+
+      service.refreshPlugins();
+      await settlePromises();
+      expect(listPlugins).not.toHaveBeenCalled();
+
+      service.start();
+
+      try {
+        service.refreshPlugins();
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+        expect(syncPlugins).toHaveBeenCalledWith(entries);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
 function registerResynchronizationTests(): void {
   describe('resynchronization and route refresh', () => {
     it('refetches plugin state after the event stream resynchronizes', async () => {
@@ -293,4 +317,5 @@ function registerResynchronizationTests(): void {
 registerCooldownTests();
 registerInFlightRequestTests();
 registerEventFacadeLifecycleTests();
+registerRefreshRequestTests();
 registerResynchronizationTests();

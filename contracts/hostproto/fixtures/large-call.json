@@ -3,18 +3,18 @@
   "frames": [
     {
       "from": "guest",
-      "header": "{\"id\":4,\"name\":\"large\",\"op\":\"storage.put\",\"t\":\"call\"}",
+      "header": "{\"id\":1,\"name\":\"large\",\"op\":\"storage.put\",\"t\":\"call\"}",
       "payloadRepeat": {
         "byte": "x",
         "count": 1048576
       },
-      "hexPrefix": "001000367b226964223a342c226e616d65223a226c61726765222c226f70223a2273746f726167652e707574222c2274223a2263616c6c227d0a"
+      "hexPrefix": "001000367b226964223a312c226e616d65223a226c61726765222c226f70223a2273746f726167652e707574222c2274223a2263616c6c227d0a"
     },
     {
       "from": "host",
-      "header": "{\"id\":4,\"t\":\"ok\"}",
+      "header": "{\"id\":1,\"t\":\"ok\"}",
       "payload": "",
-      "hex": "000000127b226964223a342c2274223a226f6b227d0a"
+      "hex": "000000127b226964223a312c2274223a226f6b227d0a"
     }
   ]
 }

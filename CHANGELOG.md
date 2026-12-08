@@ -95,6 +95,8 @@ A part with nothing in it is left out.
 - The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
   before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
   chosen console stays the one filled button.
+- Fixed: the Terminal page's console hint and keyboard focus ring were hard to read in the light theme; both now use
+  the page's fixed dark palette.
 - Device info and CPU temperature keep the selected period highlighted when you narrow the window and widen it
   again.
 - Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.
@@ -112,6 +114,20 @@ A part with nothing in it is left out.
   "150.25 b/s").
 - Russian speed units are written with a Cyrillic "с" everywhere ("Мбит/с"), in the ports, clients and mesh
   Wi-Fi views too.
+- Fixed: after you disabled two backend plugins one after the other, the one disabled first could not be enabled
+  again until mndw restarted ("plugin lifecycle operation already in progress"). Enabling, disabling or deleting
+  another plugin, revoking a capability or changing the controller token had the same effect. A refused plugin
+  action is now written to the mndw log with the plugin and the action, and the log no longer folds lines about two
+  different plugins into "last message repeated".
+- Fixed: plugins in Settings stay in one order, by their name in your language. Enabling, disabling or approving a
+  plugin, a load error or a warning no longer moves its row, and a disabled or not yet approved plugin shows its
+  translated name.
+- Fixed: on a Keenetic that is not a router (extender, access point, repeater) or whose firmware has no MWS
+  component, mndw no longer fills the system log with "command not found" for `show mws member`. The MWS page is
+  not loaded and its backend does not start there; Settings shows it as "Not available" with the reason ("this
+  device is not in router mode", "this firmware has no MWS component", or "device mode not known yet") and does
+  not let you turn it on. Background router access still works on such a device; instead of the extender list,
+  Settings says why there are no extenders to list.
 
 ### For plugin authors
 
@@ -144,6 +160,39 @@ A part with nothing in it is left out.
   plugin without such a file has no `index.css`. Nodes created outside Angular templates (d3,
   `document.createElement`) get no encapsulation attribute: style them from such a sheet, scoped under the plugin
   class. See [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
+- **Breaking.** A route's size limits live in the manifest, not in the backend: `maxBodyBytes` on an HTTP route
+  (up to 1 MiB) and `maxMessageBytes` on a WebSocket route (up to 4,194,240 bytes). A larger body gets 413 before
+  the backend sees it, and a larger WebSocket message closes the connection with 1009. Without a limit, a body may
+  be as large as the daemon's `--max-request-bytes` (1 MiB by default), and a WebSocket message 64 KiB in a Lua or
+  Nim backend and 32 MiB in a standalone one. Nim: `backend.http` and `backend.websocket` no longer take the limits.
+  Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
+- **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
+  header up by its lowercase name.
+- **Breaking.** Nim backends: timers always run on the host's clock, on the router as under `mndw test-backend`, and
+  the host's `hello` no longer has a `clock` field. A backend holds at most 64 active timers (a 65th timer's `ready`
+  fails with `limit`), a repeating timer's period is at least 100 ms (`every` below that raises `ValueError`), and the
+  host keeps no growing queue of firings for a backend that falls behind: once its socket is full, the firings in
+  between are dropped.
+- Plugin backends: at shutdown the host closes browser WebSockets with 1012 and sends the backend `shutdown` at once,
+  without waiting for the browsers to answer; a plugin no longer waits up to 1 s for a browser that does not answer.
+  A Nim backend gets no `close` for its WebSocket streams at shutdown: `shutdown` ends them, and a `data` or `close`
+  that was already on its way is dropped. Process output and the process `close` still reach the backend during
+  shutdown. In Lua, `on_shutdown` hooks can run before a WebSocket handler's `ws:receive()` returns nil.
+- Plugin backends: a WebSocket stream ends when the browser closes or reloads the page, even while the backend is
+  not reading it (a Nim backend that has not taken its messages, a Lua handler that does not call `ws:receive()`).
+  Within about 15 s the stream closes with 1006 (a Nim backend gets `close`), and the messages the backend held stop
+  counting against its 4 MiB budget. Before, they counted until the backend read or wrote again, so browsers that
+  reloaded could fill the budget, and then every new connection got 1013.
+- Fixed: plugin backends: the answer to a process start (its `sid` and `pid`) always reaches a Nim backend before
+  that process's `close`. For a process that exited or timed out at once, the `close` could come first, for a stream
+  the backend did not know yet.
+- `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
+  chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
+  `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,
+  does not bubble). See [Accordion](https://eralde.github.io/mndw/ui/accordion).
+- Nim backends: `Process.stop()` without `graceMs` leaves the grace to the host (2 s, as before), and a negative
+  `graceMs` now means the same instead of raising `ValueError`. An `RciRequest` with `timeoutMs` of 0 or less uses
+  the host's default timeout.
 - The gateway may split a WebSocket message into fragments (currently those over 8 KiB); a service backend's
   WebSocket reader must reassemble them (RFC 6455).
 - New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
@@ -252,9 +301,16 @@ A part with nothing in it is left out.
   `formatSpeed` export is unchanged and stays English-only. The device-traffic example uses the translator.
 - `formatNumber` writes the Russian per-second unit suffix with a Cyrillic "с" ("100 Мбит/с") instead of the Latin
   "c" that `Intl` returns.
+- Nim backends built by `mndw build-backend` for aarch64, mips and mipsel are about 30% smaller (for example
+  1,256 kB → 861 kB on mips): unused functions and data are no longer linked in.
 - `mndw build-backend` keeps Zig's global cache between Nim backend builds, so a rebuild no longer compiles musl and
   libc++ again for every target. The cache is in `ZIG_GLOBAL_CACHE_DIR` when it is set, otherwise in Zig's default
   place (`$XDG_CACHE_HOME/zig`, usually `~/.cache/zig`). Set `ZIG_GLOBAL_CACHE_DIR` to move it.
+- New capability `mws-controller`: a device condition, never granted. A plugin that declares it is started and loaded
+  only on a router whose firmware has the MWS component, and only a plugin with a `service` backend may declare it.
+  Persistent RCI `targets` answers `target-unreachable` while mndw does not know yet whether the device is such a
+  router, and an empty list once it knows it is not. Needs mndw ≥ this release: an older mndw rejects the manifest
+  with "unknown capability".
 
 ## 0.4.3 — 2026-11-26
 

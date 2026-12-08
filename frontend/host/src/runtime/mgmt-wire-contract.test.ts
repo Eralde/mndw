@@ -27,6 +27,16 @@ describe('management wire contract', () => {
     ]);
   });
 
+  it('decodes the translated names mndwd reads from the catalogs', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const alpha = decodeMgmtList(fixture).find((entry) => entry.name === 'alpha-page');
+
+    expect(alpha?.names).toEqual({
+      en: {label: 'Alpha', description: 'The alpha page.'},
+      ru: {label: 'Альфа'},
+    });
+  });
+
   it('decodes the capability mutation response losslessly', () => {
     const fixture = readFixture('capability-entry.json');
 

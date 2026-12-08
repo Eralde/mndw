@@ -109,6 +109,12 @@ type Config struct {
 	ProcessStopGrace time.Duration
 	PipeIdleLimit    time.Duration
 	Clock            runner.Clock
+
+	// beforeSocketCloseWrite, set only by tests, runs just before a socket writes its close frame, so a test can
+	// make the write late.
+	beforeSocketCloseWrite func()
+	// idleProbeInterval, set only by tests, replaces websocketIdleProbeInterval.
+	idleProbeInterval time.Duration
 }
 
 // Plugin describes the plugin that owns this runner process.

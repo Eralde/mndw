@@ -1,10 +1,16 @@
 import {readFileSync} from 'node:fs';
 import {isAbsolute, join, resolve} from 'node:path';
 
+import {buildCBackend} from './c-backend-build.js';
 import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
 import {type NimBuildSpawn, buildNimBackend} from './nim-backend-build.js';
+import {type BuildSpawn} from './zig-toolchain.js';
+
+const BACKEND_LANGUAGES = ['go', 'nim', 'c', 'cpp'] as const;
+
+export type BackendLanguage = (typeof BACKEND_LANGUAGES)[number];
 
 export interface BackendBuildArgs {
   readonly target?: string;
@@ -15,7 +21,7 @@ export interface BackendBuildConfig {
   readonly plugin: string;
   readonly binaryName: string;
   readonly entryPackage: string;
-  readonly language?: 'go' | 'nim';
+  readonly language?: BackendLanguage;
 }
 
 export interface RunBuildBackendOptions {
@@ -23,6 +29,7 @@ export interface RunBuildBackendOptions {
   readonly args: readonly string[];
   readonly goSpawn?: GoBuildSpawn;
   readonly nimSpawn?: NimBuildSpawn;
+  readonly cSpawn?: BuildSpawn;
 }
 
 function nonEmptyString(value: unknown): value is string {
@@ -95,6 +102,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isBackendLanguage(value: unknown): value is BackendLanguage {
+  return (BACKEND_LANGUAGES as readonly unknown[]).includes(value);
+}
+
 function isSafeBinaryName(value: unknown): value is string {
   return nonEmptyString(value)
     && !isAbsolute(value)
@@ -144,8 +155,8 @@ export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
     throw new CliError(`mndw.backend in ${dir}/package.json must set a safe relative entryPackage`);
   }
 
-  if (language !== undefined && language !== 'go' && language !== 'nim') {
-    throw new CliError(`mndw.backend.language in ${dir}/package.json must be "go" or "nim"`);
+  if (language !== undefined && !isBackendLanguage(language)) {
+    throw new CliError(`mndw.backend.language in ${dir}/package.json must be "go", "nim", "c" or "cpp"`);
   }
 
   return {plugin, binaryName, entryPackage, ...(language === undefined ? {} : {language})};
@@ -177,6 +188,12 @@ export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
 
   if (config.language === 'nim') {
     buildNimBackend({...buildOptions, spawn: options.nimSpawn});
+
+    return;
+  }
+
+  if (config.language === 'c' || config.language === 'cpp') {
+    buildCBackend({...buildOptions, spawn: options.cSpawn});
 
     return;
   }

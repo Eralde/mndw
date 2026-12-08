@@ -17,7 +17,9 @@
   gap: var(--mndw-space-2);
   align-items: center;
   min-width: 0;
-  max-width: 100%;
+
+  // The pinned cell is 300px; subtract its padding so a long name ellipsizes under auto layout.
+  max-width: calc(300px - 2 * var(--mndw-space-2));
 }
 
 .name-text {
@@ -64,7 +66,7 @@ mndw-table {
 }
 
 mndw-table::part(table) {
-  min-width: 40rem;
+  min-width: 100%;
 }
 
 mndw-table::part(empty) {

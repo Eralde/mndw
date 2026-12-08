@@ -65,6 +65,12 @@ type Host struct {
 	stopOnce  sync.Once
 }
 
+// Stopping reports whether shutdown has begun: the host refuses new work and has asked every browser WebSocket
+// to close.
+func (host *Host) Stopping() bool {
+	return host.stopping.Load()
+}
+
 type synchronizedWriter struct {
 	mu     sync.Mutex
 	writer io.Writer
@@ -133,7 +139,7 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		cancel()
 
 		if logDone != nil {
-			waitForShutdownDone(logDone)
+			waitFor(logDone, shutdownLogWait)
 		}
 	}()
 
@@ -209,10 +215,8 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 
 	if err := guest.Load(host); err != nil {
 		requestShutdown()
-		shutdownState.markLoopReady()
 		shutdownState.skipHooks()
 		<-shutdownState.complete
-		shutdownState.markComplete()
 
 		return err
 	}
@@ -248,13 +252,6 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 	serverMu.Unlock()
 
 	shutdownRequestCase := (<-chan struct{})(shutdownState.request)
-	startShutdownHooks := func() {
-		if host.hasOpenSockets() {
-			return
-		}
-
-		host.startShutdownHooks(guest, shutdownState)
-	}
 
 	for {
 		select {
@@ -265,18 +262,22 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 				default:
 				}
 
-				startShutdownHooks()
+				continue
+			}
+
+			// A socket registered just before the stop can still deliver its opening; no guest gets it after
+			// shutdown has begun.
+			if event.kind == internalSocketOpened && host.stopping.Load() {
+				host.refuseOpening(event.handle)
 
 				continue
 			}
 
 			host.dispatch(guest, event)
-			startShutdownHooks()
 		case <-shutdownRequestCase:
 			shutdownRequestCase = nil
 
-			shutdownState.markLoopReady()
-			startShutdownHooks()
+			host.startShutdownHooks(guest, shutdownState)
 		case <-serverDoneCase:
 			serverDoneCase = nil
 
@@ -284,12 +285,9 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 				requestShutdown()
 			}
 		case <-shutdownState.complete:
-			shutdownState.markComplete()
-
 			return serverErrorSnapshot()
 		case <-hostCtx.Done():
 			<-shutdownState.complete
-			shutdownState.markComplete()
 
 			return serverErrorSnapshot()
 		}

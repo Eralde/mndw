@@ -204,8 +204,22 @@ func (r *Registry) ListBuiltins() ([]*Plugin, error) {
 
 // AllBackendPlugins returns active plugins with backend capabilities. State
 // records reserve names before approval filtering so state remains authoritative
-// over same-name builtins.
+// over same-name builtins. It is the list for socket bindings, activation facts and
+// diagnostics; the backend runtime reconciles against ReconcileBackendPlugins.
 func (r *Registry) AllBackendPlugins() []*Plugin {
+	return r.backendPlugins(false)
+}
+
+// ReconcileBackendPlugins is the list the backend runtime reconciles against:
+// every approved plugin with a backend, a disabled or removal-pending one
+// included (Enabled false, RemovalPending kept). The runtime reads a plugin that
+// is missing from its list as removed and refuses to start it again until it is
+// installed anew, so a plugin that is only disabled must stay in this list.
+func (r *Registry) ReconcileBackendPlugins() []*Plugin {
+	return r.backendPlugins(true)
+}
+
+func (r *Registry) backendPlugins(withInactive bool) []*Plugin {
 	snapshot := r.store.Snapshot()
 	reserved := make(map[string]struct{}, len(snapshot.Plugins))
 	userNames := make([]string, 0, len(snapshot.Plugins))
@@ -222,7 +236,7 @@ func (r *Registry) AllBackendPlugins() []*Plugin {
 	for _, name := range userNames {
 		record := snapshot.Plugins[name]
 
-		if record == nil || record.Approval != state.ApprovalApproved || !record.Enabled {
+		if record == nil || record.Approval != state.ApprovalApproved || (!record.Enabled && !withInactive) {
 			continue
 		}
 
@@ -240,7 +254,8 @@ func (r *Registry) AllBackendPlugins() []*Plugin {
 	slices.SortFunc(builtins, func(left, right *Plugin) int { return strings.Compare(left.Name, right.Name) })
 
 	for _, plugin := range builtins {
-		if _, exists := reserved[plugin.Name]; exists || !plugin.Enabled || plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
+		if _, exists := reserved[plugin.Name]; exists || (!plugin.Enabled && !withInactive) ||
+			plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
 			continue
 		}
 

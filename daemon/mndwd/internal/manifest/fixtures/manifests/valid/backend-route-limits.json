@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-route-limits",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "backend-route-limits",
+  "entry": "index.js",
+  "route": "/backend-route-limits",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "upload", "transport": "http", "method": "POST", "path": "upload", "maxBodyBytes": 1048576},
+      {"id": "small", "transport": "http", "method": "POST", "path": "small", "maxBodyBytes": 1},
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4194240},
+      {"id": "tiny", "transport": "websocket", "path": "tiny", "maxMessageBytes": 1}
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import {tick} from 'svelte';
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
+import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
 import PluginRowMenu, {type PluginRowMenuItem} from './PluginRowMenu.svelte';
@@ -64,7 +65,16 @@ function blockerText(blocker: PluginActivationBlocker): string {
     });
   }
 
-  return hostT('settings.plugin-manager.blocker-controller-token');
+  switch (blocker.prerequisite) {
+    case 'router-mode':
+      return hostT('settings.plugin-manager.blocker-router-mode');
+    case 'mws-component':
+      return hostT('settings.plugin-manager.blocker-mws-component');
+    case 'device-mode':
+      return hostT('settings.plugin-manager.blocker-device-mode');
+    default:
+      return hostT('settings.plugin-manager.blocker-controller-token');
+  }
 }
 
 let {
@@ -133,6 +143,7 @@ const menuItems = $derived.by(() => {
 // The host's own view of the token (rejected / missing) replaces the daemon's generic "unavailable", so it is said once.
 const waitingFor = $derived.by(() => {
   const reasons = model.blockers
+    .filter((blocker) => !isDeviceConditionBlocker(blocker))
     .filter((blocker) => model.tokenIssue === undefined || blocker.reason !== 'prerequisite-unavailable')
     .map(blockerText);
 
@@ -142,10 +153,17 @@ const waitingFor = $derived.by(() => {
 
   return reasons.join('; ');
 });
+// What the device lacks, said once: the daemon reports each part it knows to be missing.
+const unavailableFor = $derived(
+  model.blockers.filter(isDeviceConditionBlocker).map(blockerText)
+    .join('; '),
+);
 const statusLabel = $derived.by(() => {
   switch (model.statusKind) {
     case 'disabled':
       return hostT('settings.plugin-manager.status-disabled');
+    case 'unavailable':
+      return hostT('settings.plugin-manager.status-unavailable', {reasons: unavailableFor});
     case 'running':
       return hostT('settings.plugin-manager.status-running');
     case 'enabled':
@@ -173,7 +191,11 @@ function capabilityGranted(capability: PluginCapability): boolean {
   return item.capabilityGrants?.[capability] ?? false;
 }
 
-const waitingOnPrerequisite = $derived(model.blockers.some((blocker) => blocker.reason === 'prerequisite-unavailable'));
+const waitingOnPrerequisite = $derived(
+  model.blockers.some((blocker) => blocker.reason === 'prerequisite-unavailable' && !isDeviceConditionBlocker(blocker)),
+);
+// The daemon refuses to enable a plugin the device cannot run; turning an enabled one off stays possible.
+const enableLocked = $derived(!item.enabled && model.statusKind === 'unavailable');
 // "Grant" targets the first missing grant, and only when the row can show that capability's switch.
 const grantTarget = $derived.by(() => {
   const blocker = model.blockers.find((entry) => entry.reason === 'not-granted');
@@ -359,9 +381,13 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       <mndw-switch
         class="mndw-installed__toggle"
         checked={item.enabled}
-        disabled={model.busy}
+        disabled={model.busy || enableLocked}
         aria-label={model.label}
-        title={item.enabled ? hostT('settings.plugin-manager.disable') : hostT('settings.plugin-manager.enable')}
+        title={enableLocked
+        ? statusLabel
+        : item.enabled
+        ? hostT('settings.plugin-manager.disable')
+        : hostT('settings.plugin-manager.enable')}
         onmndwbeforechange={onToggle}
       >
       </mndw-switch>
@@ -501,10 +527,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             </p>
           {/if}
           {#if stopDetails.stderr !== undefined}
-            <details class="mndw-installed__stderr">
-              <summary>{hostT('settings.plugin-manager.backend-recent-stderr')}</summary>
-              <pre>{stopDetails.stderr.join('\n')}</pre>
-            </details>
+            <mndw-accordion class="mndw-installed__stderr">
+              <mndw-accordion-item heading-level={4}>
+                <span slot="title">{hostT('settings.plugin-manager.backend-recent-stderr')}</span>
+                <pre>{stopDetails.stderr.join('\n')}</pre>
+              </mndw-accordion-item>
+            </mndw-accordion>
           {/if}
         </div>
       {/if}
@@ -764,11 +792,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 .mndw-installed__stderr {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
-}
-
-.mndw-installed__stderr summary {
-  width: fit-content;
-  cursor: pointer;
 }
 
 /* The grids above the row take their automatic minimum from the longest content line, so a long stderr line would

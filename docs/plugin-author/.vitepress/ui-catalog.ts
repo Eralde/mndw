@@ -100,6 +100,13 @@ export const UI_CATALOG: readonly UiCatalogEntry[] = [
     tags: ['mndw-tabs', 'mndw-tab', 'mndw-tab-panel'],
   },
   {
+    slug: 'accordion',
+    title: '<mndw-accordion>',
+    sidebarTitle: '&lt;mndw-accordion&gt;',
+    summary: 'Collapsible blocks, one or several open; title, actions, and always-visible status slots.',
+    tags: ['mndw-accordion', 'mndw-accordion-item'],
+  },
+  {
     slug: 'tooltip',
     title: '<mndw-tooltip>',
     sidebarTitle: '&lt;mndw-tooltip&gt;',

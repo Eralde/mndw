@@ -10,6 +10,22 @@ type ActivationBlocker struct {
 	Prerequisite BlockerPrerequisite
 }
 
+// DeviceCondition reports a blocker the device itself sets: its mode or firmware does not allow the plugin, or mndwd
+// has not read them yet. The operator cannot clear it from mndw, so enabling such a plugin is refused and the host
+// does not load it.
+func (b ActivationBlocker) DeviceCondition() bool {
+	if b.Reason != BlockerPrerequisiteUnavailable {
+		return false
+	}
+
+	switch b.Prerequisite {
+	case BlockerPrerequisiteRouterMode, BlockerPrerequisiteMWSComponent, BlockerPrerequisiteDeviceMode:
+		return true
+	default:
+		return false
+	}
+}
+
 // ActivationGate evaluates one declared capability for one plugin.
 type ActivationGate func(pluginName, capability string) []ActivationBlocker
 

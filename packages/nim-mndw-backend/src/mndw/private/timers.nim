@@ -1,6 +1,9 @@
 import std/[asyncdispatch, json, tables]
 import ./[calls, frame, scopes]
 
+const MinRepeatIntervalMs* = 100'i64
+  ## The smallest period the host accepts for a repeating timer (PROTOCOL.md, timers).
+
 type
   TimerCallback* = proc() {.closure.}
   Timer* = ref object
@@ -20,7 +23,6 @@ type
     nextId: int64
     timers: Table[int64, Timer]
   TimerManager* = ref object
-    mode: string
     call: ScopedCall
     cancelCall: ScopedCall
     registry: TimerRegistry
@@ -28,21 +30,16 @@ type
 proc newTimerRegistry*(): TimerRegistry =
   TimerRegistry(nextId: 1, timers: initTable[int64, Timer]())
 
-proc newTimerManager*(clockMode: string, call: ScopedCall,
-    registry: TimerRegistry = nil, cancelCall: ScopedCall = nil): TimerManager =
-  if clockMode notin ["local", "host"] or call.isNil:
-    raise newException(ValueError, "timer manager needs a clock mode and host call")
+proc newTimerManager*(call: ScopedCall, registry: TimerRegistry = nil,
+    cancelCall: ScopedCall = nil): TimerManager =
+  ## Every timer is a host timer: it is set with `timer.set` and fires when a `timer` frame arrives.
+  if call.isNil:
+    raise newException(ValueError, "timer manager needs a host call")
   TimerManager(
-    mode: clockMode,
     call: call,
     cancelCall: cancelCall,
     registry: if registry.isNil: newTimerRegistry() else: registry,
   )
-
-proc setClockMode*(manager: TimerManager, clockMode: string) =
-  if clockMode notin ["local", "host"] or manager.registry.timers.len > 0:
-    raise newException(ValueError, "timer clock mode is invalid or timers are already active")
-  manager.mode = clockMode
 
 proc removeTimer(timer: Timer) =
   if timer.isNil or timer.canceled:
@@ -67,11 +64,10 @@ proc cancel*(timer: Timer) =
     error.code = hcCanceled
     timer.ready.fail(error)
   let wasAcknowledged = timer.acknowledged
-  let isHostClock = timer.manager.mode == "host"
-  if isHostClock and not wasAcknowledged:
+  if not wasAcknowledged:
     timer.cancelRequested = true
   timer.removeTimer()
-  if isHostClock and wasAcknowledged:
+  if wasAcknowledged:
     asyncCheck timer.cancelRemote()
 
 proc fireTimer(timer: Timer) =
@@ -110,22 +106,6 @@ proc setRemoteTimer(timer: Timer): Future[void] {.async.} =
     if timer.cancelRequested:
       asyncCheck timer.cancelRemote()
 
-proc sleepMilliseconds(delayMs: int64): Future[void] {.async.} =
-  var remaining = delayMs
-  while remaining > 0:
-    let chunk = int(min(remaining, int64(high(cint))))
-    await sleepAsync(chunk)
-    remaining -= int64(chunk)
-
-proc localTimer(timer: Timer): Future[void] {.async.} =
-  if timer.afterMs > 0:
-    await sleepMilliseconds(timer.afterMs)
-  while not timer.canceled:
-    timer.fireTimer()
-    if timer.everyMs == 0 or timer.canceled:
-      return
-    await sleepMilliseconds(timer.everyMs)
-
 proc createTimer(manager: TimerManager, scope: Scope, afterMs, everyMs: int64,
     callback: TimerCallback): Timer =
   if manager.isNil or scope.isNil or callback.isNil or afterMs < 0 or everyMs < 0:
@@ -150,12 +130,7 @@ proc createTimer(manager: TimerManager, scope: Scope, afterMs, everyMs: int64,
   result = timer
   manager.registry.timers[id] = timer
   scope.onClose(proc() = timer.cancel())
-  if manager.mode == "host":
-    asyncCheck timer.setRemoteTimer()
-  else:
-    timer.acknowledged = true
-    timer.ready.complete()
-    asyncCheck timer.localTimer()
+  asyncCheck timer.setRemoteTimer()
 
 proc after*(manager: TimerManager, scope: Scope, delayMs: int64,
     callback: TimerCallback): Timer =
@@ -163,8 +138,8 @@ proc after*(manager: TimerManager, scope: Scope, delayMs: int64,
 
 proc every*(manager: TimerManager, scope: Scope, intervalMs: int64,
     callback: TimerCallback): Timer =
-  if intervalMs <= 0:
-    raise newException(ValueError, "repeat interval must be positive")
+  if intervalMs < MinRepeatIntervalMs:
+    raise newException(ValueError, "repeat interval must be at least " & $MinRepeatIntervalMs & " ms")
   manager.createTimer(scope, intervalMs, intervalMs, callback)
 
 proc handleFrame*(manager: TimerManager, frame: Frame): Future[void] {.async.} =

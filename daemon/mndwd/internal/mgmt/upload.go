@@ -193,7 +193,7 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusInternalServerError, httpx.CodeInternal, "failed to install plugin"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "install", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to install plugin"))
 
 		return
 	}

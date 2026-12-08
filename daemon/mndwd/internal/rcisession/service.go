@@ -13,6 +13,7 @@ import (
 
 	rci "mndw.local/rci"
 	"mndw.local/rcisock"
+	"mndwd/internal/devicemode"
 	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/establisher"
 	"mndwd/internal/rcisession/model"
@@ -63,8 +64,11 @@ type ServiceConfig struct {
 	Enumerator       Enumerator
 	EnabledStore     EnabledStore
 	AuthModeSource   AuthModeSource
-	Logger           *slog.Logger
-	Now              func() time.Time
+	// DeviceFacts says whether the device can be an MWS controller. Controller-only commands (show mws member,
+	// mws member auth-url) are sent only when it can; nil sends them unconditionally (tests only).
+	DeviceFacts *devicemode.Store
+	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 type Service struct {
@@ -83,6 +87,7 @@ type Service struct {
 	enabledStore     EnabledStore
 	authModeSource   AuthModeSource
 	authModeNotified bool
+	deviceFacts      *devicemode.Store
 	logger           *slog.Logger
 }
 
@@ -134,6 +139,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		enabledStore:     cfg.EnabledStore,
 		authModeSource:   cfg.AuthModeSource,
 		authModeNotified: cfg.AuthModeSource != nil && cfg.AuthModeSource.Mode() != AuthModeUnknown,
+		deviceFacts:      cfg.DeviceFacts,
 		logger:           cfg.Logger,
 	}
 
@@ -437,7 +443,69 @@ func (s *Service) Do(ctx context.Context, request proxy.Request) (proxy.Response
 	return s.proxy.Do(ctx, request)
 }
 
+// ControllerOnlyAllowed reports whether controller-only commands may be sent: the device runs in router mode and its
+// firmware has the mws component. Unknown facts count as "no".
+func (s *Service) ControllerOnlyAllowed() bool {
+	return s.deviceFacts == nil || s.deviceFacts.Controller()
+}
+
+// DeviceFacts returns what is known about the device; ok is false when the service has no fact store.
+func (s *Service) DeviceFacts() (devicemode.Facts, bool) {
+	if s.deviceFacts == nil {
+		return devicemode.Facts{}, false
+	}
+
+	return s.deviceFacts.Facts(), true
+}
+
+// LearnDeviceFacts reads the unknown device facts through the active controller session.
+func (s *Service) LearnDeviceFacts(ctx context.Context) {
+	if s.deviceFacts == nil || s.deviceFacts.Controller() {
+		return
+	}
+
+	snapshot := s.CaptureController()
+
+	if !snapshot.Active || snapshot.BaseURL == "" {
+		return
+	}
+
+	header := http.Header{}
+
+	if snapshot.Token != "" {
+		header.Set("X-Ndma-Tkn", snapshot.Token)
+	}
+
+	client := s.controllerClient
+
+	s.deviceFacts.Learn(ctx, "controller", func(ctx context.Context, path string) ([]byte, error) {
+		return devicemode.Fetch(ctx, client, snapshot.BaseURL, path, header)
+	})
+}
+
+// LearnDeviceFactsWithCookie reads the unknown device facts with the operator's session cookie.
+func (s *Service) LearnDeviceFactsWithCookie(ctx context.Context, cookie string) {
+	if s.deviceFacts != nil {
+		s.deviceFacts.LearnWithCookie(ctx, cookie)
+	}
+}
+
+// ErrDeviceFactsNotKnown is the Targets error while the device may still turn out to be an MWS controller. It wraps
+// proxy.ErrTargetUnreachable, so a plugin gets target-unreachable and retries, as when the controller does not answer.
+var ErrDeviceFactsNotKnown = fmt.Errorf("%w: device mode not known yet", proxy.ErrTargetUnreachable)
+
+// Targets lists the extenders plugins may address. A device that cannot be an MWS controller has none, and is never
+// asked: show mws member is a controller-only command. While that is not known yet, Targets answers
+// ErrDeviceFactsNotKnown without asking the device.
 func (s *Service) Targets(ctx context.Context) ([]rcisock.Target, error) {
+	if !s.ControllerOnlyAllowed() {
+		if facts, _ := s.DeviceFacts(); facts.Undecided() {
+			return nil, ErrDeviceFactsNotKnown
+		}
+
+		return []rcisock.Target{}, nil
+	}
+
 	members, err := s.enumerator.List(ctx)
 	if err != nil {
 		return nil, err
@@ -582,6 +650,10 @@ func (s *Service) persistentRCIEnabledLocked(defaultEnabled bool) bool {
 // invalidation.
 func (s *Service) AuthURL(ctx context.Context, identity string) (string, uint64, error) {
 	snapshot := s.CaptureController()
+
+	if !s.ControllerOnlyAllowed() {
+		return "", snapshot.Epoch, fmt.Errorf("controller auth-url unavailable: the device cannot be an MWS controller")
+	}
 
 	if !snapshot.Active || snapshot.BaseURL == "" {
 		return "", snapshot.Epoch, fmt.Errorf("controller auth-url unavailable")

@@ -35,6 +35,12 @@ type BlockerPrerequisite string
 
 const (
 	BlockerPrerequisiteControllerToken BlockerPrerequisite = "controller-token"
+	// BlockerPrerequisiteRouterMode: the device runs in a mode other than router (extender, access point...).
+	BlockerPrerequisiteRouterMode BlockerPrerequisite = "router-mode"
+	// BlockerPrerequisiteMWSComponent: the firmware has no "mws" component (show version, ndw.components).
+	BlockerPrerequisiteMWSComponent BlockerPrerequisite = "mws-component"
+	// BlockerPrerequisiteDeviceMode: mndwd has not read the device mode or the firmware components yet.
+	BlockerPrerequisiteDeviceMode BlockerPrerequisite = "device-mode"
 )
 
 type ServiceState string

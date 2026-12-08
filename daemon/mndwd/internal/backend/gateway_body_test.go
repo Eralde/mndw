@@ -187,6 +187,25 @@ func TestGatewayExecOversizedBodyUsesBackendCode(t *testing.T) {
 	}
 }
 
+func TestGatewayExecRouteBodyLimitIsBelowTheGlobalOne(t *testing.T) {
+	limited := strings.Replace(execBodyManifest, `"path":"post","command"`, `"path":"post","maxBodyBytes":4,"command"`, 1)
+	server, pluginDir, _ := newExecBodyTestServerWithManifest(t, limited, GatewayConfig{}, Limits{})
+
+	defer server.Close()
+
+	response := postExecBody(t, server, "oversize")
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("body above the route limit: status %d, want 413", response.StatusCode)
+	}
+
+	if _, err := os.Stat(filepath.Join(pluginDir, "ran")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("command marker stat error = %v, want not-exist", err)
+	}
+}
+
 type recordingRequestBody struct {
 	reads int
 }
@@ -278,7 +297,13 @@ func postExecBody(t *testing.T, server *httptest.Server, body string) *http.Resp
 func newExecBodyTestServer(t *testing.T, gatewayConfig GatewayConfig, limits Limits) (*httptest.Server, string, *Runtime) {
 	t.Helper()
 
-	handler, pluginDir, runtime := newExecBodyTestHandler(t, gatewayConfig, limits)
+	return newExecBodyTestServerWithManifest(t, execBodyManifest, gatewayConfig, limits)
+}
+
+func newExecBodyTestServerWithManifest(t *testing.T, manifestJSON string, gatewayConfig GatewayConfig, limits Limits) (*httptest.Server, string, *Runtime) {
+	t.Helper()
+
+	handler, pluginDir, runtime := newExecBodyTestHandlerWithManifest(t, manifestJSON, gatewayConfig, limits)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen on IPv4 loopback: %v", err)
@@ -293,6 +318,12 @@ func newExecBodyTestServer(t *testing.T, gatewayConfig GatewayConfig, limits Lim
 }
 
 func newExecBodyTestHandler(t *testing.T, gatewayConfig GatewayConfig, limits Limits) (http.Handler, string, *Runtime) {
+	t.Helper()
+
+	return newExecBodyTestHandlerWithManifest(t, execBodyManifest, gatewayConfig, limits)
+}
+
+func newExecBodyTestHandlerWithManifest(t *testing.T, manifestJSON string, gatewayConfig GatewayConfig, limits Limits) (http.Handler, string, *Runtime) {
 	t.Helper()
 
 	root := t.TempDir()
@@ -324,7 +355,7 @@ func newExecBodyTestHandler(t *testing.T, gatewayConfig GatewayConfig, limits Li
 			Label:    "Demo",
 			Approval: state.ApprovalApproved,
 			Enabled:  true,
-			Manifest: json.RawMessage(execBodyManifest),
+			Manifest: json.RawMessage(manifestJSON),
 		}
 
 		return nil

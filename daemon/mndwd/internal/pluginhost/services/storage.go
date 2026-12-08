@@ -184,7 +184,9 @@ func validName(name string) bool {
 func mapFileError(err error, name string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return wrapError(CodeNotFound, fmt.Sprintf("no document %q", name), err)
+		// No cause in the text: the operating system's error names the data directory, so with it the message
+		// would differ from machine to machine. The code is what a guest branches on.
+		return newError(CodeNotFound, fmt.Sprintf("no document %q", name))
 	case errors.Is(err, fs.ErrPermission):
 		return wrapError(CodePermission, "data directory is not accessible", err)
 	case errors.Is(err, syscall.ENOSPC):

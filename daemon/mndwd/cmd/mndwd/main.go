@@ -23,6 +23,7 @@ import (
 	"mndwd/internal/authz"
 	"mndwd/internal/backend"
 	"mndwd/internal/deviceinfo"
+	"mndwd/internal/devicemode"
 	"mndwd/internal/deviceproxy"
 	"mndwd/internal/diagnostics"
 	"mndwd/internal/events"
@@ -35,6 +36,7 @@ import (
 	"mndwd/internal/mgmt"
 	"mndwd/internal/opkg"
 	"mndwd/internal/palette"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -175,12 +177,7 @@ func run(cfg Config) (err error) {
 		logger.Info("mndwd front door", "url", fmt.Sprintf("http://<device-ip>:%d/", selection.Port), "port", selection.Port)
 	}
 
-	// Dependency installation is an explicit management operation. Startup only
-	// reconciles already-approved service manifests; it never runs opkg retries or
-	// executes plugin commands before the listener is available.
-	c.runtime.Reconcile(ctx, c.reg.AllBackendPlugins())
-
-	if err := c.events.Start(ctx); err != nil {
+	if err := c.start(ctx); err != nil {
 		return err
 	}
 
@@ -221,6 +218,17 @@ type components struct {
 	cleanup   cleanupStack
 }
 
+// start reconciles the backends and starts the event stream, once, after the
+// listener is selected and before it serves. Dependency installation is an
+// explicit management operation. Startup only reconciles already-approved
+// service manifests; it never runs opkg retries or executes plugin commands
+// before the listener is available.
+func (c *components) start(ctx context.Context) error {
+	reconcileBackendList(ctx, c.runtime, c.reg)
+
+	return c.events.Start(ctx)
+}
+
 // Close stops events, telemetry, the persistent RCI session, and the backend
 // runtime, in that order. Only the runtime's shutdown error is returned; the
 // others are logged by their closers.
@@ -251,9 +259,11 @@ type daemonCore struct {
 	reg             *registry.Registry
 	runtime         *backend.Runtime
 	activationGates *backend.ActivationGateRegistry
-	verifier        *authz.Verifier
-	logger          *slog.Logger
-	lifetime        context.Context
+	// deviceFacts says whether the device can be an MWS controller (router mode and the mws firmware component).
+	deviceFacts *devicemode.Store
+	verifier    *authz.Verifier
+	logger      *slog.Logger
+	lifetime    context.Context
 }
 
 // mgmtServices are the management-only collaborators registerMgmt needs on top
@@ -265,6 +275,7 @@ type mgmtServices struct {
 	capabilityController mgmt.PersistentRCICapabilityController
 	telemetryController  mgmt.TelemetryController
 	telemetrySession     mgmt.TelemetrySession
+	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
 }
 
@@ -316,7 +327,15 @@ func daemonBackendRuntimeConfig(
 	logger *slog.Logger,
 	lifetime context.Context,
 ) backend.RuntimeConfig {
+	devExecSSH := ""
+
+	if cfg.Dev {
+		// The remote runner of `mndw dev --ssh`. Read only under --dev, so a device's daemon never passes it on.
+		devExecSSH = getenv(services.DevExecSSHEnv)
+	}
+
 	return backend.RuntimeConfig{
+		DevExecSSH:      devExecSSH,
 		RuntimeRoot:     cfg.PluginRuntimeRoot,
 		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
 		ActivationGates: activationGates,
@@ -375,6 +394,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}, opkgMgr)
 	serviceMgr := initd.New(cfg.Service, logger)
 	activationGates := backend.NewActivationGateRegistry()
+	deviceFacts := newDeviceFacts(cfg, logger, activationGates, lifetime)
 	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutable, activationGates, logger, lifetime)
 	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
 		if event.State == backend.LifecycleStarted {
@@ -404,10 +424,13 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		reg:             reg,
 		runtime:         runtime,
 		activationGates: activationGates,
+		deviceFacts:     deviceFacts,
 		verifier:        verifier,
 		logger:          logger,
 		lifetime:        lifetime,
 	}
+
+	reconcileOnDeviceFacts(core)
 
 	hookLimit := func(*http.Request) httpx.BodyLimit {
 		return httpx.BodyLimit{MaxBytes: events.MaxEventPayloadBytes * 4, Timeout: httpx.JSONBodyTimeout, TooLargeCode: httpx.CodeBodyTooLarge}
@@ -604,6 +627,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		SelfUpdate:                        services.selfUpdate,
 		TelemetryController:               services.telemetryController,
 		TelemetrySession:                  services.telemetrySession,
+		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
 	})
 

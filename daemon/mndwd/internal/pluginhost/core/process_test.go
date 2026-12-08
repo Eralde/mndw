@@ -2,6 +2,8 @@ package core
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"mndwd/internal/pluginhost/runner"
 )
 
 type processHarness struct {
@@ -829,5 +833,24 @@ func TestStartErrorsAreTyped(t *testing.T) {
 				t.Fatalf("StartProcess error = %v, want %s", err, test.code)
 			}
 		})
+	}
+}
+
+type refusingRunner struct{ err error }
+
+func (refusing refusingRunner) Start(runner.Program) (runner.Process, error) {
+	return nil, refusing.err
+}
+
+func TestRunnerLimitIsALimitError(t *testing.T) {
+	refused := fmt.Errorf("nine runs: %w", runner.ErrLimit)
+	host := &Host{config: processDefaults(Config{ProcessRunner: refusingRunner{err: refused}}), processes: make(map[Handle]*managedProcess)}
+
+	if _, err := host.StartProcess(ProcessSpec{Path: "traceroute"}); !isProcessError(err, ErrorLimit) || !strings.Contains(err.Error(), "nine runs") {
+		t.Fatalf("StartProcess error = %v, want a limit error that keeps the runner's message", err)
+	}
+
+	if _, err := host.Capture(context.Background(), CaptureSpec{ProcessSpec: ProcessSpec{Path: "traceroute"}, Timeout: time.Second}); !isProcessError(err, ErrorLimit) {
+		t.Fatalf("Capture error = %v, want a limit error", err)
 	}
 }

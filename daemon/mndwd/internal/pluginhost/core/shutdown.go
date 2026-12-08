@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -11,12 +12,17 @@ const (
 	shutdownHookTimeout    = 5 * time.Second
 	shutdownLoopTimeout    = 1500 * time.Millisecond
 	shutdownInterruptGrace = 200 * time.Millisecond
-	shutdownSocketWait     = time.Second
 	shutdownLogWait        = 500 * time.Millisecond
 	shutdownProcessWait    = shutdownTimeout + pipeIdleLimit + shutdownLogWait
 	serverShutdownGrace    = 150 * time.Millisecond
 	serverShutdownWait     = 500 * time.Millisecond
 )
+
+// shutdownSocketGrace bounds the wait for browsers to answer the 1012 close once the guest's hooks are over. It
+// overlaps the hooks, so it costs time only when a guest ends at once or a browser does not answer. Without it,
+// cleanup cancels the host context, which ends a socket's pending read before its close frame is written, and the
+// browser sees 1006.
+const shutdownSocketGrace = 150 * time.Millisecond
 
 type shutdownGuest interface {
 	Shutdown()
@@ -31,47 +37,30 @@ type guestInterruptor interface {
 	Interrupt()
 }
 
-type runShutdownPhase uint8
-
-const (
-	runShutdownRunning runShutdownPhase = iota
-	runShutdownRequested
-	runShutdownHooksRunning
-	runShutdownHooksDone
-	runShutdownComplete
-)
-
+// runShutdownState sequences one shutdown: the request, the guest's shutdown hooks, and the end of the run.
 type runShutdownState struct {
-	mu              sync.Mutex
-	phase           runShutdownPhase
-	request         chan struct{}
-	loopReady       chan struct{}
-	hooksStarted    chan struct{}
-	hooksDone       chan struct{}
-	complete        chan struct{}
-	loopReadyClosed bool
+	requested    atomic.Bool
+	hooksOnce    sync.Once
+	request      chan struct{}
+	hooksStarted chan struct{}
+	hooksDone    chan struct{}
+	complete     chan struct{}
 }
 
 func newRunShutdownState() *runShutdownState {
 	return &runShutdownState{
 		request:      make(chan struct{}),
-		loopReady:    make(chan struct{}),
 		hooksStarted: make(chan struct{}),
 		hooksDone:    make(chan struct{}),
 		complete:     make(chan struct{}),
 	}
 }
 
+// requestShutdown runs begin once, for the first request, before anything can observe the request.
 func (state *runShutdownState) requestShutdown(begin func()) bool {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	if state.phase != runShutdownRunning {
+	if !state.requested.CompareAndSwap(false, true) {
 		return false
 	}
-
-	state.phase = runShutdownRequested
 
 	if begin != nil {
 		begin()
@@ -82,116 +71,23 @@ func (state *runShutdownState) requestShutdown(begin func()) bool {
 	return true
 }
 
-func (state *runShutdownState) markLoopReady() {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	if state.loopReadyClosed {
-		return
-	}
-
-	state.loopReadyClosed = true
-
-	close(state.loopReady)
-}
-
-func (state *runShutdownState) startHooks(beforeStarted func()) bool {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	if state.phase != runShutdownRequested || !state.loopReadyClosed {
-		return false
-	}
-
-	if beforeStarted != nil {
-		beforeStarted()
-	}
-
-	state.phase = runShutdownHooksRunning
-
-	close(state.hooksStarted)
-
-	return true
-}
-
+// skipHooks ends the hook phase without a guest, for a run whose guest never loaded.
 func (state *runShutdownState) skipHooks() {
-	if state.startHooks(nil) {
-		state.finishHooks()
-	}
-}
-
-func (state *runShutdownState) finishHooks() bool {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	if state.phase != runShutdownHooksRunning {
-		return false
-	}
-
-	state.phase = runShutdownHooksDone
-
-	close(state.hooksDone)
-
-	return true
-}
-
-func (state *runShutdownState) signalComplete() bool {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	select {
-	case <-state.complete:
-		return false
-	default:
-	}
-
-	close(state.complete)
-
-	return true
-}
-
-func (state *runShutdownState) markComplete() bool {
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	if state.phase == runShutdownRunning || state.phase == runShutdownComplete {
-		return false
-	}
-
-	// This records that Run observed completion; the channel remains the synchronization signal.
-	state.phase = runShutdownComplete
-
-	return true
+	state.hooksOnce.Do(func() {
+		close(state.hooksStarted)
+		close(state.hooksDone)
+	})
 }
 
 func (state *runShutdownState) interruptIfLoopStuck(interruptor guestInterruptor) {
-	timer := time.NewTimer(shutdownInterruptGrace)
-
-	defer timer.Stop()
-
-	select {
-	case <-state.loopReady:
-		return
-	case <-timer.C:
-	}
-
-	state.mu.Lock()
-
-	defer state.mu.Unlock()
-
-	select {
-	case <-state.loopReady:
-		return
-	default:
+	if !waitFor(state.hooksStarted, shutdownInterruptGrace) {
 		interruptor.Interrupt()
 	}
 }
 
+// beginShutdown stops accepting work and asks every browser WebSocket to close with 1012. The close is best
+// effort: the host does not wait for the browser to answer it. A close always fits in a socket's write queue,
+// which holds one entry more than the 64 messages Send admits.
 func (host *Host) beginShutdown() {
 	if host.stopping.Swap(true) {
 		return
@@ -201,17 +97,42 @@ func (host *Host) beginShutdown() {
 
 	host.socketMu.Lock()
 
-	sockets := make([]*socketConn, 0, len(host.sockets))
+	handles := make([]Handle, 0, len(host.sockets))
 
-	for _, socket := range host.sockets {
-		sockets = append(sockets, socket)
+	for handle := range host.sockets {
+		handles = append(handles, handle)
 	}
 
 	host.socketMu.Unlock()
 
-	for _, socket := range sockets {
-		host.CloseSocket(socket.handle, 1012, "mndw updating")
+	for _, handle := range handles {
+		host.CloseSocket(handle, 1012, "mndw updating")
 	}
+}
+
+// refuseOpening ends a WebSocket whose opening arrives while the host is stopping: a pending opening is refused
+// with 503. A socket the host has already accepted was registered before the stop, so beginShutdown has already
+// asked it to close with 1012; the CloseSocket call is only a guard and normally finds the close requested.
+func (host *Host) refuseOpening(handle Handle) {
+	socket, ok := host.socket(handle)
+
+	if !ok {
+		return
+	}
+
+	socket.connectionMu.RLock()
+
+	accepted := socket.connection != nil
+
+	socket.connectionMu.RUnlock()
+
+	if accepted {
+		host.CloseSocket(handle, 1012, "mndw updating")
+
+		return
+	}
+
+	host.RefuseSocket(handle, http.StatusServiceUnavailable, "host is stopping")
 }
 
 func (host *Host) refuseRequests() {
@@ -229,65 +150,67 @@ func (host *Host) refuseRequests() {
 	host.requestMu.Unlock()
 }
 
-func (host *Host) hasOpenSockets() bool {
-	host.socketMu.Lock()
-
-	defer host.socketMu.Unlock()
-
-	return len(host.sockets) != 0
-}
-
-func (host *Host) closeRemainingSocketsNow() {
-	host.socketMu.Lock()
-
-	sockets := make([]*socketConn, 0, len(host.sockets))
-
-	for _, socket := range host.sockets {
-		sockets = append(sockets, socket)
-	}
-
-	host.socketMu.Unlock()
-
-	for _, socket := range sockets {
-		socket.closeNow()
-	}
-}
-
+// startShutdownHooks cancels the guest's pending host calls, then tells it to shut down. It never waits for a
+// WebSocket close: the guest learns that those streams ended from the shutdown itself.
 func (host *Host) startShutdownHooks(guest Guest, state *runShutdownState) {
-	shutdown, ok := guest.(shutdownGuest)
-
-	if !state.startHooks(func() {
+	state.hooksOnce.Do(func() {
 		if canceler, ok := guest.(requestCanceler); ok {
 			canceler.CancelRequests()
 		}
 
+		shutdown, ok := guest.(shutdownGuest)
+
 		if ok {
 			host.shutdownHooksActive.Store(true)
 		}
-	}) {
-		return
+
+		close(state.hooksStarted)
+
+		if !ok {
+			close(state.hooksDone)
+
+			return
+		}
+
+		shutdown.Shutdown()
+
+		done := shutdown.ShutdownDone()
+
+		if done == nil {
+			close(state.hooksDone)
+
+			return
+		}
+
+		go func() {
+			<-done
+			close(state.hooksDone)
+		}()
+	})
+}
+
+func (host *Host) waitSocketsClosed(timeout time.Duration) {
+	host.socketMu.Lock()
+
+	closed := make([]<-chan struct{}, 0, len(host.sockets))
+
+	for _, socket := range host.sockets {
+		closed = append(closed, socket.done)
 	}
 
-	if !ok {
-		state.finishHooks()
+	host.socketMu.Unlock()
 
-		return
+	timer := time.NewTimer(timeout)
+
+	defer timer.Stop()
+
+	for _, done := range closed {
+		select {
+		case <-done:
+		case <-timer.C:
+			return
+		}
 	}
-
-	shutdown.Shutdown()
-
-	done := shutdown.ShutdownDone()
-
-	if done == nil {
-		state.finishHooks()
-
-		return
-	}
-
-	go func() {
-		<-done
-		state.finishHooks()
-	}()
 }
 
 func (host *Host) finishShutdown(cancel context.CancelFunc) {
@@ -332,46 +255,16 @@ func (host *Host) waitProcesses(timeout time.Duration) {
 	}
 }
 
-func runShutdownCoordinator(host *Host, shutdown *runShutdownState, serverStarted func() bool, serverDone <-chan struct{}, logsDone <-chan struct{}, cancel context.CancelFunc, shutdownDone chan struct{}) {
-	<-shutdown.request
+// runShutdownCoordinator waits for the guest's shutdown hooks until their deadline, then stops everything that
+// is left: timers, processes, the listener and the log writer.
+func runShutdownCoordinator(host *Host, state *runShutdownState, serverStarted func() bool, serverDone <-chan struct{}, logsDone <-chan struct{}, cancel context.CancelFunc, shutdownDone chan struct{}) {
+	<-state.request
 
-	loopTimer := time.NewTimer(shutdownLoopTimeout)
-
-	select {
-	case <-shutdown.loopReady:
-		if !loopTimer.Stop() {
-			<-loopTimer.C
-		}
-
-		socketTimer := time.NewTimer(shutdownSocketWait)
-
-		select {
-		case <-shutdown.hooksStarted:
-			if !socketTimer.Stop() {
-				<-socketTimer.C
-			}
-
-			waitShutdownHooks(shutdown.hooksDone)
-		case <-socketTimer.C:
-			host.closeRemainingSocketsNow()
-
-			hookStartTimer := time.NewTimer(shutdownLoopTimeout)
-
-			select {
-			case <-shutdown.hooksStarted:
-				hookStartTimer.Stop()
-				waitShutdownHooks(shutdown.hooksDone)
-			case <-hookStartTimer.C:
-			}
-		}
-	case <-shutdown.hooksStarted:
-		if !loopTimer.Stop() {
-			<-loopTimer.C
-		}
-
-		waitShutdownHooks(shutdown.hooksDone)
-	case <-loopTimer.C:
+	if waitFor(state.hooksStarted, shutdownLoopTimeout) {
+		waitFor(state.hooksDone, shutdownHookTimeout)
 	}
+
+	host.waitSocketsClosed(shutdownSocketGrace)
 
 	cleanupDone := make(chan struct{})
 
@@ -380,65 +273,33 @@ func runShutdownCoordinator(host *Host, shutdown *runShutdownState, serverStarte
 		close(cleanupDone)
 	}()
 
-	serverFinished := !serverStarted()
-	logsFinished := false
-	cleanupFinished := false
-	serverDoneCase := serverDone
-	logsDoneCase := logsDone
-	cleanupDoneCase := (<-chan struct{})(cleanupDone)
-	serverTimer := time.NewTimer(serverShutdownWait)
-	logTimer := time.NewTimer(shutdownLogWait)
-	cleanupTimer := time.NewTimer(shutdownProcessWait)
+	waitFor(cleanupDone, shutdownProcessWait)
 
-	for !serverFinished || !logsFinished || !cleanupFinished {
-		select {
-		case <-serverDoneCase:
-			serverFinished = true
-			serverDoneCase = nil
-		case <-logsDoneCase:
-			logsFinished = true
-			logsDoneCase = nil
-		case <-cleanupDoneCase:
-			cleanupFinished = true
-			cleanupDoneCase = nil
-		case <-serverTimer.C:
-			serverFinished = true
-		case <-logTimer.C:
-			logsFinished = true
-		case <-cleanupTimer.C:
-			cleanupFinished = true
-		}
+	// The waits run one after another, so the worst case is their sum. Cleanup has already stopped the server and
+	// the log writer, so in practice both are done by now.
+	if serverStarted() {
+		waitFor(serverDone, serverShutdownWait)
 	}
 
-	serverTimer.Stop()
-	logTimer.Stop()
-	cleanupTimer.Stop()
+	waitFor(logsDone, shutdownLogWait)
 
 	if shutdownDone != nil {
 		close(shutdownDone)
 	}
 
-	shutdown.signalComplete()
+	close(state.complete)
 }
 
-func waitShutdownHooks(done <-chan struct{}) {
-	timer := time.NewTimer(shutdownHookTimeout)
+// waitFor reports whether done closed before the timeout.
+func waitFor(done <-chan struct{}, timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
 
 	defer timer.Stop()
 
 	select {
 	case <-done:
+		return true
 	case <-timer.C:
-	}
-}
-
-func waitForShutdownDone(done <-chan struct{}) {
-	timer := time.NewTimer(shutdownLogWait)
-
-	defer timer.Stop()
-
-	select {
-	case <-done:
-	case <-timer.C:
+		return false
 	}
 }

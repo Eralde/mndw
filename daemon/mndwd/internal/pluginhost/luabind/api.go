@@ -82,8 +82,6 @@ __mndw_process_capture_wrapper = function(spec)
 end
 `
 
-const maxWebSocketMessageBytes = core.MaxSocketMessageBytes
-
 func (binding *Binding) installAPI() error {
 	state := binding.state
 	binding.codec = newJSONCodec(state)
@@ -262,34 +260,16 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 
 	method := state.CheckString(1)
 	path := state.CheckString(2)
-	options := (*lua.LTable)(nil)
-	functionIndex := 3
 
 	if state.GetTop() >= 4 {
-		var ok bool
-		options, ok = state.Get(3).(*lua.LTable)
-
-		if !ok {
-			state.ArgError(3, "options must be a table")
-		}
-
-		functionIndex = 4
+		state.ArgError(3, "mndw.http takes (method, path, handler); a route's body limit is maxBodyBytes in the manifest")
 	}
 
-	function := binding.taskFunction(state, functionIndex, "mndw.http")
+	function := binding.taskFunction(state, 3, "mndw.http")
 	routeOptions := core.RouteOptions{}
 
-	if options != nil {
-		if value := options.RawGetString("max_body_bytes"); value != lua.LNil {
-			number, ok := value.(lua.LNumber)
-			bytes := float64(number)
-
-			if !ok || math.IsNaN(bytes) || math.IsInf(bytes, 0) || bytes < 1 || math.Trunc(bytes) != bytes || bytes > 1<<20 {
-				state.ArgError(3, "max_body_bytes must be an integer from 1 to 1048576")
-			}
-
-			routeOptions.MaxBodyBytes = int64(bytes)
-		}
+	if declared, ok := binding.declaredRoute("http", method, path); ok {
+		routeOptions.MaxBodyBytes = declared.MaxBodyBytes
 	}
 
 	route := binding.nextRoute
@@ -334,15 +314,12 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 		acceptHook = true
 	}
 
-	if value := options.RawGetString("max_message_bytes"); value != lua.LNil {
-		number, ok := value.(lua.LNumber)
-		messageBytes := float64(number)
+	if options.RawGetString("max_message_bytes") != lua.LNil {
+		state.ArgError(2, "a route's message limit is maxMessageBytes in the manifest, not an option")
+	}
 
-		if !ok || math.IsNaN(messageBytes) || math.IsInf(messageBytes, 0) || messageBytes < 1 || math.Trunc(messageBytes) != messageBytes || messageBytes > float64(maxWebSocketMessageBytes) {
-			state.ArgError(2, fmt.Sprintf("max_message_bytes must be an integer from 1 to %d", maxWebSocketMessageBytes))
-		}
-
-		maxBytes = int64(messageBytes)
+	if declared, ok := binding.declaredRoute("websocket", "", path); ok && declared.MaxMessageBytes > 0 {
+		maxBytes = declared.MaxMessageBytes
 	}
 
 	route := binding.nextRoute

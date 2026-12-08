@@ -31,6 +31,8 @@ type hostOptions struct {
 }
 
 type hostSettings struct {
+	// remote runs the plugin's system programs somewhere else (the dev daemon's remote runner); nil runs them here.
+	remote          runner.Runner
 	readyTimeout    time.Duration
 	processLimit    int
 	descriptorLimit int
@@ -102,8 +104,9 @@ func parseHostArguments(args []string, output io.Writer) (hostOptions, error) {
 }
 
 // buildHost builds the host value of one plugin from its parsed options and its environment, for a Lua script and for
-// a native guest alike (options.guestBinary tells them apart). It takes no runner from outside and reads no
-// MNDW_DEV_EXEC_SSH: the daemon's remote runner never reaches a host built here.
+// a native guest alike (options.guestBinary tells them apart). It reads no MNDW_DEV_EXEC_SSH itself: the caller that
+// reads the host's environment chooses the remote runner and passes it in settings.remote. With one, the plugin's
+// own files still run here and every other program goes to it; the tracker of a native guest wraps the local side only.
 func buildHost(options hostOptions, lookup func(string) (string, bool), logWriter io.Writer, settings hostSettings) (*builtHost, error) {
 	if lookup == nil {
 		lookup = func(string) (string, bool) { return "", false }
@@ -189,10 +192,10 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 			return nil, scriptErr
 		}
 
-		processRunner = &testProcessRunner{
-			local:    runner.NewLocalIn(pluginDir, childBaseEnv),
-			scripted: scripted,
-			policy:   execPolicy,
+		processRunner = &splitRunner{
+			own:    runner.NewLocalIn(pluginDir, childBaseEnv),
+			other:  scripted,
+			policy: execPolicy,
 		}
 		testControlPath = testhost.ControlPath
 		testControlHandler = testhost.ControlHandler(fakeClock)
@@ -253,6 +256,16 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		Clock:              hostClock,
 	}
 
+	withRemote := func(local runner.Runner) runner.Runner {
+		if settings.remote == nil || options.testMode {
+			return local
+		}
+
+		return &splitRunner{own: local, other: settings.remote, policy: execPolicy}
+	}
+
+	built.config.ProcessRunner = withRemote(processRunner)
+
 	if !nativeGuest {
 		startLog, _ := lookup("MNDW_LUA_START_LOG")
 		built.config.LogProcessStarts = startLog == "1"
@@ -269,7 +282,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 
 	built.releaseDescriptors = release
 	built.processes = newTrackedRunner(processRunner)
-	built.config.ProcessRunner = built.processes
+	built.config.ProcessRunner = withRemote(built.processes)
 
 	return built, nil
 }
@@ -314,7 +327,6 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		Storage:      built.storage,
 		RCI:          built.rci,
 		GateService:  built.declarations.Gate,
-		HostClock:    options.testMode,
 		Capabilities: built.declarations.Capabilities,
 		Routes:       built.declarations.Routes,
 		LogWriter:    logWriter,

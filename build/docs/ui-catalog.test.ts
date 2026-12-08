@@ -95,6 +95,7 @@ describe('UI component sidebar catalog', () => {
       'radio-group',
       'slider',
       'tabs',
+      'accordion',
       'tooltip',
       'progress',
       'dropzone',

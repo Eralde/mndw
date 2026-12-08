@@ -4,5 +4,5 @@
   "approval": ["pending", "approved"],
   "runtimeState": ["stopped", "capacity_blocked", "starting", "ready", "backoff", "failed"],
   "activationBlockerReason": ["not-granted", "prerequisite-unavailable"],
-  "activationBlockerPrerequisite": ["controller-token"]
+  "activationBlockerPrerequisite": ["controller-token", "router-mode", "mws-component", "device-mode"]
 }

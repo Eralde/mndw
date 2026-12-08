@@ -102,7 +102,10 @@ function languageOnly(locale: string): string | undefined {
   return locale.split('-')[0];
 }
 
-function resolveCatalogLocale(source: PluginCatalogSource, targetLocale: string): string {
+function resolveCatalogLocale(
+  source: Pick<PluginCatalogSource, 'defaultLocale' | 'locales'>,
+  targetLocale: string,
+): string {
   if (source.locales[targetLocale] !== undefined) {
     return targetLocale;
   }
@@ -491,6 +494,31 @@ export function getPluginManifestPresentation(
 
   return {
     label,
+    ...(description === '' ? {} : {description}),
+  };
+}
+
+/**
+ * Resolves the manifest label and description from the translated names the management list carries, with no
+ * catalog request: the locale resolves as for a catalog cell (exact, language, default), and each field falls back
+ * to the default locale's name and then to the manifest text, as a cell's primary and default catalogs do.
+ */
+export function getPluginListPresentation(
+  entry: Pick<PluginListEntry, 'label' | 'description' | 'i18n' | 'names'>,
+  locale: string,
+): PluginManifestPresentation {
+  const {i18n, names} = entry;
+  const primary = i18n === undefined ? undefined : names?.[resolveCatalogLocale(i18n, locale)];
+  const fallback = i18n === undefined ? undefined : names?.[i18n.defaultLocale];
+  const text = (field: 'label' | 'description'): string => {
+    const message = primary?.[field] ?? fallback?.[field];
+
+    return message === undefined ? entry[field] ?? '' : formatMessage(message, undefined, locale);
+  };
+  const description = text('description');
+
+  return {
+    label: text('label'),
     ...(description === '' ? {} : {description}),
   };
 }

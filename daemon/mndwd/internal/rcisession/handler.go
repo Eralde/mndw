@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"mndwd/internal/devicemode"
 	"mndwd/internal/httpx"
 	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/model"
@@ -91,6 +92,7 @@ func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.service.DetectAuthMode(r.Context())
+	h.service.LearnDeviceFactsWithCookie(r.Context(), r.Header.Get("Cookie"))
 
 	state, document := h.service.Capability()
 	extenders := make([]ExtenderCapability, 0)
@@ -135,6 +137,15 @@ func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {
 		"stale":      false,
 	}
 
+	if facts, ok := h.service.DeviceFacts(); ok {
+		report["device"] = DeviceCapability{
+			Mode:         facts.Mode.State,
+			Active:       facts.Mode.Active,
+			Selected:     facts.Mode.Selected,
+			MWSComponent: facts.MWSComponent,
+		}
+	}
+
 	if enumerator, ok := h.service.enumerator.(interface {
 		Status() enumeration.CacheStatus
 	}); ok {
@@ -158,6 +169,15 @@ type ControllerCapability struct {
 	Enabled       bool          `json:"enabled"`
 	Support       model.Support `json:"support"`
 	LastCheckedAt *time.Time    `json:"lastCheckedAt,omitempty"`
+}
+
+// DeviceCapability tells the host whether the device can be an MWS controller: mode router (show system mode, active)
+// and the mws firmware component (show version, ndw.components).
+type DeviceCapability struct {
+	Mode         devicemode.ModeState      `json:"mode"`
+	Active       string                    `json:"active,omitempty"`
+	Selected     string                    `json:"selected,omitempty"`
+	MWSComponent devicemode.ComponentState `json:"mwsComponent"`
 }
 
 type ExtenderCapability struct {

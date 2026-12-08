@@ -100,6 +100,13 @@ func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
 		{fixture: "backend-host-old-framed.json", want: `backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua'`},
 		{fixture: "backend-host-old-lua.json", want: `backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua'`},
 		{fixture: "backend-host-exec-kind.json", want: "exec backend cannot declare host fields"},
+		{fixture: "backend-route-body-above-ceiling.json", want: "maxBodyBytes must be from 1 to 1048576"},
+		{fixture: "backend-route-message-above-ceiling.json", want: "maxMessageBytes must be from 1 to 4194240"},
+		{fixture: "backend-route-body-on-websocket.json", want: "maxBodyBytes is only for HTTP routes"},
+		{fixture: "backend-route-message-on-http.json", want: "maxMessageBytes is only for WebSocket routes"},
+		{fixture: "backend-route-limit-zero.json", want: "maxBodyBytes must be from 1 to 1048576"},
+		{fixture: "backend-route-message-zero.json", want: "maxMessageBytes must be from 1 to 4194240"},
+		{fixture: "backend-route-limit-fraction.json", want: "maxMessageBytes"},
 	}
 
 	for _, test := range tests {
@@ -502,5 +509,35 @@ func TestI18nManifestValidation(t *testing.T) {
 				t.Fatalf("Validate() error = %v, valid = %v", err, test.valid)
 			}
 		})
+	}
+}
+
+func TestValidateKeepsRouteLimits(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "backend-route-limits.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	validated, canonical, err := ValidateCanonical(data)
+	if err != nil {
+		t.Fatalf("ValidateCanonical() error = %v", err)
+	}
+
+	got := make(map[string][2]int64)
+
+	for _, route := range validated.Backend.Routes {
+		got[route.ID] = [2]int64{route.MaxBodyBytes, route.MaxMessageBytes}
+	}
+
+	want := map[string][2]int64{"upload": {1 << 20, 0}, "small": {1, 0}, "stream": {0, 4<<20 - 64}, "tiny": {0, 1}}
+
+	for id, limits := range want {
+		if got[id] != limits {
+			t.Errorf("route %q limits = %v, want %v", id, got[id], limits)
+		}
+	}
+
+	if !strings.Contains(string(canonical), `"maxBodyBytes":1048576`) || !strings.Contains(string(canonical), `"maxMessageBytes":4194240`) {
+		t.Errorf("canonical JSON lost the limits: %s", canonical)
 	}
 }

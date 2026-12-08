@@ -1,0 +1,7 @@
+{
+  "store": {"state": "ok"},
+  "controller": {"support": "supported", "auth": "token", "enabled": true},
+  "extenders": [],
+  "stale": false,
+  "device": {"mode": "other", "active": "extender", "selected": "extender", "mwsComponent": "present"}
+}

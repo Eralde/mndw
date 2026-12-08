@@ -27,6 +27,31 @@ func TestPersistentRCICapabilitiesFollowGeneratedAuthority(t *testing.T) {
 	}
 }
 
+func TestDeviceConditionCapabilitiesFollowGeneratedAuthority(t *testing.T) {
+	want := []string{"mws-controller"}
+
+	if got := deviceConditionCapabilities(); !slices.Equal(got, want) {
+		t.Fatalf("deviceConditionCapabilities() = %v, want %v", got, want)
+	}
+
+	if MWSControllerCapability != "mws-controller" {
+		t.Fatalf("MWSControllerCapability = %q, want mws-controller", MWSControllerCapability)
+	}
+
+	if !IsDeviceConditionCapability(MWSControllerCapability) || !IsCapability(MWSControllerCapability) {
+		t.Fatal("mws-controller must be a declarable device-condition capability")
+	}
+
+	// A device condition is never granted.
+	if IsPersistentRCICapability(MWSControllerCapability) {
+		t.Fatal("mws-controller must not be a grantable persistent RCI capability")
+	}
+
+	if IsDeviceConditionCapability("mws-extender") || IsCapability("mws-extender") {
+		t.Fatal("an unknown device condition must be rejected")
+	}
+}
+
 func TestPersistentRCICapabilitiesReturnsFreshSlice(t *testing.T) {
 	first := persistentRCICapabilities()
 	first[0] = "mutated"

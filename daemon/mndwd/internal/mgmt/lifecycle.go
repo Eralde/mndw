@@ -118,6 +118,13 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if prerequisites := h.deviceConditions(name, m); len(prerequisites) > 0 {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendBlocked,
+			"plugin "+name+" cannot run on this device: "+strings.Join(prerequisites, ", ")))
+
+		return
+	}
+
 	desired := &registry.Plugin{
 		Name: name, Dir: h.togglePluginDir(p), Manifest: m,
 		Source: p.Source, Approval: state.ApprovalApproved, Enabled: true,
@@ -143,7 +150,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "enable", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed"))
 
 		return
 	}
@@ -195,7 +202,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend stop failed during disable"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "disable", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend stop failed during disable"))
 
 		return
 	}
@@ -365,7 +372,7 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusInternalServerError, httpx.CodeInternal, "failed to deny plugin"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "deny", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to deny plugin"))
 
 		return
 	}
@@ -430,7 +437,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "delete", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
 
 		return
 	}
@@ -548,4 +555,18 @@ func (h *pluginsAPI) isBuiltin(name string) bool {
 	_, err := os.Stat(filepath.Join(h.builtinPluginsDir, name, manifestFileName))
 
 	return err == nil
+}
+
+// deviceConditions lists the prerequisites the device itself does not meet for this plugin (router-mode,
+// mws-component, device-mode). Enabling is refused while any is unmet: the operator cannot clear it from mndw.
+func (h *pluginsAPI) deviceConditions(name string, m *manifest.Manifest) []string {
+	prerequisites := make([]string, 0)
+
+	for _, blocker := range h.activationGates.EvaluateManifest(name, m) {
+		if blocker.DeviceCondition() {
+			prerequisites = append(prerequisites, string(blocker.Prerequisite))
+		}
+	}
+
+	return prerequisites
 }

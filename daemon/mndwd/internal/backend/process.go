@@ -248,6 +248,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 		Service:          true,
 		HostDeclarations: declarations,
 		HostMemoryLimit:  s.cfg.HostMemoryLimit,
+		DevExecSSH:       s.cfg.DevExecSSH,
 	}
 }
 

@@ -82,7 +82,14 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 		return 1
 	}
 
-	settings := hostSettings{readyTimeout: config.readyTimeout}
+	remote, err := remoteRunnerFromEnvironment(options, config.lookup, logWriter)
+	if err != nil {
+		_, _ = fmt.Fprintln(logWriter, err)
+
+		return 1
+	}
+
+	settings := hostSettings{readyTimeout: config.readyTimeout, remote: remote}
 
 	if options.guestBinary != "" {
 		host, buildErr := newNativeGuestHost(options, config.lookup, logWriter, settings)

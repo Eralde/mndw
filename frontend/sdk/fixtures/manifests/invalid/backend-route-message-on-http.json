@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-route-message-on-http",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "backend-route-message-on-http",
+  "entry": "index.js",
+  "route": "/backend-route-message-on-http",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "command": "backend/probe",
+    "routes": [
+      {"id": "upload", "transport": "http", "method": "POST", "path": "upload", "maxMessageBytes": 1024}
+    ]
+  }
+}

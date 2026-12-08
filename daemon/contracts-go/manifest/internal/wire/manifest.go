@@ -15,6 +15,10 @@ type BackendRoute struct {
 	Access    string   `json:"access,omitempty"`
 	Command   string   `json:"command,omitempty"`
 	Protocols []string `json:"protocols,omitempty"`
+
+	// Pointers keep a present zero, which is refused, apart from an absent field, which means the host default.
+	MaxBodyBytes    *int64 `json:"maxBodyBytes,omitempty"`
+	MaxMessageBytes *int64 `json:"maxMessageBytes,omitempty"`
 }
 
 type Size struct {

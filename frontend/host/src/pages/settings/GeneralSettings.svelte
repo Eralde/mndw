@@ -89,6 +89,42 @@ let extenders = $derived(
     ? persistentCapability.extenders
     : [],
 );
+// The firmware's mode names that have a translation; any other is shown as the device names it.
+const deviceModeName = (active: string): string => {
+  switch (active) {
+    case 'extender':
+      return hostT('settings.device-mode-extender');
+    case 'ap':
+      return hostT('settings.device-mode-ap');
+    default:
+      return active;
+  }
+};
+// Why this device has no extenders to list: it is not a router, its firmware has no mws component, or mndwd has
+// not read that yet. Empty on a router with the component, and when mndwd sends no device facts.
+let noExtenderReasons = $derived.by((): string[] => {
+  const device = persistentCapability?.device;
+
+  if (device === undefined || (device.mode === 'router' && device.mwsComponent === 'present')) {
+    return [];
+  }
+
+  const reasons: string[] = [];
+
+  if (device.mode === 'other') {
+    reasons.push(hostT('settings.device-not-router', {mode: deviceModeName(device.active ?? '')}));
+  }
+
+  if (device.mwsComponent === 'missing') {
+    reasons.push(hostT('settings.device-no-mws-component'));
+  }
+
+  if (reasons.length === 0) {
+    reasons.push(hostT('settings.device-mode-unknown'));
+  }
+
+  return reasons;
+});
 let extendersWithoutAccess = $derived(
   extenders.filter((extender) => {
     return !extender.eligible || extender.state !== 'live';
@@ -728,46 +764,55 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           {/if}
         {/if}
       {/if}
-      {#if persistentCapability?.controller.support === 'supported'}
-        <details class="persistent-rci-extenders">
-          <summary>
-            {#if extendersWithoutAccess > 0}
-              {
-                hostT('settings.persistent-extenders-summary-problems', {
-                  count: extenders.length,
-                  problems: extendersWithoutAccess,
-                })
-              }
-            {:else}
-              {
-                hostT('settings.persistent-extenders-summary', {
-                  count: extenders.length,
-                })
-              }
+      {#if persistentCapability?.controller.support === 'supported' && noExtenderReasons.length > 0}
+        <p
+          class="persistent-rci-no-extenders"
+          role="status"
+        >
+          {hostT('settings.persistent-extenders-unavailable', {reasons: noExtenderReasons.join('; ')})}
+        </p>
+      {:else if persistentCapability?.controller.support === 'supported'}
+        <mndw-accordion class="persistent-rci-extenders">
+          <mndw-accordion-item heading-level={3}>
+            <span slot="title">
+              {#if extendersWithoutAccess > 0}
+                {
+                  hostT('settings.persistent-extenders-summary-problems', {
+                    count: extenders.length,
+                    problems: extendersWithoutAccess,
+                  })
+                }
+              {:else}
+                {
+                  hostT('settings.persistent-extenders-summary', {
+                    count: extenders.length,
+                  })
+                }
+              {/if}
+              {#if persistentCapability.stale}
+                <span> — {hostT('settings.persistent-enumeration-stale')}</span>
+              {/if}
+            </span>
+            {#if extenders.length > 0}
+              <ul>
+                {#each extenders as extender (extender.identity)}
+                  <li>
+                    {extender.name || extender.identity}:
+                    {#if !extender.eligible}
+                      {hostT(`settings.extender-reason-${extender.reason}`)}
+                    {:else}
+                      {
+                        hostT(
+                          `settings.extender-state-${extender.state ?? 'establishing'}`,
+                        )
+                      }
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
             {/if}
-            {#if persistentCapability.stale}
-              <span> — {hostT('settings.persistent-enumeration-stale')}</span>
-            {/if}
-          </summary>
-          {#if extenders.length > 0}
-            <ul>
-              {#each extenders as extender (extender.identity)}
-                <li>
-                  {extender.name || extender.identity}:
-                  {#if !extender.eligible}
-                    {hostT(`settings.extender-reason-${extender.reason}`)}
-                  {:else}
-                    {
-                      hostT(
-                        `settings.extender-state-${extender.state ?? 'establishing'}`,
-                      )
-                    }
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </details>
+          </mndw-accordion-item>
+        </mndw-accordion>
       {/if}
     {/if}
   </section>
@@ -836,12 +881,6 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 
 .persistent-rci-extenders {
   margin-top: 1.5rem;
-  padding-left: 1rem;
-  border-left: 2px solid var(--mndw-color-border, currentColor);
-}
-
-.persistent-rci-extenders summary {
-  cursor: pointer;
 }
 
 .unsupported-banner {

@@ -24,37 +24,27 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestContextShutdownClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
+func TestContextShutdownClosesSocketsWith1012AndStartsHookWithoutWaiting(t *testing.T) {
 	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
-	socketClosed := make(chan Event, 1)
 	hookStarted := make(chan struct{})
 	hookDone := make(chan struct{})
 	guest := &testGuest{shutdownDone: hookDone}
 	guest.load = func(host *Host) error {
 		return host.SocketRoute("/updates", 1, SocketRouteOptions{MaxMessageBytes: 128})
 	}
-	guest.event = func(event Event) {
-		if event.Kind == EventSocketClosed {
-			socketClosed <- event
-		}
-	}
 	guest.shutdown = func() {
-		select {
-		case event := <-socketClosed:
-			if event.CloseCode != 1012 {
-				t.Errorf("guest close code = %d, want 1012", event.CloseCode)
-			}
-		default:
-			t.Error("shutdown hook started before the guest saw the WebSocket close")
-		}
-
 		close(hookStarted)
 		close(hookDone)
 	}
+	// Every socket has a read pending, as a guest's open stream does; stopping the host ends that read.
+	guest.opened = func(_ int, socket Handle) { guest.host.Receive(socket) }
+	// The hook ends at once and every close frame is written late: the 1012 still reaches the browser only
+	// because the host waits for the sockets before it stops.
+	config := Config{SocketPath: socketPath, beforeSocketCloseWrite: func() { time.Sleep(50 * time.Millisecond) }}
 
-	go func() { runDone <- Run(ctx, Config{SocketPath: socketPath}, guest) }()
+	go func() { runDone <- Run(ctx, config, guest) }()
 
 	t.Cleanup(func() {
 		cancel()
@@ -71,18 +61,28 @@ func TestContextShutdownClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
 
 	waitForSocket(t, socketPath)
 
-	connection := dialUnixWebSocket(t, unixHTTPClient(socketPath), "/updates")
+	reading := dialUnixWebSocket(t, unixHTTPClient(socketPath), "/updates")
+	// A browser that never reads does not answer the close, so its socket stays open from the host's side.
+	stalled := dialUnixWebSocket(t, unixHTTPClient(socketPath), "/updates")
 
-	defer connection.CloseNow()
+	defer reading.CloseNow()
+
+	defer stalled.CloseNow()
 
 	readDone := make(chan error, 1)
 
 	go func() {
-		_, _, err := connection.Read(context.Background())
+		_, _, err := reading.Read(context.Background())
 		readDone <- err
 	}()
 
 	cancel()
+
+	select {
+	case <-hookStarted:
+	case <-time.After(shutdownLoopTimeout / 3):
+		t.Fatal("shutdown hook waited for the WebSocket closes")
+	}
 
 	select {
 	case err := <-readDone:
@@ -92,12 +92,144 @@ func TestContextShutdownClosesSocketsWith1012BeforeShutdownHook(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("WebSocket did not receive the 1012 service restart close")
 	}
+}
 
-	select {
-	case <-hookStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("shutdown hook did not start after the WebSocket closed")
+func TestContextShutdownRefusesWebSocketOpenedWhileStopping(t *testing.T) {
+	for _, acceptHook := range []bool{true, false} {
+		t.Run(map[bool]string{true: "pending opening", false: "accepted socket"}[acceptHook], func(t *testing.T) {
+			socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+			ctx, cancel := context.WithCancel(context.Background())
+			runDone := make(chan error, 1)
+			requestEntered := make(chan struct{})
+			requestRelease := make(chan struct{})
+			opened := make(chan Handle, 1)
+			hookDone := make(chan struct{})
+			guest := &testGuest{shutdownDone: hookDone}
+			guest.load = func(host *Host) error {
+				if err := host.Route(http.MethodGet, "/block", 1, RouteOptions{}); err != nil {
+					return err
+				}
+
+				return host.SocketRoute("/updates", 2, SocketRouteOptions{MaxMessageBytes: 128, AcceptHook: acceptHook})
+			}
+			// The blocked request holds the event loop, so the socket's opening is dispatched only after the host
+			// has begun to stop.
+			guest.request = func(_ int, request Handle) {
+				close(requestEntered)
+				<-requestRelease
+			}
+			guest.opened = func(_ int, socket Handle) { opened <- socket }
+			guest.shutdown = func() { close(hookDone) }
+
+			go func() { runDone <- Run(ctx, Config{SocketPath: socketPath}, guest) }()
+
+			t.Cleanup(func() {
+				cancel()
+
+				select {
+				case err := <-runDone:
+					if err != nil {
+						t.Errorf("Run() error = %v", err)
+					}
+				case <-time.After(4 * time.Second):
+					t.Error("Run() did not stop")
+				}
+			})
+
+			waitForSocket(t, socketPath)
+
+			client := unixHTTPClient(socketPath)
+
+			go func() {
+				if response, err := client.Get("http://unix/block"); err == nil {
+					response.Body.Close()
+				}
+			}()
+
+			<-requestEntered
+
+			type dialResult struct {
+				status int
+				err    error
+			}
+
+			dialDone := make(chan dialResult, 1)
+
+			go func() {
+				connection, response, err := websocket.Dial(context.Background(), "ws://unix/updates", &websocket.DialOptions{HTTPClient: client})
+				result := dialResult{err: err}
+
+				if response != nil {
+					result.status = response.StatusCode
+				}
+
+				if err == nil {
+					_, _, result.err = connection.Read(context.Background())
+
+					connection.CloseNow()
+				}
+
+				dialDone <- result
+			}()
+
+			waitForHostSockets(t, guest.host, 1)
+			cancel()
+
+			deadline := time.Now().Add(time.Second)
+
+			for !guest.host.Stopping() {
+				if time.Now().After(deadline) {
+					t.Fatal("host did not begin to stop")
+				}
+
+				runtime.Gosched()
+			}
+
+			close(requestRelease)
+
+			select {
+			case result := <-dialDone:
+				// A pending opening is refused with HTTP 503; a socket already accepted gets the 1012 close.
+				if acceptHook && result.status != http.StatusServiceUnavailable {
+					t.Fatalf("pending opening during shutdown: status %d, error %v; want HTTP 503", result.status, result.err)
+				}
+
+				if !acceptHook && websocket.CloseStatus(result.err) != websocket.StatusServiceRestart {
+					t.Fatalf("accepted socket during shutdown: close %d, error %v; want 1012", websocket.CloseStatus(result.err), result.err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("WebSocket opened during shutdown was not refused")
+			}
+
+			select {
+			case handle := <-opened:
+				t.Fatalf("guest got Opened(%d) after the host began to stop", handle)
+			default:
+			}
+		})
 	}
+}
+
+func waitForHostSockets(t *testing.T, host *Host, count int) {
+	t.Helper()
+
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		host.socketMu.Lock()
+
+		registered := len(host.sockets)
+
+		host.socketMu.Unlock()
+
+		if registered >= count {
+			return
+		}
+
+		runtime.Gosched()
+	}
+
+	t.Fatalf("host did not register %d WebSocket(s)", count)
 }
 
 func TestContextShutdownRefusesNewWorkWith503(t *testing.T) {

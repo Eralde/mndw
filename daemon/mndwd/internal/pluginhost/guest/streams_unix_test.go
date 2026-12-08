@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -541,11 +540,9 @@ func TestNativeGuestWebSocketReadLimitIs64KiB(t *testing.T) {
 	}
 }
 
-func TestReadyRouteLimitAllowsLargeMessage(t *testing.T) {
+func TestManifestRouteLimitAllowsLargeMessage(t *testing.T) {
 	const messageSize = 1 << 20
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 2 << 20}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 2 << 20}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -573,65 +570,15 @@ func TestReadyRouteLimitAllowsLargeMessage(t *testing.T) {
 	}
 }
 
-func readWebSocketRouteDirectionPayload(t *testing.T) []byte {
-	t.Helper()
-
-	_, source, _, ok := runtime.Caller(0)
-
-	if !ok {
-		t.Fatal("resolve WebSocket direction fixture path")
-	}
-
-	fixturePath := filepath.Join(filepath.Dir(source), "../../../../../contracts/hostproto/fixtures/websocket-route-direction.json")
-	data, err := os.ReadFile(fixturePath)
-	if err != nil {
-		t.Fatalf("read WebSocket direction fixture: %v", err)
-	}
-
-	var fixture struct {
-		Frames []struct {
-			From          string `json:"from"`
-			Header        string `json:"header"`
-			PayloadRepeat *struct {
-				Byte  string `json:"byte"`
-				Count int    `json:"count"`
-			} `json:"payloadRepeat"`
-		} `json:"frames"`
-	}
-
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatalf("decode WebSocket direction fixture: %v", err)
-	}
-
-	for _, frame := range fixture.Frames {
-		if frame.From != "guest" || !strings.Contains(frame.Header, `"t":"data"`) || frame.PayloadRepeat == nil {
-			continue
-		}
-
-		if len(frame.PayloadRepeat.Byte) != 1 || frame.PayloadRepeat.Count < 0 {
-			t.Fatalf("invalid repeated WebSocket fixture payload: %#v", frame.PayloadRepeat)
-		}
-
-		return []byte(strings.Repeat(frame.PayloadRepeat.Byte, frame.PayloadRepeat.Count))
-	}
-
-	t.Fatal("WebSocket direction fixture has no repeated guest data payload")
-
-	return nil
-}
-
 func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
-	payload := readWebSocketRouteDirectionPayload(t)
-	messageSize := len(payload)
+	// 200 KiB: above the route's 64 KiB cap, which applies to browser-to-guest messages only.
+	const messageSize = 200 << 10
 
-	if messageSize != 200<<10 {
-		t.Fatalf("fixture message size = %d, want 200 KiB", messageSize)
-	}
+	payload := []byte(strings.Repeat("x", messageSize))
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 64 << 10}},
 		"sendLargeOnWs": true, "largeMessageBytes": messageSize,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 64 << 10}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -652,10 +599,8 @@ func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
 	}
 }
 
-func TestReadyRouteLimitClose1009(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+func TestManifestRouteLimitClose1009(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4096}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -703,9 +648,8 @@ func TestOversizedCallGetsLimit(t *testing.T) {
 
 func TestOversizeFrameIsSkippedUnstored(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":       map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
 		"oversizedDataOnWs": true, "oversizedDataBytes": (4 << 20) + 1,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4096}})
 	first := dialStream(t, harness, "/ws")
 
 	defer first.CloseNow()
@@ -741,52 +685,23 @@ func TestOversizeFrameIsSkippedUnstored(t *testing.T) {
 	}
 }
 
-func TestReadyBadRouteLimitFailsStart(t *testing.T) {
-	httpRoutes := []manifest.BackendRoute{
-		{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state"},
-		{ID: "socket", Transport: "websocket", Path: "/ws"},
-	}
-	cases := []struct {
-		name        string
-		routes      map[string]any
-		wantRoute   string
-		wantCeiling string
-	}{
-		{name: "unknown route", routes: map[string]any{"missing": map[string]any{"maxMessageBytes": 1}}, wantRoute: "missing", wantCeiling: "4194240"},
-		{name: "body limit on WebSocket", routes: map[string]any{"socket": map[string]any{"maxBodyBytes": 1}}, wantRoute: "socket", wantCeiling: "1048576"},
-		{name: "message limit on HTTP", routes: map[string]any{"state": map[string]any{"maxMessageBytes": 1}}, wantRoute: "state", wantCeiling: "4194240"},
-		{name: "zero", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 0}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "negative", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": -1}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "fractional", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 1.5}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "string", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": "4096"}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "null", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": nil}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "message at the old 4 MiB ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "message above ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": (4 << 20) + 1}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "body above ceiling", routes: map[string]any{"state": map[string]any{"maxBodyBytes": (1 << 20) + 1}}, wantRoute: "state", wantCeiling: "1048576"},
+func TestManifestBodyLimitGives413(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state", MaxBodyBytes: 3}})
+
+	response, err := harness.client.Post("http://unix/state", "application/octet-stream", strings.NewReader("four"))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			err := runGuestReadyTest(t, map[string]any{"readyRoutes": test.routes}, httpRoutes)
-			if err == nil {
-				t.Fatal("guest start succeeded with invalid ready.routes")
-			}
+	response.Body.Close()
 
-			if strings.ContainsAny(err.Error(), "\r\n") {
-				t.Fatalf("ready error is not one stderr line: %q", err)
-			}
-
-			if !strings.Contains(err.Error(), test.wantRoute) || !strings.Contains(err.Error(), test.wantCeiling) {
-				t.Fatalf("ready error = %q, want route %q and ceiling %q", err, test.wantRoute, test.wantCeiling)
-			}
-		})
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("request above route body limit status = %d, want 413", response.StatusCode)
 	}
 }
 
-func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageByte": 2 << 20}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+func TestRouteWithoutManifestLimitUsesHostDefault(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -801,7 +716,7 @@ func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
 
 	_, _, err := connection.Read(ctx)
 	if websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
-		t.Fatalf("unknown route key changed the default message limit: close = %d, err=%v; want 1009", websocket.CloseStatus(err), err)
+		t.Fatalf("default message limit: close = %d, err=%v; want 1009", websocket.CloseStatus(err), err)
 	}
 
 	event := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
@@ -813,35 +728,17 @@ func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
 	}
 }
 
-func TestReadyBodyLimitGives413(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"state": map[string]any{"maxBodyBytes": 3}},
-	}, []manifest.BackendRoute{{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state"}})
-
-	response, err := harness.client.Post("http://unix/state", "application/octet-stream", strings.NewReader("four"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	response.Body.Close()
-
-	if response.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("request above route body limit status = %d, want 413", response.StatusCode)
-	}
-}
-
 func TestTwoLargeBrowserMessagesAreForwardedWhole(t *testing.T) {
 	// Each message is held for its length plus 64 bytes, so two of them fill the 4 MiB budget exactly.
 	const messageSize = 2<<20 - 64
 	releaseFile := filepath.Join(t.TempDir(), "continue-guest")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":                  map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 		"window":                       uint64(messageSize),
 		"noCredit":                     true,
 		"pauseAfterFirstData":          true,
 		"pauseAfterFirstDataTimeoutMs": 20000,
 		"releaseFile":                  releaseFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 	first := dialStream(t, harness, "/ws")
 	second := dialStream(t, harness, "/ws")
 
@@ -1193,9 +1090,8 @@ func TestFiveLargeMessagesOverBudgetClose1013(t *testing.T) {
 	dir := t.TempDir()
 	startFile := filepath.Join(dir, "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 1 << 20}})
 	connections := make([]*websocket.Conn, 0, 5)
 
 	defer func() {
@@ -1501,32 +1397,6 @@ func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest
 	return startStreamHarnessWithConfig(t, behavior, routes, Config{})
 }
 
-func runGuestReadyTest(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute) error {
-	t.Helper()
-
-	dir := t.TempDir()
-	behavior["eventFile"] = filepath.Join(dir, "events.jsonl")
-	script, err := json.Marshal(behavior)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	scriptPath := filepath.Join(dir, "guest.json")
-
-	if err := os.WriteFile(scriptPath, script, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	guest := New(Config{Path: testGuestBinary, Args: []string{scriptPath}, PluginID: "test.plugin", Routes: routes})
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-
-	defer cancel()
-
-	return core.Run(ctx, core.Config{
-		SocketPath: filepath.Join(dir, "host.sock"), PluginID: "test.plugin", ProtocolVersion: 1,
-	}, guest)
-}
-
 func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config) *streamHarness {
 	if guestConfig.GateService == nil {
 		guestConfig.GateService = func(string) error { return nil }
@@ -1536,6 +1406,20 @@ func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes 
 }
 
 func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config, clock *testhost.Clock, timerEvents chan core.Event) *streamHarness {
+	t.Helper()
+
+	var wrap func(*Guest) core.Guest
+
+	if timerEvents != nil {
+		wrap = func(guest *Guest) core.Guest { return &clockedTestGuest{Guest: guest, timerEvents: timerEvents} }
+	}
+
+	return startStreamHarnessWrapped(t, behavior, routes, guestConfig, clock, wrap)
+}
+
+// startStreamHarnessWrapped runs the test guest under a host with an optional fake clock; wrap, when set, puts a
+// test layer between the host and the adapter.
+func startStreamHarnessWrapped(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config, clock *testhost.Clock, wrap func(*Guest) core.Guest) *streamHarness {
 	t.Helper()
 
 	if behavior == nil {
@@ -1572,8 +1456,8 @@ func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes [
 
 	var hostGuest core.Guest = guest
 
-	if timerEvents != nil {
-		hostGuest = &clockedTestGuest{Guest: guest, timerEvents: timerEvents}
+	if wrap != nil {
+		hostGuest = wrap(guest)
 	}
 
 	runDone := make(chan error, 1)
@@ -1872,37 +1756,6 @@ func TestDiagnosticsTimeoutClearsLivenessDebt(t *testing.T) {
 	}
 }
 
-func TestWaitForWebSocketCloseFramesUsesOneOverallBound(t *testing.T) {
-	const timeout = 200 * time.Millisecond
-	firstDone := make(chan struct{})
-
-	close(firstDone)
-
-	secondDone := make(chan struct{})
-
-	close(secondDone)
-
-	firstCloseSent := make(chan struct{})
-	secondCloseSent := make(chan struct{})
-	guest := New(Config{WriteTimeout: timeout})
-	guest.streams = map[uint64]*guestStream{
-		1: {kind: streamWebSocket, done: firstDone, closeSent: firstCloseSent},
-		2: {kind: streamWebSocket, done: secondDone, closeSent: secondCloseSent},
-	}
-
-	time.AfterFunc(150*time.Millisecond, func() { close(firstCloseSent) })
-
-	started := time.Now()
-
-	if guest.waitForWebSocketCloseFrames() {
-		t.Fatal("shutdown continued although a WebSocket close frame was never delivered")
-	}
-
-	if elapsed := time.Since(started); elapsed >= 300*time.Millisecond {
-		t.Fatalf("WebSocket close wait took %s, want one overall bound near %s", elapsed, timeout)
-	}
-}
-
 func TestQuietConnectionCostsOnePing(t *testing.T) {
 	routes := []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}
 	harness := startStreamHarnessWithConfig(t, map[string]any{"noCredit": true}, routes, shortLivenessConfig())
@@ -2094,18 +1947,30 @@ func TestGuestDeathClosesConnectionsAndKillsChildren(t *testing.T) {
 	assertGuestProcessGone(t, childPID, time.Second)
 }
 
-func TestGuestSeesEveryCloseBeforeShutdown(t *testing.T) {
+func TestShutdownEndsWebSocketsWithoutClose(t *testing.T) {
 	routes := []manifest.BackendRoute{
 		{ID: "one", Transport: "websocket", Path: "/one"},
 		{ID: "two", Transport: "websocket", Path: "/two"},
+		{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"},
 	}
-	harness := startStreamHarnessWithConfig(t, nil, routes, shortLivenessConfig())
+	// The guest keeps reading after shutdown, so a close frame sent late is recorded too.
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true, "ignoreShutdown": true}, routes, shortLivenessConfig())
 	first := dialStream(t, harness, "/one")
 	second := dialStream(t, harness, "/two")
 
 	defer first.CloseNow()
 
 	defer second.CloseNow()
+
+	go func() {
+		response, err := harness.client.Get("http://unix/wait")
+
+		if err == nil {
+			response.Body.Close()
+		}
+	}()
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "http.request" }, time.Second)
 
 	harness.cancel()
 
@@ -2123,31 +1988,197 @@ func TestGuestSeesEveryCloseBeforeShutdown(t *testing.T) {
 
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "shutdown" }, 2*time.Second)
 
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("guest that ignored shutdown survived its deadline")
+	}
+
+	cancelIndex, shutdownIndex := -1, -1
+
 	events := readGuestEvents(t, harness.events)
-	shutdownIndex := -1
-	closeCount := 0
 
 	for index, event := range events {
 		switch eventString(event, "type") {
 		case "close":
-			if eventInt(event, "code") != int64(websocket.StatusServiceRestart) {
-				t.Errorf("close event = %#v, want 1012", event)
+			t.Errorf("guest got %#v; shutdown ends every WebSocket stream without a close", event)
+		case "cancel":
+			if eventInt(event, "id") == eventInt(pending, "id") {
+				cancelIndex = index
 			}
-
-			closeCount++
 		case "shutdown":
 			shutdownIndex = index
 		}
 	}
 
-	if closeCount != 2 || shutdownIndex < 0 {
-		t.Fatalf("events = %#v, want two close events and shutdown", events)
+	// The call is canceled before shutdown, but its cancel frame may follow shutdown on the wire: the request
+	// watcher can queue it from its own goroutine once the browser has its 503. The strict order is pinned for a
+	// ws.open, which only the shutdown sequence cancels.
+	if cancelIndex < 0 || shutdownIndex < 0 {
+		t.Fatalf("events = %#v, want cancel for the pending http.request and shutdown", events)
+	}
+}
+
+func TestShutdownLeavesProcessStreamsOpen(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 500 * time.Millisecond
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"startProcess":          true,
+		"processCommand":        "echo ready; exec sleep 30",
+		"ignoreShutdown":        true,
+		"stopProcessOnShutdown": true,
+	}, nil, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	sid := eventInt(start, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	harness.cancel()
+
+	// Shutdown does not end the stream: the guest's stop, sent after shutdown, still reaches the process
+	// and the stream ends with the host's own close.
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	if got := eventString(closed, "reason"); got != "canceled" {
+		t.Fatalf("process close reason = %q, want canceled", got)
 	}
 
+	events := readGuestEvents(t, harness.events)
+	shutdownIndex, closeIndex := -1, -1
+
 	for index, event := range events {
-		if eventString(event, "type") == "close" && index > shutdownIndex {
-			t.Fatalf("guest received shutdown before every close: %#v", events)
+		switch eventString(event, "type") {
+		case "shutdown":
+			shutdownIndex = index
+		case "close":
+			closeIndex = index
 		}
+	}
+
+	if shutdownIndex < 0 || closeIndex < shutdownIndex {
+		t.Fatalf("events = %#v, want the process close after shutdown", events)
+	}
+}
+
+func TestShutdownCancelsPendingWebSocketOpen(t *testing.T) {
+	harness := startStreamHarnessWithConfig(t, map[string]any{"acceptTimeoutMs": 4000, "neverAnswerWsOpen": true, "ignoreShutdown": true},
+		[]manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}, shortLivenessConfig())
+	dialDone := make(chan error, 1)
+
+	go func() {
+		_, _, err := websocket.Dial(context.Background(), "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+		dialDone <- err
+	}()
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }, time.Second)
+
+	harness.cancel()
+
+	select {
+	case err := <-dialDone:
+		if err == nil {
+			t.Fatal("WebSocket opening completed during shutdown")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("browser was not refused")
+	}
+
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("guest that ignored shutdown survived its deadline")
+	}
+
+	cancelIndex, shutdownIndex := -1, -1
+
+	for index, event := range readGuestEvents(t, harness.events) {
+		switch eventString(event, "type") {
+		case "close":
+			t.Errorf("guest got %#v; a ws.open canceled by shutdown gets no close", event)
+		case "cancel":
+			if eventInt(event, "id") == eventInt(pending, "id") {
+				cancelIndex = index
+			}
+		case "shutdown":
+			shutdownIndex = index
+		}
+	}
+
+	if cancelIndex < 0 || shutdownIndex < 0 || cancelIndex > shutdownIndex {
+		t.Fatalf("cancel at %d, shutdown at %d; want cancel for the pending ws.open before shutdown", cancelIndex, shutdownIndex)
+	}
+}
+
+func TestShutdownKeepsProcessOutputFlowing(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 1500 * time.Millisecond
+	// Two lines after shutdown: the read requested before shutdown delivers the first one even if reads stop.
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"startProcess":   true,
+		"processCommand": "echo ready; sleep 0.4; echo later; sleep 0.1; echo later2; exec sleep 30",
+		"ignoreShutdown": true,
+	}, nil, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	sid := eventInt(start, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	harness.cancel()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventString(event, "data") == "later2"
+	}, 1200*time.Millisecond)
+
+	shutdownIndex, laterIndex := -1, -1
+	events := readGuestEvents(t, harness.events)
+
+	for index, event := range events {
+		switch {
+		case eventString(event, "type") == "shutdown":
+			shutdownIndex = index
+		case eventString(event, "type") == "data.frame" && eventString(event, "data") == "later2":
+			laterIndex = index
+		}
+	}
+
+	if shutdownIndex < 0 || laterIndex < shutdownIndex {
+		t.Fatalf("events = %#v, want process output after shutdown", events)
+	}
+}
+
+func TestDataOnCanceledWebSocketOpenKeepsHostReading(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 700 * time.Millisecond
+	// The guest answers the ws.open late and sends data on its sid before it reads the cancel; then, at shutdown, it
+	// stops its process. That close comes back only if the host still reads the guest after the data.
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"delayWsOpenMs": 250, "acceptTimeoutMs": 4000, "oversizedDataOnWs": true, "ignoreShutdown": true,
+		"startProcess": true, "processCommand": "echo ready; exec sleep 30", "stopProcessOnShutdown": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	processSID := eventInt(start, "sid")
+
+	go func() {
+		connection, _, err := websocket.Dial(context.Background(), "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+		if err == nil {
+			_ = connection.CloseNow()
+		}
+	}()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }, time.Second)
+	harness.cancel()
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == processSID
+	}, time.Second)
+
+	if err := harness.guest.Err(); err != nil {
+		t.Fatalf("guest error = %v, want data on a canceled ws.open dropped", err)
 	}
 }
 

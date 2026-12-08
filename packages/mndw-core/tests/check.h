@@ -91,6 +91,13 @@ static inline mndw_event expect_event(uint32_t kind) {
   return got;
 }
 
+/* The next event is the CALL_RESULT of call `id`, with `code`. */
+static inline mndw_event expect_result(uint64_t id, mndw_status code) {
+  mndw_event result = expect_event(MNDW_EV_CALL_RESULT);
+  CHECK(result.id == id && result.code == code);
+  return result;
+}
+
 static inline void discard_output(void) {
   const void *out = NULL;
   size_t out_len = 0;

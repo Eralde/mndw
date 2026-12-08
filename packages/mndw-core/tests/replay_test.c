@@ -137,27 +137,176 @@ static void ping(void) {
   quiet();
 }
 
+static void storage_calls(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("storage-calls");
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), MNDW_LIT("document"), &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  CHECK(expect_result(1, MNDW_OK).payload.len == 0);
+  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 2);
+  guest(2);
+  host(3);
+  CHECK(str_is(expect_result(2, MNDW_OK).payload, "document"));
+  CHECK(mndw_core_storage_list(test_core, &id) == MNDW_OK && id == 3);
+  guest(4);
+  host(5);
+  CHECK(str_is(expect_result(3, MNDW_OK).payload, "[\"state\"]"));
+  CHECK(mndw_core_storage_remove(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 4);
+  guest(6);
+  host(7);
+  (void)expect_result(4, MNDW_OK);
+  CHECK(mndw_core_storage_get(test_core, MNDW_LIT("state"), &id) == MNDW_OK && id == 5);
+  guest(8);
+  host(9);
+  const mndw_event missing = expect_result(5, MNDW_E_NOT_FOUND);
+  CHECK(str_is(missing.message, "not_found: no document \"state\"") && wire_header(missing, 9));
+  quiet();
+}
+
+static void rci_calls(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("rci-calls");
+  CHECK(mndw_core_rci_targets(test_core, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  CHECK(str_is(expect_result(1, MNDW_OK).payload,
+               "[{\"identity\":\"node-1\",\"name\":\"Node 1\",\"mac\":\"aa:bb:cc:dd:ee:ff\"}]"));
+  CHECK(mndw_core_rci_request(test_core, MNDW_LIT("node-1"), MNDW_LIT("POST"), MNDW_LIT("rci/show/version"), 0,
+                              MNDW_LIT("{\"enabled\":true}"), &id) == MNDW_OK &&
+        id == 2);
+  guest(2);
+  host(3);
+  const mndw_event answer = expect_result(2, MNDW_OK);
+  CHECK(answer.status == 200 && str_is(answer.payload, "{\"ok\":true}"));
+  CHECK(mndw_core_rci_request(test_core, MNDW_LIT("offline"), MNDW_LIT("GET"), MNDW_LIT("rci/show/version"), 0, NULL, 0,
+                              &id) == MNDW_OK &&
+        id == 3);
+  guest(4);
+  host(5);
+  CHECK(expect_result(3, MNDW_E_TARGET_UNREACHABLE).status == 0);
+  quiet();
+}
+
+static void capture_outputs(void) {
+  static const mndw_str args[] = {MNDW_STR_INIT("--version")};
+  uint64_t id = 0;
+  mndw_process spec;
+  memset(&spec, 0, sizeof spec);
+  spec.path = (mndw_str)MNDW_STR_INIT("traceroute");
+  spec.args = args;
+  spec.arg_count = 1;
+  greet();
+  frames = fixture_frames("capture-outputs");
+  CHECK(mndw_core_process_capture(test_core, &spec, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  const mndw_event captured = expect_result(1, MNDW_OK);
+  CHECK(captured.exit_code == 0 && captured.signal == 0 && captured.stdout_bytes == 10);
+  CHECK(str_is(captured.payload, "version 1\nwarning\n"));
+  quiet();
+}
+
+/* A document of exactly 1 MiB, the most a call carries. */
+static const unsigned char *large_document(void) {
+  static unsigned char document[1024 * 1024];
+  memset(document, 'x', sizeof document);
+  return document;
+}
+
+static void busy_payload(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("busy-payload");
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), large_document(), 1024 * 1024, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  CHECK(str_is(expect_result(1, MNDW_E_BUSY).message, "guest call payload budget is full"));
+  quiet();
+}
+
+static void large_call(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("large-call");
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("large"), large_document(), 1024 * 1024, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  CHECK(expect_result(1, MNDW_OK).payload.len == 0);
+  quiet();
+}
+
+static void large_answer(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("large-answer");
+  CHECK(mndw_core_rci_request(test_core, MNDW_LIT("router"), MNDW_LIT("POST"), MNDW_LIT("rci/show/version"), 0,
+                              MNDW_LIT("{}"), &id) == MNDW_OK &&
+        id == 1);
+  guest(0);
+  host(1);
+  const mndw_event answer = expect_result(1, MNDW_OK);
+  CHECK(answer.status == 200 && answer.payload.len == 1024 * 1024 && answer.payload.ptr[answer.payload.len] == '\0');
+  CHECK(answer.payload.ptr[0] == '1' && answer.payload.ptr[answer.payload.len - 1] == '1');
+  quiet();
+}
+
+static void unknown_guest_operation(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("unknown-guest-operation");
+  CHECK(mndw_core_call(test_core, "future.op", NULL, 0, NULL, 0, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  CHECK(str_is(expect_result(1, MNDW_E_UNSUPPORTED).message, "unsupported host operation: future.op"));
+  quiet();
+}
+
+static void host_timers(void) {
+  uint64_t id = 0;
+  frames = fixture_frames("host-timers");
+  host(0);
+  (void)expect_event(MNDW_EV_HELLO);
+  CHECK(mndw_core_ready(test_core) == MNDW_OK);
+  guest(1);
+  CHECK(mndw_core_timer_set(test_core, 1, 0, 1000, &id) == MNDW_OK && id == 1);
+  guest(2);
+  host(3);
+  host(4);
+  (void)expect_result(1, MNDW_OK);
+  const mndw_event timer = expect_event(MNDW_EV_TIMER);
+  CHECK(timer.id == 1 && timer.at_ms == 0 && wire_header(timer, 4));
+  CHECK(mndw_core_timer_cancel(test_core, 1, &id) == MNDW_OK && id == 2);
+  guest(5);
+  host(6);
+  CHECK(expect_result(2, MNDW_OK).timer_canceled == 1);
+  (void)expect_event(MNDW_EV_NONE);
+  quiet();
+}
+
 static const struct {
   const char *name;
   void (*run)(void);
 } DRIVERS[] = {
-    {"busy-payload", NULL},
+    {"busy-payload", busy_payload},
     {"call-payload-limit", call_payload_limit},
     {"cancel-call", cancel_call},
-    {"capture-outputs", NULL},
+    {"capture-outputs", capture_outputs},
     {"credit-per-message", NULL},
     {"diagnostics-unsupported", diagnostics_unsupported},
     {"handshake", handshake},
-    {"host-timers", NULL},
+    {"host-timers", host_timers},
     {"http-call", http_call},
-    {"large-answer", NULL},
-    {"large-call", NULL},
+    {"large-answer", large_answer},
+    {"large-call", large_call},
     {"ping", ping},
     {"process-stream", NULL},
-    {"rci-calls", NULL},
+    {"rci-calls", rci_calls},
     {"route-limits", NULL},
-    {"storage-calls", NULL},
-    {"unknown-guest-operation", NULL},
+    {"storage-calls", storage_calls},
+    {"unknown-guest-operation", unknown_guest_operation},
     {"unsupported-operation", unsupported_operation},
     {"websocket-credits", NULL},
     {"websocket-route-direction", NULL},

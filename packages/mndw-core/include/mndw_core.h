@@ -117,7 +117,8 @@ enum { MNDW_SCOPE_PLUGIN = 0, MNDW_SCOPE_CALL, MNDW_SCOPE_STREAM };    /* PROTOC
 enum { MNDW_STDOUT_LINES = 0, MNDW_STDOUT_BYTES, MNDW_STDOUT_DISCARD };
 enum { MNDW_SIGNAL_TERM = 1, MNDW_SIGNAL_KILL };
 
-/* One event. A field its kind does not use is zero or empty; exit_code is -1 wherever the frame has none. */
+/* One event. A field its kind does not use is zero or empty, and so is a field the host's frame leaves out or sends
+ * with another type; exit_code is -1 wherever the frame has none. */
 typedef struct mndw_event {
   uint32_t kind;
   mndw_status code;        /* CALL_RESULT: MNDW_OK or the host's error code. STREAM_CLOSED: MNDW_OK when the host sent
@@ -144,7 +145,8 @@ typedef struct mndw_event {
   int64_t pid;             /* CALL_RESULT of process.start */
   int64_t exit_code;       /* STREAM_CLOSED of a process, CALL_RESULT of process.capture */
   int64_t signal;          /* the same two; 0 when none */
-  int64_t stdout_bytes;    /* CALL_RESULT of process.capture: the payload is stdout, then stderr */
+  int64_t stdout_bytes;    /* CALL_RESULT of process.capture: the payload is stdout, then stderr;
+                              0 <= stdout_bytes <= payload.len */
   int64_t dropped;         /* STREAM_CLOSED of a process: lines the host dropped */
   int64_t at_ms;           /* TIMER: host wall clock, Unix milliseconds */
   int64_t deadline_ms;     /* SHUTDOWN */
@@ -240,8 +242,14 @@ mndw_status mndw_core_ws_send(mndw_core *core, uint64_t sid, uint32_t data_kind,
 mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_code, const char *reason,
                                size_t reason_len);
 
-/* ---- Calls to the host. Each puts the call's id in *call_id; its answer is a CALL_RESULT event. ---- */
-/* Any operation. `fields_json` is a JSON object, or empty; it must not set `t`, `id` or `op`. */
+/* ---- Calls to the host. Each puts the call's id in *call_id; its answer is a CALL_RESULT event. ----
+ * Each call stays pending until the host's answer, also after mndw_core_cancel, and at END a pending call gets a
+ * CALL_RESULT with code MNDW_E_CLOSED. A call's payload above 1 MiB is MNDW_E_LIMIT; an answer whose payload is above
+ * 1 MiB gives a CALL_RESULT with code MNDW_E_LIMIT, the host's header and no payload. */
+/* Any operation but timer.set and timer.cancel, which are MNDW_E_ARGUMENT: their answers change what the core
+ * delivers, so they go through the typed functions. `fields_json` is a JSON object, or empty; it must not set `t`, `id`
+ * or `op`, and no object in it may repeat a key. The frame has its top-level keys, `t`, `id` and `op` among them,
+ * sorted by their bytes; nested objects keep the order given, and numbers are written as given. */
 mndw_status mndw_core_call(mndw_core *core, const char *op, const char *fields_json, size_t fields_len,
                            const void *payload, size_t payload_len, uint64_t *call_id);
 /* A request; the CALL_RESULT still comes. Only storage, RCI and capture calls stop early: the host ignores a
@@ -269,10 +277,10 @@ typedef struct mndw_process {
   size_t arg_count;
   const mndw_str *env; /* NAME=value */
   size_t env_count;
-  uint32_t scope;       /* MNDW_SCOPE_* */
-  uint64_t scope_id;    /* the host call id or the sid the scope names */
-  uint32_t stdout_mode; /* start: MNDW_STDOUT_* */
-  uint32_t timeout_ms;
+  uint32_t scope;            /* MNDW_SCOPE_* */
+  uint64_t scope_id;         /* the host call id or the sid the scope names */
+  uint32_t stdout_mode;      /* start: MNDW_STDOUT_* */
+  uint64_t timeout_ms;       /* at most INT64_MAX */
   uint32_t max_line_bytes;   /* start, lines mode */
   uint32_t window;           /* start */
   uint32_t max_stdout_bytes; /* capture */
@@ -284,7 +292,12 @@ mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec,
 mndw_status mndw_core_process_stop(mndw_core *core, uint64_t sid, int32_t grace_ms, uint64_t *call_id);
 mndw_status mndw_core_process_signal(mndw_core *core, uint64_t sid, uint32_t signal, uint64_t *call_id);
 
-/* Host timers; the firing is a TIMER event with `id` == timer_id. every_ms 0 makes a one-shot timer. */
+/* Host timers; the firing is a TIMER event with `id` == timer_id. every_ms 0 makes a one-shot timer. timer_id 0 is
+ * MNDW_E_ARGUMENT; the host checks the rest (PROTOCOL.md "Timers") and answers with the CALL_RESULT. A timer is
+ * active from the host's `ok` to its timer_set (a CALL_RESULT MNDW_OK) until a one-shot one fires, or timer_cancel; a
+ * firing for an id with no active timer is dropped. Once timer_cancel returns MNDW_OK, no TIMER for that id is handed
+ * out, also one already in the queue, and until the host answers the cancel (its CALL_RESULT then waits in the queue),
+ * a timer_set of that id returns MNDW_E_STATE. */
 mndw_status mndw_core_timer_set(mndw_core *core, uint64_t timer_id, uint64_t after_ms, uint64_t every_ms,
                                 uint64_t *call_id);
 mndw_status mndw_core_timer_cancel(mndw_core *core, uint64_t timer_id, uint64_t *call_id);

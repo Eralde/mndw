@@ -39,6 +39,18 @@ static mndw_status feed(const char *header, size_t payload_len) {
   return mndw_core_received(test_core, bytes, 4 + header_len + 1);
 }
 
+/* Twenty frames, `header` with %d set to 1..20, in one buffer: their events fill more than one block of the queue. */
+static mndw_status feed_twenty(const char *header) {
+  unsigned char bytes[20 * 64];
+  size_t len = 0;
+  for (int at = 1; at <= 20; at++) {
+    char text[48];
+    CHECK(snprintf(text, sizeof text, header, at) < (int)sizeof text);
+    len += frame_of(text, bytes + len);
+  }
+  return mndw_core_received(test_core, bytes, len);
+}
+
 static void drain(void) {
   const void *out = NULL;
   size_t len = 0;
@@ -107,6 +119,66 @@ static void answer_pending(void) {
   size_t len = 0;
   answer_queued();
   CHECK(mndw_core_pending_output(test_core, &out, &len) == MNDW_OK && len > 0);
+}
+
+/* One call of ours pending: storage.list, id 1. */
+static void call_pending(void) {
+  uint64_t id = 0;
+  greeted();
+  CHECK(mndw_core_storage_list(test_core, &id) == MNDW_OK && id == 1);
+  drain();
+}
+
+/* Twenty calls pending: their CALL_RESULTs at END fill more than one block of the event queue. */
+static void calls_pending(void) {
+  uint64_t id = 0;
+  greeted();
+  for (int at = 0; at < 20; at++) {
+    CHECK(mndw_core_storage_list(test_core, &id) == MNDW_OK);
+  }
+  drain();
+}
+
+static void result_queued(void) {
+  call_pending();
+  CHECK(feed("{\"id\":1,\"t\":\"ok\"}", 0) == MNDW_OK);
+}
+
+/* Call 1 sets timer 5, repeating; the host has not answered. */
+static void timer_setting(void) {
+  uint64_t id = 0;
+  greeted();
+  CHECK(mndw_core_timer_set(test_core, 5, 0, 1000, &id) == MNDW_OK && id == 1);
+  drain();
+}
+
+/* Timer 5 repeats: set by call 1, answered, the result pulled. */
+static void timer_active(void) {
+  mndw_event event;
+  timer_setting();
+  CHECK(feed("{\"id\":1,\"t\":\"ok\"}", 0) == MNDW_OK);
+  CHECK(mndw_core_next_event(test_core, &event) == MNDW_OK && event.kind == MNDW_EV_CALL_RESULT);
+}
+
+static const char firing[] = "{\"atMs\":1700000000000,\"t\":\"timer\",\"timerId\":5}";
+
+/* Two firings of timer 5 and one of timer 6 in the queue, so a cancel of 5 drops events around a kept one. */
+static void timer_fired(void) {
+  uint64_t id = 0;
+  timer_active();
+  CHECK(mndw_core_timer_set(test_core, 6, 0, 1000, &id) == MNDW_OK && id == 2);
+  drain();
+  CHECK(feed("{\"id\":2,\"t\":\"ok\"}", 0) == MNDW_OK);
+  CHECK(feed(firing, 0) == MNDW_OK);
+  CHECK(feed("{\"atMs\":1700000000000,\"t\":\"timer\",\"timerId\":6}", 0) == MNDW_OK);
+  CHECK(feed(firing, 0) == MNDW_OK);
+}
+
+static void timer_canceling(void) {
+  uint64_t id = 0;
+  timer_active();
+  CHECK(mndw_core_timer_cancel(test_core, 5, &id) == MNDW_OK && id == 2);
+  drain();
 }
 
 /* ---- The calls the sweep makes ---- */
@@ -209,6 +281,100 @@ static mndw_status refuse_ws(void) { return mndw_core_refuse(test_core, 2, MNDW_
 
 static mndw_status refuse_not_utf8(void) { return mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, MNDW_LIT("\xc3(")); }
 
+static uint64_t call_id;
+
+/* Five containers side by side, so the check for a repeated key grows its list of containers to walk. */
+static mndw_status call_fields(void) {
+  return mndw_core_call(test_core, "x.op", MNDW_LIT("{\"z\":[1,{\"y\":2}],\"b\":{},\"c\":[],\"d\":{},\"e\":[]}"),
+                        MNDW_LIT("pay"), &call_id);
+}
+
+/* Twenty members with string values, so the copy and the sort reach a chunk that grows. */
+static mndw_status call_many_fields(void) {
+  static char fields[1024];
+  size_t at = (size_t)snprintf(fields, sizeof fields, "{");
+  for (int member = 19; member >= 0; member--) {
+    at += (size_t)snprintf(fields + at, sizeof fields - at, "\"key%02d\":\"a value of member %02d\"%s", member, member,
+                           member > 0 ? "," : "}");
+  }
+  CHECK(at < sizeof fields);
+  return mndw_core_call(test_core, "x.op", fields, at, NULL, 0, &call_id);
+}
+
+static mndw_status call_repeated_key(void) {
+  return mndw_core_call(test_core, "x.op", MNDW_LIT("{\"a\":{\"x\":1,\"x\":2}}"), NULL, 0, &call_id);
+}
+
+static mndw_status call_sets_op(void) {
+  return mndw_core_call(test_core, "x.op", MNDW_LIT("{\"op\":\"y\"}"), NULL, 0, &call_id);
+}
+
+static mndw_status storage_get(void) { return mndw_core_storage_get(test_core, MNDW_LIT("state"), &call_id); }
+static mndw_status storage_put(void) {
+  return mndw_core_storage_put(test_core, MNDW_LIT("state"), MNDW_LIT("document"), &call_id);
+}
+static mndw_status storage_remove(void) { return mndw_core_storage_remove(test_core, MNDW_LIT("state"), &call_id); }
+static mndw_status storage_list(void) { return mndw_core_storage_list(test_core, &call_id); }
+static mndw_status rci_targets(void) { return mndw_core_rci_targets(test_core, &call_id); }
+static mndw_status rci_request(void) {
+  return mndw_core_rci_request(test_core, MNDW_LIT("node-1"), MNDW_LIT("POST"), MNDW_LIT("rci/show/version"), 5000,
+                               MNDW_LIT("{\"enabled\":true}"), &call_id);
+}
+
+/* Twenty arguments and twenty variables, so the string lists grow a chunk. */
+static mndw_process many_strings(void) {
+  static mndw_str strings[20];
+  for (size_t at = 0; at < 20; at++) {
+    strings[at] = (mndw_str)MNDW_STR_INIT("NAME=a value");
+  }
+  mndw_process spec;
+  memset(&spec, 0, sizeof spec);
+  spec.path = (mndw_str)MNDW_STR_INIT("/usr/bin/traceroute");
+  spec.args = strings;
+  spec.arg_count = 20;
+  spec.env = strings;
+  spec.env_count = 20;
+  spec.timeout_ms = 5000;
+  spec.max_line_bytes = 100;
+  spec.window = 200;
+  spec.max_stdout_bytes = 300;
+  spec.max_stderr_bytes = 400;
+  return spec;
+}
+
+static mndw_status process_start(void) {
+  mndw_process spec = many_strings();
+  spec.scope = MNDW_SCOPE_CALL;
+  spec.scope_id = 9;
+  return mndw_core_process_start(test_core, &spec, &call_id);
+}
+
+static mndw_status process_capture(void) {
+  mndw_process spec = many_strings();
+  spec.scope = MNDW_SCOPE_STREAM;
+  spec.scope_id = 9;
+  return mndw_core_process_capture(test_core, &spec, &call_id);
+}
+
+static mndw_status process_stop(void) { return mndw_core_process_stop(test_core, 3, 2500, &call_id); }
+static mndw_status process_signal(void) { return mndw_core_process_signal(test_core, 3, MNDW_SIGNAL_KILL, &call_id); }
+static mndw_status timer_set(void) { return mndw_core_timer_set(test_core, 5, 0, 1000, &call_id); }
+static mndw_status timer_cancel(void) { return mndw_core_timer_cancel(test_core, 5, &call_id); }
+static mndw_status cancel(void) { return mndw_core_cancel(test_core, 1); }
+
+static mndw_status received_ok(void) { return feed("{\"id\":1,\"pid\":42,\"sid\":3,\"t\":\"ok\"}", 0); }
+static mndw_status received_err(void) {
+  return feed("{\"code\":\"not_found\",\"id\":1,\"message\":\"not_found: no document \\\"state\\\"\",\"t\":\"err\"}",
+              0);
+}
+static mndw_status received_answer_never_asked(void) { return feed("{\"id\":1,\"t\":\"ok\"}", 0); }
+static mndw_status received_timer(void) { return feed(firing, 0); }
+static mndw_status received_oversized_answer(void) {
+  return feed("{\"id\":1,\"pid\":3,\"t\":\"ok\"}", 1024 * 1024 + 1);
+}
+static mndw_status received_twenty_answers(void) { return feed_twenty("{\"id\":%d,\"t\":\"ok\"}"); }
+static mndw_status received_twenty_firings(void) { return feed_twenty("{\"atMs\":%d,\"t\":\"timer\",\"timerId\":5}"); }
+
 static mndw_status pending_output(void) {
   const void *out = NULL;
   size_t len = 0;
@@ -273,6 +439,36 @@ static const struct row {
     {"refuse: ws.open", request_queued, refuse_ws, MNDW_OK},
     {"refuse: text that is not UTF-8", request_queued, refuse_not_utf8, MNDW_E_ARGUMENT},
     {"refuse: canceled by the host", requests_canceled, refuse_ws, MNDW_OK},
+    {"call: fields and payload", greeted, call_fields, MNDW_OK},
+    {"call: twenty fields", greeted, call_many_fields, MNDW_OK},
+    {"call: a repeated key", greeted, call_repeated_key, MNDW_E_ARGUMENT},
+    {"call: fields that set op", greeted, call_sets_op, MNDW_E_ARGUMENT},
+    {"storage_get", greeted, storage_get, MNDW_OK},
+    {"storage_put", greeted, storage_put, MNDW_OK},
+    {"storage_remove", greeted, storage_remove, MNDW_OK},
+    {"storage_list", greeted, storage_list, MNDW_OK},
+    {"rci_targets", greeted, rci_targets, MNDW_OK},
+    {"rci_request", greeted, rci_request, MNDW_OK},
+    {"process_start: twenty arguments and variables", greeted, process_start, MNDW_OK},
+    {"process_capture: twenty arguments and variables", greeted, process_capture, MNDW_OK},
+    {"process_stop", greeted, process_stop, MNDW_OK},
+    {"process_signal", greeted, process_signal, MNDW_OK},
+    {"timer_set", greeted, timer_set, MNDW_OK},
+    {"timer_set: its cancel awaits the answer", timer_canceling, timer_set, MNDW_E_STATE},
+    {"timer_cancel: firings in the queue", timer_fired, timer_cancel, MNDW_OK},
+    {"cancel", call_pending, cancel, MNDW_OK},
+    {"received: ok", call_pending, received_ok, MNDW_OK},
+    {"received: err", call_pending, received_err, MNDW_OK},
+    {"received: an answer to no pending call", greeted, received_answer_never_asked, MNDW_E_PROTOCOL},
+    {"received: the ok of a timer.set", timer_setting, received_ok, MNDW_OK},
+    {"received: an answer above 1 MiB", call_pending, received_oversized_answer, MNDW_OK},
+    {"received: twenty answers", calls_pending, received_twenty_answers, MNDW_OK},
+    {"received: timer", timer_active, received_timer, MNDW_OK},
+    {"received: twenty firings", timer_active, received_twenty_firings, MNDW_OK},
+    {"next_event: CALL_RESULT", result_queued, next_event, MNDW_OK},
+    {"next_event: TIMER", timer_fired, next_event, MNDW_OK},
+    {"end: a call pending", call_pending, end, MNDW_OK},
+    {"end: twenty calls pending", calls_pending, end, MNDW_OK},
     {"pending_output", answer_queued, pending_output, MNDW_OK},
     {"written", answer_pending, written, MNDW_OK},
     {"output_queued", answer_queued, output_queued, MNDW_OK},
@@ -302,6 +498,15 @@ static void final_code(mndw_status want) {
   CHECK(mndw_core_pending_output(test_core, &out, &len) == want);
   CHECK(mndw_core_written(test_core, 0) == want);
   CHECK(mndw_core_output_queued(test_core, &len) == want);
+  mndw_status (*const calls[])(void) = {
+      call_fields,   storage_get,     storage_put,  storage_remove, storage_list, rci_targets,  rci_request,
+      process_start, process_capture, process_stop, process_signal, timer_set,    timer_cancel,
+  };
+  for (size_t at = 0; at < sizeof calls / sizeof calls[0]; at++) {
+    call_id = 7;
+    CHECK(calls[at]() == want && call_id == 0);
+  }
+  CHECK(mndw_core_cancel(test_core, 1) == want);
 }
 
 /* Fails allocation k inside the call, for k = 0, 1, 2 and on until the call succeeds with none refused. Any refused

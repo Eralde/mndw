@@ -13,6 +13,7 @@ void frames_test(void);
 void boundary_test(void);
 void answers_test(void);
 void lookups_test(void);
+void calls_test(void);
 
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "frames") == 0) {
@@ -40,8 +41,13 @@ int main(int argc, char **argv) {
     printf("suite: lookups (%d checks)\n", checks);
     return 0;
   }
+  if (argc == 2 && strcmp(argv[1], "calls") == 0) {
+    calls_test();
+    printf("suite: calls (%d checks)\n", checks);
+    return 0;
+  }
   if (argc != 1) {
-    fprintf(stderr, "usage: core_test [frames|replay|boundary|answers|lookups]\n");
+    fprintf(stderr, "usage: core_test [frames|replay|boundary|answers|lookups|calls]\n");
     return 2;
   }
 
@@ -60,6 +66,10 @@ int main(int argc, char **argv) {
   before = checks;
   lookups_test();
   printf("suite: lookups (%d checks)\n", checks - before);
+
+  before = checks;
+  calls_test();
+  printf("suite: calls (%d checks)\n", checks - before);
 
   before = checks;
   boundary_test();

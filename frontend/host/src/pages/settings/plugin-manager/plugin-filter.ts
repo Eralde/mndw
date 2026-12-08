@@ -5,9 +5,8 @@ export interface PluginFilterRow {
   label: string;
   description: string | undefined;
   enabled: boolean;
+  /** The row marker and the Needs attention filter; never an order key. */
   attention: boolean;
-  /** Sorts first; defaults to `attention`. */
-  priority?: boolean;
 }
 
 export interface PluginFilterCounts {
@@ -52,14 +51,7 @@ export function countByState(rows: readonly PluginFilterRow[], query: string): P
   };
 }
 
-/** Priority rows first, then by label (locale aware), then by id so the order is stable. */
+/** The displayed (localized) label, then the id so the order is stable. */
 export function compareRows(left: PluginFilterRow, right: PluginFilterRow, locale: string): number {
-  const leftFirst = left.priority ?? left.attention;
-  const rightFirst = right.priority ?? right.attention;
-
-  if (leftFirst !== rightFirst) {
-    return leftFirst ? -1 : 1;
-  }
-
   return left.label.localeCompare(right.label, locale) || left.id.localeCompare(right.id);
 }

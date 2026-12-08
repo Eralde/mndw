@@ -29,6 +29,7 @@ import {getPagePluginCandidates} from './page-plugin-candidates.js';
 import {mountPluginWithContext} from './plugin-lifecycle.js';
 import {PluginStylesheets, assetRevision} from './plugin-stylesheets.js';
 import {createTestPluginRegistry} from '../testing/plugin-registry.js';
+import {PluginRegistry} from './plugin-registry.js';
 
 (window as unknown as {happyDOM: {settings: {disableCSSFileLoading: boolean}}})
   .happyDOM.settings.disableCSSFileLoading = true;
@@ -695,6 +696,94 @@ describe('loadPlugins', () => {
 
     expect(brokenState.label).toBe('broken');
     expect(getPluginManifestPresentation(brokenState, brokenState.catalog, 'en').label).toBe('Translated');
+  });
+
+  it('gives a plugin enabled after startup its translations, with no catalog request while it is disabled', async () => {
+    const entry = widget('later', {
+      enabled: false,
+      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+    });
+    const catalogRequests: string[] = [];
+    const catalogService = createPluginCatalogService({fetchCatalog: (url) => {
+      catalogRequests.push(url);
+
+      return Promise.resolve({'manifest.label': 'Translated'});
+    }});
+
+    await loadPlugins({...harness([entry]), catalogService});
+
+    expect(catalogRequests).toEqual([]);
+
+    await syncPlugins([{...entry, enabled: true}]);
+
+    await vi.waitFor(() => {
+      expect(getPluginLoadState('later')).toMatchObject({runnable: true, status: 'loaded'});
+    });
+
+    expect(catalogRequests).toHaveLength(1);
+    expect(pluginRegistry.get('later')?.catalog?.readCurrentState().primaryCatalog)
+      .toMatchObject({'manifest.label': 'Translated'});
+  });
+
+  it('asks for the catalog again when a plugin becomes runnable after its catalog failed', async () => {
+    const entry = widget('flaky', {i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}});
+    let online = false;
+    const fetchCatalog = vi.fn(() =>
+      online ? Promise.resolve({'manifest.label': 'Translated'}) : Promise.reject(new Error('offline'))
+    );
+    const catalogService = createPluginCatalogService({fetchCatalog});
+
+    await loadPlugins({...harness([entry]), catalogService});
+
+    expect(pluginRegistry.get('flaky')?.catalog?.readCurrentState().fallbackStatus).toBe('key');
+
+    await syncPlugins([{...entry, enabled: false}]);
+
+    expect(fetchCatalog).toHaveBeenCalledTimes(1);
+
+    online = true;
+    await syncPlugins([entry]);
+
+    await vi.waitFor(() => {
+      expect(getPluginLoadState('flaky')).toMatchObject({runnable: true, status: 'loaded'});
+    });
+
+    expect(fetchCatalog).toHaveBeenCalledTimes(2);
+    expect(pluginRegistry.get('flaky')?.catalog?.readCurrentState().primaryCatalog)
+      .toMatchObject({'manifest.label': 'Translated'});
+  });
+
+  it('asks no catalog of a replaced revision at a locale switch', async () => {
+    const i18n = {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}};
+    const catalogRequests: string[] = [];
+    const catalogService = createPluginCatalogService({fetchCatalog: (url) => {
+      catalogRequests.push(url);
+
+      return Promise.resolve({'manifest.label': 'Translated'});
+    }});
+    // The real registry hands its cells to the catalog service, so a locale switch reaches every registered cell.
+    const registry = new PluginRegistry({catalog: catalogService});
+    const first = widget('updated', {version: '1.0.0', enabled: false, i18n});
+
+    await loadPlugins({...harness([first]), catalogService, registry});
+    await syncPlugins([{...first, version: '2.0.0'}]);
+    catalogRequests.length = 0;
+
+    const generation = catalogService.preparePluginCatalogGeneration('ru');
+
+    await generation.promise;
+    catalogService.commitPluginCatalogGeneration(generation, () => {});
+
+    expect(catalogRequests.filter((url) => url.includes('v=1.0.0'))).toEqual([]);
+
+    await syncPlugins([{...first, version: '2.0.0', enabled: true}]);
+
+    await vi.waitFor(() => {
+      expect(getPluginLoadState('updated')).toMatchObject({runnable: true, status: 'loaded'});
+    });
+
+    expect(catalogRequests.length).toBeGreaterThan(0);
+    expect(catalogRequests.every((url) => url.includes('v=2.0.0'))).toBe(true);
   });
 
   it('skips disabled and pending entries', async () => {

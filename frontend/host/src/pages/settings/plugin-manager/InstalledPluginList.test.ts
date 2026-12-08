@@ -15,8 +15,13 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import * as pluginLoader from '../../../runtime/plugin-loader.js';
 import {PLUGIN_LOAD_TIMEOUT_MS} from '../../../runtime/plugin-loader.js';
-import {replacePluginLoadStates, setPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
+import {
+  replacePluginLoadStates,
+  setPluginLoadCatalog,
+  setPluginLoadState,
+} from '../../../runtime/plugin-load-state.svelte.js';
 import {clearPluginVersionWarnings, setPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
+import {type PluginCatalogCell, createPluginCatalogService} from '../../../services/plugin-catalog.service.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import type {PluginRowState} from './reconcile.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
@@ -39,6 +44,48 @@ function plugin(over: Partial<PluginListEntry> = {}): PluginListEntry {
     backend: emptyBackend,
     ...over,
   } as PluginListEntry;
+}
+
+const catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({})});
+
+/** A loaded catalog cell for a plugin, as the loader leaves it once its name is available. */
+function catalogCell(name: string, label: string, locale = 'en'): PluginCatalogCell {
+  const cell = catalogService.createPluginCatalogCell({
+    name,
+    revision: '1.0.0',
+    baseUrl: `/user-plugins/${name}`,
+    defaultLocale: 'en',
+    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+  }, locale);
+
+  cell.commit({
+    hostLocale: locale,
+    resolvedCatalogLocale: locale,
+    primaryCatalog: {'manifest.label': label},
+    fallbackStatus: 'primary',
+  });
+
+  return cell;
+}
+
+/** A fresh catalog cell, as the loader creates it for a plugin that becomes runnable: no catalog yet. */
+function emptyCatalogCell(name: string): PluginCatalogCell {
+  return catalogService.createPluginCatalogCell({
+    name,
+    revision: '1.0.0',
+    baseUrl: `/user-plugins/${name}`,
+    defaultLocale: 'en',
+    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+  }, 'en');
+}
+
+/** A list entry with the translated names mndwd reads from its catalogs. */
+function translated(over: Partial<PluginListEntry>, en: string, ru: string): PluginListEntry {
+  return plugin({
+    ...over,
+    i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+    names: {en: {label: en}, ru: {label: ru}},
+  });
 }
 
 function mountInstalledPluginList(props: Partial<{
@@ -1125,7 +1172,7 @@ describe('InstalledPluginList', () => {
       expect(filterCounts(target)).toEqual({all: '5', enabled: '4', disabled: '1', attention: '1'});
 
       chooseState(target, 'enabled');
-      expect(shownLabels(target)).toEqual(['Delta', 'Alpha', 'Charlie', 'Zulu']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Charlie', 'Delta', 'Zulu']);
 
       chooseState(target, 'disabled');
       expect(shownLabels(target)).toEqual(['Bravo']);
@@ -1170,13 +1217,13 @@ describe('InstalledPluginList', () => {
 
       expect(filterCounts(target).attention).toBe('4');
       chooseState(target, 'attention');
-      // The row with the action error is counted but sorts with the others by label only (no jump on error).
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Delta', 'Charlie']);
+      // Attention is a filter and a row marker; the rows keep the full list's name order.
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
 
       void unmount(component);
     });
 
-    it('sorts the rows that need attention first, then by label', () => {
+    it('keeps a load failure in its name position', () => {
       const failing = plugin({name: 'zeta', label: 'Zeta'});
 
       replacePluginLoadStates([failing]);
@@ -1186,7 +1233,8 @@ describe('InstalledPluginList', () => {
         items: [plugin({name: 'alpha', label: 'Alpha'}), failing, plugin({name: 'bravo', label: 'Bravo'})],
       });
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(filterCounts(target).attention).toBe('1');
 
       void unmount(component);
     });
@@ -1465,7 +1513,7 @@ describe('InstalledPluginList', () => {
       return {component, target, entries};
     }
 
-    it('keeps a failed plugin in place after the operator disables it, until the filter changes', () => {
+    it('keeps a failed plugin in place after the operator disables it', () => {
       const failing = plugin({name: 'zeta', label: 'Zeta'});
 
       replacePluginLoadStates([failing]);
@@ -1473,7 +1521,7 @@ describe('InstalledPluginList', () => {
 
       const {component, target, entries} = mountRefreshing([...calm(), failing]);
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       const toggle = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__toggle');
 
@@ -1483,8 +1531,8 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', {...failing, enabled: false});
       flushSync();
 
-      // The disabled plugin no longer fails, yet its row did not move and still holds the focus.
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      // The disabled plugin no longer fails, yet its row stays where its name puts it and still holds the focus.
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
       expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(toggle);
       expect(document.activeElement).toBe(toggle);
 
@@ -1496,11 +1544,11 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row in place after a restart fixes its backend, until the state filter changes', () => {
+    it('keeps a row in place after a restart fixes its backend', () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       expandRows(target);
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
 
@@ -1510,7 +1558,7 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
       expect(document.activeElement).toBe(restart);
 
       chooseState(target, 'enabled');
@@ -1521,7 +1569,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row in place after a successful retry, until the filter changes', async () => {
+    it('keeps a row in place after a successful retry', async () => {
       const failing = plugin({name: 'zeta', label: 'Zeta'});
 
       vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(true);
@@ -1538,7 +1586,7 @@ describe('InstalledPluginList', () => {
         expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
       });
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
       // The Retry button is gone: focus continues from the same row's expand control.
       await vi.waitFor(() => {
         expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__expand'));
@@ -1569,7 +1617,7 @@ describe('InstalledPluginList', () => {
         expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__load-retry'));
       });
 
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -1598,7 +1646,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps the first pin through a second action on the same row', () => {
+    it('keeps one order through a second action on the same row', () => {
       const failing = plugin({name: 'zeta', label: 'Zeta'});
 
       replacePluginLoadStates([failing]);
@@ -1615,25 +1663,24 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', {...failing, enabled: false});
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
-      // Enabling it again used to pin the now-calm priority and drop the row to its label position.
       toggle()?.click();
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       entries.set('zeta', {...failing, enabled: true});
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
       expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(control);
       expect(document.activeElement).toBe(control);
 
       void unmount(component);
     });
 
-    it('forgets the pin of a deleted plugin, so the same name coming back sorts afresh', () => {
+    it('forgets the pin of a deleted plugin, so the same name coming back starts clean', () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       expandRows(target);
@@ -1643,11 +1690,11 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       entries.delete('zeta');
       flushSync();
-      // Back without a `reveal`, calm: it must not sort by the old attention pin.
+      // Back without a `reveal`, calm: it takes its name position like any other row.
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
@@ -1663,7 +1710,7 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -1683,7 +1730,7 @@ describe('InstalledPluginList', () => {
       });
 
       expandRows(target);
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       const control = rowFor(target, 'zeta')?.querySelector<HTMLElement>(
         '.mndw-installed__capability-switch mndw-switch',
@@ -1695,13 +1742,13 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(onCapabilityChange).toHaveBeenCalledWith('zeta', 'persistent-rci-session:write', true);
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
       expect(document.activeElement).toBe(control);
 
       void unmount(component);
     });
 
-    it('still sorts rows that change on their own attention-first', () => {
+    it('keeps rows that change on their own in name order', () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken({runtime: runtimeOf('ready')})]);
 
       expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
@@ -1709,12 +1756,12 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken());
       flushSync();
 
-      expect(shownLabels(target)[0]).toContain('Zeta');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
 
-    it('does not move an acted-on row for its neighbours, only for its own priority', () => {
+    it('keeps a row in its name position when a neighbour changes on its own', () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       expandRows(target);
@@ -1724,8 +1771,7 @@ describe('InstalledPluginList', () => {
       entries.set('bravo', plugin({name: 'bravo', label: 'Bravo', approval: 'pending'} as Partial<PluginListEntry>));
       flushSync();
 
-      // Bravo changed on its own and moved up; Alpha (acted on) stayed with the calm rows.
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Bravo', 'Zeta', 'Alpha']);
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -2034,8 +2080,8 @@ describe('InstalledPluginList', () => {
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__runtime')).toBeNull();
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__details')).toBeNull();
       expect(filterCounts(target).attention).toBe(String(attention));
-      // A starting backend counts as attention but does not sort first: enabling a plugin must not move its row.
-      expect(shownLabels(target)).toEqual(attention === 1 && label !== 'Starting…' ? ['Svc', 'Aaa'] : ['Aaa', 'Svc']);
+      // Attention only adds the filter membership and the marker: every row stays in name order.
+      expect(shownLabels(target)).toEqual(['Aaa', 'Svc']);
 
       void unmount(component);
     });
@@ -2097,7 +2143,7 @@ describe('InstalledPluginList', () => {
       void unmount(other.component);
     });
 
-    it('keeps a starting row where it is while it still counts as needing attention', () => {
+    it('keeps a starting row in name order while it counts as needing attention', () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({name: 'zulu', label: 'Zulu', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
@@ -2106,7 +2152,7 @@ describe('InstalledPluginList', () => {
         ],
       });
 
-      expect(shownLabels(target)).toEqual(['Mid', 'Alpha', 'Zulu']);
+      expect(shownLabels(target)).toEqual(['Alpha', 'Mid', 'Zulu']);
       expect(filterCounts(target).attention).toBe('2');
 
       void unmount(component);
@@ -2173,7 +2219,7 @@ describe('InstalledPluginList', () => {
       expect(row?.querySelector('.mndw-installed__dot--running')).toBeNull();
       expect(row?.querySelector('.mndw-installed__runtime')).toBeNull();
       expect(filterCounts(target).attention).toBe('1');
-      expect(shownLabels(target)).toEqual(['MWS', 'Aaa']);
+      expect(shownLabels(target)).toEqual(['Aaa', 'MWS']);
 
       void unmount(component);
     });
@@ -2443,6 +2489,269 @@ describe('InstalledPluginList', () => {
 
       expandRows(target);
       expect(target.querySelector('.mndw-installed__capability-note')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('one order for every row', () => {
+    const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
+    const runtimeOf = (state: string): PluginListEntry['runtime'] =>
+      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const names = (target: HTMLElement): string[] => shownLabels(target).map((label) => label.split(/\s/)[0] ?? '');
+
+    function mountEntries(
+      initial: PluginListEntry[],
+    ): {component: ReturnType<typeof mount>; target: HTMLElement; entries: SvelteMap<string, PluginListEntry>} {
+      const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(InstalledPluginList, {
+        target,
+        props: {
+          get items() {
+            return [...entries.values()];
+          },
+          confirmingName: null,
+          rowStateFor: () => undefined,
+          capabilityVisible: false,
+          capabilityAvailable: false,
+          onEnable: vi.fn(),
+          onDisable: vi.fn(),
+          onCapabilityChange: vi.fn(),
+          onRestart: vi.fn(),
+          onDelete: vi.fn(),
+          onRequestConfirm: vi.fn(),
+          onCancelConfirm: vi.fn(),
+          onRefresh: vi.fn(),
+          onKeepNotice: vi.fn(),
+        },
+      });
+
+      flushSync();
+
+      return {component, target, entries};
+    }
+
+    it('keeps the name order when a plugin is disabled and enabled again', () => {
+      const failed = plugin({
+        name: 'bravo',
+        label: 'Bravo',
+        ...service,
+        runtime: runtimeOf('failed'),
+      } as Partial<PluginListEntry>);
+      const {component, target, entries} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        failed,
+        plugin({name: 'charlie', label: 'Charlie'}),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+
+      entries.set('bravo', {...failed, enabled: false});
+      flushSync();
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+
+      entries.set('bravo', failed);
+      flushSync();
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+
+      void unmount(component);
+    });
+
+    it('keeps the name order when a load failure appears on its own', () => {
+      const failing = plugin({name: 'zulu', label: 'Zulu'});
+
+      replacePluginLoadStates([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        failing,
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      const {component, target} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        failing,
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+      setPluginLoadState('zulu', 'failed', 'error');
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('keeps the name order when a version warning appears', () => {
+      const {component, target} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'zulu', label: 'Zulu'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      setPluginVersionWarnings('zulu', ['rxjs @6 (host provides @7)']);
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('sorts an unapproved row by its name, not by its approval', () => {
+      const {component, target} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo', approval: 'pending'} as Partial<PluginListEntry>),
+        plugin({name: 'charlie', label: 'Charlie'}),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+      expect(filterCounts(target).attention).toBe('1');
+
+      void unmount(component);
+    });
+
+    it('shows the Russian name of a disabled plugin from the list, with no catalog request', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await setLocale('ru');
+
+      try {
+        const {component, target} = mountEntries([
+          translated({name: 'alpha', label: 'Alpha', enabled: false}, 'Alpha', 'Бета'),
+          translated({name: 'bravo', label: 'Bravo', enabled: false}, 'Bravo', 'Альфа'),
+          translated({name: 'charlie', label: 'Charlie', approval: 'pending', enabled: false}, 'Charlie', 'Гамма'),
+        ]);
+
+        expect(shownLabels(target)).toEqual(['Альфа', 'Бета', 'Гамма']);
+
+        search(target, 'гамм');
+        expect(shownLabels(target)).toEqual(['Гамма']);
+
+        const pluginRequests = fetchSpy.mock.calls.map(([input]) =>
+          input instanceof Request ? input.url : input.toString()
+        )
+          .filter((url) => url.includes('/user-plugins/') || url.includes('/plugins/'));
+
+        expect(pluginRequests).toEqual([]);
+
+        void unmount(component);
+      } finally {
+        await setLocale('en');
+      }
+    });
+
+    it('keeps the translated name and the place of a plugin through enable, while its catalog loads', () => {
+      const off = translated({name: 'zulu', label: 'Zeta manifest', enabled: false}, 'Aardvark', 'Трубкозуб');
+      const {component, target, entries} = mountEntries([
+        translated({name: 'alpha', label: 'Alpha'}, 'Alpha', 'Альфа'),
+        off,
+        translated({name: 'bravo', label: 'Bravo'}, 'Bravo', 'Браво'),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Aardvark', 'Alpha', 'Bravo']);
+
+      // Enabling gives the running plugin a fresh catalog cell, empty until its catalog arrives.
+      entries.set('zulu', {...off, enabled: true});
+      replacePluginLoadStates([...entries.values()]);
+      setPluginLoadCatalog('zulu', emptyCatalogCell('zulu'));
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Aardvark', 'Alpha', 'Bravo']);
+
+      setPluginLoadCatalog('zulu', catalogCell('zulu', 'Aardvark'));
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Aardvark', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+    });
+
+    it('keeps a disabled plugin in the current language after a locale switch, and in place when enabled', async () => {
+      const on = translated({name: 'mike', label: 'Mike'}, 'Mike', 'Аист');
+      const {component, target, entries} = mountEntries([
+        translated({name: 'lima', label: 'Lima'}, 'Lima', 'Бобр'),
+        on,
+        translated({name: 'oscar', label: 'Oscar'}, 'Oscar', 'Волк'),
+      ]);
+
+      // The running plugin's cell, left on English once the plugin is disabled and its cell unregistered.
+      replacePluginLoadStates([...entries.values()]);
+      setPluginLoadCatalog('mike', catalogCell('mike', 'Mike'));
+      entries.set('mike', {...on, enabled: false});
+      flushSync();
+
+      try {
+        await setLocale('ru');
+        flushSync();
+
+        expect(shownLabels(target)).toEqual(['Аист', 'Бобр', 'Волк']);
+
+        entries.set('mike', on);
+        flushSync();
+
+        expect(shownLabels(target)).toEqual(['Аист', 'Бобр', 'Волк']);
+      } finally {
+        void unmount(component);
+        await setLocale('en');
+      }
+    });
+
+    it('keeps a pending plugin in place and named when it is approved and enabled', () => {
+      const pending = translated(
+        {name: 'mike', label: 'Zz manifest', approval: 'pending', enabled: false},
+        'Mike',
+        'Майк',
+      );
+      const {component, target, entries} = mountEntries([
+        translated({name: 'lima', label: 'Lima'}, 'Lima', 'Лима'),
+        pending,
+        translated({name: 'november', label: 'November'}, 'November', 'Ноябрь'),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Lima', 'Mike', 'November']);
+      expect(filterCounts(target).attention).toBe('1');
+
+      entries.set('mike', {...pending, approval: 'approved', enabled: true});
+      replacePluginLoadStates([...entries.values()]);
+      setPluginLoadCatalog('mike', emptyCatalogCell('mike'));
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Lima', 'Mike', 'November']);
+      expect(filterCounts(target).attention).toBe('0');
+
+      void unmount(component);
+    });
+
+    it('keeps the full list order in every state filter', () => {
+      const {component, target} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo', enabled: false}),
+        plugin({name: 'charlie', label: 'Charlie'}),
+        plugin({name: 'zulu', label: 'Zulu'}),
+      ]);
+
+      setPluginVersionWarnings('zulu', ['rxjs @6 (host provides @7)']);
+      flushSync();
+
+      expect(names(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
+
+      chooseState(target, 'enabled');
+      expect(names(target)).toEqual(['Alpha', 'Charlie', 'Zulu']);
+
+      chooseState(target, 'disabled');
+      expect(names(target)).toEqual(['Bravo']);
+
+      chooseState(target, 'attention');
+      expect(names(target)).toEqual(['Zulu']);
+
+      chooseState(target, 'all');
+      expect(names(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
 
       void unmount(component);
     });

@@ -211,6 +211,12 @@ func TestWireGoldenFixtures(t *testing.T) {
 		}
 	}
 
+	// alpha-page's names: a nested and a flat catalog, one locale without a description.
+	alphaDir := filepath.Join(cfg.UserPluginsDir, "alpha-page")
+
+	writeCatalog(t, alphaDir, "en", `{"manifest":{"label":"Alpha","description":"The alpha page."}}`)
+	writeCatalog(t, alphaDir, "ru", `{"manifest.label":"Альфа"}`)
+
 	writeBuiltinFixture(t, cfg, "zeta-builtin")
 
 	if err := store.SetCapabilityGrant("delta-rci", "persistent-rci-session:read", true); err != nil {

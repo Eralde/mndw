@@ -53,28 +53,28 @@ describe('plugin-filter', () => {
     expect(countByState(rows, 'nothing')).toEqual({all: 0, enabled: 0, disabled: 0, attention: 0});
   });
 
-  it('sorts rows that need attention first, then by label, then by id', () => {
+  it('sorts by label, then by id, whatever the attention marker says', () => {
     const rows = [
       row({id: 'z', label: 'Zulu'}),
-      row({id: 'b', label: 'Bravo'}),
-      row({id: 'y', label: 'Yankee', attention: true}),
+      row({id: 'b', label: 'Bravo', attention: true}),
+      row({id: 'y', label: 'Yankee'}),
       row({id: 'a2', label: 'Alpha'}),
-      row({id: 'a1', label: 'Alpha'}),
+      row({id: 'a1', label: 'Alpha', attention: true}),
     ];
 
     expect(rows.sort((left, right) => compareRows(left, right, 'en')).map((entry) => entry.id))
-      .toEqual(['y', 'a1', 'a2', 'b', 'z']);
+      .toEqual(['a1', 'a2', 'b', 'y', 'z']);
   });
 
-  it('sorts by priority when given, so an attention-only row keeps its label position', () => {
+  it('keeps an attention-only row in its label position', () => {
     const rows = [
-      row({id: 'z', label: 'Zulu', attention: true, priority: true}),
-      row({id: 'b', label: 'Bravo', attention: true, priority: false}),
+      row({id: 'z', label: 'Zulu', attention: true}),
+      row({id: 'b', label: 'Bravo', attention: true}),
       row({id: 'a', label: 'Alpha'}),
     ];
 
     expect(rows.sort((left, right) => compareRows(left, right, 'en')).map((entry) => entry.id))
-      .toEqual(['z', 'a', 'b']);
+      .toEqual(['a', 'b', 'z']);
   });
 
   it('orders labels with the given locale', () => {

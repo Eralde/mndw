@@ -172,10 +172,8 @@ export interface PluginRowModel {
   blockers: readonly PluginActivationBlocker[];
   /** The controller token cannot serve this persistent-RCI plugin (rejected or missing); undefined when fine. */
   tokenIssue: ControllerTokenIssue | undefined;
-  /** Counts as "Needs attention" in the filter. */
+  /** Counts as "Needs attention" in the filter and carries the row marker; never changes the row's place. */
   attention: boolean;
-  /** Sorts first. Like `attention` but without the last action's error, so a row never jumps under the pointer. */
-  priority: boolean;
   /** The dot colour, from `statusKind`. */
   status: PluginRowStatus;
   statusKind: PluginStatusKind;

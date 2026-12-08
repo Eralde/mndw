@@ -135,6 +135,7 @@ type pluginsAPI struct {
 	removeAll            func(string) error
 	newTimer             func(time.Duration) <-chan time.Time
 	removalWatchdog      time.Duration
+	names                *nameCache
 }
 
 type telemetryAPI struct {
@@ -231,6 +232,7 @@ func New(cfg Config) *Handler {
 			removeAll:            os.RemoveAll,
 			newTimer:             time.After,
 			removalWatchdog:      30 * time.Second,
+			names:                newNameCache(),
 		},
 		telemetry: &telemetryAPI{
 			store:      cfg.Store,
@@ -297,13 +299,16 @@ type ActivationBlocker struct {
 }
 
 // ListEntry is one plugin as surfaced by list/pending. It merges manifest display
-// fields with runtime state and the client-facing backend descriptor.
+// fields with runtime state and the client-facing backend descriptor. Names holds the
+// manifest label and description translated into each declared locale whose catalog
+// has them, so the host shows a plugin that does not run without a catalog request.
 type ListEntry struct {
 	Name             string                      `json:"name"`
 	Type             string                      `json:"type"`
 	Version          string                      `json:"version"`
 	Label            string                      `json:"label"`
 	Description      string                      `json:"description,omitempty"`
+	Names            map[string]PluginName       `json:"names,omitempty"`
 	Entry            string                      `json:"entry"`
 	Source           state.Source                `json:"source"`
 	Approval         state.Approval              `json:"approval"`
@@ -412,6 +417,14 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 
 	slices.SortFunc(entries, func(left, right ListEntry) int { return cmp.Compare(left.Name, right.Name) })
 
+	listed := make(map[string]bool, len(entries))
+
+	for _, entry := range entries {
+		listed[entry.Name] = true
+	}
+
+	h.names.retain(listed)
+
 	return entries, nil
 }
 
@@ -441,6 +454,7 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 	if m.I18n.DefaultLocale != "" {
 		i18n := m.I18n
 		e.I18n = &i18n
+		e.Names = h.names.lookup(h.logger, e.Name, dir, m, installedAt)
 	}
 
 	if !installedAt.IsZero() {

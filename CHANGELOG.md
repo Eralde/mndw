@@ -119,6 +119,9 @@ A part with nothing in it is left out.
   another plugin, revoking a capability or changing the controller token had the same effect. A refused plugin
   action is now written to the mndw log with the plugin and the action, and the log no longer folds lines about two
   different plugins into "last message repeated".
+- Fixed: plugins in Settings stay in one order, by their name in your language. Enabling, disabling or approving a
+  plugin, a load error or a warning no longer moves its row, and a disabled or not yet approved plugin shows its
+  translated name.
 
 ### For plugin authors
 

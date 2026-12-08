@@ -1,0 +1,267 @@
+package mgmt
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"mndwd/internal/state"
+)
+
+const namesManifestTemplate = `{"manifestVersion":1,"name":"NAME","version":"VERSION","type":"widget","label":"Manifest NAME","description":"Manifest description","entry":"index.js","size":{"w":4,"h":3},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+
+func namesManifest(name, version string) string {
+	return strings.NewReplacer("NAME", name, "VERSION", version).Replace(namesManifestTemplate)
+}
+
+func newNamesHarness(t *testing.T) (*httptest.Server, *state.Store, Config, *lockedBuffer) {
+	t.Helper()
+
+	logs := &lockedBuffer{}
+	srv, store, _, cfg := newLifecycleHarnessWith(t, passthroughRuntime{}, nil, func(cfg *Config) {
+		cfg.Logger = slog.New(slog.NewTextHandler(logs, nil))
+	})
+
+	return srv, store, cfg, logs
+}
+
+func writeCatalog(t *testing.T, dir, locale, contents string) {
+	t.Helper()
+
+	path := filepath.Join(dir, "i18n", locale+".json")
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func listNames(t *testing.T, srv *httptest.Server) map[string]map[string]PluginName {
+	t.Helper()
+
+	resp, err := http.Get(srv.URL + "/api/mgmt/list")
+	if err != nil {
+		t.Fatalf("GET list: %v", err)
+	}
+
+	var body struct {
+		Plugins []struct {
+			Name  string                `json:"name"`
+			Names map[string]PluginName `json:"names"`
+		} `json:"plugins"`
+	}
+
+	if err := json.Unmarshal(readBody(t, resp, http.StatusOK), &body); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+
+	out := make(map[string]map[string]PluginName, len(body.Plugins))
+
+	for _, plugin := range body.Plugins {
+		out[plugin.Name] = plugin.Names
+	}
+
+	return out
+}
+
+func assertNames(t *testing.T, got map[string]PluginName, want map[string]PluginName) {
+	t.Helper()
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("names = %#v, want %#v", got, want)
+	}
+}
+
+// Every listed plugin carries its translated names whatever its state: running, disabled, and pending in staging,
+// which the daemon does not serve as static files.
+func TestListEntryCarriesTranslatedNamesInEveryState(t *testing.T) {
+	srv, store, cfg, _ := newNamesHarness(t)
+	installedAt := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+
+	seedGoldenPlugin(t, store, "on", state.ApprovalApproved, true, namesManifest("on", "1.0.0"), installedAt)
+	seedGoldenPlugin(t, store, "off", state.ApprovalApproved, false, namesManifest("off", "1.0.0"), installedAt)
+	seedGoldenPlugin(t, store, "waiting", state.ApprovalPending, false, namesManifest("waiting", "1.0.0"), installedAt)
+
+	for _, dir := range []string{
+		filepath.Join(cfg.UserPluginsDir, "on"),
+		filepath.Join(cfg.UserPluginsDir, "off"),
+		filepath.Join(cfg.StagingDir, "waiting"),
+	} {
+		writeCatalog(t, dir, "en", `{"manifest":{"label":"English","description":"English description"}}`)
+		writeCatalog(t, dir, "ru", `{"manifest.label":"Русский"}`)
+	}
+
+	names := listNames(t, srv)
+	want := map[string]PluginName{
+		"en": {Label: "English", Description: "English description"},
+		"ru": {Label: "Русский"},
+	}
+
+	for _, plugin := range []string{"on", "off", "waiting"} {
+		t.Run(plugin, func(t *testing.T) {
+			assertNames(t, names[plugin], want)
+		})
+	}
+}
+
+func TestListEntryOmitsNamesWithoutCatalogNames(t *testing.T) {
+	srv, store, cfg, _ := newNamesHarness(t)
+
+	seedGoldenPlugin(t, store, "plain", state.ApprovalApproved, true, capabilityManifest("plain"), time.Time{})
+	seedGoldenPlugin(t, store, "keys-only", state.ApprovalApproved, true, namesManifest("keys-only", "1.0.0"), time.Time{})
+	writeCatalog(t, filepath.Join(cfg.UserPluginsDir, "keys-only"), "en", `{"title":"Other text","manifest.label":""}`)
+	writeCatalog(t, filepath.Join(cfg.UserPluginsDir, "keys-only"), "ru", `{}`)
+
+	resp, err := http.Get(srv.URL + "/api/mgmt/list")
+	if err != nil {
+		t.Fatalf("GET list: %v", err)
+	}
+
+	body := readBody(t, resp, http.StatusOK)
+
+	if bytes.Contains(body, []byte(`"names"`)) {
+		t.Fatalf("list carries names without catalog names: %s", body)
+	}
+}
+
+// A broken catalog falls back to the manifest strings for that locale and is logged once, not on every list.
+func TestListEntryNamesFallBackPerLocaleAndLogBrokenCatalogOnce(t *testing.T) {
+	cases := map[string]string{
+		"not json":         `{`,
+		"not an object":    `["manifest.label"]`,
+		"non-string value": `{"manifest":{"label":7}}`,
+		"null value":       `{"manifest.label":null}`,
+		"duplicate key":    `{"manifest.label":"A","manifest":{"label":"B"}}`,
+		"too big":          `{"manifest.label":"` + strings.Repeat("x", maxNameCatalogBytes) + `"}`,
+	}
+
+	for name, broken := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv, store, cfg, logs := newNamesHarness(t)
+			dir := filepath.Join(cfg.UserPluginsDir, "half")
+
+			seedGoldenPlugin(t, store, "half", state.ApprovalApproved, false, namesManifest("half", "1.0.0"), time.Time{})
+			writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+			writeCatalog(t, dir, "ru", broken)
+
+			for range 3 {
+				assertNames(t, listNames(t, srv)["half"], map[string]PluginName{"en": {Label: "English"}})
+			}
+
+			if got := strings.Count(logs.String(), "plugin catalog names unavailable"); got != 1 {
+				t.Fatalf("logged %d times, want once:\n%s", got, logs.String())
+			}
+		})
+	}
+}
+
+// Names are read once per plugin revision: a later list does not reread the files, a new revision does.
+func TestListEntryNamesAreCachedByRevision(t *testing.T) {
+	srv, store, cfg, _ := newNamesHarness(t)
+	dir := filepath.Join(cfg.UserPluginsDir, "cached")
+	first := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+
+	seedGoldenPlugin(t, store, "cached", state.ApprovalApproved, false, namesManifest("cached", "1.0.0"), first)
+	writeCatalog(t, dir, "en", `{"manifest.label":"First"}`)
+	writeCatalog(t, dir, "ru", `{"manifest.label":"Первый"}`)
+
+	want := map[string]PluginName{"en": {Label: "First"}, "ru": {Label: "Первый"}}
+
+	assertNames(t, listNames(t, srv)["cached"], want)
+
+	writeCatalog(t, dir, "en", `{"manifest.label":"Second"}`)
+	writeCatalog(t, dir, "ru", `{"manifest.label":"Второй"}`)
+
+	assertNames(t, listNames(t, srv)["cached"], want)
+
+	seedGoldenPlugin(t, store, "cached", state.ApprovalApproved, false, namesManifest("cached", "1.0.1"), first.Add(time.Hour))
+
+	assertNames(t, listNames(t, srv)["cached"], map[string]PluginName{"en": {Label: "Second"}, "ru": {Label: "Второй"}})
+}
+
+// A missing catalog file is read again by the next list (an approval moves files between directories), and its
+// absence is logged once.
+func TestListEntryNamesRetryMissingCatalog(t *testing.T) {
+	srv, store, cfg, logs := newNamesHarness(t)
+	dir := filepath.Join(cfg.UserPluginsDir, "late")
+
+	seedGoldenPlugin(t, store, "late", state.ApprovalApproved, false, namesManifest("late", "1.0.0"), time.Time{})
+	writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+
+	assertNames(t, listNames(t, srv)["late"], map[string]PluginName{"en": {Label: "English"}})
+	assertNames(t, listNames(t, srv)["late"], map[string]PluginName{"en": {Label: "English"}})
+
+	if got := strings.Count(logs.String(), "plugin catalog names unavailable"); got != 1 {
+		t.Fatalf("logged %d times, want once:\n%s", got, logs.String())
+	}
+
+	writeCatalog(t, dir, "ru", `{"manifest.label":"Русский"}`)
+
+	assertNames(t, listNames(t, srv)["late"], map[string]PluginName{"en": {Label: "English"}, "ru": {Label: "Русский"}})
+}
+
+// A catalog path cannot read outside the plugin directory, even through a symlink.
+func TestListEntryNamesStayInsidePluginDirectory(t *testing.T) {
+	srv, store, cfg, _ := newNamesHarness(t)
+	dir := filepath.Join(cfg.UserPluginsDir, "escape")
+	outside := filepath.Join(t.TempDir(), "secret.json")
+
+	if err := os.WriteFile(outside, []byte(`{"manifest.label":"Secret"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	seedGoldenPlugin(t, store, "escape", state.ApprovalApproved, false, namesManifest("escape", "1.0.0"), time.Time{})
+	writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+
+	if err := os.Symlink(outside, filepath.Join(dir, "i18n", "ru.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	assertNames(t, listNames(t, srv)["escape"], map[string]PluginName{"en": {Label: "English"}})
+}
+
+// The cache holds only listed plugins.
+func TestListEntryNamesCacheDropsRemovedPlugins(t *testing.T) {
+	srv, store, cfg, _ := newNamesHarness(t)
+	handler := New(cfg)
+
+	seedGoldenPlugin(t, store, "gone", state.ApprovalApproved, false, namesManifest("gone", "1.0.0"), time.Time{})
+	writeCatalog(t, filepath.Join(cfg.UserPluginsDir, "gone"), "en", `{"manifest.label":"English"}`)
+
+	if _, err := handler.plugins.buildList(); err != nil {
+		t.Fatalf("buildList: %v", err)
+	}
+
+	if got := handler.plugins.names.size(); got != 1 {
+		t.Fatalf("cache size = %d, want 1", got)
+	}
+
+	if err := store.Mutate(func(st *state.State) error {
+		delete(st.Plugins, "gone")
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := handler.plugins.buildList(); err != nil {
+		t.Fatalf("buildList: %v", err)
+	}
+
+	if got := handler.plugins.names.size(); got != 0 {
+		t.Fatalf("cache size = %d after removal, want 0", got)
+	}
+
+	_ = srv
+}

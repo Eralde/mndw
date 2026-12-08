@@ -61,6 +61,15 @@ const i18nSchema: z.ZodType<PluginManifestI18n> = z.object({
   locales: z.record(z.string(), z.string()),
 });
 
+/**
+ * The manifest label and description translated into one declared locale, read by mndwd from the plugin's catalog.
+ * Raw catalog messages; a field is absent when that catalog lacks it.
+ */
+const pluginNameSchema = z.object({
+  label: z.string().optional(),
+  description: z.string().optional(),
+});
+
 /** What a hosted plugin needs that this mndwd's host lacks; `supported` is 0 when the host has no such service. */
 const missingHostServiceSchema = z.object({
   // A service name.
@@ -104,6 +113,8 @@ const baseFields = {
   backend: backendDescriptorSchema,
   review: approvalReviewSchema.optional(),
   i18n: i18nSchema.optional(),
+  /** Translated names keyed by a locale declared in `i18n.locales`; only locales whose catalog has a name. */
+  names: z.record(z.string(), pluginNameSchema).optional(),
   // Host-populated after decode; omitted by daemon wire responses but required by the loader.
   catalogBaseUrl: z.string().optional(),
   runtime: runtimeStatusSchema.optional(),

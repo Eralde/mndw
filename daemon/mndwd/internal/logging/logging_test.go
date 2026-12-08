@@ -421,3 +421,86 @@ func TestRepeatHandlerCanWriteToDiscardingBase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type repeatTestValuer string
+
+func (v repeatTestValuer) LogValue() slog.Value { return slog.StringValue("resolved-" + string(v)) }
+
+// Two plugin names of the same length and the same first byte are different records. A comparison that looks at the
+// slog.Value representation (a length and a pointer to the first byte) folds them.
+func TestRepeatHandlerComparesAttributeValuesExactly(t *testing.T) {
+	// Built at run time so that equal strings do not share one backing array.
+	name := func(suffix string) string { return "traceroute-widget-" + string([]byte(suffix)) }
+
+	for _, testCase := range []struct {
+		name   string
+		log    func(logger *slog.Logger)
+		folded bool
+	}{
+		{name: "strings of equal length and first byte", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", name("nim"))
+			logger.Info("plugin disabled", "plugin", name("lua"))
+		}},
+		{name: "equal strings in different arrays", folded: true, log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", name("nim"))
+			logger.Info("plugin disabled", "plugin", name("nim"))
+		}},
+		{name: "different keys, equal values", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", name("nim"))
+			logger.Info("plugin disabled", "plugim", name("nim"))
+		}},
+		{name: "strings in a group", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", slog.Group("request", "plugin", name("nim")))
+			logger.Info("plugin disabled", slog.Group("request", "plugin", name("lua")))
+		}},
+		{name: "equal strings in a group", folded: true, log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", slog.Group("request", "plugin", name("nim")))
+			logger.Info("plugin disabled", slog.Group("request", "plugin", name("nim")))
+		}},
+		{name: "same key in different groups", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", slog.Group("request", "plugin", name("nim")))
+			logger.Info("plugin disabled", slog.Group("response", "plugin", name("nim")))
+		}},
+		{name: "handler attributes", log: func(logger *slog.Logger) {
+			logger.With("plugin", name("nim")).Info("plugin disabled")
+			logger.With("plugin", name("lua")).Info("plugin disabled")
+		}},
+		{name: "log valuers", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", repeatTestValuer(name("nim")))
+			logger.Info("plugin disabled", "plugin", repeatTestValuer(name("lua")))
+		}},
+		{name: "equal log valuers", folded: true, log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", repeatTestValuer(name("nim")))
+			logger.Info("plugin disabled", "plugin", repeatTestValuer(name("nim")))
+		}},
+		{name: "slices", log: func(logger *slog.Logger) {
+			logger.Info("opkg install", "packages", []string{name("nim")})
+			logger.Info("opkg install", "packages", []string{name("lua")})
+		}},
+		{name: "equal slices", folded: true, log: func(logger *slog.Logger) {
+			logger.Info("opkg install", "packages", []string{name("nim")})
+			logger.Info("opkg install", "packages", []string{name("nim")})
+		}},
+		{name: "integer and string", log: func(logger *slog.Logger) {
+			logger.Info("plugin disabled", "plugin", 7)
+			logger.Info("plugin disabled", "plugin", "7")
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var output bytes.Buffer
+			handler := NewRepeatHandler(slog.NewTextHandler(&output, nil), RepeatHandlerConfig{DisableTicker: true})
+
+			testCase.log(slog.New(handler))
+
+			if err := handler.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			text := output.String()
+
+			if folded := strings.Contains(text, "last message repeated 1 times"); folded != testCase.folded {
+				t.Fatalf("folded = %v, want %v; output:\n%s", folded, testCase.folded, text)
+			}
+		})
+	}
+}

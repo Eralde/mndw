@@ -280,7 +280,7 @@ func newActivationIntegrationFixture(t *testing.T, withToken bool) *activationIn
 	fixture := &activationIntegrationFixture{store: store, registry: reg, runtime: runtime}
 	registration := assembleRCISession(core, accessMux, func() {
 		fixture.pokes.Add(1)
-		fixture.runtime.Reconcile(context.Background(), fixture.registry.AllBackendPlugins())
+		fixture.runtime.Reconcile(context.Background(), fixture.registry.ReconcileBackendPlugins())
 	})
 
 	assembledCoordinator, ok := registration.capabilityController.(*coordinator.Coordinator)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/mgmt"
 	"mndwd/internal/rcisession"
@@ -15,6 +16,7 @@ import (
 	"mndwd/internal/rcisession/sessionmanager"
 	rcisessionsocket "mndwd/internal/rcisession/socket"
 	rcisessionstore "mndwd/internal/rcisession/store"
+	"mndwd/internal/registry"
 )
 
 type rciSessionAssembly struct {
@@ -123,6 +125,14 @@ const rciAuthModeProbeTimeout = 5 * time.Second
 // re-enter the coordinator while it handles a service mutation.
 func reconcileBackends(core daemonCore) func() {
 	return func() {
-		core.runtime.Reconcile(core.lifetime, core.reg.AllBackendPlugins())
+		reconcileBackendList(core.lifetime, core.runtime, core.reg)
 	}
+}
+
+// reconcileBackendList reconciles the backend runtime against the registry's
+// reconcile list. Startup and the activation poke both go through it, so the
+// list is chosen here only. It keeps disabled and removal-pending plugins: the
+// runtime reconciles a plugin missing from it as removed.
+func reconcileBackendList(ctx context.Context, runtime *backend.Runtime, reg *registry.Registry) {
+	runtime.Reconcile(ctx, reg.ReconcileBackendPlugins())
 }

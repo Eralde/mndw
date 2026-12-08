@@ -112,6 +112,11 @@ A part with nothing in it is left out.
   "150.25 b/s").
 - Russian speed units are written with a Cyrillic "с" everywhere ("Мбит/с"), in the ports, clients and mesh
   Wi-Fi views too.
+- Fixed: after you disabled two backend plugins one after the other, the one disabled first could not be enabled
+  again until mndw restarted ("plugin lifecycle operation already in progress"). Enabling, disabling or deleting
+  another plugin, revoking a capability or changing the controller token had the same effect. A refused plugin
+  action is now written to the mndw log with the plugin and the action, and the log no longer folds lines about two
+  different plugins into "last message repeated".
 
 ### For plugin authors
 

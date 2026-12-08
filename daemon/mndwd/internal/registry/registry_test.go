@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"mndwd/internal/httpx"
@@ -476,6 +477,75 @@ func TestAllBackendPluginsSkipsInvalidAndNonBackendPlugins(t *testing.T) {
 
 	if plugins := reg.AllBackendPlugins(); len(plugins) != 0 {
 		t.Fatalf("backend plugins = %#v, want none", plugins)
+	}
+}
+
+// The reconcile list keeps every approved backend plugin, a disabled or removal-pending one included, because the
+// backend runtime reads a plugin missing from it as removed. AllBackendPlugins keeps only the active ones.
+func TestReconcileBackendPluginsKeepsDisabledAndRemovalPendingPlugins(t *testing.T) {
+	reg, store, _, builtinDir := newRegistry(t)
+
+	writeRegistryBuiltin(t, builtinDir, "builtin-enabled", registryBackendManifest("builtin-enabled", false))
+	writeRegistryBuiltin(t, builtinDir, "builtin-disabled", registryBackendManifest("builtin-disabled", false))
+	writeRegistryBuiltin(t, builtinDir, "builtin-page", registryPageManifest("builtin-page"))
+	writeRegistryBuiltin(t, builtinDir, "shadowed", registryBackendManifest("shadowed", false))
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["user-enabled"] = registryStatePlugin("user-enabled", state.ApprovalApproved, true, registryBackendManifest("user-enabled", false))
+		st.Plugins["user-disabled"] = registryStatePlugin("user-disabled", state.ApprovalApproved, false, registryBackendManifest("user-disabled", false))
+		st.Plugins["user-removing"] = registryStatePlugin("user-removing", state.ApprovalApproved, false, registryBackendManifest("user-removing", false))
+		st.Plugins["user-removing"].RemovalPending = true
+		st.Plugins["user-pending"] = registryStatePlugin("user-pending", state.ApprovalPending, false, registryBackendManifest("user-pending", false))
+		st.Plugins["user-page"] = registryStatePlugin("user-page", state.ApprovalApproved, false, registryPageManifest("user-page"))
+		st.Plugins["user-invalid"] = registryStatePlugin("user-invalid", state.ApprovalApproved, false, `{"name":"user-invalid"}`)
+		st.Plugins["builtin-disabled"] = &state.Plugin{
+			Name: "builtin-disabled", Source: state.SourceBuiltin, Approval: state.ApprovalApproved, Enabled: false,
+			Manifest: json.RawMessage(registryBackendManifest("builtin-disabled", false)),
+		}
+		// A disabled user plugin keeps its name reserved: the same-name builtin is not listed in its place.
+		st.Plugins["shadowed"] = registryStatePlugin("shadowed", state.ApprovalApproved, false, registryBackendManifest("shadowed", false))
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type entry struct {
+		name                    string
+		source                  state.Source
+		enabled, removalPending bool
+	}
+
+	project := func(plugins []*Plugin) []entry {
+		entries := make([]entry, 0, len(plugins))
+
+		for _, plugin := range plugins {
+			entries = append(entries, entry{plugin.Name, plugin.Source, plugin.Enabled, plugin.RemovalPending})
+		}
+
+		return entries
+	}
+
+	wantReconcile := []entry{
+		{"builtin-disabled", state.SourceBuiltin, false, false},
+		{"shadowed", state.SourceUpload, false, false},
+		{"user-disabled", state.SourceUpload, false, false},
+		{"user-enabled", state.SourceUpload, true, false},
+		{"user-removing", state.SourceUpload, false, true},
+		{"builtin-enabled", state.SourceBuiltin, true, false},
+	}
+
+	if got := project(reg.ReconcileBackendPlugins()); !slices.Equal(got, wantReconcile) {
+		t.Errorf("ReconcileBackendPlugins = %+v, want %+v", got, wantReconcile)
+	}
+
+	wantActive := []entry{
+		{"user-enabled", state.SourceUpload, true, false},
+		{"builtin-enabled", state.SourceBuiltin, true, false},
+	}
+
+	if got := project(reg.AllBackendPlugins()); !slices.Equal(got, wantActive) {
+		t.Errorf("AllBackendPlugins = %+v, want %+v", got, wantActive)
 	}
 }
 

@@ -176,12 +176,7 @@ func run(cfg Config) (err error) {
 		logger.Info("mndwd front door", "url", fmt.Sprintf("http://<device-ip>:%d/", selection.Port), "port", selection.Port)
 	}
 
-	// Dependency installation is an explicit management operation. Startup only
-	// reconciles already-approved service manifests; it never runs opkg retries or
-	// executes plugin commands before the listener is available.
-	c.runtime.Reconcile(ctx, c.reg.AllBackendPlugins())
-
-	if err := c.events.Start(ctx); err != nil {
+	if err := c.start(ctx); err != nil {
 		return err
 	}
 
@@ -220,6 +215,17 @@ type components struct {
 	telemetry *telemetry.Capability
 	events    *eventLifecycle
 	cleanup   cleanupStack
+}
+
+// start reconciles the backends and starts the event stream, once, after the
+// listener is selected and before it serves. Dependency installation is an
+// explicit management operation. Startup only reconciles already-approved
+// service manifests; it never runs opkg retries or executes plugin commands
+// before the listener is available.
+func (c *components) start(ctx context.Context) error {
+	reconcileBackendList(ctx, c.runtime, c.reg)
+
+	return c.events.Start(ctx)
 }
 
 // Close stops events, telemetry, the persistent RCI session, and the backend

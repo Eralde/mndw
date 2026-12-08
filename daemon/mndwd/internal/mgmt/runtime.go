@@ -43,7 +43,7 @@ func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
 			return ctrl.StartPlugin(plugin)
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "service restart failed"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "restart", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "service restart failed"))
 
 		return
 	}

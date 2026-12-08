@@ -15,7 +15,10 @@ import (
 	"mndwd/internal/state"
 )
 
-func lifecycleError(err error, status int, code, message string) *httpx.APIError {
+// lifecycleError maps the error of a lifecycle request on plugin to its API error. A refusal because the plugin's
+// lifecycle state does not admit the operation (409 BACKEND_MAINTENANCE) is logged here at WARN with the plugin and
+// the operation; each handler calls this once per request.
+func (h *pluginsAPI) lifecycleError(plugin, operation string, err error, status int, code, message string) *httpx.APIError {
 	if err == nil {
 		return nil
 	}
@@ -27,6 +30,8 @@ func lifecycleError(err error, status int, code, message string) *httpx.APIError
 	}
 
 	if errors.Is(err, backend.ErrLifecycleConflict) {
+		h.logger.Warn("plugin lifecycle request refused", "plugin", plugin, "operation", operation, "code", httpx.CodeBackendMaintenance)
+
 		return httpx.NewError(http.StatusConflict, httpx.CodeBackendMaintenance, "plugin lifecycle operation already in progress")
 	}
 

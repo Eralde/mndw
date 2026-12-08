@@ -112,7 +112,7 @@ func (h *pluginsAPI) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "updated service failed readiness"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "update", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "updated service failed readiness"))
 
 		return
 	}

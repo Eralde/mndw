@@ -143,7 +143,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "enable", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed"))
 
 		return
 	}
@@ -195,7 +195,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend stop failed during disable"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "disable", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend stop failed during disable"))
 
 		return
 	}
@@ -365,7 +365,7 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusInternalServerError, httpx.CodeInternal, "failed to deny plugin"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "deny", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to deny plugin"))
 
 		return
 	}
@@ -430,7 +430,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
-		httpx.WriteError(w, h.logger, lifecycleError(err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
+		httpx.WriteError(w, h.logger, h.lifecycleError(name, "delete", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
 
 		return
 	}

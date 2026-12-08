@@ -170,45 +170,18 @@ suite "host protocol calls":
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "ready"
 
-  test "ready includes route limits and omits limits for routes using defaults":
+  test "ready carries only the protocol version, whatever routes the backend has":
     let recorder = RecordingWriter()
     let handshake = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
     handshake.http("state", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 200, headers: newJObject()), maxBodyBytes = 32_768)
+      return Response(status: 200, headers: newJObject()))
     handshake.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
-      discard, maxMessageBytes = 2_097_152)
-    handshake.http("default", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 204, headers: newJObject()))
+      discard)
     waitFor handshake.handshake()
 
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      let routes = recorder.frames[0].header["routes"]
-      check routes.hasKey("state")
-      check routes.hasKey("trace")
-      if routes.hasKey("state"):
-        check routes["state"]["maxBodyBytes"].getInt == 32_768
-      if routes.hasKey("trace"):
-        check routes["trace"]["maxMessageBytes"].getInt == 2_097_152
-      check not routes.hasKey("default")
-
-  test "a WebSocket route limit is at most 4 MiB less the cost of one message":
-    let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
-    let handler: WebSocketHandler = proc(connection: Connection): Future[void] {.async.} =
-      discard
-    var refused = false
-    try:
-      backend.websocket("over", handler, maxMessageBytes = 4_194_304)
-    except ValueError as error:
-      refused = true
-      check "4194240" in error.msg
-    check refused
-    backend.websocket("ceiling", handler, maxMessageBytes = 4_194_240)
-    waitFor backend.handshake()
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["routes"]["ceiling"]["maxMessageBytes"].getInt == 4_194_240
+      check recorder.frames[0].header == %*{"proto": 1, "t": "ready"}
 
   test "host errors expose all protocol error codes":
     let codes = [hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission,
@@ -780,7 +753,7 @@ suite "host protocol calls":
       let message = await connection.receive()
       receivedWholeMessage = message.isSome and message.get.payload == payload
       handlerFinished.complete()
-    , maxMessageBytes = 2_097_152)
+    )
 
     waitFor backend.handshake()
     waitFor backend.readLoop()
@@ -1238,45 +1211,6 @@ suite "host protocol calls":
         sendFailed = true
     check sendFailed
 
-  test "backend frame limit applies the configured HTTP route limit":
-    let sockets = socketPair()
-    defer:
-      sockets.guest.close()
-      sockets.host.close()
-    let backend = newBackend(sockets.guest)
-    let hostReader = socketReader(sockets.host)
-    let hostWriter = socketWriter(sockets.host)
-    var handlerRan = false
-    backend.http("small", proc(request: Request): Future[Response] {.async.} =
-      handlerRan = true
-      return Response(status: 200, headers: newJObject())
-    , maxBodyBytes = 4)
-
-    let handshake = backend.handshake()
-    waitFor hostWriter(hello(1))
-    waitFor handshake
-    let ready = waitFor hostReader()
-    check ready.isSome and ready.get.header["t"].getStr == "ready"
-
-    let read = backend.readLoop()
-    asyncCheck read
-    waitFor hostWriter(Frame(header: %*{
-      "id": 4, "method": "POST", "op": "http.request", "query": "", "route": "small", "t": "call",
-    }, payload: "12345"))
-    let refused = waitFor hostReader()
-    check refused.isSome and refused.get.header["id"].getInt == 4
-    check refused.isSome and refused.get.header["t"].getStr == "err"
-    check refused.isSome and refused.get.header["code"].getStr == "limit"
-
-    waitFor hostWriter(Frame(header: %*{"id": 5, "op": "ping", "t": "call"}))
-    let ping = waitFor hostReader()
-    check ping.isSome and ping.get.header["id"].getInt == 5
-    check ping.isSome and ping.get.header["t"].getStr == "ok"
-    check not handlerRan
-
-    waitFor hostWriter(Frame(header: %*{"t": "shutdown"}))
-    check waitFor withTimeout(read, 1_000)
-
   test "payload-limited reader refuses an oversized HTTP call and continues":
     let recorder = RecordingWriter()
     let oversized = Frame(header: %*{
@@ -1297,7 +1231,7 @@ suite "host protocol calls":
     backend.http("small", proc(request: Request): Future[Response] {.async.} =
       handlerRan = true
       return Response(status: 200, headers: newJObject())
-    , maxBodyBytes = 4)
+    )
     waitFor backend.handshake()
     waitFor backend.readLoop()
 
@@ -1346,7 +1280,7 @@ suite "host protocol calls":
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
       discard await connection.receive()
       handlerFinished.complete()
-    , maxMessageBytes = 4)
+    )
     waitFor backend.handshake()
     waitFor backend.readLoop()
     check waitFor withTimeout(handlerFinished, 1_000)

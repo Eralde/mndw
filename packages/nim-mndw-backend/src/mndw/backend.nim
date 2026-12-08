@@ -1,4 +1,4 @@
-import std/[algorithm, asyncdispatch, asyncnet, deques, json, nativesockets, options, tables]
+import std/[asyncdispatch, asyncnet, deques, json, nativesockets, options, tables]
 from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
 import mndw/private/[calls, frame, scopes, streams, timers]
 import mndw/process
@@ -56,10 +56,8 @@ type
     timers*: TimerManager
   HttpRoute = object
     handler: HttpHandler
-    maxBodyBytes: int
   WebSocketRoute = object
     handler: WebSocketHandler
-    maxMessageBytes: int
     window: int
   QueuedFrame = object
     wire: string
@@ -196,26 +194,23 @@ proc send*(backend: Backend, frame: Frame): Future[void] =
     if not result.finished:
       result.fail(error)
 
-proc http*(backend: Backend, route: string, handler: HttpHandler, maxBodyBytes = 0) =
+proc http*(backend: Backend, route: string, handler: HttpHandler) =
+  ## The route's body limit is `maxBodyBytes` on the route in the manifest; the host refuses a larger body.
   if route.len == 0 or handler == nil:
     raise newException(ValueError, "HTTP route and handler are required")
-  if maxBodyBytes < 0 or maxBodyBytes > 1_048_576:
-    raise newException(ValueError, "HTTP route body limit must be between 1 and 1048576 bytes")
   if backend.httpRoutes.hasKey(route):
     raise newException(ValueError, "duplicate HTTP route: " & route)
   if backend.websocketRoutes.hasKey(route):
     raise newException(ValueError, "duplicate route: " & route)
-  backend.httpRoutes[route] = HttpRoute(handler: handler, maxBodyBytes: maxBodyBytes)
+  backend.httpRoutes[route] = HttpRoute(handler: handler)
 
 proc websocket*(backend: Backend, route: string, handler: WebSocketHandler,
-    maxMessageBytes = 0, window = DefaultStreamWindow) =
-  ## `maxMessageBytes` limits browser-to-plugin messages on this route, at most `MaxRouteMessageBytes` (4 MiB less
-  ## the 64-byte cost of one message); guest sends use the 4 MiB frame ceiling.
+    window = DefaultStreamWindow) =
+  ## The limit on browser-to-plugin messages is `maxMessageBytes` on the route in the manifest (at most
+  ## `MaxRouteMessageBytes`, 4 MiB less the 64-byte cost of one message); the host closes a connection that
+  ## sends more. Guest sends use the 4 MiB frame ceiling.
   if route.len == 0 or handler == nil:
     raise newException(ValueError, "WebSocket route and handler are required")
-  if maxMessageBytes < 0 or maxMessageBytes > MaxRouteMessageBytes:
-    raise newException(ValueError, "WebSocket route message limit must be between 1 and " &
-      $MaxRouteMessageBytes & " bytes")
   if window <= 0:
     raise newException(ValueError, "WebSocket stream window must be positive")
   if backend.websocketRoutes.hasKey(route):
@@ -224,7 +219,6 @@ proc websocket*(backend: Backend, route: string, handler: WebSocketHandler,
     raise newException(ValueError, "duplicate route: " & route)
   backend.websocketRoutes[route] = WebSocketRoute(
     handler: handler,
-    maxMessageBytes: maxMessageBytes,
     window: window,
   )
 
@@ -357,12 +351,10 @@ proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
   let scope = newScope(%*{"sid": streamId})
   let writer: FrameWriter = proc(outgoing: Frame): Future[void] {.closure.} =
     backend.send(outgoing)
-  let routeLimit = backend.websocketRoutes[route].maxMessageBytes
-  let maxMessageBytes = if routeLimit > 0: routeLimit else: DefaultStreamWindow
   let routeWindow = backend.websocketRoutes[route].window
   let stream = newStream(streamId, writer, scope,
     window = routeWindow,
-    maxMessageBytes = maxMessageBytes)
+    maxMessageBytes = MaxRouteMessageBytes)
   let connection = Connection(
     backend: backend,
     scope: scope,
@@ -437,15 +429,7 @@ proc startCallWork(backend: Backend, frame: Frame, handler: FrameHandler) =
 
 proc framePayloadLimit(backend: Backend, header: JsonNode): int =
   let messageType = header["t"].getStr
-  if messageType == "call":
-    if header.hasKey("op") and header["op"].kind == JString and
-        header["op"].getStr == "http.request" and header.hasKey("route") and
-        header["route"].kind == JString and backend.httpRoutes.hasKey(header["route"].getStr):
-      let routeLimit = backend.httpRoutes[header["route"].getStr].maxBodyBytes
-      if routeLimit > 0:
-        return min(routeLimit, MaxCallPayloadBytes)
-    return MaxCallPayloadBytes
-  if messageType in ["ok", "err"]:
+  if messageType in ["call", "ok", "err"]:
     return MaxCallPayloadBytes
   if messageType == "data" and header.hasKey("sid") and header["sid"].kind == JInt:
     let streamId = header["sid"].getBiggestInt
@@ -503,21 +487,7 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
   backend.configureTimerManager()
   if beforeReady != nil:
     await beforeReady(backend)
-  var routes = newJObject()
-  var routeNames: seq[string]
-  for route in backend.httpRoutes.keys:
-    routeNames.add(route)
-  for route in backend.websocketRoutes.keys:
-    routeNames.add(route)
-  routeNames.sort()
-  for route in routeNames:
-    if backend.httpRoutes.hasKey(route) and backend.httpRoutes[route].maxBodyBytes > 0:
-      routes[route] = %*{"maxBodyBytes": backend.httpRoutes[route].maxBodyBytes}
-    elif backend.websocketRoutes.hasKey(route) and backend.websocketRoutes[route].maxMessageBytes > 0:
-      routes[route] = %*{"maxMessageBytes": backend.websocketRoutes[route].maxMessageBytes}
-  var ready = %*{"proto": 1, "t": "ready", "types": []}
-  if routes.len > 0:
-    ready["routes"] = routes
+  let ready = %*{"proto": 1, "t": "ready"}
   await backend.send(Frame(header: ready))
 
 proc sendCanceledCall(backend: Backend, callId: int64): Future[void]

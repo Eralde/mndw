@@ -540,11 +540,9 @@ func TestNativeGuestWebSocketReadLimitIs64KiB(t *testing.T) {
 	}
 }
 
-func TestReadyRouteLimitAllowsLargeMessage(t *testing.T) {
+func TestManifestRouteLimitAllowsLargeMessage(t *testing.T) {
 	const messageSize = 1 << 20
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 2 << 20}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 2 << 20}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -579,9 +577,8 @@ func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
 	payload := []byte(strings.Repeat("x", messageSize))
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 64 << 10}},
 		"sendLargeOnWs": true, "largeMessageBytes": messageSize,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 64 << 10}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -602,10 +599,8 @@ func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
 	}
 }
 
-func TestReadyRouteLimitClose1009(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+func TestManifestRouteLimitClose1009(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4096}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -653,9 +648,8 @@ func TestOversizedCallGetsLimit(t *testing.T) {
 
 func TestOversizeFrameIsSkippedUnstored(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":       map[string]any{"socket": map[string]any{"maxMessageBytes": 4096}},
 		"oversizedDataOnWs": true, "oversizedDataBytes": (4 << 20) + 1,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4096}})
 	first := dialStream(t, harness, "/ws")
 
 	defer first.CloseNow()
@@ -691,52 +685,23 @@ func TestOversizeFrameIsSkippedUnstored(t *testing.T) {
 	}
 }
 
-func TestReadyBadRouteLimitFailsStart(t *testing.T) {
-	httpRoutes := []manifest.BackendRoute{
-		{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state"},
-		{ID: "socket", Transport: "websocket", Path: "/ws"},
-	}
-	cases := []struct {
-		name        string
-		routes      map[string]any
-		wantRoute   string
-		wantCeiling string
-	}{
-		{name: "unknown route", routes: map[string]any{"missing": map[string]any{"maxMessageBytes": 1}}, wantRoute: "missing", wantCeiling: "4194240"},
-		{name: "body limit on WebSocket", routes: map[string]any{"socket": map[string]any{"maxBodyBytes": 1}}, wantRoute: "socket", wantCeiling: "1048576"},
-		{name: "message limit on HTTP", routes: map[string]any{"state": map[string]any{"maxMessageBytes": 1}}, wantRoute: "state", wantCeiling: "4194240"},
-		{name: "zero", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 0}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "negative", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": -1}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "fractional", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 1.5}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "string", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": "4096"}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "null", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": nil}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "message at the old 4 MiB ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": 4 << 20}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "message above ceiling", routes: map[string]any{"socket": map[string]any{"maxMessageBytes": (4 << 20) + 1}}, wantRoute: "socket", wantCeiling: "4194240"},
-		{name: "body above ceiling", routes: map[string]any{"state": map[string]any{"maxBodyBytes": (1 << 20) + 1}}, wantRoute: "state", wantCeiling: "1048576"},
+func TestManifestBodyLimitGives413(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state", MaxBodyBytes: 3}})
+
+	response, err := harness.client.Post("http://unix/state", "application/octet-stream", strings.NewReader("four"))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			err := runGuestReadyTest(t, map[string]any{"readyRoutes": test.routes}, httpRoutes)
-			if err == nil {
-				t.Fatal("guest start succeeded with invalid ready.routes")
-			}
+	response.Body.Close()
 
-			if strings.ContainsAny(err.Error(), "\r\n") {
-				t.Fatalf("ready error is not one stderr line: %q", err)
-			}
-
-			if !strings.Contains(err.Error(), test.wantRoute) || !strings.Contains(err.Error(), test.wantCeiling) {
-				t.Fatalf("ready error = %q, want route %q and ceiling %q", err, test.wantRoute, test.wantCeiling)
-			}
-		})
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("request above route body limit status = %d, want 413", response.StatusCode)
 	}
 }
 
-func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageByte": 2 << 20}},
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+func TestRouteWithoutManifestLimitUsesHostDefault(t *testing.T) {
+	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -751,7 +716,7 @@ func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
 
 	_, _, err := connection.Read(ctx)
 	if websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
-		t.Fatalf("unknown route key changed the default message limit: close = %d, err=%v; want 1009", websocket.CloseStatus(err), err)
+		t.Fatalf("default message limit: close = %d, err=%v; want 1009", websocket.CloseStatus(err), err)
 	}
 
 	event := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
@@ -763,35 +728,17 @@ func TestReadyUnknownRouteKeyAcceptedKeepsDefaults(t *testing.T) {
 	}
 }
 
-func TestReadyBodyLimitGives413(t *testing.T) {
-	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"state": map[string]any{"maxBodyBytes": 3}},
-	}, []manifest.BackendRoute{{ID: "state", Transport: "http", Method: http.MethodPost, Path: "/state"}})
-
-	response, err := harness.client.Post("http://unix/state", "application/octet-stream", strings.NewReader("four"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	response.Body.Close()
-
-	if response.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("request above route body limit status = %d, want 413", response.StatusCode)
-	}
-}
-
 func TestTwoLargeBrowserMessagesAreForwardedWhole(t *testing.T) {
 	// Each message is held for its length plus 64 bytes, so two of them fill the 4 MiB budget exactly.
 	const messageSize = 2<<20 - 64
 	releaseFile := filepath.Join(t.TempDir(), "continue-guest")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":                  map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
 		"window":                       uint64(messageSize),
 		"noCredit":                     true,
 		"pauseAfterFirstData":          true,
 		"pauseAfterFirstDataTimeoutMs": 20000,
 		"releaseFile":                  releaseFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 	first := dialStream(t, harness, "/ws")
 	second := dialStream(t, harness, "/ws")
 
@@ -1143,9 +1090,8 @@ func TestFiveLargeMessagesOverBudgetClose1013(t *testing.T) {
 	dir := t.TempDir()
 	startFile := filepath.Join(dir, "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 1 << 20}})
 	connections := make([]*websocket.Conn, 0, 5)
 
 	defer func() {
@@ -1449,32 +1395,6 @@ func TestTracerouteCreditsKeepLongProcessMoving(t *testing.T) {
 
 func startStreamHarness(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute) *streamHarness {
 	return startStreamHarnessWithConfig(t, behavior, routes, Config{})
-}
-
-func runGuestReadyTest(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute) error {
-	t.Helper()
-
-	dir := t.TempDir()
-	behavior["eventFile"] = filepath.Join(dir, "events.jsonl")
-	script, err := json.Marshal(behavior)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	scriptPath := filepath.Join(dir, "guest.json")
-
-	if err := os.WriteFile(scriptPath, script, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	guest := New(Config{Path: testGuestBinary, Args: []string{scriptPath}, PluginID: "test.plugin", Routes: routes})
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-
-	defer cancel()
-
-	return core.Run(ctx, core.Config{
-		SocketPath: filepath.Join(dir, "host.sock"), PluginID: "test.plugin", ProtocolVersion: 1,
-	}, guest)
 }
 
 func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config) *streamHarness {

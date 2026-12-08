@@ -434,6 +434,8 @@ func TestServiceSpecEqualCoversEveryRouteField(t *testing.T) {
 				value.SetString(text)
 			case reflect.Slice:
 				value.Set(reflect.ValueOf([]string{text}))
+			case reflect.Int64:
+				value.SetInt(int64(text[0]))
 			default:
 				t.Fatalf("BackendRoute.%s: unsupported kind %s; extend routeEqual and this test", field.Name, value.Kind())
 			}

@@ -67,6 +67,10 @@ type BackendRoute struct {
 	Access    string   `json:"access,omitempty"`
 	Command   string   `json:"command,omitempty"`
 	Protocols []string `json:"protocols,omitempty"`
+
+	// Zero means the manifest gave none and the host default applies.
+	MaxBodyBytes    int64 `json:"maxBodyBytes,omitempty"`
+	MaxMessageBytes int64 `json:"maxMessageBytes,omitempty"`
 }
 
 type Backend struct {
@@ -325,6 +329,14 @@ func validatedManifest(m wire.Manifest) *Manifest {
 				Access:    route.Access,
 				Command:   route.Command,
 				Protocols: route.Protocols,
+			}
+
+			if route.MaxBodyBytes != nil {
+				routes[index].MaxBodyBytes = *route.MaxBodyBytes
+			}
+
+			if route.MaxMessageBytes != nil {
+				routes[index].MaxMessageBytes = *route.MaxMessageBytes
 			}
 		}
 
@@ -653,6 +665,36 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 	return nil
 }
 
+// Ceilings the plugin host enforces. The schema authority holds the same two numbers.
+const (
+	maxRouteBodyBytes    = 1 << 20
+	maxRouteMessageBytes = 4<<20 - 64
+)
+
+func validateRouteLimits(route *wire.BackendRoute, fail func(string) error) error {
+	if route.MaxBodyBytes != nil {
+		if route.Transport != "http" {
+			return fail("backend.routes[].maxBodyBytes is only for HTTP routes")
+		}
+
+		if *route.MaxBodyBytes < 1 || *route.MaxBodyBytes > maxRouteBodyBytes {
+			return fail(fmt.Sprintf("backend.routes[].maxBodyBytes must be from 1 to %d", maxRouteBodyBytes))
+		}
+	}
+
+	if route.MaxMessageBytes != nil {
+		if route.Transport != "websocket" {
+			return fail("backend.routes[].maxMessageBytes is only for WebSocket routes")
+		}
+
+		if *route.MaxMessageBytes < 1 || *route.MaxMessageBytes > maxRouteMessageBytes {
+			return fail(fmt.Sprintf("backend.routes[].maxMessageBytes must be from 1 to %d", maxRouteMessageBytes))
+		}
+	}
+
+	return nil
+}
+
 func validateBackend(b *wire.Backend, fail func(string) error) error {
 	if b.Kind == nil {
 		return fail("backend.kind is required")
@@ -725,6 +767,10 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 
 		if route.Transport == "http" && route.Access == "public" && route.Method != "GET" && route.Method != "HEAD" {
 			return fail("public HTTP routes may only use GET or HEAD")
+		}
+
+		if err := validateRouteLimits(route, fail); err != nil {
+			return err
 		}
 
 		tuple := route.Transport + ":" + route.Path

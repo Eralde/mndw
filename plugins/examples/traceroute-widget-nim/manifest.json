@@ -17,7 +17,7 @@
     "command": "backend/traceroute-widget-nim",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},
-      {"id": "trace", "transport": "websocket", "path": "trace"}
+      {"id": "trace", "transport": "websocket", "path": "trace", "maxMessageBytes": 4096}
     ]
   }
 }

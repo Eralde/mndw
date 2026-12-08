@@ -24,7 +24,7 @@ const testManifest = `{
     "runtime": "embedded-lua",
     "hostServices": {"process": 1, "storage": 1},
     "command": "backend/traceroute.lua",
-    "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state"}]
+    "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state", "maxBodyBytes": 1024}]
   }
 }`
 
@@ -80,6 +80,10 @@ func TestLoadReadsDaemonVariableOrManifest(t *testing.T) {
 		t.Fatalf("declarations from the manifest = %+v", fromManifest)
 	}
 
+	if fromManifest.Routes[0].MaxBodyBytes != 1024 {
+		t.Fatalf("route limit from the manifest = %d, want 1024", fromManifest.Routes[0].MaxBodyBytes)
+	}
+
 	if list, ok := fromManifest.ExecList(); !ok || list != "traceroute" {
 		t.Fatalf("ExecList = %q, %v", list, ok)
 	}
@@ -96,6 +100,7 @@ func TestLoadReadsDaemonVariableOrManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The limit travels with the route: a variable that dropped it would start the host with the defaults.
 	if !reflect.DeepEqual(fromManifest, fromVariable) {
 		t.Fatalf("variable = %+v, manifest = %+v", fromVariable, fromManifest)
 	}

@@ -172,6 +172,8 @@ func routeEqual(left, right manifest.BackendRoute) bool {
 		left.Path == right.Path &&
 		left.Access == right.Access &&
 		left.Command == right.Command &&
+		left.MaxBodyBytes == right.MaxBodyBytes &&
+		left.MaxMessageBytes == right.MaxMessageBytes &&
 		slices.Equal(left.Protocols, right.Protocols)
 }
 

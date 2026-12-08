@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "exec-route-limit",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Exec limit",
+  "entry": "index.js",
+  "size": {"w": 2, "h": 2},
+  "backend": {
+    "kind": "exec",
+    "routes": [{"id": "run", "transport": "http", "method": "POST", "path": "run", "command": "backend/run", "maxBodyBytes": 4096}]
+  }
+}

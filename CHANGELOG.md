@@ -144,6 +144,12 @@ A part with nothing in it is left out.
   plugin without such a file has no `index.css`. Nodes created outside Angular templates (d3,
   `document.createElement`) get no encapsulation attribute: style them from such a sheet, scoped under the plugin
   class. See [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
+- **Breaking.** A route's size limits live in the manifest, not in the backend: `maxBodyBytes` on an HTTP route
+  (up to 1 MiB) and `maxMessageBytes` on a WebSocket route (up to 4,194,240 bytes). A larger body gets 413 before
+  the backend sees it, and a larger WebSocket message closes the connection with 1009. Without a limit, a body may
+  be as large as the daemon's `--max-request-bytes` (1 MiB by default), and a WebSocket message 64 KiB in a Lua or
+  Nim backend and 32 MiB in a standalone one. Nim: `backend.http` and `backend.websocket` no longer take the limits.
+  Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
 - **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
   header up by its lowercase name.
 - Nim backends: `Process.stop()` without `graceMs` leaves the grace to the host (2 s, as before), and a negative

@@ -42,91 +42,89 @@ type rciRequest struct {
 }
 
 type script struct {
-	NoReady                      bool                      `json:"noReady"`
-	IgnoreEOF                    bool                      `json:"ignoreEOF"`
-	IgnorePing                   bool                      `json:"ignorePing"`
-	IgnoreShutdown               bool                      `json:"ignoreShutdown"`
-	IgnoreDiagnostics            bool                      `json:"ignoreDiagnostics"`
-	UnknownType                  bool                      `json:"unknownType"`
-	UnknownOp                    bool                      `json:"unknownOp"`
-	BudgetReplies                bool                      `json:"budgetReplies"`
-	HoldRepliesUntil             int                       `json:"holdRepliesUntil"`
-	BusyReply                    bool                      `json:"busyReply"`
-	HoldHTTPReply                bool                      `json:"holdHttpReply"`
-	Stderr                       string                    `json:"stderr"`
-	Stdout                       string                    `json:"stdout"`
-	FDReportFile                 string                    `json:"fdReportFile"`
-	EnvironmentFile              string                    `json:"environmentFile"`
-	EOFMarkerFile                string                    `json:"eofMarkerFile"`
-	PIDFile                      string                    `json:"pidFile"`
-	ExitAfterMS                  int                       `json:"exitAfterMs"`
-	SpawnStderrChild             bool                      `json:"spawnStderrChild"`
-	ReadyTypes                   []string                  `json:"readyTypes"`
-	ReadyRoutes                  map[string]map[string]any `json:"readyRoutes"`
-	ReplyStatus                  int                       `json:"replyStatus"`
-	ReplyBody                    string                    `json:"replyBody"`
-	ReplyBodyBytes               int                       `json:"replyBodyBytes"`
-	DiagnosticsBodyBytes         int                       `json:"diagnosticsBodyBytes"`
-	EchoRequestBody              bool                      `json:"echoRequestBody"`
-	RefuseRoutes                 []string                  `json:"refuseRoutes"`
-	Window                       uint64                    `json:"window"`
-	WSOpenResponseBytes          int                       `json:"wsOpenResponseBytes"`
-	WSOpenResponseRoute          string                    `json:"wsOpenResponseRoute"`
-	StartProcess                 bool                      `json:"startProcess"`
-	StartProcessCount            int                       `json:"startProcessCount"`
-	RequestExtraProcess          bool                      `json:"requestExtraProcess"`
-	StartProcessOnWS             bool                      `json:"startProcessOnWs"`
-	ProcessPath                  string                    `json:"processPath"`
-	ProcessArgs                  []string                  `json:"processArgs"`
-	ProcessWindow                uint64                    `json:"processWindow"`
-	ProcessMaxLineBytes          int                       `json:"processMaxLineBytes"`
-	ProcessStdout                string                    `json:"processStdout"`
-	ProcessCommand               string                    `json:"processCommand"`
-	ProcessEnv                   []string                  `json:"processEnv"`
-	SendLargeOnWS                bool                      `json:"sendLargeOnWs"`
-	LargeSendRoute               string                    `json:"largeSendRoute"`
-	LargeMessageBytes            int                       `json:"largeMessageBytes"`
-	LargeSendCount               int                       `json:"largeSendCount"`
-	ReleaseLargeFile             string                    `json:"releaseLargeFile"`
-	NoCredit                     bool                      `json:"noCredit"`
-	CreditOnRelease              bool                      `json:"creditOnRelease"`
-	CreditAllOnRelease           bool                      `json:"creditAllOnRelease"`
-	RecordSizesOnly              bool                      `json:"recordSizesOnly"`
-	PauseAfterFirstData          bool                      `json:"pauseAfterFirstData"`
-	PauseAfterFirstDataTimeoutMS int                       `json:"pauseAfterFirstDataTimeoutMs"`
-	ReleaseFile                  string                    `json:"releaseFile"`
-	EventFile                    string                    `json:"eventFile"`
-	CwdFile                      string                    `json:"cwdFile"`
-	StorageCalls                 []storageCall             `json:"storageCalls"`
-	RCIRequest                   *rciRequest               `json:"rciRequest"`
-	Traceroute                   bool                      `json:"traceroute"`
-	DelayWSOpenMS                int                       `json:"delayWsOpenMs"`
-	NeverAnswerWSOpen            bool                      `json:"neverAnswerWsOpen"`
-	DataBeforeWSOpen             bool                      `json:"dataBeforeWsOpen"`
-	ExpectProcessError           bool                      `json:"expectProcessError"`
-	ProcessCapture               bool                      `json:"processCapture"`
-	CaptureCommand               string                    `json:"captureCommand"`
-	CaptureTimeoutMS             int                       `json:"captureTimeoutMs"`
-	CaptureReleaseFile           string                    `json:"captureReleaseFile"`
-	CallPayload                  bool                      `json:"callPayload"`
-	CallPayloadBytes             int                       `json:"callPayloadBytes"`
-	CallPayloadReleaseFile       string                    `json:"callPayloadReleaseFile"`
-	CallPayloadAfterData         int                       `json:"callPayloadAfterData"`
-	OversizedDataOnWS            bool                      `json:"oversizedDataOnWs"`
-	OversizedDataBytes           int                       `json:"oversizedDataBytes"`
-	SignalProcess                bool                      `json:"signalProcess"`
-	SignalName                   string                    `json:"signalName"`
-	StopProcessNoGrace           bool                      `json:"stopProcessNoGrace"`
-	StopAfterProcessData         bool                      `json:"stopAfterProcessData"`
-	CaptureOnWS                  bool                      `json:"captureOnWs"`
-	AcceptTimeoutMS              int                       `json:"acceptTimeoutMs"`
-	ProcessTimeoutMS             int64                     `json:"processTimeoutMs"`
-	HostTimerAfterMS             int64                     `json:"hostTimerAfterMs"`
-	HostTimerEveryMS             int64                     `json:"hostTimerEveryMs"`
-	RCICalls                     bool                      `json:"rciCalls"`
-	StartHostTimer               bool                      `json:"startHostTimer"`
-	HostTimerCount               int                       `json:"hostTimerCount"`
-	CancelHostTimerAfter         int                       `json:"cancelHostTimerAfter"`
+	NoReady                      bool          `json:"noReady"`
+	IgnoreEOF                    bool          `json:"ignoreEOF"`
+	IgnorePing                   bool          `json:"ignorePing"`
+	IgnoreShutdown               bool          `json:"ignoreShutdown"`
+	IgnoreDiagnostics            bool          `json:"ignoreDiagnostics"`
+	UnknownType                  bool          `json:"unknownType"`
+	UnknownOp                    bool          `json:"unknownOp"`
+	BudgetReplies                bool          `json:"budgetReplies"`
+	HoldRepliesUntil             int           `json:"holdRepliesUntil"`
+	BusyReply                    bool          `json:"busyReply"`
+	HoldHTTPReply                bool          `json:"holdHttpReply"`
+	Stderr                       string        `json:"stderr"`
+	Stdout                       string        `json:"stdout"`
+	FDReportFile                 string        `json:"fdReportFile"`
+	EnvironmentFile              string        `json:"environmentFile"`
+	EOFMarkerFile                string        `json:"eofMarkerFile"`
+	PIDFile                      string        `json:"pidFile"`
+	ExitAfterMS                  int           `json:"exitAfterMs"`
+	SpawnStderrChild             bool          `json:"spawnStderrChild"`
+	ReplyStatus                  int           `json:"replyStatus"`
+	ReplyBody                    string        `json:"replyBody"`
+	ReplyBodyBytes               int           `json:"replyBodyBytes"`
+	DiagnosticsBodyBytes         int           `json:"diagnosticsBodyBytes"`
+	EchoRequestBody              bool          `json:"echoRequestBody"`
+	RefuseRoutes                 []string      `json:"refuseRoutes"`
+	Window                       uint64        `json:"window"`
+	WSOpenResponseBytes          int           `json:"wsOpenResponseBytes"`
+	WSOpenResponseRoute          string        `json:"wsOpenResponseRoute"`
+	StartProcess                 bool          `json:"startProcess"`
+	StartProcessCount            int           `json:"startProcessCount"`
+	RequestExtraProcess          bool          `json:"requestExtraProcess"`
+	StartProcessOnWS             bool          `json:"startProcessOnWs"`
+	ProcessPath                  string        `json:"processPath"`
+	ProcessArgs                  []string      `json:"processArgs"`
+	ProcessWindow                uint64        `json:"processWindow"`
+	ProcessMaxLineBytes          int           `json:"processMaxLineBytes"`
+	ProcessStdout                string        `json:"processStdout"`
+	ProcessCommand               string        `json:"processCommand"`
+	ProcessEnv                   []string      `json:"processEnv"`
+	SendLargeOnWS                bool          `json:"sendLargeOnWs"`
+	LargeSendRoute               string        `json:"largeSendRoute"`
+	LargeMessageBytes            int           `json:"largeMessageBytes"`
+	LargeSendCount               int           `json:"largeSendCount"`
+	ReleaseLargeFile             string        `json:"releaseLargeFile"`
+	NoCredit                     bool          `json:"noCredit"`
+	CreditOnRelease              bool          `json:"creditOnRelease"`
+	CreditAllOnRelease           bool          `json:"creditAllOnRelease"`
+	RecordSizesOnly              bool          `json:"recordSizesOnly"`
+	PauseAfterFirstData          bool          `json:"pauseAfterFirstData"`
+	PauseAfterFirstDataTimeoutMS int           `json:"pauseAfterFirstDataTimeoutMs"`
+	ReleaseFile                  string        `json:"releaseFile"`
+	EventFile                    string        `json:"eventFile"`
+	CwdFile                      string        `json:"cwdFile"`
+	StorageCalls                 []storageCall `json:"storageCalls"`
+	RCIRequest                   *rciRequest   `json:"rciRequest"`
+	Traceroute                   bool          `json:"traceroute"`
+	DelayWSOpenMS                int           `json:"delayWsOpenMs"`
+	NeverAnswerWSOpen            bool          `json:"neverAnswerWsOpen"`
+	DataBeforeWSOpen             bool          `json:"dataBeforeWsOpen"`
+	ExpectProcessError           bool          `json:"expectProcessError"`
+	ProcessCapture               bool          `json:"processCapture"`
+	CaptureCommand               string        `json:"captureCommand"`
+	CaptureTimeoutMS             int           `json:"captureTimeoutMs"`
+	CaptureReleaseFile           string        `json:"captureReleaseFile"`
+	CallPayload                  bool          `json:"callPayload"`
+	CallPayloadBytes             int           `json:"callPayloadBytes"`
+	CallPayloadReleaseFile       string        `json:"callPayloadReleaseFile"`
+	CallPayloadAfterData         int           `json:"callPayloadAfterData"`
+	OversizedDataOnWS            bool          `json:"oversizedDataOnWs"`
+	OversizedDataBytes           int           `json:"oversizedDataBytes"`
+	SignalProcess                bool          `json:"signalProcess"`
+	SignalName                   string        `json:"signalName"`
+	StopProcessNoGrace           bool          `json:"stopProcessNoGrace"`
+	StopAfterProcessData         bool          `json:"stopAfterProcessData"`
+	CaptureOnWS                  bool          `json:"captureOnWs"`
+	AcceptTimeoutMS              int           `json:"acceptTimeoutMs"`
+	ProcessTimeoutMS             int64         `json:"processTimeoutMs"`
+	HostTimerAfterMS             int64         `json:"hostTimerAfterMs"`
+	HostTimerEveryMS             int64         `json:"hostTimerEveryMs"`
+	RCICalls                     bool          `json:"rciCalls"`
+	StartHostTimer               bool          `json:"startHostTimer"`
+	HostTimerCount               int           `json:"hostTimerCount"`
+	CancelHostTimerAfter         int           `json:"cancelHostTimerAfter"`
 }
 
 type heldReply struct {
@@ -269,19 +267,7 @@ func run(scriptPath string) error {
 		}
 	}
 
-	types := behavior.ReadyTypes
-
-	if types == nil {
-		types = []string{}
-	}
-
-	ready := map[string]any{"proto": 1, "types": types}
-
-	if behavior.ReadyRoutes != nil {
-		ready["routes"] = behavior.ReadyRoutes
-	}
-
-	if err := writeFrame(hostFile, "ready", ready); err != nil {
+	if err := writeFrame(hostFile, "ready", map[string]any{"proto": 1}); err != nil {
 		return err
 	}
 

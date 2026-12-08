@@ -190,7 +190,7 @@ var replayScenarios = map[string]replayScenario{
 		}),
 	},
 	"route-limits": {
-		routes: traceRoute,
+		routes: []manifest.BackendRoute{{ID: "trace", Transport: "websocket", Path: "/trace", MaxMessageBytes: 4096}},
 		begin: openTrace(func(ctx context.Context, connection *websocket.Conn) error {
 			if err := connection.Write(ctx, websocket.MessageText, []byte(strings.Repeat("x", 5000))); err != nil {
 				return err
@@ -204,7 +204,7 @@ var replayScenarios = map[string]replayScenario{
 		}),
 	},
 	"websocket-route-direction": {
-		routes: traceRoute,
+		routes: []manifest.BackendRoute{{ID: "trace", Transport: "websocket", Path: "/trace", MaxMessageBytes: 65536}},
 		begin: openTrace(func(ctx context.Context, connection *websocket.Conn) error {
 			if _, data, err := connection.Read(ctx); err != nil || len(data) != 204800 {
 				return fmt.Errorf("guest message = %d bytes, %v; want 204800", len(data), err)

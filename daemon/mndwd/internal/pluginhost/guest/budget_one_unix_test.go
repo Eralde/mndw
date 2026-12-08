@@ -27,10 +27,9 @@ func TestPluginHoldsAtMostOneBudget(t *testing.T) {
 	)
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
-		"window":      uint64(size), "noCredit": true,
+		"window": uint64(size), "noCredit": true,
 		"callPayloadAfterData": 1, "callPayloadBytes": callSize,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -64,11 +63,10 @@ func TestOneBudgetAcrossCallsMessagesAndLines(t *testing.T) {
 	flag := filepath.Join(t.TempDir(), "emit-lines")
 	command := fmt.Sprintf("until [ -f %s ]; do sleep 0.02; done; for n in 1 2; do head -c %d /dev/zero | tr '\\0' x; echo; done; sleep 1", flag, lineBytes)
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
-		"window":      uint64(messageSize), "noCredit": true,
+		"window": uint64(messageSize), "noCredit": true,
 		"startProcess": true, "processCommand": command, "processMaxLineBytes": 1 << 20, "processWindow": uint64(4 << 20),
 		"callPayloadAfterData": 2, "callPayloadBytes": 1 << 20,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 
 	// The test guest reads the next frame as the answer to process.start, so the browser must not dial
 	// before that answer is in: a ws.open call that arrives first ends the guest.
@@ -127,9 +125,8 @@ func TestHostRefusesWhatTheSdkUsedTo(t *testing.T) {
 	const size = 1<<20 - 64 // held for 1 MiB with its 64 bytes: four fill the budget
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
-		"window":      uint64(size), "noCredit": true,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": uint64(size), "noCredit": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: size}})
 	connections := make([]*websocket.Conn, 0, 5)
 
 	defer func() {
@@ -191,9 +188,8 @@ func TestHeldBytesGoBackOnCreditOrStreamEnd(t *testing.T) {
 	}{{"credit returns", true}, {"stream ends", false}} {
 		t.Run(test.name, func(t *testing.T) {
 			harness := startStreamHarness(t, map[string]any{
-				"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
-				"window":      uint64(4 << 20), "noCredit": !test.credit,
-			}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+				"window": uint64(4 << 20), "noCredit": !test.credit,
+			}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 			connection := dialStream(t, harness, "/ws")
 
 			defer connection.CloseNow()
@@ -232,14 +228,10 @@ func TestHostCallBodyCountsAgainstBudget(t *testing.T) {
 
 	releaseFile := filepath.Join(t.TempDir(), "credit-now")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{
-			"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead},
-			"upload": map[string]any{"maxBodyBytes": bodySize},
-		},
 		"window": uint64(messageSize), "noCredit": true, "creditOnRelease": true, "releaseFile": releaseFile,
 	}, []manifest.BackendRoute{
-		{ID: "socket", Transport: "websocket", Path: "/ws"},
-		{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload"},
+		{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead},
+		{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload", MaxBodyBytes: bodySize},
 	})
 	connection := dialStream(t, harness, "/ws")
 
@@ -303,8 +295,7 @@ func TestHostCallBodyIsReleasedWhenTheCallEnds(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			harness := startStreamHarness(t, map[string]any{
 				"holdHttpReply": true,
-				"readyRoutes":   map[string]any{"upload": map[string]any{"maxBodyBytes": bodySize}},
-			}, []manifest.BackendRoute{{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload"}})
+			}, []manifest.BackendRoute{{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload", MaxBodyBytes: bodySize}})
 			ctx, cancel := context.WithCancel(context.Background())
 
 			defer cancel()
@@ -349,11 +340,10 @@ func TestBytesModeCreditDoesNotReleaseOtherHolders(t *testing.T) {
 	flag := filepath.Join(t.TempDir(), "emit-bytes")
 	command := fmt.Sprintf("until [ -f %s ]; do sleep 0.02; done; printf hello; sleep 1", flag)
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
-		"window":      uint64(size), "noCredit": true,
+		"window": uint64(size), "noCredit": true,
 		"traceroute":   true, // credits the process stream only; the browser message stays uncredited
 		"startProcess": true, "processCommand": command, "processStdout": "bytes",
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: size}})
 
 	// The test guest reads the next frame as the answer to process.start, so the browser must not dial
 	// before that answer is in: a ws.open call that arrives first ends the guest.
@@ -400,9 +390,8 @@ func TestDiagnosticsShowBudgetUseWhileTheBudgetIsFull(t *testing.T) {
 	const size = 4<<20 - messageOverhead // held for exactly the 4 MiB limit
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
-		"window":      uint64(size), "noCredit": true,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": uint64(size), "noCredit": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: size}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -454,14 +443,10 @@ func TestHostCallBodyIsReleasedBeforeItsAnswerIsReserved(t *testing.T) {
 	)
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{
-			"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead},
-			"upload": map[string]any{"maxBodyBytes": bodySize},
-		},
 		"window": uint64(messageSize), "noCredit": true, "replyBody": "ok",
 	}, []manifest.BackendRoute{
-		{ID: "socket", Transport: "websocket", Path: "/ws"},
-		{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload"},
+		{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead},
+		{ID: "upload", Transport: "http", Method: http.MethodPost, Path: "/upload", MaxBodyBytes: bodySize},
 	})
 	connection := dialStream(t, harness, "/ws")
 

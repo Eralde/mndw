@@ -141,9 +141,8 @@ func TestLargestBrowserMessageIsDelivered(t *testing.T) {
 
 	releaseFile := filepath.Join(t.TempDir(), "release")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": size}},
-		"window":      size, "recordSizesOnly": true, "creditAllOnRelease": true, "releaseFile": releaseFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": size, "recordSizesOnly": true, "creditAllOnRelease": true, "releaseFile": releaseFile,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: size}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -183,9 +182,8 @@ func TestMessageThatCannotGetItsCostIsRefusedWith1013(t *testing.T) {
 	)
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": 4<<20 - messageOverhead}},
-		"window":      4 << 20, "noCredit": true, "recordSizesOnly": true,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": 4 << 20, "noCredit": true, "recordSizesOnly": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4<<20 - messageOverhead}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 

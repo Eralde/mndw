@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestMaxHeldBytesIsThePluginBudget(t *testing.T) {
 	}
 }
 
-func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
+func TestHelloCarriesLimitsAndServices(t *testing.T) {
 	value := New(Config{
 		PluginID:     "test.plugin",
 		PluginDir:    "/plugins/test",
@@ -56,7 +57,6 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 		Services     map[string]int `json:"services"`
 		Capabilities []string       `json:"capabilities"`
 		Clock        string         `json:"clock"`
-		Types        []string       `json:"types"`
 	}
 
 	if err := decodeHeader(value.Header, &hello); err != nil {
@@ -67,18 +67,22 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 		t.Fatalf("hello identity = %#v", hello)
 	}
 
-	if fmt.Sprint(hello.Args) != "[one two]" || hello.Clock != "local" || len(hello.Types) != 0 {
-		t.Fatalf("hello args/clock/types = %v, %q, %v", hello.Args, hello.Clock, hello.Types)
+	if fmt.Sprint(hello.Args) != "[one two]" || hello.Clock != "local" {
+		t.Fatalf("hello args/clock = %v, %q", hello.Args, hello.Clock)
 	}
 
-	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["types"]) != `[]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {
-		t.Fatalf("hello arrays args=%s types=%s capabilities=%s", value.Header["args"], value.Header["types"], value.Header["capabilities"])
+	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {
+		t.Fatalf("hello arrays args=%s capabilities=%s", value.Header["args"], value.Header["capabilities"])
+	}
+
+	if _, exists := value.Header["types"]; exists {
+		t.Fatalf("hello announces message types: %s", value.Header["types"])
 	}
 
 	emptyArrays := New(Config{}).helloFrame()
 
-	if string(emptyArrays.Header["args"]) != `[]` || string(emptyArrays.Header["capabilities"]) != `[]` || string(emptyArrays.Header["types"]) != `[]` {
-		t.Fatalf("empty hello arrays args=%s capabilities=%s types=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"], emptyArrays.Header["types"])
+	if string(emptyArrays.Header["args"]) != `[]` || string(emptyArrays.Header["capabilities"]) != `[]` {
+		t.Fatalf("empty hello arrays args=%s capabilities=%s", emptyArrays.Header["args"], emptyArrays.Header["capabilities"])
 	}
 
 	if hello.Limits["frame"] != frame.MaxPayloadBytes || hello.Limits["calls"] != maxCalls || len(hello.Limits) != 2 {
@@ -90,16 +94,31 @@ func TestHelloCarriesLimitsServicesAndTypes(t *testing.T) {
 	}
 }
 
-func TestReadyWithUnknownTypesIsAccepted(t *testing.T) {
-	ready := makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}}, nil)
-
-	types, _, err := validateReady(ready, nil)
-	if err != nil {
-		t.Fatalf("ready with an unknown announced type was rejected: %v", err)
+func TestReadyNeedsOnlyTheProtocolVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   frame.Frame
+		wantErr string
+	}{
+		{name: "bare", value: makeFrame("ready", map[string]any{"proto": 1}, nil)},
+		{name: "fields of an older guest are ignored", value: makeFrame("ready", map[string]any{"proto": 1, "types": []string{"trace.debug"}, "routes": map[string]any{"missing": 7}}, nil)},
+		{name: "other protocol", value: makeFrame("ready", map[string]any{"proto": 2}, nil), wantErr: "ready protocol 2, want 1"},
+		{name: "no protocol", value: makeFrame("ready", map[string]any{}, nil), wantErr: "ready protocol 0, want 1"},
+		{name: "other message", value: makeFrame("shutdown", map[string]any{"proto": 1}, nil), wantErr: `expected ready, received "shutdown"`},
 	}
 
-	if len(types) != 1 || types[0] != "trace.debug" {
-		t.Fatalf("ready types = %v, want [trace.debug]", types)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateReady(test.value)
+
+			if test.wantErr == "" && err != nil {
+				t.Fatalf("validateReady() = %v, want nil", err)
+			}
+
+			if test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("validateReady() = %v, want %q", err, test.wantErr)
+			}
+		})
 	}
 }
 

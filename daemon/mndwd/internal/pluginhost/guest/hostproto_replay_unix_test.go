@@ -286,7 +286,7 @@ func (r *replay) play() {
 			t.Fatalf("read hello: %v", err)
 		}
 
-		r.writeRaw(protoWire(`{"proto":1,"t":"ready","types":[]}`, nil))
+		r.writeRaw(protoWire(`{"proto":1,"t":"ready"}`, nil))
 		r.began()
 	}
 

@@ -62,6 +62,19 @@ describe('manifest fixture corpus', () => {
       'backend-host-embedded-lua-command-not-lua.json',
       'backend.command must be a .lua file when runtime is embedded-lua',
     ],
+    [
+      'backend-route-body-above-ceiling.json',
+      'backend.routes.0.maxBodyBytes: Too big: expected number to be <=1048576',
+    ],
+    [
+      'backend-route-message-above-ceiling.json',
+      'backend.routes.0.maxMessageBytes: Too big: expected number to be <=4194240',
+    ],
+    ['backend-route-body-on-websocket.json', 'maxBodyBytes is only for HTTP routes'],
+    ['backend-route-message-on-http.json', 'maxMessageBytes is only for WebSocket routes'],
+    ['backend-route-limit-zero.json', 'backend.routes.0.maxBodyBytes: Too small: expected number to be >=1'],
+    ['backend-route-message-zero.json', 'backend.routes.0.maxMessageBytes: Too small: expected number to be >=1'],
+    ['backend-route-limit-fraction.json', 'backend.routes.0.maxMessageBytes: Invalid input: expected int'],
   ])('rejects invalid/%s for its own reason', (name, message) => {
     expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
   });

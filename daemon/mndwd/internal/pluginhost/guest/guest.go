@@ -27,8 +27,6 @@ const (
 	protocolVersion                = 1
 	maxCalls                       = 16
 	maxCallPayload                 = 1 << 20
-	maxRouteMessageBytes           = core.MaxSocketMessageBytes
-	maxRouteBodyBytes              = 1 << 20
 	maxProcessLine                 = 1 << 20
 	maxSocketRead                  = 64 << 10
 	defaultReady                   = 5 * time.Second
@@ -93,8 +91,6 @@ type Guest struct {
 	nextCallID   atomic.Uint64
 	nextStreamID atomic.Uint64
 	routeIDs     map[int]string
-	readyRoutes  map[string]readyRouteLimits
-	readyTypes   []string
 
 	streamMu       sync.Mutex
 	processStartMu sync.Mutex
@@ -109,11 +105,6 @@ type Guest struct {
 	timerIDs            map[core.Handle]uint64
 
 	logWriter io.Writer
-}
-
-type readyRouteLimits struct {
-	maxMessageBytes int64
-	maxBodyBytes    int64
 }
 
 // New creates a guest adapter. Load starts the process and waits for ready.
@@ -293,15 +284,11 @@ func (guest *Guest) Load(host *core.Host) error {
 		return fmt.Errorf("guest did not become ready: %w", err)
 	}
 
-	readyTypes, readyRoutes, err := validateReady(ready, guest.config.Routes)
-	if err != nil {
+	if err := validateReady(ready); err != nil {
 		guest.stopProcess()
 
 		return err
 	}
-
-	guest.readyTypes = readyTypes
-	guest.readyRoutes = readyRoutes
 
 	if err := connection.SetReadDeadline(time.Time{}); err != nil {
 		guest.stopProcess()
@@ -343,152 +330,43 @@ func (guest *Guest) helloFrame() frame.Frame {
 		"services":     services.Versions(),
 		"capabilities": append(make([]string, 0, len(guest.config.Capabilities)), guest.config.Capabilities...),
 		"clock":        clock,
-		"types":        []string{},
 	}, nil)
 }
 
-func validateReady(value frame.Frame, routes []manifest.BackendRoute) ([]string, map[string]readyRouteLimits, error) {
+// validateReady accepts a ready that names the protocol version this host speaks. Other header fields are
+// ignored, as for every frame: the routes and their limits are the manifest's.
+func validateReady(value frame.Frame) error {
 	if messageType(value) != "ready" {
-		return nil, nil, fmt.Errorf("guest protocol: expected ready, received %q", messageType(value))
+		return fmt.Errorf("guest protocol: expected ready, received %q", messageType(value))
 	}
 
 	var ready struct {
-		Proto  int             `json:"proto"`
-		Types  json.RawMessage `json:"types"`
-		Routes json.RawMessage `json:"routes"`
+		Proto int `json:"proto"`
 	}
 
 	if err := decodeHeader(value.Header, &ready); err != nil {
-		return nil, nil, fmt.Errorf("guest protocol: invalid ready: %w", err)
+		return fmt.Errorf("guest protocol: invalid ready: %w", err)
 	}
 
 	if ready.Proto != protocolVersion {
-		return nil, nil, fmt.Errorf("guest protocol: ready protocol %d, want %d", ready.Proto, protocolVersion)
+		return fmt.Errorf("guest protocol: ready protocol %d, want %d", ready.Proto, protocolVersion)
 	}
 
-	if len(ready.Types) == 0 || string(ready.Types) == "null" {
-		return nil, nil, errors.New("guest protocol: ready.types must be an array of strings")
-	}
-
-	var values []any
-
-	if err := json.Unmarshal(ready.Types, &values); err != nil {
-		return nil, nil, fmt.Errorf("guest protocol: invalid ready.types: %w", err)
-	}
-
-	types := make([]string, len(values))
-
-	for index, value := range values {
-		typeName, ok := value.(string)
-
-		if !ok {
-			return nil, nil, errors.New("guest protocol: ready.types must contain only strings")
-		}
-
-		types[index] = typeName
-	}
-
-	limits, err := validateReadyRoutes(ready.Routes, routes)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return types, limits, nil
-}
-
-func validateReadyRoutes(value json.RawMessage, routes []manifest.BackendRoute) (map[string]readyRouteLimits, error) {
-	limits := make(map[string]readyRouteLimits)
-
-	if len(value) == 0 {
-		return limits, nil
-	}
-
-	var configured map[string]json.RawMessage
-
-	if err := json.Unmarshal(value, &configured); err != nil || configured == nil {
-		return nil, errors.New("guest protocol: ready.routes must be an object")
-	}
-
-	transports := make(map[string]string, len(routes))
-
-	for _, route := range routes {
-		transports[route.ID] = route.Transport
-	}
-
-	for id, routeValue := range configured {
-		transport, ok := transports[id]
-
-		if !ok {
-			return nil, fmt.Errorf("guest protocol: ready.routes route %q is unknown (maxMessageBytes ceiling %d; maxBodyBytes ceiling %d)", id, maxRouteMessageBytes, maxRouteBodyBytes)
-		}
-
-		var fields map[string]json.RawMessage
-
-		if err := json.Unmarshal(routeValue, &fields); err != nil || fields == nil {
-			return nil, fmt.Errorf("guest protocol: ready.routes route %q must be an object (maxMessageBytes ceiling %d; maxBodyBytes ceiling %d)", id, maxRouteMessageBytes, maxRouteBodyBytes)
-		}
-
-		var routeLimits readyRouteLimits
-
-		if raw, exists := fields["maxMessageBytes"]; exists {
-			if transport != "websocket" {
-				return nil, fmt.Errorf("guest protocol: ready.routes route %q maxMessageBytes requires a WebSocket route (ceiling %d bytes)", id, maxRouteMessageBytes)
-			}
-
-			maxBytes, err := parseReadyRouteLimit(id, "maxMessageBytes", raw, maxRouteMessageBytes)
-			if err != nil {
-				return nil, err
-			}
-
-			routeLimits.maxMessageBytes = maxBytes
-		}
-
-		if raw, exists := fields["maxBodyBytes"]; exists {
-			if transport != "http" {
-				return nil, fmt.Errorf("guest protocol: ready.routes route %q maxBodyBytes requires an HTTP route (ceiling %d bytes)", id, maxRouteBodyBytes)
-			}
-
-			maxBytes, err := parseReadyRouteLimit(id, "maxBodyBytes", raw, maxRouteBodyBytes)
-			if err != nil {
-				return nil, err
-			}
-
-			routeLimits.maxBodyBytes = maxBytes
-		}
-
-		limits[id] = routeLimits
-	}
-
-	return limits, nil
-}
-
-func parseReadyRouteLimit(routeID, field string, value json.RawMessage, ceiling int64) (int64, error) {
-	var maxBytes int64
-
-	if err := json.Unmarshal(value, &maxBytes); err != nil {
-		return 0, fmt.Errorf("guest protocol: ready.routes route %q %s must be an integer from 1 to %d bytes", routeID, field, ceiling)
-	}
-
-	if maxBytes < 1 || maxBytes > ceiling {
-		return 0, fmt.Errorf("guest protocol: ready.routes route %q %s must be from 1 to %d bytes", routeID, field, ceiling)
-	}
-
-	return maxBytes, nil
+	return nil
 }
 
 func (guest *Guest) registerRoutes(host *core.Host) error {
 	for index, route := range guest.config.Routes {
 		routeID := index + 1
 		path := "/" + strings.TrimPrefix(route.Path, "/")
-		limits := guest.readyRoutes[route.ID]
 
 		switch route.Transport {
 		case "http":
-			if err := host.Route(route.Method, path, routeID, core.RouteOptions{MaxBodyBytes: limits.maxBodyBytes}); err != nil {
+			if err := host.Route(route.Method, path, routeID, core.RouteOptions{MaxBodyBytes: route.MaxBodyBytes}); err != nil {
 				return fmt.Errorf("register guest route %s %s: %w", route.Method, path, err)
 			}
 		case "websocket":
-			maxMessageBytes := limits.maxMessageBytes
+			maxMessageBytes := route.MaxMessageBytes
 
 			if maxMessageBytes == 0 {
 				maxMessageBytes = maxSocketRead

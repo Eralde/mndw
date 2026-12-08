@@ -194,10 +194,8 @@ func TestTrackedRunnerDropsExitedGroupWithoutKillLive(t *testing.T) {
 func TestNativeGuestHostCountsItsOwnDescriptors(t *testing.T) {
 	root := shortRunDir(t)
 	socketPath := filepath.Join(root, "native-guest.sock")
-	declarations := `{"routes":[{"id":"socket","transport":"websocket","path":"/socket"}]}`
-	scriptPath := writeGuestScript(t, root, map[string]any{
-		"readyRoutes": map[string]map[string]any{"socket": {"maxMessageBytes": 1024}},
-	})
+	declarations := `{"routes":[{"id":"socket","transport":"websocket","path":"/socket","maxMessageBytes":1024}]}`
+	scriptPath := writeGuestScript(t, root, map[string]any{})
 	pluginDir := filepath.Join(root, "descriptor.plugin")
 
 	if err := os.MkdirAll(pluginDir, 0o700); err != nil {

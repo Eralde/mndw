@@ -1,18 +1,18 @@
 {
   "name": "route-limits",
-  "note": "The browser sent a 5,000-byte message to trace, which has a 4,096-byte cap.",
+  "note": "The browser sent a 5,000-byte message to trace, whose manifest route sets maxMessageBytes to 4096. The limit is not on the wire; the host takes it from the manifest.",
   "frames": [
     {
       "from": "host",
-      "header": "{\"args\":[],\"capabilities\":[\"exec:traceroute\"],\"clock\":\"local\",\"limits\":{\"calls\":16,\"frame\":4194304},\"plugin\":{\"dataDir\":\"/data\",\"dir\":\"/plugins/traceroute\",\"id\":\"traceroute-nim\"},\"proto\":1,\"services\":{\"core\":1,\"process\":1,\"rci\":1,\"storage\":1},\"t\":\"hello\",\"types\":[]}",
+      "header": "{\"args\":[],\"capabilities\":[\"exec:traceroute\"],\"clock\":\"local\",\"limits\":{\"calls\":16,\"frame\":4194304},\"plugin\":{\"dataDir\":\"/data\",\"dir\":\"/plugins/traceroute\",\"id\":\"traceroute-nim\"},\"proto\":1,\"services\":{\"core\":1,\"process\":1,\"rci\":1,\"storage\":1},\"t\":\"hello\"}",
       "payload": "",
-      "hex": "0000010b7b2261726773223a5b5d2c226361706162696c6974696573223a5b22657865633a7472616365726f757465225d2c22636c6f636b223a226c6f63616c222c226c696d697473223a7b2263616c6c73223a31362c226672616d65223a343139343330347d2c22706c7567696e223a7b2264617461446972223a222f64617461222c22646972223a222f706c7567696e732f7472616365726f757465222c226964223a227472616365726f7574652d6e696d227d2c2270726f746f223a312c227365727669636573223a7b22636f7265223a312c2270726f63657373223a312c22726369223a312c2273746f72616765223a317d2c2274223a2268656c6c6f222c227479706573223a5b5d7d0a"
+      "hex": "000001007b2261726773223a5b5d2c226361706162696c6974696573223a5b22657865633a7472616365726f757465225d2c22636c6f636b223a226c6f63616c222c226c696d697473223a7b2263616c6c73223a31362c226672616d65223a343139343330347d2c22706c7567696e223a7b2264617461446972223a222f64617461222c22646972223a222f706c7567696e732f7472616365726f757465222c226964223a227472616365726f7574652d6e696d227d2c2270726f746f223a312c227365727669636573223a7b22636f7265223a312c2270726f63657373223a312c22726369223a312c2273746f72616765223a317d2c2274223a2268656c6c6f227d0a"
     },
     {
       "from": "guest",
-      "header": "{\"proto\":1,\"routes\":{\"trace\":{\"maxMessageBytes\":4096}},\"t\":\"ready\",\"types\":[]}",
+      "header": "{\"proto\":1,\"t\":\"ready\"}",
       "payload": "",
-      "hex": "0000004f7b2270726f746f223a312c22726f75746573223a7b227472616365223a7b226d61784d6573736167654279746573223a343039367d7d2c2274223a227265616479222c227479706573223a5b5d7d0a"
+      "hex": "000000187b2270726f746f223a312c2274223a227265616479227d0a"
     },
     {
       "from": "host",

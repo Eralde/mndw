@@ -98,7 +98,9 @@ fixture convention, not a protocol requirement. A host frame is the Go host's ow
 accept either. `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note`
 when it intentionally records only part of an interaction.
 
-These fixtures cover the handshake, HTTP, WebSocket credits, route limits, and `websocket-route-direction`. They
+These fixtures cover the handshake, HTTP, WebSocket credits, route limits, and `websocket-route-direction`. A route's
+limits are not on the wire: they come from the plugin manifest, so the replay gives its scenario routes the limit
+(`route-limits` sets `maxMessageBytes` 4096) and the transcript records only the effect, the host's 1009 close. They
 also cover the `credit-per-message` transcript from [the stream rules](PROTOCOL.md#streams) (the host reads while the
 remainder is above zero, so it sends a second message before any credit, and the SDK returns one credit per message
 taken), the `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers,

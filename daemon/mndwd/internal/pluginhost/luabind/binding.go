@@ -199,6 +199,22 @@ func (binding *Binding) Load(host *core.Host) error {
 	return nil
 }
 
+// declaredRoute finds the manifest route a Lua registration stands for; the manifest holds its limits. A manifest
+// path may or may not start with a slash, as the registration's may not.
+func (binding *Binding) declaredRoute(transport, method, path string) (manifest.BackendRoute, bool) {
+	want := declaredRouteKey(transport, method, "/"+strings.TrimPrefix(path, "/"))
+
+	for _, route := range binding.config.Routes {
+		key := declaredRouteKey(route.Transport, route.Method, "/"+strings.TrimPrefix(route.Path, "/"))
+
+		if key == want {
+			return route, true
+		}
+	}
+
+	return manifest.BackendRoute{}, false
+}
+
 func (binding *Binding) validateDeclaredRoutes() error {
 	for _, route := range binding.config.Routes {
 		key := declaredRouteKey(route.Transport, route.Method, route.Path)

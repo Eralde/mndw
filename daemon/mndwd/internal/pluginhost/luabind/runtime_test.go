@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	lua "github.com/yuin/gopher-lua"
+	"mndw.local/contracts/manifest"
 	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
@@ -445,9 +446,9 @@ end)
 }
 
 func TestHTTPRequestFieldsAndBodyLimit(t *testing.T) {
-	harness := startRuntime(t, `
+	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
-mndw.http("POST", "/request-fields", {max_body_bytes = 32}, function(request)
+mndw.http("POST", "/request-fields", function(request)
   return {json = {
     method = request.method,
     path = request.path,
@@ -456,7 +457,9 @@ mndw.http("POST", "/request-fields", {max_body_bytes = 32}, function(request)
     body = request.body
   }}
 end)
-`, nil)
+`, nil, nil, func(binding *Binding) {
+		binding.config.Routes = []manifest.BackendRoute{{ID: "fields", Transport: "http", Method: "POST", Path: "request-fields", MaxBodyBytes: 32}}
+	})
 
 	request, err := http.NewRequest(http.MethodPost, "http://unix/request-fields?tag=one&tag=two", strings.NewReader("payload"))
 	if err != nil {
@@ -723,12 +726,14 @@ end)
 
 func TestWebSocketSendMayExceedInboundRouteLimit(t *testing.T) {
 	const messageSize = 200 << 10
-	harness := startRuntime(t, `
+	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
-mndw.websocket("/large", {max_message_bytes = 65536}, function(ws)
+mndw.websocket("/large", {}, function(ws)
   assert(ws:send(string.rep("x", 204800)))
 end)
-`, nil)
+`, nil, nil, func(binding *Binding) {
+		binding.config.Routes = []manifest.BackendRoute{{ID: "large", Transport: "websocket", Path: "/large", MaxMessageBytes: 65536}}
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 
@@ -750,6 +755,36 @@ end)
 
 	if kind != websocket.MessageText || len(data) != messageSize || string(data) != strings.Repeat("x", messageSize) {
 		t.Fatalf("guest message = kind %d and %d bytes, want text with %d bytes", kind, len(data), messageSize)
+	}
+}
+
+func TestWebSocketMessageLimitComesFromTheManifest(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.websocket("/limited", {}, function(ws)
+  repeat local data = ws:receive() until data == nil
+end)
+`, nil, nil, func(binding *Binding) {
+		binding.config.Routes = []manifest.BackendRoute{{ID: "limited", Transport: "websocket", Path: "limited", MaxMessageBytes: 4096}}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "ws://unix/limited", &websocket.DialOptions{HTTPClient: harness.client})
+	if err != nil {
+		t.Fatalf("dial limited WebSocket route: %v", err)
+	}
+
+	defer connection.CloseNow()
+
+	if err := connection.Write(ctx, websocket.MessageBinary, make([]byte, 5000)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := connection.Read(ctx); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
+		t.Fatalf("message above the manifest limit: close = %d, err = %v; want 1009", websocket.CloseStatus(err), err)
 	}
 }
 
@@ -3077,33 +3112,13 @@ end)
 	}
 }
 
-func TestAPIRejectsOutOfRangeTimerAndWebSocketLimits(t *testing.T) {
+func TestAPIRejectsOutOfRangeTimerLimits(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")
-local fractionOk, fractionError = pcall(function()
-  mndw.websocket("/fraction", {max_message_bytes = 0.5}, function() end)
-end)
-local overLimitOk, overLimitError = pcall(function()
-  mndw.websocket("/over-limit", {max_message_bytes = 4194305}, function() end)
-end)
-local sixteenMiBOk = pcall(function()
-  mndw.websocket("/sixteen-mib", {max_message_bytes = 16777216}, function() end)
-end)
-local fourMiBOk, fourMiBError = pcall(function()
-  mndw.websocket("/four-mib", {max_message_bytes = 4194304}, function() end)
-end)
-local ceilingOk = pcall(function()
-  mndw.websocket("/ceiling", {max_message_bytes = 4194240}, function() end)
-end)
 local afterOk, afterError = pcall(function() mndw.after(1e300, function() end) end)
 local everyOk, everyError = pcall(function() mndw.every(1e300, function() end) end)
 mndw.http("GET", "/limits", function()
   return {json = {
-    fraction = not fractionOk and string.find(tostring(fractionError), "integer from 1 to 4194240", 1, true) ~= nil,
-    ceiling = ceilingOk,
-    fourMiB = not fourMiBOk and string.find(tostring(fourMiBError), "integer from 1 to 4194240", 1, true) ~= nil,
-    overLimit = not overLimitOk and string.find(tostring(overLimitError), "integer from 1 to 4194240", 1, true) ~= nil,
-    sixteenMiB = not sixteenMiBOk,
     after = not afterOk and string.find(tostring(afterError), "duration bounds", 1, true) ~= nil,
     every = not everyOk and string.find(tostring(everyError), "duration bounds", 1, true) ~= nil
   }}
@@ -3117,7 +3132,36 @@ end)
 	body, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 
-	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"ceiling":true,"every":true,"fourMiB":true,"fraction":true,"overLimit":true,"sixteenMiB":true}` {
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"after":true,"every":true}` {
+		t.Fatalf("limit response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestRouteLimitsAreNotLuaOptions(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+local httpOk, httpError = pcall(function()
+  mndw.http("POST", "/upload", {max_body_bytes = 32}, function() end)
+end)
+local socketOk, socketError = pcall(function()
+  mndw.websocket("/stream", {max_message_bytes = 4096}, function() end)
+end)
+mndw.http("GET", "/limits", function()
+  return {json = {
+    http = not httpOk and string.find(tostring(httpError), "maxBodyBytes in the manifest", 1, true) ~= nil,
+    socket = not socketOk and string.find(tostring(socketError), "maxMessageBytes in the manifest", 1, true) ~= nil
+  }}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/limits")
+	if err != nil {
+		t.Fatalf("GET limits route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"http":true,"socket":true}` {
 		t.Fatalf("limit response = %d %q err=%v", response.StatusCode, body, err)
 	}
 }

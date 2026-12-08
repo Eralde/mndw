@@ -19,9 +19,8 @@ import (
 func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) {
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"socket": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 1 << 20}})
 	connections := make([]*websocket.Conn, 0, 5)
 
 	defer func() {
@@ -111,12 +110,11 @@ func TestNativeGuestRefusedHTTPAnswerIsReportedInDiagnostics(t *testing.T) {
 func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) {
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes":   map[string]any{"large": map[string]any{"maxMessageBytes": 1 << 20}},
 		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 4,
 		"largeSendRoute": "large", "releaseLargeFile": startFile,
 		"wsOpenResponseBytes": 1 << 20, "wsOpenResponseRoute": "budget",
 	}, []manifest.BackendRoute{
-		{ID: "large", Transport: "websocket", Path: "/large"},
+		{ID: "large", Transport: "websocket", Path: "/large", MaxMessageBytes: 1 << 20},
 		{ID: "budget", Transport: "websocket", Path: "/budget"},
 	})
 	connections := make([]*websocket.Conn, 0, 4)

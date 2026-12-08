@@ -170,12 +170,28 @@ const literalArgumentSchema = z.string()
     });
   }, {message: 'args must not contain control characters'});
 
+// Ceilings the plugin host enforces; the manifest refuses a larger value instead of the host failing the start.
+const MAX_ROUTE_BODY_BYTES = 1_048_576;
+// A WebSocket message costs its length plus 64 bytes of the 4 MiB frame payload.
+const MAX_ROUTE_MESSAGE_BYTES = 4_194_304 - 64;
+
+const routeLimitSchema = (ceiling: number): z.ZodNumber => {
+  return z.number().int()
+    .min(1)
+    .max(ceiling);
+};
+
 const httpRouteSchema = z.object({
   id: z.string().min(1),
   transport: z.literal('http'),
   method: methodSchema,
   path: z.string().refine(safeBackendRoutePath, {message: 'path must be canonical and safe'}),
   access: accessSchema,
+  maxBodyBytes: routeLimitSchema(MAX_ROUTE_BODY_BYTES).optional()
+    .describe(
+      'Largest request body the route accepts, in bytes, at most 1 MiB. Absent means the daemon-wide request limit, 1 MiB by default.',
+    ),
+  maxMessageBytes: z.never({error: 'maxMessageBytes is only for WebSocket routes'}).optional(),
 });
 
 const websocketRouteSchema = z.object({
@@ -184,6 +200,11 @@ const websocketRouteSchema = z.object({
   path: z.string().refine(safeBackendRoutePath, {message: 'path must be canonical and safe'}),
   access: accessSchema,
   protocols: z.array(z.string().min(1)).optional(),
+  maxMessageBytes: routeLimitSchema(MAX_ROUTE_MESSAGE_BYTES).optional()
+    .describe(
+      'Largest message a browser may send on the route, in bytes. Absent means 64 KiB for "native-guest" and "embedded-lua" backends and 32 MiB for "native-standalone" ones.',
+    ),
+  maxBodyBytes: z.never({error: 'maxBodyBytes is only for HTTP routes'}).optional(),
 });
 
 const execRouteSchema = httpRouteSchema.extend({command: commandSchema});
@@ -256,7 +277,7 @@ const serviceBackendSchema = z.object({
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
-  routes: z.array(z.union([httpRouteSchema, websocketRouteSchema])).min(1, {
+  routes: z.array(z.discriminatedUnion('transport', [httpRouteSchema, websocketRouteSchema])).min(1, {
     message: 'backend.routes must contain at least one route',
   }),
 }).strict()

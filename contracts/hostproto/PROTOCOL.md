@@ -13,8 +13,8 @@ unknown operation returns `err` with `unsupported`.
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
-| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`, `clock`, `types`; no payload | First frame. `proto` is 1; `clock` is `local` or `host`. |
-| `ready` | guest | `proto`, required `types` string array, optional `routes`; no payload | Reports readiness and route limits. |
+| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`, `clock`; no payload | First frame. `proto` is 1; `clock` is `local` or `host`. |
+| `ready` | guest | `proto`; no payload | Reports readiness. |
 | `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
 | `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
 | `err` | both | `id`, `code`, `message`; capture errors may include a stderr tail in payload | Failed call answer. |
@@ -25,10 +25,12 @@ unknown operation returns `err` with `unsupported`.
 | `shutdown` | host | `deadlineMs`; no payload | Host is stopping; guest should save state and exit. |
 | `timer` | host | `timerId`, `atMs`; no payload | A host-clock timer fires. |
 
-The host sends `hello.types: []`. It parses `ready.types` but does not use it to gate message types, so host-clock
-`timer` can arrive despite the empty list. `ready.types` must be a string array and may be empty. An unknown route in
-`ready.routes`, or a limit field that does not match that route's transport, fails the handshake. `maxBodyBytes` is for
-HTTP routes; `maxMessageBytes` is for WebSocket routes.
+The message types are the eleven in this table, fixed by `proto`. A new type needs a new `proto`; neither side
+announces the types it sends. `ready` has only `proto`: the routes a guest serves and their limits are the plugin
+manifest's (`maxBodyBytes` on an HTTP route, `maxMessageBytes` on a WebSocket route; [limits](#limits-and-lifetime)),
+which the host reads itself, so a guest has nothing to report. Other fields in `ready`, such as the `types` and
+`routes` of an earlier draft, fall under the rule above for unknown header fields: they are ignored and change
+nothing.
 
 `ping` is a host `call` with `op: "ping"`, not a message type. It has no fields or payload; the guest normally answers
 with `ok` and the same ID. No log message; guest stdout and stderr go to the plugin log.
@@ -63,8 +65,9 @@ request headers as the host's server saw them, `content-length` included. A `ws.
 handshake headers, which are the host's business: `connection`, `upgrade`, `sec-websocket-key`,
 `sec-websocket-version`, `sec-websocket-extensions` and `sec-websocket-protocol` (the last is the `protocol` field).
 HTTP request and response bodies use raw payload bytes. A missing HTTP response status or one outside 100–999
-becomes 200. An HTTP answer over 1 MiB or one that does not fit the host budget becomes 503. If the client goes away or
-its 30-second request timeout ends, the host returns 504 when possible and sends `cancel`.
+becomes 200. A request body above the route's `maxBodyBytes` is refused with 413 before the guest sees it. An HTTP
+answer over 1 MiB or one that does not fit the host budget becomes 503. If the client goes away or its 30-second
+request timeout ends, the host returns 504 when possible and sends `cancel`.
 
 For `ws.open`, `protocol` is the raw browser `Sec-WebSocket-Protocol` header: a comma-separated offer list, or `""` if
 absent. The host accepts the first offered value; the guest cannot choose it, and `ok.protocol` is ignored. A `window`
@@ -215,8 +218,8 @@ payload.
 | --- | --- |
 | Frame payload ceiling (`hello.limits.frame`) | 4 MiB |
 | Call, answer, and HTTP body | 1 MiB |
-| HTTP route `maxBodyBytes` | 1 byte–1 MiB |
-| WebSocket `maxMessageBytes` | Default 64 KiB; 1 byte–4,194,240 bytes (4 MiB minus 64-byte cost) |
+| HTTP route `maxBodyBytes` (manifest) | Default 1 MiB; 1 byte–1 MiB |
+| WebSocket route `maxMessageBytes` (manifest) | Default 64 KiB; 1 byte–4,194,240 bytes (4 MiB minus 64-byte cost) |
 | Stream window | Default 64 KiB; 1 byte–4 MiB |
 | Process line output | Default 64 KiB; at most 1 MiB per line |
 | Process bytes-mode chunk | At most 32 KiB |

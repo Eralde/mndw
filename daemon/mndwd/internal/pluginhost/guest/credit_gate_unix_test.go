@@ -85,9 +85,8 @@ func TestMessageLargerThanWindowIsSentWhole(t *testing.T) {
 
 	releaseFile := filepath.Join(t.TempDir(), "release")
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": bigSize}},
-		"window":      64 << 10, "creditAllOnRelease": true, "releaseFile": releaseFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": 64 << 10, "creditAllOnRelease": true, "releaseFile": releaseFile,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: bigSize}})
 	connection := dialStream(t, harness, "/ws")
 
 	defer connection.CloseNow()
@@ -149,9 +148,8 @@ func TestManyStuckStreamsStayWithinBudget(t *testing.T) {
 	)
 
 	harness := startStreamHarness(t, map[string]any{
-		"readyRoutes": map[string]any{"socket": map[string]any{"maxMessageBytes": messageSize}},
-		"window":      window, "noCredit": true, "recordSizesOnly": true,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+		"window": window, "noCredit": true, "recordSizesOnly": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: messageSize}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 

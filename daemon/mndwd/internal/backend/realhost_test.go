@@ -130,9 +130,9 @@ func TestSupervisorStartsLuaHostAndServesRoute(t *testing.T) {
 }
 
 // closeCodesScript has three WebSocket routes: /flood sends until the host's queue refuses a message (the host closes
-// with 1013; it gives up after 4096 sends, 256 MiB, and says so), /small caps a message at 1 KiB (1009 for a bigger one), and /hold waits for its close. The hold handler
-// and the shutdown hook log a marker each, so the test can read the order of the host's TERM sequence from the
-// plugin's stderr.
+// with 1013; it gives up after 4096 sends, 256 MiB, and says so), /small has a 1 KiB limit in the manifest (1009 for
+// a bigger message), and /hold waits for its close. The hold handler and the shutdown hook log a marker each, so the
+// test can read the order of the host's TERM sequence from the plugin's stderr.
 const closeCodesScript = `local mndw = require("mndw")
 
 mndw.on_shutdown(function() mndw.log("order:shutdown") end)
@@ -150,7 +150,7 @@ mndw.websocket("/flood", {}, function(ws)
   ws:receive()
 end)
 
-mndw.websocket("/small", { max_message_bytes = 1024 }, function(ws)
+mndw.websocket("/small", {}, function(ws)
   repeat local data = ws:receive() until data == nil
 end)
 
@@ -161,7 +161,7 @@ mndw.websocket("/hold", {}, function(ws)
 end)
 `
 
-const closeCodesManifest = `{"manifestVersion":1,"name":"closecodes","version":"1.0.0","type":"page","label":"Close codes","entry":"index.js","route":"/closecodes","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","command":"backend/main.lua","routes":[{"id":"flood","transport":"websocket","path":"flood"},{"id":"small","transport":"websocket","path":"small"},{"id":"hold","transport":"websocket","path":"hold"}]}}`
+const closeCodesManifest = `{"manifestVersion":1,"name":"closecodes","version":"1.0.0","type":"page","label":"Close codes","entry":"index.js","route":"/closecodes","backend":{"kind":"service","protocolVersion":1,"runtime":"embedded-lua","command":"backend/main.lua","routes":[{"id":"flood","transport":"websocket","path":"flood"},{"id":"small","transport":"websocket","path":"small","maxMessageBytes":1024},{"id":"hold","transport":"websocket","path":"hold"}]}}`
 
 // waitForStderrLine polls the plugin's recent stderr every 10 ms until a line holds marker, and returns that snapshot.
 func waitForStderrLine(t *testing.T, runtime *Runtime, pluginID, marker string) []string {
@@ -254,13 +254,15 @@ func TestHostCloseCodesReachBrowserThroughGateway(t *testing.T) {
 		// The message stays open: its writer is not closed before the browser reads, so the browser has not finished
 		// the message when the host's 1009 arrives, and the host (cap 1 KiB) can only have closed in the middle of it.
 		// The gateway drains what the browser still sends during the close handshake, so a finished Write would prove
-		// nothing about when the close came.
+		// nothing about when the close came. The first part is 32 KiB: above the manifest's 1 KiB and below the
+		// gateway's own read limit and the host's 64 KiB default, so only the limit that went from the manifest
+		// through the daemon to the host can close it.
 		writer, err := connection.Writer(ctx, websocket.MessageBinary)
 		if err != nil {
 			t.Fatalf("open the message: %v", err)
 		}
 
-		if _, err := writer.Write(make([]byte, 1<<20)); err != nil {
+		if _, err := writer.Write(make([]byte, 32<<10)); err != nil {
 			t.Fatalf("write the first part of the message: %v", err)
 		}
 

@@ -1,4 +1,5 @@
-import {isAbsolute} from 'node:path';
+import {writeFileSync} from 'node:fs';
+import {isAbsolute, join} from 'node:path';
 
 import {type ProductTarget, isProductTarget} from './go-target.js';
 
@@ -78,4 +79,23 @@ export function parseBackendArtifact(value: unknown): BackendBuildResult {
   };
 
   return artifact;
+}
+
+/** Writes `backend-artifact.json` for one binary built for `target` into `destinationDir`; returns its path. */
+export function writeBackendArtifact(
+  plugin: string,
+  target: ProductTarget,
+  destinationDir: string,
+  binaryName: string,
+): string {
+  const artifactPath = join(destinationDir, 'backend-artifact.json');
+  const artifact: BackendBuildResult = {
+    plugin,
+    target,
+    binaries: [{source: binaryName, destination: `backend/${binaryName}`}],
+  };
+
+  writeFileSync(artifactPath, `${JSON.stringify(artifact, null, 2)}\n`);
+
+  return artifactPath;
 }

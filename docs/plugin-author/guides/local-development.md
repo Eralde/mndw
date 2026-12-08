@@ -6,7 +6,7 @@ Run a plugin from source with the public CLI. Start in the plugins project that 
 npx mndw dev hello-widget
 ```
 
-For a Go backend, `mndw build-backend` builds from the current plugin directory. Pass a directory to
+For a backend in any language, `mndw build-backend` builds from the current plugin directory. Pass a directory to
 build a different plugin:
 
 ```sh

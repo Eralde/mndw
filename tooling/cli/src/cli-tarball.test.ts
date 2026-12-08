@@ -59,4 +59,15 @@ describe.skipIf(tarball === undefined)('CLI tarball', () => {
     expect(bundle.stdout.startsWith('#!/usr/bin/env node')).toBe(true);
     expect(hostIndex).toContain('package/host-dev/index.html');
   });
+
+  it('ships the mndw core sources without its tests', () => {
+    const files = listTarballFiles(requireTarball());
+
+    expect(files).toEqual(expect.arrayContaining([
+      'package/dist/mndw-core/include/mndw_core.h',
+      'package/dist/mndw-core/src/mndw_core.cpp',
+      'package/dist/mndw-core/third_party/nlohmann/LICENSE.MIT',
+    ]));
+    expect(files.filter((path) => path.startsWith('package/dist/mndw-core/tests/'))).toEqual([]);
+  });
 });

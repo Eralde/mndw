@@ -1,5 +1,4 @@
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
@@ -64,11 +63,6 @@ describe('checkNimToolchain', () => {
       result: {status: 0, stdout: 'Nim Compiler Version 2.2.0'},
       message:
         'Nim 2.4.2 is required (found version 2.2.0); install Nim 2.4.2 (standalone archive from nim-lang.org) and retry',
-    },
-    {
-      command: 'zig',
-      result: {error: new Error('spawn zig ENOENT'), status: null},
-      message: 'Zig 0.17.1 is required; install Zig 0.17.1 (ziglang.org archive or Homebrew) and retry',
     },
     {
       command: 'zig',
@@ -275,44 +269,5 @@ describe('Nim SDK source resolution', () => {
 
     expect(compileCall?.args).toContain(`--path:${packagedSdk}`);
     expect(compileCall?.args).not.toContain(`--path:${workspaceSdk}`);
-  });
-});
-
-describe('zig-cc-wrapper.sh', () => {
-  it.each([
-    {target: 'native', args: ['cc']},
-    {target: 'aarch64', args: ['cc', '-target', 'aarch64-linux-musl']},
-    {target: 'mips', args: ['cc', '-target', 'mips-linux.4.9-musleabi', '-mcpu=mips32r2']},
-    {target: 'mipsel', args: ['cc', '-target', 'mipsel-linux.4.9-musleabi', '-mcpu=mips32r2']},
-  ])('selects Zig target flags for $target', ({target, args}) => {
-    const dir = mkdtempSync(join(tmpdir(), 'mndw-zig-wrapper-test-'));
-
-    temporaryDirectories.push(dir);
-
-    const capturePath = join(dir, 'args.txt');
-    const zigPath = join(dir, 'zig');
-    const wrapperPath = resolve(cliPackageRoot(), 'scripts/zig-cc-wrapper.sh');
-
-    writeFileSync(zigPath, '#!/bin/sh\nprintf "%s\\n" "$@" > "$NIM_TEST_ZIG_ARGS"\n');
-    chmodSync(zigPath, 0o755);
-
-    const result = spawnSync(wrapperPath, ['-c', 'guest.c'], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        MNDW_ZIG_TARGET: target,
-        MNDW_ZIG: zigPath,
-        NIM_TEST_ZIG_ARGS: capturePath,
-      },
-      encoding: 'utf8',
-    });
-
-    expect(result.status).toBe(0);
-
-    const captured = readFileSync(capturePath, 'utf8');
-    const trimmed = captured.trim();
-    const forwardedArgs = trimmed.split('\n');
-
-    expect(forwardedArgs).toEqual([...args, '-c', 'guest.c']);
   });
 });

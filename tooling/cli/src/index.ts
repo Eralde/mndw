@@ -238,7 +238,7 @@ export function createProgram(): Command {
   program
     .command('build-backend [plugin-dir]')
     .description(
-      'build a plugin\'s Go backend (defaults to current directory; name from manifest.json, binary/entry from package.json mndw.backend)',
+      'build a plugin\'s Go, Nim, C or C++ backend (defaults to current directory; name from manifest.json, binary/entry/language from package.json mndw.backend)',
     )
     .allowUnknownOption()
     .allowExcessArguments()

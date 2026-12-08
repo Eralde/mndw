@@ -9,6 +9,10 @@ const outDirArgument = process.argv.findIndex((argument) => argument === '--outd
 const outDir = outDirArgument < 0 ? resolve(cliRoot, 'dist') : resolve(process.argv[outDirArgument + 1] ?? '');
 const nimSdkSource = resolve(repoRoot, 'packages/nim-mndw-backend/src');
 const nimSdkDestination = resolve(outDir, 'nim-mndw-backend/src');
+const mndwCoreSource = resolve(repoRoot, 'packages/mndw-core');
+const mndwCoreDestination = resolve(outDir, 'mndw-core');
+// Plugins compile the core from these; its tests stay in the repo.
+const mndwCoreShipped = ['include', 'src', 'third_party'];
 const bundledWorkspacePackages = ['@mndw/sdk-internal', '@mndw/angular-compiler'];
 
 async function main(): Promise<void> {
@@ -61,6 +65,12 @@ async function main(): Promise<void> {
 
   rmSync(resolve(outDir, 'nim-mndw-backend'), {recursive: true, force: true});
   cpSync(nimSdkSource, nimSdkDestination, {recursive: true});
+  rmSync(mndwCoreDestination, {recursive: true, force: true});
+
+  for (const directory of mndwCoreShipped) {
+    cpSync(resolve(mndwCoreSource, directory), resolve(mndwCoreDestination, directory), {recursive: true});
+  }
+
   writeFileSync(resolve(outDir, 'meta.json'), `${JSON.stringify(result.metafile, null, 2)}\n`);
   chmodSync(resolve(outDir, 'mndw.js'), 0o755);
 }

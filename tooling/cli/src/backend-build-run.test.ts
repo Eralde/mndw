@@ -7,7 +7,12 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {CliError} from './errors.js';
 import {type GoBuildSpawn} from './go-backend-build.js';
 import {type NimBuildSpawn} from './nim-backend-build.js';
+import {type BuildSpawn} from './zig-toolchain.js';
 import {parseBackendBuildArgs, readBackendBuildConfig, runBuildBackendCommand} from './backend-build-run.js';
+
+const buildCBackendSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('./c-backend-build.js', () => ({buildCBackend: buildCBackendSpy}));
 
 const temporaryDirectories: string[] = [];
 
@@ -26,6 +31,7 @@ function pluginDirectory(options: {name?: unknown; backend?: unknown} = {}): str
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  buildCBackendSpy.mockReset();
 
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, {recursive: true, force: true});
@@ -109,6 +115,14 @@ describe('readBackendBuildConfig', () => {
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({name: 'demo'}));
     writeFileSync(join(dir, 'package.json'), 'null');
     expect(() => readBackendBuildConfig(dir)).toThrow(CliError);
+  });
+
+  it('names the four languages when the language is unknown', () => {
+    const dir = pluginDirectory({backend: {language: 'rust', binaryName: 'demod', entryPackage: 'src'}});
+
+    expect(() => readBackendBuildConfig(dir)).toThrow(
+      `mndw.backend.language in ${dir}/package.json must be "go", "nim", "c" or "cpp"`,
+    );
   });
 
   it('rejects unsafe binary and entry-package paths', () => {
@@ -217,6 +231,26 @@ describe('runBuildBackendCommand for Nim', () => {
       ['nim', ['--version']],
       ['zig', ['version']],
     ]));
+  });
+});
+
+describe('runBuildBackendCommand for C and C++', () => {
+  it.each(['c', 'cpp'])('uses the C and C++ backend builder for language %s', (language) => {
+    const dir = pluginDirectory({backend: {language, binaryName: 'demod', entryPackage: 'src'}});
+    const outDir = join(dir, 'out');
+    const cSpawn: BuildSpawn = () => ({status: 0});
+
+    runBuildBackendCommand({pluginDir: dir, args: ['--target', 'mips', '--out-dir', outDir], cSpawn});
+
+    expect(buildCBackendSpy).toHaveBeenCalledExactlyOnceWith({
+      plugin: 'demo',
+      backendDir: join(dir, 'backend'),
+      binaryName: 'demod',
+      entryPackage: 'src',
+      target: 'mips',
+      outDir,
+      spawn: cSpawn,
+    });
   });
 });
 

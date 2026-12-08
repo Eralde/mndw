@@ -45,7 +45,8 @@ with `ok` and the same ID. No log message; guest stdout and stderr go to the plu
 | `data`, `close`, or `credit` names a never-issued `sid`; `data` or `close` names an active process stream; `data` arrives before WebSocket acceptance | Connection ends. |
 | Invalid `data.kind`, guest close code or reason, zero credit, or credit above the outstanding bytes | Connection ends. |
 
-Frames for a stream that has already ended are dropped without error.
+Frames for a stream that has already ended are dropped without error. A guest does the same: its own `close` and the
+host's `data` or `close` for that `sid` can cross.
 
 ## Calls and results
 
@@ -167,9 +168,11 @@ checks its type and closing state, but not its acceptance state. Missing, unknow
 `bad_request`.
 
 A call scope ends when its HTTP request is answered, canceled by the client, times out, or ends through shutdown or
-guest failure. A WebSocket scope ends when either side closes it. Plugin scope ends when the host stops. Ending a scope
-cancels its captures with `canceled`; a process started in it receives TERM and then KILL after 2 seconds, and its
-output is discarded. Its stream closes with `reason: "canceled"`.
+guest failure. A WebSocket scope ends when either side closes it, or at shutdown. Plugin scope ends when the host
+stops. Ending a scope cancels its captures with `canceled`; a process started in it receives TERM and then KILL after
+2 seconds, and its output is discarded. Its stream closes with `reason: "canceled"`. At shutdown the processes of an
+ended WebSocket scope are not stopped early: they run, and their output still flows, until the host stops every
+process at the end of shutdown.
 
 ## Streams
 
@@ -203,7 +206,7 @@ in turn. A control frame may pass queued data but cannot interrupt a frame being
 | Host to guest, WebSocket | `close` has only `sid` and `code`, never `reason`. It carries the browser's close code or a host code below. |
 | Host to guest, 1006 | No close code was available, or acceptance failed after `ok`. |
 | Host to guest, 1009 | Browser message exceeded the route limit. |
-| Host to guest, 1012 | Host is stopping. |
+| Host to guest, 1012 | Never a host code: at shutdown the browser gets 1012 and the guest gets `shutdown`, not a `close` ([limits and lifetime](#limits-and-lifetime)). |
 | Host to guest, 1013 | Budget or queue limit was exceeded; only that WebSocket closes. |
 | Guest to host, WebSocket | `close` has `sid`, `code`, and optional UTF-8 `reason` (at most 123 bytes). The host sends no protocol `close` back. |
 | Guest to host, process | Guest must not send `data` or `close` for a process `sid`; those frames are protocol errors. |
@@ -245,12 +248,27 @@ payload.
 After taking host-to-guest `data`, the guest must send a frame (normally `credit`) within 15 seconds to avoid the
 liveness timeout.
 
-On shutdown, the host refuses new HTTP and WebSocket work, closes open WebSockets with 1012, cancels pending calls (in
-no fixed order relative to the closes), waits for WebSocket close frames, then sends `shutdown`. The 5-second host hook
-timer starts before the wait for close frames; when the host run ends, `Close` kills the guest. During shutdown, process
-starts and captures can return `closed`; stop or signal can still address an existing process stream until it ends. The
-guest may still call storage and RCI and set timers. Save state, then exit. End of file means the peer has gone; there
-is no separate connection-close message.
+On shutdown, the host runs one sequence: it refuses new HTTP and WebSocket work, closes every open browser WebSocket
+with 1012 (best effort), sends `cancel` for every pending `http.request` and `ws.open`, then sends `shutdown`. It waits
+for the guest to exit until the deadline, then kills it.
+
+Shutdown ends every WebSocket stream; the guest gets no `close` for them, and the host sends none, so an SDK must not
+wait for one. A process stream is not ended by shutdown: it ends with the host's `close`, or at end of file, and `stop`
+and `signal` still reach it during shutdown. The host cancels those calls before it sends `shutdown`, so a late guest
+answer to one of them is the one late answer the host drops after a cancel (see
+[calls and results](#calls-and-results)) and never ends the connection while the guest saves state. A pending
+`ws.open` that shutdown cancels gets no `close` either: its `sid` has ended, and frames the guest sends for it are
+dropped.
+
+`shutdown` is not the last frame and it does not wait for frames already on their way. After it the guest can still
+receive `data` and `close` for a WebSocket `sid`: frames the host had queued, messages it read before the browser's
+connection closed, and the `close` of a browser that left just before. The guest drops them, as it drops any frame
+for a stream it has ended, and owes no `credit` for them. Process `data` and `close`, answers to the guest's calls,
+`timer` and `cancel` still arrive and are handled as usual. The host sends no new `http.request` or `ws.open` after
+`shutdown`.
+
+During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
+timers. Save state, then exit. End of file means the peer has gone; there is no separate connection-close message.
 
 ## Fixtures
 

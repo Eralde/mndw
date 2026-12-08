@@ -1742,37 +1742,6 @@ func TestDiagnosticsTimeoutClearsLivenessDebt(t *testing.T) {
 	}
 }
 
-func TestWaitForWebSocketCloseFramesUsesOneOverallBound(t *testing.T) {
-	const timeout = 200 * time.Millisecond
-	firstDone := make(chan struct{})
-
-	close(firstDone)
-
-	secondDone := make(chan struct{})
-
-	close(secondDone)
-
-	firstCloseSent := make(chan struct{})
-	secondCloseSent := make(chan struct{})
-	guest := New(Config{WriteTimeout: timeout})
-	guest.streams = map[uint64]*guestStream{
-		1: {kind: streamWebSocket, done: firstDone, closeSent: firstCloseSent},
-		2: {kind: streamWebSocket, done: secondDone, closeSent: secondCloseSent},
-	}
-
-	time.AfterFunc(150*time.Millisecond, func() { close(firstCloseSent) })
-
-	started := time.Now()
-
-	if guest.waitForWebSocketCloseFrames() {
-		t.Fatal("shutdown continued although a WebSocket close frame was never delivered")
-	}
-
-	if elapsed := time.Since(started); elapsed >= 300*time.Millisecond {
-		t.Fatalf("WebSocket close wait took %s, want one overall bound near %s", elapsed, timeout)
-	}
-}
-
 func TestQuietConnectionCostsOnePing(t *testing.T) {
 	routes := []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}
 	harness := startStreamHarnessWithConfig(t, map[string]any{"noCredit": true}, routes, shortLivenessConfig())
@@ -1964,18 +1933,30 @@ func TestGuestDeathClosesConnectionsAndKillsChildren(t *testing.T) {
 	assertGuestProcessGone(t, childPID, time.Second)
 }
 
-func TestGuestSeesEveryCloseBeforeShutdown(t *testing.T) {
+func TestShutdownEndsWebSocketsWithoutClose(t *testing.T) {
 	routes := []manifest.BackendRoute{
 		{ID: "one", Transport: "websocket", Path: "/one"},
 		{ID: "two", Transport: "websocket", Path: "/two"},
+		{ID: "wait", Transport: "http", Method: http.MethodGet, Path: "/wait"},
 	}
-	harness := startStreamHarnessWithConfig(t, nil, routes, shortLivenessConfig())
+	// The guest keeps reading after shutdown, so a close frame sent late is recorded too.
+	harness := startStreamHarnessWithConfig(t, map[string]any{"holdHttpReply": true, "ignoreShutdown": true}, routes, shortLivenessConfig())
 	first := dialStream(t, harness, "/one")
 	second := dialStream(t, harness, "/two")
 
 	defer first.CloseNow()
 
 	defer second.CloseNow()
+
+	go func() {
+		response, err := harness.client.Get("http://unix/wait")
+
+		if err == nil {
+			response.Body.Close()
+		}
+	}()
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "http.request" }, time.Second)
 
 	harness.cancel()
 
@@ -1993,31 +1974,197 @@ func TestGuestSeesEveryCloseBeforeShutdown(t *testing.T) {
 
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "shutdown" }, 2*time.Second)
 
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("guest that ignored shutdown survived its deadline")
+	}
+
+	cancelIndex, shutdownIndex := -1, -1
+
 	events := readGuestEvents(t, harness.events)
-	shutdownIndex := -1
-	closeCount := 0
 
 	for index, event := range events {
 		switch eventString(event, "type") {
 		case "close":
-			if eventInt(event, "code") != int64(websocket.StatusServiceRestart) {
-				t.Errorf("close event = %#v, want 1012", event)
+			t.Errorf("guest got %#v; shutdown ends every WebSocket stream without a close", event)
+		case "cancel":
+			if eventInt(event, "id") == eventInt(pending, "id") {
+				cancelIndex = index
 			}
-
-			closeCount++
 		case "shutdown":
 			shutdownIndex = index
 		}
 	}
 
-	if closeCount != 2 || shutdownIndex < 0 {
-		t.Fatalf("events = %#v, want two close events and shutdown", events)
+	// The call is canceled before shutdown, but its cancel frame may follow shutdown on the wire: the request
+	// watcher can queue it from its own goroutine once the browser has its 503. The strict order is pinned for a
+	// ws.open, which only the shutdown sequence cancels.
+	if cancelIndex < 0 || shutdownIndex < 0 {
+		t.Fatalf("events = %#v, want cancel for the pending http.request and shutdown", events)
+	}
+}
+
+func TestShutdownLeavesProcessStreamsOpen(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 500 * time.Millisecond
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"startProcess":          true,
+		"processCommand":        "echo ready; exec sleep 30",
+		"ignoreShutdown":        true,
+		"stopProcessOnShutdown": true,
+	}, nil, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	sid := eventInt(start, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	harness.cancel()
+
+	// Shutdown does not end the stream: the guest's stop, sent after shutdown, still reaches the process
+	// and the stream ends with the host's own close.
+	closed := waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	if got := eventString(closed, "reason"); got != "canceled" {
+		t.Fatalf("process close reason = %q, want canceled", got)
 	}
 
+	events := readGuestEvents(t, harness.events)
+	shutdownIndex, closeIndex := -1, -1
+
 	for index, event := range events {
-		if eventString(event, "type") == "close" && index > shutdownIndex {
-			t.Fatalf("guest received shutdown before every close: %#v", events)
+		switch eventString(event, "type") {
+		case "shutdown":
+			shutdownIndex = index
+		case "close":
+			closeIndex = index
 		}
+	}
+
+	if shutdownIndex < 0 || closeIndex < shutdownIndex {
+		t.Fatalf("events = %#v, want the process close after shutdown", events)
+	}
+}
+
+func TestShutdownCancelsPendingWebSocketOpen(t *testing.T) {
+	harness := startStreamHarnessWithConfig(t, map[string]any{"acceptTimeoutMs": 4000, "neverAnswerWsOpen": true, "ignoreShutdown": true},
+		[]manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}, shortLivenessConfig())
+	dialDone := make(chan error, 1)
+
+	go func() {
+		_, _, err := websocket.Dial(context.Background(), "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+		dialDone <- err
+	}()
+
+	pending := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }, time.Second)
+
+	harness.cancel()
+
+	select {
+	case err := <-dialDone:
+		if err == nil {
+			t.Fatal("WebSocket opening completed during shutdown")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("browser was not refused")
+	}
+
+	select {
+	case <-harness.guest.waitDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("guest that ignored shutdown survived its deadline")
+	}
+
+	cancelIndex, shutdownIndex := -1, -1
+
+	for index, event := range readGuestEvents(t, harness.events) {
+		switch eventString(event, "type") {
+		case "close":
+			t.Errorf("guest got %#v; a ws.open canceled by shutdown gets no close", event)
+		case "cancel":
+			if eventInt(event, "id") == eventInt(pending, "id") {
+				cancelIndex = index
+			}
+		case "shutdown":
+			shutdownIndex = index
+		}
+	}
+
+	if cancelIndex < 0 || shutdownIndex < 0 || cancelIndex > shutdownIndex {
+		t.Fatalf("cancel at %d, shutdown at %d; want cancel for the pending ws.open before shutdown", cancelIndex, shutdownIndex)
+	}
+}
+
+func TestShutdownKeepsProcessOutputFlowing(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 1500 * time.Millisecond
+	// Two lines after shutdown: the read requested before shutdown delivers the first one even if reads stop.
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"startProcess":   true,
+		"processCommand": "echo ready; sleep 0.4; echo later; sleep 0.1; echo later2; exec sleep 30",
+		"ignoreShutdown": true,
+	}, nil, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	sid := eventInt(start, "sid")
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventInt(event, "sid") == sid
+	}, time.Second)
+
+	harness.cancel()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "data.frame" && eventString(event, "data") == "later2"
+	}, 1200*time.Millisecond)
+
+	shutdownIndex, laterIndex := -1, -1
+	events := readGuestEvents(t, harness.events)
+
+	for index, event := range events {
+		switch {
+		case eventString(event, "type") == "shutdown":
+			shutdownIndex = index
+		case eventString(event, "type") == "data.frame" && eventString(event, "data") == "later2":
+			laterIndex = index
+		}
+	}
+
+	if shutdownIndex < 0 || laterIndex < shutdownIndex {
+		t.Fatalf("events = %#v, want process output after shutdown", events)
+	}
+}
+
+func TestDataOnCanceledWebSocketOpenKeepsHostReading(t *testing.T) {
+	config := shortLivenessConfig()
+	config.ShutdownTimeout = 700 * time.Millisecond
+	// The guest answers the ws.open late and sends data on its sid before it reads the cancel; then, at shutdown, it
+	// stops its process. That close comes back only if the host still reads the guest after the data.
+	harness := startStreamHarnessWithConfig(t, map[string]any{
+		"delayWsOpenMs": 250, "acceptTimeoutMs": 4000, "oversizedDataOnWs": true, "ignoreShutdown": true,
+		"startProcess": true, "processCommand": "echo ready; exec sleep 30", "stopProcessOnShutdown": true,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}}, config)
+	start := waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "process.start" }, time.Second)
+	processSID := eventInt(start, "sid")
+
+	go func() {
+		connection, _, err := websocket.Dial(context.Background(), "ws://unix/ws", &websocket.DialOptions{HTTPClient: harness.client})
+		if err == nil {
+			_ = connection.CloseNow()
+		}
+	}()
+
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool { return eventString(event, "type") == "ws.open.pending" }, time.Second)
+	harness.cancel()
+	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+		return eventString(event, "type") == "close" && eventInt(event, "sid") == processSID
+	}, time.Second)
+
+	if err := harness.guest.Err(); err != nil {
+		t.Fatalf("guest error = %v, want data on a canceled ws.open dropped", err)
 	}
 }
 

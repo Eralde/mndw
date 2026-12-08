@@ -42,22 +42,20 @@ type guestStream struct {
 	credits creditWindow
 	budget  *core.Budget
 
-	mu            sync.Mutex
-	held          int64
-	sendMu        sync.Mutex
-	closing       bool
-	reading       bool
-	sending       bool
-	done          chan struct{}
-	closeSent     chan struct{}
-	wake          chan struct{}
-	messages      chan streamMessage
-	ended         bool
-	accepted      bool
-	pendingClose  *frame.Frame
-	startOnce     sync.Once
-	finishOnce    sync.Once
-	closeSentOnce sync.Once
+	mu           sync.Mutex
+	held         int64
+	sendMu       sync.Mutex
+	closing      bool
+	reading      bool
+	sending      bool
+	done         chan struct{}
+	wake         chan struct{}
+	messages     chan streamMessage
+	ended        bool
+	accepted     bool
+	pendingClose *frame.Frame
+	startOnce    sync.Once
+	finishOnce   sync.Once
 }
 
 func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, requestedWindow *uint64) *guestStream {
@@ -68,16 +66,15 @@ func newGuestStream(id uint64, kind streamKind, handle core.Handle, scope *core.
 
 func newGuestStreamWithCredits(id uint64, kind streamKind, handle core.Handle, scope *core.Scope, stdout string, credits creditWindow) *guestStream {
 	return &guestStream{
-		id:        id,
-		kind:      kind,
-		handle:    handle,
-		scope:     scope,
-		stdout:    stdout,
-		credits:   credits,
-		done:      make(chan struct{}),
-		closeSent: make(chan struct{}),
-		wake:      make(chan struct{}, 1),
-		messages:  make(chan streamMessage, 1),
+		id:       id,
+		kind:     kind,
+		handle:   handle,
+		scope:    scope,
+		stdout:   stdout,
+		credits:  credits,
+		done:     make(chan struct{}),
+		wake:     make(chan struct{}, 1),
+		messages: make(chan streamMessage, 1),
 	}
 }
 
@@ -301,6 +298,17 @@ func (guest *Guest) handleEvent(event core.Event) {
 	switch event.Kind {
 	case core.EventSocketClosed:
 		guest.cancelPendingOpen(event.Handle)
+
+		if guest.host.Stopping() {
+			// Shutdown ends every WebSocket stream; the guest learns it from `shutdown`, not from a close.
+			guest.removeStream(stream)
+
+			if stream.scope != nil {
+				stream.scope.End()
+			}
+
+			return
+		}
 
 		code := event.CloseCode
 
@@ -741,8 +749,6 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 	}
 
 	go func() {
-		defer stream.closeSentOnce.Do(func() { close(stream.closeSent) })
-
 		stream.sendMu.Lock()
 
 		done, err := guest.writer.queueData(value)

@@ -116,6 +116,7 @@ type script struct {
 	SignalName                   string        `json:"signalName"`
 	StopProcessNoGrace           bool          `json:"stopProcessNoGrace"`
 	StopAfterProcessData         bool          `json:"stopAfterProcessData"`
+	StopProcessOnShutdown        bool          `json:"stopProcessOnShutdown"`
 	CaptureOnWS                  bool          `json:"captureOnWs"`
 	AcceptTimeoutMS              int           `json:"acceptTimeoutMs"`
 	ProcessTimeoutMS             int64         `json:"processTimeoutMs"`
@@ -524,6 +525,14 @@ func run(scriptPath string) error {
 
 		if header.Type == "shutdown" {
 			state.record(map[string]any{"type": "shutdown", "deadlineMs": rawInt(value.Header, "deadlineMs")})
+
+			if behavior.StopProcessOnShutdown && state.processSID != 0 {
+				state.nextCallID++
+
+				if err := state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "process.stop", "sid": state.processSID, "graceMs": 0}); err != nil {
+					return err
+				}
+			}
 
 			if !behavior.IgnoreShutdown {
 				return nil

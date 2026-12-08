@@ -131,8 +131,8 @@ func TestSupervisorStartsLuaHostAndServesRoute(t *testing.T) {
 
 // closeCodesScript has three WebSocket routes: /flood sends until the host's queue refuses a message (the host closes
 // with 1013; it gives up after 4096 sends, 256 MiB, and says so), /small has a 1 KiB limit in the manifest (1009 for
-// a bigger message), and /hold waits for its close. The hold handler and the shutdown hook log a marker each, so the
-// test can read the order of the host's TERM sequence from the plugin's stderr.
+// a bigger message), and /hold waits for its close. The shutdown hook logs a marker, so the test can see from the
+// plugin's stderr that TERM ran it.
 const closeCodesScript = `local mndw = require("mndw")
 
 mndw.on_shutdown(function() mndw.log("order:shutdown") end)
@@ -155,9 +155,7 @@ mndw.websocket("/small", {}, function(ws)
 end)
 
 mndw.websocket("/hold", {}, function(ws)
-  local data, code = ws:receive()
-  while data do data, code = ws:receive() end
-  mndw.log("order:close:" .. tostring(code))
+  repeat local data = ws:receive() until data == nil
 end)
 `
 
@@ -273,7 +271,7 @@ func TestHostCloseCodesReachBrowserThroughGateway(t *testing.T) {
 		}
 	})
 
-	t.Run("TERM to the host is 1012, and every close comes before shutdown", func(t *testing.T) {
+	t.Run("TERM to the host is 1012, and the shutdown hook runs", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 
 		defer cancel()
@@ -303,15 +301,8 @@ func TestHostCloseCodesReachBrowserThroughGateway(t *testing.T) {
 			t.Fatalf("close status = %d (%v), want 1012", got, err)
 		}
 
-		// The host's stderr has the guest's two markers. A restart replaces the ring, so poll for the shutdown
-		// marker and read the order from the same snapshot.
-		lines := waitForStderrLine(t, runtime, "closecodes", "order:shutdown")
-
-		closeAt := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "order:close:1012") })
-		shutdownAt := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "order:shutdown") })
-
-		if closeAt < 0 || shutdownAt < 0 || closeAt > shutdownAt {
-			t.Fatalf("stderr = %q, want the 1012 close of the connection before the shutdown hook", lines)
-		}
+		// Shutdown does not wait for the browser's close; the hook runs either way. A restart replaces the ring, so
+		// poll for the marker.
+		waitForStderrLine(t, runtime, "closecodes", "order:shutdown")
 	})
 }

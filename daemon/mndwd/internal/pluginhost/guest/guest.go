@@ -622,6 +622,12 @@ func (guest *Guest) CancelRequests() {
 			guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable})
 		case "ws.open":
 			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "host is shutting down")
+
+			// A refused opening has no close event to end its stream. Ending it here turns the guest's late ok and
+			// data for this sid into frames for an ended stream, which are dropped, not a protocol error.
+			if stream, ok := guest.stream(pending.streamID); ok {
+				guest.removeStream(stream)
+			}
 		}
 
 		if guest.writer != nil {
@@ -632,7 +638,7 @@ func (guest *Guest) CancelRequests() {
 	}
 }
 
-// Shutdown sends the protocol stop after WebSocket close frames have reached the guest.
+// Shutdown sends the protocol stop. It does not wait for WebSocket streams: shutdown itself ends them.
 func (guest *Guest) Shutdown() {
 	guest.shutdownOnce.Do(func() { go guest.shutdownGuestProcess() })
 }
@@ -650,12 +656,6 @@ func (guest *Guest) shutdownGuestProcess() {
 	}
 
 	if guest.command == nil || guest.command.Process == nil || guest.writer == nil {
-		_ = guest.stopProcess()
-
-		return
-	}
-
-	if !guest.waitForWebSocketCloseFrames() {
 		_ = guest.stopProcess()
 
 		return
@@ -682,42 +682,6 @@ func (guest *Guest) shutdownGuestProcess() {
 	case <-timer.C:
 		_ = guest.stopProcess()
 	}
-}
-
-func (guest *Guest) waitForWebSocketCloseFrames() bool {
-	timer := time.NewTimer(guest.config.WriteTimeout)
-
-	defer timer.Stop()
-
-	guest.streamMu.Lock()
-
-	closeFrames := make([]<-chan struct{}, 0, len(guest.streams))
-
-	for _, stream := range guest.streams {
-		if stream.kind != streamWebSocket {
-			continue
-		}
-
-		select {
-		case <-stream.done:
-			closeFrames = append(closeFrames, stream.closeSent)
-		default:
-		}
-	}
-
-	guest.streamMu.Unlock()
-
-	for _, done := range closeFrames {
-		select {
-		case <-done:
-		case <-guest.waitDone:
-			return false
-		case <-timer.C:
-			return false
-		}
-	}
-
-	return true
 }
 
 func (guest *Guest) beforeWrite(value frame.Frame) {

@@ -121,7 +121,6 @@ type replay struct {
 	stopOnce  sync.Once
 	mu        sync.Mutex
 	closers   []func()
-	opened    map[int64]bool
 
 	cancelRequest context.CancelFunc
 	sawShutdown   bool
@@ -143,7 +142,7 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 	result := &protoFixture{Name: fixture.Name, Note: fixture.Note, HandMade: fixture.HandMade, Frames: slices.Clone(fixture.Frames)}
 	r := &replay{
 		t: t, fixture: fixture, result: result, scenario: scenario,
-		launched: make(chan struct{}), failed: make(chan struct{}), errs: make(chan error, 8), hostIDs: map[int64]int64{}, hostSIDs: map[int64]int64{}, opened: map[int64]bool{},
+		launched: make(chan struct{}), failed: make(chan struct{}), errs: make(chan error, 8), hostIDs: map[int64]int64{}, hostSIDs: map[int64]int64{},
 	}
 
 	r.taskCtx, r.stopTasks = context.WithCancel(context.Background())
@@ -399,7 +398,6 @@ func (r *replay) readHostFrame(index int, expected protoFrame) {
 	}
 
 	r.learnHostIDs(expected.Header, header)
-	r.trackStreams(header)
 
 	actual := protoFrameOf("host", header, payload, expected)
 
@@ -456,7 +454,6 @@ func (r *replay) sendGuestFrame(index int, expected protoFrame) {
 	actual := protoFrameOf("guest", header, payload, expected)
 
 	r.writeRaw(protoWire(header, payload))
-	r.trackStreams(header)
 
 	if *updateHostProto {
 		r.result.Frames[index] = actual
@@ -521,25 +518,6 @@ func (r *replay) remapGuestHeader(header string) string {
 	return strings.TrimSuffix(buffer.String(), "\n")
 }
 
-func (r *replay) trackStreams(header string) {
-	var fields struct {
-		Type string `json:"t"`
-		Op   string `json:"op"`
-		SID  int64  `json:"sid"`
-	}
-
-	if json.Unmarshal([]byte(header), &fields) != nil || fields.SID == 0 {
-		return
-	}
-
-	switch {
-	case fields.Type == "call" && fields.Op == "ws.open":
-		r.opened[fields.SID] = true
-	case fields.Type == "close":
-		delete(r.opened, fields.SID)
-	}
-}
-
 func (r *replay) taskErrors() string {
 	select {
 	case err := <-r.errs:
@@ -549,10 +527,10 @@ func (r *replay) taskErrors() string {
 	}
 }
 
-// stop ends the host the way the daemon does and checks what it sends after the transcript: the 1012 close of
-// every stream still open, then shutdown, and nothing else. Then it lets the adapter finish and checks the guest
-// was not failed by the host unless the transcript is about that. It runs once, from the test body or, when the
-// test stops early, from Cleanup.
+// stop ends the host the way the daemon does and checks what it sends after the transcript: shutdown and nothing
+// else, since shutdown ends every WebSocket stream and the guest gets no close for them. Then it lets the adapter
+// finish and checks the guest was not failed by the host unless the transcript is about that. It runs once, from
+// the test body or, when the test stops early, from Cleanup.
 func (r *replay) stop() {
 	r.stopOnce.Do(r.finish)
 }
@@ -624,24 +602,17 @@ func (r *replay) drainTail() {
 
 		var fields struct {
 			Type string `json:"t"`
-			SID  int64  `json:"sid"`
-			Code int    `json:"code"`
 		}
 
 		_ = json.Unmarshal([]byte(header), &fields)
 
-		switch {
-		case fields.Type == "shutdown":
-			r.sawShutdown = true
-		case fields.Type == "close" && fields.Code == 1012 && r.opened[fields.SID]:
-			delete(r.opened, fields.SID)
-		default:
+		if fields.Type != "shutdown" {
 			t.Errorf("host frame after the transcript: %s", header)
-		}
-	}
 
-	if len(r.opened) > 0 {
-		t.Errorf("the host did not close the open streams %v with 1012 before shutdown", r.opened)
+			continue
+		}
+
+		r.sawShutdown = true
 	}
 }
 
@@ -668,8 +639,8 @@ func (r *replay) async(run func(context.Context) error) {
 	}()
 }
 
-// keepOpen holds a browser connection until the host has sent its closes at shutdown: a connection the browser
-// drops earlier would make the host send a close the transcript does not show.
+// keepOpen holds a browser connection until the host shuts down: a connection the browser drops earlier would
+// make the host send a close the transcript does not show.
 func (r *replay) keepOpen(closer func()) {
 	r.mu.Lock()
 

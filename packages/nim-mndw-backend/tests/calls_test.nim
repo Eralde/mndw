@@ -1436,6 +1436,48 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 2 and
       it.header["t"].getStr == "ok")
 
+  test "shutdown ends an open WebSocket without a close from the host":
+    let recorder = RecordingWriter()
+    let accepted = newFuture[void]("ws.open answered")
+    let handlerDone = newFuture[void]("WebSocket handler finished")
+    let open = Frame(header: %*{
+      "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
+      "query": "", "route": "trace", "sid": 17, "t": "call",
+    })
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case index
+      of 0:
+        inc index
+        return some(hello(1))
+      of 1:
+        inc index
+        return some(open)
+      of 2:
+        await accepted
+        inc index
+        return some(Frame(header: %*{"deadlineMs": 5000, "t": "shutdown"}))
+      else:
+        # Nothing follows shutdown: the host sends no close for the stream.
+        await sleepAsync(10 * TestTimeoutMs)
+        return none(Frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header["t"].getStr == "ok" and frame.header["id"].getInt == 9 and not accepted.finished:
+        accepted.complete()
+    let backend = newBackend(reader, writer)
+    var received = some(StreamMessage())
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      received = await connection.receive()
+      handlerDone.complete()
+    )
+    waitFor backend.handshake()
+    let loop = backend.readLoop()
+    check waitFor withTimeout(handlerDone, 5 * TestTimeoutMs)
+    check received.isNone
+    check loop.finished
+    check not recorder.frames.anyIt(it.header["t"].getStr == "close")
+
   test "late control frames are ignored and shutdown closes pending calls":
     let recorder = RecordingWriter()
     let controlFrames = @[

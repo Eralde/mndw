@@ -152,6 +152,11 @@ A part with nothing in it is left out.
   Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
 - **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
   header up by its lowercase name.
+- Plugin backends: at shutdown the host closes browser WebSockets with 1012 and sends the backend `shutdown` at once,
+  without waiting for the browsers to answer; a plugin no longer waits up to 1 s for a browser that does not answer.
+  A Nim backend gets no `close` for its WebSocket streams at shutdown: `shutdown` ends them, and a `data` or `close`
+  that was already on its way is dropped. Process output and the process `close` still reach the backend during
+  shutdown. In Lua, `on_shutdown` hooks can run before a WebSocket handler's `ws:receive()` returns nil.
 - `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
   chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
   `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,

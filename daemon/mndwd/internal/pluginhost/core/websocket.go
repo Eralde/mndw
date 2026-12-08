@@ -471,6 +471,10 @@ func (socket *socketConn) writeLoop() {
 			return
 		case message := <-socket.writes:
 			if message.close {
+				if delay := socket.host.config.beforeSocketCloseWrite; delay != nil {
+					delay()
+				}
+
 				_ = socket.connection.Close(websocket.StatusCode(message.closeCode), message.closeReason)
 
 				socket.finishClose(message.closeCode, nil)

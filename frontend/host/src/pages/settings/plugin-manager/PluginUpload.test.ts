@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {type MndwDropzone, defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwDropzone, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type ComponentProps, flushSync, mount, unmount} from 'svelte';
 
@@ -7,6 +7,7 @@ import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import type {UploadResult} from '../../../services/mgmt-client.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import PluginUpload from './PluginUpload.svelte';
+import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 
 const {context, services, setLocale} = createTestLocaleController();
@@ -118,10 +119,12 @@ describe('PluginUpload', () => {
 
   beforeEach(() => {
     toast.clear();
+    localStorage.clear();
   });
 
   afterEach(() => {
     toast.clear();
+    localStorage.clear();
     document.body.innerHTML = '';
   });
 
@@ -500,170 +503,363 @@ describe('PluginUpload', () => {
     expect(onApprove).not.toHaveBeenCalled();
     expect(onDismiss).not.toHaveBeenCalled();
   });
-  describe('collapsed upload', () => {
+  describe('collapsible upload', () => {
     const zip = (): File => new File(['plugin'], 'plugin.zip', {type: 'application/zip'});
 
-    function openButton(target: HTMLElement): HTMLElement {
-      const button = target.querySelector<HTMLElement>('.mndw-upload__open');
+    async function uploadUi(target: HTMLElement): Promise<{
+      item: MndwAccordionItem;
+      trigger: HTMLButtonElement;
+      panel: HTMLElement;
+    }> {
+      const item = target.querySelector<MndwAccordionItem>('.mndw-upload mndw-accordion-item');
 
-      if (!button) {
-        throw new Error('Upload plugin button was not rendered.');
+      if (!item) {
+        throw new Error('Upload accordion item was not rendered.');
       }
 
-      return button;
+      await item.updateComplete;
+
+      const trigger = item.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]');
+      const panel = item.shadowRoot?.querySelector<HTMLElement>('[part="panel"]');
+
+      if (!trigger || !panel) {
+        throw new Error('Upload accordion trigger or panel was not rendered.');
+      }
+
+      return {item, trigger, panel};
     }
 
-    function openZone(target: HTMLElement): void {
-      openButton(target).click();
+    async function toggleUpload(target: HTMLElement): Promise<void> {
+      const {trigger} = await uploadUi(target);
+
+      trigger.click();
       flushSync();
+      await uploadUi(target);
     }
 
-    it('shows the full dropzone and no button when plugins are not installed', () => {
-      const {component, target} = mountUpload({collapsible: false});
+    it('shows a level-3 accordion item expanded by default with nothing stored', async () => {
+      const {component, target} = mountUpload();
+      const {item, trigger, panel} = await uploadUi(target);
+      const heading = item.shadowRoot?.querySelector('[part="heading"]');
 
-      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(target.querySelector('[role="note"]')).not.toBeNull();
-      expect(target.querySelector('.mndw-upload__open')).toBeNull();
-      expect(target.querySelector('.mndw-upload__close')).toBeNull();
-
-      void unmount(component);
-    });
-
-    it('collapses the dropzone and the risk warning behind an Upload plugin button', () => {
-      const {component, target} = mountUpload({collapsible: true});
-
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
-      expect(target.querySelector('[role="note"]')).toBeNull();
-      expect(openButton(target).textContent).toContain('Upload plugin');
-      expect(openButton(target).getAttribute('aria-expanded')).toBe('false');
-
-      void unmount(component);
-    });
-
-    it('expands the dropzone in place with the risk warning and a Close button', () => {
-      const {component, target} = mountUpload({collapsible: true});
-
-      openZone(target);
-
-      const panel = target.querySelector('.mndw-upload__panel');
-
-      expect(openButton(target).getAttribute('aria-expanded')).toBe('true');
-      expect(openButton(target).getAttribute('aria-controls')).toBe(panel?.id);
-      expect(panel?.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
-      expect(panel?.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(panel?.querySelector('.mndw-upload__close')?.textContent).toContain('Close');
+      expect(item.localName).toBe('mndw-accordion-item');
+      expect(item.headingLevel).toBe(3);
+      expect(heading?.getAttribute('role')).toBe('heading');
+      expect(heading?.getAttribute('aria-level')).toBe('3');
+      expect(item.open).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
+      expect(panel.getAttribute('role')).toBe('region');
+      expect(panel.getAttribute('aria-labelledby')).toBe(trigger.id);
+      expect(panel.hasAttribute('hidden')).toBe(false);
+      expect(item.querySelector('[slot="title"]')?.textContent).toContain('Upload plugin');
+      expect(item.querySelector('[slot="title"] mndw-icon')?.getAttribute('name')).toBe('upload');
+      expect(item.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+      expect(item.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(target.querySelector('mndw-dropzone')?.id).toBe('mndw-plugin-upload');
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
     });
 
-    it('closes with Close and with the Upload plugin button, keeping the page free of the zone', () => {
-      const {component, target} = mountUpload({collapsible: true});
+    it('collapses the panel from the trigger and stores closed', async () => {
+      const {component, target} = mountUpload();
 
-      openZone(target);
-      target.querySelector<HTMLElement>('.mndw-upload__close')?.click();
-      flushSync();
+      await toggleUpload(target);
 
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
-      expect(openButton(target).getAttribute('aria-expanded')).toBe('false');
+      const {item, trigger, panel} = await uploadUi(target);
 
-      openZone(target);
-      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      openZone(target);
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      expect(item.open).toBe(false);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(panel.hasAttribute('hidden')).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       void unmount(component);
     });
 
-    it('uploads from the expanded zone and collapses it once the plugin is installed', async () => {
-      const onInstalled = vi.fn();
-      const onUploaded = vi.fn();
-      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
-      const {component, target} = mountUpload({collapsible: true, uploadFile, onInstalled, onUploaded});
+    it('remembers a collapse across a remount', async () => {
+      const first = mountUpload();
 
-      openZone(target);
-      await drop(target, zip());
+      await toggleUpload(first.target);
+      void unmount(first.component);
 
-      await vi.waitFor(() => expect(target.querySelector('mndw-dropzone')).toBeNull());
-      expect(onInstalled).toHaveBeenCalledOnce();
-      expect(onUploaded).toHaveBeenCalledWith('network-tools');
+      const second = mountUpload();
+      const {item, trigger} = await uploadUi(second.target);
 
-      void unmount(component);
+      expect(item.open).toBe(false);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+      void unmount(second.component);
     });
 
-    it('keeps the zone open and shows the error when the upload fails', async () => {
-      const uploadFile = vi.fn().mockRejectedValue(new Error('Upload broke'));
-      const {component, target} = mountUpload({collapsible: true, uploadFile});
-
-      openZone(target);
-      await drop(target, zip());
-
-      await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('Upload broke'));
-      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-
-      void unmount(component);
-    });
-
-    it('opens the collapsed zone with its risk warning for a file handed to submit, and shows status and errors', async () => {
+    it('reopens the item for a drop after the user collapsed it without overwriting closed', async () => {
       const upload = deferred<UploadResult>();
       const uploadFile = vi.fn().mockReturnValue(upload.promise);
-      const {component, target} = mountUpload({collapsible: true, uploadFile});
-      const instance = component as unknown as {submit: (file: File) => void; isBusy: () => boolean};
+      const {component, target} = mountUpload({uploadFile});
+      const instance = component as unknown as {submit: (file: File) => void};
+
+      await toggleUpload(target);
+      expect((await uploadUi(target)).item.open).toBe(false);
 
       instance.submit(zip());
       flushSync();
+      await uploadUi(target);
 
-      expect(target.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
-      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
-      expect(instance.isBusy()).toBe(true);
+      expect((await uploadUi(target)).item.open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       upload.resolve({status: 'installed', entry});
-      await vi.waitFor(() => expect(target.querySelector('mndw-dropzone')).toBeNull());
-      expect(instance.isBusy()).toBe(false);
-
-      instance.submit(new File(['x'], 'notes.txt'));
-      flushSync();
-
-      expect(target.querySelector('[role="note"]')).not.toBeNull();
-      expect(target.querySelector('[role="alert"]')?.textContent).toContain('Choose a ZIP file.');
-      expect(uploadFile).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
 
       void unmount(component);
     });
 
-    it('collapses after an approved pending upload', async () => {
+    it('remembers an expansion across a remount', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
+      const first = mountUpload();
+      const firstUi = await uploadUi(first.target);
+
+      expect(firstUi.item.open).toBe(false);
+      await toggleUpload(first.target);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('open');
+      void unmount(first.component);
+
+      const second = mountUpload();
+      const {item, trigger} = await uploadUi(second.target);
+
+      expect(item.open).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+      void unmount(second.component);
+    });
+
+    it('expands the panel in place with the risk warning and the dropzone', async () => {
+      const {component, target} = mountUpload();
+
+      await toggleUpload(target);
+      await toggleUpload(target);
+
+      const {item, trigger, panel} = await uploadUi(target);
+
+      expect(item.open).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
+      expect(item.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+      expect(item.querySelector('mndw-dropzone')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('uploads from the expanded panel and collapses after the install without saving that collapse', async () => {
+      const onInstalled = vi.fn();
+      const onUploaded = vi.fn();
+      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+      const {component, target} = mountUpload({uploadFile, onInstalled, onUploaded});
+
+      await drop(target, zip());
+
+      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
+      expect(onInstalled).toHaveBeenCalledOnce();
+      expect(onUploaded).toHaveBeenCalledWith('network-tools');
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('moves focus from the panel to the item trigger when an install collapses it', async () => {
+      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+      const {component, target} = mountUpload({uploadFile});
+      const {item, trigger} = await uploadUi(target);
+      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
+
+      if (!dropzone) {
+        throw new Error('Plugin dropzone was not rendered.');
+      }
+
+      dropzone.focus();
+
+      expect(
+        document.activeElement === dropzone
+          || dropzone.contains(document.activeElement)
+          || dropzone.shadowRoot?.contains(document.activeElement) === true,
+      ).toBe(true);
+
+      await drop(target, zip());
+
+      await vi.waitFor(() => expect(item.open).toBe(false));
+      expect(item.shadowRoot?.activeElement).toBe(trigger);
+
+      void unmount(component);
+    });
+
+    it('leaves focus outside the panel on the install collapse', async () => {
+      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+      const {component, target} = mountUpload({uploadFile});
+      const outside = document.createElement('button');
+
+      target.appendChild(outside);
+      outside.focus();
+
+      expect(document.activeElement).toBe(outside);
+
+      await drop(target, zip());
+
+      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
+      expect(document.activeElement).toBe(outside);
+
+      void unmount(component);
+    });
+
+    it('moves focus from the panel to the item trigger when an approval collapses it', async () => {
+      const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
+      const openApproval = vi.fn().mockResolvedValue('approve');
+      const {component, target} = mountUpload({
+        uploadFile,
+        openApproval,
+        onApprove: vi.fn().mockResolvedValue(true),
+      });
+      const {item, trigger} = await uploadUi(target);
+      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
+
+      if (!dropzone) {
+        throw new Error('Plugin dropzone was not rendered.');
+      }
+
+      dropzone.focus();
+      await drop(target, zip());
+
+      await vi.waitFor(() => expect(item.open).toBe(false));
+      expect(item.shadowRoot?.activeElement).toBe(trigger);
+
+      void unmount(component);
+    });
+
+    it('keeps the panel open and shows the error when the upload fails', async () => {
+      const uploadFile = vi.fn().mockRejectedValue(new Error('Upload broke'));
+      const {component, target} = mountUpload({uploadFile});
+
+      await drop(target, zip());
+
+      await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('Upload broke'));
+      expect((await uploadUi(target)).item.open).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('opens a stored-closed panel for a file handed to submit without saving that as the choice', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
+      const upload = deferred<UploadResult>();
+      const uploadFile = vi.fn().mockReturnValue(upload.promise);
+      const {component, target} = mountUpload({uploadFile});
+      const instance = component as unknown as {submit: (file: File) => void; isBusy: () => boolean};
+
+      expect((await uploadUi(target)).item.open).toBe(false);
+
+      instance.submit(zip());
+      flushSync();
+      await uploadUi(target);
+
+      expect((await uploadUi(target)).item.open).toBe(true);
+      expect(target.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+      expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
+      expect(instance.isBusy()).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
+
+      upload.resolve({status: 'installed', entry});
+      await vi.waitFor(() =>
+        expect((target.querySelector<MndwAccordionItem>('mndw-accordion-item'))?.open).toBe(false)
+      );
+      expect(instance.isBusy()).toBe(false);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
+
+      void unmount(component);
+
+      const second = mountUpload();
+
+      expect((await uploadUi(second.target)).item.open).toBe(false);
+
+      void unmount(second.component);
+    });
+
+    it('shows a validation error in a panel opened by submit', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
+      const uploadFile = vi.fn();
+      const {component, target} = mountUpload({uploadFile});
+      const instance = component as unknown as {submit: (file: File) => void};
+
+      instance.submit(new File(['x'], 'notes.txt'));
+      flushSync();
+      await uploadUi(target);
+
+      expect((await uploadUi(target)).item.open).toBe(true);
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('Choose a ZIP file.');
+      expect(uploadFile).not.toHaveBeenCalled();
+
+      void unmount(component);
+    });
+
+    it('collapses after an approved pending upload without saving that collapse', async () => {
       const onUploaded = vi.fn();
       const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
       const openApproval = vi.fn().mockResolvedValue('approve');
       const {component, target} = mountUpload({
-        collapsible: true,
         uploadFile,
         openApproval,
         onUploaded,
         onApprove: vi.fn().mockResolvedValue(true),
       });
 
-      openZone(target);
       await drop(target, zip());
 
       await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
     });
 
-    it('translates the button and Close', async () => {
-      const {component, target} = mountUpload({collapsible: true});
+    it('translates the item title', async () => {
+      const {component, target} = mountUpload();
 
       try {
         await setLocale('ru');
-        openZone(target);
+        flushSync();
 
-        expect(openButton(target).textContent).toContain('Загрузить плагин');
-        expect(target.querySelector('.mndw-upload__close')?.textContent).toContain('Закрыть');
+        expect((await uploadUi(target)).item.querySelector('[slot="title"]')?.textContent).toContain(
+          'Загрузить плагин',
+        );
       } finally {
         await unmount(component);
         await setLocale('en');
+      }
+    });
+
+    it('falls back to open with no error on screen when storage throws', async () => {
+      const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('access denied');
+      });
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('access denied');
+      });
+
+      try {
+        const {component, target} = mountUpload();
+
+        expect((await uploadUi(target)).item.open).toBe(true);
+        expect(target.querySelector('[role="alert"]')).toBeNull();
+
+        await toggleUpload(target);
+
+        expect((await uploadUi(target)).item.open).toBe(false);
+        expect(target.querySelector('[role="alert"]')).toBeNull();
+
+        void unmount(component);
+      } finally {
+        getItem.mockRestore();
+        setItem.mockRestore();
       }
     });
   });

@@ -258,6 +258,11 @@ export class MndwAccordionItem extends LitElement {
       : null;
   }
 
+  /** Moves focus to the trigger, for code that reveals or collapses the item while its panel held focus. */
+  public override focus(options?: FocusOptions): void {
+    this.renderRoot.querySelector<HTMLButtonElement>('[part="trigger"]')?.focus(options);
+  }
+
   protected override updated(): void {
     if (this.open !== this.previousOpen) {
       this.previousOpen = this.open;

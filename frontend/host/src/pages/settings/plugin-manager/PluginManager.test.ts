@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import {readFileSync} from 'node:fs';
 import {resolve as resolvePath} from 'node:path';
-import {defineMndwUi} from '@mndw/ui';
-import {type Mocked, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
+import {type Mocked, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
 import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
@@ -12,6 +12,7 @@ import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/m
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import PluginManager from './PluginManager.svelte';
+import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 
 const {services, context, setLocale} = createTestLocaleController();
 const toast = services.toast;
@@ -90,9 +91,14 @@ function dropPlugin(target: HTMLElement): void {
   const event = new DragEvent('drop', {bubbles: true});
 
   Object.defineProperty(event, 'dataTransfer', {value: dataTransfer});
-  // With plugins installed the dropzone is collapsed: a drop on the list area is the same upload.
-  (target.querySelector<HTMLElement>('mndw-dropzone') ?? target.querySelector<HTMLElement>('.mndw-plugin-list-area'))
-    ?.dispatchEvent(event);
+
+  // A real drop reaches the dropzone only while its panel is open; a hidden panel cannot be dropped on.
+  const item = target.querySelector<MndwAccordionItem>('.mndw-upload mndw-accordion-item');
+  const dropTarget = item?.open === true
+    ? target.querySelector<HTMLElement>('mndw-dropzone')
+    : target.querySelector<HTMLElement>('.mndw-plugin-list-area');
+
+  dropTarget?.dispatchEvent(event);
 }
 
 function dragEvent(type: string, files: File[], init: DragEventInit = {}): DragEvent {
@@ -130,6 +136,35 @@ function listArea(target: HTMLElement): HTMLElement {
   return area;
 }
 
+function uploadItem(target: HTMLElement): MndwAccordionItem {
+  const item = target.querySelector<MndwAccordionItem>('.mndw-upload mndw-accordion-item');
+
+  if (item === null) {
+    throw new Error('upload accordion item is missing');
+  }
+
+  return item;
+}
+
+function diagnosticsItem(target: HTMLElement): MndwAccordionItem {
+  const item = target.querySelector<MndwAccordionItem>('.mndw-plugin-diagnostics mndw-accordion-item');
+
+  if (item === null) {
+    throw new Error('diagnostics accordion item is missing');
+  }
+
+  return item;
+}
+
+async function toggleUpload(target: HTMLElement): Promise<void> {
+  const item = uploadItem(target);
+
+  await item.updateComplete;
+  item.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
+  flushSync();
+  await item.updateComplete;
+}
+
 function expandRows(target: HTMLElement): void {
   for (const button of target.querySelectorAll<HTMLElement>('.mndw-installed__expand')) {
     button.click();
@@ -157,9 +192,14 @@ describe('PluginManager', () => {
     defineMndwUi();
   });
 
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   afterEach(() => {
     document.body.innerHTML = '';
     toast.clear();
+    localStorage.clear();
   });
 
   it('uses a Settings subsection heading hierarchy', async () => {
@@ -210,10 +250,18 @@ describe('PluginManager', () => {
     expect(eta?.runtime?.missing).toHaveLength(2);
 
     const {component, target} = await mountManager(clientWith([eta as PluginListEntry]));
+    const diagnostics = diagnosticsItem(target);
+
+    await diagnostics.updateComplete;
+
     const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
       line.textContent?.replace(/\s+/g, ' ').trim()
     );
 
+    expect(diagnostics.open).toBe(false);
+    expect(diagnostics.headingLevel).toBe(3);
+    expect(diagnostics.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('3');
+    expect(diagnostics.querySelector('[slot="title"]')?.textContent).toBe('Diagnostics');
     expect(lines).toContain('dns: requires version 1, this mndw does not provide it');
     expect(lines).toContain('process: requires version 2, this mndw has 1');
     expect(target.textContent).not.toContain('Supported service protocols:');
@@ -662,29 +710,63 @@ describe('PluginManager', () => {
     void unmount(component);
   });
   describe('upload and list area', () => {
-    it('shows the full dropzone and the empty state when no plugin is installed', async () => {
+    it('shows the expanded upload item and the empty state when no plugin is installed', async () => {
       const {component, target} = await mountManager(clientWith([]));
+      const item = uploadItem(target);
 
+      await item.updateComplete;
+
+      expect(item.open).toBe(true);
+      expect(item.shadowRoot?.querySelector('[part="trigger"]')?.getAttribute('aria-expanded')).toBe('true');
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(target.querySelector('.mndw-upload__open')).toBeNull();
       expect(target.querySelector('.mndw-installed .mndw-empty-state')).not.toBeNull();
 
       void unmount(component);
     });
 
-    it('collapses the dropzone behind an Upload plugin button once plugins are installed', async () => {
+    it('keeps the upload item expanded by default with plugins installed and collapses on its trigger', async () => {
       const {component, target} = await mountManager(clientWith([plugin()]));
+      const item = uploadItem(target);
 
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
-      expect(target.querySelector('.mndw-upload__open')?.textContent).toContain('Upload plugin');
+      await item.updateComplete;
 
-      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
-      flushSync();
-      expect(target.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(item.open).toBe(true);
+      expect(item.querySelector('[slot="title"]')?.textContent).toContain('Upload plugin');
+      expect(item.shadowRoot?.querySelector('[part="trigger"]')?.getAttribute('aria-expanded')).toBe('true');
 
-      target.querySelector<HTMLElement>('.mndw-upload__close')?.click();
-      flushSync();
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      await toggleUpload(target);
+      expect(item.open).toBe(false);
+      expect(item.shadowRoot?.querySelector('[part="trigger"]')?.getAttribute('aria-expanded')).toBe('false');
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
+
+      await toggleUpload(target);
+      expect(item.open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('open');
+
+      void unmount(component);
+    });
+
+    it('reveals the stored-closed upload item from the empty-state action without storing the reveal', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
+      const {component, target} = await mountManager(clientWith([]));
+      const item = uploadItem(target);
+
+      await item.updateComplete;
+
+      expect(item.open).toBe(false);
+
+      target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+
+      await vi.waitFor(() => expect(item.open).toBe(true));
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
+
+      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
+      const active = document.activeElement;
+
+      expect(
+        active === dropzone || dropzone?.contains(active) === true || dropzone?.shadowRoot?.contains(active) === true,
+      ).toBe(true);
 
       void unmount(component);
     });
@@ -764,8 +846,6 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
-      flushSync();
       target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
 
       await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
@@ -792,13 +872,11 @@ describe('PluginManager', () => {
       input.dispatchEvent(new Event('input', {bubbles: true}));
       flushSync();
 
-      target.querySelector<HTMLElement>('.mndw-upload__open')?.click();
-      flushSync();
       client.listPlugins.mockResolvedValue([plugin(), fresh]);
       target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
 
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
-      expect(target.querySelector('mndw-dropzone')).toBeNull();
+      await vi.waitFor(() => expect(uploadItem(target).open).toBe(false));
       expect(input.value).toBe('');
       expect(target.querySelector('[data-plugin="fresh"] .mndw-installed__details')).not.toBeNull();
 
@@ -887,7 +965,9 @@ describe('PluginManager', () => {
     });
   });
   describe('area drop details', () => {
-    it('opens the collapsed zone with the risk warning when a file lands on the list area', async () => {
+    it('opens the stored-closed zone with the risk warning when a file lands on the list area', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
       const client = clientWith([plugin()]);
       const upload = deferred<UploadResult>();
 
@@ -895,19 +975,23 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      expect(target.querySelector('[role="note"]')).toBeNull();
+      expect(uploadItem(target).open).toBe(false);
+      expect(target.querySelector('[role="note"]')).not.toBeNull();
 
       listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
       flushSync();
 
+      expect(uploadItem(target).open).toBe(true);
       expect(target.querySelector('.mndw-upload [role="note"]')?.textContent).toContain(
         'Plugins run with full access.',
       );
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
       expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       upload.resolve({status: 'installed', entry: plugin()});
-      await vi.waitFor(() => expect(target.querySelector('mndw-dropzone')).toBeNull());
+      await vi.waitFor(() => expect(uploadItem(target).open).toBe(false));
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       void unmount(component);
     });

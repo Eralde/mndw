@@ -501,10 +501,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             </p>
           {/if}
           {#if stopDetails.stderr !== undefined}
-            <details class="mndw-installed__stderr">
-              <summary>{hostT('settings.plugin-manager.backend-recent-stderr')}</summary>
-              <pre>{stopDetails.stderr.join('\n')}</pre>
-            </details>
+            <mndw-accordion class="mndw-installed__stderr">
+              <mndw-accordion-item heading-level={4}>
+                <span slot="title">{hostT('settings.plugin-manager.backend-recent-stderr')}</span>
+                <pre>{stopDetails.stderr.join('\n')}</pre>
+              </mndw-accordion-item>
+            </mndw-accordion>
           {/if}
         </div>
       {/if}
@@ -764,11 +766,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 .mndw-installed__stderr {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
-}
-
-.mndw-installed__stderr summary {
-  width: fit-content;
-  cursor: pointer;
 }
 
 /* The grids above the row take their automatic minimum from the longest content line, so a long stderr line would

@@ -221,7 +221,6 @@
       "persistent-rci-read": "Чтение через постоянный RCI",
       "persistent-rci-write": "Запись через постоянный RCI",
       "upload-open": "Загрузить плагин",
-      "upload-close": "Закрыть",
       "search-label": "Поиск плагинов",
       "search-placeholder": "Поиск по названию, описанию или ID",
       "filter-label": "Фильтр по состоянию",

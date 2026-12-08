@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, tick, unmount} from 'svelte';
@@ -57,6 +57,7 @@ function mountInstalledPluginList(props: Partial<{
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  onRequestUpload: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
@@ -164,8 +165,9 @@ describe('InstalledPluginList', () => {
     document.body.innerHTML = '';
   });
 
-  it('shows a shared empty state with a link to upload the first plugin', () => {
-    const {component, target} = mountInstalledPluginList({items: []});
+  it('shows a shared empty state whose action asks for the upload block', () => {
+    const onRequestUpload = vi.fn();
+    const {component, target} = mountInstalledPluginList({items: [], onRequestUpload});
 
     expect(target.textContent).toContain('Installed plugins');
 
@@ -174,7 +176,14 @@ describe('InstalledPluginList', () => {
     expect(emptyState).not.toBeNull();
     expect(emptyState?.textContent).toContain('No plugins installed.');
     expect(emptyState?.querySelector('h4.mndw-empty-state__title')).not.toBeNull();
-    expect(target.querySelector('.mndw-empty-state .mndw-link')?.getAttribute('href')).toBe('#mndw-plugin-upload');
+
+    const action = emptyState?.querySelector<HTMLElement>('mndw-button');
+
+    expect(action?.textContent).toContain('Upload plugin ZIP');
+
+    action?.click();
+
+    expect(onRequestUpload).toHaveBeenCalledOnce();
 
     void unmount(component);
   });
@@ -2480,15 +2489,19 @@ describe('InstalledPluginList', () => {
       runtime: {state: 'failed', restartCount: 2, consecutiveFailures: 3, ...extra},
     } as Partial<PluginListEntry>);
 
-    const details = (target: HTMLElement): HTMLDetailsElement | null =>
-      target.querySelector<HTMLDetailsElement>('.mndw-installed__stderr');
+    const details = (target: HTMLElement): MndwAccordionItem | null =>
+      target.querySelector<MndwAccordionItem>('.mndw-installed__stderr mndw-accordion-item');
 
-    it('puts the recent stderr in a closed block under the backend line', () => {
+    it('puts the recent stderr in a closed accordion block under the backend line', async () => {
       const {component, target} = mountInstalledPluginList({
         items: [plugin(failed({lastExit: 'exit status 1', lastError: 'bind failed', recentStderr: ['boom', 'bang']}))],
       });
 
       expandRows(target);
+
+      const stderr = details(target);
+
+      await stderr?.updateComplete;
 
       const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
 
@@ -2496,15 +2509,15 @@ describe('InstalledPluginList', () => {
       expect(text).not.toContain('Last error');
       expect(rowFor(target, 'network-tools')?.textContent).toContain('Error: bind failed');
       expect(text).not.toContain('Next attempt');
-      expect(details(target)?.open).toBe(false);
-      expect(details(target)?.querySelector('summary')?.textContent?.trim()).toBe('Recent error output');
-      expect(details(target)?.querySelector('pre')?.textContent).toBe('boom\nbang');
+      expect(stderr?.open).toBe(false);
+      expect(stderr?.headingLevel).toBe(4);
+      expect(stderr?.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('4');
+      expect(stderr?.querySelector('[slot="title"]')?.textContent?.trim()).toBe('Recent error output');
+      expect(stderr?.querySelector('pre')?.textContent).toBe('boom\nbang');
 
-      details(target)
-        ?.querySelector('summary')
-        ?.click();
+      stderr?.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
 
-      expect(details(target)?.open).toBe(true);
+      expect(stderr?.open).toBe(true);
 
       void unmount(component);
     });

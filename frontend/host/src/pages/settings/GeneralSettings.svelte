@@ -729,45 +729,47 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         {/if}
       {/if}
       {#if persistentCapability?.controller.support === 'supported'}
-        <details class="persistent-rci-extenders">
-          <summary>
-            {#if extendersWithoutAccess > 0}
-              {
-                hostT('settings.persistent-extenders-summary-problems', {
-                  count: extenders.length,
-                  problems: extendersWithoutAccess,
-                })
-              }
-            {:else}
-              {
-                hostT('settings.persistent-extenders-summary', {
-                  count: extenders.length,
-                })
-              }
+        <mndw-accordion class="persistent-rci-extenders">
+          <mndw-accordion-item heading-level={3}>
+            <span slot="title">
+              {#if extendersWithoutAccess > 0}
+                {
+                  hostT('settings.persistent-extenders-summary-problems', {
+                    count: extenders.length,
+                    problems: extendersWithoutAccess,
+                  })
+                }
+              {:else}
+                {
+                  hostT('settings.persistent-extenders-summary', {
+                    count: extenders.length,
+                  })
+                }
+              {/if}
+              {#if persistentCapability.stale}
+                <span> — {hostT('settings.persistent-enumeration-stale')}</span>
+              {/if}
+            </span>
+            {#if extenders.length > 0}
+              <ul>
+                {#each extenders as extender (extender.identity)}
+                  <li>
+                    {extender.name || extender.identity}:
+                    {#if !extender.eligible}
+                      {hostT(`settings.extender-reason-${extender.reason}`)}
+                    {:else}
+                      {
+                        hostT(
+                          `settings.extender-state-${extender.state ?? 'establishing'}`,
+                        )
+                      }
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
             {/if}
-            {#if persistentCapability.stale}
-              <span> — {hostT('settings.persistent-enumeration-stale')}</span>
-            {/if}
-          </summary>
-          {#if extenders.length > 0}
-            <ul>
-              {#each extenders as extender (extender.identity)}
-                <li>
-                  {extender.name || extender.identity}:
-                  {#if !extender.eligible}
-                    {hostT(`settings.extender-reason-${extender.reason}`)}
-                  {:else}
-                    {
-                      hostT(
-                        `settings.extender-state-${extender.state ?? 'establishing'}`,
-                      )
-                    }
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </details>
+          </mndw-accordion-item>
+        </mndw-accordion>
       {/if}
     {/if}
   </section>
@@ -836,12 +838,6 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 
 .persistent-rci-extenders {
   margin-top: 1.5rem;
-  padding-left: 1rem;
-  border-left: 2px solid var(--mndw-color-border, currentColor);
-}
-
-.persistent-rci-extenders summary {
-  cursor: pointer;
 }
 
 .unsupported-banner {

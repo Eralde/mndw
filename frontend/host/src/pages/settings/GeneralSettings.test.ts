@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import {type HostServices, createHostServices} from '../../host-services.js';
@@ -230,18 +230,26 @@ describe('GeneralSettings telemetry section', () => {
 
     render();
 
-    await vi.waitFor(() => expect(target.querySelector('details')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-extenders mndw-accordion-item')).not.toBeNull()
+    );
 
-    const details = target.querySelector<HTMLDetailsElement>('details');
+    const item = target.querySelector<MndwAccordionItem>('.persistent-rci-extenders mndw-accordion-item');
 
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector('summary')?.textContent).toContain('Extenders (2)');
-    expect(details?.querySelector('summary')?.textContent).toContain('1 without access');
-    expect(details?.textContent).toContain('Blocked extender');
+    await item?.updateComplete;
+
+    const title = (): string => item?.querySelector('[slot="title"]')?.textContent ?? '';
+
+    expect(item?.open).toBe(false);
+    expect(item?.headingLevel).toBe(3);
+    expect(item?.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('3');
+    expect(title()).toContain('Extenders (2)');
+    expect(title()).toContain('1 without access');
+    expect(item?.textContent).toContain('Blocked extender');
 
     await setLocale('ru');
-    await vi.waitFor(() => expect(details?.querySelector('summary')?.textContent).toContain('Ретрансляторы (2)'));
-    expect(details?.querySelector('summary')?.textContent).toContain('без доступа: 1');
+    await vi.waitFor(() => expect(title()).toContain('Ретрансляторы (2)'));
+    expect(title()).toContain('без доступа: 1');
   });
 
   it('counts eligible extenders still establishing access in the collapsed summary', async () => {
@@ -255,12 +263,19 @@ describe('GeneralSettings telemetry section', () => {
 
     render();
 
-    await vi.waitFor(() => expect(target.querySelector('details')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(target.querySelector('.persistent-rci-extenders mndw-accordion-item')).not.toBeNull()
+    );
 
-    const details = target.querySelector<HTMLDetailsElement>('details');
+    const item = target.querySelector<MndwAccordionItem>('.persistent-rci-extenders mndw-accordion-item');
 
-    expect(details?.querySelector('summary')?.textContent).toContain('Extenders (2)');
-    expect(details?.querySelector('summary')?.textContent).toContain('2 without access');
+    await item?.updateComplete;
+
+    const title = item?.querySelector('[slot="title"]')?.textContent ?? '';
+
+    expect(item?.open).toBe(false);
+    expect(title).toContain('Extenders (2)');
+    expect(title).toContain('2 without access');
   });
 
   it('reflects the telemetry state returned by the management client', async () => {

@@ -221,7 +221,6 @@
       "persistent-rci-read": "Persistent RCI read",
       "persistent-rci-write": "Persistent RCI write",
       "upload-open": "Upload plugin",
-      "upload-close": "Close",
       "search-label": "Search plugins",
       "search-placeholder": "Search by name, description or ID",
       "filter-label": "Filter by state",

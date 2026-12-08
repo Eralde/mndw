@@ -120,7 +120,8 @@ function reveal(): void {
 
 `<mndw-accordion-item>` carries `open`, `disabled`, and `heading-level`. `open` starts `false` and may be written from
 outside to reveal the item. `disabled` leaves the item visible, closes its trigger to pointer and keyboard input, and
-skips it in the group's focus keys.
+skips it in the group's focus keys. `focus(options?)` moves focus to the trigger, for code that reveals or collapses
+the item while its panel held focus.
 
 `heading-level` accepts `1` to `6`. When set, the trigger is wrapped in an element with `role="heading"` and that
 `aria-level`, so screen reader users can jump between the blocks. Without it nothing wraps the trigger; values outside

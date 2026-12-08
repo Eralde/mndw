@@ -90,6 +90,18 @@ describe('<mndw-accordion-item> defaults', () => {
   });
 });
 
+describe('<mndw-accordion-item> focus', () => {
+  it('moves focus from the host to the trigger', async () => {
+    const element = await mount(SLOTTED_ITEM);
+
+    element.focus({preventScroll: true});
+    await settle(element, 2);
+
+    expect(document.activeElement === element || document.activeElement === triggerOf(element)).toBe(true);
+    expect(element.shadowRoot?.activeElement).toBe(triggerOf(element));
+  });
+});
+
 describe('<mndw-accordion-item> ARIA', () => {
   it('gives the trigger and the panel stable ids and points them at each other', async () => {
     const element = await mount(SLOTTED_ITEM);

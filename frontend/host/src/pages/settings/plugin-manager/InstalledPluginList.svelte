@@ -45,6 +45,8 @@ interface Props {
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
+  onRequestUpload?: () => void;
 }
 
 const STATE_FILTERS: PluginStateFilter[] = ['all', 'enabled', 'disabled', 'attention'];
@@ -118,6 +120,7 @@ let {
   onCancelConfirm,
   onRefresh = () => {},
   onKeepNotice = () => {},
+  onRequestUpload,
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
@@ -355,7 +358,10 @@ $effect(() => {
       headingLevel={4}
       title={hostT('settings.plugin-manager.no-installed')}
       text={hostT('settings.plugin-manager.no-installed-next')}
-      action={{label: hostT('settings.upload-plugin-zip'), href: '#mndw-plugin-upload'}}
+      action={{
+        label: hostT('settings.upload-plugin-zip'),
+        onActivate: () => onRequestUpload?.(),
+      }}
     />
   {:else}
     <div class="mndw-installed__toolbar">

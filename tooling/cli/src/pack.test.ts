@@ -12,7 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {validateManifest} from '@mndw/sdk-internal';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const renameFailure = vi.hoisted(() => ({destination: undefined as string | undefined, remaining: 0}));
 
@@ -33,8 +33,10 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import {CliError} from './errors.js';
+import {checkNimToolchain} from './nim-backend-build.js';
 import {packExamplePlugins, packPlugin} from './pack.js';
 import {parsePackedPluginArtifact} from './packed-plugin-artifact.js';
+import {readPluginPackage} from './plugin-package.js';
 
 // The full suites run in .github/workflows/ci-weekly.yml.
 const skipSlowTests = process.env.MNDW_SKIP_SLOW_TESTS === '1';
@@ -1105,12 +1107,45 @@ describe('packPlugin', () => {
 
 describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
   const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
+  const examplesDir = join(repoRoot, 'plugins/examples');
   let outDir: string;
   let names: string[];
+  let skipped: string[] = [];
+
+  /** Example directory names with a manifest, in the order `packExamplePlugins` returns them. */
+  function exampleNames(): string[] {
+    return readdirSync(examplesDir, {withFileTypes: true})
+      .filter((entry) => entry.isDirectory())
+      .filter((entry) => existsSync(join(examplesDir, entry.name, 'manifest.json')))
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  /** Examples whose backend build hook needs the Nim toolchain, and so cannot pack without it. */
+  function nimExampleNames(): string[] {
+    return exampleNames()
+      .filter((name) => readPluginPackage(join(examplesDir, name))?.mndw?.backend?.language === 'nim');
+  }
+
+  beforeAll(() => {
+    const nim = checkNimToolchain();
+
+    skipped = nim.available ? [] : nimExampleNames();
+
+    if (!nim.available) {
+      for (const name of skipped) {
+        console.info(`skipped ${name}: ${nim.reason}`);
+      }
+    }
+  });
 
   beforeEach(async () => {
     outDir = mkdtempSync(join(tmpdir(), 'mndw-example-plugins-'));
-    names = await packExamplePlugins({outDir, sourceDir: join(repoRoot, 'plugins/examples')});
+    names = await packExamplePlugins({
+      outDir,
+      sourceDir: examplesDir,
+      include: (name) => !skipped.includes(name),
+    });
   }, 60_000);
 
   afterEach(() => {
@@ -1122,6 +1157,8 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
   }
 
   it('builds every example plugin into one output destination', () => {
+    expect(names).toEqual(exampleNames().filter((name) => !skipped.includes(name)));
+
     expect(names).toContain('device-traffic-widget');
     expect(names).toContain('ping-widget');
 

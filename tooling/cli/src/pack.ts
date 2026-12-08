@@ -91,6 +91,11 @@ export interface PackExamplePluginsOptions {
   readonly sourceDir?: string;
   /** Pack development entries so repository dev serves source-only behavior. */
   readonly development?: boolean;
+  /**
+   * Only pack example directories whose name this predicate accepts. Tests use it to leave out examples whose
+   * toolchain is absent.
+   */
+  readonly include?: (name: string) => boolean;
 }
 
 interface StagedAsset {
@@ -366,6 +371,7 @@ export async function packExamplePlugins(options: PackExamplePluginsOptions): Pr
     .filter((entry) => entry.isDirectory())
     .filter((entry) => existsSync(join(sourceDir, entry.name, 'manifest.json')))
     .map((entry) => entry.name)
+    .filter((name) => options.include?.(name) ?? true)
     .sort();
 
   for (const name of names) {

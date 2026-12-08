@@ -342,6 +342,8 @@ describe('addFakeToArchive for a manifest with a runtime', () => {
     expect(entryModes(archive)['backend/fake-traceroute.sh']).toBe(0o100755);
   });
 
+  // Each case starts the CLI through tsx: about 4 s per start on a loaded CI runner, so the 5 s default timeout does
+  // not fit two runs, even though the archive and schema work itself takes milliseconds.
   it('gives the result that passes the manifest schema', () => {
     for (const manifest of [LUA_MANIFEST, {...LUA_MANIFEST, capabilities: undefined}]) {
       const result = validateWithCli(addFakeToArchive(runtimeArchive(manifest), FAKE));
@@ -351,7 +353,7 @@ describe('addFakeToArchive for a manifest with a runtime', () => {
         output: expect.stringContaining('Validated traceroute-widget-lua'),
       });
     }
-  });
+  }, 15_000);
 
   it('still refuses a command that is not a plain relative path', () => {
     const manifest = {...LUA_MANIFEST, backend: {...LUA_MANIFEST.backend, command: '../x.lua'}};

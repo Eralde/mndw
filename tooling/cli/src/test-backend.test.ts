@@ -961,13 +961,42 @@ const server = net.createServer((socket) => {
   socket.on('close', () => fs.appendFileSync(process.env.TB_RECORD + '.conn', (Date.now() - opened) + '\\n'));
 });
 server.listen(process.env.MNDW_BACKEND_SOCKET);
+let sigtermAt;
 const stop = (why) => () => {
   fs.writeFileSync(process.env.TB_RECORD + '.exit', why);
   server.close(() => process.exit(0));
 };
-process.on('SIGTERM', process.env.TB_IGNORE_SIGTERM ? () => undefined : stop('sigterm'));
-process.stdin.on('end', stop('stdin'));
-process.stdin.on('error', stop('stdin'));
+const stamp = (name, at = Date.now()) => fs.writeFileSync(process.env.TB_RECORD + '.' + name, String(at));
+const stopOnStdin = () => {
+  stamp('stdin-at');
+
+  // The harness reads the SIGTERM stamp too. A host that ignores SIGTERM can see EOF before the signal callback
+  // runs, so wait for it (the CLI sends the signal right after EOF) instead of racing the exit.
+  if (process.env.TB_IGNORE_SIGTERM && sigtermAt === undefined) {
+    const limit = Date.now() + 1000;
+    const waitForSigterm = () => {
+      if (sigtermAt !== undefined || Date.now() >= limit) {
+        stop('stdin')();
+        return;
+      }
+
+      setTimeout(waitForSigterm, 5);
+    };
+
+    waitForSigterm();
+
+    return;
+  }
+
+  stop('stdin')();
+};
+const onSigterm = () => {
+  sigtermAt = Date.now();
+  stamp('sigterm-at', sigtermAt);
+};
+process.on('SIGTERM', process.env.TB_IGNORE_SIGTERM ? onSigterm : stop('sigterm'));
+process.stdin.on('end', stopOnStdin);
+process.stdin.on('error', stopOnStdin);
 process.stdin.resume();
 setTimeout(() => process.exit(9), 20000);
 `,
@@ -1150,16 +1179,22 @@ setTimeout(() => process.exit(9), 20000);
     const run = runCli(['test-backend', pluginDir, '--scenario', scenario, '--daemon', daemon], {
       TB_IGNORE_SIGTERM: '1',
     });
-    const started = Date.now();
 
     await run.waitForStdout('test host ready on ');
     await waitUntil(() => existsSync(`${record}.conn`));
     run.child.kill('SIGTERM');
 
     expect(await run.closed).toBe(0);
-    // Well under the 5 s grace period: the host went on EOF, not on SIGKILL.
-    expect(Date.now() - started).toBeLessThan(4_500);
+    // The fake host writes this file only from its stdin 'end' handler: SIGTERM is a no-op under TB_IGNORE_SIGTERM
+    // and SIGKILL cannot run code, so 'stdin' proves the host went on EOF, not on the 5 s SIGKILL grace period.
     expect(readFileSync(`${record}.exit`, 'utf8')).toBe('stdin');
+
+    // The two stamps come from the fake's own clock, and the CLI sends both back to back, with no process start in
+    // between. A loaded runner cannot stretch that gap; an EOF only after the grace period would.
+    const sigtermAt = Number(readFileSync(`${record}.sigterm-at`, 'utf8'));
+    const stdinAt = Number(readFileSync(`${record}.stdin-at`, 'utf8'));
+
+    expect(Math.abs(stdinAt - sigtermAt)).toBeLessThan(2_500);
     expect(['fifo', 'socket']).toContain(recorded().stdinKind);
     expect(() => process.kill(recorded().pid, 0)).toThrow(/ESRCH/);
   }, 15_000);

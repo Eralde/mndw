@@ -396,6 +396,9 @@ describe('App', () => {
     expect(appSource).toMatch(
       /\.range-scroll\s*\{[^}]*padding-block-end: calc\(0\.25rem \+ var\(--mndw-scrollbar-gutter, 0px\)\);/su,
     );
+    expect(appSource).toMatch(
+      /\.range-scroll\s*\{[^}]*margin-block-end: calc\(0\.75rem - var\(--mndw-scrollbar-gutter, 0px\)\);/su,
+    );
     expect(getComputedStyle(chartWrapper).display).toBe('flex');
     expect(getComputedStyle(chartWrapper).flexGrow).toBe('1');
     expect(getComputedStyle(chartWrapper).minHeight).toBe('0');

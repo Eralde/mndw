@@ -544,10 +544,15 @@ onMount(() => {
   position: absolute;
   inset-inline-end: 0;
   top: 0;
+
+  /* Above the port columns (0, 2 when focused) and the bar layer (2): an overflowing grid passes under the gear. */
+  z-index: 3;
   display: flex;
   height: 1.75rem;
   flex: none;
   justify-content: flex-end;
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-surface);
 }
 
 .settings-button {

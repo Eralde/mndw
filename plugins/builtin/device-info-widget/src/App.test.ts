@@ -283,6 +283,7 @@ describe('App', () => {
     expect(rule('\\.app__scroll')).toContain(`margin-inline-end: calc(-1 * (${stretch}));`);
     expect(rule('\\.app__body')).toContain(`padding-inline-end: calc(var(--mndw-scrollbar-gutter, 0px) + ${stretch});`);
     expect(source).not.toContain('var(--mndw-scrollbar-size)');
+    expect(rule('\\.range-scroll')).toContain('margin-block-end: calc(-1 * var(--mndw-scrollbar-gutter, 0px));');
   });
 
   it('keeps settings access without drawing the widget title', async () => {

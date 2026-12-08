@@ -322,12 +322,13 @@ onUnmounted(() => {
   font: var(--mndw-type-caption);
 }
 
-/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. */
+/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them, taken
+   out of the margin so nothing moves when the range fits. */
 .range-scroll {
   flex: none;
   min-width: 0;
   overflow-x: auto;
-  margin-bottom: 0.75rem;
+  margin-block-end: calc(0.75rem - var(--mndw-scrollbar-gutter, 0px));
   padding-block-end: calc(0.25rem + var(--mndw-scrollbar-gutter, 0px));
 }
 

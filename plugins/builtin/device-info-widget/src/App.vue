@@ -642,11 +642,13 @@ onUnmounted(() => {
   }
 }
 
-/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. */
+/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. The
+   negative margin keeps the header's height and the centering against the gear; the bar sits in the header's margin. */
 .range-scroll {
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
+  margin-block-end: calc(-1 * var(--mndw-scrollbar-gutter, 0px));
   padding-block-end: var(--mndw-scrollbar-gutter, 0);
 }
 

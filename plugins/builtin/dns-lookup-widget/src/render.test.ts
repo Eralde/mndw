@@ -80,6 +80,7 @@ describe('render', () => {
 
     expect(root.querySelector('mndw-scroll-area > .dns-lookup-widget__result-addresses')).not.toBeNull();
     expect(rule('\\.dns-lookup-widget')).toContain('overflow: visible clip;');
+    expect(rule('\\.dns-lookup-widget')).toContain('overflow-wrap: anywhere;');
     expect(rule('\\.dns-lookup-widget \\.dns-lookup-widget__result-addresses-scroll')).toContain(
       `margin-inline-end: calc(-1 * (${stretch}));`,
     );

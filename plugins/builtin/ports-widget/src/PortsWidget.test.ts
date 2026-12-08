@@ -571,6 +571,7 @@ it('puts the settings button in a side gutter instead of a row above the ports',
   try {
     expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*position:\s*absolute[^}]*inset-inline-end:\s*0/su);
     expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*position:\s*relative/su);
+    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*z-index:\s*3/su);
     expect(portsWidgetSource).toMatch(
       /\.ports\s*\{[^}]*--ports-gutter:\s*2rem;[^}]*padding-inline-end:\s*var\(--ports-gutter\)/su,
     );
@@ -601,6 +602,7 @@ it('draws the shared bar on the rows, stretched to the tile edge, and on the too
       new RegExp(String.raw`\.port-grid\s*\{[^}]*padding-inline-end: calc\(${stretch}\);`, 'u'),
     );
     expect(portsWidgetSource).not.toMatch(/\.ports\s*\{[^}]*overflow/su);
+    expect(portsWidgetSource).not.toMatch(/\.rows-scroll\s*\{[^}]*[^-]width:\s*100%/su);
     expect(portColumnSource).not.toMatch(/\.tooltip\s*\{[^}]*display:\s*flex/su);
   } finally {
     await harness.close();

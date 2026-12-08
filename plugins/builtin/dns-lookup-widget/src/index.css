@@ -12,6 +12,7 @@
   background: var(--mndw-surface);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
+  overflow-wrap: anywhere;
   container-type: inline-size;
   box-sizing: border-box;
 }

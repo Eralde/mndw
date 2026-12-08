@@ -79,6 +79,13 @@ describe('TerminalPage fixed dark palette', () => {
   // happy-dom does not propagate inherited custom properties into a shadow root through getComputedStyle, so the
   // actual Lit stylesheet is checked instead: the focus rule consumes the inherited token, and the button's shadow
   // root never declares it, so the page's value is the only source.
+  it('gives the xterm viewport scrollbar fallback the fixed dark track', () => {
+    // A grouped rule above also ends with this selector, so the rule is matched with its declaration.
+    expect(source).toMatch(
+      /\n\.terminal-page \.terminal-content :global\(\.xterm-viewport\) \{\s*--scrollbar-track: var\(--terminal-bg\);/u,
+    );
+  });
+
   it('leaves the focus token inherited into the button shadow root', () => {
     const css = buttonShadowCss();
 

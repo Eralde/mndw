@@ -74,6 +74,30 @@ static inline void feed_header(const char *header) {
   feed_bytes(frame, frame_of(header, frame));
 }
 
+static inline size_t frame_with_payload(const char *header, const void *payload, size_t payload_len,
+                                        unsigned char *out) {
+  const size_t header_len = strlen(header);
+  const size_t body_len = header_len + 1 + payload_len;
+  out[0] = (unsigned char)(body_len >> 24);
+  out[1] = (unsigned char)(body_len >> 16);
+  out[2] = (unsigned char)(body_len >> 8);
+  out[3] = (unsigned char)body_len;
+  memcpy(out + 4, header, header_len);
+  out[4 + header_len] = '\n';
+  if (payload_len > 0) {
+    CHECK(payload != NULL);
+    memcpy(out + 5 + header_len, payload, payload_len);
+  }
+  return 4 + body_len;
+}
+
+static inline void feed_payload(const char *header, const void *payload, size_t payload_len) {
+  const size_t header_len = strlen(header);
+  unsigned char *frame = check_scratch(4 + header_len + 1 + payload_len);
+  CHECK(frame != NULL);
+  feed_bytes(frame, frame_with_payload(header, payload, payload_len, frame));
+}
+
 /* The core's next output is exactly `want`, taken in halves. */
 static inline void expect_output(const unsigned char *want, size_t want_len) {
   size_t got = 0;
@@ -96,6 +120,13 @@ static inline void expect_header(const char *header) {
   expect_output(frame, frame_of(header, frame));
 }
 
+static inline void expect_wire_frame(const char *header, const void *payload, size_t payload_len) {
+  const size_t header_len = strlen(header);
+  unsigned char *frame = check_scratch(4 + header_len + 1 + payload_len);
+  CHECK(frame != NULL);
+  expect_output(frame, frame_with_payload(header, payload, payload_len, frame));
+}
+
 /* Nothing is queued for the host. */
 static inline void quiet(void) {
   size_t queued = 1;
@@ -107,6 +138,25 @@ static inline mndw_event expect_event(uint32_t kind) {
   CHECK(mndw_core_next_event(test_core, &got) == MNDW_OK);
   CHECK(got.kind == kind);
   return got;
+}
+
+static inline mndw_event accept_websocket(uint64_t id, uint64_t sid, uint32_t window, uint64_t tag) {
+  char header[256];
+  snprintf(header, sizeof header,
+           "{\"headers\":{},\"id\":%llu,\"op\":\"ws.open\",\"protocol\":\"\",\"query\":\"\","
+           "\"route\":\"r\",\"sid\":%llu,\"t\":\"call\"}",
+           (unsigned long long)id, (unsigned long long)sid);
+  feed_header(header);
+  mndw_event opened = expect_event(MNDW_EV_WS_OPEN);
+  CHECK(opened.id == id && opened.sid == sid);
+  CHECK(mndw_core_ws_accept(test_core, id, window, tag) == MNDW_OK);
+  if (window > 0) {
+    snprintf(header, sizeof header, "{\"id\":%llu,\"t\":\"ok\",\"window\":%u}", (unsigned long long)id, window);
+  } else {
+    snprintf(header, sizeof header, "{\"id\":%llu,\"t\":\"ok\"}", (unsigned long long)id);
+  }
+  expect_header(header);
+  return opened;
 }
 
 /* The next event is the CALL_RESULT of call `id`, with `code`. */
@@ -144,6 +194,12 @@ static inline void expect_dropped(uint64_t want, const char *last) {
   mndw_str text = {NULL, 0};
   CHECK(mndw_core_dropped(test_core, &count, &text) == MNDW_OK && count == want);
   CHECK(last != NULL ? str_is(text, last) : text.len > 0);
+}
+
+static inline void expect_no_drops(void) {
+  uint64_t count = 1;
+  mndw_str last = {NULL, 0};
+  CHECK(mndw_core_dropped(test_core, &count, &last) == MNDW_OK && count == 0 && last.len == 0);
 }
 
 #endif

@@ -69,6 +69,9 @@ at 1 in every transcript; a host call id and a stream id are the ones the host i
 A transcript the Go host cannot produce has a top-level `"handMade": "<reason>"`, and the test skips it with that
 reason. A transcript may be a fragment: one that does not start with `hello` begins after the handshake.
 
+The Go host replay, Nim SDK frame and services tests, and C core replay consume this corpus. Each fixture needs a core
+driver or a documented host-only reason; `build/mndw-core-fixtures.test.ts` checks that inventory without Zig.
+
 ```json
 {
   "name": "handshake",

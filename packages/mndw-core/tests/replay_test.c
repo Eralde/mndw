@@ -207,6 +207,129 @@ static void capture_outputs(void) {
   quiet();
 }
 
+static void process_stream(void) {
+  static const mndw_str args[] = {MNDW_STR_INIT("-n"), MNDW_STR_INIT("example.org")};
+  uint64_t id = 0;
+  mndw_process spec;
+  memset(&spec, 0, sizeof spec);
+  spec.path = (mndw_str)MNDW_STR_INIT("traceroute");
+  spec.args = args;
+  spec.arg_count = 2;
+  spec.stdout_mode = MNDW_STDOUT_LINES;
+  greet();
+  frames = fixture_frames("process-stream");
+  CHECK(mndw_core_process_start(test_core, &spec, 0x19245, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  const mndw_event started = expect_result(1, MNDW_OK);
+  CHECK(started.sid == 1 && started.pid == 1 && started.tag == 0x19245);
+
+  static const char *const lines[] = {"hop 1", "hop 2", ""};
+  for (size_t index = 0; index < sizeof lines / sizeof lines[0]; index++) {
+    host(index + 2);
+    const mndw_event data = expect_event(MNDW_EV_STREAM_DATA);
+    CHECK(data.sid == 1 && data.tag == 0x19245 && data.stream_kind == MNDW_STREAM_PROCESS);
+    CHECK(data.data_kind == MNDW_DATA_OUTPUT && str_is(data.payload, lines[index]));
+    guest(index + 5);
+  }
+
+  host(8);
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.tag == 0x19245 && closed.stream_kind == MNDW_STREAM_PROCESS);
+  CHECK(closed.code == MNDW_OK && closed.reason == MNDW_CLOSE_EXIT && closed.exit_code == 0 && closed.signal == 0);
+  CHECK(closed.dropped == 2 && str_is(closed.payload, "stderr tail"));
+  quiet();
+}
+
+static void credit_per_message(void) {
+  greet();
+  frames = fixture_frames("credit-per-message");
+  host(0);
+  const mndw_event opened = expect_event(MNDW_EV_WS_OPEN);
+  CHECK(opened.id == 1 && opened.sid == 1 && str_is(opened.route, "trace"));
+  CHECK(mndw_core_ws_accept(test_core, opened.id, 100, 0x19246) == MNDW_OK);
+  guest(1);
+
+  static const char *const messages[] = {"0123456789", "abcdefghijkl"};
+  for (size_t index = 0; index < sizeof messages / sizeof messages[0]; index++) {
+    host(index + 2);
+    const mndw_event data = expect_event(MNDW_EV_STREAM_DATA);
+    CHECK(data.sid == 1 && data.tag == 0x19246 && data.stream_kind == MNDW_STREAM_WEBSOCKET);
+    CHECK(data.data_kind == MNDW_DATA_TEXT && str_is(data.payload, messages[index]));
+  }
+  guest(4);
+  guest(5);
+  quiet();
+}
+
+static void websocket_credits(void) {
+  greet();
+  frames = fixture_frames("websocket-credits");
+  host(0);
+  const mndw_event opened = expect_event(MNDW_EV_WS_OPEN);
+  CHECK(opened.id == 1 && opened.sid == 1);
+  CHECK(mndw_core_ws_accept(test_core, opened.id, 100, 0x19247) == MNDW_OK);
+  guest(1);
+
+  host(2);
+  const mndw_event binary = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(binary.sid == 1 && binary.tag == 0x19247 && binary.stream_kind == MNDW_STREAM_WEBSOCKET);
+  static const unsigned char binary_payload[] = {0, 0xff, 'A'};
+  CHECK(binary.data_kind == MNDW_DATA_BINARY && binary.payload.len == sizeof binary_payload);
+  CHECK(memcmp(binary.payload.ptr, binary_payload, sizeof binary_payload) == 0);
+  host(3);
+  const mndw_event text = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(text.sid == 1 && text.tag == 0x19247 && text.data_kind == MNDW_DATA_TEXT && str_is(text.payload, "hi"));
+  guest(4);
+  guest(5);
+
+  host(6);
+  const mndw_event empty = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(empty.sid == 1 && empty.tag == 0x19247 && empty.data_kind == MNDW_DATA_TEXT && empty.payload.len == 0);
+  guest(7);
+  CHECK(mndw_core_ws_send(test_core, 1, MNDW_DATA_TEXT, MNDW_LIT("ok")) == MNDW_OK);
+  guest(8);
+  CHECK(mndw_core_ws_close(test_core, 1, 1000, MNDW_LIT("done")) == MNDW_OK);
+  guest(9);
+  quiet();
+}
+
+static void websocket_route_direction(void) {
+  frames = fixture_frames("websocket-route-direction");
+  host(0);
+  (void)expect_event(MNDW_EV_HELLO);
+  CHECK(mndw_core_ready(test_core) == MNDW_OK);
+  guest(1);
+  host(2);
+  const mndw_event opened = expect_event(MNDW_EV_WS_OPEN);
+  CHECK(opened.id == 1 && opened.sid == 1 && str_is(opened.route, "trace"));
+  CHECK(mndw_core_ws_accept(test_core, opened.id, 65536, 0x19248) == MNDW_OK);
+  guest(3);
+  static unsigned char payload[204800];
+  memset(payload, 'x', sizeof payload);
+  CHECK(mndw_core_ws_send(test_core, 1, MNDW_DATA_TEXT, payload, sizeof payload) == MNDW_OK);
+  guest(4);
+  quiet();
+}
+
+static void route_limits(void) {
+  frames = fixture_frames("route-limits");
+  host(0);
+  (void)expect_event(MNDW_EV_HELLO);
+  CHECK(mndw_core_ready(test_core) == MNDW_OK);
+  guest(1);
+  host(2);
+  const mndw_event opened = expect_event(MNDW_EV_WS_OPEN);
+  CHECK(opened.id == 1 && opened.sid == 1);
+  CHECK(mndw_core_ws_accept(test_core, opened.id, 65536, 0x19249) == MNDW_OK);
+  guest(3);
+  host(4);
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.tag == 0x19249 && closed.stream_kind == MNDW_STREAM_WEBSOCKET);
+  CHECK(closed.code == MNDW_OK && closed.close_code == 1009);
+  quiet();
+}
+
 /* A document of exactly 1 MiB, the most a call carries. */
 static const unsigned char *large_document(void) {
   static unsigned char document[1024 * 1024];
@@ -282,7 +405,7 @@ static const struct {
     {"busy-payload", busy_payload},
     {"cancel-call", cancel_call},
     {"capture-outputs", capture_outputs},
-    {"credit-per-message", NULL},
+    {"credit-per-message", credit_per_message},
     {"diagnostics-unsupported", diagnostics_unsupported},
     {"handshake", handshake},
     {"host-timers", host_timers},
@@ -290,13 +413,13 @@ static const struct {
     {"large-answer", large_answer},
     {"large-call", large_call},
     {"ping", ping},
-    {"process-stream", NULL},
+    {"process-stream", process_stream},
     {"rci-calls", rci_calls},
-    {"route-limits", NULL},
+    {"route-limits", route_limits},
     {"storage-calls", storage_calls},
     {"unsupported-operation", unsupported_operation},
-    {"websocket-credits", NULL},
-    {"websocket-route-direction", NULL},
+    {"websocket-credits", websocket_credits},
+    {"websocket-route-direction", websocket_route_direction},
 };
 
 static const struct {
@@ -416,7 +539,7 @@ void replay_test(void) {
   for (size_t mode = 0; mode < sizeof chunks / sizeof chunks[0]; mode++) {
     chunk = chunks[mode];
     for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
-      if (DRIVERS[index].run == NULL) { continue; }
+      CHECK(DRIVERS[index].run != NULL);
       test_name = DRIVERS[index].name;
       CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
       DRIVERS[index].run();
@@ -429,7 +552,7 @@ void replay_test(void) {
   chunk = 0;
   long refused = 0;
   for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
-    if (DRIVERS[index].run == NULL) { continue; }
+    CHECK(DRIVERS[index].run != NULL);
     test_name = DRIVERS[index].name;
     refused += sweep(DRIVERS[index].run);
   }
@@ -442,6 +565,7 @@ void replay_test(void) {
     CHECK(known_fixture(names[index]));
   }
   for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
+    CHECK(DRIVERS[index].run != NULL);
     test_name = DRIVERS[index].name;
     CHECK(fixture_frames(DRIVERS[index].name) != NULL);
   }
@@ -449,11 +573,7 @@ void replay_test(void) {
     test_name = HOST_ONLY[index].name;
     CHECK(fixture_frames(HOST_ONLY[index].name) != NULL);
   }
-  size_t driven = 0;
-  for (size_t index = 0; index < sizeof DRIVERS / sizeof DRIVERS[0]; index++) {
-    if (DRIVERS[index].run != NULL) { driven++; }
-  }
-  printf("replay: %zu driven, %zu pending, %zu host-only\n", driven, sizeof DRIVERS / sizeof DRIVERS[0] - driven,
+  printf("replay: %zu driven, %zu host-only\n", sizeof DRIVERS / sizeof DRIVERS[0],
          sizeof HOST_ONLY / sizeof HOST_ONLY[0]);
   header_lookups();
 }

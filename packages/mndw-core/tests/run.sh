@@ -247,6 +247,18 @@ for target in aarch64 mips mipsel; do
 
   "$zig" c++ -target "$target_triple" -mcpu="$target_cpu" -std=c++17 -Os $yyjson_defines $include \
     -c "$here/src/mndw_core.cpp" -o "$test_dir/mndw-core-$target.o"
+  header_exports=$(sed -nE 's/^[[:space:]]*(mndw_status|void|const char \*)[[:space:]]*(mndw_[[:alnum:]_]+)[[:space:]]*\(.*/\2/p' \
+    "$here/include/mndw_core.h" | grep -v '^mndw_run$' | sort -u)
+  core_exports=$(
+    "$readelf_tool" -sW "$test_dir/mndw-core-$target.o" |
+      awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 ~ /^mndw_/ { print $8 }' | sort -u
+  )
+  if [ "$header_exports" != "$core_exports" ]; then
+    printf 'mndw_core.o exports differ from mndw_core.h on %s\nheader:\n%s\nobject:\n%s\n' "$target" \
+      "$header_exports" "$core_exports" >&2
+    exit 1
+  fi
+  echo "exports ok"
   "$zig" cc -target "$target_triple" -mcpu="$target_cpu" $yyjson_flags -Os -c "$yyjson" \
     -o "$test_dir/yyjson-$target.o"
   "$zig" cc -target "$target_triple" -mcpu="$target_cpu" -std=c11 -Os -ffunction-sections -fdata-sections $include \

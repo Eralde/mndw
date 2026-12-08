@@ -228,6 +228,11 @@ int64_t optional_int(const Doc &header, const char *key, int64_t fallback) {
   return yyjson_get_sint(found);
 }
 
+uint32_t host_close_code(const Doc &header) {
+  const int64_t code = optional_int(header, "code", 1006);
+  return code >= 0 && uint64_t(code) <= UINT32_MAX ? static_cast<uint32_t>(code) : 1006;
+}
+
 uint64_t optional_uint(const Doc &header, const char *key) {
   yyjson_val *found = field(header, key);
   return yyjson_is_uint(found) ? yyjson_get_uint(found) : 0;
@@ -276,7 +281,7 @@ struct HostCall {
 
 // A call of ours waiting for the host's answer.
 struct GuestCall {
-  enum Kind { plain, timer_set, timer_cancel } kind = plain;
+  enum Kind { plain, timer_set, timer_cancel, process_start } kind = plain;
   uint64_t timer_id = 0;  // timer_set, timer_cancel
   bool cancel_sent = false;
   bool repeating = false;  // timer_set
@@ -287,6 +292,11 @@ struct GuestCall {
 struct Timer {
   bool repeating = false;
   uint64_t tag = 0;  // its timer_set's
+};
+
+struct Stream {
+  uint32_t kind = 0;
+  uint64_t tag = 0;
 };
 
 // The last 256 ids of one kind, each with a note, the oldest pushed out: enough to tell a race from a mistake, and
@@ -322,12 +332,57 @@ bool refusal_status(uint32_t status) {
   static const uint32_t allowed[] = {0, 400, 401, 403, 404, 409, 429, 503};
   return std::find(std::begin(allowed), std::end(allowed), status) != std::end(allowed);
 }
+
+bool websocket_close_code(uint32_t code) {
+  static const uint32_t allowed[] = {1000, 1001, 1003, 1007, 1008, 1009, 1011, 1012, 1013};
+  return std::find(std::begin(allowed), std::end(allowed), code) != std::end(allowed) || (code >= 4000 && code <= 4999);
+}
+
+bool valid_utf8(std::string_view text) {
+  for (size_t at = 0; at < text.size();) {
+    const unsigned char first = static_cast<unsigned char>(text[at]);
+    if (first <= 0x7f) {
+      at++;
+      continue;
+    }
+    if (first >= 0xc2 && first <= 0xdf) {
+      if (at + 1 >= text.size() || (static_cast<unsigned char>(text[at + 1]) & 0xc0) != 0x80) { return false; }
+      at += 2;
+      continue;
+    }
+    if (first >= 0xe0 && first <= 0xef) {
+      if (at + 2 >= text.size()) { return false; }
+      const unsigned char second = static_cast<unsigned char>(text[at + 1]);
+      const unsigned char third = static_cast<unsigned char>(text[at + 2]);
+      if ((third & 0xc0) != 0x80 || (second & 0xc0) != 0x80 || (first == 0xe0 && second < 0xa0) ||
+          (first == 0xed && second >= 0xa0)) {
+        return false;
+      }
+      at += 3;
+      continue;
+    }
+    if (first >= 0xf0 && first <= 0xf4) {
+      if (at + 3 >= text.size()) { return false; }
+      const unsigned char second = static_cast<unsigned char>(text[at + 1]);
+      if ((second & 0xc0) != 0x80 || (static_cast<unsigned char>(text[at + 2]) & 0xc0) != 0x80 ||
+          (static_cast<unsigned char>(text[at + 3]) & 0xc0) != 0x80 || (first == 0xf0 && second < 0x90) ||
+          (first == 0xf4 && second >= 0x90)) {
+        return false;
+      }
+      at += 4;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
 }  // namespace
 
 struct mndw_core {
   std::string input;
   bool greeted = false;
   bool ready_sent = false;
+  bool shutdown_seen = false;
   bool ended = false;
   mndw_status dead = MNDW_OK;
   uint64_t dropped = 0;        // host frames dropped (Drop)
@@ -339,6 +394,8 @@ struct mndw_core {
   Event current;
 
   std::deque<std::string> control;
+  std::map<uint64_t, std::deque<std::string>> stream_output;
+  std::deque<uint64_t> stream_turns;
   std::string writing;
   size_t sent = 0;
   size_t queued = 0;
@@ -347,6 +404,12 @@ struct mndw_core {
   uint64_t highest_host_id = 0;          // above it: an id the host never used
   // Host calls the core answered `canceled` itself and the plugin has not answered yet; the note is a ws.open's sid.
   Recent canceled;
+
+  std::map<uint64_t, Stream> streams;
+  Recent ended_by_host;
+  Recent closed_by_plugin;
+  Recent closed_processes;
+  Recent canceled_websockets;
 
   uint64_t next_call_id = 1;
   std::map<uint64_t, GuestCall> pending;  // our calls without the host's answer
@@ -368,6 +431,44 @@ struct mndw_core {
   void send_control(const Header &header, std::string_view payload = {}) {
     control.push_back(encode(header, payload));
     queued += control.back().size();
+  }
+
+  void send_stream(uint64_t sid, const Header &header, std::string_view payload = {}) {
+    std::string wire = encode(header, payload);
+    auto found = stream_output.find(sid);
+    const bool new_lane = found == stream_output.end();
+    if (new_lane) { found = stream_output.emplace(sid, std::deque<std::string>{}).first; }
+    found->second.push_back(std::move(wire));
+    queued += found->second.back().size();
+    if (new_lane) { stream_turns.push_back(sid); }
+  }
+
+  void discard_stream_output(uint64_t sid) {
+    const auto found = stream_output.find(sid);
+    if (found == stream_output.end()) { return; }
+    for (const std::string &wire : found->second) {
+      queued -= wire.size();
+    }
+    stream_output.erase(found);
+    stream_turns.erase(std::remove(stream_turns.begin(), stream_turns.end(), sid), stream_turns.end());
+  }
+
+  void discard_stream_events(uint64_t sid) {
+    events.erase(std::remove_if(events.begin(), events.end(),
+                                [&](const Event &event) {
+                                  return event.pub.sid == sid && (event.pub.kind == MNDW_EV_STREAM_DATA ||
+                                                                  event.pub.kind == MNDW_EV_STREAM_CLOSED);
+                                }),
+                 events.end());
+  }
+
+  void remember_host_close(uint64_t sid, uint32_t code) { ended_by_host.add(sid, code); }
+
+  bool pending_websocket_sid(uint64_t sid) const {
+    for (const auto &waiting : serving) {
+      if (waiting.second.websocket && waiting.second.sid == sid) { return true; }
+    }
+    return false;
   }
 
   Event &push(uint32_t kind) {
@@ -439,6 +540,9 @@ struct mndw_core {
     if (type_name == "call") {
       const uint64_t id = positive(header, "id", "a host call without a positive id");
       const std::string_view op = text(header, "op", "a host call without a string op");
+      if (shutdown_seen && (op == "http.request" || op == "ws.open")) {
+        throw Drop{"a new host request after shutdown"};
+      }
       if (op == "ping") {
         send_control(Header().uint("id", id).str("t", "ok"));
       } else if (op == "http.request" || op == "ws.open") {
@@ -451,12 +555,7 @@ struct mndw_core {
       return;
     }
     if (type_name == "shutdown") {
-      const int64_t deadline_ms = optional_int(header, "deadlineMs", 0);
-      std::string header_text(wire);
-      Event &event = push(MNDW_EV_SHUTDOWN);
-      event.pub.deadline_ms = deadline_ms;
-      event.header = std::move(header);
-      event.header_text = std::move(header_text);
+      host_shutdown(std::move(header), wire);
       return;
     }
     if (type_name == "cancel") {
@@ -467,6 +566,7 @@ struct mndw_core {
       send_control(Header().str("code", "canceled").uint("id", id).str("message", "request canceled").str("t", "err"));
       push(MNDW_EV_CANCELED).pub.id = id;
       canceled.add(id, found->second.sid);
+      if (found->second.websocket) { canceled_websockets.add(found->second.sid, 1006); }
       serving.erase(found);
       return;
     }
@@ -478,16 +578,140 @@ struct mndw_core {
       fire(std::move(header), wire);
       return;
     }
-    if (type_name == "data" || type_name == "close") { throw Drop{"data or close for a sid the core does not hold"}; }
+    if (type_name == "data" || type_name == "close") {
+      stream_frame(type_name == "data", std::move(header), wire, std::move(payload));
+      return;
+    }
     if (type_name == "hello") { throw Drop{"a second hello"}; }
     if (type_name == "ready" || type_name == "credit") { throw Drop{"a ready or credit from the host"}; }
     throw Fail{MNDW_E_PROTOCOL, "unknown message type: " + std::string(type_name)};
+  }
+
+  void host_shutdown(Doc header, std::string_view wire) {
+    if (shutdown_seen) { throw Drop{"a second shutdown"}; }
+    shutdown_seen = true;
+    auto stream = streams.begin();
+    while (stream != streams.end()) {
+      if (stream->second.kind != MNDW_STREAM_WEBSOCKET) {
+        ++stream;
+        continue;
+      }
+      const uint64_t sid = stream->first;
+      const Stream held = stream->second;
+      Event &closed = push(MNDW_EV_STREAM_CLOSED);
+      closed.pub.code = MNDW_E_CLOSED;
+      closed.pub.sid = sid;
+      closed.pub.tag = held.tag;
+      closed.pub.stream_kind = MNDW_STREAM_WEBSOCKET;
+      closed.pub.close_code = 1012;
+      remember_host_close(sid, 1012);
+      discard_stream_output(sid);
+      stream = streams.erase(stream);
+    }
+    std::string header_text(wire);
+    Event &event = push(MNDW_EV_SHUTDOWN);
+    event.pub.deadline_ms = optional_int(header, "deadlineMs", 0);
+    event.header = std::move(header);
+    event.header_text = std::move(header_text);
+  }
+
+  void stream_frame(bool data, Doc header, std::string_view wire, std::string payload) {
+    const uint64_t sid = positive(header, "sid", "a stream frame without a positive sid");
+    const auto found = streams.find(sid);
+    if (found == streams.end()) {
+      if (ended_by_host.find(sid) != nullptr || closed_by_plugin.find(sid) != nullptr) {
+        if (!data) {
+          remember_host_close(sid, host_close_code(header));
+          discard_stream_output(sid);
+        }
+        return;
+      }
+      if (canceled_websockets.find(sid) != nullptr) {
+        if (!data) {
+          remember_host_close(sid, host_close_code(header));
+          canceled_websockets.take(sid);
+          return;
+        }
+      }
+      throw Drop{"data or close for a sid the core does not hold"};
+    }
+    const Stream stream = found->second;
+    std::string header_text(wire);
+    if (data) {
+      uint32_t data_kind = MNDW_DATA_OUTPUT;
+      if (stream.kind == MNDW_STREAM_WEBSOCKET) {
+        const std::string_view kind = text(header, "kind", "a WebSocket data frame without a kind");
+        if (kind == "text") {
+          data_kind = MNDW_DATA_TEXT;
+        } else if (kind == "binary") {
+          data_kind = MNDW_DATA_BINARY;
+        } else {
+          throw Drop{"a WebSocket data frame with an invalid kind"};
+        }
+      }
+      Event &event = push(MNDW_EV_STREAM_DATA);
+      event.pub.sid = sid;
+      event.pub.tag = stream.tag;
+      event.pub.stream_kind = stream.kind;
+      event.pub.data_kind = data_kind;
+      event.header = std::move(header);
+      event.header_text = std::move(header_text);
+      event.payload = std::move(payload);
+      return;
+    }
+
+    uint32_t reason_kind = 0;
+    int64_t exit_code = -1;
+    int64_t signal = 0;
+    int64_t dropped_lines = 0;
+    uint32_t close_code = 0;
+    if (stream.kind == MNDW_STREAM_PROCESS) {
+      const std::string_view reason = text(header, "reason", "a process close without a reason");
+      if (reason == "exit") {
+        reason_kind = MNDW_CLOSE_EXIT;
+      } else if (reason == "timeout") {
+        reason_kind = MNDW_CLOSE_TIMEOUT;
+      } else if (reason == "canceled") {
+        reason_kind = MNDW_CLOSE_CANCELED;
+      } else {
+        throw Drop{"a process close with an invalid reason"};
+      }
+      exit_code = optional_int(header, "exitCode", -1);
+      signal = optional_int(header, "signal", 0);
+      dropped_lines = optional_int(header, "dropped", 0);
+    } else {
+      close_code = host_close_code(header);
+    }
+    Event &event = push(MNDW_EV_STREAM_CLOSED);
+    event.pub.sid = sid;
+    event.pub.tag = stream.tag;
+    event.pub.stream_kind = stream.kind;
+    event.pub.reason = reason_kind;
+    event.pub.exit_code = exit_code;
+    event.pub.signal = signal;
+    event.pub.dropped = dropped_lines;
+    event.pub.close_code = close_code;
+    event.header = std::move(header);
+    event.header_text = std::move(header_text);
+    event.payload = std::move(payload);
+    remember_host_close(sid, close_code);
+    if (stream.kind == MNDW_STREAM_WEBSOCKET) {
+      discard_stream_output(sid);
+    } else {
+      closed_processes.add(sid, 0);
+    }
+    streams.erase(found);
   }
 
   void host_call(uint64_t id, bool websocket, Doc header, std::string_view wire, std::string payload) {
     if (serving.count(id) != 0) { throw Drop{"a host call whose id is still pending"}; }
     static const char *const missing = "an http.request or ws.open without a string route, method, query or protocol";
     const uint64_t sid = websocket ? positive(header, "sid", "a ws.open without a positive sid") : 0;
+    if (websocket &&
+        (streams.count(sid) != 0 || ended_by_host.find(sid) != nullptr || closed_by_plugin.find(sid) != nullptr ||
+         canceled_websockets.find(sid) != nullptr || pending_websocket_sid(sid))) {
+      throw Drop{"a ws.open reuses a recent sid"};
+    }
     std::string route(text(header, "route", missing));
     std::string method(websocket ? std::string_view() : text(header, "method", missing));
     std::string query(text(header, "query", missing));
@@ -531,6 +755,28 @@ struct mndw_core {
       const int64_t stdout_bytes = optional_int(header, "stdoutBytes", 0);
       event.pub.stdout_bytes = stdout_bytes >= 0 && uint64_t(stdout_bytes) <= payload.size() ? stdout_bytes : 0;
       event.pub.timer_canceled = yyjson_is_true(field(header, "cancelled")) ? 1 : 0;
+      if (call.kind == GuestCall::process_start) {
+        yyjson_val *sid = field(header, "sid");
+        if (yyjson_is_uint(sid) && yyjson_get_uint(sid) > 0) {
+          const uint64_t process_sid = yyjson_get_uint(sid);
+          if (streams.emplace(process_sid, Stream{MNDW_STREAM_PROCESS, call.tag}).second) {
+            event.pub.sid = process_sid;
+          } else {
+            static const char *const reason = "process.start ok reused a held sid";
+            event.pub.sid = 0;
+            event.pub.code = MNDW_E_INTERNAL;
+            event.message = reason;
+            dropped++;
+            last_drop = reason;
+          }
+        } else {
+          static const char *const reason = "process.start ok without a positive sid";
+          event.pub.code = MNDW_E_INTERNAL;
+          event.message = "process.start ok had no positive sid";
+          dropped++;
+          last_drop = reason;
+        }
+      }
     } else {
       event.pub.code = error_code(field(header, "code"));
       event.message = std::move(message);
@@ -615,6 +861,10 @@ struct mndw_core {
   void end() {
     if (ended) { return; }
     ended = true;
+    for (const auto &waiting : serving) {
+      push(MNDW_EV_CANCELED).pub.id = waiting.first;
+    }
+    serving.clear();
     for (const auto &waiting : pending) {
       Event &event = push(MNDW_EV_CALL_RESULT);
       event.pub.id = waiting.first;
@@ -622,6 +872,15 @@ struct mndw_core {
       event.pub.code = MNDW_E_CLOSED;
     }
     pending.clear();
+    for (const auto &held : streams) {
+      Event &event = push(MNDW_EV_STREAM_CLOSED);
+      event.pub.code = MNDW_E_CLOSED;
+      event.pub.sid = held.first;
+      event.pub.tag = held.second.tag;
+      event.pub.stream_kind = held.second.kind;
+      if (held.second.kind == MNDW_STREAM_WEBSOCKET) { event.pub.close_code = 1006; }
+    }
+    streams.clear();
     push(MNDW_EV_END);
   }
 };
@@ -764,6 +1023,21 @@ mndw_status mndw_core_pending_output(mndw_core *core, const void **bytes, size_t
       if (!self.control.empty()) {
         self.writing = std::move(self.control.front());
         self.control.pop_front();
+      } else {
+        while (!self.stream_turns.empty()) {
+          const uint64_t sid = self.stream_turns.front();
+          self.stream_turns.pop_front();
+          const auto lane = self.stream_output.find(sid);
+          if (lane == self.stream_output.end() || lane->second.empty()) { continue; }
+          self.writing = std::move(lane->second.front());
+          lane->second.pop_front();
+          if (lane->second.empty()) {
+            self.stream_output.erase(lane);
+          } else {
+            self.stream_turns.push_back(sid);
+          }
+          break;
+        }
       }
     }
     *bytes = self.writing.empty() ? nullptr : self.writing.data() + self.sent;
@@ -795,6 +1069,11 @@ mndw_status mndw_core_next_event(mndw_core *core, mndw_event *out) {
       self.expose_current();
       *out = self.current.pub;
       return;
+    }
+
+    const Event &next = self.events.front();
+    if (next.pub.kind == MNDW_EV_STREAM_DATA) {
+      self.send_control(Header().uint("bytes", next.payload.size() + 64).uint("sid", next.pub.sid).str("t", "credit"));
     }
 
     self.current = std::move(self.events.front());
@@ -906,19 +1185,31 @@ mndw_status mndw_core_http_respond(mndw_core *core, uint64_t id, uint32_t status
 }
 
 mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window, uint64_t tag) {
-  // No stream events are delivered yet; the stream table that hands `tag` back comes with them.
-  (void)tag;
   return guarded(core, [&](mndw_core &self) {
     require(window <= max_payload, "window above 4 MiB");
     HostCall call;
     if (!self.open_call(id, Answer::websocket, call)) {
       self.canceled.take(id);
+      self.canceled_websockets.take(call.sid);
+      uint32_t close_code = 1006;
+      if (const uint64_t *closed_code = self.ended_by_host.find(call.sid)) {
+        close_code = static_cast<uint32_t>(*closed_code);
+      } else {
+        self.remember_host_close(call.sid, close_code);
+      }
+      Event &closed = self.push(MNDW_EV_STREAM_CLOSED);
+      closed.pub.code = MNDW_E_CANCELED;
+      closed.pub.sid = call.sid;
+      closed.pub.tag = tag;
+      closed.pub.stream_kind = MNDW_STREAM_WEBSOCKET;
+      closed.pub.close_code = close_code;
       return;
     }
     Header header;
     header.uint("id", id).str("t", "ok");
     if (window > 0) { header.uint("window", window); }
     self.send_control(header);
+    self.streams.emplace(call.sid, Stream{MNDW_STREAM_WEBSOCKET, tag});
     self.serving.erase(id);
   });
 }
@@ -931,6 +1222,8 @@ mndw_status mndw_core_ws_refuse(mndw_core *core, uint64_t id, uint32_t http_stat
     HostCall call;
     if (!self.open_call(id, Answer::websocket, call)) {
       self.canceled.take(id);
+      self.canceled_websockets.take(call.sid);
+      if (self.ended_by_host.find(call.sid) == nullptr) { self.remember_host_close(call.sid, 1006); }
       return;
     }
     // The host reads only the status and the message of a refused ws.open; `code` is there because every err has one.
@@ -939,6 +1232,58 @@ mndw_status mndw_core_ws_refuse(mndw_core *core, uint64_t id, uint32_t http_stat
     if (http_status > 0) { header.uint("status", http_status); }
     self.send_control(header.str("t", "err"));
     self.serving.erase(id);
+  });
+}
+
+mndw_status mndw_core_ws_send(mndw_core *core, uint64_t sid, uint32_t data_kind, const void *bytes, size_t len) {
+  return guarded(core, [&](mndw_core &self) {
+    const std::string_view payload = view(bytes, len);
+    require(data_kind == MNDW_DATA_TEXT || data_kind == MNDW_DATA_BINARY, "unknown WebSocket data kind");
+    if (payload.size() > max_payload) { throw Fail{MNDW_E_LIMIT, "WebSocket message above 4 MiB"}; }
+    self.serving_state();
+    const auto found = self.streams.find(sid);
+    if (found == self.streams.end()) {
+      if (self.closed_by_plugin.find(sid) != nullptr) { throw Fail{MNDW_E_STATE, "the WebSocket stream is closed"}; }
+      if (self.ended_by_host.find(sid) != nullptr || self.canceled_websockets.find(sid) != nullptr) {
+        if (self.closed_processes.find(sid) != nullptr) { throw Fail{MNDW_E_ARGUMENT, "a process stream"}; }
+        return;
+      }
+      throw Fail{MNDW_E_STATE, "the WebSocket stream is not open"};
+    }
+    if (found->second.kind != MNDW_STREAM_WEBSOCKET) { throw Fail{MNDW_E_ARGUMENT, "a process stream"}; }
+    Header header;
+    header.str("kind", data_kind == MNDW_DATA_TEXT ? "text" : "binary").uint("sid", sid).str("t", "data");
+    self.send_stream(sid, header, payload);
+  });
+}
+
+mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_code, const char *reason,
+                               size_t reason_len) {
+  return guarded(core, [&](mndw_core &self) {
+    require(websocket_close_code(close_code), "close code is not allowed by PROTOCOL.md");
+    const std::string_view text = view(reason, reason_len);
+    if (text.size() > 123) { throw Fail{MNDW_E_LIMIT, "WebSocket close reason above 123 bytes"}; }
+    require(valid_utf8(text), "WebSocket close reason is not UTF-8");
+    self.serving_state();
+    const auto found = self.streams.find(sid);
+    if (found == self.streams.end()) {
+      if (self.closed_by_plugin.find(sid) != nullptr) { throw Fail{MNDW_E_STATE, "the WebSocket stream is closed"}; }
+      if (self.ended_by_host.find(sid) != nullptr || self.canceled_websockets.find(sid) != nullptr) {
+        if (self.closed_processes.find(sid) != nullptr) { throw Fail{MNDW_E_ARGUMENT, "a process stream"}; }
+        self.discard_stream_events(sid);
+        return;
+      }
+      throw Fail{MNDW_E_STATE, "the WebSocket stream is not open"};
+    }
+    if (found->second.kind != MNDW_STREAM_WEBSOCKET) { throw Fail{MNDW_E_ARGUMENT, "a process stream"}; }
+    Header header;
+    header.uint("code", close_code);
+    if (!text.empty()) { header.str("reason", text); }
+    header.uint("sid", sid).str("t", "close");
+    self.send_stream(sid, header);
+    self.closed_by_plugin.add(sid, 0);
+    self.discard_stream_events(sid);
+    self.streams.erase(found);
   });
 }
 
@@ -1018,7 +1363,7 @@ mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, u
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;
     process_header(header, self.next_call_id, spec, true);
-    return self.call(header, tag);
+    return self.call(header, tag, {}, GuestCall{GuestCall::process_start});
   });
 }
 

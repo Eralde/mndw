@@ -178,10 +178,11 @@ mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes); /* everythi
 /* MNDW_OK with kind MNDW_EV_NONE when the queue is empty. Handing out a STREAM_DATA event queues its credit
  * (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. */
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
-/* Host frames the core dropped (PROTOCOL.md "Host frames that end the connection": the well-formed frames a host must
- * not send), and why it dropped the last one, "" before any; the text lives until mndw_core_destroy. Either pointer
- * may be null. For a plugin's log: a dropped frame is a host bug and changes nothing the plugin sees. It reads also a
- * handle with a final code and then returns MNDW_OK; only a null handle is MNDW_E_ARGUMENT, with 0 and "". */
+/* Host frames the core dropped and why it dropped the last one, "" before any; the text lives until
+ * mndw_core_destroy. Either pointer may be null. Late data/close frames for one of the last 256 host-ended or
+ * plugin-closed streams, and a close for a canceled ws.open, are races and do not increment the count. Other dropped
+ * frames, including a frame for a sid the core never held, do. It reads also a handle with a final code and then
+ * returns MNDW_OK; only a null handle is MNDW_E_ARGUMENT, with 0 and "". */
 mndw_status mndw_core_dropped(mndw_core *core, uint64_t *count, mndw_str *last);
 /* A field of the current event's header by JSON pointer: "/services/process", "/plugin/dataDir",
  * "/headers/content-type/0". MNDW_E_NOT_FOUND when it is absent or of another type, an array index past the end
@@ -242,12 +243,14 @@ mndw_status mndw_core_ws_refuse(mndw_core *core, uint64_t id, uint32_t http_stat
                                 size_t message_len);
 
 /* ---- WebSocket streams ----
- * The same rule. When the host ends a stream (its `close`, a canceled ws.open, shutdown), the data still queued
- * here is dropped, and ws_send and ws_close for that sid return MNDW_OK and send nothing: the STREAM_CLOSED event
- * may still be in the queue. The core remembers the last 256 such sids, each until its ws_close. On a stream the
- * plugin closed or refused itself, or has not accepted yet, and on a sid the host never gave: MNDW_E_STATE. */
+ * When the host ends a stream (its `close`, a canceled ws.open, shutdown), guest data still queued for it is dropped,
+ * and ws_send/ws_close return MNDW_OK and send nothing; a STREAM_CLOSED may still be queued. The core remembers the
+ * last 256 host-ended and last 256 plugin-closed sids to ignore late host data/close races without counting them as
+ * dropped.
+ * A sid the plugin closed or refused itself, has not accepted yet, or the host never gave returns MNDW_E_STATE. */
 mndw_status mndw_core_ws_send(mndw_core *core, uint64_t sid, uint32_t data_kind, const void *bytes, size_t len);
-/* Queued behind the stream's data. From its MNDW_OK on, the core hands out no event for this sid. */
+/* Code follows PROTOCOL.md's WebSocket close-code list; a reason is valid UTF-8 and at most 123 bytes. Queued behind
+ * the stream's data. From its MNDW_OK on, the core drops queued stream events for this sid. */
 mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_code, const char *reason,
                                size_t reason_len);
 
@@ -293,6 +296,9 @@ typedef struct mndw_process {
   uint32_t max_stdout_bytes; /* capture */
   uint32_t max_stderr_bytes; /* capture */
 } mndw_process;
+/* A host `ok` without a positive integer `sid` gives MNDW_E_INTERNAL with message "process.start ok had no positive
+ * sid", increments mndw_core_dropped, and creates no stream. An already-held sid also gives MNDW_E_INTERNAL and creates
+ * no stream. */
 mndw_status mndw_core_process_start(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_process_capture(mndw_core *core, const mndw_process *spec, uint64_t tag, uint64_t *call_id);
 /* grace_ms below zero leaves `graceMs` out and the host uses its default; zero is written. */

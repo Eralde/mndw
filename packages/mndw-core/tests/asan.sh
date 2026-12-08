@@ -27,3 +27,10 @@ for source in "$here"/third_party/yyjson/yyjson.c "$here"/tests/main.c "$here"/t
 done
 ${CXX:-g++} -fsanitize=address "$out"/*.o -o "$out/core-test"
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 "$out/core-test"
+
+# The socketpair loop has its own main, so build it separately from the core suites.
+${CC:-gcc} -std=c11 $flags -c "$here/src/mndw_run.c" -o "$out/mndw_run.c.o"
+${CC:-gcc} -std=c11 $flags -c "$here/tests/run_test.c" -o "$out/run_test.c.o"
+${CXX:-g++} -fsanitize=address "$out/mndw_core.cpp.o" "$out/yyjson.c.o" "$out/mndw_run.c.o" \
+  "$out/run_test.c.o" -o "$out/run-test"
+ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 "$out/run-test"

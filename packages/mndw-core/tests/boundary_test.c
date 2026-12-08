@@ -129,6 +129,17 @@ static void call_pending(void) {
   drain();
 }
 
+static void process_start_pending(void) {
+  mndw_process spec;
+  memset(&spec, 0, sizeof spec);
+  spec.path = (mndw_str)MNDW_STR_INIT("sleep");
+  spec.stdout_mode = MNDW_STDOUT_DISCARD;
+  uint64_t id = 0;
+  greeted();
+  CHECK(mndw_core_process_start(test_core, &spec, 44, &id) == MNDW_OK && id == 1);
+  drain();
+}
+
 /* Twenty calls pending: their CALL_RESULTs at END fill more than one block of the event queue. */
 static void calls_pending(void) {
   uint64_t id = 0;
@@ -335,6 +346,7 @@ static mndw_status timer_cancel(void) { return mndw_core_timer_cancel(test_core,
 static mndw_status cancel(void) { return mndw_core_cancel(test_core, 1); }
 
 static mndw_status received_ok(void) { return feed("{\"id\":1,\"pid\":42,\"sid\":3,\"t\":\"ok\"}", 0); }
+static mndw_status received_process_start_without_sid(void) { return feed("{\"id\":1,\"t\":\"ok\"}", 0); }
 static mndw_status received_err(void) {
   return feed("{\"code\":\"not_found\",\"id\":1,\"message\":\"not_found: no document \\\"state\\\"\",\"t\":\"err\"}",
               0);
@@ -421,6 +433,7 @@ static const struct row {
     {"timer_cancel: firings in the queue", timer_fired, timer_cancel, MNDW_OK},
     {"cancel", call_pending, cancel, MNDW_OK},
     {"received: ok", call_pending, received_ok, MNDW_OK},
+    {"received: process.start ok without sid", process_start_pending, received_process_start_without_sid, MNDW_OK},
     {"received: err", call_pending, received_err, MNDW_OK},
     {"received: an answer to no pending call", greeted, received_answer_never_asked, MNDW_OK},
     {"received: the ok of a timer.set", timer_setting, received_ok, MNDW_OK},

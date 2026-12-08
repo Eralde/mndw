@@ -6,7 +6,7 @@ const REPO_ROOT = resolve(import.meta.dirname, '..');
 const FIXTURE_DIRECTORY = resolve(REPO_ROOT, 'contracts/hostproto/fixtures');
 const REPLAY_PATH = resolve(REPO_ROOT, 'packages/mndw-core/tests/replay_test.c');
 
-function tableNames(source: string, name: 'DRIVERS' | 'HOST_ONLY'): string[] {
+function tableBody(source: string, name: 'DRIVERS' | 'HOST_ONLY'): string {
   const uncommented = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   const table = new RegExp(`}\\s*${name}\\[\\]\\s*=\\s*\\{([\\s\\S]*?)\\}\\s*;`).exec(uncommented)?.[1];
 
@@ -14,7 +14,11 @@ function tableNames(source: string, name: 'DRIVERS' | 'HOST_ONLY'): string[] {
     throw new Error(`Could not find ${name} table in ${REPLAY_PATH}`);
   }
 
-  return [...table.matchAll(/\{\s*"([^"]+)"/g)].map((match) => match[1]);
+  return table;
+}
+
+function tableNames(source: string, name: 'DRIVERS' | 'HOST_ONLY'): string[] {
+  return [...tableBody(source, name).matchAll(/\{\s*"([^"]+)"/g)].map((match) => match[1]);
 }
 
 describe('mndw core fixture replay inventory', () => {
@@ -31,5 +35,14 @@ describe('mndw core fixture replay inventory', () => {
 
     expect(missing, `fixtures without a replay or host-only entry: ${missing.join(', ')}`).toEqual([]);
     expect(stale, `replay entries without a fixture file: ${stale.join(', ')}`).toEqual([]);
+  });
+
+  it('requires every guest fixture driver to have a runner', () => {
+    const source = readFileSync(REPLAY_PATH, 'utf8');
+    const nullDrivers = [...tableBody(source, 'DRIVERS').matchAll(/\{\s*"([^"]+)"\s*,\s*NULL\s*\}/g)].map(
+      (match) => match[1],
+    );
+
+    expect(nullDrivers, `guest fixtures without a driver: ${nullDrivers.join(', ')}`).toEqual([]);
   });
 });

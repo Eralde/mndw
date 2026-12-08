@@ -172,6 +172,11 @@ A part with nothing in it is left out.
   A Nim backend gets no `close` for its WebSocket streams at shutdown: `shutdown` ends them, and a `data` or `close`
   that was already on its way is dropped. Process output and the process `close` still reach the backend during
   shutdown. In Lua, `on_shutdown` hooks can run before a WebSocket handler's `ws:receive()` returns nil.
+- Plugin backends: a WebSocket stream ends when the browser closes or reloads the page, even while the backend is
+  not reading it (a Nim backend that has not taken its messages, a Lua handler that does not call `ws:receive()`).
+  Within about 15 s the stream closes with 1006 (a Nim backend gets `close`), and the messages the backend held stop
+  counting against its 4 MiB budget. Before, they counted until the backend read or wrote again, so browsers that
+  reloaded could fill the budget, and then every new connection got 1013.
 - `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
   chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
   `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,

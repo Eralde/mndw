@@ -522,7 +522,7 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 	dialOptions := &websocket.DialOptions{HTTPClient: client, Host: "mndw", HTTPHeader: http.Header{
 		"X-Mndw-Plugin-Id": []string{plugin.Name},
 		"X-Mndw-Route-Id":  []string{route.ID},
-	}}
+	}, OnPingReceived: dropBackendPing}
 
 	if protocol != "" {
 		dialOptions.Subprotocols = []string{protocol}
@@ -723,6 +723,13 @@ func (g *Gateway) admitWebSocket(connection socketCloser, pluginID string) (func
 	}
 
 	return untrack, true
+}
+
+// dropBackendPing takes a ping from the backend without a pong. A plugin host pings a WebSocket stream that it is
+// not reading, to find out if the gateway has closed it; only the write matters to it. It reads no pong while it
+// waits, so pongs would pile up in backend.sock until the gateway's pong write blocked and killed the stream.
+func dropBackendPing(context.Context, []byte) bool {
+	return false
 }
 
 func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {

@@ -21,6 +21,8 @@ const (
 	websocketReadChunkSize          = 32 << 10
 	websocketWriteLimit             = 2 * time.Second
 	maxWebSocketRefusalMessageBytes = 512
+	// websocketIdleProbeInterval is how often a socket that nobody reads pings its peer to find out if it has gone.
+	websocketIdleProbeInterval = 10 * time.Second
 )
 
 type outgoingMessage struct {
@@ -53,6 +55,8 @@ type socketConn struct {
 	closeRequested   atomic.Bool
 	closeCode        atomic.Int32
 	receivePending   atomic.Bool
+	idle             atomic.Bool
+	probing          atomic.Bool
 	acceptDecision   chan socketDecision
 	decisionMade     atomic.Bool
 	descriptorPermit func()
@@ -342,10 +346,8 @@ func allowedWebSocketRefusal(status int) bool {
 
 func (socket *socketConn) readLoop() {
 	for {
-		select {
-		case <-socket.done:
+		if !socket.waitForReceive() {
 			return
-		case <-socket.receiveRequests:
 		}
 
 		kind, reader, err := socket.connection.Reader(socket.host.ctx)
@@ -394,6 +396,65 @@ func (socket *socketConn) readLoop() {
 			return
 		}
 	}
+}
+
+// waitForReceive waits until the guest asks for the next message, and returns false when the socket ends first.
+// While it waits nothing reads the connection, so a close from the peer is not seen: a guest whose credit window is
+// used up, or a handler that never receives, would keep the stream and its read charge after the peer has gone. A
+// ping every interval finds that out, because the write to a departed peer fails.
+func (socket *socketConn) waitForReceive() bool {
+	interval := socket.host.config.idleProbeInterval
+
+	if interval <= 0 {
+		interval = websocketIdleProbeInterval
+	}
+
+	ticker := time.NewTicker(interval)
+
+	defer ticker.Stop()
+
+	socket.idle.Store(true)
+
+	defer socket.idle.Store(false)
+
+	for {
+		select {
+		case <-socket.done:
+			return false
+		case <-socket.receiveRequests:
+			return true
+		case <-ticker.C:
+			socket.probeIdle(min(interval, websocketWriteLimit))
+		}
+	}
+}
+
+// probeIdle pings the peer of a socket that nobody reads; at most one probe runs at a time. The pong is never
+// read here, so the wait for it always runs out: only an error before the probe's own limit means the write failed,
+// and the stream ends as a peer that went away (1006). A write slower than the limit makes the connection close
+// itself, and the next probe then fails at once. If the guest asked for a message while the probe ran, the read now
+// running sees the end itself and learns the peer's close code, which the probe can not know.
+func (socket *socketConn) probeIdle(limit time.Duration) {
+	if socket.closed.Load() || socket.closeRequested.Load() || !socket.probing.CompareAndSwap(false, true) {
+		return
+	}
+
+	go func() {
+		defer socket.probing.Store(false)
+
+		ctx, cancel := context.WithTimeout(socket.host.ctx, limit)
+		err := socket.connection.Ping(ctx)
+		expired := ctx.Err() != nil
+
+		cancel()
+
+		// A close the host asked for, or one already under way, ends the socket through its own path and code.
+		if err == nil || expired || !socket.idle.Load() || socket.closed.Load() || socket.closeRequested.Load() {
+			return
+		}
+
+		socket.finishClose(int(websocket.StatusAbnormalClosure), err)
+	}()
 }
 
 func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {

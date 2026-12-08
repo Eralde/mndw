@@ -165,6 +165,83 @@ func TestStopAllAndShutdownObserverMembership(t *testing.T) {
 	}
 }
 
+// A plugin whose manifest stops declaring a backend keeps no supervisor record after the update commits, so a later
+// reconcile that omits the plugin cannot read it as removed.
+func TestDropServiceRetiresTheRecord(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	setSupervisorServiceRecordForTest(runtime.supervisor, "p", &serviceRecord{spec: enabledSpec("p")})
+
+	if err := runtime.ExecuteLifecycle("p", OpUpdating, IntentRun,
+		func(_ context.Context, control LifecycleControl) error { return control.DropService() }); err != nil {
+		t.Fatalf("update without a backend: %v", err)
+	}
+
+	snapshot := runtime.supervisor.pluginSnapshot("p")
+
+	if snapshot.servicePresent || snapshot.transitionPresent || snapshot.desiredPresent {
+		t.Fatalf("record after update = %+v, want no supervisor record", snapshot)
+	}
+
+	if plan := runtime.supervisor.Reconcile(context.Background(), nil); len(plan.removeIDs) != 0 {
+		t.Fatalf("reconcile removal IDs = %v, want none", plan.removeIDs)
+	}
+
+	if err := runtime.ExecuteLifecycle("p", OpStarting, IntentRun,
+		func(context.Context, LifecycleControl) error { return nil }); err != nil {
+		t.Fatalf("lifecycle operation on the frontend-only plugin: %v", err)
+	}
+}
+
+// Only install and delete get through the remove intent; everything else answers with the distinct removal-pending
+// error, which still matches the lifecycle conflict.
+func TestRemoveIntentRefusalIsRemovalPending(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	if err := runtime.ExecuteLifecycle("p", OpDeleting, IntentRemove,
+		func(context.Context, LifecycleControl) error { return nil }); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	err := runtime.ExecuteLifecycle("p", OpStarting, IntentRun,
+		func(context.Context, LifecycleControl) error { return nil })
+
+	if !errors.Is(err, ErrRemovalPending) || !errors.Is(err, ErrLifecycleConflict) {
+		t.Fatalf("enable removal-pending plugin = %v, want ErrRemovalPending wrapping ErrLifecycleConflict", err)
+	}
+
+	if err := runtime.ExecuteLifecycle("p", OpInstalling, IntentRun,
+		func(context.Context, LifecycleControl) error { return nil }); err != nil {
+		t.Fatalf("install over the remove intent: %v", err)
+	}
+
+	// A delete still in flight is the same remove intent; an enable must not wait for it and call it a generic conflict.
+	block := make(chan struct{})
+	done := make(chan error, 1)
+
+	go func() {
+		done <- runtime.ExecuteLifecycle("q", OpDeleting, IntentRemove,
+			func(context.Context, LifecycleControl) error {
+				<-block
+
+				return nil
+			})
+	}()
+
+	waitForOperation(t, runtime, "q", OpDeleting)
+
+	if err := runtime.ExecuteLifecycle("q", OpStarting, IntentRun,
+		func(context.Context, LifecycleControl) error { return nil }); !errors.Is(err, ErrRemovalPending) {
+		t.Fatalf("enable during removal = %v, want ErrRemovalPending", err)
+	}
+
+	close(block)
+
+	if err := <-done; err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+}
+
 func TestExecuteLifecycleConflictSurfaces(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 	block := make(chan struct{})

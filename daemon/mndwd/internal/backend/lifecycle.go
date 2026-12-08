@@ -10,6 +10,10 @@ import (
 
 var (
 	ErrLifecycleConflict = errors.New("lifecycle conflict")
+	// ErrRemovalPending reports the refusal of a lifecycle operation because the plugin has the remove intent: only
+	// install and delete are admitted until a delete finishes the removal. It wraps ErrLifecycleConflict because the
+	// request answers the same 409.
+	ErrRemovalPending    = fmt.Errorf("%w: plugin is pending removal", ErrLifecycleConflict)
 	ErrForceStopTerminal = errors.New("force stop terminal")
 	errWorkPanic         = errors.New("lifecycle work panic")
 )
@@ -18,6 +22,9 @@ var (
 type LifecycleControl interface {
 	StartPlugin(plugin *registry.Plugin) error
 	StopService() error
+	// DropService forgets the service record of a plugin whose new manifest no longer declares a backend. The caller
+	// stops the service first; an install or update calls it after the new manifest is persisted.
+	DropService() error
 	IsCurrent() bool
 }
 
@@ -46,6 +53,14 @@ func (c *lifecycleControl) StopService() error {
 	}
 
 	return c.runtime.supervisor.stopServiceForLifecycle(c.token)
+}
+
+func (c *lifecycleControl) DropService() error {
+	if c.token == nil {
+		return errSuperseded
+	}
+
+	return c.runtime.supervisor.dropServiceForLifecycle(c.token)
 }
 
 func (c *lifecycleControl) IsCurrent() bool {
@@ -78,6 +93,10 @@ func (r *Runtime) executeLifecycleOutcome(
 	work func(context.Context, LifecycleControl) error,
 	outcome lifecycleOperation,
 ) error {
+
+	if outcome.removeIntent {
+		return ErrRemovalPending
+	}
 
 	if outcome.conflict {
 		return ErrLifecycleConflict

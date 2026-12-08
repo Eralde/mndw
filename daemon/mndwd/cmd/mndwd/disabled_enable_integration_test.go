@@ -356,6 +356,7 @@ func newToggleFixture(t *testing.T, plugins ...integrationPlugin) *toggleFixture
 		StagingDir:                        cfg.StagingDir(),
 		UserPluginsDir:                    cfg.UserPluginsDir,
 		BuiltinPluginsDir:                 cfg.BuiltinPluginsDir,
+		MaxUploadBytes:                    10 << 20,
 		Runtime:                           runtime,
 		RuntimeResolver:                   reg,
 		Store:                             store,
@@ -462,8 +463,9 @@ func TestStartupReconcileRefusesToEnableARemovalPendingPlugin(t *testing.T) {
 		return response.Code, strings.TrimSpace(response.Body.String())
 	}
 
-	if code, body := post("enable"); code != http.StatusConflict || !strings.Contains(body, "BACKEND_MAINTENANCE") {
-		t.Fatalf("enable removal-pending plugin = %d %s, want 409 BACKEND_MAINTENANCE; runtime %#v", code, body, c.runtime.Status(name))
+	if code, body := post("enable"); code != http.StatusConflict || !strings.Contains(body, "BACKEND_MAINTENANCE") ||
+		!strings.Contains(body, "delete the plugin again") {
+		t.Fatalf("enable removal-pending plugin = %d %s, want 409 BACKEND_MAINTENANCE asking to delete again; runtime %#v", code, body, c.runtime.Status(name))
 	}
 
 	// The loop works around a known false success (TASK-269): a mgmt delete that arrives while the startup remove run

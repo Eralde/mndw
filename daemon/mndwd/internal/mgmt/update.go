@@ -283,6 +283,13 @@ func (h *pluginsAPI) executeUpdate(
 		return fail(err)
 	}
 
+	// The new manifest declares no backend. Its old service record must not outlive the version: the registry leaves a
+	// plugin without a backend out of the reconcile list, and the supervisor reads a plugin that ran and is missing
+	// from that list as removed, which only install and delete can clear. The service was stopped above.
+	if err := ctrl.DropService(); err != nil {
+		return fail(err)
+	}
+
 	if err := h.removePluginFiles(name, backupDir); err != nil {
 		h.logger.Warn("failed to remove previous plugin backup", "plugin", name, "path", backupDir, "error", err)
 	}

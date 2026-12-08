@@ -42,6 +42,8 @@ func (passthroughControl) StartPlugin(*registry.Plugin) error { return nil }
 
 func (passthroughControl) StopService() error { return nil }
 
+func (passthroughControl) DropService() error { return nil }
+
 func (passthroughControl) IsCurrent() bool { return true }
 
 func (passthroughRuntime) ExecuteLifecycle(
@@ -190,6 +192,7 @@ type lifecycleTestRuntime struct {
 	startVersions []string
 	stopErr       error
 	stopHook      func()
+	drops         int
 	blocked       bool
 }
 
@@ -250,6 +253,14 @@ func (c *lifecycleTestControl) StopService() error {
 }
 
 func (*lifecycleTestControl) IsCurrent() bool { return true }
+
+func (c *lifecycleTestControl) DropService() error {
+	c.runtime.drops++
+
+	c.runtime.events = append(c.runtime.events, "drop")
+
+	return nil
+}
 
 func (r *lifecycleTestRuntime) ExecuteLifecycle(
 	name string,

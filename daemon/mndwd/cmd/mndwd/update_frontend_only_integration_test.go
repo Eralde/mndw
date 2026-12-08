@@ -1,0 +1,155 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"mndwd/internal/backend"
+)
+
+// A service plugin updated to a version without a backend becomes an ordinary frontend-only plugin. Its old service
+// record is dropped by the update, so a later reconcile does not read the plugin as removed: disable, enable and a
+// second update keep working instead of answering 409.
+func TestServicePluginUpdateToFrontendOnlyKeepsLifecycleUsable(t *testing.T) {
+	if !unixSocketAvailable(t) {
+		return
+	}
+
+	const updated, other = "service-to-static", "other-service"
+
+	fixture := newToggleFixture(t, integrationPlugin{name: updated}, integrationPlugin{name: other})
+
+	if status, body := fixture.update(t, frontendOnlyManifest(updated, "2.0.0")); status != http.StatusOK {
+		t.Fatalf("update service plugin to frontend-only = %d %s, want 200", status, body)
+	}
+
+	before := fixture.pokes.Load()
+
+	fixture.mustPost(t, "disable", other)
+	fixture.mustPost(t, "enable", other)
+
+	if fixture.pokes.Load() == before {
+		t.Fatal("the other plugin's toggle did not poke the backend reconcile")
+	}
+
+	fixture.mustPost(t, "disable", updated)
+	fixture.mustPost(t, "enable", updated)
+
+	if status, body := fixture.update(t, frontendOnlyManifest(updated, "3.0.0")); status != http.StatusOK {
+		t.Fatalf("second update of the frontend-only plugin = %d %s, want 200", status, body)
+	}
+
+	for _, event := range fixture.eventsOf(updated) {
+		if event.Reason == backend.LifecycleReasonRemoved {
+			t.Fatalf("frontend-only plugin was reported %#v", event)
+		}
+	}
+}
+
+// A deleted service plugin leaves a supervisor tombstone. A frontend-only upload under the same name must not inherit
+// it: the install drops the old service record, so a later poke cannot give the new plugin the remove intent.
+func TestStaticUploadOverServiceTombstoneKeepsLifecycleUsable(t *testing.T) {
+	if !unixSocketAvailable(t) {
+		return
+	}
+
+	const reused, other = "reused-name", "other-service"
+
+	fixture := newToggleFixture(t, integrationPlugin{name: reused}, integrationPlugin{name: other})
+
+	fixture.mustPost(t, "delete", reused)
+
+	// The delete handler pokes the reconcile, which re-issues a remove run for the tombstone. An upload that arrives
+	// while that run is in flight answers 409 BACKEND_MAINTENANCE before any work, so retry; this is the pre-existing
+	// re-issued remove run, not a stuck plugin.
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		status, body := fixture.upload(t, frontendOnlyManifest(reused, "1.0.0"))
+
+		if status == http.StatusCreated {
+			break
+		}
+
+		if status != http.StatusConflict || time.Now().After(deadline) {
+			t.Fatalf("static upload under a deleted service name = %d %s, want 201", status, body)
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	before := fixture.pokes.Load()
+
+	fixture.mustPost(t, "disable", other)
+	fixture.mustPost(t, "enable", other)
+
+	if fixture.pokes.Load() == before {
+		t.Fatal("the other plugin's toggle did not poke the backend reconcile")
+	}
+
+	fixture.mustPost(t, "disable", reused)
+	fixture.mustPost(t, "enable", reused)
+}
+
+func (f *toggleFixture) update(t *testing.T, manifestJSON string) (int, string) {
+	t.Helper()
+
+	return f.postArchive(t, "update", manifestJSON)
+}
+
+func (f *toggleFixture) upload(t *testing.T, manifestJSON string) (int, string) {
+	t.Helper()
+
+	return f.postArchive(t, "upload", manifestJSON)
+}
+
+func (f *toggleFixture) postArchive(t *testing.T, action, manifestJSON string) (int, string) {
+	t.Helper()
+
+	request := httptest.NewRequest(http.MethodPost, "/api/mgmt/"+action, bytes.NewReader(archiveOf(t, map[string]string{
+		"manifest.json": manifestJSON,
+		"index.js":      "x",
+	})))
+
+	request.Header.Set("Content-Type", "application/zip")
+
+	response := httptest.NewRecorder()
+
+	f.mgmtMux.ServeHTTP(response, request)
+
+	return response.Code, response.Body.String()
+}
+
+func frontendOnlyManifest(name, version string) string {
+	return `{"manifestVersion":1,"name":"` + name + `","version":"` + version + `","type":"widget","label":"` + name +
+		`","entry":"index.js","size":{"w":6,"h":4}}`
+}
+
+func archiveOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+
+	writer := zip.NewWriter(&buffer)
+
+	for name, contents := range files {
+		entry, err := writer.Create(name)
+		if err != nil {
+			t.Fatalf("create archive entry %s: %v", name, err)
+		}
+
+		if _, err := entry.Write([]byte(contents)); err != nil {
+			t.Fatalf("write archive entry %s: %v", name, err)
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close archive: %v", err)
+	}
+
+	return buffer.Bytes()
+}

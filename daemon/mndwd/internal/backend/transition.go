@@ -46,6 +46,7 @@ type beginOutcome struct {
 	run                *operationRun
 	joined             bool
 	conflict           bool
+	removeIntent       bool
 	supersededWorkDone <-chan struct{}
 }
 

@@ -29,6 +29,14 @@ func (h *pluginsAPI) lifecycleError(plugin, operation string, err error, status 
 		return apiErr
 	}
 
+	if errors.Is(err, backend.ErrRemovalPending) {
+		h.logger.Warn("plugin lifecycle request refused", "plugin", plugin, "operation", operation,
+			"code", httpx.CodeBackendMaintenance, "intent", "remove")
+
+		return httpx.NewError(http.StatusConflict, httpx.CodeBackendMaintenance, "plugin is pending removal").
+			WithDetail("delete the plugin again to finish the removal")
+	}
+
 	if errors.Is(err, backend.ErrLifecycleConflict) {
 		h.logger.Warn("plugin lifecycle request refused", "plugin", plugin, "operation", operation, "code", httpx.CodeBackendMaintenance)
 

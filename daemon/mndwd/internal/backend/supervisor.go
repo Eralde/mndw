@@ -139,6 +139,7 @@ type lifecycleOperation struct {
 	token              *lifecycleToken
 	joined             bool
 	conflict           bool
+	removeIntent       bool
 	supersededWorkDone <-chan struct{}
 }
 
@@ -396,6 +397,10 @@ type pluginRecord struct {
 	desired    *ServiceSpec
 	service    *serviceState
 	transition *transitionState
+
+	// retireOnCommit removes the whole record when the current run commits: an update to a manifest without a
+	// backend leaves the plugin with no service, so its record must not survive to be read as removed.
+	retireOnCommit bool
 
 	sockets map[socketCloser]struct{}
 }
@@ -745,7 +750,9 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 			return beginOutcome{run: run, supersededWorkDone: oldRun.workDone}
 		}
 
-		return beginOutcome{conflict: true}
+		// A removal run in flight is still the remove intent: the right action is to delete again, not to wait for a
+		// different operation. Install sets the intent to run before this point, so it never reports as a removal.
+		return beginOutcome{conflict: true, removeIntent: record.transition.intent == IntentRemove && op != OpInstalling && op != OpDeleting}
 	}
 
 	priorIntent := IntentRemove
@@ -754,7 +761,7 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 		priorIntent = record.transition.intent
 
 		if record.transition.intent == IntentRemove && op != OpInstalling && op != OpDeleting {
-			return beginOutcome{conflict: true}
+			return beginOutcome{conflict: true, removeIntent: true}
 		}
 	}
 
@@ -871,7 +878,15 @@ func (s *Supervisor) terminalizeLocked(run *operationRun, intent Intent, err err
 	run.cancel()
 	close(run.done)
 
-	return s.settleAndAdmitLocked(run.name)
+	effects := s.settleAndAdmitLocked(run.name)
+	retire := record.retireOnCommit && err == nil
+	record.retireOnCommit = false
+
+	if retire {
+		delete(s.plugins, run.name)
+	}
+
+	return effects
 }
 
 func (s *Supervisor) completeSupersededLocked(run *operationRun) {
@@ -897,6 +912,7 @@ func lifecycleOperationFromOutcome(outcome beginOutcome) lifecycleOperation {
 	operation := lifecycleOperation{
 		joined:             outcome.joined,
 		conflict:           outcome.conflict,
+		removeIntent:       outcome.removeIntent,
 		supersededWorkDone: outcome.supersededWorkDone,
 	}
 
@@ -970,6 +986,43 @@ func (s *Supervisor) stopServiceForLifecycle(token *lifecycleToken) error {
 	}
 
 	return s.stopService(token.run)
+}
+
+// dropServiceForLifecycle marks the service record of a plugin whose new manifest no longer declares a backend for
+// removal when the installing or updating run commits. The operation stops the service first. The whole record is
+// deleted in terminalizeLocked, so the plugin ends as an ordinary frontend-only plugin: no service presence and no
+// transition state, which is what keeps Reconcile's "absent means removed" rule from giving it the remove intent.
+func (s *Supervisor) dropServiceForLifecycle(token *lifecycleToken) error {
+	if token == nil {
+		return errSuperseded
+	}
+
+	run := token.run
+
+	s.mu.Lock()
+
+	defer s.unlock()
+
+	if !s.isCurrentLocked(run) {
+		return errSuperseded
+	}
+
+	record := s.serviceRecordLocked(run.name)
+
+	if record == nil {
+		return nil
+	}
+
+	if record.service.proc != nil || record.service.slot != slotNone || record.service.stop != nil {
+		return fmt.Errorf("drop service %q: the service is still running", run.name)
+	}
+
+	s.setDesiredLocked(run.name, nil)
+	s.stopRetryTimerLocked(run.name)
+
+	record.retireOnCommit = true
+
+	return nil
 }
 
 func (s *Supervisor) markLifecycleServiceReady(token *lifecycleToken, record *pluginRecord) bool {

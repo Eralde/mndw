@@ -188,6 +188,18 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
+			// The install replaces the name's owner. A service record left by a deleted version (or by a version the
+			// operator replaced) must go with it: for a frontend-only version the registry omits the plugin from the
+			// reconcile list, and a service record would then be read as removed. A backend version starts a fresh
+			// record when it is approved.
+			if err := ctrl.DropService(); err != nil {
+				_ = h.restoreUploadRecord(name, previous, hadPrevious)
+
+				h.restoreUploadFiles(activePath, backupPath, backedUp)
+
+				return err
+			}
+
 			_ = h.removeAll(backupPath)
 
 			return nil

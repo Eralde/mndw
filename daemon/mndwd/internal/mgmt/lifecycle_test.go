@@ -345,6 +345,7 @@ func TestUpdateLifecycleStartsNewSnapshot(t *testing.T) {
 
 	runtime.calls = nil
 	runtime.events = nil
+	runtime.drops = 0
 	runtime.startVersions = nil
 
 	resp := postUpdate(t, srv, staticServiceManifest("2.0.0"), "new")
@@ -359,6 +360,10 @@ func TestUpdateLifecycleStartsNewSnapshot(t *testing.T) {
 
 	if len(runtime.startVersions) != 1 || runtime.startVersions[0] != "2.0.0" {
 		t.Fatalf("update start versions = %v", runtime.startVersions)
+	}
+
+	if runtime.drops != 1 {
+		t.Fatalf("update service drops = %d, want 1", runtime.drops)
 	}
 
 	record, _ := store.Get("svc")
@@ -544,6 +549,7 @@ func TestUpdateBackendToBackendRequiresApproval(t *testing.T) {
 
 	runtime.calls = nil
 	runtime.events = nil
+	runtime.drops = 0
 	manifestJSON := strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 	resp := postUpdate(t, srv, manifestJSON, "new")
 
@@ -571,6 +577,7 @@ func TestUpdateAddingBackendToStaticPluginRequiresApproval(t *testing.T) {
 
 	runtime.calls = nil
 	runtime.events = nil
+	runtime.drops = 0
 	manifestJSON := strings.Replace(backendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 	resp = postUpdate(t, srv, manifestJSON, "new")
 
@@ -605,8 +612,8 @@ func assertApprovalRequired(t *testing.T, resp *http.Response) {
 func assertUpdateWasNotStarted(t *testing.T, runtime *lifecycleTestRuntime, store *state.Store, userPluginsDir, version, fileContents string) {
 	t.Helper()
 
-	if len(runtime.calls) != 0 || len(runtime.events) != 0 {
-		t.Fatalf("refused update ran lifecycle work: calls=%+v events=%v", runtime.calls, runtime.events)
+	if len(runtime.calls) != 0 || len(runtime.events) != 0 || runtime.drops != 0 {
+		t.Fatalf("refused update ran lifecycle work: calls=%+v events=%v drops=%d", runtime.calls, runtime.events, runtime.drops)
 	}
 
 	record, ok := store.Get("svc")

@@ -41,7 +41,7 @@ The build reads `mndw.backend` in the plugin's `package.json`:
 
 ### C and C++ backends
 
-`"c"` and `"cpp"` build the same way. Every `*.c` file (as C11) and `*.cpp` file (as C++17) under
+`"c"` and `"cpp"` build the same way. Every `*.c` file (as C11) and `*.cpp` file (as C++20) under
 `backend/<entryPackage>/` is compiled, in subdirectories too. Files and directories whose names start with a dot are
 skipped, and symbolic links are not followed. A directory without sources is an error.
 

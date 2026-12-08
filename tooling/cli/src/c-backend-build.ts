@@ -46,7 +46,7 @@ const CORE_FILES = [
 // unused sections in release builds, so `--gc-sections` would add nothing.
 const COMPILE_FLAGS = ['-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections'] as const;
 
-// The defines packages/mndw-core/tests/run.sh builds yyjson.c with. Both groups get them, so a source that includes
+// The defines packages/mndw-core/tests/run.sh builds yyjson.c with. Every group gets them, so a source that includes
 // yyjson.h sees the same configuration as the compiled yyjson.c.
 const YYJSON_DEFINES = [
   '-DYYJSON_DISABLE_INCR_READER=1',
@@ -147,12 +147,18 @@ function buildArguments(options: {
     `-I${join(core, 'include')}`,
     `-I${join(core, 'third_party', 'yyjson')}`,
     `-I${sourceDir}`,
+    // The core's C++ stays at the standard its tests build it with; a plugin's `.cpp` files get C++20.
     '-cflags',
     '-std=c++17',
     ...COMPILE_FLAGS,
     ...YYJSON_DEFINES,
     '--',
     ...CORE_SOURCES.cpp.map((file) => join(core, file)),
+    '-cflags',
+    '-std=c++20',
+    ...COMPILE_FLAGS,
+    ...YYJSON_DEFINES,
+    '--',
     ...sources.cpp,
     '-cflags',
     '-std=c11',

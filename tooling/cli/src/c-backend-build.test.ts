@@ -25,6 +25,11 @@ const CORE_FILES = [
   'third_party/yyjson/yyjson.c',
 ];
 
+/** One `-cflags … --` group: the flags every source group carries, before its standard. */
+function compileFlags(standard: string): string[] {
+  return ['-cflags', standard, '-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections', ...YYJSON_DEFINES, '--'];
+}
+
 interface SpawnCall {
   readonly command: string;
   readonly args: string[];
@@ -155,24 +160,11 @@ describe('buildCBackend command', () => {
       `-I${core}/include`,
       `-I${core}/third_party/yyjson`,
       `-I${sourceDir}`,
-      '-cflags',
-      '-std=c++17',
-      '-Wall',
-      '-Wextra',
-      '-ffunction-sections',
-      '-fdata-sections',
-      ...YYJSON_DEFINES,
-      '--',
+      ...compileFlags('-std=c++17'),
       `${core}/src/mndw_core.cpp`,
+      ...compileFlags('-std=c++20'),
       `${sourceDir}/wrap.cpp`,
-      '-cflags',
-      '-std=c11',
-      '-Wall',
-      '-Wextra',
-      '-ffunction-sections',
-      '-fdata-sections',
-      ...YYJSON_DEFINES,
-      '--',
+      ...compileFlags('-std=c11'),
       `${core}/src/mndw_run.c`,
       `${core}/third_party/yyjson/yyjson.c`,
       `${sourceDir}/main.c`,

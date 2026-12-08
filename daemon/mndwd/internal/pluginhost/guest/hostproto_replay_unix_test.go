@@ -97,6 +97,8 @@ type replayScenario struct {
 	after map[int]func(*replay)
 	// failure is a part of the error the host must end the guest with, for a transcript that ends in one.
 	failure string
+	// prepare, when set, changes the adapter and the host's config before the host starts.
+	prepare func(*Guest, *core.Config)
 }
 
 type replay struct {
@@ -204,6 +206,10 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 	}
 
 	r.guest = New(config)
+
+	if scenario.prepare != nil {
+		scenario.prepare(r.guest, &hostConfig)
+	}
 
 	runContext, cancel := context.WithCancel(context.Background())
 

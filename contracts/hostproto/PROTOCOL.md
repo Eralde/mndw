@@ -6,10 +6,11 @@ grammar, frame limits, and fixture encoding are in [README.md](README.md).
 
 ## Handshake and messages
 
-The host sends `hello` first. The guest sends `ready` after loading its handlers. Routes start serving only after a
-valid `ready`. Each side assigns positive call IDs to its own calls, so the two directions have separate ID spaces. The
-host assigns stream IDs (`sid`). Unknown header fields are ignored. An unknown message type ends the connection; an
-unknown operation returns `err` with `unsupported`.
+The host sends `hello` first. The guest sends `ready` after loading its handlers; it is the guest's first frame, and
+any other frame before it ends the connection. Routes start serving only after a valid `ready`. Each side assigns
+positive call IDs to its own calls, so the two directions have separate ID spaces. The host assigns stream IDs (`sid`).
+Unknown header fields are ignored. An unknown message type ends the connection; an unknown operation returns `err` with
+`unsupported`.
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
@@ -39,14 +40,27 @@ with `ok` and the same ID. No log message; guest stdout and stderr go to the plu
 
 | Received frame or condition | Result |
 | --- | --- |
-| Unknown message type; guest sends `hello`, `ready`, or `shutdown` after readiness | Connection ends. |
+| Unknown message type; a first frame other than `ready`; guest sends `hello`, `ready`, or `shutdown` after readiness | Connection ends. |
 | `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
 | `ok` or `err` answers an unknown ID, except one answer to a ping or one late answer after cancellation; a second such answer or duplicate ID among in-flight service or capture calls | Connection ends. |
 | `data`, `close`, or `credit` names a never-issued `sid`; `data` or `close` names an active process stream; `data` arrives before WebSocket acceptance | Connection ends. |
 | Invalid `data.kind`, guest close code or reason, zero credit, or credit above the outstanding bytes | Connection ends. |
 
 Frames for a stream that has already ended are dropped without error. A guest does the same: its own `close` and the
-host's `data` or `close` for that `sid` can cross.
+host's `data` or `close` for that `sid` can cross. A guest owes no `credit` for any frame it drops.
+
+### Host frames that end the connection
+
+A guest checks the host's frames the same way:
+
+| Received frame | Result |
+| --- | --- |
+| Unknown message type; a type the host never sends (`ready`, `credit`); a second `hello` | Connection ends. |
+| Host `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
+| `ok` or `err` names an ID with no pending guest call | Connection ends. |
+| `data` or `close` names a `sid` the host never issued in a `ws.open` call or a `process.start` answer | Connection ends. |
+| `timer` names a `timerId` with no active timer, or one whose `timer.cancel` awaits its answer | Dropped. |
+| `cancel` names an ID the guest does not know | Ignored, as the host ignores an unknown guest `cancel`. |
 
 ## Calls and results
 
@@ -141,7 +155,9 @@ call with `canceled` and `request canceled`; a host operation it does not know w
 `limit` and `call payload exceeds limit`.
 
 Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
-guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored.
+guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored. The host answers
+every guest call once, also after the guest's `cancel` (with its result or `canceled`), so a guest call stays pending
+until that answer.
 
 ### Timers
 
@@ -161,14 +177,15 @@ guest that stops reading can thus have, per timer, the firings its socket buffer
 one queued. A one-shot ID is free after it fires. Canceling an unknown ID or a fired one-shot answers `cancelled:
 false`; `cancelled` is the wire spelling. Once a guest has the `ok` of a `timer.cancel`, no firing of that timer
 follows; a firing that arrives between the guest's `timer.cancel` and its `ok` is for the canceled timer, and the guest
-drops it.
+drops it. The `ok` of a `timer.set` is queued before any firing of the timer can be queued, so no `timer` frame of
+its `timerId` comes before that `ok`.
 
 ## Services
 
 The host advertises `core: 1`, `process: 1`, `rci: 1`, and `storage: 1` in `hello.services`
 ([host-services.json](host-services.json)). A guest manifest's `hostServices` lists the service versions the plugin
-needs. `core: 1` is implied if omitted. The `core` service includes routes, timers, the clock, diagnostics, and base
-calls `http.request`, `ws.open`, and `ping`.
+needs. `core: 1` is implied if omitted. The `core` service includes routes, timers, diagnostics, and base calls
+`http.request`, `ws.open`, and `ping`.
 
 Every `process.*`, `storage.*`, and `rci.*` call is checked against the guest manifest's `hostServices`. A missing
 declaration returns `not_permitted`; an unknown service or a declared version above the host's served version returns
@@ -212,6 +229,9 @@ cancellation it is sent at once and queued output is dropped.
 The writer sends control frames before queued stream frames and serializes whole frames. Each stream has at most one
 `data` frame queued and waits for it to be written before queuing the next, so the shared FIFO data lane serves streams
 in turn. A control frame may pass queued data but cannot interrupt a frame being written.
+
+The `ok` of a `process.start` comes before every `data` and `close` of its `sid`: the host queues the `ok` before
+the stream can queue anything, so a process that prints or ends at once still gives the guest its `sid` first.
 
 ### Close codes and stream endings
 
@@ -284,7 +304,9 @@ for a stream it has ended, and owes no `credit` for them. Process `data` and `cl
 `shutdown`.
 
 During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
-timers. Save state, then exit. End of file means the peer has gone; there is no separate connection-close message.
+timers. `timer.set` answers `closed` only in two spans: after the host starts to stop and before it has queued the
+`cancel`s of its shutdown sequence, and after the host has stopped. Between them it sets timers as usual. Save state,
+then exit. End of file means the peer has gone; there is no separate connection-close message.
 
 ## Fixtures
 

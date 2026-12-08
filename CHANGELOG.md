@@ -183,6 +183,9 @@ A part with nothing in it is left out.
   Within about 15 s the stream closes with 1006 (a Nim backend gets `close`), and the messages the backend held stop
   counting against its 4 MiB budget. Before, they counted until the backend read or wrote again, so browsers that
   reloaded could fill the budget, and then every new connection got 1013.
+- Fixed: plugin backends: the answer to a process start (its `sid` and `pid`) always reaches a Nim backend before
+  that process's `close`. For a process that exited or timed out at once, the `close` could come first, for a stream
+  the backend did not know yet.
 - `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
   chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
   `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,

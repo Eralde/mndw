@@ -835,27 +835,31 @@ func (guest *Guest) handleProcessStart(id uint64, fields map[string]json.RawMess
 		return guest.writeProcessError(id, err)
 	}
 
-	streamID := guest.nextStreamID.Add(1)
-	stream := newGuestStreamWithCredits(streamID, streamProcess, handle, scope, request.Stdout, window)
-
-	guest.addStream(stream)
-	guest.processStartMu.Unlock()
-
+	// The ok is queued before the stream is registered, so no data or close of this sid can be queued ahead of it:
+	// a process event that comes earlier finds no stream and waits on processStartMu in handleEvent. processStartMu
+	// stays held until addStream: an event that took it earlier would find no stream and be lost.
 	pid, ok := guest.host.ProcessPID(handle)
 
 	if !ok || pid <= 0 {
+		guest.processStartMu.Unlock()
 		guest.host.StopProcess(handle, 0)
-		guest.removeStream(stream)
 
 		return guest.writeError(id, "internal", "process did not return a pid")
 	}
 
+	streamID := guest.nextStreamID.Add(1)
+
 	if _, err := guest.writer.queueControl(makeFrame("ok", map[string]any{"id": id, "sid": streamID, "pid": pid}, nil)); err != nil {
+		guest.processStartMu.Unlock()
 		guest.host.StopProcess(handle, 0)
-		guest.removeStream(stream)
 
 		return err
 	}
+
+	stream := newGuestStreamWithCredits(streamID, streamProcess, handle, scope, request.Stdout, window)
+
+	guest.addStream(stream)
+	guest.processStartMu.Unlock()
 
 	if request.Stdout != "discard" {
 		stream.start(guest)

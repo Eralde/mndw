@@ -11,6 +11,8 @@ mndw_core *test_core;
 void replay_test(void);
 void frames_test(void);
 void boundary_test(void);
+void answers_test(void);
+void lookups_test(void);
 
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "frames") == 0) {
@@ -28,8 +30,18 @@ int main(int argc, char **argv) {
     printf("suite: replay (%d checks)\n", checks);
     return 0;
   }
+  if (argc == 2 && strcmp(argv[1], "answers") == 0) {
+    answers_test();
+    printf("suite: answers (%d checks)\n", checks);
+    return 0;
+  }
+  if (argc == 2 && strcmp(argv[1], "lookups") == 0) {
+    lookups_test();
+    printf("suite: lookups (%d checks)\n", checks);
+    return 0;
+  }
   if (argc != 1) {
-    fprintf(stderr, "usage: core_test [frames|replay|boundary]\n");
+    fprintf(stderr, "usage: core_test [frames|replay|boundary|answers|lookups]\n");
     return 2;
   }
 
@@ -40,6 +52,14 @@ int main(int argc, char **argv) {
   before = checks;
   frames_test();
   printf("suite: frames (%d checks)\n", checks - before);
+
+  before = checks;
+  answers_test();
+  printf("suite: answers (%d checks)\n", checks - before);
+
+  before = checks;
+  lookups_test();
+  printf("suite: lookups (%d checks)\n", checks - before);
 
   before = checks;
   boundary_test();

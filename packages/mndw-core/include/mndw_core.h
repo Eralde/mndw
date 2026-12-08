@@ -130,7 +130,7 @@ typedef struct mndw_event {
   mndw_str header;         /* the frame's JSON header, for what this struct does not name: the bytes the host sent,
                               with its key order, spacing and numbers */
   mndw_str payload;        /* request body, answer payload, WebSocket message, process output, stderr tail */
-  mndw_str route;          /* HTTP_REQUEST, WS_OPEN */
+  mndw_str route;          /* HTTP_REQUEST, WS_OPEN: the route's id in the manifest */
   mndw_str method;         /* HTTP_REQUEST */
   mndw_str query;          /* HTTP_REQUEST, WS_OPEN: raw, without '?' */
   mndw_str protocol;       /* WS_OPEN: the raw Sec-WebSocket-Protocol offer */
@@ -177,6 +177,30 @@ mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
  * lowercase (http.request, ws.open); the core does not change them. */
 mndw_status mndw_core_event_int(mndw_core *core, const char *pointer, int64_t *out);
 mndw_status mndw_core_event_str(mndw_core *core, const char *pointer, mndw_str *out);
+/* Three more lookups with the same rules: the pointer "" names the whole header, an event the core made itself has
+ * no header (MNDW_E_NOT_FOUND), and none of them allocates. */
+/* mndw_core_event_type: the type of a JSON value. Every integer is MNDW_JSON_INT, also one that event_int cannot
+ * read; a number with a fraction or an exponent is MNDW_JSON_REAL, 1.0 included. */
+enum {
+  MNDW_JSON_NULL = 1,
+  MNDW_JSON_FALSE,
+  MNDW_JSON_TRUE,
+  MNDW_JSON_INT,
+  MNDW_JSON_REAL,
+  MNDW_JSON_STRING,
+  MNDW_JSON_ARRAY,
+  MNDW_JSON_OBJECT
+};
+/* The number of members of the object, or of elements of the array, at `pointer`. MNDW_E_NOT_FOUND when it is
+ * absent or neither. */
+mndw_status mndw_core_event_count(mndw_core *core, const char *pointer, size_t *out);
+/* The name of member `index` of the object at `pointer`, unescaped, in the order the host sent the members. It lives
+ * as long as the event_str text. MNDW_E_NOT_FOUND when it is absent, not an object, or `index` is past the end. To
+ * look the member up again, escape `~` and `/` in the name as RFC 6901 says (`~0`, `~1`). Each call walks the
+ * object from its start. */
+mndw_status mndw_core_event_key(mndw_core *core, const char *pointer, size_t index, mndw_str *out);
+/* The type of the value at `pointer`: MNDW_JSON_*. MNDW_E_NOT_FOUND only when it is absent. */
+mndw_status mndw_core_event_type(mndw_core *core, const char *pointer, uint32_t *out);
 
 /* ---- Answers to the host ----
  * `ping` is answered by the core; `diagnostics` and unknown operations get `unsupported` from it.
@@ -192,8 +216,9 @@ typedef struct mndw_header {
   mndw_str name;
   mndw_str value;
 } mndw_header;
-/* `status` is 100 to 999. Without headers the answer has no `headers` field; values of a repeated name go into
- * one array, in the order given. */
+/* `status` is 100 to 999, and a body above 1 MiB is MNDW_E_LIMIT. Without headers the answer has no `headers` field;
+ * the names are written sorted by their bytes, and the values of a repeated name go into one array, in the order
+ * given. */
 mndw_status mndw_core_http_respond(mndw_core *core, uint64_t id, uint32_t status, const mndw_header *headers,
                                    size_t header_count, const void *body, size_t body_len);
 /* `window` up to 4 MiB; 0 leaves it out and the host uses its default. */

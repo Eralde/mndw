@@ -75,6 +75,33 @@ static void answer_queued(void) {
   CHECK(feed("{\"id\":1,\"op\":\"ping\",\"t\":\"call\"}", 0) == MNDW_OK);
 }
 
+static const char http_request[] =
+    "{\"headers\":{\"x-a\":[\"1\"]},\"id\":1,\"method\":\"GET\",\"op\":\"http.request\",\"query\":\"q=1\","
+    "\"route\":\"state\",\"t\":\"call\"}";
+static const char ws_open[] =
+    "{\"headers\":{},\"id\":2,\"op\":\"ws.open\",\"protocol\":\"\",\"query\":\"\",\"route\":\"trace\",\"sid\":3,"
+    "\"t\":\"call\"}";
+
+static void request_queued(void) {
+  greeted();
+  CHECK(feed(http_request, 0) == MNDW_OK);
+  CHECK(feed(ws_open, 0) == MNDW_OK);
+}
+
+static void request_pulled(void) {
+  mndw_event event;
+  request_queued();
+  CHECK(mndw_core_next_event(test_core, &event) == MNDW_OK && event.kind == MNDW_EV_HTTP_REQUEST);
+}
+
+/* The host canceled both calls; the core has answered them, and the plugin has not yet. */
+static void requests_canceled(void) {
+  request_queued();
+  CHECK(feed("{\"id\":1,\"t\":\"cancel\"}", 0) == MNDW_OK);
+  CHECK(feed("{\"id\":2,\"t\":\"cancel\"}", 0) == MNDW_OK);
+  drain();
+}
+
 static void answer_pending(void) {
   const void *out = NULL;
   size_t len = 0;
@@ -97,6 +124,8 @@ static mndw_status received_cancel(void) { return feed("{\"id\":1,\"t\":\"cancel
 static mndw_status received_invalid_json(void) { return feed("{\"id\":1,\"t\":\"cancel\"", 0); }
 static mndw_status received_unknown_type(void) { return feed("{\"t\":\"trace.debug\"}", 0); }
 static mndw_status received_call_without_id(void) { return feed("{\"op\":\"ping\",\"t\":\"call\"}", 0); }
+static mndw_status received_http_request(void) { return feed(http_request, 0); }
+static mndw_status received_ws_open(void) { return feed(ws_open, 0); }
 static mndw_status end(void) { return mndw_core_end(test_core); }
 static mndw_status ready(void) { return mndw_core_ready(test_core); }
 
@@ -119,6 +148,66 @@ static mndw_status event_str_bad_pointer(void) {
   mndw_str value;
   return mndw_core_event_str(test_core, "plugin/dataDir", &value);
 }
+
+static mndw_status event_count(void) {
+  size_t count = 0;
+  return mndw_core_event_count(test_core, "/headers/x-a", &count);
+}
+
+static mndw_status event_key(void) {
+  mndw_str key;
+  return mndw_core_event_key(test_core, "/headers", 0, &key);
+}
+
+static mndw_status event_type(void) {
+  uint32_t type = 0;
+  return mndw_core_event_type(test_core, "/query", &type);
+}
+
+/* Two names, one of them twice and given out of order, and a body. */
+static mndw_status http_respond(void) {
+  static const mndw_header headers[] = {
+      {MNDW_STR_INIT("x-b"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("content-type"), MNDW_STR_INIT("text/plain")},
+      {MNDW_STR_INIT("x-b"), MNDW_STR_INIT("2")},
+  };
+  return mndw_core_http_respond(test_core, 1, 200, headers, 3, MNDW_LIT("body"));
+}
+
+/* yyjson's first chunk holds 16 values; twelve names take a key, an array and a value each, so the chunk grows
+ * inside the header loop. */
+static mndw_status http_respond_many_headers(void) {
+  static const mndw_header headers[] = {
+      {MNDW_STR_INIT("h-l"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-k"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("h-j"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-i"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("h-h"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-g"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("h-f"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-e"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("h-d"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-c"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("h-b"), MNDW_STR_INIT("1")}, {MNDW_STR_INIT("h-a"), MNDW_STR_INIT("1")},
+  };
+  return mndw_core_http_respond(test_core, 1, 200, headers, sizeof headers / sizeof headers[0], NULL, 0);
+}
+
+/* Twenty values of one name: the chunk grows at a value. */
+static mndw_status http_respond_many_values(void) {
+  mndw_header headers[20];
+  for (size_t at = 0; at < 20; at++) {
+    headers[at].name = (mndw_str)MNDW_STR_INIT("x-many");
+    headers[at].value = (mndw_str)MNDW_STR_INIT("v");
+  }
+  return mndw_core_http_respond(test_core, 1, 200, headers, 20, NULL, 0);
+}
+
+static mndw_status http_respond_not_utf8(void) {
+  static const mndw_header header = {MNDW_STR_INIT("x-a"), MNDW_STR_INIT("\xff")};
+  return mndw_core_http_respond(test_core, 1, 200, &header, 1, NULL, 0);
+}
+
+static mndw_status ws_accept(void) { return mndw_core_ws_accept(test_core, 2, 65536); }
+static mndw_status refuse_http(void) { return mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, MNDW_LIT("full")); }
+static mndw_status refuse_ws(void) { return mndw_core_refuse(test_core, 2, MNDW_E_PERMISSION, 403, MNDW_LIT("no")); }
+
+static mndw_status refuse_not_utf8(void) { return mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, MNDW_LIT("\xc3(")); }
 
 static mndw_status pending_output(void) {
   const void *out = NULL;
@@ -156,15 +245,34 @@ static const struct row {
     {"received: invalid JSON", greeted, received_invalid_json, MNDW_E_PROTOCOL},
     {"received: unknown type", greeted, received_unknown_type, MNDW_E_PROTOCOL},
     {"received: call without id", greeted, received_call_without_id, MNDW_E_PROTOCOL},
+    {"received: http.request", greeted, received_http_request, MNDW_OK},
+    {"received: ws.open", greeted, received_ws_open, MNDW_OK},
+    {"received: host cancel of a pending call", request_queued, received_cancel, MNDW_OK},
     {"end", greeted, end, MNDW_OK},
     {"ready", hello_pulled, ready, MNDW_OK},
     {"ready: a second time", greeted, ready, MNDW_E_STATE},
     {"next_event: HELLO", hello_queued, next_event, MNDW_OK},
     {"next_event: SHUTDOWN after HELLO", hello_and_shutdown, next_event, MNDW_OK},
     {"next_event: none", greeted, next_event, MNDW_OK},
+    {"next_event: HTTP_REQUEST", request_queued, next_event, MNDW_OK},
+    {"next_event: CANCELED", requests_canceled, next_event, MNDW_OK},
     {"event_int", hello_pulled, event_int, MNDW_OK},
     {"event_str", hello_pulled, event_str, MNDW_OK},
     {"event_str: invalid pointer", hello_pulled, event_str_bad_pointer, MNDW_E_ARGUMENT},
+    {"event_count", request_pulled, event_count, MNDW_OK},
+    {"event_key", request_pulled, event_key, MNDW_OK},
+    {"event_type", request_pulled, event_type, MNDW_OK},
+    {"http_respond", request_queued, http_respond, MNDW_OK},
+    {"http_respond: twelve header names", request_queued, http_respond_many_headers, MNDW_OK},
+    {"http_respond: twenty values of one name", request_queued, http_respond_many_values, MNDW_OK},
+    {"http_respond: text that is not UTF-8", request_queued, http_respond_not_utf8, MNDW_E_ARGUMENT},
+    {"http_respond: canceled by the host", requests_canceled, http_respond, MNDW_OK},
+    {"ws_accept", request_queued, ws_accept, MNDW_OK},
+    {"ws_accept: canceled by the host", requests_canceled, ws_accept, MNDW_OK},
+    {"refuse: http.request", request_queued, refuse_http, MNDW_OK},
+    {"refuse: ws.open", request_queued, refuse_ws, MNDW_OK},
+    {"refuse: text that is not UTF-8", request_queued, refuse_not_utf8, MNDW_E_ARGUMENT},
+    {"refuse: canceled by the host", requests_canceled, refuse_ws, MNDW_OK},
     {"pending_output", answer_queued, pending_output, MNDW_OK},
     {"written", answer_pending, written, MNDW_OK},
     {"output_queued", answer_queued, output_queued, MNDW_OK},
@@ -176,6 +284,7 @@ static void final_code(mndw_status want) {
   const void *out = NULL;
   size_t len = 0;
   int64_t number = 0;
+  uint32_t type = 0;
   mndw_str text;
   CHECK(feed("{\"id\":2,\"op\":\"ping\",\"t\":\"call\"}", 0) == want);
   CHECK(mndw_core_received(test_core, NULL, 1) == want);
@@ -184,6 +293,12 @@ static void final_code(mndw_status want) {
   CHECK(mndw_core_next_event(test_core, &event) == want);
   CHECK(mndw_core_event_int(test_core, "/proto", &number) == want);
   CHECK(mndw_core_event_str(test_core, "/t", &text) == want);
+  CHECK(mndw_core_event_count(test_core, "", &len) == want);
+  CHECK(mndw_core_event_key(test_core, "", 0, &text) == want);
+  CHECK(mndw_core_event_type(test_core, "", &type) == want);
+  CHECK(mndw_core_http_respond(test_core, 1, 200, NULL, 0, NULL, 0) == want);
+  CHECK(mndw_core_ws_accept(test_core, 1, 0) == want);
+  CHECK(mndw_core_refuse(test_core, 1, MNDW_E_BUSY, 0, NULL, 0) == want);
   CHECK(mndw_core_pending_output(test_core, &out, &len) == want);
   CHECK(mndw_core_written(test_core, 0) == want);
   CHECK(mndw_core_output_queued(test_core, &len) == want);
@@ -237,8 +352,8 @@ static long sweep_create(void) {
   }
 }
 
-/* The exports that return no status cannot report a failure, so they must not allocate: the two lookups never do,
- * and destroy frees everything with every allocation failing. */
+/* The exports that return no status cannot report a failure, so they must not allocate, and destroy frees
+ * everything with every allocation failing. */
 static void no_status_exports(void) {
   test_name = "status_name, error_text";
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
@@ -261,6 +376,48 @@ static void no_status_exports(void) {
   test_core = NULL;
   CHECK(test_allocation_refused() == 0);
   CHECK(test_live_allocations() == live);
+}
+
+/* A lookup allocates nothing, whatever it finds: with every allocation failing, each gives its normal result. A
+ * plugin that probes for an optional field must not lose the handle to a refused allocation. */
+static void lookups_allocate_nothing(void) {
+  static const char *const pointers[] = {"", "/headers", "/headers/x-a", "/headers/x-a/0", "/query", "/absent", "x"};
+  test_name = "lookups allocate nothing";
+  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+  request_pulled();
+  for (size_t at = 0; at < sizeof pointers / sizeof pointers[0]; at++) {
+    int64_t number = 0;
+    mndw_str text;
+    size_t count = 0;
+    uint32_t type = 0;
+    const mndw_status wants[] = {
+        mndw_core_event_int(test_core, pointers[at], &number), mndw_core_event_str(test_core, pointers[at], &text),
+        mndw_core_event_count(test_core, pointers[at], &count), mndw_core_event_key(test_core, pointers[at], 0, &text),
+        mndw_core_event_type(test_core, pointers[at], &type)};
+    test_fail_allocation(0, 1);
+    CHECK(mndw_core_event_int(test_core, pointers[at], &number) == wants[0]);
+    CHECK(mndw_core_event_str(test_core, pointers[at], &text) == wants[1]);
+    CHECK(mndw_core_event_count(test_core, pointers[at], &count) == wants[2]);
+    CHECK(mndw_core_event_key(test_core, pointers[at], 0, &text) == wants[3]);
+    CHECK(mndw_core_event_type(test_core, pointers[at], &type) == wants[4]);
+    CHECK(test_allocation_refused() == 0);
+  }
+  mndw_core_destroy(test_core);
+  test_core = NULL;
+}
+
+/* Text that is not UTF-8 is the caller's mistake: MNDW_E_ARGUMENT, nothing queued, and the call stays open. */
+static void invalid_caller_text(void) {
+  size_t queued = 1;
+  test_name = "text that is not UTF-8";
+  CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
+  request_queued();
+  CHECK(http_respond_not_utf8() == MNDW_E_ARGUMENT);
+  CHECK(refuse_not_utf8() == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_output_queued(test_core, &queued) == MNDW_OK && queued == 0);
+  CHECK(http_respond() == MNDW_OK);
+  mndw_core_destroy(test_core);
+  test_core = NULL;
 }
 
 /* yyjson allocates through operator new like the rest of the core, so the sweep fails the JSON library's
@@ -324,6 +481,8 @@ void boundary_test(void) {
   chunk = 0;
   invalid_host_json();
   invalid_caller_pointer();
+  invalid_caller_text();
+  lookups_allocate_nothing();
   no_status_exports();
   json_allocations();
 

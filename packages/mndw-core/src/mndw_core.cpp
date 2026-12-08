@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <new>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <yyjson.h>
 
@@ -21,8 +24,15 @@ const char *const code_names[] = {"",           "bad_request", "unsupported",   
                                   "permission", "limit",       "output_limit",       "timeout",       "canceled",
                                   "closed",     "busy",        "target_unreachable", "internal"};
 
+// A failure inside an export. A fixed text is kept as a pointer: storing it allocates nothing, so a lookup that finds
+// nothing cannot turn into MNDW_E_MEMORY. The pointer form takes static text only; any other text goes through the
+// std::string form, which the guard copies.
 struct Fail {
+  Fail(mndw_status code, const char *message) : status(code), fixed(message) {}
+  Fail(mndw_status code, std::string message) : status(code), text(std::move(message)) {}
+
   mndw_status status;
+  const char *fixed = nullptr;
   std::string text;
 };
 
@@ -55,8 +65,9 @@ using Doc = std::unique_ptr<yyjson_doc, DocFree>;
 // Null for text that is not one JSON object.
 Doc parse_object(std::string_view text) {
   yyjson_read_err err{};
-  // Without YYJSON_READ_INSITU the reader does not write to the text.
-  Doc doc(yyjson_read_opts(const_cast<char *>(text.data()), text.size(), YYJSON_READ_NOFLAG, &allocator, &err));
+  // Without YYJSON_READ_INSITU the reader does not write to the text. An integer beyond 64 bits, or a real too large
+  // for a double, stays its text (a raw value), so event_type can still tell an integer from a real.
+  Doc doc(yyjson_read_opts(const_cast<char *>(text.data()), text.size(), YYJSON_READ_BIGNUM_AS_RAW, &allocator, &err));
   if (!doc && err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) { throw std::bad_alloc(); }
   if (doc && !yyjson_is_obj(yyjson_doc_get_root(doc.get()))) { doc.reset(); }
   return doc;
@@ -84,6 +95,38 @@ class Header {
     return added(yyjson_mut_obj_add_uint(doc_.get(), root_, key, value));
   }
 
+  // An HTTP answer's `headers`: one array per name, the names sorted by their bytes, the values of a name in the
+  // order given. The caller has checked the pointers.
+  Header &headers(const mndw_header *items, size_t count) {
+    std::vector<size_t> order(count);
+    for (size_t at = 0; at < count; at++) {
+      order[at] = at;
+    }
+    std::sort(order.begin(), order.end(), [&](size_t left, size_t right) {
+      const int compared = text_of(items[left].name).compare(text_of(items[right].name));
+      return compared != 0 ? compared < 0 : left < right;
+    });
+
+    yyjson_mut_val *object = yyjson_mut_obj(doc_.get());
+    if (object == nullptr) { throw std::bad_alloc(); }
+    yyjson_mut_val *values = nullptr;
+    for (size_t at = 0; at < count; at++) {
+      const mndw_header &item = items[order[at]];
+      if (at == 0 || text_of(item.name) != text_of(items[order[at - 1]].name)) {
+        const std::string_view name = text_of(item.name);
+        yyjson_mut_val *key = yyjson_mut_strn(doc_.get(), name.data(), name.size());
+        values = yyjson_mut_arr(doc_.get());
+        if (key == nullptr || values == nullptr) { throw std::bad_alloc(); }
+        yyjson_mut_obj_add(object, key, values);
+      }
+      const std::string_view text = text_of(item.value);
+      yyjson_mut_val *value = yyjson_mut_strn(doc_.get(), text.data(), text.size());
+      if (value == nullptr) { throw std::bad_alloc(); }
+      yyjson_mut_arr_append(values, value);
+    }
+    return added(yyjson_mut_obj_add_val(doc_.get(), root_, "headers", object));
+  }
+
   std::string text() const {
     size_t len = 0;
     yyjson_write_err err{};
@@ -95,6 +138,11 @@ class Header {
   }
 
  private:
+  // yyjson takes a null string as an error, so empty text points at "".
+  static std::string_view text_of(mndw_str value) {
+    return value.len == 0 ? "" : std::string_view(value.ptr, value.len);
+  }
+
   Header &added(bool done) {
     if (!done) { throw std::bad_alloc(); }
     return *this;
@@ -157,6 +205,62 @@ int64_t number(const Doc &header, const char *key, int64_t fallback) {
   }
   return yyjson_get_sint(found);
 }
+
+uint32_t json_type(yyjson_val *value) {
+  switch (yyjson_get_type(value)) {
+    case YYJSON_TYPE_NULL: return MNDW_JSON_NULL;
+    case YYJSON_TYPE_BOOL: return yyjson_get_bool(value) ? MNDW_JSON_TRUE : MNDW_JSON_FALSE;
+    case YYJSON_TYPE_NUM: return yyjson_is_real(value) ? MNDW_JSON_REAL : MNDW_JSON_INT;
+    case YYJSON_TYPE_RAW: {
+      // Only an integer beyond 64 bits, or a real too large for a double, is read raw (YYJSON_READ_BIGNUM_AS_RAW).
+      const std::string_view digits(yyjson_get_raw(value), yyjson_get_len(value));
+      return digits.find_first_of(".eE") == std::string_view::npos ? MNDW_JSON_INT : MNDW_JSON_REAL;
+    }
+    case YYJSON_TYPE_STR: return MNDW_JSON_STRING;
+    case YYJSON_TYPE_ARR: return MNDW_JSON_ARRAY;
+    default: return MNDW_JSON_OBJECT;  // YYJSON_TYPE_OBJ: the caller passes no null
+  }
+}
+
+// A host call waiting for the plugin's answer.
+struct HostCall {
+  bool websocket = false;
+  uint64_t sid = 0;
+};
+
+// The last 256 ids of one kind, each with a note, the oldest pushed out: enough to tell a race from a mistake, and
+// bounded.
+class Recent {
+ public:
+  void add(uint64_t id, uint64_t note) {
+    if (!notes_.emplace(id, note).second) { return; }
+    order_.push_back(id);
+    if (order_.size() > 256) {
+      notes_.erase(order_.front());
+      order_.pop_front();
+    }
+  }
+  const uint64_t *find(uint64_t id) const {
+    const auto found = notes_.find(id);
+    return found != notes_.end() ? &found->second : nullptr;
+  }
+  void take(uint64_t id) {
+    if (notes_.erase(id) == 0) { return; }
+    order_.erase(std::find(order_.begin(), order_.end(), id));
+  }
+
+ private:
+  std::map<uint64_t, uint64_t> notes_;
+  std::deque<uint64_t> order_;
+};
+
+enum class Answer { http, websocket, either };
+
+// The statuses a refused ws.open may carry (PROTOCOL.md "Host calls"), and 0 for none.
+bool refusal_status(uint32_t status) {
+  static const uint32_t allowed[] = {0, 400, 401, 403, 404, 409, 429, 503};
+  return std::find(std::begin(allowed), std::end(allowed), status) != std::end(allowed);
+}
 }  // namespace
 
 struct mndw_core {
@@ -168,7 +272,8 @@ struct mndw_core {
   bool ready_sent = false;
   bool ended = false;
   mndw_status dead = MNDW_OK;
-  std::string error;
+  const char *error = "";
+  std::string error_text;  // the text `error` points at when it is not fixed
 
   std::deque<Event> events;
   Event current;
@@ -177,6 +282,11 @@ struct mndw_core {
   std::string writing;
   size_t sent = 0;
   size_t queued = 0;
+
+  std::map<uint64_t, HostCall> serving;  // the host's calls waiting for the plugin's answer
+  uint64_t highest_host_id = 0;          // above it: an id the host never used
+  // Host calls the core answered `canceled` itself and the plugin has not answered yet; the note is a ws.open's sid.
+  Recent canceled;
 
   static std::string encode(const Header &header, std::string_view payload = {}) {
     std::string encoded_header = header.text();
@@ -248,6 +358,7 @@ struct mndw_core {
         const size_t payload = body - separator - 1;
         if (str_of(type) == "call" && payload > max_call_payload) {
           const uint64_t id = positive(header, "id");
+          highest_host_id = std::max(highest_host_id, id);
           send_control(Header()
                            .str("code", "limit")
                            .uint("id", id)
@@ -273,7 +384,6 @@ struct mndw_core {
 
   // `wire` is the header's text as it came; an event hands out these bytes, not a re-serialized copy.
   void receive(Doc header, std::string_view wire, std::string payload) {
-    (void)payload;
     const std::string_view type_name = str_of(field(header, "t"));
     if (!greeted) {
       if (type_name != "hello") { throw Fail{MNDW_E_PROTOCOL, "first host message is not hello"}; }
@@ -292,8 +402,12 @@ struct mndw_core {
 
     if (type_name == "call") {
       const uint64_t id = positive(header, "id");
-      if (text(header, "op") == "ping") {
+      highest_host_id = std::max(highest_host_id, id);
+      const std::string_view op = text(header, "op");
+      if (op == "ping") {
         send_control(Header().uint("id", id).str("t", "ok"));
+      } else if (op == "http.request" || op == "ws.open") {
+        host_call(id, op == "ws.open", std::move(header), wire, std::move(payload));
       } else {
         send_control(
             Header().str("code", "unsupported").uint("id", id).str("message", "unsupported operation").str("t", "err"));
@@ -310,12 +424,65 @@ struct mndw_core {
       return;
     }
     if (type_name == "cancel") {
-      (void)positive(header, "id");
+      // A call answered or canceled already, or one the host never made, is ignored.
+      const auto found = serving.find(positive(header, "id"));
+      if (found == serving.end()) { return; }
+      const uint64_t id = found->first;
+      send_control(Header().str("code", "canceled").uint("id", id).str("message", "request canceled").str("t", "err"));
+      push(MNDW_EV_CANCELED).pub.id = id;
+      canceled.add(id, found->second.sid);
+      serving.erase(found);
       return;
     }
     if (type_name == "credit") { throw Fail{MNDW_E_PROTOCOL, "unexpected host message type: credit"}; }
     if (type_name == "hello") { throw Fail{MNDW_E_PROTOCOL, "second hello"}; }
     throw Fail{MNDW_E_PROTOCOL, "unknown or unexpected message type: " + std::string(type_name)};
+  }
+
+  void host_call(uint64_t id, bool websocket, Doc header, std::string_view wire, std::string payload) {
+    if (serving.count(id) != 0) { throw Fail{MNDW_E_PROTOCOL, "a host call id that is still pending"}; }
+    const uint64_t sid = websocket ? positive(header, "sid") : 0;
+    std::string route(text(header, "route"));
+    std::string method(websocket ? std::string_view() : text(header, "method"));
+    std::string query(text(header, "query"));
+    std::string protocol(websocket ? text(header, "protocol") : std::string_view());
+    std::string header_text(wire);
+    Event &event = push(websocket ? MNDW_EV_WS_OPEN : MNDW_EV_HTTP_REQUEST);
+    event.pub.id = id;
+    event.pub.sid = sid;
+    event.route = std::move(route);
+    event.method = std::move(method);
+    event.query = std::move(query);
+    event.protocol = std::move(protocol);
+    if (!websocket) { event.payload = std::move(payload); }
+    event.header = std::move(header);
+    event.header_text = std::move(header_text);
+    serving[id] = HostCall{websocket, sid};
+  }
+
+  void serving_state() const {
+    if (ended) { throw Fail{MNDW_E_CLOSED, "host connection closed"}; }
+    if (!ready_sent) { throw Fail{MNDW_E_STATE, "not valid before mndw_core_ready"}; }
+  }
+
+  // The host call an answer is for, after the state check. False: the host canceled the call and the answer is
+  // dropped; `call` is filled in either way.
+  bool open_call(uint64_t id, Answer kind, HostCall &call) {
+    serving_state();
+    bool open = true;
+    if (const auto found = serving.find(id); found != serving.end()) {
+      call = found->second;
+    } else if (const uint64_t *sid = canceled.find(id)) {
+      call = HostCall{*sid != 0, *sid};
+      open = false;
+    } else if (id == 0 || id > highest_host_id) {
+      throw Fail{MNDW_E_NOT_FOUND, "the host never used this call id"};
+    } else {
+      throw Fail{MNDW_E_STATE, "the host call is answered already"};
+    }
+    if (kind == Answer::http && call.websocket) { throw Fail{MNDW_E_ARGUMENT, "the call is a ws.open"}; }
+    if (kind == Answer::websocket && !call.websocket) { throw Fail{MNDW_E_ARGUMENT, "the call is an http.request"}; }
+    return open;
   }
 
   // The value at a JSON pointer in the current event's header; null when it is absent or the event has no header.
@@ -333,6 +500,18 @@ struct mndw_core {
 };
 
 namespace {
+// Copies a text that will not outlive the exception into the handle; a refused copy makes `status` MNDW_E_MEMORY.
+mndw_status keep_error(mndw_core &core, const char *text, mndw_status status) noexcept {
+  try {
+    core.error_text = text;
+    core.error = core.error_text.c_str();
+    return status;
+  } catch (...) {
+    core.error = "";
+    return MNDW_E_MEMORY;
+  }
+}
+
 template <class Body>
 mndw_status guarded(const mndw_core *handle, Body &&body) noexcept {
   if (handle == nullptr) { return MNDW_E_ARGUMENT; }
@@ -345,20 +524,17 @@ mndw_status guarded(const mndw_core *handle, Body &&body) noexcept {
     return MNDW_OK;
   } catch (const Fail &failure) {
     status = failure.status;
-    try {
-      core->error = failure.text;
-    } catch (...) { status = MNDW_E_MEMORY; }
+    if (failure.fixed != nullptr) {
+      core->error = failure.fixed;
+    } else {
+      status = keep_error(*core, failure.text.c_str(), status);
+    }
   } catch (const std::bad_alloc &) {
     status = MNDW_E_MEMORY;
-    core->error.clear();
-  } catch (const std::exception &failure) {
+    core->error = "";
+  } catch (const std::exception &failure) { status = keep_error(*core, failure.what(), MNDW_E_FAILED); } catch (...) {
     status = MNDW_E_FAILED;
-    try {
-      core->error = failure.what();
-    } catch (...) { status = MNDW_E_MEMORY; }
-  } catch (...) {
-    status = MNDW_E_FAILED;
-    core->error.clear();
+    core->error = "";
   }
 
   if (status >= MNDW_E_PROTOCOL) { core->dead = status; }
@@ -398,7 +574,7 @@ const char *mndw_status_name(mndw_status status) {
   }
 }
 
-const char *mndw_core_error_text(const mndw_core *core) { return core != nullptr ? core->error.c_str() : ""; }
+const char *mndw_core_error_text(const mndw_core *core) { return core != nullptr ? core->error : ""; }
 
 mndw_status mndw_core_received(mndw_core *core, const void *bytes, size_t len) {
   return guarded(core, [&](mndw_core &self) {
@@ -483,6 +659,43 @@ mndw_status mndw_core_event_str(mndw_core *core, const char *pointer, mndw_str *
   });
 }
 
+mndw_status mndw_core_event_count(mndw_core *core, const char *pointer, size_t *out) {
+  return guarded(core, [&](mndw_core &self) {
+    require(pointer != nullptr && out != nullptr, "null argument");
+    yyjson_val *value = self.lookup(pointer);
+    if (!yyjson_is_arr(value) && !yyjson_is_obj(value)) {
+      throw Fail{MNDW_E_NOT_FOUND, "no array or object at the pointer"};
+    }
+    *out = yyjson_get_len(value);
+  });
+}
+
+mndw_status mndw_core_event_key(mndw_core *core, const char *pointer, size_t index, mndw_str *out) {
+  return guarded(core, [&](mndw_core &self) {
+    require(pointer != nullptr && out != nullptr, "null argument");
+    yyjson_val *object = self.lookup(pointer);
+    if (!yyjson_is_obj(object) || index >= yyjson_get_len(object)) {
+      throw Fail{MNDW_E_NOT_FOUND, "no object member at the index"};
+    }
+    yyjson_obj_iter members = yyjson_obj_iter_with(object);
+    yyjson_val *key = yyjson_obj_iter_next(&members);
+    for (size_t at = 0; at < index; at++) {
+      key = yyjson_obj_iter_next(&members);
+    }
+    // A name, like any string yyjson read, is unescaped, NUL-terminated and lives with the event.
+    *out = {yyjson_get_str(key), yyjson_get_len(key)};
+  });
+}
+
+mndw_status mndw_core_event_type(mndw_core *core, const char *pointer, uint32_t *out) {
+  return guarded(core, [&](mndw_core &self) {
+    require(pointer != nullptr && out != nullptr, "null argument");
+    yyjson_val *value = self.lookup(pointer);
+    if (value == nullptr) { throw Fail{MNDW_E_NOT_FOUND, "no value at the pointer"}; }
+    *out = json_type(value);
+  });
+}
+
 mndw_status mndw_core_ready(mndw_core *core) {
   return guarded(core, [&](mndw_core &self) {
     if (self.ended) { throw Fail{MNDW_E_CLOSED, "host connection closed"}; }
@@ -490,6 +703,66 @@ mndw_status mndw_core_ready(mndw_core *core) {
     if (self.ready_sent) { throw Fail{MNDW_E_STATE, "ready was sent already"}; }
     self.send_control(Header().uint("proto", MNDW_CORE_PROTO).str("t", "ready"));
     self.ready_sent = true;
+  });
+}
+
+mndw_status mndw_core_http_respond(mndw_core *core, uint64_t id, uint32_t status, const mndw_header *headers,
+                                   size_t header_count, const void *body, size_t body_len) {
+  return guarded(core, [&](mndw_core &self) {
+    require(headers != nullptr || header_count == 0, "null headers with a count");
+    for (size_t at = 0; at < header_count; at++) {
+      (void)view(headers[at].name.ptr, headers[at].name.len);
+      (void)view(headers[at].value.ptr, headers[at].value.len);
+    }
+    require(status >= 100 && status <= 999, "HTTP status must be 100 to 999");
+    const std::string_view payload = view(body, body_len);
+    if (payload.size() > max_call_payload) { throw Fail{MNDW_E_LIMIT, "HTTP answer above 1 MiB"}; }
+    HostCall call;
+    if (!self.open_call(id, Answer::http, call)) {
+      self.canceled.take(id);
+      return;
+    }
+    Header header;
+    if (header_count > 0) { header.headers(headers, header_count); }
+    self.send_control(header.uint("id", id).uint("status", status).str("t", "ok"), payload);
+    self.serving.erase(id);
+  });
+}
+
+mndw_status mndw_core_ws_accept(mndw_core *core, uint64_t id, uint32_t window) {
+  return guarded(core, [&](mndw_core &self) {
+    require(window <= max_payload, "window above 4 MiB");
+    HostCall call;
+    if (!self.open_call(id, Answer::websocket, call)) {
+      self.canceled.take(id);
+      return;
+    }
+    Header header;
+    header.uint("id", id).str("t", "ok");
+    if (window > 0) { header.uint("window", window); }
+    self.send_control(header);
+    self.serving.erase(id);
+  });
+}
+
+mndw_status mndw_core_refuse(mndw_core *core, uint64_t id, mndw_status code, uint32_t http_status, const char *message,
+                             size_t message_len) {
+  return guarded(core, [&](mndw_core &self) {
+    require(code >= MNDW_E_BAD_REQUEST && code <= MNDW_E_INTERNAL, "not one of the host's 13 error codes");
+    require(refusal_status(http_status), "not a status a refused ws.open can have");
+    const std::string_view text = view(message, message_len);
+    HostCall call;
+    const bool open = self.open_call(id, Answer::either, call);
+    require(call.websocket || http_status == 0, "a refused http.request takes no status");
+    if (!open) {
+      self.canceled.take(id);
+      return;
+    }
+    Header header;
+    header.str("code", code_names[code]).uint("id", id).str("message", text);
+    if (http_status > 0) { header.uint("status", http_status); }
+    self.send_control(header.str("t", "err"));
+    self.serving.erase(id);
   });
 }
 

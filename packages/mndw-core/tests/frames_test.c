@@ -27,26 +27,6 @@ static int contains_bytes(const unsigned char *bytes, size_t len, const char *ne
   return 0;
 }
 
-static void discard_output(void) {
-  const void *out = NULL;
-  size_t len = 0;
-  CHECK(mndw_core_pending_output(test_core, &out, &len) == MNDW_OK);
-  while (len > 0) {
-    CHECK(mndw_core_written(test_core, len) == MNDW_OK);
-    CHECK(mndw_core_pending_output(test_core, &out, &len) == MNDW_OK);
-  }
-}
-
-static void greet(void) {
-  static const unsigned char hello[] = {0,   0,   0,   24,  '{', '"', 'p', 'r', 'o', 't', 'o', '"', ':', '1',
-                                        ',', '"', 't', '"', ':', '"', 'h', 'e', 'l', 'l', 'o', '"', '}', '\n'};
-  CHECK(mndw_core_received(test_core, hello, sizeof hello) == MNDW_OK);
-  mndw_event event;
-  CHECK(mndw_core_next_event(test_core, &event) == MNDW_OK && event.kind == MNDW_EV_HELLO);
-  CHECK(mndw_core_ready(test_core) == MNDW_OK);
-  discard_output();
-}
-
 static void receive_bad_frame(const unsigned char *bytes, size_t len) {
   size_t step = chunk == 0 ? len : (chunk == 1 && len > 65536 ? 4093 : chunk);
   int failed = 0;

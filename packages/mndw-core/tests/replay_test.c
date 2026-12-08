@@ -25,35 +25,12 @@ static unsigned char *whole(const struct frame *frame, size_t *len) {
   return bytes;
 }
 
-static void feed(const unsigned char *bytes, size_t len) {
-  size_t step = chunk == 0 ? len : (chunk == 1 && len > 65536 ? 4093 : chunk);
-  for (size_t at = 0; at < len; at += step) {
-    const size_t part = len - at < step ? len - at : step;
-    CHECK(mndw_core_received(test_core, bytes + at, part) == MNDW_OK);
-  }
-}
-
 static void host(size_t index) {
   size_t len = 0;
   CHECK(frames[index].from_host);
   unsigned char *bytes = whole(&frames[index], &len);
-  feed(bytes, len);
+  feed_bytes(bytes, len);
   free(bytes);
-}
-
-/* The core's next output is exactly `want`, taken in halves. */
-static void expect_output(const unsigned char *want, size_t want_len) {
-  size_t got = 0;
-  while (got < want_len) {
-    const void *out = NULL;
-    size_t out_len = 0;
-    CHECK(mndw_core_pending_output(test_core, &out, &out_len) == MNDW_OK);
-    CHECK(out_len > 0 && out_len <= want_len - got);
-    CHECK(memcmp(out, want + got, out_len) == 0);
-    const size_t part = out_len > 1 ? out_len / 2 : out_len;
-    CHECK(mndw_core_written(test_core, part) == MNDW_OK);
-    got += part;
-  }
 }
 
 static void guest(size_t index) {
@@ -64,61 +41,17 @@ static void guest(size_t index) {
   free(want);
 }
 
-/* A frame of `header` and no payload; `out` has room for it. */
-static size_t frame_of(const char *header, unsigned char *out) {
-  const size_t len = strlen(header);
-  const uint32_t body = (uint32_t)(len + 1);
-  out[0] = (unsigned char)(body >> 24);
-  out[1] = (unsigned char)(body >> 16);
-  out[2] = (unsigned char)(body >> 8);
-  out[3] = (unsigned char)body;
-  memcpy(out + 4, header, len);
-  out[4 + len] = '\n';
-  return 4 + len + 1;
-}
-
-/* The event hands out the header bytes of host frame `index`, which has no payload. */
+/* The event hands out the header bytes of host frame `index`: everything up to the separator. */
 static int wire_header(mndw_event got, size_t index) {
-  return got.header.len + 5 == frames[index].len &&
-         memcmp(got.header.ptr, frames[index].bytes + 4, got.header.len) == 0;
-}
-
-static void quiet(void) {
-  const void *out = NULL;
-  size_t out_len = 1;
-  CHECK(mndw_core_pending_output(test_core, &out, &out_len) == MNDW_OK && out_len == 0);
-}
-
-static mndw_event event(uint32_t kind) {
-  mndw_event got;
-  CHECK(mndw_core_next_event(test_core, &got) == MNDW_OK);
-  CHECK(got.kind == kind);
-  return got;
-}
-
-static void discard_output(void) {
-  const void *out = NULL;
-  size_t out_len = 0;
-  CHECK(mndw_core_pending_output(test_core, &out, &out_len) == MNDW_OK);
-  while (out_len > 0) {
-    CHECK(mndw_core_written(test_core, out_len) == MNDW_OK);
-    CHECK(mndw_core_pending_output(test_core, &out, &out_len) == MNDW_OK);
-  }
-}
-
-static void greet(void) {
-  static const unsigned char hello[] = {0,   0,   0,   24,  '{', '"', 'p', 'r', 'o', 't', 'o', '"', ':', '1',
-                                        ',', '"', 't', '"', ':', '"', 'h', 'e', 'l', 'l', 'o', '"', '}', '\n'};
-  CHECK(mndw_core_received(test_core, hello, sizeof hello) == MNDW_OK);
-  (void)event(MNDW_EV_HELLO);
-  CHECK(mndw_core_ready(test_core) == MNDW_OK);
-  discard_output();
+  return got.header.len + 5 <= frames[index].len &&
+         memcmp(got.header.ptr, frames[index].bytes + 4, got.header.len) == 0 &&
+         frames[index].bytes[4 + got.header.len] == '\n';
 }
 
 static void handshake(void) {
   frames = fixture_frames("handshake");
   host(0);
-  mndw_event hello = event(MNDW_EV_HELLO);
+  mndw_event hello = expect_event(MNDW_EV_HELLO);
   CHECK(hello.id == 0 && hello.sid == 0);
   CHECK(wire_header(hello, 0));
   int64_t proto = 0;
@@ -129,7 +62,7 @@ static void handshake(void) {
   CHECK(mndw_core_ready(test_core) == MNDW_OK);
   guest(1);
   host(2);
-  mndw_event shutdown = event(MNDW_EV_SHUTDOWN);
+  mndw_event shutdown = expect_event(MNDW_EV_SHUTDOWN);
   CHECK(shutdown.deadline_ms == 5000 && wire_header(shutdown, 2));
   quiet();
 }
@@ -158,22 +91,68 @@ static void call_payload_limit(void) {
   quiet();
 }
 
+static void http_call(void) {
+  /* Given out of order: the answer groups the two values of x-reply and sorts the names. */
+  static const mndw_header reply[] = {
+      {MNDW_STR_INIT("x-reply"), MNDW_STR_INIT("1")},
+      {MNDW_STR_INIT("content-type"), MNDW_STR_INIT("application/json")},
+      {MNDW_STR_INIT("x-reply"), MNDW_STR_INIT("2")},
+  };
+  greet();
+  frames = fixture_frames("http-call");
+  host(0);
+  mndw_event request = expect_event(MNDW_EV_HTTP_REQUEST);
+  CHECK(request.id == 1 && request.sid == 0 && wire_header(request, 0));
+  CHECK(str_is(request.route, "state") && str_is(request.method, "POST") && str_is(request.query, "limit=5&debug=1"));
+  CHECK(str_is(request.payload, "{\"limit\":5}") && request.protocol.len == 0);
+  mndw_str value;
+  CHECK(mndw_core_event_str(test_core, "/headers/x-trace-id/1", &value) == MNDW_OK && str_is(value, "b"));
+  CHECK(mndw_core_http_respond(test_core, request.id, 200, reply, 3, MNDW_LIT("{\"activeRuns\":0}")) == MNDW_OK);
+  guest(1);
+  quiet();
+}
+
+static void cancel_call(void) {
+  greet();
+  frames = fixture_frames("cancel-call");
+  host(0);
+  host(1);
+  guest(2);
+  const uint64_t id = expect_event(MNDW_EV_HTTP_REQUEST).id;
+  CHECK(expect_event(MNDW_EV_CANCELED).id == id);
+  CHECK(mndw_core_http_respond(test_core, id, 200, NULL, 0, NULL, 0) == MNDW_OK);
+  quiet();
+}
+
+static void ping(void) {
+  greet();
+  frames = fixture_frames("ping");
+  host(0);
+  host(1);
+  guest(2);
+  const uint64_t id = expect_event(MNDW_EV_HTTP_REQUEST).id;
+  (void)expect_event(MNDW_EV_NONE);
+  CHECK(mndw_core_http_respond(test_core, id, 200, NULL, 0, NULL, 0) == MNDW_OK);
+  guest(3);
+  quiet();
+}
+
 static const struct {
   const char *name;
   void (*run)(void);
 } DRIVERS[] = {
     {"busy-payload", NULL},
     {"call-payload-limit", call_payload_limit},
-    {"cancel-call", NULL},
+    {"cancel-call", cancel_call},
     {"capture-outputs", NULL},
     {"credit-per-message", NULL},
     {"diagnostics-unsupported", diagnostics_unsupported},
     {"handshake", handshake},
     {"host-timers", NULL},
-    {"http-call", NULL},
+    {"http-call", http_call},
     {"large-answer", NULL},
     {"large-call", NULL},
-    {"ping", NULL},
+    {"ping", ping},
     {"process-stream", NULL},
     {"rci-calls", NULL},
     {"route-limits", NULL},
@@ -204,8 +183,8 @@ static void basic_end(void) {
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
   CHECK(mndw_core_ready(test_core) == MNDW_E_STATE);
   CHECK(mndw_core_end(test_core) == MNDW_OK);
-  (void)event(MNDW_EV_END);
-  CHECK(event(MNDW_EV_NONE).exit_code == -1);
+  (void)expect_event(MNDW_EV_END);
+  CHECK(expect_event(MNDW_EV_NONE).exit_code == -1);
   CHECK(mndw_core_end(test_core) == MNDW_OK);
   CHECK(mndw_core_received(test_core, NULL, 1) == MNDW_E_ARGUMENT);
   CHECK(mndw_core_received(test_core, NULL, 0) == MNDW_E_CLOSED);
@@ -217,8 +196,8 @@ static void basic_end(void) {
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
   greet();
   CHECK(mndw_core_end(test_core) == MNDW_OK);
-  (void)event(MNDW_EV_END);
-  CHECK(event(MNDW_EV_NONE).kind == MNDW_EV_NONE);
+  (void)expect_event(MNDW_EV_END);
+  CHECK(expect_event(MNDW_EV_NONE).kind == MNDW_EV_NONE);
   CHECK(mndw_core_end(test_core) == MNDW_OK);
   mndw_core_destroy(test_core);
   test_core = NULL;
@@ -252,17 +231,6 @@ static void header_lookups(void) {
   test_core = NULL;
 }
 
-/* The ping fixture needs http.request, which the core does not speak yet; this pins the answer's key order, which
- * the core writes by hand. */
-static void ping_answer(void) {
-  unsigned char call[64];
-  unsigned char answer[64];
-  greet();
-  feed(call, frame_of("{\"id\":2,\"op\":\"ping\",\"t\":\"call\"}", call));
-  expect_output(answer, frame_of("{\"id\":2,\"t\":\"ok\"}", answer));
-  quiet();
-}
-
 void replay_test(void) {
   static const size_t chunks[] = {0, 7, 1};
   mndw_status status = mndw_core_create(MNDW_CORE_ABI + 1, &test_core);
@@ -278,11 +246,6 @@ void replay_test(void) {
       test_core = NULL;
     }
     basic_end();
-    test_name = "ping answer";
-    CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
-    ping_answer();
-    mndw_core_destroy(test_core);
-    test_core = NULL;
   }
 
   size_t count = 0;

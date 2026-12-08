@@ -95,8 +95,8 @@ repeated single-byte payload; exactly one is required per frame. `payloadRepeat`
 uses `hexPrefix` instead of `hex`. `hexPrefix` contains the complete 4-byte length prefix, header, and line feed;
 replayers append the repeated byte `count` times. Fixture headers use sorted keys for byte-for-byte checks; this is a
 fixture convention, not a protocol requirement. A guest that replays the fixtures writes headers with sorted keys and
-no spaces; the host accepts any order. A host frame is the Go host's own bytes, so it writes `<`, `>` and
-`&` as `\u003c`, `\u003e` and `\u0026`; a guest frame does not escape them. Both are valid JSON, and readers must
+no spaces; the host accepts any key order and spacing. A host frame is the Go host's own bytes, so it writes `<`, `>`
+and `&` as `\u003c`, `\u003e` and `\u0026`; a guest frame does not escape them. Both are valid JSON, and readers must
 accept either. `from` is descriptive and is not part of the frame. A transcript may include an explanatory `note`
 when it intentionally records only part of an interaction.
 

@@ -15,7 +15,7 @@ Unknown header fields are ignored. An unknown message type ends the connection; 
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
-| `hello` | host | `proto` (number), `plugin` (`id`, `dir`, `dataDir`; strings), `args` (array of strings), `limits` (`frame`, `calls`; numbers), `services` (`core`, `process`, `rci`, `storage`; version numbers), `capabilities` (array of strings); no payload | First frame. `proto` is 1. `plugin.dataDir` is always present and is `""` when the plugin has no data dir; the runtime dir is only in `MNDW_PLUGIN_RUNTIME_DIR`. `args` are the guest's own command-line arguments. |
+| `hello` | host | `proto` (number), `plugin` (`id`, `dir`, `dataDir`; strings), `args` (array of strings), `limits` (`frame`, `calls`; numbers), `services` (`core`, `process`, `rci`, `storage`; version numbers), `capabilities` (array of strings); no payload | First frame. `proto` is 1. `plugin.dataDir` is always present and is `""` when the plugin has no data dir; the runtime dir is only in `MNDW_PLUGIN_RUNTIME_DIR`. `args` are the guest's command-line arguments without the program name (`argv[1]` on). |
 | `ready` | guest | `proto`; no payload | Reports readiness. |
 | `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
 | `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
@@ -70,7 +70,7 @@ A guest checks the host's frames the same way:
 | `op` | Request | Successful answer | Error behavior |
 | --- | --- | --- | --- |
 | `http.request` | `route`, `method`, raw `query`, `headers`; request body in payload | `status`, `headers`; response body in payload | Guest `err` becomes HTTP 500, except `busy` becomes 503. |
-| `ws.open` | `sid`, `route`, raw `query`, `headers`, `protocol`; no payload | `ok` accepts; optional `window` sets host-to-guest window | Guest `err` may include `status`, `code`, `message`; allowed statuses: 400, 401, 403, 404, 409, 429, 503; missing or other status becomes 503. A refusal is an `err` with any `code`, an optional `status`, and a `message`; the host ignores `code` and sends `message` (at most 512 bytes, made valid UTF-8) in the JSON refusal body. |
+| `ws.open` | `sid`, `route`, raw `query`, `headers`, `protocol`; no payload | `ok` accepts; optional `window` sets host-to-guest window | A guest `err` refuses: the host ignores its `code`; `status` must be 400, 401, 403, 404, 409, 429 or 503, and a missing or other status becomes 503; `message` (at most 512 bytes, made valid UTF-8; empty becomes `websocket refused`) is the `error` field of the JSON refusal body. |
 | `diagnostics` | No fields or payload | JSON in payload, at most 64 KiB | An error, invalid or empty JSON, or 2-second timeout yields `{}`. |
 | `ping` | No fields or payload | Empty `ok` with same ID | Sent while host awaits a call result or guest activity on a stream. |
 
@@ -91,8 +91,9 @@ absent. The host accepts the first offered value; the guest cannot choose it, an
 of zero or above 4 MiB is refused with 503. If the browser leaves or the 5-second accept timeout ends before the answer,
 the guest receives `cancel` for the call and `close` for its `sid`; the close carries the browser's code when available,
 otherwise 1006. If acceptance fails after `ok`, the guest also receives `close` 1006. Sending `data` before the host
-accepts that stream is a protocol error. The guest may send `data` as soon as it has sent its `ok`; the host takes the
-`ok` as acceptance.
+accepts that stream is a protocol error. The guest may send `data` as soon as it has sent its `ok`; the host takes a
+valid `ok` as acceptance. An `ok` whose `window` the host refuses ends the stream without a `close` to the guest; the
+guest's later `data` and `close` for that `sid` are dropped.
 
 A GET to `/_mndw/diagnostics` sends one `diagnostics` call; its JSON becomes the response's `plugin` field. The guest
 answers with `ok` and JSON payload (up to 64 KiB). Empty `ok`, `err`, invalid JSON, or no answer within 2 seconds
@@ -122,7 +123,7 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 **Optional fields on the wire.** A guest writes the fields below only when they carry a value, so every guest
 produces the same bytes for the same call (the fixtures compare bytes):
 
-- The one exception is `timer.set`, which always has `timerId`, `afterMs`, and `everyMs`, even when 0.
+- `timer.set` always has `timerId`, `afterMs` and `everyMs`, even when 0.
 - `process.start` always has `path`, `args`, `scope` and `stdout`; `env` only when not empty; `timeoutMs`,
   `maxLineBytes` and `window` only when not zero.
 - `process.capture` always has `path`, `args` and `scope`; `env` only when not empty; `timeoutMs`, `maxStdoutBytes`
@@ -142,8 +143,8 @@ A guest branches on the `code` of an `err` the host sends; the host's `message` 
 A process start takes no call slot or payload budget; it does not return `busy`. Capture uses both and can return
 `busy`. A process start or capture after host shutdown begins can return `closed`. A process close has `reason` `exit`,
 `timeout`, or `canceled`, and `dropped`; `exitCode` is present for `exit`, and `signal` is present when nonzero. Both
-may be present. With `reason` `exit`, `exitCode` is always present; it is -1 when a signal ended the process, and
-`signal` names it. Its payload is the last 4 KiB of stderr.
+may be present: when a signal ended the process, `exitCode` is -1 and `signal` names the signal. `exitCode` is also -1
+when the exit status is unknown. The close's payload is the last 4 KiB of stderr.
 
 Storage `name` is a plain file name, at most 128 bytes, matching `[A-Za-z0-9][A-Za-z0-9._+-]*`; it is never a path.
 Process `env` is an array of `NAME=value` strings. Process paths for start and capture are restricted by the plugin's
@@ -156,18 +157,18 @@ For a checked service, a missing `hostServices` declaration returns `not_permitt
 or a declared version above the served version, returns `unsupported`.
 
 The `message` of an `err` a guest sends is part of the contract, as the `code` is. Apart from the three texts below,
-the `code` and `message` of a guest `err` are free; the host reads only the `busy` code. A guest answers a canceled
-call with `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
+the `code` and `message` of a guest `err` are free; the host reads only the `busy` code. A guest that answers a canceled
+call with an error uses `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
 `unsupported operation` (`diagnostics` included, when the guest has none); a call whose payload is above 1 MiB with
-`limit` and `call payload exceeds limit`. A guest need not answer a canceled call. If it does, it answers once, with its
-result or `canceled` / `request canceled`; the host frees that call's slot when it sends the `cancel`. When the host
-refuses an oversized guest call, its text is `call payload exceeds 1048576 bytes`; that text need not match the guest's
-`call payload exceeds limit`.
+`limit` and `call payload exceeds limit`. The host's own `limit` answer to an oversized guest call has a different text
+(today `call payload exceeds 1048576 bytes`); like every host `message`, it is for people, and a guest reads only the
+`code`.
 
-Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
-guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored. The host answers
-every guest call once, also after the guest's `cancel` (with its result or `canceled`), so a guest call stays pending
-until that answer.
+Cancellation is a request; a receiver may still finish. When the host cancels a call, the guest need not answer it; if
+it does, it answers once, with its result or `canceled` / `request canceled`. The host frees that call's slot when it
+sends the `cancel`, and it drops one late answer. A guest-sent `cancel` applies only to asynchronous service and
+capture calls; an unknown ID is ignored. The host answers every guest call once, also after the guest's `cancel` (with
+its result or `canceled`), so a guest call stays pending until that answer.
 
 ### Timers
 
@@ -288,7 +289,7 @@ payload. `dropped` is always present.
 | Diagnostics answer | 2 seconds |
 | `rci.request` | 30 seconds by default; a smaller `timeoutMs` may be supplied |
 | `process.capture` | 30 seconds by default |
-| Host write | 10 seconds. A guest must keep reading while it writes; the host fails a guest that takes no bytes for 10 seconds. |
+| Host write | 10 seconds for each frame. A guest must keep reading while it writes; the host fails a guest that has not taken a whole host frame 10 seconds after the host began to write it. |
 | Liveness | While a host call is pending, or after host writes `data` or `cancel`, send `ping` after 5 seconds without a guest frame; kill the guest after 10 more seconds without any frame. Any guest frame resets the timer; a ping answer need not be `ok`. |
 | Shutdown | `shutdown.deadlineMs` is 5,000 ms and is an upper bound; the host may kill the guest sooner. |
 
@@ -317,8 +318,8 @@ for a stream it has ended, and owes no `credit` for them. Process `data` and `cl
 During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
 timers. `timer.set` answers `closed` only in two spans: after the host starts to stop and before it has queued the
 `cancel`s of its shutdown sequence, and after the host has stopped. Between them it sets timers as usual. Save state,
-then exit. End of file means the peer has gone; there is no separate connection-close message. The exit status is not
-read; a guest that exits before `shutdown` has failed.
+then exit. End of file means the peer has gone; there is no separate connection-close message. The exit status does not
+matter; a guest that exits before `shutdown` has failed.
 
 ## Fixtures
 

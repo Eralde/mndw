@@ -211,6 +211,16 @@ it('lets the dashboard scrollers reach the content area edges and moves the inse
   );
 });
 
+it('pads the tile body with the public inset widgets use to stretch their own scroller to the tile edge', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const body = cssRuleBody(source, '.mndw-grid-tile__body');
+
+  expect(body).toContain('--mndw-tile-inset: 0.5rem;');
+  expect(body).toContain('padding: var(--mndw-tile-inset);');
+  // A second padding or inset on the mobile tile would leave a stretched widget scroller short of the edge or past it.
+  expect(cssRuleBody(source, '.mndw-mobile-tile .mndw-grid-tile__body')).not.toMatch(/padding|--mndw-tile-inset/u);
+});
+
 it('keeps GridStack\'s resize handle above the tile body\'s bar without isolating the tile', async () => {
   const source = await readFile(globalCss, 'utf8');
   const barStyles = await readFile(

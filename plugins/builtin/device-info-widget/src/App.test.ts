@@ -22,6 +22,8 @@ import ruCatalog from '../i18n/ru.json';
 class FakeResizeObserver {
   public observe(_element: Element): void {}
 
+  public unobserve(_element: Element): void {}
+
   public disconnect(): void {}
 }
 
@@ -268,6 +270,18 @@ describe('App', () => {
 
     expect(root).toMatch(/(?<!min-|max-)height:\s*100%/);
     expect(root).not.toMatch(/min-height:\s*100%/);
+  });
+
+  // The scroll area runs through the root's and the tile body's padding, so its bar sits on the tile's edge; the body
+  // gives the same width back, so the content does not move.
+  it('stretches the scroll area to the tile edge and keeps the content in place', () => {
+    const source = readFileSync(join(import.meta.dirname, 'App.vue'), 'utf8');
+    const rule = (selector: string): string => new RegExp(`\\n${selector}\\s*\\{([^}]*)\\}`).exec(source)?.[1] ?? '';
+    const stretch = 'var(--app-inset) + var(--mndw-tile-inset, 0px)';
+
+    expect(rule('\\.app')).toContain('padding: var(--app-inset);');
+    expect(rule('\\.app__scroll')).toContain(`margin-inline-end: calc(-1 * (${stretch}));`);
+    expect(rule('\\.app__body')).toContain(`padding-inline-end: calc(var(--mndw-scrollbar-size) + ${stretch});`);
   });
 
   it('keeps settings access without drawing the widget title', async () => {

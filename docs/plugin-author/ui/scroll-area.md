@@ -33,3 +33,18 @@ Style its `viewport`, `scrollbar`, `track`, and `thumb` parts. Scrollbar variabl
 Call `refresh()` after content changes that observers cannot see. Use `viewportElement` to access the native viewport
 for direct `scrollTop` or `scrollTo` operations. In a select panel, these same parts are forwarded by the panel and
 the nested scroll area owns option scrolling.
+
+### Scrolling inside a dashboard tile
+
+A widget that keeps a header in place and scrolls an inner element draws that element's bar inside the tile's
+padding. The host sets the tile body's padding as `--mndw-tile-inset`. Stretch the scroll area to the tile's edge by
+that value plus your root's own padding, and give the same width back inside, so the bar sits on the tile's edge and
+the content stays put:
+
+```css
+.my-widget__scroll { margin-inline-end: calc(-1 * (1rem + var(--mndw-tile-inset, 0px))); }
+.my-widget__scroll > div { padding-inline-end: calc(1rem + var(--mndw-tile-inset, 0px)); }
+```
+
+Here `1rem` is the widget root's inline-end padding. A widget that lets the tile body scroll needs neither line: the
+body already draws its bar on the tile's edge.

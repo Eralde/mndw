@@ -458,11 +458,15 @@ h4 {
   cursor: grabbing;
 }
 
+/* `--mndw-tile-inset` is the body's padding, public to widgets: one that scrolls an inner element stretches it by this
+   much, so its bar sits on the tile's edge as the body's own bar does. The mobile tile keeps the same inset. */
 .mndw-grid-tile__body {
+  --mndw-tile-inset: 0.5rem;
+
   flex: 1;
   overflow: auto;
   min-height: 0;
-  padding: 0.5rem;
+  padding: var(--mndw-tile-inset);
 }
 
 /* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body. */

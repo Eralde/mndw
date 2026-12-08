@@ -546,13 +546,15 @@ onUnmounted(() => {
 
 <style scoped>
 .app {
+  --app-inset: 1rem;
+
   display: flex;
   flex-direction: column;
   container-type: inline-size;
   container-name: device-info-card;
   height: 100%;
   box-sizing: border-box;
-  padding: 1rem;
+  padding: var(--app-inset);
   color: var(--mndw-text);
   font: var(--mndw-type-body);
 }
@@ -570,14 +572,17 @@ onUnmounted(() => {
 }
 
 /* The scroll area, not the tile body, owns the overflow: its thumb stays visible where the OS hides scrollbars, so a
-   clipped tail never looks like the end of the widget. The header above it stays put. */
+   clipped tail never looks like the end of the widget. The header above it stays put. The scroll area runs through
+   the root's and the tile body's padding to the tile's edge, so its bar sits there; the body gives that width back,
+   so the content stays where the padding put it. The root keeps its padding: the card's container query measures it. */
 .app__scroll {
   flex: 1 1 auto;
   min-height: 0;
+  margin-inline-end: calc(-1 * (var(--app-inset) + var(--mndw-tile-inset, 0px)));
 }
 
 .app__body {
-  padding-inline-end: var(--mndw-scrollbar-size);
+  padding-inline-end: calc(var(--mndw-scrollbar-size) + var(--app-inset) + var(--mndw-tile-inset, 0px));
 }
 
 .app__loading {

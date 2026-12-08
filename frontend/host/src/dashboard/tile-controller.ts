@@ -13,9 +13,9 @@ import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
 
 /**
- * A renderer-agnostic dashboard tile: the host-owned frame (title, close control,
- * plugin body) plus the mounted plugin handle. Desktop (GridStack) and mobile (flow
- * list) renderers reparent {@link TileController.frame} into their own shells; the
+ * A renderer-agnostic dashboard tile: the host-owned frame (title, close control, the scrolling
+ * body and the plugin container inside it) plus the mounted plugin handle. Desktop (GridStack) and
+ * mobile (flow list) renderers reparent {@link TileController.frame} into their own shells; the
  * controller — and therefore the live plugin instance — survives breakpoint switches.
  */
 export interface TileController {
@@ -387,6 +387,56 @@ function hydrateLoadedPlugin(
 }
 
 /**
+ * Builds a new tile's frame and its controller with no plugin state yet: the plugin container follows the host
+ * theme, and the body draws the shared scrollbar.
+ */
+function createTileController(tile: {
+  id: string;
+  pluginName: string;
+  instanceId: string;
+  label: string;
+  pluginContextServices: PluginContextServices;
+  onRemoveRequest: (tileId: string) => void;
+  pluginStylesheets?: PluginStylesheets;
+}): TileController {
+  const {id, pluginContextServices, onRemoveRequest} = tile;
+  const {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
+    tile.label,
+    () => onRemoveRequest(id),
+    pluginContextServices.locale.hostT,
+  );
+
+  frame.dataset.widgetId = id;
+  mount.dataset.theme = pluginContextServices.theme.getTheme();
+
+  return {
+    id,
+    pluginName: tile.pluginName,
+    instanceId: tile.instanceId,
+    frame,
+    body,
+    mount,
+    // The body is the tile's only scroller and stays attached across breakpoint switches: on mobile it is
+    // `overflow: visible`, so it draws no bar there. `contain` keeps a wheel at the tile's end from scrolling the grid.
+    detachScrollbar: attachScrollbar(body, {overscroll: 'contain'}),
+    themeUnsubscribe: pluginContextServices.theme.subscribeTheme((theme) => {
+      mount.dataset.theme = theme;
+    }),
+    catalogUnsubscribe: () => {},
+    handle: placeholderTileHandle(),
+    setTileTitle,
+    getTileTitle,
+    setManifestLabel,
+    pluginLoadPlaceholder: false,
+    pluginUnavailablePlaceholder: false,
+    retrying: false,
+    onRemoveRequest,
+    hostT: pluginContextServices.locale.hostT,
+    pluginStylesheets: tile.pluginStylesheets,
+  };
+}
+
+/**
  * Returns the registered controller for `widget-<instanceId>` or creates one: builds
  * the frame, mounts the plugin (or a deps notice), and registers it. Returns `null`
  * when the plugin is unavailable or not a widget. Reuse is what makes breakpoint
@@ -428,42 +478,19 @@ export function ensureTileController(
       ? pluginName
       : getPluginManifestPresentation(loadState, loadState.catalog, appState.locale).label
     : getPluginManifestPresentation(loadedWidget.entry, loadedWidget.catalog, appState.locale).label;
-  const {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
-    label,
-    () => onRemoveRequest(id),
-    pluginContextServices.locale.hostT,
-  );
-
-  frame.dataset.widgetId = id;
-  mount.dataset.theme = pluginContextServices.theme.getTheme();
-
-  const themeUnsubscribe = pluginContextServices.theme.subscribeTheme((theme) => {
-    mount.dataset.theme = theme;
-  });
-  const controller: TileController = {
+  const controller = createTileController({
     id,
     pluginName,
     instanceId,
-    frame,
-    body,
-    mount,
-    // The body is the tile's only scroller and stays attached across breakpoint switches: on mobile it is
-    // `overflow: visible`, so it draws no bar there. `contain` keeps a wheel at the tile's end from scrolling the grid.
-    detachScrollbar: attachScrollbar(body, {overscroll: 'contain'}),
-    themeUnsubscribe,
-    catalogUnsubscribe: () => {},
-    handle: placeholderTileHandle(),
-    setTileTitle,
-    getTileTitle,
-    setManifestLabel,
-    pluginLoadPlaceholder: loadedWidget === undefined && !unavailableWidget,
-    pluginUnavailablePlaceholder: unavailableWidget,
-    retrying: loadState?.status === 'loading',
+    label,
+    pluginContextServices,
     onRemoveRequest,
-    hostT: pluginContextServices.locale.hostT,
     pluginStylesheets,
-  };
+  });
 
+  controller.pluginLoadPlaceholder = loadedWidget === undefined && !unavailableWidget;
+  controller.pluginUnavailablePlaceholder = unavailableWidget;
+  controller.retrying = loadState?.status === 'loading';
   controllers.set(id, controller);
 
   if (loadedWidget !== undefined) {

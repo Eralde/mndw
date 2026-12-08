@@ -1250,6 +1250,56 @@ describe('DashboardPage', () => {
     target.remove();
   });
 
+  it('draws the shared bar on the grid scroller, which stays the grid\'s parent for GridStack auto-scroll', () => {
+    const {component, target} = mountPage();
+    const page = target.querySelector('.mndw-dashboard-page');
+    const scroller = target.querySelector<HTMLElement>('.mndw-grid-scroll');
+
+    expect(page?.parentElement).toBe(target);
+    expect(scroller?.shadowRoot).not.toBeNull();
+    expect(scroller?.style.overscrollBehavior).toBe('');
+    expect(target.querySelector('.grid-stack')?.parentElement).toBe(scroller);
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('draws the shared bar on the mobile scroller and keeps the tile column on its plain child', () => {
+    mobileState.matches = true;
+
+    const {component, target} = mountPage();
+    const scroller = target.querySelector<HTMLElement>('.mndw-mobile-dashboard-scroll');
+
+    expect(scroller?.parentElement?.className).toBe('mndw-dashboard-page');
+    expect(scroller?.shadowRoot).not.toBeNull();
+    expect(scroller?.style.overscrollBehavior).toBe('');
+    expect(scroller?.children).toHaveLength(1);
+    expect(scroller?.firstElementChild?.className).toBe('mndw-mobile-dashboard');
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('draws the shared bar on the add-widget panel and contains overscroll there', () => {
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([
+      {entry: widgetEntry('clock'), module: {createInstance: vi.fn()}},
+    ]);
+
+    const {component, target} = mountPage();
+
+    target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+    flushSync();
+
+    const panel = document.body.querySelector<HTMLElement>('.mndw-floating-panel');
+
+    expect(panel).not.toBeNull();
+    expect(panel?.shadowRoot).not.toBeNull();
+    expect(panel?.style.overscrollBehavior).toBe('contain');
+
+    void unmount(component);
+    target.remove();
+  });
+
   it('points at the banner and offers no CTA when the plugin catalog failed to load', () => {
     appState.pluginLoadError = 'list';
 

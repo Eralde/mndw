@@ -14,6 +14,9 @@
 
 :root {
   --mndw-header-height: 3rem;
+
+  /* The content area's padding. The dashboard moves it inside its scrollers, so their bars reach the edge. */
+  --mndw-content-inset: 1rem;
 }
 
 *,
@@ -82,7 +85,13 @@ h4 {
 .mndw-app-shell__content {
   flex: 1;
   overflow: auto;
-  padding: 1rem;
+  padding: var(--mndw-content-inset);
+}
+
+/* The dashboard's grid and mobile scrollers reach the content area's right and bottom edges, so their bars sit on the
+   edge, not inside the padding. The toolbar and the scrollers take the inset back themselves. */
+.mndw-app-shell__content:has(> .mndw-dashboard-page) {
+  padding: 0;
 }
 
 /* === Header === */
@@ -345,9 +354,13 @@ h4 {
   min-height: 0;
 }
 
+/* The content area's inset is padding here, not on `.grid-stack`: GridStack places tiles from the grid's padding box,
+   so padding there would not move them. Padding keeps the grid this element's child for GridStack's auto-scroll, and
+   the drawn bar sits on the padding edge. */
 .mndw-dashboard-page .mndw-grid-scroll {
   overflow: auto;
   height: 100%;
+  padding: 0 var(--mndw-content-inset) var(--mndw-content-inset);
 }
 
 .mndw-dashboard-page .grid-stack {
@@ -383,6 +396,13 @@ h4 {
   border: 1px solid var(--mndw-border);
   border-radius: 0.25rem;
   background: var(--mndw-surface);
+}
+
+/* The tile body's drawn bar layer is z-index 2 (its shadow root, `scrollbar-styles.ts`), and the handle sits on the
+   body's bottom-right corner: above the bar, a press there resizes the tile instead of dragging the thumb. The tile
+   content box gets no stacking context, so a widget's `position: fixed` tooltip can still hang over the next tile. */
+.mndw-dashboard-page .grid-stack-item > .ui-resizable-handle {
+  z-index: 3;
 }
 
 /* Host-owned tile frame: title, plugin body, and remove control. */
@@ -552,11 +572,12 @@ h4 {
   min-height: 0;
 }
 
+/* The content area's inset joins the column's own padding at the sides and bottom (the scroller reaches the edges). */
 .mndw-mobile-dashboard {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
-  padding: 0.625rem;
+  padding: 0.625rem calc(var(--mndw-content-inset) + 0.625rem) calc(var(--mndw-content-inset) + 0.625rem);
 }
 
 .mndw-mobile-tile {
@@ -600,6 +621,9 @@ h4 {
   flex-shrink: 0;
   gap: 0.5rem;
   align-items: center;
+
+  /* Where the content area's padding put it before the dashboard took that padding off. */
+  margin: var(--mndw-content-inset) var(--mndw-content-inset) 0;
   padding: 0.5rem 0.75rem;
   border-top: 1px solid var(--mndw-border);
   background: var(--mndw-surface);
@@ -653,7 +677,7 @@ h4 {
   margin: calc(0rem - var(--mndw-focus-w) - 0.0625rem);
   padding: calc(var(--mndw-focus-w) + 0.0625rem);
 
-  /* Keep the drawn bar off the buttons' edge, as the select panel does. */
+  /* Keep the drawn bar off the buttons' edge. */
   padding-inline-end: calc(var(--mndw-focus-w) + 0.0625rem + var(--mndw-scrollbar-gutter, 0rem));
 }
 

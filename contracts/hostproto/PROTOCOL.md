@@ -58,6 +58,8 @@ A guest checks the host's frames the same way:
 | --- | --- |
 | Unknown message type; a type the host never sends (`ready`, `credit`); a second `hello` | Connection ends. |
 | Host `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
+| Host `http.request` without a string `route`, `method` or `query`; host `ws.open` without a string `route`, `query` or `protocol`, or without a positive integer `sid` | Connection ends. |
+| Host `http.request` or `ws.open` whose ID is that of a host call still pending: neither answered by the guest nor canceled by the host | Connection ends. |
 | `ok` or `err` names an ID with no pending guest call | Connection ends. |
 | `data` or `close` names a `sid` the host never issued in a `ws.open` call or a `process.start` answer | Connection ends. |
 | `timer` names a `timerId` with no active timer, or one whose `timer.cancel` awaits its answer | Dropped. |

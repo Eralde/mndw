@@ -424,3 +424,33 @@ func TestServiceSpecTreatsExplicitNativeStandaloneLikeAbsentRuntime(t *testing.T
 		t.Fatalf("native-standalone service got host fields: %+v", spec)
 	}
 }
+
+func TestRemoteSettingReachesHostOnlyWhenConfigured(t *testing.T) {
+	const setting = `{"target":"root@router.test","control":"/tmp/mndw/m"}`
+
+	// The daemon's own environment holds the variable, as it does under `mndw dev --ssh`; only the field sends it on.
+	t.Setenv(services.DevExecSSHEnv, setting)
+
+	configured := (RuntimeConfig{DevExecSSH: setting}).withDefaults().Supervisor
+
+	for _, host := range []ServiceSpec{
+		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),
+		hostSpec(t, "native-guest", "backend/guest", 0o755),
+	} {
+		if got := launchAndDump(t, configured, host).env[services.DevExecSSHEnv]; got != setting {
+			t.Errorf("%s host: %s = %q, want the configured value", host.Runtime, services.DevExecSSHEnv, got)
+		}
+
+		if got, present := launchAndDump(t, (RuntimeConfig{}).withDefaults().Supervisor, host).env[services.DevExecSSHEnv]; present {
+			t.Errorf("%s host got %s=%q although the field is empty", host.Runtime, services.DevExecSSHEnv, got)
+		}
+	}
+
+	if got, present := launchAndDump(t, configured, hostSpecWithoutRuntime(t)).env[services.DevExecSSHEnv]; present {
+		t.Errorf("a service that is its own process got %s=%q", services.DevExecSSHEnv, got)
+	}
+
+	if env := BuildChildEnvironment(EnvironmentSpec{PluginID: "x"}); strings.Contains(strings.Join(env, "\n"), services.DevExecSSHEnv) {
+		t.Errorf("an exec environment names %s: %v", services.DevExecSSHEnv, env)
+	}
+}

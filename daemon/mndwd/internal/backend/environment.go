@@ -20,6 +20,8 @@ type EnvironmentSpec struct {
 	HostDeclarations string
 	// HostMemoryLimit becomes GOMEMLIMIT. Only a host process gets one, so the caller sets it for hosts alone.
 	HostMemoryLimit string
+	// DevExecSSH becomes MNDW_DEV_EXEC_SSH, the remote runner's target and control socket. Only a host process gets one.
+	DevExecSSH string
 }
 
 func BuildChildEnvironment(spec EnvironmentSpec) []string {
@@ -48,6 +50,10 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 
 	if spec.HostMemoryLimit != "" {
 		env = append(env, "GOMEMLIMIT="+spec.HostMemoryLimit)
+	}
+
+	if spec.DevExecSSH != "" {
+		env = append(env, services.DevExecSSHEnv+"="+spec.DevExecSSH)
 	}
 
 	return env

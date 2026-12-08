@@ -40,6 +40,9 @@ type RuntimeConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is GOMEMLIMIT for every host process the daemon starts. Empty sets none.
 	HostMemoryLimit string
+	// DevExecSSH is the value of MNDW_DEV_EXEC_SSH for every host process the daemon starts: the remote runner's
+	// target and control socket. Empty sets none. cmd/mndwd fills it only under --dev; this package does not know the flag.
+	DevExecSSH string
 }
 
 type LifecycleEvent struct {
@@ -100,6 +103,10 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 
 	if config.HostMemoryLimit != "" {
 		config.Supervisor.HostMemoryLimit = config.HostMemoryLimit
+	}
+
+	if config.DevExecSSH != "" {
+		config.Supervisor.DevExecSSH = config.DevExecSSH
 	}
 
 	config.Supervisor.Limits = config.Limits

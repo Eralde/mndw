@@ -35,6 +35,7 @@ import (
 	"mndwd/internal/mgmt"
 	"mndwd/internal/opkg"
 	"mndwd/internal/palette"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -316,7 +317,15 @@ func daemonBackendRuntimeConfig(
 	logger *slog.Logger,
 	lifetime context.Context,
 ) backend.RuntimeConfig {
+	devExecSSH := ""
+
+	if cfg.Dev {
+		// The remote runner of `mndw dev --ssh`. Read only under --dev, so a device's daemon never passes it on.
+		devExecSSH = getenv(services.DevExecSSHEnv)
+	}
+
 	return backend.RuntimeConfig{
+		DevExecSSH:      devExecSSH,
 		RuntimeRoot:     cfg.PluginRuntimeRoot,
 		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
 		ActivationGates: activationGates,

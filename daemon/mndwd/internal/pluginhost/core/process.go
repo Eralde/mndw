@@ -340,6 +340,8 @@ func processStartError(err error) error {
 		code = ErrorNotFound
 	case errors.Is(err, os.ErrPermission):
 		code = ErrorPermission
+	case errors.Is(err, runner.ErrLimit):
+		code = ErrorLimit
 	}
 
 	return &ProcessError{Code: code, Cause: err}

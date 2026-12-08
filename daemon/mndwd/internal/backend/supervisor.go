@@ -196,6 +196,8 @@ type SupervisorConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
 	HostMemoryLimit string
+	// DevExecSSH is the value of MNDW_DEV_EXEC_SSH for a host process. Empty sets none.
+	DevExecSSH string
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable

@@ -85,7 +85,7 @@ func TestHostProtocolFixtures(t *testing.T) {
 // itself says what the guest sends and what the host must answer.
 type replayScenario struct {
 	routes    []manifest.BackendRoute
-	hostClock bool
+	fakeClock bool
 	// pingAfter shortens the liveness quiet time of the transcript that needs the host's ping.
 	pingAfter time.Duration
 	storage   bool
@@ -149,7 +149,7 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 
 	config := Config{
 		PluginID: "traceroute-nim", PluginDir: "/plugins/traceroute", DataDir: "/data",
-		Capabilities: []string{"exec:traceroute"}, HostClock: scenario.hostClock, Routes: scenario.routes,
+		Capabilities: []string{"exec:traceroute"}, Routes: scenario.routes,
 		GateService: func(string) error { return nil }, LivenessPingAfter: scenario.pingAfter,
 		launch: r.launch,
 	}
@@ -177,7 +177,7 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 		AcceptTimeout: replayStep, ProcessStopGrace: 20 * time.Millisecond, PipeIdleLimit: 80 * time.Millisecond,
 	}
 
-	if scenario.hostClock {
+	if scenario.fakeClock {
 		hostConfig.Clock = testhost.NewClock()
 	}
 

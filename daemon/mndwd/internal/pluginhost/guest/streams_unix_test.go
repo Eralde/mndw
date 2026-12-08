@@ -1408,6 +1408,20 @@ func startStreamHarnessWithConfig(t *testing.T, behavior map[string]any, routes 
 func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config, clock *testhost.Clock, timerEvents chan core.Event) *streamHarness {
 	t.Helper()
 
+	var wrap func(*Guest) core.Guest
+
+	if timerEvents != nil {
+		wrap = func(guest *Guest) core.Guest { return &clockedTestGuest{Guest: guest, timerEvents: timerEvents} }
+	}
+
+	return startStreamHarnessWrapped(t, behavior, routes, guestConfig, clock, wrap)
+}
+
+// startStreamHarnessWrapped runs the test guest under a host with an optional fake clock; wrap, when set, puts a
+// test layer between the host and the adapter.
+func startStreamHarnessWrapped(t *testing.T, behavior map[string]any, routes []manifest.BackendRoute, guestConfig Config, clock *testhost.Clock, wrap func(*Guest) core.Guest) *streamHarness {
+	t.Helper()
+
 	if behavior == nil {
 		behavior = make(map[string]any)
 	}
@@ -1442,8 +1456,8 @@ func startStreamHarnessWithClock(t *testing.T, behavior map[string]any, routes [
 
 	var hostGuest core.Guest = guest
 
-	if timerEvents != nil {
-		hostGuest = &clockedTestGuest{Guest: guest, timerEvents: timerEvents}
+	if wrap != nil {
+		hostGuest = wrap(guest)
 	}
 
 	runDone := make(chan error, 1)

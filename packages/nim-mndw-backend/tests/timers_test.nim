@@ -26,22 +26,9 @@ proc fakeCall(log: TimerCallLog): ScopedCall =
     return Frame(header: %*{"id": 1, "t": "ok"})
 
 suite "backend timers":
-  test "closing a local timer scope stops its repeating callback":
-    let manager = newTimerManager("local", fakeCall(TimerCallLog()))
-    let scope = newScope(%"plugin")
-    var ticks = 0
-    discard manager.every(scope, 1, proc() = inc ticks)
-    waitFor sleepAsync(4)
-    scope.close()
-    let ticksAtClose = ticks
-    waitFor sleepAsync(5)
-
-    check ticksAtClose > 0
-    check ticks == ticksAtClose
-
-  test "host clock timer waits for set acknowledgement, repeats, and stops after cancel":
+  test "a timer waits for set acknowledgement, repeats, and stops after cancel":
     let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"))
-    let manager = newTimerManager("host", fakeCall(log))
+    let manager = newTimerManager(fakeCall(log))
     let scope = newScope(%"plugin")
     var ticks = 0
     let timer = manager.every(scope, 1000, proc() = inc ticks)
@@ -62,7 +49,7 @@ suite "backend timers":
 
   test "cancel during set sends cancel after the host acknowledges the timer":
     let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"))
-    let manager = newTimerManager("host", fakeCall(log))
+    let manager = newTimerManager(fakeCall(log))
     let timer = manager.after(newScope(%"plugin"), 1000, proc() = discard)
     timer.cancel()
     log.setAnswer.complete(Frame(header: %*{"id": 1, "t": "ok"}))
@@ -74,7 +61,7 @@ suite "backend timers":
   test "scope close fails readiness for a timer waiting on host acknowledgement":
     let scope = newScope(%"plugin")
     let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"), setScope: scope)
-    let manager = newTimerManager("host", fakeCall(log))
+    let manager = newTimerManager(fakeCall(log))
     let timer = manager.every(scope, 1000, proc() = discard)
     scope.close()
 

@@ -80,7 +80,7 @@ var replayScenarios = map[string]replayScenario{
 		}},
 	},
 	"host-timers": {
-		routes: stateRoute("GET"), hostClock: true,
+		routes: stateRoute("GET"), fakeClock: true,
 	},
 	"http-call": {
 		routes: stateRoute("POST"),

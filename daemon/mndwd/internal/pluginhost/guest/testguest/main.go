@@ -126,6 +126,10 @@ type script struct {
 	StartHostTimer               bool          `json:"startHostTimer"`
 	HostTimerCount               int           `json:"hostTimerCount"`
 	CancelHostTimerAfter         int           `json:"cancelHostTimerAfter"`
+	// HostTimerChain sets one-shot timers 1..n one after another: the next when the last has fired.
+	HostTimerChain int `json:"hostTimerChain"`
+	// ReplaceFirstHostTimer cancels timer 1 once every first timer.set has answered, then sets one timer more.
+	ReplaceFirstHostTimer bool `json:"replaceFirstHostTimer"`
 }
 
 type heldReply struct {
@@ -192,8 +196,7 @@ func run(scriptPath string) error {
 	}
 
 	var helloHeader struct {
-		Type  string `json:"t"`
-		Clock string
+		Type string `json:"t"`
 	}
 
 	if err := json.Unmarshal(mustJSON(hello.Header), &helloHeader); err != nil || helloHeader.Type != "hello" {
@@ -274,12 +277,12 @@ func run(scriptPath string) error {
 
 	state := &protocolState{host: hostFile, reader: reader, behavior: behavior, processSocket: make(map[uint64]uint64), storageCallIDs: make(map[uint64]storageCall)}
 
-	state.record(map[string]any{"type": "hello", "clock": helloHeader.Clock, "header": hello.Header})
+	state.record(map[string]any{"type": "hello", "header": hello.Header})
 
-	if helloHeader.Clock == "host" && (behavior.HostTimerAfterMS > 0 || behavior.StartHostTimer) {
+	if behavior.HostTimerAfterMS > 0 || behavior.StartHostTimer {
 		timerCount := behavior.HostTimerCount
 
-		if timerCount <= 0 {
+		if timerCount <= 0 || behavior.HostTimerChain > 0 {
 			timerCount = 1
 		}
 
@@ -287,15 +290,7 @@ func run(scriptPath string) error {
 		state.timerEvents = make(map[uint64]int, timerCount)
 
 		for timerID := 1; timerID <= timerCount; timerID++ {
-			state.nextCallID++
-			callID := state.nextCallID
-			state.hostTimerCallIDs[callID] = uint64(timerID)
-			fields := map[string]any{
-				"id": callID, "op": "timer.set", "timerId": timerID,
-				"afterMs": behavior.HostTimerAfterMS, "everyMs": behavior.HostTimerEveryMS,
-			}
-
-			if err := state.sendFrame("call", fields); err != nil {
+			if err := state.setHostTimer(uint64(timerID)); err != nil {
 				return err
 			}
 		}
@@ -564,6 +559,12 @@ func run(scriptPath string) error {
 		if header.Type == "timer" {
 			state.record(map[string]any{"type": "timer.fired", "timerId": header.TimerID, "atMs": rawInt(value.Header, "atMs")})
 
+			if header.TimerID < uint64(state.behavior.HostTimerChain) {
+				if err := state.setHostTimer(header.TimerID + 1); err != nil {
+					return err
+				}
+			}
+
 			state.timerEvents[header.TimerID]++
 			cancelAfter := state.behavior.CancelHostTimerAfter
 
@@ -572,16 +573,7 @@ func run(scriptPath string) error {
 			}
 
 			if state.timerEvents[header.TimerID] == cancelAfter {
-				state.nextCallID++
-				callID := state.nextCallID
-
-				if state.hostTimerCancelCallIDs == nil {
-					state.hostTimerCancelCallIDs = make(map[uint64]uint64)
-				}
-
-				state.hostTimerCancelCallIDs[callID] = header.TimerID
-
-				if err := state.sendFrame("call", map[string]any{"id": callID, "op": "timer.cancel", "timerId": header.TimerID}); err != nil {
+				if err := state.cancelHostTimer(header.TimerID); err != nil {
 					return err
 				}
 			}
@@ -599,11 +591,25 @@ func run(scriptPath string) error {
 			if timerID, ok := state.hostTimerCallIDs[header.ID]; ok {
 				state.record(map[string]any{"type": "timer.set", "timerId": timerID, "frameType": header.Type, "code": rawString(value.Header, "code")})
 
+				state.timerSetAnswers++
+
+				if state.behavior.ReplaceFirstHostTimer && state.timerSetAnswers == state.behavior.HostTimerCount {
+					if err := state.cancelHostTimer(1); err != nil {
+						return err
+					}
+				}
+
 				continue
 			}
 
 			if timerID, ok := state.hostTimerCancelCallIDs[header.ID]; ok {
 				state.record(map[string]any{"type": "timer.cancelled", "timerId": timerID, "frameType": header.Type, "cancelled": rawBool(value.Header, "cancelled")})
+
+				if state.behavior.ReplaceFirstHostTimer && timerID == 1 {
+					if err := state.setHostTimer(uint64(state.behavior.HostTimerCount) + 1); err != nil {
+						return err
+					}
+				}
 
 				continue
 			}
@@ -943,6 +949,7 @@ type protocolState struct {
 	nextCallID             uint64
 	hostTimerCallIDs       map[uint64]uint64
 	hostTimerCancelCallIDs map[uint64]uint64
+	timerSetAnswers        int
 	timerEvents            map[uint64]int
 	rciTargetsCallID       uint64
 	rciRequestCallID       uint64
@@ -1164,6 +1171,29 @@ func (state *protocolState) handleData(value frame.Frame, sid uint64) error {
 	}
 
 	return nil
+}
+
+// setHostTimer sends a timer.set with the script's delay and period.
+func (state *protocolState) setHostTimer(timerID uint64) error {
+	state.nextCallID++
+	state.hostTimerCallIDs[state.nextCallID] = timerID
+
+	return state.sendFrame("call", map[string]any{
+		"id": state.nextCallID, "op": "timer.set", "timerId": timerID,
+		"afterMs": state.behavior.HostTimerAfterMS, "everyMs": state.behavior.HostTimerEveryMS,
+	})
+}
+
+func (state *protocolState) cancelHostTimer(timerID uint64) error {
+	state.nextCallID++
+
+	if state.hostTimerCancelCallIDs == nil {
+		state.hostTimerCancelCallIDs = make(map[uint64]uint64)
+	}
+
+	state.hostTimerCancelCallIDs[state.nextCallID] = timerID
+
+	return state.sendFrame("call", map[string]any{"id": state.nextCallID, "op": "timer.cancel", "timerId": timerID})
 }
 
 func (state *protocolState) sendFrame(typeName string, fields map[string]any) error {

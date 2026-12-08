@@ -120,7 +120,6 @@ suite "host protocol calls":
   test "handshake retains host information behind a read-only accessor":
     let handshake = Frame(header: %*{
       "args": @["--test", "one"],
-      "clock": "local",
       "limits": {"calls": 16, "frame": 4_194_304},
       "plugin": {"dataDir": "/data", "dir": "/plugins/test", "id": "test"},
       "proto": 1,
@@ -131,7 +130,6 @@ suite "host protocol calls":
 
     when compiles(backend.hostInfo()):
       let info = backend.hostInfo()
-      check info["clock"].getStr == "local"
       check info["plugin"]["dataDir"].getStr == "/data"
       check info["args"][1].getStr == "one"
       info["plugin"]["dataDir"] = %"/changed"
@@ -762,9 +760,36 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
       it.header["bytes"].getInt == payload.len + 64)
 
-  test "hello host clock registers timers and dispatches timer frames":
+  test "every timer goes through the host, whatever an older hello says about a clock":
+    for hello in [%*{"proto": 1, "t": "hello"}, %*{"clock": "local", "proto": 1, "t": "hello"}]:
+      let recorder = RecordingWriter()
+      let setSent = newFuture[void]("timer set sent")
+      let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+        recorder.frames.add(frame)
+        if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.set" and not setSent.finished:
+          setSent.complete()
+      let backend = newBackend(queuedReader(@[Frame(header: hello)]), writer)
+      var ticks = 0
+      waitFor backend.handshake()
+      discard backend.after(0, proc() = inc ticks)
+      discard backend.every(100, proc() = inc ticks)
+
+      check waitFor withTimeout(setSent, TestTimeoutMs)
+      check recorder.frames.countIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.set") == 2
+      check ticks == 0
+
+  test "a repeating timer below 100 ms is refused before it reaches the host":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
+    waitFor backend.handshake()
+
+    expect ValueError:
+      discard backend.every(99, proc() = discard)
+    check not recorder.frames.anyIt(it.header.hasKey("op"))
+
+  test "timers register with the host and dispatch timer frames":
+    let recorder = RecordingWriter()
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let setAnswer = Frame(header: %*{"id": 1, "t": "ok"})
     let fired = Frame(header: %*{"atMs": 1000, "timerId": 1, "t": "timer"})
     let setSent = newFuture[void]("timer set sent")
@@ -802,7 +827,7 @@ suite "host protocol calls":
 
   test "HTTP request timers receive host timer frames":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let request = Frame(header: %*{
       "id": 5,
       "method": "GET",
@@ -863,7 +888,7 @@ suite "host protocol calls":
 
   test "connection timers fire through the read loop and stop after connection close":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 5, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",
@@ -924,7 +949,7 @@ suite "host protocol calls":
 
   test "connection close during timer.set sends timer.cancel":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 9, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",
@@ -979,9 +1004,9 @@ suite "host protocol calls":
     check timerError == hcCanceled
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.cancel")
 
-  test "connection scope close cancels an acknowledged host-clock timer":
+  test "connection scope close cancels an acknowledged host timer":
     let recorder = RecordingWriter()
-    let hostHello = Frame(header: %*{"clock": "host", "proto": 1, "t": "hello"})
+    let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
     let open = Frame(header: %*{
       "id": 9, "op": "ws.open", "protocol": "", "query": "",
       "route": "trace", "sid": 17, "t": "call",

@@ -13,7 +13,7 @@ unknown operation returns `err` with `unsupported`.
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
-| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`, `clock`; no payload | First frame. `proto` is 1; `clock` is `local` or `host`. |
+| `hello` | host | `proto`, `plugin` (`id`, `dir`, `dataDir`), `args`, `limits` (`frame`, `calls`), `services`, `capabilities`; no payload | First frame. `proto` is 1. |
 | `ready` | guest | `proto`; no payload | Reports readiness. |
 | `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
 | `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
@@ -23,7 +23,7 @@ unknown operation returns `err` with `unsupported`.
 | `close` | both | Direction-specific; see [close codes and stream endings](#close-codes-and-stream-endings) | Ends a WebSocket or process stream. |
 | `cancel` | both | `id`; no payload | Requests cancellation of a call. |
 | `shutdown` | host | `deadlineMs`; no payload | Host is stopping; guest should save state and exit. |
-| `timer` | host | `timerId`, `atMs`; no payload | A host-clock timer fires. |
+| `timer` | host | `timerId`, `atMs`; no payload | A timer the guest set fires ([timers](#timers)). |
 
 The message types are the eleven in this table, fixed by `proto`. A new type needs a new `proto`; neither side
 announces the types it sends. `ready` has only `proto`: the routes a guest serves and their limits are the plugin
@@ -99,8 +99,8 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 | `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
 | `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
 | `process.capture` | `path`, `args`, `scope`; optional `env` string array, `timeoutMs`, `maxStdoutBytes`, `maxStderrBytes`; no payload | `exitCode`, `signal`, `stdoutBytes`; payload is stdout then stderr | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `output_limit`, `timeout`, `canceled`, `busy`, `internal` |
-| `timer.set` | `timerId`, `afterMs`, `everyMs`; no payload | Empty `ok`; later `timer` frame reports each firing | `bad_request`, `unsupported`, `closed` |
-| `timer.cancel` | `timerId`; no payload | `cancelled` boolean | `bad_request`, `unsupported` |
+| `timer.set` | `timerId`, `afterMs`, `everyMs`; no payload | Empty `ok`; later `timer` frames report each firing | `bad_request`, `limit`, `closed` |
+| `timer.cancel` | `timerId`; no payload | `cancelled` boolean | `bad_request` |
 
 **Optional fields on the wire.** A guest writes the fields below only when they carry a value, so every guest
 produces the same bytes for the same call (the fixtures compare bytes):
@@ -143,10 +143,25 @@ call with `canceled` and `request canceled`; a host operation it does not know w
 Cancellation is a request; a receiver may still finish. After the host cancels a call, it drops one late answer. A
 guest-sent `cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored.
 
+### Timers
+
+Every timer a native guest sets is a host timer, on the device as under the test host, whose clock is fake and moves
+only when a test steps it. Timer calls are always served; they need no `hostServices` declaration.
+
 A guest chooses a positive `timerId` and cannot reuse it while active (`bad_request`). `afterMs` is the first delay; 0
-means now. `everyMs` of 0 makes a one-shot timer; a positive value repeats. `timer.atMs` is host wall-clock Unix time in
-milliseconds. A one-shot ID is free after it fires. Canceling an unknown ID or a fired one-shot answers `cancelled:
-false`; `cancelled` is the wire spelling.
+means now. `everyMs` of 0 makes a one-shot timer; a positive value repeats and must be at least 100 (`bad_request`
+below that). A guest has at most 64 active timers; a `timer.set` above that answers `limit`. A one-shot timer is
+active until it fires, a repeating one until the guest cancels it or the host stops.
+
+Each firing is one `timer` frame with the `timerId` and `atMs`, the host's wall-clock Unix time of the firing in
+milliseconds. Firings go on the control lane ahead of queued stream data and take no credit, budget or call slot. A
+repeating timer has at most one firing queued: while its last firing is still queued in the host, not yet taken for
+writing, its next firings are dropped, neither queued nor counted, and the next firing written carries its own `atMs`. A
+guest that stops reading can thus have, per timer, the firings its socket buffer already holds, one being written and
+one queued. A one-shot ID is free after it fires. Canceling an unknown ID or a fired one-shot answers `cancelled:
+false`; `cancelled` is the wire spelling. Once a guest has the `ok` of a `timer.cancel`, no firing of that timer
+follows; a firing that arrives between the guest's `timer.cancel` and its `ok` is for the canceled timer, and the guest
+drops it.
 
 ## Services
 
@@ -157,8 +172,7 @@ calls `http.request`, `ws.open`, and `ping`.
 
 Every `process.*`, `storage.*`, and `rci.*` call is checked against the guest manifest's `hostServices`. A missing
 declaration returns `not_permitted`; an unknown service or a declared version above the host's served version returns
-`unsupported`. Process paths for start and capture are separately restricted by `exec:`. Timer calls require
-`hello.clock: "host"`; with `clock: "local"` they return `unsupported`.
+`unsupported`. Process paths for start and capture are separately restricted by `exec:`.
 
 ## Scopes
 
@@ -231,6 +245,8 @@ payload.
 | Plugin budget | 4 MiB |
 | Guest-to-browser WebSocket queue | Per connection: 64 messages or 256 KiB |
 | Call slots | 16 host-to-guest pending calls; 16 asynchronous guest-to-host service/capture calls. `ping` uses no slot. |
+| Active timers per guest | 64 |
+| Repeating timer period (`everyMs`) | At least 100 ms |
 | Diagnostics payload | 64 KiB |
 
 | Event | Bound |
@@ -283,5 +299,5 @@ timers. Save state, then exit. End of file means the peer has gone; there is no 
 | Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
 | Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
 | Guest `err` texts for an unknown operation and for an oversized call, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [call-payload-limit.json](fixtures/call-payload-limit.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
-| Host-clock timers | [host-timers.json](fixtures/host-timers.json) |
+| Timers | [host-timers.json](fixtures/host-timers.json) |
 | Large payloads and unknown message type | [large-call.json](fixtures/large-call.json), [large-answer.json](fixtures/large-answer.json), [unknown-type.json](fixtures/unknown-type.json) |

@@ -104,7 +104,7 @@ limits are not on the wire: they come from the plugin manifest, so the replay gi
 also cover the `credit-per-message` transcript from [the stream rules](PROTOCOL.md#streams) (the host reads while the
 remainder is above zero, so it sends a second message before any credit, and the SDK returns one credit per message
 taken), the `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers,
-process capture, cancellation, `busy`, `ping`, host-clock timers, an unknown `t`, and the texts a guest answers with
+process capture, cancellation, `busy`, `ping`, timers, an unknown `t`, and the texts a guest answers with
 for an unknown operation, for `diagnostics` it does not have, and for a call payload above 1 MiB. The host's
 answer to an unknown guest operation is there too.
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"mndwd/internal/pluginhost/core"
@@ -664,16 +665,22 @@ func (guest *Guest) queueServiceAnswer(id uint64, fields map[string]any, payload
 	}
 }
 
+const (
+	// maxTimers is the number of active timers one guest may hold.
+	maxTimers = 64
+	// minTimerPeriod is the smallest period of a repeating timer.
+	minTimerPeriod = 100 * time.Millisecond
+)
+
 type guestTimer struct {
 	handle    core.Handle
 	repeating bool
+	// queued is set while a firing of a repeating timer waits in the control lane, not yet taken for writing; the
+	// next firings are dropped until then. The writer clears it, so it is atomic rather than under timerMu.
+	queued atomic.Bool
 }
 
 func (guest *Guest) handleTimerSet(callID uint64, fields map[string]json.RawMessage) error {
-	if !guest.config.HostClock {
-		return guest.writeError(callID, "unsupported", "host timers are unavailable when hello.clock is local")
-	}
-
 	var request struct {
 		TimerID uint64 `json:"timerId"`
 		AfterMs int64  `json:"afterMs"`
@@ -694,12 +701,22 @@ func (guest *Guest) handleTimerSet(callID uint64, fields map[string]json.RawMess
 		return guest.writeError(callID, "bad_request", "timer.set everyMs is out of range")
 	}
 
+	if every != 0 && every < minTimerPeriod {
+		return guest.writeError(callID, "bad_request", fmt.Sprintf("timer.set everyMs is below %d ms", minTimerPeriod.Milliseconds()))
+	}
+
 	guest.timerMu.Lock()
 
 	if _, exists := guest.timers[request.TimerID]; exists {
 		guest.timerMu.Unlock()
 
 		return guest.writeError(callID, "bad_request", "timerId is already active")
+	}
+
+	if len(guest.timers) >= maxTimers {
+		guest.timerMu.Unlock()
+
+		return guest.writeError(callID, "limit", fmt.Sprintf("guest already has %d active timers", maxTimers))
 	}
 
 	handle := guest.host.StartTimer(after, every)
@@ -710,7 +727,7 @@ func (guest *Guest) handleTimerSet(callID uint64, fields map[string]json.RawMess
 		return guest.writeError(callID, "closed", "host could not start timer")
 	}
 
-	guest.timers[request.TimerID] = guestTimer{handle: handle, repeating: every > 0}
+	guest.timers[request.TimerID] = &guestTimer{handle: handle, repeating: every > 0}
 	guest.timerIDs[handle] = request.TimerID
 
 	_, err = guest.writer.queueControl(makeFrame("ok", map[string]any{"id": callID}, nil))
@@ -730,8 +747,8 @@ func (guest *Guest) handleTimerSet(callID uint64, fields map[string]json.RawMess
 }
 
 func (guest *Guest) handleTimerCancel(callID uint64, fields map[string]json.RawMessage) error {
-	if !guest.config.HostClock {
-		return guest.writeError(callID, "unsupported", "host timers are unavailable when hello.clock is local")
+	if testTimerCancelEntry != nil {
+		testTimerCancelEntry()
 	}
 
 	var request struct {

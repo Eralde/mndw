@@ -162,6 +162,11 @@ A part with nothing in it is left out.
   Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
 - **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
   header up by its lowercase name.
+- **Breaking.** Nim backends: timers always run on the host's clock, on the router as under `mndw test-backend`, and
+  the host's `hello` no longer has a `clock` field. A backend holds at most 64 active timers (a 65th timer's `ready`
+  fails with `limit`), a repeating timer's period is at least 100 ms (`every` below that raises `ValueError`), and the
+  host keeps no growing queue of firings for a backend that falls behind: once its socket is full, the firings in
+  between are dropped.
 - Plugin backends: at shutdown the host closes browser WebSockets with 1012 and sends the backend `shutdown` at once,
   without waiting for the browsers to answer; a plugin no longer waits up to 1 s for a browser that does not answer.
   A Nim backend gets no `close` for its WebSocket streams at shutdown: `shutdown` ends them, and a `data` or `close`

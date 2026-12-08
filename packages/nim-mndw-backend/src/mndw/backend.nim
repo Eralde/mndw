@@ -22,7 +22,6 @@ type
     timers*: TimerManager
     timerRegistry: TimerRegistry
     canceledRequests: Table[int64, bool]
-    clockMode: string
     runningCalls: Table[int64, Future[void]]
     responseHandlers: Table[int64, ProcessStartResponseHandler]
     controlQueue: Deque[QueuedFrame]
@@ -75,7 +74,6 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     scope: newScope(%"plugin"),
     timerRegistry: newTimerRegistry(),
     canceledRequests: initTable[int64, bool](),
-    clockMode: "local",
     runningCalls: initTable[int64, Future[void]](),
     responseHandlers: initTable[int64, ProcessStartResponseHandler](),
     dataQueues: initTable[int64, Deque[QueuedFrame]](),
@@ -277,7 +275,7 @@ proc dispatchHttp(backend: Backend, frame: Frame): Future[void] {.async.} =
       backend: backend,
       scope: scope,
       callId: callId,
-      timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
+      timers: newTimerManager(backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
       route: route,
       `method`: requiredString(frame.header, "method"),
       query: requiredString(frame.header, "query"),
@@ -359,7 +357,7 @@ proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
     backend: backend,
     scope: scope,
     stream: stream,
-    timers: newTimerManager(backend.clockMode, backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
+    timers: newTimerManager(backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
   )
   backend.streams[streamId] = stream
   stream.onClose(proc() = scope.close())
@@ -478,12 +476,6 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
     raise newException(ProtocolError, "unsupported host protocol version")
 
   backend.hello = frame.header.copy()
-  backend.clockMode = if frame.header.hasKey("clock") and frame.header["clock"].kind == JString:
-    frame.header["clock"].getStr
-  else:
-    "local"
-  if backend.clockMode notin ["local", "host"]:
-    raise newException(ProtocolError, "unsupported host clock mode")
   backend.configureTimerManager()
   if beforeReady != nil:
     await beforeReady(backend)
@@ -608,7 +600,7 @@ proc rci*(connection: Connection): RciService =
   newRciService(connection.backend.scopedCall(connection.scope))
 
 proc configureTimerManager(backend: Backend) =
-  backend.timers = newTimerManager(backend.clockMode, backend.scopedCall(backend.scope), backend.timerRegistry, backend.unscopedCall())
+  backend.timers = newTimerManager(backend.scopedCall(backend.scope), backend.timerRegistry, backend.unscopedCall())
 
 proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.async.} =
   try:
@@ -649,8 +641,6 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       of "credit":
         discard
       of "timer":
-        if backend.clockMode != "host":
-          raise newException(ProtocolError, "host timer fired when the clock is local")
         await backend.timers.handleFrame(frame)
       of "hello", "ready":
         raise newException(ProtocolError, "unexpected message type after handshake: " & messageType)

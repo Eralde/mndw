@@ -15,6 +15,8 @@ var errWriterClosed = errors.New("guest writer is closed")
 type writeBatch struct {
 	frames []frame.Frame
 	done   chan error
+	// taken, when set, runs on the writer goroutine as it takes the batch from its lane, before any byte is written.
+	taken func()
 }
 
 type laneWriterOptions struct {
@@ -72,14 +74,20 @@ func (writer *laneWriter) writeData(value frame.Frame) error {
 }
 
 func (writer *laneWriter) queueControl(frames ...frame.Frame) (<-chan error, error) {
-	return writer.enqueueBatch(writer.control, frames...)
+	return writer.enqueueBatch(writer.control, nil, frames...)
+}
+
+// queueControlTaken queues control frames and runs taken when the writer takes them from the lane. taken must not
+// block or take a lock a queueing caller may hold.
+func (writer *laneWriter) queueControlTaken(taken func(), frames ...frame.Frame) (<-chan error, error) {
+	return writer.enqueueBatch(writer.control, taken, frames...)
 }
 
 func (writer *laneWriter) queueData(value frame.Frame) (<-chan error, error) {
-	return writer.enqueueBatch(writer.data, value)
+	return writer.enqueueBatch(writer.data, nil, value)
 }
 
-func (writer *laneWriter) enqueueBatch(lane chan writeBatch, frames ...frame.Frame) (<-chan error, error) {
+func (writer *laneWriter) enqueueBatch(lane chan writeBatch, taken func(), frames ...frame.Frame) (<-chan error, error) {
 	if len(frames) == 0 {
 		done := make(chan error, 1)
 		done <- nil
@@ -87,7 +95,7 @@ func (writer *laneWriter) enqueueBatch(lane chan writeBatch, frames ...frame.Fra
 		return done, nil
 	}
 
-	batch := writeBatch{frames: frames, done: make(chan error, 1)}
+	batch := writeBatch{frames: frames, done: make(chan error, 1), taken: taken}
 
 	select {
 	case lane <- batch:
@@ -155,6 +163,10 @@ func (writer *laneWriter) run() {
 
 func (writer *laneWriter) writeBatch(batch writeBatch) {
 	var writeErr error
+
+	if batch.taken != nil {
+		batch.taken()
+	}
 
 	for _, value := range batch.frames {
 		wire, err := frame.EncodeFrame(value)

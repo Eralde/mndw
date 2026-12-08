@@ -51,7 +51,6 @@ type Config struct {
 	Storage                 *services.Storage
 	RCI                     *services.RCI
 	GateService             func(string) error
-	HostClock               bool
 	Capabilities            []string
 	Routes                  []manifest.BackendRoute
 	LogWriter               io.Writer
@@ -101,7 +100,7 @@ type Guest struct {
 	hostCallMu          sync.Mutex
 	hostCalls           map[uint64]context.CancelFunc
 	timerMu             sync.Mutex
-	timers              map[uint64]guestTimer
+	timers              map[uint64]*guestTimer
 	timerIDs            map[core.Handle]uint64
 
 	logWriter io.Writer
@@ -147,7 +146,7 @@ func New(config Config) *Guest {
 		streams:         make(map[uint64]*guestStream),
 		streamsByHandle: make(map[core.Handle]*guestStream),
 		hostCalls:       make(map[uint64]context.CancelFunc),
-		timers:          make(map[uint64]guestTimer),
+		timers:          make(map[uint64]*guestTimer),
 		timerIDs:        make(map[core.Handle]uint64),
 		logWriter:       &lockedWriter{writer: config.LogWriter},
 	}
@@ -312,12 +311,6 @@ func (guest *Guest) Load(host *core.Host) error {
 }
 
 func (guest *Guest) helloFrame() frame.Frame {
-	clock := "local"
-
-	if guest.config.HostClock {
-		clock = "host"
-	}
-
 	return makeFrame("hello", map[string]any{
 		"proto": protocolVersion,
 		"plugin": map[string]string{
@@ -329,7 +322,6 @@ func (guest *Guest) helloFrame() frame.Frame {
 		"limits":       map[string]int{"frame": frame.MaxPayloadBytes, "calls": maxCalls},
 		"services":     services.Versions(),
 		"capabilities": append(make([]string, 0, len(guest.config.Capabilities)), guest.config.Capabilities...),
-		"clock":        clock,
 	}, nil)
 }
 

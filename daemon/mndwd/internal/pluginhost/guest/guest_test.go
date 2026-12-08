@@ -56,7 +56,6 @@ func TestHelloCarriesLimitsAndServices(t *testing.T) {
 		Limits       map[string]int `json:"limits"`
 		Services     map[string]int `json:"services"`
 		Capabilities []string       `json:"capabilities"`
-		Clock        string         `json:"clock"`
 	}
 
 	if err := decodeHeader(value.Header, &hello); err != nil {
@@ -67,8 +66,12 @@ func TestHelloCarriesLimitsAndServices(t *testing.T) {
 		t.Fatalf("hello identity = %#v", hello)
 	}
 
-	if fmt.Sprint(hello.Args) != "[one two]" || hello.Clock != "local" {
-		t.Fatalf("hello args/clock = %v, %q", hello.Args, hello.Clock)
+	if fmt.Sprint(hello.Args) != "[one two]" {
+		t.Fatalf("hello args = %v", hello.Args)
+	}
+
+	if _, exists := value.Header["clock"]; exists {
+		t.Fatalf("hello names a clock: %s", value.Header["clock"])
 	}
 
 	if string(value.Header["args"]) != `["one","two"]` || string(value.Header["capabilities"]) != `["exec:traceroute"]` {

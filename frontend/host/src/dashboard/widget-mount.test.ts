@@ -18,6 +18,7 @@ import type {LoadedPlugin} from '../runtime/plugin-registry.js';
 import type {WidgetListEntry} from '../runtime/plugin-types.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
+import {ensureTileController, removeTileController} from './tile-controller.js';
 import {createWidgetContext} from './widget-context.js';
 import {mountWidgetTile} from './widget-mount.js';
 
@@ -243,5 +244,32 @@ describe('mountWidgetTile', () => {
 
     expect(tileHandle).toBe(mountHandle);
     expect(mountHandle.dispose).toHaveBeenCalledWith({clearStorage: false, closeReason: 'host-navigation'});
+  });
+});
+
+describe('dashboard tile container', () => {
+  beforeEach(() => {
+    vi.mocked(mountPluginWithContext).mockReset();
+  });
+
+  // The tile body draws the scrollbar in its own shadow root, so the widget gets a plain host-made child instead.
+  it('mounts a dashboard widget into the mount child of the tile body, not into the body that draws the bar', () => {
+    vi.mocked(mountPluginWithContext).mockReturnValue(fakeMountHandle(fakeMounted()));
+    vi.mocked(createPluginContext).mockReturnValue(handle);
+    pluginRegistry.register(loadedWidget('traffic'));
+
+    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
+    const container = vi.mocked(mountPluginWithContext).mock.calls[0]?.[0];
+
+    expect(controller).not.toBeNull();
+    expect(container).not.toBe(controller?.body);
+    expect(container?.className).toBe('mndw-grid-tile__mount');
+    expect(container?.parentElement).toBe(controller?.body);
+    expect(container?.shadowRoot).toBeNull();
+    expect(container?.dataset.theme).toBe(hostServices.theme.getTheme());
+    expect(controller?.body.shadowRoot).not.toBeNull();
+
+    removeTileController('widget-traffic:1');
+    pluginRegistry.clear();
   });
 });

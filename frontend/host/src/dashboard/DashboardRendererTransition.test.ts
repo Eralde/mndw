@@ -6,7 +6,9 @@ import {flushSync, mount, unmount} from 'svelte';
 const resizeToContent = vi.hoisted(() => vi.fn());
 const dispose = vi.hoisted(() => vi.fn());
 const onResize = vi.hoisted(() => vi.fn());
-const controllers = vi.hoisted(() => new Map<string, {id: string; frame: HTMLElement; body: HTMLElement}>());
+const controllers = vi.hoisted(() =>
+  new Map<string, {id: string; frame: HTMLElement; body: HTMLElement; mount: HTMLElement}>()
+);
 const mountWidgetTile = vi.hoisted(() => vi.fn());
 const fakeGrid = vi.hoisted(() => ({
   on: vi.fn(),
@@ -47,13 +49,16 @@ vi.mock('./tile-controller.js', () => ({
     if (controller === undefined) {
       const frame = document.createElement('div');
       const body = document.createElement('div');
+      const container = document.createElement('div');
 
       frame.className = 'mndw-grid-tile';
       body.className = 'mndw-grid-tile__body';
+      container.className = 'mndw-grid-tile__mount';
+      body.appendChild(container);
       frame.appendChild(body);
-      controller = {id, frame, body};
+      controller = {id, frame, body, mount: container};
       controllers.set(id, controller);
-      mountWidgetTile(body, {}, {});
+      mountWidgetTile(container, {}, {});
     }
 
     return controller;
@@ -186,15 +191,15 @@ describe('dashboard renderer transition', () => {
 
     flushSync();
 
-    const body = mobileTarget.querySelector<HTMLElement>('.mndw-grid-tile__body');
+    const container = mobileTarget.querySelector<HTMLElement>('.mndw-grid-tile__body > .mndw-grid-tile__mount');
     const content = document.createElement('div');
 
     content.textContent = 'loaded later';
     content.style.height = '240px';
     await Promise.resolve();
-    body?.appendChild(content);
+    container?.appendChild(content);
 
-    expect(body?.textContent).toContain('loaded later');
+    expect(container?.textContent).toContain('loaded later');
     expect(resizeToContent).not.toHaveBeenCalled();
 
     void unmount(mobile);

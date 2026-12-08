@@ -1,4 +1,5 @@
 <script lang="ts">
+import {scrollbar} from '@mndw/ui-svelte';
 import {focusTrap} from '../components/focus-trap/focus-trap-action.js';
 import {onMount, untrack} from 'svelte';
 import {appState} from '../state/app.svelte.js';
@@ -114,61 +115,65 @@ $effect(() => {
   class:mobile-collapsed={isMobile && !appState.mobileSidebarOpen}
   inert={navInert}
   use:focusTrap={{enabled: isMobile && appState.mobileSidebarOpen}}
+  {@attach scrollbar({overscroll: 'contain'})}
 >
-  <a
-    href={HOST_PATHS.dashboard}
-    class="mndw-sidebar__link"
-    class:active={isActive(HOST_PATHS.dashboard)}
-    aria-current={isActive(HOST_PATHS.dashboard) ? 'page' : undefined}
-    onclick={closeOnMobile}
-  >
-    {hostT('nav.dashboard')}
-  </a>
+  <!-- The nav draws the bar; its column layout lives on this plain child. -->
+  <div class="mndw-sidebar__list">
+    <a
+      href={HOST_PATHS.dashboard}
+      class="mndw-sidebar__link"
+      class:active={isActive(HOST_PATHS.dashboard)}
+      aria-current={isActive(HOST_PATHS.dashboard) ? 'page' : undefined}
+      onclick={closeOnMobile}
+    >
+      {hostT('nav.dashboard')}
+    </a>
 
-  <a
-    href={HOST_PATHS.packages}
-    class="mndw-sidebar__link"
-    class:active={isActive(HOST_PATHS.packages)}
-    aria-current={isActive(HOST_PATHS.packages) ? 'page' : undefined}
-    onclick={closeOnMobile}
-  >
-    {hostT('nav.package-manager')}
-  </a>
+    <a
+      href={HOST_PATHS.packages}
+      class="mndw-sidebar__link"
+      class:active={isActive(HOST_PATHS.packages)}
+      aria-current={isActive(HOST_PATHS.packages) ? 'page' : undefined}
+      onclick={closeOnMobile}
+    >
+      {hostT('nav.package-manager')}
+    </a>
 
-  {#if pagePlugins.length > 0}
-    <hr class="mndw-sidebar__separator" />
-    {#each pagePlugins as plugin (plugin.name)}
-      <a
-        href={plugin.route}
-        class="mndw-sidebar__link"
-        class:active={isActive(plugin.route)}
-        aria-current={isActive(plugin.route) ? 'page' : undefined}
-        onclick={closeOnMobile}
-      >
-        {plugin.label}
-        {#if plugin.failed}
-          <mndw-icon
-            class="mndw-sidebar__warning"
-            name="circle-alert"
-            title={hostT('nav.page-load-failed')}
-            aria-hidden="true"
-          ></mndw-icon>
-          <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
-        {/if}
-      </a>
-    {/each}
-  {/if}
+    {#if pagePlugins.length > 0}
+      <hr class="mndw-sidebar__separator" />
+      {#each pagePlugins as plugin (plugin.name)}
+        <a
+          href={plugin.route}
+          class="mndw-sidebar__link"
+          class:active={isActive(plugin.route)}
+          aria-current={isActive(plugin.route) ? 'page' : undefined}
+          onclick={closeOnMobile}
+        >
+          {plugin.label}
+          {#if plugin.failed}
+            <mndw-icon
+              class="mndw-sidebar__warning"
+              name="circle-alert"
+              title={hostT('nav.page-load-failed')}
+              aria-hidden="true"
+            ></mndw-icon>
+            <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
+          {/if}
+        </a>
+      {/each}
+    {/if}
 
-  <div class="mndw-sidebar__spacer"></div>
-  <a
-    href={HOST_PATHS.settings}
-    class="mndw-sidebar__link"
-    class:active={isActive(HOST_PATHS.settings)}
-    aria-current={isActive(HOST_PATHS.settings) ? 'page' : undefined}
-    onclick={closeOnMobile}
-  >
-    {hostT('nav.settings')}
-  </a>
+    <div class="mndw-sidebar__spacer"></div>
+    <a
+      href={HOST_PATHS.settings}
+      class="mndw-sidebar__link"
+      class:active={isActive(HOST_PATHS.settings)}
+      aria-current={isActive(HOST_PATHS.settings) ? 'page' : undefined}
+      onclick={closeOnMobile}
+    >
+      {hostT('nav.settings')}
+    </a>
+  </div>
 </nav>
 
 <style>

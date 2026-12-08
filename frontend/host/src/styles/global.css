@@ -76,6 +76,9 @@ h4 {
   overflow: hidden;
 }
 
+/* The content area draws the shared scrollbar (`attachScrollbar`) in its own shadow root, as do the side menu, the
+   grid and mobile dashboard scrollers, the tile bodies and the add-widget panel. The bar's layer is an in-flow box, so
+   an attached element that needs a flex or grid layout keeps that layout on one plain child. */
 .mndw-app-shell__content {
   flex: 1;
   overflow: auto;
@@ -145,9 +148,7 @@ h4 {
 /* === Sidebar === */
 
 .mndw-sidebar {
-  display: flex;
   flex-shrink: 0;
-  flex-direction: column;
   overflow-y: auto;
   width: 12.5rem;
   padding: 0.5rem 0;
@@ -160,6 +161,13 @@ h4 {
   overflow: hidden;
   width: 0;
   padding: 0;
+}
+
+/* The nav's column layout; the spacer pushes Settings to the bottom while the links fit. */
+.mndw-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .mndw-sidebar__link {
@@ -437,6 +445,11 @@ h4 {
   padding: 0.5rem;
 }
 
+/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body. */
+.mndw-grid-tile__mount {
+  height: 100%;
+}
+
 .mndw-grid-tile__notice {
   display: flex;
   justify-content: center;
@@ -531,15 +544,18 @@ h4 {
 
 /* Mobile dashboard: one-column intrinsic-height flow (720px matches
    MOBILE_BREAKPOINT_PX in layout/breakpoint.ts; the host renders this shell instead
-   of GridStack below it). Tiles take their content height — no row quantization. */
+   of GridStack below it). Tiles take their content height — no row quantization.
+   The scroller draws the bar; the flex column with its gap is the plain child inside it. */
+.mndw-mobile-dashboard-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
 .mndw-mobile-dashboard {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   gap: 0.625rem;
-  overflow-y: auto;
-  height: auto;
-  min-height: 0;
   padding: 0.625rem;
 }
 
@@ -564,6 +580,10 @@ h4 {
   overflow: visible;
   height: auto;
   min-height: auto;
+}
+
+.mndw-mobile-tile .mndw-grid-tile__mount {
+  height: auto;
 }
 
 .mndw-mobile-tile .mndw-grid-tile__notice {
@@ -632,6 +652,9 @@ h4 {
   max-height: 80vh;
   margin: calc(0rem - var(--mndw-focus-w) - 0.0625rem);
   padding: calc(var(--mndw-focus-w) + 0.0625rem);
+
+  /* Keep the drawn bar off the buttons' edge, as the select panel does. */
+  padding-inline-end: calc(var(--mndw-focus-w) + 0.0625rem + var(--mndw-scrollbar-gutter, 0rem));
 }
 
 .mndw-floating-panel > mndw-button {

@@ -1,4 +1,5 @@
 <script lang="ts">
+import {scrollbar} from '@mndw/ui-svelte';
 import {onDestroy, tick} from 'svelte';
 import type {Snippet} from 'svelte';
 import Header from './Header.svelte';
@@ -116,7 +117,11 @@ async function retryPluginLoad(): Promise<void> {
   {/if}
   <div class="mndw-app-shell__body">
     <Sidebar />
-    <main class="mndw-app-shell__content">
+    <!-- Overscroll stays `auto`: the page's main area is the outermost scroller. -->
+    <main
+      class="mndw-app-shell__content"
+      {@attach scrollbar()}
+    >
       {@render children()}
     </main>
   </div>

@@ -733,26 +733,20 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 			return beginOutcome{run: record.transition.run, joined: true}
 		}
 
+		// A management delete takes over a reconcile removal: the removal run only stops the service, while the delete
+		// work also removes the files and the record. Cancel the removal and start the delete once its work quiesces.
+		if op == OpDeleting && record.transition.operation == OpRemoving {
+			return s.supersedeLocked(record, op, want)
+		}
+
 		if traitsOf(op).supersedes && traitsOf(record.transition.operation).supersedable {
-			oldRun := record.transition.run
-			priorIntent := record.transition.intent
-
-			s.completeSupersededLocked(oldRun)
-			oldRun.cancel()
-
-			run := s.newRunLocked(name, op, want)
-			record = s.ensureTransitionRecordLocked(name)
-			record.transition.intent = want
-			record.transition.operation = op
-			record.transition.priorIntent = priorIntent
-			record.transition.run = run
-
-			return beginOutcome{run: run, supersededWorkDone: oldRun.workDone}
+			return s.supersedeLocked(record, op, want)
 		}
 
 		// A removal run in flight is still the remove intent: the right action is to delete again, not to wait for a
 		// different operation. Install sets the intent to run before this point, so it never reports as a removal.
-		return beginOutcome{conflict: true, removeIntent: record.transition.intent == IntentRemove && op != OpInstalling && op != OpDeleting}
+		return beginOutcome{conflict: true, removeIntent: record.transition.intent == IntentRemove &&
+			op != OpInstalling && op != OpDeleting && op != OpRemoving}
 	}
 
 	priorIntent := IntentRemove
@@ -760,7 +754,7 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 	if record != nil {
 		priorIntent = record.transition.intent
 
-		if record.transition.intent == IntentRemove && op != OpInstalling && op != OpDeleting {
+		if record.transition.intent == IntentRemove && op != OpInstalling && op != OpDeleting && op != OpRemoving {
 			return beginOutcome{conflict: true, removeIntent: true}
 		}
 	}
@@ -773,6 +767,24 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 	record.transition.run = run
 
 	return beginOutcome{run: run}
+}
+
+// supersedeLocked ends the running operation as superseded and starts the replacing run. beginLocked calls it with
+// Supervisor.mu held.
+func (s *Supervisor) supersedeLocked(record *pluginRecord, op Operation, want Intent) beginOutcome {
+	oldRun := record.transition.run
+	priorIntent := record.transition.intent
+
+	s.completeSupersededLocked(oldRun)
+	oldRun.cancel()
+
+	run := s.newRunLocked(oldRun.name, op, want)
+	record.transition.intent = want
+	record.transition.operation = op
+	record.transition.priorIntent = priorIntent
+	record.transition.run = run
+
+	return beginOutcome{run: run, supersededWorkDone: oldRun.workDone}
 }
 
 // isCurrentLocked requires Supervisor.mu held.
@@ -1400,6 +1412,21 @@ func lessServiceSpec(a, b ServiceSpec) bool {
 	return a.PluginID < b.PluginID
 }
 
+// removalNeedsServiceLocked reports whether a removal run would do physical work for the plugin: stop a launch or a
+// child, join a stop already in flight, or release a slot. Without one the run would only publish another
+// plugin.stopped event, so Reconcile leaves the removal-pending plugin alone.
+func (s *Supervisor) removalNeedsServiceLocked(pluginID string) bool {
+	record := s.serviceRecordLocked(pluginID)
+
+	if record == nil {
+		return false
+	}
+
+	service := record.service
+
+	return service.launching() != nil || service.process() != nil || service.stop != nil || service.slot != slotNone
+}
+
 func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconcilePlan {
 	if ctx == nil {
 		ctx = context.Background()
@@ -1469,7 +1496,9 @@ func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconci
 		if transitionRecord.transition.intent == IntentRemove {
 			s.setDesiredLocked(spec.PluginID, nil)
 
-			plan.removeIDs = append(plan.removeIDs, spec.PluginID)
+			if s.removalNeedsServiceLocked(spec.PluginID) {
+				plan.removeIDs = append(plan.removeIDs, spec.PluginID)
+			}
 
 			continue
 		}
@@ -1534,7 +1563,9 @@ func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconci
 			transitionRecord.transition.intent = IntentRemove
 		}
 
-		plan.removeIDs = append(plan.removeIDs, pluginID)
+		if s.removalNeedsServiceLocked(pluginID) {
+			plan.removeIDs = append(plan.removeIDs, pluginID)
+		}
 	}
 
 	slices.Sort(plan.stopIDs)

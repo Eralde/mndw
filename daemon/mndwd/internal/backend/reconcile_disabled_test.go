@@ -504,3 +504,87 @@ func TestRemovalPendingPluginGetsRemoveIntent(t *testing.T) {
 		})
 	}
 }
+
+// A removal-pending plugin is reconciled on every poke. Once its service is stopped, later pokes must not start
+// another removal run or publish another plugin.stopped/removed for it.
+func TestReconcileDoesNotRepeatRemovalEvents(t *testing.T) {
+	harness := newReconcileListHarness(t, harnessPlugin{name: "a"}, harnessPlugin{name: "b"})
+
+	harness.markRemovalPending("a")
+	harness.poke()
+	harness.settleAll()
+
+	first := harness.eventsOf("a")
+	wantFirst := []LifecycleEvent{{Plugin: "a", State: LifecycleStopped, Reason: LifecycleReasonRemoved}}
+
+	if !slices.Equal(first, wantFirst) {
+		t.Fatalf("events of a after the first removal = %#v, want %#v", first, wantFirst)
+	}
+
+	for range 3 {
+		harness.poke()
+		harness.settleAll()
+
+		if got := harness.eventsOf("a"); !slices.Equal(got, first) {
+			t.Fatalf("events of a after another poke = %#v, want no new event: %#v", got, first)
+		}
+	}
+}
+
+// A management delete that arrives while Reconcile is removing a plugin must run the cleanup itself: the reconcile
+// removal only stops the service. The hook holds the removal inside its run so the delete meets it deterministically.
+func TestDeleteSupersedesReconcileRemoval(t *testing.T) {
+	harness := newReconcileListHarness(t, harnessPlugin{name: "a"}, harnessPlugin{name: "b"})
+
+	harness.markRemovalPending("a")
+
+	started := make(chan struct{})
+
+	harness.runtime.beforeReconcileRemove = func(ctx context.Context, pluginID string) {
+		if pluginID != "a" {
+			return
+		}
+
+		close(started)
+		<-ctx.Done()
+	}
+
+	harness.poke()
+	<-started
+
+	deleteDone := make(chan error, 1)
+
+	go func() {
+		deleteDone <- harness.runtime.ExecuteLifecycle("a", OpDeleting, IntentRemove,
+			func(_ context.Context, control LifecycleControl) error {
+				if err := control.StopService(); err != nil {
+					return err
+				}
+
+				return harness.store.Mutate(func(st *state.State) error {
+					delete(st.Plugins, "a")
+
+					return nil
+				})
+			})
+	}()
+
+	select {
+	case err := <-deleteDone:
+		if err != nil {
+			t.Fatalf("delete during reconcile removal = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("delete did not finish: it joined the reconcile removal and never ran its cleanup")
+	}
+
+	if _, ok := harness.store.Get("a"); ok {
+		t.Fatal("delete answered success but left the record")
+	}
+
+	wantEvents := []LifecycleEvent{{Plugin: "a", State: LifecycleStopped, Reason: LifecycleReasonRemoved}}
+
+	if got := harness.eventsOf("a"); !slices.Equal(got, wantEvents) {
+		t.Fatalf("events of a = %#v, want one stopped/removed from the delete: %#v", got, wantEvents)
+	}
+}

@@ -70,6 +70,16 @@ func TestExecuteLifecycleOperationTraits(t *testing.T) {
 			blocksTraffic: true,
 		},
 		{
+			name:          "removing",
+			op:            OpRemoving,
+			target:        IntentRemove,
+			prior:         IntentRemove,
+			failIntent:    IntentRemove,
+			successEvent:  LifecycleEvent{Plugin: "p", State: LifecycleStopped, Reason: LifecycleReasonRemoved},
+			exclusive:     true,
+			blocksTraffic: true,
+		},
+		{
 			name:          "installing-run",
 			op:            OpInstalling,
 			target:        IntentRun,
@@ -207,7 +217,7 @@ func TestExecuteLifecycleRejectsUnknownOperation(t *testing.T) {
 }
 
 func TestOperationTraitsCoverEveryOperation(t *testing.T) {
-	for op := OpStarting; op <= OpInstalling; op++ {
+	for op := OpStarting; op <= OpRemoving; op++ {
 		traits, ok := operationTraits[op]
 
 		if !ok {

@@ -20,8 +20,8 @@ func TestSupervisorAbsentTransitionIsRemove(t *testing.T) {
 }
 
 func TestBeginOperationPairMatrix(t *testing.T) {
-	for running := OpStarting; running <= OpInstalling; running++ {
-		for incoming := OpStarting; incoming <= OpInstalling; incoming++ {
+	for running := OpStarting; running <= OpRemoving; running++ {
+		for incoming := OpStarting; incoming <= OpRemoving; incoming++ {
 			t.Run(operationName(running)+"/"+operationName(incoming), func(t *testing.T) {
 				s := NewSupervisor(SupervisorConfig{LifetimeCtx: context.Background()})
 
@@ -31,8 +31,9 @@ func TestBeginOperationPairMatrix(t *testing.T) {
 				wantJoined := incoming == running &&
 					(running == OpStopping || running == OpRestarting || running == OpDeleting)
 				wantSuperseded := !wantJoined &&
-					(incoming == OpStopping || incoming == OpDeleting) &&
-					(running == OpStarting || running == OpRestarting)
+					(((incoming == OpStopping || incoming == OpDeleting) &&
+						(running == OpStarting || running == OpRestarting)) ||
+						(incoming == OpDeleting && running == OpRemoving))
 				wantConflict := !wantJoined && !wantSuperseded
 
 				outcomes := 0
@@ -73,7 +74,7 @@ func targetFor(op Operation) Intent {
 	switch op {
 	case OpStopping:
 		return IntentStop
-	case OpDeleting:
+	case OpDeleting, OpRemoving:
 		return IntentRemove
 	default:
 		return IntentRun
@@ -94,6 +95,8 @@ func operationName(op Operation) string {
 		return "deleting"
 	case OpInstalling:
 		return "installing"
+	case OpRemoving:
+		return "removing"
 	default:
 		return "unknown"
 	}

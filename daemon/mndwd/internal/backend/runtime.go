@@ -65,6 +65,9 @@ type Runtime struct {
 	runtimeRoot       string
 	activationGates   *ActivationGateRegistry
 	lifecycleObserver LifecycleObserver
+	// beforeReconcileRemove lets a test hold a reconcile removal run after it begins, before it stops anything.
+	// Production leaves it nil.
+	beforeReconcileRemove func(context.Context, string)
 }
 
 func (config RuntimeConfig) withDefaults() RuntimeConfig {
@@ -189,12 +192,18 @@ func (r *Runtime) executeReconcileStop(pluginID string, remove bool) {
 	intent := IntentStop
 
 	if remove {
-		op = OpDeleting
+		op = OpRemoving
 		intent = IntentRemove
 	}
 
 	err := r.ExecuteLifecycle(pluginID, op, intent,
-		func(_ context.Context, control LifecycleControl) error { return control.StopService() })
+		func(ctx context.Context, control LifecycleControl) error {
+			if remove && r.beforeReconcileRemove != nil {
+				r.beforeReconcileRemove(ctx, pluginID)
+			}
+
+			return control.StopService()
+		})
 
 	if err != nil && !errors.Is(err, errSuperseded) && !errors.Is(err, ErrLifecycleConflict) {
 		r.logger.Warn("service stop deferred", "plugin", pluginID, "error", err)

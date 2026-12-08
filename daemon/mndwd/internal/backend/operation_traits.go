@@ -20,6 +20,7 @@ var operationTraits = map[Operation]opTraits{
 	OpUpdating:   {restoreOnFail: true, exclusive: true, stopReason: LifecycleReasonUpdated},
 	OpDeleting:   {exclusive: true, joinable: true, supersedes: true, stopReason: LifecycleReasonRemoved},
 	OpInstalling: {restoreOnFail: true, exclusive: true, stopReason: LifecycleReasonReconciled},
+	OpRemoving:   {exclusive: true, stopReason: LifecycleReasonRemoved},
 }
 
 func traitsOf(op Operation) opTraits {

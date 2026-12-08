@@ -6,7 +6,7 @@ import (
 )
 
 // beginLocked: one operation owns a plugin at a time; a joinable one joins, a superseding one supersedes a
-// supersedable one, anything else conflicts.
+// supersedable one, a management delete supersedes a reconcile removal, anything else conflicts.
 func TestRuleBeginOperation(t *testing.T) {
 	begin := func(operation Operation, want Intent) func(h *ruleHarness) ([]effect, string) {
 		return func(h *ruleHarness) ([]effect, string) {
@@ -63,6 +63,27 @@ func TestRuleBeginOperation(t *testing.T) {
 			start: []rulePlugin{plug("beta", idle("remove"))},
 			event: begin(OpDeleting, IntentRemove),
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "remove", Op: OpDeleting, Prior: "remove", Target: "remove"}}, out: "new"},
+		},
+		{
+			name:  "begin: a reconcile removal starts on the remove intent",
+			start: []rulePlugin{plug("beta", idle("remove"))},
+			event: begin(OpRemoving, IntentRemove),
+			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "remove", Op: OpRemoving, Prior: "remove", Target: "remove"}}, out: "new"},
+		},
+		{
+			name:  "begin: a delete supersedes a reconcile removal and runs its own cleanup",
+			start: []rulePlugin{plug("beta", active("remove", OpRemoving))},
+			event: begin(OpDeleting, IntentRemove),
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": {Intent: "remove", Op: OpDeleting, Prior: "remove", Target: "remove"}},
+				out:     "superseded (old run completed=true result=operation superseded canceled=true)",
+			},
+		},
+		{
+			name:  "begin: a stop does not supersede a reconcile removal",
+			start: []rulePlugin{plug("beta", active("remove", OpRemoving))},
+			event: begin(OpStopping, IntentStop),
+			want:  ruleWant{out: "conflict"},
 		},
 		{
 			name:  "begin: an operation that cannot be joined conflicts with itself",

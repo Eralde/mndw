@@ -468,24 +468,17 @@ func TestStartupReconcileRefusesToEnableARemovalPendingPlugin(t *testing.T) {
 		t.Fatalf("enable removal-pending plugin = %d %s, want 409 BACKEND_MAINTENANCE asking to delete again; runtime %#v", code, body, c.runtime.Status(name))
 	}
 
-	// The loop works around a known false success (TASK-269): a mgmt delete that arrives while the startup remove run
-	// is still in flight joins that run, answers 200 and deletes nothing. A later delete finishes the cleanup. Remove
-	// the loop when that is fixed.
-	deadline := time.Now().Add(5 * time.Second)
+	// The startup reconcile keeps the removal-pending intent but does not start a removal run: there is no service to
+	// stop. One delete then removes the record and the files.
+	if code, body := post("delete"); code != http.StatusOK {
+		t.Fatalf("delete removal-pending plugin = %d %s, want 200", code, body)
+	}
 
-	for {
-		if code, body := post("delete"); code != http.StatusOK {
-			t.Fatalf("delete removal-pending plugin = %d %s, want 200", code, body)
-		}
+	if _, exists := store.Get(name); exists {
+		t.Fatal("delete answered success but left the removal-pending record")
+	}
 
-		if _, exists := store.Get(name); !exists {
-			return
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatal("delete left the removal-pending record")
-		}
-
-		time.Sleep(10 * time.Millisecond)
+	if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
+		t.Fatalf("delete answered success but left the plugin files: %v", err)
 	}
 }

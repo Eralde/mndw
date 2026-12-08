@@ -222,6 +222,24 @@ func TestRuleReconcile(t *testing.T) {
 			},
 		},
 		{
+			name:  "reconcile: a removal-pending plugin with a running service is planned for removal",
+			start: []rulePlugin{plug("beta", recRunning())},
+			drive: reconcile(removing("beta")),
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": recRunning().with(desired(""), intent("remove"))},
+				out:     "start=[] stop=[] remove=[beta]",
+			},
+		},
+		{
+			name:  "reconcile: a removal-pending plugin with nothing left to stop keeps the remove intent without a run",
+			start: []rulePlugin{plug("beta", recStopped().with(intent("remove")))},
+			drive: reconcile(removing("beta")),
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": recStopped().with(desired(""), intent("remove"))},
+				out:     "start=[] stop=[] remove=[]",
+			},
+		},
+		{
 			name:  "reconcile: a plugin that left the desired set is removed and its retry stopped",
 			slots: 2,
 			start: []rulePlugin{plug("alpha", recStopped()), plug("beta", recBackoff().with(withRetry()))},
@@ -230,6 +248,15 @@ func TestRuleReconcile(t *testing.T) {
 				plugins: map[string]ruleRec{"alpha": reserved, "beta": recBackoff().with(desired(""), intent("remove"))},
 				free:    freeSlots(0),
 				out:     "start=[alpha] stop=[] remove=[beta]",
+			},
+		},
+		{
+			name:  "reconcile: a plugin that left the desired set with nothing left to stop keeps the remove intent without a run",
+			start: []rulePlugin{plug("beta", recStopped())},
+			drive: reconcile(),
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": recStopped().with(desired(""), intent("remove"))},
+				out:     "start=[] stop=[] remove=[]",
 			},
 		},
 		{

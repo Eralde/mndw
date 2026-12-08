@@ -25,6 +25,10 @@ const (
 	OpUpdating
 	OpDeleting
 	OpInstalling
+	// OpRemoving is the reconcile-driven removal run: it stops the service of a plugin whose durable state says the
+	// removal is pending and does no file or state cleanup. A management delete supersedes it and finishes the
+	// removal.
+	OpRemoving
 )
 
 var errSuperseded = errors.New("operation superseded")

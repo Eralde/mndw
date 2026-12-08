@@ -23,8 +23,8 @@ for (const currentCase of cases) {
       const header = document.querySelector<HTMLElement>('.mndw-ui-sheet__header');
       const body = document.querySelector<HTMLElement>('.mndw-ui-sheet__body');
       const panel = document.querySelector('mndw-select-panel');
-      const scrollArea = panel?.shadowRoot?.querySelector('mndw-scroll-area');
-      const viewport = scrollArea?.shadowRoot?.querySelector<HTMLElement>('[part="viewport"]');
+      // The scroll area is its own viewport; the shadow root only holds the bar layer.
+      const viewport = panel?.shadowRoot?.querySelector<HTMLElement>('mndw-scroll-area');
 
       if (!surface || !header || !body || !viewport) {
         throw new Error('sheet geometry missing');

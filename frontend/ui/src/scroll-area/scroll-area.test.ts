@@ -1,339 +1,134 @@
 // @vitest-environment happy-dom
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+/* eslint id-blacklist: 0, max-lines-per-function: 0 -- a test file's describe blocks and axis names */
+import {afterEach, describe, expect, it} from 'vitest';
 import {defineComponents} from '../testing/index.js';
 import {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area.js';
-
-class TestResizeObserver {
-  public static instances: TestResizeObserver[] = [];
-  public readonly observed: Element[] = [];
-  public disconnected = false;
-
-  constructor(private readonly callback: ResizeObserverCallback) {
-    TestResizeObserver.instances.push(this);
-  }
-
-  public observe(element: Element): void {
-    this.observed.push(element);
-  }
-
-  public disconnect(): void {
-    this.disconnected = true;
-  }
-
-  public trigger(): void {
-    this.callback([], this as unknown as ResizeObserver);
-  }
-}
+import {isScrollbarActive} from './scrollbar-core.js';
+import {scrollbarCoreStyles, scrollbarHostStyles} from './scrollbar-styles.js';
 
 defineComponents([MNDW_SCROLL_AREA_TAG, MndwScrollArea]);
 
-beforeEach(() => {
-  TestResizeObserver.instances = [];
-  vi.stubGlobal('ResizeObserver', TestResizeObserver);
-});
-
 afterEach(() => {
   document.body.innerHTML = '';
-  vi.unstubAllGlobals();
 });
 
-interface Geometry {
-  clientHeight: number;
-  scrollHeight: number;
-  scrollTop: number;
-  trackHeight: number;
-  minThumb?: number;
-}
-
-function rect(top: number, height: number): DOMRect {
-  return {
-    top,
-    bottom: top + height,
-    height,
-    left: 0,
-    right: 0,
-    width: 0,
-    y: top,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
-function stubRect(element: Element, produce: () => DOMRect): void {
-  Object.defineProperty(element, 'getBoundingClientRect', {configurable: true, value: produce});
-}
-
-async function mountWithGeometry(geometry: Geometry): Promise<MndwScrollArea> {
+const mount = (attributes: Record<string, string> = {}): MndwScrollArea => {
   const area = document.createElement(MNDW_SCROLL_AREA_TAG);
-  const content = document.createElement('div');
 
-  content.textContent = 'scroll content';
-  area.appendChild(content);
-  document.body.appendChild(area);
-  await area.updateComplete;
-
-  const viewport = area.viewportElement;
-  const track = area.shadowRoot?.querySelector<HTMLElement>('[part="track"]');
-  const thumb = area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]');
-  const probe = area.shadowRoot?.querySelector<HTMLElement>('[data-measure="thumb-min"]');
-
-  if (!viewport || !track || !thumb || !probe) {
-    throw new Error('missing geometry elements');
+  for (const [name, value] of Object.entries(attributes)) {
+    area.setAttribute(name, value);
   }
 
-  Object.defineProperties(viewport, {
-    clientHeight: {configurable: true, value: geometry.clientHeight},
-    scrollHeight: {configurable: true, value: geometry.scrollHeight},
-    scrollTop: {configurable: true, writable: true, value: geometry.scrollTop},
-  });
-  stubRect(track, () => rect(0, geometry.trackHeight));
-  stubRect(probe, () => rect(0, geometry.minThumb ?? 24));
-  stubRect(thumb, () => {
-    const height = Number.parseFloat(thumb.style.height) || 0;
-    const offset = /translateY\(([-\d.]+)px\)/.exec(thumb.style.transform);
-
-    return rect(offset ? Number.parseFloat(offset[1]) : 0, height);
-  });
-
-  area.refresh();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  area.append(document.createElement('div'));
+  document.body.append(area);
 
   return area;
-}
+};
 
 describe('<mndw-scroll-area>', () => {
-  it('renders native viewport and bespoke scrollbar parts', async () => {
-    const area = document.createElement(MNDW_SCROLL_AREA_TAG);
+  it('keeps the parts and the thumb class its consumers style', () => {
+    const root = mount().shadowRoot;
 
-    document.body.appendChild(area);
-    await area.updateComplete;
-
-    expect(area.shadowRoot?.querySelector('[part="viewport"]')).not.toBeNull();
-    expect(area.shadowRoot?.querySelector('[part="scrollbar"]')).not.toBeNull();
-    expect(area.shadowRoot?.querySelector('[part="track"]')).not.toBeNull();
-    expect(area.shadowRoot?.querySelector('[part="thumb"]')).not.toBeNull();
+    expect(root?.querySelectorAll('[part="scrollbar"]')).toHaveLength(2);
+    expect(root?.querySelectorAll('[part="track"]')).toHaveLength(2);
+    expect(root?.querySelectorAll('[part="thumb"].thumb')).toHaveLength(2);
+    expect(root?.querySelector('slot')).not.toBeNull();
+    expect(root?.querySelector('[part="viewport"]')).toBeNull();
   });
 
-  it('hides scrollbar when content fits', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 100, scrollTop: 0, trackHeight: 100});
-    const scrollbar = area.shadowRoot?.querySelector<HTMLElement>('[part="scrollbar"]');
+  it('is its own viewport, so scrolling, scroll events and scrollTop stay native', () => {
+    const area = mount();
 
-    expect(scrollbar?.style.display).toBe('none');
+    expect(area.viewportElement).toBe(area);
   });
 
-  it('sizes and shows thumb only when content overflows', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 400, scrollTop: 0, trackHeight: 100});
-    const thumb = area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]');
-    const scrollbar = area.shadowRoot?.querySelector<HTMLElement>('[part="scrollbar"]');
+  it('draws while connected and stops when removed', () => {
+    const area = mount();
 
-    if (!thumb || !scrollbar) {
-      throw new Error('missing scrollbar parts');
-    }
+    expect(isScrollbarActive(area)).toBe(true);
 
-    expect(scrollbar.style.display).not.toBe('none');
-    expect(thumb.style.height).toBe('25px');
-    expect(area.viewportElement?.classList.contains('viewport')).toBe(true);
-  });
-
-  it('clamps thumb to 24px and never beyond track length', async () => {
-    const area = await mountWithGeometry({clientHeight: 10, scrollHeight: 10_000, scrollTop: 0, trackHeight: 12});
-
-    expect(area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]')?.style.height).toBe('12px');
-  });
-
-  it('uses the measured minimum for thumb geometry', async () => {
-    const area = await mountWithGeometry({
-      clientHeight: 10,
-      scrollHeight: 10_000,
-      scrollTop: 0,
-      trackHeight: 100,
-      minThumb: 40,
-    });
-
-    expect(area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]')?.style.height).toBe('40px');
-  });
-
-  it('falls back to 24px when measured minimum is zero', async () => {
-    const area = await mountWithGeometry({
-      clientHeight: 10,
-      scrollHeight: 10_000,
-      scrollTop: 0,
-      trackHeight: 100,
-      minThumb: 0,
-    });
-
-    expect(area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]')?.style.height).toBe('24px');
-  });
-
-  it('handles empty content without invalid thumb geometry', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 0, scrollTop: 0, trackHeight: 100});
-    const thumb = area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]');
-    const scrollbar = area.shadowRoot?.querySelector<HTMLElement>('[part="scrollbar"]');
-
-    expect(scrollbar?.style.display).toBe('none');
-    expect(thumb?.style.height).not.toMatch(/NaN|Infinity/);
-    expect(thumb?.style.transform).not.toMatch(/NaN|Infinity/);
-  });
-
-  it('recalculates geometry when refresh is called', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 100, scrollTop: 0, trackHeight: 100});
-    const viewport = area.viewportElement;
-    const scrollbar = area.shadowRoot?.querySelector<HTMLElement>('[part="scrollbar"]');
-
-    if (!viewport || !scrollbar) {
-      throw new Error('missing refresh elements');
-    }
-
-    Object.defineProperty(viewport, 'scrollHeight', {configurable: true, value: 400});
-    area.refresh();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-    expect(scrollbar.style.display).not.toBe('none');
-  });
-
-  it('keeps scrollbar hooks at usage sites for ancestor overrides', () => {
-    const styles = String(MndwScrollArea.styles);
-
-    expect(styles).toContain('var(--mndw-scrollbar-thumb)');
-    expect(styles).not.toMatch(/:host[^}]*--mndw-scrollbar-/);
-  });
-
-  it('uses emitted theme tokens for scrollbar appearance', () => {
-    const styles = String(MndwScrollArea.styles);
-
-    expect(styles).toContain('var(--mndw-scrollbar-size)');
-    expect(styles).toContain('var(--mndw-scrollbar-track)');
-    expect(styles).toContain('var(--mndw-scrollbar-thumb)');
-    expect(styles).toContain('var(--mndw-scrollbar-thumb-hover)');
-    expect(styles).not.toContain('var(--mndw-scrollbar-size,');
-  });
-
-  it('refreshes geometry from viewport and content resize observers', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 100, scrollTop: 0, trackHeight: 100});
-    const viewport = area.viewportElement;
-    const scrollbar = area.shadowRoot?.querySelector<HTMLElement>('[part="scrollbar"]');
-    const [viewportObserver, contentObserver] = TestResizeObserver.instances;
-
-    if (!viewport || !scrollbar || !viewportObserver || !contentObserver) {
-      throw new Error('missing resize observers');
-    }
-
-    expect(viewportObserver.observed).toContain(viewport);
-    expect(contentObserver.observed).toHaveLength(1);
-
-    Object.defineProperty(viewport, 'scrollHeight', {configurable: true, value: 400});
-    viewportObserver.trigger();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-    expect(scrollbar.style.display).not.toBe('none');
-  });
-
-  it('retargets content observation on slotchange', async () => {
-    const area = document.createElement(MNDW_SCROLL_AREA_TAG);
-    const firstContent = document.createElement('div');
-    const secondContent = document.createElement('div');
-
-    area.appendChild(firstContent);
-    document.body.appendChild(area);
-    await area.updateComplete;
-
-    const contentObserver = TestResizeObserver.instances[1];
-    const slot = area.shadowRoot?.querySelector('slot');
-
-    if (!contentObserver || !slot) {
-      throw new Error('missing content observer');
-    }
-
-    expect(contentObserver.observed).toContain(firstContent);
-    area.replaceChildren(secondContent);
-    slot.dispatchEvent(new Event('slotchange'));
-
-    expect(contentObserver.observed).toContain(secondContent);
-  });
-
-  it('disconnects observers and cancels pending refresh on disconnect', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 400, scrollTop: 0, trackHeight: 100});
-    const [viewportObserver, contentObserver] = TestResizeObserver.instances;
-    const viewport = area.viewportElement;
-
-    if (!viewport) {
-      throw new Error('missing viewport');
-    }
-
-    const removeEventListener = vi.spyOn(viewport, 'removeEventListener');
-    const cancel = vi.spyOn(globalThis, 'cancelAnimationFrame');
-
-    area.refresh();
     area.remove();
 
-    expect(viewportObserver?.disconnected).toBe(true);
-    expect(contentObserver?.disconnected).toBe(true);
-    expect(removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
-    expect(cancel).toHaveBeenCalled();
+    expect(isScrollbarActive(area)).toBe(false);
+
+    document.body.append(area);
+
+    expect(isScrollbarActive(area)).toBe(true);
   });
 
-  it('maps thumb drag to native scrollTop and clamps at the end', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 400, scrollTop: 0, trackHeight: 100});
-    const thumb = area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]');
-    const viewport = area.viewportElement;
-    const setPointerCapture = vi.fn();
-    const releasePointerCapture = vi.fn();
+  it('forces display: block and leaves overflow to the page, with axis as only the default', () => {
+    const styles = String(MndwScrollArea.styles);
 
-    if (!thumb || !viewport) {
-      throw new Error('missing scroll parts');
-    }
-
-    Object.defineProperties(thumb, {
-      setPointerCapture: {configurable: true, value: setPointerCapture},
-      releasePointerCapture: {configurable: true, value: releasePointerCapture},
-    });
-
-    thumb.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, clientY: 5, pointerId: 1}));
-    thumb.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientY: 80, pointerId: 1}));
-
-    expect(viewport.scrollTop).toBe(300);
-    expect(thumb.classList.contains('dragging')).toBe(true);
-    expect(area.classList.contains('dragging')).toBe(true);
-    expect(setPointerCapture).toHaveBeenCalledWith(1);
-
-    thumb.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientY: 400, pointerId: 1}));
-    expect(viewport.scrollTop).toBe(300);
-
-    thumb.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, clientY: 400, pointerId: 1}));
-
-    expect(thumb.classList.contains('dragging')).toBe(false);
-    expect(area.classList.contains('dragging')).toBe(false);
-    expect(releasePointerCapture).toHaveBeenCalledWith(1);
+    expect(styles).toMatch(/:host\s*\{[^}]*display:\s*block\s*!important/u);
+    expect(styles).toMatch(/:host\s*\{[^}]*overflow-y:\s*auto/u);
+    expect(styles).toMatch(/:host\(\[axis='both'\]\)\s*\{\s*overflow:\s*auto/u);
+    expect(styles).not.toMatch(/overflow[^;]*!important/u);
   });
 
-  it('clamps thumb drag at the start', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 400, scrollTop: 200, trackHeight: 100});
-    const thumb = area.shadowRoot?.querySelector<HTMLElement>('[part="thumb"]');
-    const viewport = area.viewportElement;
+  it('can be hidden with the hidden attribute, which no page CSS can override', () => {
+    const styles = String(MndwScrollArea.styles);
 
-    if (!thumb || !viewport) {
-      throw new Error('missing scroll parts');
-    }
-
-    thumb.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, clientY: 55, pointerId: 2}));
-    thumb.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientY: -100, pointerId: 2}));
-
-    expect(viewport.scrollTop).toBe(0);
+    expect(styles).toMatch(/:host\(\[hidden\]\)\s*\{\s*display:\s*none\s*!important;?\s*\}/u);
   });
 
-  it('centres thumb on track press and continues as drag', async () => {
-    const area = await mountWithGeometry({clientHeight: 100, scrollHeight: 400, scrollTop: 0, trackHeight: 100});
-    const track = area.shadowRoot?.querySelector<HTMLElement>('[part="track"]');
-    const setPointerCapture = vi.fn();
+  it.each([
+    [{}, ''],
+    [{overscroll: 'contain'}, 'contain'],
+    [{overscroll: 'none'}, 'none'],
+    [{overscroll: 'bogus'}, ''],
+  ])('applies overscroll %j to the host as %j', (attributes, expected) => {
+    expect(mount(attributes).style.overscrollBehavior).toBe(expected);
+  });
 
-    if (!track) {
-      throw new Error('missing track');
+  it('follows overscroll attribute changes and restores the page value when it goes back to auto', () => {
+    const area = mount({overscroll: 'contain'});
+
+    area.setAttribute('overscroll', 'none');
+    expect(area.style.overscrollBehavior).toBe('none');
+
+    area.setAttribute('overscroll', 'auto');
+    expect(area.style.overscrollBehavior).toBe('');
+    expect(area.overscroll).toBe('auto');
+  });
+
+  it('reflects the overscroll property to the attribute', () => {
+    const area = mount();
+
+    area.overscroll = 'contain';
+
+    expect(area.getAttribute('overscroll')).toBe('contain');
+    expect(area.style.overscrollBehavior).toBe('contain');
+  });
+
+  it('keeps refresh() callable before it is connected', () => {
+    const area = document.createElement(MNDW_SCROLL_AREA_TAG);
+
+    expect(() => area.refresh()).not.toThrow();
+  });
+
+  it('uses emitted theme tokens without fallbacks, and does not redeclare them on the host', () => {
+    const styles = String(MndwScrollArea.styles);
+
+    for (const token of ['size', 'track', 'thumb', 'thumb-hover', 'radius']) {
+      expect(styles).toContain(`var(--mndw-scrollbar-${token})`);
     }
 
-    Object.defineProperty(track, 'setPointerCapture', {configurable: true, value: setPointerCapture});
-    track.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, clientY: 75, pointerId: 3}));
+    expect(styles).not.toMatch(/var\(--mndw-scrollbar-(?:size|radius|track|thumb|thumb-hover|thumb-min-size),/u);
+    expect(styles).not.toMatch(/--mndw-scrollbar-(?:size|radius|track|thumb|thumb-hover|thumb-min-size)\s*:/u);
+  });
 
-    expect(area.viewportElement?.scrollTop).toBe(250);
-    expect(area.classList.contains('dragging')).toBe(true);
-    expect(setPointerCapture).toHaveBeenCalledWith(3);
+  it('declares the gutter variable on the removable host sheet and drops it for the native bar', () => {
+    const host = String(scrollbarHostStyles).replace(/\s+/gu, ' ');
+    const core = String(scrollbarCoreStyles).replace(/\s+/gu, ' ');
+
+    expect(host).toContain(':host { scrollbar-width: none; --mndw-scrollbar-gutter: var(--mndw-scrollbar-size); }');
+    expect(host).toMatch(
+      /@media \(hover: none\) and \(pointer: coarse\), \(forced-colors: active\) \{ :host \{ scrollbar-width: auto; --mndw-scrollbar-gutter: 0rem; \} \}/u,
+    );
+    expect(core).toContain(
+      '@media (hover: none) and (pointer: coarse), (forced-colors: active) { .layer { display: none; } }',
+    );
+    expect(core).toMatch(/@media print \{ \.layer \{ display: none; \} \}/u);
+    expect(String(MndwScrollArea.styles)).not.toContain('scrollbar-width: none');
   });
 });

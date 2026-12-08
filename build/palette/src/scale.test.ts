@@ -4,7 +4,7 @@ import {SCALE} from './scale.js';
 
 const generatedCss = new URL('../../../frontend/sdk/src/tokens.css', import.meta.url);
 const generatedTs = new URL('../../../frontend/sdk/src/tokens.ts', import.meta.url);
-const scrollAreaSource = new URL('../../../frontend/ui/src/scroll-area/scroll-area.ts', import.meta.url);
+const scrollAreaSource = new URL('../../../frontend/ui/src/scroll-area/scrollbar-styles.ts', import.meta.url);
 const selectPanelSource = new URL('../../../frontend/ui/src/select/select-panel.ts', import.meta.url);
 const baseSource = new URL('../../../frontend/ui/src/styles/base.ts', import.meta.url);
 

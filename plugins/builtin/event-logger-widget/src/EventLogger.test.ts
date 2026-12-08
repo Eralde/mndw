@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
 import type {MndwEvent, PluginContext, PluginStorage} from '@mndw/sdk';
@@ -515,6 +517,25 @@ it('sticks to the bottom only while pinned, and jumps to the bottom on clear and
     await settle();
 
     expect(region.scrollTop).toBeGreaterThanOrEqual(600);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('draws the shared bar on the entries and stretches them to the tile edge', async () => {
+  const harness = mountLogger();
+  const source = readFileSync(join(import.meta.dirname, 'EventLogger.svelte'), 'utf8');
+  const entriesRule = new RegExp(String.raw`\n\.entries\s*\{([^}]*)\}`).exec(source)?.[1] ?? '';
+
+  try {
+    await settle();
+
+    const region = harness.target.querySelector<HTMLElement>('.entries');
+
+    expect(region?.getAttribute('role')).toBe('region');
+    expect(region?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
+    expect(entriesRule).toContain('margin-inline-end: calc(-1 * var(--mndw-tile-inset, 0px));');
+    expect(entriesRule).toContain('padding-inline-end: var(--mndw-tile-inset, 0);');
   } finally {
     await harness.close();
   }

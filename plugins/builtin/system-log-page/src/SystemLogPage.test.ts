@@ -273,7 +273,9 @@ describe('SystemLogPage lifecycle', () => {
 
     const viewport = host.querySelector<HTMLElement>('[data-log-viewport]');
 
-    expect(viewport).not.toBeNull();
+    expect(viewport?.getAttribute('role')).toBe('region');
+    expect(viewport?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
+    expect(viewport?.querySelector(':scope > .system-log-page__rows')).not.toBeNull();
 
     const scrollTo = vi.fn();
     let scrollTop = 32;
@@ -489,11 +491,10 @@ describe('SystemLogPage stream reconnection', () => {
 });
 
 describe('SystemLogPage scrollbar contract', () => {
-  it('keeps native log scrolling visibly tokenized in dark theme', () => {
-    expect(systemLogPageSource).toMatch(
-      /scrollbar-color:\s*var\(--mndw-scrollbar-thumb\)\s+var\(--mndw-scrollbar-track\)/u,
-    );
-    expect(systemLogPageSource).toMatch(/system-log-page__viewport::-webkit-scrollbar-thumb/u);
+  it('leaves the bar to the shared scrollbar and keeps the row layout off the viewport', () => {
+    expect(systemLogPageSource).not.toMatch(/::-webkit-scrollbar|scrollbar-color|scrollbar-width/u);
+    expect(systemLogPageSource).not.toMatch(/\.system-log-page__viewport\s*\{[^}]*display:/su);
+    expect(systemLogPageSource).toMatch(/\.system-log-page__rows\s*\{[^}]*display:\s*flex/su);
   });
 
   it('wraps connection content and long errors on narrow layouts', () => {

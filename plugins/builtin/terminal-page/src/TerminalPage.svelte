@@ -536,7 +536,10 @@ onMount(() => {
   height: 100%;
 }
 
+/* The terminal stays dark in both themes, so the kit's scrollbar fallback keeps a dark track here. */
 .terminal-page .terminal-content :global(.xterm-viewport) {
+  --scrollbar-track: var(--terminal-bg);
+
   overflow-anchor: none;
 }
 

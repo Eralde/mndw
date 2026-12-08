@@ -9,6 +9,7 @@
   "devDependencies": {
     "@mndw/sdk": "workspace:*",
     "@mndw/ui": "workspace:*",
+    "@mndw/ui-vue": "workspace:*",
     "@vitejs/plugin-vue": "^6.0.0",
     "happy-dom": "20.11.1",
     "rxjs": "^7.8.0",

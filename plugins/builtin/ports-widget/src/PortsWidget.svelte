@@ -2,6 +2,7 @@
 import {onMount} from 'svelte';
 import type {PluginContext, RciQuery, Switchport} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
+import {scrollbar} from '@mndw/ui-svelte';
 import PortColumn from './components/PortColumn.svelte';
 import {openRenameDialog} from './open-rename-dialog.js';
 import {openSettingsDialog} from './open-settings-dialog.js';
@@ -443,7 +444,10 @@ onMount(() => {
       {$translator.t('empty')}
     </p>
   {:else}
-    <div class="rows-scroll">
+    <div
+      class="rows-scroll"
+      {@attach scrollbar()}
+    >
       <div
         class="port-grid"
         role="group"
@@ -519,24 +523,27 @@ onMount(() => {
 </div>
 
 <style>
+/* The root does not scroll: the rows scroll inside it, and anything else that overflows goes to the tile body, which
+   draws the same bar on the tile's edge. */
 .ports {
+  --ports-gutter: 2rem;
+
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-2);
   height: 100%;
   min-height: 0;
-  padding-inline-end: 2rem;
+  padding-inline-end: var(--ports-gutter);
   box-sizing: border-box;
-  overflow: auto;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }
 
 .widget-header {
   position: absolute;
+  inset-inline-end: 0;
   top: 0;
-  right: 0;
   display: flex;
   height: 1.75rem;
   flex: none;
@@ -566,9 +573,11 @@ onMount(() => {
   outline-offset: 1px;
 }
 
+/* The rows run through the settings gutter and the tile body's padding to the tile's edge, so the bar sits there; the
+   grid gives that width back, so the ports stay where they were. */
 .rows-scroll {
-  width: 100%;
   min-width: 0;
+  margin-inline-end: calc(-1 * (var(--ports-gutter) + var(--mndw-tile-inset, 0px)));
   overflow: auto;
 }
 
@@ -577,6 +586,7 @@ onMount(() => {
   grid-template-columns: repeat(var(--columns), 1fr);
   gap: var(--mndw-space-3);
   width: max-content;
+  padding-inline-end: calc(var(--ports-gutter) + var(--mndw-tile-inset, 0px));
 }
 
 .physical-row {

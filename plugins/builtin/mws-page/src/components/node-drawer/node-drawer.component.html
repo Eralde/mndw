@@ -100,134 +100,136 @@
       </dl>
     </section>
 
-    <mndw-tabs [value]="selectedTab" (mndwtabchange)="onTabChanged($event)">
-      <mndw-tab id="status">{{ t('drawer.telemetry') }}</mndw-tab>
-      @if (!n.isController) {
-        <mndw-tab id="settings">{{ t('tab.settings') }}</mndw-tab>
-      }
-      <mndw-tab id="clients">{{ t('drawer.clients', {count: n.clients.length}) }}</mndw-tab>
-
-      <mndw-tab-panel for="status">
-        @if (showUtilization(n)) {
-          <section class="utilization">
-            <h4>{{ t('drawer.utilization') }}</h4>
-            @for (metric of utilizationMetrics(n); track metric.key) {
-              <div class="util-metric">
-                <div class="util-head">
-                  <span class="util-label">{{ metric.label }}</span>
-                  <span class="util-value">{{ metric.valueText }}</span>
-                </div>
-                @if (metric.kind === 'heat') {
-                  <mndw-heat-strip
-                    [points]="metric.points"
-                    [attr.value-label]="metric.label"
-                    [attr.aria-label]="metric.label"
-                    [attr.empty-label]="t('drawer.util-no-data')"
-                  >
-                  </mndw-heat-strip>
-                } @else {
-                  <mndw-sparkline
-                    [points]="metric.points"
-                    [attr.value-label]="metric.label"
-                    [attr.aria-label]="metric.label"
-                    [attr.empty-label]="t('drawer.util-no-data')"
-                  >
-                  </mndw-sparkline>
-                }
-              </div>
-            }
-            <div class="util-legend" aria-hidden="true">
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-low)"></span>≤10%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: color-mix(in srgb, var(--mndw-util-low), var(--mndw-util-moderate))"></span>20%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-moderate)"></span>30%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-elevated)"></span>40%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: color-mix(in srgb, var(--mndw-util-elevated), var(--mndw-util-high))"></span>50%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-high)"></span>60%</span>
-              <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-critical)"></span>≥70%</span>
-            </div>
-          </section>
-        } @else {
-          <p class="telemetry-empty">
-            {{ t('drawer.telemetry-unavailable') }}
-            @if (extraFeaturesOff()) {
-              {{ t('drawer.telemetry-enable-extra') }}
-            }
-          </p>
+    <div class="drawer-scroll" mndwScrollbar>
+      <mndw-tabs [value]="selectedTab" (mndwtabchange)="onTabChanged($event)">
+        <mndw-tab id="status">{{ t('drawer.telemetry') }}</mndw-tab>
+        @if (!n.isController) {
+          <mndw-tab id="settings">{{ t('tab.settings') }}</mndw-tab>
         }
-      </mndw-tab-panel>
+        <mndw-tab id="clients">{{ t('drawer.clients', {count: n.clients.length}) }}</mndw-tab>
 
-      @if (!n.isController) {
-        <mndw-tab-panel for="settings">
-          <mws-node-settings
-            [node]="n"
-            (retryRequested)="retrySettings()"
-            (reconcileRequested)="reconcileSettings()"
-          />
-          <section class="wifi-power">
-            <h4>{{ t('drawer.wifi-power') }}</h4>
-            <mndw-field [label]="t('drawer.band-24')" [hint]="powerDisabledHint(n, 'WifiMaster0')">
-              <mndw-slider
-                data-radio="WifiMaster0"
-                min="0"
-                max="100"
-                step="1"
-                [value]="powerValue(n, 'WifiMaster0')"
-                [valueFormatter]="wifi24PowerFormatter"
-                [disabled]="powerDisabled(n, 'WifiMaster0')"
-                (change)="onPowerChange(n, 'WifiMaster0', $event)"
-              ></mndw-slider>
-            </mndw-field>
-            @if (n.dualBand) {
-              <mndw-field [label]="t('drawer.band-5')" [hint]="powerDisabledHint(n, 'WifiMaster1')">
+        <mndw-tab-panel for="status">
+          @if (showUtilization(n)) {
+            <section class="utilization">
+              <h4>{{ t('drawer.utilization') }}</h4>
+              @for (metric of utilizationMetrics(n); track metric.key) {
+                <div class="util-metric">
+                  <div class="util-head">
+                    <span class="util-label">{{ metric.label }}</span>
+                    <span class="util-value">{{ metric.valueText }}</span>
+                  </div>
+                  @if (metric.kind === 'heat') {
+                    <mndw-heat-strip
+                      [points]="metric.points"
+                      [attr.value-label]="metric.label"
+                      [attr.aria-label]="metric.label"
+                      [attr.empty-label]="t('drawer.util-no-data')"
+                    >
+                    </mndw-heat-strip>
+                  } @else {
+                    <mndw-sparkline
+                      [points]="metric.points"
+                      [attr.value-label]="metric.label"
+                      [attr.aria-label]="metric.label"
+                      [attr.empty-label]="t('drawer.util-no-data')"
+                    >
+                    </mndw-sparkline>
+                  }
+                </div>
+              }
+              <div class="util-legend" aria-hidden="true">
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-low)"></span>≤10%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: color-mix(in srgb, var(--mndw-util-low), var(--mndw-util-moderate))"></span>20%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-moderate)"></span>30%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-elevated)"></span>40%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: color-mix(in srgb, var(--mndw-util-elevated), var(--mndw-util-high))"></span>50%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-high)"></span>60%</span>
+                <span class="util-legend-item"><span class="util-legend-swatch" style="background: var(--mndw-util-critical)"></span>≥70%</span>
+              </div>
+            </section>
+          } @else {
+            <p class="telemetry-empty">
+              {{ t('drawer.telemetry-unavailable') }}
+              @if (extraFeaturesOff()) {
+                {{ t('drawer.telemetry-enable-extra') }}
+              }
+            </p>
+          }
+        </mndw-tab-panel>
+
+        @if (!n.isController) {
+          <mndw-tab-panel for="settings">
+            <mws-node-settings
+              [node]="n"
+              (retryRequested)="retrySettings()"
+              (reconcileRequested)="reconcileSettings()"
+            />
+            <section class="wifi-power">
+              <h4>{{ t('drawer.wifi-power') }}</h4>
+              <mndw-field [label]="t('drawer.band-24')" [hint]="powerDisabledHint(n, 'WifiMaster0')">
                 <mndw-slider
-                  data-radio="WifiMaster1"
+                  data-radio="WifiMaster0"
                   min="0"
                   max="100"
                   step="1"
-                  [value]="powerValue(n, 'WifiMaster1')"
-                  [valueFormatter]="wifi5PowerFormatter"
-                  [disabled]="powerDisabled(n, 'WifiMaster1')"
-                  (change)="onPowerChange(n, 'WifiMaster1', $event)"
+                  [value]="powerValue(n, 'WifiMaster0')"
+                  [valueFormatter]="wifi24PowerFormatter"
+                  [disabled]="powerDisabled(n, 'WifiMaster0')"
+                  (change)="onPowerChange(n, 'WifiMaster0', $event)"
                 ></mndw-slider>
               </mndw-field>
-            }
-            @if (powerErrorMessage(); as errorMessage) {
-              <p class="power-error" role="alert">{{ errorMessage }}</p>
-            }
+              @if (n.dualBand) {
+                <mndw-field [label]="t('drawer.band-5')" [hint]="powerDisabledHint(n, 'WifiMaster1')">
+                  <mndw-slider
+                    data-radio="WifiMaster1"
+                    min="0"
+                    max="100"
+                    step="1"
+                    [value]="powerValue(n, 'WifiMaster1')"
+                    [valueFormatter]="wifi5PowerFormatter"
+                    [disabled]="powerDisabled(n, 'WifiMaster1')"
+                    (change)="onPowerChange(n, 'WifiMaster1', $event)"
+                  ></mndw-slider>
+                </mndw-field>
+              }
+              @if (powerErrorMessage(); as errorMessage) {
+                <p class="power-error" role="alert">{{ errorMessage }}</p>
+              }
+            </section>
+          </mndw-tab-panel>
+        }
+
+        <mndw-tab-panel for="clients">
+          <section class="clients">
+            <h4>{{ t('drawer.clients', {count: n.clients.length}) }}</h4>
+        @if (n.clients.length === 0) {
+          <p>{{ t('drawer.no-active-clients') }}</p>
+        } @else {
+          <table>
+            <thead>
+              <tr><th>{{ t('drawer.client-name') }}</th><th>{{ t('drawer.client-ip') }}</th><th>{{ t('drawer.client-mac') }}</th><th>{{ t('drawer.client-link') }}</th><th>{{ t('drawer.client-uptime') }}</th></tr>
+            </thead>
+            <tbody>
+              @for (client of n.clients; track client.mac) {
+                <tr>
+                  <td>{{ client.name }}</td>
+                  <td>{{ dash(client.ip) }}</td>
+                  <td>{{ client.mac }}</td>
+                  <td>
+                    <span class="link-badge" [class.wired]="client.wired">
+                      {{ client.wired ? t('clients.wired') : t('clients.wireless') }}
+                    </span>
+                  </td>
+                  <td>{{ uptime(client.uptime) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
           </section>
         </mndw-tab-panel>
-      }
-
-      <mndw-tab-panel for="clients">
-        <section class="clients">
-          <h4>{{ t('drawer.clients', {count: n.clients.length}) }}</h4>
-      @if (n.clients.length === 0) {
-        <p>{{ t('drawer.no-active-clients') }}</p>
-      } @else {
-        <table>
-          <thead>
-            <tr><th>{{ t('drawer.client-name') }}</th><th>{{ t('drawer.client-ip') }}</th><th>{{ t('drawer.client-mac') }}</th><th>{{ t('drawer.client-link') }}</th><th>{{ t('drawer.client-uptime') }}</th></tr>
-          </thead>
-          <tbody>
-            @for (client of n.clients; track client.mac) {
-              <tr>
-                <td>{{ client.name }}</td>
-                <td>{{ dash(client.ip) }}</td>
-                <td>{{ client.mac }}</td>
-                <td>
-                  <span class="link-badge" [class.wired]="client.wired">
-                    {{ client.wired ? t('clients.wired') : t('clients.wireless') }}
-                  </span>
-                </td>
-                <td>{{ uptime(client.uptime) }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-        </section>
-      </mndw-tab-panel>
-    </mndw-tabs>
+      </mndw-tabs>
+    </div>
 
     @if (!n.isController && !editing && settingsStore.loadState() === 'ready' && settingsStore.hasChanges()) {
       <footer class="drawer-footer" data-settings-actions>

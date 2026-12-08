@@ -256,6 +256,8 @@ export function connectToCli(
   terminal.options.disableStdin = true;
   terminal.loadAddon(fitAddon);
   terminal.open(element);
+  // xterm scrolls its own viewport, which cannot host the drawn bar; the kit's CSS fallback class styles its native one.
+  element.querySelector('.xterm-viewport')?.classList.add('mndw-scrollbar');
 
   let socketReady = false;
   let gotFirstMessage = false;

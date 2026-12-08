@@ -14,10 +14,13 @@
   min-height: 0;
   padding: 0.5rem 0;
 
-  mndw-tabs {
+  // The tabs carry their own shadow root, so a plain wrapper scrolls and hosts the drawn bar. The bar overlays the
+  // content, which runs to the drawer's edge, so the wrapper reserves its width.
+  .drawer-scroll {
     flex: 1;
     overflow: auto;
     min-height: 0;
+    padding-inline-end: var(--mndw-scrollbar-gutter, 0);
   }
 
   h3,

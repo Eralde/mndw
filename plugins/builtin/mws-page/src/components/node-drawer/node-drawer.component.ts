@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
+import {MndwScrollbarDirective} from '@mndw/ui-angular';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
 import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
@@ -99,7 +100,7 @@ const NODE_NAME_ERROR_KEYS: Record<NodeNameValidationErrorCode, Exclude<ErrorTra
   standalone: true,
   templateUrl: './node-drawer.component.html',
   styleUrls: ['./node-drawer.component.scss'],
-  imports: [NodeSettingsComponent],
+  imports: [MndwScrollbarDirective, NodeSettingsComponent],
   providers: [NodeSettingsStore],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })

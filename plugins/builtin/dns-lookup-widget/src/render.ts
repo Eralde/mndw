@@ -90,9 +90,12 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
 
       const addressesGroup = document.createElement('div');
       const addressesLabel = createEl(`${WIDGET_CLASS}__result-addresses-label`, i18n.t('result.addresses'));
+      // A `ul` cannot host the drawn bar's shadow root, so the scroll area scrolls and the list stays a plain child.
+      const addrScroll = document.createElement('mndw-scroll-area');
       const addrList = document.createElement('ul');
 
       addressesGroup.className = `${WIDGET_CLASS}__result-addresses-group`;
+      addrScroll.className = `${WIDGET_CLASS}__result-addresses-scroll`;
       addrList.className = `${WIDGET_CLASS}__result-addresses`;
 
       for (const addr of r.addresses) {
@@ -103,7 +106,8 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
         addrList.append(li);
       }
 
-      addressesGroup.append(addressesLabel, addrList);
+      addrScroll.append(addrList);
+      addressesGroup.append(addressesLabel, addrScroll);
       el.append(hostname, duration, addressesGroup);
 
       if (r.cname !== undefined) {

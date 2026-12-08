@@ -281,7 +281,8 @@ describe('App', () => {
 
     expect(rule('\\.app')).toContain('padding: var(--app-inset);');
     expect(rule('\\.app__scroll')).toContain(`margin-inline-end: calc(-1 * (${stretch}));`);
-    expect(rule('\\.app__body')).toContain(`padding-inline-end: calc(var(--mndw-scrollbar-size) + ${stretch});`);
+    expect(rule('\\.app__body')).toContain(`padding-inline-end: calc(var(--mndw-scrollbar-gutter, 0px) + ${stretch});`);
+    expect(source).not.toContain('var(--mndw-scrollbar-size)');
   });
 
   it('keeps settings access without drawing the widget title', async () => {
@@ -373,6 +374,7 @@ describe('App', () => {
     expect(rangeScroll === null ? '' : getComputedStyle(rangeScroll).flexGrow).toBe('1');
     expect(rangeScroll === null ? '' : getComputedStyle(rangeScroll).minWidth).toBe('0');
     expect(rangeScroll === null ? '' : getComputedStyle(rangeScroll).overflowX).toBe('auto');
+    expect(rangeScroll?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
     expect(settings === null ? '' : getComputedStyle(settings).flexShrink).toBe('0');
     expect(identity?.querySelectorAll('.app__grid')).toHaveLength(1);
     expect(identityLabels).toHaveLength(8);

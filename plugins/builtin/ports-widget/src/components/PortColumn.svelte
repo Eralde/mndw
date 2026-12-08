@@ -2,6 +2,7 @@
 import {computeTooltipCoords} from '@mndw/ui';
 import type {Switchport} from '@mndw/sdk';
 import type {Translator} from '@mndw/sdk/svelte';
+import {scrollbar} from '@mndw/ui-svelte';
 import {formatBitRate} from '../model/bit-rate.js';
 import {formatPortSpeed, formatSpeed} from '../model/speed.js';
 import type {RowKind} from '../model/settings.js';
@@ -250,30 +251,33 @@ $effect(() => {
         bind:this={tooltip}
         id={tooltipId}
         role="tooltip"
+        {@attach scrollbar()}
       >
-        {#if showStats}
-          <span>{rowValue('rx-total')}</span>
-          <span>{rowValue('tx-total')}</span>
-        {/if}
-        {#if changedLabel !== null}
-          <span>{translator.t('tooltip.changed', {ago: changedLabel})}</span>
-        {/if}
-        {#if maxSpeedMbps !== null && link?.speedMbps !== null
-          && link?.speedMbps !== undefined
-          && link.speedMbps < maxSpeedMbps}
-          <span>{
-            translator.t('tooltip.maximum', {
-              max: formatSpeed(maxSpeedMbps, translator),
-            })
-          }</span>
-        {/if}
-        {#if description !== null}
-          <strong class="tooltip-name">{description}</strong>
-        {/if}
-        {#if devices.length > 0}
-          <span class="tooltip-heading">{translator.t('tooltip.devices')}</span>
-          {#each devices as device (device)}<span>{device}</span>{/each}
-        {/if}
+        <div class="tooltip-content">
+          {#if showStats}
+            <span>{rowValue('rx-total')}</span>
+            <span>{rowValue('tx-total')}</span>
+          {/if}
+          {#if changedLabel !== null}
+            <span>{translator.t('tooltip.changed', {ago: changedLabel})}</span>
+          {/if}
+          {#if maxSpeedMbps !== null && link?.speedMbps !== null
+            && link?.speedMbps !== undefined
+            && link.speedMbps < maxSpeedMbps}
+            <span>{
+              translator.t('tooltip.maximum', {
+                max: formatSpeed(maxSpeedMbps, translator),
+              })
+            }</span>
+          {/if}
+          {#if description !== null}
+            <strong class="tooltip-name">{description}</strong>
+          {/if}
+          {#if devices.length > 0}
+            <span class="tooltip-heading">{translator.t('tooltip.devices')}</span>
+            {#each devices as device (device)}<span>{device}</span>{/each}
+          {/if}
+        </div>
       </div>
     {/if}
   </div>
@@ -495,14 +499,11 @@ mndw-switchport {
   z-index: 1000;
   top: 0;
   left: 0;
-  display: flex;
   width: max-content;
   min-width: 0;
   max-width: min(18rem, calc(100vw - 1rem));
   max-height: calc(100vh - 1rem);
   box-sizing: border-box;
-  flex-direction: column;
-  gap: var(--mndw-space-1);
   padding: var(--mndw-space-1) var(--mndw-space-2);
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -514,6 +515,13 @@ mndw-switchport {
   border: 1px solid var(--mndw-border);
   border-radius: var(--mndw-radius-sm);
   box-shadow: var(--mndw-shadow-2);
+}
+
+/* The tooltip scrolls and draws the shared bar, so its column layout lives on one plain child. */
+.tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-1);
 }
 
 .tooltip:not(.positioned) {

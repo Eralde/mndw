@@ -5,6 +5,7 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
 import type {LoadState, PluginContext, ProjectedSeries, ProjectedSnapshot, RefreshLoop} from '@mndw/sdk';
 import {useTranslator} from '@mndw/sdk/vue';
 import type {MndwSegmented} from '@mndw/ui';
+import {vMndwScrollbar} from '@mndw/ui-vue';
 import CopyField from './components/CopyField.vue';
 import LoadBarChart from './components/LoadBarChart.vue';
 import TelemetryNote from './components/TelemetryNote.vue';
@@ -464,7 +465,7 @@ onUnmounted(() => {
 <template>
   <div class="app">
     <header class="app__header">
-      <div class="range-scroll">
+      <div v-mndw-scrollbar class="range-scroll">
         <mndw-segmented
           size="sm"
           :label="t('history-range')"
@@ -582,7 +583,7 @@ onUnmounted(() => {
 }
 
 .app__body {
-  padding-inline-end: calc(var(--mndw-scrollbar-size) + var(--app-inset) + var(--mndw-tile-inset, 0px));
+  padding-inline-end: calc(var(--mndw-scrollbar-gutter, 0px) + var(--app-inset) + var(--mndw-tile-inset, 0px));
 }
 
 .app__loading {
@@ -641,10 +642,12 @@ onUnmounted(() => {
   }
 }
 
+/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. */
 .range-scroll {
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
+  padding-block-end: var(--mndw-scrollbar-gutter, 0);
 }
 
 @container device-info-card (min-width: 22rem) {

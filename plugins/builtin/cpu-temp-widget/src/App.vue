@@ -5,6 +5,7 @@ import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
 import type {MndwSegmented} from '@mndw/ui';
+import {vMndwScrollbar} from '@mndw/ui-vue';
 import TelemetryNote from './components/TelemetryNote.vue';
 
 const props = defineProps<{ctx: PluginContext}>();
@@ -219,7 +220,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app">
-    <div class="range-scroll">
+    <div v-mndw-scrollbar class="range-scroll">
       <mndw-segmented size="sm" :label="t('history-range')" :value.prop="selectedRange" @change="onRangeChange">
         <mndw-segment v-for="range in RANGES" :key="range.key" :value="range.key">
           {{ t(range.label) }}
@@ -321,12 +322,13 @@ onUnmounted(() => {
   font: var(--mndw-type-caption);
 }
 
+/* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. */
 .range-scroll {
   flex: none;
   min-width: 0;
   overflow-x: auto;
   margin-bottom: 0.75rem;
-  padding-bottom: 0.25rem;
+  padding-block-end: calc(0.25rem + var(--mndw-scrollbar-gutter, 0px));
 }
 
 .chart-wrapper {

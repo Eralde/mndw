@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {type App as VueApp, createApp, nextTick} from 'vue';
 import type {PluginContext, PluginTelemetry, TelemetryGathering} from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.vue';
+
+const appSource = readFileSync(join(import.meta.dirname, 'App.vue'), 'utf8');
 
 let host: HTMLElement;
 let app: VueApp | null = null;
@@ -388,7 +392,10 @@ describe('App', () => {
     expect(getComputedStyle(appElement).height).toBe('100%');
     expect(getComputedStyle(appElement).minHeight).toBe('0');
     expect(getComputedStyle(rangeScroll).flexShrink).toBe('0');
-    expect(getComputedStyle(rangeScroll).paddingBottom).toBe('4px');
+    expect(rangeScroll.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
+    expect(appSource).toMatch(
+      /\.range-scroll\s*\{[^}]*padding-block-end: calc\(0\.25rem \+ var\(--mndw-scrollbar-gutter, 0px\)\);/su,
+    );
     expect(getComputedStyle(chartWrapper).display).toBe('flex');
     expect(getComputedStyle(chartWrapper).flexGrow).toBe('1');
     expect(getComputedStyle(chartWrapper).minHeight).toBe('0');

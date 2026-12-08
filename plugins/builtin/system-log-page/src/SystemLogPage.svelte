@@ -5,6 +5,7 @@ import {SvelteSet} from 'svelte/reactivity';
 import {firstValueFrom} from 'rxjs';
 import type {OverlayService, PluginI18n, PluginTimers, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
+import {scrollbar} from '@mndw/ui-svelte';
 import {ALL_LOG_LEVELS, type FilterState, filterRecords} from './log-filters';
 import LogFilters from './LogFilters.svelte';
 import LogRow from './LogRow.svelte';
@@ -268,7 +269,7 @@ onMount(() => {
     <p class="system-log-page__status">{t('status.loading')}</p>
   {/if}
 
-  <!-- Native viewport is intentional fallback until mndw-scroll-area parity covers binding, stickiness, and focus. -->
+  <!-- The viewport itself scrolls natively (binding, stickiness and focus stay its own); only its bar is drawn. -->
   <div
     class="system-log-page__viewport"
     data-log-viewport
@@ -276,19 +277,22 @@ onMount(() => {
     aria-label={t('aria.entries')}
     bind:this={logViewport}
     onscroll={updateStickiness}
+    {@attach scrollbar()}
   >
-    {#if filteredRecords.length === 0 && !loading}
-      <p class="system-log-page__empty">
-        {t('status.empty')}
-      </p>
-    {:else}
-      {#each filteredRecords as record (record.id)}
-        <LogRow
-          {record}
-          query={filterState.query}
-        />
-      {/each}
-    {/if}
+    <div class="system-log-page__rows">
+      {#if filteredRecords.length === 0 && !loading}
+        <p class="system-log-page__empty">
+          {t('status.empty')}
+        </p>
+      {:else}
+        {#each filteredRecords as record (record.id)}
+          <LogRow
+            {record}
+            query={filterState.query}
+          />
+        {/each}
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -390,39 +394,18 @@ p {
 }
 
 .system-log-page__viewport {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mndw-space-1);
   flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--mndw-scrollbar-thumb) var(--mndw-scrollbar-track);
   padding: var(--mndw-space-3) var(--mndw-space-5) var(--mndw-space-5);
   font-family: var(--mndw-font-mono);
 }
 
-.system-log-page__viewport::-webkit-scrollbar {
-  width: var(--mndw-scrollbar-size);
-  height: var(--mndw-scrollbar-size);
-}
-
-.system-log-page__viewport::-webkit-scrollbar-track {
-  background: var(--mndw-scrollbar-track);
-}
-
-.system-log-page__viewport::-webkit-scrollbar-thumb {
-  border: var(--mndw-focus-w) solid var(--mndw-scrollbar-track);
-  border-radius: var(--mndw-scrollbar-radius);
-  background: var(--mndw-scrollbar-thumb);
-}
-
-.system-log-page__viewport::-webkit-scrollbar-thumb:hover {
-  background: var(--mndw-scrollbar-thumb-hover);
-}
-
-.system-log-page__viewport::-webkit-scrollbar-corner {
-  background: var(--mndw-scrollbar-track);
+/* The viewport draws the shared bar, so its column layout lives on one plain child. */
+.system-log-page__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-1);
 }
 
 @media (max-width: 700px) {

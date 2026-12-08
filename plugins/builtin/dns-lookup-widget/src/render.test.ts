@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
@@ -65,6 +67,26 @@ describe('render', () => {
     expect(root.textContent).toContain('127.0.0.1');
     expect(root.textContent).toContain('::1');
     expect(root.querySelector('.dns-lookup-widget__result-addresses')).not.toBeNull();
+  });
+
+  it('scrolls the address list in the shared scroll area stretched to the tile edge', () => {
+    const root = renderRoot({
+      state: 'result',
+      result: {hostname: 'localhost', addresses: ['127.0.0.1'], durationMs: 1.5},
+    });
+    const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8');
+    const rule = (selector: string): string => new RegExp(`\\n${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    const stretch = 'var(--dns-lookup-inset) + var(--mndw-tile-inset, 0px)';
+
+    expect(root.querySelector('mndw-scroll-area > .dns-lookup-widget__result-addresses')).not.toBeNull();
+    expect(rule('\\.dns-lookup-widget')).toContain('overflow: visible clip;');
+    expect(rule('\\.dns-lookup-widget \\.dns-lookup-widget__result-addresses-scroll')).toContain(
+      `margin-inline-end: calc(-1 * (${stretch}));`,
+    );
+    expect(rule('\\.dns-lookup-widget \\.dns-lookup-widget__result-addresses')).toContain(
+      `padding-inline: var(--mndw-space-4) calc(${stretch});`,
+    );
+    expect(rule('\\.dns-lookup-widget \\.dns-lookup-widget__result-addresses')).not.toContain('overflow');
   });
 
   it('renders CNAME when different from hostname', () => {

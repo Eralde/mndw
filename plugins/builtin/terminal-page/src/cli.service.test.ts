@@ -41,13 +41,16 @@ function createSocket(): {
 function createConnectionHarness(
   socketFactory: () => WebSocket,
   options: ConnectOptions = {},
+  open: (element: HTMLElement) => void = () => undefined,
 ): {
+  element: HTMLElement;
   instance: ReturnType<typeof connectToCli>;
   socketFactory: ReturnType<typeof vi.fn>;
   terminal: Terminal;
 } {
   const socket = vi.fn(socketFactory);
   const backendClient = fakeBackend({socket});
+  const element = document.createElement('div');
   const terminal = {
     cols: 80,
     dispose: vi.fn(),
@@ -55,7 +58,7 @@ function createConnectionHarness(
     loadAddon: vi.fn(),
     onData: vi.fn(),
     onResize: vi.fn(),
-    open: vi.fn(),
+    open: vi.fn(open),
     options: {disableStdin: false},
     rows: 24,
     write: vi.fn(),
@@ -64,7 +67,8 @@ function createConnectionHarness(
   const FitAddonCtor = vi.fn(() => ({fit: vi.fn()})) as unknown as typeof FitAddon;
 
   return {
-    instance: connectToCli(backendClient, document.createElement('div'), TerminalCtor, FitAddonCtor, options),
+    element,
+    instance: connectToCli(backendClient, element, TerminalCtor, FitAddonCtor, options),
     socketFactory: socket,
     terminal,
   };
@@ -422,6 +426,16 @@ describe('cli.service', () => {
     expect(socketEvents.socket.close.mock.calls).toHaveLength(1);
     expect(socketEvents.wasClosed()).toBe(true);
     expect(harness.terminal.dispose.mock.calls).toHaveLength(1);
+    harness.instance.dispose();
+  });
+
+  it('styles the xterm viewport with the kit scrollbar class', () => {
+    const harness = createConnectionHarness(() => createSocket().socket, {}, (element) => {
+      element.innerHTML = '<div class="xterm"><div class="xterm-viewport"></div></div>';
+    });
+
+    expect(harness.element.querySelector('.xterm-viewport')?.classList.contains('mndw-scrollbar')).toBe(true);
+    void harness.instance.ready.catch(() => {});
     harness.instance.dispose();
   });
 

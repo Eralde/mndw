@@ -1,6 +1,7 @@
 <script lang="ts">
 import {onMount, tick} from 'svelte';
 import type {MndwInput, MndwSelect} from '@mndw/ui';
+import {scrollbar} from '@mndw/ui-svelte';
 import type {PluginContext, PluginI18n, PluginStorage} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {EVENT_CATEGORIES, type EventCategory, isEventCategory, matchesCategory} from './categories.js';
@@ -183,6 +184,7 @@ onMount(() => {
     role="region"
     aria-label={$translator.t('entries')}
     bind:this={entries}
+    {@attach scrollbar()}
   >
     {#each groups as group (group.key)}
       {#if group.row.event}
@@ -255,10 +257,14 @@ mndw-input {
   min-width: 0;
 }
 
+/* The entries run through the tile body's padding to the tile's edge, so the bar sits there; their own padding gives
+   that width back, so the rows stay where they were. */
 .entries {
   flex: 1;
   overflow: auto;
   min-height: 0;
+  margin-inline-end: calc(-1 * var(--mndw-tile-inset, 0px));
+  padding-inline-end: var(--mndw-tile-inset, 0);
   font: var(--mndw-type-body);
   font-family: var(--mndw-font-mono);
 }

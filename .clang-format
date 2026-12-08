@@ -1,0 +1,22 @@
+---
+Language: Cpp
+BasedOnStyle: Google
+ColumnLimit: 120
+IndentWidth: 2
+ContinuationIndentWidth: 4
+DerivePointerAlignment: false
+PointerAlignment: Right                      # const char *ptr
+AllowShortFunctionsOnASingleLine: All        # void mndw_core_destroy(mndw_core *core) { delete core; }
+AllowShortIfStatementsOnASingleLine: WithoutElse  # if (queue.empty()) turn.push_back(sid);
+AllowShortBlocksOnASingleLine: Always        # if (*at == id) { order.erase(at); break; }
+AllowShortCaseLabelsOnASingleLine: true      # case MNDW_E_STATE: return "state";
+AllowShortLoopsOnASingleLine: false
+IndentCaseLabels: true
+NamespaceIndentation: None
+FixNamespaceComments: true                   # }  // namespace
+IndentExternBlock: NoIndent                  # extern "C" { in the header
+SpacesBeforeTrailingComments: 2
+AlignTrailingComments: true                  # the header's enum comments
+IncludeBlocks: Preserve                      # "mndw_core.h", then <std>, then <nlohmann/json.hpp>
+SortIncludes: CaseSensitive
+Standard: c++17

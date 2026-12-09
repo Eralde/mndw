@@ -1,0 +1,22 @@
+{
+  "name": "@mndw/test-backend-c-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "binaryName": "backend-c-smoke",
+      "entryPackage": "src",
+      "language": "c"
+    }
+  },
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-backend": "pnpm run build-backend && mndw test-backend . --scenario check/scenario.json -- node check/check.js"
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "ws": "8.21.1"
+  }
+}

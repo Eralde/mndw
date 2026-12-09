@@ -1,0 +1,7 @@
+{
+  "program": "mndw-c-smoke",
+  "output": [
+    {"afterMs": 0, "stdout": "alpha\nquote: \" and backslash: \\\nbeta\n"}
+  ],
+  "exit": {"afterMs": 0, "code": 3}
+}

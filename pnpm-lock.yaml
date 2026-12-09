@@ -1246,6 +1246,15 @@ importers:
         specifier: 8.21.1
         version: 8.21.1
 
+  plugins/tests/backend-c-smoke:
+    devDependencies:
+      '@mndw/cli':
+        specifier: workspace:*
+        version: link:../../../tooling/cli
+      ws:
+        specifier: 8.21.1
+        version: 8.21.1
+
   tooling/cli:
     dependencies:
       '@angular/common':

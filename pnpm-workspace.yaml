@@ -4,6 +4,7 @@ packages:
   - "tooling/*"
   - "plugins/builtin/*"
   - "plugins/examples/*"
+  - "plugins/tests/*"
   - "build/*"
   - "build/npm/mndwd/*"
 allowBuilds:

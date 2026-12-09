@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-c-smoke",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "C Backend Smoke",
+  "description": "Exercises the C backend through the real mndwd test host.",
+  "route": "/backend-c-smoke",
+  "entry": "index.js",
+  "capabilities": ["exec:mndw-c-smoke"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "hostServices": {"process": 1},
+    "command": "backend/backend-c-smoke",
+    "routes": [
+      {"id": "hello", "transport": "http", "method": "GET", "path": "hello"},
+      {"id": "echo", "transport": "websocket", "path": "echo", "maxMessageBytes": 131072},
+      {"id": "run", "transport": "http", "method": "POST", "path": "run"}
+    ]
+  }
+}

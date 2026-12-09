@@ -113,7 +113,9 @@ func TestExecuteLifecycleOperationTraits(t *testing.T) {
 						},
 					})
 
-					if testCase.prior != IntentRemove {
+					if testCase.op == OpRemoving {
+						setSupervisorTransitionForTest(runtime.supervisor, "p", &transition{intent: IntentRemove})
+					} else if testCase.prior != IntentRemove {
 						if err := executeForTest(runtime, "p", OpInstalling, testCase.prior,
 							func(context.Context, LifecycleControl) error { return nil }); err != nil {
 							t.Fatalf("set prior intent: %v", err)

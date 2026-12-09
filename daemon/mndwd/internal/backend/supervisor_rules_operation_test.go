@@ -71,6 +71,17 @@ func TestRuleBeginOperation(t *testing.T) {
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "remove", Op: OpRemoving, Prior: "remove", Target: "remove"}}, out: "new"},
 		},
 		{
+			name:  "begin: a planned reconcile removal conflicts after install changed the intent to run",
+			start: []rulePlugin{plug("beta", idle("run"))},
+			event: begin(OpRemoving, IntentRemove),
+			want:  ruleWant{out: "conflict"},
+		},
+		{
+			name:  "begin: a late reconcile removal conflicts when install left no record",
+			event: begin(OpRemoving, IntentRemove),
+			want:  ruleWant{out: "conflict"},
+		},
+		{
 			name:  "begin: a delete supersedes a reconcile removal and runs its own cleanup",
 			start: []rulePlugin{plug("beta", active("remove", OpRemoving))},
 			event: begin(OpDeleting, IntentRemove),

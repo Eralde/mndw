@@ -37,6 +37,68 @@ func TestLifecycleObserverPublishesTypedTransitions(t *testing.T) {
 	}
 }
 
+func TestSupersededLifecycleRunPublishesNoEvent(t *testing.T) {
+	for _, testCase := range []struct {
+		name          string
+		op            Operation
+		intent        Intent
+		supersedingOp Operation
+		newIntent     Intent
+		wantEvent     LifecycleEvent
+	}{
+		{
+			name:          "reconcile removal",
+			op:            OpRemoving,
+			intent:        IntentRemove,
+			supersedingOp: OpDeleting,
+			newIntent:     IntentRemove,
+			wantEvent:     LifecycleEvent{Plugin: "p", State: LifecycleStopped, Reason: LifecycleReasonRemoved},
+		},
+		{
+			name:          "restart",
+			op:            OpRestarting,
+			intent:        IntentRun,
+			supersedingOp: OpStopping,
+			newIntent:     IntentStop,
+			wantEvent:     LifecycleEvent{Plugin: "p", State: LifecycleStopped, Reason: LifecycleReasonDisabled},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+			setSupervisorTransitionForTest(runtime.supervisor, "p", &transition{intent: testCase.intent})
+			old := runtime.supervisor.beginLifecycleOperation("p", testCase.op, testCase.intent)
+
+			if err := (&lifecycleControl{runtime: runtime, token: old.token}).StopService(); err != nil {
+				t.Fatalf("StopService without a service = %v, want nil", err)
+			}
+
+			winner := runtime.supervisor.beginLifecycleOperation("p", testCase.supersedingOp, testCase.newIntent)
+
+			if winner.supersededWorkDone == nil {
+				t.Fatal("new lifecycle run did not supersede the old run")
+			}
+
+			close(old.token.run.workDone)
+
+			var events []LifecycleEvent
+
+			if event := runtime.supervisor.finishLifecycle(old.token, testCase.op); event != nil {
+				events = append(events, *event)
+			}
+
+			if event := runtime.supervisor.finishLifecycle(winner.token, testCase.supersedingOp); event != nil {
+				events = append(events, *event)
+			}
+
+			want := []LifecycleEvent{testCase.wantEvent}
+
+			if !reflect.DeepEqual(events, want) {
+				t.Fatalf("lifecycle events = %#v, want only the winning run's event %#v", events, want)
+			}
+		})
+	}
+}
+
 func TestRuntimeShutdownPublishesTypedReason(t *testing.T) {
 	var got []LifecycleEvent
 	runtime := NewRuntime(RuntimeConfig{

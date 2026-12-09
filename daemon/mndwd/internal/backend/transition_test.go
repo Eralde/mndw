@@ -25,6 +25,10 @@ func TestBeginOperationPairMatrix(t *testing.T) {
 			t.Run(operationName(running)+"/"+operationName(incoming), func(t *testing.T) {
 				s := NewSupervisor(SupervisorConfig{LifetimeCtx: context.Background()})
 
+				if running == OpRemoving {
+					setSupervisorTransitionForTest(s, "p", &transition{intent: IntentRemove})
+				}
+
 				s.beginLifecycle("p", running, targetFor(running))
 
 				outcome := s.beginLifecycle("p", incoming, targetFor(incoming))

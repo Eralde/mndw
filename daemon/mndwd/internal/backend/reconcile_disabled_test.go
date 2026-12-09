@@ -531,6 +531,58 @@ func TestReconcileDoesNotRepeatRemovalEvents(t *testing.T) {
 	}
 }
 
+func TestLateReconcileRemovalConflictsAfterInstall(t *testing.T) {
+	harness := newReconcileListHarness(t, harnessPlugin{name: "a"})
+	harness.markRemovalPending("a")
+
+	plan := harness.runtime.supervisor.Reconcile(context.Background(),
+		harness.runtime.specsFor(harness.reg.ReconcileBackendPlugins()))
+
+	if !slices.Equal(plan.removeIDs, []string{"a"}) {
+		t.Fatalf("planned removal IDs = %v, want [a]", plan.removeIDs)
+	}
+
+	freshSpec := enabledSpec("a")
+	freshSpec.Args = []string{"fresh"}
+	freshProcessExit := newProcessExit()
+	close(freshProcessExit.done)
+
+	if err := harness.runtime.ExecuteLifecycle("a", OpInstalling, IntentRun,
+		func(context.Context, LifecycleControl) error {
+			setSupervisorServiceRecordForTest(harness.runtime.supervisor, "a", &serviceRecord{
+				spec: freshSpec, status: RuntimeStatus{State: StateReady}, serviceHeld: true, done: freshProcessExit,
+			})
+
+			return nil
+		}); err != nil {
+		t.Fatalf("install after removal plan: %v", err)
+	}
+
+	stopCalled := false
+	err := harness.runtime.ExecuteLifecycle("a", OpRemoving, IntentRemove,
+		func(_ context.Context, control LifecycleControl) error {
+			stopCalled = true
+
+			return control.StopService()
+		})
+
+	if got := harness.runtime.Status("a").State; got != StateReady {
+		t.Fatalf("fresh service state = %q, want %q", got, StateReady)
+	}
+
+	if got := harness.runtime.intentOf("a"); got != IntentRun {
+		t.Fatalf("fresh install intent = %q, want IntentRun", intentName(got))
+	}
+
+	if !errors.Is(err, ErrLifecycleConflict) {
+		t.Fatalf("late planned removal = %v, want ErrLifecycleConflict", err)
+	}
+
+	if stopCalled {
+		t.Fatal("late planned removal ran StopService on the fresh service")
+	}
+}
+
 // A management delete that arrives while Reconcile is removing a plugin must run the cleanup itself: the reconcile
 // removal only stops the service. The hook holds the removal inside its run so the delete meets it deterministically.
 func TestDeleteSupersedesReconcileRemoval(t *testing.T) {

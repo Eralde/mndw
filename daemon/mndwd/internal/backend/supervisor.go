@@ -729,6 +729,10 @@ func (s *Supervisor) prunePluginRecordLocked(pluginID string) {
 func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOutcome {
 	record := s.transitionRecordLocked(name)
 
+	if op == OpRemoving && (record == nil || record.transition.intent != IntentRemove) {
+		return beginOutcome{conflict: true}
+	}
+
 	if record != nil && record.transition.operation != OpNone {
 		if record.transition.operation == op && traitsOf(op).joinable {
 			return beginOutcome{run: record.transition.run, joined: true}
@@ -1089,11 +1093,16 @@ func (s *Supervisor) finishLifecycle(token *lifecycleToken, op Operation) *Lifec
 
 	s.mu.Lock()
 
+	current := s.isCurrentLocked(run)
 	effects := s.commitLocked(run)
 
 	s.unlock()
 
 	s.runEffects(effects)
+
+	if !current {
+		return nil
+	}
 
 	state := LifecycleStopped
 	reason := lifecycleStopReason(op, run.targetIntent)

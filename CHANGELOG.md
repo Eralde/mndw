@@ -306,6 +306,12 @@ A part with nothing in it is left out.
 - `mndw build-backend` keeps Zig's global cache between Nim backend builds, so a rebuild no longer compiles musl and
   libc++ again for every target. The cache is in `ZIG_GLOBAL_CACHE_DIR` when it is set, otherwise in Zig's default
   place (`$XDG_CACHE_HOME/zig`, usually `~/.cache/zig`). Set `ZIG_GLOBAL_CACHE_DIR` to move it.
+- Plugin backends can be written in C or C++. Set `"language": "c"` or `"cpp"` in `mndw.backend` in the plugin's
+  `package.json`, and `mndw build-backend` compiles every `.c` file as C11 and every `.cpp` file as C++20 with Zig,
+  for your machine or, with `--target`, for aarch64, mips and mipsel. Each binary has the mndw core compiled in: it
+  speaks the host protocol, so the backend only handles events. C code includes `mndw_core.h` and may use the
+  ready-made loop `mndw_run`; C++ code includes `mndw.hpp`, and `mndw_json.hpp` for JSON. See the
+  [`mndw build-backend` reference](https://eralde.github.io/mndw/reference/cli#mndw-build-backend).
 - New capability `mws-controller`: a device condition, never granted. A plugin that declares it is started and loaded
   only on a router whose firmware has the MWS component, and only a plugin with a `service` backend may declare it.
   Persistent RCI `targets` answers `target-unreachable` while mndw does not know yet whether the device is such a

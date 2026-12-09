@@ -139,6 +139,7 @@ type integrationPlugin struct {
 
 type toggleFixture struct {
 	runtime *backend.Runtime
+	reg     *registry.Registry
 	mgmtMux *http.ServeMux
 	rciMux  *http.ServeMux
 	pokes   atomic.Int32
@@ -367,6 +368,7 @@ func newToggleFixture(t *testing.T, plugins ...integrationPlugin) *toggleFixture
 	}).Register(mgmtMux)
 
 	fixture.runtime = runtime
+	fixture.reg = reg
 	fixture.mgmtMux = mgmtMux
 	fixture.rciMux = rciMux
 

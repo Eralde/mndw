@@ -211,6 +211,7 @@ type Supervisor struct {
 	reservedServices    int
 	plugins             map[string]*pluginRecord
 	nextGen             uint64
+	reconcileEpoch      uint64
 	nextProcessID       uint64
 	lifetimeCtx         context.Context
 	now                 func() time.Time
@@ -881,6 +882,11 @@ func (s *Supervisor) terminalizeLocked(run *operationRun, intent Intent, err err
 		return nil
 	}
 
+	// OpRemoving writes no registry state and leaves sticky IntentRemove, which Reconcile never overwrites.
+	if run.op != OpRemoving {
+		s.reconcileEpoch++
+	}
+
 	record := s.transitionRecordLocked(run.name)
 	record.transition.intent = intent
 	record.transition.operation = OpNone
@@ -1427,13 +1433,31 @@ func (s *Supervisor) removalNeedsServiceLocked(pluginID string) bool {
 	return service.launching() != nil || service.process() != nil || service.stop != nil || service.slot != slotNone
 }
 
+func (s *Supervisor) reconcileEpochSnapshot() uint64 {
+	s.mu.Lock()
+
+	defer s.unlock()
+
+	return s.reconcileEpoch
+}
+
 func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconcilePlan {
+	plan, _ := s.reconcile(ctx, specs, nil)
+
+	return plan
+}
+
+func (s *Supervisor) reconcileAtEpoch(ctx context.Context, specs []ServiceSpec, epoch uint64) (reconcilePlan, bool) {
+	return s.reconcile(ctx, specs, &epoch)
+}
+
+func (s *Supervisor) reconcile(ctx context.Context, specs []ServiceSpec, epoch *uint64) (reconcilePlan, bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
 	if ctx.Err() != nil {
-		return reconcilePlan{}
+		return reconcilePlan{}, true
 	}
 
 	ordered := slices.Clone(specs)
@@ -1455,7 +1479,11 @@ func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconci
 	defer s.unlock()
 
 	if ctx.Err() != nil || s.shuttingDown || s.lifetimeCtx.Err() != nil {
-		return reconcilePlan{}
+		return reconcilePlan{}, true
+	}
+
+	if epoch != nil && *epoch != s.reconcileEpoch {
+		return reconcilePlan{}, false
 	}
 
 	plan := reconcilePlan{}
@@ -1571,7 +1599,7 @@ func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconci
 	slices.Sort(plan.stopIDs)
 	slices.Sort(plan.removeIDs)
 
-	return plan
+	return plan, true
 }
 
 // reserveForReconcileLocked makes service admission follow the sorted Reconcile order.

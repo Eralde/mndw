@@ -170,5 +170,5 @@ func reconcileBackends(core daemonCore) func() {
 // list is chosen here only. It keeps disabled and removal-pending plugins: the
 // runtime reconciles a plugin missing from it as removed.
 func reconcileBackendList(ctx context.Context, runtime *backend.Runtime, reg *registry.Registry) {
-	runtime.Reconcile(ctx, reg.ReconcileBackendPlugins())
+	runtime.ReconcileCurrent(ctx, reg.ReconcileBackendPlugins)
 }

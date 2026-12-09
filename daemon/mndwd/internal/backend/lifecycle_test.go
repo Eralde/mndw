@@ -193,6 +193,78 @@ func TestDropServiceRetiresTheRecord(t *testing.T) {
 	}
 }
 
+func TestReconcileRejectsListReadBeforeLifecycleChange(t *testing.T) {
+	disabled := enabledSpec("p")
+	disabled.Enabled = false
+
+	tests := []struct {
+		name               string
+		op                 Operation
+		intent             Intent
+		work               func(LifecycleControl) error
+		freshSpecs         []ServiceSpec
+		wantServicePresent bool
+	}{
+		{
+			name:   "service retirement",
+			op:     OpUpdating,
+			intent: IntentRun,
+			work: func(control LifecycleControl) error {
+				return control.DropService()
+			},
+			wantServicePresent: false,
+		},
+		{
+			name:   "disable",
+			op:     OpStopping,
+			intent: IntentStop,
+			work: func(control LifecycleControl) error {
+				return control.StopService()
+			},
+			freshSpecs:         []ServiceSpec{disabled},
+			wantServicePresent: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+			defer runtime.Shutdown(context.Background())
+
+			setSupervisorServiceRecordForTest(runtime.supervisor, "p", &serviceRecord{spec: enabledSpec("p")})
+
+			epoch := runtime.supervisor.reconcileEpochSnapshot()
+
+			if err := runtime.ExecuteLifecycle("p", test.op, test.intent,
+				func(_ context.Context, control LifecycleControl) error { return test.work(control) }); err != nil {
+				t.Fatalf("lifecycle operation: %v", err)
+			}
+
+			stalePlan, current := runtime.supervisor.reconcileAtEpoch(context.Background(),
+				[]ServiceSpec{enabledSpec("p")}, epoch)
+
+			if current || len(stalePlan.startIDs) != 0 || runtime.Limits().ReservedServices != 0 {
+				t.Fatalf("stale reconcile = %+v, current=%t reserved=%d; want rejected without a slot",
+					stalePlan, current, runtime.Limits().ReservedServices)
+			}
+
+			if snapshot := runtime.supervisor.pluginSnapshot("p"); snapshot.servicePresent != test.wantServicePresent {
+				t.Fatalf("service record after lifecycle = %+v, want present=%t", snapshot, test.wantServicePresent)
+			}
+
+			freshPlan, freshCurrent := runtime.supervisor.reconcileAtEpoch(context.Background(), test.freshSpecs,
+				runtime.supervisor.reconcileEpochSnapshot())
+
+			if !freshCurrent || len(freshPlan.startIDs) != 0 || len(freshPlan.removeIDs) != 0 ||
+				runtime.Limits().ReservedServices != 0 {
+				t.Fatalf("fresh reconcile = %+v, current=%t reserved=%d; want no start, remove or slot",
+					freshPlan, freshCurrent, runtime.Limits().ReservedServices)
+			}
+		})
+	}
+}
+
 // Only install and delete get through the remove intent; everything else answers with the distinct removal-pending
 // error, which still matches the lifecycle conflict.
 func TestRemoveIntentRefusalIsRemovalPending(t *testing.T) {

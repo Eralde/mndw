@@ -3,12 +3,14 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/registry"
 )
 
 // A service plugin updated to a version without a backend becomes an ordinary frontend-only plugin. Its old service
@@ -47,6 +49,71 @@ func TestServicePluginUpdateToFrontendOnlyKeepsLifecycleUsable(t *testing.T) {
 		if event.Reason == backend.LifecycleReasonRemoved {
 			t.Fatalf("frontend-only plugin was reported %#v", event)
 		}
+	}
+}
+
+// A reconcile list read before a frontend-only update must not restore the retired service record after the update
+// commits. The list reader blocks after taking its snapshot so the test fixes the ordering without retries.
+func TestStaleReconcileListCannotReviveRetiredServiceRecord(t *testing.T) {
+	if !unixSocketAvailable(t) {
+		return
+	}
+
+	const pluginName = "service-to-static"
+
+	fixture := newToggleFixture(t, integrationPlugin{name: pluginName})
+	listRead := make(chan []*registry.Plugin, 1)
+	reconcileAfterCommit := make(chan struct{})
+	reconcileDone := make(chan struct{})
+
+	go func() {
+		readCount := 0
+
+		fixture.runtime.ReconcileCurrent(context.Background(), func() []*registry.Plugin {
+			plugins := fixture.reg.ReconcileBackendPlugins()
+
+			if readCount == 0 {
+				readCount++
+				listRead <- plugins
+
+				<-reconcileAfterCommit
+			}
+
+			return plugins
+		})
+		close(reconcileDone)
+	}()
+
+	staleList := <-listRead
+
+	if len(staleList) != 1 || staleList[0].Name != pluginName {
+		close(reconcileAfterCommit)
+		<-reconcileDone
+		t.Fatalf("pre-update reconcile list = %#v, want service %q", staleList, pluginName)
+	}
+
+	if !staleList[0].Enabled || staleList[0].Manifest.Backend.Command == "" {
+		close(reconcileAfterCommit)
+		<-reconcileDone
+		t.Fatalf("pre-update service plugin = %#v, want enabled service backend", staleList[0])
+	}
+
+	status, body := fixture.update(t, frontendOnlyManifest(pluginName, "2.0.0"))
+	freshList := fixture.reg.ReconcileBackendPlugins()
+
+	close(reconcileAfterCommit)
+	<-reconcileDone
+
+	if status != http.StatusOK {
+		t.Fatalf("update service plugin to frontend-only = %d %s, want 200", status, body)
+	}
+
+	if len(freshList) != 0 {
+		t.Fatalf("post-update reconcile list = %#v, want no backend plugin", freshList)
+	}
+
+	if got := fixture.runtime.Limits().ReservedServices; got != 0 {
+		t.Fatalf("service slots after stale reconcile = %d, want 0", got)
 	}
 }
 

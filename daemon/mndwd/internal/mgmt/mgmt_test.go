@@ -257,8 +257,6 @@ func (*lifecycleTestControl) IsCurrent() bool { return true }
 func (c *lifecycleTestControl) DropService() error {
 	c.runtime.drops++
 
-	c.runtime.events = append(c.runtime.events, "drop")
-
 	return nil
 }
 

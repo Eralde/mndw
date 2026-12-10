@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {basename, join, relative, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
@@ -142,13 +142,15 @@ function buildArguments(options: {
   readonly sourceDir: string;
   readonly sources: {readonly c: string[]; readonly cpp: string[]};
   readonly binaryPath: string;
+  readonly linkerScript?: string;
 }): string[] {
-  const {target, core, sourceDir, sources, binaryPath} = options;
+  const {target, core, sourceDir, sources, binaryPath, linkerScript} = options;
 
   // `zig build-exe` picks the compiler by extension; `zig c++` would compile the `.c` files as C++.
   return [
     'build-exe',
     ...targetArguments(target),
+    ...(linkerScript === undefined ? [] : ['-T', linkerScript]),
     '-O',
     'ReleaseSmall',
     '-fstrip',
@@ -247,7 +249,15 @@ export function buildCBackend(options: BuildCcBackendOptions): BuildCcBackendRes
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'mndw-c-build-'));
 
   try {
-    runZigBuild(spawn, zigCommand, buildArguments({target, core, sourceDir, sources, binaryPath}), {
+    const linkerScript = target === 'mips' || target === 'mipsel'
+      ? join(temporaryDirectory, 'discard-pdr.ld')
+      : undefined;
+
+    if (linkerScript !== undefined) {
+      writeFileSync(linkerScript, 'SECTIONS { /DISCARD/ : { *(.pdr) } }\nINSERT AFTER .text;\n');
+    }
+
+    runZigBuild(spawn, zigCommand, buildArguments({target, core, sourceDir, sources, binaryPath, linkerScript}), {
       plugin,
       backendDir,
       binaryName,

@@ -37,6 +37,7 @@ interface SpawnCall {
   readonly args: string[];
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly linkerScript?: string;
 }
 
 afterEach(() => {
@@ -80,7 +81,15 @@ function fixture(options: {
 
 function recordingSpawn(calls: SpawnCall[], options: {zigVersion?: string; compileStatus?: number} = {}): BuildSpawn {
   return (command, args, spawnOptions) => {
-    calls.push({command, args, cwd: spawnOptions.cwd, env: spawnOptions.env});
+    const linkerScriptIndex = args.indexOf('-T');
+
+    calls.push({
+      command,
+      args,
+      cwd: spawnOptions.cwd,
+      env: spawnOptions.env,
+      ...(linkerScriptIndex === -1 ? {} : {linkerScript: readFileSync(args[linkerScriptIndex + 1], 'utf8')}),
+    });
 
     return args[0] === 'version'
       ? {status: 0, stdout: `${options.zigVersion ?? '0.17.1'}\n`}
@@ -150,7 +159,9 @@ describe('buildCBackend command', () => {
 
     expect(calls.map((call) => call.command)).toEqual(['/toolchain/zig', '/toolchain/zig']);
     expect(compileCall(calls)?.cwd).toBe(backendDir);
-    expect(compileCall(calls)?.args).toEqual([
+
+    const args = compileCall(calls)?.args;
+    const expectedArgs: unknown[] = [
       'build-exe',
       ...targetArgs,
       '-O',
@@ -171,7 +182,17 @@ describe('buildCBackend command', () => {
       `${core}/third_party/yyjson/yyjson.c`,
       `${sourceDir}/main.c`,
       `-femit-bin=${binaryPath}`,
-    ]);
+    ];
+    const discardsPdr = target === 'mips' || target === 'mipsel';
+
+    if (discardsPdr) {
+      expectedArgs.splice(1 + targetArgs.length, 0, '-T', expect.any(String));
+    }
+
+    expect(args).toEqual(expectedArgs);
+    expect(compileCall(calls)?.linkerScript).toBe(
+      discardsPdr ? 'SECTIONS { /DISCARD/ : { *(.pdr) } }\nINSERT AFTER .text;\n' : undefined,
+    );
 
     expectResult(result, {binaryPath, target, outDir});
   });

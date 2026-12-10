@@ -42,13 +42,13 @@ func (p *failingManagementEventPublisher) PublishTelemetryGatheringChanged(contr
 
 func TestManagementLogsAndIgnoresTypedPublishFailure(t *testing.T) {
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtins")
 	cfg := Config{
-		StagingDir:        filepath.Join(root, "staging"),
-		UserPluginsDir:    filepath.Join(root, "plugins"),
-		BuiltinPluginsDir: filepath.Join(root, "builtins"),
-		MaxUploadBytes:    10 << 20,
-		Runtime:           passthroughRuntime{},
-		EventPublisher:    &failingManagementEventPublisher{err: errors.New("bus unavailable")},
+		StagingDir:     filepath.Join(root, "staging"),
+		UserPluginsDir: filepath.Join(root, "plugins"),
+		MaxUploadBytes: 10 << 20,
+		Runtime:        passthroughRuntime{},
+		EventPublisher: &failingManagementEventPublisher{err: errors.New("bus unavailable")},
 	}
 	store, err := state.Open(filepath.Join(root, "state", "state.json"))
 	if err != nil {
@@ -57,7 +57,7 @@ func TestManagementLogsAndIgnoresTypedPublishFailure(t *testing.T) {
 
 	cfg.Store = store
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = discardLogger()
 

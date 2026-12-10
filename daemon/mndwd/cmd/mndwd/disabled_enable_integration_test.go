@@ -356,12 +356,10 @@ func newToggleFixture(t *testing.T, plugins ...integrationPlugin) *toggleFixture
 	mgmt.New(mgmt.Config{
 		StagingDir:                        cfg.StagingDir(),
 		UserPluginsDir:                    cfg.UserPluginsDir,
-		BuiltinPluginsDir:                 cfg.BuiltinPluginsDir,
 		MaxUploadBytes:                    10 << 20,
 		Runtime:                           runtime,
-		RuntimeResolver:                   reg,
+		PluginSource:                      reg,
 		Store:                             store,
-		Builtins:                          reg,
 		Logger:                            logger,
 		PersistentRCICapabilityController: registration.capabilityController,
 		ActivationGates:                   activationGates,

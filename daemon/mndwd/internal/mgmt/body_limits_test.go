@@ -14,7 +14,7 @@ func TestJSONManagementEndpointsRejectOversizedBodies(t *testing.T) {
 		Runtime:        passthroughRuntime{},
 		SelfUpdate:     &fakeSelfUpdateService{},
 		ServiceManager: &fakeServiceManager{},
-		Builtins:       emptyBuiltinSource{},
+		PluginSource:   emptyPluginSource{},
 		Logger:         discardLogger(),
 	})
 	mux := http.NewServeMux()
@@ -60,7 +60,7 @@ func TestUploadBodyLimitUsesUploadEnvelopeThroughIntake(t *testing.T) {
 		Runtime:        passthroughRuntime{},
 		SelfUpdate:     &fakeSelfUpdateService{},
 		ServiceManager: &fakeServiceManager{},
-		Builtins:       emptyBuiltinSource{},
+		PluginSource:   emptyPluginSource{},
 		Logger:         discardLogger(),
 	})
 	mux := http.NewServeMux()

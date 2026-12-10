@@ -39,14 +39,10 @@ const serviceStatusTimeout = 3 * time.Second
 const serviceActionTimeout = 30 * time.Second
 const uploadBodyTimeout = 120 * time.Second
 
-// BuiltinSource supplies validated builtin plugins and owns builtin discovery
-// warnings/errors. Satisfied by *registry.Registry.
-type BuiltinSource interface {
+// PluginSource is the one source the management API uses for plugins: Resolve finds one by the name a request
+// carries, and ListBuiltins supplies the shipped ones for the merged list. Satisfied by *registry.Registry.
+type PluginSource interface {
 	ListBuiltins() ([]*registry.Plugin, error)
-}
-
-// RuntimeResolver is the one source a management request uses to find a plugin by name. Satisfied by *registry.Registry.
-type RuntimeResolver interface {
 	Resolve(string) (*registry.Plugin, bool)
 }
 
@@ -80,22 +76,19 @@ type Config struct {
 	Store          StateStore
 	OpkgManager    opkg.Manager
 	ServiceManager initd.Manager
-	Builtins       BuiltinSource
-	Logger         *slog.Logger
+	// PluginSource resolves request names and lists the builtins for the merged list.
+	PluginSource PluginSource
+	Logger       *slog.Logger
 	// StagingDir holds uploaded-but-unapproved plugins.
 	StagingDir string
 	// UserPluginsDir holds approved user plugins, served statically.
 	UserPluginsDir string
-	// BuiltinPluginsDir holds plugins shipped with the daemon (always approved).
-	BuiltinPluginsDir string
 	// MaxUploadBytes caps the request body of an upload (design: 10 MB).
 	MaxUploadBytes int64
 	// Platform is what uploaded backend binaries must match; zero fields mean runtime.GOOS / runtime.GOARCH.
 	Platform Platform
 	// Runtime controls manifest exec/service lifecycle.
 	Runtime PluginRuntime
-	// RuntimeResolver finds the plugins that enable, disable, restart and capability requests name.
-	RuntimeResolver RuntimeResolver
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController
 	// ActivationGates evaluates the unmet activation prerequisites reported on list entries; nil reports none.
@@ -129,14 +122,12 @@ type DeviceFactsLearner interface {
 type pluginsAPI struct {
 	stagingDir           string
 	userPluginsDir       string
-	builtinPluginsDir    string
 	maxUploadBytes       int64
 	platform             Platform
 	store                StateStore
 	opkg                 opkg.Manager
-	builtins             BuiltinSource
+	pluginSource         PluginSource
 	runtime              PluginRuntime
-	runtimeResolver      RuntimeResolver
 	capabilityController PersistentRCICapabilityController
 	activationGates      *backend.ActivationGateRegistry
 	deviceFacts          DeviceFactsLearner
@@ -198,6 +189,10 @@ func New(cfg Config) *Handler {
 		panic("mgmt: Config.Runtime is required")
 	}
 
+	if cfg.PluginSource == nil {
+		panic("mgmt: Config.PluginSource is required")
+	}
+
 	if cfg.ServiceActionRoot == nil {
 		cfg.ServiceActionRoot = context.Background()
 	}
@@ -227,14 +222,12 @@ func New(cfg Config) *Handler {
 		plugins: &pluginsAPI{
 			stagingDir:           cfg.StagingDir,
 			userPluginsDir:       cfg.UserPluginsDir,
-			builtinPluginsDir:    cfg.BuiltinPluginsDir,
 			maxUploadBytes:       cfg.MaxUploadBytes,
 			platform:             platform,
 			store:                cfg.Store,
 			opkg:                 cfg.OpkgManager,
-			builtins:             cfg.Builtins,
+			pluginSource:         cfg.PluginSource,
 			runtime:              cfg.Runtime,
-			runtimeResolver:      cfg.RuntimeResolver,
 			capabilityController: cfg.PersistentRCICapabilityController,
 			activationGates:      cfg.ActivationGates,
 			deviceFacts:          cfg.DeviceFacts,
@@ -379,7 +372,7 @@ func (h *pluginsAPI) handlePending(w http.ResponseWriter, _ *http.Request) {
 // state supplies their persisted enabled flag.
 func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 	snap := h.store.Snapshot()
-	builtinPlugins, err := h.builtins.ListBuiltins()
+	builtinPlugins, err := h.pluginSource.ListBuiltins()
 	if err != nil {
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot read builtin plugins dir")
 	}

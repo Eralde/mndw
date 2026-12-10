@@ -56,6 +56,7 @@ func newServiceTestHandler(manager initd.Manager, timeout time.Duration) *Handle
 		ServiceActionRoot:    context.Background(),
 		ServiceActionTimeout: timeout,
 		Runtime:              passthroughRuntime{},
+		PluginSource:         emptyPluginSource{},
 		ServiceManager:       manager,
 		Logger:               slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

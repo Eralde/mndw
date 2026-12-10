@@ -57,10 +57,10 @@ func TestRemovedManagementRoutesReturnNotFound(t *testing.T) {
 	mux := http.NewServeMux()
 
 	New(Config{
-		Store:       store,
-		OpkgManager: opkg.NewStub(discardLogger()),
-		Builtins:    emptyBuiltinSource{},
-		Runtime:     passthroughRuntime{},
+		Store:        store,
+		OpkgManager:  opkg.NewStub(discardLogger()),
+		PluginSource: emptyPluginSource{},
+		Runtime:      passthroughRuntime{},
 	}).Register(mux)
 
 	for _, path := range []string{
@@ -82,7 +82,7 @@ func TestRemovedManagementRoutesReturnNotFound(t *testing.T) {
 
 func TestOpkgContextDerivesFromServiceActionRoot(t *testing.T) {
 	root, cancelRoot := context.WithCancel(context.Background())
-	h := New(Config{ServiceActionRoot: root, Runtime: passthroughRuntime{}})
+	h := New(Config{ServiceActionRoot: root, Runtime: passthroughRuntime{}, PluginSource: emptyPluginSource{}})
 
 	ctx, cancel := opkgContext(h.opkg.actionRoot)
 

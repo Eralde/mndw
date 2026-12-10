@@ -20,7 +20,7 @@ type resolvedPlugin struct {
 // stored user plugin or a shipped builtin and returns its manifest, source, approval, enabled flag and directory;
 // the state record only adds the install time.
 func (h *pluginsAPI) resolvePlugin(name string) (resolvedPlugin, *httpx.APIError) {
-	plugin, ok := h.runtimeResolver.Resolve(name)
+	plugin, ok := h.pluginSource.Resolve(name)
 
 	if !ok {
 		return resolvedPlugin{}, h.unresolvedPluginError(name)

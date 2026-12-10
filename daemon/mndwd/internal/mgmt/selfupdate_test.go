@@ -48,7 +48,7 @@ func (s *fakeSelfUpdateService) BeginRevert(context.Context) (selfupdate.Accepte
 func newSelfUpdateHandler(t *testing.T, service SelfUpdateService) *Handler {
 	t.Helper()
 
-	return New(Config{SelfUpdate: service, Runtime: passthroughRuntime{}, Logger: discardLogger()})
+	return New(Config{SelfUpdate: service, Runtime: passthroughRuntime{}, PluginSource: emptyPluginSource{}, Logger: discardLogger()})
 }
 
 func TestSelfUpdateApplyReturnsServerDerivedTarget(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -224,6 +225,59 @@ func TestBuiltinCanBeDisabledAndEnabledWithoutBecomingDeletable(t *testing.T) {
 	}
 }
 
+// A delete name that is not a single path element is answered like an unknown plugin. It must not become a lookup
+// below the builtin directory, where a manifest placed outside it would turn the request into a builtin refusal.
+func TestDeletePathLikeNameIsUnknownAndTouchesNoFiles(t *testing.T) {
+	srv, _, _, cfg := newLifecycleHarness(t, &lifecycleTestRuntime{}, nil)
+
+	planted := map[string]string{
+		"../escape": filepath.Join(builtinDirFor(cfg), "..", "escape"),
+		"a/b":       filepath.Join(builtinDirFor(cfg), "a", "b"),
+	}
+
+	for name, dir := range planted {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("plant %s: %v", name, err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(noBackendManifest), 0o644); err != nil {
+			t.Fatalf("plant %s manifest: %v", name, err)
+		}
+	}
+
+	unknown := postName(t, srv, "/api/mgmt/delete", "ghost")
+
+	unknownBody, err := io.ReadAll(unknown.Body)
+
+	unknown.Body.Close()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name := range planted {
+		response := postName(t, srv, "/api/mgmt/delete", name)
+
+		body, readErr := io.ReadAll(response.Body)
+
+		response.Body.Close()
+
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		if response.StatusCode != unknown.StatusCode || string(body) != string(unknownBody) {
+			t.Errorf("delete %q = %d %s, want the unknown-plugin answer %d %s", name, response.StatusCode, body, unknown.StatusCode, unknownBody)
+		}
+	}
+
+	for name, dir := range planted {
+		if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
+			t.Errorf("delete %q touched planted files: %v", name, err)
+		}
+	}
+}
+
 func TestBuiltinCapabilityUsesCurrentShippedManifestAfterDisable(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store, _, cfg := newLifecycleHarness(t, runtime, &capabilityTestController{available: true})
@@ -239,7 +293,7 @@ func TestBuiltinCapabilityUsesCurrentShippedManifestAfterDisable(t *testing.T) {
 
 	disabled.Body.Close()
 
-	manifestPath := filepath.Join(cfg.BuiltinPluginsDir, "core-demo", "manifest.json")
+	manifestPath := filepath.Join(builtinDirFor(cfg), "core-demo", "manifest.json")
 
 	if err := os.WriteFile(manifestPath, []byte(capabilityManifest("core-demo")), 0o644); err != nil {
 		t.Fatalf("write updated builtin manifest: %v", err)

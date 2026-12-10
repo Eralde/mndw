@@ -394,6 +394,7 @@ func newTelemetrySettingsHandlerWithSession(
 ) *Handler {
 	return New(Config{
 		Runtime:             passthroughRuntime{},
+		PluginSource:        emptyPluginSource{},
 		Store:               store,
 		TelemetryController: controller,
 		TelemetrySession:    session,

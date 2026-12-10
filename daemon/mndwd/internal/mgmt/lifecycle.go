@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -468,15 +467,12 @@ func markCommandsExecutable(installPath string, m *manifest.Manifest) *httpx.API
 	return nil
 }
 
-// isBuiltin reports whether a plugin of this name ships in the builtin dir.
+// isBuiltin reports whether a plugin of this name ships with the daemon. It asks the plugin source, like the rest
+// of the API, so a request name never becomes part of a path here.
 func (h *pluginsAPI) isBuiltin(name string) bool {
-	if h.builtinPluginsDir == "" {
-		return false
-	}
+	plugin, ok := h.pluginSource.Resolve(name)
 
-	_, err := os.Stat(filepath.Join(h.builtinPluginsDir, name, manifestFileName))
-
-	return err == nil
+	return ok && plugin.Source == state.SourceBuiltin
 }
 
 // deviceConditions lists the prerequisites the device itself does not meet for this plugin (router-mode,

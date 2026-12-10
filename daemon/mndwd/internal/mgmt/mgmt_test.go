@@ -26,10 +26,14 @@ import (
 	"mndwd/internal/state"
 )
 
-type emptyBuiltinSource struct{}
+type emptyPluginSource struct{}
 
-func (emptyBuiltinSource) ListBuiltins() ([]*registry.Plugin, error) {
+func (emptyPluginSource) ListBuiltins() ([]*registry.Plugin, error) {
 	return nil, nil
+}
+
+func (emptyPluginSource) Resolve(string) (*registry.Plugin, bool) {
+	return nil, false
 }
 
 type passthroughRuntime struct{}
@@ -71,6 +75,16 @@ func TestNewPanicsWithoutRuntime(t *testing.T) {
 	}()
 
 	New(Config{})
+}
+
+func TestNewPanicsWithoutPluginSource(t *testing.T) {
+	defer func() {
+		if recovered := recover(); recovered != "mgmt: Config.PluginSource is required" {
+			t.Fatalf("New panic = %v, want %q", recovered, "mgmt: Config.PluginSource is required")
+		}
+	}()
+
+	New(Config{Runtime: passthroughRuntime{}})
 }
 
 func TestListEntryOmitsForeignManifestFields(t *testing.T) {
@@ -313,12 +327,12 @@ func newTestServerWithConfig(t *testing.T, mutate func(*Config)) (*httptest.Serv
 	t.Helper()
 
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtin")
 	cfg := Config{
-		StagingDir:        filepath.Join(root, "staging"),
-		UserPluginsDir:    filepath.Join(root, "user-plugins"),
-		BuiltinPluginsDir: filepath.Join(root, "builtin"),
-		MaxUploadBytes:    10 << 20,
-		Runtime:           passthroughRuntime{},
+		StagingDir:     filepath.Join(root, "staging"),
+		UserPluginsDir: filepath.Join(root, "user-plugins"),
+		MaxUploadBytes: 10 << 20,
+		Runtime:        passthroughRuntime{},
 	}
 
 	if mutate != nil {
@@ -335,7 +349,7 @@ func newTestServerWithConfig(t *testing.T, mutate func(*Config)) (*httptest.Serv
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(logger)
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = logger
 
@@ -354,20 +368,19 @@ func discardLogger() *slog.Logger {
 
 // withPluginRegistry gives a handler a real plugin registry over its plugin directories. It resolves the plugins
 // that enable, disable, restart and capability requests name, and lists the builtins.
-func withPluginRegistry(cfg *Config, store *state.Store) {
-	reg := registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
-	cfg.Builtins = reg
-	cfg.RuntimeResolver = reg
+func withPluginRegistry(cfg *Config, store *state.Store, builtinDir string) {
+	reg := registry.NewWithLogger(store, cfg.UserPluginsDir, builtinDir, discardLogger())
+	cfg.PluginSource = reg
 }
 
 func newCapabilityServer(t *testing.T, controller PersistentRCICapabilityController) (*httptest.Server, *state.Store) {
 	t.Helper()
 
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtin")
 	cfg := Config{
 		StagingDir:                        filepath.Join(root, "staging"),
 		UserPluginsDir:                    filepath.Join(root, "user-plugins"),
-		BuiltinPluginsDir:                 filepath.Join(root, "builtin"),
 		MaxUploadBytes:                    10 << 20,
 		Runtime:                           passthroughRuntime{},
 		PersistentRCICapabilityController: controller,
@@ -380,7 +393,7 @@ func newCapabilityServer(t *testing.T, controller PersistentRCICapabilityControl
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(discardLogger())
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = discardLogger()
 
@@ -412,10 +425,10 @@ func newLifecycleHarnessWith(t *testing.T, runtime PluginRuntime, controller Per
 	t.Helper()
 
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtin")
 	cfg := Config{
 		StagingDir:                        filepath.Join(root, "staging"),
 		UserPluginsDir:                    filepath.Join(root, "user-plugins"),
-		BuiltinPluginsDir:                 filepath.Join(root, "builtin"),
 		MaxUploadBytes:                    10 << 20,
 		Runtime:                           runtime,
 		PersistentRCICapabilityController: controller,
@@ -430,7 +443,7 @@ func newLifecycleHarnessWith(t *testing.T, runtime PluginRuntime, controller Per
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(logger)
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = logger
 
@@ -503,12 +516,12 @@ func newTestServerWithOpkg(t *testing.T, opkgMgr opkg.Manager) (*httptest.Server
 	t.Helper()
 
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtin")
 	cfg := Config{
-		StagingDir:        filepath.Join(root, "staging"),
-		UserPluginsDir:    filepath.Join(root, "user-plugins"),
-		BuiltinPluginsDir: filepath.Join(root, "builtin"),
-		MaxUploadBytes:    10 << 20,
-		Runtime:           passthroughRuntime{},
+		StagingDir:     filepath.Join(root, "staging"),
+		UserPluginsDir: filepath.Join(root, "user-plugins"),
+		MaxUploadBytes: 10 << 20,
+		Runtime:        passthroughRuntime{},
 	}
 	store, err := state.Open(filepath.Join(root, "data", "state.json"))
 	if err != nil {
@@ -520,7 +533,7 @@ func newTestServerWithOpkg(t *testing.T, opkgMgr opkg.Manager) (*httptest.Server
 	cfg.Store = store
 	cfg.OpkgManager = opkgMgr
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = logger
 
@@ -533,11 +546,16 @@ func newTestServerWithOpkg(t *testing.T, opkgMgr opkg.Manager) (*httptest.Server
 	return srv, cfg
 }
 
+// builtinDirFor returns the builtin plugin directory the test harness placed beside the user plugin directory.
+func builtinDirFor(cfg Config) string {
+	return filepath.Join(filepath.Dir(cfg.UserPluginsDir), "builtin")
+}
+
 // writeBuiltinFixture drops a minimal valid widget manifest into the builtin dir.
 func writeBuiltinFixture(t *testing.T, cfg Config, name string) {
 	t.Helper()
 
-	dir := filepath.Join(cfg.BuiltinPluginsDir, name)
+	dir := filepath.Join(builtinDirFor(cfg), name)
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -1121,7 +1139,7 @@ func TestApproveNonPendingConflicts(t *testing.T) {
 func TestBuiltinAppearsInList(t *testing.T) {
 	srv, cfg := newTestServer(t)
 	// Seed a builtin on disk.
-	bdir := filepath.Join(cfg.BuiltinPluginsDir, "core-demo")
+	bdir := filepath.Join(builtinDirFor(cfg), "core-demo")
 
 	if err := os.MkdirAll(bdir, 0o755); err != nil {
 		t.Fatal(err)
@@ -1146,11 +1164,11 @@ func TestBuiltinAppearsInList(t *testing.T) {
 
 func TestStatePluginNameReservesBuiltinInList(t *testing.T) {
 	root := t.TempDir()
+	builtinDir := filepath.Join(root, "builtin")
 	cfg := Config{
-		StagingDir:        filepath.Join(root, "staging"),
-		UserPluginsDir:    filepath.Join(root, "user-plugins"),
-		BuiltinPluginsDir: filepath.Join(root, "builtin"),
-		Runtime:           passthroughRuntime{},
+		StagingDir:     filepath.Join(root, "staging"),
+		UserPluginsDir: filepath.Join(root, "user-plugins"),
+		Runtime:        passthroughRuntime{},
 	}
 	store, err := state.Open(filepath.Join(root, "data", "state.json"))
 	if err != nil {
@@ -1175,7 +1193,7 @@ func TestStatePluginNameReservesBuiltinInList(t *testing.T) {
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(discardLogger())
 
-	withPluginRegistry(&cfg, store)
+	withPluginRegistry(&cfg, store, builtinDir)
 
 	cfg.Logger = discardLogger()
 
@@ -1212,7 +1230,7 @@ func TestStatePluginNameReservesBuiltinInList(t *testing.T) {
 func TestSymlinkedBuiltinAppearsInList(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
-	if err := os.MkdirAll(cfg.BuiltinPluginsDir, 0o755); err != nil {
+	if err := os.MkdirAll(builtinDirFor(cfg), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1228,7 +1246,7 @@ func TestSymlinkedBuiltinAppearsInList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Symlink(sourceDir, filepath.Join(cfg.BuiltinPluginsDir, "clients-widget")); err != nil {
+	if err := os.Symlink(sourceDir, filepath.Join(builtinDirFor(cfg), "clients-widget")); err != nil {
 		t.Fatal(err)
 	}
 

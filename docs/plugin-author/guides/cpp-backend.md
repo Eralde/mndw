@@ -589,11 +589,12 @@ error. An offer that is not answered is refused with 503.
 
 - A message the plugin sends may be at most 4 MiB; a bigger one returns `limit` and is not sent. A message from the
   browser is limited by the route's `maxMessageBytes` in the manifest (64 KiB by default).
-- `mndwd` keeps a queue for each browser socket: at most 64 messages or 256 KiB. When a message comes and that queue
-  is full, `mndwd` closes that socket with 1013. Each message has 2 seconds to go out to the browser; if it does not,
+- `mndwd` keeps a queue for each browser socket. Each message counts as its length plus 64 bytes, and `mndwd` takes a
+  new message while the queue holds less than 256 KiB. When a message comes and the queue already holds 256 KiB or
+  more, `mndwd` closes that socket with 1013. Each message has 2 seconds to go out to the browser; if it does not,
   `mndwd` closes the socket with 1006. The plugin's other sockets go on as before.
-- All queues of the plugin together hold at most 4 MiB. When they are full, the socket that sends next is closed with
-  1013, even if its own browser keeps up.
+- All queues of the plugin together hold at most 4 MiB, counted the same way. When they are full, the socket that sends
+  next is closed with 1013, even if its own browser keeps up.
 - `plugin.queued_bytes()` is the number of bytes the plugin has not yet written into the pipe to `mndwd`, for all
   sockets and calls together. It says nothing about a browser: `mndwd` reads the pipe at its own speed, and a slow
   browser does not make the number grow. Use it to avoid building up a large amount in the plugin itself.
@@ -625,9 +626,8 @@ int main() {
 }
 ```
 
-- Send one message per socket per tick. To send many log lines, join them into one message. Hundreds of small
-  messages from one callback can fill a socket's 64-message queue before `mndwd` has written the first ones, and then
-  even a fast browser is closed.
+- Send one message per socket per tick. To send many log lines, join them into one message: each message costs 64
+  bytes on top of its text, and a burst of thousands of tiny messages fills the socket's 256 KiB queue.
 - Remove the socket in `on_close`. A closed socket's `send_text` returns `closed`; the list should not keep it.
 - Let the page connect again after a close. Send the whole state on connect, as above, so a page that was closed for
   being slow catches up at once. For a log, keep the last lines with their numbers, and let the page say in its first

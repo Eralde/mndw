@@ -28,8 +28,18 @@ const CORE_FILES = [
 ];
 
 /** One `-cflags … --` group: the flags every source group carries, before its standard. */
-function compileFlags(standard: string): string[] {
-  return ['-cflags', standard, '-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections', ...YYJSON_DEFINES, '--'];
+function compileFlags(standard: string, lto = true): string[] {
+  return [
+    '-cflags',
+    standard,
+    '-Wall',
+    '-Wextra',
+    '-ffunction-sections',
+    '-fdata-sections',
+    ...(lto ? ['-flto'] : []),
+    ...YYJSON_DEFINES,
+    '--',
+  ];
 }
 
 interface SpawnCall {
@@ -164,6 +174,7 @@ describe('buildCBackend command', () => {
     const expectedArgs: unknown[] = [
       'build-exe',
       ...targetArgs,
+      '-flto',
       '-O',
       'ReleaseSmall',
       '-fstrip',
@@ -186,7 +197,7 @@ describe('buildCBackend command', () => {
     const discardsPdr = target === 'mips' || target === 'mipsel';
 
     if (discardsPdr) {
-      expectedArgs.splice(1 + targetArgs.length, 0, '-T', expect.any(String));
+      expectedArgs.splice(2 + targetArgs.length, 0, '-T', expect.any(String));
     }
 
     expect(args).toEqual(expectedArgs);
@@ -195,6 +206,35 @@ describe('buildCBackend command', () => {
     );
 
     expectResult(result, {binaryPath, target, outDir});
+  });
+});
+
+describe('buildCBackend LTO modes', () => {
+  it('can disable LTO without disabling MIPS .pdr removal', () => {
+    vi.stubEnv('ZIG', '/toolchain/zig');
+
+    const {root, cliRoot, backendDir} = fixture({sources: ['main.c'], workspaceCore: CORE_FILES});
+    const outDir = join(root, 'out');
+    const calls: SpawnCall[] = [];
+
+    buildCBackend({
+      plugin: 'demo',
+      backendDir,
+      binaryName: 'demod',
+      entryPackage: 'src',
+      target: 'mips',
+      outDir,
+      cliRoot,
+      platform: 'linux',
+      lto: false,
+      spawn: recordingSpawn(calls),
+    });
+
+    const call = compileCall(calls);
+
+    expect(call?.args).not.toContain('-flto');
+    expect(call?.args).toContain('-T');
+    expect(call?.linkerScript).toBe('SECTIONS { /DISCARD/ : { *(.pdr) } }\nINSERT AFTER .text;\n');
   });
 });
 

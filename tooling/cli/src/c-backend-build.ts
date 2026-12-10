@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {basename, join, relative, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
@@ -6,6 +6,7 @@ import {writeBackendArtifact} from './backend-artifact.js';
 import {cliPackageRoot} from './cli-package-root.js';
 import {CliError} from './errors.js';
 import {PRODUCT_TARGETS, type ProductTarget} from './go-target.js';
+import {writeMipsPdrDiscardLinkerScript} from './mips-linker-script.js';
 import {
   type BuildSpawn,
   ZIG_TARGETS,
@@ -24,6 +25,8 @@ export interface BuildCcBackendOptions {
   readonly outDir?: string;
   readonly cliRoot?: string;
   readonly platform?: NodeJS.Platform;
+  /** Internal build mode; omitted for release builds, which use LTO. */
+  readonly lto?: boolean;
   readonly spawn?: BuildSpawn;
 }
 
@@ -47,6 +50,7 @@ const CORE_FILES = [
 // Section flags let the linker drop the core functions a plugin never calls, and most of yyjson; Zig already collects
 // unused sections in release builds, so `--gc-sections` would add nothing.
 const COMPILE_FLAGS = ['-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections'] as const;
+const LTO_FLAGS = ['-flto'] as const;
 
 // The defines packages/mndw-core/tests/run.sh builds yyjson.c with. Every group gets them, so a source that includes
 // yyjson.h sees the same configuration as the compiled yyjson.c.
@@ -75,6 +79,7 @@ export const MNDW_CORE_BUILD = {
   sources: CORE_SOURCES,
   files: CORE_FILES,
   compileFlags: COMPILE_FLAGS,
+  ltoFlags: LTO_FLAGS,
   defines: YYJSON_DEFINES,
   resolveSource: mndwCoreSource,
 } as const;
@@ -142,14 +147,16 @@ function buildArguments(options: {
   readonly sourceDir: string;
   readonly sources: {readonly c: string[]; readonly cpp: string[]};
   readonly binaryPath: string;
+  readonly lto: boolean;
   readonly linkerScript?: string;
 }): string[] {
-  const {target, core, sourceDir, sources, binaryPath, linkerScript} = options;
+  const {target, core, sourceDir, sources, binaryPath, lto, linkerScript} = options;
 
   // `zig build-exe` picks the compiler by extension; `zig c++` would compile the `.c` files as C++.
   return [
     'build-exe',
     ...targetArguments(target),
+    ...(lto ? LTO_FLAGS : []),
     ...(linkerScript === undefined ? [] : ['-T', linkerScript]),
     '-O',
     'ReleaseSmall',
@@ -164,18 +171,21 @@ function buildArguments(options: {
     '-cflags',
     '-std=c++17',
     ...COMPILE_FLAGS,
+    ...(lto ? LTO_FLAGS : []),
     ...YYJSON_DEFINES,
     '--',
     ...CORE_SOURCES.cpp.map((file) => join(core, file)),
     '-cflags',
     '-std=c++20',
     ...COMPILE_FLAGS,
+    ...(lto ? LTO_FLAGS : []),
     ...YYJSON_DEFINES,
     '--',
     ...sources.cpp,
     '-cflags',
     '-std=c11',
     ...COMPILE_FLAGS,
+    ...(lto ? LTO_FLAGS : []),
     ...YYJSON_DEFINES,
     '--',
     ...CORE_SOURCES.c.map((file) => join(core, file)),
@@ -208,7 +218,7 @@ function runZigBuild(
 
 /** Builds one C or C++ backend, with the mndw core compiled in, for the host or a supported product target. */
 export function buildCBackend(options: BuildCcBackendOptions): BuildCcBackendResult {
-  const {plugin, backendDir, binaryName, entryPackage, target, outDir} = options;
+  const {plugin, backendDir, binaryName, entryPackage, target, outDir, lto = true} = options;
 
   if ((target === undefined) !== (outDir === undefined)) {
     throw new CliError(`${plugin}: cross build requires both --target and --out-dir`);
@@ -249,15 +259,9 @@ export function buildCBackend(options: BuildCcBackendOptions): BuildCcBackendRes
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'mndw-c-build-'));
 
   try {
-    const linkerScript = target === 'mips' || target === 'mipsel'
-      ? join(temporaryDirectory, 'discard-pdr.ld')
-      : undefined;
+    const linkerScript = writeMipsPdrDiscardLinkerScript(target, temporaryDirectory);
 
-    if (linkerScript !== undefined) {
-      writeFileSync(linkerScript, 'SECTIONS { /DISCARD/ : { *(.pdr) } }\nINSERT AFTER .text;\n');
-    }
-
-    runZigBuild(spawn, zigCommand, buildArguments({target, core, sourceDir, sources, binaryPath, linkerScript}), {
+    runZigBuild(spawn, zigCommand, buildArguments({target, core, sourceDir, sources, binaryPath, lto, linkerScript}), {
       plugin,
       backendDir,
       binaryName,

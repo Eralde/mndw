@@ -761,12 +761,14 @@ A C++ backend is one static binary. These are the sizes of two of them:
 
 | Binary | aarch64 | mips | mipsel |
 | --- | --- | --- | --- |
-| The template above | 324,832 B | 513,616 B | 514,480 B |
-| The traceroute example | 386,280 B | 598,464 B | 600,224 B |
+| The template above | 293,256 B | 389,004 B | 388,572 B |
+| The traceroute example | 348,792 B | 461,308 B | 461,532 B |
 
-Some parts of the C++ library are large. One `std::ostringstream` in the template makes it 798,688 B on mips: the
-stream code is about a third of that binary. Do not include `<iostream>` or `<sstream>`. Use `std::to_string`,
-`std::snprintf` and `std::fprintf(stderr, ...)` instead.
+Release builds through `mndw build-backend` and `mndw zip` use LTO. MIPS and MIPSel builds discard the `.pdr`
+procedure-descriptor section in every mode.
+One `std::ostringstream` in a copy of the template makes it 597,788 B on mips with LTO; the stream code accounts for
+about a third of that binary. Do not include `<iostream>` or `<sstream>`. Use `std::to_string`, `std::snprintf` and
+`std::fprintf(stderr, ...)` instead.
 
 While a message is handled, it can be in memory two or three times: in the core's read buffer, in the event your
 callback gets, and in any copy you make. Keep that in mind for messages near the 4 MiB limit.

@@ -55,10 +55,14 @@ The mndw core comes with `@mndw/cli` and is compiled into every binary: `mndw_co
 yyjson 0.13.0, which is compiled in as C11 too. The include path holds the source directory, the core's header and
 yyjson's `yyjson.h`.
 
-Each target is one `zig build-exe` run, with fixed flags: `-O ReleaseSmall -fstrip -static -lc -lc++`, and
-`-Wall -Wextra -ffunction-sections -fdata-sections` for every source. Every source also gets yyjson's build defines:
+Each target is one `zig build-exe` run with top-level `-flto -O ReleaseSmall -fstrip -static -lc -lc++`. Every source
+group also gets `-flto -Wall -Wextra -ffunction-sections -fdata-sections`, its language standard, and yyjson's build
+defines:
 `-DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FAST_FP_CONV=1`. Your own flags,
 defines and libraries cannot be added yet. The binary is static, so it runs on the router as it is.
+
+MIPS and MIPSel links add a temporary linker script with `-T` that discards `.pdr`, the procedure-descriptor section:
+`SECTIONS { /DISCARD/ : { *(.pdr) } } INSERT AFTER .text;`. Other targets do not get this script.
 
 The only toolchain is Zig 0.17.1, for both languages and every target; no system C compiler is used. `ZIG` names
 another Zig binary. A native build, without `--target`, works on Linux only, because `mndw_run.c` uses Linux socket
@@ -66,8 +70,28 @@ flags. On another system, cross-build with `--target` and run the result on the 
 musl, linked statically, like the router builds.
 
 Zig keeps the musl and libc++ it builds for each target in its global cache: its default place, or
-`ZIG_GLOBAL_CACHE_DIR` when set. The first build for a target takes about 26 s; later builds take 2 to 3 s. The
-cache holds 200 to 300 MB for the three targets. Each build uses a temporary local cache and removes it at the end.
+`ZIG_GLOBAL_CACHE_DIR` when set. The cache holds 200 to 300 MB for the three targets. Each build uses a temporary
+local cache and removes it at the end.
+
+The table gives measured final-link times for a second build with a warm Zig global cache. It is one sample per pair,
+not the full backend build time:
+
+| Backend | LTO | aarch64 | mips | mipsel |
+| --- | --- | ---: | ---: | ---: |
+| C template | off | 2.81 s | 1.32 s | 2.44 s |
+| C template | on | 2.83 s | 2.45 s | 2.42 s |
+| C++ traceroute | off | 2.90 s | 2.68 s | 2.73 s |
+| C++ traceroute | on | 4.58 s | 4.17 s | 4.67 s |
+| Nim traceroute | off | 0.06 s | 0.05 s | 0.06 s |
+| Nim traceroute | on | 4.81 s | 4.16 s | 4.19 s |
+
+Nim's times cover the final `zig cc` link only; Nim regeneration and C compilation are outside that measurement.
+
+### Nim backend flags
+
+The Nim builder uses `--cc:clang` with the CLI's Zig wrapper, `-d:release --opt:size --mm:orc --threads:off`,
+`--passC:-flto`, and `--passL:-flto`. Cross builds also set `--os:linux --cpu:<target>` and static-link flags. MIPS
+and MIPSel add `--passL:-Wl,-T,<temporary-discard-pdr.ld>` to remove `.pdr`.
 
 ## `mndw test-backend`
 

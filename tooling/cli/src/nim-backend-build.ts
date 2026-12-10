@@ -7,6 +7,7 @@ import {MNDW_CORE_BUILD} from './c-backend-build.js';
 import {cliPackageRoot} from './cli-package-root.js';
 import {CliError} from './errors.js';
 import {type ProductTarget} from './go-target.js';
+import {writeMipsPdrDiscardLinkerScript} from './mips-linker-script.js';
 import {
   type BuildSpawn,
   type BuildSpawnOptions,
@@ -40,6 +41,8 @@ export interface BuildNimBackendOptions {
   readonly target?: ProductTarget;
   readonly outDir?: string;
   readonly cliRoot?: string;
+  /** Internal build mode; omitted for release builds, which use LTO. */
+  readonly lto?: boolean;
   readonly spawn?: NimBuildSpawn;
 }
 
@@ -121,6 +124,8 @@ function buildArguments(options: {
   readonly coreObjects: {readonly cpp: string; readonly c: string};
   readonly binaryPath: string;
   readonly entryPackage: string;
+  readonly linkerScript?: string;
+  readonly lto: boolean;
 }): string[] {
   const args = [
     'c',
@@ -143,6 +148,7 @@ function buildArguments(options: {
     `--passL:${options.coreObjects.cpp}`,
     `--passL:${options.coreObjects.c}`,
     '--passL:-lc++',
+    ...(options.lto ? ['--passC:-flto', '--passL:-flto'] : []),
   );
 
   if (options.crossMode) {
@@ -153,6 +159,10 @@ function buildArguments(options: {
       '--passL:-static',
       '--passL:-s',
     );
+  }
+
+  if (options.linkerScript !== undefined) {
+    args.push(`--passL:-Wl,-T,${options.linkerScript}`);
   }
 
   args.push(
@@ -180,15 +190,22 @@ function compileCoreObjects(options: {
   readonly outputDir: string;
   readonly env: NodeJS.ProcessEnv;
   readonly zigCommand: string;
+  readonly lto: boolean;
 }): {readonly cpp: string; readonly c: string} {
-  const {spawn, plugin, backendDir, target, core, outputDir, env, zigCommand} = options;
+  const {spawn, plugin, backendDir, target, core, outputDir, env, zigCommand, lto} = options;
   const cppObject = join(outputDir, 'mndw_core.o');
   const cObject = join(outputDir, 'yyjson.o');
   const includeArgs = [
     `-I${join(core, 'include')}`,
     `-I${join(core, 'third_party', 'yyjson')}`,
   ];
-  const commonArgs = ['-Os', ...MNDW_CORE_BUILD.compileFlags, ...includeArgs, ...MNDW_CORE_BUILD.defines];
+  const commonArgs = [
+    '-Os',
+    ...MNDW_CORE_BUILD.compileFlags,
+    ...(lto ? MNDW_CORE_BUILD.ltoFlags : []),
+    ...includeArgs,
+    ...MNDW_CORE_BUILD.defines,
+  ];
   const targetArgs = target === undefined ? [] : coreTargetArguments(target);
   const cppCommand = zigCommand;
   const cCommand = zigCommand;
@@ -276,8 +293,10 @@ function compileNimBackend(options: {
   readonly core: string;
   readonly binaryPath: string;
   readonly temporaryDirectory: string;
+  readonly linkerScript?: string;
   readonly zigCommand: string;
   readonly spawn: NimBuildSpawn;
+  readonly lto: boolean;
 }): void {
   const zigLocalCache = join(options.temporaryDirectory, 'zig-local');
 
@@ -293,6 +312,7 @@ function compileNimBackend(options: {
     outputDir: options.temporaryDirectory,
     env,
     zigCommand: options.zigCommand,
+    lto: options.lto,
   });
 
   env.MNDW_ZIG_TARGET = options.target ?? 'native';
@@ -308,6 +328,8 @@ function compileNimBackend(options: {
     coreObjects,
     binaryPath: options.binaryPath,
     entryPackage: options.entryPackage,
+    linkerScript: options.linkerScript,
+    lto: options.lto,
   });
 
   runNimBuild(options.spawn, args, {
@@ -320,7 +342,7 @@ function compileNimBackend(options: {
 
 /** Builds one Nim backend for the host or a supported product target. */
 export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBackendResult {
-  const {plugin, backendDir, binaryName, entryPackage, target, outDir} = options;
+  const {plugin, backendDir, binaryName, entryPackage, target, outDir, lto = true} = options;
 
   if ((target === undefined) !== (outDir === undefined)) {
     throw new CliError(`${plugin}: cross build requires both --target and --out-dir`);
@@ -350,9 +372,11 @@ export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBacken
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'mndw-nim-build-'));
   const nimCache = join(temporaryDirectory, 'nimcache');
 
-  mkdirSync(nimCache);
-
   try {
+    const linkerScript = writeMipsPdrDiscardLinkerScript(target, temporaryDirectory);
+
+    mkdirSync(nimCache);
+
     compileNimBackend({
       plugin,
       backendDir,
@@ -365,9 +389,11 @@ export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBacken
       core,
       binaryPath,
       temporaryDirectory,
+      linkerScript,
       zigCommand,
       spawn: options.spawn ?? defaultBuildSpawn,
       entryPackage,
+      lto,
     });
 
     if (!crossMode || target === undefined) {

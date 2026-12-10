@@ -30,6 +30,33 @@ afterEach(() => {
   }
 });
 
+interface NimSpawnCall {
+  readonly command: string;
+  readonly args: string[];
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly linkerScript?: string;
+}
+
+function recordNimSpawnCall(
+  calls: NimSpawnCall[],
+  command: string,
+  args: string[],
+  options: {readonly cwd: string; readonly env: NodeJS.ProcessEnv},
+): void {
+  const linkerScriptArg = args.find((arg) => arg.startsWith('--passL:-Wl,-T,'));
+
+  calls.push({
+    command,
+    args,
+    cwd: options.cwd,
+    env: options.env,
+    ...(linkerScriptArg === undefined
+      ? {}
+      : {linkerScript: readFileSync(linkerScriptArg.slice('--passL:-Wl,-T,'.length), 'utf8')}),
+  });
+}
+
 describe('checkNimToolchain', () => {
   it('accepts only Nim 2.4.2 and Zig 0.17.1', () => {
     vi.stubEnv('ZIG', '/toolchain/zig');
@@ -78,16 +105,22 @@ describe('checkNimToolchain', () => {
 });
 
 function verifyNimCompileCall(
-  compileCall: {readonly args: string[]; readonly cwd: string; readonly env: NodeJS.ProcessEnv} | undefined,
+  compileCall: {
+    readonly args: string[];
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly linkerScript?: string;
+  } | undefined,
   options: {
     readonly target?: ProductTarget;
     readonly cpu?: string;
     readonly binaryPath: string;
     readonly backendDir: string;
     readonly zigGlobalCache?: string;
+    readonly lto?: boolean;
   },
 ): void {
-  const {target, cpu, binaryPath, backendDir, zigGlobalCache} = options;
+  const {target, cpu, binaryPath, backendDir, zigGlobalCache, lto = true} = options;
   const wrapper = resolve(cliPackageRoot(), 'scripts/zig-cc-wrapper.sh');
   const sdkPath = resolve(cliPackageRoot(), '../../packages/nim-mndw-backend/src');
   const coreIncludePath = resolve(cliPackageRoot(), '../../packages/mndw-core/include');
@@ -107,6 +140,7 @@ function verifyNimCompileCall(
     expect.stringMatching(/^--passL:.*\/mndw_core\.o$/),
     expect.stringMatching(/^--passL:.*\/yyjson\.o$/),
     '--passL:-lc++',
+    ...(lto ? ['--passC:-flto', '--passL:-flto'] : []),
     ...(target === undefined ? [] : [
       '--passC:-ffunction-sections',
       '--passC:-fdata-sections',
@@ -114,11 +148,19 @@ function verifyNimCompileCall(
       '--passL:-static',
       '--passL:-s',
     ]),
+    ...(target === 'mips' || target === 'mipsel'
+      ? [expect.stringMatching(/^--passL:-Wl,-T,\/.*\/mndw-nim-build-.*\/discard-pdr\.ld$/)]
+      : []),
     expect.stringMatching(/^--nimcache:\/.*\/mndw-nim-build-.*\/nimcache$/),
     `--path:${sdkPath}`,
     `--out:${binaryPath}`,
     './main.nim',
   ]);
+  expect(compileCall?.linkerScript).toBe(
+    target === 'mips' || target === 'mipsel'
+      ? 'SECTIONS { /DISCARD/ : { *(.pdr) } }\nINSERT AFTER .text;\n'
+      : undefined,
+  );
   expect(compileCall?.env.MNDW_ZIG_TARGET).toBe(target ?? 'native');
   expect(compileCall?.env.MNDW_ZIG).toBe('/toolchain/zig');
   expect(compileCall?.env.ZIG_LOCAL_CACHE_DIR).toMatch(/mndw-nim-build-.*\/zig-local$/);
@@ -141,6 +183,7 @@ function verifyCoreBuildCalls(
   calls: Array<{command: string; args: string[]}>,
   target: ProductTarget | undefined,
   buildOutDir: string,
+  lto = true,
 ): void {
   const coreRoot = resolve(cliPackageRoot(), '../../packages/mndw-core');
   const coreCppCall = calls.find((call) =>
@@ -169,6 +212,9 @@ function verifyCoreBuildCalls(
     expect(coreCCall?.args).toContain(define);
   }
 
+  expect(coreCppCall?.args.includes('-flto')).toBe(lto);
+  expect(coreCCall?.args.includes('-flto')).toBe(lto);
+
   if (target !== undefined) {
     const targetConfig = target === 'aarch64'
       ? 'aarch64-linux-musl'
@@ -194,8 +240,9 @@ function verifyNimBuild(options: {
   readonly target?: ProductTarget;
   readonly cpu?: string;
   readonly reuseZigGlobalCache?: boolean;
+  readonly lto?: boolean;
 }): void {
-  const {target, cpu, reuseZigGlobalCache} = options;
+  const {target, cpu, reuseZigGlobalCache, lto = true} = options;
   const root = mkdtempSync(join(tmpdir(), 'mndw-nim-build-test-'));
 
   temporaryDirectories.push(root);
@@ -216,9 +263,9 @@ function verifyNimBuild(options: {
 
   mkdirSync(backendDir, {recursive: true});
 
-  const calls: Array<{command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv}> = [];
+  const calls: NimSpawnCall[] = [];
   const spawn: NimBuildSpawn = (command, args, spawnOptions) => {
-    calls.push({command, args, cwd: spawnOptions.cwd, env: spawnOptions.env});
+    recordNimSpawnCall(calls, command, args, spawnOptions);
 
     if (command === 'nim' && args[0] === '--version') {
       return {status: 0, stdout: 'Nim Compiler Version 2.4.2'};
@@ -238,6 +285,7 @@ function verifyNimBuild(options: {
     entryPackage: './main.nim',
     target,
     outDir,
+    lto,
     spawn,
   });
   const compileCall = calls.find((call) => call.command === 'nim' && call.args[0] === 'c');
@@ -248,9 +296,9 @@ function verifyNimBuild(options: {
     expect(result).toEqual({binaryPath, artifactPath: join(buildOutDir, 'backend-artifact.json')});
   }
 
-  verifyNimCompileCall(compileCall, {target, cpu, binaryPath, backendDir, zigGlobalCache});
+  verifyNimCompileCall(compileCall, {target, cpu, binaryPath, backendDir, zigGlobalCache, lto});
 
-  verifyCoreBuildCalls(calls, target, buildOutDir);
+  verifyCoreBuildCalls(calls, target, buildOutDir, lto);
 }
 
 describe('buildNimBackend', () => {
@@ -267,6 +315,10 @@ describe('buildNimBackend', () => {
 
   it('passes the caller ZIG_GLOBAL_CACHE_DIR through and keeps the cache after the build', () => {
     verifyNimBuild({reuseZigGlobalCache: true});
+  });
+
+  it('can disable LTO while keeping MIPS .pdr removal', () => {
+    verifyNimBuild({target: 'mips', cpu: 'mips', lto: false});
   });
 });
 

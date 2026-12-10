@@ -286,6 +286,10 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 	command.Stderr = stderr
 	command.WaitDelay = s.cfg.FinalReapTimeout
 
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
 	if err := command.Start(); err != nil {
 		return nil, nil, err
 	}

@@ -78,6 +78,115 @@ func waitForDeferredStopForTest(t *testing.T, supervisor *Supervisor, pluginID s
 	}
 }
 
+func waitForStartupIdleForTest(t *testing.T, supervisor *Supervisor) {
+	t.Helper()
+
+	supervisor.mu.Lock()
+
+	idle := supervisor.startupsIdle
+
+	supervisor.mu.Unlock()
+
+	if idle == nil {
+		return
+	}
+
+	select {
+	case <-idle:
+	case <-time.After(time.Second):
+		t.Fatal("startup work did not finish")
+	}
+}
+
+func stopAllWithGuard(t *testing.T, supervisor *Supervisor, ctx context.Context) error {
+	t.Helper()
+
+	result := make(chan error, 1)
+	go func() { result <- supervisor.StopAll(ctx) }()
+
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(time.Second):
+		t.Fatal("StopAll did not return within the one-second test guard")
+
+		return nil
+	}
+}
+
+type gracefulShutdownProcess struct {
+	exit          *processExit
+	terminated    chan struct{}
+	killed        chan struct{}
+	grace         time.Duration
+	terminateOnce sync.Once
+	killOnce      sync.Once
+	exitOnce      sync.Once
+}
+
+func (p *gracefulShutdownProcess) Pid() int { return 1 }
+
+func (p *gracefulShutdownProcess) Wait() error { return p.exit.wait() }
+
+func (p *gracefulShutdownProcess) Terminate() error {
+	p.terminateOnce.Do(func() {
+		close(p.terminated)
+		time.AfterFunc(p.grace, func() { p.finish(nil) })
+	})
+
+	return nil
+}
+
+func (p *gracefulShutdownProcess) Kill() error {
+	p.killOnce.Do(func() { close(p.killed) })
+	p.finish(nil)
+
+	return nil
+}
+
+func (p *gracefulShutdownProcess) finish(err error) {
+	p.exitOnce.Do(func() {
+		p.exit.err = err
+		close(p.exit.done)
+	})
+}
+
+func gatedLaunchFailure(t *testing.T, pluginID string) (*Runtime, func()) {
+	t.Helper()
+
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: t.TempDir(),
+		Limits:      Limits{MaxSupervisedServices: 1},
+		Supervisor: SupervisorConfig{
+			StopTimeout:      10 * time.Millisecond,
+			FinalReapTimeout: 10 * time.Millisecond,
+		},
+	})
+	plugin, _ := gatedStartupPlugin(t, runtime, pluginID)
+	launchEntered := make(chan struct{})
+	releaseLaunch := make(chan struct{})
+	var releaseLaunchOnce sync.Once
+	releaseLaunchGate := func() { releaseLaunchOnce.Do(func() { close(releaseLaunch) }) }
+	runtime.supervisor.launchServiceFunc = func(
+		context.Context,
+		ServiceSpec,
+		RuntimePaths,
+		ValidatedCommand,
+	) (serviceProcess, *StderrRing, error) {
+		close(launchEntered)
+		<-releaseLaunch
+
+		return nil, nil, errors.New("launcher failed without a child")
+	}
+
+	t.Cleanup(releaseLaunchGate)
+
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
+	awaitTestSignal(t, launchEntered, "startup to reach the pre-Start launcher gate")
+
+	return runtime, releaseLaunchGate
+}
+
 func writeServiceLeaseFileForTest(t *testing.T, path string, pid int) {
 	t.Helper()
 
@@ -95,7 +204,7 @@ func writeServiceLeaseFileForTest(t *testing.T, path string, pid int) {
 	}
 }
 
-func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
+func TestStopAllReturnsAtDeadlineWhileLauncherIsBeforeCommandStart(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot: t.TempDir(),
 		Limits:      Limits{MaxSupervisedServices: 1},
@@ -109,21 +218,23 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	releaseLaunch := make(chan struct{})
 	var releaseLaunchOnce sync.Once
 	releaseLaunchGate := func() { releaseLaunchOnce.Do(func() { close(releaseLaunch) }) }
-	waitEntered := make(chan struct{})
 	releaseWait := make(chan struct{})
 	var releaseWaitOnce sync.Once
 	releaseWaitGate := func() { releaseWaitOnce.Do(func() { close(releaseWait) }) }
+	launchResult := make(chan error, 1)
 	var waitCalls atomic.Int32
 	launch := runtime.supervisor.launchServiceFunc
 	runtime.supervisor.launchServiceFunc = func(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 		close(launchEntered)
 		<-releaseLaunch
 
-		return launch(ctx, spec, paths, validated)
+		process, stderr, err := launch(ctx, spec, paths, validated)
+		launchResult <- err
+
+		return process, stderr, err
 	}
 	runtime.supervisor.waitProcessFunc = func(process serviceProcess) error {
 		waitCalls.Add(1)
-		close(waitEntered)
 		<-releaseWait
 
 		return process.Wait()
@@ -146,7 +257,7 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	setRecentStderrForTest(runtime.supervisor, plugin.Name, previous)
 
 	stopResult := make(chan error, 1)
-	stopContext, cancel := context.WithTimeout(context.Background(), 70*time.Millisecond)
+	stopContext, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 
 	defer cancel()
 
@@ -156,8 +267,11 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 
 	select {
 	case err := <-stopResult:
-		t.Fatalf("StopAll returned before admitted startup finished: %v", err)
-	case <-time.After(5 * time.Millisecond):
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("StopAll error = %v, want deadline exceeded while launcher is gated", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("StopAll did not return by its deadline while launcher was gated")
 	}
 
 	if got := runtime.Limits().ReservedServices; got != 1 {
@@ -165,30 +279,22 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	}
 
 	releaseLaunchGate()
-	awaitTestSignal(t, waitEntered, "the late child to enter exact Wait")
-
 	select {
-	case err := <-stopResult:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("StopAll error = %v, want deadline exceeded while exact Wait is gated", err)
+	case err := <-launchResult:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("late launch error = %v, want canceled before command.Start", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("StopAll did not finish its bounded process stop")
+		t.Fatal("late launch did not return after its run context was canceled")
 	}
-
-	if got := runtime.Limits().ReservedServices; got != 1 {
-		t.Fatalf("reserved services before exact Wait = %d, want 1", got)
-	}
-
-	releaseWaitGate()
-	waitForSupervisorStopForTest(t, runtime.supervisor, plugin.Name)
+	waitForStartupIdleForTest(t, runtime.supervisor)
 
 	if got := runtime.Limits().ReservedServices; got != 0 {
-		t.Fatalf("reserved services after exact Wait = %d, want 0", got)
+		t.Fatalf("reserved services after canceled launch = %d, want 0", got)
 	}
 
-	if got := waitCalls.Load(); got != 1 {
-		t.Fatalf("exact Wait calls = %d, want 1", got)
+	if got := waitCalls.Load(); got != 0 {
+		t.Fatalf("exact Wait calls = %d, want 0 because command.Start was skipped", got)
 	}
 
 	if got := runtime.Status(plugin.Name).RecentStderr; len(got) != 1 || got[0] != "previous service output" {
@@ -196,7 +302,112 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 	}
 }
 
-func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
+func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: t.TempDir(),
+		Limits:      Limits{MaxSupervisedServices: 2},
+		Supervisor: SupervisorConfig{
+			StopTimeout:      300 * time.Millisecond,
+			FinalReapTimeout: 50 * time.Millisecond,
+		},
+	})
+	plugin, _ := gatedStartupPlugin(t, runtime, "shutdown-hung-launcher")
+	launchEntered := make(chan struct{})
+	releaseLaunch := make(chan struct{})
+	var releaseLaunchOnce sync.Once
+	releaseLaunchGate := func() { releaseLaunchOnce.Do(func() { close(releaseLaunch) }) }
+	runtime.supervisor.launchServiceFunc = func(
+		context.Context,
+		ServiceSpec,
+		RuntimePaths,
+		ValidatedCommand,
+	) (serviceProcess, *StderrRing, error) {
+		close(launchEntered)
+		<-releaseLaunch
+
+		return nil, nil, errors.New("launcher failed without a child")
+	}
+	t.Cleanup(releaseLaunchGate)
+
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
+	awaitTestSignal(t, launchEntered, "startup to reach the hung launcher")
+
+	healthySpec := enabledSpec("shutdown-healthy-service")
+	healthyPaths, err := NewRuntimePaths(runtime.runtimeRoot, healthySpec.PluginID)
+	if err != nil {
+		t.Fatalf("healthy runtime paths: %v", err)
+	}
+	if err := healthyPaths.Ensure(); err != nil {
+		t.Fatalf("ensure healthy runtime paths: %v", err)
+	}
+	observed := &gracefulShutdownProcess{
+		exit:       newProcessExit(),
+		terminated: make(chan struct{}),
+		killed:     make(chan struct{}),
+		grace:      40 * time.Millisecond,
+	}
+	runtime.supervisor.mu.Lock()
+	healthyRecord := runtime.supervisor.ensureServiceRecordLocked(healthySpec.PluginID)
+	healthyRecord.service.spec = healthySpec
+	healthyRecord.service.paths = healthyPaths
+	healthyRecord.service.status = RuntimeStatus{State: StateReady}
+	if !runtime.supervisor.acquireServiceSlotLocked(healthyRecord) {
+		runtime.supervisor.unlock()
+		t.Fatal("failed to reserve the healthy service slot")
+	}
+	runtime.supervisor.nextProcessID++
+	healthyRecord.service.proc = procRegistered{process: &registeredProcess{
+		id:            runtime.supervisor.nextProcessID,
+		runGeneration: runtime.supervisor.transitionGenerationLocked(healthySpec.PluginID),
+		handle:        observed,
+		exit:          observed.exit,
+	}}
+	markInvariantFixtureForTest(runtime.supervisor, healthySpec.PluginID)
+	runtime.supervisor.mu.Unlock()
+
+	stopContext, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if got, want := runtime.supervisor.cfg.StopTimeout, 300*time.Millisecond; got != want {
+		t.Fatalf("test supervisor StopTimeout = %s, want %s", got, want)
+	}
+	stopResult := make(chan error, 1)
+	go func() { stopResult <- runtime.supervisor.StopAll(stopContext) }()
+	waitForShutdownAdmission(t, runtime.supervisor)
+
+	select {
+	case <-observed.terminated:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("StopAll did not TERM the healthy service while the launcher was blocked")
+	}
+	select {
+	case <-observed.exit.done:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("healthy service did not exit during its TERM grace")
+	}
+	waitForSupervisorStopForTest(t, runtime.supervisor, healthySpec.PluginID)
+	select {
+	case <-observed.killed:
+		t.Fatalf("StopAll sent KILL to the healthy service before its %s TERM grace elapsed", observed.grace)
+	default:
+	}
+
+	if got := runtime.Limits().ReservedServices; got != 1 {
+		t.Fatalf("reserved services after healthy stop = %d, want the hung launch's slot", got)
+	}
+
+	releaseLaunchGate()
+	waitForStartupIdleForTest(t, runtime.supervisor)
+	select {
+	case err := <-stopResult:
+		if err != nil {
+			t.Fatalf("StopAll after launch completed = %v, want nil", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("StopAll did not finish after the launcher was released")
+	}
+}
+
+func TestStopAllReturnsAtDeadlineWhileChildAwaitsRegistration(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot: t.TempDir(),
 		Limits:      Limits{MaxSupervisedServices: 1},
@@ -240,7 +451,7 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 	setRecentStderrForTest(runtime.supervisor, plugin.Name, previous)
 
 	stopResult := make(chan error, 1)
-	stopContext, cancel := context.WithTimeout(context.Background(), 70*time.Millisecond)
+	stopContext, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 
 	defer cancel()
 
@@ -252,21 +463,20 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 		t.Fatalf("reserved services while child is awaiting registration = %d, want 1", got)
 	}
 
-	releaseRegistrationGate()
-
 	select {
 	case err := <-stopResult:
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("StopAll error = %v, want deadline exceeded while exact Wait is gated", err)
+			t.Fatalf("StopAll error = %v, want deadline exceeded while registration is gated", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("StopAll did not finish its bounded process stop")
+		t.Fatal("StopAll did not return by its deadline while registration was gated")
 	}
 
 	if got := runtime.Limits().ReservedServices; got != 1 {
 		t.Fatalf("reserved services before exact Wait = %d, want 1", got)
 	}
 
+	releaseRegistrationGate()
 	releaseWaitGate()
 	waitForSupervisorStopForTest(t, runtime.supervisor, plugin.Name)
 
@@ -280,6 +490,116 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 
 	if got := runtime.Status(plugin.Name).RecentStderr; len(got) != 1 || got[0] != "previous service output" {
 		t.Fatalf("recent stderr after rejected shutdown registration = %#v, want prior output", got)
+	}
+}
+
+func TestStopAllDeadlineReleasesSlotAfterLauncherFailsWithoutChild(t *testing.T) {
+	runtime, releaseLaunchGate := gatedLaunchFailure(t, "shutdown-launch-failure")
+
+	defer releaseLaunchGate()
+
+	stopContext, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+
+	defer cancel()
+
+	if err := stopAllWithGuard(t, runtime.supervisor, stopContext); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("StopAll error = %v, want deadline exceeded while launcher was gated", err)
+	}
+
+	if got := runtime.Limits().ReservedServices; got != 1 {
+		t.Fatalf("reserved services before launch resolves = %d, want 1", got)
+	}
+
+	releaseLaunchGate()
+	waitForStartupIdleForTest(t, runtime.supervisor)
+
+	if got := runtime.Limits().ReservedServices; got != 0 {
+		t.Fatalf("reserved services after launch failed without a child = %d, want 0", got)
+	}
+}
+
+func TestConcurrentStopAllCallersHonorTheirDeadlines(t *testing.T) {
+	runtime, releaseLaunchGate := gatedLaunchFailure(t, "shutdown-concurrent-callers")
+
+	defer releaseLaunchGate()
+
+	const callers = 4
+	start := make(chan struct{})
+	results := make(chan error, callers)
+
+	for range callers {
+		go func() {
+			<-start
+
+			stopContext, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+
+			defer cancel()
+
+			results <- runtime.supervisor.StopAll(stopContext)
+		}()
+	}
+
+	close(start)
+
+	for range callers {
+		select {
+		case err := <-results:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("StopAll error = %v, want deadline exceeded while launcher was gated", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("concurrent StopAll caller did not return by its deadline")
+		}
+	}
+
+	if got := runtime.Limits().ReservedServices; got != 1 {
+		t.Fatalf("reserved services while launch is in flight = %d, want 1", got)
+	}
+
+	releaseLaunchGate()
+	waitForStartupIdleForTest(t, runtime.supervisor)
+
+	if got := runtime.Limits().ReservedServices; got != 0 {
+		t.Fatalf("reserved services after concurrent shutdown = %d, want 0", got)
+	}
+}
+
+func TestRepeatedStopAllDeadlineDoesNotLeakWaiters(t *testing.T) {
+	runtime, releaseLaunchGate := gatedLaunchFailure(t, "shutdown-repeated-callers")
+
+	defer releaseLaunchGate()
+
+	goruntime.GC()
+
+	baselineGoroutines := goruntime.NumGoroutine()
+
+	for range 12 {
+		stopContext, cancel := context.WithTimeout(context.Background(), 15*time.Millisecond)
+		err := stopAllWithGuard(t, runtime.supervisor, stopContext)
+
+		cancel()
+
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("StopAll error = %v, want deadline exceeded while launcher was gated", err)
+		}
+	}
+
+	deadline := time.Now().Add(time.Second)
+
+	for goruntime.NumGoroutine() > baselineGoroutines+2 && time.Now().Before(deadline) {
+		goruntime.GC()
+		goruntime.Gosched()
+	}
+
+	if got := goruntime.NumGoroutine(); got > baselineGoroutines+2 {
+		t.Fatalf("goroutines after repeated deadline-bound StopAll calls = %d, baseline %d", got, baselineGoroutines)
+	}
+
+	releaseLaunchGate()
+	waitForStartupIdleForTest(t, runtime.supervisor)
+
+	if got := runtime.Limits().ReservedServices; got != 0 {
+		t.Fatalf("reserved services after repeated shutdown = %d, want 0", got)
 	}
 }
 
@@ -452,6 +772,32 @@ func TestStopProcessJoinHonorsCallerDeadline(t *testing.T) {
 	case <-stopDone:
 	case <-time.After(time.Second):
 		t.Fatal("stop finalizer did not complete after exact Wait")
+	}
+}
+
+func TestLifecycleStopRetainsPostDeadlineReapGrace(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: t.TempDir(),
+		Limits:      Limits{MaxSupervisedServices: 1},
+		Supervisor: SupervisorConfig{
+			StopTimeout:      30 * time.Millisecond,
+			FinalReapTimeout: 500 * time.Millisecond,
+		},
+	})
+	spec := enabledSpec("lifecycle-stop-reap-grace")
+	_, _, startWait := seedTermIgnoringService(t, runtime, spec)
+	startWait()
+
+	err := stopSupervisorForTest(runtime.supervisor, spec.PluginID)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("lifecycle stop error = %v, want the TERM grace deadline", err)
+	}
+	if strings.Contains(err.Error(), "did not exit after kill") {
+		t.Fatalf("lifecycle stop reported a failed reap after the child exited: %v", err)
+	}
+	if got := runtime.Limits().ReservedServices; got != 0 {
+		t.Fatalf("reserved services after lifecycle stop returned = %d, want 0", got)
 	}
 }
 
@@ -1001,7 +1347,7 @@ func TestStopReturnsAfterCleanupWhenProcessExitsInTime(t *testing.T) {
 				done:        done,
 			}, &transition{intent: IntentRun})
 
-			if err := supervisor.stopRecord(context.Background(), spec.PluginID); err != nil {
+			if err := supervisor.stopProcess(context.Background(), spec.PluginID, stopRelease); err != nil {
 				t.Fatalf("stop = %v, want nil", err)
 			}
 

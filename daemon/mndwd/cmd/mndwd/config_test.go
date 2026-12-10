@@ -572,6 +572,13 @@ func TestDefaultHTTPDrainTimeoutCoversShutdownWindows(t *testing.T) {
 	}
 }
 
+func TestDaemonBackendShutdownTimeoutDefault(t *testing.T) {
+	cfg := (Config{}).withDefaults()
+	if got, want := daemonBackendShutdownTimeout(cfg), 20*time.Second; got != want {
+		t.Fatalf("default backend shutdown timeout = %s, want 20s (15s + 2×2s + 1s)", got)
+	}
+}
+
 func TestWithDefaultsDevKeyDirSitsBesideDataDir(t *testing.T) {
 	cfg := Config{DataDir: "/tmp/mndw-dev-data", Dev: true}.withDefaults()
 

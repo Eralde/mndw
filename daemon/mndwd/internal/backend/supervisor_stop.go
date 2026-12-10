@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 )
 
 type stopOperationResult struct {
@@ -13,6 +14,8 @@ type stopOperationResult struct {
 	record *pluginRecord
 	stop   *stopState
 }
+
+type processReapWait func(context.Context, <-chan struct{}, time.Duration) (bool, error)
 
 // StopAll stops every supervised service and removes its runtime evidence.
 func (s *Supervisor) StopAll(ctx context.Context) error {
@@ -35,11 +38,6 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 		}
 	}
 
-	s.unlock()
-	<-idle
-
-	s.mu.Lock()
-
 	pluginIDs := make([]string, 0, len(s.plugins))
 
 	for pluginID, record := range s.plugins {
@@ -48,41 +46,64 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 		}
 	}
 
-	s.unlock()
 	slices.Sort(pluginIDs)
 
 	stopResults := make([]stopOperationResult, len(pluginIDs))
-	var stops sync.WaitGroup
+	stopNow := make([]int, 0, len(pluginIDs))
+	stopAfterStartup := make([]int, 0, len(pluginIDs))
 
 	for index, pluginID := range pluginIDs {
-		stops.Add(1)
+		record := s.plugins[pluginID]
+		stopResults[index].record = record
 
-		go func(index int, pluginID string) {
-			defer stops.Done()
+		if record.service.launching() != nil {
+			stopAfterStartup = append(stopAfterStartup, index)
+		} else {
+			stopNow = append(stopNow, index)
+		}
+	}
 
-			s.mu.Lock()
+	s.unlock()
 
-			record := s.plugins[pluginID]
+	var stops sync.WaitGroup
 
-			s.unlock()
+	startStops := func(indices []int) {
+		for _, index := range indices {
+			pluginID := pluginIDs[index]
+			stops.Add(1)
 
-			stopErr := s.stopRecord(ctx, pluginID)
+			go func(index int, pluginID string) {
+				defer stops.Done()
 
-			var stop *stopState
+				record := stopResults[index].record
 
-			if record != nil {
-				s.mu.Lock()
+				stopErr := s.stopProcessBounded(ctx, pluginID, stopRelease)
 
-				if record.service != nil {
-					stop = record.service.stop
+				var stop *stopState
+
+				if record != nil {
+					s.mu.Lock()
+
+					if record.service != nil {
+						stop = record.service.stop
+					}
+
+					s.unlock()
 				}
 
-				s.unlock()
-			}
-
-			stopResults[index] = stopOperationResult{err: stopErr, record: record, stop: stop}
-		}(index, pluginID)
+				stopResults[index] = stopOperationResult{err: stopErr, record: record, stop: stop}
+			}(index, pluginID)
+		}
 	}
+
+	startStops(stopNow)
+
+	select {
+	case <-idle:
+	case <-ctx.Done():
+	}
+
+	startStops(stopAfterStartup)
 
 	stops.Wait()
 	s.waitForStopFinalizers(ctx, stopResults)
@@ -169,14 +190,23 @@ func (s *Supervisor) stopService(run *operationRun) error {
 
 	defer cancel()
 
-	return s.stopRecord(stopCtx, run.name)
-}
-
-func (s *Supervisor) stopRecord(ctx context.Context, pluginID string) error {
-	return s.stopProcess(ctx, pluginID, stopRelease)
+	return s.stopProcess(stopCtx, run.name, stopRelease)
 }
 
 func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stopKind) error {
+	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessReap)
+}
+
+func (s *Supervisor) stopProcessBounded(ctx context.Context, pluginID string, kind stopKind) error {
+	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessExitContext)
+}
+
+func (s *Supervisor) stopProcessWithReapWait(
+	ctx context.Context,
+	pluginID string,
+	kind stopKind,
+	waitForReap processReapWait,
+) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -272,7 +302,7 @@ func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stop
 
 				var reapErr error
 
-				reaped, reapErr = waitForProcessReap(ctx, process.exit.done, s.cfg.FinalReapTimeout)
+				reaped, reapErr = waitForReap(ctx, process.exit.done, s.cfg.FinalReapTimeout)
 
 				if reapErr != nil {
 					stopErr = errors.Join(stopErr, fmt.Errorf("reap service %q: %w", pluginID, reapErr))

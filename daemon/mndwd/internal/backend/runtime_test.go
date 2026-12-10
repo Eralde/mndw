@@ -41,7 +41,7 @@ func TestRuntimeLimitsCombineExecAndSupervisorServiceCounts(t *testing.T) {
 
 	execReservation.Release()
 
-	if err := runtime.supervisor.stopRecord(context.Background(), "service"); err != nil {
+	if err := runtime.supervisor.stopProcess(context.Background(), "service", stopRelease); err != nil {
 		t.Fatalf("release service slot: %v", err)
 	}
 

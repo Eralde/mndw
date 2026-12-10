@@ -435,7 +435,7 @@ func TestLifecycleReleasesReservationWhenStartupDoesNotLaunch(t *testing.T) {
 			}
 		}
 
-		if err := runtime.supervisor.stopRecord(context.Background(), "first"); err != nil {
+		if err := runtime.supervisor.stopProcess(context.Background(), "first", stopRelease); err != nil {
 			t.Fatalf("release first service slot: %v", err)
 		}
 
@@ -487,7 +487,7 @@ func TestPromotedServiceQueuedBehindStartupProjectsAsStarting(t *testing.T) {
 	}
 
 	for _, pluginID := range []string{"service-a", "service-b"} {
-		if err := runtime.supervisor.stopRecord(context.Background(), pluginID); err != nil {
+		if err := runtime.supervisor.stopProcess(context.Background(), pluginID, stopRelease); err != nil {
 			t.Fatalf("release %s service slot: %v", pluginID, err)
 		}
 	}
@@ -675,7 +675,7 @@ func TestPromotedBlockedReservationSurvivesRepeatedReconcileAndReleasesOnce(t *t
 				t.Fatalf("second initial state = %q, want %q", got, StateCapacityBlocked)
 			}
 
-			if err := runtime.supervisor.stopRecord(context.Background(), "first"); err != nil {
+			if err := runtime.supervisor.stopProcess(context.Background(), "first", stopRelease); err != nil {
 				t.Fatalf("release first service slot: %v", err)
 			}
 
@@ -742,7 +742,7 @@ func TestPromotedBlockedReservationSurvivesRepeatedReconcileAndReleasesOnce(t *t
 				}
 			}
 
-			if err := runtime.supervisor.stopRecord(context.Background(), "second"); err != nil {
+			if err := runtime.supervisor.stopProcess(context.Background(), "second", stopRelease); err != nil {
 				t.Fatalf("release second service slot: %v", err)
 			}
 
@@ -762,7 +762,7 @@ func TestPromotedBlockedReservationSurvivesRepeatedReconcileAndReleasesOnce(t *t
 				t.Fatalf("reserved slots after promotion = %d, want 1", got)
 			}
 
-			if err := runtime.supervisor.stopRecord(context.Background(), "second"); err != nil {
+			if err := runtime.supervisor.stopProcess(context.Background(), "second", stopRelease); err != nil {
 				t.Fatalf("repeat second cleanup: %v", err)
 			}
 

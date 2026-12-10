@@ -68,6 +68,17 @@ func TestRuleFinishFailedLaunch(t *testing.T) {
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": launchIdle}, out: "launch closed"},
 		},
 		{
+			name:     "launch failed: shutdown releases the slot after a launch ends without a child",
+			shutting: true,
+			start:    []rulePlugin{plug("beta", launching)},
+			drive:    finish(own, current),
+			want: ruleWant{
+				plugins: map[string]ruleRec{"beta": launchIdle.with(inState(StateStopped), slot(slotNone))},
+				free:    freeSlots(1),
+				out:     "launch closed",
+			},
+		},
+		{
 			name:  "launch failed: a launch that is not the record's launch changes nothing",
 			start: []rulePlugin{plug("beta", launching)},
 			drive: finish(func(*ruleHarness) *launchIdentity { return &launchIdentity{done: make(chan struct{})} }, current),
@@ -331,6 +342,14 @@ func TestRuleFailStart(t *testing.T) {
 			start: []rulePlugin{plug("beta", launchIdle.with(noService(), op(OpStarting)))},
 			drive: fail,
 			want:  ruleWant{out: "failed"},
+		},
+		{
+			name:     "guard: fail start: shutdown does not publish backoff after admission closes",
+			guard:    "StopAll sets shuttingDown and clears retry timers before canceled startup work can report failure",
+			shutting: true,
+			start:    []rulePlugin{plug("beta", launchIdle)},
+			drive:    fail,
+			want:     ruleWant{plugins: map[string]ruleRec{"beta": launchIdle}, out: "failed"},
 		},
 	})
 }

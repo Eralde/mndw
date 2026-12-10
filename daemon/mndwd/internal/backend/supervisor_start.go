@@ -355,6 +355,14 @@ func (s *Supervisor) finishFailedLaunch(
 		record.service.proc = nil
 
 		close(launch.done)
+
+		if s.shuttingDown {
+			// Shutdown has no retry owner; the failed launch has no child left to hold its slot.
+			restartCount := record.service.status.RestartCount
+			record.service.status = RuntimeStatus{State: StateStopped, RestartCount: restartCount}
+
+			s.releaseServiceSlotLocked(record)
+		}
 	}
 
 	s.unlock()
@@ -489,7 +497,7 @@ func (s *Supervisor) failStart(run *operationRun, pluginID string, err error) {
 
 	record := s.serviceRecordLocked(pluginID)
 
-	if record == nil || !s.isCurrentLocked(run) {
+	if record == nil || !s.isCurrentLocked(run) || s.shuttingDown {
 		return
 	}
 

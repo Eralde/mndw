@@ -287,7 +287,7 @@ func TestReconcileReleasesReservedSlotWhenStartupIsSupersededOrRemoved(t *testin
 				}
 			}
 
-			if err := supervisor.stopRecord(context.Background(), "svc"); err != nil {
+			if err := supervisor.stopProcess(context.Background(), "svc", stopRelease); err != nil {
 				t.Fatalf("execute planned cleanup: %v", err)
 			}
 
@@ -1310,7 +1310,7 @@ func TestBlockedPluginIsAdmittedWhenItsOperationEnds(t *testing.T) {
 
 	operation := supervisor.beginLifecycleOperation(waiter.PluginID, OpStarting, IntentRun)
 
-	if err := supervisor.stopRecord(context.Background(), holder.PluginID); err != nil {
+	if err := supervisor.stopProcess(context.Background(), holder.PluginID, stopRelease); err != nil {
 		t.Fatalf("release the holder's slot: %v", err)
 	}
 
@@ -1375,7 +1375,7 @@ func TestStopAllAfterAdmissionBeforeStartupRuns(t *testing.T) {
 	supervisor.Reconcile(context.Background(), []ServiceSpec{holder})
 	supervisor.Reconcile(context.Background(), []ServiceSpec{holder, waiter})
 
-	if err := supervisor.stopRecord(context.Background(), holder.PluginID); err != nil {
+	if err := supervisor.stopProcess(context.Background(), holder.PluginID, stopRelease); err != nil {
 		t.Fatalf("release the holder's slot: %v", err)
 	}
 

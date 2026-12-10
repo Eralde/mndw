@@ -48,6 +48,7 @@ import (
 var version = "dev"
 
 const telemetryShutdownTimeout = 30 * time.Second
+const daemonBackendShutdownMargin = time.Second
 
 var deviceProxyPrefixes = []string{"/rci", "/ci", "/auth"}
 
@@ -316,6 +317,10 @@ func resolveHostExecutable(executable func() (string, error)) (string, error) {
 	return path, nil
 }
 
+func daemonBackendShutdownTimeout(cfg Config) time.Duration {
+	return cfg.ServiceStopTimeout + 2*cfg.FinalReapTimeout + daemonBackendShutdownMargin
+}
+
 func daemonBackendRuntimeConfig(
 	cfg Config,
 	getenv func(string) string,
@@ -416,7 +421,11 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	var cleanup cleanupStack
 
 	cleanup.push("backend runtime", func() error {
-		return runtime.Shutdown(context.Background())
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), daemonBackendShutdownTimeout(cfg))
+
+		defer cancel()
+
+		return runtime.Shutdown(shutdownCtx)
 	})
 
 	mux := http.NewServeMux()

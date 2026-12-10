@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, os, strutils, unittest]
-import mndw/private/[calls, frame, scopes, streams]
+import mndw/private/[core, frame, scopes, streams]
 import mndw/process
 
 type
@@ -11,22 +11,24 @@ type
   FrameLog = ref object
     frames: seq[Frame]
 
-proc fakeCall(log: CallLog): ScopedCall =
-  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.async.} =
+proc fakeCall(log: CallLog): CoreCall =
+  result = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.async.} =
     log.operations.add(operation)
     log.fields.add(fields.copy())
     if operation == "process.start":
-      return Frame(header: %*{"id": 1, "pid": 42, "sid": 11, "t": "ok"})
+      return CoreEvent(header: $(%*{"id": 1, "pid": 42, "sid": 11, "t": "ok"}))
     if operation == "process.capture":
-      return Frame(header: %*{"exitCode": 3, "stdoutBytes": 3, "t": "ok"}, payload: "outERR")
-    return Frame(header: %*{"id": 2, "t": "ok"})
+      return CoreEvent(header: $(%*{"exitCode": 3, "stdoutBytes": 3, "t": "ok"}), payload: "outERR")
+    return CoreEvent(header: $(%*{"id": 2, "t": "ok"}))
 
 proc recordingWriter(log: FrameLog): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
     log.frames.add(frame)
 
 proc registerStream(log: StreamLog): StreamRegistrar =
-  result = proc(stream: Stream) = log.streams.add(stream)
+  result = proc(stream: Stream, tag: uint64) =
+    discard tag
+    log.streams.add(stream)
 
 proc fixtureFields(name, operation: string): JsonNode =
   ## The fields of a guest call in a shared transcript: its header without what the call layer adds.
@@ -49,11 +51,13 @@ suite "backend processes":
     discard waitFor service.capture(ProcessSpec(path: "traceroute", args: @["--version"]))
     waitFor process.stop()
     waitFor process.stop(graceMs = 0)
+    waitFor process.signal("TERM")
 
     check calls.fields[0] == fixtureFields("process-stream", "process.start")
     check calls.fields[1] == fixtureFields("capture-outputs", "process.capture")
     check not calls.fields[2].hasKey("graceMs")
     check calls.fields[3]["graceMs"].getInt == 0
+    check calls.fields[4]["name"].getStr == "TERM"
 
   test "connection process remains readable through scope close and reports its exit":
     let calls = CallLog()
@@ -142,7 +146,7 @@ suite "backend processes":
       check writer.frames[0].header["t"].getStr == "credit"
       check writer.frames[0].header["bytes"].getInt == 4 + 64
 
-  test "the SDK drops no process line of its own: the host's dropped count is the only one":
+  test "queued process output survives close without adding local dropped lines":
     let calls = CallLog()
     let writer = FrameLog()
     let service = newProcessService(fakeCall(calls), recordingWriter(writer),
@@ -157,7 +161,4 @@ suite "backend processes":
     check (waitFor process.stream.receive()).get.payload == "123456789"
     let exit = waitFor process.wait()
     check exit.dropped == 2
-    check writer.frames.len == 1
-    if writer.frames.len == 1:
-      check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == 9 + 64
+    check writer.frames.len == 0

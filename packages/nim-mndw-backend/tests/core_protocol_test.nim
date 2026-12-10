@@ -280,3 +280,94 @@ suite "Nim SDK shared-core protocol probe":
       check cancelResult.get.kind == CoreEventCallResult
       check cancelResult.get.tag == 32
       check cancelResult.get.timerCanceled
+
+  test "core process calls preserve fields, tags and deferred stream credit":
+    let core = newCore()
+    defer: core.destroy()
+
+    core.receive(fixtureFrames("handshake", "host")[0])
+    discard core.nextEventDeferred()
+    core.ready()
+    discard core.takeOutput()
+
+    let spec = CoreProcessSpec(
+      path: "probe",
+      args: @["-n", "example.org"],
+      scope: CoreScopeCall,
+      scopeId: 7,
+      stdoutMode: CoreStdoutBytes,
+      timeoutMs: 5000,
+      maxLineBytes: 120,
+      window: 128,
+      maxStdoutBytes: 64,
+      maxStderrBytes: 32,
+    )
+    check core.processStart(spec, 41) == 1
+    let startCall = decodeFrame(core.takeOutput()[0])
+    check startCall.header == %*{
+      "args": @["-n", "example.org"], "id": 1, "maxLineBytes": 120,
+      "op": "process.start", "path": "probe", "scope": {"call": 7},
+      "stdout": "bytes", "t": "call", "timeoutMs": 5000, "window": 128,
+    }
+
+    core.receive(encodeFrame(Frame(header: %*{"id": 1, "pid": 42, "sid": 9, "t": "ok"})))
+    let started = core.nextEventDeferred()
+    check started.isSome
+    if started.isSome:
+      check started.get.kind == CoreEventCallResult
+      check started.get.tag == 41
+      check started.get.pid == 42
+      check started.get.sid == 9
+
+    core.receive(encodeFrame(Frame(header: %*{"kind": "text", "sid": 9, "t": "data"}, payload: "hop 1\n")))
+    let line = core.nextEventDeferred()
+    check line.isSome
+    if line.isSome:
+      check line.get.kind == CoreEventStreamData
+      check line.get.streamKind == CoreStreamProcess
+      check line.get.tag == 41
+      check line.get.sid == 9
+      check line.get.payload == "hop 1\n"
+    check core.takeOutput().len == 0
+
+    core.streamConsumed(9)
+    let credit = core.takeOutput()
+    check credit.len == 1
+    if credit.len == 1:
+      check decodeFrame(credit[0]).header == %*{"bytes": 70, "sid": 9, "t": "credit"}
+
+    core.receive(encodeFrame(Frame(
+      header: %*{"dropped": 2, "exitCode": 0, "reason": "exit", "sid": 9, "t": "close"},
+      payload: "stderr tail")))
+    let closed = core.nextEventDeferred()
+    check closed.isSome
+    if closed.isSome:
+      check closed.get.kind == CoreEventStreamClosed
+      check closed.get.streamKind == CoreStreamProcess
+      check closed.get.tag == 41
+      check closed.get.payload == "stderr tail"
+      check parseJson(closed.get.header) == %*{
+        "dropped": 2, "exitCode": 0, "reason": "exit", "sid": 9, "t": "close",
+      }
+
+    let captureSpec = CoreProcessSpec(path: "probe", scope: CoreScopePlugin)
+    check core.processCapture(captureSpec, 42) == 2
+    check decodeFrame(core.takeOutput()[0]).header == %*{
+      "args": [], "id": 2, "op": "process.capture", "path": "probe", "scope": "plugin", "t": "call",
+    }
+    core.receive(encodeFrame(Frame(header: %*{"exitCode": 3, "id": 2, "stdoutBytes": 3, "t": "ok"},
+      payload: "outERR")))
+    let captured = core.nextEventDeferred()
+    check captured.isSome
+    if captured.isSome:
+      check captured.get.tag == 42
+      check captured.get.exitCode == 3
+      check captured.get.stdoutBytes == 3
+      check captured.get.payload == "outERR"
+
+    check core.processStop(9, -1, 43) == 3
+    check decodeFrame(core.takeOutput()[0]).header == %*{"id": 3, "op": "process.stop", "sid": 9, "t": "call"}
+    check core.processSignal(9, CoreSignalTerm, 44) == 4
+    check decodeFrame(core.takeOutput()[0]).header == %*{
+      "id": 4, "name": "TERM", "op": "process.signal", "sid": 9, "t": "call",
+    }

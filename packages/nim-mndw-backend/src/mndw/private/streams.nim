@@ -84,6 +84,8 @@ proc notifyClosed(stream: Stream) =
       discard
 
 proc writeCredit(stream: Stream, payloadBytes: int): Future[void] {.async.} =
+  if stream.closed:
+    return
   if not stream.consumedAction.isNil:
     await stream.consumedAction(payloadBytes)
     return

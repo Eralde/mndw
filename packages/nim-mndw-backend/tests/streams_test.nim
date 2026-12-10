@@ -171,13 +171,56 @@ suite "backend streams":
 
   test "a dropped process message returns credit after older queued data":
     let recorder = RecordingWriter()
-    let stream = newStream(32, recordingWriter(recorder), newScope(), defaultKind = "stdout", maxMessageBytes = 4)
+    var consumed: seq[int]
+    let consumedAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.async.} =
+      consumed.add(payloadBytes)
+    let stream = newStream(32, recordingWriter(recorder), newScope(), defaultKind = "stdout", maxMessageBytes = 4,
+      consumedAction = consumedAction)
     waitFor stream.receiveFrame(Frame(header: %*{"sid": 32, "t": "data"}, payload: "keep"))
     waitFor stream.receiveOversized(5)
 
     check recorder.frames.len == 0
+    check consumed.len == 0
     check (waitFor stream.receive()).get.payload == "keep"
-    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[4 + 64, 5 + 64]
+    check consumed == @[4, 5]
+    check recorder.frames.len == 0
+
+  test "process stream credit action runs only when each line is consumed":
+    var consumed: seq[int]
+    let consumedAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.async.} =
+      consumed.add(payloadBytes)
+    let stream = newStream(33, recordingWriter(RecordingWriter()), newScope(), defaultKind = "stdout",
+      consumedAction = consumedAction)
+    waitFor stream.receiveFrame(Frame(header: %*{"sid": 33, "t": "data"}, payload: "one"))
+    waitFor stream.receiveFrame(Frame(header: %*{"sid": 33, "t": "data"}, payload: "two"))
+
+    check consumed.len == 0
+    check (waitFor stream.receive()).get.payload == "one"
+    check consumed == @[3]
+    check (waitFor stream.receive()).get.payload == "two"
+    check consumed == @[3, 3]
+
+  test "closed streams preserve queued data without requesting credit":
+    var creditCalls = 0
+    let consumedAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.async.} =
+      discard payloadBytes
+      inc creditCalls
+      raise newException(ValueError, "credit ran after stream close")
+    let stream = newStream(34, recordingWriter(RecordingWriter()), newScope(), consumedAction = consumedAction)
+    waitFor stream.receiveFrame(Frame(header: %*{"kind": "text", "sid": 34, "t": "data"}, payload: "last line"))
+    waitFor stream.receiveFrame(Frame(header: %*{"reason": "exit", "sid": 34, "t": "close"}))
+
+    var message = none(StreamMessage)
+    var actionError = ""
+    try:
+      message = waitFor stream.receive()
+    except ValueError as error:
+      actionError = error.msg
+    check actionError.len == 0
+    check message.isSome
+    if message.isSome:
+      check message.get.payload == "last line"
+    check creditCalls == 0
 
   test "the SDK keeps no memory budget: a whole message is queued and never refused":
     let recorder = RecordingWriter()

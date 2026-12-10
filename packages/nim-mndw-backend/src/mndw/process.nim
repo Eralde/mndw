@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, strutils]
-import ./private/[calls, frame, scopes, streams]
+import ./private/[calls, core, frame, scopes, streams]
 
 type
   ProcessSpec* = object
@@ -32,15 +32,17 @@ type
     service: ProcessService
     exit: ProcessExit
     hasExit: bool
-  StreamRegistrar* = proc(stream: Stream) {.closure.}
-  ProcessStartResponseHandler* = proc(frame: Frame) {.closure.}
+  StreamRegistrar* = proc(stream: Stream, tag: uint64) {.closure.}
+  ProcessStartResponseHandler* = proc(event: CoreEvent) {.closure.}
   ProcessStartCall* = proc(fields: JsonNode,
-      onResponse: ProcessStartResponseHandler): Future[Frame] {.closure.}
+      onResponse: ProcessStartResponseHandler): Future[CoreEvent] {.closure.}
+  ProcessStreamConsumedAction* = proc(sid: int64, payloadBytes: int): Future[void] {.closure.}
   ProcessService* = ref object
-    call: ScopedCall
+    call: CoreCall
     startCall: ProcessStartCall
     writer: FrameWriter
     registerStream: StreamRegistrar
+    consumedAction: ProcessStreamConsumedAction
     scope: Scope
 
 const
@@ -48,9 +50,10 @@ const
   DefaultProcessStopGraceMs* = 2_000'i64
   MaxProcessLineBytes* = 1_048_576
 
-proc newProcessService*(call: ScopedCall, writer: FrameWriter,
+proc newProcessService*(call: CoreCall, writer: FrameWriter,
     registerStream: StreamRegistrar, scope: Scope,
-    startCall: ProcessStartCall = nil): ProcessService =
+    startCall: ProcessStartCall = nil,
+    consumedAction: ProcessStreamConsumedAction = nil): ProcessService =
   if call.isNil or writer.isNil or registerStream.isNil or scope.isNil:
     raise newException(ValueError, "process service requires calls, streams and a scope")
   ProcessService(
@@ -58,6 +61,7 @@ proc newProcessService*(call: ScopedCall, writer: FrameWriter,
     startCall: startCall,
     writer: writer,
     registerStream: registerStream,
+    consumedAction: consumedAction,
     scope: scope,
   )
 
@@ -114,14 +118,22 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
   var keepScope = false
   try:
     var process: Process
-    let registerResponse: ProcessStartResponseHandler = proc(response: Frame) =
-      let sid = requiredPositiveInt(response.header, "sid")
-      let pid = requiredPositiveInt(response.header, "pid")
+    let registerResponse: ProcessStartResponseHandler = proc(event: CoreEvent) =
+      let header = parseJson(event.header)
+      let sid = requiredPositiveInt(header, "sid")
+      let pid = requiredPositiveInt(header, "pid")
+      let consumedAction: StreamConsumedAction =
+        if service.consumedAction.isNil:
+          nil
+        else:
+          proc(payloadBytes: int): Future[void] {.closure.} =
+            service.consumedAction(sid, payloadBytes)
       let stream = newStream(sid, service.writer, service.scope,
         window = if spec.window > 0: spec.window else: DefaultStreamWindow,
         defaultKind = stdoutMode,
         maxMessageBytes = if stdoutMode == "lines" and spec.maxLineBytes > 0:
-          spec.maxLineBytes else: MaxProcessLineBytes)
+          spec.maxLineBytes else: MaxProcessLineBytes,
+        consumedAction = consumedAction)
       process = Process(pid: pid, sid: sid, stream: stream, stdoutMode: stdoutMode,
         service: service)
       stream.onClose(proc() =
@@ -142,7 +154,7 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
         process.hasExit = true
         service.scope.release()
       )
-      service.registerStream(stream)
+      service.registerStream(stream, event.tag)
 
     let fields = processFields(spec, stdoutMode)
     let response = if service.startCall.isNil:
@@ -171,11 +183,12 @@ proc capture*(service: ProcessService, spec: ProcessSpec): Future[ProcessCapture
     fields["maxStderrBytes"] = %spec.maxStderrBytes
 
   let response = await service.call("process.capture", fields, "")
-  let stdoutBytes = optionalInt(response.header, "stdoutBytes")
+  let header = parseJson(response.header)
+  let stdoutBytes = optionalInt(header, "stdoutBytes")
   if stdoutBytes.isNone or stdoutBytes.get < 0 or stdoutBytes.get > response.payload.len:
     raise newException(ProtocolError, "process.capture response has invalid stdoutBytes")
-  result.exitCode = optionalInt(response.header, "exitCode")
-  result.signal = optionalInt(response.header, "signal")
+  result.exitCode = optionalInt(header, "exitCode")
+  result.signal = optionalInt(header, "signal")
   result.stdout = response.payload[0 ..< stdoutBytes.get]
   if stdoutBytes.get < response.payload.len:
     result.stderr = response.payload[stdoutBytes.get .. ^1]
@@ -209,7 +222,8 @@ proc wait*(process: Process): Future[ProcessExit] {.async.} =
 
 proc stop*(process: Process, graceMs = -1'i64): Future[void] {.async.} =
   ## Stops the process: TERM, then KILL after `graceMs`. A negative `graceMs` leaves the grace out of the call,
-  ## and the host uses its default, `DefaultProcessStopGraceMs`.
+  ## and the host uses its default, `DefaultProcessStopGraceMs`. Nonnegative values above 2,147,483,647 are rejected
+  ## as `bad_request` because the core stop operation accepts a signed 32-bit grace value.
   if process.isNil:
     raise newException(ValueError, "process is required")
   var fields = %*{"sid": process.sid}

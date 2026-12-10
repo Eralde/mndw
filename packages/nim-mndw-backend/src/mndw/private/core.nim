@@ -35,6 +35,20 @@ type
     atMs {.importc: "at_ms".}: int64
     deadlineMs {.importc: "deadline_ms".}: int64
     timerCanceled {.importc: "timer_canceled".}: uint32
+  CoreRawProcess {.importc: "mndw_process", header: "mndw_core.h", bycopy.} = object
+    path: CoreString
+    args: ptr CoreString
+    argCount {.importc: "arg_count".}: csize_t
+    env: ptr CoreString
+    envCount {.importc: "env_count".}: csize_t
+    scope: uint32
+    scopeId {.importc: "scope_id".}: uint64
+    stdoutMode {.importc: "stdout_mode".}: uint32
+    timeoutMs {.importc: "timeout_ms".}: uint64
+    maxLineBytes {.importc: "max_line_bytes".}: uint32
+    window: uint32
+    maxStdoutBytes {.importc: "max_stdout_bytes".}: uint32
+    maxStderrBytes {.importc: "max_stderr_bytes".}: uint32
   CoreObject = object
     handle: ptr MndwCoreHandle
   Core* = ref CoreObject
@@ -71,6 +85,18 @@ type
     name*: string
     value*: string
   CoreCall* = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.closure.}
+  CoreProcessSpec* = object
+    path*: string
+    args*: seq[string]
+    env*: seq[string]
+    scope*: uint32
+    scopeId*: uint64
+    stdoutMode*: uint32
+    timeoutMs*: uint64
+    maxLineBytes*: uint32
+    window*: uint32
+    maxStdoutBytes*: uint32
+    maxStderrBytes*: uint32
 
 const
   CoreAbi = 1'u32
@@ -109,6 +135,14 @@ const
   CoreStatusProtocol = 103'i32
   CoreStatusMemory = 104'i32
   CoreStatusFailed = 105'i32
+  CoreScopePlugin* = 0'u32
+  CoreScopeCall* = 1'u32
+  CoreScopeStream* = 2'u32
+  CoreStdoutLines* = 0'u32
+  CoreStdoutBytes* = 1'u32
+  CoreStdoutDiscard* = 2'u32
+  CoreSignalTerm* = 1'u32
+  CoreSignalKill* = 2'u32
 
 proc cCoreCreate(abi: uint32, outCore: ptr (ptr MndwCoreHandle)): int32 {.importc: "mndw_core_create", header: "mndw_core.h".}
 proc cCoreDestroy(core: ptr MndwCoreHandle) {.importc: "mndw_core_destroy", header: "mndw_core.h".}
@@ -145,6 +179,14 @@ proc cCoreTimerSet(core: ptr MndwCoreHandle, timerId: uint64, afterMs: uint64, e
     callId: ptr uint64): int32 {.importc: "mndw_core_timer_set", header: "mndw_core.h".}
 proc cCoreTimerCancel(core: ptr MndwCoreHandle, timerId: uint64, tag: uint64,
     callId: ptr uint64): int32 {.importc: "mndw_core_timer_cancel", header: "mndw_core.h".}
+proc cCoreProcessStart(core: ptr MndwCoreHandle, spec: ptr CoreRawProcess, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_process_start", header: "mndw_core.h".}
+proc cCoreProcessCapture(core: ptr MndwCoreHandle, spec: ptr CoreRawProcess, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_process_capture", header: "mndw_core.h".}
+proc cCoreProcessStop(core: ptr MndwCoreHandle, sid: uint64, graceMs: int32, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_process_stop", header: "mndw_core.h".}
+proc cCoreProcessSignal(core: ptr MndwCoreHandle, sid: uint64, signal: uint32, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_process_signal", header: "mndw_core.h".}
 
 proc `=destroy`(core: var CoreObject) =
   if not core.handle.isNil:
@@ -175,6 +217,27 @@ proc stringValue(value: string): CoreString =
   result.len = csize_t(value.len)
   if value.len > 0:
     result.data = cast[pointer](unsafeAddr value[0])
+
+proc coreStrings(values: seq[string]): seq[CoreString] =
+  for value in values:
+    result.add(stringValue(value))
+
+proc rawProcess(spec: CoreProcessSpec, raw: var CoreRawProcess, args, env: var seq[CoreString]) =
+  raw.path = stringValue(spec.path)
+  args = coreStrings(spec.args)
+  env = coreStrings(spec.env)
+  raw.args = if args.len == 0: nil else: addr args[0]
+  raw.argCount = csize_t(args.len)
+  raw.env = if env.len == 0: nil else: addr env[0]
+  raw.envCount = csize_t(env.len)
+  raw.scope = spec.scope
+  raw.scopeId = spec.scopeId
+  raw.stdoutMode = spec.stdoutMode
+  raw.timeoutMs = spec.timeoutMs
+  raw.maxLineBytes = spec.maxLineBytes
+  raw.window = spec.window
+  raw.maxStdoutBytes = spec.maxStdoutBytes
+  raw.maxStderrBytes = spec.maxStderrBytes
 
 proc newCore*(): Core =
   var handle: ptr MndwCoreHandle
@@ -311,6 +374,42 @@ proc timerCancel*(core: Core, timerId, tag: uint64): uint64 =
     raise newException(IOError, "mndw core is closed")
   var callId: uint64
   core.checkStatus("mndw_core_timer_cancel", cCoreTimerCancel(core.handle, timerId, tag, addr callId))
+  return callId
+
+proc processStart*(core: Core, spec: CoreProcessSpec, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  var raw: CoreRawProcess
+  var args: seq[CoreString]
+  var env: seq[CoreString]
+  rawProcess(spec, raw, args, env)
+  core.checkStatus("mndw_core_process_start", cCoreProcessStart(core.handle, addr raw, tag, addr callId))
+  return callId
+
+proc processCapture*(core: Core, spec: CoreProcessSpec, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  var raw: CoreRawProcess
+  var args: seq[CoreString]
+  var env: seq[CoreString]
+  rawProcess(spec, raw, args, env)
+  core.checkStatus("mndw_core_process_capture", cCoreProcessCapture(core.handle, addr raw, tag, addr callId))
+  return callId
+
+proc processStop*(core: Core, sid: uint64, graceMs: int32, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_process_stop", cCoreProcessStop(core.handle, sid, graceMs, tag, addr callId))
+  return callId
+
+proc processSignal*(core: Core, sid: uint64, signal: uint32, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_process_signal", cCoreProcessSignal(core.handle, sid, signal, tag, addr callId))
   return callId
 
 proc ready*(core: Core) =

@@ -12,11 +12,13 @@ type
   # CALL_RESULT carries wire ID and tag. Keep the future/owner index tag-based and
   # route core-owned IDs away from CallTable; new core owners extend this adapter.
   CoreCallOwner = enum
-    coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall
+    coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall,
+    coreProcessStartCall, coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall
   CoreCallEntry = ref object
     callId: uint64
     owner: CoreCallOwner
     future: Future[CoreEvent]
+    processStartResponseHandler: ProcessStartResponseHandler
   CoreCallScopeState = ref object
     canceled: bool
   Backend* = ref object
@@ -34,7 +36,7 @@ type
     httpRoutes: Table[string, HttpRoute]
     websocketRoutes: Table[string, WebSocketRoute]
     streams: Table[int64, Stream]
-    processStreamIds: Table[int64, bool]
+    processTags: Table[int64, uint64]
     websocketTags: Table[int64, uint64]
     nextTag: uint64
     requestScopes: Table[int64, Scope]
@@ -45,7 +47,6 @@ type
     timerRegistry: TimerRegistry
     canceledRequests: Table[int64, bool]
     runningCalls: Table[int64, Future[void]]
-    responseHandlers: Table[int64, ProcessStartResponseHandler]
     transport: AsyncSocket
     coreFailure: ref CoreError
     controlQueue: Deque[QueuedFrame]
@@ -105,7 +106,7 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     httpRoutes: initTable[string, HttpRoute](),
     websocketRoutes: initTable[string, WebSocketRoute](),
     streams: initTable[int64, Stream](),
-    processStreamIds: initTable[int64, bool](),
+    processTags: initTable[int64, uint64](),
     websocketTags: initTable[int64, uint64](),
     nextTag: 1'u64,
     requestScopes: initTable[int64, Scope](),
@@ -115,7 +116,6 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     timerRegistry: newTimerRegistry(),
     canceledRequests: initTable[int64, bool](),
     runningCalls: initTable[int64, Future[void]](),
-    responseHandlers: initTable[int64, ProcessStartResponseHandler](),
     dataQueues: initTable[int64, Deque[QueuedFrame]](),
   )
 
@@ -148,7 +148,6 @@ proc openBackend*(): Backend =
 proc newBackend*(): Backend =
   openBackend()
 
-proc scopedCall(backend: Backend, scope: Scope): ScopedCall
 proc scopedCoreCall(backend: Backend, scope: Scope): CoreCall
 proc unscopedCoreCall(backend: Backend): CoreCall
 proc configureTimerManager(backend: Backend)
@@ -385,6 +384,66 @@ proc requiredCoreInteger(fields: JsonNode, key: string): int64 =
     raise newException(ProtocolError, "core call has no integer " & key)
   return fields[key].getBiggestInt
 
+proc optionalCoreInteger(fields: JsonNode, key: string, defaultValue: int64, maximum: int64): int64 =
+  if not fields.hasKey(key):
+    return defaultValue
+  if fields[key].kind != JInt:
+    raise newException(ProtocolError, "core call has invalid integer " & key)
+  result = fields[key].getBiggestInt
+  if result < 0 or result > maximum:
+    raise backendError("bad_request", "process " & key & " is out of range")
+
+proc coreStringArray(fields: JsonNode, key: string): seq[string] =
+  if not fields.hasKey(key):
+    return @[]
+  if fields[key].kind != JArray:
+    raise newException(ProtocolError, "core process call has invalid " & key)
+  for value in fields[key]:
+    if value.kind != JString:
+      raise newException(ProtocolError, "core process call has invalid " & key)
+    result.add(value.getStr)
+
+proc coreProcessScope(scope: Scope): tuple[kind: uint32, id: uint64] =
+  if scope.isNil:
+    return (CoreScopePlugin, 0'u64)
+  let value = scope.wireValue
+  if value.kind == JString and value.getStr == "plugin":
+    return (CoreScopePlugin, 0'u64)
+  if value.kind != JObject or value.len != 1:
+    raise newException(ProtocolError, "process scope must be plugin, call or sid")
+  for key, id in value:
+    if key notin ["call", "sid"] or id.kind != JInt or id.getBiggestInt <= 0:
+      raise newException(ProtocolError, "process scope must be plugin, call or sid")
+    result.kind = if key == "call": CoreScopeCall else: CoreScopeStream
+    result.id = uint64(id.getBiggestInt)
+    return
+
+proc coreProcessSpec(fields: JsonNode, scope: Scope): CoreProcessSpec =
+  let path = requiredString(fields, "path")
+  let scopeValue = coreProcessScope(scope)
+  var stdoutMode = CoreStdoutLines
+  if fields.hasKey("stdout"):
+    if fields["stdout"].kind != JString:
+      raise newException(ProtocolError, "core process call has invalid stdout")
+    case fields["stdout"].getStr
+    of "lines": stdoutMode = CoreStdoutLines
+    of "bytes": stdoutMode = CoreStdoutBytes
+    of "discard": stdoutMode = CoreStdoutDiscard
+    else: raise backendError("bad_request", "process stdout mode is invalid")
+  result = CoreProcessSpec(
+    path: path,
+    args: coreStringArray(fields, "args"),
+    env: coreStringArray(fields, "env"),
+    scope: scopeValue.kind,
+    scopeId: scopeValue.id,
+    stdoutMode: stdoutMode,
+    timeoutMs: uint64(optionalCoreInteger(fields, "timeoutMs", 0, high(int64))),
+    maxLineBytes: uint32(optionalCoreInteger(fields, "maxLineBytes", 0, high(uint32).int64)),
+    window: uint32(optionalCoreInteger(fields, "window", 0, high(uint32).int64)),
+    maxStdoutBytes: uint32(optionalCoreInteger(fields, "maxStdoutBytes", 0, high(uint32).int64)),
+    maxStderrBytes: uint32(optionalCoreInteger(fields, "maxStderrBytes", 0, high(uint32).int64)),
+  )
+
 proc coreCallOwner(operation: string): CoreCallOwner =
   case operation
   of "storage.get", "storage.put", "storage.remove", "storage.list":
@@ -395,11 +454,19 @@ proc coreCallOwner(operation: string): CoreCallOwner =
     return coreTimerSetCall
   of "timer.cancel":
     return coreTimerCancelCall
+  of "process.start":
+    return coreProcessStartCall
+  of "process.capture":
+    return coreProcessCaptureCall
+  of "process.stop":
+    return coreProcessStopCall
+  of "process.signal":
+    return coreProcessSignalCall
   else:
     raise newException(ProtocolError, "unsupported core call operation: " & operation)
 
 proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payload: string,
-    tag: uint64): uint64 =
+    tag: uint64, scope: Scope): uint64 =
   case operation
   of "storage.get":
     return backend.core.storageGet(requiredString(fields, "name"), tag)
@@ -432,6 +499,28 @@ proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
     if timerId <= 0:
       raise newException(ProtocolError, "core timer call has an invalid timerId")
     return backend.core.timerCancel(uint64(timerId), tag)
+  of "process.start":
+    return backend.core.processStart(coreProcessSpec(fields, scope), tag)
+  of "process.capture":
+    return backend.core.processCapture(coreProcessSpec(fields, scope), tag)
+  of "process.stop":
+    let sid = requiredCoreInteger(fields, "sid")
+    let graceMs = if fields.hasKey("graceMs"):
+      requiredCoreInteger(fields, "graceMs")
+    else:
+      -1'i64
+    if sid <= 0 or graceMs < -1 or graceMs > high(int32).int64:
+      raise backendError("bad_request", "process.stop fields are out of range")
+    return backend.core.processStop(uint64(sid), int32(graceMs), tag)
+  of "process.signal":
+    let sid = requiredCoreInteger(fields, "sid")
+    let name = requiredString(fields, "name")
+    if sid <= 0:
+      raise backendError("bad_request", "process.signal sid is out of range")
+    case name
+    of "TERM": return backend.core.processSignal(uint64(sid), CoreSignalTerm, tag)
+    of "KILL": return backend.core.processSignal(uint64(sid), CoreSignalKill, tag)
+    else: raise backendError("bad_request", "process signal must be TERM or KILL")
   else:
     raise newException(ProtocolError, "unsupported core call operation: " & operation)
 
@@ -475,7 +564,7 @@ proc registerCoreCallScopeClose(backend: Backend, scope: Scope, tag: uint64,
   )
 
 proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payload: string,
-    scope: Scope): Future[CoreEvent] {.async.} =
+    scope: Scope, processStartResponseHandler: ProcessStartResponseHandler = nil): Future[CoreEvent] {.async.} =
   if backend.closed:
     raise backendError("closed", "host connection closed")
   if fields.isNil or fields.kind != JObject:
@@ -497,6 +586,7 @@ proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
   let entry = CoreCallEntry(
     owner: owner,
     future: newFuture[CoreEvent]("mndw core call " & $tag),
+    processStartResponseHandler: processStartResponseHandler,
   )
   let scopeState = CoreCallScopeState()
   if not scope.isNil:
@@ -520,7 +610,7 @@ proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
           int64(expectedId) in backend.legacyCanceledCallIds:
         continue
 
-      let callId = backend.issueCoreCall(operation, fields, payload, tag)
+      let callId = backend.issueCoreCall(operation, fields, payload, tag, scope)
       if callId != expectedId:
         raise newException(ProtocolError, "core call id sequence changed unexpectedly")
       entry.callId = callId
@@ -586,7 +676,20 @@ proc handleCoreEvent(backend: Backend, event: CoreEvent) =
     if entry.future.finished:
       return
     case entry.owner
-    of coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall:
+    of coreProcessStartCall:
+      if event.code != CoreStatusOk:
+        let code = coreStatusName(event.code)
+        entry.future.fail(backendError(code, if event.message.len == 0: code else: event.message))
+        return
+      if not entry.processStartResponseHandler.isNil:
+        try:
+          entry.processStartResponseHandler(event)
+        except CatchableError as error:
+          entry.future.fail(error)
+          raise
+      entry.future.complete(event)
+    of coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall,
+        coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall:
       if event.code == CoreStatusOk:
         entry.future.complete(event)
       else:
@@ -755,10 +858,10 @@ proc closeWebSocketCore(backend: Backend, streamId: int64, code: int, reason: st
     raise
   await backend.flushCoreOutput()
 
-proc consumeWebSocketCore(backend: Backend, streamId: int64, payloadBytes: int): Future[void] {.async.} =
+proc consumeStreamCore(backend: Backend, streamId: uint64, payloadBytes: int): Future[void] {.async.} =
   discard payloadBytes
   try:
-    backend.core.streamConsumed(uint64(streamId))
+    backend.core.streamConsumed(streamId)
   except CoreError as error:
     if error.final:
       backend.failCore(error)
@@ -772,24 +875,29 @@ proc coreStreamFrame(event: CoreEvent): Frame =
     raise newException(ProtocolError, "mndw core stream event has no header")
   Frame(header: %*{"code": event.closeCode, "sid": event.sid, "t": "close"}, payload: event.payload)
 
+proc streamTag(backend: Backend, streamKind: uint32, streamId: int64): Option[uint64] =
+  case streamKind
+  of CoreStreamWebSocket:
+    if backend.websocketTags.hasKey(streamId):
+      return some(backend.websocketTags[streamId])
+  of CoreStreamProcess:
+    if backend.processTags.hasKey(streamId):
+      return some(backend.processTags[streamId])
+  else:
+    discard
+  return none(uint64)
+
 proc dispatchCoreStreamEvent(backend: Backend, event: CoreEvent): Future[void] {.async.} =
-  if event.streamKind != CoreStreamWebSocket or event.sid > uint64(high(int64)):
+  if event.sid > uint64(high(int64)):
     return
   let streamId = int64(event.sid)
+  let tag = backend.streamTag(event.streamKind, streamId)
   if event.kind == CoreEventStreamData:
-    if not backend.streams.hasKey(streamId) or not backend.websocketTags.hasKey(streamId) or
-        backend.websocketTags[streamId] != event.tag:
-      try:
-        backend.core.streamConsumed(event.sid)
-        await backend.flushCoreOutput()
-      except CoreError as error:
-        if error.final:
-          backend.failCore(error)
-        raise
+    if not backend.streams.hasKey(streamId) or tag.isNone or tag.get != event.tag:
+      await backend.consumeStreamCore(event.sid, event.payload.len)
       return
     await backend.streams[streamId].receiveFrame(event.coreStreamFrame())
-  elif event.kind == CoreEventStreamClosed and backend.streams.hasKey(streamId) and
-      backend.websocketTags.hasKey(streamId) and backend.websocketTags[streamId] == event.tag:
+  elif event.kind == CoreEventStreamClosed and backend.streams.hasKey(streamId) and tag.isSome and tag.get == event.tag:
     await backend.streams[streamId].receiveFrame(event.coreStreamFrame())
 
 proc drainCoreEvents(backend: Backend): Future[void] {.async.} =
@@ -827,7 +935,7 @@ proc dispatchWebSocket(backend: Backend, event: CoreEvent): Future[void] {.async
   let closeAction: StreamCloseAction = proc(code: int, reason: string): Future[void] {.closure.} =
     backend.closeWebSocketCore(streamId, code, reason)
   let consumedAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.closure.} =
-    backend.consumeWebSocketCore(streamId, payloadBytes)
+    backend.consumeStreamCore(uint64(streamId), payloadBytes)
   let routeWindow = backend.websocketRoutes[route].window
   let stream = newStream(streamId, nil, scope,
     window = routeWindow,
@@ -957,7 +1065,7 @@ proc framePayloadLimit(backend: Backend, header: JsonNode): int =
     return MaxCallPayloadBytes
   if messageType == "data" and header.hasKey("sid") and header["sid"].kind == JInt:
     let streamId = header["sid"].getBiggestInt
-    if backend.processStreamIds.hasKey(streamId) and backend.streams.hasKey(streamId):
+    if backend.processTags.hasKey(streamId) and backend.streams.hasKey(streamId):
       return backend.streams[streamId].incomingPayloadLimit()
   MaxPayloadBytes
 
@@ -974,24 +1082,24 @@ proc handleOversizedFrame(backend: Backend, oversized: ref PayloadTooLargeError)
       backend.failCoreCall(uint64(callId), "limit", "response payload exceeds limit")
     elif callId in backend.legacyCanceledCallIds:
       backend.legacyCanceledCallIds.excl(callId)
-      backend.responseHandlers.del(callId)
     else:
       backend.calls.failCall(callId, "limit", "response payload exceeds limit")
     backend.notifyLegacyCallChange()
-  of "data":
+  of "data", "close":
     if not header.hasKey("sid") or header["sid"].kind != JInt:
       raise newException(ProtocolError, "oversized stream frame has no integer sid")
     let streamId = header["sid"].getBiggestInt
-    if backend.streams.hasKey(streamId):
-      if backend.processStreamIds.hasKey(streamId):
-        await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
-      else:
-        let payload = newString(oversized.payloadBytes)
-        backend.receiveCoreWire(encodeFrame(Frame(header: header.copy(), payload: payload)))
-        let event = backend.nextCoreEvent()
-        if event.isNone or event.get.kind != CoreEventStreamData:
-          raise newException(ProtocolError, "mndw core did not dispatch the oversized WebSocket message")
-        await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
+    let payload = if messageType == "data": newString(oversized.payloadBytes) else: ""
+    backend.receiveCoreWire(encodeFrame(Frame(header: header.copy(), payload: payload)))
+    if messageType == "data" and backend.streams.hasKey(streamId) and backend.websocketTags.hasKey(streamId):
+      let event = backend.nextCoreEvent()
+      if event.isNone or event.get.kind != CoreEventStreamData or event.get.streamKind != CoreStreamWebSocket or
+          event.get.sid != uint64(streamId) or event.get.tag != backend.websocketTags[streamId]:
+        raise newException(ProtocolError, "mndw core did not dispatch the oversized WebSocket message")
+      await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
+      await backend.drainCoreEvents()
+    else:
+      await backend.drainCoreEvents()
   else:
     raise newException(ProtocolError, "unsupported oversized frame type: " & messageType)
 
@@ -1033,8 +1141,7 @@ proc startLegacyCall(backend: Backend): PendingCall =
     backend.notifyLegacyCallChange()
 
 proc call*(backend: Backend, operation: string, fields: JsonNode,
-    payload = "", scope: Scope = nil,
-    responseHandler: ProcessStartResponseHandler = nil): Future[Frame] {.async.} =
+    payload = "", scope: Scope = nil): Future[Frame] {.async.} =
   if backend.closed:
     raise backendError("closed", "host connection closed")
   if operation.len == 0 or fields.isNil or fields.kind != JObject:
@@ -1043,8 +1150,6 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
     raise backendError("canceled", "resource scope is closing")
 
   let pending = backend.startLegacyCall()
-  if not responseHandler.isNil:
-    backend.responseHandlers[pending.id] = responseHandler
   var header = newJObject()
   for key, value in fields:
     header[key] = value
@@ -1068,7 +1173,6 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
     let response = await pending.future
     return response
   except CatchableError:
-    backend.responseHandlers.del(pending.id)
     backend.calls.forgetCall(pending.id)
     backend.notifyLegacyCallChange()
     raise
@@ -1082,27 +1186,26 @@ proc sendCanceledCall(backend: Backend, callId: int64): Future[void] {.async.} =
   except CatchableError:
     discard
 
-proc scopedCall(backend: Backend, scope: Scope): ScopedCall =
-  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
-    backend.call(operation, fields, payload, scope)
-
 proc processService(backend: Backend, scope: Scope): ProcessService =
-  let writer: FrameWriter = proc(frame: Frame): Future[void] {.closure.} =
-    backend.send(frame)
+  let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+    discard frame
+    raise newException(ValueError, "process output streams are read-only")
   let startCall: ProcessStartCall = proc(fields: JsonNode,
-      onResponse: ProcessStartResponseHandler): Future[Frame] {.closure.} =
-    backend.call("process.start", fields, "", scope, onResponse)
-  let register: StreamRegistrar = proc(stream: Stream) =
+      onResponse: ProcessStartResponseHandler): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall("process.start", fields, "", scope, onResponse)
+  let register: StreamRegistrar = proc(stream: Stream, tag: uint64) =
     if backend.streams.hasKey(stream.id):
       raise newException(ProtocolError, "stream id is already registered")
     backend.streams[stream.id] = stream
-    backend.processStreamIds[stream.id] = true
+    backend.processTags[stream.id] = tag
     stream.onClose(proc() =
       if backend.streams.hasKey(stream.id) and backend.streams[stream.id] == stream:
         backend.streams.del(stream.id)
-      backend.processStreamIds.del(stream.id)
+      backend.processTags.del(stream.id)
     )
-  newProcessService(backend.scopedCall(scope), writer, register, scope, startCall)
+  let consumedAction: ProcessStreamConsumedAction = proc(streamId: int64, payloadBytes: int): Future[void] {.closure.} =
+    backend.consumeStreamCore(uint64(streamId), payloadBytes)
+  newProcessService(backend.scopedCoreCall(scope), writer, register, scope, startCall, consumedAction)
 
 proc process*(backend: Backend): ProcessService =
   backend.processService(backend.scope)
@@ -1181,15 +1284,8 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
           await backend.drainCoreEvents()
         elif callId in backend.legacyCanceledCallIds:
           backend.legacyCanceledCallIds.excl(callId)
-          backend.responseHandlers.del(callId)
           backend.notifyLegacyCallChange()
         else:
-          let pending = backend.calls.hasPending(callId)
-          if backend.responseHandlers.hasKey(callId):
-            let responseHandler = backend.responseHandlers[callId]
-            backend.responseHandlers.del(callId)
-            if pending and messageType == "ok":
-              responseHandler(frame)
           try:
             backend.calls.completeCall(frame)
           finally:
@@ -1227,12 +1323,8 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
         if messageType in ["data", "close"]:
           if not frame.header.hasKey("sid") or frame.header["sid"].kind != JInt:
             raise newException(ProtocolError, "stream frame has no integer sid")
-          let sid = frame.header["sid"].getBiggestInt
-          if backend.processStreamIds.hasKey(sid) and backend.streams.hasKey(sid):
-            await backend.streams[sid].receiveFrame(frame)
-          elif backend.streams.hasKey(sid):
-            backend.receiveCoreWire(encodeFrame(frame))
-            await backend.drainCoreEvents()
+          backend.receiveCoreWire(encodeFrame(frame))
+          await backend.drainCoreEvents()
           continue
         if handler != nil:
           await handler(frame)

@@ -284,7 +284,7 @@ function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown
   const cli = readCliMetadata();
   const sharedVersions = sharedDependencyVersions();
   const sdkRange = inside ? 'workspace:*' : `^${resolveSdkVersion()}`;
-  const sharedTypeDependencies = normalized.backend === 'cpp' || normalized.backend === 'c'
+  const sharedTypeDependencies: Record<string, string> = normalized.backend === 'cpp' || normalized.backend === 'c'
     ? {}
     : {
       '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),

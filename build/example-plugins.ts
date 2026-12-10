@@ -4,7 +4,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {type PackedPluginArtifact, parsePackedPluginArtifact} from '@mndw/cli/packed-plugin-artifact';
-import {buildBackend} from '../tooling/cli/src/backend-build.js';
+import {type BackendBuildResult, buildBackend} from '../tooling/cli/src/backend-build.js';
 import {packPlugin} from '../tooling/cli/src/pack.js';
 import {readPluginPackage} from '../tooling/cli/src/plugin-package.js';
 import {promoteDirectory} from '../tooling/cli/src/promote-directory.js';
@@ -25,6 +25,15 @@ interface ExamplePlugin {
 interface RawManifest {
   readonly name?: unknown;
 }
+
+interface ExampleBackendBuildOptions {
+  readonly pluginDir: string;
+  readonly plugin: string;
+  readonly target: ProductTarget;
+  readonly outDir: string;
+}
+
+type ExampleBackendBuilder = (options: ExampleBackendBuildOptions) => BackendBuildResult | null;
 
 function defaultRepoRoot(): string {
   return resolve(import.meta.dirname, '..');
@@ -94,7 +103,7 @@ export interface ExampleBuildOptions {
   readonly outputRoot?: string;
   readonly requireNim?: boolean;
   readonly checkNimToolchain?: typeof checkNimToolchain;
-  readonly buildBackend?: typeof buildBackend;
+  readonly buildBackend?: ExampleBackendBuilder;
 }
 
 export function requireNimFromArgs(args: readonly string[]): boolean {

@@ -10,6 +10,7 @@ import {
   expectedExampleArchiveNames,
   requireNimFromArgs,
 } from './example-plugins.js';
+import {type ProductTarget} from './targets.js';
 
 // The full suites run in .github/workflows/ci-weekly.yml.
 const skipSlowTests = process.env.MNDW_SKIP_SLOW_TESTS === '1';
@@ -73,16 +74,18 @@ const withNimExamples = (root: string): void => {
   );
 };
 
-const injectedNimBuild = vi.fn((options: {pluginDir: string; plugin: string; target: string; outDir: string}) => {
-  mkdirSync(options.outDir, {recursive: true});
-  writeFileSync(join(options.outDir, 'mndw-backend'), Buffer.from('fake backend binary'));
+const injectedNimBuild = vi.fn(
+  (options: {pluginDir: string; plugin: string; target: ProductTarget; outDir: string}) => {
+    mkdirSync(options.outDir, {recursive: true});
+    writeFileSync(join(options.outDir, 'mndw-backend'), Buffer.from('fake backend binary'));
 
-  return {
-    plugin: options.plugin,
-    target: options.target,
-    binaries: [{source: 'mndw-backend', destination: 'backend/main'}],
-  };
-});
+    return {
+      plugin: options.plugin,
+      target: options.target,
+      binaries: [{source: 'mndw-backend', destination: 'backend/main'}],
+    };
+  },
+);
 
 describe('example plugin distribution', () => {
   it('discovers every direct example directory with a manifest', () => {

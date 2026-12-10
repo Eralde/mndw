@@ -319,8 +319,8 @@ func TestServiceRouteBodyLimitRefusesBeforeTheBackendSeesTheRequest(t *testing.T
 				t.Fatalf("%d-byte body: status %d with %d requests at the backend, want %d with %d", len(test.body), recorder.Code, reached.Load(), test.wantStatus, wantReached)
 			}
 
-			if test.wantStatus == http.StatusRequestEntityTooLarge && !strings.Contains(recorder.Body.String(), CodeBackendBodyTooLarge) {
-				t.Fatalf("refusal body = %s, want code %s", recorder.Body.String(), CodeBackendBodyTooLarge)
+			if test.wantStatus == http.StatusRequestEntityTooLarge && !strings.Contains(recorder.Body.String(), httpx.CodeBackendBodyTooLarge) {
+				t.Fatalf("refusal body = %s, want code %s", recorder.Body.String(), httpx.CodeBackendBodyTooLarge)
 			}
 		})
 	}

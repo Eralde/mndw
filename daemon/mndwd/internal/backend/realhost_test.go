@@ -100,7 +100,7 @@ func startLuaPlugin(t *testing.T, plugin luaPlugin) (*Runtime, *registry.Registr
 
 	t.Cleanup(func() { _ = runtime.Shutdown(context.Background()) })
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{resolved})
+	reconcilePlugins(runtime, []*registry.Plugin{resolved})
 	waitForServiceState(t, runtime, plugin.name, StateReady, 15*time.Second)
 
 	return runtime, reg

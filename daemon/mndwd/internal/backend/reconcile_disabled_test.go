@@ -15,7 +15,7 @@ import (
 )
 
 // reconcileListHarness drives the supervisor the way management does: every enable, disable and delete ends with the
-// activation poke, which is Runtime.Reconcile over the registry's reconcile list (cmd/mndwd reconcileBackends), and a
+// activation poke, which is Runtime.ReconcileCurrent over the registry's reconcile list (cmd/mndwd reconcileBackends), and a
 // capability revoke or a controller-token change is the same poke outside any lifecycle run. The registry and the
 // state store are real; no child process is started: the records are seeded as ready services.
 type reconcileListHarness struct {
@@ -144,7 +144,7 @@ func reconcileListManifest(name, pluginRuntime string) []byte {
 
 // poke is cmd/mndwd reconcileBackends.
 func (h *reconcileListHarness) poke() {
-	h.runtime.Reconcile(context.Background(), h.reg.ReconcileBackendPlugins())
+	h.runtime.ReconcileCurrent(context.Background(), h.reg.ReconcileBackendPlugins)
 }
 
 // setEnabled is mgmt setEnabled: a builtin gets its state record on the first disable.
@@ -533,6 +533,7 @@ func TestReconcileDoesNotRepeatRemovalEvents(t *testing.T) {
 
 func TestLateReconcileRemovalConflictsAfterInstall(t *testing.T) {
 	harness := newReconcileListHarness(t, harnessPlugin{name: "a"})
+
 	harness.markRemovalPending("a")
 
 	plan := harness.runtime.supervisor.Reconcile(context.Background(),
@@ -545,6 +546,7 @@ func TestLateReconcileRemovalConflictsAfterInstall(t *testing.T) {
 	freshSpec := enabledSpec("a")
 	freshSpec.Args = []string{"fresh"}
 	freshProcessExit := newProcessExit()
+
 	close(freshProcessExit.done)
 
 	if err := harness.runtime.ExecuteLifecycle("a", OpInstalling, IntentRun,

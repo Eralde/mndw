@@ -16,11 +16,6 @@ type CGIResponse struct {
 	Body    []byte
 }
 
-const (
-	CodeBackendBodyTooLarge   = "BACKEND_BODY_TOO_LARGE"
-	CodeBackendOutputTooLarge = "BACKEND_OUTPUT_TOO_LARGE"
-)
-
 func ParseCGIResponse(output []byte, maxBytes int64) (CGIResponse, error) {
 	if maxBytes > 0 && int64(len(output)) > maxBytes {
 		return CGIResponse{}, fmt.Errorf("backend response exceeds output limit")

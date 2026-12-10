@@ -143,11 +143,6 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 	return runtime
 }
 
-// Reconcile applies an already-read plugin list. Registry readers should use ReconcileCurrent to fence their snapshot.
-func (r *Runtime) Reconcile(ctx context.Context, plugins []*registry.Plugin) {
-	r.reconcile(ctx, r.specsFor(plugins), nil)
-}
-
 // ReconcileCurrent retries if a lifecycle run other than reconcile removal terminalizes before the list is applied.
 func (r *Runtime) ReconcileCurrent(ctx context.Context, list func() []*registry.Plugin) {
 	if list == nil {
@@ -162,7 +157,7 @@ func (r *Runtime) ReconcileCurrent(ctx context.Context, list func() []*registry.
 		epoch := r.supervisor.reconcileEpochSnapshot()
 		specs := r.specsFor(list())
 
-		if r.reconcile(ctx, specs, &epoch) {
+		if r.reconcile(ctx, specs, epoch) {
 			return
 		}
 	}
@@ -180,24 +175,17 @@ func (r *Runtime) specsFor(plugins []*registry.Plugin) []ServiceSpec {
 	return specs
 }
 
-func (r *Runtime) reconcile(ctx context.Context, specs []ServiceSpec, epoch *uint64) bool {
+func (r *Runtime) reconcile(ctx context.Context, specs []ServiceSpec, epoch uint64) bool {
 	specsByID := make(map[string]ServiceSpec, len(specs))
 
 	for _, spec := range specs {
 		specsByID[spec.PluginID] = spec
 	}
 
-	var plan reconcilePlan
+	plan, current := r.supervisor.reconcileAtEpoch(ctx, specs, epoch)
 
-	if epoch == nil {
-		plan = r.supervisor.Reconcile(ctx, specs)
-	} else {
-		var current bool
-		plan, current = r.supervisor.reconcileAtEpoch(ctx, specs, *epoch)
-
-		if !current {
-			return false
-		}
+	if !current {
+		return false
 	}
 
 	r.supervisor.runEffects(plan.effects)

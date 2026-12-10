@@ -127,7 +127,7 @@ func TestLinuxServiceExitReapsItsDescendants(t *testing.T) {
 				}
 			})
 
-			runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+			reconcilePlugins(runtime, []*registry.Plugin{plugin})
 			awaitLifecycleEvent(t, lifecycle, runtime, plugin.Name, LifecycleStarted, 3*time.Second)
 
 			lease, err := ReadServiceLease(paths.ServiceLease)
@@ -161,7 +161,7 @@ func TestLinuxServiceExitReapsItsDescendants(t *testing.T) {
 				disabled := *plugin
 				disabled.Enabled = false
 
-				runtime.Reconcile(context.Background(), []*registry.Plugin{&disabled})
+				reconcilePlugins(runtime, []*registry.Plugin{&disabled})
 				waitForServiceState(t, runtime, plugin.Name, StateStopped, time.Second)
 
 				for _, pid := range append(firstTree, firstSleep...) {

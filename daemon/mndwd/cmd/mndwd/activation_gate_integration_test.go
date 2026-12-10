@@ -56,7 +56,7 @@ func TestAssembleActivationGateStartupAndSynchronousControllerPoke(t *testing.T)
 		t.Fatal("initial assembly satisfied gate without controller token")
 	}
 
-	fixture.runtime.Reconcile(context.Background(), fixture.registryPlugins())
+	fixture.runtime.ReconcileCurrent(context.Background(), fixture.registryPlugins)
 
 	if status := fixture.runtime.Status("demo"); status.State != backend.StateStopped {
 		t.Fatalf("initial reconcile without token = %q, want stopped", status.State)
@@ -72,7 +72,7 @@ func TestAssembleActivationGateStartupAndSynchronousControllerPoke(t *testing.T)
 		t.Fatal("initial assembly did not publish granted controller-token snapshot")
 	}
 
-	fixture.runtime.Reconcile(context.Background(), fixture.registryPlugins())
+	fixture.runtime.ReconcileCurrent(context.Background(), fixture.registryPlugins)
 
 	waitForRuntimeState(t, fixture.runtime, "demo", backend.StateReady)
 
@@ -280,7 +280,7 @@ func newActivationIntegrationFixture(t *testing.T, withToken bool) *activationIn
 	fixture := &activationIntegrationFixture{store: store, registry: reg, runtime: runtime}
 	registration := assembleRCISession(core, accessMux, func() {
 		fixture.pokes.Add(1)
-		fixture.runtime.Reconcile(context.Background(), fixture.registry.ReconcileBackendPlugins())
+		fixture.runtime.ReconcileCurrent(context.Background(), fixture.registry.ReconcileBackendPlugins)
 	})
 
 	assembledCoordinator, ok := registration.capabilityController.(*coordinator.Coordinator)

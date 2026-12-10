@@ -55,7 +55,7 @@ func TestRuntimeLimitsCombineExecAndSupervisorServiceCounts(t *testing.T) {
 func TestRuntimeIgnoresPluginsWithoutServiceBackend(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{{Name: "no-backend", Manifest: nil}})
+	reconcilePlugins(runtime, []*registry.Plugin{{Name: "no-backend", Manifest: nil}})
 
 	if got := runtime.Status("no-backend").State; got != StateStopped {
 		t.Fatalf("no-backend status = %q", got)
@@ -104,7 +104,7 @@ func TestRuntimeGatedServiceReservesNoSlotAndLifecycleStartDoesNotSpawn(t *testi
 	})
 	plugin := testServicePlugin(t, "gated", []string{manifest.PersistentRCISessionReadCapability}, "backend/does-not-exist", true)
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 
 	if got := runtime.Limits().ReservedServices; got != 0 {
 		t.Fatalf("reserved services = %d, want 0", got)
@@ -118,4 +118,9 @@ func TestRuntimeGatedServiceReservesNoSlotAndLifecycleStartDoesNotSpawn(t *testi
 		func(_ context.Context, control LifecycleControl) error { return control.StartPlugin(plugin) }); err != nil {
 		t.Fatalf("gated lifecycle start = %v, want nil", err)
 	}
+}
+
+// reconcilePlugins applies a fixed plugin list through the production reconcile path.
+func reconcilePlugins(runtime *Runtime, plugins []*registry.Plugin) {
+	runtime.ReconcileCurrent(context.Background(), func() []*registry.Plugin { return plugins })
 }

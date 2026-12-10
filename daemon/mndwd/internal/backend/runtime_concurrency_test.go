@@ -131,7 +131,7 @@ func TestSupersededStartupRetainsRejectedChildUntilExactWait(t *testing.T) {
 
 	defer releaseWaitGate()
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	awaitTestSignal(t, registrationEntered, "startup to reach registration")
 	awaitTestSignal(t, waitEntered, "the child waiter to start")
 
@@ -254,7 +254,7 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 		_ = runtime.Shutdown(ctx)
 	})
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{first})
+	reconcilePlugins(runtime, []*registry.Plugin{first})
 	awaitTestSignal(t, launchEntered, "first service to enter its pre-Start launcher gate")
 
 	stopCtx, cancelStop := context.WithTimeout(context.Background(), 35*time.Millisecond)
@@ -270,7 +270,7 @@ func TestStopDeadlineRetainsLaunchReservationUntilExactWait(t *testing.T) {
 		t.Fatalf("reserved services after stop deadline = %d, want 1", got)
 	}
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{first, competing})
+	reconcilePlugins(runtime, []*registry.Plugin{first, competing})
 
 	if got := runtime.Status(competing.Name).State; got != StateCapacityBlocked {
 		t.Fatalf("competing service state before exact Wait = %q, want capacity blocked", got)
@@ -311,7 +311,7 @@ func TestReconcileStartupFailureTerminalizes(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 	plugin := testServicePlugin(t, "missing", nil, "backend/does-not-exist", true)
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForLifecycleAttempt(t, runtime, plugin.Name)
 
 	if got := runtime.operationOf(plugin.Name); got != OpNone {
@@ -347,7 +347,7 @@ func TestReconcileAdmitsBuiltinsBeforeUserServices(t *testing.T) {
 		}
 	}
 
-	runtime.Reconcile(context.Background(), plugins)
+	reconcilePlugins(runtime, plugins)
 
 	for _, pluginID := range []string{"builtin-a", "builtin-z", "user-a"} {
 		waitForLifecycleAttempt(t, runtime, pluginID)
@@ -1291,7 +1291,7 @@ func TestDisableDoesNotWaitForPromotedServiceReadiness(t *testing.T) {
 func TestDeleteWinsOverSlowStartupIntegration(t *testing.T) {
 	runtime, plugin := slowStartupRuntime(t, "slow")
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForOperation(t, runtime, plugin.Name, OpStarting)
 
 	done := make(chan error, 1)
@@ -1318,12 +1318,12 @@ func TestDeleteWinsOverSlowStartupIntegration(t *testing.T) {
 func TestRepeatedReconcileDoesNotDuplicateStartingRun(t *testing.T) {
 	runtime, plugin := slowStartupRuntime(t, "repeat")
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForOperation(t, runtime, plugin.Name, OpStarting)
 
 	firstGeneration := runtime.generationOf(plugin.Name)
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 
 	if got := runtime.generationOf(plugin.Name); got != firstGeneration {
 		t.Fatalf("generation after repeated reconcile = %d, want %d", got, firstGeneration)
@@ -1353,7 +1353,7 @@ func TestReconcileChangedSpecRestartsExistingService(t *testing.T) {
 	declareInvariantFixtureForTest(runtime.supervisor, plugin.Name, invI14,
 		"Ready seed has no process; Reconcile acquires a held slot without a reservation")
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForLifecycleAttempt(t, runtime, plugin.Name)
 
 	if got := runtime.Status(plugin.Name).State; got != StateBackoff {

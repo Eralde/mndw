@@ -178,8 +178,8 @@ func TestGatewayExecOversizedBodyUsesBackendCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if response.StatusCode != http.StatusRequestEntityTooLarge || payload.Error.Code != CodeBackendBodyTooLarge {
-		t.Fatalf("oversize response = %d %q, want 413 %q", response.StatusCode, payload.Error.Code, CodeBackendBodyTooLarge)
+	if response.StatusCode != http.StatusRequestEntityTooLarge || payload.Error.Code != httpx.CodeBackendBodyTooLarge {
+		t.Fatalf("oversize response = %d %q, want 413 %q", response.StatusCode, payload.Error.Code, httpx.CodeBackendBodyTooLarge)
 	}
 
 	if _, err := os.Stat(filepath.Join(pluginDir, "ran")); !errors.Is(err, fs.ErrNotExist) {

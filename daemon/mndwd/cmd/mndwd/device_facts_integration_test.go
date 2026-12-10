@@ -310,7 +310,7 @@ func TestNonControllerDeviceKeepsTheSessionButSendsNoMWSCommand(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 
-			fixture.runtime.Reconcile(context.Background(), fixture.registry.ReconcileBackendPlugins())
+			fixture.runtime.ReconcileCurrent(context.Background(), fixture.registry.ReconcileBackendPlugins)
 
 			if status := fixture.runtime.Status("mws"); status.State != backend.StateStopped {
 				t.Fatalf("mws-controller plugin state = %q, want stopped", status.State)
@@ -366,7 +366,7 @@ func TestLearningTheFactsStartsTheMWSControllerPluginWithoutAPoke(t *testing.T) 
 	device := &fakeDevice{mode: fakeRouterMode, version: fakeVersionMWS}
 	fixture := newDeviceFactsFixtureWith(t, device, deviceFactsFixtureOptions{manifest: mwsControllerOnlyManifest})
 
-	fixture.runtime.Reconcile(context.Background(), fixture.registry.ReconcileBackendPlugins())
+	fixture.runtime.ReconcileCurrent(context.Background(), fixture.registry.ReconcileBackendPlugins)
 
 	if status := fixture.runtime.Status("mws"); status.State != backend.StateStopped {
 		t.Fatalf("plugin state before the facts are known = %q, want stopped", status.State)

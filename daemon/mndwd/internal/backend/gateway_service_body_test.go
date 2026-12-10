@@ -87,7 +87,7 @@ func TestGatewayServiceBodyTimeoutAndBodyEOFDeadline(t *testing.T) {
 			t.Errorf("shutdown runtime: %v", err)
 		}
 	})
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForServiceState(t, runtime, "service", StateReady, 5*time.Second)
 
 	mux := http.NewServeMux()

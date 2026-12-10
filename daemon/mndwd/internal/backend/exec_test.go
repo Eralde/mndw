@@ -66,7 +66,7 @@ func TestExecRunnerRejectsBodyBeforeSpawn(t *testing.T) {
 	runner := NewExecRunner(ExecRunnerConfig{Timeout: time.Second, MaxBodyBytes: 2, MaxOutputBytes: 1024})
 	recorder := httptest.NewRecorder()
 	err := runner.Serve(context.Background(), ExecRequest{PluginID: "demo", RouteID: "x", Dir: dir, Command: command, Body: []byte("too long")}, recorder)
-	if err == nil || err.Code != CodeBackendBodyTooLarge {
+	if err == nil || err.Code != httpx.CodeBackendBodyTooLarge {
 		t.Fatalf("Serve error = %v, want body-too-large", err)
 	}
 
@@ -104,8 +104,8 @@ func TestExecRunnerRejectsOutputOverLimit(t *testing.T) {
 	runner := NewExecRunner(ExecRunnerConfig{Timeout: 5 * time.Second, MaxBodyBytes: 1024, MaxOutputBytes: 1024})
 	recorder := httptest.NewRecorder()
 	err := runner.Serve(context.Background(), ExecRequest{PluginID: "demo", RouteID: "x", Dir: dir, Command: command}, recorder)
-	if err == nil || err.Code != CodeBackendOutputTooLarge || err.Status != http.StatusBadGateway {
-		t.Fatalf("Serve error = %v, want %s with status %d", err, CodeBackendOutputTooLarge, http.StatusBadGateway)
+	if err == nil || err.Code != httpx.CodeBackendOutputTooLarge || err.Status != http.StatusBadGateway {
+		t.Fatalf("Serve error = %v, want %s with status %d", err, httpx.CodeBackendOutputTooLarge, http.StatusBadGateway)
 	}
 
 	if got := recorder.Body.Len(); got != 0 {
@@ -152,7 +152,7 @@ func TestExecRunnerStopsProcessOnOutputOverflow(t *testing.T) {
 	err := runner.Serve(context.Background(), ExecRequest{PluginID: "demo", RouteID: "x", Dir: dir, Command: command}, recorder)
 	elapsed := time.Since(started)
 
-	if err == nil || err.Code != CodeBackendOutputTooLarge || elapsed >= 3*time.Second {
+	if err == nil || err.Code != httpx.CodeBackendOutputTooLarge || elapsed >= 3*time.Second {
 		t.Fatalf("Serve error = %v, elapsed = %s, want output-too-large within 3s", err, elapsed)
 	}
 }

@@ -223,10 +223,6 @@ func (h *pluginsAPI) lookupForToggle(name string) (*state.Plugin, *manifest.Mani
 		}
 
 		if builtin == nil {
-			if !ok {
-				return nil, nil, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no such plugin: "+name)
-			}
-
 			return nil, nil, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no such plugin: "+name)
 		}
 

@@ -133,7 +133,7 @@ func TestStopAllOwnsStartupPausedBeforeCommandStart(t *testing.T) {
 
 	defer releaseWaitGate()
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	awaitTestSignal(t, launchEntered, "startup to reach the pre-Start gate")
 
 	if got := runtime.Limits().ReservedServices; got != 1 {
@@ -234,7 +234,7 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 	previous := NewStderrRing(1024, 8)
 	_, _ = previous.Write([]byte("previous service output\n"))
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	awaitTestSignal(t, registrationEntered, "startup to reach the post-Start registration gate")
 	awaitTestSignal(t, waitEntered, "the started child to enter exact Wait")
 	setRecentStderrForTest(runtime.supervisor, plugin.Name, previous)

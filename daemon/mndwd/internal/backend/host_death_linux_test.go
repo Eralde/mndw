@@ -132,7 +132,7 @@ func TestHostDeathWithGrandchildLeavesNoProcess(t *testing.T) {
 		}
 	})
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{plugin})
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
 	waitForServiceState(t, runtime, pluginName, StateReady, 15*time.Second)
 
 	runtime.supervisor.mu.Lock()

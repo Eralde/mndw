@@ -94,7 +94,7 @@ func TestLinuxRealBackendLifecycle(t *testing.T) {
 
 	defer func() { _ = runtime.Shutdown(context.Background()) }()
 
-	runtime.Reconcile(context.Background(), []*registry.Plugin{execPlugin, servicePlugin})
+	reconcilePlugins(runtime, []*registry.Plugin{execPlugin, servicePlugin})
 	waitForServiceState(t, runtime, "service", StateReady, 5*time.Second)
 
 	mux := http.NewServeMux()

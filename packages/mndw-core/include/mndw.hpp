@@ -888,6 +888,7 @@ class Plugin {
   }
 
   void stop() { stopped_ = true; }
+  bool stopped() const { return stopped_; }
 
   void dispatch(const mndw_event &event) {
     if (dispatch_depth_ == 0) { flush_self_closes(); }

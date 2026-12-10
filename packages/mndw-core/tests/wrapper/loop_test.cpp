@@ -78,10 +78,87 @@ void send_hello(int fd) {
   CHECK(ready == wrapper_test::frame(R"({"proto":1,"t":"ready"})"));
 }
 
+void custom_loop_feed(mndw::Plugin &plugin, std::string_view header, std::string_view payload = {}) {
+  const std::string bytes = wrapper_test::frame(header, payload);
+  CHECK(mndw_core_received(plugin.core(), bytes.data(), bytes.size()) == MNDW_OK);
+}
+
+void custom_loop_dispatch(mndw::Plugin &plugin) {
+  while (!plugin.stopped()) {
+    mndw_event event{};
+    CHECK(mndw_core_next_event(plugin.core(), &event) == MNDW_OK);
+    if (event.kind == MNDW_EV_NONE) { return; }
+    plugin.dispatch(event);
+  }
+}
+
 }  // namespace
 
 void loop_test() {
   wrapper_test::suite = "loop";
+
+  mndw::Plugin shutdown_signal;
+  bool shutdown_called = false;
+  shutdown_signal.on_shutdown([&](int64_t deadline_ms) {
+    CHECK(deadline_ms == 5000);
+    CHECK(!shutdown_signal.stopped());
+    shutdown_called = true;
+  });
+  CHECK(!shutdown_signal.stopped());
+  custom_loop_feed(shutdown_signal, R"({"proto":1,"t":"hello"})");
+  custom_loop_dispatch(shutdown_signal);
+  CHECK(!shutdown_signal.stopped());
+  custom_loop_feed(shutdown_signal, R"({"deadlineMs":5000,"t":"shutdown"})");
+  custom_loop_dispatch(shutdown_signal);
+  CHECK(shutdown_called);
+  CHECK(shutdown_signal.stopped());
+
+  mndw::Plugin pending_shutdown;
+  wrapper_test::begin("loop", pending_shutdown);
+  bool pending_shutdown_called = false;
+  bool pending_result_seen = false;
+  pending_shutdown.on_ready([&]() {
+    CHECK(pending_shutdown
+              .storage_get("state",
+                           [&](const mndw::Result &result) {
+                             CHECK(result.ok());
+                             CHECK(result.payload() == "document");
+                             pending_result_seen = true;
+                           })
+              .ok());
+  });
+  pending_shutdown.on_shutdown([&](int64_t deadline_ms) {
+    CHECK(deadline_ms == 5000);
+    pending_shutdown_called = true;
+  });
+  custom_loop_feed(pending_shutdown, R"({"proto":1,"t":"hello"})");
+  custom_loop_dispatch(pending_shutdown);
+  wrapper_test::expect_frame(R"({"proto":1,"t":"ready"})");
+  wrapper_test::expect_frame(R"({"id":1,"name":"state","op":"storage.get","t":"call"})");
+  CHECK(!pending_shutdown.stopped());
+  custom_loop_feed(pending_shutdown, R"({"deadlineMs":5000,"t":"shutdown"})");
+  custom_loop_dispatch(pending_shutdown);
+  CHECK(pending_shutdown_called);
+  CHECK(!pending_shutdown.stopped());
+  CHECK(!pending_result_seen);
+  custom_loop_feed(pending_shutdown, R"({"id":1,"t":"ok"})", "document");
+  custom_loop_dispatch(pending_shutdown);
+  CHECK(pending_result_seen);
+  CHECK(pending_shutdown.stopped());
+  wrapper_test::end();
+
+  mndw::Plugin rejected_hello;
+  rejected_hello.on_hello([](const mndw::Hello &) { return false; });
+  custom_loop_feed(rejected_hello, R"({"proto":1,"t":"hello"})");
+  custom_loop_dispatch(rejected_hello);
+  CHECK(rejected_hello.stopped());
+
+  mndw::Plugin bad_alloc_callback;
+  bad_alloc_callback.on_ready([]() { throw std::bad_alloc(); });
+  custom_loop_feed(bad_alloc_callback, R"({"proto":1,"t":"hello"})");
+  custom_loop_dispatch(bad_alloc_callback);
+  CHECK(bad_alloc_callback.stopped());
+
   mndw::Plugin plugin;
   plugin.http("state", [](mndw::Request &request) { (void)request.respond(200, {}, "ok"); });
   int sockets[2]{};

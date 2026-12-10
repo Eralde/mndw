@@ -188,7 +188,7 @@ struct Builder {
   yyjson_mut_val *raw(std::string_view json) {
     static char empty[] = "";
     char *data = json.empty() ? empty : const_cast<char *>(json.data());
-    yyjson_doc *parsed = yyjson_read_opts(data, json.size(), YYJSON_READ_NOFLAG, nullptr, nullptr);
+    yyjson_doc *parsed = yyjson_read_opts(data, json.size(), YYJSON_READ_NUMBER_AS_RAW, nullptr, nullptr);
     if (parsed == nullptr) { return nullptr; }
     yyjson_mut_val *copy = yyjson_val_mut_copy(doc, yyjson_doc_get_root(parsed));
     yyjson_doc_free(parsed);

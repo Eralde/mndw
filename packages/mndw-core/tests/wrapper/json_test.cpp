@@ -99,6 +99,18 @@ void json_test() {
   CHECK(written.root()["array"][1].is_null());
   CHECK(written.root()["raw"]["x"].integer().has_value());
 
+  Object raw_number;
+  raw_number.set_raw("value", R"({"rttMs":5.881})");
+  CHECK(raw_number.ok());
+  CHECK(raw_number.text() == R"({"value":{"rttMs":5.881}})");
+
+  Object fixed_number;
+  fixed_number.set("rttMs", 5.881, 3);
+  Object raw_fixed_number;
+  raw_fixed_number.set_raw("value", fixed_number.text());
+  CHECK(raw_fixed_number.ok());
+  CHECK(raw_fixed_number.text() == R"({"value":{"rttMs":5.881}})");
+
   Object bad_raw;
   bad_raw.set_raw("broken", "not json");
   CHECK(!bad_raw.ok());

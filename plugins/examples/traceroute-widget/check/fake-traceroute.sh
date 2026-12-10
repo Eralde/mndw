@@ -34,6 +34,19 @@ case "$host" in
 		echo "traceroute: bad address 'fail.test'" >&2
 		exit 1
 		;;
+	utf8.test)
+		index=0
+		while [ "$index" -lt 199 ]; do
+			printf a >&2
+			index=$((index + 1))
+		done
+		printf '\303\251\n' >&2
+		exit 1
+		;;
+	invalid-utf8.test)
+		printf 'invalid\377stderr\n' >&2
+		exit 1
+		;;
 	*)
 		echo " 1  192.168.1.1  0.412 ms  0.301 ms"
 		;;

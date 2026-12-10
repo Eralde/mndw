@@ -1,5 +1,6 @@
 ## Traceroute over the framed SDK. The host owns process cleanup: each process belongs to its connection scope.
 import std/[asyncdispatch, json, math, monotimes, options, os, strutils, times]
+from std/unicode import validateUtf8
 import mndw/backend
 import traceroute_logic
 
@@ -171,15 +172,28 @@ proc releaseSlot(run: Run) =
     run.slotHeld = false
     activeRuns = max(0, activeRuns - 1)
 
+proc boundedMessage(text: string): string =
+  var index = 0
+  while index < text.len:
+    let bad = validateUtf8(text.toOpenArray(index, text.high))
+    if bad < 0:
+      result.add(text[index .. ^1])
+      break
+    result.add(text[index ..< index + bad])
+    result.add("�")
+    index += bad + 1
+  var stop = min(result.len, 200)
+  while stop < result.len and (result[stop].uint8 and 0xC0) == 0x80:
+    dec stop
+  result.setLen(stop)
+
 proc failureMessage(exit: ProcessExit): string =
   for line in exit.stderr.splitLines():
     let candidate = line.strip()
     if candidate.len > 0:
       result = candidate
   if result.len > 0:
-    if result.len > 200:
-      result = result[0 ..< 200]
-    return
+    return boundedMessage(result)
   if exit.signal.isSome:
     return "exit code " & $(128 + exit.signal.get)
   return "exit code " & $(if exit.code.isSome: exit.code.get else: 1)

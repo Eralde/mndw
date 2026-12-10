@@ -43,13 +43,21 @@ const expectRss = (rssKb, required) => {
 
 const hopOf = ({type: _type, ...hop}) => hop;
 
-const readState = async (transport) => {
+const readState = async (transport, {strictUtf8 = false} = {}) => {
   const response = await transport.get('/state');
 
   expectEqual(response.status, 200, 'GET /state status');
-  expectThat(response.body !== null && typeof response.body === 'object', `GET /state is not JSON: ${response.text}`);
+  const text = strictUtf8 ? new TextDecoder('utf-8', {fatal: true}).decode(response.bytes) : response.text;
+  let body = null;
 
-  return response.body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: the caller reads `text`.
+  }
+  expectThat(body !== null && typeof body === 'object', `GET /state is not JSON: ${text}`);
+
+  return body;
 };
 
 /** The next message, which must be a JSON object. */
@@ -368,6 +376,26 @@ const checkFailedRun = async ({open}) => {
   expectEqual(entries.at(-1).value.hops, ofType(entries, 'hop').length, 'done.hops');
 };
 
+const checkFailureMessageUtf8 = async ({transport, open}) => {
+  for (
+    const [host, expectedMessage] of [
+      ['utf8.test', 'a'.repeat(199)],
+      ['invalid-utf8.test', 'invalid\uFFFDstderr'],
+    ]
+  ) {
+    const connection = await open();
+    const entries = await runToEnd(connection, host, {timeoutMs: 2000});
+
+    expectDone(entries.at(-1), 'failed');
+    expectEqual(entries.at(-1).value.message, expectedMessage, 'done.message');
+
+    const state = await readState(transport, {strictUtf8: true});
+
+    expectEqual(state.last.status, 'failed', 'state.last.status');
+    expectEqual(state.last.message, expectedMessage, 'state.last.message');
+  }
+};
+
 const BAD_FRAMES = [
   ['no host', (connection) => connection.send({type: 'start'})],
   ['empty host', (connection) => connection.send({type: 'start', host: ''})],
@@ -530,5 +558,6 @@ export const CHECKS = [
   {id: 13, title: 'state holds the last run', run: checkLastRun},
   {id: 14, title: 'run timeout', run: checkRunTimeout, directOnly: true},
   {id: 15, title: 'missing program', run: checkMissingProgram, directOnly: true},
+  {id: 17, title: 'failure messages stay valid UTF-8', run: checkFailureMessageUtf8, directOnly: true},
   {id: 16, title: 'TERM stops the service', run: checkTerm, directOnly: true},
 ];

@@ -94,7 +94,12 @@ local function failure_message(exit)
   end
 
   if message ~= nil then
-    return message:sub(1, 200)
+    local stop = math.min(#message, 200)
+    -- A continuation byte at the cut means the preceding code point is incomplete.
+    while stop < #message and message:byte(stop + 1) >= 128 and message:byte(stop + 1) < 192 do
+      stop = stop - 1
+    end
+    return message:sub(1, stop)
   end
 
   if exit.signal ~= nil then

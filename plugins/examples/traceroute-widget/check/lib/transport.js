@@ -43,7 +43,9 @@ export const waitGone = async (pid, timeoutMs = 1000) => {
   return true;
 };
 
-const toResult = (status, text) => {
+const toResult = (status, bytes) => {
+  const raw = Buffer.from(bytes);
+  const text = raw.toString('utf8');
   let body = null;
 
   try {
@@ -52,7 +54,7 @@ const toResult = (status, text) => {
     // Not JSON: the caller reads `text`.
   }
 
-  return {status, text, body};
+  return {status, text, body, bytes: raw};
 };
 
 const socketGet = (socketPath, requestPath) =>
@@ -61,7 +63,7 @@ const socketGet = (socketPath, requestPath) =>
       const chunks = [];
 
       response.on('data', (chunk) => chunks.push(chunk));
-      response.on('end', () => resolve(toResult(response.statusCode, Buffer.concat(chunks).toString('utf8'))));
+      response.on('end', () => resolve(toResult(response.statusCode, Buffer.concat(chunks))));
       response.on('error', reject);
     });
 
@@ -567,7 +569,7 @@ export const createMndwdTransport = ({url, plugin, cookie}) => {
         throw new Error(`GET ${requestPath}: ${unauthorized}`);
       }
 
-      return toResult(response.status, await response.text());
+      return toResult(response.status, Buffer.from(await response.arrayBuffer()));
     },
     connect: () =>
       openSocket(`${base.replace(/^http/, 'ws')}/ws/plugins/${plugin}/trace`, headers).catch((error) => {

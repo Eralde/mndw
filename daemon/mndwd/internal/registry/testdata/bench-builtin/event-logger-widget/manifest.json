@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "name": "event-logger-widget",
+  "version": "0.1.2",
+  "type": "widget",
+  "label": "Event Logger",
+  "description": "Inspect live router events and download the event log.",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 6, "minW": 3, "minH": 3},
+  "capabilities": ["events:*"],
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}}
+}

@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "name": "system-log-page",
+  "version": "0.1.1",
+  "type": "page",
+  "label": "System Log",
+  "description": "Browse, filter, and download the router's system log.",
+  "route": "/system-log",
+  "entry": "index.js",
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}}
+}

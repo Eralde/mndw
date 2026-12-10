@@ -438,6 +438,51 @@ func TestMutateErrorLeavesStateUntouched(t *testing.T) {
 	}
 }
 
+func TestGetWithRevisionAdvancesOnlyOnCommittedMutation(t *testing.T) {
+	store, _ := newStore(t)
+
+	if _, ok, initial := store.GetWithRevision("svc"); ok {
+		t.Fatalf("missing plugin reported present at revision %d", initial)
+	}
+
+	commit := func() uint64 {
+		t.Helper()
+
+		if err := store.Mutate(func(st *State) error {
+			st.Plugins["svc"] = &Plugin{
+				Name: "svc", Source: SourceUpload, Approval: ApprovalApproved, Enabled: true,
+				Manifest: json.RawMessage(`{"manifestVersion":1}`),
+			}
+
+			return nil
+		}); err != nil {
+			t.Fatalf("Mutate: %v", err)
+		}
+
+		_, ok, revision := store.GetWithRevision("svc")
+
+		if !ok {
+			t.Fatal("committed plugin missing")
+		}
+
+		return revision
+	}
+
+	first := commit()
+
+	if err := store.Mutate(func(*State) error { return errSentinel("abort") }); err == nil {
+		t.Fatal("Mutate accepted an erroring change")
+	}
+
+	if _, _, revision := store.GetWithRevision("svc"); revision != first {
+		t.Fatalf("revision = %d after rejected mutation, want %d", revision, first)
+	}
+
+	if second := commit(); second <= first {
+		t.Fatalf("revision = %d after second commit, want above %d", second, first)
+	}
+}
+
 // TestCorruptStateRecovered is the crash-safety property: a garbled state.json
 // (e.g. a write torn by power loss) must be backed up before startup proceeds
 // from empty state.

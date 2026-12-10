@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -24,8 +26,12 @@ type Plugin struct {
 	// Dir is the absolute directory the plugin's files live in.
 	Dir string
 	// Manifest is the re-validated manifest, the source of endpoint/ws routes.
+	// The registry can return the same value to concurrent callers, so callers
+	// must treat it as read-only.
 	Manifest *manifest.Manifest
 	// ManifestJSON is the normalized source JSON for builtins persisted to state.
+	// The registry can return the same bytes to concurrent callers, so callers
+	// must treat them as read-only.
 	ManifestJSON []byte
 	// Source is builtin or user (state.Source*).
 	Source state.Source
@@ -57,6 +63,27 @@ type Registry struct {
 	userDir    string
 	builtinDir string
 	logger     *slog.Logger
+
+	// Both caches are keyed by plugin name. User entries belong to one store
+	// revision and are dropped when a later revision is seen; builtin entries are
+	// valid while the manifest file keeps the same metadata. A packaged builtin
+	// can carry mtime 0 and an unchanged size across a version bump, so the inode
+	// and ctime join the key; an upgrade restarts the daemon and empties the cache,
+	// which covers a same-inode rewrite within one ctime tick.
+	mu            sync.Mutex
+	usersRevision uint64
+	users         map[string]*manifest.Manifest
+	builtin       map[string]builtinManifestEntry
+}
+
+type builtinManifestEntry struct {
+	modTime     time.Time
+	size        int64
+	identity    fileIdentity
+	identitySet bool
+	manifest    *manifest.Manifest
+	// manifestJSON is shared with callers and must stay read-only.
+	manifestJSON []byte
 }
 
 // NewWithLogger constructs a Registry with a logger for builtin
@@ -66,22 +93,35 @@ func NewWithLogger(store *state.Store, userDir, builtinDir string, logger *slog.
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	return &Registry{store: store, userDir: userDir, builtinDir: builtinDir, logger: logger}
+	return &Registry{
+		store:      store,
+		userDir:    userDir,
+		builtinDir: builtinDir,
+		logger:     logger,
+		users:      make(map[string]*manifest.Manifest),
+		builtin:    make(map[string]builtinManifestEntry),
+	}
 }
 
 // Resolve returns the named plugin, or false if no such plugin is installed. User
 // plugins come from state (their exact validated manifest bytes); builtins always
 // use their shipped manifest and use state only for the enabled flag. A stored user
 // manifest that no longer validates is treated as not found — a tampered state file
-// must not open a backend route.
+// must not open a backend route. A name from a request path may contain separators
+// or dot-dot after percent-decoding; only a single path element can name a plugin.
 func (r *Registry) Resolve(name string) (*Plugin, bool) {
-	if rec, ok := r.store.Get(name); ok {
+	if !singlePathElement(name) {
+		return nil, false
+	}
+
+	if rec, ok, revision := r.store.GetWithRevision(name); ok {
 		if rec.Source == state.SourceBuiltin {
 			return r.resolveBuiltin(name, rec.Enabled && !rec.RemovalPending)
 		}
 
-		m, err := manifest.Validate(rec.Manifest)
-		if err != nil {
+		m, ok := r.userManifest(name, revision, rec.Manifest)
+
+		if !ok {
 			return nil, false
 		}
 
@@ -99,31 +139,181 @@ func (r *Registry) Resolve(name string) (*Plugin, bool) {
 	return r.resolveBuiltin(name, true)
 }
 
+// singlePathElement reports whether name can name a plugin directory directly
+// under the user or builtin root. Request paths are percent-decoded before
+// PathValue, so separators and dot-dot must not reach filepath.Join.
+func singlePathElement(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`)
+}
+
+// userManifest returns the validated form of a stored manifest. Validation is the
+// expensive part of Resolve, so a result is reused until the store revision
+// advances. A mutation replaces the whole cache: stale entries for removed or
+// changed plugins are dropped instead of lingering for the process lifetime.
+// Enabled, approval and directory stay out of the cache: they come from the
+// record on every call.
+func (r *Registry) userManifest(name string, revision uint64, data []byte) (*manifest.Manifest, bool) {
+	r.mu.Lock()
+	r.resetUsers(revision)
+
+	m, cached := r.users[name]
+
+	r.mu.Unlock()
+
+	if cached {
+		return m, true
+	}
+
+	m, err := manifest.Validate(data)
+	if err != nil {
+		return nil, false
+	}
+
+	r.mu.Lock()
+	r.resetUsers(revision)
+
+	r.users[name] = m
+
+	r.mu.Unlock()
+
+	return m, true
+}
+
+// resetUsers drops the validated user manifests unless they already belong to
+// revision. The caller must hold r.mu.
+func (r *Registry) resetUsers(revision uint64) {
+	if r.usersRevision == revision {
+		return
+	}
+
+	r.usersRevision = revision
+	r.users = make(map[string]*manifest.Manifest)
+}
+
+// resolveBuiltin reads a builtin manifest through the cache. Packaged manifests
+// can carry mtime 0 and keep the same size across a version bump, so the cache key
+// also includes the inode and ctime; tar cannot set ctime and an atomic replacement
+// changes the inode. An upgrade restarts the daemon and empties the cache, which
+// covers a same-inode rewrite within one ctime tick.
 func (r *Registry) resolveBuiltin(name string, enabled bool) (*Plugin, bool) {
+	if !singlePathElement(name) {
+		return nil, false
+	}
+
 	if r.builtinDir == "" {
 		return nil, false
 	}
 
 	dir := filepath.Join(r.builtinDir, name)
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	manifestPath := filepath.Join(dir, "manifest.json")
+
+	info, err := os.Stat(manifestPath)
 	if err != nil {
+		r.forgetBuiltin(name)
+
 		return nil, false
 	}
 
-	m, manifestJSON, err := manifest.ValidateCanonical(data)
-	if err != nil {
+	r.mu.Lock()
+
+	entry, cached := r.builtin[name]
+
+	r.mu.Unlock()
+
+	if !cached || !entry.matches(info) {
+		entry, cached = r.loadBuiltin(name, manifestPath, info)
+
+		if !cached {
+			return nil, false
+		}
+	}
+
+	// A directory alias or symlink can point at another plugin's manifest. Only
+	// the name inside the manifest may answer for it, so an alias never gets a
+	// cache entry and never serves.
+	if entry.manifest == nil || entry.manifest.Name != name {
+		r.forgetBuiltin(name)
+
 		return nil, false
 	}
 
 	return &Plugin{
 		Name:         name,
 		Dir:          dir,
-		Manifest:     m,
-		ManifestJSON: manifestJSON,
+		Manifest:     entry.manifest,
+		ManifestJSON: entry.manifestJSON,
 		Source:       state.SourceBuiltin,
 		Approval:     state.ApprovalApproved,
 		Enabled:      enabled,
 	}, true
+}
+
+// matches reports whether info describes the same version of the file that the
+// entry was built from. When the platform cannot expose an inode and ctime, the
+// modification time and size are the whole key.
+func (e builtinManifestEntry) matches(info fs.FileInfo) bool {
+	if !e.modTime.Equal(info.ModTime()) || e.size != info.Size() {
+		return false
+	}
+
+	identity, ok := fileIdentityOf(info)
+
+	if !ok || !e.identitySet {
+		return true
+	}
+
+	return e.identity == identity
+}
+
+// loadBuiltin reads and validates a builtin manifest that is not in the cache or
+// whose file metadata changed. The stat happens before the read so a rewrite
+// during the read leaves metadata that disagrees with the stored bytes; the next
+// Resolve then validates again instead of trusting the stale entry.
+func (r *Registry) loadBuiltin(name, manifestPath string, info fs.FileInfo) (builtinManifestEntry, bool) {
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		r.forgetBuiltin(name)
+
+		return builtinManifestEntry{}, false
+	}
+
+	m, manifestJSON, err := manifest.ValidateCanonical(data)
+	if err != nil {
+		r.forgetBuiltin(name)
+
+		return builtinManifestEntry{}, false
+	}
+
+	if m.Name != name {
+		r.forgetBuiltin(name)
+
+		return builtinManifestEntry{}, false
+	}
+
+	identity, identitySet := fileIdentityOf(info)
+
+	entry := builtinManifestEntry{
+		modTime:      info.ModTime(),
+		size:         info.Size(),
+		identity:     identity,
+		identitySet:  identitySet,
+		manifest:     m,
+		manifestJSON: manifestJSON,
+	}
+
+	r.mu.Lock()
+
+	r.builtin[name] = entry
+
+	r.mu.Unlock()
+
+	return entry, true
+}
+
+func (r *Registry) forgetBuiltin(name string) {
+	r.mu.Lock()
+	delete(r.builtin, name)
+	r.mu.Unlock()
 }
 
 func pluginDir(userDir string, record *state.Plugin) string {

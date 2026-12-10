@@ -89,9 +89,10 @@ type Settings struct {
 
 // Store is the concurrency-safe, atomically-persisted owner of a State.
 type Store struct {
-	path  string
-	mu    sync.Mutex
-	state *State
+	path     string
+	mu       sync.Mutex
+	state    *State
+	revision uint64
 }
 
 // Open loads the store at path, creating the parent directory and an empty state
@@ -293,6 +294,24 @@ func (s *Store) Get(name string) (*Plugin, bool) {
 	return clonePlugin(p), true
 }
 
+// GetWithRevision returns a copy of the named plugin's record together with the
+// revision the store was at. The revision advances after every successful Mutate,
+// so a caller caching data derived from the record can compare revisions on a
+// later read and know whether the record may have changed in between.
+func (s *Store) GetWithRevision(name string) (*Plugin, bool, uint64) {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	p, ok := s.state.Plugins[name]
+
+	if !ok {
+		return nil, false, s.revision
+	}
+
+	return clonePlugin(p), true, s.revision
+}
+
 // HasCapabilityGrant reports the authoritative value of a plugin capability grant. Missing
 // plugins, capabilities, and nil maps all mean false.
 func (s *Store) HasCapabilityGrant(plugin, capability string) bool {
@@ -383,6 +402,7 @@ func (s *Store) Mutate(fn func(*State) error) error {
 	}
 
 	s.state = next
+	s.revision++
 
 	return nil
 }

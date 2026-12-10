@@ -9,9 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"mndwd/internal/httpx"
+	"mndwd/internal/manifest"
 	"mndwd/internal/state"
 )
 
@@ -257,6 +260,21 @@ func TestResolveUnknown(t *testing.T) {
 	}
 }
 
+func TestResolveRejectsAliasedBuiltinNames(t *testing.T) {
+	reg, _, _, builtinDir := newRegistry(t)
+
+	writeRegistryBuiltin(t, builtinDir, "core", registryPageManifest("core"))
+	writeRegistryBuiltin(t, builtinDir, "alias", registryVersionManifest("core", "1.0.0"))
+
+	for _, name := range []string{"x/../core", "../core", "core/", "alias"} {
+		for range 2 {
+			if _, ok := reg.Resolve(name); ok {
+				t.Errorf("Resolve(%q) resolved through an alias", name)
+			}
+		}
+	}
+}
+
 func TestListBuiltins(t *testing.T) {
 	reg, _, _, builtinDir := newRegistry(t)
 
@@ -399,6 +417,166 @@ func TestResolveTamperedManifestIsMiss(t *testing.T) {
 
 	if _, ok := reg.Resolve("bad"); ok {
 		t.Errorf("a state entry with an invalid manifest must not resolve")
+	}
+}
+
+func TestResolveReloadsUserManifestAfterStoreMutation(t *testing.T) {
+	reg, store, _, _ := newRegistry(t)
+
+	setUserManifest(t, store, "svc", registryVersionManifest("svc", "1.0.0"))
+
+	if got := resolvedVersion(t, reg, "svc"); got != "1.0.0" {
+		t.Fatalf("version before mutation = %q, want 1.0.0", got)
+	}
+
+	setUserManifest(t, store, "svc", registryVersionManifest("svc", "2.0.0"))
+
+	if got := resolvedVersion(t, reg, "svc"); got != "2.0.0" {
+		t.Fatalf("version after mutation = %q, want 2.0.0", got)
+	}
+}
+
+func TestResolveNeverCachesInvalidStoredManifest(t *testing.T) {
+	reg, store, _, _ := newRegistry(t)
+
+	setUserManifest(t, store, "bad", registryVersionManifest("bad", "1.0.0"))
+
+	if _, ok := reg.Resolve("bad"); !ok {
+		t.Fatal("expected the valid stored manifest to resolve")
+	}
+
+	setUserManifest(t, store, "bad", `{"name":"bad"}`)
+
+	for range 2 {
+		if _, ok := reg.Resolve("bad"); ok {
+			t.Fatal("a stored manifest that stopped validating resolved from the cache")
+		}
+	}
+}
+
+func TestResolveReloadsBuiltinManifestWhenFileChanges(t *testing.T) {
+	reg, _, _, builtinDir := newRegistry(t)
+	path := filepath.Join(builtinDir, "core", "manifest.json")
+
+	writeRegistryBuiltin(t, builtinDir, "core", registryVersionManifest("core", "1.0.0"))
+
+	if got := resolvedVersion(t, reg, "core"); got != "1.0.0" {
+		t.Fatalf("version before rewrite = %q, want 1.0.0", got)
+	}
+
+	writeRegistryBuiltin(t, builtinDir, "core", registryVersionManifest("core", "2.0.0"))
+	touchBuiltin(t, builtinDir, "core")
+
+	if got := resolvedVersion(t, reg, "core"); got != "2.0.0" {
+		t.Fatalf("version after rewrite = %q, want 2.0.0", got)
+	}
+
+	writeRegistryBuiltin(t, builtinDir, "core", `{"name":"core"}`)
+	touchBuiltin(t, builtinDir, "core")
+
+	if _, ok := reg.Resolve("core"); ok {
+		t.Fatal("an invalid builtin manifest served the previous cached entry")
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := reg.Resolve("core"); ok {
+		t.Fatal("a removed builtin manifest served the previous cached entry")
+	}
+}
+
+func TestResolveReloadsBuiltinAfterAtomicReplacementWithSameMtimeAndSize(t *testing.T) {
+	reg, _, _, builtinDir := newRegistry(t)
+
+	writeRegistryBuiltin(t, builtinDir, "core", registryVersionManifest("core", "1.0.0"))
+
+	path := filepath.Join(builtinDir, "core", "manifest.json")
+
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := fileIdentityOf(before); !ok {
+		t.Skip("file identity is not available on this platform")
+	}
+
+	if got := resolvedVersion(t, reg, "core"); got != "1.0.0" {
+		t.Fatalf("version before replacement = %q, want 1.0.0", got)
+	}
+
+	replacement := filepath.Join(builtinDir, "core", "replacement.json")
+
+	if err := os.WriteFile(replacement, []byte(registryVersionManifest("core", "2.0.0")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chtimes(replacement, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := resolvedVersion(t, reg, "core"); got != "2.0.0" {
+		t.Fatalf("version after same-metadata replacement = %q, want 2.0.0", got)
+	}
+}
+
+func TestResolveConcurrentCallersShareValidatedManifests(t *testing.T) {
+	reg, store, _, builtinDir := newRegistry(t)
+
+	setUserManifest(t, store, "svc", registryBackendManifest("svc", false))
+	writeRegistryBuiltin(t, builtinDir, "core", registryPageManifest("core"))
+
+	const callers = 8
+
+	start := make(chan struct{})
+	results := make(chan error, callers)
+
+	var wg sync.WaitGroup
+
+	for range callers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			<-start
+
+			for range 10 {
+				userPlugin, ok := reg.Resolve("svc")
+
+				if !ok || userPlugin.Manifest.Backend.Kind != manifest.BackendKindExec {
+					results <- fmt.Errorf("user plugin resolve = (%+v, %v)", userPlugin, ok)
+
+					return
+				}
+
+				builtinPlugin, ok := reg.Resolve("core")
+
+				if !ok || builtinPlugin.Manifest.Version != "1.0.0" {
+					results <- fmt.Errorf("builtin plugin resolve = (%+v, %v)", builtinPlugin, ok)
+
+					return
+				}
+			}
+
+			results <- nil
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+	close(results)
+
+	for err := range results {
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -618,6 +796,47 @@ func writeRegistryBuiltin(t *testing.T, builtinDir, name, manifest string) {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// touchBuiltin moves the manifest's modification time forward so the test does
+// not depend on the filesystem clock advancing between two writes.
+func touchBuiltin(t *testing.T, builtinDir, name string) {
+	t.Helper()
+
+	path := filepath.Join(builtinDir, name, "manifest.json")
+	touched := time.Now().Add(time.Hour)
+
+	if err := os.Chtimes(path, touched, touched); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setUserManifest(t *testing.T, store *state.Store, name, manifestJSON string) {
+	t.Helper()
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins[name] = registryStatePlugin(name, state.ApprovalApproved, true, manifestJSON)
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func resolvedVersion(t *testing.T, reg *Registry, name string) string {
+	t.Helper()
+
+	plugin, ok := reg.Resolve(name)
+
+	if !ok {
+		t.Fatalf("expected %q to resolve", name)
+	}
+
+	return plugin.Manifest.Version
+}
+
+func registryVersionManifest(name, version string) string {
+	return fmt.Sprintf(`{"manifestVersion":1,"name":"%s","version":"%s","type":"widget","label":"%s","entry":"index.js","size":{"w":4,"h":3}}`, name, version, name)
 }
 
 func registryStatePlugin(name string, approval state.Approval, enabled bool, manifest string) *state.Plugin {

@@ -111,7 +111,7 @@ int main() {
     std::string error;
 
     if (!parse_arguments(hello.args(), hello.plugin_dir(), service, error)) {
-      std::fprintf(stderr, "traceroute-widget-cpp: %s\n", error.c_str());
+      std::fprintf(stderr, "%s\n", error.c_str());
       return false;
     }
 
@@ -136,7 +136,7 @@ int main() {
     const mndw::Status status =
         request.respond(200, {{"cache-control", "no-store"}, {"content-type", "application/json"}}, text);
 
-    if (!status.ok()) { std::fprintf(stderr, "traceroute-widget-cpp: GET /state: %s\n", status.name()); }
+    if (!status.ok()) { std::fprintf(stderr, "GET /state: %s\n", status.name()); }
   });
 
   plugin.websocket("trace", [&service](mndw::Socket socket) { traceroute::serve_trace(service, std::move(socket)); });

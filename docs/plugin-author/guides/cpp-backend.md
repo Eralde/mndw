@@ -209,7 +209,7 @@ before the call, and the call then finds an empty `Reply`. Hold it in a `std::sh
 
 A request nobody answers gets 500. That happens when a handler returns without `respond` and without `defer`, and when
 a `Reply` is destroyed before it answered. Both write a line to standard error, which `mndwd` keeps in the plugin's
-log.
+[log](/guides/backend-logs).
 
 The browser can leave, or the request can time out after 30 seconds. The host then cancels the request.
 `reply.on_cancel(fn)` runs `fn` once when that happens. After it, `reply.respond(...)` returns `canceled` and sends
@@ -318,7 +318,7 @@ void report_status(const char *action, mndw::Status status) {
   const mndw::Code code = static_cast<mndw::Code>(status.code());
 
   if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
-    std::fprintf(stderr, "traceroute-widget-cpp: %s: %s\n", action, status.name());
+    std::fprintf(stderr, "%s: %s\n", action, status.name());
   }
 }
 
@@ -326,7 +326,7 @@ void send_json(mndw::Socket &socket, mndw::json::Object value) {
   const std::string text = value.text();
 
   if (text.empty()) {
-    std::fprintf(stderr, "traceroute-widget-cpp: could not encode a WebSocket message\n");
+    std::fprintf(stderr, "could not encode a WebSocket message\n");
     return;
   }
 
@@ -384,7 +384,7 @@ void finish_run(Service &service, const std::shared_ptr<Session> &session, const
   const std::string state_json = state.text();
 
   if (state_json.empty()) {
-    std::fprintf(stderr, "traceroute-widget-cpp: could not encode last run state\n");
+    std::fprintf(stderr, "could not encode last run state\n");
   } else {
     service.last = state_json;
   }
@@ -751,6 +751,10 @@ shutdown. The host waits at most `deadline_ms` (5,000 ms) and then kills the plu
 `run()` returns 1 as well when `on_hello` returned `false`, or when the core stops for good: the host broke the
 protocol, or memory ran out. `run()` returns 0 when the host ends the connection.
 
+Everything the plugin writes to standard error goes to the plugin's log. `mndwd` keeps only the last 4,096 bytes and
+64 lines of it. [Backend logs](/guides/backend-logs) says where to read the log and how to write lines for it: one
+line per event, and no plugin name at the start.
+
 ## Size and memory
 
 A C++ backend is one static binary. These are the sizes of two of them:
@@ -758,7 +762,7 @@ A C++ backend is one static binary. These are the sizes of two of them:
 | Binary | aarch64 | mips | mipsel |
 | --- | --- | --- | --- |
 | The template above | 324,832 B | 513,616 B | 514,480 B |
-| The traceroute example | 386,408 B | 598,464 B | 600,224 B |
+| The traceroute example | 386,280 B | 598,464 B | 600,224 B |
 
 Some parts of the C++ library are large. One `std::ostringstream` in the template makes it 798,688 B on mips: the
 stream code is about a third of that binary. Do not include `<iostream>` or `<sstream>`. Use `std::to_string`,

@@ -30,7 +30,7 @@ void report_status(const char *action, mndw::Status status) {
   const mndw::Code code = static_cast<mndw::Code>(status.code());
 
   if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
-    std::fprintf(stderr, "traceroute-widget-cpp: %s: %s\n", action, status.name());
+    std::fprintf(stderr, "%s: %s\n", action, status.name());
   }
 }
 
@@ -38,7 +38,7 @@ void send_json(mndw::Socket &socket, mndw::json::Object value) {
   const std::string text = value.text();
 
   if (text.empty()) {
-    std::fprintf(stderr, "traceroute-widget-cpp: could not encode a WebSocket message\n");
+    std::fprintf(stderr, "could not encode a WebSocket message\n");
     return;
   }
 
@@ -87,7 +87,7 @@ void finish_run(Service &service, const std::shared_ptr<Session> &session, const
   const std::string state_json = state.text();
 
   if (state_json.empty()) {
-    std::fprintf(stderr, "traceroute-widget-cpp: could not encode last run state\n");
+    std::fprintf(stderr, "could not encode last run state\n");
   } else {
     service.last = state_json;
   }

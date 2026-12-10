@@ -3,12 +3,13 @@ import {type Page, expect, test} from '@playwright/test';
 import type {Entry, MountOptions} from './fixtures/scroll-prototype';
 
 /**
- * TASK-159 task 1: one test per prototype point of the plan (section 4), named by its number. Every point runs for
- * both entries (`attach` on a div, `element`), against a plain `none` control where a comparison is needed.
- * Point 2 is the STOP POINT of the plan: its failure message says so.
+ * Checks for the throwaway one-scrollbar prototype in `fixtures/scroll-prototype.ts`: one test per thing the core
+ * relies on, named by what it checks. Every test runs for both entries (`attach` on a div, `element`), against a
+ * plain `none` control where a comparison is needed. The sticky-layer test guards the premise of the whole design:
+ * its failure message says so.
  */
 
-// Playwright's headless Chromium passes --hide-scrollbars, which would make point 1 vacuous there.
+// Playwright's headless Chromium passes --hide-scrollbars, which would make the native-bar test vacuous there.
 test.use({launchOptions: {ignoreDefaultArgs: ['--hide-scrollbars']}});
 
 const FIXTURE = '/e2e/fixtures/scroll-prototype.html';
@@ -201,13 +202,13 @@ const expectThumbsFollow = (snap: Snapshot, rtl: boolean, label: string): void =
   near(thumbFraction(snap.x, 'x', rtl), fx, `${label}: horizontal thumb fraction`, 0.03);
 };
 
-test('point 1: :host { scrollbar-width: none } hides the native bar on a scrolling host', async ({page}) => {
+test(':host { scrollbar-width: none } hides the native bar on a scrolling host', async ({page}) => {
   const control = await metrics(page, await mount(page, 'none', {style: BOTH, html: BIG}));
 
   if (control.offsetWidth === control.clientWidth) {
     test.info().annotations.push({
       type: 'vacuous',
-      description: 'The unattached control shows no native bar in this engine, so this point proves nothing here.',
+      description: 'The unattached control shows no native bar in this engine, so this test proves nothing here.',
     });
   }
 
@@ -225,8 +226,8 @@ test('point 1: :host { scrollbar-width: none } hides the native bar on a scrolli
   }
 });
 
-// STOP POINT: the whole architecture rests on this. A failure here means task 3 must not start.
-test('point 2 (STOP POINT): the sticky layer stays pinned through the full range on both axes without growing the scroll size', async ({page}) => {
+// The whole design rests on this: a bar layer that moves or grows the scroll size rules out the one-scrollbar core.
+test('the sticky layer stays pinned through the full range on both axes without growing the scroll size', async ({page}) => {
   const fractions = [0, 0.25, 0.5, 0.75, 1];
 
   try {
@@ -265,13 +266,13 @@ test('point 2 (STOP POINT): the sticky layer stays pinned through the full range
     const reason = error instanceof Error ? error.message : String(error);
 
     throw new Error(
-      'STOP POINT 2 FAILED: the sticky bar layer does not stay pinned, or it changes the scroll size. '
-        + `Do not start task 3; the coordinator re-plans.\n${reason}`,
+      'STICKY LAYER FAILED: the sticky bar layer does not stay pinned, or it changes the scroll size. '
+        + `The one-scrollbar core cannot rest on it.\n${reason}`,
     );
   }
 });
 
-test('point 3: a fixed height and a max-height alone both bound the host, and the bar follows', async ({page}) => {
+test('a fixed height and a max-height alone both bound the host, and the bar follows', async ({page}) => {
   for (const entry of ENTRIES) {
     const fixed = await mount(page, entry, {style: BOTH, html: BIG});
     const capped = await mount(page, entry, {
@@ -303,7 +304,7 @@ test('point 3: a fixed height and a max-height alone both bound the host, and th
   }
 });
 
-test('point 4: a height: 100% child fills the host', async ({page}) => {
+test('a height: 100% child fills the host', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {
       style: BOTH,
@@ -324,12 +325,12 @@ test('point 4: a height: 100% child fills the host', async ({page}) => {
   }
 });
 
-test('point 5: scrollTop and scrollLeft set from outside move the thumbs', async ({page}) => {
+test('scrollTop and scrollLeft set from outside move the thumbs', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {style: BOTH, html: BIG});
 
     await settle(page);
-    // GridStack's auto-scroll sets scrollTop on the scroller; the real drag is checked by eye in task 5.
+    // GridStack's auto-scroll sets scrollTop on the scroller; the real drag is checked by eye.
     await page.evaluate((hostId) => {
       const host = document.getElementById(hostId) as HTMLElement;
 
@@ -356,7 +357,7 @@ test('point 5: scrollTop and scrollLeft set from outside move the thumbs', async
   }
 });
 
-test('point 6: a window capture listener sees the scroll event of the host', async ({page}) => {
+test('a window capture listener sees the scroll event of the host', async ({page}) => {
   interface SeenWindow extends Window {
     __seen: string[];
   }
@@ -385,7 +386,7 @@ test('point 6: a window capture listener sees the scroll event of the host', asy
   }
 });
 
-test('point 7: a wheel over a bar scrolls the area and does not chain to the page', async ({page}) => {
+test('a wheel over a bar scrolls the area and does not chain to the page', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {style: BOTH, html: BIG});
 
@@ -411,8 +412,8 @@ test('point 7: a wheel over a bar scrolls the area and does not chain to the pag
   }
 });
 
-test('point 8: tabindex="0" makes the host keyboard-scrollable', async ({page}) => {
-  // Horizontal arrow scrolling is not guaranteed for a focused scroller in every engine (run 1: WebKit), so the
+test('tabindex="0" makes the host keyboard-scrollable', async ({page}) => {
+  // Horizontal arrow scrolling is not guaranteed for a focused scroller in every engine (WebKit, in an earlier run), so the
   // attached host is held to what an unattached scroller does. The scrollbar-width: none control is the closest
   // plain equivalent of the attached host.
   const pressRight = async (id: string): Promise<boolean> => {
@@ -462,7 +463,7 @@ test('point 8: tabindex="0" makes the host keyboard-scrollable', async ({page}) 
   }
 });
 
-test('point 9: RTL puts the vertical bar on the left, maps scrollLeft, and follows a later dir change', async ({page}) => {
+test('RTL puts the vertical bar on the left, maps scrollLeft, and follows a later dir change', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {style: BOTH, html: BIG, attrs: {dir: 'rtl'}});
 
@@ -507,14 +508,14 @@ test('point 9: RTL puts the vertical bar on the left, maps scrollLeft, and follo
   }
 });
 
-test.skip('point 10 (by eye): 30 live tiles cause no forced layout per frame', () => {
+test.skip('by eye: 30 live tiles cause no forced layout per frame', () => {
   // The owner looks at this one. Open /e2e/fixtures/scroll-prototype.html?tiles=30 (pnpm exec vite in
   // frontend/ui), open DevTools > Performance, record 5 s of wheel scrolling over the tile grid, and look at the
   // Main track: in a scroll frame there must be no purple Layout slice and no "Forced reflow" flag under the
   // rAF callback. The HUD in the corner counts flushes and read-after-write violations (must stay 0).
 });
 
-test('point 10 (automated part): 30 tiles share one flush per frame and read before they write', async ({page}) => {
+test('30 tiles share one flush per frame and read before they write', async ({page}) => {
   await page.goto(`${FIXTURE}?tiles=30`);
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
   await settle(page);
@@ -546,7 +547,7 @@ test('point 10 (automated part): 30 tiles share one flush per frame and read bef
   expect(moved, 'every tile moved its thumb').toBe(30);
 });
 
-test('point 11: the layer adds no gap in a flex column and takes no grid cell (a finding for attach; the wrapper fallback holds)', async ({page}) => {
+test('the layer adds no gap in a flex column and takes no grid cell (a finding for attach; the wrapper fallback holds)', async ({page}) => {
   interface Case {
     name: string;
     style: string;
@@ -609,8 +610,8 @@ test('point 11: the layer adds no gap in a flex column and takes no grid cell (a
       if (entry === 'element') {
         expect(actual, `${entry}, ${item.name}: children keep the control's positions`).toEqual(expected);
       } else {
-        // A platform constraint (run 1: 8 px, the gap): the in-flow layer is a flex item and a grid cell. The plan's
-        // fallback applies: the host wraps its children in one plain div. The wrapped case below proves it.
+        // A platform constraint (an earlier run measured 8 px, the gap): the in-flow layer is a flex item and a grid
+        // cell. The wrapper fallback applies: the host wraps its children in one plain div. The wrapped case below proves it.
         const shifts = actual.map((box, index) =>
           `${box[0] - (expected[index]?.[0] ?? 0)},${box[1] - (expected[index]?.[1] ?? 0)}`
         );
@@ -623,7 +624,7 @@ test('point 11: the layer adds no gap in a flex column and takes no grid cell (a
     }
   }
 
-  // The fallback of plan section 4: layout lives on a plain wrapper child, so the layer is the host's only sibling.
+  // The wrapper fallback: layout lives on a plain wrapper child, so the layer is the host's only sibling.
   for (const entry of ENTRIES) {
     for (const item of cases) {
       const wrapStyle = item.style.replace(/(inline-size|block-size|overflow-y)[^;]*;\s*/g, '');
@@ -638,7 +639,7 @@ test('point 11: the layer adds no gap in a flex column and takes no grid cell (a
   }
 });
 
-test('point 12: on a padded host the bars sit at the scrollport edges, and the gutter variable reserves space without a loop', async ({page}) => {
+test('on a padded host the bars sit at the scrollport edges, and the gutter variable reserves space without a loop', async ({page}) => {
   const padded =
     `${BOTH} box-sizing: border-box; padding: 1rem; padding-inline-end: calc(1rem + var(--mndw-scrollbar-gutter, 0px));`;
   const vertical = 'inline-size: 240px; block-size: 160px; overflow-y: auto; box-sizing: border-box; padding: 1rem; '
@@ -743,12 +744,12 @@ test('point 12: on a padded host the bars sit at the scrollport edges, and the g
   }
 });
 
-test('point 13: a fixed-size child whose content grows shows the bar after pointerenter, without a scroll', async ({page}) => {
+test('a fixed-size child whose content grows shows the bar after pointerenter, without a scroll', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {
       style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
       // margin: 0, or the paragraph's margin collapses out of the 100% child and pushes it 16 px past the host
-      // (run 1: that overflow, not the layer, showed the bar before the content grew).
+      // (in an earlier run that overflow, not the layer, showed the bar before the content grew).
       html: '<div class="child" style="block-size: 100%"><p style="margin: 0">short</p></div>',
     });
 
@@ -779,7 +780,7 @@ test('point 13: a fixed-size child whose content grows shows the bar after point
   }
 });
 
-test('point 14: clicks and selections reach the content, and a content sticky header sits under the bar', async ({page}) => {
+test('clicks and selections reach the content, and a content sticky header sits under the bar', async ({page}) => {
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {
       style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
@@ -828,7 +829,7 @@ test('point 14: clicks and selections reach the content, and a content sticky he
   }
 });
 
-test('point 15: a tile body with the bar and a mount child lets a widget use attachShadow, slot attributes and height: 100%', async ({page}) => {
+test('a tile body with the bar and a mount child lets a widget use attachShadow, slot attributes and height: 100%', async ({page}) => {
   const tile = await page.evaluate(() => window.__scrollProto.mountWidgetTile());
 
   expect(tile.mountAttachShadowOk, 'the widget could attachShadow on its mount child').toBe(true);

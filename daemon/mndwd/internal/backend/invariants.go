@@ -10,15 +10,23 @@ import (
 
 type invariantID string
 
+// I1, I5, I6 and I8 have no check: the record's types cannot hold a violation. Their IDs stay so the other invariants
+// keep their numbers.
 const (
-	invI1  invariantID = "I1" // type guarantee since step 5
-	invI2  invariantID = "I2"
-	invI3  invariantID = "I3"
-	invI4  invariantID = "I4"
-	invI5  invariantID = "I5" // type guarantee since step 5
-	invI6  invariantID = "I6" // type guarantee since step 4
-	invI7  invariantID = "I7"
-	invI8  invariantID = "I8" // type guarantee since step 7
+	// I1, a launch never coexists with a child process: serviceState.proc is one procPhase value.
+	invI1 invariantID = "I1"
+	invI2 invariantID = "I2"
+	invI3 invariantID = "I3"
+	invI4 invariantID = "I4"
+	// I5, a registered phase always has its child process: procRegistered carries the process itself.
+	invI5 invariantID = "I5"
+	// I6, no retry flag or spec without a pending start: both live in the one *startRequest that serviceState.pending
+	// points to.
+	invI6 invariantID = "I6"
+	invI7 invariantID = "I7"
+	// I8, a plugin without a service holds no launch, process, stop, slot, pending start, retry timer or startup
+	// ticket: all of them live in pluginRecord.service, which is nil then.
+	invI8  invariantID = "I8"
 	invI9  invariantID = "I9"
 	invI10 invariantID = "I10"
 	invI11 invariantID = "I11"

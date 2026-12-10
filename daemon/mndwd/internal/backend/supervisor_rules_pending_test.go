@@ -386,7 +386,8 @@ func TestRuleSettle(t *testing.T) {
 			event: settle,
 		},
 		{
-			// Mirrors TestReconcileStartDuringStopIsDroppedAfterLaterRun, which pins this known TASK-48 behavior: change both together.
+			// Mirrors TestReconcileStartDuringStopIsDroppedAfterLaterRun: the dropped start leaves an enabled plugin
+			// parked until the next plugin-list change, a known limit. Change both together.
 			name:  "settle: a pending start of an older generation is dropped",
 			start: []rulePlugin{plug("beta", recBackoff().with(pending("base", "older")))},
 			event: settle,

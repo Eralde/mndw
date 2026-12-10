@@ -1206,8 +1206,9 @@ func TestPendingStartKeepsItsOwnArgs(t *testing.T) {
 	}
 }
 
-// Guard for a state that is unreachable today: operation exclusivity keeps a stop and a launch apart. TASK-48 lets a
-// stop be requested during a launch, and from then on beginServiceLaunch itself must refuse while a stop is in progress.
+// Guard for a state that is unreachable today: operation exclusivity keeps a stop and a launch apart. Once a stop can
+// be requested during a launch (a shutdown that does not wait for a slow launch), beginServiceLaunch itself must
+// refuse while a stop is in progress.
 func TestBeginServiceLaunchRefusesWhileStopping(t *testing.T) {
 	supervisor := newSupervisor(testSupervisorConfig(t), NewAdmission(Limits{MaxSupervisedServices: 1}))
 	spec := enabledSpec("launch-while-stopping")
@@ -1992,7 +1993,8 @@ func TestReconcileStartDuringStopIsDroppedAfterLaterRun(t *testing.T) {
 	}
 
 	// This pins the generation term in pendingStartEligibleLocked: the later lifecycle run advances it, so cleanup drops
-	// Reconcile's pending start. Leaving the plugin Stopped is today's behavior tracked in TASK-48.
+	// Reconcile's pending start. Leaving the enabled plugin Stopped until the next plugin-list change is today's
+	// behavior, a known limit.
 	run := supervisor.beginLifecycleOperation(own.PluginID, OpStarting, IntentRun)
 
 	if run.token == nil {

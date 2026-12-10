@@ -257,8 +257,9 @@ type serviceState struct {
 // slotState says whether this plugin owns one of the MaxSupervisedServices slots, and who claimed it.
 //
 // slotReservedByReconcile and slotHeld must stay distinct: Reconcile reserves a slot in admission order before any
-// Start; only an unclaimed reservation may be given back by takeUnstartedReservationLocked. The reverted first
-// TASK-48 attempt released a slot that an admitted launch had already claimed.
+// Start; only an unclaimed reservation may be given back by takeUnstartedReservationLocked. A single state would let
+// a shutdown sweep release a slot that an admitted launch had already claimed; an earlier StopAll deadline change
+// did exactly that and was reverted.
 type slotState uint8
 
 const (

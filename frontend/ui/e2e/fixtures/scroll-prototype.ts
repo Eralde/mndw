@@ -1,5 +1,6 @@
 /**
- * TASK-159 task 1: throwaway prototype of the one-scrollbar core. It lives in the fixture and is not shipped.
+ * Throwaway prototype of the one-scrollbar core, kept as an e2e fixture for `scroll-prototype.spec.ts`; it is not
+ * shipped.
  *
  * The scroller `S` scrolls itself with its native bar hidden (`scrollbar-width: none`). Its shadow root holds a
  * `position: sticky` layer with a drawn vertical bar, a horizontal bar and the corner. Two entries share the core:
@@ -44,7 +45,7 @@ export interface ScrollProtoApi {
   passes: (id: string) => number;
   settle: () => Promise<void>;
   stats: Stats;
-  /** Point 12 probe: turns the padding compensation off to show whether sticky needs it. */
+  /** Padded-host probe: turns the padding compensation off to show whether sticky needs it. */
   options: {compensatePadding: boolean};
 }
 
@@ -99,7 +100,7 @@ const CORE_CSS = `
   }
 
   /* The layer is a zero-size sticky box. It rests at the content corner (inside the host padding), so a static
-     translate of minus the padding (--mndw-sb-tx/-ty) brings it to the scrollport corner. Run 1 and run 2 both
+     translate of minus the padding (--mndw-sb-tx/-ty) brings it to the scrollport corner. Two earlier runs both
      landed one padding off in all three engines, with margins and then with an inset of the padding: the engines
      measure sticky insets from the scroll container's content box, so the inset must be 0 there (see
      measureStickyBase, which checks it per engine instead of assuming it). */
@@ -322,7 +323,7 @@ const STICKY_PROBE_PADDING_PX = 16;
 /**
  * How far, with inset 0, a sticky box pins from the scrollport edge: the scroll container's padding where the engine
  * measures from the content box, 0 where it measures from the scrollport. Measured once with a throwaway scroller,
- * because both readings are plausible and run 1 and run 2 contradicted the one I assumed.
+ * because both readings are plausible and two earlier runs contradicted the one first assumed.
  */
 const measureStickyBase = (): {inline: number; block: number} => {
   const scroller = document.createElement('div');
@@ -913,7 +914,7 @@ showcase(
   'padding: 1rem; padding-inline-end: calc(1rem + var(--mndw-scrollbar-gutter, 0px))',
 );
 
-// Point 10: N tiles with a live widget each (a clock that changes every second and a list that overflows its
+// The tiles scenario: N tiles with a live widget each (a clock that changes every second and a list that overflows its
 // fixed-height root), the case a real dashboard produces.
 const tileCount = Number(new URLSearchParams(location.search).get('tiles') ?? 0);
 

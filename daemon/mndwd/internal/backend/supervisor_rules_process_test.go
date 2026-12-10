@@ -606,7 +606,7 @@ func TestRuleRetryCallback(t *testing.T) {
 			// timeouts (supervisor.go:2655-2665, the finalizer ends the stop later); failStart then schedules the retry at the
 			// current generation (:1974-1976); the mgmt work function is still inside the run (upload.go:176-180, update.go:282
 			// rollbackUpdate) when the backoff fires, so the callback finds a run, a child and a stop together and drops the
-			// retry. This pins today's behavior; TASK-48 owns the outcome (the plugin is left parked in Backoff).
+			// retry. This pins today's behavior, a known limit: the plugin is left parked in Backoff.
 			// Mutation eligible-op (no operation check) turns the drop into a pending start; the rows with no child cannot
 			// tell, because trackDesiredStartupLocked refuses a run in flight too.
 			name:       "retry: a plugin with a run in flight and a child still stopping drops the retry",

@@ -136,15 +136,31 @@ function mountInstalledPluginList(props: Partial<{
   return {component, target};
 }
 
+/** A row's accordion trigger, once the item has rendered. */
+async function triggerOf(row: Element | null | undefined): Promise<HTMLButtonElement | null> {
+  const item = row as MndwAccordionItem | null | undefined;
+
+  await item?.updateComplete;
+
+  return item?.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]') ?? null;
+}
+
 /** Open the details of every row; the description, backend summary and capability switches live there. */
-function expandRows(target: HTMLElement): void {
-  for (const button of target.querySelectorAll<HTMLElement>('.mndw-installed__expand')) {
-    if (button.getAttribute('aria-expanded') !== 'true') {
-      button.click();
+async function expandRows(target: HTMLElement): Promise<void> {
+  for (const row of target.querySelectorAll<MndwAccordionItem>('[data-plugin]')) {
+    if (!row.open) {
+      (await triggerOf(row))?.click();
     }
   }
 
   flushSync();
+}
+
+/** Focus inside a shadow root shows on the document as the host: check both. */
+async function triggerFocused(row: Element | null | undefined): Promise<boolean> {
+  const trigger = await triggerOf(row);
+
+  return trigger !== null && document.activeElement === row && row?.shadowRoot?.activeElement === trigger;
 }
 
 function search(target: HTMLElement, text: string): void {
@@ -185,12 +201,6 @@ function filterCounts(target: HTMLElement): Record<string, string> {
 
 function rowFor(target: HTMLElement, name: string): HTMLElement | null {
   return target.querySelector<HTMLElement>(`[data-plugin="${name}"]`);
-}
-
-function openMenu(target: HTMLElement, name: string): void {
-  rowFor(target, name)?.querySelector<HTMLElement>('.mndw-row-menu__trigger')
-    ?.click();
-  flushSync();
 }
 
 const fleet = (): PluginListEntry[] => [
@@ -244,7 +254,7 @@ describe('InstalledPluginList', () => {
       const toggle = (): string | null | undefined =>
         target.querySelector('.mndw-installed__toggle')?.getAttribute('title');
 
-      expandRows(target);
+      await expandRows(target);
 
       expect(target.textContent).toContain('Installed plugins');
       expect(version()).toBe('Version: 1.0.0');
@@ -331,19 +341,18 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
 
-  it('renders builtin plugin badge with enablement control and no delete control', () => {
+  it('renders builtin plugin badge with enablement control and no delete control', async () => {
     const onDisable = vi.fn();
     const {component, target} = mountInstalledPluginList({
       items: [plugin({source: 'builtin'})],
       onDisable,
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     expect(target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Built-in');
     expect(target.querySelector('.mndw-installed__toggle')?.getAttribute('title')).toBe('Disable');
     expect(target.querySelector('.mndw-installed__delete')).toBeNull();
-    expect(target.querySelector('.mndw-row-menu')).toBeNull();
 
     target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
     expect(onDisable).toHaveBeenCalledWith('network-tools');
@@ -351,24 +360,24 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
 
-  it('hides capability switch when capability is hidden or capability is undeclared', () => {
+  it('hides capability switch when capability is hidden or capability is undeclared', async () => {
     const hidden = mountInstalledPluginList({
       capabilityVisible: false,
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
 
-    expandRows(hidden.target);
+    await expandRows(hidden.target);
     expect(hidden.target.querySelector('.mndw-installed__capability-switch')).toBeNull();
     void unmount(hidden.component);
 
     const undeclared = mountInstalledPluginList({capabilityVisible: true});
 
-    expandRows(undeclared.target);
+    await expandRows(undeclared.target);
     expect(undeclared.target.querySelector('.mndw-installed__capability-switch')).toBeNull();
     void unmount(undeclared.component);
   });
 
-  it('renders an off capability switch and reports an optimistic enable', () => {
+  it('renders an off capability switch and reports an optimistic enable', async () => {
     const onCapabilityChange = vi.fn();
     const {component, target} = mountInstalledPluginList({
       capabilityVisible: true,
@@ -377,7 +386,7 @@ describe('InstalledPluginList', () => {
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     const control = target.querySelector<HTMLElement & {checked: boolean; disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
@@ -391,14 +400,14 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
 
-  it('disables only off capability switches when controller capability is unavailable', () => {
+  it('disables only off capability switches when controller capability is unavailable', async () => {
     const off = mountInstalledPluginList({
       capabilityVisible: true,
       capabilityAvailable: false,
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
 
-    expandRows(off.target);
+    await expandRows(off.target);
 
     const offControl = off.target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
@@ -416,7 +425,7 @@ describe('InstalledPluginList', () => {
       ],
     });
 
-    expandRows(checked.target);
+    await expandRows(checked.target);
 
     const checkedControl = checked.target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
@@ -426,14 +435,14 @@ describe('InstalledPluginList', () => {
     void unmount(checked.component);
   });
 
-  it('renders capability and enablement controls for builtins without delete control', () => {
+  it('renders capability and enablement controls for builtins without delete control', async () => {
     const {component, target} = mountInstalledPluginList({
       capabilityVisible: true,
       capabilityAvailable: true,
       items: [plugin({source: 'builtin', capabilities: ['persistent-rci-session:write']})],
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     expect(target.querySelector('.mndw-installed__capability-switch')).not.toBeNull();
     expect(target.querySelector('.mndw-installed__toggle')).not.toBeNull();
@@ -442,7 +451,7 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
 
-  it('disables capability switch while another action is busy', () => {
+  it('disables capability switch while another action is busy', async () => {
     const {component, target} = mountInstalledPluginList({
       capabilityVisible: true,
       capabilityAvailable: true,
@@ -453,7 +462,7 @@ describe('InstalledPluginList', () => {
       items: [plugin({capabilities: ['persistent-rci-session:write']})],
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     const control = target.querySelector<HTMLElement & {disabled: boolean}>(
       '.mndw-installed__capability-switch mndw-switch',
@@ -464,7 +473,7 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
 
-  it('summarizes backend capabilities', () => {
+  it('summarizes backend capabilities', async () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({
         backend: {
@@ -476,7 +485,7 @@ describe('InstalledPluginList', () => {
       })],
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     expect(target.textContent).toContain('1 endpoint');
     expect(target.textContent).toContain('1 websocket');
@@ -511,7 +520,7 @@ describe('InstalledPluginList', () => {
     });
 
     try {
-      expandRows(target);
+      await expandRows(target);
 
       expect(target.textContent).toContain(expectedEndpoint);
       expect(target.textContent).toContain(expectedWebsocket);
@@ -731,7 +740,7 @@ describe('InstalledPluginList', () => {
     await unmount(component);
   });
 
-  it('shows short runtime state without protocol details, with a long error shown whole', () => {
+  it('shows short runtime state without protocol details, with a long error shown whole', async () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({
         runtime: {
@@ -746,7 +755,7 @@ describe('InstalledPluginList', () => {
       })],
     });
 
-    expandRows(target);
+    await expandRows(target);
 
     expect(target.textContent).toContain('Stopped');
     expect(target.textContent).not.toContain('Protocol 2');
@@ -758,7 +767,7 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
   describe('compact rows', () => {
-    it('renders a healthy plugin as one row with state, label, version, tags, switch, menu and expand control', () => {
+    it('renders a healthy plugin as one closed accordion item with state, label, version, tags and switch', async () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({description: 'Hidden until expanded',
@@ -766,17 +775,37 @@ describe('InstalledPluginList', () => {
         ],
       });
       const row = rowFor(target, 'network-tools');
+      const title = row?.querySelector('[slot="title"]');
 
-      expect(row?.querySelector('.mndw-installed__dot--running')?.getAttribute('aria-label')).toBe('Running');
-      expect(row?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('Network Tools');
-      expect(row?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
-      expect(row?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
-      expect(row?.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
+      expect(row?.localName).toBe('mndw-accordion-item');
+      expect(title?.querySelector('.mndw-installed__dot--running')?.getAttribute('title')).toBe('Running');
+      expect(title?.querySelector('.mndw-installed__dot')?.getAttribute('aria-hidden')).toBe('true');
+      expect(title?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('Network Tools');
+      expect(title?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
+      expect(title?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
+      expect(title?.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
+      expect(row?.querySelector('[slot="status"] .mndw-installed__status')?.textContent).toContain('Running');
       expect(row?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked).toBe(true);
-      expect(row?.querySelector('.mndw-row-menu__trigger')).not.toBeNull();
-      expect(row?.querySelector('.mndw-installed__expand')?.getAttribute('aria-expanded')).toBe('false');
+      expect((await triggerOf(row))?.getAttribute('aria-expanded')).toBe('false');
       expect(row?.querySelector('.mndw-installed__details')).toBeNull();
       expect(row?.textContent).not.toContain('Hidden until expanded');
+
+      void unmount(component);
+    });
+
+    // The switches form one column only if every header holds the same controls.
+    it('puts only the enable switch in the header of builtin and uploaded rows alike', () => {
+      const runtime = {state: 'ready', restartCount: 0, consecutiveFailures: 0} as const;
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({name: 'mine', runtime}), plugin({name: 'core', source: 'builtin', runtime})],
+      });
+
+      for (const name of ['mine', 'core']) {
+        const actions = Array.from(rowFor(target, name)?.querySelectorAll(':scope > [slot="actions"]') ?? []);
+
+        expect(actions).toHaveLength(1);
+        expect(actions[0]?.classList.contains('mndw-installed__toggle')).toBe(true);
+      }
 
       void unmount(component);
     });
@@ -791,12 +820,12 @@ describe('InstalledPluginList', () => {
 
       expect(
         rowFor(target, 'broken')?.querySelector('.mndw-installed__dot--failed')
-          ?.getAttribute('aria-label'),
+          ?.getAttribute('title'),
       )
         .toBe('Error: The plugin file did not load or contains an error');
       expect(
         rowFor(target, 'off')?.querySelector('.mndw-installed__dot')
-          ?.getAttribute('aria-label'),
+          ?.getAttribute('title'),
       )
         .toBe('Disabled');
       expect(rowFor(target, 'off')?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked)
@@ -864,37 +893,60 @@ describe('InstalledPluginList', () => {
   });
 
   describe('expanding a row', () => {
-    it('opens and closes the details with the expanded state and a controlled panel', () => {
+    it('opens and closes the details from the row trigger', async () => {
       const {component, target} = mountInstalledPluginList({items: [plugin({description: 'Pings hosts'})]});
-      const expand = target.querySelector<HTMLElement>('.mndw-installed__expand');
+      const row = rowFor(target, 'network-tools') as MndwAccordionItem | null;
+      const trigger = await triggerOf(row);
 
-      expect(expand?.getAttribute('aria-label')).toBe('Details: Network Tools');
-
-      expand?.click();
+      trigger?.click();
       flushSync();
+      await row?.updateComplete;
 
       const details = target.querySelector('.mndw-installed__details');
 
-      expect(expand?.getAttribute('aria-expanded')).toBe('true');
-      expect(expand?.getAttribute('aria-controls')).toBe(details?.id);
+      expect(row?.open).toBe(true);
+      expect(trigger?.getAttribute('aria-expanded')).toBe('true');
       expect(details?.textContent).toContain('Pings hosts');
       expect(details?.querySelector('.mndw-installed__delete')).not.toBeNull();
 
-      expand?.click();
+      trigger?.click();
       flushSync();
+      await row?.updateComplete;
 
-      expect(expand?.getAttribute('aria-expanded')).toBe('false');
-      expect(expand?.hasAttribute('aria-controls')).toBe(false);
+      expect(row?.open).toBe(false);
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false');
       expect(target.querySelector('.mndw-installed__details')).toBeNull();
 
       void unmount(component);
     });
 
-    it('requests the existing delete confirmation from the visible Delete button', () => {
+    it('keeps several rows open at once', async () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+
+      const alpha = rowFor(target, 'alpha') as MndwAccordionItem | null;
+      const zulu = rowFor(target, 'zulu') as MndwAccordionItem | null;
+
+      (await triggerOf(alpha))?.click();
+      (await triggerOf(zulu))?.click();
+      flushSync();
+      // A single-mode accordion would close Alpha from Zulu's update, without a toggle event the list could see: the
+      // items' own state is what shows it, once both have updated.
+      await zulu?.updateComplete;
+      await alpha?.updateComplete;
+
+      expect(alpha?.open).toBe(true);
+      expect(zulu?.open).toBe(true);
+      expect((await triggerOf(alpha))?.getAttribute('aria-expanded')).toBe('true');
+      expect((await triggerOf(zulu))?.getAttribute('aria-expanded')).toBe('true');
+
+      void unmount(component);
+    });
+
+    it('requests the existing delete confirmation from the visible Delete button', async () => {
       const onRequestConfirm = vi.fn();
       const {component, target} = mountInstalledPluginList({onRequestConfirm});
 
-      expandRows(target);
+      await expandRows(target);
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
 
       expect(onRequestConfirm).toHaveBeenCalledWith('network-tools');
@@ -902,14 +954,14 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('shows the restart action only for a running backend of a non-builtin plugin', () => {
+    it('shows the restart action only for a running backend of a non-builtin plugin', async () => {
       const onRestart = vi.fn();
       const running = mountInstalledPluginList({
         items: [plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})],
         onRestart,
       });
 
-      expandRows(running.target);
+      await expandRows(running.target);
       running.target.querySelector<HTMLElement>('.mndw-installed__restart')?.click();
       expect(onRestart).toHaveBeenCalledWith('network-tools');
       void unmount(running.component);
@@ -918,140 +970,19 @@ describe('InstalledPluginList', () => {
         items: [plugin({runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0}})],
       });
 
-      expandRows(stopped.target);
+      await expandRows(stopped.target);
       expect(stopped.target.querySelector('.mndw-installed__restart')).toBeNull();
       void unmount(stopped.component);
     });
 
-    it('keeps the confirmation visible in a collapsed row and drops the Delete button while confirming', () => {
+    it('keeps the confirmation visible in a collapsed row and drops the Delete button while confirming', async () => {
       const {component, target} = mountInstalledPluginList({confirmingName: 'network-tools'});
 
-      expect(target.querySelector('.mndw-installed__confirmation')?.textContent).toContain('Delete Network Tools?');
+      expect(target.querySelector('[slot="status"] .mndw-installed__confirmation')?.textContent)
+        .toContain('Delete Network Tools?');
 
-      expandRows(target);
+      await expandRows(target);
       expect(target.querySelector('.mndw-installed__delete')).toBeNull();
-
-      void unmount(component);
-    });
-  });
-
-  describe('the actions menu', () => {
-    const runtime = {state: 'ready', restartCount: 0, consecutiveFailures: 0} as const;
-
-    it('exposes a named, expandable menu button and lists Restart backend and Delete', () => {
-      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})]});
-      const trigger = target.querySelector<HTMLElement>('.mndw-row-menu__trigger');
-
-      expect(trigger?.getAttribute('aria-label')).toBe('Actions: Network Tools');
-      expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
-      expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-
-      openMenu(target, 'network-tools');
-
-      expect(trigger?.getAttribute('aria-expanded')).toBe('true');
-      expect(Array.from(target.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim()))
-        .toEqual(['Restart backend', 'Delete']);
-
-      void unmount(component);
-    });
-
-    it('lists only Delete for a plugin without a running backend', () => {
-      const {component, target} = mountInstalledPluginList();
-
-      openMenu(target, 'network-tools');
-
-      expect(Array.from(target.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim()))
-        .toEqual(['Delete']);
-
-      void unmount(component);
-    });
-
-    it('restarts the backend from the menu and closes it', () => {
-      const onRestart = vi.fn();
-      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})], onRestart});
-
-      openMenu(target, 'network-tools');
-      target.querySelector<HTMLElement>('.mndw-row-menu__item--restart')?.click();
-      flushSync();
-
-      expect(onRestart).toHaveBeenCalledWith('network-tools');
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-
-      void unmount(component);
-    });
-
-    it('asks for the delete confirmation instead of deleting straight from the menu', () => {
-      const onDelete = vi.fn();
-      const onRequestConfirm = vi.fn();
-      const {component, target} = mountInstalledPluginList({onDelete, onRequestConfirm});
-
-      openMenu(target, 'network-tools');
-      target.querySelector<HTMLElement>('.mndw-row-menu__item--delete')?.click();
-      flushSync();
-
-      expect(onRequestConfirm).toHaveBeenCalledWith('network-tools');
-      expect(onDelete).not.toHaveBeenCalled();
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-
-      void unmount(component);
-    });
-
-    it('moves between items with the arrow keys and closes on Escape', async () => {
-      const {component, target} = mountInstalledPluginList({items: [plugin({runtime})]});
-
-      openMenu(target, 'network-tools');
-
-      const items = Array.from(target.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-
-      await vi.waitFor(() => expect(document.activeElement).toBe(items[0]));
-
-      items[0]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
-      expect(document.activeElement).toBe(items[1]);
-
-      items[1]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
-      expect(document.activeElement).toBe(items[0]);
-
-      items[0]?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-      flushSync();
-
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-      expect(target.querySelector('.mndw-row-menu__trigger')?.getAttribute('aria-expanded')).toBe('false');
-
-      void unmount(component);
-    });
-
-    it('closes on Escape pressed on the trigger', () => {
-      const {component, target} = mountInstalledPluginList();
-
-      openMenu(target, 'network-tools');
-      target.querySelector('.mndw-row-menu__trigger')
-        ?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-      flushSync();
-
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-
-      void unmount(component);
-    });
-
-    it('closes when the pointer goes down outside it', () => {
-      const {component, target} = mountInstalledPluginList();
-
-      openMenu(target, 'network-tools');
-      expect(target.querySelector('[role="menu"]')).not.toBeNull();
-
-      document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
-      flushSync();
-
-      expect(target.querySelector('[role="menu"]')).toBeNull();
-
-      void unmount(component);
-    });
-
-    it('has no menu for a built-in plugin with nothing to run', () => {
-      const {component, target} = mountInstalledPluginList({items: [plugin({source: 'builtin', runtime})]});
-
-      expect(target.querySelector('.mndw-row-menu__trigger')).toBeNull();
 
       void unmount(component);
     });
@@ -1066,11 +997,11 @@ describe('InstalledPluginList', () => {
 
       const {component, target} = mountInstalledPluginList({items: [entry]});
 
-      expect(target.querySelector('.mndw-installed__expand')?.getAttribute('aria-expanded')).toBe('false');
+      expect(rowFor(target, entry.name)?.hasAttribute('open')).toBe(false);
       expect(target.querySelector('.mndw-installed__details')).toBeNull();
-      expect(target.querySelector('.mndw-installed__load-failed-reason')?.textContent)
+      expect(target.querySelector('[slot="status"] .mndw-installed__load-failed-reason')?.textContent)
         .toContain(`${PLUGIN_LOAD_TIMEOUT_MS / 1_000} seconds`);
-      expect(target.querySelector('.mndw-installed__load-retry')).not.toBeNull();
+      expect(target.querySelector('[slot="status"] .mndw-installed__load-retry')).not.toBeNull();
 
       void unmount(component);
     });
@@ -1083,7 +1014,7 @@ describe('InstalledPluginList', () => {
       });
 
       expect(target.querySelector('.mndw-installed__details')).toBeNull();
-      expect(target.querySelectorAll('.mndw-installed__version-warning')).toHaveLength(2);
+      expect(target.querySelectorAll('[slot="status"] .mndw-installed__version-warning')).toHaveLength(2);
 
       void unmount(component);
     });
@@ -1095,7 +1026,7 @@ describe('InstalledPluginList', () => {
         rowStateFor: () => ({state: 'error', message: 'Disable failed'}),
       });
 
-      expect(failed.target.querySelector('.mndw-installed__item > .mndw-alert--danger')?.textContent)
+      expect(failed.target.querySelector('[slot="status"] > .mndw-alert--danger')?.textContent)
         .toContain('Disable failed');
       void unmount(failed.component);
 
@@ -1259,11 +1190,10 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps an opened row open while the list is filtered around it', () => {
+    it('keeps an opened row open while the list is filtered around it', async () => {
       const {component, target} = mountInstalledPluginList({items: fleet()});
 
-      rowFor(target, 'alpha')?.querySelector<HTMLElement>('.mndw-installed__expand')
-        ?.click();
+      (await triggerOf(rowFor(target, 'alpha')))?.click();
       flushSync();
       search(target, 'alpha');
       search(target, '');
@@ -1358,14 +1288,14 @@ describe('InstalledPluginList', () => {
     describe('a capability grant', () => {
       const GRANT = 'persistent-rci-session:write';
 
-      function mountGrant(): {
+      async function mountGrant(): Promise<{
         component: ReturnType<typeof mount>;
         target: HTMLElement;
         entries: SvelteMap<string, PluginListEntry>;
         rows: SvelteMap<string, PluginRowState>;
         onCapabilityChange: ReturnType<typeof vi.fn>;
         control: () => (HTMLElement & {checked: boolean; disabled: boolean}) | null;
-      } {
+      }> {
         const entries = new SvelteMap<string, PluginListEntry>([
           ['network-tools', plugin({capabilities: [GRANT], capabilityGrants: {[GRANT]: false}})],
         ]);
@@ -1398,7 +1328,7 @@ describe('InstalledPluginList', () => {
         });
 
         flushSync();
-        expandRows(target);
+        await expandRows(target);
 
         return {
           component,
@@ -1413,8 +1343,8 @@ describe('InstalledPluginList', () => {
         };
       }
 
-      it('leaves the switch off through a failed grant, without ever flipping it', () => {
-        const {component, rows, onCapabilityChange, control} = mountGrant();
+      it('leaves the switch off through a failed grant, without ever flipping it', async () => {
+        const {component, rows, onCapabilityChange, control} = await mountGrant();
         const changes = vi.fn();
 
         control()?.addEventListener('change', changes);
@@ -1438,8 +1368,8 @@ describe('InstalledPluginList', () => {
         void unmount(component);
       });
 
-      it('turns the switch on only when the refreshed item carries the grant, and requests a revoke the same way', () => {
-        const {component, entries, rows, onCapabilityChange, control} = mountGrant();
+      it('turns the switch on only when the refreshed item carries the grant, and requests a revoke the same way', async () => {
+        const {component, entries, rows, onCapabilityChange, control} = await mountGrant();
 
         control()?.click();
         rows.set('network-tools', {state: 'working', message: ''});
@@ -1544,10 +1474,10 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row in place after a restart fixes its backend', () => {
+    it('keeps a row in place after a restart fixes its backend', async () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
-      expandRows(target);
+      await expandRows(target);
       expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
@@ -1587,9 +1517,9 @@ describe('InstalledPluginList', () => {
       });
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
-      // The Retry button is gone: focus continues from the same row's expand control.
-      await vi.waitFor(() => {
-        expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__expand'));
+      // The Retry button is gone: focus continues from the same row's trigger.
+      await vi.waitFor(async () => {
+        expect(await triggerFocused(rowFor(target, 'zeta'))).toBe(true);
       });
 
       chooseState(target, 'enabled');
@@ -1680,10 +1610,10 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('forgets the pin of a deleted plugin, so the same name coming back starts clean', () => {
+    it('forgets the pin of a deleted plugin, so the same name coming back starts clean', async () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
-      expandRows(target);
+      await expandRows(target);
       rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
         ?.click();
       flushSync();
@@ -1715,7 +1645,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row in place after a capability is granted', () => {
+    it('keeps a row in place after a capability is granted', async () => {
       const blocked = plugin({
         name: 'zeta',
         label: 'Zeta',
@@ -1729,7 +1659,7 @@ describe('InstalledPluginList', () => {
         onCapabilityChange,
       });
 
-      expandRows(target);
+      await expandRows(target);
       expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       const control = rowFor(target, 'zeta')?.querySelector<HTMLElement>(
@@ -1761,10 +1691,10 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row in its name position when a neighbour changes on its own', () => {
+    it('keeps a row in its name position when a neighbour changes on its own', async () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
-      expandRows(target);
+      await expandRows(target);
       rowFor(target, 'alpha')?.querySelector<HTMLElement>('.mndw-installed__toggle')
         ?.click();
       flushSync();
@@ -1826,11 +1756,11 @@ describe('InstalledPluginList', () => {
       return {component, target, entries};
     }
 
-    it('keeps a row under Needs attention after a restart fixes its backend, with focus on Restart', () => {
+    it('keeps a row under Needs attention after a restart fixes its backend, with focus on Restart', async () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       chooseState(target, 'attention');
-      expandRows(target);
+      await expandRows(target);
       expect(names(target)).toEqual(['Zeta']);
 
       const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
@@ -1869,7 +1799,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('keeps a row under Needs attention after a successful retry, with focus on its expand control', async () => {
+    it('keeps a row under Needs attention after a successful retry, with focus on its trigger', async () => {
       const failing = plugin({name: 'zeta', label: 'Zeta'});
 
       vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(true);
@@ -1890,8 +1820,8 @@ describe('InstalledPluginList', () => {
       });
 
       expect(names(target)).toEqual(['Zeta']);
-      await vi.waitFor(() => {
-        expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__expand'));
+      await vi.waitFor(async () => {
+        expect(await triggerFocused(rowFor(target, 'zeta'))).toBe(true);
       });
 
       void unmount(component);
@@ -1940,11 +1870,11 @@ describe('InstalledPluginList', () => {
         chooseState(target, 'all');
         chooseState(target, 'attention');
       }],
-    ])('lets the row go on %s', (_name, change) => {
+    ])('lets the row go on %s', async (_name, change) => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       chooseState(target, 'attention');
-      expandRows(target);
+      await expandRows(target);
       rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
         ?.click();
       flushSync();
@@ -1973,7 +1903,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('does not keep a neighbour that changes on its own next to the row the operator acted on', () => {
+    it('does not keep a neighbour that changes on its own next to the row the operator acted on', async () => {
       const {component, target, entries} = mountRefreshing([
         ...calm(),
         broken(),
@@ -1981,7 +1911,7 @@ describe('InstalledPluginList', () => {
       ]);
 
       chooseState(target, 'attention');
-      expandRows(target);
+      await expandRows(target);
       rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
         ?.click();
       flushSync();
@@ -1994,13 +1924,13 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('lets the counts follow the real state, so a kept row can exceed its count', () => {
+    it('lets the counts follow the real state, so a kept row can exceed its count', async () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       chooseState(target, 'attention');
       expect(filterCounts(target).attention).toBe('1');
 
-      expandRows(target);
+      await expandRows(target);
       rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
         ?.click();
       flushSync();
@@ -2075,7 +2005,7 @@ describe('InstalledPluginList', () => {
       const dot = dotOf(target, 'svc');
 
       expect(statusOf(target, 'svc')).toBe(label);
-      expect(dot?.getAttribute('aria-label')).toBe(label);
+      expect(dot?.getAttribute('title')).toBe(label);
       expect(dot?.classList.contains(`mndw-installed__dot--${tone}`) ?? false).toBe(tone !== 'disabled');
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__runtime')).toBeNull();
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__details')).toBeNull();
@@ -2101,7 +2031,7 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('does not flag the backend of a disabled plugin and shows the backend line once when expanded', () => {
+    it('does not flag the backend of a disabled plugin and shows the backend line once when expanded', async () => {
       const off = mountInstalledPluginList({
         items: [plugin({...service, enabled: false, runtime: runtimeOf('failed')} as Partial<PluginListEntry>)],
       });
@@ -2114,7 +2044,7 @@ describe('InstalledPluginList', () => {
         items: [plugin({...service, runtime: runtimeOf('backoff')} as Partial<PluginListEntry>)],
       });
 
-      expandRows(on.target);
+      await expandRows(on.target);
       expect(on.target.querySelectorAll('.mndw-installed__runtime')).toHaveLength(1);
       void unmount(on.component);
     });
@@ -2212,7 +2142,7 @@ describe('InstalledPluginList', () => {
         'Waiting: Persistent RCI write permission; controller token unavailable',
       );
       expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
-      expect(row?.querySelector('.mndw-installed__dot')?.getAttribute('aria-label')).toBe(
+      expect(row?.querySelector('.mndw-installed__dot')?.getAttribute('title')).toBe(
         'Waiting: Persistent RCI write permission; controller token unavailable',
       );
       expect(row?.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
@@ -2495,14 +2425,14 @@ describe('InstalledPluginList', () => {
   });
 
   describe('disabled capability switch', () => {
-    it('says why and links to Settings → General when the controller token is not usable', () => {
+    it('says why and links to Settings → General when the controller token is not usable', async () => {
       const {component, target} = mountInstalledPluginList({
         capabilityVisible: true,
         capabilityAvailable: false,
         items: [plugin({capabilities: ['persistent-rci-session:write']})],
       });
 
-      expandRows(target);
+      await expandRows(target);
 
       const note = target.querySelector('.mndw-installed__capability-note');
 
@@ -2517,14 +2447,14 @@ describe('InstalledPluginList', () => {
         ['available', {capabilityAvailable: true}, {}],
         ['granted', {capabilityAvailable: false}, {capabilityGrants: {'persistent-rci-session:write': true}}],
       ] as const,
-    )('has no note when the switch is usable (%s)', (_name, props, entry) => {
+    )('has no note when the switch is usable (%s)', async (_name, props, entry) => {
       const {component, target} = mountInstalledPluginList({
         capabilityVisible: true,
         ...props,
         items: [plugin({capabilities: ['persistent-rci-session:write'], ...entry})],
       });
 
-      expandRows(target);
+      await expandRows(target);
       expect(target.querySelector('.mndw-installed__capability-note')).toBeNull();
 
       void unmount(component);
@@ -2843,7 +2773,7 @@ describe('InstalledPluginList', () => {
         items: [plugin(failed({lastExit: 'exit status 1', lastError: 'bind failed', recentStderr: ['boom', 'bang']}))],
       });
 
-      expandRows(target);
+      await expandRows(target);
 
       const stderr = details(target);
 
@@ -2856,8 +2786,8 @@ describe('InstalledPluginList', () => {
       expect(rowFor(target, 'network-tools')?.textContent).toContain('Error: bind failed');
       expect(text).not.toContain('Next attempt');
       expect(stderr?.open).toBe(false);
-      expect(stderr?.headingLevel).toBe(4);
-      expect(stderr?.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('4');
+      expect(stderr?.headingLevel).toBe(5);
+      expect(stderr?.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('5');
       expect(stderr?.querySelector('[slot="title"]')?.textContent?.trim()).toBe('Recent error output');
       expect(stderr?.querySelector('pre')?.textContent).toBe('boom\nbang');
 
@@ -2896,7 +2826,7 @@ describe('InstalledPluginList', () => {
       });
 
       try {
-        expandRows(target);
+        await expandRows(target);
 
         const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
 
@@ -2909,7 +2839,7 @@ describe('InstalledPluginList', () => {
       }
     });
 
-    it('renders nothing extra for a ready backend or a failure without details', () => {
+    it('renders nothing extra for a ready backend or a failure without details', async () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({
@@ -2921,7 +2851,7 @@ describe('InstalledPluginList', () => {
         ],
       });
 
-      expandRows(target);
+      await expandRows(target);
 
       expect(target.textContent).not.toContain('Last exit');
       expect(target.textContent).not.toContain('Recent error output');

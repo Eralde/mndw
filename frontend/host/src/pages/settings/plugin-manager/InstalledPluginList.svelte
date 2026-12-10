@@ -1,6 +1,6 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
-import type {MndwInput, MndwSegmented} from '@mndw/ui';
+import type {MndwAccordionItem, MndwInput, MndwSegmented} from '@mndw/ui';
 import {untrack} from 'svelte';
 import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
@@ -303,11 +303,11 @@ function cancelConfirm(): void {
   onCancelConfirm();
 }
 
-function toggleExpanded(name: string): void {
-  if (expanded.has(name)) {
-    expanded.delete(name);
-  } else {
+function setExpanded(name: string, open: boolean): void {
+  if (open) {
     expanded.add(name);
+  } else {
+    expanded.delete(name);
   }
 }
 
@@ -326,14 +326,14 @@ $effect(() => {
     return;
   }
 
-  const target = Array.from(listElement.querySelectorAll<HTMLElement>('[data-plugin]'))
+  const target = Array.from(listElement.querySelectorAll<MndwAccordionItem>('[data-plugin]'))
     .find((element) => element.dataset.plugin === revealName);
 
   if (target !== undefined) {
     revealName = null;
     target.scrollIntoView?.({block: 'nearest'});
-    // The upload zone that had focus is gone by now: continue from the new plugin's row.
-    target.querySelector<HTMLElement>('.mndw-installed__expand')?.focus({preventScroll: true});
+    // The upload zone that had focus is gone by now: continue from the plugin's trigger, once a new row has rendered.
+    void target.updateComplete.then(() => target.focus({preventScroll: true}));
   }
 });
 </script>
@@ -404,9 +404,12 @@ $effect(() => {
         {/if}
       </div>
     {:else}
-      <ul
-        class="mndw-installed__list"
+      <mndw-accordion
         bind:this={listElement}
+        class="mndw-installed__list"
+        role="list"
+        chevron="end"
+        multiple
       >
         {#each visible as model (model.item.name)}
           <PluginRow
@@ -415,7 +418,7 @@ $effect(() => {
             confirming={confirmingName === model.item.name}
             {capabilityVisible}
             {capabilityAvailable}
-            onToggleExpanded={() => toggleExpanded(model.item.name)}
+            onExpandedChange={(open) => setExpanded(model.item.name, open)}
             onEnable={pinned(onEnable)}
             onDisable={pinned(onDisable)}
             onCapabilityChange={changeCapability}
@@ -428,7 +431,7 @@ $effect(() => {
             onRetry={retryPlugin}
           />
         {/each}
-      </ul>
+      </mndw-accordion>
     {/if}
   {/if}
 </section>
@@ -476,13 +479,5 @@ $effect(() => {
   gap: var(--mndw-space-3);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
-}
-
-.mndw-installed__list {
-  display: grid;
-  gap: var(--mndw-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 </style>

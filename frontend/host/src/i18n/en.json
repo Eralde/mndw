@@ -237,8 +237,6 @@
       "results-count": "Showing {shown} of {total}",
       "no-matches": "No plugins match the current search and filter.",
       "clear-filters": "Clear filters",
-      "row-details": "Details: {label}",
-      "row-actions": "Actions: {label}",
       "status-running": "Running",
       "status-failed": "Failed",
       "status-disabled": "Disabled",

@@ -165,9 +165,10 @@ async function toggleUpload(target: HTMLElement): Promise<void> {
   await item.updateComplete;
 }
 
-function expandRows(target: HTMLElement): void {
-  for (const button of target.querySelectorAll<HTMLElement>('.mndw-installed__expand')) {
-    button.click();
+async function expandRows(target: HTMLElement): Promise<void> {
+  for (const row of target.querySelectorAll<MndwAccordionItem>('[data-plugin]')) {
+    await row.updateComplete;
+    row.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
   }
 
   flushSync();
@@ -585,7 +586,7 @@ describe('PluginManager', () => {
     });
 
     client.listPlugins.mockClear();
-    expandRows(target);
+    await expandRows(target);
     target.querySelector<HTMLElement>('.mndw-installed__capability-switch mndw-switch')?.click();
     await vi.waitFor(() =>
       expect(client.setPluginCapability.mock.calls).toContainEqual([
@@ -633,7 +634,7 @@ describe('PluginManager', () => {
     });
 
     client.listPlugins.mockClear();
-    expandRows(target);
+    await expandRows(target);
     target.querySelector<HTMLElement>('.mndw-installed__capability-switch mndw-switch')?.click();
     await vi.waitFor(() =>
       expect(client.setPluginCapability.mock.calls).toContainEqual([
@@ -644,7 +645,7 @@ describe('PluginManager', () => {
     );
     await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
     await vi.waitFor(() =>
-      expect(target.querySelector('.mndw-installed__item > .mndw-alert--danger')?.textContent).toContain(
+      expect(target.querySelector('[data-plugin] [slot="status"] > .mndw-alert--danger')?.textContent).toContain(
         hostT('errors.rci-socket-start-failed'),
       )
     );
@@ -897,30 +898,23 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('deletes through the menu only after the confirmation', async () => {
+    it('deletes through the button of the expanded row only after the confirmation, keeping focus on it', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-row-menu__trigger')?.click();
-      flushSync();
-      target.querySelector<HTMLElement>('.mndw-row-menu__item--delete')?.click();
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
 
       expect(client.deletePlugin.mock.calls).toHaveLength(0);
-      expect(target.querySelector('.mndw-installed__confirmation')).not.toBeNull();
+      // Delete leaves the details while the confirmation is open: focus goes to Cancel and comes back.
+      await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('.mndw-installed__cancel')));
 
-      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+      flushSync();
 
-      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools']));
+      await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('.mndw-installed__delete')));
 
-      void unmount(component);
-    });
-
-    it('deletes through the visible button of the expanded row after the confirmation', async () => {
-      const client = clientWith([plugin()]);
-      const {component, target} = await mountManager(client);
-
-      expandRows(target);
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
@@ -930,13 +924,34 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('restarts a running backend from the menu', async () => {
+    it('returns focus to Delete when a confirmed delete fails and the row stays', async () => {
+      const client = clientWith([plugin()]);
+
+      client.deletePlugin.mockRejectedValue(new Error('Delete failed'));
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin] [slot="status"] > .mndw-alert--danger')?.textContent)
+          .toContain('Delete failed')
+      );
+      expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
+      await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('.mndw-installed__delete')));
+
+      void unmount(component);
+    });
+
+    it('restarts a running backend from the button of the expanded row', async () => {
       const client = clientWith([plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-row-menu__trigger')?.click();
-      flushSync();
-      target.querySelector<HTMLElement>('.mndw-row-menu__item--restart')?.click();
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__restart')?.click();
 
       await vi.waitFor(() => expect(client.restartPlugin.mock.calls).toContainEqual(['network-tools']));
 
@@ -953,9 +968,10 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('[data-plugin="zulu"] .mndw-installed__toggle')?.click();
 
       await vi.waitFor(() =>
-        expect(target.querySelector('[data-plugin="zulu"] > .mndw-alert--danger')?.textContent).toContain(
-          'Disable failed',
-        )
+        expect(target.querySelector('[data-plugin="zulu"] [slot="status"] > .mndw-alert--danger')?.textContent)
+          .toContain(
+            'Disable failed',
+          )
       );
       expect(Array.from(target.querySelectorAll('.mndw-installed__identity')).map((node) => node.textContent?.trim()))
         .toEqual(['Alpha', 'Zulu']);
@@ -1039,26 +1055,35 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('moves focus to the new plugin row after an upload', async () => {
+    it('opens the new plugin row after an upload, scrolls to it and moves focus to its trigger', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
 
       client.uploadPlugin.mockResolvedValue({status: 'installed', entry: fresh});
 
       const {component, target} = await mountManager(client);
+      const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
 
-      client.listPlugins.mockResolvedValue([plugin(), fresh]);
-      listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+      try {
+        client.listPlugins.mockResolvedValue([plugin(), fresh]);
+        listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
 
-      await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
-      await vi.waitFor(() => {
-        const expand = target.querySelector('[data-plugin="fresh"] .mndw-installed__expand');
+        await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
 
-        expect(expand !== null && (document.activeElement === expand || expand.contains(document.activeElement)))
-          .toBe(true);
-      });
+        const row = target.querySelector<MndwAccordionItem>('[data-plugin="fresh"]');
 
-      void unmount(component);
+        expect(row?.open).toBe(true);
+        expect(row?.querySelector('.mndw-installed__details')).not.toBeNull();
+        expect(scrolled.mock.contexts).toContain(row);
+        // Focus inside the item's shadow root shows on the document as the item itself.
+        await vi.waitFor(() => {
+          expect(document.activeElement).toBe(row);
+          expect(row?.shadowRoot?.activeElement).toBe(row?.shadowRoot?.querySelector('[part="trigger"]'));
+        });
+      } finally {
+        scrolled.mockRestore();
+        void unmount(component);
+      }
     });
   });
 });

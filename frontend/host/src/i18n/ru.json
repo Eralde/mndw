@@ -237,8 +237,6 @@
       "results-count": "Показано {shown} из {total}",
       "no-matches": "Нет плагинов, подходящих под поиск и фильтр.",
       "clear-filters": "Сбросить фильтры",
-      "row-details": "Подробности: {label}",
-      "row-actions": "Действия: {label}",
       "status-running": "Работает",
       "status-failed": "Сбой",
       "status-disabled": "Выключен",

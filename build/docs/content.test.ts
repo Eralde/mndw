@@ -19,6 +19,11 @@ const removedNames = [
   'new Ticker',
   '--host-device',
 ];
+// Names that need more than a substring match. The frontend SDK's `hostInfo` context property is gone, but the Nim
+// backend SDK's `backend.hostInfo()` call is current: any `hostInfo` other than that exact call is the removed name.
+const removedNamePatterns: Partial<Record<string, RegExp>> = {
+  hostInfo: /(?<!backend\.)hostInfo|hostInfo(?!\(\))/,
+};
 
 function contributorSection(markdown: string): string {
   const heading = /^## Working in a clone of mndw\s*$/m.exec(markdown);
@@ -63,7 +68,9 @@ function contentErrors(page: string, markdown: string): string[] {
   const exemptEnd = exemptStart < 0 ? -1 : exemptStart + exempt.length;
 
   for (const name of removedNames) {
-    if (markdown.includes(name)) {
+    const pattern = removedNamePatterns[name];
+
+    if (pattern === undefined ? markdown.includes(name) : pattern.test(markdown)) {
       errors.push(`removed name: ${name}`);
     }
   }
@@ -140,6 +147,19 @@ describe('author documentation content constraints', () => {
     expect(contentErrors('docs/plugin-author/guides/manifest.md', markdown)).toContain(
       'workspace-only command at 1',
     );
+  });
+
+  it('rejects the removed frontend hostInfo but allows the Nim backend.hostInfo() call', () => {
+    const page = 'docs/plugin-author/guides/nim-backend.md';
+
+    expect(contentErrors(page, 'Read `ctx.hostInfo.locale`.')).toContain('removed name: hostInfo');
+    expect(contentErrors(page, '- `hostInfo` for the active UI locale and theme;')).toContain('removed name: hostInfo');
+    expect(contentErrors(page, '```ts\nconst info = context.hostInfo;\n```')).toContain('removed name: hostInfo');
+    expect(contentErrors(page, 'Call `backend.hostInfo` once.')).toContain('removed name: hostInfo');
+    expect(contentErrors(page, '```nim\nlet info = backend.hostInfo()\n```\n`backend.hostInfo()` returns it.')).toEqual(
+      [],
+    );
+    expect(contentErrors(page, '`backend.hostInfo()` and `ctx.hostInfo`')).toContain('removed name: hostInfo');
   });
 
   it('requires a Windows link before backend instructions', () => {

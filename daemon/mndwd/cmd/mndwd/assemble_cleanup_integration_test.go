@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -242,6 +243,30 @@ func TestBuildComponentsRegistersClosersInConstructionOrder(t *testing.T) {
 
 	if want := []string{"backend runtime", "persistent RCI session", "telemetry", "events"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("closer registration order = %v, want %v", names, want)
+	}
+}
+
+// A startup failure before any subsystem is built must be returned as an error, not a panic: assemble unwinds what
+// buildComponents hands back, so the early failure must still return non-nil components.
+func TestAssembleReturnsTheHostExecutableErrorInsteadOfPanicking(t *testing.T) {
+	device := newFrontDoorIPv4Server(http.NotFoundHandler())
+
+	t.Cleanup(device.Close)
+
+	fixture := newCleanupFixture(t, device.URL)
+	failure := errors.New("no /proc")
+	hostExecutable = func() (string, error) { return "", failure }
+
+	t.Cleanup(func() { hostExecutable = os.Executable })
+
+	c, err := assemble(fixture.cfg, fixture.store, fixture.paletteStore, fixture.verifier, fixture.logger, context.Background())
+
+	if !errors.Is(err, failure) {
+		t.Fatalf("assemble error = %v, want the host-executable failure", err)
+	}
+
+	if c != nil {
+		t.Fatal("assemble returned components together with an error")
 	}
 }
 

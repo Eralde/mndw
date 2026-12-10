@@ -301,9 +301,6 @@ func assemble(cfg Config, store *state.Store, paletteStore *palette.Store, verif
 	return c, nil
 }
 
-// buildComponents constructs every subsystem and mounts the route tree. It
-// always returns non-nil components holding every closer registered so far,
-// even with a startup error, so the caller decides whether to unwind them.
 // resolveHostExecutable names the program that runs `backend host`: this daemon. The backend package has no
 // default for it, so a plugin with a runtime never starts a test binary as its host.
 func resolveHostExecutable(executable func() (string, error)) (string, error) {
@@ -359,13 +356,19 @@ func daemonBackendRuntimeConfig(
 	}
 }
 
+// hostExecutable is os.Executable. A test replaces it to exercise a startup failure before any subsystem is built.
+var hostExecutable = os.Executable
+
+// buildComponents constructs every subsystem and mounts the route tree. It
+// always returns non-nil components holding every closer registered so far,
+// even with a startup error, so the caller decides whether to unwind them.
 func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	cfg = cfg.withDefaults()
 
 	// First, before anything is built that would need a cleanup.
-	hostExecutable, err := resolveHostExecutable(os.Executable)
+	hostExecutablePath, err := resolveHostExecutable(hostExecutable)
 	if err != nil {
-		return nil, err
+		return &components{}, err
 	}
 
 	eventBus := events.NewBus()
@@ -395,7 +398,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	serviceMgr := initd.New(cfg.Service, logger)
 	activationGates := backend.NewActivationGateRegistry()
 	deviceFacts := newDeviceFacts(cfg, logger, activationGates, lifetime)
-	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutable, activationGates, logger, lifetime)
+	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutablePath, activationGates, logger, lifetime)
 	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
 		if event.State == backend.LifecycleStarted {
 			_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})

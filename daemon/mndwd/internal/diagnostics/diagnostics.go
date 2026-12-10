@@ -11,11 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"mndwd/internal/httpx"
+	"mndwd/internal/redact"
 )
 
 const (
@@ -24,20 +24,8 @@ const (
 	defaultMaxTotalPluginBytes int64 = 1024 * 1024
 )
 
-var sensitiveValuePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(["']?(?:password|passwd|token|secret|authorization|cookie|x-ndma-tkn)["']?\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,\s}\]]+)`),
-	regexp.MustCompile(`(?i)(\b(?:password|passwd|token|secret|authorization|cookie|x-ndma-tkn)\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)`),
-}
-
-var sensitiveKeys = map[string]struct{}{
-	"password":      {},
-	"passwd":        {},
-	"token":         {},
-	"secret":        {},
-	"authorization": {},
-	"cookie":        {},
-	"x-ndma-tkn":    {},
-}
+// The host's report uses the same marker and runs the same rule again on every string.
+const redactedMarker = "[REDACTED]"
 
 // Plugin identifies one service and its daemon-owned status/live callbacks.
 type Plugin struct {
@@ -184,7 +172,7 @@ func (h *Handler) collect(ctx context.Context) Response {
 		GeneratedAt: time.Now().UTC(),
 		Mndwd: MndwdDiagnostics{
 			LogPath:  h.config.LogFile,
-			LogTail:  redact(logTail),
+			LogTail:  redactText(logTail),
 			LogError: logError,
 		},
 		Plugins: plugins,
@@ -192,7 +180,7 @@ func (h *Handler) collect(ctx context.Context) Response {
 }
 
 func readCombinedLogs(logFile, crashLogFile string, maxBytes int64) (string, string) {
-	current, currentErr := readTail(logFile, maxBytes)
+	current, currentCut, currentErr := readTail(logFile, maxBytes)
 	parts := make([]string, 0, 3)
 	errors := make([]string, 0, 3)
 
@@ -200,7 +188,9 @@ func readCombinedLogs(logFile, crashLogFile string, maxBytes int64) (string, str
 		errors = append(errors, currentErr)
 	}
 
-	if int64(len(current)) < maxBytes {
+	// A cut current log is shorter than the budget once its first line is dropped, but the rotated log does not
+	// follow it: the text between them is missing.
+	if !currentCut && int64(len(current)) < maxBytes {
 		backup, backupErr := readOptionalTail(logFile+".1", maxBytes-int64(len(current)))
 
 		if backupErr != "" {
@@ -238,7 +228,9 @@ func readOptionalTail(path string, maxBytes int64) (string, string) {
 		return "", ""
 	}
 
-	return readTail(path, maxBytes)
+	tail, _, err := readTail(path, maxBytes)
+
+	return tail, err
 }
 
 func (h *Handler) collectLive(ctx context.Context, live func(context.Context) ([]byte, error), result *PluginDiagnostics, totalBytes *int64) {
@@ -349,8 +341,8 @@ func sanitizeMap(value map[string]any) map[string]any {
 	result := make(map[string]any, len(value))
 
 	for key, item := range value {
-		if isSensitiveKey(key) {
-			result[key] = "[REDACTED]"
+		if redact.IsSecretName(key) {
+			result[key] = redactedMarker
 
 			continue
 		}
@@ -374,47 +366,59 @@ func sanitizeValue(value any) any {
 
 		return result
 	case string:
-		return redact(typed)
+		return redactText(typed)
 	default:
 		return value
 	}
 }
 
-func isSensitiveKey(key string) bool {
-	_, ok := sensitiveKeys[strings.ToLower(key)]
-
-	return ok
-}
-
-func readTail(path string, maxBytes int64) (string, string) {
+// readTail returns the whole lines in the last maxBytes of a file, and whether the file was cut to fit.
+func readTail(path string, maxBytes int64) (string, bool, string) {
 	file, err := os.Open(path)
 	if err != nil {
-		return "", boundedError("read log", err)
+		return "", false, boundedError("read log", err)
 	}
 
 	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil {
-		return "", boundedError("stat log", err)
+		return "", false, boundedError("stat log", err)
 	}
 
 	offset := info.Size() - maxBytes
+	cut := offset > 0
+	limit := maxBytes
 
-	if offset < 0 {
+	if cut {
+		// One byte more shows whether the cut falls at a line start.
+		offset--
+		limit++
+	} else {
 		offset = 0
 	}
 
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return "", boundedError("seek log", err)
+		return "", false, boundedError("seek log", err)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
+	data, err := io.ReadAll(io.LimitReader(file, limit))
 	if err != nil {
-		return "", boundedError("read log", err)
+		return "", false, boundedError("read log", err)
 	}
 
-	return string(data), ""
+	// A line that lost its start can lose its name too: `Authorization: Bearer <token>` cut after the colon leaves a
+	// token that redaction cannot recognize. The extra byte is the end of the line before the cut, so dropping through
+	// the first newline keeps a line that starts exactly at the cut.
+	if cut {
+		if index := bytes.IndexByte(data, '\n'); index >= 0 {
+			data = data[index+1:]
+		} else {
+			data = nil
+		}
+	}
+
+	return string(data), cut, ""
 }
 
 func boundedError(operation string, err error) string {
@@ -427,12 +431,6 @@ func boundedError(operation string, err error) string {
 	return message
 }
 
-func redact(value string) string {
-	redacted := value
-
-	for _, pattern := range sensitiveValuePatterns {
-		redacted = pattern.ReplaceAllString(redacted, `${1}[REDACTED]`)
-	}
-
-	return redacted
+func redactText(value string) string {
+	return redact.Text(value, redactedMarker)
 }

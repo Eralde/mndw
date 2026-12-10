@@ -111,6 +111,102 @@ func TestDiagnosticsIncludesRotatedTailWhenCurrentIsShortAndCrashLog(t *testing.
 	}
 }
 
+func TestReadTailKeepsOnlyWholeLines(t *testing.T) {
+	tests := []struct {
+		name     string
+		content  string
+		maxBytes int64
+		want     string
+		wantCut  bool
+	}{
+		// Without the rule the tail would start at `n: Bearer abc123`, which has no name to redact.
+		{"credential split by the cut", "Authorization: Bearer abc123\nok\n", 20, "ok\n", true},
+		{"cut at a line start", "first\nok\n", 3, "ok\n", true},
+		{"no newline after the cut", "Authorization: Bearer abc123", 10, "", true},
+		{"file fits", "ok\n", 20, "ok\n", false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "mndwd.log")
+
+			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			got, cut, err := readTail(path, test.maxBytes)
+
+			if err != "" || got != test.want || cut != test.wantCut {
+				t.Fatalf("readTail = %q, %v, %q; want %q, %v", got, cut, err, test.want, test.wantCut)
+			}
+		})
+	}
+}
+
+func TestDiagnosticsSkipsRotatedLogAfterACutCurrentLog(t *testing.T) {
+	logFile := filepath.Join(t.TempDir(), "mndwd.log")
+
+	if err := os.WriteFile(logFile, []byte("Authorization: Bearer abc123\nok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(logFile+".1", []byte("rotated marker\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logTail := responseFor(t, New(Config{LogFile: logFile, MaxLogBytes: 20})).Mndwd.LogTail
+
+	if want := "[current log]\nok\n"; logTail != want {
+		t.Fatalf("log tail = %q, want %q", logTail, want)
+	}
+}
+
+// The rule itself has its table in internal/redact; these are the daemon log shapes it must cover here.
+func TestRedactTextHidesCredentials(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"bearer", "Authorization: Bearer abc123", "Authorization: [REDACTED]"},
+		{"basic", "authorization=Basic dXNlcjpwYXNz", "authorization=[REDACTED]"},
+		{"cookie", "Cookie: a=b; c=d", "Cookie: [REDACTED]"},
+		{"router session token", "X-Ndma-Tkn: 0123abcd", "X-Ndma-Tkn: [REDACTED]"},
+		{
+			"slog text attribute",
+			`level=WARN msg="rci failed" authorization="Bearer abc123" path=/rci`,
+			`level=WARN msg="rci failed" authorization=[REDACTED]`,
+		},
+		{"slog JSON attribute", `{"level":"WARN","cookie":"a=b; c=d"}`, `{"level":"WARN","cookie":[REDACTED]`},
+		{"value", "panic token=abc123 at boot", "panic token=[REDACTED] at boot"},
+		{"each line on its own", "Cookie: a=b; c=d\nLATEST_MARKER", "Cookie: [REDACTED]\nLATEST_MARKER"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := redactText(test.text); got != test.want {
+				t.Fatalf("redactText(%q) = %q, want %q", test.text, got, test.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeMapHidesSecretFieldsAndText(t *testing.T) {
+	got := mustJSON(t, sanitizeMap(map[string]any{
+		"Proxy-Authorization": "Bearer abc123",
+		"access_token":        "abc123",
+		"headers":             map[string]any{"Cookie": "a=b; c=d"},
+		"note":                "Authorization: Bearer abc123",
+		"token_count":         5,
+	}))
+	want := `{"Proxy-Authorization":"[REDACTED]","access_token":"[REDACTED]","headers":{"Cookie":"[REDACTED]"},` +
+		`"note":"Authorization: [REDACTED]","token_count":5}`
+
+	if got != want {
+		t.Fatalf("sanitizeMap = %s, want %s", got, want)
+	}
+}
+
 func TestCollectReadsPluginListPerRequest(t *testing.T) {
 	plugins := []Plugin{{ID: "first"}}
 	handler := New(Config{Plugins: func() []Plugin { return plugins }})

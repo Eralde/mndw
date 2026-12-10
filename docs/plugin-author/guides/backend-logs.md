@@ -34,7 +34,8 @@ The rules are the same for every language: Go, Lua, Nim, C++ and C.
 `mndwd` keeps the log of a `service` backend in memory, one log per plugin.
 
 - **The size is 4,096 bytes and 64 lines**, whichever is reached first. When the log is full, the oldest text goes
-  first. If the byte limit is reached in the middle of a line, the oldest line that is left has lost its start.
+  first. If the byte limit is reached in the middle of a line, the rest of that line goes too, so every line kept is
+  whole. A line of 4,096 bytes or more is never kept.
 - **It fills fast.** About 50 lines of 80 bytes fill it. One stack trace can push out everything before it.
 - **Blank lines are dropped**, and spaces at the start and the end of a line are removed.
 - **Each start of the backend gets a new, empty log.** After a crash, the log still shows the run that failed. It

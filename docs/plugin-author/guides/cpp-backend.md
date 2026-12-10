@@ -102,12 +102,16 @@ cd demo
 npm run check-backend
 ```
 
-The script runs two commands. `npx mndw build-backend` writes the binary to `backend/demo`. Then
-`npx mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js` starts the test host, a real
-`mndwd` host with a fake clock and no router, and runs `check/hello.js` against it. The test sends `GET /hello` and
-checks the JSON answer. `test-backend` always needs a scenario file; the template's file names a program that the
-backend never starts. See [`mndw test-backend`](/reference/cli#mndw-test-backend) for scenario files and the fake
-clock.
+The script runs two commands. `npx mndw build-backend` writes the binary to `backend/demo`. Then this command starts
+the test host, a real `mndwd` host with a fake clock and no router, and runs `check/hello.js` against it:
+
+```sh
+npx mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js
+```
+
+The test sends `GET /hello` and checks the JSON answer. `test-backend` always needs a scenario file; the template's
+file names a program that the backend never starts. See [`mndw test-backend`](/reference/cli#mndw-test-backend) for
+scenario files and the fake clock.
 
 Then build the upload archives for the router:
 
@@ -118,7 +122,10 @@ npx mndw zip . --target all
 This builds the backend for `aarch64`, `mips` and `mipsel` and writes `demo-aarch64.zip`, `demo-mips.zip` and
 `demo-mipsel.zip`. Upload the one that matches your router. The [install guide](/install) names the router types. To
 build one binary for a router without an archive, pass the target and a folder:
-`npx mndw build-backend . --target mips --out-dir out/mips`.
+
+```sh
+npx mndw build-backend . --target mips --out-dir out/mips
+```
 
 The first build for a target takes about half a minute, because Zig builds the C and C++ libraries for it. Later
 builds take a few seconds. See [`mndw build-backend`](/reference/cli#mndw-build-backend) for the exact flags.
@@ -662,8 +669,8 @@ const std::string text = reply.text();
   `ok()` false and an empty root.
 - `set` with a `double` takes a third argument: at most how many digits to write after the point, 1 to 15.
   `set("rttMs", 1.25, 3)` writes `1.25`. A `set` without the digits does not compile.
-- `set_raw(key, json)` reads the text again, so a number in it can come back with up to 17 digits. Send such text as
-  the whole body, or build the value again.
+- `set_raw(key, json)` keeps every number in the text exactly as written, including the digits that `set` wrote
+  after the point.
 - `text()` returns an empty string when the value cannot be written, for example a NaN.
 - Do not call `setlocale`. The build leaves out yyjson's own number code, so numbers are read and written by the C
   library, whose decimal point depends on the locale.
@@ -740,11 +747,28 @@ core yourself:
    fails, call `mndw_core_end`.
 2. Write what `mndw_core_pending_output` gives you, then report the written count with `mndw_core_written`.
 3. Take each event with `mndw_core_next_event` and pass it to `plugin.dispatch(event)`.
-4. Stop after the `MNDW_EV_END` event.
+4. After each `dispatch`, check `plugin.stopped()`. When it returns `true`, write what is still queued (step 2) and
+   end the loop; `run()` does the same. End the loop also after the `MNDW_EV_END` event.
 
-`run()` also ends on its own after `on_shutdown`, once no call waits for an answer. Your loop cannot see that
-decision, so after the `MNDW_EV_SHUTDOWN` event your loop must decide on its own when to end. Otherwise the host
-kills the plugin at the shutdown deadline.
+`plugin.stopped()` turns `true` after `on_shutdown` returns, but only once no call of the plugin's own waits for an
+answer; until then, keep the loop going so that the answers arrive. It also turns `true` when `on_hello` returns
+`false` and when a callback throws `std::bad_alloc`. This is the same decision that ends `run()`. A loop that ignores
+it runs until the host kills the plugin at the shutdown deadline.
+
+Step 3 can look like this. It returns `false` when the loop must end:
+
+```cpp
+bool dispatch_events(mndw::Plugin &plugin) {
+  while (!plugin.stopped()) {
+    mndw_event event{};
+    if (mndw_core_next_event(plugin.core(), &event) != MNDW_OK) { return false; }
+    if (event.kind == MNDW_EV_NONE) { return true; }
+    plugin.dispatch(event);
+    if (event.kind == MNDW_EV_END) { return false; }
+  }
+  return false;
+}
+```
 
 The rules stay the same. The core answers the host's checks only when the loop feeds it bytes, so the loop must never
 block for long. If you also call `mndw_core_*` functions yourself, use tag 0 for your calls and timer ids from 2^63

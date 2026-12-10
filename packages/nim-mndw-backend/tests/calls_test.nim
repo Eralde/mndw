@@ -7,6 +7,7 @@ const TestTimeoutMs = 50
 
 type RecordingWriter = ref object
   frames: seq[Frame]
+  changed: Future[void]
 
 type WriterProbe = ref object
   frames: seq[Frame]
@@ -54,7 +55,18 @@ proc socketPair(): tuple[guest, host: AsyncSocket] =
 
 proc recordingWriter(recorder: RecordingWriter): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
+    if recorder.changed.isNil:
+      recorder.changed = newFuture[void]("recorded frame change")
+    let changed = recorder.changed
+    recorder.changed = newFuture[void]("recorded frame change")
     recorder.frames.add(frame)
+    changed.complete()
+
+proc waitForFrames(recorder: RecordingWriter, count: int): Future[void] {.async.} =
+  while recorder.frames.len < count:
+    let changed = recorder.changed
+    if changed.isNil or not await withTimeout(changed, TestTimeoutMs):
+      return
 
 proc probingWriter(probe: WriterProbe): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
@@ -108,6 +120,218 @@ proc hello(proto: int): Frame =
   Frame(header: %*{"t": "hello", "proto": proto})
 
 suite "host protocol calls":
+  test "core argument errors become bad_request host errors":
+    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(RecordingWriter()))
+    waitFor backend.handshake()
+    var errorCode = none(HostErrorCode)
+    try:
+      discard waitFor backend.storage().get("\xFF")
+    except HostError as error:
+      errorCode = some(error.code)
+    check errorCode == some(hcBadRequest)
+
+  test "core state errors before ready become closed host errors":
+    let backend = newBackend(queuedReader(@[]), recordingWriter(RecordingWriter()))
+    var errorCode = none(HostErrorCode)
+    try:
+      discard waitFor backend.storage().get("before-ready")
+    except HostError as error:
+      errorCode = some(error.code)
+    check errorCode == some(hcClosed)
+
+  test "core service calls wait for a colliding legacy call ID and cancel with scope":
+    let recorder = RecordingWriter()
+    let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+
+    let legacy = backend.call("probe", newJObject(), scope = backend.scope)
+    waitFor waitForFrames(recorder, 1)
+    let storage = backend.storage().get("state")
+    check recorder.frames.len == 1
+
+    backend.scope.close()
+    waitFor waitForFrames(recorder, 2)
+    var legacyCanceled = false
+    var storageCanceled = false
+    try:
+      discard waitFor legacy
+    except HostError as error:
+      legacyCanceled = error.code == hcCanceled
+    try:
+      discard waitFor storage
+    except HostError as error:
+      storageCanceled = error.code == hcCanceled
+
+    check legacyCanceled
+    check storageCanceled
+    check recorder.frames.len == 2
+    if recorder.frames.len == 2:
+      check recorder.frames[0].header["op"].getStr == "probe"
+      check recorder.frames[1].header["t"].getStr == "cancel"
+      check recorder.frames[1].header["id"] == recorder.frames[0].header["id"]
+
+  test "late legacy cancellation result releases ID before core reuses it":
+    let recorder = RecordingWriter()
+    let coreAnswer = newFuture[Option[Frame]]("core call answer")
+    var reads = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case reads
+      of 0:
+        inc reads
+        return some(hello(1))
+      of 1:
+        inc reads
+        return some(Frame(header: %*{"id": 1, "t": "ok"}))
+      of 2:
+        inc reads
+        return await coreAnswer
+      else:
+        return none(Frame)
+    let backend = newBackend(reader, recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+
+    let legacyScope = newScope(%"plugin")
+    let legacy = backend.call("probe", newJObject(), scope = legacyScope)
+    waitFor waitForFrames(recorder, 1)
+    legacyScope.close()
+    var legacyCanceled = false
+    try:
+      discard waitFor legacy
+    except HostError as error:
+      legacyCanceled = error.code == hcCanceled
+    check legacyCanceled
+
+    let storage = backend.storage().get("state")
+    let readLoop = backend.readLoop()
+    waitFor waitForFrames(recorder, 3)
+    check recorder.frames.len == 3
+    if recorder.frames.len == 3:
+      check recorder.frames[2].header["id"].getInt == recorder.frames[0].header["id"].getInt
+      check recorder.frames[2].header["op"].getStr == "storage.get"
+    check not storage.finished
+
+    coreAnswer.complete(some(Frame(header: %*{"id": 1, "t": "ok"}, payload: "new-document")))
+    check waitFor withTimeout(readLoop, TestTimeoutMs)
+    check (waitFor storage) == "new-document"
+
+  test "late core cancellation result does not take a legacy call ID":
+    let recorder = RecordingWriter()
+    let responses = @[
+      Frame(header: %*{"code": "canceled", "id": 1, "message": "resource scope ended", "t": "err"}),
+      Frame(header: %*{"id": 2, "t": "ok"}),
+    ]
+    let backend = newBackend(queuedReader(@[hello(1)] & responses), recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+
+    let connection = Connection(backend: backend, scope: newScope(%*{"sid": 7}))
+    let storage = connection.storage().get("slow")
+    waitFor waitForFrames(recorder, 1)
+    connection.scope.close()
+    var storageCanceled = false
+    try:
+      discard waitFor storage
+    except HostError as error:
+      storageCanceled = error.code == hcCanceled
+    check storageCanceled
+
+    let legacy = backend.call("probe", newJObject())
+    waitFor waitForFrames(recorder, 3)
+    check recorder.frames.len == 3
+    if recorder.frames.len == 3:
+      check recorder.frames[0].header["id"].getInt == 1
+      check recorder.frames[0].header["op"].getStr == "storage.get"
+      check recorder.frames[1].header["t"].getStr == "cancel"
+      check recorder.frames[1].header["id"].getInt == 1
+      check recorder.frames[2].header["t"].getStr == "call"
+      check recorder.frames[2].header["id"].getInt == 2
+      check recorder.frames[2].header["op"].getStr == "probe"
+
+    let readLoop = backend.readLoop()
+    check waitFor withTimeout(readLoop, TestTimeoutMs)
+    check (waitFor legacy).header["t"].getStr == "ok"
+
+  test "oversized core call answer fails its future with limit":
+    let recorder = RecordingWriter()
+    let releaseReader = newFuture[Option[Frame]]("release oversized core answer reader")
+    var readIndex = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case readIndex
+      of 0:
+        inc readIndex
+        return some(hello(1))
+      of 1:
+        inc readIndex
+        var oversized = newException(PayloadTooLargeError, "frame payload exceeds limit")
+        oversized.header = %*{"id": 1, "t": "ok"}
+        oversized.payloadBytes = MaxCallPayloadBytes + 1
+        oversized.limit = MaxCallPayloadBytes
+        raise oversized
+      else:
+        return await releaseReader
+    let backend = newBackend(reader, recordingWriter(recorder))
+    waitFor backend.handshake()
+    let pending = backend.storage().get("big")
+    let readLoop = backend.readLoop()
+
+    var settledBeforeClose = false
+    var errorCode = none(HostErrorCode)
+    try:
+      settledBeforeClose = waitFor withTimeout(pending, TestTimeoutMs)
+    except HostError as error:
+      settledBeforeClose = true
+      errorCode = some(error.code)
+    releaseReader.complete(none(Frame))
+    check waitFor withTimeout(readLoop, TestTimeoutMs)
+    if errorCode.isNone:
+      try:
+        discard waitFor pending
+      except HostError as error:
+        errorCode = some(error.code)
+    check settledBeforeClose
+    check errorCode == some(hcLimit)
+
+  when defined(linux):
+    test "finished plugin calls release result payloads before scope close":
+      const DocumentBytes = 1_048_576
+      let readerWaiting = newFuture[void]("core result reader waiting")
+      var nextAnswer = newFuture[Option[Frame]]("next core result")
+      var helloRead = false
+      let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+        if not helloRead:
+          helloRead = true
+          return some(hello(1))
+        if not readerWaiting.finished:
+          readerWaiting.complete()
+        return await nextAnswer
+      let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+        if frame.header.hasKey("op") and frame.header["op"].getStr == "storage.get":
+          let answer = nextAnswer
+          nextAnswer = newFuture[Option[Frame]]("next core result")
+          answer.complete(some(Frame(
+            header: %*{"id": frame.header["id"].getInt, "t": "ok"},
+            payload: repeat('1', DocumentBytes),
+          )))
+      let backend = newBackend(reader, writer)
+      waitFor backend.handshake()
+      let readLoop = backend.readLoop()
+      waitFor readerWaiting
+      GC_fullCollect()
+      let before = getOccupiedMem()
+
+      for _ in 0 ..< 8:
+        let body = waitFor backend.storage().get("large")
+        check body.len == DocumentBytes
+
+      GC_fullCollect()
+      let after = getOccupiedMem()
+      check after - before < 4 * DocumentBytes
+
+      nextAnswer.complete(none(Frame))
+      check waitFor withTimeout(readLoop, TestTimeoutMs)
+
   test "handshake rejects an unsupported protocol version":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[hello(2)]), recordingWriter(recorder))
@@ -1087,7 +1311,7 @@ suite "host protocol calls":
     check timer.id == 1
     check ticks == 1
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.set" and
-      it.header["scope"].getStr == "plugin" and it.header["everyMs"].getInt == 1000)
+      not it.header.hasKey("scope") and it.header["everyMs"].getInt == 1000)
 
   test "HTTP request timers receive host timer frames":
     let recorder = RecordingWriter()
@@ -1806,6 +2030,54 @@ suite "host protocol calls":
       closed = error.code == hcClosed
     check finished
     check closed
+
+  test "shutdown closes core calls before a handler can start another core call":
+    let recorder = RecordingWriter()
+    let shutdownFrame = newFuture[Option[Frame]]("shutdown after storage call")
+    let request = fixtureFrames("http-call", "host")[0]
+    var reads = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case reads
+      of 0:
+        inc reads
+        return some(hello(1))
+      of 1:
+        inc reads
+        return some(request)
+      of 2:
+        inc reads
+        return await shutdownFrame
+      else:
+        return none(Frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header.hasKey("op") and frame.header["op"].getStr == "storage.get" and
+          not shutdownFrame.finished:
+        shutdownFrame.complete(some(Frame(header: %*{"t": "shutdown"})))
+    let backend = newBackend(reader, writer)
+    let handlerDone = newFuture[HostErrorCode]("post-shutdown storage error")
+    var firstErrorCode = hcInternal
+    backend.http("state", proc(request: Request): Future[Response] {.async.} =
+      try:
+        discard await request.storage().get("pending-before-shutdown")
+      except HostError as error:
+        firstErrorCode = error.code
+      try:
+        discard await request.storage().get("after-shutdown")
+        handlerDone.complete(hcInternal)
+      except HostError as error:
+        handlerDone.complete(error.code)
+      return Response(status: 200, headers: newJObject())
+    )
+
+    waitFor backend.handshake()
+    let loop = backend.readLoop()
+    check waitFor withTimeout(loop, 1_000)
+    check waitFor withTimeout(handlerDone, 1_000)
+    check firstErrorCode == hcClosed
+    if handlerDone.finished:
+      check handlerDone.read == hcClosed
+    check recorder.frames.countIt(it.header.hasKey("op") and it.header["op"].getStr == "storage.get") == 1
 
   test "hello after the handshake remains a protocol error":
     let backend = newBackend(queuedReader(@[hello(1), hello(1)]), recordingWriter(RecordingWriter()))

@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, tables]
-import ./[calls, frame, scopes]
+import ./[calls, core, frame, scopes]
 
 const MinRepeatIntervalMs* = 100'i64
   ## The smallest period the host accepts for a repeating timer (PROTOCOL.md, timers).
@@ -14,30 +14,28 @@ type
     callback: TimerCallback
     afterMs: int64
     everyMs: int64
+    setTag: uint64
     canceled: bool
     cancelRequested: bool
     acknowledged: bool
     failed: bool
-    pendingTicks: int
+    pendingTicks: seq[CoreEvent]
   TimerRegistry* = ref object
     nextId: int64
     timers: Table[int64, Timer]
   TimerManager* = ref object
-    call: ScopedCall
-    cancelCall: ScopedCall
+    call: CoreCall
     registry: TimerRegistry
 
 proc newTimerRegistry*(): TimerRegistry =
   TimerRegistry(nextId: 1, timers: initTable[int64, Timer]())
 
-proc newTimerManager*(call: ScopedCall, registry: TimerRegistry = nil,
-    cancelCall: ScopedCall = nil): TimerManager =
-  ## Every timer is a host timer: it is set with `timer.set` and fires when a `timer` frame arrives.
+proc newTimerManager*(call: CoreCall, registry: TimerRegistry = nil): TimerManager =
+  ## Every timer is a host timer: core owns its wire calls and dispatches firing events.
   if call.isNil:
-    raise newException(ValueError, "timer manager needs a host call")
+    raise newException(ValueError, "timer manager needs a core call")
   TimerManager(
     call: call,
-    cancelCall: cancelCall,
     registry: if registry.isNil: newTimerRegistry() else: registry,
   )
 
@@ -51,8 +49,7 @@ proc removeTimer(timer: Timer) =
 
 proc cancelRemote(timer: Timer): Future[void] {.async.} =
   try:
-    let cancelCall = if timer.manager.cancelCall.isNil: timer.manager.call else: timer.manager.cancelCall
-    discard await cancelCall("timer.cancel", %*{"timerId": timer.id}, "")
+    discard await timer.manager.call("timer.cancel", %*{"timerId": timer.id}, "")
   except CatchableError:
     discard
 
@@ -82,11 +79,12 @@ proc fireTimer(timer: Timer) =
 
 proc setRemoteTimer(timer: Timer): Future[void] {.async.} =
   try:
-    discard await timer.manager.call("timer.set", %*{
+    let response = await timer.manager.call("timer.set", %*{
       "afterMs": timer.afterMs,
       "everyMs": timer.everyMs,
       "timerId": timer.id,
     }, "")
+    timer.setTag = response.tag
     if timer.canceled:
       if timer.cancelRequested:
         asyncCheck timer.cancelRemote()
@@ -95,9 +93,10 @@ proc setRemoteTimer(timer: Timer): Future[void] {.async.} =
     if not timer.ready.finished:
       timer.ready.complete()
     let pending = timer.pendingTicks
-    timer.pendingTicks = 0
-    for _ in 0 ..< pending:
-      timer.fireTimer()
+    timer.pendingTicks.setLen(0)
+    for event in pending:
+      if event.tag == timer.setTag:
+        timer.fireTimer()
   except CatchableError as error:
     timer.failed = true
     if not timer.ready.finished:
@@ -142,14 +141,14 @@ proc every*(manager: TimerManager, scope: Scope, intervalMs: int64,
     raise newException(ValueError, "repeat interval must be at least " & $MinRepeatIntervalMs & " ms")
   manager.createTimer(scope, intervalMs, intervalMs, callback)
 
-proc handleFrame*(manager: TimerManager, frame: Frame): Future[void] {.async.} =
-  if frame.header["t"].getStr != "timer" or not frame.header.hasKey("timerId") or
-      frame.header["timerId"].kind != JInt:
-    raise newException(ProtocolError, "invalid timer frame")
-  let timerId = frame.header["timerId"].getBiggestInt
+proc handleEvent*(manager: TimerManager, event: CoreEvent) =
+  if event.kind != CoreEventTimer or event.id > uint64(high(int64)):
+    raise newException(ProtocolError, "invalid core timer event")
+  let timerId = int64(event.id)
   if manager.registry.timers.hasKey(timerId):
     let timer = manager.registry.timers[timerId]
     if timer.acknowledged:
-      timer.fireTimer()
+      if event.tag == timer.setTag:
+        timer.fireTimer()
     elif not timer.failed:
-      inc timer.pendingTicks
+      timer.pendingTicks.add(event)

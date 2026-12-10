@@ -1,4 +1,4 @@
-import std/options
+import std/[asyncdispatch, json, options]
 from ./frame import ProtocolError
 
 type
@@ -53,17 +53,43 @@ type
     httpMethod*: string
     query*: string
     protocol*: string
+    message*: string
     streamKind*: uint32
     dataKind*: uint32
     reason*: uint32
     closeCode*: uint32
+    status*: int64
+    pid*: int64
+    exitCode*: int64
+    signal*: int64
+    stdoutBytes*: int64
+    dropped*: int64
+    atMs*: int64
+    deadlineMs*: int64
+    timerCanceled*: bool
   CoreHeader* = object
     name*: string
     value*: string
+  CoreCall* = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.closure.}
 
 const
   CoreAbi = 1'u32
-  CoreStatusOk = 0'i32
+  CoreStatusOk* = 0'i32
+  CoreStatusBadRequest* = 1'i32
+  CoreStatusUnsupported* = 2'i32
+  CoreStatusNotPermitted* = 3'i32
+  CoreStatusNotFound* = 4'i32
+  CoreStatusPermission* = 5'i32
+  CoreStatusLimit* = 6'i32
+  CoreStatusOutputLimit* = 7'i32
+  CoreStatusTimeout* = 8'i32
+  CoreStatusCanceled* = 9'i32
+  CoreStatusClosed* = 10'i32
+  CoreStatusBusy* = 11'i32
+  CoreStatusTargetUnreachable* = 12'i32
+  CoreStatusInternal* = 13'i32
+  CoreStatusArgument* = 100'i32
+  CoreStatusState* = 101'i32
   CoreEventNone* = 0'u32
   CoreEventHello* = 1'u32
   CoreEventHttpRequest* = 2'u32
@@ -103,6 +129,22 @@ proc cCoreWsSend(core: ptr MndwCoreHandle, sid: uint64, dataKind: uint32, bytes:
 proc cCoreWsClose(core: ptr MndwCoreHandle, sid: uint64, closeCode: uint32, reason: cstring,
     reasonLen: csize_t): int32 {.importc: "mndw_core_ws_close", header: "mndw_core.h".}
 proc cCoreStreamConsumed(core: ptr MndwCoreHandle, sid: uint64): int32 {.importc: "mndw_core_stream_consumed", header: "mndw_core.h".}
+proc cCoreCancel(core: ptr MndwCoreHandle, callId: uint64): int32 {.importc: "mndw_core_cancel", header: "mndw_core.h".}
+proc cCoreStorageGet(core: ptr MndwCoreHandle, name: cstring, nameLen: csize_t, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_storage_get", header: "mndw_core.h".}
+proc cCoreStoragePut(core: ptr MndwCoreHandle, name: cstring, nameLen: csize_t, document: pointer,
+    documentLen: csize_t, tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_storage_put", header: "mndw_core.h".}
+proc cCoreStorageRemove(core: ptr MndwCoreHandle, name: cstring, nameLen: csize_t, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_storage_remove", header: "mndw_core.h".}
+proc cCoreStorageList(core: ptr MndwCoreHandle, tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_storage_list", header: "mndw_core.h".}
+proc cCoreRciTargets(core: ptr MndwCoreHandle, tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_rci_targets", header: "mndw_core.h".}
+proc cCoreRciRequest(core: ptr MndwCoreHandle, target: cstring, targetLen: csize_t, httpMethod: cstring,
+    methodLen: csize_t, path: cstring, pathLen: csize_t, timeoutMs: uint32, bodyJson: cstring,
+    bodyLen: csize_t, tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_rci_request", header: "mndw_core.h".}
+proc cCoreTimerSet(core: ptr MndwCoreHandle, timerId: uint64, afterMs: uint64, everyMs: uint64, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_timer_set", header: "mndw_core.h".}
+proc cCoreTimerCancel(core: ptr MndwCoreHandle, timerId: uint64, tag: uint64,
+    callId: ptr uint64): int32 {.importc: "mndw_core_timer_cancel", header: "mndw_core.h".}
 
 proc `=destroy`(core: var CoreObject) =
   if not core.handle.isNil:
@@ -166,10 +208,20 @@ proc copiedEvent(raw: CoreRawEvent): CoreEvent =
     httpMethod: copyString(raw.httpMethod),
     query: copyString(raw.query),
     protocol: copyString(raw.protocol),
+    message: copyString(raw.message),
     streamKind: raw.streamKind,
     dataKind: raw.dataKind,
     reason: raw.reason,
     closeCode: raw.closeCode,
+    status: raw.status,
+    pid: raw.pid,
+    exitCode: raw.exitCode,
+    signal: raw.signal,
+    stdoutBytes: raw.stdoutBytes,
+    dropped: raw.dropped,
+    atMs: raw.atMs,
+    deadlineMs: raw.deadlineMs,
+    timerCanceled: raw.timerCanceled != 0,
   )
 
 proc pullEvent(core: Core, operation: string, pull: proc(handle: ptr MndwCoreHandle,
@@ -187,6 +239,79 @@ proc nextEvent*(core: Core): Option[CoreEvent] =
 
 proc nextEventDeferred*(core: Core): Option[CoreEvent] =
   core.pullEvent("mndw_core_next_event_deferred", cCoreNextEventDeferred)
+
+proc callPointer(value: string): cstring =
+  if value.len == 0:
+    return nil
+  return cast[cstring](unsafeAddr value[0])
+
+proc cancel*(core: Core, callId: uint64) =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  core.checkStatus("mndw_core_cancel", cCoreCancel(core.handle, callId))
+
+proc storageGet*(core: Core, name: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_storage_get", cCoreStorageGet(core.handle, callPointer(name), csize_t(name.len),
+    tag, addr callId))
+  return callId
+
+proc storagePut*(core: Core, name, document: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  let documentPointer = if document.len == 0: nil else: cast[pointer](unsafeAddr document[0])
+  core.checkStatus("mndw_core_storage_put", cCoreStoragePut(core.handle, callPointer(name), csize_t(name.len),
+    documentPointer, csize_t(document.len), tag, addr callId))
+  return callId
+
+proc storageRemove*(core: Core, name: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_storage_remove", cCoreStorageRemove(core.handle, callPointer(name), csize_t(name.len),
+    tag, addr callId))
+  return callId
+
+proc storageList*(core: Core, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_storage_list", cCoreStorageList(core.handle, tag, addr callId))
+  return callId
+
+proc rciTargets*(core: Core, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_rci_targets", cCoreRciTargets(core.handle, tag, addr callId))
+  return callId
+
+proc rciRequest*(core: Core, target, httpMethod, path: string, timeoutMs: uint32, bodyJson: string,
+    tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_rci_request", cCoreRciRequest(core.handle, callPointer(target), csize_t(target.len),
+    callPointer(httpMethod), csize_t(httpMethod.len), callPointer(path), csize_t(path.len), timeoutMs,
+    callPointer(bodyJson), csize_t(bodyJson.len), tag, addr callId))
+  return callId
+
+proc timerSet*(core: Core, timerId, afterMs, everyMs, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_timer_set", cCoreTimerSet(core.handle, timerId, afterMs, everyMs, tag, addr callId))
+  return callId
+
+proc timerCancel*(core: Core, timerId, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_timer_cancel", cCoreTimerCancel(core.handle, timerId, tag, addr callId))
+  return callId
 
 proc ready*(core: Core) =
   if core.isNil or core.handle.isNil:

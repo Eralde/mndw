@@ -1,6 +1,6 @@
-import std/[asyncdispatch, asyncnet, deques, json, nativesockets, options, tables]
+import std/[asyncdispatch, asyncnet, deques, json, nativesockets, options, sets, tables]
 from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
-import mndw/private/[calls, core, frame, scopes, streams, timers]
+import mndw/private/[calls, core, core_http_events, frame, scopes, streams, timers]
 import mndw/process
 import mndw/rci
 import mndw/storage
@@ -9,11 +9,27 @@ export calls, frame, process, rci, scopes, storage, streams, timers
 
 type
   WireWriter = proc(wire: string): Future[void] {.closure.}
+  # CALL_RESULT carries wire ID and tag. Keep the future/owner index tag-based and
+  # route core-owned IDs away from CallTable; new core owners extend this adapter.
+  CoreCallOwner = enum
+    coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall
+  CoreCallEntry = ref object
+    callId: uint64
+    owner: CoreCallOwner
+    future: Future[CoreEvent]
+  CoreCallScopeState = ref object
+    canceled: bool
   Backend* = ref object
     reader: FrameReader
     writer: WireWriter
     calls: CallTable
     core: Core
+    coreCalls: Table[uint64, CoreCallEntry]
+    coreCallIds: Table[uint64, uint64]
+    legacyCanceledCallIds: HashSet[int64]
+    nextCoreTag: uint64
+    nextCoreCallId: uint64
+    legacyCallsChanged: Future[void]
     hello: JsonNode
     httpRoutes: Table[string, HttpRoute]
     websocketRoutes: Table[string, WebSocketRoute]
@@ -80,6 +96,12 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     writer: writer,
     calls: newCallTable(),
     core: newCore(),
+    coreCalls: initTable[uint64, CoreCallEntry](),
+    coreCallIds: initTable[uint64, uint64](),
+    legacyCanceledCallIds: initHashSet[int64](),
+    nextCoreTag: 1,
+    nextCoreCallId: 1,
+    legacyCallsChanged: newFuture[void]("legacy calls changed"),
     httpRoutes: initTable[string, HttpRoute](),
     websocketRoutes: initTable[string, WebSocketRoute](),
     streams: initTable[int64, Stream](),
@@ -127,8 +149,12 @@ proc newBackend*(): Backend =
   openBackend()
 
 proc scopedCall(backend: Backend, scope: Scope): ScopedCall
-proc unscopedCall(backend: Backend): ScopedCall
+proc scopedCoreCall(backend: Backend, scope: Scope): CoreCall
+proc unscopedCoreCall(backend: Backend): CoreCall
 proc configureTimerManager(backend: Backend)
+proc cancelCoreCall(backend: Backend, callId: uint64): Future[void]
+proc notifyLegacyCallChange(backend: Backend)
+proc closeCoreCalls(backend: Backend, error: ref Exception)
 
 proc hostInfo*(backend: Backend): JsonNode =
   if backend.hello.isNil:
@@ -138,6 +164,14 @@ proc hostInfo*(backend: Backend): JsonNode =
 proc backendError(code, message: string): ref HostError =
   result = newException(HostError, message)
   result.code = parseHostErrorCode(code)
+
+proc notifyLegacyCallChange(backend: Backend) =
+  if backend.legacyCallsChanged.isNil or backend.legacyCallsChanged.finished:
+    backend.legacyCallsChanged = newFuture[void]("legacy calls changed")
+    return
+  let changed = backend.legacyCallsChanged
+  backend.legacyCallsChanged = newFuture[void]("legacy calls changed")
+  changed.complete()
 
 proc failQueued(backend: Backend, error: ref Exception) =
   while backend.controlQueue.len > 0:
@@ -227,11 +261,14 @@ proc failCore(backend: Backend, error: ref CoreError) =
   backend.closed = true
   backend.writeFailure = error
   backend.closeCore()
+  backend.closeCoreCalls(error)
   backend.scope.close()
   for callId, scope in backend.requestScopes:
     backend.canceledRequests[callId] = true
     scope.close()
   backend.calls.closeCalls()
+  backend.legacyCanceledCallIds.clear()
+  backend.notifyLegacyCallChange()
   backend.failQueued(error)
   if not backend.transport.isNil:
     backend.transport.close()
@@ -343,6 +380,233 @@ proc nextCoreEvent(backend: Backend): Option[CoreEvent] =
   except CatchableError as error:
     raise newException(ProtocolError, error.msg)
 
+proc requiredCoreInteger(fields: JsonNode, key: string): int64 =
+  if not fields.hasKey(key) or fields[key].kind != JInt:
+    raise newException(ProtocolError, "core call has no integer " & key)
+  return fields[key].getBiggestInt
+
+proc coreCallOwner(operation: string): CoreCallOwner =
+  case operation
+  of "storage.get", "storage.put", "storage.remove", "storage.list":
+    return coreStorageCall
+  of "rci.targets", "rci.request":
+    return coreRciCall
+  of "timer.set":
+    return coreTimerSetCall
+  of "timer.cancel":
+    return coreTimerCancelCall
+  else:
+    raise newException(ProtocolError, "unsupported core call operation: " & operation)
+
+proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payload: string,
+    tag: uint64): uint64 =
+  case operation
+  of "storage.get":
+    return backend.core.storageGet(requiredString(fields, "name"), tag)
+  of "storage.put":
+    return backend.core.storagePut(requiredString(fields, "name"), payload, tag)
+  of "storage.remove":
+    return backend.core.storageRemove(requiredString(fields, "name"), tag)
+  of "storage.list":
+    return backend.core.storageList(tag)
+  of "rci.targets":
+    return backend.core.rciTargets(tag)
+  of "rci.request":
+    var timeoutMs = 0'u32
+    if fields.hasKey("timeoutMs"):
+      let timeoutValue = requiredCoreInteger(fields, "timeoutMs")
+      if timeoutValue < 0 or timeoutValue > int64(high(uint32)):
+        raise backendError("bad_request", "RCI timeoutMs is out of range")
+      timeoutMs = uint32(timeoutValue)
+    return backend.core.rciRequest(requiredString(fields, "target"), requiredString(fields, "method"),
+      requiredString(fields, "path"), timeoutMs, payload, tag)
+  of "timer.set":
+    let timerId = requiredCoreInteger(fields, "timerId")
+    let afterMs = requiredCoreInteger(fields, "afterMs")
+    let everyMs = requiredCoreInteger(fields, "everyMs")
+    if timerId <= 0 or afterMs < 0 or everyMs < 0:
+      raise newException(ProtocolError, "core timer call has an invalid value")
+    return backend.core.timerSet(uint64(timerId), uint64(afterMs), uint64(everyMs), tag)
+  of "timer.cancel":
+    let timerId = requiredCoreInteger(fields, "timerId")
+    if timerId <= 0:
+      raise newException(ProtocolError, "core timer call has an invalid timerId")
+    return backend.core.timerCancel(uint64(timerId), tag)
+  else:
+    raise newException(ProtocolError, "unsupported core call operation: " & operation)
+
+proc coreStatusName(code: int32): string =
+  case code
+  of CoreStatusBadRequest: "bad_request"
+  of CoreStatusUnsupported: "unsupported"
+  of CoreStatusNotPermitted: "not_permitted"
+  of CoreStatusNotFound: "not_found"
+  of CoreStatusPermission: "permission"
+  of CoreStatusLimit: "limit"
+  of CoreStatusOutputLimit: "output_limit"
+  of CoreStatusTimeout: "timeout"
+  of CoreStatusCanceled: "canceled"
+  of CoreStatusClosed: "closed"
+  of CoreStatusBusy: "busy"
+  of CoreStatusTargetUnreachable: "target_unreachable"
+  of CoreStatusInternal: "internal"
+  else: "internal"
+
+proc waitForLegacyCallId(backend: Backend, callId: uint64): Future[void] {.async.} =
+  if callId > uint64(high(int64)):
+    raise newException(ProtocolError, "core call id is out of range")
+  let legacyId = int64(callId)
+  if backend.calls.hasPending(legacyId) or legacyId in backend.legacyCanceledCallIds:
+    let changed = backend.legacyCallsChanged
+    if backend.calls.hasPending(legacyId) or legacyId in backend.legacyCanceledCallIds:
+      await changed
+
+proc registerCoreCallScopeClose(backend: Backend, scope: Scope, tag: uint64,
+    state: CoreCallScopeState) =
+  scope.onClose(proc() =
+    state.canceled = true
+    if backend.coreCalls.hasKey(tag):
+      let entry = backend.coreCalls[tag]
+      if entry.callId != 0:
+        asyncCheck backend.cancelCoreCall(entry.callId)
+      if not entry.future.finished:
+        entry.future.fail(backendError("canceled", "resource scope ended"))
+    backend.notifyLegacyCallChange()
+  )
+
+proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payload: string,
+    scope: Scope): Future[CoreEvent] {.async.} =
+  if backend.closed:
+    raise backendError("closed", "host connection closed")
+  if fields.isNil or fields.kind != JObject:
+    raise newException(ProtocolError, "core call requires object fields")
+  let owner = coreCallOwner(operation)
+  if not scope.isNil and not scope.retain():
+    raise backendError("canceled", "resource scope is closing")
+
+  if backend.nextCoreTag == 0:
+    if not scope.isNil:
+      scope.release()
+    raise newException(ProtocolError, "core call tag space is exhausted")
+  let tag = backend.nextCoreTag
+  if tag == high(uint64):
+    backend.nextCoreTag = 0
+  else:
+    inc backend.nextCoreTag
+
+  let entry = CoreCallEntry(
+    owner: owner,
+    future: newFuture[CoreEvent]("mndw core call " & $tag),
+  )
+  let scopeState = CoreCallScopeState()
+  if not scope.isNil:
+    backend.registerCoreCallScopeClose(scope, tag, scopeState)
+
+  try:
+    while true:
+      if backend.closed:
+        raise backendError("closed", "host connection closed")
+      if scopeState.canceled:
+        raise backendError("canceled", "resource scope ended")
+      let expectedId = backend.nextCoreCallId
+      if expectedId == 0:
+        raise newException(ProtocolError, "core call id space is exhausted")
+      await backend.waitForLegacyCallId(expectedId)
+      if backend.closed:
+        raise backendError("closed", "host connection closed")
+      if scopeState.canceled:
+        raise backendError("canceled", "resource scope ended")
+      if expectedId != backend.nextCoreCallId or backend.calls.hasPending(int64(expectedId)) or
+          int64(expectedId) in backend.legacyCanceledCallIds:
+        continue
+
+      let callId = backend.issueCoreCall(operation, fields, payload, tag)
+      if callId != expectedId:
+        raise newException(ProtocolError, "core call id sequence changed unexpectedly")
+      entry.callId = callId
+      backend.nextCoreCallId = if callId == high(uint64): 0 else: callId + 1
+      backend.coreCallIds[callId] = tag
+      backend.coreCalls[tag] = entry
+      break
+
+    await backend.flushCoreOutput()
+    return await entry.future
+  except CoreError as error:
+    case error.status
+    of CoreStatusArgument:
+      raise backendError("bad_request", error.msg)
+    of CoreStatusState:
+      raise backendError("closed", error.msg)
+    else:
+      discard
+    if error.status >= CoreStatusBadRequest and error.status <= CoreStatusInternal:
+      raise backendError(coreStatusName(error.status), error.msg)
+    raise
+  finally:
+    if not scope.isNil:
+      scope.release()
+
+proc cancelCoreCall(backend: Backend, callId: uint64): Future[void] {.async.} =
+  try:
+    backend.core.cancel(callId)
+    await backend.flushCoreOutput()
+  except CatchableError:
+    discard
+
+proc closeCoreCalls(backend: Backend, error: ref Exception) =
+  for _, entry in backend.coreCalls:
+    if not entry.future.finished:
+      entry.future.fail(error)
+  backend.coreCalls.clear()
+  backend.coreCallIds.clear()
+
+proc failCoreCall(backend: Backend, callId: uint64, code, message: string) =
+  if not backend.coreCallIds.hasKey(callId):
+    return
+  let tag = backend.coreCallIds[callId]
+  backend.coreCallIds.del(callId)
+  if not backend.coreCalls.hasKey(tag):
+    return
+  let entry = backend.coreCalls[tag]
+  backend.coreCalls.del(tag)
+  if not entry.future.finished:
+    entry.future.fail(backendError(code, message))
+
+proc handleCoreEvent(backend: Backend, event: CoreEvent) =
+  case event.kind
+  of CoreEventCallResult:
+    if not backend.coreCallIds.hasKey(event.id):
+      raise newException(ProtocolError, "mndw core returned an unowned call result")
+    let tag = backend.coreCallIds[event.id]
+    backend.coreCallIds.del(event.id)
+    if tag != event.tag or not backend.coreCalls.hasKey(tag):
+      raise newException(ProtocolError, "mndw core returned a mismatched call tag")
+    let entry = backend.coreCalls[tag]
+    backend.coreCalls.del(tag)
+    if entry.future.finished:
+      return
+    case entry.owner
+    of coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall:
+      if event.code == CoreStatusOk:
+        entry.future.complete(event)
+      else:
+        let code = coreStatusName(event.code)
+        entry.future.fail(backendError(code, if event.message.len == 0: code else: event.message))
+  of CoreEventTimer:
+    if backend.timers.isNil:
+      raise newException(ProtocolError, "mndw core dispatched a timer before timer setup")
+    backend.timers.handleEvent(event)
+  else:
+    discard
+
+proc scopedCoreCall(backend: Backend, scope: Scope): CoreCall =
+  result = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall(operation, fields, payload, scope)
+
+proc unscopedCoreCall(backend: Backend): CoreCall =
+  result = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall(operation, fields, payload, nil)
+
 proc markCoreReady(backend: Backend) =
   try:
     backend.core.ready()
@@ -379,7 +643,8 @@ proc receiveCoreHttp(backend: Backend, frame: Frame) =
     if next.isNone:
       break
     let event = next.get
-    if event.kind == CoreEventHttpRequest:
+    case event.coreHttpEventRoute()
+    of coreHttpRequestRoute:
       if event.id > uint64(high(int64)):
         raise newException(ProtocolError, "HTTP request id is out of range")
       let callId = int64(event.id)
@@ -388,8 +653,8 @@ proc receiveCoreHttp(backend: Backend, frame: Frame) =
       backend.httpCallIds[callId] = true
       backend.httpCallEvents[callId] = event
       foundRequest = true
-    else:
-      raise newException(ProtocolError, "mndw core dispatched an unexpected event while receiving an HTTP request")
+    of deferredCoreEventRoute:
+      backend.handleCoreEvent(event)
   if not foundRequest:
     raise newException(ProtocolError, "mndw core did not dispatch the HTTP request")
 
@@ -424,7 +689,7 @@ proc dispatchHttp(backend: Backend, frame: Frame): Future[void] {.async.} =
         backend: backend,
         scope: scope,
         callId: callId,
-        timers: newTimerManager(backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
+        timers: newTimerManager(backend.unscopedCoreCall(), backend.timerRegistry),
         route: event.route,
         `method`: event.httpMethod,
         query: event.query,
@@ -535,6 +800,8 @@ proc drainCoreEvents(backend: Backend): Future[void] {.async.} =
     let event = next.get
     if event.kind in [CoreEventStreamData, CoreEventStreamClosed]:
       await backend.dispatchCoreStreamEvent(event)
+    else:
+      backend.handleCoreEvent(event)
 
 proc dispatchWebSocket(backend: Backend, event: CoreEvent): Future[void] {.async.} =
   if event.id > uint64(high(int64)) or event.sid == 0 or event.sid > uint64(high(int64)):
@@ -576,7 +843,7 @@ proc dispatchWebSocket(backend: Backend, event: CoreEvent): Future[void] {.async
     backend: backend,
     scope: scope,
     stream: stream,
-    timers: newTimerManager(backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
+    timers: newTimerManager(backend.unscopedCoreCall(), backend.timerRegistry),
     route: route,
     query: event.query,
     protocol: event.protocol,
@@ -703,7 +970,14 @@ proc handleOversizedFrame(backend: Backend, oversized: ref PayloadTooLargeError)
     await backend.sendCallError(callId, "limit", "call payload exceeds limit")
   of "ok", "err":
     let callId = requiredCallId(header)
-    backend.calls.failCall(callId, "limit", "response payload exceeds limit")
+    if callId > 0 and backend.coreCallIds.hasKey(uint64(callId)):
+      backend.failCoreCall(uint64(callId), "limit", "response payload exceeds limit")
+    elif callId in backend.legacyCanceledCallIds:
+      backend.legacyCanceledCallIds.excl(callId)
+      backend.responseHandlers.del(callId)
+    else:
+      backend.calls.failCall(callId, "limit", "response payload exceeds limit")
+    backend.notifyLegacyCallChange()
   of "data":
     if not header.hasKey("sid") or header["sid"].kind != JInt:
       raise newException(ProtocolError, "oversized stream frame has no integer sid")
@@ -749,6 +1023,15 @@ proc handshake*(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future
 
 proc sendCanceledCall(backend: Backend, callId: int64): Future[void]
 
+proc startLegacyCall(backend: Backend): PendingCall =
+  while true:
+    let pending = backend.calls.startCall()
+    if not backend.coreCallIds.hasKey(uint64(pending.id)) and pending.id notin backend.legacyCanceledCallIds:
+      backend.notifyLegacyCallChange()
+      return pending
+    backend.calls.forgetCall(pending.id)
+    backend.notifyLegacyCallChange()
+
 proc call*(backend: Backend, operation: string, fields: JsonNode,
     payload = "", scope: Scope = nil,
     responseHandler: ProcessStartResponseHandler = nil): Future[Frame] {.async.} =
@@ -759,7 +1042,7 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
   if not scope.isNil and not scope.retain():
     raise backendError("canceled", "resource scope is closing")
 
-  let pending = backend.calls.startCall()
+  let pending = backend.startLegacyCall()
   if not responseHandler.isNil:
     backend.responseHandlers[pending.id] = responseHandler
   var header = newJObject()
@@ -774,8 +1057,11 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
   if not scope.isNil:
     let callId = pending.id
     scope.onClose(proc() =
-      asyncCheck backend.sendCanceledCall(callId)
-      backend.calls.failCall(callId, "canceled", "resource scope ended")
+      if backend.calls.hasPending(callId):
+        backend.legacyCanceledCallIds.incl(callId)
+        asyncCheck backend.sendCanceledCall(callId)
+        backend.calls.failCall(callId, "canceled", "resource scope ended")
+        backend.notifyLegacyCallChange()
     )
   try:
     await backend.send(Frame(header: header, payload: payload))
@@ -784,6 +1070,7 @@ proc call*(backend: Backend, operation: string, fields: JsonNode,
   except CatchableError:
     backend.responseHandlers.del(pending.id)
     backend.calls.forgetCall(pending.id)
+    backend.notifyLegacyCallChange()
     raise
   finally:
     if not scope.isNil:
@@ -798,10 +1085,6 @@ proc sendCanceledCall(backend: Backend, callId: int64): Future[void] {.async.} =
 proc scopedCall(backend: Backend, scope: Scope): ScopedCall =
   result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
     backend.call(operation, fields, payload, scope)
-
-proc unscopedCall(backend: Backend): ScopedCall =
-  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
-    backend.call(operation, fields, payload)
 
 proc processService(backend: Backend, scope: Scope): ProcessService =
   let writer: FrameWriter = proc(frame: Frame): Future[void] {.closure.} =
@@ -849,25 +1132,25 @@ proc captureProcess*(connection: Connection, spec: ProcessSpec): Future[ProcessC
   connection.process().capture(spec)
 
 proc storage*(backend: Backend): StorageService =
-  newStorageService(backend.scopedCall(backend.scope))
+  newStorageService(backend.scopedCoreCall(backend.scope))
 
 proc storage*(request: Request): StorageService =
-  newStorageService(request.backend.scopedCall(request.scope))
+  newStorageService(request.backend.scopedCoreCall(request.scope))
 
 proc storage*(connection: Connection): StorageService =
-  newStorageService(connection.backend.scopedCall(connection.scope))
+  newStorageService(connection.backend.scopedCoreCall(connection.scope))
 
 proc rci*(backend: Backend): RciService =
-  newRciService(backend.scopedCall(backend.scope))
+  newRciService(backend.scopedCoreCall(backend.scope))
 
 proc rci*(request: Request): RciService =
-  newRciService(request.backend.scopedCall(request.scope))
+  newRciService(request.backend.scopedCoreCall(request.scope))
 
 proc rci*(connection: Connection): RciService =
-  newRciService(connection.backend.scopedCall(connection.scope))
+  newRciService(connection.backend.scopedCoreCall(connection.scope))
 
 proc configureTimerManager(backend: Backend) =
-  backend.timers = newTimerManager(backend.scopedCall(backend.scope), backend.timerRegistry, backend.unscopedCall())
+  backend.timers = newTimerManager(backend.unscopedCoreCall(), backend.timerRegistry)
 
 proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.async.} =
   ## Call `handshake` first; this loop runs only after the core is ready.
@@ -893,21 +1176,36 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       case messageType
       of "ok", "err":
         let callId = requiredCallId(frame.header)
-        let pending = backend.calls.hasPending(callId)
-        if backend.responseHandlers.hasKey(callId):
-          let responseHandler = backend.responseHandlers[callId]
+        if callId > 0 and backend.coreCallIds.hasKey(uint64(callId)):
+          backend.receiveCoreWire(encodeFrame(frame))
+          await backend.drainCoreEvents()
+        elif callId in backend.legacyCanceledCallIds:
+          backend.legacyCanceledCallIds.excl(callId)
           backend.responseHandlers.del(callId)
-          if pending and messageType == "ok":
-            responseHandler(frame)
-        backend.calls.completeCall(frame)
+          backend.notifyLegacyCallChange()
+        else:
+          let pending = backend.calls.hasPending(callId)
+          if backend.responseHandlers.hasKey(callId):
+            let responseHandler = backend.responseHandlers[callId]
+            backend.responseHandlers.del(callId)
+            if pending and messageType == "ok":
+              responseHandler(frame)
+          try:
+            backend.calls.completeCall(frame)
+          finally:
+            backend.notifyLegacyCallChange()
       of "call":
         backend.startCallWork(frame, handler)
       of "shutdown":
         backend.receiveCoreWire(encodeFrame(frame))
         await backend.drainCoreEvents()
+        backend.closed = true
+        backend.closeCoreCalls(backendError("closed", "host connection closed"))
         await backend.flushCoreOutput()
         backend.scope.close()
         backend.calls.closeCalls()
+        backend.legacyCanceledCallIds.clear()
+        backend.notifyLegacyCallChange()
         return
       of "cancel":
         backend.receiveCoreWire(encodeFrame(frame))
@@ -921,7 +1219,8 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       of "credit":
         discard
       of "timer":
-        await backend.timers.handleFrame(frame)
+        backend.receiveCoreWire(encodeFrame(frame))
+        await backend.drainCoreEvents()
       of "hello", "ready":
         raise newException(ProtocolError, "unexpected message type after handshake: " & messageType)
       else:
@@ -941,6 +1240,7 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
           raise newException(ProtocolError, "no handler for message type: " & messageType)
   finally:
     backend.closed = true
+    backend.closeCoreCalls(backendError("closed", "host connection closed"))
     backend.scope.close()
     for _, scope in backend.requestScopes:
       scope.close()
@@ -953,6 +1253,8 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
         await stream.receiveFrame(Frame(header: %*{"reason": "closed", "sid": stream.id, "t": "close"}))
       stream.scope.close()
     backend.calls.closeCalls()
+    backend.legacyCanceledCallIds.clear()
+    backend.notifyLegacyCallChange()
 
 proc run*(backend: Backend, beforeReady: BeforeReadyHandler = nil) =
   defer: backend.closeCore()

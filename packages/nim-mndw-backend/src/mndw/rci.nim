@@ -1,9 +1,9 @@
 import std/[asyncdispatch, json, options]
-import ./private/[calls, frame]
+import ./private/[core, frame]
 
 type
   RciService* = ref object
-    call: ScopedCall
+    call: CoreCall
   RciTarget* = object
     identity*: string
     name*: string
@@ -18,9 +18,9 @@ type
     status*: int
     body*: Option[JsonNode]
 
-proc newRciService*(call: ScopedCall): RciService =
+proc newRciService*(call: CoreCall): RciService =
   if call.isNil:
-    raise newException(ValueError, "RCI service requires a scoped call")
+    raise newException(ValueError, "RCI service requires a core call")
   RciService(call: call)
 
 proc requiredString(value: JsonNode, field: string): string =
@@ -55,11 +55,9 @@ proc request*(rci: RciService, request: RciRequest): Future[RciResponse] {.async
     fields["timeoutMs"] = %request.timeoutMs.get
   let payload = if request.body.isSome: $request.body.get else: ""
   let response = await rci.call("rci.request", fields, payload)
-  if not response.header.hasKey("status") or response.header["status"].kind != JInt or
-      response.header["status"].getBiggestInt < int64(low(int)) or
-      response.header["status"].getBiggestInt > int64(high(int)):
+  if response.status == 0 or response.status < int64(low(int)) or response.status > int64(high(int)):
     raise newException(ProtocolError, "rci.request response has no valid integer status")
-  result.status = response.header["status"].getInt
+  result.status = int(response.status)
   if response.payload.len > 0:
     try:
       result.body = some(parseJson(response.payload))

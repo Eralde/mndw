@@ -1,66 +1,94 @@
-import std/[asyncdispatch, json, sequtils, unittest]
-import mndw/private/[calls, frame, scopes, timers]
+import std/[asyncdispatch, json, unittest]
+import mndw/private/[calls, core, scopes, timers]
 
 type TimerCallLog = ref object
   operations: seq[string]
   fields: seq[JsonNode]
-  setAnswer: Future[Frame]
-  setScope: Scope
+  setAnswer: Future[CoreEvent]
+  changed: Future[void]
+  setTag: uint64
+  cancelTag: uint64
 
-proc fakeCall(log: TimerCallLog): ScopedCall =
-  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.async.} =
+proc fakeCall(log: TimerCallLog): CoreCall =
+  result = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.async.} =
+    if log.changed.isNil:
+      log.changed = newFuture[void]("timer call change")
+    let changed = log.changed
+    log.changed = newFuture[void]("timer call change")
     log.operations.add(operation)
     log.fields.add(fields.copy())
-    if operation == "timer.set" and log.setAnswer != nil:
-      if not log.setScope.isNil:
-        let setAnswer = log.setAnswer
-        log.setScope.onClose(proc() =
-          if not setAnswer.finished:
-            var error = newException(HostError, "resource scope ended")
-            error.code = hcCanceled
-            setAnswer.fail(error)
-        )
+    changed.complete()
+    if operation == "timer.set":
       return await log.setAnswer
     if operation == "timer.cancel":
-      return Frame(header: %*{"cancelled": true, "id": 2, "t": "ok"})
-    return Frame(header: %*{"id": 1, "t": "ok"})
+      return CoreEvent(kind: CoreEventCallResult, id: 2, tag: log.cancelTag, timerCanceled: true)
+    raise newException(ValueError, "unexpected timer operation: " & operation)
+
+proc waitForOperations(log: TimerCallLog, count: int): Future[void] {.async.} =
+  while log.operations.len < count:
+    let changed = log.changed
+    if changed.isNil or not await withTimeout(changed, 100):
+      return
 
 suite "backend timers":
-  test "a timer waits for set acknowledgement, repeats, and stops after cancel":
-    let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"))
+  test "a timer waits for matching set acknowledgement and ignores unrelated firing tags":
+    let log = TimerCallLog(
+      setAnswer: newFuture[CoreEvent]("timer set response"),
+      setTag: 7,
+      cancelTag: 8,
+    )
     let manager = newTimerManager(fakeCall(log))
     let scope = newScope(%"plugin")
     var ticks = 0
     let timer = manager.every(scope, 1000, proc() = inc ticks)
 
-    waitFor manager.handleFrame(Frame(header: %*{"atMs": 1000, "t": "timer", "timerId": timer.id}))
+    check log.operations == @["timer.set"]
+    if log.fields.len == 1:
+      check log.fields[0]["timerId"].getInt == timer.id
+      check log.fields[0]["afterMs"].getInt == 1000
+      check log.fields[0]["everyMs"].getInt == 1000
+
+    manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: 99, atMs: 999))
+    manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: log.setTag, atMs: 1000))
     check ticks == 0
-    log.setAnswer.complete(Frame(header: %*{"id": 1, "t": "ok"}))
+    log.setAnswer.complete(CoreEvent(kind: CoreEventCallResult, id: 1, tag: log.setTag))
     waitFor timer.ready
-    waitFor manager.handleFrame(Frame(header: %*{"atMs": 1000, "t": "timer", "timerId": timer.id}))
-    waitFor manager.handleFrame(Frame(header: %*{"atMs": 2000, "t": "timer", "timerId": timer.id}))
+    check ticks == 1
+
+    manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: log.setTag, atMs: 2000))
+    manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: log.setTag, atMs: 3000))
     check ticks == 3
 
     timer.cancel()
-    waitFor manager.handleFrame(Frame(header: %*{"atMs": 3000, "t": "timer", "timerId": timer.id}))
+    waitFor waitForOperations(log, 2)
+    manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: log.setTag, atMs: 4000))
     check ticks == 3
-    check log.operations.count("timer.set") == 1
-    check log.operations.count("timer.cancel") == 1
+    check log.operations == @["timer.set", "timer.cancel"]
 
-  test "cancel during set sends cancel after the host acknowledges the timer":
-    let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"))
+  test "cancel during set sends cancel only after the set acknowledgement":
+    let log = TimerCallLog(
+      setAnswer: newFuture[CoreEvent]("timer set response"),
+      setTag: 11,
+      cancelTag: 12,
+    )
     let manager = newTimerManager(fakeCall(log))
     let timer = manager.after(newScope(%"plugin"), 1000, proc() = discard)
     timer.cancel()
-    log.setAnswer.complete(Frame(header: %*{"id": 1, "t": "ok"}))
+    check log.operations == @["timer.set"]
 
-    waitFor sleepAsync(1)
-
+    log.setAnswer.complete(CoreEvent(kind: CoreEventCallResult, id: 1, tag: log.setTag))
+    waitFor waitForOperations(log, 2)
     check log.operations == @["timer.set", "timer.cancel"]
+    if log.fields.len == 2:
+      check log.fields[1]["timerId"].getInt == timer.id
 
-  test "scope close fails readiness for a timer waiting on host acknowledgement":
+  test "scope close cancels readiness but waits for set acknowledgement before remote cancel":
     let scope = newScope(%"plugin")
-    let log = TimerCallLog(setAnswer: newFuture[Frame]("timer set response"), setScope: scope)
+    let log = TimerCallLog(
+      setAnswer: newFuture[CoreEvent]("timer set response"),
+      setTag: 21,
+      cancelTag: 22,
+    )
     let manager = newTimerManager(fakeCall(log))
     let timer = manager.every(scope, 1000, proc() = discard)
     scope.close()
@@ -71,6 +99,9 @@ suite "backend timers":
     except HostError as error:
       canceled = error.code == hcCanceled
     check canceled
-    waitFor sleepAsync(1)
+    check log.operations == @["timer.set"]
+
+    log.setAnswer.complete(CoreEvent(kind: CoreEventCallResult, id: 1, tag: log.setTag))
+    waitFor waitForOperations(log, 2)
     check log.operations == @["timer.set", "timer.cancel"]
 

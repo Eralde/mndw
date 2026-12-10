@@ -1,5 +1,7 @@
 import std/[json, options, os, strutils, unittest]
 import mndw/private/core
+import mndw/private/core_http_events
+import mndw/private/frame
 
 proc decodeHex(value: string): string =
   var index = 0
@@ -18,6 +20,15 @@ proc fixtureWires(name, direction: string): seq[string] =
   result = fixtureFrames(name, direction)
 
 suite "Nim SDK shared-core protocol probe":
+  test "HTTP receive accepts only HTTP, call-result and timer events":
+    check CoreEvent(kind: CoreEventHttpRequest).coreHttpEventRoute() == coreHttpRequestRoute
+    check CoreEvent(kind: CoreEventCallResult).coreHttpEventRoute() == deferredCoreEventRoute
+    check CoreEvent(kind: CoreEventTimer).coreHttpEventRoute() == deferredCoreEventRoute
+    expect ProtocolError:
+      discard CoreEvent(kind: CoreEventStreamData).coreHttpEventRoute()
+    expect ProtocolError:
+      discard CoreEvent(kind: CoreEventShutdown).coreHttpEventRoute()
+
   test "core handles the shared handshake transcript and emits its ready frame":
     let core = newCore()
     defer: core.destroy()
@@ -157,3 +168,115 @@ suite "Nim SDK shared-core protocol probe":
       check closed.get.streamKind == CoreStreamWebSocket
       check closed.get.closeCode == 1009
       check closed.get.reason == 0
+
+  test "core storage calls preserve fixture bytes and return tagged results":
+    let core = newCore()
+    defer: core.destroy()
+
+    core.receive(fixtureFrames("handshake", "host")[0])
+    discard core.nextEvent()
+    core.ready()
+    discard core.takeOutput()
+
+    let callIds = @[
+      core.storagePut("state", "document", 11),
+      core.storageGet("state", 12),
+      core.storageList(13),
+      core.storageRemove("state", 14),
+      core.storageGet("state", 15),
+    ]
+    check callIds == @[1'u64, 2'u64, 3'u64, 4'u64, 5'u64]
+    check core.takeOutput() == fixtureFrames("storage-calls", "guest")
+
+    let responses = fixtureFrames("storage-calls", "host")
+    let firstTag = 11'u64
+    for index, wire in responses:
+      core.receive(wire)
+      let next = core.nextEvent()
+      check next.isSome
+      if next.isSome:
+        let event = next.get
+        check event.kind == CoreEventCallResult
+        check event.id == uint64(index + 1)
+        check event.tag == firstTag + uint64(index)
+        if index == 1:
+          check event.payload == "document"
+        if index == 4:
+          check event.code == CoreStatusNotFound
+          check event.message == "not_found: no document " & '"' & "state" & '"'
+
+  test "core RCI calls preserve fixture bytes and typed results":
+    let core = newCore()
+    defer: core.destroy()
+
+    core.receive(fixtureFrames("handshake", "host")[0])
+    discard core.nextEvent()
+    core.ready()
+    discard core.takeOutput()
+
+    let callIds = @[
+      core.rciTargets(21),
+      core.rciRequest("node-1", "POST", "rci/show/version", 0, """{"enabled":true}""", 22),
+      core.rciRequest("offline", "GET", "rci/show/version", 0, "", 23),
+    ]
+    check callIds == @[1'u64, 2'u64, 3'u64]
+    check core.takeOutput() == fixtureFrames("rci-calls", "guest")
+
+    let responses = fixtureFrames("rci-calls", "host")
+    var targetResult: CoreEvent
+    for index, wire in responses:
+      core.receive(wire)
+      let next = core.nextEvent()
+      check next.isSome
+      if next.isSome:
+        let event = next.get
+        check event.kind == CoreEventCallResult
+        check event.id == uint64(index + 1)
+        check event.tag == 21'u64 + uint64(index)
+        if index == 0:
+          targetResult = event
+        if index == 1:
+          check event.status == 200
+          check event.payload == """{"ok":true}"""
+        if index == 2:
+          check event.code == CoreStatusTargetUnreachable
+    check targetResult.payload == """[{"identity":"node-1","name":"Node 1","mac":"aa:bb:cc:dd:ee:ff"}]"""
+
+  test "core timer calls tag acknowledgements and firings":
+    let core = newCore()
+    defer: core.destroy()
+
+    let hostFrames = fixtureFrames("host-timers", "host")
+    let guestFrames = fixtureFrames("host-timers", "guest")
+    core.receive(hostFrames[0])
+    discard core.nextEvent()
+    core.ready()
+    discard core.takeOutput()
+
+    check core.timerSet(1, 1000, 1000, 31) == 1
+    check core.takeOutput() == @[guestFrames[1]]
+    core.receive(hostFrames[1])
+    let setResult = core.nextEvent()
+    check setResult.isSome
+    if setResult.isSome:
+      check setResult.get.kind == CoreEventCallResult
+      check setResult.get.tag == 31
+
+    core.receive(hostFrames[2])
+    let tick = core.nextEvent()
+    check tick.isSome
+    if tick.isSome:
+      check tick.get.kind == CoreEventTimer
+      check tick.get.id == 1
+      check tick.get.tag == 31
+      check tick.get.atMs == 1000
+
+    check core.timerCancel(1, 32) == 2
+    check core.takeOutput() == @[guestFrames[2]]
+    core.receive(hostFrames[3])
+    let cancelResult = core.nextEvent()
+    check cancelResult.isSome
+    if cancelResult.isSome:
+      check cancelResult.get.kind == CoreEventCallResult
+      check cancelResult.get.tag == 32
+      check cancelResult.get.timerCanceled

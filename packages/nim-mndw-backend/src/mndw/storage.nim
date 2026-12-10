@@ -1,14 +1,14 @@
 import std/[asyncdispatch, json]
-import ./private/[calls, frame]
+import ./private/[calls, core, frame]
 
 const MaxStorageDocumentBytes* = 1_048_576
 
 type StorageService* = ref object
-  call: ScopedCall
+  call: CoreCall
 
-proc newStorageService*(call: ScopedCall): StorageService =
+proc newStorageService*(call: CoreCall): StorageService =
   if call.isNil:
-    raise newException(ValueError, "storage service requires a scoped call")
+    raise newException(ValueError, "storage service requires a core call")
   StorageService(call: call)
 
 proc get*(storage: StorageService, name: string): Future[string] {.async.} =

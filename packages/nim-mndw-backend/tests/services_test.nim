@@ -5,9 +5,11 @@ import mndw/rci
 import mndw/storage
 
 const TestTimeoutMs = 100
+const LargeFixtureTimeoutMs = 10_000
 
 type RecordingWriter = ref object
   frames: seq[Frame]
+  changed: Future[void]
 
 proc queuedReader(frames: seq[Frame]): FrameReader =
   var index = 0
@@ -20,7 +22,25 @@ proc queuedReader(frames: seq[Frame]): FrameReader =
 
 proc recordingWriter(recorder: RecordingWriter): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
+    if recorder.changed.isNil:
+      recorder.changed = newFuture[void]("recorded frame change")
+    let changed = recorder.changed
+    recorder.changed = newFuture[void]("recorded frame change")
     recorder.frames.add(frame)
+    changed.complete()
+
+proc waitForFrames(recorder: RecordingWriter, count: int): Future[void] {.async.} =
+  while recorder.frames.len < count:
+    let changed = recorder.changed
+    if changed.isNil or not await withTimeout(changed, TestTimeoutMs):
+      return
+
+proc readyBackend(hostFrames: seq[Frame], recorder: RecordingWriter): Backend =
+  var frames = @[Frame(header: %*{"proto": 1, "t": "hello"})]
+  frames.add(hostFrames)
+  result = newBackend(queuedReader(frames), recordingWriter(recorder))
+  waitFor result.handshake()
+  recorder.frames.setLen(0)
 
 proc decodeHex(value: string): string =
   var index = 0
@@ -28,32 +48,39 @@ proc decodeHex(value: string): string =
     result.add char(parseHexInt(value[index .. index + 1]))
     index += 2
 
+proc fixtureWire(item: JsonNode): string =
+  if item.hasKey("hex"):
+    return decodeHex(item["hex"].getStr)
+  let prefix = decodeHex(item["hexPrefix"].getStr)
+  let repeated = item["payloadRepeat"]
+  let byte = repeated["byte"].getStr
+  let count = repeated["count"].getInt
+  if byte.len != 1 or count < 0:
+    raise newException(ValueError, "invalid repeated fixture payload")
+  return prefix & repeat(byte[0], count)
+
 proc fixtureFrames(name, direction: string): seq[Frame] =
   let fixtureDir = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
   let transcript = parseJson(readFile(fixtureDir / (name & ".json")))
   for item in transcript["frames"]:
     if item["from"].getStr == direction:
-      result.add decodeFrame(decodeHex(item["hex"].getStr))
+      result.add decodeFrame(fixtureWire(item))
 
 proc fixtureWires(name, direction: string): seq[string] =
   let fixtureDir = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
   let transcript = parseJson(readFile(fixtureDir / (name & ".json")))
   for item in transcript["frames"]:
     if item["from"].getStr == direction:
-      result.add decodeHex(item["hex"].getStr)
+      result.add fixtureWire(item)
 
 proc checkGuestFixtures(recorder: RecordingWriter, name: string) =
   check recorder.frames.mapIt(encodeFrame(it)) == fixtureWires(name, "guest")
 
-proc unscopedCall(backend: Backend): ScopedCall =
-  result = proc(operation: string, fields: JsonNode, payload: string): Future[Frame] {.closure.} =
-    backend.call(operation, fields, payload)
-
 suite "host storage and RCI services":
   test "storage calls match the shared fixture and preserve not_found":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(fixtureFrames("storage-calls", "host")), recordingWriter(recorder))
-    let storage = newStorageService(unscopedCall(backend))
+    let backend = readyBackend(fixtureFrames("storage-calls", "host"), recorder)
+    let storage = backend.storage()
     let put = storage.put("state", "document")
     let get = storage.get("state")
     let list = storage.list()
@@ -74,11 +101,24 @@ suite "host storage and RCI services":
     check notFound
     checkGuestFixtures(recorder, "storage-calls")
 
+  test "busy-payload fixture maps core storage error to typed busy":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(fixtureFrames("busy-payload", "host"), recorder)
+    let pending = backend.storage().put("state", repeat('x', 1_048_576))
+
+    check waitFor withTimeout(backend.readLoop(), LargeFixtureTimeoutMs)
+    var errorCode = none(HostErrorCode)
+    try:
+      waitFor pending
+    except HostError as error:
+      errorCode = some(error.code)
+    check errorCode == some(hcBusy)
+    checkGuestFixtures(recorder, "busy-payload")
+
   test "storage.put encodes a one MiB document in one frame":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[Frame(header: %*{"id": 1, "t": "ok"})]),
-      recordingWriter(recorder))
-    let storage = newStorageService(unscopedCall(backend))
+    let backend = readyBackend(@[Frame(header: %*{"id": 1, "t": "ok"})], recorder)
+    let storage = backend.storage()
     let document = repeat('d', 1_048_576)
     let pending = storage.put("large", document)
 
@@ -91,7 +131,7 @@ suite "host storage and RCI services":
       check not recorder.frames[0].header.hasKey("more")
       check not recorder.frames[0].header.hasKey("size")
 
-  test "request-scoped storage calls carry the request scope":
+  test "request-scoped storage calls preserve typed host errors without adding wire scope":
     let recorder = RecordingWriter()
     let answer = Frame(header: %*{
       "code": "not_found",
@@ -99,7 +139,7 @@ suite "host storage and RCI services":
       "message": "missing",
       "t": "err",
     })
-    let backend = newBackend(queuedReader(@[answer]), recordingWriter(recorder))
+    let backend = readyBackend(@[answer], recorder)
     let request = Request(backend: backend, scope: newScope(%*{"call": 9}))
     let missing = request.storage().get("missing")
 
@@ -112,15 +152,15 @@ suite "host storage and RCI services":
     check notFound
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      check recorder.frames[0].header["scope"]["call"].getInt == 9
+      check not recorder.frames[0].header.hasKey("scope")
 
-  test "request-scoped RCI calls carry the request scope":
+  test "request-scoped RCI calls preserve responses without adding wire scope":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[Frame(header: %*{
+    let backend = readyBackend(@[Frame(header: %*{
       "id": 1,
       "status": 200,
       "t": "ok",
-    })]), recordingWriter(recorder))
+    })], recorder)
     let request = Request(backend: backend, scope: newScope(%*{"call": 10}))
     let pending = request.rci().request(RciRequest(
       target: "node-1",
@@ -132,15 +172,15 @@ suite "host storage and RCI services":
     check (waitFor pending).status == 200
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      check recorder.frames[0].header["scope"]["call"].getInt == 10
+      check not recorder.frames[0].header.hasKey("scope")
 
   test "a storage call in flight is canceled with its connection scope":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[]), recordingWriter(recorder))
+    let backend = readyBackend(@[], recorder)
     let connection = Connection(backend: backend, scope: newScope(%*{"sid": 4}))
     let pending = connection.storage().get("slow")
 
-    waitFor sleepAsync(10)
+    waitFor waitForFrames(recorder, 1)
     connection.scope.close()
     var canceled = false
     try:
@@ -148,38 +188,40 @@ suite "host storage and RCI services":
         discard waitFor pending
     except HostError as error:
       canceled = error.code == hcCanceled
-    waitFor sleepAsync(10)
+    waitFor waitForFrames(recorder, 2)
     check canceled
     check recorder.frames.len == 2
     if recorder.frames.len == 2:
-      check recorder.frames[0].header["scope"]["sid"].getInt == 4
+      check recorder.frames[0].header["op"].getStr == "storage.get"
+      check not recorder.frames[0].header.hasKey("scope")
       check recorder.frames[1].header["t"].getStr == "cancel"
       check recorder.frames[1].header["id"] == recorder.frames[0].header["id"]
 
-  test "an RCI call carries the backend scope":
+  test "backend RCI calls use the core call path and omit host scope":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[]), recordingWriter(recorder))
+    let backend = readyBackend(@[], recorder)
     discard backend.rci().targets()
 
-    waitFor sleepAsync(10)
+    waitFor waitForFrames(recorder, 1)
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      check recorder.frames[0].header["scope"].getStr == "plugin"
+      check recorder.frames[0].header["op"].getStr == "rci.targets"
+      check not recorder.frames[0].header.hasKey("scope")
 
-  test "backend storage calls carry the backend scope":
+  test "backend storage calls use the core call path and omit host scope":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[]), recordingWriter(recorder))
+    let backend = readyBackend(@[], recorder)
     discard backend.storage().get("state")
 
-    waitFor sleepAsync(10)
+    waitFor waitForFrames(recorder, 1)
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      check recorder.frames[0].header["scope"].getStr == "plugin"
+      check recorder.frames[0].header["op"].getStr == "storage.get"
+      check not recorder.frames[0].header.hasKey("scope")
 
   test "connection RCI calls carry the connection scope":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[Frame(header: %*{"id": 1, "t": "ok"}, payload: "[]")]),
-      recordingWriter(recorder))
+    let backend = readyBackend(@[Frame(header: %*{"id": 1, "t": "ok"}, payload: "[]")], recorder)
     let connection = Connection(backend: backend, scope: newScope(%*{"sid": 5}))
     let pending = connection.rci().targets()
 
@@ -187,12 +229,12 @@ suite "host storage and RCI services":
     check (waitFor pending).len == 0
     check recorder.frames.len == 1
     if recorder.frames.len == 1:
-      check recorder.frames[0].header["scope"]["sid"].getInt == 5
+      check not recorder.frames[0].header.hasKey("scope")
 
   test "RCI calls match the shared fixture and preserve typed answers and errors":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(fixtureFrames("rci-calls", "host")), recordingWriter(recorder))
-    let rci = newRciService(unscopedCall(backend))
+    let backend = readyBackend(fixtureFrames("rci-calls", "host"), recorder)
+    let rci = backend.rci()
     let targets = rci.targets()
     let request = rci.request(RciRequest(
       target: "node-1",
@@ -235,14 +277,34 @@ suite "host storage and RCI services":
       if recorder.frames[2].header.hasKey("target"):
         check recorder.frames[2].header["target"].getStr == "offline"
 
+  test "large-answer fixture completes a one MiB RCI response through the core":
+    let recorder = RecordingWriter()
+    let hostFrames = fixtureFrames("large-answer", "host")
+    let backend = readyBackend(hostFrames, recorder)
+    let pending = backend.rci().request(RciRequest(
+      target: "router",
+      `method`: "POST",
+      path: "rci/show/version",
+      body: some(newJObject()),
+    ))
+
+    check hostFrames.len == 1
+    if hostFrames.len == 1:
+      check hostFrames[0].payload.len == 1_048_576
+    check waitFor withTimeout(backend.readLoop(), LargeFixtureTimeoutMs)
+    let response = waitFor pending
+    check response.status == 200
+    check response.body.isSome
+    checkGuestFixtures(recorder, "large-answer")
+
   test "RCI request sends timeoutMs and JSON body in the defined frame fields":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[Frame(header: %*{
+    let backend = readyBackend(@[Frame(header: %*{
       "id": 1,
       "status": 202,
       "t": "ok",
-    }, payload: "null")]), recordingWriter(recorder))
-    let rci = newRciService(unscopedCall(backend))
+    }, payload: "null")], recorder)
+    let rci = backend.rci()
     let pending = rci.request(RciRequest(
       target: "node-1",
       `method`: "POST",
@@ -268,9 +330,8 @@ suite "host storage and RCI services":
 
   test "RCI request leaves a zero timeoutMs out of the frame":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[Frame(header: %*{"id": 1, "status": 200, "t": "ok"})]),
-      recordingWriter(recorder))
-    let rci = newRciService(unscopedCall(backend))
+    let backend = readyBackend(@[Frame(header: %*{"id": 1, "status": 200, "t": "ok"})], recorder)
+    let rci = backend.rci()
     let pending = rci.request(RciRequest(target: "node-1", `method`: "GET", path: "rci/show/version",
       timeoutMs: some(0'i64)))
 
@@ -280,13 +341,30 @@ suite "host storage and RCI services":
     if recorder.frames.len == 1:
       check not recorder.frames[0].header.hasKey("timeoutMs")
 
+  test "RCI rejects an answer with no status":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(@[Frame(header: %*{"id": 1, "t": "ok"})], recorder)
+    let pending = backend.rci().request(RciRequest(
+      target: "node-1",
+      `method`: "GET",
+      path: "rci/show/version",
+    ))
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    var invalid = false
+    try:
+      discard waitFor pending
+    except ProtocolError as error:
+      invalid = error.msg.contains("rci.request response has no valid integer status")
+    check invalid
+
   test "storage and RCI preserve empty list, status, and body answers":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[
+    let backend = readyBackend(@[
       Frame(header: %*{"id": 1, "t": "ok"}, payload: "[]"),
       Frame(header: %*{"id": 2, "status": 503, "t": "ok"}, payload: "{\"error\":\"unavailable\"}"),
       Frame(header: %*{"id": 3, "status": 204, "t": "ok"}),
-    ]), recordingWriter(recorder))
+    ], recorder)
     let storage = backend.storage()
     let rci = backend.rci()
     let names = storage.list()
@@ -314,8 +392,8 @@ suite "host storage and RCI services":
 
   test "storage rejects documents above one MiB as limit before making a call":
     let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[]), recordingWriter(recorder))
-    let storage = newStorageService(unscopedCall(backend))
+    let backend = readyBackend(@[], recorder)
+    let storage = backend.storage()
     var errorCode = none(HostErrorCode)
     try:
       let pending = storage.put("large", repeat('x', 1_048_577))

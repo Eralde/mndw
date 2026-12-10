@@ -16,7 +16,7 @@ import (
 	"github.com/coder/websocket"
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
-	"mndw.local/contracts/manifest"
+	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/services"
 )
@@ -39,7 +39,7 @@ type registeredRoute struct {
 }
 
 func declaredRouteKey(transport, method, path string) registeredRoute {
-	if transport == "websocket" {
+	if transport == manifest.BackendTransportWebSocket {
 		method = ""
 	} else {
 		method = strings.ToUpper(method)
@@ -230,7 +230,7 @@ func (binding *Binding) validateDeclaredRoutes() error {
 			continue
 		}
 
-		if route.Transport == "websocket" {
+		if route.Transport == manifest.BackendTransportWebSocket {
 			return fmt.Errorf("declared WebSocket route %s has no Lua handler", route.Path)
 		}
 

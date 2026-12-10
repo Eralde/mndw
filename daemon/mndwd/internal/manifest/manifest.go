@@ -19,6 +19,13 @@ const (
 	BackendKindNone                     = contractmanifest.BackendKindNone
 	BackendKindExec                     = contractmanifest.BackendKindExec
 	BackendKindService                  = contractmanifest.BackendKindService
+	BackendRuntimeNativeStandalone      = string(contractmanifest.BackendRuntimeNativeStandalone)
+	BackendRuntimeNativeGuest           = string(contractmanifest.BackendRuntimeNativeGuest)
+	BackendRuntimeEmbeddedLua           = string(contractmanifest.BackendRuntimeEmbeddedLua)
+	BackendTransportHTTP                = string(contractmanifest.BackendTransportHTTP)
+	BackendTransportWebSocket           = string(contractmanifest.BackendTransportWebSocket)
+	BackendAccessSession                = string(contractmanifest.BackendAccessSession)
+	BackendAccessPublic                 = string(contractmanifest.BackendAccessPublic)
 )
 
 func IsPersistentRCICapability(capability string) bool {

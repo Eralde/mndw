@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	lua "github.com/yuin/gopher-lua"
+	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
@@ -150,8 +151,8 @@ func (binding *Binding) installAPI() error {
 	jsonModule.RawSetString("decode", state.NewFunction(binding.jsonDecode))
 	jsonModule.RawSetString("array", state.NewFunction(binding.jsonArray))
 	mndw.RawSetString("json", jsonModule)
-	mndw.RawSetString("http", state.NewFunction(binding.registerHTTP))
-	mndw.RawSetString("websocket", state.NewFunction(binding.registerWebSocket))
+	mndw.RawSetString(manifest.BackendTransportHTTP, state.NewFunction(binding.registerHTTP))
+	mndw.RawSetString(manifest.BackendTransportWebSocket, state.NewFunction(binding.registerWebSocket))
 	mndw.RawSetString("spawn", state.NewFunction(binding.spawn))
 	mndw.RawSetString("sleep", sleepWrapper)
 	mndw.RawSetString("event", state.NewFunction(binding.newEvent))
@@ -268,7 +269,7 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 	function := binding.taskFunction(state, 3, "mndw.http")
 	routeOptions := core.RouteOptions{}
 
-	if declared, ok := binding.declaredRoute("http", method, path); ok {
+	if declared, ok := binding.declaredRoute(manifest.BackendTransportHTTP, method, path); ok {
 		routeOptions.MaxBodyBytes = declared.MaxBodyBytes
 	}
 
@@ -282,7 +283,7 @@ func (binding *Binding) registerHTTP(state *lua.LState) int {
 
 	binding.nextRoute++
 	binding.routes[route] = function
-	binding.registeredRoutes[registeredRoute{transport: "http", method: method, path: path}] = struct{}{}
+	binding.registeredRoutes[registeredRoute{transport: manifest.BackendTransportHTTP, method: method, path: path}] = struct{}{}
 
 	return 0
 }
@@ -318,7 +319,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 		state.ArgError(2, "a route's message limit is maxMessageBytes in the manifest, not an option")
 	}
 
-	if declared, ok := binding.declaredRoute("websocket", "", path); ok && declared.MaxMessageBytes > 0 {
+	if declared, ok := binding.declaredRoute(manifest.BackendTransportWebSocket, "", path); ok && declared.MaxMessageBytes > 0 {
 		maxBytes = declared.MaxMessageBytes
 	}
 
@@ -332,7 +333,7 @@ func (binding *Binding) registerWebSocket(state *lua.LState) int {
 
 	binding.nextRoute++
 	binding.routes[route] = function
-	binding.registeredRoutes[registeredRoute{transport: "websocket", path: path}] = struct{}{}
+	binding.registeredRoutes[registeredRoute{transport: manifest.BackendTransportWebSocket, path: path}] = struct{}{}
 
 	if acceptFunction != nil {
 		binding.socketAccept[route] = acceptFunction

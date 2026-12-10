@@ -53,6 +53,9 @@ frontend/sdk/src/capabilities.ts (PERSISTENT_RCI_CAPABILITIES, EVENT_CAPABILITY_
 reached by build tooling through `frontend/sdk-internal/src/sdk-source.ts`
   → daemon/contracts-go/manifest/capabilities_generated.go
 
+frontend/sdk-internal/src/manifest-schema.ts (BACKEND_RUNTIMES, BACKEND_TRANSPORTS, BACKEND_ACCESSES)
+  → daemon/contracts-go/manifest/backend_values_generated.go
+
 frontend/sdk/src/event-schema.ts
   → contracts/events/events.schema.json
   → daemon/contracts-go/events/events.go

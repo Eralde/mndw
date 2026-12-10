@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"mndw.local/contracts/manifest"
+	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
 	"mndwd/internal/pluginhost/services"
@@ -353,11 +353,11 @@ func (guest *Guest) registerRoutes(host *core.Host) error {
 		path := "/" + strings.TrimPrefix(route.Path, "/")
 
 		switch route.Transport {
-		case "http":
+		case manifest.BackendTransportHTTP:
 			if err := host.Route(route.Method, path, routeID, core.RouteOptions{MaxBodyBytes: route.MaxBodyBytes}); err != nil {
 				return fmt.Errorf("register guest route %s %s: %w", route.Method, path, err)
 			}
-		case "websocket":
+		case manifest.BackendTransportWebSocket:
 			maxMessageBytes := route.MaxMessageBytes
 
 			if maxMessageBytes == 0 {

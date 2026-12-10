@@ -18,7 +18,7 @@ type RouteDescriptor struct {
 // GET /api/mgmt/list, minus approval/enabled state which the mgmt layer overlays
 // from state.json. It also drives the approval UI capability display.
 type BackendDescriptor struct {
-	// Runtime is the canonical service runtime. Service backends with no runtime report "native-standalone".
+	// Runtime is the canonical service runtime. Service backends with no runtime report the standalone runtime.
 	Runtime string `json:"runtime,omitempty"`
 	// HostServices are what a hosted plugin declares it needs from the host. They are manifest metadata, shown at
 	// approval, and carry no state of this daemon.
@@ -51,7 +51,7 @@ func Descriptor(m *Manifest) *BackendDescriptor {
 	runtime := b.Runtime
 
 	if b.Kind == BackendKindService && runtime == "" {
-		runtime = "native-standalone"
+		runtime = BackendRuntimeNativeStandalone
 	}
 
 	hostServices := maps.Clone(b.HostServices)
@@ -92,7 +92,7 @@ func Review(m *Manifest) *ApprovalReview {
 	}
 
 	for _, route := range b.Routes {
-		if route.Access == "public" {
+		if route.Access == BackendAccessPublic {
 			review.PublicRoutes = append(review.PublicRoutes, route.ID)
 		}
 	}

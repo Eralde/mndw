@@ -120,8 +120,31 @@ const i18nSchema = z.object({
     }
   });
 
+const RUNTIME_NATIVE_STANDALONE = 'native-standalone';
+const RUNTIME_NATIVE_GUEST = 'native-guest';
+const RUNTIME_EMBEDDED_LUA = 'embedded-lua';
+
+/** Values backend.runtime accepts. Shared with Go via `pnpm generate-contracts`. */
+export const BACKEND_RUNTIMES = [
+  RUNTIME_NATIVE_STANDALONE,
+  RUNTIME_NATIVE_GUEST,
+  RUNTIME_EMBEDDED_LUA,
+] as const;
+
+const TRANSPORT_HTTP = 'http';
+const TRANSPORT_WEBSOCKET = 'websocket';
+
+/** Values backend.routes[].transport accepts. Shared with Go via `pnpm generate-contracts`. */
+export const BACKEND_TRANSPORTS = [TRANSPORT_HTTP, TRANSPORT_WEBSOCKET] as const;
+
+const ACCESS_SESSION = 'session';
+const ACCESS_PUBLIC = 'public';
+
+/** Values backend.routes[].access accepts. Shared with Go via `pnpm generate-contracts`. */
+export const BACKEND_ACCESSES = [ACCESS_SESSION, ACCESS_PUBLIC] as const;
+
 const packageSchema = z.string().regex(/^[a-z0-9][a-z0-9+_.-]*$/);
-const accessSchema = z.enum(['session', 'public']).default('session');
+const accessSchema = z.enum(BACKEND_ACCESSES).default(ACCESS_SESSION);
 const methodSchema = z.string()
   .transform((method) => method.toUpperCase())
   .pipe(z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']));
@@ -183,7 +206,7 @@ const routeLimitSchema = (ceiling: number): z.ZodNumber => {
 
 const httpRouteSchema = z.object({
   id: z.string().min(1),
-  transport: z.literal('http'),
+  transport: z.literal(TRANSPORT_HTTP),
   method: methodSchema,
   path: z.string().refine(safeBackendRoutePath, {message: 'path must be canonical and safe'}),
   access: accessSchema,
@@ -196,7 +219,7 @@ const httpRouteSchema = z.object({
 
 const websocketRouteSchema = z.object({
   id: z.string().min(1),
-  transport: z.literal('websocket'),
+  transport: z.literal(TRANSPORT_WEBSOCKET),
   path: z.string().refine(safeBackendRoutePath, {message: 'path must be canonical and safe'}),
   access: accessSchema,
   protocols: z.array(z.string().min(1)).optional(),
@@ -220,7 +243,7 @@ const validateRoutes = <T extends {id: string; transport: string; path: string; 
   }
 
   const tuples = routes.map((route) => {
-    return route.transport === 'http'
+    return route.transport === TRANSPORT_HTTP
       ? `${route.transport}:${route.method}:${route.path}`
       : `${route.transport}:${route.path}`;
   });
@@ -230,7 +253,10 @@ const validateRoutes = <T extends {id: string; transport: string; path: string; 
   }
 
   for (const route of routes) {
-    if (route.transport === 'http' && route.access === 'public' && !['GET', 'HEAD'].includes(route.method ?? '')) {
+    if (
+      route.transport === TRANSPORT_HTTP && route.access === ACCESS_PUBLIC
+      && !['GET', 'HEAD'].includes(route.method ?? '')
+    ) {
       ctx.addIssue({code: 'custom', message: 'public HTTP routes may only use GET or HEAD'});
     }
   }
@@ -258,7 +284,7 @@ const hostServicesSchema = z.record(
 );
 
 /** Runtime names for a service backend; the management list's decoder reuses them. */
-export const backendRuntimeSchema = z.enum(['native-standalone', 'native-guest', 'embedded-lua'], {
+export const backendRuntimeSchema = z.enum(BACKEND_RUNTIMES, {
   error: 'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
 });
 
@@ -284,9 +310,9 @@ const serviceBackendSchema = z.object({
   .superRefine((backend, ctx) => {
     validateRoutes(backend.routes, ctx);
 
-    const runtime = backend.runtime ?? 'native-standalone';
+    const runtime = backend.runtime ?? RUNTIME_NATIVE_STANDALONE;
 
-    if (runtime === 'native-standalone') {
+    if (runtime === RUNTIME_NATIVE_STANDALONE) {
       if (backend.hostServices !== undefined) {
         ctx.addIssue({
           code: 'custom',
@@ -296,7 +322,7 @@ const serviceBackendSchema = z.object({
       }
     }
 
-    if (runtime === 'embedded-lua' && !backend.command.endsWith('.lua')) {
+    if (runtime === RUNTIME_EMBEDDED_LUA && !backend.command.endsWith('.lua')) {
       ctx.addIssue({
         code: 'custom',
         message: 'backend.command must be a .lua file when runtime is embedded-lua',

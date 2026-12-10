@@ -72,6 +72,7 @@ const generatedPaths = [
   'contracts/events/events.schema.json',
   'daemon/contracts-go/events/events.go',
   'daemon/contracts-go/manifest/capabilities_generated.go',
+  'daemon/contracts-go/manifest/backend_values_generated.go',
   ...generatedDirectories.flatMap((directory) =>
     listFiles(join(repoRoot, directory)).map((file) => join(directory, file))
   ),

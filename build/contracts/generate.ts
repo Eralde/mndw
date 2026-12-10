@@ -4,6 +4,9 @@ import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
+  BACKEND_ACCESSES,
+  BACKEND_RUNTIMES,
+  BACKEND_TRANSPORTS,
   DEVICE_CONDITION_CAPABILITIES,
   EVENT_CAPABILITY_PATTERN,
   EXEC_CAPABILITY_PATTERN,
@@ -94,6 +97,7 @@ const generatedGoThemeTokensPath = 'daemon/mndwd/internal/palette/theme_tokens_g
 const eventSchemaPath = 'contracts/events/events.schema.json';
 const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
+const generatedGoBackendValuesPath = 'daemon/contracts-go/manifest/backend_values_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
 const hostServicesPath = 'contracts/hostproto/host-services.json';
@@ -437,6 +441,56 @@ function generateGoCapabilities(options: GenerateContractsOptions): void {
   execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
 }
 
+const goBackendValuePart = (part: string): string => {
+  const names: Readonly<Record<string, string>> = {http: 'HTTP', websocket: 'WebSocket'};
+
+  return names[part] ?? `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`;
+};
+
+const goBackendValueName = (category: string, value: string): string => {
+  const suffix = value.split('-').map(goBackendValuePart)
+    .join('');
+
+  return `Backend${category}${suffix}`;
+};
+
+const renderGoBackendValues = (
+  typeName: string,
+  category: string,
+  values: readonly string[],
+): string => {
+  const constants = values
+    .map((value) => `\t${goBackendValueName(category, value)} ${typeName} = "${value}"`)
+    .join('\n');
+
+  return `type ${typeName} string
+
+const (
+${constants}
+)`;
+};
+
+function renderGoBackendValueConstants(): string {
+  return `// GENERATED from frontend/sdk-internal/src/manifest-schema.ts — do not edit by hand.
+package manifest
+
+${renderGoBackendValues('BackendRuntime', 'Runtime', BACKEND_RUNTIMES)}
+
+${renderGoBackendValues('BackendTransport', 'Transport', BACKEND_TRANSPORTS)}
+
+${renderGoBackendValues('BackendAccess', 'Access', BACKEND_ACCESSES)}
+`;
+}
+
+function generateGoBackendValues(options: GenerateContractsOptions): void {
+  const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
+  const goPath = join(outputRoot, generatedGoBackendValuesPath);
+
+  mkdirSync(dirname(goPath), {recursive: true});
+  writeFileSync(goPath, renderGoBackendValueConstants());
+  execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
+}
+
 function generateMwsMemberSchema(options: GenerateContractsOptions): void {
   const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
   const outputPath = join(outputRoot, mwsMemberSchemaPath);
@@ -540,6 +594,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
   generateManifestSchema({repoRoot, outputRoot});
   generateEventContracts({repoRoot, outputRoot});
   generateGoCapabilities({repoRoot, outputRoot});
+  generateGoBackendValues({repoRoot, outputRoot});
   generateMwsMemberSchema({repoRoot, outputRoot});
   generateRciSessionStatusCategories({repoRoot, outputRoot});
   generateTokenBindings({repoRoot, outputRoot});

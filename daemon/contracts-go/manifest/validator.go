@@ -688,7 +688,7 @@ const (
 
 func validateRouteLimits(route *wire.BackendRoute, fail func(string) error) error {
 	if route.MaxBodyBytes != nil {
-		if route.Transport != "http" {
+		if route.Transport != string(BackendTransportHTTP) {
 			return fail("backend.routes[].maxBodyBytes is only for HTTP routes")
 		}
 
@@ -698,7 +698,7 @@ func validateRouteLimits(route *wire.BackendRoute, fail func(string) error) erro
 	}
 
 	if route.MaxMessageBytes != nil {
-		if route.Transport != "websocket" {
+		if route.Transport != string(BackendTransportWebSocket) {
 			return fail("backend.routes[].maxMessageBytes is only for WebSocket routes")
 		}
 
@@ -740,16 +740,16 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 		}
 
 		if route.Access == "" {
-			route.Access = "session"
+			route.Access = string(BackendAccessSession)
 		}
 
-		if route.Access != "session" && route.Access != "public" {
+		if route.Access != string(BackendAccessSession) && route.Access != string(BackendAccessPublic) {
 			return fail("backend.routes[].access must be session or public")
 		}
 
 		switch *b.Kind {
 		case wire.BackendKindExec:
-			if route.Transport != "http" || route.Command == "" || !safeCommand(route.Command) {
+			if route.Transport != string(BackendTransportHTTP) || route.Command == "" || !safeCommand(route.Command) {
 				return fail("exec backend routes must be HTTP routes with safe commands")
 			}
 
@@ -761,11 +761,11 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 
 			route.Method = method
 		case wire.BackendKindService:
-			if route.Transport != "http" && route.Transport != "websocket" {
+			if route.Transport != string(BackendTransportHTTP) && route.Transport != string(BackendTransportWebSocket) {
 				return fail("service backend route transport must be http or websocket")
 			}
 
-			if route.Transport == "http" {
+			if route.Transport == string(BackendTransportHTTP) {
 				method := strings.ToUpper(route.Method)
 
 				if _, ok := methods[method]; !ok {
@@ -780,7 +780,7 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 			return fail(fmt.Sprintf("backend.kind must be 'exec' or 'service', got %q", *b.Kind))
 		}
 
-		if route.Transport == "http" && route.Access == "public" && route.Method != "GET" && route.Method != "HEAD" {
+		if route.Transport == string(BackendTransportHTTP) && route.Access == string(BackendAccessPublic) && route.Method != "GET" && route.Method != "HEAD" {
 			return fail("public HTTP routes may only use GET or HEAD")
 		}
 
@@ -790,7 +790,7 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 
 		tuple := route.Transport + ":" + route.Path
 
-		if route.Transport == "http" {
+		if route.Transport == string(BackendTransportHTTP) {
 			tuple += ":" + route.Method
 		}
 
@@ -846,23 +846,24 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 }
 
 func validateHostFields(b *wire.Backend, fail func(string) error) error {
-	runtime := "native-standalone"
+	runtime := BackendRuntimeNativeStandalone
 
 	if b.Runtime != nil {
-		runtime = *b.Runtime
+		runtime = BackendRuntime(*b.Runtime)
 	}
 
 	switch runtime {
-	case "native-standalone":
+	case BackendRuntimeNativeStandalone:
 		if b.HostServices != nil {
-			return fail("backend.hostServices is not allowed when backend.runtime is native-standalone")
+			return fail(fmt.Sprintf("backend.hostServices is not allowed when backend.runtime is %s", runtime))
 		}
-	case "native-guest", "embedded-lua":
-		if runtime == "embedded-lua" && !strings.HasSuffix(*b.Command, ".lua") {
-			return fail("backend.command must be a .lua file when runtime is embedded-lua")
+	case BackendRuntimeNativeGuest, BackendRuntimeEmbeddedLua:
+		if runtime == BackendRuntimeEmbeddedLua && !strings.HasSuffix(*b.Command, ".lua") {
+			return fail(fmt.Sprintf("backend.command must be a .lua file when runtime is %s", runtime))
 		}
 	default:
-		return fail(fmt.Sprintf("backend.runtime must be 'native-standalone', 'native-guest', or 'embedded-lua', got %q", runtime))
+		return fail(fmt.Sprintf("backend.runtime must be '%s', '%s', or '%s', got %q", BackendRuntimeNativeStandalone,
+			BackendRuntimeNativeGuest, BackendRuntimeEmbeddedLua, runtime))
 	}
 
 	// Sorted, so a manifest with several bad entries always reports the same one.

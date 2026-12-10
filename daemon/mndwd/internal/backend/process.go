@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/services"
 )
 
@@ -187,8 +188,8 @@ func (s *Supervisor) prepareStart(paths RuntimePaths, spec ServiceSpec) (Validat
 
 // The two hosted runtime values accepted by the manifest validator.
 const (
-	runtimeLua         = "embedded-lua"
-	runtimeNativeGuest = "native-guest"
+	runtimeLua         = manifest.BackendRuntimeEmbeddedLua
+	runtimeNativeGuest = manifest.BackendRuntimeNativeGuest
 )
 
 // hostArguments returns the target passed to `backend host`. The plugin's own arguments follow `--`, so the host's

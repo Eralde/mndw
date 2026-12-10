@@ -22,12 +22,6 @@ import (
 )
 
 const (
-	routeTransportHTTP      = "http"
-	routeTransportWebSocket = "websocket"
-	routeAccessPublic       = "public"
-)
-
-const (
 	// This caps one message only. Messages stream, so it does not bound daemon memory. 32 MiB matches terminal-page.
 	websocketProxyReadLimit  = 32 << 20
 	websocketProxyBufferSize = 8 << 10
@@ -193,7 +187,7 @@ func (g *Gateway) resolveAuthorizedRouteWithStateCheck(
 		return routeDecision{}, false
 	}
 
-	if route.Access != routeAccessPublic && !g.authenticate(writer, request) {
+	if route.Access != manifest.BackendAccessPublic && !g.authenticate(writer, request) {
 		return routeDecision{}, false
 	}
 
@@ -239,7 +233,7 @@ func (g *Gateway) handle(writer http.ResponseWriter, request *http.Request) {
 
 	plugin, route := decision.plugin, decision.route
 
-	if route.Transport == routeTransportHTTP && route.Access != routeAccessPublic && request.Method != http.MethodGet && request.Method != http.MethodHead {
+	if route.Transport == manifest.BackendTransportHTTP && route.Access != manifest.BackendAccessPublic && request.Method != http.MethodGet && request.Method != http.MethodHead {
 		if !httpx.RequireCSRF(writer, g.logger, request) {
 			return
 		}
@@ -338,7 +332,7 @@ func (g *Gateway) serveExec(writer http.ResponseWriter, request *http.Request, p
 // enforces the route's maxMessageBytes itself, and the guest sees its close, so the gateway leaves those routes at
 // its own read limit. A standalone backend has no host, so the gateway applies the manifest's limit.
 func browserMessageLimit(backend manifest.Backend, route manifest.BackendRoute) int64 {
-	standalone := backend.Runtime == "" || backend.Runtime == "native-standalone"
+	standalone := backend.Runtime == "" || backend.Runtime == manifest.BackendRuntimeNativeStandalone
 
 	if standalone && route.MaxMessageBytes > 0 && route.MaxMessageBytes < websocketProxyReadLimit {
 		return route.MaxMessageBytes
@@ -951,7 +945,7 @@ func resolveRoute(m *manifest.Manifest, method, path string) (manifest.BackendRo
 	}
 
 	for _, route := range m.Backend.Routes {
-		if route.Path != path || route.Transport != routeTransportHTTP || !strings.EqualFold(route.Method, method) {
+		if route.Path != path || route.Transport != manifest.BackendTransportHTTP || !strings.EqualFold(route.Method, method) {
 			continue
 		}
 
@@ -967,7 +961,7 @@ func resolveWebSocketRoute(m *manifest.Manifest, path string) (manifest.BackendR
 	}
 
 	for _, route := range m.Backend.Routes {
-		if route.Transport == routeTransportWebSocket && route.Path == path {
+		if route.Transport == manifest.BackendTransportWebSocket && route.Path == path {
 			return route, true
 		}
 	}

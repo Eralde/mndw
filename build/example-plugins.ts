@@ -9,6 +9,10 @@ import {packPlugin} from '../tooling/cli/src/pack.js';
 import {readPluginPackage} from '../tooling/cli/src/plugin-package.js';
 import {promoteDirectory} from '../tooling/cli/src/promote-directory.js';
 import {type NimToolchainResult, checkNimToolchain} from '../tooling/cli/src/nim-backend-build.js';
+import {
+  type ZigToolchainResult,
+  checkZigToolchain as defaultCheckZigToolchain,
+} from '../tooling/cli/src/zig-toolchain.js';
 import {zipDirectory} from '../tooling/cli/src/zip.js';
 import {PRODUCT_TARGETS, type ProductTarget} from './targets.js';
 import {verifyElfBytes} from './packaging/build-ipk.js';
@@ -86,9 +90,14 @@ export function discoverExamplePlugins(sourceRoot: string): ExamplePlugin[] {
 export function expectedExampleArchiveNames(
   sourceRoot = join(defaultRepoRoot(), 'plugins', 'examples'),
   nimToolchain?: NimToolchainResult,
+  zigToolchain?: ZigToolchainResult,
 ): string[] {
   return discoverExamplePlugins(sourceRoot).flatMap((plugin) => {
     if (plugin.backendLanguage === 'nim' && nimToolchain?.available !== true) {
+      return [];
+    }
+
+    if ((plugin.backendLanguage === 'c' || plugin.backendLanguage === 'cpp') && zigToolchain?.available !== true) {
       return [];
     }
 
@@ -102,19 +111,30 @@ export interface ExampleBuildOptions {
   readonly repoRoot?: string;
   readonly outputRoot?: string;
   readonly requireNim?: boolean;
+  readonly requireZig?: boolean;
   readonly checkNimToolchain?: typeof checkNimToolchain;
+  readonly checkZigToolchain?: typeof defaultCheckZigToolchain;
   readonly buildBackend?: ExampleBackendBuilder;
 }
 
-export function requireNimFromArgs(args: readonly string[]): boolean {
+export function requiredToolchainsFromArgs(
+  args: readonly string[],
+): {readonly requireNim: boolean; readonly requireZig: boolean} {
   const forwardedArgs = args[0] === '--' ? args.slice(1) : args;
-  const unknown = forwardedArgs.find((argument) => argument !== '--require-nim');
+  const unknown = forwardedArgs.find((argument) => argument !== '--require-nim' && argument !== '--require-zig');
 
   if (unknown !== undefined) {
     throw new Error(`unknown argument: ${unknown}`);
   }
 
-  return forwardedArgs.includes('--require-nim');
+  return {
+    requireNim: forwardedArgs.includes('--require-nim'),
+    requireZig: forwardedArgs.includes('--require-zig'),
+  };
+}
+
+export function requireNimFromArgs(args: readonly string[]): boolean {
+  return requiredToolchainsFromArgs(args).requireNim;
 }
 
 function writeArchive(outputRoot: string, name: string, packedRoot: string): void {
@@ -144,6 +164,47 @@ function resolveNimToolchain(
   }
 
   return result;
+}
+
+function resolveZigToolchain(
+  plugins: readonly ExamplePlugin[],
+  options: ExampleBuildOptions,
+): ZigToolchainResult | undefined {
+  const nativePlugins = plugins.filter((plugin) => plugin.backendLanguage === 'c' || plugin.backendLanguage === 'cpp');
+
+  if (nativePlugins.length === 0) {
+    return undefined;
+  }
+
+  const result = (options.checkZigToolchain ?? defaultCheckZigToolchain)();
+
+  if (result.available === false) {
+    if (options.requireZig === true) {
+      throw new Error(result.reason);
+    }
+
+    for (const plugin of nativePlugins) {
+      console.log(`skipped ${plugin.name}: ${result.reason}`);
+    }
+  }
+
+  return result;
+}
+
+function shouldBuildPlugin(
+  plugin: ExamplePlugin,
+  nimToolchain: NimToolchainResult | undefined,
+  zigToolchain: ZigToolchainResult | undefined,
+): boolean {
+  if (plugin.backendLanguage === 'nim' && nimToolchain?.available !== true) {
+    return false;
+  }
+
+  if ((plugin.backendLanguage === 'c' || plugin.backendLanguage === 'cpp') && zigToolchain?.available !== true) {
+    return false;
+  }
+
+  return true;
 }
 
 export function verifyPackedBackend(
@@ -216,6 +277,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
   const sourceRoot = join(repoRoot, 'plugins', 'examples');
   const plugins = discoverExamplePlugins(sourceRoot);
   const nimToolchain = resolveNimToolchain(plugins, options);
+  const zigToolchain = resolveZigToolchain(plugins, options);
 
   const stagingRoot = mkdtempSync(join(dirname(outputRoot), '.mndw-example-'));
   const archiveRoot = join(stagingRoot, 'archives');
@@ -224,9 +286,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 
   try {
     for (const plugin of plugins) {
-      if (plugin.backendLanguage === 'nim' && nimToolchain?.available !== true) {
-        continue;
-      }
+      if (!shouldBuildPlugin(plugin, nimToolchain, zigToolchain)) { continue; }
 
       if (!plugin.hasBackendBuildScript) {
         const packedRoot = join(stagingRoot, `packed-${plugin.name}`);
@@ -269,7 +329,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
       }
     }
 
-    const names = expectedExampleArchiveNames(sourceRoot, nimToolchain);
+    const names = expectedExampleArchiveNames(sourceRoot, nimToolchain, zigToolchain);
 
     promoteDirectory(archiveRoot, outputRoot);
     rmSync(stagingRoot, {recursive: true, force: true});
@@ -286,7 +346,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   Promise.resolve()
-    .then(() => buildExamplePlugins({requireNim: requireNimFromArgs(process.argv.slice(2))}))
+    .then(() => buildExamplePlugins(requiredToolchainsFromArgs(process.argv.slice(2))))
     .then((names) => {
       process.stdout.write(`Built example plugin archives: ${names.join(', ')}\n`);
     })

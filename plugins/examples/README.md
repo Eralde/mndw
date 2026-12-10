@@ -20,6 +20,8 @@ Uploadable examples, in reading order from simplest to most involved.
    it needs Entware `smartmontools` on the router.
 9. [traceroute-widget](./traceroute-widget/README.md): streaming hop results,
    run slots, a contract check script, and a fake `traceroute`.
+10. [traceroute-widget-cpp](./traceroute-widget-cpp/): the same traceroute tile
+    with a C++ backend built with Zig.
 
 ## Vue and Angular
 

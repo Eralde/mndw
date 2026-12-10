@@ -3,12 +3,13 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {describe, expect, it, vi} from 'vitest';
 import {checkNimToolchain} from '../tooling/cli/src/nim-backend-build.js';
+import {checkZigToolchain} from '../tooling/cli/src/zig-toolchain.js';
 import {
   EXAMPLE_TARGETS,
   buildExamplePlugins,
   discoverExamplePlugins,
   expectedExampleArchiveNames,
-  requireNimFromArgs,
+  requiredToolchainsFromArgs,
 } from './example-plugins.js';
 import {type ProductTarget} from './targets.js';
 
@@ -58,6 +59,74 @@ const withNimExamples = (root: string): void => {
       },
     }),
   );
+  writeFileSync(
+    join(plain, 'manifest.json'),
+    JSON.stringify({
+      manifestVersion: 1,
+      name: 'plain-demo',
+      version: '0.1.0',
+      type: 'widget',
+      label: 'Plain demo',
+      description: 'A plain example used by build tests.',
+      entry: 'index.js',
+      capabilities: [],
+      size: {w: 1, h: 1},
+    }),
+  );
+};
+
+const withNativeExamples = (root: string): void => {
+  const examples = join(root, 'plugins', 'examples');
+
+  for (const language of ['c', 'cpp'] as const) {
+    const name = `${language}-demo`;
+    const directory = join(examples, name);
+
+    mkdirSync(join(directory, 'backend', 'src'), {recursive: true});
+    mkdirSync(join(directory, 'src'), {recursive: true});
+    writeFileSync(join(directory, 'src', 'index.ts'), 'export default {};\n');
+    writeFileSync(
+      join(directory, 'backend', 'src', language === 'c' ? 'main.c' : 'main.cpp'),
+      'int main(void) { return 0; }\n',
+    );
+    writeFileSync(
+      join(directory, 'manifest.json'),
+      JSON.stringify({
+        manifestVersion: 1,
+        name,
+        version: '0.1.0',
+        type: 'widget',
+        label: `${language} demo`,
+        description: 'A native example used by build tests.',
+        entry: 'index.js',
+        capabilities: [],
+        size: {w: 1, h: 1},
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          runtime: 'native-guest',
+          hostServices: {process: 1},
+          command: 'backend/main',
+          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+        },
+      }),
+    );
+    writeFileSync(
+      join(directory, 'package.json'),
+      JSON.stringify({
+        scripts: {'build-backend': 'true'},
+        mndw: {
+          backendBuildScript: 'build-backend',
+          backend: {language, binaryName: 'main', entryPackage: 'backend/src'},
+        },
+      }),
+    );
+  }
+
+  const plain = join(examples, 'plain-demo');
+
+  mkdirSync(join(plain, 'src'), {recursive: true});
+  writeFileSync(join(plain, 'src', 'index.ts'), 'export default {};\n');
   writeFileSync(
     join(plain, 'manifest.json'),
     JSON.stringify({
@@ -129,18 +198,117 @@ describe('example plugin distribution', () => {
       expect(names).toContain(`iperf-widget-${target}.zip`);
       expect(names).toContain(`traceroute-widget-${target}.zip`);
     }
+
+    expect(names).not.toContain('traceroute-widget-cpp-aarch64.zip');
   });
 });
 
 describe('Nim example distribution', () => {
-  it('reads --require-nim from the example-builder CLI arguments', () => {
-    expect(requireNimFromArgs(['--require-nim'])).toBe(true);
-    expect(requireNimFromArgs([])).toBe(false);
-    expect(() => requireNimFromArgs(['--unknown'])).toThrow('unknown argument: --unknown');
+  it('reads required toolchains from the example-builder CLI arguments', () => {
+    expect(requiredToolchainsFromArgs(['--require-nim'])).toEqual({requireNim: true, requireZig: false});
+    expect(requiredToolchainsFromArgs(['--require-zig'])).toEqual({requireNim: false, requireZig: true});
+    expect(requiredToolchainsFromArgs(['--require-nim', '--require-zig'])).toEqual({
+      requireNim: true,
+      requireZig: true,
+    });
+    expect(requiredToolchainsFromArgs([])).toEqual({requireNim: false, requireZig: false});
+    expect(() => requiredToolchainsFromArgs(['--unknown'])).toThrow('unknown argument: --unknown');
   });
 
-  it('accepts pnpm’s argument separator before --require-nim', () => {
-    expect(requireNimFromArgs(['--', '--require-nim'])).toBe(true);
+  it('accepts pnpm’s argument separator before required toolchain flags', () => {
+    expect(requiredToolchainsFromArgs(['--', '--require-zig'])).toEqual({requireNim: false, requireZig: true});
+  });
+});
+
+describe('C and C++ example distribution', () => {
+  it('builds C and C++ archives for every product target when Zig is available', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-example-cc-found-'));
+    const outputRoot = join(root, 'out');
+
+    withNativeExamples(root);
+    injectedNimBuild.mockClear();
+
+    try {
+      const names = await buildExamplePlugins({
+        repoRoot: root,
+        outputRoot,
+        checkZigToolchain: () => ({available: true, zig: '0.17.1'}),
+        buildBackend: injectedNimBuild,
+      });
+
+      for (const language of ['c', 'cpp']) {
+        for (const target of EXAMPLE_TARGETS) {
+          expect(names).toContain(`${language}-demo-${target}.zip`);
+          expect(readdirSync(outputRoot)).toContain(`${language}-demo-${target}.zip`);
+        }
+      }
+
+      expect(injectedNimBuild).toHaveBeenCalledTimes(EXAMPLE_TARGETS.length * 2);
+      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), undefined, {
+        available: true,
+        zig: '0.17.1',
+      })).toContain('cpp-demo-mips.zip');
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+    }
+  });
+});
+
+describe('C and C++ examples without Zig', () => {
+  it('skips C and C++ when Zig is unavailable while building plain examples', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-example-cc-missing-'));
+    const outputRoot = join(root, 'out');
+    const reason = 'Zig 0.17.1 is required (found missing)';
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    withNativeExamples(root);
+    injectedNimBuild.mockClear();
+
+    try {
+      const names = await buildExamplePlugins({
+        repoRoot: root,
+        outputRoot,
+        checkZigToolchain: () => ({available: false, reason}),
+        buildBackend: injectedNimBuild,
+      });
+
+      expect(log).toHaveBeenCalledWith(`skipped c-demo: ${reason}`);
+      expect(log).toHaveBeenCalledWith(`skipped cpp-demo: ${reason}`);
+      expect(names).toEqual(['plain-demo.zip']);
+      expect(readdirSync(outputRoot)).toEqual(['plain-demo.zip']);
+      expect(injectedNimBuild).not.toHaveBeenCalled();
+      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), undefined, {
+        available: false,
+        reason,
+      })).toEqual(['plain-demo.zip']);
+    } finally {
+      log.mockRestore();
+      rmSync(root, {recursive: true, force: true});
+    }
+  });
+});
+
+describe('required Zig toolchain', () => {
+  it('fails with --require-zig before changing the output directory', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-example-cc-required-'));
+    const outputRoot = join(root, 'out');
+
+    withNativeExamples(root);
+    mkdirSync(outputRoot);
+    writeFileSync(join(outputRoot, 'keep.txt'), 'existing output');
+
+    try {
+      await expect(buildExamplePlugins({
+        repoRoot: root,
+        outputRoot,
+        checkZigToolchain: () => ({available: false, reason: 'Zig 0.17.1 is required (found missing)'}),
+        buildBackend: injectedNimBuild,
+        requireZig: true,
+      })).rejects.toThrow('Zig 0.17.1 is required (found missing)');
+      expect(readdirSync(outputRoot)).toEqual(['keep.txt']);
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+    }
   });
 });
 
@@ -277,7 +445,7 @@ describe('slow example plugin distribution', () => {
     writeFileSync(join(outputRoot, 'stale-artifact.txt'), 'stale artifact');
 
     try {
-      const expected = expectedExampleArchiveNames(undefined, checkNimToolchain());
+      const expected = expectedExampleArchiveNames(undefined, checkNimToolchain(), checkZigToolchain());
 
       await buildExamplePlugins({outputRoot});
 

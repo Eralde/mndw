@@ -1,7 +1,12 @@
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {type DevSessionChild, type DevSessionDeps} from '../../tooling/cli/src/dev-session.js';
-import {type DevDeps, runDev} from './dev.js';
+import {type WatchBuildOptions, type WatchHandle} from '../../tooling/cli/src/watch.js';
+import {type DevDeps, runDev, watchBuiltinPlugins} from './dev.js';
 
 interface FakeChild extends DevSessionChild {
   readonly pid: number;
@@ -123,6 +128,7 @@ describe('repository dev adapter', () => {
       ['--filter', '@mndw/host', 'dev'],
       {
         cwd: '/repo',
+        detached: true,
         env: {
           MNDW_HOST_DEVICE: 'http://router.test',
           MNDW_DAEMON: 'http://127.0.0.1:9090',
@@ -147,7 +153,7 @@ describe('repository dev adapter', () => {
     await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(2));
 
     expect(h.deps.watchBackend).toHaveBeenCalledTimes(1);
-    expect(h.deps.watchBackend).toHaveBeenCalledWith(expect.objectContaining({paths: [], ignore: []}));
+    expect(h.deps.watchBackend).toHaveBeenCalledWith(expect.objectContaining({paths: []}));
 
     h.getShutdown()?.();
     await dev;
@@ -172,5 +178,69 @@ describe('repository dev adapter', () => {
 
     expect(h.ensureDir).not.toHaveBeenCalled();
     expect(h.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe('builtin plugin watch', () => {
+  it('watches backend/ as a folder and rebuilds for its sources, not for the files a build writes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-builtin-watch-'));
+    const pluginDir = join(root, 'svc');
+    const backendDir = join(pluginDir, 'backend');
+    let paths: readonly string[] = [];
+    let accept: ((changedPath: string) => boolean) | undefined;
+    const watchBackend = <T>(options: WatchBuildOptions<T>): WatchHandle => {
+      paths = options.paths;
+      accept = options.accept;
+
+      return {onChange: () => undefined, close: () => Promise.resolve()};
+    };
+
+    mkdirSync(join(backendDir, 'cmd', 'tool'), {recursive: true});
+    mkdirSync(join(pluginDir, 'src'));
+    writeFileSync(join(pluginDir, 'src', 'index.ts'), 'export {};\n');
+    writeFileSync(join(backendDir, 'cmd', 'tool', 'main.go'), 'package main\n');
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({name: '@mndw/svc', version: '1.0.0', mndw: {backendBuildScript: 'build-backend'}}),
+    );
+    writeFileSync(
+      join(pluginDir, 'manifest.json'),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: 'svc',
+        version: '1.0.0',
+        type: 'page',
+        label: 'Service',
+        route: '/svc',
+        entry: 'index.js',
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          command: 'backend/server',
+          routes: [{id: 'health', transport: 'http', method: 'GET', path: 'health'}],
+        },
+      }),
+    );
+
+    try {
+      watchBuiltinPlugins(
+        {sourceRoot: root, distRoot: join(root, 'dist'), pluginNames: ['svc'], daemonUrl: 'http://daemon.test'},
+        {watchBackend},
+      );
+
+      expect(paths).toContain(backendDir);
+      expect(paths.filter((path) => path.includes('*'))).toEqual([]);
+      expect(accept?.(join(backendDir, 'cmd', 'tool', 'main.go'))).toBe(true);
+      expect(accept?.(join(backendDir, 'handler.go'))).toBe(true);
+      expect(accept?.(join(backendDir, 'go.mod'))).toBe(true);
+      expect(accept?.(join(pluginDir, 'src', 'index.ts'))).toBe(true);
+      expect(accept?.(join(backendDir, 'server'))).toBe(false);
+      expect(accept?.(join(backendDir, 'tool'))).toBe(false);
+      expect(accept?.(join(backendDir, 'go.sum'))).toBe(false);
+      expect(accept?.(join(backendDir, '.gocache', 'ab', 'cd-d'))).toBe(false);
+      expect(accept?.(join(backendDir, 'notes.txt'))).toBe(false);
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+    }
   });
 });

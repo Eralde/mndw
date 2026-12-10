@@ -74,53 +74,35 @@ interface BuiltinBuildResult {
   readonly plugins: readonly {readonly name: string; readonly backendChanged: boolean}[];
 }
 
+function isAtOrBelow(path: string, target: string): boolean {
+  return path === target || path.startsWith(`${target}${sep}`);
+}
+
+/**
+ * What to watch for the builtin plugins: `src/`, the manifest, `package.json` and, for a plugin with a backend, the
+ * whole `backend/` folder, so a source file created after start is seen too. chokidar 5 takes no globs, so `accept`
+ * picks the backend files that count: `.go` files, `go.mod`, the declared command files and every file in a
+ * subfolder. It never accepts what a build writes: `go.sum`, the Go caches, the binaries built from `cmd/<name>` and
+ * command files that a build hook makes, since a change to one of them would start another build.
+ */
 function buildWatchPaths(
   pluginNames: readonly string[],
   sourceRoot: string,
   loadManifest: (pluginDir: string) => LoadedManifest,
-): {paths: string[]; ignores: string[]} {
+): {paths: string[]; accept: (changedPath: string) => boolean} {
   const paths: string[] = [];
   const ignores: string[] = [];
+  const backends: {readonly dir: string; readonly commands: ReadonlySet<string>}[] = [];
 
   for (const name of pluginNames) {
     const pluginDir = resolve(sourceRoot, name);
     const backendDir = resolve(pluginDir, 'backend');
 
-    paths.push(
-      resolve(pluginDir, 'src'),
-      resolve(pluginDir, 'src/**/*'),
-      resolve(pluginDir, 'manifest.json'),
-      resolve(pluginDir, 'package.json'),
-      resolve(pluginDir, 'backend/**/*.go'),
-    );
-
-    const addSourceDirectories = (directory: string): void => {
-      for (const entry of readdirSync(directory, {withFileTypes: true})) {
-        if (entry.isDirectory()) {
-          if (['.cache', '.gocache', 'dist', 'node_modules'].includes(entry.name)) {
-            continue;
-          }
-
-          const child = resolve(directory, entry.name);
-
-          paths.push(child);
-          addSourceDirectories(child);
-        } else if (entry.name.endsWith('.go')) {
-          paths.push(resolve(directory, entry.name));
-        }
-      }
-    };
-
-    try {
-      addSourceDirectories(backendDir);
-    } catch {
-      // Frontend-only plugins may not have a backend directory.
-    }
-
+    paths.push(resolve(pluginDir, 'src'), resolve(pluginDir, 'manifest.json'), resolve(pluginDir, 'package.json'));
     ignores.push(
       resolve(backendDir, 'go.sum'),
-      resolve(backendDir, '.cache/**'),
-      resolve(backendDir, '.gocache/**'),
+      resolve(backendDir, '.cache'),
+      resolve(backendDir, '.gocache'),
     );
 
     try {
@@ -148,28 +130,43 @@ function buildWatchPaths(
       // The initial pack validates package metadata; path discovery stays usable for test seams.
     }
 
-    if (backend?.kind === 'service') {
-      const commandPath = resolve(pluginDir, backend.command);
-
-      paths.push(commandPath);
-
-      if (hasBackendBuildHook) {
-        ignores.push(commandPath);
-      }
-    } else if (backend?.kind === 'exec') {
-      for (const route of backend.routes) {
-        const commandPath = resolve(pluginDir, route.command);
-
-        paths.push(commandPath);
-
-        if (hasBackendBuildHook) {
-          ignores.push(commandPath);
-        }
-      }
+    if (backend === undefined) {
+      continue;
     }
+
+    const commands = new Set(
+      (backend.kind === 'service' ? [backend.command] : backend.routes.map((route) => route.command))
+        .map((command) => resolve(pluginDir, command)),
+    );
+
+    if (hasBackendBuildHook) {
+      ignores.push(...commands);
+    }
+
+    // A command declared outside backend/ is not below the watched folder; watch the file itself.
+    paths.push(backendDir, ...[...commands].filter((command) => !isAtOrBelow(command, backendDir)));
+    backends.push({dir: backendDir, commands});
   }
 
-  return {paths: [...new Set(paths)], ignores: [...new Set(ignores)]};
+  return {
+    paths: [...new Set(paths)],
+    accept: (changedPath) => {
+      const path = resolve(changedPath);
+
+      if (ignores.some((ignored) => isAtOrBelow(path, ignored))) {
+        return false;
+      }
+
+      const owner = backends.find((candidate) => isAtOrBelow(path, candidate.dir));
+
+      if (owner === undefined) {
+        return true;
+      }
+
+      return path.endsWith('.go') || path === resolve(owner.dir, 'go.mod') || owner.commands.has(path)
+        || relative(owner.dir, path).includes(sep);
+    },
+  };
 }
 
 async function buildChangedBuiltinPlugins(
@@ -237,7 +234,7 @@ async function buildChangedBuiltinPlugins(
 export function watchBuiltinPlugins(options: BuiltinWatchOptions, deps: BuiltinWatchDeps = {}): WatchHandle {
   const development = options.development ?? true;
   const loadManifest = deps.readManifest ?? readManifest;
-  const {paths: sourcePaths, ignores} = buildWatchPaths(options.pluginNames, options.sourceRoot, loadManifest);
+  const {paths: sourcePaths, accept} = buildWatchPaths(options.pluginNames, options.sourceRoot, loadManifest);
   const buildFrontend = deps.buildFrontend ?? ((name) =>
     buildBuiltinFrontend(name, {
       sourceRoot: options.sourceRoot,
@@ -263,7 +260,7 @@ export function watchBuiltinPlugins(options: BuiltinWatchOptions, deps: BuiltinW
   const buildDeps = {buildFrontend, buildBackend, buildOne};
   const build: WatchBuildOptions<BuiltinBuildResult> = {
     paths: sourcePaths,
-    ignore: ignores,
+    accept,
     build: (changed) => buildChangedBuiltinPlugins(changed, options, buildDeps),
     onResult: async (result: BuildOutcome<BuiltinBuildResult>, context: BuildGenerationContext) => {
       if (!result.ok) {

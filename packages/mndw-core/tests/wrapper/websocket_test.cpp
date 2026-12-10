@@ -4,12 +4,32 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 static_assert(!std::is_copy_constructible_v<mndw::Message>);
 static_assert(!std::is_copy_assignable_v<mndw::Message>);
 
 void websocket_test() {
+  const std::pair<mndw::Closed::By, const char *> close_names[] = {
+      {mndw::Closed::By::host, "host"},         {mndw::Closed::By::self, "self"},
+      {mndw::Closed::By::canceled, "canceled"}, {mndw::Closed::By::shutdown, "shutdown"},
+      {mndw::Closed::By::ended, "ended"},
+  };
+  for (const auto &[value, expected] : close_names) {
+    CHECK(std::string_view(mndw::name(value)) == expected);
+  }
+
+  const std::pair<mndw::Exit::Reason, const char *> exit_names[] = {
+      {mndw::Exit::Reason::exit, "exit"},
+      {mndw::Exit::Reason::timeout, "timeout"},
+      {mndw::Exit::Reason::canceled, "canceled"},
+      {mndw::Exit::Reason::ended, "ended"},
+  };
+  for (const auto &[value, expected] : exit_names) {
+    CHECK(std::string_view(mndw::name(value)) == expected);
+  }
+
   mndw::Plugin plugin;
   wrapper_test::begin("websocket", plugin);
   wrapper_test::ready();
@@ -240,28 +260,80 @@ void websocket_test() {
   CHECK(own_timer_fired == 0 && !own_timer_socket.open());
   wrapper_test::end();
 
-  mndw::Plugin outside_dispatch;
-  wrapper_test::begin("outside-dispatch close is deferred", outside_dispatch);
+  mndw::Plugin outside_shutdown;
+  wrapper_test::begin("outside-dispatch close before shutdown", outside_shutdown);
   wrapper_test::ready();
-  mndw::Socket outside_socket;
-  size_t outside_close_count = 0;
-  outside_dispatch.websocket("outside", [&](mndw::Socket opened) {
-    outside_socket = opened;
-    opened.on_close([&outside_close_count](const mndw::Closed &closed) {
+  mndw::Socket shutdown_socket;
+  std::vector<std::string> shutdown_order;
+  outside_shutdown.websocket("outside", [&](mndw::Socket opened) {
+    shutdown_socket = opened;
+    opened.on_close([&shutdown_order](const mndw::Closed &closed) {
       CHECK(closed.by() == mndw::Closed::By::self);
-      ++outside_close_count;
+      shutdown_order.emplace_back("close");
     });
   });
+  outside_shutdown.on_shutdown([&shutdown_order](int64_t) { shutdown_order.emplace_back("shutdown"); });
   wrapper_test::feed(R"({"id":1,"op":"ws.open","protocol":"","query":"","route":"outside","sid":64,"t":"call"})");
   wrapper_test::pump();
   wrapper_test::expect_frame(R"({"id":1,"t":"ok"})");
-  CHECK(outside_socket.close(1000).ok());
+  CHECK(shutdown_socket.close(1000).ok());
   wrapper_test::expect_frame(R"({"code":1000,"sid":64,"t":"close"})");
-  CHECK(outside_close_count == 0);
-  mndw_event dispatch_boundary{};
-  dispatch_boundary.kind = MNDW_EV_END;
-  outside_dispatch.dispatch(dispatch_boundary);
-  CHECK(outside_close_count == 1);
+  CHECK(shutdown_order.empty());
+  wrapper_test::feed(R"({"deadlineMs":5000,"t":"shutdown"})");
+  wrapper_test::pump();
+  CHECK(shutdown_order == std::vector<std::string>({"close", "shutdown"}));
+  wrapper_test::end();
+
+  mndw::Plugin outside_request;
+  wrapper_test::begin("outside-dispatch close before request", outside_request);
+  wrapper_test::ready();
+  mndw::Socket request_socket;
+  std::vector<std::string> request_order;
+  outside_request.websocket("outside", [&](mndw::Socket opened) {
+    request_socket = opened;
+    opened.on_close([&request_order](const mndw::Closed &closed) {
+      CHECK(closed.by() == mndw::Closed::By::self);
+      request_order.emplace_back("close");
+    });
+  });
+  outside_request.http("request", [&request_order](mndw::Request &request) {
+    request_order.emplace_back("request");
+    CHECK(request.respond(200, {}, "ok").ok());
+  });
+  wrapper_test::feed(R"({"id":1,"op":"ws.open","protocol":"","query":"","route":"outside","sid":65,"t":"call"})");
+  wrapper_test::pump();
+  wrapper_test::expect_frame(R"({"id":1,"t":"ok"})");
+  CHECK(request_socket.close(1000).ok());
+  wrapper_test::expect_frame(R"({"code":1000,"sid":65,"t":"close"})");
+  CHECK(request_order.empty());
+  wrapper_test::feed(R"({"id":2,"method":"GET","op":"http.request","query":"","route":"request","t":"call"})");
+  wrapper_test::pump();
+  CHECK(request_order == std::vector<std::string>({"close", "request"}));
+  wrapper_test::expect_frame(R"({"id":2,"status":200,"t":"ok"})", "ok");
+  wrapper_test::end();
+
+  mndw::Plugin socket_equality;
+  wrapper_test::begin("Socket equality", socket_equality);
+  wrapper_test::ready();
+  mndw::Socket first_socket;
+  mndw::Socket second_socket;
+  socket_equality.websocket("first", [&first_socket](mndw::Socket opened) { first_socket = opened; });
+  socket_equality.websocket("second", [&second_socket](mndw::Socket opened) { second_socket = opened; });
+  wrapper_test::feed(R"({"id":1,"op":"ws.open","protocol":"","query":"","route":"first","sid":66,"t":"call"})");
+  wrapper_test::feed(R"({"id":2,"op":"ws.open","protocol":"","query":"","route":"second","sid":67,"t":"call"})");
+  wrapper_test::pump();
+  wrapper_test::expect_frame(R"({"id":1,"t":"ok"})");
+  wrapper_test::expect_frame(R"({"id":2,"t":"ok"})");
+  const mndw::Socket first_copy = first_socket;
+  CHECK(first_socket == first_copy);
+  CHECK(first_socket != second_socket);
+  CHECK(second_socket != first_copy);
+  std::vector<mndw::Socket> socket_list{first_socket, second_socket};
+  CHECK(std::find(socket_list.begin(), socket_list.end(), first_copy) != socket_list.end());
+  const mndw::Socket empty_socket;
+  const mndw::Socket another_empty_socket;
+  CHECK(empty_socket == another_empty_socket);
+  CHECK(empty_socket != first_socket);
   wrapper_test::end();
 
   mndw::Plugin room;

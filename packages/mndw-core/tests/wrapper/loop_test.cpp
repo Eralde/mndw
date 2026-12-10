@@ -270,6 +270,25 @@ void loop_test() {
   CHECK(finish(child) == 1);
   close(sockets[1]);
 
+  mndw::Plugin bad_alloc_shutdown;
+  bad_alloc_shutdown.on_shutdown([&bad_alloc_shutdown](int64_t) {
+    CHECK(bad_alloc_shutdown.storage_put("state", "pending", [](const mndw::Result &) {}).ok());
+    throw std::bad_alloc();
+  });
+  child = launch(bad_alloc_shutdown, sockets);
+  send_hello(sockets[1]);
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
+  bool stopped_before_reply = false;
+  if (read_frame(sockets[1], &answer)) {
+    CHECK(answer == wrapper_test::frame(R"({"id":1,"name":"state","op":"storage.put","t":"call"})", "pending"));
+    pollfd stopped{sockets[1], POLLIN | POLLHUP, 0};
+    stopped_before_reply = poll(&stopped, 1, 100) > 0 && (stopped.revents & POLLHUP) != 0;
+  }
+  (void)shutdown(sockets[1], SHUT_RDWR);
+  const int bad_alloc_shutdown_status = finish(child);
+  CHECK(stopped_before_reply && bad_alloc_shutdown_status == 1);
+  close(sockets[1]);
+
   struct FailsOnCopy {
     FailsOnCopy() = default;
     FailsOnCopy(const FailsOnCopy &) { throw 1; }

@@ -521,6 +521,27 @@ class Exit {
   const mndw_event *event_;
 };
 
+inline const char *name(Closed::By by) {
+  switch (by) {
+    case Closed::By::host: return "host";
+    case Closed::By::self: return "self";
+    case Closed::By::canceled: return "canceled";
+    case Closed::By::shutdown: return "shutdown";
+    case Closed::By::ended: return "ended";
+  }
+  return "unknown";
+}
+
+inline const char *name(Exit::Reason reason) {
+  switch (reason) {
+    case Exit::Reason::exit: return "exit";
+    case Exit::Reason::timeout: return "timeout";
+    case Exit::Reason::canceled: return "canceled";
+    case Exit::Reason::ended: return "ended";
+  }
+  return "unknown";
+}
+
 class Process {
  public:
   Process() = default;
@@ -557,6 +578,8 @@ class Socket {
   Socket() = default;
   uint64_t sid() const { return record_ == nullptr ? 0 : record_->sid; }
   bool open() const { return record_ != nullptr && record_->open; }
+  bool operator==(const Socket &other) const { return record_ == other.record_; }
+  bool operator!=(const Socket &other) const { return record_ != other.record_; }
   Status send_text(std::string_view text);
   Status send_binary(std::string_view bytes);
   Status close(uint32_t code = 1000, std::string_view reason = {});
@@ -619,6 +642,8 @@ class Offer {
  * - Closed::By::host is the host's close; self is the plugin's close or a callback failure; canceled is a canceled
  *   open; shutdown is SHUTDOWN; ended is END.
  * - Set a Socket's on_message and on_close in its open handler. They do nothing after the socket has closed.
+ * - A self-close made outside dispatch runs its on_close at the start of the next dispatch. Destroying Plugin first
+ *   skips the callback.
  * - Process::on_exit is not called just for SHUTDOWN; it runs when the host closes the process stream or at END.
  * - A deferred Reply still open at SHUTDOWN is not answered automatically. Do not destroy Plugin from a callback;
  *   dispatch continues using it after that callback returns.
@@ -862,6 +887,7 @@ class Plugin {
   void stop() { stopped_ = true; }
 
   void dispatch(const mndw_event &event) {
+    if (dispatch_depth_ == 0) { flush_self_closes(); }
     ++dispatch_depth_;
     try {
       switch (event.kind) {

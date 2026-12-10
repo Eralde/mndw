@@ -90,6 +90,7 @@ function verifyNimCompileCall(
   const {target, cpu, binaryPath, backendDir, zigGlobalCache} = options;
   const wrapper = resolve(cliPackageRoot(), 'scripts/zig-cc-wrapper.sh');
   const sdkPath = resolve(cliPackageRoot(), '../../packages/nim-mndw-backend/src');
+  const coreIncludePath = resolve(cliPackageRoot(), '../../packages/mndw-core/include');
 
   expect(compileCall?.cwd).toBe(backendDir);
   expect(compileCall?.args).toEqual([
@@ -102,6 +103,10 @@ function verifyNimCompileCall(
     '--opt:size',
     '--mm:orc',
     '--threads:off',
+    `--passC:-I${coreIncludePath}`,
+    expect.stringMatching(/^--passL:.*\/mndw_core\.o$/),
+    expect.stringMatching(/^--passL:.*\/yyjson\.o$/),
+    '--passL:-lc++',
     ...(target === undefined ? [] : [
       '--passC:-ffunction-sections',
       '--passC:-fdata-sections',
@@ -130,6 +135,59 @@ function verifyNimCompileCall(
 
   expect(nimCacheArg).toBeDefined();
   expect(existsSync(nimCacheArg?.slice('--nimcache:'.length) ?? '')).toBe(false);
+}
+
+function verifyCoreBuildCalls(
+  calls: Array<{command: string; args: string[]}>,
+  target: ProductTarget | undefined,
+  buildOutDir: string,
+): void {
+  const coreRoot = resolve(cliPackageRoot(), '../../packages/mndw-core');
+  const coreCppCall = calls.find((call) =>
+    call.command === '/toolchain/zig' && call.args[0] === 'c++'
+    && call.args.includes(`${coreRoot}/src/mndw_core.cpp`)
+  );
+  const coreCCall = calls.find((call) =>
+    call.command === '/toolchain/zig' && call.args[0] === 'cc'
+    && call.args.includes(`${coreRoot}/third_party/yyjson/yyjson.c`)
+  );
+  const coreDefines = [
+    '-DYYJSON_DISABLE_INCR_READER=1',
+    '-DYYJSON_DISABLE_NON_STANDARD=1',
+    '-DYYJSON_DISABLE_FAST_FP_CONV=1',
+  ];
+  const coreCompileFlags = ['-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections'];
+
+  expect(coreCppCall?.args).toContain('-std=c++17');
+  expect(coreCppCall?.args).toContain(`${coreRoot}/src/mndw_core.cpp`);
+  expect(coreCCall?.args).toContain('-std=c11');
+  expect(coreCCall?.args).toContain(`${coreRoot}/third_party/yyjson/yyjson.c`);
+  expect(coreCCall?.args[0]).toBe('cc');
+
+  for (const define of [...coreDefines, ...coreCompileFlags]) {
+    expect(coreCppCall?.args).toContain(define);
+    expect(coreCCall?.args).toContain(define);
+  }
+
+  if (target !== undefined) {
+    const targetConfig = target === 'aarch64'
+      ? 'aarch64-linux-musl'
+      : target === 'mips'
+      ? 'mips-linux.4.9-musleabi'
+      : 'mipsel-linux.4.9-musleabi';
+
+    expect(coreCppCall?.args).toContain(targetConfig);
+    expect(coreCCall?.args).toContain(targetConfig);
+  }
+
+  if (target !== undefined) {
+    expect(existsSync(join(buildOutDir, 'backend-artifact.json'))).toBe(true);
+    expect(JSON.parse(readFileSync(join(buildOutDir, 'backend-artifact.json'), 'utf8'))).toEqual({
+      plugin: 'demo',
+      target,
+      binaries: [{source: 'demod', destination: 'backend/demod'}],
+    });
+  }
 }
 
 function verifyNimBuild(options: {
@@ -192,14 +250,7 @@ function verifyNimBuild(options: {
 
   verifyNimCompileCall(compileCall, {target, cpu, binaryPath, backendDir, zigGlobalCache});
 
-  if (target !== undefined) {
-    expect(existsSync(join(buildOutDir, 'backend-artifact.json'))).toBe(true);
-    expect(JSON.parse(readFileSync(join(buildOutDir, 'backend-artifact.json'), 'utf8'))).toEqual({
-      plugin: 'demo',
-      target,
-      binaries: [{source: 'demod', destination: 'backend/demod'}],
-    });
-  }
+  verifyCoreBuildCalls(calls, target, buildOutDir);
 }
 
 describe('buildNimBackend', () => {
@@ -229,12 +280,32 @@ describe('Nim SDK source resolution', () => {
     const cliRoot = join(root, 'tooling', 'cli');
     const workspaceSdk = resolve(cliRoot, '../../packages/nim-mndw-backend/src');
     const packagedSdk = resolve(cliRoot, 'dist/nim-mndw-backend/src');
+    const packagedCore = resolve(cliRoot, 'dist/mndw-core');
     const wrapper = join(cliRoot, 'scripts/zig-cc-wrapper.sh');
     const backendDir = join(root, 'plugin', 'backend');
     const outDir = join(root, 'out');
 
     mkdirSync(workspaceSdk, {recursive: true});
     mkdirSync(packagedSdk, {recursive: true});
+
+    for (const directory of ['include', 'src', 'third_party/yyjson']) {
+      mkdirSync(join(packagedCore, directory), {recursive: true});
+    }
+
+    for (
+      const file of [
+        'include/mndw_core.h',
+        'include/mndw.hpp',
+        'include/mndw_json.hpp',
+        'src/mndw_core.cpp',
+        'src/mndw_run.c',
+        'third_party/yyjson/yyjson.c',
+        'third_party/yyjson/yyjson.h',
+      ]
+    ) {
+      writeFileSync(join(packagedCore, file), '');
+    }
+
     mkdirSync(join(cliRoot, 'scripts'), {recursive: true});
     mkdirSync(backendDir, {recursive: true});
     writeFileSync(wrapper, '#!/bin/sh\n');
@@ -269,5 +340,6 @@ describe('Nim SDK source resolution', () => {
 
     expect(compileCall?.args).toContain(`--path:${packagedSdk}`);
     expect(compileCall?.args).not.toContain(`--path:${workspaceSdk}`);
+    expect(compileCall?.args).toContain(`--passC:-I${join(packagedCore, 'include')}`);
   });
 });

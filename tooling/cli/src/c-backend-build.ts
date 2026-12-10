@@ -70,6 +70,15 @@ function mndwCoreSource(cliRoot: string): string {
   return core;
 }
 
+// Shared core build inputs for the C/C++ and Nim backend builders.
+export const MNDW_CORE_BUILD = {
+  sources: CORE_SOURCES,
+  files: CORE_FILES,
+  compileFlags: COMPILE_FLAGS,
+  defines: YYJSON_DEFINES,
+  resolveSource: mndwCoreSource,
+} as const;
+
 function codePointOrder(left: string, right: string): number {
   if (left === right) {
     return 0;

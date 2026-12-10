@@ -21,25 +21,34 @@ run_tests() {
   target=$1
   cpu=$2
   runner=$3
+  core_dir="$tmp/core-$target"
   common=""
   if [ "$target" != native ]; then
     export MNDW_ZIG_TARGET="$target"
     export MNDW_ZIG="$zig_bin"
     common="--cc:clang --clang.exe:$wrapper --clang.linkerexe:$wrapper --os:linux --cpu:$cpu -d:release --opt:size --mm:orc --threads:off --passC:-ffunction-sections --passC:-fdata-sections --passL:-Wl,--gc-sections --passL:-static"
   fi
+  sh "$root/packages/nim-mndw-backend/tests/build-core.sh" "$target" "$core_dir" "$zig_bin"
+  core_args="--passC:-I$root/packages/mndw-core/include --passL:$core_dir/mndw_core.o --passL:$core_dir/yyjson.o"
+  if [ "$target" = native ]; then
+    core_args="$core_args --passL:-lstdc++"
+  else
+    core_args="$core_args --passL:-lc++"
+  fi
+  common="$common $core_args"
 
-  for suite in frame calls scopes streams timers process services; do
+  for suite in core_protocol frame calls scopes streams timers process services; do
     # Keep separate caches because Nim emits target-specific C and object files.
     # shellcheck disable=SC2086
     "$nim" c $common --nimcache:"$tmp/cache-$target-$suite" --path:packages/nim-mndw-backend/src \
       --out:"$tmp/$target-$suite" "packages/nim-mndw-backend/tests/$suite"_test.nim
     if [ "$target" = native ]; then
-      if [ "$suite" = frame ] || [ "$suite" = services ]; then
+      if [ "$suite" = core_protocol ] || [ "$suite" = frame ] || [ "$suite" = services ]; then
         MNDW_FIXTURE_DIR="$root/contracts/hostproto/fixtures" "$tmp/$target-$suite"
       else
         "$tmp/$target-$suite"
       fi
-    elif [ "$suite" = frame ] || [ "$suite" = services ]; then
+    elif [ "$suite" = core_protocol ] || [ "$suite" = frame ] || [ "$suite" = services ]; then
       MNDW_FIXTURE_DIR="$root/contracts/hostproto/fixtures" "$runner" "$tmp/$target-$suite"
     else
       "$runner" "$tmp/$target-$suite"

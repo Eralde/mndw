@@ -39,6 +39,9 @@ trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
 mkdir -p "$tmp/plugin/backend" "$tmp/scenarios" "$tmp/data"
+core_dir="$tmp/core"
+sh "$root/packages/nim-mndw-backend/tests/build-core.sh" native "$core_dir"
+core_args="--passC:-I$root/packages/mndw-core/include --passL:$core_dir/mndw_core.o --passL:$core_dir/yyjson.o --passL:-lstdc++"
 cat >"$tmp/manifest.json" <<'JSON'
 {
   "manifestVersion": 1,
@@ -78,7 +81,7 @@ cat >"$tmp/scenarios/hold.json" <<'JSON'
 {"program":"hold"}
 JSON
 
-"$nim" c --path:"$root/packages/nim-mndw-backend/src" \
+"$nim" c $core_args --path:"$root/packages/nim-mndw-backend/src" \
   --nimcache:"$tmp/guest-cache" --out:"$tmp/plugin/backend/guest" \
   "$root/packages/nim-mndw-backend/tests/host_guest.nim"
 "$nim" c --nimcache:"$tmp/client-cache" --out:"$tmp/client" \

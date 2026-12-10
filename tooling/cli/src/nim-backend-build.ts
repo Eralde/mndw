@@ -3,6 +3,7 @@ import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
 import {writeBackendArtifact} from './backend-artifact.js';
+import {MNDW_CORE_BUILD} from './c-backend-build.js';
 import {cliPackageRoot} from './cli-package-root.js';
 import {CliError} from './errors.js';
 import {type ProductTarget} from './go-target.js';
@@ -10,6 +11,7 @@ import {
   type BuildSpawn,
   type BuildSpawnOptions,
   type BuildSpawnResult,
+  ZIG_TARGETS,
   ZIG_VERSION,
   checkZigToolchain,
   defaultBuildSpawn,
@@ -115,6 +117,8 @@ function buildArguments(options: {
   readonly wrapper: string;
   readonly nimCache: string;
   readonly sdkPath: string;
+  readonly core: string;
+  readonly coreObjects: {readonly cpp: string; readonly c: string};
   readonly binaryPath: string;
   readonly entryPackage: string;
 }): string[] {
@@ -134,6 +138,13 @@ function buildArguments(options: {
 
   args.push('-d:release', '--opt:size', '--mm:orc', '--threads:off');
 
+  args.push(
+    `--passC:-I${join(options.core, 'include')}`,
+    `--passL:${options.coreObjects.cpp}`,
+    `--passL:${options.coreObjects.c}`,
+    '--passL:-lc++',
+  );
+
   if (options.crossMode) {
     args.push(
       '--passC:-ffunction-sections',
@@ -152,6 +163,78 @@ function buildArguments(options: {
   );
 
   return args;
+}
+
+function coreTargetArguments(target: ProductTarget): string[] {
+  const {triple, cpu} = ZIG_TARGETS[target];
+
+  return ['-target', triple, ...(cpu === undefined ? [] : [`-mcpu=${cpu}`])];
+}
+
+function compileCoreObjects(options: {
+  readonly spawn: NimBuildSpawn;
+  readonly plugin: string;
+  readonly backendDir: string;
+  readonly target?: ProductTarget;
+  readonly core: string;
+  readonly outputDir: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly zigCommand: string;
+}): {readonly cpp: string; readonly c: string} {
+  const {spawn, plugin, backendDir, target, core, outputDir, env, zigCommand} = options;
+  const cppObject = join(outputDir, 'mndw_core.o');
+  const cObject = join(outputDir, 'yyjson.o');
+  const includeArgs = [
+    `-I${join(core, 'include')}`,
+    `-I${join(core, 'third_party', 'yyjson')}`,
+  ];
+  const commonArgs = ['-Os', ...MNDW_CORE_BUILD.compileFlags, ...includeArgs, ...MNDW_CORE_BUILD.defines];
+  const targetArgs = target === undefined ? [] : coreTargetArguments(target);
+  const cppCommand = zigCommand;
+  const cCommand = zigCommand;
+  const cppArgs = [
+    'c++',
+    ...targetArgs,
+    '-std=c++17',
+    ...commonArgs,
+    '-c',
+    join(core, MNDW_CORE_BUILD.sources.cpp[0]),
+    '-o',
+    cppObject,
+  ];
+  const cArgs = [
+    'cc',
+    ...targetArgs,
+    '-std=c11',
+    ...commonArgs,
+    '-c',
+    join(core, MNDW_CORE_BUILD.sources.c[1]),
+    '-o',
+    cObject,
+  ];
+
+  for (
+    const [command, args, label] of [
+      [cppCommand, cppArgs, 'C++ core'] as const,
+      [cCommand, cArgs, 'yyjson'] as const,
+    ]
+  ) {
+    const result = spawn(command, args, {cwd: resolve(backendDir), env, stdio: 'inherit'});
+
+    if (result.error !== undefined) {
+      throw new CliError(`${label} compile failed for ${plugin}: ${result.error.message}`);
+    }
+
+    if (result.signal !== undefined && result.signal !== null) {
+      throw new CliError(`${label} compile for ${plugin} terminated by signal ${result.signal}`);
+    }
+
+    if (result.status !== 0) {
+      throw new CliError(`${label} compile for ${plugin} exited with status ${result.status}`);
+    }
+  }
+
+  return {cpp: cppObject, c: cObject};
 }
 
 function runNimBuild(
@@ -180,6 +263,61 @@ function runNimBuild(
   }
 }
 
+function compileNimBackend(options: {
+  readonly plugin: string;
+  readonly backendDir: string;
+  readonly binaryName: string;
+  readonly entryPackage: string;
+  readonly target?: ProductTarget;
+  readonly crossMode: boolean;
+  readonly wrapper: string;
+  readonly nimCache: string;
+  readonly sdkPath: string;
+  readonly core: string;
+  readonly binaryPath: string;
+  readonly temporaryDirectory: string;
+  readonly zigCommand: string;
+  readonly spawn: NimBuildSpawn;
+}): void {
+  const zigLocalCache = join(options.temporaryDirectory, 'zig-local');
+
+  mkdirSync(zigLocalCache);
+
+  const env = zigBuildEnvironment(zigLocalCache);
+  const coreObjects = compileCoreObjects({
+    spawn: options.spawn,
+    plugin: options.plugin,
+    backendDir: options.backendDir,
+    target: options.target,
+    core: options.core,
+    outputDir: options.temporaryDirectory,
+    env,
+    zigCommand: options.zigCommand,
+  });
+
+  env.MNDW_ZIG_TARGET = options.target ?? 'native';
+  env.MNDW_ZIG = options.zigCommand;
+
+  const args = buildArguments({
+    crossMode: options.crossMode,
+    target: options.target,
+    wrapper: options.wrapper,
+    nimCache: options.nimCache,
+    sdkPath: options.sdkPath,
+    core: options.core,
+    coreObjects,
+    binaryPath: options.binaryPath,
+    entryPackage: options.entryPackage,
+  });
+
+  runNimBuild(options.spawn, args, {
+    plugin: options.plugin,
+    backendDir: options.backendDir,
+    binaryName: options.binaryName,
+    env,
+  });
+}
+
 /** Builds one Nim backend for the host or a supported product target. */
 export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBackendResult {
   const {plugin, backendDir, binaryName, entryPackage, target, outDir} = options;
@@ -200,6 +338,7 @@ export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBacken
 
   const cliRoot = resolve(options.cliRoot ?? cliPackageRoot());
   const sdkPath = nimSdkSource(cliRoot);
+  const core = MNDW_CORE_BUILD.resolveSource(cliRoot);
   const wrapper = resolve(cliRoot, 'scripts/zig-cc-wrapper.sh');
 
   if (!existsSync(wrapper)) {
@@ -210,32 +349,25 @@ export function buildNimBackend(options: BuildNimBackendOptions): BuildNimBacken
 
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'mndw-nim-build-'));
   const nimCache = join(temporaryDirectory, 'nimcache');
-  const zigLocalCache = join(temporaryDirectory, 'zig-local');
 
   mkdirSync(nimCache);
-  mkdirSync(zigLocalCache);
-
-  const env = zigBuildEnvironment(zigLocalCache);
-
-  env.MNDW_ZIG_TARGET = target ?? 'native';
-  env.MNDW_ZIG = zigCommand;
-
-  const args = buildArguments({
-    crossMode,
-    target,
-    wrapper,
-    nimCache,
-    sdkPath,
-    binaryPath,
-    entryPackage,
-  });
 
   try {
-    runNimBuild(options.spawn ?? defaultBuildSpawn, args, {
+    compileNimBackend({
       plugin,
       backendDir,
       binaryName,
-      env,
+      target,
+      crossMode,
+      wrapper,
+      nimCache,
+      sdkPath,
+      core,
+      binaryPath,
+      temporaryDirectory,
+      zigCommand,
+      spawn: options.spawn ?? defaultBuildSpawn,
+      entryPackage,
     });
 
     if (!crossMode || target === undefined) {

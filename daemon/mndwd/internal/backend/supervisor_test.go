@@ -104,10 +104,10 @@ func TestRetryCallbackAfterCancelDoesNothing(t *testing.T) {
 	supervisor.startDesired = func(ServiceSpec) {
 		started <- struct{}{}
 	}
-	supervisor.retryCallbackStarting = func(string) {
+	supervisor.hooks.retryCallbackStarting = func(string) {
 		callbackWaiting <- struct{}{}
 	}
-	supervisor.retryCallbackDone = func(name string) {
+	supervisor.hooks.retryCallbackDone = func(name string) {
 		callbackDone <- name
 	}
 

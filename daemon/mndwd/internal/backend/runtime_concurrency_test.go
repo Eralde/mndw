@@ -115,7 +115,7 @@ func TestSupersededStartupRetainsRejectedChildUntilExactWait(t *testing.T) {
 
 		return launch(ctx, spec, paths, validated)
 	}
-	runtime.supervisor.beforeRegistration = func() {
+	runtime.supervisor.hooks.beforeRegistration = func() {
 		close(registrationEntered)
 		<-releaseRegistration
 	}
@@ -791,7 +791,7 @@ func TestDirectStartupWinsBeforeRetryTimerWithoutDuplicate(t *testing.T) {
 	release := make(chan struct{})
 	startCalls := make(chan struct{}, 2)
 	retryCallbackDone := make(chan struct{}, 1)
-	runtime.supervisor.retryCallbackDone = func(pluginID string) {
+	runtime.supervisor.hooks.retryCallbackDone = func(pluginID string) {
 		if pluginID == spec.PluginID {
 			retryCallbackDone <- struct{}{}
 		}
@@ -915,7 +915,7 @@ func TestRetryTimerBeforeRegisteredProcessExitKeepsRetryPending(t *testing.T) {
 	started := make(chan ServiceSpec, 2)
 	runtime.supervisor.startDesired = func(startSpec ServiceSpec) { started <- startSpec }
 	callbackDone := make(chan struct{}, 1)
-	runtime.supervisor.retryCallbackDone = func(string) { callbackDone <- struct{}{} }
+	runtime.supervisor.hooks.retryCallbackDone = func(string) { callbackDone <- struct{}{} }
 
 	scheduleSupervisorRetryForTest(runtime.supervisor, spec.PluginID, time.Nanosecond)
 
@@ -966,7 +966,7 @@ func TestRegisteredProcessExitBeforeRetryTimerLaunchesOnce(t *testing.T) {
 	started := make(chan ServiceSpec, 2)
 	runtime.supervisor.startDesired = func(startSpec ServiceSpec) { started <- startSpec }
 	callbackDone := make(chan struct{}, 1)
-	runtime.supervisor.retryCallbackDone = func(string) { callbackDone <- struct{}{} }
+	runtime.supervisor.hooks.retryCallbackDone = func(string) { callbackDone <- struct{}{} }
 	done.err = errors.New("old process exited")
 
 	close(done.done)

@@ -53,6 +53,12 @@ type LifecycleEvent struct {
 
 type LifecycleObserver func(LifecycleEvent)
 
+type runtimeTestHooks struct {
+	// beforeReconcileRemove lets a test hold a reconcile removal run after it begins, before it stops anything.
+	// Production leaves it nil.
+	beforeReconcileRemove func(context.Context, string)
+}
+
 // Runtime owns request-scoped exec admission and the supervised-service
 // runtime that enforces each subsystem's configured capacity.
 type Runtime struct {
@@ -65,9 +71,7 @@ type Runtime struct {
 	runtimeRoot       string
 	activationGates   *ActivationGateRegistry
 	lifecycleObserver LifecycleObserver
-	// beforeReconcileRemove lets a test hold a reconcile removal run after it begins, before it stops anything.
-	// Production leaves it nil.
-	beforeReconcileRemove func(context.Context, string)
+	hooks             runtimeTestHooks
 }
 
 func (config RuntimeConfig) withDefaults() RuntimeConfig {
@@ -232,8 +236,8 @@ func (r *Runtime) executeReconcileStop(pluginID string, remove bool) {
 
 	err := r.ExecuteLifecycle(pluginID, op, intent,
 		func(ctx context.Context, control LifecycleControl) error {
-			if remove && r.beforeReconcileRemove != nil {
-				r.beforeReconcileRemove(ctx, pluginID)
+			if remove && r.hooks.beforeReconcileRemove != nil {
+				r.hooks.beforeReconcileRemove(ctx, pluginID)
 			}
 
 			return control.StopService()

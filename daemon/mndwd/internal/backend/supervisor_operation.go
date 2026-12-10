@@ -19,13 +19,6 @@ type lifecycleOperation struct {
 	supersededWorkDone <-chan struct{}
 }
 
-type transitionSnapshot struct {
-	present    bool
-	intent     Intent
-	operation  Operation
-	generation uint64
-}
-
 // beginLocked requires Supervisor.mu held.
 func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOutcome {
 	record := s.transitionRecordLocked(name)
@@ -419,26 +412,6 @@ func (s *Supervisor) blocksTraffic(pluginID string) bool {
 	}
 
 	return traitsOf(record.transition.operation).exclusive
-}
-
-func (s *Supervisor) transitionStateLocked(pluginID string) transitionSnapshot {
-	record := s.transitionRecordLocked(pluginID)
-
-	if record == nil {
-		return transitionSnapshot{intent: IntentRemove}
-	}
-
-	snapshot := transitionSnapshot{
-		present:   true,
-		intent:    record.transition.intent,
-		operation: record.transition.operation,
-	}
-
-	if record.transition.run != nil {
-		snapshot.generation = record.transition.run.generation
-	}
-
-	return snapshot
 }
 
 func (s *Supervisor) transitionGenerationLocked(pluginID string) uint64 {

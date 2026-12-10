@@ -594,7 +594,7 @@ func TestDeleteSupersedesReconcileRemoval(t *testing.T) {
 
 	started := make(chan struct{})
 
-	harness.runtime.beforeReconcileRemove = func(ctx context.Context, pluginID string) {
+	harness.runtime.hooks.beforeReconcileRemove = func(ctx context.Context, pluginID string) {
 		if pluginID != "a" {
 			return
 		}

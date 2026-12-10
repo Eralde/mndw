@@ -98,6 +98,21 @@ type SupervisorConfig struct {
 	HostTable HostTable
 }
 
+// testHooks are the points where a test of this package watches or holds the supervisor. Production leaves every
+// field nil.
+type testHooks struct {
+	// beforeUnlock runs at every unlock, with s.mu still held, so it can read the state the unlock publishes.
+	beforeUnlock func()
+	// beforeRegistration runs after a launch, before the process is registered.
+	beforeRegistration func()
+	// retryCallbackStarting marks a retry callback before it locks; retryCallbackDone marks its end.
+	retryCallbackStarting func(string)
+	retryCallbackDone     func(string)
+}
+
+// supervisorCreated, when set, sees each new supervisor before it is shared. Only tests set it.
+var supervisorCreated func(*Supervisor)
+
 type Supervisor struct {
 	mu                  sync.Mutex
 	cfg                 SupervisorConfig
@@ -112,22 +127,19 @@ type Supervisor struct {
 	startDesired        func(ServiceSpec)
 	launchServiceFunc   func(context.Context, ServiceSpec, RuntimePaths, ValidatedCommand) (serviceProcess, *StderrRing, error)
 	waitProcessFunc     func(serviceProcess) error
-	beforeRegistration  func()
+	hooks               testHooks
 	platformMaintenance bool
-	// retryCallbackDone marks callback completion; retryCallbackStarting marks progress before it locks.
-	retryCallbackDone              func(string)
-	retryCallbackStarting          func(string)
-	startups                       int
-	startupsIdle                   chan struct{}
-	shuttingDown                   bool
-	invariantChecksOff             bool
-	invariantCreatedAt             string
-	invariantCreatedBy             string
-	invariantRecords               []invariantRecord
-	invariantFixtureExempt         map[*pluginRecord]map[invariantID]struct{}
-	invariantDeclaredFixtureExempt map[string]map[invariantID]string
-	invariantSeen                  map[invariantRecordKey]struct{}
-	invariantDropped               map[invariantMode]int
+	startups            int
+	startupsIdle        chan struct{}
+	shuttingDown        bool
+}
+
+func (s *Supervisor) unlock() {
+	if s.hooks.beforeUnlock != nil {
+		s.hooks.beforeUnlock()
+	}
+
+	s.mu.Unlock()
 }
 
 func (cfg SupervisorConfig) withDefaults() SupervisorConfig {
@@ -183,8 +195,8 @@ func newSupervisor(cfg SupervisorConfig, admission *Admission) *Supervisor {
 		return process.Wait()
 	}
 
-	if invariantChecksEnabled {
-		registerInvariantSupervisor(supervisor)
+	if supervisorCreated != nil {
+		supervisorCreated(supervisor)
 	}
 
 	if supervisor.lifetimeCtx.Done() != nil {

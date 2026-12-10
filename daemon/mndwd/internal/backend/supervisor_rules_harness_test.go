@@ -181,7 +181,7 @@ func newRuleHarness(t *testing.T, slots int, shutting bool) *ruleHarness {
 		retryFired:     make(chan string, 16),
 		cancelLifetime: cancelLifetime,
 	}
-	harness.s.retryCallbackDone = func(id string) { harness.retryFired <- id }
+	harness.s.hooks.retryCallbackDone = func(id string) { harness.retryFired <- id }
 	harness.s.startDesired = func(spec ServiceSpec) { harness.started <- spec.PluginID + ":" + specForm(spec) }
 	harness.s.shuttingDown = shutting
 
@@ -516,7 +516,7 @@ func runRuleRow(t *testing.T, table ruleTable, row ruleRow) {
 		// or mid row may start in a state the checker rejects; the checker then stays off for the whole drive, so the
 		// event's own unlocks are not judged either (nothing resets it: the supervisor is the row's alone).
 		if (row.guard != "" || row.mid != "") && len(s.checkInvariantsLocked()) > 0 {
-			s.invariantChecksOff = true
+			invariantsOf(s).off = true
 		}
 
 		s.unlock()

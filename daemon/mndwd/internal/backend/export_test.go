@@ -11,11 +11,8 @@ import (
 	"mndwd/internal/httpx"
 )
 
-func init() {
-	invariantChecksEnabled = true
-}
-
 func markInvariantFixtureForTest(s *Supervisor, pluginID string, ids ...invariantID) {
+	state := invariantsOf(s)
 	record := s.plugins[pluginID]
 
 	if record == nil {
@@ -43,30 +40,32 @@ func markInvariantFixtureForTest(s *Supervisor, pluginID string, ids ...invarian
 			}
 		}
 
-		if s.invariantFixtureExempt == nil {
-			s.invariantFixtureExempt = make(map[*pluginRecord]map[invariantID]struct{})
+		if state.fixtureExempt == nil {
+			state.fixtureExempt = make(map[*pluginRecord]map[invariantID]struct{})
 		}
 
-		if s.invariantFixtureExempt[record] == nil {
-			s.invariantFixtureExempt[record] = make(map[invariantID]struct{})
+		if state.fixtureExempt[record] == nil {
+			state.fixtureExempt[record] = make(map[invariantID]struct{})
 		}
 
-		s.invariantFixtureExempt[record][violation.ID] = struct{}{}
+		state.fixtureExempt[record][violation.ID] = struct{}{}
 	}
 }
 
 func declareInvariantFixtureForTest(s *Supervisor, pluginID string, id invariantID, reason string) {
 	s.mu.Lock()
 
-	if s.invariantDeclaredFixtureExempt == nil {
-		s.invariantDeclaredFixtureExempt = make(map[string]map[invariantID]string)
+	state := invariantsOf(s)
+
+	if state.declaredFixtureExempt == nil {
+		state.declaredFixtureExempt = make(map[string]map[invariantID]string)
 	}
 
-	if s.invariantDeclaredFixtureExempt[pluginID] == nil {
-		s.invariantDeclaredFixtureExempt[pluginID] = make(map[invariantID]string)
+	if state.declaredFixtureExempt[pluginID] == nil {
+		state.declaredFixtureExempt[pluginID] = make(map[invariantID]string)
 	}
 
-	s.invariantDeclaredFixtureExempt[pluginID][id] = reason
+	state.declaredFixtureExempt[pluginID][id] = reason
 
 	s.unlock()
 }
@@ -550,4 +549,56 @@ func execCommandForTest(process *registeredProcess) *exec.Cmd {
 	}
 
 	return nil
+}
+
+type transitionSnapshot struct {
+	present    bool
+	intent     Intent
+	operation  Operation
+	generation uint64
+}
+
+func (s *Supervisor) transitionStateLocked(pluginID string) transitionSnapshot {
+	record := s.transitionRecordLocked(pluginID)
+
+	if record == nil {
+		return transitionSnapshot{intent: IntentRemove}
+	}
+
+	snapshot := transitionSnapshot{
+		present:   true,
+		intent:    record.transition.intent,
+		operation: record.transition.operation,
+	}
+
+	if record.transition.run != nil {
+		snapshot.generation = record.transition.run.generation
+	}
+
+	return snapshot
+}
+
+func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconcilePlan {
+	plan, _ := s.reconcile(ctx, specs, nil)
+
+	return plan
+}
+
+func (s *Supervisor) observeExit(pluginID string, done *processExit) {
+	s.mu.Lock()
+
+	record := s.serviceRecordLocked(pluginID)
+	var process *registeredProcess
+
+	if record != nil {
+		if current := record.service.process(); current != nil && current.exit == done {
+			process = current
+		}
+	}
+
+	s.unlock()
+
+	if process != nil {
+		s.observeProcessExit(pluginID, process)
+	}
 }

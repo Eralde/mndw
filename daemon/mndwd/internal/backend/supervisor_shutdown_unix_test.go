@@ -215,7 +215,7 @@ func TestStopAllOwnsStartupPausedAfterStartBeforeRegistration(t *testing.T) {
 	var releaseWaitOnce sync.Once
 	releaseWaitGate := func() { releaseWaitOnce.Do(func() { close(releaseWait) }) }
 	var waitCalls atomic.Int32
-	runtime.supervisor.beforeRegistration = func() {
+	runtime.supervisor.hooks.beforeRegistration = func() {
 		close(registrationEntered)
 		<-releaseRegistration
 	}

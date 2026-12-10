@@ -280,8 +280,8 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		close(done.done)
 	}()
 
-	if s.beforeRegistration != nil {
-		s.beforeRegistration()
+	if s.hooks.beforeRegistration != nil {
+		s.hooks.beforeRegistration()
 	}
 
 	registered := s.registerServiceProcess(run, record, spec.PluginID, paths, process, stderr)

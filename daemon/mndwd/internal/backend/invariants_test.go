@@ -34,11 +34,11 @@ func TestMain(m *testing.M) {
 
 	status := m.Run()
 
-	invariantRegistry.mu.Lock()
+	invariantWatch.mu.Lock()
 
-	supervisors := append([]*Supervisor(nil), invariantRegistry.supervisors...)
+	supervisors := append([]*Supervisor(nil), invariantWatch.supervisors...)
 
-	invariantRegistry.mu.Unlock()
+	invariantWatch.mu.Unlock()
 
 	type summaryKey struct {
 		id   invariantID
@@ -57,22 +57,24 @@ func TestMain(m *testing.M) {
 	unreadable := 0
 
 	for _, supervisor := range supervisors {
+		state := invariantsOf(supervisor)
+
 		if !supervisor.mu.TryLock() {
 			unreadable++
 
-			fmt.Fprintf(os.Stderr, "invariant audit: supervisor created at %s by %s is locked\n", supervisor.invariantCreatedAt, supervisor.invariantCreatedBy)
+			fmt.Fprintf(os.Stderr, "invariant audit: supervisor created at %s by %s is locked\n", state.createdAt, state.createdBy)
 
 			continue
 		}
 
 		snapshot := supervisorSnapshot{
-			createdAt: supervisor.invariantCreatedAt,
-			createdBy: supervisor.invariantCreatedBy,
-			records:   append([]invariantRecord(nil), supervisor.invariantRecords...),
-			dropped:   make(map[invariantMode]int, len(supervisor.invariantDropped)),
+			createdAt: state.createdAt,
+			createdBy: state.createdBy,
+			records:   append([]invariantRecord(nil), state.records...),
+			dropped:   make(map[invariantMode]int, len(state.dropped)),
 		}
 
-		for pluginID, declaredIDs := range supervisor.invariantDeclaredFixtureExempt {
+		for pluginID, declaredIDs := range state.declaredFixtureExempt {
 			for id, reason := range declaredIDs {
 				snapshot.declared = append(snapshot.declared, invariantFixtureDeclaration{
 					PluginID: pluginID,
@@ -82,7 +84,7 @@ func TestMain(m *testing.M) {
 			}
 		}
 
-		for mode, count := range supervisor.invariantDropped {
+		for mode, count := range state.dropped {
 			snapshot.dropped[mode] = count
 		}
 
@@ -553,7 +555,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			}
 
 			s := newSupervisor(config, NewAdmission(Limits{MaxSupervisedServices: 2}))
-			s.invariantChecksOff = true
+			invariantsOf(s).off = true
 			s.startDesired = func(ServiceSpec) {}
 
 			spec := ServiceSpec{PluginID: "demo", Enabled: true}
@@ -605,7 +607,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 
 func TestCheckInvariantsSortsByPluginAndPreservesInvariantOrder(t *testing.T) {
 	s := newSupervisor(testSupervisorConfig(t), NewAdmission(Limits{MaxSupervisedServices: 2}))
-	s.invariantChecksOff = true
+	invariantsOf(s).off = true
 	s.startDesired = func(ServiceSpec) {}
 
 	demo := &pluginRecord{
@@ -652,10 +654,9 @@ func TestNoRawSupervisorUnlocks(t *testing.T) {
 
 	unlockPattern := regexp.MustCompile(`([[:alnum:]_.]+)\.mu\.Unlock\(\)`)
 	allowedOtherMutexes := map[string]string{
-		"a":                 "limits.go",
-		"r.admission":       "limits.go",
-		"invariantRegistry": "invariants.go",
-		"r":                 "stderr_ring.go",
+		"a":           "limits.go",
+		"r.admission": "limits.go",
+		"r":           "stderr_ring.go",
 	}
 	supervisorUnlocks := 0
 
@@ -678,7 +679,7 @@ func TestNoRawSupervisorUnlocks(t *testing.T) {
 				continue
 			}
 
-			if name == "invariants.go" && receiver == "s" {
+			if name == "supervisor.go" && receiver == "s" {
 				supervisorUnlocks++
 
 				continue
@@ -689,7 +690,7 @@ func TestNoRawSupervisorUnlocks(t *testing.T) {
 	}
 
 	if supervisorUnlocks != 1 {
-		t.Errorf("invariants.go contains %d raw supervisor unlocks, want one inside unlock()", supervisorUnlocks)
+		t.Errorf("supervisor.go contains %d raw supervisor unlocks, want one inside unlock()", supervisorUnlocks)
 	}
 }
 
@@ -870,15 +871,15 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 		t.Errorf("record = %+v, want reservation-with-process from breakReservationForTest", records[0])
 	}
 
-	if !strings.Contains(s.invariantCreatedAt, "invariants_test.go:") {
-		t.Errorf("invariantCreatedAt = %q, want invariants_test.go file and line", s.invariantCreatedAt)
+	if !strings.Contains(invariantsOf(s).createdAt, "invariants_test.go:") {
+		t.Errorf("invariantCreatedAt = %q, want invariants_test.go file and line", invariantsOf(s).createdAt)
 	}
 
 	off := newSupervisor(testSupervisorConfig(t), NewAdmission(Limits{MaxSupervisedServices: 2}))
 
 	t.Cleanup(func() { clearInvariantRecordsForTest(off) })
 
-	off.invariantChecksOff = true
+	invariantsOf(off).off = true
 
 	breakReservationForTest(off)
 
@@ -960,7 +961,7 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 		t.Fatalf("declared fixture records = %#v, want exactly fixture ready-without-registered-process and enforced reservation-with-process", records)
 	}
 
-	if reason := declared.invariantDeclaredFixtureExempt["demo"][invReadyWithoutRegisteredProcess]; reason != "test seed has Ready state without a process" {
+	if reason := invariantsOf(declared).declaredFixtureExempt["demo"][invReadyWithoutRegisteredProcess]; reason != "test seed has Ready state without a process" {
 		t.Errorf("declared fixture reason = %q, want original reason", reason)
 	}
 
@@ -972,16 +973,16 @@ func TestInvariantCreationSiteCapturesSubtest(t *testing.T) {
 
 		t.Cleanup(func() { clearInvariantRecordsForTest(s) })
 
-		if !strings.Contains(s.invariantCreatedBy, "TestInvariantCreationSiteCapturesSubtest") {
-			t.Errorf("invariantCreatedBy = %q, want parent test name", s.invariantCreatedBy)
+		if !strings.Contains(invariantsOf(s).createdBy, "TestInvariantCreationSiteCapturesSubtest") {
+			t.Errorf("invariantCreatedBy = %q, want parent test name", invariantsOf(s).createdBy)
 		}
 
-		if strings.Contains(s.invariantCreatedBy, ".func") {
-			t.Errorf("invariantCreatedBy = %q, want closure suffix removed", s.invariantCreatedBy)
+		if strings.Contains(invariantsOf(s).createdBy, ".func") {
+			t.Errorf("invariantCreatedBy = %q, want closure suffix removed", invariantsOf(s).createdBy)
 		}
 
-		if !strings.HasPrefix(s.invariantCreatedBy, "mndwd/internal/backend.") {
-			t.Errorf("invariantCreatedBy = %q, want package-qualified test name", s.invariantCreatedBy)
+		if !strings.HasPrefix(invariantsOf(s).createdBy, "mndwd/internal/backend.") {
+			t.Errorf("invariantCreatedBy = %q, want package-qualified test name", invariantsOf(s).createdBy)
 		}
 	})
 }
@@ -1060,14 +1061,15 @@ func invariantRecordsForTest(s *Supervisor) []invariantRecord {
 
 	defer s.mu.Unlock()
 
-	return append([]invariantRecord(nil), s.invariantRecords...)
+	return append([]invariantRecord(nil), invariantsOf(s).records...)
 }
 
 func clearInvariantRecordsForTest(s *Supervisor) {
 	s.mu.Lock()
 
-	s.invariantRecords = nil
-	s.invariantSeen = nil
+	state := invariantsOf(s)
+	state.records = nil
+	state.seen = nil
 
 	s.mu.Unlock()
 }

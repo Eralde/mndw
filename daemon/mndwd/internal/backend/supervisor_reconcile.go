@@ -36,12 +36,6 @@ func (s *Supervisor) reconcileEpochSnapshot() uint64 {
 	return s.reconcileEpoch
 }
 
-func (s *Supervisor) Reconcile(ctx context.Context, specs []ServiceSpec) reconcilePlan {
-	plan, _ := s.reconcile(ctx, specs, nil)
-
-	return plan
-}
-
 func (s *Supervisor) reconcileAtEpoch(ctx context.Context, specs []ServiceSpec, epoch uint64) (reconcilePlan, bool) {
 	return s.reconcile(ctx, specs, &epoch)
 }

@@ -83,14 +83,27 @@ type invariantRecordKey struct {
 	Mode     invariantMode
 }
 
-type invariantSupervisorRegistry struct {
-	mu          sync.Mutex
-	supervisors []*Supervisor
+// invariantState is what the checker keeps per supervisor. Guarded by the supervisor's mu, like the state it checks.
+type invariantState struct {
+	off                   bool
+	createdAt, createdBy  string
+	records               []invariantRecord
+	fixtureExempt         map[*pluginRecord]map[invariantID]struct{}
+	declaredFixtureExempt map[string]map[invariantID]string
+	seen                  map[invariantRecordKey]struct{}
+	dropped               map[invariantMode]int
 }
 
-var invariantChecksEnabled bool
+// invariantWatch lists every supervisor the package's tests create, in order, for TestMain's audit.
+var invariantWatch struct {
+	mu          sync.Mutex
+	supervisors []*Supervisor
+	states      map[*Supervisor]*invariantState
+}
 
-var invariantRegistry invariantSupervisorRegistry
+func init() {
+	supervisorCreated = watchInvariants
+}
 
 const invariantRecordLimit = 100
 
@@ -120,25 +133,45 @@ func captureInvariantCreationSite() (string, string) {
 	return "", ""
 }
 
-func registerInvariantSupervisor(s *Supervisor) {
-	s.invariantCreatedAt, s.invariantCreatedBy = captureInvariantCreationSite()
+func watchInvariants(s *Supervisor) {
+	state := &invariantState{}
+	state.createdAt, state.createdBy = captureInvariantCreationSite()
 
-	invariantRegistry.mu.Lock()
+	invariantWatch.mu.Lock()
 
-	invariantRegistry.supervisors = append(invariantRegistry.supervisors, s)
-
-	invariantRegistry.mu.Unlock()
-}
-
-func (s *Supervisor) unlock() {
-	if invariantChecksEnabled && !s.invariantChecksOff {
-		s.recordInvariantViolationsLocked(invariantUnlockSite())
+	if invariantWatch.states == nil {
+		invariantWatch.states = make(map[*Supervisor]*invariantState)
 	}
 
-	s.mu.Unlock()
+	invariantWatch.supervisors = append(invariantWatch.supervisors, s)
+	invariantWatch.states[s] = state
+
+	invariantWatch.mu.Unlock()
+
+	// The closure holds its state: an unlock never takes invariantWatch.mu, so the global lock does not sit under
+	// every supervisor's unlock and the race tests keep their timing.
+	s.hooks.beforeUnlock = func() {
+		if !state.off {
+			s.recordInvariantViolationsLocked(state, invariantUnlockSite())
+		}
+	}
 }
 
-func (s *Supervisor) recordInvariantViolationsLocked(site string) {
+func invariantsOf(s *Supervisor) *invariantState {
+	invariantWatch.mu.Lock()
+
+	state := invariantWatch.states[s]
+
+	invariantWatch.mu.Unlock()
+
+	if state == nil {
+		panic("invariant state missing: supervisorCreated did not run for this supervisor")
+	}
+
+	return state
+}
+
+func (s *Supervisor) recordInvariantViolationsLocked(state *invariantState, site string) {
 	violations := s.checkInvariantsLocked()
 	current := make(map[*pluginRecord]map[invariantID]struct{})
 
@@ -152,7 +185,7 @@ func (s *Supervisor) recordInvariantViolationsLocked(site string) {
 		}
 	}
 
-	for record, exemptIDs := range s.invariantFixtureExempt {
+	for record, exemptIDs := range state.fixtureExempt {
 		currentIDs := current[record]
 
 		for id := range exemptIDs {
@@ -162,7 +195,7 @@ func (s *Supervisor) recordInvariantViolationsLocked(site string) {
 		}
 
 		if len(exemptIDs) == 0 {
-			delete(s.invariantFixtureExempt, record)
+			delete(state.fixtureExempt, record)
 		}
 	}
 
@@ -170,46 +203,46 @@ func (s *Supervisor) recordInvariantViolationsLocked(site string) {
 		return
 	}
 
-	if s.invariantSeen == nil {
-		s.invariantSeen = make(map[invariantRecordKey]struct{})
+	if state.seen == nil {
+		state.seen = make(map[invariantRecordKey]struct{})
 	}
 
 	modeCounts := make(map[invariantMode]int)
 
-	for _, record := range s.invariantRecords {
+	for _, record := range state.records {
 		modeCounts[record.Mode]++
 	}
 
 	for _, violation := range violations {
 		mode := invariantModes[violation.ID]
 
-		if _, declared := s.invariantDeclaredFixtureExempt[violation.PluginID][violation.ID]; declared {
+		if _, declared := state.declaredFixtureExempt[violation.PluginID][violation.ID]; declared {
 			mode = invariantFixture
 		} else if record := s.plugins[violation.PluginID]; record != nil {
-			if _, fixture := s.invariantFixtureExempt[record][violation.ID]; fixture {
+			if _, fixture := state.fixtureExempt[record][violation.ID]; fixture {
 				mode = invariantFixture
 			}
 		}
 
 		key := invariantRecordKey{ID: violation.ID, PluginID: violation.PluginID, Site: site, Mode: mode}
 
-		if _, seen := s.invariantSeen[key]; seen {
+		if _, seen := state.seen[key]; seen {
 			continue
 		}
 
-		s.invariantSeen[key] = struct{}{}
+		state.seen[key] = struct{}{}
 
 		if mode != invariantEnforced && modeCounts[mode] >= invariantRecordLimit {
-			if s.invariantDropped == nil {
-				s.invariantDropped = make(map[invariantMode]int)
+			if state.dropped == nil {
+				state.dropped = make(map[invariantMode]int)
 			}
 
-			s.invariantDropped[mode]++
+			state.dropped[mode]++
 
 			continue
 		}
 
-		s.invariantRecords = append(s.invariantRecords, invariantRecord{
+		state.records = append(state.records, invariantRecord{
 			invariantViolation: violation,
 			Site:               site,
 			Mode:               mode,
@@ -219,19 +252,29 @@ func (s *Supervisor) recordInvariantViolationsLocked(site string) {
 }
 
 func invariantUnlockSite() string {
-	programCounter, _, _, ok := runtime.Caller(2)
+	programCounters := make([]uintptr, 8)
+	count := runtime.Callers(0, programCounters)
+	frames := runtime.CallersFrames(programCounters[:count])
 
-	if !ok {
-		return "unknown"
+	frame, more := frames.Next()
+
+	for {
+		if strings.HasSuffix(frame.Function, "(*Supervisor).unlock") {
+			caller, _ := frames.Next()
+
+			if caller.Function == "" {
+				return "unknown"
+			}
+
+			return caller.Function
+		}
+
+		if !more {
+			return "unknown"
+		}
+
+		frame, more = frames.Next()
 	}
-
-	function := runtime.FuncForPC(programCounter)
-
-	if function == nil {
-		return "unknown"
-	}
-
-	return function.Name()
 }
 
 // checkInvariantsLocked checks supervisor state while the caller holds s.mu.

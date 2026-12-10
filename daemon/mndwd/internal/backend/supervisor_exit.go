@@ -9,25 +9,6 @@ const (
 	healthyServiceDuration = 60 * time.Second
 )
 
-func (s *Supervisor) observeExit(pluginID string, done *processExit) {
-	s.mu.Lock()
-
-	record := s.serviceRecordLocked(pluginID)
-	var process *registeredProcess
-
-	if record != nil {
-		if current := record.service.process(); current != nil && current.exit == done {
-			process = current
-		}
-	}
-
-	s.unlock()
-
-	if process != nil {
-		s.observeProcessExit(pluginID, process)
-	}
-}
-
 func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProcess) {
 	err := process.exit.wait()
 
@@ -194,11 +175,11 @@ func (s *Supervisor) scheduleRetryLocked(pluginID string, delay time.Duration) {
 
 	state := &retryState{}
 	state.timer = time.AfterFunc(delay, func() {
-		if callbackDone := s.retryCallbackDone; callbackDone != nil {
+		if callbackDone := s.hooks.retryCallbackDone; callbackDone != nil {
 			defer callbackDone(pluginID)
 		}
 
-		if callbackStarting := s.retryCallbackStarting; callbackStarting != nil {
+		if callbackStarting := s.hooks.retryCallbackStarting; callbackStarting != nil {
 			callbackStarting(pluginID)
 		}
 

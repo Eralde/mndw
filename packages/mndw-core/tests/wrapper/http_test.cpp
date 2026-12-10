@@ -11,6 +11,7 @@ void http_test() {
 
   size_t handled = 0;
   mndw::Reply deferred;
+  mndw::Reply exception_reply;
   mndw::Reply cancel_reply;
   mndw::Reply released_reply;
   mndw::Reply first_open_reply;
@@ -69,13 +70,14 @@ void http_test() {
   });
   plugin.http("unanswered", [](mndw::Request &request) { (void)request.defer(); });
   plugin.http("unanswered-immediate", [](mndw::Request &) {});
-  plugin.http("throw-after-defer", [](mndw::Request &request) {
-    mndw::Reply reply = request.defer();
+  plugin.http("throw-after-defer", [&](mndw::Request &request) {
+    exception_reply = request.defer();
     throw std::runtime_error("deferred handler failed");
   });
-  plugin.http("replace", [&](mndw::Request &request) {
+  plugin.http("replace", [&, value = std::string("first")](mndw::Request &request) {
     plugin.http("replace", [](mndw::Request &next) { (void)next.respond(202, {}, "second"); });
-    (void)request.respond(201, {}, "first");
+    CHECK(value == "first");
+    (void)request.respond(201, {}, value);
   });
   plugin.http("simultaneous", [&](mndw::Request &request) {
     if (request.id() == 14) {
@@ -131,6 +133,7 @@ void http_test() {
       R"({"id":11,"method":"GET","op":"http.request","query":"","route":"throw-after-defer","t":"call"})");
   wrapper_test::pump();
   wrapper_test::expect_frame(R"({"id":11,"status":500,"t":"ok"})");
+  CHECK(exception_reply.respond(201).code() == MNDW_E_STATE);
   wrapper_test::feed(R"({"id":12,"method":"GET","op":"http.request","query":"","route":"replace","t":"call"})");
   wrapper_test::pump();
   wrapper_test::expect_frame(R"({"id":12,"status":201,"t":"ok"})", "first");

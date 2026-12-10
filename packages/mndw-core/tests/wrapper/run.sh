@@ -120,24 +120,24 @@ check_missing_yyjson_define() {
   if "$zig" c++ -target "$(triple aarch64)" -mcpu="$(cpu aarch64)" -std=c++17 -pedantic -Wall -Wextra -Werror \
     -DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DMNDW_HEADER_JSON=1 $include -c "$tests/header_17.cpp" \
     -o "$output/header-json-missing.o" >"$output/header-json-missing.log" 2>&1; then
-    setup_error "mndw_json.hpp compiled without all required yyjson defines"
+    suite_error "mndw_json.hpp compiled without all required yyjson defines"
   fi
 }
 
 check_json_compile_errors() {
   if "$zig" c++ -std=c++20 -Wall -Wextra -Werror $yyjson_defines $include -c "$tests/json_wrong_each.cpp" \
     -o "$output/json-wrong-each.o" >"$output/json-wrong-each.log" 2>&1; then
-    setup_error "mndw_json.hpp accepted a callback with the wrong shape"
+    suite_error "mndw_json.hpp accepted a callback with the wrong shape"
   fi
   grep -Fq "Value::each callback must accept Value or (string_view, Value)" "$output/json-wrong-each.log" || {
-    setup_error "mndw_json.hpp wrong-callback diagnostic is unclear"
+    suite_error "mndw_json.hpp wrong-callback diagnostic is unclear"
   }
   if "$zig" c++ -std=c++20 -Wall -Wextra -Werror $yyjson_defines $include -c "$tests/json_double_without_digits.cpp" \
     -o "$output/json-double-without-digits.o" >"$output/json-double-without-digits.log" 2>&1; then
-    setup_error "mndw_json.hpp accepted a double without fixed digits"
+    suite_error "mndw_json.hpp accepted a double without fixed digits"
   fi
   grep -Fq "candidate function has been explicitly deleted" "$output/json-double-without-digits.log" || {
-    setup_error "mndw_json.hpp ambiguous-double diagnostic is unclear"
+    suite_error "mndw_json.hpp ambiguous-double diagnostic is unclear"
   }
 }
 

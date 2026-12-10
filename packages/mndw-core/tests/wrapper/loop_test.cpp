@@ -4,7 +4,10 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstdint>
+#include <new>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 
@@ -18,8 +21,8 @@ bool transfer(int fd, void *buffer, size_t length, bool sending) {
       pollfd entry{fd, POLLIN, 0};
       if (poll(&entry, 1, 1500) <= 0) { return false; }
     }
-    const ssize_t count =
-        sending ? send(fd, bytes + offset, length - offset, 0) : recv(fd, bytes + offset, length - offset, 0);
+    const ssize_t count = sending ? send(fd, bytes + offset, length - offset, MSG_NOSIGNAL)
+                                  : recv(fd, bytes + offset, length - offset, 0);
     if (count < 0 && errno == EINTR) { continue; }
     if (count <= 0) { return false; }
     offset += static_cast<size_t>(count);
@@ -27,8 +30,8 @@ bool transfer(int fd, void *buffer, size_t length, bool sending) {
   return true;
 }
 
-bool send_frame(int fd, std::string_view header) {
-  std::string bytes = wrapper_test::frame(header);
+bool send_frame(int fd, std::string_view header, std::string_view payload = {}) {
+  std::string bytes = wrapper_test::frame(header, payload);
   return transfer(fd, bytes.data(), bytes.size(), true);
 }
 
@@ -41,7 +44,8 @@ bool read_frame(int fd, std::string *out) {
   return transfer(fd, out->data() + sizeof prefix, body, false);
 }
 
-pid_t launch(mndw::Plugin &plugin, int sockets[2]) {
+template <class Report>
+pid_t launch(mndw::Plugin &plugin, int sockets[2], Report report) {
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) != 0) { wrapper_test::fail("socketpair", __FILE__, __LINE__); }
   const pid_t child = fork();
   if (child < 0) { wrapper_test::fail("fork", __FILE__, __LINE__); }
@@ -49,10 +53,14 @@ pid_t launch(mndw::Plugin &plugin, int sockets[2]) {
     close(sockets[1]);
     const int result = plugin.run(sockets[0]);
     close(sockets[0]);
-    _exit(result);
+    _exit(report(result));
   }
   close(sockets[0]);
   return child;
+}
+
+pid_t launch(mndw::Plugin &plugin, int sockets[2]) {
+  return launch(plugin, sockets, [](int result) { return result; });
 }
 
 int finish(pid_t child) {
@@ -123,6 +131,143 @@ void loop_test() {
   send_hello(sockets[1]);
   CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
   CHECK(finish(child) == 0);
+  close(sockets[1]);
+
+  std::vector<std::string> shutdown_order;
+  bool shutdown_results_seen = false;
+  mndw::Plugin draining;
+  draining.websocket("shutdown", [&](mndw::Socket socket) {
+    socket.on_close([&shutdown_order](const mndw::Closed &closed) {
+      CHECK(closed.by() == mndw::Closed::By::shutdown && closed.code() == 1012);
+      shutdown_order.emplace_back("close");
+    });
+  });
+  draining.on_shutdown([&](int64_t deadline_ms) {
+    CHECK(deadline_ms == 5000);
+    shutdown_order.emplace_back("shutdown");
+    CHECK(shutdown_order == std::vector<std::string>({"close", "shutdown"}));
+    CHECK(draining
+              .storage_put("state", "saved",
+                           [&](const mndw::Result &result) {
+                             CHECK(result.ok());
+                             shutdown_order.emplace_back("put result");
+                             CHECK(shutdown_order == std::vector<std::string>({"close", "shutdown", "put result"}));
+                             CHECK(draining
+                                       .storage_get("state",
+                                                    [&](const mndw::Result &get_result) {
+                                                      CHECK(get_result.ok() && get_result.payload() == "saved");
+                                                      shutdown_order.emplace_back("get result");
+                                                      shutdown_results_seen = true;
+                                                    })
+                                       .ok());
+                           })
+              .ok());
+  });
+  child = launch(draining, sockets,
+                 [&shutdown_results_seen](int result) { return result == 0 && shutdown_results_seen ? 0 : 1; });
+  send_hello(sockets[1]);
+  CHECK(send_frame(
+      sockets[1],
+      R"({"headers":{},"id":1,"op":"ws.open","protocol":"","query":"","route":"shutdown","sid":61,"t":"call"})"));
+  CHECK(read_frame(sockets[1], &answer));
+  CHECK(answer == wrapper_test::frame(R"({"id":1,"t":"ok"})"));
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
+  bool shutdown_exchange_ok = read_frame(sockets[1], &answer);
+  if (shutdown_exchange_ok) {
+    shutdown_exchange_ok =
+        answer == wrapper_test::frame(R"({"id":1,"name":"state","op":"storage.put","t":"call"})", "saved");
+  }
+  if (shutdown_exchange_ok) { shutdown_exchange_ok = send_frame(sockets[1], R"({"id":1,"t":"ok"})"); }
+  if (shutdown_exchange_ok) { shutdown_exchange_ok = read_frame(sockets[1], &answer); }
+  if (shutdown_exchange_ok) {
+    shutdown_exchange_ok = answer == wrapper_test::frame(R"({"id":2,"name":"state","op":"storage.get","t":"call"})");
+  }
+  if (shutdown_exchange_ok) { shutdown_exchange_ok = send_frame(sockets[1], R"({"id":2,"t":"ok"})", "saved"); }
+  if (!shutdown_exchange_ok) { (void)shutdown(sockets[1], SHUT_WR); }
+  const int shutdown_child_status = finish(child);
+  CHECK(shutdown_exchange_ok && shutdown_child_status == 0);
+  close(sockets[1]);
+
+  bool shutdown_throw_result_seen = false;
+  mndw::Plugin throwing_shutdown;
+  throwing_shutdown.on_shutdown([&](int64_t) {
+    CHECK(throwing_shutdown
+              .storage_put("state", "saved",
+                           [&shutdown_throw_result_seen](const mndw::Result &result) {
+                             CHECK(result.ok());
+                             shutdown_throw_result_seen = true;
+                           })
+              .ok());
+    throw std::runtime_error("shutdown callback failed");
+  });
+  child = launch(throwing_shutdown, sockets, [&shutdown_throw_result_seen](int result) {
+    return result == 0 && shutdown_throw_result_seen ? 0 : 1;
+  });
+  send_hello(sockets[1]);
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
+  pollfd shutdown_output{sockets[1], POLLIN | POLLHUP, 0};
+  CHECK(poll(&shutdown_output, 1, 1500) > 0);
+  if ((shutdown_output.revents & POLLIN) != 0 && (shutdown_output.revents & POLLHUP) == 0) {
+    CHECK(read_frame(sockets[1], &answer));
+    CHECK(answer == wrapper_test::frame(R"({"id":1,"name":"state","op":"storage.put","t":"call"})", "saved"));
+    CHECK(send_frame(sockets[1], R"({"id":1,"t":"ok"})"));
+  }
+  CHECK(finish(child) == 0);
+  close(sockets[1]);
+
+  mndw::Plugin shutdown_timer;
+  mndw::Timer pending_shutdown_timer;
+  shutdown_timer.on_shutdown([&](int64_t) {
+    pending_shutdown_timer = shutdown_timer.after(100, []() {});
+    CHECK(pending_shutdown_timer.active());
+  });
+  child = launch(shutdown_timer, sockets);
+  send_hello(sockets[1]);
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
+  CHECK(read_frame(sockets[1], &answer));
+  CHECK(answer == wrapper_test::frame(R"({"afterMs":100,"everyMs":0,"id":1,"op":"timer.set","t":"call","timerId":1})"));
+  CHECK(send_frame(sockets[1], R"({"id":1,"t":"ok"})"));
+  CHECK(finish(child) == 0);
+  close(sockets[1]);
+
+  mndw::Plugin bad_alloc_message;
+  bad_alloc_message.websocket("bad-alloc", [](mndw::Socket socket) {
+    socket.on_message([](const mndw::Message &) { throw std::bad_alloc(); });
+  });
+  child = launch(bad_alloc_message, sockets);
+  send_hello(sockets[1]);
+  CHECK(send_frame(sockets[1],
+                   R"({"id":1,"op":"ws.open","protocol":"","query":"","route":"bad-alloc","sid":91,"t":"call"})"));
+  CHECK(read_frame(sockets[1], &answer));
+  CHECK(answer == wrapper_test::frame(R"({"id":1,"t":"ok"})"));
+  CHECK(send_frame(sockets[1], R"({"kind":"text","sid":91,"t":"data"})", "x"));
+  CHECK(shutdown(sockets[1], SHUT_WR) == 0);
+  CHECK(finish(child) == 1);
+  close(sockets[1]);
+
+  mndw::Plugin bad_alloc_output;
+  bad_alloc_output.on_ready([&]() {
+    mndw::ProcessSpec spec;
+    spec.path = "bad-alloc-output";
+    CHECK(bad_alloc_output
+              .start(spec,
+                     [](const mndw::Result &result, mndw::Process process) {
+                       CHECK(result.ok());
+                       process.on_output([](std::string_view) { throw std::bad_alloc(); });
+                     })
+              .ok());
+  });
+  child = launch(bad_alloc_output, sockets);
+  send_hello(sockets[1]);
+  CHECK(read_frame(sockets[1], &answer));
+  CHECK(
+      answer ==
+      wrapper_test::frame(
+          R"({"args":[],"id":1,"op":"process.start","path":"bad-alloc-output","scope":"plugin","stdout":"lines","t":"call"})"));
+  CHECK(send_frame(sockets[1], R"({"id":1,"pid":34,"sid":92,"t":"ok"})"));
+  CHECK(send_frame(sockets[1], R"({"sid":92,"t":"data"})", "x"));
+  CHECK(shutdown(sockets[1], SHUT_WR) == 0);
+  CHECK(finish(child) == 1);
   close(sockets[1]);
 
   struct FailsOnCopy {

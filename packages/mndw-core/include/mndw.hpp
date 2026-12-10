@@ -26,6 +26,10 @@ class Reply;
 class Timer;
 class Socket;
 class Offer;
+class Message;
+class Closed;
+class Process;
+class Exit;
 struct ProcessSpec;
 
 struct Header {
@@ -183,7 +187,7 @@ inline std::optional<std::string_view> event_optional_string(mndw_core *core, co
   return std::string_view(value.ptr, value.len);
 }
 
-enum class RecordKind { call, timer, socket };
+enum class RecordKind { call, timer, socket, process };
 
 struct Record {
   explicit Record(RecordKind value) : kind(value) {}
@@ -230,6 +234,11 @@ struct SocketRecord : Record {
   SocketRecord() : Record(RecordKind::socket) {}
   uint64_t sid = 0;
   bool open = false;
+  bool close_called = false;
+  bool self_close_pending = false;
+  uint32_t self_close_code = 1000;
+  Callback<void(const mndw::Message &)> on_message;
+  Callback<void(const mndw::Closed &)> on_close;
   std::vector<std::weak_ptr<TimerRecord>> timers;
 };
 
@@ -282,6 +291,34 @@ class Hello {
   friend class Plugin;
   explicit Hello(mndw_core *core) : core_(core) {}
   mndw_core *core_;
+};
+
+class Message {
+ public:
+  Message(const Message &) = delete;
+  Message &operator=(const Message &) = delete;
+  bool is_text() const { return event_->data_kind == MNDW_DATA_TEXT; }
+  std::string_view data() const {
+    return {event_->payload.ptr == nullptr ? "" : event_->payload.ptr, event_->payload.len};
+  }
+
+ private:
+  friend class Plugin;
+  explicit Message(const mndw_event *event) : event_(event) {}
+  const mndw_event *event_;
+};
+
+class Closed {
+ public:
+  enum class By { host, self, canceled, shutdown, ended };
+  By by() const { return by_; }
+  uint32_t code() const { return code_; }
+
+ private:
+  friend class Plugin;
+  Closed(By by, uint32_t code) : by_(by), code_(code) {}
+  By by_;
+  uint32_t code_;
 };
 
 class Request {
@@ -344,6 +381,8 @@ class Reply {
   uint64_t id() const { return state_ == nullptr ? 0 : state_->id; }
   Status respond(uint32_t status, Headers headers = {}, std::string_view body = {});
   template <class F>
+  Status start(const ProcessSpec &spec, F &&fn);
+  template <class F>
   Status capture(const ProcessSpec &spec, F &&fn);
   bool canceled() const { return state_ != nullptr && state_->canceled; }
   template <class F>
@@ -400,12 +439,104 @@ class Capture : public Result {
 };
 
 struct ProcessSpec {
+  enum class Stdout { lines, bytes, discard };
   std::string path;
   std::vector<std::string> args;
   std::vector<std::string> env;
+  Stdout stdout_mode = Stdout::lines;
   uint64_t timeout_ms = 0;
+  uint32_t max_line_bytes = 0;
+  uint32_t window = 0;
   uint32_t max_stdout_bytes = 0;
   uint32_t max_stderr_bytes = 0;
+};
+
+static_assert(static_cast<uint32_t>(ProcessSpec::Stdout::lines) == MNDW_STDOUT_LINES);
+static_assert(static_cast<uint32_t>(ProcessSpec::Stdout::bytes) == MNDW_STDOUT_BYTES);
+static_assert(static_cast<uint32_t>(ProcessSpec::Stdout::discard) == MNDW_STDOUT_DISCARD);
+
+namespace detail {
+
+struct ProcessDescription {
+  std::vector<mndw_str> args;
+  std::vector<mndw_str> env;
+  mndw_process value{};
+
+  ProcessDescription(const ProcessSpec &spec, uint32_t scope, uint64_t scope_id) {
+    args.reserve(spec.args.size());
+    env.reserve(spec.env.size());
+    for (const std::string &arg : spec.args) {
+      args.push_back({arg.data(), arg.size()});
+    }
+    for (const std::string &entry : spec.env) {
+      env.push_back({entry.data(), entry.size()});
+    }
+    value.path = {spec.path.data(), spec.path.size()};
+    value.args = args.data();
+    value.arg_count = args.size();
+    value.env = env.data();
+    value.env_count = env.size();
+    value.scope = scope;
+    value.scope_id = scope_id;
+    value.stdout_mode = static_cast<uint32_t>(spec.stdout_mode);
+    value.timeout_ms = spec.timeout_ms;
+    value.max_line_bytes = spec.max_line_bytes;
+    value.window = spec.window;
+    value.max_stdout_bytes = spec.max_stdout_bytes;
+    value.max_stderr_bytes = spec.max_stderr_bytes;
+  }
+};
+
+struct ProcessRecord : Record {
+  ProcessRecord() : Record(RecordKind::process) {}
+  Callback<void(const mndw_event &)> start_callback;
+  Callback<void(std::string_view)> on_output;
+  Callback<void(const mndw::Exit &)> on_exit;
+  uint64_t sid = 0;
+  int64_t pid = 0;
+  bool open = false;
+};
+
+}  // namespace detail
+
+enum class Signal { term, kill };
+
+class Exit {
+ public:
+  enum class Reason { exit, timeout, canceled, ended };
+  Exit(const Exit &) = delete;
+  Exit &operator=(const Exit &) = delete;
+  Reason reason() const { return reason_; }
+  int64_t exit_code() const { return event_->exit_code; }
+  int64_t signal() const { return event_->signal; }
+  int64_t dropped() const { return event_->dropped; }
+  std::string_view stderr_tail() const {
+    return {event_->payload.ptr == nullptr ? "" : event_->payload.ptr, event_->payload.len};
+  }
+
+ private:
+  friend class Plugin;
+  Exit(Reason reason, const mndw_event *event) : reason_(reason), event_(event) {}
+  Reason reason_;
+  const mndw_event *event_;
+};
+
+class Process {
+ public:
+  Process() = default;
+  uint64_t sid() const { return record_ == nullptr ? 0 : record_->sid; }
+  int64_t pid() const { return record_ == nullptr ? 0 : record_->pid; }
+  Status stop(int32_t grace_ms = -1);
+  Status signal(Signal signal);
+  template <class F>
+  void on_output(F &&fn);
+  template <class F>
+  void on_exit(F &&fn);
+
+ private:
+  friend class Plugin;
+  explicit Process(std::shared_ptr<detail::ProcessRecord> record) : record_(std::move(record)) {}
+  std::shared_ptr<detail::ProcessRecord> record_;
 };
 
 class Timer {
@@ -416,6 +547,7 @@ class Timer {
 
  private:
   friend class Plugin;
+  friend struct detail::TestAccess;
   explicit Timer(std::shared_ptr<detail::TimerRecord> record) : record_(std::move(record)) {}
   std::shared_ptr<detail::TimerRecord> record_;
 };
@@ -425,8 +557,17 @@ class Socket {
   Socket() = default;
   uint64_t sid() const { return record_ == nullptr ? 0 : record_->sid; }
   bool open() const { return record_ != nullptr && record_->open; }
+  Status send_text(std::string_view text);
+  Status send_binary(std::string_view bytes);
+  Status close(uint32_t code = 1000, std::string_view reason = {});
+  template <class F>
+  void on_message(F &&fn);
+  template <class F>
+  void on_close(F &&fn);
   template <class F>
   Status capture(const ProcessSpec &spec, F &&fn);
+  template <class F>
+  Status start(const ProcessSpec &spec, F &&fn);
   template <class F>
   Timer after(uint64_t delay_ms, F &&fn);
   template <class F>
@@ -474,6 +615,14 @@ class Offer {
  * 7. Plugin does not move and must outlive its callbacks and handles.
  * 8. The wrapper is single-threaded; do not touch Plugin from another thread.
  *
+ * WebSocket and process lifetime notes:
+ * - Closed::By::host is the host's close; self is the plugin's close or a callback failure; canceled is a canceled
+ *   open; shutdown is SHUTDOWN; ended is END.
+ * - Set a Socket's on_message and on_close in its open handler. They do nothing after the socket has closed.
+ * - Process::on_exit is not called just for SHUTDOWN; it runs when the host closes the process stream or at END.
+ * - A deferred Reply still open at SHUTDOWN is not answered automatically. Do not destroy Plugin from a callback;
+ *   dispatch continues using it after that callback returns.
+ *
  * An author calling mndw_core functions through core() uses tag 0 for calls and timer ids starting at 2^63.
  */
 class Plugin {
@@ -509,6 +658,8 @@ class Plugin {
         std::static_pointer_cast<detail::TimerRecord>(record)->active = false;
       } else if (record->kind == detail::RecordKind::socket) {
         std::static_pointer_cast<detail::SocketRecord>(record)->open = false;
+      } else if (record->kind == detail::RecordKind::process) {
+        std::static_pointer_cast<detail::ProcessRecord>(record)->open = false;
       }
     }
     for (const auto &reply : replies_) {
@@ -521,6 +672,15 @@ class Plugin {
         std::static_pointer_cast<detail::CallRecord>(record)->callback.reset();
       } else if (record->kind == detail::RecordKind::timer) {
         std::static_pointer_cast<detail::TimerRecord>(record)->callback.reset();
+      } else if (record->kind == detail::RecordKind::socket) {
+        auto socket = std::static_pointer_cast<detail::SocketRecord>(record);
+        socket->on_message.reset();
+        socket->on_close.reset();
+      } else if (record->kind == detail::RecordKind::process) {
+        auto process = std::static_pointer_cast<detail::ProcessRecord>(record);
+        process->start_callback.reset();
+        process->on_output.reset();
+        process->on_exit.reset();
       }
     }
     records_.clear();
@@ -535,6 +695,11 @@ class Plugin {
   template <class F>
   void on_ready(F &&fn) {
     if (!ready_.set(std::forward<F>(fn))) { failed_ = true; }
+  }
+
+  template <class F>
+  void on_shutdown(F &&fn) {
+    if (!shutdown_.set(std::forward<F>(fn))) { failed_ = true; }
   }
 
   template <class F>
@@ -674,6 +839,11 @@ class Plugin {
   }
 
   template <class F>
+  Status start(const ProcessSpec &spec, F &&fn) {
+    return start_process_scope(spec, MNDW_SCOPE_PLUGIN, 0, std::forward<F>(fn));
+  }
+
+  template <class F>
   Timer after(uint64_t delay_ms, F &&fn) {
     return start_timer(delay_ms, 0, std::forward<F>(fn), nullptr);
   }
@@ -692,6 +862,7 @@ class Plugin {
   void stop() { stopped_ = true; }
 
   void dispatch(const mndw_event &event) {
+    ++dispatch_depth_;
     try {
       switch (event.kind) {
         case MNDW_EV_HELLO: {
@@ -699,7 +870,7 @@ class Plugin {
           if (hello_ && !hello_(hello)) {
             failed_ = true;
             stopped_ = true;
-            return;
+            break;
           }
           const mndw_status ready_status = mndw_core_ready(core_);
           log_status(ready_status);
@@ -719,8 +890,24 @@ class Plugin {
         case MNDW_EV_CANCELED: handle_canceled(event.id); break;
         case MNDW_EV_CALL_RESULT: handle_call_result(event); break;
         case MNDW_EV_TIMER: handle_timer(event); break;
+        case MNDW_EV_STREAM_DATA: handle_stream_data(event); break;
         case MNDW_EV_STREAM_CLOSED: handle_stream_closed(event); break;
-        case MNDW_EV_SHUTDOWN: stopped_ = true; break;
+        case MNDW_EV_SHUTDOWN: {
+          shutdown_seen_ = true;
+          auto callback = std::move(shutdown_);
+          if (callback) {
+            try {
+              callback(event.deadline_ms);
+            } catch (const std::bad_alloc &error) {
+              failed_ = true;
+              stopped_ = true;
+              std::fprintf(stderr, "mndw: exception in shutdown callback: %s\n", error.what());
+            } catch (const std::exception &error) {
+              std::fprintf(stderr, "mndw: exception in shutdown callback: %s\n", error.what());
+            } catch (...) { std::fprintf(stderr, "mndw: exception in shutdown callback\n"); }
+          }
+          break;
+        }
         case MNDW_EV_END: break;
         default: break;
       }
@@ -733,6 +920,9 @@ class Plugin {
       stopped_ = true;
       std::fprintf(stderr, "mndw: exception in callback\n");
     }
+    --dispatch_depth_;
+    if (shutdown_seen_ && pending_calls_ == 0) { stopped_ = true; }
+    if (dispatch_depth_ == 0) { flush_self_closes(); }
   }
 
   mndw_core *core() { return core_; }
@@ -748,11 +938,18 @@ class Plugin {
     return count;
   }
 
+  size_t queued_bytes() const {
+    size_t bytes = 0;
+    if (core_ == nullptr || mndw_core_output_queued(core_, &bytes) != MNDW_OK) { return 0; }
+    return bytes;
+  }
+
  private:
   friend class Request;
   friend class Reply;
   friend class Timer;
   friend class Socket;
+  friend class Process;
   friend class Offer;
 
   void mark_failed() { failed_ = true; }
@@ -805,6 +1002,7 @@ class Plugin {
       remove_record(record.get());
       return {};
     }
+    ++pending_calls_;
     return Timer(record);
   }
 
@@ -821,9 +1019,10 @@ class Plugin {
     record->active = false;
     clear_timer_callback(record);
     if (record->owner == this && core_ != nullptr) {
-      uint64_t call_id = 0;
-      const mndw_status status = mndw_core_timer_cancel(core_, record->id, 0, &call_id);
-      log_status(status);
+      (void)start_result_call([](const mndw_event &) {},
+                              [this, timer_id = record->id](uint64_t tag, uint64_t *call_id) {
+                                return mndw_core_timer_cancel(core_, timer_id, tag, call_id);
+                              });
     }
     if (!record->set_pending) { remove_record(record.get()); }
   }
@@ -855,42 +1054,64 @@ class Plugin {
       return Status(status);
     }
     record->call_id = call_id;
+    ++pending_calls_;
     return Status(status);
   }
 
   template <class F>
   Status capture_scope(const ProcessSpec &spec, uint32_t scope, uint64_t scope_id, F &&fn) {
     try {
-      std::vector<mndw_str> args;
-      std::vector<mndw_str> env;
-      args.reserve(spec.args.size());
-      env.reserve(spec.env.size());
-      for (const std::string &arg : spec.args) {
-        args.push_back({arg.data(), arg.size()});
-      }
-      for (const std::string &entry : spec.env) {
-        env.push_back({entry.data(), entry.size()});
-      }
-      mndw_process process{};
-      process.path = {spec.path.data(), spec.path.size()};
-      process.args = args.data();
-      process.arg_count = args.size();
-      process.env = env.data();
-      process.env_count = env.size();
-      process.scope = scope;
-      process.scope_id = scope_id;
-      process.timeout_ms = spec.timeout_ms;
-      process.max_stdout_bytes = spec.max_stdout_bytes;
-      process.max_stderr_bytes = spec.max_stderr_bytes;
+      detail::ProcessDescription process(spec, scope, scope_id);
       return start_result_call(
           [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
             const Capture result(&event);
             callback(result);
           },
           [this, &process](uint64_t tag, uint64_t *call_id) {
-            return mndw_core_process_capture(core_, &process, tag, call_id);
+            return mndw_core_process_capture(core_, &process.value, tag, call_id);
           });
     } catch (...) { return Status(MNDW_E_MEMORY); }
+  }
+
+  template <class F>
+  Status start_process_scope(const ProcessSpec &spec, uint32_t scope, uint64_t scope_id, F &&fn) {
+    std::shared_ptr<detail::ProcessRecord> record;
+    try {
+      detail::ProcessDescription process(spec, scope, scope_id);
+
+      record = std::make_shared<detail::ProcessRecord>();
+      record->owner = this;
+      const std::weak_ptr<detail::ProcessRecord> weak = record;
+      if (!record->start_callback.set(
+              [callback = typename std::decay<F>::type(std::forward<F>(fn)), weak](const mndw_event &event) mutable {
+                const Result result(&event);
+                Process handle;
+                if (auto process_record = weak.lock(); process_record != nullptr && process_record->open) {
+                  handle = Process(std::move(process_record));
+                }
+                callback(result, std::move(handle));
+              })) {
+        return Status(MNDW_E_MEMORY);
+      }
+      records_.push_back(record);
+      const uint64_t tag = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(record.get()));
+      uint64_t call_id = 0;
+      const mndw_status status = mndw_core_process_start(core_, &process.value, tag, &call_id);
+      log_status(status);
+      if (status != MNDW_OK) {
+        record->start_callback.reset();
+        remove_record(record.get());
+        return Status(status);
+      }
+      ++pending_calls_;
+      return Status(status);
+    } catch (...) {
+      if (record != nullptr) {
+        record->start_callback.reset();
+        remove_record(record.get());
+      }
+      return Status(MNDW_E_MEMORY);
+    }
   }
 
   Socket accept_socket(const mndw_event &event, uint32_t window) {
@@ -919,15 +1140,138 @@ class Plugin {
     return Status(status);
   }
 
-  void close_socket(const std::shared_ptr<detail::SocketRecord> &socket, uint32_t code, std::string_view reason) {
-    if (socket == nullptr || !socket->open || socket->owner != this) { return; }
+  Status send_socket(const std::shared_ptr<detail::SocketRecord> &socket, uint32_t kind, std::string_view bytes) {
+    if (socket == nullptr || !socket->open || socket->owner != this) { return Status(MNDW_E_CLOSED); }
+    const mndw_status status = mndw_core_ws_send(core_, socket->sid, kind, bytes.data(), bytes.size());
+    log_status(status);
+    return Status(status);
+  }
+
+  Status stop_process(const std::shared_ptr<detail::ProcessRecord> &process, int32_t grace_ms) {
+    if (process == nullptr || !process->open || process->owner != this) { return Status(MNDW_E_CLOSED); }
+    const uint64_t sid = process->sid;
+    return start_result_call([](const mndw_event &) {},
+                             [this, sid, grace_ms](uint64_t tag, uint64_t *call_id) {
+                               return mndw_core_process_stop(core_, sid, grace_ms, tag, call_id);
+                             });
+  }
+
+  Status signal_process(const std::shared_ptr<detail::ProcessRecord> &process, Signal signal) {
+    if (process == nullptr || !process->open || process->owner != this) { return Status(MNDW_E_CLOSED); }
+    const uint64_t sid = process->sid;
+    const uint32_t value = signal == Signal::term ? MNDW_SIGNAL_TERM : MNDW_SIGNAL_KILL;
+    return start_result_call([](const mndw_event &) {},
+                             [this, sid, value](uint64_t tag, uint64_t *call_id) {
+                               return mndw_core_process_signal(core_, sid, value, tag, call_id);
+                             });
+  }
+
+  Status close_socket(const std::shared_ptr<detail::SocketRecord> &socket, uint32_t code, std::string_view reason) {
+    if (socket == nullptr || !socket->open || socket->owner != this) { return Status(MNDW_E_CLOSED); }
     const mndw_status status = mndw_core_ws_close(core_, socket->sid, code, reason.data(), reason.size());
     log_status(status);
     if (status == MNDW_OK) {
       socket->open = false;
+      socket->on_message.reset();
       cancel_timers(socket->timers);
-      remove_record(socket.get());
+      socket->self_close_pending = true;
+      socket->self_close_code = code;
     }
+    return Status(status);
+  }
+
+  void invoke_socket_close(const std::shared_ptr<detail::SocketRecord> &socket, Closed::By by, uint32_t code) {
+    if (socket == nullptr || socket->close_called) { return; }
+    socket->close_called = true;
+    auto callback = std::move(socket->on_close);
+    if (!callback) { return; }
+    const Closed closed(by, code);
+    try {
+      callback(closed);
+    } catch (const std::bad_alloc &error) {
+      failed_ = true;
+      stopped_ = true;
+      std::fprintf(stderr, "mndw: exception in WebSocket close callback: %s\n", error.what());
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "mndw: exception in WebSocket close callback: %s\n", error.what());
+    } catch (...) { std::fprintf(stderr, "mndw: exception in WebSocket close callback\n"); }
+  }
+
+  void flush_self_closes() {
+    if (dispatch_depth_ != 0 || flushing_self_closes_) { return; }
+    flushing_self_closes_ = true;
+    for (;;) {
+      std::shared_ptr<detail::SocketRecord> pending;
+      for (const auto &record : records_) {
+        if (record != nullptr && record->kind == detail::RecordKind::socket) {
+          const auto socket = std::static_pointer_cast<detail::SocketRecord>(record);
+          if (socket->self_close_pending) {
+            pending = socket;
+            break;
+          }
+        }
+      }
+      if (pending == nullptr) { break; }
+      pending->self_close_pending = false;
+      remove_record(pending.get());
+      invoke_socket_close(pending, Closed::By::self, pending->self_close_code);
+    }
+    flushing_self_closes_ = false;
+  }
+
+  void handle_stream_data(const mndw_event &event) {
+    if (event.stream_kind == MNDW_STREAM_PROCESS) {
+      const auto base = find_record(event.tag);
+      if (base == nullptr || base->kind != detail::RecordKind::process) { return; }
+      const auto process = std::static_pointer_cast<detail::ProcessRecord>(base);
+      if (process->sid != event.sid || !process->open || !process->on_output) { return; }
+      auto callback = std::move(process->on_output);
+      const std::string_view output(event.payload.ptr == nullptr ? "" : event.payload.ptr, event.payload.len);
+      try {
+        callback(output);
+      } catch (const std::bad_alloc &error) {
+        failed_ = true;
+        stopped_ = true;
+        std::fprintf(stderr, "mndw: exception in process output callback: %s\n", error.what());
+        (void)stop_process(process, -1);
+        return;
+      } catch (const std::exception &error) {
+        std::fprintf(stderr, "mndw: exception in process output callback: %s\n", error.what());
+        (void)stop_process(process, -1);
+        return;
+      } catch (...) {
+        std::fprintf(stderr, "mndw: exception in process output callback\n");
+        (void)stop_process(process, -1);
+        return;
+      }
+      if (process->open && !process->on_output) { process->on_output = std::move(callback); }
+      return;
+    }
+    if (event.stream_kind != MNDW_STREAM_WEBSOCKET) { return; }
+    const auto base = find_record(event.tag);
+    if (base == nullptr || base->kind != detail::RecordKind::socket) { return; }
+    const auto socket = std::static_pointer_cast<detail::SocketRecord>(base);
+    if (socket->sid != event.sid || !socket->open || !socket->on_message) { return; }
+    auto callback = std::move(socket->on_message);
+    const Message message(&event);
+    try {
+      callback(message);
+    } catch (const std::bad_alloc &error) {
+      failed_ = true;
+      stopped_ = true;
+      std::fprintf(stderr, "mndw: exception in WebSocket message callback: %s\n", error.what());
+      (void)close_socket(socket, 1011, {});
+      return;
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "mndw: exception in WebSocket message callback: %s\n", error.what());
+      (void)close_socket(socket, 1011, {});
+      return;
+    } catch (...) {
+      std::fprintf(stderr, "mndw: exception in WebSocket message callback\n");
+      (void)close_socket(socket, 1011, {});
+      return;
+    }
+    if (socket->open && !socket->on_message) { socket->on_message = std::move(callback); }
   }
 
   std::shared_ptr<detail::Record> find_record(uint64_t tag) const {
@@ -950,6 +1294,7 @@ class Plugin {
   void handle_call_result(const mndw_event &event) {
     const auto base = find_record(event.tag);
     if (base == nullptr) { return; }
+    if (pending_calls_ > 0) { --pending_calls_; }
     if (base->kind == detail::RecordKind::timer) {
       const auto timer = std::static_pointer_cast<detail::TimerRecord>(base);
       timer->set_pending = false;
@@ -958,6 +1303,10 @@ class Plugin {
         clear_timer_callback(timer);
         remove_record(timer.get());
       }
+      return;
+    }
+    if (base->kind == detail::RecordKind::process) {
+      handle_process_start_result(std::static_pointer_cast<detail::ProcessRecord>(base), event);
       return;
     }
     if (base->kind != detail::RecordKind::call) { return; }
@@ -973,6 +1322,36 @@ class Plugin {
     } catch (...) { std::fprintf(stderr, "mndw: exception in call result callback\n"); }
     record->callback.reset();
     remove_record(record.get());
+  }
+
+  void handle_process_start_result(const std::shared_ptr<detail::ProcessRecord> &record, const mndw_event &event) {
+    const bool started = event.code == MNDW_OK && event.sid > 0;
+    if (started) {
+      record->sid = event.sid;
+      record->pid = event.pid;
+      record->open = true;
+    }
+    auto callback = std::move(record->start_callback);
+    bool callback_failed = false;
+    try {
+      if (callback) { callback(event); }
+    } catch (const std::bad_alloc &error) {
+      callback_failed = true;
+      failed_ = true;
+      stopped_ = true;
+      std::fprintf(stderr, "mndw: exception in process start callback: %s\n", error.what());
+    } catch (const std::exception &error) {
+      callback_failed = true;
+      std::fprintf(stderr, "mndw: exception in process start callback: %s\n", error.what());
+    } catch (...) {
+      callback_failed = true;
+      std::fprintf(stderr, "mndw: exception in process start callback\n");
+    }
+    if (started && callback_failed) { (void)stop_process(record, -1); }
+    if (!started) {
+      record->open = false;
+      remove_record(record.get());
+    }
   }
 
   void handle_timer(const mndw_event &event) {
@@ -1002,14 +1381,56 @@ class Plugin {
   }
 
   void handle_stream_closed(const mndw_event &event) {
+    if (event.stream_kind == MNDW_STREAM_PROCESS) {
+      const auto base = find_record(event.tag);
+      if (base == nullptr || base->kind != detail::RecordKind::process) { return; }
+      const auto process = std::static_pointer_cast<detail::ProcessRecord>(base);
+      if (process->sid != event.sid || !process->open) { return; }
+      process->open = false;
+      process->on_output.reset();
+      remove_record(process.get());
+      Exit::Reason reason = Exit::Reason::ended;
+      if (event.code != MNDW_E_CLOSED) {
+        if (event.reason == MNDW_CLOSE_EXIT) {
+          reason = Exit::Reason::exit;
+        } else if (event.reason == MNDW_CLOSE_TIMEOUT) {
+          reason = Exit::Reason::timeout;
+        } else if (event.reason == MNDW_CLOSE_CANCELED) {
+          reason = Exit::Reason::canceled;
+        }
+      }
+      auto callback = std::move(process->on_exit);
+      if (!callback) { return; }
+      const Exit closed(reason, &event);
+      try {
+        callback(closed);
+      } catch (const std::bad_alloc &error) {
+        failed_ = true;
+        stopped_ = true;
+        std::fprintf(stderr, "mndw: exception in process exit callback: %s\n", error.what());
+      } catch (const std::exception &error) {
+        std::fprintf(stderr, "mndw: exception in process exit callback: %s\n", error.what());
+      } catch (...) { std::fprintf(stderr, "mndw: exception in process exit callback\n"); }
+      return;
+    }
     if (event.stream_kind != MNDW_STREAM_WEBSOCKET) { return; }
     const auto base = find_record(event.tag);
     if (base == nullptr || base->kind != detail::RecordKind::socket) { return; }
     const auto socket = std::static_pointer_cast<detail::SocketRecord>(base);
     if (socket->sid != event.sid) { return; }
     socket->open = false;
+    socket->on_message.reset();
     cancel_timers(socket->timers);
     remove_record(socket.get());
+    Closed::By by = Closed::By::host;
+    if (event.code == MNDW_E_CANCELED) {
+      by = Closed::By::canceled;
+    } else if (event.code == MNDW_E_CLOSED && event.close_code == 1012) {
+      by = Closed::By::shutdown;
+    } else if (event.code == MNDW_E_CLOSED) {
+      by = Closed::By::ended;
+    }
+    invoke_socket_close(socket, by, event.close_code);
   }
 
   void restore_http_handler(std::string_view route, detail::Callback<void(Request &)> &handler) {
@@ -1258,13 +1679,18 @@ class Plugin {
   mndw_status core_status_ = MNDW_OK;
   detail::Callback<bool(const Hello &)> hello_;
   detail::Callback<void()> ready_;
+  detail::Callback<void(int64_t)> shutdown_;
   std::vector<HttpRoute> routes_;
   std::vector<WsRoute> ws_routes_;
   std::vector<std::shared_ptr<detail::ReplyState>> replies_;
   std::vector<std::shared_ptr<detail::Record>> records_;
   uint64_t next_timer_id_ = 1;
+  size_t pending_calls_ = 0;
   unsigned mistake_log_count_ = 0;
   bool ready_called_ = false;
+  bool shutdown_seen_ = false;
+  unsigned dispatch_depth_ = 0;
+  bool flushing_self_closes_ = false;
   bool stopped_ = false;
   bool failed_ = false;
 };
@@ -1322,6 +1748,14 @@ inline Status Reply::respond(uint32_t status, Headers headers, std::string_view 
 }
 
 template <class F>
+inline Status Reply::start(const ProcessSpec &spec, F &&fn) {
+  if (state_ == nullptr || state_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  if (state_->canceled) { return Status(MNDW_E_CANCELED); }
+  if (state_->answered) { return Status(MNDW_E_STATE); }
+  return state_->owner->start_process_scope(spec, MNDW_SCOPE_CALL, state_->id, std::forward<F>(fn));
+}
+
+template <class F>
 inline Status Reply::capture(const ProcessSpec &spec, F &&fn) {
   if (state_ == nullptr || state_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
   if (state_->canceled) { return Status(MNDW_E_CANCELED); }
@@ -1352,6 +1786,28 @@ inline void Timer::cancel() {
   if (record_ != nullptr && record_->owner != nullptr) { record_->owner->cancel_timer(record_); }
 }
 
+inline Status Process::stop(int32_t grace_ms) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->stop_process(record_, grace_ms);
+}
+
+inline Status Process::signal(Signal signal) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->signal_process(record_, signal);
+}
+
+template <class F>
+inline void Process::on_output(F &&fn) {
+  if (record_ == nullptr || !record_->open || record_->owner == nullptr) { return; }
+  if (!record_->on_output.set(std::forward<F>(fn))) { record_->owner->mark_failed(); }
+}
+
+template <class F>
+inline void Process::on_exit(F &&fn) {
+  if (record_ == nullptr || !record_->open || record_->owner == nullptr) { return; }
+  if (!record_->on_exit.set(std::forward<F>(fn))) { record_->owner->mark_failed(); }
+}
+
 inline std::optional<std::string_view> Offer::header(std::string_view lowercase_name, size_t index) const {
   try {
     const std::string name_path = detail::pointer_child("/headers", lowercase_name);
@@ -1371,6 +1827,39 @@ inline Status Offer::refuse(uint32_t http_status, std::string_view message) {
   const Status result = plugin_->refuse_offer(event_->id, http_status, message);
   if (result.ok()) { answered_ = true; }
   return result;
+}
+
+inline Status Socket::send_text(std::string_view text) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->send_socket(record_, MNDW_DATA_TEXT, text);
+}
+
+inline Status Socket::send_binary(std::string_view bytes) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->send_socket(record_, MNDW_DATA_BINARY, bytes);
+}
+
+inline Status Socket::close(uint32_t code, std::string_view reason) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->close_socket(record_, code, reason);
+}
+
+template <class F>
+inline Status Socket::start(const ProcessSpec &spec, F &&fn) {
+  if (record_ == nullptr || !record_->open || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->start_process_scope(spec, MNDW_SCOPE_STREAM, record_->sid, std::forward<F>(fn));
+}
+
+template <class F>
+inline void Socket::on_message(F &&fn) {
+  if (record_ == nullptr || !record_->open || record_->close_called) { return; }
+  if (!record_->on_message.set(std::forward<F>(fn)) && record_->owner != nullptr) { record_->owner->mark_failed(); }
+}
+
+template <class F>
+inline void Socket::on_close(F &&fn) {
+  if (record_ == nullptr || !record_->open || record_->close_called) { return; }
+  if (!record_->on_close.set(std::forward<F>(fn)) && record_->owner != nullptr) { record_->owner->mark_failed(); }
 }
 
 template <class F>

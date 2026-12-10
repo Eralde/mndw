@@ -16,6 +16,10 @@ struct TestAccess {
   static size_t scoped_timer_count(const Socket &socket) {
     return socket.record_ == nullptr ? 0 : socket.record_->timers.size();
   }
+
+  static void set_timer_active(Timer &timer, bool active) {
+    if (timer.record_ != nullptr) { timer.record_->active = active; }
+  }
 };
 
 }  // namespace mndw::detail

@@ -162,16 +162,25 @@ void timers_test() {
   wrapper_test::end();
 
   mndw::Timer sibling;
+  bool sibling_cancel_queued_during_destruction = false;
   struct CancelSiblingOnDrop {
-    explicit CancelSiblingOnDrop(mndw::Timer *value) : timer(value) {}
+    CancelSiblingOnDrop(mndw::Timer *value, mndw::Plugin *plugin, bool *queued)
+        : timer(value), owner(plugin), cancel_was_queued(queued) {}
     mndw::Timer *timer;
-    ~CancelSiblingOnDrop() { timer->cancel(); }
+    mndw::Plugin *owner;
+    bool *cancel_was_queued;
+    ~CancelSiblingOnDrop() {
+      mndw::detail::TestAccess::set_timer_active(*timer, true);
+      timer->cancel();
+      *cancel_was_queued = owner->queued_bytes() > 0;
+      mndw::detail::TestAccess::set_timer_active(*timer, false);
+    }
   };
   {
     mndw::Plugin destroyed;
     wrapper_test::begin("destroy timers", destroyed);
     wrapper_test::ready();
-    auto drop = std::make_unique<CancelSiblingOnDrop>(&sibling);
+    auto drop = std::make_unique<CancelSiblingOnDrop>(&sibling, &destroyed, &sibling_cancel_queued_during_destruction);
     mndw::Timer trigger = destroyed.after(100, [state = std::move(drop)]() { CHECK(state != nullptr); });
     wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":0,"id":1,"op":"timer.set","t":"call","timerId":1})");
     sibling = destroyed.every(100, []() {});
@@ -179,5 +188,5 @@ void timers_test() {
     CHECK(trigger.active() && sibling.active());
     wrapper_test::end();
   }
-  CHECK(!sibling.active());
+  CHECK(!sibling_cancel_queued_during_destruction && !sibling.active());
 }

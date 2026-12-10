@@ -9,7 +9,16 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
     const uint32_t status = event->route.len == 4 && memcmp(event->route.ptr, "ping", 4) == 0 ? 204 : 404;
     return mndw_core_http_respond(core, event->id, status, NULL, 0, NULL, 0) != MNDW_OK;
   }
-  return 0;
+  if (event->kind == MNDW_EV_WS_OPEN) {
+    if (event->route.len == 4 && memcmp(event->route.ptr, "echo", 4) == 0) {
+      return mndw_core_ws_accept(core, event->id, 0, 0) != MNDW_OK;
+    }
+    return mndw_core_ws_refuse(core, event->id, 404, NULL, 0) != MNDW_OK;
+  }
+  if (event->kind == MNDW_EV_STREAM_DATA && event->stream_kind == MNDW_STREAM_WEBSOCKET) {
+    return mndw_core_ws_send(core, event->sid, event->data_kind, event->payload.ptr, event->payload.len) != MNDW_OK;
+  }
+  return event->kind == MNDW_EV_SHUTDOWN;
 }
 
 int main(void) {

@@ -8,6 +8,7 @@ void calls_test();
 void timers_test();
 void websocket_test();
 void loop_test();
+void process_test();
 void json_test();
 void fixtures_test();
 
@@ -22,6 +23,8 @@ int main() {
   timers_test();
   std::puts("suite: websocket");
   websocket_test();
+  std::puts("suite: process");
+  process_test();
   std::puts("suite: json");
   json_test();
   std::puts("suite: fixtures");

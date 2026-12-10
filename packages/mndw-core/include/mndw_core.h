@@ -7,7 +7,8 @@
  *
  * Memory. The core copies what it is given before it returns and keeps no caller pointer. What it hands out is
  * borrowed and is never freed by the caller:
- *   - the pointers of an event, and of the lookups on it, live until the next mndw_core_next_event;
+ *   - the pointers of an event, and of the lookups on it, live until the next mndw_core_next_event or
+ *     mndw_core_next_event_deferred;
  *   - the span of mndw_core_pending_output lives until the next mndw_core_written;
  *   - mndw_core_error_text lives until the next failing call.
  * All three end at mndw_core_destroy. Borrowed text and payloads have a NUL after the last byte, not counted in
@@ -44,7 +45,7 @@
 extern "C" {
 #endif
 
-#define MNDW_CORE_ABI 1   /* this header; mndw_core_create refuses any other number */
+#define MNDW_CORE_ABI 1   /* adding functions without changing structs or enums does not bump this number */
 #define MNDW_CORE_PROTO 1 /* the hello.proto the core speaks */
 
 /* "literal" as the pointer and length pair the functions below take, and as the initializer of a mndw_str field.
@@ -178,6 +179,13 @@ mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes); /* everythi
 /* MNDW_OK with kind MNDW_EV_NONE when the queue is empty. Handing out a STREAM_DATA event queues its credit
  * (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. */
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
+/* The same event queue without automatic credit. A STREAM_DATA delivered by this function can be acknowledged with
+ * mndw_core_stream_consumed for its sid; acknowledgements return the oldest delivered message's payload length plus
+ * 64. If the stream ends first, outstanding messages are discarded: consuming a recently ended sid returns MNDW_OK
+ * and queues no credit. MNDW_E_STATE when that sid has no unacknowledged delivered message and has not ended
+ * recently. */
+mndw_status mndw_core_next_event_deferred(mndw_core *core, mndw_event *event);
+mndw_status mndw_core_stream_consumed(mndw_core *core, uint64_t sid);
 /* Host frames the core dropped and why it dropped the last one, "" before any; the text lives until
  * mndw_core_destroy. Either pointer may be null. Late data/close frames for one of the last 256 host-ended or
  * plugin-closed streams, and a close for a canceled ws.open, are races and do not increment the count. Other dropped

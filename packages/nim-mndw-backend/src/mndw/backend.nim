@@ -18,6 +18,9 @@ type
     httpRoutes: Table[string, HttpRoute]
     websocketRoutes: Table[string, WebSocketRoute]
     streams: Table[int64, Stream]
+    processStreamIds: Table[int64, bool]
+    websocketTags: Table[int64, uint64]
+    nextTag: uint64
     requestScopes: Table[int64, Scope]
     httpCallEvents: Table[int64, CoreEvent]
     httpCallIds: Table[int64, bool]
@@ -58,6 +61,10 @@ type
     scope*: Scope
     stream*: Stream
     timers*: TimerManager
+    route*: string
+    query*: string
+    protocol*: string
+    headers*: JsonNode
   HttpRoute = object
     handler: HttpHandler
   WebSocketRoute = object
@@ -76,6 +83,9 @@ proc newBackendWithWriter(reader: FrameReader, writer: WireWriter): Backend =
     httpRoutes: initTable[string, HttpRoute](),
     websocketRoutes: initTable[string, WebSocketRoute](),
     streams: initTable[int64, Stream](),
+    processStreamIds: initTable[int64, bool](),
+    websocketTags: initTable[int64, uint64](),
+    nextTag: 1'u64,
     requestScopes: initTable[int64, Scope](),
     httpCallEvents: initTable[int64, CoreEvent](),
     httpCallIds: initTable[int64, bool](),
@@ -259,8 +269,8 @@ proc websocket*(backend: Backend, route: string, handler: WebSocketHandler,
   ## sends more. Guest sends use the 4 MiB frame ceiling.
   if route.len == 0 or handler == nil:
     raise newException(ValueError, "WebSocket route and handler are required")
-  if window <= 0:
-    raise newException(ValueError, "WebSocket stream window must be positive")
+  if window < 1 or window > MaxPayloadBytes:
+    raise newException(ValueError, "WebSocket stream window must be between 1 byte and 4 MiB")
   if backend.websocketRoutes.hasKey(route):
     raise newException(ValueError, "duplicate WebSocket route: " & route)
   if backend.httpRoutes.hasKey(route):
@@ -325,7 +335,7 @@ proc receiveCoreWire(backend: Backend, wire: string) =
 
 proc nextCoreEvent(backend: Backend): Option[CoreEvent] =
   try:
-    return backend.core.nextEvent()
+    return backend.core.nextEventDeferred()
   except CoreError as error:
     if error.final:
       backend.failCore(error)
@@ -352,6 +362,15 @@ proc respondCoreHttp(backend: Backend, callId: uint64, status: uint32,
       backend.failCore(error)
     raise
 
+proc allocateCoreTag(backend: Backend): uint64 =
+  if backend.nextTag == 0:
+    raise newException(ValueError, "core work tag space is exhausted")
+  result = backend.nextTag
+  if backend.nextTag == high(uint64):
+    backend.nextTag = 0
+  else:
+    inc backend.nextTag
+
 proc receiveCoreHttp(backend: Backend, frame: Frame) =
   backend.receiveCoreWire(encodeFrame(frame))
   var foundRequest = false
@@ -369,6 +388,8 @@ proc receiveCoreHttp(backend: Backend, frame: Frame) =
       backend.httpCallIds[callId] = true
       backend.httpCallEvents[callId] = event
       foundRequest = true
+    else:
+      raise newException(ProtocolError, "mndw core dispatched an unexpected event while receiving an HTTP request")
   if not foundRequest:
     raise newException(ProtocolError, "mndw core did not dispatch the HTTP request")
 
@@ -448,45 +469,145 @@ proc finishWebSocketHandler(backend: Backend, connection: Connection,
   connection.scope.close()
   connection.scope.release()
   backend.streams.del(connection.stream.id)
+  backend.websocketTags.del(connection.stream.id)
 
-proc dispatchWebSocket(backend: Backend, frame: Frame): Future[void] {.async.} =
-  let callId = requiredCallId(frame.header)
-  let route = requiredString(frame.header, "route")
-  if not frame.header.hasKey("sid") or frame.header["sid"].kind != JInt:
-    raise newException(ProtocolError, "WebSocket open has no stream id")
-  let streamId = frame.header["sid"].getBiggestInt
-  if streamId <= 0 or backend.streams.hasKey(streamId):
-    raise newException(ProtocolError, "WebSocket stream id is invalid or already open")
+proc sendWebSocketCore(backend: Backend, streamId: int64, payload, kind: string): Future[void] {.async.} =
+  try:
+    let dataKind = if kind == "text": CoreDataText else: CoreDataBinary
+    backend.core.wsSend(uint64(streamId), dataKind, payload)
+  except CoreError as error:
+    if error.final:
+      backend.failCore(error)
+    raise
+  await backend.flushCoreOutput()
+
+proc closeWebSocketCore(backend: Backend, streamId: int64, code: int, reason: string): Future[void] {.async.} =
+  try:
+    backend.core.wsClose(uint64(streamId), uint32(code), reason)
+  except CoreError as error:
+    if error.final:
+      backend.failCore(error)
+    raise
+  await backend.flushCoreOutput()
+
+proc consumeWebSocketCore(backend: Backend, streamId: int64, payloadBytes: int): Future[void] {.async.} =
+  discard payloadBytes
+  try:
+    backend.core.streamConsumed(uint64(streamId))
+  except CoreError as error:
+    if error.final:
+      backend.failCore(error)
+    raise
+  await backend.flushCoreOutput()
+
+proc coreStreamFrame(event: CoreEvent): Frame =
+  if event.header.len > 0:
+    return Frame(header: parseJson(event.header), payload: event.payload)
+  if event.kind != CoreEventStreamClosed:
+    raise newException(ProtocolError, "mndw core stream event has no header")
+  Frame(header: %*{"code": event.closeCode, "sid": event.sid, "t": "close"}, payload: event.payload)
+
+proc dispatchCoreStreamEvent(backend: Backend, event: CoreEvent): Future[void] {.async.} =
+  if event.streamKind != CoreStreamWebSocket or event.sid > uint64(high(int64)):
+    return
+  let streamId = int64(event.sid)
+  if event.kind == CoreEventStreamData:
+    if not backend.streams.hasKey(streamId) or not backend.websocketTags.hasKey(streamId) or
+        backend.websocketTags[streamId] != event.tag:
+      try:
+        backend.core.streamConsumed(event.sid)
+        await backend.flushCoreOutput()
+      except CoreError as error:
+        if error.final:
+          backend.failCore(error)
+        raise
+      return
+    await backend.streams[streamId].receiveFrame(event.coreStreamFrame())
+  elif event.kind == CoreEventStreamClosed and backend.streams.hasKey(streamId) and
+      backend.websocketTags.hasKey(streamId) and backend.websocketTags[streamId] == event.tag:
+    await backend.streams[streamId].receiveFrame(event.coreStreamFrame())
+
+proc drainCoreEvents(backend: Backend): Future[void] {.async.} =
+  while true:
+    let next = backend.nextCoreEvent()
+    if next.isNone:
+      return
+    let event = next.get
+    if event.kind in [CoreEventStreamData, CoreEventStreamClosed]:
+      await backend.dispatchCoreStreamEvent(event)
+
+proc dispatchWebSocket(backend: Backend, event: CoreEvent): Future[void] {.async.} =
+  if event.id > uint64(high(int64)) or event.sid == 0 or event.sid > uint64(high(int64)):
+    raise newException(ProtocolError, "WebSocket open id or stream id is out of range")
+  let streamId = int64(event.sid)
+  if backend.streams.hasKey(streamId):
+    raise newException(ProtocolError, "WebSocket stream id is already open")
+  let openHeader = parseJson(event.header)
+  let route = event.route
   if not backend.websocketRoutes.hasKey(route):
-    await backend.send(Frame(header: %*{
-      "code": "not_found",
-      "id": callId,
-      "message": "WebSocket route not found",
-      "t": "err",
-    }))
+    try:
+      backend.core.wsRefuse(event.id, 404, "WebSocket route not found")
+    except CoreError as error:
+      if error.final:
+        backend.failCore(error)
+      raise
+    await backend.flushCoreOutput()
     return
 
   let scope = newScope(%*{"sid": streamId})
-  let writer: FrameWriter = proc(outgoing: Frame): Future[void] {.closure.} =
-    backend.send(outgoing)
+  let sendAction: StreamSendAction = proc(payload, kind: string): Future[void] {.closure.} =
+    backend.sendWebSocketCore(streamId, payload, kind)
+  let closeAction: StreamCloseAction = proc(code: int, reason: string): Future[void] {.closure.} =
+    backend.closeWebSocketCore(streamId, code, reason)
+  let consumedAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.closure.} =
+    backend.consumeWebSocketCore(streamId, payloadBytes)
   let routeWindow = backend.websocketRoutes[route].window
-  let stream = newStream(streamId, writer, scope,
+  let stream = newStream(streamId, nil, scope,
     window = routeWindow,
-    maxMessageBytes = MaxRouteMessageBytes)
+    maxMessageBytes = MaxRouteMessageBytes,
+    sendAction = sendAction,
+    closeAction = closeAction,
+    consumedAction = consumedAction)
+  let headers = if openHeader.hasKey("headers") and openHeader["headers"].kind == JObject:
+    openHeader["headers"].copy()
+  else:
+    newJObject()
   let connection = Connection(
     backend: backend,
     scope: scope,
     stream: stream,
     timers: newTimerManager(backend.scopedCall(scope), backend.timerRegistry, backend.unscopedCall()),
+    route: route,
+    query: event.query,
+    protocol: event.protocol,
+    headers: headers,
   )
   backend.streams[streamId] = stream
+  let tag = backend.allocateCoreTag()
+  backend.websocketTags[streamId] = tag
   stream.onClose(proc() = scope.close())
   if not scope.retain():
     raise backendError("canceled", "connection scope is closed")
-  var openHeader = %*{"id": callId, "t": "ok"}
-  if routeWindow > 0:
-    openHeader["window"] = %routeWindow
-  await backend.send(Frame(header: openHeader))
+  try:
+    backend.core.wsAccept(event.id, uint32(routeWindow), tag)
+  except CoreError as error:
+    backend.streams.del(streamId)
+    backend.websocketTags.del(streamId)
+    scope.close()
+    scope.release()
+    if error.final:
+      backend.failCore(error)
+      raise
+    try:
+      backend.core.wsRefuse(event.id, 503, "WebSocket acceptance failed")
+    except CoreError as refusal:
+      if refusal.final:
+        backend.failCore(refusal)
+      raise
+    await backend.flushCoreOutput()
+    return
+  await backend.flushCoreOutput()
+  await backend.drainCoreEvents()
   let work = backend.websocketRoutes[route].handler(connection)
   asyncCheck backend.finishWebSocketHandler(connection, work)
 
@@ -503,14 +624,16 @@ proc sendCallError(backend: Backend, id: int64, code, message: string): Future[v
   }))
 
 proc runIncomingCall(backend: Backend, frame: Frame, handler: FrameHandler,
-    callId: int64, operation: string): Future[void] {.async.} =
+    callId: int64, operation: string, websocketEvent: Option[CoreEvent]): Future[void] {.async.} =
   try:
     if operation == "ping":
       await backend.send(Frame(header: %*{"id": callId, "t": "ok"}))
     elif operation == "http.request":
       await backend.dispatchHttp(frame)
     elif operation == "ws.open":
-      await backend.dispatchWebSocket(frame)
+      if websocketEvent.isNone:
+        raise newException(ProtocolError, "WebSocket open was not received by mndw core")
+      await backend.dispatchWebSocket(websocketEvent.get)
     elif handler != nil:
       await handler(frame)
     else:
@@ -522,7 +645,7 @@ proc runIncomingCall(backend: Backend, frame: Frame, handler: FrameHandler,
     try:
       if operation == "http.request":
         await backend.sendHttpFailure(callId)
-      else:
+      elif operation != "ws.open":
         await backend.sendCallError(callId, "internal", "handler failed")
     except CatchableError:
       discard
@@ -530,7 +653,7 @@ proc runIncomingCall(backend: Backend, frame: Frame, handler: FrameHandler,
     try:
       if operation == "http.request":
         await backend.sendHttpFailure(callId)
-      else:
+      elif operation != "ws.open":
         await backend.sendCallError(callId, "internal", "handler failed")
     except CatchableError:
       discard
@@ -549,9 +672,15 @@ proc startCallWork(backend: Backend, frame: Frame, handler: FrameHandler) =
   if backend.runningCalls.hasKey(callId):
     raise newException(ProtocolError, "duplicate active call id")
   let operation = requiredString(frame.header, "op")
+  var websocketEvent = none(CoreEvent)
   if operation == "http.request":
     backend.receiveCoreHttp(frame)
-  let work = backend.runIncomingCall(frame, handler, callId, operation)
+  elif operation == "ws.open":
+    backend.receiveCoreWire(encodeFrame(frame))
+    websocketEvent = backend.nextCoreEvent()
+    if websocketEvent.isNone or websocketEvent.get.kind != CoreEventWsOpen:
+      raise newException(ProtocolError, "mndw core did not dispatch the WebSocket open")
+  let work = backend.runIncomingCall(frame, handler, callId, operation, websocketEvent)
   backend.runningCalls[callId] = work
   asyncCheck finishCallWork(backend, callId, work)
 
@@ -561,7 +690,7 @@ proc framePayloadLimit(backend: Backend, header: JsonNode): int =
     return MaxCallPayloadBytes
   if messageType == "data" and header.hasKey("sid") and header["sid"].kind == JInt:
     let streamId = header["sid"].getBiggestInt
-    if backend.streams.hasKey(streamId):
+    if backend.processStreamIds.hasKey(streamId) and backend.streams.hasKey(streamId):
       return backend.streams[streamId].incomingPayloadLimit()
   MaxPayloadBytes
 
@@ -580,7 +709,15 @@ proc handleOversizedFrame(backend: Backend, oversized: ref PayloadTooLargeError)
       raise newException(ProtocolError, "oversized stream frame has no integer sid")
     let streamId = header["sid"].getBiggestInt
     if backend.streams.hasKey(streamId):
-      await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
+      if backend.processStreamIds.hasKey(streamId):
+        await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
+      else:
+        let payload = newString(oversized.payloadBytes)
+        backend.receiveCoreWire(encodeFrame(Frame(header: header.copy(), payload: payload)))
+        let event = backend.nextCoreEvent()
+        if event.isNone or event.get.kind != CoreEventStreamData:
+          raise newException(ProtocolError, "mndw core did not dispatch the oversized WebSocket message")
+        await backend.streams[streamId].receiveOversized(oversized.payloadBytes)
   else:
     raise newException(ProtocolError, "unsupported oversized frame type: " & messageType)
 
@@ -676,9 +813,11 @@ proc processService(backend: Backend, scope: Scope): ProcessService =
     if backend.streams.hasKey(stream.id):
       raise newException(ProtocolError, "stream id is already registered")
     backend.streams[stream.id] = stream
+    backend.processStreamIds[stream.id] = true
     stream.onClose(proc() =
       if backend.streams.hasKey(stream.id) and backend.streams[stream.id] == stream:
         backend.streams.del(stream.id)
+      backend.processStreamIds.del(stream.id)
     )
   newProcessService(backend.scopedCall(scope), writer, register, scope, startCall)
 
@@ -764,17 +903,18 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
       of "call":
         backend.startCallWork(frame, handler)
       of "shutdown":
+        backend.receiveCoreWire(encodeFrame(frame))
+        await backend.drainCoreEvents()
+        await backend.flushCoreOutput()
         backend.scope.close()
         backend.calls.closeCalls()
         return
       of "cancel":
+        backend.receiveCoreWire(encodeFrame(frame))
+        await backend.drainCoreEvents()
+        await backend.flushCoreOutput()
         if frame.header.hasKey("id") and frame.header["id"].kind == JInt:
           let canceledId = frame.header["id"].getBiggestInt
-          if backend.httpCallIds.hasKey(canceledId):
-            backend.receiveCoreWire(encodeFrame(frame))
-            while backend.nextCoreEvent().isSome:
-              discard
-            await backend.flushCoreOutput()
           if backend.requestScopes.hasKey(canceledId):
             backend.canceledRequests[canceledId] = true
             backend.requestScopes[canceledId].close()
@@ -789,8 +929,11 @@ proc readLoop*(backend: Backend, handler: FrameHandler = nil): Future[void] {.as
           if not frame.header.hasKey("sid") or frame.header["sid"].kind != JInt:
             raise newException(ProtocolError, "stream frame has no integer sid")
           let sid = frame.header["sid"].getBiggestInt
-          if backend.streams.hasKey(sid):
+          if backend.processStreamIds.hasKey(sid) and backend.streams.hasKey(sid):
             await backend.streams[sid].receiveFrame(frame)
+          elif backend.streams.hasKey(sid):
+            backend.receiveCoreWire(encodeFrame(frame))
+            await backend.drainCoreEvents()
           continue
         if handler != nil:
           await handler(frame)

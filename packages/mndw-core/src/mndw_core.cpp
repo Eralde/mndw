@@ -299,6 +299,11 @@ struct Stream {
   uint64_t tag = 0;
 };
 
+struct DeferredStreamData {
+  std::deque<size_t> messages;
+  bool ended = false;
+};
+
 // The last 256 ids of one kind, each with a note, the oldest pushed out: enough to tell a race from a mistake, and
 // bounded.
 class Recent {
@@ -406,6 +411,7 @@ struct mndw_core {
   Recent canceled;
 
   std::map<uint64_t, Stream> streams;
+  std::map<uint64_t, DeferredStreamData> deferred_stream_data;
   Recent ended_by_host;
   Recent closed_by_plugin;
   Recent closed_processes;
@@ -487,6 +493,59 @@ struct mndw_core {
     current.pub.query = borrowed(current.query);
     current.pub.protocol = borrowed(current.protocol);
     current.pub.message = borrowed(current.message);
+  }
+
+  void next_event(mndw_event *out, bool deferred_credit) {
+    if (out == nullptr) { throw Fail{MNDW_E_ARGUMENT, "null event"}; }
+    if (events.empty()) {
+      current = Event{};
+      current.pub.exit_code = -1;
+      expose_current();
+      *out = current.pub;
+      return;
+    }
+
+    Event &next = events.front();
+    if (next.pub.kind == MNDW_EV_STREAM_DATA) {
+      if (deferred_credit) {
+        const uint64_t sid = next.pub.sid;
+        const bool ended = ended_by_host.find(sid) != nullptr || closed_by_plugin.find(sid) != nullptr ||
+                           closed_processes.find(sid) != nullptr;
+        if (!ended) {
+          DeferredStreamData &pending = deferred_stream_data[sid];
+          if (!pending.ended) { pending.messages.push_back(next.payload.size()); }
+        }
+      } else {
+        send_control(Header().uint("bytes", next.payload.size() + 64).uint("sid", next.pub.sid).str("t", "credit"));
+      }
+    } else if (next.pub.kind == MNDW_EV_STREAM_CLOSED) {
+      deferred_stream_data.erase(next.pub.sid);
+    }
+
+    current = std::move(next);
+    events.pop_front();
+    expose_current();
+    *out = current.pub;
+  }
+
+  void stream_consumed(uint64_t sid) {
+    serving_state();
+    if (sid == 0) { throw Fail{MNDW_E_ARGUMENT, "stream id must be positive"}; }
+    const auto found = deferred_stream_data.find(sid);
+    const bool ended = (found != deferred_stream_data.end() && found->second.ended) ||
+                       ended_by_host.find(sid) != nullptr || closed_by_plugin.find(sid) != nullptr ||
+                       closed_processes.find(sid) != nullptr;
+    if (ended) {
+      deferred_stream_data.erase(sid);
+      return;
+    }
+    if (found == deferred_stream_data.end() || found->second.messages.empty()) {
+      throw Fail{MNDW_E_STATE, "no delivered stream message is awaiting credit"};
+    }
+
+    send_control(Header().uint("bytes", found->second.messages.front() + 64).uint("sid", sid).str("t", "credit"));
+    found->second.messages.pop_front();
+    if (found->second.messages.empty()) { deferred_stream_data.erase(found); }
   }
 
   // A frame is read once it is whole. Only the frame ceiling is checked: the host sends no call or answer payload above
@@ -598,6 +657,7 @@ struct mndw_core {
       }
       const uint64_t sid = stream->first;
       const Stream held = stream->second;
+      deferred_stream_data.erase(sid);
       Event &closed = push(MNDW_EV_STREAM_CLOSED);
       closed.pub.code = MNDW_E_CLOSED;
       closed.pub.sid = sid;
@@ -695,6 +755,7 @@ struct mndw_core {
     event.header_text = std::move(header_text);
     event.payload = std::move(payload);
     remember_host_close(sid, close_code);
+    deferred_stream_data[sid].ended = true;
     if (stream.kind == MNDW_STREAM_WEBSOCKET) {
       discard_stream_output(sid);
     } else {
@@ -1061,26 +1122,15 @@ mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes) {
 }
 
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *out) {
-  return guarded(core, [&](mndw_core &self) {
-    require(out != nullptr, "null event");
-    if (self.events.empty()) {
-      self.current = Event{};
-      self.current.pub.exit_code = -1;
-      self.expose_current();
-      *out = self.current.pub;
-      return;
-    }
+  return guarded(core, [&](mndw_core &self) { self.next_event(out, false); });
+}
 
-    const Event &next = self.events.front();
-    if (next.pub.kind == MNDW_EV_STREAM_DATA) {
-      self.send_control(Header().uint("bytes", next.payload.size() + 64).uint("sid", next.pub.sid).str("t", "credit"));
-    }
+mndw_status mndw_core_next_event_deferred(mndw_core *core, mndw_event *out) {
+  return guarded(core, [&](mndw_core &self) { self.next_event(out, true); });
+}
 
-    self.current = std::move(self.events.front());
-    self.events.pop_front();
-    self.expose_current();
-    *out = self.current.pub;
-  });
+mndw_status mndw_core_stream_consumed(mndw_core *core, uint64_t sid) {
+  return guarded(core, [&](mndw_core &self) { self.stream_consumed(sid); });
 }
 
 // Not guarded: it also reads a handle with a final code, when a plugin writes its last log line. It cannot fail.
@@ -1271,6 +1321,7 @@ mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_cod
       if (self.ended_by_host.find(sid) != nullptr || self.canceled_websockets.find(sid) != nullptr) {
         if (self.closed_processes.find(sid) != nullptr) { throw Fail{MNDW_E_ARGUMENT, "a process stream"}; }
         self.discard_stream_events(sid);
+        self.deferred_stream_data.erase(sid);
         return;
       }
       throw Fail{MNDW_E_STATE, "the WebSocket stream is not open"};
@@ -1283,6 +1334,7 @@ mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_cod
     self.send_stream(sid, header);
     self.closed_by_plugin.add(sid, 0);
     self.discard_stream_events(sid);
+    self.deferred_stream_data.erase(sid);
     self.streams.erase(found);
   });
 }

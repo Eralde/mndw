@@ -6,8 +6,8 @@ const
   MaxWebSocketMessageBytes* = 4_194_304 ## The frame ceiling, and the most the SDK sends in one WebSocket message.
   MessageOverhead* = 64
     ## A message costs its length plus this in the host's window, an empty one included, and its credit is the same
-    ## amount (see contracts/hostproto/PROTOCOL.md#streams). It is a protocol constant, not a hello field. Every credit
-    ## goes through `writeCredit`, so a message the SDK refuses is credited at its cost too.
+    ## amount (see contracts/hostproto/PROTOCOL.md#streams). It is a protocol constant, not a hello field. Dropped
+    ## process messages return credit in delivery order; a refused WebSocket message ends its stream and owes none.
   MaxRouteMessageBytes* = MaxWebSocketMessageBytes - MessageOverhead
     ## The largest message limit a route can set: the frame ceiling, which equals the host's 4 MiB plugin budget,
     ## less the cost of one message, so a message of exactly that size is the largest that fits an empty budget. The
@@ -19,6 +19,12 @@ type
     kind*: string
     payload*: string
   StreamWriter* = FrameWriter
+  StreamSendAction* = proc(payload, kind: string): Future[void] {.closure.}
+  StreamCloseAction* = proc(code: int, reason: string): Future[void] {.closure.}
+  StreamConsumedAction* = proc(payloadBytes: int): Future[void] {.closure.}
+  PendingCredit = object
+    payloadBytes: int
+    consumed: bool
   Stream* = ref object
     id*: int64
     scope*: Scope
@@ -26,6 +32,7 @@ type
     window: int
     maxMessageBytes: int
     messages: Deque[StreamMessage]
+    pendingCredits: Deque[PendingCredit]
     waiters: Deque[Future[Option[StreamMessage]]]
     closed*: bool
     closeHeader*: JsonNode
@@ -33,11 +40,16 @@ type
     droppedLines*: int
     closeCallbacks: seq[ScopeCallback]
     defaultKind: string
+    sendAction: StreamSendAction
+    closeAction: StreamCloseAction
+    consumedAction: StreamConsumedAction
 
 proc newStream*(id: int64, writer: StreamWriter, scope: Scope,
     window = DefaultStreamWindow, defaultKind = "",
-    maxMessageBytes = MaxWebSocketMessageBytes): Stream =
-  if id <= 0 or writer.isNil or window <= 0 or
+    maxMessageBytes = MaxWebSocketMessageBytes,
+    sendAction: StreamSendAction = nil, closeAction: StreamCloseAction = nil,
+    consumedAction: StreamConsumedAction = nil): Stream =
+  if id <= 0 or (writer.isNil and (sendAction.isNil or closeAction.isNil or consumedAction.isNil)) or window <= 0 or
       maxMessageBytes < 0 or maxMessageBytes > MaxWebSocketMessageBytes:
     raise newException(ValueError, "invalid stream configuration")
   Stream(
@@ -47,8 +59,12 @@ proc newStream*(id: int64, writer: StreamWriter, scope: Scope,
     window: window,
     maxMessageBytes: maxMessageBytes,
     messages: initDeque[StreamMessage](),
+    pendingCredits: initDeque[PendingCredit](),
     waiters: initDeque[Future[Option[StreamMessage]]](),
     defaultKind: defaultKind,
+    sendAction: sendAction,
+    closeAction: closeAction,
+    consumedAction: consumedAction,
   )
 
 proc onClose*(stream: Stream, callback: ScopeCallback) =
@@ -68,11 +84,40 @@ proc notifyClosed(stream: Stream) =
       discard
 
 proc writeCredit(stream: Stream, payloadBytes: int): Future[void] {.async.} =
+  if not stream.consumedAction.isNil:
+    await stream.consumedAction(payloadBytes)
+    return
   await stream.writer(Frame(header: %*{
     "bytes": payloadBytes + MessageOverhead,
     "sid": stream.id,
     "t": "credit",
   }))
+
+proc flushConsumedCredits(stream: Stream): Future[void] {.async.} =
+  while stream.pendingCredits.len > 0:
+    let next = stream.pendingCredits.peekFirst()
+    if not next.consumed:
+      return
+    let ready = stream.pendingCredits.popFirst()
+    await stream.writeCredit(ready.payloadBytes)
+
+proc consumeOldestCredit(stream: Stream, payloadBytes: int): Future[void] {.async.} =
+  if stream.pendingCredits.len == 0:
+    raise newException(ProtocolError, "stream message has no pending credit")
+  let next = stream.pendingCredits.popFirst()
+  if next.consumed or next.payloadBytes != payloadBytes:
+    raise newException(ProtocolError, "stream messages were consumed out of delivery order")
+  stream.pendingCredits.addFirst(PendingCredit(payloadBytes: next.payloadBytes, consumed: true))
+  await stream.flushConsumedCredits()
+
+proc consumeNewestCredit(stream: Stream, payloadBytes: int): Future[void] {.async.} =
+  if stream.pendingCredits.len == 0:
+    raise newException(ProtocolError, "dropped stream message has no pending credit")
+  let next = stream.pendingCredits.popLast()
+  if next.consumed or next.payloadBytes != payloadBytes:
+    raise newException(ProtocolError, "dropped stream messages are out of delivery order")
+  stream.pendingCredits.addLast(PendingCredit(payloadBytes: next.payloadBytes, consumed: true))
+  await stream.flushConsumedCredits()
 
 proc sendClose(stream: Stream, code: int, reason: string): Future[void] {.async.} =
   if stream.closed:
@@ -80,8 +125,12 @@ proc sendClose(stream: Stream, code: int, reason: string): Future[void] {.async.
   stream.closed = true
   stream.closeHeader = %*{"code": code, "reason": reason, "sid": stream.id, "t": "close"}
   stream.messages.clear()
+  stream.pendingCredits.clear()
   stream.notifyClosed()
-  await stream.writer(Frame(header: stream.closeHeader))
+  if stream.closeAction.isNil:
+    await stream.writer(Frame(header: stream.closeHeader))
+  else:
+    await stream.closeAction(code, reason)
   while stream.waiters.len > 0 and stream.messages.len == 0:
     let waiter = stream.waiters.popFirst()
     if not waiter.finished:
@@ -95,7 +144,7 @@ proc queueMessage(stream: Stream, message: StreamMessage): Future[void] {.async.
     let waiter = stream.waiters.popFirst()
     if not waiter.finished:
       waiter.complete(some(message))
-    await stream.writeCredit(message.payload.len)
+    await stream.consumeOldestCredit(message.payload.len)
     return
   stream.messages.addLast(message)
 
@@ -108,11 +157,11 @@ proc incomingPayloadLimit*(stream: Stream): int =
   stream.maxMessageBytes
 
 proc receiveOversized*(stream: Stream, payloadBytes: int): Future[void] {.async.} =
+  stream.pendingCredits.addLast(PendingCredit(payloadBytes: payloadBytes))
   if stream.defaultKind.len > 0:
     inc stream.droppedLines
-    await stream.writeCredit(payloadBytes)
+    await stream.consumeNewestCredit(payloadBytes)
     return
-  await stream.writeCredit(payloadBytes)
   await stream.sendClose(1009, "message exceeds route limit")
 
 proc receiveFrame*(stream: Stream, frame: Frame): Future[void] {.async.} =
@@ -142,10 +191,11 @@ proc receiveFrame*(stream: Stream, frame: Frame): Future[void] {.async.} =
 
   let isProcessStream = stream.defaultKind.len > 0
   let kind = if frame.header.hasKey("kind"): frame.header["kind"].getStr else: stream.defaultKind
+  stream.pendingCredits.addLast(PendingCredit(payloadBytes: frame.payload.len))
   if frame.payload.len > stream.maxMessageBytes:
-    await stream.writeCredit(frame.payload.len)
     if isProcessStream:
       inc stream.droppedLines
+      await stream.consumeNewestCredit(frame.payload.len)
     else:
       await stream.sendClose(1009, "message exceeds route limit")
     return
@@ -159,7 +209,7 @@ proc receive*(stream: Stream): Future[Option[StreamMessage]] {.async.} =
     return none(StreamMessage)
   if stream.messages.len > 0:
     let message = stream.messages.popFirst()
-    await stream.writeCredit(message.payload.len)
+    await stream.consumeOldestCredit(message.payload.len)
     return some(message)
   if stream.closed:
     return none(StreamMessage)
@@ -177,7 +227,10 @@ proc send*(stream: Stream, payload: string, kind = "text"): Future[void] {.async
     if not stream.scope.isNil:
       stream.scope.close()
     return
-  await stream.writer(Frame(header: %*{"kind": kind, "sid": stream.id, "t": "data"}, payload: payload))
+  if stream.sendAction.isNil:
+    await stream.writer(Frame(header: %*{"kind": kind, "sid": stream.id, "t": "data"}, payload: payload))
+  else:
+    await stream.sendAction(payload, kind)
 
 proc close*(stream: Stream, code = 1000, reason = ""): Future[void] {.async.} =
   if stream.isNil or stream.closed:

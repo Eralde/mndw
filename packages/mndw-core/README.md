@@ -58,8 +58,9 @@ The C++ wrapper is header-only: include `mndw.hpp` for the plugin API and `mndw_
 plugin on mips; `sh tests/wrapper/asan.sh` runs them under AddressSanitizer and LeakSanitizer.
 
 The core does no I/O and starts no thread. A caller reads descriptor 3, passes received bytes to
-`mndw_core_received`, writes the span returned by `mndw_core_pending_output`, reports the written count, and drains
-events with `mndw_core_next_event`.
+`mndw_core_received`, writes the span returned by `mndw_core_pending_output`, and reports the written count. Drain
+events with `mndw_core_next_event` for automatic stream credit, or use `mndw_core_next_event_deferred` and call
+`mndw_core_stream_consumed` when the application takes each queued stream message.
 
 ## Writing your own loop
 

@@ -3,6 +3,17 @@
 
 #include "check.h"
 
+long test_live_allocations(void);
+void test_fail_allocation(long index, int every_later);
+long test_allocation_refused(void);
+
+static mndw_event expect_event_deferred(uint32_t kind) {
+  mndw_event event;
+  CHECK(mndw_core_next_event_deferred(test_core, &event) == MNDW_OK);
+  CHECK(event.kind == kind);
+  return event;
+}
+
 static void begin(const char *name) {
   test_name = name;
   CHECK(mndw_core_create(MNDW_CORE_ABI, &test_core) == MNDW_OK);
@@ -245,7 +256,130 @@ static void ws_close_validates_code_reason_and_size(void) {
   finish();
 }
 
+static long live_allocations_after_websocket_closes(int deferred) {
+  begin(deferred ? "deferred close allocation baseline" : "automatic close allocation baseline");
+  for (uint64_t sid = 1; sid <= 8; sid++) {
+    (void)accept_websocket(sid, sid, 100, sid);
+    char data_header[128];
+    snprintf(data_header, sizeof data_header, "{\"kind\":\"text\",\"sid\":%llu,\"t\":\"data\"}",
+             (unsigned long long)sid);
+    feed_payload(data_header, "unread", 6);
+    mndw_event data;
+    CHECK((deferred ? mndw_core_next_event_deferred(test_core, &data) : mndw_core_next_event(test_core, &data)) ==
+          MNDW_OK);
+    CHECK(data.kind == MNDW_EV_STREAM_DATA && data.sid == sid && str_is(data.payload, "unread"));
+    if (!deferred) {
+      char credit_header[128];
+      snprintf(credit_header, sizeof credit_header, "{\"bytes\":70,\"sid\":%llu,\"t\":\"credit\"}",
+               (unsigned long long)sid);
+      expect_header(credit_header);
+    }
+    CHECK(mndw_core_ws_close(test_core, sid, 1000, NULL, 0) == MNDW_OK);
+
+    char close_header[128];
+    snprintf(close_header, sizeof close_header, "{\"code\":1000,\"sid\":%llu,\"t\":\"close\"}",
+             (unsigned long long)sid);
+    expect_header(close_header);
+    CHECK(mndw_core_next_event_deferred(test_core, &data) == MNDW_OK && data.kind == MNDW_EV_NONE);
+  }
+
+  const long allocations = test_live_allocations();
+  finish();
+  return allocations;
+}
+
+static void deferred_credit_records_do_not_retain_allocations_after_close(void) {
+  const long allocations_before = test_live_allocations();
+  const long automatic = live_allocations_after_websocket_closes(0);
+  const long deferred = live_allocations_after_websocket_closes(1);
+  CHECK(automatic == deferred);
+  CHECK(test_live_allocations() == allocations_before);
+}
+
+static void deferred_stream_credit_tracks_delivered_messages(void) {
+  begin("deferred credit follows delivered WebSocket messages");
+  CHECK(mndw_core_stream_consumed(test_core, 0) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_E_STATE);
+  (void)accept_websocket(1, 1, 100, 11);
+  feed_payload("{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "one", 3);
+  feed_payload("{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "", 0);
+
+  mndw_event first;
+  mndw_event empty;
+  CHECK(mndw_core_next_event_deferred(test_core, &first) == MNDW_OK);
+  CHECK(first.kind == MNDW_EV_STREAM_DATA && first.sid == 1 && first.tag == 11);
+  CHECK(str_is(first.payload, "one"));
+  CHECK(mndw_core_next_event_deferred(test_core, &empty) == MNDW_OK);
+  CHECK(empty.kind == MNDW_EV_STREAM_DATA && empty.sid == 1 && empty.payload.len == 0);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  expect_header("{\"bytes\":67,\"sid\":1,\"t\":\"credit\"}");
+  feed_header("{\"code\":1000,\"sid\":1,\"t\":\"close\"}");
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.tag == 11 && closed.close_code == 1000);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  quiet();
+  finish();
+}
+
+static void deferred_credit_records_are_discarded_on_plugin_close(void) {
+  begin("deferred credit records are discarded on plugin close");
+  (void)accept_websocket(1, 1, 100, 11);
+  feed_payload("{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "unread", 6);
+  const mndw_event data = expect_event_deferred(MNDW_EV_STREAM_DATA);
+  CHECK(data.sid == 1 && str_is(data.payload, "unread"));
+  CHECK(mndw_core_ws_close(test_core, 1, 1000, NULL, 0) == MNDW_OK);
+  expect_header("{\"code\":1000,\"sid\":1,\"t\":\"close\"}");
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  quiet();
+  finish();
+}
+
+static void deferred_credit_records_are_discarded_on_shutdown(void) {
+  begin("deferred credit records are discarded on shutdown");
+  (void)accept_websocket(1, 1, 100, 11);
+  feed_payload("{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "unread", 6);
+  (void)expect_event_deferred(MNDW_EV_STREAM_DATA);
+  feed_header("{\"deadlineMs\":1000,\"t\":\"shutdown\"}");
+  const mndw_event closed = expect_event_deferred(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.close_code == 1012);
+  CHECK(expect_event_deferred(MNDW_EV_SHUTDOWN).kind == MNDW_EV_SHUTDOWN);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  quiet();
+  finish();
+}
+
+static void deferred_shutdown_does_not_recreate_records_for_queued_data(void) {
+  begin("shutdown does not recreate deferred records for queued data");
+  (void)accept_websocket(1, 1, 100, 11);
+  feed_payload("{\"kind\":\"text\",\"sid\":1,\"t\":\"data\"}", "unread", 6);
+  feed_header("{\"deadlineMs\":1000,\"t\":\"shutdown\"}");
+  test_fail_allocation(0, 0);
+  mndw_event data;
+  const mndw_status status = mndw_core_next_event_deferred(test_core, &data);
+  const long refused = test_allocation_refused();
+  CHECK(status == MNDW_OK && refused == 0);
+  CHECK(data.kind == MNDW_EV_STREAM_DATA);
+  CHECK(data.sid == 1 && str_is(data.payload, "unread"));
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  quiet();
+  const mndw_event closed = expect_event_deferred(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.close_code == 1012);
+  CHECK(expect_event_deferred(MNDW_EV_SHUTDOWN).kind == MNDW_EV_SHUTDOWN);
+  quiet();
+  finish();
+}
+
+static void stream_consumed_preserves_final_core_errors(void) {
+  begin("stream_consumed preserves final core errors");
+  unsigned char invalid[32];
+  const size_t invalid_len = frame_of("{\"t\":\"x\"}", invalid);
+  CHECK(mndw_core_received(test_core, invalid, invalid_len) == MNDW_E_PROTOCOL);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_E_PROTOCOL);
+  finish();
+}
+
 void streams_test(void) {
+  deferred_credit_records_do_not_retain_allocations_after_close();
   output_lanes_take_turns_after_control();
   host_close_discards_queued_stream_output();
   shutdown_discards_queued_stream_output();
@@ -261,4 +395,9 @@ void streams_test(void) {
   ws_close_validates_allowed_codes();
   ws_close_validates_utf8_boundaries();
   ws_send_rejects_payload_above_four_mib();
+  deferred_stream_credit_tracks_delivered_messages();
+  deferred_credit_records_are_discarded_on_plugin_close();
+  deferred_credit_records_are_discarded_on_shutdown();
+  deferred_shutdown_does_not_recreate_records_for_queued_data();
+  stream_consumed_preserves_final_core_errors();
 }

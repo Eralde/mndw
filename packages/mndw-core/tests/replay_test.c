@@ -47,6 +47,13 @@ static void guest(size_t index) {
   expect_output(want, want_len);
 }
 
+static mndw_event expect_event_deferred(uint32_t kind) {
+  mndw_event got;
+  CHECK(mndw_core_next_event_deferred(test_core, &got) == MNDW_OK);
+  CHECK(got.kind == kind);
+  return got;
+}
+
 /* The event hands out the header bytes of host frame `index`: everything up to the separator. */
 static int wire_header(mndw_event got, size_t index) {
   return got.header.len + 5 <= frames[index].len &&
@@ -253,12 +260,16 @@ static void credit_per_message(void) {
   static const char *const messages[] = {"0123456789", "abcdefghijkl"};
   for (size_t index = 0; index < sizeof messages / sizeof messages[0]; index++) {
     host(index + 2);
-    const mndw_event data = expect_event(MNDW_EV_STREAM_DATA);
+    const mndw_event data = expect_event_deferred(MNDW_EV_STREAM_DATA);
     CHECK(data.sid == 1 && data.tag == 0x19246 && data.stream_kind == MNDW_STREAM_WEBSOCKET);
     CHECK(data.data_kind == MNDW_DATA_TEXT && str_is(data.payload, messages[index]));
   }
+  quiet();
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
   guest(4);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
   guest(5);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_E_STATE);
   quiet();
 }
 

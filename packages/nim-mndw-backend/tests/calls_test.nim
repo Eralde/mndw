@@ -191,6 +191,17 @@ suite "host protocol calls":
     if recorder.frames.len == 1:
       check recorder.frames[0].header == %*{"proto": 1, "t": "ready"}
 
+  test "WebSocket route windows stay within protocol bounds":
+    let backend = newBackend(queuedReader(@[]), recordingWriter(RecordingWriter()))
+    let handler: WebSocketHandler = proc(connection: Connection): Future[void] {.async.} =
+      discard connection
+    expect ValueError:
+      backend.websocket("zero", handler, window = 0)
+    expect ValueError:
+      backend.websocket("over-limit", handler, window = MaxPayloadBytes + 1)
+    expect ValueError:
+      backend.websocket("too-large-for-uint32", handler, window = high(int))
+
   test "host errors expose all protocol error codes":
     let codes = [hcBadRequest, hcUnsupported, hcNotPermitted, hcNotFound, hcPermission,
       hcLimit, hcOutputLimit, hcTimeout, hcCanceled, hcClosed, hcBusy, hcTargetUnreachable,
@@ -504,7 +515,10 @@ suite "host protocol calls":
     let holdHandler = newFuture[void]("hold WebSocket handler")
     let frames = @[
       hello(1),
-      Frame(header: %*{"id": 4, "op": "ws.open", "route": "trace", "sid": 7, "t": "call"}),
+      Frame(header: %*{
+        "headers": newJObject(), "id": 4, "op": "ws.open", "protocol": "", "query": "",
+        "route": "trace", "sid": 7, "t": "call",
+      }),
       Frame(header: %*{"kind": "binary", "sid": 7, "t": "data"}, payload: "abcdefgh"),
       Frame(header: %*{"id": 9, "op": "storage.put", "t": "call"}, payload: "x"),
     ]
@@ -590,7 +604,7 @@ suite "host protocol calls":
     let recorder = RecordingWriter()
     let handlerFinished = newFuture[void]("WebSocket handler finished")
     let open = Frame(header: %*{
-      "headers": newJObject(), "id": 8, "op": "ws.open", "protocol": "",
+      "headers": %*{"x-trace": ["first", "second"]}, "id": 8, "op": "ws.open", "protocol": "trace.v1",
       "query": "mode=full", "route": "trace", "sid": 7, "t": "call",
     })
     let data = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "hello")
@@ -605,6 +619,11 @@ suite "host protocol calls":
       return none(Frame)
     let backend = newBackend(input, recordingWriter(recorder))
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      check connection.route == "trace"
+      check connection.query == "mode=full"
+      check connection.protocol == "trace.v1"
+      check connection.headers["x-trace"][0].getStr == "first"
+      check connection.headers["x-trace"][1].getStr == "second"
       let message = await connection.receive()
       check message.isSome
       if message.isSome:
@@ -621,6 +640,61 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5 + 64)
     check recorder.frames.anyIt(it.header["t"].getStr == "data" and it.payload == "received")
 
+  test "an unknown WebSocket route is refused by the core":
+    let recorder = RecordingWriter()
+    let open = Frame(header: %*{
+      "headers": newJObject(), "id": 8, "op": "ws.open", "protocol": "",
+      "query": "", "route": "missing", "sid": 7, "t": "call",
+    })
+    let backend = newBackend(queuedReader(@[hello(1), open]), recordingWriter(recorder))
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+
+    check recorder.frames.anyIt(it.header["t"].getStr == "err" and it.header["id"].getInt == 8 and
+      it.header["code"].getStr == "not_permitted" and it.header["status"].getInt == 404)
+
+  test "a cancel crossing an accepted WebSocket closes its scope once":
+    let recorder = RecordingWriter()
+    let handlerDone = newFuture[void]("canceled WebSocket handler finished")
+    let handlerStarted = newFuture[void]("accepted WebSocket handler started")
+    var closeCallbacks = 0
+    let open = Frame(header: %*{
+      "headers": newJObject(), "id": 8, "op": "ws.open", "protocol": "",
+      "query": "", "route": "trace", "sid": 7, "t": "call",
+    })
+    let cancel = Frame(header: %*{"id": 8, "t": "cancel"})
+    let closed = Frame(header: %*{"code": 1006, "sid": 7, "t": "close"})
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case index
+      of 0:
+        inc index
+        return some(hello(1))
+      of 1:
+        inc index
+        return some(open)
+      of 2:
+        inc index
+        await handlerStarted
+        return some(cancel)
+      of 3:
+        inc index
+        return some(closed)
+      else:
+        return none(Frame)
+    let backend = newBackend(reader, recordingWriter(recorder))
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      handlerStarted.complete()
+      connection.scope.onClose(proc() = inc closeCallbacks)
+      check (await connection.receive()).isNone
+      handlerDone.complete()
+    )
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+
+    check waitFor withTimeout(handlerDone, TestTimeoutMs)
+    check closeCallbacks == 1
+
   test "credit-per-message fixture replays through a configurable WebSocket window":
     let transcript = fixtureFrames("credit-per-message", "host")
     let expectedGuest = fixtureWires("credit-per-message", "guest")
@@ -628,6 +702,7 @@ suite "host protocol calls":
     let handlerFinished = newFuture[void]("fixture handler finished")
     let holdHandler = newFuture[void]("hold fixture handler")
     let bothQueued = newFuture[void]("both fixture messages queued")
+    var framesWhenBothQueued: seq[string]
     var index = 0
     # The host sends the second message without waiting for the credit of the first, and the author
     # takes neither before both are queued.
@@ -641,6 +716,8 @@ suite "host protocol calls":
         return some(transcript[index - 2])
       else:
         if not bothQueued.finished:
+          for frame in recorder.frames:
+            framesWhenBothQueued.add(encodeFrame(frame))
           bothQueued.complete()
         await handlerFinished
         return none(Frame)
@@ -650,6 +727,7 @@ suite "host protocol calls":
     var received = ""
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
       await bothQueued
+      check framesWhenBothQueued.allIt(decodeFrame(it).header["t"].getStr != "credit")
       let first = await connection.receive()
       let second = await connection.receive()
       if first.isSome and second.isSome:
@@ -666,6 +744,40 @@ suite "host protocol calls":
         guestStreamWires.add encodeFrame(frame)
     check guestStreamWires == expectedGuest
     check received == "0123456789abcdefghijkl"
+
+  test "websocket-credits fixture replays byte for byte through Backend and core":
+    let hostFrames = fixtureFrames("websocket-credits", "host")
+    let handlerFinished = newFuture[void]("websocket credits fixture handler finished")
+    let recorder = RecordingWriter()
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if index == 0:
+        inc index
+        return some(hello(1))
+      let hostIndex = index - 1
+      if hostIndex < hostFrames.len:
+        inc index
+        return some(hostFrames[hostIndex])
+      await handlerFinished
+      return none(Frame)
+    let backend = newBackend(reader, recordingWriter(recorder))
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      let binary = await connection.receive()
+      let text = await connection.receive()
+      let empty = await connection.receive()
+      check binary.isSome and binary.get.kind == "binary" and binary.get.payload == "\x00\xffA"
+      check text.isSome and text.get.kind == "text" and text.get.payload == "hi"
+      check empty.isSome and empty.get.kind == "text" and empty.get.payload.len == 0
+      await connection.send("ok")
+      await connection.close(1000, "done")
+      handlerFinished.complete()
+    , window = 100)
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+    waitFor backend.readLoop()
+
+    check waitFor withTimeout(handlerFinished, TestTimeoutMs)
+    checkGuestFixtures(recorder, "websocket-credits")
 
   test "connection scope stays closing until its process exit handler runs":
     let recorder = RecordingWriter()
@@ -1469,7 +1581,7 @@ suite "host protocol calls":
     waitFor backend.handshake()
     waitFor backend.readLoop()
     check waitFor withTimeout(handlerFinished, 1_000)
-    check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["bytes"].getInt == 5 + 64)
+    check not recorder.frames.anyIt(it.header["t"].getStr == "credit")
     check recorder.frames.anyIt(it.header["t"].getStr == "close" and
       it.header["sid"].getInt == 7 and it.header["code"].getInt == 1009)
 
@@ -1625,6 +1737,7 @@ suite "host protocol calls":
     let recorder = RecordingWriter()
     let accepted = newFuture[void]("ws.open answered")
     let handlerDone = newFuture[void]("WebSocket handler finished")
+    var closeCallbacks = 0
     let open = Frame(header: %*{
       "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
       "query": "", "route": "trace", "sid": 17, "t": "call",
@@ -1653,6 +1766,7 @@ suite "host protocol calls":
     let backend = newBackend(reader, writer)
     var received = some(StreamMessage())
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      connection.scope.onClose(proc() = inc closeCallbacks)
       received = await connection.receive()
       handlerDone.complete()
     )
@@ -1661,6 +1775,7 @@ suite "host protocol calls":
     check waitFor withTimeout(handlerDone, 5 * TestTimeoutMs)
     check received.isNone
     check loop.finished
+    check closeCallbacks == 1
     check not recorder.frames.anyIt(it.header["t"].getStr == "close")
 
   test "late control frames are ignored and shutdown closes pending calls":

@@ -134,6 +134,28 @@ suite "backend streams":
     check (waitFor stream.receive()).get.payload == "three"
     check (waitFor stream.receive()).isNone
 
+  test "core-backed streams delegate send, consume and close actions":
+    var sent: seq[StreamMessage]
+    var consumed: seq[int]
+    var closed: tuple[code: int, reason: string]
+    let sendAction: StreamSendAction = proc(payload, kind: string): Future[void] {.async.} =
+      sent.add(StreamMessage(kind: kind, payload: payload))
+    let consumeAction: StreamConsumedAction = proc(payloadBytes: int): Future[void] {.async.} =
+      consumed.add(payloadBytes)
+    let closeAction: StreamCloseAction = proc(code: int, reason: string): Future[void] {.async.} =
+      closed = (code, reason)
+    let stream = newStream(31, nil, newScope(), sendAction = sendAction, closeAction = closeAction,
+      consumedAction = consumeAction)
+
+    waitFor stream.receiveFrame(Frame(header: %*{"kind": "text", "sid": 31, "t": "data"}, payload: "in"))
+    check consumed.len == 0
+    check (waitFor stream.receive()).get.payload == "in"
+    check consumed == @[2]
+    waitFor stream.send("out", "binary")
+    check sent == @[StreamMessage(kind: "binary", payload: "out")]
+    waitFor stream.close(1000, "done")
+    check closed == (1000, "done")
+
   test "one received message returns its credit when taken":
     let recorder = RecordingWriter()
     let stream = newStream(9, recordingWriter(recorder), newScope(), 16)
@@ -146,6 +168,16 @@ suite "backend streams":
     if recorder.frames.len == 1:
       check recorder.frames[0].header["t"].getStr == "credit"
       check recorder.frames[0].header["bytes"].getInt == 6 + 64
+
+  test "a dropped process message returns credit after older queued data":
+    let recorder = RecordingWriter()
+    let stream = newStream(32, recordingWriter(recorder), newScope(), defaultKind = "stdout", maxMessageBytes = 4)
+    waitFor stream.receiveFrame(Frame(header: %*{"sid": 32, "t": "data"}, payload: "keep"))
+    waitFor stream.receiveOversized(5)
+
+    check recorder.frames.len == 0
+    check (waitFor stream.receive()).get.payload == "keep"
+    check recorder.frames.mapIt(it.header["bytes"].getInt) == @[4 + 64, 5 + 64]
 
   test "the SDK keeps no memory budget: a whole message is queued and never refused":
     let recorder = RecordingWriter()
@@ -244,17 +276,16 @@ suite "backend streams":
     check (waitFor waiting).get.payload == ""
     check recorder.frames.mapIt(it.header["bytes"].getInt) == @[64]
 
-  test "a message refused for the route limit is credited its length plus 64":
+  test "a message refused for the route limit closes without credit":
     let recorder = RecordingWriter()
     let stream = newStream(15, recordingWriter(recorder), newScope(), maxMessageBytes = 4)
     waitFor stream.receiveFrame(Frame(
       header: %*{"kind": "text", "sid": 15, "t": "data"}, payload: "too long"))
 
     check stream.closed
-    check recorder.frames.len >= 1
-    if recorder.frames.len >= 1:
-      check recorder.frames[0].header["t"].getStr == "credit"
-      check recorder.frames[0].header["bytes"].getInt == 8 + 64
+    check recorder.frames.len == 1
+    check recorder.frames[0].header["t"].getStr == "close"
+    check recorder.frames[0].header["code"].getInt == 1009
 
   test "a 1 MiB received message is delivered whole":
     let recorder = RecordingWriter()

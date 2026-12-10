@@ -327,6 +327,17 @@ proc trace(connection: Connection) {.async.} =
   or 4000 to 4999, and the reason at most 123 bytes; anything else raises `ValueError`.
 - A handler that raises closes the socket with 1011.
 
+`Connection` also carries the fields from `ws.open`:
+
+| Field | What it holds |
+| --- | --- |
+| `route` | The route's `id` from the manifest. |
+| `query` | The raw query string, without `?`. |
+| `protocol` | The raw `Sec-WebSocket-Protocol` offer, or `""` when absent. |
+| `headers` | A `JsonNode` object: lowercase header names map to arrays of strings. |
+
+The host removes WebSocket handshake headers before passing `headers` to the backend.
+
 A socket on a route that has no handler is refused with 503. The backend cannot refuse a socket itself; accept it and
 close it with a code of 4000 to 4999.
 

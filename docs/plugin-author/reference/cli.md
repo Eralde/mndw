@@ -5,13 +5,16 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 
 | Command | Purpose | Guide |
 | --- | --- | --- |
-| `create` | `npx mndw create <name>` scaffolds a widget or page. | [Project setup](/guides/project-setup) |
+| `create` | `npx mndw create <name>` scaffolds a widget or page; `--backend` accepts `sh`, `go`, `cpp` or `c`. | [Project setup](/guides/project-setup) |
 | `dev` | `npx mndw dev <plugin-dir>` runs a plugin with the development host. | [Local development](/guides/local-development) |
 | `test-backend` | `npx mndw test-backend <plugin-dir> --scenario <file> [-- <command>...]` runs a hosted backend under the test host. | [`mndw test-backend`](#mndw-test-backend) |
 | `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, and locale catalogs. | [Validation and packaging](/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `build-backend` | `npx mndw build-backend [<plugin-dir>]` builds the plugin's backend (Go, Nim, C or C++). | [`mndw build-backend`](#mndw-build-backend) |
+
+`mndw create --backend go`, `--backend cpp` and `--backend c` require `--framework vanilla --type page`.
+C and C++ templates use the same page as `--backend go`, with a backend written in the selected language.
 
 For example, validate and package the `hello-widget` plugin folder from the plugins project:
 

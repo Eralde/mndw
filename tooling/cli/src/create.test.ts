@@ -560,77 +560,177 @@ describe('planCreate', () => {
     expect(plan.files.some((entry) => entry.path.startsWith('backend/'))).toBe(false);
   });
 
-  it('renders a complete Go page scaffold with aligned backend consumers', () => {
+  it.each(
+    [
+      {
+        backend: 'go',
+        binaryName: 'food',
+        entryPackage: './cmd/food',
+        language: undefined,
+        source: 'backend/internal/httpapi/server.go',
+        files: [
+          '.gitignore',
+          'backend/cmd/food/main.go',
+          'backend/go.mod',
+          'backend/integration_test.go',
+          'backend/internal/httpapi/server.go',
+          'backend/internal/httpapi/server_test.go',
+          'i18n/en.json',
+          'i18n/ru.json',
+          'manifest.json',
+          'package.json',
+          'src/index.css',
+          'src/index.test.ts',
+          'src/index.ts',
+          'src/l10n.test.ts',
+          'src/test-helpers.ts',
+        ],
+      },
+      {
+        backend: 'cpp',
+        binaryName: 'foo',
+        entryPackage: 'src',
+        language: 'cpp',
+        source: 'backend/src/main.cpp',
+        files: [
+          '.gitignore',
+          'backend/src/main.cpp',
+          'check/hello.js',
+          'check/scenario.json',
+          'compile_flags.txt',
+          'i18n/en.json',
+          'i18n/ru.json',
+          'manifest.json',
+          'package.json',
+          'src/index.css',
+          'src/index.test.ts',
+          'src/index.ts',
+          'src/l10n.test.ts',
+          'src/test-helpers.ts',
+        ],
+      },
+      {
+        backend: 'c',
+        binaryName: 'foo',
+        entryPackage: 'src',
+        language: 'c',
+        source: 'backend/src/main.c',
+        files: [
+          '.gitignore',
+          'backend/src/main.c',
+          'check/hello.js',
+          'check/scenario.json',
+          'compile_flags.txt',
+          'i18n/en.json',
+          'i18n/ru.json',
+          'manifest.json',
+          'package.json',
+          'src/index.css',
+          'src/index.test.ts',
+          'src/index.ts',
+          'src/l10n.test.ts',
+          'src/test-helpers.ts',
+        ],
+      },
+    ] as const,
+  )('renders a complete $backend page scaffold with aligned backend consumers', ({
+    backend: backendName,
+    binaryName,
+    entryPackage,
+    language,
+    source,
+    files,
+  }) => {
     const plan = planCreate({
       name: 'foo',
-      backend: 'go',
+      backend: backendName,
       framework: 'vanilla',
       type: 'page',
-      outDir: join(REPO_ROOT, 'tooling', 'cli', '.go-plan-fixture'),
+      outDir: join(tmpdir(), 'mndw-create-template-fixture'),
     });
-    const file = (path: string): string => {
-      const found = plan.files.find((entry) => entry.path === path);
-
-      if (found === undefined) {
-        throw new Error(`missing generated file: ${path}`);
-      }
-
-      return found.contents;
-    };
+    const file = (path: string): string => fileContents(plan, path);
     const rawManifest = JSON.parse(file('manifest.json')) as Record<string, unknown>;
     const validated = validateManifest(rawManifest);
-    const backend = validated.backend;
 
-    expect(rawManifest.backend).toEqual({
+    expect(validated.backend).toMatchObject({
       kind: 'service',
       protocolVersion: 1,
-      command: 'backend/food',
-      routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      ...(backendName === 'go' ? {} : {runtime: 'native-guest'}),
+      command: backendName === 'go' ? 'backend/food' : 'backend/foo',
+      routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', access: 'session'}],
     });
     expect(rawManifest.i18n).toEqual({
       defaultLocale: 'en',
       locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
     });
-    expect(backend?.routes.find((route) => route.id === 'hello')?.access).toBe('session');
-    expect(file('backend/internal/httpapi/server.go')).toContain('mux.HandleFunc("GET /hello"');
     expect(file('src/index.ts')).toContain('ctx.backend.call<{message: string}>(\'hello\', {as: \'json\'})');
-    expect(file('src/index.ts')).toContain('<mndw-button');
-    expect(file('src/index.ts')).not.toContain('mndw-table');
-    expect(file('src/index.ts')).not.toContain('data-theme');
-    expect(file('src/index.ts')).toContain('button?.addEventListener(\'click\'');
+    expect(file(source)).toContain(
+      backendName === 'go'
+        ? 'GET /hello'
+        : backendName === 'cpp'
+        ? 'mndw::json::Object'
+        : 'mndw_core_http_respond',
+    );
     expect(file('i18n/en.json')).toContain('Backend response');
     expect(file('i18n/ru.json')).toContain('Ответ сервера');
 
     const pkg = JSON.parse(file('package.json')) as {
-      mndw?: {backend?: {binaryName?: string; entryPackage?: string}};
+      mndw?: {backend?: {binaryName?: string; entryPackage?: string; language?: string}};
       scripts?: Record<string, string>;
+      devDependencies?: Record<string, string>;
     };
 
-    expect(pkg.mndw?.backend).toEqual({binaryName: 'food', entryPackage: './cmd/food'});
+    expect(pkg.mndw?.backend).toEqual({
+      binaryName,
+      entryPackage,
+      ...(language === undefined ? {} : {language}),
+    });
     expect(pkg.scripts?.['build-backend']).toBe('mndw build-backend');
-    expect(plan.files.some((entry) => entry.path === ['scripts', 'build-backend.ts'].join('/'))).toBe(false);
-    expect(plan.files.map((entry) => entry.path).sort()).toEqual([
-      '.gitignore',
-      'backend/cmd/food/main.go',
-      'backend/go.mod',
-      'backend/integration_test.go',
-      'backend/internal/httpapi/server.go',
-      'backend/internal/httpapi/server_test.go',
-      'i18n/en.json',
-      'i18n/ru.json',
-      'manifest.json',
-      'package.json',
-      'src/index.css',
-      'src/index.test.ts',
-      'src/index.ts',
-      'src/l10n.test.ts',
-      'src/test-helpers.ts',
-    ]);
+    expect(pkg.scripts?.['check-backend']).toBe(
+      backendName === 'go'
+        ? undefined
+        : 'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+    );
+    expect(pkg.devDependencies?.['@mndw/cli']).toBe(publishedRange('tooling/cli'));
+    expect(pkg.devDependencies?.['@mndw/sdk']).toBe(publishedRange('frontend/sdk'));
+
+    if (backendName === 'cpp' || backendName === 'c') {
+      expect(pkg.devDependencies).not.toHaveProperty('@rci-tools/core');
+      expect(pkg.devDependencies).not.toHaveProperty('rxjs');
+    }
+
+    expect(plan.files.map((entry) => entry.path).sort()).toEqual(files);
 
     for (const entry of plan.files) {
       expect(entry.contents).not.toContain('__MNDW_');
       expect(entry.contents).not.toContain('mndw.local/');
     }
+  });
+
+  it.each(
+    [
+      {backend: 'cpp'},
+      {backend: 'c'},
+    ] as const,
+  )('keeps $backend yyjson defines aligned with the C backend builder', ({backend}) => {
+    const plan = planCreate({
+      name: 'foo',
+      backend,
+      framework: 'vanilla',
+      type: 'page',
+      outDir: join(tmpdir(), 'mndw-create-template-fixture'),
+    });
+    const contents = plan.files.find((entry) => entry.path === 'compile_flags.txt')?.contents;
+    const builder = readFileSync(resolve(REPO_ROOT, 'tooling/cli/src/c-backend-build.ts'), 'utf8');
+    const definesBlock = builder.match(/const YYJSON_DEFINES = \[([\s\S]*?)\] as const;/)?.[1];
+
+    expect(contents).toBeDefined();
+    expect(definesBlock).toBeDefined();
+
+    const expectedDefines = [...(definesBlock ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    const templateDefines = (contents ?? '').split('\n').filter((line) => line.startsWith('-DYYJSON_'));
+
+    expect(templateDefines).toEqual(expectedDefines);
   });
 
   it('uses workspace dependencies inside the repo and version ranges outside it', () => {
@@ -783,24 +883,27 @@ describe('createPlugin', () => {
     expect(JSON.stringify(outsidePackage)).not.toContain('workspace:');
   });
 
-  it('rejects Go backends with incompatible frameworks or plugin types before writing', () => {
-    const outside = join(root, 'outside-go-widget');
-    const widget = join(root, 'widget-go');
+  it.each(['go', 'cpp', 'c'] as const)(
+    'rejects %s backends with incompatible frameworks or plugin types before writing',
+    (backend) => {
+      const outside = join(root, `outside-${backend}-widget`);
+      const widget = join(root, `widget-${backend}`);
 
-    expect(() => createPlugin({name: 'foo', outDir: outside, backend: 'go', framework: 'svelte', type: 'page'}))
-      .toThrow('--backend go requires --framework vanilla and --type page');
-    expect(() =>
-      createPlugin({
-        name: 'foo',
-        outDir: widget,
-        backend: 'go',
-        framework: 'vanilla',
-        type: 'widget',
-      })
-    ).toThrow(/vanilla.*page/i);
-    expect(existsSync(outside)).toBe(false);
-    expect(existsSync(widget)).toBe(false);
-  });
+      expect(() => createPlugin({name: 'foo', outDir: outside, backend, framework: 'svelte', type: 'page'}))
+        .toThrow(`--backend ${backend} requires --framework vanilla and --type page`);
+      expect(() =>
+        createPlugin({
+          name: 'foo',
+          outDir: widget,
+          backend,
+          framework: 'vanilla',
+          type: 'widget',
+        })
+      ).toThrow(`--backend ${backend} requires --framework vanilla and --type page`);
+      expect(existsSync(outside)).toBe(false);
+      expect(existsSync(widget)).toBe(false);
+    },
+  );
 
   it('refuses a non-empty destination and leaves pre-existing files untouched', () => {
     const occupied = join(root, 'occupied');

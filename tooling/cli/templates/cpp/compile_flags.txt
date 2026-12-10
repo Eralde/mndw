@@ -1,0 +1,6 @@
+-std=c++20
+-Inode_modules/@mndw/cli/dist/mndw-core/include
+-Inode_modules/@mndw/cli/dist/mndw-core/third_party/yyjson
+-DYYJSON_DISABLE_INCR_READER=1
+-DYYJSON_DISABLE_NON_STANDARD=1
+-DYYJSON_DISABLE_FAST_FP_CONV=1

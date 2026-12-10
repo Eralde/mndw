@@ -36,7 +36,7 @@ export interface CreateOptions {
   /** Page route (page type only); defaults to `/<name>`. */
   readonly route?: string;
   /** Backend starter runtime. Omit for no backend. */
-  readonly backend?: 'sh' | 'go';
+  readonly backend?: 'sh' | 'go' | 'cpp' | 'c';
 }
 
 interface NormalizedOptions {
@@ -47,7 +47,7 @@ interface NormalizedOptions {
   readonly label: string;
   readonly description: string;
   readonly route: string;
-  readonly backend?: 'sh' | 'go';
+  readonly backend?: 'sh' | 'go' | 'cpp' | 'c';
 }
 
 export interface GeneratedFile {
@@ -284,13 +284,18 @@ function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown
   const cli = readCliMetadata();
   const sharedVersions = sharedDependencyVersions();
   const sdkRange = inside ? 'workspace:*' : `^${resolveSdkVersion()}`;
+  const sharedTypeDependencies = normalized.backend === 'cpp' || normalized.backend === 'c'
+    ? {}
+    : {
+      '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),
+      'rxjs': caretRange('rxjs', sharedVersions.rxjs),
+    };
 
   const devDependencies: Record<string, string> = {
     '@mndw/sdk': sdkRange,
     '@mndw/cli': inside ? 'workspace:*' : `^${cli.version}`,
-    '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),
+    ...sharedTypeDependencies,
     'happy-dom': cli.happyDomRange,
-    'rxjs': caretRange('rxjs', sharedVersions.rxjs),
     'vitest': cli.vitestRange,
   };
 
@@ -385,6 +390,31 @@ function renderGoTemplate(normalized: NormalizedOptions): GeneratedFile[] {
   });
 }
 
+function renderNativeTemplate(language: 'cpp' | 'c', normalized: NormalizedOptions): GeneratedFile[] {
+  const nativeFiles = walkTemplate(join(TEMPLATES_DIR, language), '');
+  const frontendFiles = ['src', 'i18n'].flatMap((directory) =>
+    walkTemplate(join(TEMPLATES_DIR, 'go', directory), directory)
+  );
+  const generatedPackage = buildPackageJson(normalized);
+
+  return [...nativeFiles, ...frontendFiles].map(({rel, abs}) => {
+    let contents = renderPlaceholders(readFileSync(abs, 'utf8'), normalized);
+
+    if (rel === 'package.json') {
+      const templatePackage = JSON.parse(contents) as {
+        mndw: Record<string, unknown>;
+        scripts: Record<string, string>;
+      };
+
+      contents = `${
+        JSON.stringify({...generatedPackage, scripts: templatePackage.scripts, mndw: templatePackage.mndw}, null, 2)
+      }\n`;
+    }
+
+    return {path: renderPlaceholders(templateOutputPath(rel), normalized), contents};
+  });
+}
+
 function renderBackendFile(normalized: NormalizedOptions): GeneratedFile {
   const source = readFileSync(join(TEMPLATES_DIR, 'backend', 'main.sh'), 'utf8');
 
@@ -400,6 +430,8 @@ export function planCreate(options: CreateOptions): CreatePlan {
 
   const files: GeneratedFile[] = normalized.backend === 'go'
     ? renderGoTemplate(normalized)
+    : normalized.backend === 'cpp' || normalized.backend === 'c'
+    ? renderNativeTemplate(normalized.backend, normalized)
     : [
       {path: 'manifest.json', contents: `${JSON.stringify(buildManifest(options), null, 2)}\n`},
       {path: 'package.json', contents: `${JSON.stringify(buildPackageJson(normalized), null, 2)}\n`},
@@ -442,13 +474,19 @@ function assertSupportedOptions(options: CreateOptions): void {
     );
   }
 
-  if (options.backend !== undefined && options.backend !== 'sh' && options.backend !== 'go') {
-    throw new CliError(`Invalid --backend "${String(options.backend)}": expected "sh" or "go"`);
+  if (
+    options.backend !== undefined
+    && options.backend !== 'sh'
+    && options.backend !== 'go'
+    && options.backend !== 'cpp'
+    && options.backend !== 'c'
+  ) {
+    throw new CliError(`Invalid --backend "${String(options.backend)}": expected "sh", "go", "cpp" or "c"`);
   }
 
-  if (options.backend === 'go') {
+  if (options.backend === 'go' || options.backend === 'cpp' || options.backend === 'c') {
     if (framework !== 'vanilla' || type !== 'page') {
-      throw new CliError('--backend go requires --framework vanilla and --type page');
+      throw new CliError(`--backend ${options.backend} requires --framework vanilla and --type page`);
     }
   }
 }

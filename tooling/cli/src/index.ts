@@ -94,7 +94,7 @@ export function createProgram(): Command {
     .option('--out <dir>', 'output directory (default: ./<name>)')
     .option('--route <route>', 'page route (page type only; default /<name>)')
     .option('--label <label>', 'human-readable label (default derived from name)')
-    .option('--backend <runtime>', 'include a backend starter ("sh" or "go")')
+    .option('--backend <runtime>', 'include a backend starter ("sh", "go", "cpp" or "c")')
     .option('--no-install', 'skip dependency installation')
     .action(async (name: string, options: CreateCommandOptions) => {
       const outDir = resolve(process.cwd(), options.out ?? name);
@@ -105,7 +105,7 @@ export function createProgram(): Command {
         framework: options.framework as 'vanilla' | 'svelte' | 'vue' | 'angular' | undefined,
         route: options.route,
         label: options.label,
-        backend: options.backend as 'sh' | 'go' | undefined,
+        backend: options.backend as 'sh' | 'go' | 'cpp' | 'c' | undefined,
         noInstall: options.install === false,
       });
 

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.zip
+/backend/__MNDW_NAME__
+backend-artifact.json
+.mndw-backend/

@@ -12,7 +12,11 @@ import {parseBackendBuildArgs, readBackendBuildConfig, runBuildBackendCommand} f
 
 const buildCBackendSpy = vi.hoisted(() => vi.fn());
 
-vi.mock('./c-backend-build.js', () => ({buildCBackend: buildCBackendSpy}));
+vi.mock('./c-backend-build.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./c-backend-build.js')>();
+
+  return {...actual, buildCBackend: buildCBackendSpy};
+});
 
 const temporaryDirectories: string[] = [];
 

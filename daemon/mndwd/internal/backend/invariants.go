@@ -10,29 +10,31 @@ import (
 
 type invariantID string
 
-// I1, I5, I6 and I8 have no check: the record's types cannot hold a violation. Their IDs stay so the other invariants
-// keep their numbers.
+// I1, no launch alongside a child: serviceState.proc holds one procPhase.
+// I5, a registered phase carries its child: procRegistered holds the process.
+// I6, retry bool and spec stay together in the *startRequest at serviceState.pending.
+// I8, a plugin without a service has no service state: pluginRecord.service is nil.
 const (
-	// I1, a launch never coexists with a child process: serviceState.proc is one procPhase value.
-	invI1 invariantID = "I1"
-	invI2 invariantID = "I2"
-	invI3 invariantID = "I3"
-	invI4 invariantID = "I4"
-	// I5, a registered phase always has its child process: procRegistered carries the process itself.
-	invI5 invariantID = "I5"
-	// I6, no retry flag or spec without a pending start: both live in the one *startRequest that serviceState.pending
-	// points to.
-	invI6 invariantID = "I6"
-	invI7 invariantID = "I7"
-	// I8, a plugin without a service holds no launch, process, stop, slot, pending start, retry timer or startup
-	// ticket: all of them live in pluginRecord.service, which is nil then.
-	invI8  invariantID = "I8"
-	invI9  invariantID = "I9"
-	invI10 invariantID = "I10"
-	invI11 invariantID = "I11"
-	invI12 invariantID = "I12"
-	invI13 invariantID = "I13"
-	invI14 invariantID = "I14"
+	// I2: a launch or child process means the plugin has a slot.
+	invProcessWithoutSlot invariantID = "process-without-slot"
+	// I3: a Reconcile reservation has no launch or process before a start takes it.
+	invReservationWithProcess invariantID = "reservation-with-process"
+	// I4: a stop in progress has its done channel.
+	invStopWithoutDoneChannel invariantID = "stop-without-done-channel"
+	// I7: reservedServices equals the number of records that hold a slot.
+	invSlotCountMismatch invariantID = "slot-count-mismatch"
+	// I9: an operation is set exactly when an unfinished run exists.
+	invOperationRunMismatch invariantID = "operation-run-mismatch"
+	// I10: Ready only with a registered process.
+	invReadyWithoutRegisteredProcess invariantID = "ready-without-registered-process"
+	// I11: a retry timer only for a wanted, enabled plugin.
+	invRetryTimerForUnwantedPlugin invariantID = "retry-timer-for-unwanted-plugin"
+	// I12: no launch while a stop is in progress.
+	invStopDuringLaunch invariantID = "stop-during-launch"
+	// I13: while a slot is free, no admissible plugin waits for one.
+	invWaiterWithFreeSlot invariantID = "waiter-with-free-slot"
+	// I14: a held slot without a process has a stop, pending start, startup ticket, Backoff wait or running operation.
+	invHeldSlotWithoutOwner invariantID = "held-slot-without-owner"
 )
 
 type invariantMode int
@@ -44,16 +46,16 @@ const (
 )
 
 var invariantModes = map[invariantID]invariantMode{
-	invI2:  invariantEnforced,
-	invI3:  invariantEnforced,
-	invI4:  invariantEnforced,
-	invI7:  invariantEnforced,
-	invI9:  invariantEnforced,
-	invI10: invariantEnforced,
-	invI11: invariantEnforced,
-	invI12: invariantEnforced,
-	invI13: invariantEnforced,
-	invI14: invariantEnforced,
+	invProcessWithoutSlot:            invariantEnforced,
+	invReservationWithProcess:        invariantEnforced,
+	invStopWithoutDoneChannel:        invariantEnforced,
+	invSlotCountMismatch:             invariantEnforced,
+	invOperationRunMismatch:          invariantEnforced,
+	invReadyWithoutRegisteredProcess: invariantEnforced,
+	invRetryTimerForUnwantedPlugin:   invariantEnforced,
+	invStopDuringLaunch:              invariantEnforced,
+	invWaiterWithFreeSlot:            invariantEnforced,
+	invHeldSlotWithoutOwner:          invariantEnforced,
 }
 
 type invariantViolation struct {
@@ -237,12 +239,13 @@ func invariantUnlockSite() string {
 func (s *Supervisor) checkInvariantsLocked() []invariantViolation {
 	var violations []invariantViolation
 
-	if violation, ok := checkInvariantI7(s); ok {
+	if violation, ok := checkSlotCountMismatch(s); ok {
 		violations = append(violations, violation)
 	}
 
-	// The gate mirrors admissionOpenLocked: while admission is closed, I13 says nothing about admitLocked.
-	checkI13 := !s.shuttingDown && (s.lifetimeCtx == nil || s.lifetimeCtx.Err() == nil) && s.startDesired != nil &&
+	// The gate mirrors admissionOpenLocked: while admission is closed, waiter-with-free-slot says nothing about
+	// admitLocked.
+	shouldCheckWaiterWithFreeSlot := !s.shuttingDown && (s.lifetimeCtx == nil || s.lifetimeCtx.Err() == nil) && s.startDesired != nil &&
 		s.reservedServices < s.cfg.Limits.MaxSupervisedServices
 
 	for pluginID, record := range s.plugins {
@@ -250,41 +253,41 @@ func (s *Supervisor) checkInvariantsLocked() []invariantViolation {
 			continue
 		}
 
-		if violation, ok := checkInvariantI2(pluginID, record); ok {
+		if violation, ok := checkProcessWithoutSlot(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI3(pluginID, record); ok {
+		if violation, ok := checkReservationWithProcess(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI4(pluginID, record); ok {
+		if violation, ok := checkStopWithoutDoneChannel(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI9(pluginID, record); ok {
+		if violation, ok := checkOperationRunMismatch(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI10(pluginID, record); ok {
+		if violation, ok := checkReadyWithoutRegisteredProcess(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI11(pluginID, record); ok {
+		if violation, ok := checkRetryTimerForUnwantedPlugin(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if violation, ok := checkInvariantI12(pluginID, record); ok {
+		if violation, ok := checkStopDuringLaunch(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 
-		if checkI13 {
-			if violation, ok := checkInvariantI13(pluginID, record, s.reservedServices, s.cfg.Limits.MaxSupervisedServices); ok {
+		if shouldCheckWaiterWithFreeSlot {
+			if violation, ok := checkWaiterWithFreeSlot(pluginID, record, s.reservedServices, s.cfg.Limits.MaxSupervisedServices); ok {
 				violations = append(violations, violation)
 			}
 		}
 
-		if violation, ok := checkInvariantI14(pluginID, record); ok {
+		if violation, ok := checkHeldSlotWithoutOwner(pluginID, record); ok {
 			violations = append(violations, violation)
 		}
 	}
@@ -312,25 +315,25 @@ func invariantPhaseName(phase procPhase) string {
 	}
 }
 
-func checkInvariantI2(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkProcessWithoutSlot(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	if record.phase() == nil || record.slot() != slotNone {
 		return invariantViolation{}, false
 	}
 
 	return invariantViolation{
-		ID:       invI2,
+		ID:       invProcessWithoutSlot,
 		PluginID: pluginID,
 		Detail:   fmt.Sprintf("proc=%s slot=%s", invariantPhaseName(record.phase()), record.slot()),
 	}, true
 }
 
-func checkInvariantI3(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkReservationWithProcess(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	if record.slot() != slotReservedByReconcile || record.phase() == nil {
 		return invariantViolation{}, false
 	}
 
 	return invariantViolation{
-		ID:       invI3,
+		ID:       invReservationWithProcess,
 		PluginID: pluginID,
 		Detail: fmt.Sprintf(
 			"slot=%s proc=%s",
@@ -340,7 +343,7 @@ func checkInvariantI3(pluginID string, record *pluginRecord) (invariantViolation
 	}, true
 }
 
-func checkInvariantI4(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkStopWithoutDoneChannel(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	stop := record.service != nil && record.service.stop != nil
 
 	if !stop || record.service.stop.done != nil {
@@ -348,13 +351,13 @@ func checkInvariantI4(pluginID string, record *pluginRecord) (invariantViolation
 	}
 
 	return invariantViolation{
-		ID:       invI4,
+		ID:       invStopWithoutDoneChannel,
 		PluginID: pluginID,
 		Detail:   fmt.Sprintf("stop=%t done=%t", stop, record.service.stop.done != nil),
 	}, true
 }
 
-func checkInvariantI7(s *Supervisor) (invariantViolation, bool) {
+func checkSlotCountMismatch(s *Supervisor) (invariantViolation, bool) {
 	slotRecords := 0
 
 	for _, record := range s.plugins {
@@ -368,12 +371,12 @@ func checkInvariantI7(s *Supervisor) (invariantViolation, bool) {
 	}
 
 	return invariantViolation{
-		ID:     invI7,
+		ID:     invSlotCountMismatch,
 		Detail: fmt.Sprintf("reservedServices=%d slotRecords=%d", s.reservedServices, slotRecords),
 	}, true
 }
 
-func checkInvariantI9(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkOperationRunMismatch(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	transition := record.transition
 
 	if transition == nil {
@@ -388,13 +391,13 @@ func checkInvariantI9(pluginID string, record *pluginRecord) (invariantViolation
 	}
 
 	return invariantViolation{
-		ID:       invI9,
+		ID:       invOperationRunMismatch,
 		PluginID: pluginID,
 		Detail:   fmt.Sprintf("transition=true operation=%d runActive=%t runCompleted=%t", transition.operation, runActive, runCompleted),
 	}, true
 }
 
-func checkInvariantI10(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkReadyWithoutRegisteredProcess(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	status := RuntimeStatus{}
 
 	if record.service != nil {
@@ -408,13 +411,13 @@ func checkInvariantI10(pluginID string, record *pluginRecord) (invariantViolatio
 	}
 
 	return invariantViolation{
-		ID:       invI10,
+		ID:       invReadyWithoutRegisteredProcess,
 		PluginID: pluginID,
 		Detail:   fmt.Sprintf("status.State=%q proc=%s", status.State, invariantPhaseName(record.phase())),
 	}, true
 }
 
-func checkInvariantI11(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkRetryTimerForUnwantedPlugin(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	retry := record.service != nil && record.service.retry != nil
 
 	if !retry || (record.desired != nil && record.desired.Enabled) {
@@ -424,23 +427,23 @@ func checkInvariantI11(pluginID string, record *pluginRecord) (invariantViolatio
 	desiredEnabled := record.desired != nil && record.desired.Enabled
 
 	return invariantViolation{
-		ID:       invI11,
+		ID:       invRetryTimerForUnwantedPlugin,
 		PluginID: pluginID,
 		Detail:   fmt.Sprintf("retry=true desiredPresent=%t desiredEnabled=%t", record.desired != nil, desiredEnabled),
 	}, true
 }
 
-func checkInvariantI12(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkStopDuringLaunch(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	stop := record.service != nil && record.service.stop != nil
 
 	if !stop || record.service.launching() == nil {
 		return invariantViolation{}, false
 	}
 
-	return invariantViolation{ID: invI12, PluginID: pluginID, Detail: "stop=true proc=launching"}, true
+	return invariantViolation{ID: invStopDuringLaunch, PluginID: pluginID, Detail: "stop=true proc=launching"}, true
 }
 
-func checkInvariantI13(pluginID string, record *pluginRecord, reservedServices int, maxServices int) (invariantViolation, bool) {
+func checkWaiterWithFreeSlot(pluginID string, record *pluginRecord, reservedServices int, maxServices int) (invariantViolation, bool) {
 	// admitLocked compares desired with a copy, so service.spec is not part of admissibility.
 	// reserveForReconcileLocked rejects records with an active stop state.
 	status := RuntimeStatus{}
@@ -459,7 +462,7 @@ func checkInvariantI13(pluginID string, record *pluginRecord, reservedServices i
 	}
 
 	return invariantViolation{
-		ID:       invI13,
+		ID:       invWaiterWithFreeSlot,
 		PluginID: pluginID,
 		Detail: fmt.Sprintf(
 			"reservedServices=%d maxSupervisedServices=%d status.State=%q service=%t desired.Enabled=%t slot=%s stop=%t transition=%t operation=%d intent=%d",
@@ -477,7 +480,7 @@ func checkInvariantI13(pluginID string, record *pluginRecord, reservedServices i
 	}, true
 }
 
-func checkInvariantI14(pluginID string, record *pluginRecord) (invariantViolation, bool) {
+func checkHeldSlotWithoutOwner(pluginID string, record *pluginRecord) (invariantViolation, bool) {
 	status := RuntimeStatus{}
 
 	if record.service != nil {
@@ -495,7 +498,7 @@ func checkInvariantI14(pluginID string, record *pluginRecord) (invariantViolatio
 	}
 
 	return invariantViolation{
-		ID:       invI14,
+		ID:       invHeldSlotWithoutOwner,
 		PluginID: pluginID,
 		Detail: fmt.Sprintf(
 			"slot=%s proc=%s stop=%t pending=%t startup=%t status.State=%q activeRun=%t",

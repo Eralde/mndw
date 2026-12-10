@@ -177,7 +177,9 @@ creates runtime directories with mode `0700`, removes stale socket and lease evi
 process identity and cleanup. See
 [`paths.go`](../daemon/mndwd/internal/backend/paths.go) and
 [`process.go`](../daemon/mndwd/internal/backend/process.go) for cleanup and process mechanics, plus
-[`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go) for lifecycle policy.
+[`supervisor_start.go`](../daemon/mndwd/internal/backend/supervisor_start.go),
+[`supervisor_stop.go`](../daemon/mndwd/internal/backend/supervisor_stop.go), and
+[`supervisor_exit.go`](../daemon/mndwd/internal/backend/supervisor_exit.go) for lifecycle policy.
 
 The child must:
 
@@ -289,16 +291,16 @@ package constants; config objects fill zero-valued fields at construction bounda
 | HTTP keep-alive idle connection     |                  120 s | `defaultHTTPIdleTimeout`                                                          | [`config.go`](../daemon/mndwd/cmd/mndwd/config.go), [`main.go`](../daemon/mndwd/cmd/mndwd/main.go)                                            |
 | Service HTTP request                |                   30 s | `backend.DefaultServiceHTTPTimeout`; `GatewayConfig.withDefaults()`               | [`defaults.go`](../daemon/mndwd/internal/backend/defaults.go), [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go)                    |
 | Readiness                           |                   30 s | `backend.DefaultServiceHTTPTimeout`; `SupervisorConfig.withDefaults()`            | [`defaults.go`](../daemon/mndwd/internal/backend/defaults.go), [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go)              |
-| Service diagnostics request         |                    2 s | `SupervisorConfig.DiagnosticsTimeout`; `NewSupervisor` fallback `2 * time.Second` | [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go), [`backend/diagnostics.go`](../daemon/mndwd/internal/backend/diagnostics.go) |
+| Service diagnostics request         |                    2 s | `SupervisorConfig.DiagnosticsTimeout`; `SupervisorConfig.withDefaults()`          | [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go), [`backend/diagnostics.go`](../daemon/mndwd/internal/backend/diagnostics.go) |
 | Child diagnostics response          |                256 KiB | `defaultLiveDiagnosticsBytes = 256 * 1024`                                        | [`backend/diagnostics.go`](../daemon/mndwd/internal/backend/diagnostics.go)                                                                    |
 | Aggregate diagnostics per plugin    |                256 KiB | `defaultMaxPluginBytes = 256 * 1024`                                              | [`diagnostics.go`](../daemon/mndwd/internal/diagnostics/diagnostics.go)                                                                        |
 | Aggregate diagnostics total         |                  1 MiB | `defaultMaxTotalPluginBytes = 1024 * 1024`                                        | [`diagnostics.go`](../daemon/mndwd/internal/diagnostics/diagnostics.go)                                                                        |
 | WebSocket read buffer               |                 32 MiB | `SetReadLimit(32 << 20)`                                                          | [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go)                                                                                    |
-| TERM grace before KILL              | 15 s daemon default; 10 s standalone fallback | `backend.DefaultDaemonServiceStopTimeout`; `backend.DefaultStandaloneStopTimeout` | [`defaults.go`](../daemon/mndwd/internal/backend/defaults.go), [`config.go`](../daemon/mndwd/cmd/mndwd/config.go), [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go) |
+| TERM grace before KILL              | 15 s daemon default; 10 s standalone fallback | `backend.DefaultDaemonServiceStopTimeout`; `backend.DefaultStandaloneStopTimeout` | [`defaults.go`](../daemon/mndwd/internal/backend/defaults.go), [`config.go`](../daemon/mndwd/cmd/mndwd/config.go), [`supervisor_stop.go`](../daemon/mndwd/internal/backend/supervisor_stop.go) |
 | Final service reap                  |                    2 s | `backend.DefaultFinalReapTimeout`; `SupervisorConfig.withDefaults()`              | [`defaults.go`](../daemon/mndwd/internal/backend/defaults.go), [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go)              |
-| Daemon shutdown stop phase          | Up to 19 s (15 s + 2 × 2 s) | `StopTimeout + 2 * FinalReapTimeout`; one shared, context-bounded finalizer grace | [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go) |
-| Restart delay                       |      1 s, then doubles | `time.Second << (consecutiveFailures - 1)`                                        | [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go)                                                                              |
-| Failure threshold                   | 5 consecutive failures | `ConsecutiveFailures >= 5`                                                        | [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go)                                                                              |
+| Daemon shutdown stop phase          | Up to 19 s (15 s + 2 × 2 s) | `StopTimeout + 2 * FinalReapTimeout`; one shared, context-bounded finalizer grace | [`supervisor_stop.go`](../daemon/mndwd/internal/backend/supervisor_stop.go)                                                                   |
+| Restart delay                       |      1 s, then doubles | `time.Second << (consecutiveFailures - 1)`                                        | [`supervisor_exit.go`](../daemon/mndwd/internal/backend/supervisor_exit.go)                                                                    |
+| Failure threshold                   | 5 consecutive failures | `maxConsecutiveFailures`                                                          | [`supervisor_exit.go`](../daemon/mndwd/internal/backend/supervisor_exit.go)                                                                    |
 
 The daemon reads management and plugin request bodies in full after route authentication and before
 calling handlers. Routed `/auth`, `/rci`, and `/ci` device-proxy bodies also pass through intake before
@@ -319,8 +321,8 @@ Exec `GET` and `HEAD` requests with a declared body receive `400 BAD_REQUEST`.
 ### Shutdown, restart, and failure states
 
 The lifecycle state names come from
-[`model.go`](../daemon/mndwd/internal/backend/model.go); transitions and supervision are implemented
-in [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go) and exposed through
+[`model.go`](../daemon/mndwd/internal/backend/model.go); transitions and supervision are implemented in the
+`supervisor*.go` files, starting with [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go), and exposed through
 [`runtime.go`](../daemon/mndwd/internal/backend/runtime.go).
 
 | State              | Meaning                                                                                                          |
@@ -425,7 +427,7 @@ reason `mndw updating` and show explicit reconnect UX.
 | Request-body, admission, and service-timeout limits                      | [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go), [`limits.go`](../daemon/mndwd/internal/backend/limits.go)                                 |
 | CORS, hop-by-hop, credential response filtering, and `no-store`          | [`gateway.go`](../daemon/mndwd/internal/backend/gateway.go), [`proxy.go`](../daemon/mndwd/internal/backend/proxy.go)                                   |
 | Bounded stderr capture/redaction and aggregate diagnostics sanitization  | [`stderr_redaction.go`](../daemon/mndwd/internal/backend/stderr_redaction.go), [`diagnostics.go`](../daemon/mndwd/internal/diagnostics/diagnostics.go) |
-| Process groups, restart/backoff, and runtime socket/lease cleanup        | [`process.go`](../daemon/mndwd/internal/backend/process.go), [`supervisor.go`](../daemon/mndwd/internal/backend/supervisor.go), [`runtime.go`](../daemon/mndwd/internal/backend/runtime.go) |
+| Process groups, restart/backoff, and runtime socket/lease cleanup        | [`process.go`](../daemon/mndwd/internal/backend/process.go), [`supervisor_exit.go`](../daemon/mndwd/internal/backend/supervisor_exit.go), [`supervisor_stop.go`](../daemon/mndwd/internal/backend/supervisor_stop.go), [`runtime.go`](../daemon/mndwd/internal/backend/runtime.go) |
 
 ### The author must implement or review
 

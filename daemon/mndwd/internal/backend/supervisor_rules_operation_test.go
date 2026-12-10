@@ -295,11 +295,11 @@ func TestRuleCompleteSuperseded(t *testing.T) {
 		}
 	}
 
-	runRuleTable(t, ruleTable{tolerate: []invariantID{invI9}}, []ruleRow{
+	runRuleTable(t, ruleTable{tolerate: []invariantID{invOperationRunMismatch}}, []ruleRow{
 		{
 			name:  "superseded: an active run completes with the superseded error and wakes its waiters",
 			start: []rulePlugin{plug("beta", ruleRec{Intent: "run", Op: OpStarting})},
-			mid:   "inside beginLocked, which replaces the completed run with the new one in the same critical section (supervisor.go:688-702)",
+			mid:   "inside beginLocked, which replaces the completed run with the new one in the same critical section",
 			event: complete,
 			want:  ruleWant{out: "completed=true result=operation superseded done"},
 		},

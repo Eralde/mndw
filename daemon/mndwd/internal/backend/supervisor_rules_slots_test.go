@@ -172,14 +172,14 @@ func TestRuleKeepRestartSlot(t *testing.T) {
 	})
 }
 
-// releaseOwnerlessSlotLocked is I14's violation condition limited to Stopped and Failed.
+// releaseOwnerlessSlotLocked covers a held-slot-without-owner violation limited to Stopped and Failed.
 func TestRuleReleaseOwnerlessSlot(t *testing.T) {
 	release := onBeta(func(s *Supervisor, record *pluginRecord) bool { return s.releaseOwnerlessSlotLocked(record) })
 	ownerless := recStopped().with(slot(slotHeld))
 	released := recStopped()
 	const midOwnerless = "the tail of an event that just ended the slot's last owner, before this rule releases it"
-	const orphan = "an orphaned slot in this state is I14's violation; the checker reports it, this rule leaves it alone"
-	const noPath = "no test reaches it: the rule keeps this term so it reads as I14's violation"
+	const orphan = "an orphaned slot in this state is a held-slot-without-owner violation; the checker reports it, this rule leaves it alone"
+	const noPath = "no test reaches it: the rule keeps this term so it reads as a held-slot-without-owner violation"
 
 	runTable(t, []ruleRow{
 		{
@@ -508,14 +508,14 @@ func TestRuleAdmit(t *testing.T) {
 		{
 			// Mirrors TestAdmitDoesNothingAfterShutdownStarts.
 			name:     "guard: admit: once shutdown started nobody is admitted",
-			guard:    "StopAll and the lifetime hook clear every desired spec when they set shuttingDown (supervisor.go:1141-1144, :448-450), so no waiter is admissible then",
+			guard:    "StopAll and the newSupervisor lifetime hook clear every desired spec when they set shuttingDown, so no waiter is admissible then",
 			shutting: true,
 			start:    []rulePlugin{plug("beta", recBlocked())},
 			event:    admit,
 		},
 		{
 			name:  "guard: admit: before startDesired is set nobody is admitted",
-			guard: "NewRuntime sets startDesired when it builds the supervisor (runtime.go:115), before any caller can reconcile; only tests build one without it",
+			guard: "NewRuntime sets startDesired when it builds the supervisor, before any caller can reconcile; only tests build one without it",
 			start: []rulePlugin{plug("beta", recBlocked())},
 			prep:  func(h *ruleHarness) { h.s.startDesired = nil },
 			event: admit,
@@ -534,7 +534,7 @@ func TestRuleAdmit(t *testing.T) {
 		},
 		{
 			name:  "guard: admit: a waiter with an unsupported protocol is admitted without a slot",
-			guard: "an incompatible spec never stays capacity-blocked: prepareReservationLocked moves a blocked record to stopped (supervisor.go:1488-1489)",
+			guard: "an incompatible spec never stays capacity-blocked: prepareReservationLocked moves a blocked record to stopped",
 			start: []rulePlugin{plug("beta", recBlocked().with(desired("proto9"), svcSpec("proto9")))},
 			event: admit,
 			mid:   midFreedSlot,
@@ -612,7 +612,7 @@ func TestRuleRequestSlot(t *testing.T) {
 		},
 		{
 			name:     "guard: request: once shutdown started the requester alone is decided",
-			guard:    "planStartLocked and prepareReservationLocked's callers refuse once shuttingDown is set, so no request reaches the queue then (supervisor.go:1724, :1334)",
+			guard:    "planStartLocked and reconcile refuse after shutdown starts, while admissionOpenLocked closes admitLocked, so no request reaches the queue then",
 			shutting: true,
 			start:    []rulePlugin{plug("alpha", recBlocked()), plug("beta", requester)},
 			event:    request("base"),

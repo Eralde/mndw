@@ -170,7 +170,7 @@ func (s *Supervisor) planStart(spec ServiceSpec, paths RuntimePaths) startPlanSn
 
 	plan := s.planStartLocked(spec, paths)
 
-	markInvariantFixtureForTest(s, spec.PluginID, invI14)
+	markInvariantFixtureForTest(s, spec.PluginID, invHeldSlotWithoutOwner)
 
 	s.unlock()
 
@@ -512,7 +512,7 @@ func scheduleSupervisorRetryForTest(s *Supervisor, pluginID string, delay time.D
 
 	defer s.unlock()
 
-	s.scheduleRetry(pluginID, delay)
+	s.scheduleRetryLocked(pluginID, delay)
 }
 
 func seedSupervisorRetryForTest(s *Supervisor, spec ServiceSpec, delay time.Duration) {
@@ -527,7 +527,7 @@ func seedSupervisorRetryForTest(s *Supervisor, spec ServiceSpec, delay time.Dura
 	})
 	setSupervisorTransitionLockedForTest(s, spec.PluginID, &transition{intent: IntentRun})
 
-	s.scheduleRetry(spec.PluginID, delay)
+	s.scheduleRetryLocked(spec.PluginID, delay)
 }
 
 // execProcessForTest wraps a command as launchService does, with no reap window. A nil command stays a nil handle.

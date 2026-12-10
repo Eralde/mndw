@@ -26,15 +26,13 @@ func TestRulePlanStart(t *testing.T) {
 			return plan.effects, out
 		}
 	}
-	// supervisor.go:1802-1807 is the branch for Ready or Starting with no process. Ready without a process is I10, which
-	// is enforced. Starting without a process is left only by a launch refused after planning (supervisor.go:1929-1932)
-	// or by a keep cleanup (supervisor.go:2050-2056) whose run was superseded by a Stop or Delete; their stop resets the
-	// status (supervisor.go:2595-2605, :2640-2649). Otherwise StopAll or the lifetime canceled the run and planStartLocked has
-	// returned already (supervisor.go:1724-1730).
-	const noProcessReady = "Ready without a process is I10 (invariants.go:44); the audit of the writers of status.State is in the report, supervisor.go:1802"
-	const noProcessStarting = "Starting without a process is left only by a launch refused after planning (supervisor.go:1929-1932) or by a keep cleanup " +
-		"(supervisor.go:2050-2056) whose run a Stop or Delete superseded, and their stop resets the status (supervisor.go:2595-2605, :2640-2649); " +
-		"after StopAll or the lifetime planStartLocked returns before this branch (supervisor.go:1724-1730)"
+	// planStartLocked handles Ready or Starting with no process. Ready without a process violates the
+	// ready-without-registered-process rule. Starting without a process is left only when beginServiceLaunch refuses the
+	// planned launch or cleanupFailedStart keeps a superseded run's child; stopProcess resets status for Stop or Delete.
+	// startService returns for a canceled run, while planStartLocked returns after shutdown or lifetime cancellation.
+	const noProcessReady = "Ready without a process violates ready-without-registered-process; the audit of the writers of status.State is in the report"
+	const noProcessStarting = "Starting without a process is left only when beginServiceLaunch refuses the planned launch or cleanupFailedStart keeps a superseded run's child; " +
+		"stopProcess resets status for Stop or Delete; startService returns for a canceled run and planStartLocked returns after shutdown or lifetime cancellation"
 	starting := op(OpStarting)
 	fresh := ruleRec{Desired: "base", Intent: "run", Op: OpStarting}
 	idle := recStopped().with(starting)
@@ -358,7 +356,7 @@ func TestRuleTransitionFailure(t *testing.T) {
 		},
 		{
 			name:     "guard: failure: once shutdown started no retry is scheduled",
-			guard:    "StopAll and the lifetime hook clear the desired set in the section that sets shuttingDown (supervisor.go:1141-1144, :448-450); with the desired set empty scheduleRetry returns at the next check anyway",
+			guard:    "StopAll and the newSupervisor lifetime hook clear the desired set; with the desired set empty scheduleRetryLocked returns at the next check anyway",
 			shutting: true,
 			start:    []rulePlugin{plug("beta", failing)},
 			event:    fail,
@@ -476,9 +474,10 @@ func TestRuleObserveProcessExit(t *testing.T) {
 		},
 		{
 			name: "guard: exit: a child that exits while the status is stopped records no failure",
-			guard: "a registered child with status Stopped and no stop is never written: Stopped writes without a process are at " +
-				"supervisor.go:1488-1489, :1794-1797, :2524-2528, and stop-driven writes are at :2601-2605, :2620-2626, :2645-2649; " +
-				"the exit branch refuses a child with a stop at :2272-2278",
+			guard: "A registered child cannot reach Stopped with no stop: processless Stopped writes occur in planStartLocked " +
+				"after its process check, prepareReservationLocked, " +
+				"takeUnstartedReservationLocked, settleLocked and observeProcessExit after it clears proc; stopProcess writes " +
+				"Stopped for a registered child only after setting the stop",
 			start: []rulePlugin{plug("beta", recRunning().with(inState(StateStopped)))},
 			drive: crash,
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": recStopped()}, free: freeSlots(1)},
@@ -532,17 +531,16 @@ func TestRuleRetryCallback(t *testing.T) {
 		return ""
 	}
 	// retryProcess: a process comes up only inside a run, and a run moves the generation; pendingStartEligibleLocked checks that
-	// generation before a retry proceeds (supervisor.go:2342-2345, :2466-2469). A retry scheduled inside that same run comes
-	// only from failStart, after which the run launches nothing. The one reachable busy case is an unreaped keep cleanup
-	// (supervisor.go:2050-2056) followed by failStart, which is the keep-and-registered row above.
-	const retryProcess = "a process comes up only inside a run, and a run moves the generation, which pendingStartEligibleLocked checks " +
-		"(supervisor.go:2342-2345, :2466-2469); the one reachable busy case is an unreaped keep cleanup (supervisor.go:2050-2056) " +
-		"followed by failStart, the keep-and-registered row"
-	const retryStop = "every stop stops the retry timer when it starts (supervisor.go:2599, :2643); a retry scheduled during a stop comes from " +
+	// generation before a retry proceeds. A retry scheduled inside that same run comes only from failStart, after which the
+	// run launches nothing. The one reachable busy case is cleanupFailedStart followed by failStart while stopProcess's keep
+	// stop is still waiting for the child, which is the keep-and-registered row above.
+	const retryProcess = "a process comes up only inside a run, and a run moves the generation, which pendingStartEligibleLocked checks; " +
+		"the one reachable busy case is cleanupFailedStart followed by failStart while stopProcess's keep stop is still waiting for the child"
+	const retryStop = "stopProcess stops the retry timer when it begins; a retry scheduled during a stop comes from " +
 		"failStart while the process is still registered, the keep-and-registered row"
-	const retryState = "audit of the State writes (supervisor.go:1489, 1517, 1796, 1821, 1826, 2139, 2293, 2360, 2368, 2525, 2572, " +
-		"2602, 2623, 2646): run, exit, failure, and stop transitions own these writes; retry callbacks check generation in " +
-		"pendingStartEligibleLocked (supervisor.go:2342-2345, :2466-2469), while stops clear retry timers at :2599 and :2643"
+	const retryState = "State writes belong to planStartLocked, prepareReservationLocked, finishReservationLocked, takeUnstartedReservationLocked, " +
+		"settleLocked, markServiceReady, observeProcessExit, recordFailure, and stopProcess; retry callbacks check generation and " +
+		"eligibility in pendingStartEligibleLocked, while stopProcess and StopAll stop retry timers"
 	waiting := recBackoff().with(withRetry())
 	spent := recBackoff()
 	changeDesired := func(form string) func(h *ruleHarness) {
@@ -602,10 +600,10 @@ func TestRuleRetryCallback(t *testing.T) {
 			}},
 		},
 		{
-			// Reachable today, so not a guard. cleanupFailedStart leaves (keep, registered) when the child outlives the stop
-			// timeouts (supervisor.go:2655-2665, the finalizer ends the stop later); failStart then schedules the retry at the
-			// current generation (:1974-1976); the mgmt work function is still inside the run (upload.go:176-180, update.go:282
-			// rollbackUpdate) when the backoff fires, so the callback finds a run, a child and a stop together and drops the
+			// Reachable today, so not a guard. cleanupFailedStart leaves (keep, registered) when the child outlives stopProcess's
+			// timeouts; finishStopAfterExit ends the stop later. failStart then schedules the retry at the current
+			// transitionGenerationLocked value; handleUpload or executeUpdate may still be inside the run when the backoff fires,
+			// so the callback finds a run, a child and a stop together and drops the
 			// retry. This pins today's behavior, a known limit: the plugin is left parked in Backoff.
 			// Mutation eligible-op (no operation check) turns the drop into a pending start; the rows with no child cannot
 			// tell, because trackDesiredStartupLocked refuses a run in flight too.

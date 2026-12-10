@@ -83,8 +83,9 @@ type ruleRow struct {
 
 type ruleTable struct {
 	// tolerate lists invariants a row's end state may violate because the rule under test is only a part of its
-	// event's critical section. Only TestRuleCompleteSuperseded uses it, for I9: inside beginLocked the superseded run
-	// is replaced in the same section. `mid` rows do not use it: mid skips only the check of the starting state.
+	// event's critical section. Only TestRuleCompleteSuperseded uses it, for operation-run-mismatch: inside
+	// beginLocked the superseded run is replaced in the same section. `mid` rows do not use it: mid skips only
+	// the check of the starting state.
 	tolerate []invariantID
 }
 
@@ -310,7 +311,7 @@ func (h *ruleHarness) seedLocked(start []rulePlugin, retryDelay time.Duration) {
 		}
 
 		if rec.Retry {
-			s.scheduleRetry(id, retryDelay)
+			s.scheduleRetryLocked(id, retryDelay)
 		}
 	}
 }

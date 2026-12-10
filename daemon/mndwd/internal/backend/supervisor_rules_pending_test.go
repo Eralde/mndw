@@ -125,7 +125,8 @@ func TestRuleTrackDesiredStartup(t *testing.T) {
 		}
 	}
 	idleBackoff := recBackoff()
-	const noLaunchIdle = "a launch begins only for a current run (supervisor.go:2005-2008), a current run means the operation is not OpNone, and this rule returns at its operation check first (:1064)"
+	const noLaunchIdle = "a launch begins only in startService for a current run; a current run has an operation, and " +
+		"trackDesiredStartupLocked returns at its operation check first"
 
 	runTable(t, []ruleRow{
 		{
@@ -220,14 +221,14 @@ func TestRuleTrackDesiredStartup(t *testing.T) {
 		},
 		{
 			name:     "guard: startup: once shutdown started nothing starts",
-			guard:    "StopAll and the lifetime hook clear the desired set in the section that sets shuttingDown (supervisor.go:1141-1144, :448-450), so a spec is no longer wanted then",
+			guard:    "StopAll and the newSupervisor lifetime hook set shuttingDown and clear the desired set, so a spec is no longer wanted then",
 			shutting: true,
 			start:    []rulePlugin{plug("beta", idleBackoff)},
 			event:    track("base"),
 		},
 		{
 			name:  "guard: startup: with no startup function nothing starts",
-			guard: "NewRuntime sets startDesired when it builds the supervisor (runtime.go:115)",
+			guard: "NewRuntime sets startDesired when it builds the supervisor",
 			start: []rulePlugin{plug("beta", idleBackoff)},
 			prep:  func(h *ruleHarness) { h.s.startDesired = nil },
 			event: track("base"),
@@ -325,7 +326,7 @@ func TestRulePendingStartEligible(t *testing.T) {
 		},
 		{
 			name:     "guard: eligible: not once shutdown started",
-			guard:    "StopAll and the lifetime hook clear the desired set in the section that sets shuttingDown (supervisor.go:1141-1144, :448-450)",
+			guard:    "StopAll and the newSupervisor lifetime hook set shuttingDown and clear the desired set",
 			shutting: true,
 			start:    []rulePlugin{plug("beta", wanted)},
 			event:    eligible(false),

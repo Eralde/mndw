@@ -501,7 +501,7 @@ func TestPromotedServiceQueuedBehindStartupProjectsAsStarting(t *testing.T) {
 	promotedDone := make(chan struct{})
 	queuedStartPlan := make(chan startPlanSnapshot, 1)
 
-	declareInvariantFixtureForTest(runtime.supervisor, "service-d", invI14,
+	declareInvariantFixtureForTest(runtime.supervisor, "service-d", invHeldSlotWithoutOwner,
 		"fake startDesired reserves without beginDesiredStartup; startup effect clears its identity ticket")
 
 	runtime.supervisor.startDesired = func(spec ServiceSpec) {
@@ -1220,7 +1220,7 @@ func TestDisableDoesNotWaitForPromotedServiceReadiness(t *testing.T) {
 		}
 	}()
 
-	declareInvariantFixtureForTest(runtime.supervisor, "service-b", invI10,
+	declareInvariantFixtureForTest(runtime.supervisor, "service-b", invReadyWithoutRegisteredProcess,
 		"fake lifecycle work sets Ready without registering a process")
 
 	runtime.supervisor.startDesired = func(spec ServiceSpec) {
@@ -1350,7 +1350,7 @@ func TestReconcileChangedSpecRestartsExistingService(t *testing.T) {
 		spec:   oldSpec,
 		status: RuntimeStatus{State: StateReady},
 	}, &transition{intent: IntentRun, operation: OpNone})
-	declareInvariantFixtureForTest(runtime.supervisor, plugin.Name, invI14,
+	declareInvariantFixtureForTest(runtime.supervisor, plugin.Name, invHeldSlotWithoutOwner,
 		"Ready seed has no process; Reconcile acquires a held slot without a reservation")
 
 	reconcilePlugins(runtime, []*registry.Plugin{plugin})

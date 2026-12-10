@@ -12,7 +12,7 @@ import (
 )
 
 type expectedInvariantViolation struct {
-	id       string
+	id       invariantID
 	pluginID string
 }
 
@@ -208,7 +208,7 @@ func invariantModeName(mode invariantMode) string {
 func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 	tests := []struct {
 		name           string
-		wantID         string
+		wantID         invariantID
 		wantPlugin     string
 		cancelLifetime bool
 		configure      func(*Supervisor, *pluginRecord)
@@ -217,24 +217,24 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			name: "clean",
 		},
 		{
-			name:       "I2 process state requires a held slot",
-			wantID:     "I2",
+			name:       "process-without-slot: process state requires a held slot",
+			wantID:     invProcessWithoutSlot,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.proc = procLaunching{launch: &launchIdentity{}}
 			},
 		},
 		{
-			name:       "I2 process without a held slot",
-			wantID:     "I2",
+			name:       "process-without-slot: process without a held slot",
+			wantID:     invProcessWithoutSlot,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.proc = procStarted{process: &registeredProcess{}}
 			},
 		},
 		{
-			name:       "I3 pending reservation has a launch",
-			wantID:     "I3",
+			name:       "reservation-with-process: pending reservation has a launch",
+			wantID:     invReservationWithProcess,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotReservedByReconcile
@@ -243,8 +243,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I3 pending reservation has a process",
-			wantID:     "I3",
+			name:       "reservation-with-process: pending reservation has a process",
+			wantID:     invReservationWithProcess,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotReservedByReconcile
@@ -253,29 +253,29 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I4 stop state requires done channel",
-			wantID:     "I4",
+			name:       "stop-without-done-channel: stop state requires done channel",
+			wantID:     invStopWithoutDoneChannel,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.stop = &stopState{}
 			},
 		},
 		{
-			name: "I4 stop state with done channel is valid",
+			name: "stop-without-done-channel: stop state with done channel is valid",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.stop = &stopState{done: make(chan struct{}), kind: stopRelease}
 			},
 		},
 		{
-			name:   "I7 reserved service count matches records",
-			wantID: "I7",
+			name:   "slot-count-mismatch: reserved service count matches records",
+			wantID: invSlotCountMismatch,
 			configure: func(s *Supervisor, _ *pluginRecord) {
 				s.reservedServices = 1
 			},
 		},
 		{
-			name:       "I9 active operation has an incomplete run",
-			wantID:     "I9",
+			name:       "operation-run-mismatch: active operation has an incomplete run",
+			wantID:     invOperationRunMismatch,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.transition = &transitionState{}
@@ -283,8 +283,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I9 incomplete run requires an active operation",
-			wantID:     "I9",
+			name:       "operation-run-mismatch: incomplete run requires an active operation",
+			wantID:     invOperationRunMismatch,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.transition = &transitionState{}
@@ -292,8 +292,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I9 active operation requires an incomplete run",
-			wantID:     "I9",
+			name:       "operation-run-mismatch: active operation requires an incomplete run",
+			wantID:     invOperationRunMismatch,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.transition = &transitionState{}
@@ -302,16 +302,16 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I10 ready service has a registered process",
-			wantID:     "I10",
+			name:       "ready-without-registered-process: ready service has a registered process",
+			wantID:     invReadyWithoutRegisteredProcess,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.status.State = StateReady
 			},
 		},
 		{
-			name:       "I10 ready process must be registered",
-			wantID:     "I10",
+			name:       "ready-without-registered-process: ready process must be registered",
+			wantID:     invReadyWithoutRegisteredProcess,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.status.State = StateReady
@@ -321,16 +321,16 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I11 retry timer has enabled desired service",
-			wantID:     "I11",
+			name:       "retry-timer-for-unwanted-plugin: retry timer has enabled desired service",
+			wantID:     invRetryTimerForUnwantedPlugin,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				record.service.retry = &retryState{timer: time.NewTimer(time.Hour)}
 			},
 		},
 		{
-			name:       "I11 retry timer requires enabled desired service",
-			wantID:     "I11",
+			name:       "retry-timer-for-unwanted-plugin: retry timer requires enabled desired service",
+			wantID:     invRetryTimerForUnwantedPlugin,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				desired := ServiceSpec{PluginID: "demo", Enabled: false}
@@ -339,8 +339,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I12 stop record has no launch",
-			wantID:     "I12",
+			name:       "stop-during-launch: stop record has no launch",
+			wantID:     invStopDuringLaunch,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.stop = &stopState{done: make(chan struct{})}
@@ -350,8 +350,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I13 admissible plugin is not capacity blocked",
-			wantID:     "I13",
+			name:       "waiter-with-free-slot: admissible plugin is not capacity blocked",
+			wantID:     invWaiterWithFreeSlot,
 			wantPlugin: "demo",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
@@ -363,7 +363,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips disabled desired service",
+			name: "waiter-with-free-slot: skips disabled desired service",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: false}
 				record.desired = &spec
@@ -373,7 +373,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips absent transition",
+			name: "waiter-with-free-slot: skips absent transition",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -381,7 +381,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips active operation",
+			name: "waiter-with-free-slot: skips active operation",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -393,7 +393,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips pending start with held slot",
+			name: "waiter-with-free-slot: skips pending start with held slot",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -406,7 +406,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skipped at capacity",
+			name: "waiter-with-free-slot: skipped at capacity",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -424,7 +424,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:           "I13 skipped with canceled lifetime context",
+			name:           "waiter-with-free-slot: skipped with canceled lifetime context",
 			cancelLifetime: true,
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
@@ -435,7 +435,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips records with a non-run intent",
+			name: "waiter-with-free-slot: skips records with a non-run intent",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -445,7 +445,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips stop records",
+			name: "waiter-with-free-slot: skips stop records",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -456,18 +456,18 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I13 skips records for absent services",
+			name: "waiter-with-free-slot: skips records for absent services",
 			configure: func(_ *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
 				record.transition = &transitionState{}
 				record.transition.intent = IntentRun
-				// The absent service's zero status already skips this I13 candidate.
+				// The absent service's zero status already skips this waiter-with-free-slot candidate.
 				record.service = nil
 			},
 		},
 		{
-			name: "I13 skipped during shutdown",
+			name: "waiter-with-free-slot: skipped during shutdown",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				spec := ServiceSpec{PluginID: "demo", Enabled: true}
 				record.desired = &spec
@@ -479,8 +479,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I14 held slot has an owner or pending state",
-			wantID:     "I14",
+			name:       "held-slot-without-owner: held slot has an owner or pending state",
+			wantID:     invHeldSlotWithoutOwner,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
@@ -488,7 +488,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I14 held slot can be stopping",
+			name: "held-slot-without-owner: held slot can be stopping",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
 				record.service.stop = &stopState{done: make(chan struct{})}
@@ -496,7 +496,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I14 held slot can have a pending start",
+			name: "held-slot-without-owner: held slot can have a pending start",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
 				record.service.pending = &startRequest{}
@@ -504,7 +504,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I14 held slot can have a queued startup",
+			name: "held-slot-without-owner: held slot can have a queued startup",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
 				record.service.startup = &startupTicket{spec: record.service.spec}
@@ -512,7 +512,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I14 held slot can be in backoff",
+			name: "held-slot-without-owner: held slot can be in backoff",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
 				record.service.status.State = StateBackoff
@@ -520,8 +520,8 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name:       "I14 held slot of a failed plugin is an orphan",
-			wantID:     "I14",
+			name:       "held-slot-without-owner: held slot of a failed plugin is an orphan",
+			wantID:     invHeldSlotWithoutOwner,
 			wantPlugin: "demo",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
@@ -530,7 +530,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 			},
 		},
 		{
-			name: "I14 held slot can belong to an active run",
+			name: "held-slot-without-owner: held slot can belong to an active run",
 			configure: func(s *Supervisor, record *pluginRecord) {
 				record.service.slot = slotHeld
 				record.transition = &transitionState{}
@@ -591,7 +591,7 @@ func TestCheckInvariantsDetectsEachViolation(t *testing.T) {
 				t.Fatalf("checkInvariantsLocked() = %#v, want exactly one violation", got)
 			}
 
-			if string(got[0].ID) != test.wantID {
+			if got[0].ID != test.wantID {
 				t.Errorf("violation ID = %q, want %q", got[0].ID, test.wantID)
 			}
 
@@ -628,9 +628,9 @@ func TestCheckInvariantsSortsByPluginAndPreservesInvariantOrder(t *testing.T) {
 	s.mu.Unlock()
 
 	want := []expectedInvariantViolation{
-		{id: "I9", pluginID: "alpha"},
-		{id: "I2", pluginID: "demo"},
-		{id: "I10", pluginID: "demo"},
+		{id: invOperationRunMismatch, pluginID: "alpha"},
+		{id: invProcessWithoutSlot, pluginID: "demo"},
+		{id: invReadyWithoutRegisteredProcess, pluginID: "demo"},
 	}
 
 	if len(got) != len(want) {
@@ -638,7 +638,7 @@ func TestCheckInvariantsSortsByPluginAndPreservesInvariantOrder(t *testing.T) {
 	}
 
 	for index, expected := range want {
-		if string(got[index].ID) != expected.id || got[index].PluginID != expected.pluginID {
+		if got[index].ID != expected.id || got[index].PluginID != expected.pluginID {
 			t.Errorf("violation[%d] = (%q, %q), want (%q, %q)", index, got[index].ID, got[index].PluginID, expected.id, expected.pluginID)
 		}
 	}
@@ -866,8 +866,8 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 		t.Fatalf("invariant records = %#v, want one", records)
 	}
 
-	if records[0].ID != invI3 || !strings.HasSuffix(records[0].Site, ".breakReservationForTest") {
-		t.Errorf("record = %+v, want I3 from breakReservationForTest", records[0])
+	if records[0].ID != invReservationWithProcess || !strings.HasSuffix(records[0].Site, ".breakReservationForTest") {
+		t.Errorf("record = %+v, want reservation-with-process from breakReservationForTest", records[0])
 	}
 
 	if !strings.Contains(s.invariantCreatedAt, "invariants_test.go:") {
@@ -894,8 +894,8 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 
 	records = invariantRecordsForTest(fixture)
 
-	if len(records) != 1 || records[0].ID != invI10 || records[0].Mode != invariantFixture {
-		t.Fatalf("fixture records = %#v, want one fixture I10", records)
+	if len(records) != 1 || records[0].ID != invReadyWithoutRegisteredProcess || records[0].Mode != invariantFixture {
+		t.Fatalf("fixture records = %#v, want one fixture ready-without-registered-process", records)
 	}
 
 	fixture.mu.Lock()
@@ -906,8 +906,8 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 
 	records = invariantRecordsForTest(fixture)
 
-	if !hasInvariantRecord(records, invI3, invariantEnforced) || !hasInvariantRecord(records, invI10, invariantFixture) {
-		t.Fatalf("fixture plus enforced records = %#v, want fixture I10 and enforced I3", records)
+	if !hasInvariantRecord(records, invReservationWithProcess, invariantEnforced) || !hasInvariantRecord(records, invReadyWithoutRegisteredProcess, invariantFixture) {
+		t.Fatalf("fixture plus enforced records = %#v, want fixture ready-without-registered-process and enforced reservation-with-process", records)
 	}
 
 	recovered := newSupervisor(testSupervisorConfig(t), NewAdmission(Limits{MaxSupervisedServices: 2}))
@@ -928,9 +928,9 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 
 	records = invariantRecordsForTest(recovered)
 
-	if len(records) != 2 || !hasInvariantRecord(records, invI10, invariantFixture) ||
-		!hasInvariantRecord(records, invI10, invariantEnforced) {
-		t.Fatalf("reintroduced violation records = %#v, want fixture and enforced I10", records)
+	if len(records) != 2 || !hasInvariantRecord(records, invReadyWithoutRegisteredProcess, invariantFixture) ||
+		!hasInvariantRecord(records, invReadyWithoutRegisteredProcess, invariantEnforced) {
+		t.Fatalf("reintroduced violation records = %#v, want fixture and enforced ready-without-registered-process", records)
 	}
 
 	declared := newSupervisor(testSupervisorConfig(t), NewAdmission(Limits{MaxSupervisedServices: 2}))
@@ -938,7 +938,7 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 	t.Cleanup(func() { clearInvariantRecordsForTest(declared) })
 
 	setSupervisorServiceRecordForTest(declared, "demo", &serviceRecord{status: RuntimeStatus{State: StateReady}})
-	declareInvariantFixtureForTest(declared, "demo", invI10, "test seed has Ready state without a process")
+	declareInvariantFixtureForTest(declared, "demo", invReadyWithoutRegisteredProcess, "test seed has Ready state without a process")
 	clearInvariantRecordsForTest(declared)
 	declared.mu.Lock()
 
@@ -955,12 +955,12 @@ func TestInvariantViolationRecordsSites(t *testing.T) {
 
 	records = invariantRecordsForTest(declared)
 
-	if len(records) != 2 || !hasInvariantRecord(records, invI10, invariantFixture) ||
-		!hasInvariantRecord(records, invI3, invariantEnforced) {
-		t.Fatalf("declared fixture records = %#v, want exactly fixture I10 and enforced I3", records)
+	if len(records) != 2 || !hasInvariantRecord(records, invReadyWithoutRegisteredProcess, invariantFixture) ||
+		!hasInvariantRecord(records, invReservationWithProcess, invariantEnforced) {
+		t.Fatalf("declared fixture records = %#v, want exactly fixture ready-without-registered-process and enforced reservation-with-process", records)
 	}
 
-	if reason := declared.invariantDeclaredFixtureExempt["demo"][invI10]; reason != "test seed has Ready state without a process" {
+	if reason := declared.invariantDeclaredFixtureExempt["demo"][invReadyWithoutRegisteredProcess]; reason != "test seed has Ready state without a process" {
 		t.Errorf("declared fixture reason = %q, want original reason", reason)
 	}
 
@@ -992,8 +992,8 @@ func TestMarkInvariantFixtureForTestFiltersIDs(t *testing.T) {
 		ids        []invariantID
 		fixtureIDs []invariantID
 	}{
-		{name: "selected IDs", ids: []invariantID{invI14}, fixtureIDs: []invariantID{invI14}},
-		{name: "no IDs marks all", fixtureIDs: []invariantID{invI10, invI14}},
+		{name: "selected IDs", ids: []invariantID{invHeldSlotWithoutOwner}, fixtureIDs: []invariantID{invHeldSlotWithoutOwner}},
+		{name: "no IDs marks all", fixtureIDs: []invariantID{invReadyWithoutRegisteredProcess, invHeldSlotWithoutOwner}},
 	}
 
 	for _, test := range tests {
@@ -1019,10 +1019,10 @@ func TestMarkInvariantFixtureForTestFiltersIDs(t *testing.T) {
 			records := invariantRecordsForTest(s)
 
 			if len(records) != 2 {
-				t.Fatalf("records = %#v, want exactly I10 and I14", records)
+				t.Fatalf("records = %#v, want exactly ready-without-registered-process and held-slot-without-owner", records)
 			}
 
-			for _, id := range []invariantID{invI10, invI14} {
+			for _, id := range []invariantID{invReadyWithoutRegisteredProcess, invHeldSlotWithoutOwner} {
 				wantMode := invariantEnforced
 
 				for _, fixtureID := range test.fixtureIDs {
@@ -1047,8 +1047,8 @@ func breakReservationForTest(s *Supervisor) {
 	s.unlock()
 }
 
-// reserveStartedProcessLockedForTest writes an I3 violation: a Reconcile reservation that owns a process. The
-// invariant tests that use it check how violations are recorded, not the I3 rule.
+// reserveStartedProcessLockedForTest writes a reservation-with-process violation: a Reconcile reservation that owns
+// a process. The invariant tests that use it check how violations are recorded, not the rule.
 func reserveStartedProcessLockedForTest(s *Supervisor, record *pluginRecord) {
 	record.service.slot = slotReservedByReconcile
 	record.service.proc = procStarted{process: &registeredProcess{}}

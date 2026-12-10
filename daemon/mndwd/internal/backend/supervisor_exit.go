@@ -132,7 +132,7 @@ func (s *Supervisor) transitionFailureLocked(record *pluginRecord, pluginID, las
 	delay, retry := recordFailure(&record.service.status, s.now(), lastExit, err)
 
 	if retry {
-		s.scheduleRetry(pluginID, delay)
+		s.scheduleRetryLocked(pluginID, delay)
 	} else {
 		s.stopRetryTimerLocked(pluginID)
 	}
@@ -169,7 +169,7 @@ func (s *Supervisor) stopRetryTimersLocked() {
 	}
 }
 
-func (s *Supervisor) scheduleRetry(pluginID string, delay time.Duration) {
+func (s *Supervisor) scheduleRetryLocked(pluginID string, delay time.Duration) {
 	s.stopRetryTimerLocked(pluginID)
 
 	if s.shuttingDown || s.lifetimeCtx.Err() != nil {

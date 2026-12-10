@@ -127,7 +127,7 @@ func TestRetryCallbackAfterCancelDoesNothing(t *testing.T) {
 	transition := supervisor.ensureTransitionRecordLocked(pluginID)
 	transition.transition.intent = IntentRun
 
-	supervisor.scheduleRetry(pluginID, time.Millisecond)
+	supervisor.scheduleRetryLocked(pluginID, time.Millisecond)
 
 	select {
 	case <-callbackWaiting:
@@ -1137,7 +1137,8 @@ func TestPendingStartResumesAfterOperationEnds(t *testing.T) {
 
 	seedSupervisorStateForTest(supervisor, spec.PluginID, &spec, &serviceRecord{
 		spec: spec,
-		// Backoff only keeps the I14 fixture count of the suite unchanged; the path under test never branches on it.
+		// Backoff only keeps the held-slot-without-owner fixture count of the suite unchanged; the path under test
+		// never branches on it.
 		status:      RuntimeStatus{State: StateBackoff},
 		serviceHeld: true,
 		done:        newProcessExit(),
@@ -1324,7 +1325,8 @@ func TestBlockedPluginIsAdmittedWhenItsOperationEnds(t *testing.T) {
 	}
 }
 
-// Guard for a state that is unreachable while I13 is enforced: a free slot with an admissible plugin still blocked.
+// Guard for a state that is unreachable while waiter-with-free-slot is enforced: a free slot with an admissible
+// plugin still blocked.
 // It pins the queue order of requestSlotLocked: a plugin that starts without waiting does not take a slot ahead of an
 // earlier waiter.
 func TestSlotRequestQueuesBehindEarlierWaiter(t *testing.T) {

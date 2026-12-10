@@ -116,7 +116,8 @@ func (s *Supervisor) admissionOpenLocked() bool {
 	return !s.shuttingDown && s.lifetimeCtx.Err() == nil && s.startDesired != nil
 }
 
-// admissibleLocked is I13's definition of a plugin the admission queue may hand a slot to.
+// admissibleLocked defines which plugin the admission queue may hand a slot to; checkWaiterWithFreeSlot in the tests
+// checks that a free slot does not leave an admissible plugin waiting.
 func (s *Supervisor) admissibleLocked(pluginID string, plugin *pluginRecord) bool {
 	service := s.serviceRecordLocked(pluginID)
 	transition := s.transitionRecordLocked(pluginID)
@@ -127,9 +128,10 @@ func (s *Supervisor) admissibleLocked(pluginID string, plugin *pluginRecord) boo
 }
 
 // admitLocked hands free slots to admissible capacity-blocked plugins in lessServiceSpec order and returns their
-// startup effects. Admissible is I13's definition: service present, desired.Enabled, no slot, StateCapacityBlocked,
-// operation OpNone, intent IntentRun, no stop. It does nothing while shutting down, after the lifetime ends, or
-// before startDesired is set.
+// startup effects. Admissible means what the waiter-with-free-slot rule (checkWaiterWithFreeSlot in the tests)
+// uses: a service, desired.Enabled, no slot, StateCapacityBlocked, operation OpNone, intent IntentRun, and no stop.
+// It does nothing while
+// shutting down, after the lifetime ends, or before startDesired is set.
 func (s *Supervisor) admitLocked() []effect {
 	_, effects := s.admitQueueLocked(nil, ServiceSpec{})
 
@@ -167,10 +169,10 @@ func (s *Supervisor) keepRestartSlotLocked(record *pluginRecord, spec ServiceSpe
 // without a process either has an owner that will act (backoff, a retry or startup in flight) or is not this rule's
 // to judge.
 //
-// The predicate is I14's violation condition limited to Stopped and Failed. Its pending-start and startup-ticket
-// terms are kept on purpose: no current path reaches a held, Stopped or Failed slot with either of them set, but
-// dropping them would stop the rule from reading as I14's violation and let a later step release a slot that
-// still has an owner.
+// The predicate is the held-slot-without-owner violation condition (checkHeldSlotWithoutOwner in the tests) limited
+// to Stopped and Failed. Its pending-start and startup-ticket terms are kept on purpose: no current path reaches a
+// held, Stopped or Failed slot with either of them set, but dropping them would stop the rule from reading as a
+// held-slot-without-owner violation, and let a later step release a slot that still has an owner.
 func (s *Supervisor) releaseOwnerlessSlotLocked(record *pluginRecord) bool {
 	if record == nil || record.service == nil {
 		return false

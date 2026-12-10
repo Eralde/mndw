@@ -122,14 +122,15 @@ func TestRuleStopProcess(t *testing.T) {
 		},
 		{
 			name:  "guard: stop: restart on a child that is not registered yet keeps the slot",
-			guard: "a restart stop comes only from startReplace, which needs a registered child (supervisor.go:1777-1781)",
+			guard: "a restart stop comes only from startReplace, which planStartLocked returns only for a registered child",
 			start: []rulePlugin{plug("beta", running.with(proc("started"), inState(StateStarting)))},
 			drive: stopOf(stopRestart, true),
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": stopped}, out: "nil"},
 		},
 		{
-			name:  "guard: stop: keep on a child that is not registered yet leaves the starting status alone",
-			guard: "a keep stop comes only from cleanupFailedStart, which runs after registration (supervisor.go:1964-1983); a started-only child is stopped only by reapUnregisteredProcess or StopAll, both with release (process.go:155)",
+			name: "guard: stop: keep on a child that is not registered yet leaves the starting status alone",
+			guard: "a keep stop comes only from cleanupFailedStart after registration; a started-only child is stopped only " +
+				"by reapUnregisteredProcess or StopAll",
 			start: []rulePlugin{plug("beta", running.with(proc("started"), inState(StateStarting)))},
 			drive: stopOf(stopKeep, true),
 			want:  ruleWant{plugins: map[string]ruleRec{"beta": running.with(proc(""), inState(StateStarting))}, out: "nil"},
@@ -601,21 +602,22 @@ func TestRuleLifecycle(t *testing.T) {
 // The stop × proc pairs table. A plugin has a stop kind (none, keep, restart, release) and a process phase (none,
 // launching, started, registered), and a slot; this is the sixteen pairs for each slot.
 //
-// Stop + launching is forbidden. The checker rejects it (I12, enforced) because production never builds it:
+// Stop + launching is forbidden. The checker rejects it (stop-during-launch, enforced) because production never
+// builds it:
 // stopProcess waits for a launch before it creates a stop (TestRuleStopProcess, "a launch in flight is waited for"),
 // and beginServiceLaunch refuses to launch while a stop is in flight (the launch rows below). This is a known limit:
-// a shutdown that does not wait for a slow launch has to stop it mid-launch; the pair then becomes allowed, I12 is
-// relaxed, and this table and the launch rows change.
+// a shutdown that does not wait for a slow launch has to stop it mid-launch; the pair then becomes allowed,
+// stop-during-launch is relaxed, and this table and the launch rows change.
 //
-// The slot changes the answer only for a plugin with a process phase: without a slot (I2) or with only Reconcile's
-// reservation (I3) a child has no right to be there, whatever the stop is. Both columns also keep I12.
+// The slot changes the answer only for a plugin with a process phase: without a slot (process-without-slot) or with
+// only Reconcile's reservation (reservation-with-process) a child has no right to be there, whatever the stop is.
+// Both columns also keep stop-during-launch.
 //
 // Every allowed pair with a held slot has the production route that reaches it, named by rule and test, or is marked
-// as having no route. The two no-route pairs are a started-only child under a keep or a restart stop: a restart comes
-// only from startReplace, which needs a registered child (supervisor.go:1777-1781); a keep comes only from
-// cleanupFailedStart, which runs after registration (supervisor.go:1964-1983); a started-only child is stopped only
-// by reapUnregisteredProcess or StopAll, both with release (process.go:155). A cleanupFailedStart stop normally keeps
-// the slot for retry, but during shutdown it releases the slot because the run has ended (TestRuleCleanupFailedStart).
+// as having no route. The two no-route pairs are a started-only child under a keep or a restart stop: planStartLocked
+// returns startReplace only for a registered child; cleanupFailedStart uses keep only after registration; a
+// started-only child is released only by reapUnregisteredProcess or StopAll. A cleanupFailedStart stop normally
+// keeps the slot for retry, but during shutdown it releases it because the run has ended (TestRuleCleanupFailedStart).
 func TestRuleStopProcPairs(t *testing.T) {
 	const noRoute = "no route"
 
@@ -636,21 +638,21 @@ func TestRuleStopProcPairs(t *testing.T) {
 		{"release", "started"}:    "reapUnregisteredProcess or StopAll, TestRuleReapUnregisteredProcess \"reap: a started child that was never registered is stopped and released\"",
 		{"release", "registered"}: "stopService, StopAll, or shutdown cleanupFailedStart; TestRuleStopProcess \"stop: release on a registered child that exits ends the stop, frees the slot and resets the status\" / TestRuleCleanupFailedStart \"cleanup: during shutdown no run is left to retry, so the stop releases the slot\"",
 	}
-	// wantViolations is the verdict of the checker: I12 for a stop with a launch in flight, and I2 or I3 for a child
-	// the slot does not allow.
+	// wantViolations is the verdict of the checker: stop-during-launch for a stop with a launch in flight, and
+	// process-without-slot or reservation-with-process for a child the slot does not allow.
 	wantViolations := func(slotValue slotState, kind, phase string) []invariantID {
 		var want []invariantID
 
 		if phase != "" && slotValue == slotNone {
-			want = append(want, invI2)
+			want = append(want, invProcessWithoutSlot)
 		}
 
 		if phase != "" && slotValue == slotReservedByReconcile {
-			want = append(want, invI3)
+			want = append(want, invReservationWithProcess)
 		}
 
 		if kind != "" && phase == "launching" {
-			want = append(want, invI12)
+			want = append(want, invStopDuringLaunch)
 		}
 
 		slices.Sort(want)
@@ -755,8 +757,8 @@ func TestRuleStopProcPairs(t *testing.T) {
 		},
 		{
 			name: "guard: launch: once shutdown started the launch is refused",
-			guard: "StopAll cancels every current run in the section that sets shuttingDown (supervisor.go:1141-1152) and the lifetime " +
-				"hook cancels the lifetime context every run derives from (supervisor.go:799-803), so run.ctx.Err() refuses launch (supervisor.go:2005-2008)",
+			guard: "StopAll sets shuttingDown, clears desired specs, and cancels current runs in one critical section; the " +
+				"newSupervisor lifetime hook also clears desired specs, and beginServiceLaunch refuses canceled run or lifetime contexts",
 			shutting: true,
 			start:    []rulePlugin{plug("beta", idle)},
 			drive:    launch,

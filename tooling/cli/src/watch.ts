@@ -2,21 +2,24 @@ import chokidar from 'chokidar';
 
 const DEFAULT_DEBOUNCE_MS = 150;
 const ON_RESULT_TIMEOUT_MS = 10_000;
-const BASELINE_IGNORES = [
-  '**/node_modules/**',
-  '**/dist/**',
-  '**/.git/**',
-  '**/.dev-data/**',
-  '**/.cache/go-build/**',
-  '**/.gocache/**',
-  '**/go-build/**',
-] as const;
+/** Folders never watched, wherever they are below a watched path: dependencies, build output, caches, dev data. */
+const IGNORED_FOLDERS: ReadonlySet<string> = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  '.dev-data',
+  '.cache',
+  '.gocache',
+  'go-build',
+]);
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 
 export interface WatchBuildOptions<T> {
+  /** Files and folders; a folder is watched with everything below it. chokidar 5 takes no globs. */
   readonly paths: readonly string[];
-  readonly ignore?: readonly string[];
+  /** Whether a changed file counts; absent means every file does. */
+  readonly accept?: (changedPath: string) => boolean;
   readonly debounceMs?: number;
   readonly build: (changed: readonly string[]) => Promise<T>;
   readonly onResult: (result: BuildOutcome<T>, context: BuildGenerationContext) => void | Promise<void>;
@@ -32,7 +35,7 @@ export interface BuildGenerationContext {
 }
 
 export interface WatchCreateOptions {
-  readonly ignored: readonly string[];
+  readonly ignored: (path: string) => boolean;
   readonly followSymlinks: false;
   readonly awaitWriteFinish: {
     readonly stabilityThreshold: 75;
@@ -54,7 +57,7 @@ export interface WatchDeps {
 
 function createChokidarWatcher(paths: readonly string[], options: WatchCreateOptions): WatchHandle {
   const watcher = chokidar.watch([...paths], {
-    ignored: [...options.ignored],
+    ignored: options.ignored,
     ignoreInitial: true,
     followSymlinks: false,
     awaitWriteFinish: options.awaitWriteFinish,
@@ -80,13 +83,36 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+function toSlashes(path: string): string {
+  return path.replaceAll('\\', '/').replace(/\/+$/, '');
+}
+
+/**
+ * Whether `path` lies in an ignored folder below one of the watched roots. Only the part below the root is checked,
+ * so a plugin kept under a folder such as `~/.cache` is still watched.
+ */
+export function isInIgnoredFolder(roots: readonly string[], path: string): boolean {
+  const target = toSlashes(path);
+
+  return roots.some((root) => {
+    const base = toSlashes(root);
+
+    if (!target.startsWith(`${base}/`)) {
+      return false;
+    }
+
+    return target.slice(base.length + 1).split('/')
+      .some((segment) => IGNORED_FOLDERS.has(segment));
+  });
+}
+
 /** Watches source paths and serializes debounced builds plus their result side effects. */
 export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {}): WatchHandle {
   const createWatcher = deps.createWatcher ?? createChokidarWatcher;
   const setTimer = deps.setTimer ?? setTimeout;
   const clearTimer = deps.clearTimer ?? clearTimeout;
   const sourceWatcher = createWatcher(opts.paths, {
-    ignored: [...new Set([...BASELINE_IGNORES, ...(opts.ignore ?? [])])],
+    ignored: (path) => isInIgnoredFolder(opts.paths, path),
     followSymlinks: false,
     awaitWriteFinish: {stabilityThreshold: 75, pollInterval: 10},
   });
@@ -182,7 +208,7 @@ export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {
   };
 
   sourceWatcher.onChange((changedPath) => {
-    if (closed) {
+    if (closed || opts.accept?.(changedPath) === false) {
       return;
     }
 

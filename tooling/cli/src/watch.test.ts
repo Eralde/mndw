@@ -47,7 +47,7 @@ describe('watchAndBuild', () => {
     const build = vi.fn((changed: readonly string[]) => Promise.resolve(changed.length));
     const outcomes: unknown[] = [];
     const handle = watchAndBuild({
-      paths: ['/src/**/*.ts'],
+      paths: ['/src'],
       build,
       onResult: (result) => {
         outcomes.push(result);
@@ -152,12 +152,11 @@ describe('watchAndBuild', () => {
     expect(source.close.mock.calls).toHaveLength(1);
   });
 
-  it('passes followSymlinks false, baseline ignores, and low awaitWriteFinish values', async () => {
+  it('passes followSymlinks false, folder ignores below the watched roots, and low awaitWriteFinish values', async () => {
     const source = fakeWatcher();
     let options: WatchCreateOptions | undefined;
     const handle = watchAndBuild({
-      paths: ['/src/**/*.go'],
-      ignore: ['/src/backend/demo'],
+      paths: ['/home/me/.cache/demo/backend'],
       build: () => Promise.resolve(),
       onResult: () => undefined,
     }, {
@@ -167,21 +166,41 @@ describe('watchAndBuild', () => {
         return source;
       },
     });
+    const ignored = (path: string): boolean | undefined => options?.ignored(`/home/me/.cache/demo/backend/${path}`);
 
     expect(options).toEqual({
-      ignored: expect.arrayContaining([
-        '**/node_modules/**',
-        '**/dist/**',
-        '**/.git/**',
-        '**/.dev-data/**',
-        '**/.cache/go-build/**',
-        '**/.gocache/**',
-        '**/go-build/**',
-        '/src/backend/demo',
-      ]),
+      ignored: expect.any(Function),
       followSymlinks: false,
       awaitWriteFinish: {stabilityThreshold: 75, pollInterval: 10},
     });
+    expect(['node_modules', 'node_modules/dep/x.go', 'lib/.cache/x.go', 'dist/a.js', '.gocache/b'].map(ignored))
+      .toEqual([true, true, true, true, true]);
+    // The `.cache` above the watched folder does not count.
+    expect(['main.go', 'cmd/service/main.go', 'caches/x.go'].map(ignored)).toEqual([false, false, false]);
+    expect(options?.ignored('/home/me/.cache/demo/backend')).toBe(false);
+
+    await handle.close();
+  });
+
+  it('builds only for changed files that accept counts', async () => {
+    vi.useFakeTimers();
+
+    const source = fakeWatcher();
+    const build = vi.fn(() => Promise.resolve());
+    const handle = watchAndBuild({
+      paths: ['/src'],
+      accept: (path) => path.endsWith('.go'),
+      build,
+      onResult: () => undefined,
+    }, {createWatcher: () => source});
+
+    source.emit('/src/README.md');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(build).not.toHaveBeenCalled();
+
+    source.emit('/src/main.go');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(build).toHaveBeenCalledWith(['/src/main.go']);
 
     await handle.close();
   });

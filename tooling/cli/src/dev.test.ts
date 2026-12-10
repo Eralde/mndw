@@ -274,7 +274,7 @@ function successfulBuild(): GoBuildResult {
 }
 
 describe('watchPluginBackend', () => {
-  it('passes backend source globs and exact output ignores to the watcher', () => {
+  it('watches the backend folder and counts sources, never the Go build output', () => {
     const pluginSourceDir = mkdtempSync(join(tmpdir(), 'mndw-watch-plugin-'));
     const commandDir = join(pluginSourceDir, 'backend', 'cmd', 'service');
     const watch = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())} satisfies WatchHandle;
@@ -299,15 +299,26 @@ describe('watchPluginBackend', () => {
         restartService: vi.fn(() => Promise.resolve(true)),
       });
 
-      expect(watchOptions?.paths).toEqual(expect.arrayContaining([
-        join(pluginSourceDir, 'backend/**/*.go'),
-        join(pluginSourceDir, 'backend/service'),
-      ]));
-      expect(watchOptions?.paths).not.toContain(join(pluginSourceDir, 'backend'));
-      expect(watchOptions?.ignore).toEqual(expect.arrayContaining([
-        join(pluginSourceDir, 'backend', 'service'),
-        join(pluginSourceDir, 'backend', 'go.sum'),
-      ]));
+      const counts = (path: string): boolean | undefined => watchOptions?.accept?.(join(pluginSourceDir, path));
+
+      expect(watchOptions?.paths).toEqual([join(pluginSourceDir, 'backend')]);
+      expect({
+        topLevelGo: counts('backend/helper.go'),
+        commandGo: counts('backend/cmd/service/main.go'),
+        subfolderFile: counts('backend/templates/page.html'),
+        builtBinary: counts('backend/service'),
+        goSum: counts('backend/go.sum'),
+        topLevelOther: counts('backend/README.md'),
+        outsideBackend: counts('src/main.go'),
+      }).toEqual({
+        topLevelGo: true,
+        commandGo: true,
+        subfolderFile: true,
+        builtBinary: false,
+        goSum: false,
+        topLevelOther: false,
+        outsideBackend: false,
+      });
     } finally {
       rmSync(pluginSourceDir, {recursive: true, force: true});
     }
@@ -415,6 +426,29 @@ describe('watchPluginBackend', () => {
 
     expect(restartService).not.toHaveBeenCalled();
     expect(touchSentinel).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts every .lua file under backend/ for a Lua backend, and nothing else', () => {
+    const manifest = backendManifest('sample-page', 'service');
+    let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
+
+    watchPluginBackend({
+      manifest: {...manifest, backend: {...manifest.backend, runtime: 'embedded-lua', command: 'backend/main.lua'}},
+      pluginSourceDir: '/plugin',
+      pluginName: 'sample-page',
+      daemonUrl: 'http://127.0.0.1:9090',
+    } as BackendWatchOptions, {
+      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+        watchOptions = options;
+
+        return {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())};
+      },
+    });
+
+    expect(watchOptions?.paths).toEqual(['/plugin/backend']);
+    expect(['/plugin/backend/rules.lua', '/plugin/backend/lib/format.lua', '/plugin/backend/notes.txt'].map((path) => {
+      return watchOptions?.accept?.(path);
+    })).toEqual([true, true, false]);
   });
 
   it('does not restart or signal after a build failure', async () => {

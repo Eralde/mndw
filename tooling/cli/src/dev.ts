@@ -1,6 +1,6 @@
 import {existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {basename, dirname, join, resolve} from 'node:path';
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crossSpawn from 'cross-spawn';
 import {CliError} from './errors.js';
@@ -192,60 +192,59 @@ export interface BackendWatchDeps {
   readonly fetch?: typeof fetch;
 }
 
-function backendWatchPaths(options: BackendWatchOptions): {paths: string[]; ignores: string[]} {
+function isLuaBackend(manifest: LoadedManifest['manifest']): boolean {
+  return manifest.backend?.kind === 'service' && manifest.backend.runtime === 'embedded-lua';
+}
+
+/**
+ * What to watch for one backend: its `backend/` folder, where every command lives. chokidar 5 takes no globs, so
+ * `accept` picks the files that count: for Lua the `.lua` files (the script and its modules are the whole backend);
+ * otherwise `.go` files anywhere, the declared command files and every file in a subfolder, but never the binaries
+ * the Go build writes or `go.sum`.
+ */
+function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (changedPath: string) => boolean} {
   const backend = options.manifest.backend;
 
   if (backend === undefined) {
-    return {paths: [], ignores: []};
+    return {paths: [], accept: () => false};
   }
 
   const backendDir = join(options.pluginSourceDir, 'backend');
-  const paths = [join(backendDir, '**/*.go')];
-  const ignores = [
-    '**/.dev-data/**',
-    join(backendDir, 'go.sum'),
-    join(backendDir, '.cache', '**'),
-    join(backendDir, '.gocache', '**'),
-  ];
+
+  if (isLuaBackend(options.manifest)) {
+    return {paths: [backendDir], accept: (changedPath) => changedPath.endsWith('.lua')};
+  }
+
+  const outputs = new Set([join(backendDir, 'go.sum')]);
 
   try {
-    const sourceDirectories = (directory: string): string[] => {
-      const directories: string[] = [];
-
-      for (const entry of readdirSync(directory, {withFileTypes: true})) {
-        if (!entry.isDirectory() || ['.cache', '.gocache', 'dist', 'node_modules'].includes(entry.name)) {
-          continue;
-        }
-
-        const child = join(directory, entry.name);
-
-        directories.push(child, ...sourceDirectories(child));
-      }
-
-      return directories;
-    };
-    const commandDir = join(backendDir, 'cmd');
-
-    paths.push(...sourceDirectories(backendDir));
-
-    for (const entry of readdirSync(commandDir, {withFileTypes: true})) {
+    for (const entry of readdirSync(join(backendDir, 'cmd'), {withFileTypes: true})) {
       if (entry.isDirectory()) {
-        ignores.push(join(backendDir, entry.name));
+        outputs.add(join(backendDir, entry.name));
       }
     }
   } catch {
     // Shell-only plugins may not have a Go command directory.
   }
 
-  if (backend.kind === 'service') {
-    paths.push(resolve(options.pluginSourceDir, backend.command));
-  } else {
-    for (const route of backend.routes) {
-      paths.push(resolve(options.pluginSourceDir, route.command));
-    }
-  }
+  const commands = new Set(
+    (backend.kind === 'service' ? [backend.command] : backend.routes.map((route) => route.command))
+      .map((command) => resolve(options.pluginSourceDir, command)),
+  );
 
-  return {paths: [...new Set(paths)], ignores: [...new Set(ignores)]};
+  return {
+    paths: [backendDir],
+    accept: (changedPath) => {
+      const path = resolve(changedPath);
+      const inBackend = relative(backendDir, path);
+
+      if (outputs.has(path) || inBackend.startsWith('..') || isAbsolute(inBackend)) {
+        return false;
+      }
+
+      return path.endsWith('.go') || commands.has(path) || inBackend.includes(sep);
+    },
+  };
 }
 
 function closedWatchHandle(): WatchHandle {
@@ -263,10 +262,10 @@ export function watchPluginBackend(options: BackendWatchOptions, deps: BackendWa
   const restart = deps.restartService ?? defaultRestartService;
   const touchSentinel = deps.touchSentinel ?? (() => undefined);
   const fetchImpl = deps.fetch ?? fetch;
-  const {paths, ignores} = backendWatchPaths(options);
+  const {paths, accept} = backendWatch(options);
   const backend: WatchBuildOptions<GoBuildResult> = {
     paths,
-    ignore: ignores,
+    accept,
     build: () =>
       Promise.resolve(buildBackend(options.pluginSourceDir)).then((result) => {
         if (!result.success) {

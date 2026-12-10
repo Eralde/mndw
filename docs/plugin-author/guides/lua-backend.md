@@ -685,8 +685,8 @@ npx mndw dev demo --addr 192.168.1.1
 ```
 
 `mndw dev` runs the script on your computer, in a local `mndwd`, and sends RCI calls to the router named by `--addr`.
-When you save the script named in `command`, it restarts the backend. It does not watch the other `.lua` files next
-to the script: after you change a module, save the script too, or restart `mndw dev`.
+When you save a `.lua` file under `backend/`, the script named in `command` or one of its modules, it restarts the
+backend.
 
 Your computer may not have the programs that the script starts, or may have other versions of them. With `--ssh`, the
 programs granted by `exec:` run on the router, and everything else on your computer:

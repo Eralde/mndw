@@ -22,6 +22,8 @@ export interface DevSessionConfig {
   readonly daemonEnv?: Readonly<Record<string, string>>;
   readonly hostDevice?: string;
   readonly sandboxPlugin?: string;
+  /** Port for the workspace host's dev server; absent keeps the server's own default. */
+  readonly uiPort?: number;
   readonly launchHost?: DevHostLauncher;
   readonly isReady: (payload: unknown) => boolean;
   readonly createWatcher: (context: {
@@ -140,6 +142,17 @@ export function buildDevDaemonArgs(config: DevSessionConfig): string[] {
   return args;
 }
 
+/** Arguments after the script name reach the script's last command, `vite`. */
+export function buildDevHostArgs(config: DevSessionConfig): string[] {
+  const args = ['--filter', '@mndw/host', 'dev'];
+
+  if (config.uiPort !== undefined) {
+    args.push('--port', String(config.uiPort), '--strictPort');
+  }
+
+  return args;
+}
+
 export function buildDevHostEnv(config: DevSessionConfig, sentinelPath: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...config.env,
@@ -245,13 +258,18 @@ function defaultSpawn(
   });
 }
 
+// SIGHUP too: the children run in process groups of their own, so a closed terminal reaches only this process.
+const SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 function defaultSubscribeShutdown(handler: () => void): () => void {
-  process.on('SIGINT', handler);
-  process.on('SIGTERM', handler);
+  for (const signal of SHUTDOWN_SIGNALS) {
+    process.on(signal, handler);
+  }
 
   return () => {
-    process.off('SIGINT', handler);
-    process.off('SIGTERM', handler);
+    for (const signal of SHUTDOWN_SIGNALS) {
+      process.off(signal, handler);
+    }
   };
 }
 
@@ -287,9 +305,11 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
     rejectFinished = rejectFinishedPromise;
   });
 
+  // Each child leads its own process group: `go run` and pnpm start the real server as their own child, and
+  // signaling only the leader would leave that server running.
   const terminate = (record: ChildRecord): void => {
     try {
-      if (record.role === 'daemon' && platform !== 'win32' && record.child.pid !== undefined) {
+      if (platform !== 'win32' && record.child.pid !== undefined) {
         killProcessGroup(-record.child.pid, 'SIGTERM');
       } else {
         record.child.kill('SIGTERM');
@@ -440,8 +460,9 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
       });
     } else {
       const host: ChildRecord = {
-        child: spawn('pnpm', ['--filter', '@mndw/host', 'dev'], {
+        child: spawn('pnpm', buildDevHostArgs(config), {
           cwd: config.repoRoot,
+          detached: platform !== 'win32',
           env: hostEnv,
         }),
         role: 'host',

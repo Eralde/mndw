@@ -1,3 +1,8 @@
+import {spawn as spawnProcess} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
 import {describe, expect, it, vi} from 'vitest';
 
 import {
@@ -260,6 +265,7 @@ interface SessionHarness {
   readonly watcher: {onChange: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>};
   readonly watcherFactory: ReturnType<typeof vi.fn<DevSessionConfig['createWatcher']>>;
   readonly unsubscribe: ReturnType<typeof vi.fn>;
+  readonly killProcessGroup: ReturnType<typeof vi.fn>;
   getShutdown(): (() => void) | undefined;
 }
 
@@ -283,6 +289,8 @@ function sessionHarness(overrides: Partial<DevSessionDeps> = {}): SessionHarness
     return unsubscribe;
   });
   const fetchDaemon = vi.fn<typeof fetch>(() => Promise.resolve(response(() => ({ready: true}))));
+  // The fake pids must never reach a real process group.
+  const killProcessGroup = vi.fn();
 
   return {
     deps: {
@@ -290,6 +298,7 @@ function sessionHarness(overrides: Partial<DevSessionDeps> = {}): SessionHarness
       subscribeShutdown,
       createReloadSentinel: () => sentinel,
       fetch: fetchDaemon,
+      killProcessGroup,
       ...overrides,
     },
     children,
@@ -298,6 +307,7 @@ function sessionHarness(overrides: Partial<DevSessionDeps> = {}): SessionHarness
     watcher,
     watcherFactory,
     unsubscribe,
+    killProcessGroup,
     getShutdown: () => shutdownHandler,
   };
 }
@@ -443,7 +453,7 @@ describe('runDevSession', () => {
 
     await expect(session).rejects.toThrow('watcher failed');
     expect(killProcessGroup).toHaveBeenCalledWith(-100, 'SIGTERM');
-    expect(h.children[1]?.kill).toHaveBeenCalledTimes(1);
+    expect(killProcessGroup).toHaveBeenCalledWith(-101, 'SIGTERM');
     expect(h.sentinel.cleanup).toHaveBeenCalledTimes(1);
   });
 
@@ -508,8 +518,11 @@ describe('runDevSession', () => {
     await posixSession;
 
     expect(posixKillGroup).toHaveBeenCalledWith(-100, 'SIGTERM');
+    expect(posixKillGroup).toHaveBeenCalledWith(-101, 'SIGTERM');
+    expect(posix.spawn.mock.calls.map(([, , options]) => (options as {detached?: boolean}).detached))
+      .toEqual([true, true]);
     expect(posix.children[0]?.kill).not.toHaveBeenCalled();
-    expect(posix.children[1]?.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(posix.children[1]?.kill).not.toHaveBeenCalled();
 
     const windowsKillGroup = vi.fn();
     const windows = sessionHarness({platform: 'win32', killProcessGroup: windowsKillGroup});
@@ -544,6 +557,61 @@ describe('runDevSession', () => {
 
     expect(h.children).toHaveLength(2);
     expect(h.watcherFactory).not.toHaveBeenCalled();
-    expect(h.children[1]?.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(h.killProcessGroup).toHaveBeenCalledWith(-101, 'SIGTERM');
+  });
+
+  it.skipIf(process.platform === 'win32')('stops the processes the host child started on shutdown', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mndw-dev-session-'));
+    const grandchildPidFile = join(dir, 'grandchild.pid');
+    // Like pnpm: the server runs in a grandchild, and the child exits on SIGTERM without passing it on.
+    const hostScript = [
+      'const {spawn} = require("node:child_process");',
+      'const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {stdio: "ignore"});',
+      'require("node:fs").writeFileSync(process.argv[1], String(server.pid));',
+      'setInterval(() => {}, 1000);',
+    ].join('\n');
+    const pids: number[] = [];
+    const isRunning = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const h = sessionHarness({
+      killProcessGroup: undefined,
+      spawn: (command, _args, options) => {
+        const args = command === 'pnpm' ? ['-e', hostScript, grandchildPidFile] : ['-e', 'setInterval(() => {}, 1000)'];
+        const child = spawnProcess(process.execPath, args, {detached: options.detached, stdio: 'ignore'});
+
+        if (child.pid !== undefined) {
+          pids.push(child.pid);
+        }
+
+        return child;
+      },
+    });
+
+    try {
+      const session = runDevSession(config({createWatcher: h.watcherFactory}), h.deps);
+
+      await vi.waitFor(() => expect(readFileSync(grandchildPidFile, 'utf8')).not.toBe(''));
+
+      const grandchild = Number(readFileSync(grandchildPidFile, 'utf8'));
+
+      pids.push(grandchild);
+      h.getShutdown()?.();
+      await session;
+
+      await vi.waitFor(() => expect(isRunning(grandchild)).toBe(false), {timeout: 2_000});
+    } finally {
+      for (const pid of pids.filter(isRunning)) {
+        process.kill(pid, 'SIGKILL');
+      }
+
+      rmSync(dir, {recursive: true});
+    }
   });
 });

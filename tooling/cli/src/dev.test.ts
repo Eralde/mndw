@@ -150,6 +150,7 @@ interface Harness {
   tempDirs: string[];
   watcher: MockWatchHandle;
   sentinel: {path: string; touch: ReturnType<typeof vi.fn>; cleanup: ReturnType<typeof vi.fn>};
+  killProcessGroup: ReturnType<typeof vi.fn>;
   getSignalHandler(): (() => void) | undefined;
 }
 
@@ -180,9 +181,12 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
   const watcher: MockWatchHandle = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())};
   const sentinel = {path: '/repo/.dev-data/mndw-dev-reload/session-one/sentinel', touch: vi.fn(), cleanup: vi.fn()};
   const watchBackend = vi.fn(() => watcher);
+  // The fake pids must never reach a real process group.
+  const killProcessGroup = vi.fn();
   const session: DevSessionDeps = {
     spawn: spawn as unknown as DevSessionDeps['spawn'],
     fetch,
+    killProcessGroup,
     subscribeShutdown: (handler: () => void) => {
       signalHandler = handler;
 
@@ -222,6 +226,7 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
     tempDirs,
     watcher,
     sentinel,
+    killProcessGroup,
     getSignalHandler: () => signalHandler,
   };
 }
@@ -638,11 +643,12 @@ describe('runDev', () => {
     await dev;
   });
 
-  it('passes custom port and repository root as host cwd', async () => {
+  it('passes custom ports and repository root as host cwd', async () => {
     const h = harness({repoRoot: '/custom/repo'});
-    const {dev} = await startDev(h, 'plugins/examples/sample-page', {port: 4321});
+    const {dev} = await startDev(h, 'plugins/examples/sample-page', {port: 4321, uiPort: 5180});
 
     expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining(['--listen', '127.0.0.1:4321']));
+    expect(h.spawn.mock.calls[1]?.[1]).toEqual(['--filter', '@mndw/host', 'dev', '--port', '5180', '--strictPort']);
     expect(h.spawn.mock.calls[1]?.[2]).toEqual(expect.objectContaining({cwd: '/custom/repo'}));
 
     h.getSignalHandler()?.();
@@ -823,7 +829,7 @@ describe('runDev', () => {
 
     signalHandler?.();
 
-    expect(h.children[1]?.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(h.killProcessGroup).toHaveBeenCalledWith(-101, 'SIGTERM');
 
     await dev;
 
@@ -842,7 +848,7 @@ describe('runDev', () => {
     // The daemon child exits.
     h.children[0].emitExit();
 
-    expect(h.children[1].kill).toHaveBeenCalled();
+    expect(h.killProcessGroup).toHaveBeenCalledWith(-101, 'SIGTERM');
     await dev;
     expect(h.removeDir).toHaveBeenCalled();
   });

@@ -26,7 +26,7 @@ export interface DevOptions {
   readonly hostDevice?: string;
   /** Preferred CLI spelling for the device URL. */
   readonly addr?: string;
-  /** Local source-server port (default 5173). */
+  /** Port of the local UI server, the prebuilt host's or the workspace host's (default 5173). */
   readonly uiPort?: number;
   /** Hidden switch for exercising the bundled dev host inside a source checkout. */
   readonly prebuiltHost?: boolean;
@@ -565,6 +565,7 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       daemonEnv,
       hostDevice,
       sandboxPlugin: pluginSourceDir,
+      uiPort: options.uiPort,
       launchHost,
       isReady,
       createWatcher: ({daemonUrl: watcherDaemonUrl, touchSentinel}) => {

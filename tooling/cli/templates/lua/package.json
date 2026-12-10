@@ -1,0 +1,7 @@
+{
+  "scripts": {
+    "check-backend": "mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js",
+    "zip": "mndw zip .",
+    "test": "vitest run"
+  }
+}

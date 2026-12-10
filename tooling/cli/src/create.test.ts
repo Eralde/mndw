@@ -565,8 +565,12 @@ describe('planCreate', () => {
       {
         backend: 'go',
         binaryName: 'food',
+        checkBackend: undefined,
+        command: 'backend/food',
         entryPackage: './cmd/food',
         language: undefined,
+        marker: 'GET /hello',
+        runtime: undefined,
         source: 'backend/internal/httpapi/server.go',
         files: [
           '.gitignore',
@@ -589,8 +593,13 @@ describe('planCreate', () => {
       {
         backend: 'cpp',
         binaryName: 'foo',
+        checkBackend:
+          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+        command: 'backend/foo',
         entryPackage: 'src',
         language: 'cpp',
+        marker: 'mndw::json::Object',
+        runtime: 'native-guest',
         source: 'backend/src/main.cpp',
         files: [
           '.gitignore',
@@ -612,8 +621,13 @@ describe('planCreate', () => {
       {
         backend: 'c',
         binaryName: 'foo',
+        checkBackend:
+          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+        command: 'backend/foo',
         entryPackage: 'src',
         language: 'c',
+        marker: 'mndw_core_http_respond',
+        runtime: 'native-guest',
         source: 'backend/src/main.c',
         files: [
           '.gitignore',
@@ -632,12 +646,69 @@ describe('planCreate', () => {
           'src/test-helpers.ts',
         ],
       },
+      {
+        backend: 'lua',
+        binaryName: undefined,
+        checkBackend: 'mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+        command: 'backend/main.lua',
+        entryPackage: undefined,
+        language: undefined,
+        marker: 'mndw.http',
+        runtime: 'embedded-lua',
+        source: 'backend/main.lua',
+        files: [
+          '.gitignore',
+          'backend/main.lua',
+          'check/hello.js',
+          'check/scenario.json',
+          'i18n/en.json',
+          'i18n/ru.json',
+          'manifest.json',
+          'package.json',
+          'src/index.css',
+          'src/index.test.ts',
+          'src/index.ts',
+          'src/l10n.test.ts',
+          'src/test-helpers.ts',
+        ],
+      },
+      {
+        backend: 'nim',
+        binaryName: 'foo',
+        checkBackend:
+          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+        command: 'backend/foo',
+        entryPackage: 'main.nim',
+        language: 'nim',
+        marker: 'newBackend',
+        runtime: 'native-guest',
+        source: 'backend/main.nim',
+        files: [
+          '.gitignore',
+          'backend/main.nim',
+          'check/hello.js',
+          'check/scenario.json',
+          'i18n/en.json',
+          'i18n/ru.json',
+          'manifest.json',
+          'package.json',
+          'src/index.css',
+          'src/index.test.ts',
+          'src/index.ts',
+          'src/l10n.test.ts',
+          'src/test-helpers.ts',
+        ],
+      },
     ] as const,
   )('renders a complete $backend page scaffold with aligned backend consumers', ({
     backend: backendName,
     binaryName,
+    checkBackend,
+    command,
     entryPackage,
     language,
+    marker,
+    runtime,
     source,
     files,
   }) => {
@@ -655,22 +726,18 @@ describe('planCreate', () => {
     expect(validated.backend).toMatchObject({
       kind: 'service',
       protocolVersion: 1,
-      ...(backendName === 'go' ? {} : {runtime: 'native-guest'}),
-      command: backendName === 'go' ? 'backend/food' : 'backend/foo',
+      ...(runtime === undefined ? {} : {runtime}),
+      ...(backendName === 'lua' || backendName === 'nim' ? {hostServices: {}} : {}),
+      command,
       routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', access: 'session'}],
     });
+    expect(rawManifest.backend).not.toHaveProperty('hostApi');
     expect(rawManifest.i18n).toEqual({
       defaultLocale: 'en',
       locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
     });
     expect(file('src/index.ts')).toContain('ctx.backend.call<{message: string}>(\'hello\', {as: \'json\'})');
-    expect(file(source)).toContain(
-      backendName === 'go'
-        ? 'GET /hello'
-        : backendName === 'cpp'
-        ? 'mndw::json::Object'
-        : 'mndw_core_http_respond',
-    );
+    expect(file(source)).toContain(marker);
     expect(file('i18n/en.json')).toContain('Backend response');
     expect(file('i18n/ru.json')).toContain('Ответ сервера');
 
@@ -680,21 +747,22 @@ describe('planCreate', () => {
       devDependencies?: Record<string, string>;
     };
 
-    expect(pkg.mndw?.backend).toEqual({
-      binaryName,
-      entryPackage,
-      ...(language === undefined ? {} : {language}),
-    });
-    expect(pkg.scripts?.['build-backend']).toBe('mndw build-backend');
-    expect(pkg.scripts?.['check-backend']).toBe(
-      backendName === 'go'
-        ? undefined
-        : 'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
-    );
+    if (backendName === 'lua') {
+      expect(pkg.mndw).toBeUndefined();
+    } else {
+      expect(pkg.mndw?.backend).toEqual({
+        binaryName,
+        entryPackage,
+        ...(language === undefined ? {} : {language}),
+      });
+    }
+
+    expect(pkg.scripts?.['build-backend']).toBe(backendName === 'lua' ? undefined : 'mndw build-backend');
+    expect(pkg.scripts?.['check-backend']).toBe(checkBackend);
     expect(pkg.devDependencies?.['@mndw/cli']).toBe(publishedRange('tooling/cli'));
     expect(pkg.devDependencies?.['@mndw/sdk']).toBe(publishedRange('frontend/sdk'));
 
-    if (backendName === 'cpp' || backendName === 'c') {
+    if (backendName !== 'go') {
       expect(pkg.devDependencies).not.toHaveProperty('@rci-tools/core');
       expect(pkg.devDependencies).not.toHaveProperty('rxjs');
     }
@@ -883,7 +951,7 @@ describe('createPlugin', () => {
     expect(JSON.stringify(outsidePackage)).not.toContain('workspace:');
   });
 
-  it.each(['go', 'cpp', 'c'] as const)(
+  it.each(['go', 'cpp', 'c', 'lua', 'nim'] as const)(
     'rejects %s backends with incompatible frameworks or plugin types before writing',
     (backend) => {
       const outside = join(root, `outside-${backend}-widget`);

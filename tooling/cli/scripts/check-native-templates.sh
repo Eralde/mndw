@@ -15,21 +15,6 @@ if [ "$(uname -s)" != Linux ]; then
   exit 2
 fi
 
-if ! command -v "$zig_bin" >/dev/null 2>&1; then
-  printf 'check-native-templates: Zig %s is required\n' "$zig_required" >&2
-  exit 2
-fi
-
-zig_path=$(command -v "$zig_bin")
-zig_version=$("$zig_bin" version 2>/dev/null || true)
-
-if [ "$zig_version" != "$zig_required" ]; then
-  printf 'check-native-templates: Zig %s is required (found %s)\n' "$zig_required" "${zig_version:-unavailable}" >&2
-  exit 2
-fi
-ZIG=$zig_path
-export ZIG
-
 mndwd_bin=${MNDW_DAEMON_BINARY:-$repo_root/daemon/mndwd/mndwd}
 
 if [ ! -x "$mndwd_bin" ]; then
@@ -70,7 +55,35 @@ export PATH
 MNDW_DAEMON_BINARY="$mndwd_bin"
 export MNDW_DAEMON_BINARY
 
-for backend in cpp c; do
+lua_dir="$temp_root/lua"
+
+"$cli_bin" create "native-lua-page" --out "$lua_dir" --type page --framework vanilla --backend lua --no-install
+(
+  cd "$lua_dir"
+  PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false pnpm run check-backend
+)
+
+if ! command -v "$zig_bin" >/dev/null 2>&1; then
+  printf 'check-native-templates: Zig %s is required\n' "$zig_required" >&2
+  exit 2
+fi
+
+zig_path=$(command -v "$zig_bin")
+zig_version=$("$zig_bin" version 2>/dev/null || true)
+
+if [ "$zig_version" != "$zig_required" ]; then
+  printf 'check-native-templates: Zig %s is required (found %s)\n' "$zig_required" "${zig_version:-unavailable}" >&2
+  exit 2
+fi
+
+if ! command -v nim >/dev/null 2>&1; then
+  printf '%s\n' 'check-native-templates: Nim is required for the Nim starter' >&2
+  exit 2
+fi
+ZIG=$zig_path
+export ZIG
+
+for backend in cpp c nim; do
   plugin_dir="$temp_root/$backend"
   mips_dir="$temp_root/$backend-mips"
 

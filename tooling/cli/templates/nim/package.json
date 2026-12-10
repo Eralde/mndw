@@ -1,0 +1,16 @@
+{
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-backend": "mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js",
+    "zip": "mndw zip . --target all",
+    "test": "vitest run"
+  },
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "language": "nim",
+      "binaryName": "__MNDW_NAME__",
+      "entryPackage": "main.nim"
+    }
+  }
+}

@@ -22,6 +22,24 @@ const SDK_SCHEMA_PATH = resolve(REPO_ROOT, 'frontend', 'sdk', 'manifest.schema.j
 const TEMPLATES_DIR = resolve(CLI_PACKAGE_ROOT, 'templates');
 /** This CLI's own manifest, the single source of generated dependency version ranges. */
 const CLI_PACKAGE_JSON = resolve(CLI_PACKAGE_ROOT, 'package.json');
+/** Starter names accepted by `--backend`; every one but `sh` scaffolds a service page. */
+const BACKEND_STARTERS = ['sh', 'go', 'cpp', 'c', 'lua', 'nim'] as const;
+/** Language templates borrow the Go page's `src/` and `i18n/` instead of shipping their own frontend. */
+const LANGUAGE_TEMPLATE_BACKENDS = ['cpp', 'c', 'lua', 'nim'] as const;
+
+export type BackendStarter = (typeof BACKEND_STARTERS)[number];
+
+type LanguageTemplateBackend = (typeof LANGUAGE_TEMPLATE_BACKENDS)[number];
+
+function isBackendStarter(value: string): value is BackendStarter {
+  return (BACKEND_STARTERS as readonly string[]).includes(value);
+}
+
+function isLanguageTemplateBackend(
+  backend: BackendStarter | undefined,
+): backend is LanguageTemplateBackend {
+  return backend !== undefined && (LANGUAGE_TEMPLATE_BACKENDS as readonly string[]).includes(backend);
+}
 
 export interface CreateOptions {
   readonly name: string;
@@ -36,7 +54,7 @@ export interface CreateOptions {
   /** Page route (page type only); defaults to `/<name>`. */
   readonly route?: string;
   /** Backend starter runtime. Omit for no backend. */
-  readonly backend?: 'sh' | 'go' | 'cpp' | 'c';
+  readonly backend?: BackendStarter;
 }
 
 interface NormalizedOptions {
@@ -47,7 +65,7 @@ interface NormalizedOptions {
   readonly label: string;
   readonly description: string;
   readonly route: string;
-  readonly backend?: 'sh' | 'go' | 'cpp' | 'c';
+  readonly backend?: BackendStarter;
 }
 
 export interface GeneratedFile {
@@ -284,7 +302,7 @@ function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown
   const cli = readCliMetadata();
   const sharedVersions = sharedDependencyVersions();
   const sdkRange = inside ? 'workspace:*' : `^${resolveSdkVersion()}`;
-  const sharedTypeDependencies: Record<string, string> = normalized.backend === 'cpp' || normalized.backend === 'c'
+  const sharedTypeDependencies: Record<string, string> = isLanguageTemplateBackend(normalized.backend)
     ? {}
     : {
       '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),
@@ -390,14 +408,17 @@ function renderGoTemplate(normalized: NormalizedOptions): GeneratedFile[] {
   });
 }
 
-function renderNativeTemplate(language: 'cpp' | 'c', normalized: NormalizedOptions): GeneratedFile[] {
-  const nativeFiles = walkTemplate(join(TEMPLATES_DIR, language), '');
+function renderLanguageTemplate(
+  language: LanguageTemplateBackend,
+  normalized: NormalizedOptions,
+): GeneratedFile[] {
+  const languageFiles = walkTemplate(join(TEMPLATES_DIR, language), '');
   const frontendFiles = ['src', 'i18n'].flatMap((directory) =>
     walkTemplate(join(TEMPLATES_DIR, 'go', directory), directory)
   );
   const generatedPackage = buildPackageJson(normalized);
 
-  return [...nativeFiles, ...frontendFiles].map(({rel, abs}) => {
+  return [...languageFiles, ...frontendFiles].map(({rel, abs}) => {
     let contents = renderPlaceholders(readFileSync(abs, 'utf8'), normalized);
 
     if (rel === 'package.json') {
@@ -430,8 +451,8 @@ export function planCreate(options: CreateOptions): CreatePlan {
 
   const files: GeneratedFile[] = normalized.backend === 'go'
     ? renderGoTemplate(normalized)
-    : normalized.backend === 'cpp' || normalized.backend === 'c'
-    ? renderNativeTemplate(normalized.backend, normalized)
+    : isLanguageTemplateBackend(normalized.backend)
+    ? renderLanguageTemplate(normalized.backend, normalized)
     : [
       {path: 'manifest.json', contents: `${JSON.stringify(buildManifest(options), null, 2)}\n`},
       {path: 'package.json', contents: `${JSON.stringify(buildPackageJson(normalized), null, 2)}\n`},
@@ -474,17 +495,13 @@ function assertSupportedOptions(options: CreateOptions): void {
     );
   }
 
-  if (
-    options.backend !== undefined
-    && options.backend !== 'sh'
-    && options.backend !== 'go'
-    && options.backend !== 'cpp'
-    && options.backend !== 'c'
-  ) {
-    throw new CliError(`Invalid --backend "${String(options.backend)}": expected "sh", "go", "cpp" or "c"`);
+  if (options.backend !== undefined && !isBackendStarter(options.backend)) {
+    throw new CliError(
+      `Invalid --backend "${String(options.backend)}": expected "sh", "go", "cpp", "c", "lua" or "nim"`,
+    );
   }
 
-  if (options.backend === 'go' || options.backend === 'cpp' || options.backend === 'c') {
+  if (options.backend !== undefined && options.backend !== 'sh') {
     if (framework !== 'vanilla' || type !== 'page') {
       throw new CliError(`--backend ${options.backend} requires --framework vanilla and --type page`);
     }

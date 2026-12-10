@@ -381,6 +381,13 @@ func (binding *Binding) Opened(route int, socket core.Handle) {
 
 // Event resumes a task waiting on the event's handle, or starts a timer callback.
 func (binding *Binding) Event(event core.Event) {
+	if event.Kind == core.EventRequestCanceled {
+		binding.requestCanceled(event.Handle)
+		binding.startQueued()
+
+		return
+	}
+
 	if event.Kind == core.EventCompletion {
 		binding.asyncCallFired(event)
 		binding.startQueued()
@@ -519,6 +526,24 @@ func (binding *Binding) Event(event core.Event) {
 
 	binding.resumeTask(waiting, values...)
 	binding.startQueued()
+}
+
+// requestCanceled ends the scope of an HTTP handler whose request ended without its answer, as a socket close
+// ends a WebSocket handler's scope: its programs and timers stop and its waiting calls return canceled.
+func (binding *Binding) requestCanceled(request core.Handle) {
+	var handler *task
+
+	for _, current := range binding.tasks {
+		if current.kind == taskHTTP && current.request == request {
+			handler = current
+
+			break
+		}
+	}
+
+	if handler != nil {
+		binding.endScope(handler.scope)
+	}
 }
 
 func (binding *Binding) endScope(scope *core.Scope) {

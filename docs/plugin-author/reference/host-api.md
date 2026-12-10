@@ -71,7 +71,7 @@ Every task has a scope. When the scope ends, the host stops what belongs to it:
 | Task | Its scope ends when |
 | --- | --- |
 | the top level of the script | the plugin stops |
-| an HTTP handler | the handler returns |
+| an HTTP handler | the handler returns or the request ends without an answer (504, or the browser went away), whichever comes first |
 | a WebSocket handler | the handler returns or the socket closes, whichever comes first |
 | a timer callback or a `mndw.spawn` function | the scope of the task that started it ends |
 | an `on_shutdown` hook | the plugin stops |
@@ -144,8 +144,9 @@ capital letter.
 
 A response the host cannot use, such as a `json` value with a function in it, becomes a 500.
 
-The host waits 30 seconds for the answer. After that the browser gets 504. The handler still runs to its end, and
-its answer is dropped.
+The host waits 30 seconds for the answer. After that the browser gets 504 and the handler's scope ends, as in
+[Scopes](#scopes): its programs are stopped, its timers canceled, and its waiting calls return `nil, "canceled"`. The
+handler still runs to its end, and its answer is dropped.
 
 <!-- lua-example: settings -->
 ```lua
@@ -502,8 +503,8 @@ at the next period, that period is skipped.
 Both return a timer. `timer:cancel()` stops it and returns `true`, or `false` when it had already ended. Called in a
 scope that is ending, they return `nil, "canceled", message`.
 
-A timer takes the scope of the task that starts it, so a timer set in an HTTP handler ends when the handler returns.
-To start a timer that outlives the request, start it from a task with `scope = "plugin"`:
+A timer takes the scope of the task that starts it, so a timer set in an HTTP handler ends when the handler returns or
+its request ends. To start a timer that outlives the request, start it from a task with `scope = "plugin"`:
 
 <!-- lua-example: timers -->
 ```lua

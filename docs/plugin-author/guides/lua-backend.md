@@ -179,9 +179,10 @@ Three rules come with it:
 2. **No waiting call inside `pcall`, a library callback (`table.sort`, `string.gsub`), a `for ... in` iterator or a
    metamethod.** Such a call raises an error. The body of a `for` loop is fine.
 3. **A task owns what it starts.** A program, timer or spawned task belongs to the scope of the task that starts it.
-   An HTTP handler's scope ends when it returns; a WebSocket handler's scope ends when the handler returns or the
-   socket closes. Then the host stops the programs and cancels the timers of that scope. Pass `scope = "plugin"` to
-   `mndw.spawn` or `mndw.process.start` for something that must outlive the request.
+   An HTTP handler's scope ends when it returns or its request ends without an answer (504, or the browser went
+   away); a WebSocket handler's scope ends when the handler returns or the socket closes. Then the host stops the
+   programs and cancels the timers of that scope. Pass `scope = "plugin"` to `mndw.spawn` or `mndw.process.start` for
+   something that must outlive the request.
 
 The [reference](/reference/host-api#tasks) lists every waiting call and the scope rules in full.
 
@@ -524,8 +525,10 @@ Only these request headers reach the script: `Accept`, `Content-Type`, `Content-
 `If-Modified-Since`, `Range` and `User-Agent`. `mndwd` drops all others, such as `Cookie` and `Authorization`, and adds
 `X-Mndw-Plugin-Id` and `X-Mndw-Route-Id`. A WebSocket's opening request has only those two.
 
-The host waits 30 seconds for the answer; after that the page gets 504. An error in the handler answers 500 with
-`{"error":"internal error"}` and writes one line to the log. The next request works as before.
+The host waits 30 seconds for the answer; after that the page gets 504, and the handler's scope ends: its programs
+are stopped and its waiting calls return `nil, "canceled"`. The handler runs to its end and its answer is dropped.
+An error in the handler answers 500 with `{"error":"internal error"}` and writes one line to the log. The next
+request works as before.
 
 ## WebSockets
 
@@ -638,8 +641,9 @@ local ticker = mndw.every(60, function() refresh() end)
 are in seconds and may have a fraction. Each call is a new task, so it may wait. `mndw.sleep(seconds)` waits inside a
 task. Timers need no `hostServices` entry.
 
-A timer belongs to the scope of the task that sets it: one set in an HTTP handler ends when the handler returns. Set
-long-lived timers at the top level, or in a task started with `mndw.spawn(fn, {scope = "plugin"})`.
+A timer belongs to the scope of the task that sets it: one set in an HTTP handler ends when the handler returns or
+its request ends. Set long-lived timers at the top level, or in a task started with
+`mndw.spawn(fn, {scope = "plugin"})`.
 
 All timers follow the host's clock. Under `mndw test-backend` it is a fake clock that moves only when the test steps
 it. So do not measure time yourself; set a timer.

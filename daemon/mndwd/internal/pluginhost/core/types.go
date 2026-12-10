@@ -167,6 +167,10 @@ const (
 	EventTimer
 	EventCompletion
 	EventProcessBytes
+	// EventRequestCanceled says that an HTTP request the guest has not answered has ended: it timed out or the
+	// client went away. A later Respond for its handle is dropped. Shutdown normally does not send it, because it
+	// refuses the requests itself; a guest must treat it as idempotent with CancelRequests.
+	EventRequestCanceled
 )
 
 // Event carries Go values only; no guest runtime value crosses this boundary.
@@ -237,6 +241,7 @@ const (
 	internalCompletion
 	internalDiagnostics
 	internalProcessBytes
+	internalRequestCanceled
 )
 
 type internalEvent struct {

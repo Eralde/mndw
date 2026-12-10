@@ -329,17 +329,23 @@ func (host *Host) writeLogs(done chan<- struct{}) {
 func (host *Host) dispatch(guest Guest, event internalEvent) {
 	switch event.kind {
 	case internalRequest:
+		// The check and the insert share the lock with expireRequest: a request is either dropped here or
+		// found there, so its end is never missed.
+		host.requestMu.Lock()
+
 		if event.requestCtx.Err() != nil {
+			host.requestMu.Unlock()
+
 			return
 		}
-
-		host.requestMu.Lock()
 
 		host.requests[event.handle] = requestState{requestCtx: event.requestCtx, request: event.request, response: event.response, releaseBody: event.releaseBody}
 
 		host.requestMu.Unlock()
 
 		guest.Request(event.route, event.handle)
+	case internalRequestCanceled:
+		guest.Event(Event{Kind: EventRequestCanceled, Handle: event.handle})
 	case internalSocketOpened:
 		guest.Opened(event.route, event.handle)
 	case internalSocketMessage:
@@ -1039,10 +1045,30 @@ func (host *Host) Respond(handle Handle, response Response) bool {
 	}
 }
 
+// expireRequest runs when serveHTTP returns. A request still listed was given to the guest and never answered,
+// so the guest is told to stop its work for it.
 func (host *Host) expireRequest(handle Handle) {
 	host.requestMu.Lock()
+
+	_, unanswered := host.requests[handle]
+
 	delete(host.requests, handle)
+
 	host.requestMu.Unlock()
+
+	if !unanswered {
+		return
+	}
+
+	event := internalEvent{kind: internalRequestCanceled, handle: handle}
+
+	// A busy event loop must not hold back the 504 already written: when the loop cannot take the event now, a
+	// goroutine waits for it.
+	select {
+	case host.events <- event:
+	default:
+		go host.send(event)
+	}
 }
 
 // Args returns a copy of the runner's script arguments.

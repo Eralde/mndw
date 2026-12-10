@@ -650,15 +650,43 @@ func TestRequestTimeoutAndClientCancellation(t *testing.T) {
 }
 
 func TestGuestThatNeverRespondsTimesOut(t *testing.T) {
+	silent := make(chan Handle, 1)
+	canceled := make(chan Handle, 2)
 	guest := &testGuest{}
-	guest.load = func(host *Host) error { return host.Route(http.MethodGet, "/silent", 1, RouteOptions{}) }
-	guest.request = func(_ int, _ Handle) {}
-	client, stop := startTestHost(t, Config{RequestTimeout: 25 * time.Millisecond}, guest)
+	guest.load = func(host *Host) error {
+		if err := host.Route(http.MethodGet, "/answered", 1, RouteOptions{}); err != nil {
+			return err
+		}
+
+		return host.Route(http.MethodGet, "/silent", 2, RouteOptions{})
+	}
+	guest.request = func(route int, handle Handle) {
+		if route == 1 {
+			guest.host.Respond(handle, Response{Status: http.StatusNoContent})
+
+			return
+		}
+
+		silent <- handle
+	}
+	guest.event = func(event Event) {
+		if event.Kind == EventRequestCanceled {
+			canceled <- event.Handle
+		}
+	}
+	client, stop := startTestHost(t, Config{RequestTimeout: 100 * time.Millisecond}, guest)
 
 	defer stop()
 
+	response, err := client.Get("http://unix/answered")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
 	started := time.Now()
-	response, err := client.Get("http://unix/silent")
+	response, err = client.Get("http://unix/silent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,6 +699,28 @@ func TestGuestThatNeverRespondsTimesOut(t *testing.T) {
 
 	if elapsed := time.Since(started); elapsed >= 250*time.Millisecond {
 		t.Fatalf("request timeout took %s", elapsed)
+	}
+
+	var unanswered Handle
+
+	select {
+	case unanswered = <-silent:
+	case <-time.After(time.Second):
+		t.Fatal("the silent route never reached the guest")
+	}
+
+	// The answered request ended first, so a cancel for it would arrive before the silent one's.
+	select {
+	case handle := <-canceled:
+		if handle != unanswered {
+			t.Fatalf("canceled request = %d, want the unanswered %d", handle, unanswered)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the guest was not told that its unanswered request ended")
+	}
+
+	if guest.host.Respond(unanswered, Response{Status: http.StatusOK}) {
+		t.Fatal("a late answer was accepted")
 	}
 }
 

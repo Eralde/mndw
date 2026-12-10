@@ -26,6 +26,7 @@ import (
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginhost/testhost"
 )
 
 type runtimeHarness struct {
@@ -2452,6 +2453,75 @@ end)
 
 	if !harness.waitForLog("request-process:canceled") {
 		t.Fatalf("request-scoped process survived its handler: %s", harness.logText())
+	}
+}
+
+func TestRequestTimeoutEndsHandlerScope(t *testing.T) {
+	// The sleep runs on a clock the test never steps, so only the end of the scope can wake it.
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("POST", "/slow", function()
+  local proc = mndw.process.start({path = "/bin/sleep", args = {"10"}, stdout = "discard"})
+  mndw.spawn(function()
+    local exit = proc:wait()
+    mndw.log("program:" .. tostring(exit and exit.reason))
+  end)
+  local ok, code = mndw.sleep(60)
+  mndw.log("sleep:" .. tostring(ok) .. ":" .. tostring(code))
+  return {body = "late"}
+end)
+mndw.http("GET", "/fast", function()
+  return {body = "fast"}
+end)
+`, nil, nil, nil, func(config *core.Config) {
+		config.RequestTimeout = 200 * time.Millisecond
+		config.Clock = testhost.NewClock()
+	})
+	response, err := harness.client.Post("http://unix/slow", "text/plain", strings.NewReader(strings.Repeat("x", 4096)))
+	if err != nil {
+		t.Fatalf("POST slow route: %v", err)
+	}
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+
+	if response.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("slow route status = %d, want 504", response.StatusCode)
+	}
+
+	if !harness.waitForLog("sleep:nil:canceled") || !harness.waitForLog("program:canceled") {
+		t.Fatalf("the timed-out handler's scope stayed open: %s", harness.logText())
+	}
+
+	response, err = harness.client.Get("http://unix/fast")
+	if err != nil {
+		t.Fatalf("GET fast route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "fast" {
+		t.Fatalf("request after the late answer = %d %q err=%v", response.StatusCode, body, err)
+	}
+
+	response, err = harness.client.Get("http://unix/_mndw/diagnostics")
+	if err != nil {
+		t.Fatalf("GET diagnostics: %v", err)
+	}
+
+	var diagnostics struct {
+		Counters struct {
+			BudgetUsedBytes         int64 `json:"budget_used_bytes"`
+			BudgetReleaseMismatches int64 `json:"budget_release_mismatches"`
+		} `json:"counters"`
+	}
+
+	err = json.NewDecoder(response.Body).Decode(&diagnostics)
+	_ = response.Body.Close()
+
+	if err != nil || diagnostics.Counters.BudgetUsedBytes != 0 || diagnostics.Counters.BudgetReleaseMismatches != 0 {
+		t.Fatalf("diagnostics after the timed-out request = %+v err=%v", diagnostics.Counters, err)
 	}
 }
 

@@ -72,7 +72,7 @@ describe('restartService', () => {
     vi.useRealTimers();
   });
 
-  it('posts plugin-wide restart request and accepts only HTTP 200', async () => {
+  it('posts plugin-wide restart request with the CSRF header and accepts only HTTP 200', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, {status: 200}));
 
     await expect(restartService({daemonUrl: 'http://daemon.test', pluginName: 'sample-page'}, {fetch})).resolves.toBe(
@@ -81,7 +81,7 @@ describe('restartService', () => {
 
     expect(fetch).toHaveBeenCalledWith('http://daemon.test/api/mgmt/restart', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
       body: JSON.stringify({name: 'sample-page'}),
       signal: expect.any(AbortSignal),
     });

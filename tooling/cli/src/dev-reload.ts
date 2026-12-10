@@ -77,7 +77,8 @@ export async function restartService(
       `${daemonUrl}/api/mgmt/restart`,
       {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        // mndwd refuses a management POST without it, `--dev` included.
+        headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
         body: JSON.stringify({name: options.pluginName}),
         signal: controller.signal,
       },

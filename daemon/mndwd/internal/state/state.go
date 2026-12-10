@@ -82,35 +82,6 @@ type State struct {
 	Audit            []AuditEntry               `json:"audit"`
 }
 
-func (s *State) UnmarshalJSON(data []byte) error {
-	type stateAlias State
-
-	var decoded stateAlias
-
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-
-	var fields map[string]json.RawMessage
-
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-
-	// When both names exist, capabilityGrants is authoritative for 0.3 state.
-	if _, hasCapabilityGrants := fields["capabilityGrants"]; !hasCapabilityGrants {
-		if legacyGrants, hasLegacyGrants := fields["permissionGrants"]; hasLegacyGrants {
-			if err := json.Unmarshal(legacyGrants, &decoded.CapabilityGrants); err != nil {
-				return err
-			}
-		}
-	}
-
-	*s = State(decoded)
-
-	return nil
-}
-
 type Settings struct {
 	BackgroundTelemetry bool  `json:"backgroundTelemetry"`
 	PersistentRCI       *bool `json:"persistentRci,omitempty"`

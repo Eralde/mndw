@@ -152,44 +152,27 @@ func TestReadOnlyCorruptStateReturnsErrorWithoutBackup(t *testing.T) {
 	}
 }
 
-func TestOpenMigratesLegacyPermissionGrantsAndRewritesState(t *testing.T) {
+// Pre-0.3 state kept grants under permissionGrants; that key is now ignored like
+// any unknown key, so such a file loads with no grants and is not backed up.
+func TestOpenIgnoresPre03PermissionGrants(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	legacy := `{"version":1,"plugins":{},"permissionGrants":{"demo":{"persistent-rci-session:read":true}},"audit":[]}`
+	old := `{"version":1,"plugins":{},"permissionGrants":{"demo":{"persistent-rci-session:read":true}},"audit":[]}`
 
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
-		t.Fatalf("seed legacy state: %v", err)
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatalf("seed pre-0.3 state: %v", err)
 	}
 
 	store, err := Open(path)
 	if err != nil {
-		t.Fatalf("Open legacy state: %v", err)
+		t.Fatalf("Open pre-0.3 state: %v", err)
 	}
 
-	if !store.HasCapabilityGrant("demo", "persistent-rci-session:read") {
-		t.Fatal("legacy grant was not loaded")
+	if grants := store.Snapshot().CapabilityGrants; len(grants) != 0 {
+		t.Fatalf("CapabilityGrants = %v, want none", grants)
 	}
 
-	if err := store.SetCapabilityGrant("demo", "persistent-rci-session:write", true); err != nil {
-		t.Fatalf("write migrated state: %v", err)
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read rewritten state: %v", err)
-	}
-
-	var persisted map[string]json.RawMessage
-
-	if err := json.Unmarshal(data, &persisted); err != nil {
-		t.Fatalf("decode rewritten state: %v", err)
-	}
-
-	if _, ok := persisted["permissionGrants"]; ok {
-		t.Fatal("rewritten state retained permissionGrants")
-	}
-
-	if _, ok := persisted["capabilityGrants"]; !ok {
-		t.Fatal("rewritten state omitted capabilityGrants")
+	if backups := stateBackupPaths(t, path); len(backups) != 0 {
+		t.Fatalf("state backups = %#v, want none", backups)
 	}
 }
 
@@ -388,24 +371,6 @@ func TestGrantSnapshotIsDeepCopied(t *testing.T) {
 
 	if !store.HasCapabilityGrant("demo", "persistent-rci-session") {
 		t.Fatal("snapshot mutation changed live grant")
-	}
-}
-
-func TestCapabilityGrantsWinWhenBothStateKeysExist(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
-	both := `{"version":1,"plugins":{},"permissionGrants":{"demo":{"persistent-rci-session:read":true}},"capabilityGrants":{"demo":{"persistent-rci-session:read":false}},"audit":[]}`
-
-	if err := os.WriteFile(path, []byte(both), 0o600); err != nil {
-		t.Fatalf("seed state with both grant keys: %v", err)
-	}
-
-	store, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open state with both grant keys: %v", err)
-	}
-
-	if store.HasCapabilityGrant("demo", "persistent-rci-session:read") {
-		t.Fatal("legacy grant overrode capabilityGrants")
 	}
 }
 

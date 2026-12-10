@@ -14,6 +14,8 @@ A part with nothing in it is left out.
 
 ### For users
 
+- Upgrading from 0.2.x: update to 0.4.x first. A newer version no longer converts the plugin approvals that 0.2.x
+  saved, so a direct update from 0.2.x would ask you to approve those plugins again.
 - Fixed: on routers where `ip` is only in `/opt/sbin`, mndw did not start after an install or update over SSH, or
   after `S70mndwd start` from SSH, and stayed down until a reboot.
 - Text across mndw follows one size scale. Body text is 14 px (was 13) and small text 12 px (was 11) in

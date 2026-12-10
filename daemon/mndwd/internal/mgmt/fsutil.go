@@ -41,12 +41,18 @@ func readManifestFromZip(zr *zip.Reader) ([]byte, error) {
 
 var errNoManifest = errors.New("manifest.json not found at archive root")
 
-// extractZip writes the archive into dest with zip-slip protection: every entry is
-// re-rooted under dest and rejected if it would escape. dest is created fresh.
+// extractZip writes entries through a Root opened for dest and rejects entries that escape that root.
 func extractZip(zr *zip.Reader, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
+
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+
+	defer root.Close()
 
 	if len(zr.File) > maxZipEntries {
 		return fmt.Errorf("archive has too many entries (%d > %d)", len(zr.File), maxZipEntries)
@@ -55,24 +61,26 @@ func extractZip(zr *zip.Reader, dest string) error {
 	var written int64
 
 	for _, f := range zr.File {
-		target, err := safeJoin(dest, f.Name)
+		relative, err := safeArchivePath(f.Name)
 		if err != nil {
 			return err
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := root.MkdirAll(relative, 0o755); err != nil {
 				return err
 			}
 
 			continue
 		}
 
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+		if parent := filepath.Dir(relative); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return err
+			}
 		}
 
-		written, err = copyZipFile(f, target, written)
+		written, err = copyZipFile(root, f, relative, written)
 		if err != nil {
 			return err
 		}
@@ -81,7 +89,7 @@ func extractZip(zr *zip.Reader, dest string) error {
 	return nil
 }
 
-func copyZipFile(f *zip.File, target string, written int64) (int64, error) {
+func copyZipFile(root *os.Root, f *zip.File, target string, written int64) (int64, error) {
 	rc, err := f.Open()
 	if err != nil {
 		return written, err
@@ -91,7 +99,7 @@ func copyZipFile(f *zip.File, target string, written int64) (int64, error) {
 
 	// Uploaded plugins are stored without write/exec bits. Approval applies +x
 	// only to statically validated backend commands.
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	out, err := root.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		return written, err
 	}
@@ -113,21 +121,29 @@ func copyZipFile(f *zip.File, target string, written int64) (int64, error) {
 	return written, nil
 }
 
-// safeJoin joins name onto base, rejecting (not silently clamping) any entry that
-// would escape base — the zip-slip guard. Also rejects backslashes (Windows-style
-// separators a plugin has no business shipping).
-func safeJoin(base, name string) (string, error) {
+// safeArchivePath rejects paths that are not local to the extraction root and Windows-style separators.
+func safeArchivePath(name string) (string, error) {
 	if strings.Contains(name, `\`) {
 		return "", fmt.Errorf("illegal path in archive: %q", name)
 	}
 
-	joined := filepath.Join(base, name) // Join cleans, resolving any traversal
+	relative := filepath.FromSlash(name)
 
-	if joined != base && !strings.HasPrefix(joined, base+string(os.PathSeparator)) {
+	if !filepath.IsLocal(relative) {
 		return "", fmt.Errorf("illegal path in archive escapes plugin dir: %q", name)
 	}
 
-	return joined, nil
+	return filepath.Clean(relative), nil
+}
+
+// safeJoin validates paths for chmodExecutable, which operates by path after extraction.
+func safeJoin(base, name string) (string, error) {
+	relative, err := safeArchivePath(name)
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(base, relative), nil
 }
 
 // moveDir moves src to dst, falling back to copy+remove when a plain rename fails

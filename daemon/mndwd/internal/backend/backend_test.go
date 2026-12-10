@@ -197,6 +197,39 @@ func TestValidateCommandRejectsSymlinkAndMalformedShebangWithoutSpawning(t *test
 	}
 }
 
+func TestValidateCommandRejectsNonLocalPaths(t *testing.T) {
+	pluginDir := t.TempDir()
+
+	for _, relative := range []string{"../outside.sh", filepath.Join(string(filepath.Separator), "outside.sh"), `backend\command.sh`} {
+		if _, err := ValidateCommand(pluginDir, relative); err == nil {
+			t.Errorf("ValidateCommand(%q) accepted unsafe path", relative)
+		}
+	}
+}
+
+func TestValidateCommandRejectsSymlinkEscape(t *testing.T) {
+	pluginDir := t.TempDir()
+	backendDir := filepath.Join(pluginDir, "backend")
+
+	if err := os.Mkdir(backendDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	outsideCommand := filepath.Join(t.TempDir(), "command.sh")
+
+	if err := os.WriteFile(outsideCommand, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(outsideCommand, filepath.Join(backendDir, "command.sh")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := ValidateCommand(pluginDir, "backend/command.sh"); err == nil {
+		t.Fatal("command symlink escaping plugin directory was accepted")
+	}
+}
+
 func TestValidateBuiltinCommandAllowsSymlinkedBuiltinRoot(t *testing.T) {
 	sourceDir := t.TempDir()
 	pluginRoot := t.TempDir()

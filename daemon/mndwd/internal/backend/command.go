@@ -36,7 +36,7 @@ type commandRules struct {
 }
 
 func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedCommand, error) {
-	if relative == "" || filepath.IsAbs(relative) || strings.ContainsAny(relative, `\\`) || strings.Contains(relative, "..") {
+	if relative == "" || !filepath.IsLocal(filepath.FromSlash(relative)) || strings.ContainsAny(relative, `\\`) {
 		return ValidatedCommand{}, fmt.Errorf("command path is not safe: %q", relative)
 	}
 
@@ -67,22 +67,20 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		return ValidatedCommand{}, fmt.Errorf("plugin directory is not a real directory: %q", pluginDir)
 	}
 
-	path := filepath.Join(root, filepath.FromSlash(relative))
-
-	if path != root && !strings.HasPrefix(path, root+string(filepath.Separator)) {
-		return ValidatedCommand{}, fmt.Errorf("command escapes plugin directory: %q", relative)
-	}
-
-	relPath, err := filepath.Rel(root, path)
+	commandRoot, err := os.OpenRoot(root)
 	if err != nil {
-		return ValidatedCommand{}, fmt.Errorf("resolve command path: %w", err)
+		return ValidatedCommand{}, fmt.Errorf("inspect plugin directory: %w", err)
 	}
 
-	current := root
+	defer commandRoot.Close()
 
+	relPath := filepath.FromSlash(relative)
+	current := "."
+
+	// exec takes a path, not a Root, so reject symlinks; the returned path is what exec runs.
 	for _, segment := range strings.Split(relPath, string(filepath.Separator)) {
 		current = filepath.Join(current, segment)
-		info, err := os.Lstat(current)
+		info, err := commandRoot.Lstat(current)
 		if err != nil {
 			return ValidatedCommand{}, fmt.Errorf("inspect command path: %w", err)
 		}
@@ -92,7 +90,7 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		}
 	}
 
-	info, err := os.Stat(path)
+	info, err := commandRoot.Stat(relPath)
 	if err != nil {
 		return ValidatedCommand{}, fmt.Errorf("inspect command: %w", err)
 	}
@@ -102,14 +100,14 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 	}
 
 	if rules.script {
-		return ValidatedCommand{Path: path}, nil
+		return ValidatedCommand{Path: filepath.Join(root, relPath)}, nil
 	}
 
 	if info.Mode().Perm()&0o111 == 0 {
 		return ValidatedCommand{}, fmt.Errorf("command is not executable: %q", relative)
 	}
 
-	file, err := os.Open(path)
+	file, err := commandRoot.Open(relPath)
 	if err != nil {
 		return ValidatedCommand{}, fmt.Errorf("open command: %w", err)
 	}
@@ -120,7 +118,7 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		return ValidatedCommand{}, err
 	}
 
-	return ValidatedCommand{Path: path}, nil
+	return ValidatedCommand{Path: filepath.Join(root, relPath)}, nil
 }
 
 const maxShebangBytes = 4096

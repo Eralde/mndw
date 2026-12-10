@@ -479,6 +479,35 @@ func TestSymlinkEscapeRejected(t *testing.T) {
 	}
 }
 
+func TestSafeJoinRejectsTraversalAndAbsolutePaths(t *testing.T) {
+	root := t.TempDir()
+
+	for _, relative := range []string{"../secret.txt", filepath.Join(string(filepath.Separator), "secret.txt")} {
+		if _, ok := safeJoin(root, relative); ok {
+			t.Errorf("safeJoin(%q) accepted an unsafe path", relative)
+		}
+	}
+}
+
+func TestUserPluginSymlinkEscapeRejected(t *testing.T) {
+	h, _, userDir := setup(t)
+	outside := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(outside, "secret.js"), []byte("outside secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(outside, filepath.Join(userDir, "myplugin", "public")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	rec := serve(h, http.MethodGet, "/user-plugins/myplugin/public/secret.js")
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("symlink escape status = %d, want 404: %q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestSymlinkedIndexEscapeRejected(t *testing.T) {
 	h, fdir, _ := setup(t)
 	outside := filepath.Join(t.TempDir(), "outside-index.html")

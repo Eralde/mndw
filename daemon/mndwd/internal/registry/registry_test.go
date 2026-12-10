@@ -86,33 +86,52 @@ func TestResolveRemovalPendingPluginForcesDisabled(t *testing.T) {
 	}
 }
 
-func TestResolveUserPluginLegacyAbsoluteDirFallsBack(t *testing.T) {
+func TestResolveUserPluginNonLocalDirFallsBack(t *testing.T) {
 	reg, store, userDir, _ := newRegistry(t)
 	m := `{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"widget","label":"W","entry":"index.js","size":{"w":4,"h":3}}`
 
-	if err := store.Mutate(func(st *state.State) error {
-		st.Plugins["svc"] = &state.Plugin{
-			Name:             "svc",
-			Source:           state.SourceUpload,
-			Approval:         state.ApprovalApproved,
-			Enabled:          true,
-			Manifest:         json.RawMessage(m),
-			ActiveVersionDir: "/opt/share/www/mndw/user-plugins/svc",
-		}
+	for _, test := range []struct {
+		name      string
+		activeDir string
+	}{
+		{name: "legacy absolute", activeDir: "/opt/share/www/mndw/user-plugins/svc"},
+		{name: "parent traversal", activeDir: filepath.Join(userDir, "..", "outside")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := store.Mutate(func(st *state.State) error {
+				st.Plugins["svc"] = &state.Plugin{
+					Name:             "svc",
+					Source:           state.SourceUpload,
+					Approval:         state.ApprovalApproved,
+					Enabled:          true,
+					Manifest:         json.RawMessage(m),
+					ActiveVersionDir: test.activeDir,
+				}
 
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			plugin, ok := reg.Resolve("svc")
+
+			if !ok {
+				t.Fatal("expected to resolve svc")
+			}
+
+			if got, want := plugin.Dir, filepath.Join(userDir, "svc"); got != want {
+				t.Fatalf("dir = %q, want %q", got, want)
+			}
+		})
 	}
+}
 
-	plugin, ok := reg.Resolve("svc")
+func TestPluginDirAcceptsInstalledActiveDirectory(t *testing.T) {
+	userDir := filepath.Join(t.TempDir(), "user-plugins")
+	activeDir := filepath.Join(userDir, "svc")
 
-	if !ok {
-		t.Fatal("expected to resolve svc")
-	}
-
-	if got, want := plugin.Dir, filepath.Join(userDir, "svc"); got != want {
-		t.Fatalf("dir = %q, want %q", got, want)
+	if got := pluginDir(userDir, &state.Plugin{Name: "svc", ActiveVersionDir: activeDir}); got != activeDir {
+		t.Errorf("pluginDir(%q) = %q, want active directory", activeDir, got)
 	}
 }
 

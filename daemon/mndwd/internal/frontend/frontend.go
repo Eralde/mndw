@@ -98,16 +98,32 @@ func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	full, ok := safePluginJoin(h.userPluginsDir, segments[0], relative)
-
-	if !ok {
+	if _, ok := safePluginJoin(h.userPluginsDir, segments[0], relative); !ok {
 		http.NotFound(writer, request)
 
 		return
 	}
 
+	pluginsRoot, err := os.OpenRoot(h.userPluginsDir)
+	if err != nil {
+		http.NotFound(writer, request)
+
+		return
+	}
+
+	defer pluginsRoot.Close()
+
+	pluginRoot, err := pluginsRoot.OpenRoot(segments[0])
+	if err != nil {
+		http.NotFound(writer, request)
+
+		return
+	}
+
+	defer pluginRoot.Close()
+
 	writer.Header().Set("Cache-Control", "no-cache")
-	h.serveFile(writer, request, full)
+	h.serveFile(writer, request, strings.Join(segments[1:], "/"), pluginRoot)
 }
 
 func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request) {
@@ -131,7 +147,18 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	resolve := func(name string) (string, bool) { return safeJoin(h.frontendDir, name) }
+	frontendRoot, err := os.OpenRoot(h.frontendDir)
+	if err != nil {
+		http.NotFound(writer, request)
+
+		return
+	}
+
+	defer frontendRoot.Close()
+
+	assetRoot := frontendRoot
+	assetName := relative
+	pluginPath := ""
 
 	if pluginName, isPluginFile := builtinPluginPath(relative); isPluginFile {
 		if !h.isPluginEnabled(pluginName) {
@@ -140,14 +167,26 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 			return
 		}
 
-		resolve = func(name string) (string, bool) {
-			return safePluginJoin(h.frontendDir, filepath.Join("plugins", pluginName), name)
+		pluginPath = filepath.ToSlash(filepath.Join("plugins", pluginName))
+
+		if _, ok := safePluginJoin(h.frontendDir, pluginPath, relative); !ok {
+			http.NotFound(writer, request)
+
+			return
 		}
-	}
 
-	full, ok := resolve(relative)
+		pluginRoot, err := frontendRoot.OpenRoot(filepath.FromSlash(pluginPath))
+		if err != nil {
+			http.NotFound(writer, request)
 
-	if !ok {
+			return
+		}
+
+		defer pluginRoot.Close()
+
+		assetRoot = pluginRoot
+		assetName = strings.TrimPrefix(relative, pluginPath+"/")
+	} else if _, ok := safeJoin(h.frontendDir, relative); !ok {
 		http.NotFound(writer, request)
 
 		return
@@ -155,8 +194,21 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 
 	// A gzip-only asset has no plain file on disk, so the .gz sibling counts as the file and must not
 	// fall through to the SPA fallback.
-	gz := gzipSibling(resolve, relative)
-	info, err := os.Stat(full)
+	gz := gzipSibling(assetRoot, assetName)
+
+	if gz != "" && pluginPath != "" {
+		if _, ok := safePluginJoin(h.frontendDir, pluginPath, relative+".gz"); !ok {
+			gz = ""
+		}
+	}
+
+	info, err := assetRoot.Stat(filepath.FromSlash(assetName))
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		http.NotFound(writer, request)
+
+		return
+	}
 
 	if err != nil && gz == "" || err == nil && info.IsDir() {
 		h.serveIndex(writer, request)
@@ -170,7 +222,7 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	h.serveAsset(writer, request, full, gz)
+	h.serveAsset(writer, request, assetName, gz, assetRoot)
 }
 
 func (h *Handler) isPluginEnabled(name string) bool {
@@ -196,6 +248,7 @@ func builtinPluginPath(relative string) (string, bool) {
 }
 
 func safePluginJoin(root, pluginRootRelative, relative string) (string, bool) {
+	// This check blocks in-root aliases to backend files; Root access confines the opened files.
 	full, ok := safeJoin(root, relative)
 
 	if !ok {
@@ -204,6 +257,11 @@ func safePluginJoin(root, pluginRootRelative, relative string) (string, bool) {
 
 	pluginRoot, err := resolvePath(filepath.Join(root, filepath.FromSlash(pluginRootRelative)))
 	if err != nil {
+		return "", false
+	}
+
+	rootReal, err := resolvePath(root)
+	if err != nil || !withinRoot(rootReal, pluginRoot) {
 		return "", false
 	}
 
@@ -269,8 +327,8 @@ func resolvePath(full string) (string, error) {
 	}
 }
 
-func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, full string) {
-	file, err := os.Open(full)
+func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, name string, root *os.Root) {
+	file, err := root.Open(filepath.FromSlash(name))
 	if err != nil {
 		http.NotFound(writer, request)
 
@@ -287,47 +345,42 @@ func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, f
 	}
 
 	writer.Header().Set("ETag", etagFor(info))
-	http.ServeContent(writer, request, filepath.Base(full), info.ModTime(), file)
+	http.ServeContent(writer, request, filepath.Base(name), info.ModTime(), file)
 }
 
 func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) {
-	resolve := func(name string) (string, bool) { return safeJoin(h.frontendDir, name) }
-	full, ok := resolve("index.html")
-
-	if !ok {
+	root, err := os.OpenRoot(h.frontendDir)
+	if err != nil {
 		http.NotFound(writer, request)
 
 		return
 	}
 
+	defer root.Close()
+
 	writer.Header().Set("Cache-Control", "no-store")
-	h.serveAsset(writer, request, full, gzipSibling(resolve, "index.html"))
+	h.serveAsset(writer, request, "index.html", gzipSibling(root, "index.html"), root)
 }
 
 // gzipSibling returns the validated path of <relative>.gz when it is a regular file, or "". The build ships
 // large text assets as gzip only; the sibling goes through the same root/symlink checks as the plain path,
 // so a symlinked .gz that leaves the root is ignored.
-func gzipSibling(resolve func(string) (string, bool), relative string) string {
-	full, ok := resolve(relative + ".gz")
-
-	if !ok {
-		return ""
-	}
-
-	info, err := os.Stat(full)
+func gzipSibling(root *os.Root, relative string) string {
+	name := filepath.FromSlash(relative + ".gz")
+	info, err := root.Stat(name)
 	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
 
-	return full
+	return relative + ".gz"
 }
 
 // serveAsset serves full, or its precompressed sibling gz when there is one. The response varies by
 // Accept-Encoding whichever representation is chosen, so caches keep the encodings apart. Each representation
 // has its own strong ETag.
-func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, full, gz string) {
+func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, name, gz string, root *os.Root) {
 	if gz == "" {
-		h.serveFile(writer, request, full)
+		h.serveFile(writer, request, name, root)
 
 		return
 	}
@@ -335,25 +388,25 @@ func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, 
 	writer.Header().Add("Vary", "Accept-Encoding")
 
 	if acceptsGzip(request.Header) {
-		serveGzip(writer, request, full, gz, false)
+		serveGzip(writer, request, name, gz, false, root)
 
 		return
 	}
 
-	if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
-		h.serveFile(writer, request, full)
+	if info, err := root.Stat(filepath.FromSlash(name)); err == nil && info.Mode().IsRegular() {
+		h.serveFile(writer, request, name, root)
 
 		return
 	}
 
-	serveGzip(writer, request, full, gz, true)
+	serveGzip(writer, request, name, gz, true, root)
 }
 
 // serveGzip answers from the .gz file: as is with Content-Encoding for clients that accept gzip, or
 // decompressed on the fly (decode) for the rare client that does not. name is the plain path, so the
 // Content-Type follows the real extension.
-func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz string, decode bool) {
-	file, err := os.Open(gz)
+func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz string, decode bool, root *os.Root) {
+	file, err := root.Open(filepath.FromSlash(gz))
 	if err != nil {
 		http.NotFound(writer, request)
 
@@ -566,51 +619,19 @@ func TraversalGuard(next http.Handler) http.Handler {
 }
 
 func safeJoin(root, relative string) (string, bool) {
-	for _, segment := range strings.Split(relative, "/") {
+	for _, segment := range strings.Split(filepath.ToSlash(relative), "/") {
 		if segment == ".." {
 			return "", false
 		}
 	}
 
-	cleaned := path.Clean("/" + relative)
-	full := filepath.Join(root, filepath.FromSlash(cleaned))
+	local := filepath.FromSlash(relative)
 
-	rootReal, err := filepath.EvalSymlinks(root)
-	if err != nil {
+	if !filepath.IsLocal(local) {
 		return "", false
 	}
 
-	rootReal, err = filepath.Abs(rootReal)
-	if err != nil {
-		return "", false
-	}
-
-	fullReal, err := filepath.EvalSymlinks(full)
-	if err == nil {
-		fullReal, err = filepath.Abs(fullReal)
-		if err != nil {
-			return "", false
-		}
-
-		return fullReal, withinRoot(rootReal, fullReal)
-	}
-
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return "", false
-	}
-
-	fullAbs, err := filepath.Abs(full)
-	if err != nil {
-		return "", false
-	}
-
-	relativePath, err := filepath.Rel(rootAbs, fullAbs)
-	if err != nil {
-		return "", false
-	}
-
-	return full, withinRoot(rootReal, filepath.Join(rootReal, relativePath))
+	return filepath.Join(root, local), true
 }
 
 func withinRoot(root, candidate string) bool {

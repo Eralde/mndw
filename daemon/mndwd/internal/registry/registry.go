@@ -134,7 +134,7 @@ func pluginDir(userDir string, record *state.Plugin) string {
 	}
 
 	rel, err := filepath.Rel(userDir, record.ActiveVersionDir)
-	if err != nil || rel == ".." || filepath.IsAbs(rel) || (len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)) {
+	if err != nil || !filepath.IsLocal(rel) {
 		return defaultDir
 	}
 

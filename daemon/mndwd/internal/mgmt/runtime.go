@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
-	"mndwd/internal/registry"
-	"mndwd/internal/state"
 )
 
 func (h *pluginsAPI) handleRuntime(w http.ResponseWriter, _ *http.Request) {
@@ -18,17 +15,16 @@ func (h *pluginsAPI) handleRuntime(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
-	name, apiErr := decodeName(w, r)
+	name, ok := h.decodeLifecycleName(w, r)
 
-	if apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
-
+	if !ok {
 		return
 	}
 
-	plugin, ok := h.resolveRuntimePlugin(name)
+	plugin, apiErr := h.resolvePlugin(name)
 
-	if !ok || plugin.Manifest == nil || plugin.Manifest.Backend.Kind != manifest.BackendKindService {
+	// A plugin the registry does not answer for gets the same answer as one without a service backend.
+	if apiErr != nil || plugin.Manifest.Backend.Kind != manifest.BackendKindService {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "restart applies only to service backends"))
 
 		return
@@ -40,7 +36,7 @@ func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			return ctrl.StartPlugin(plugin)
+			return ctrl.StartPlugin(plugin.Plugin)
 		})
 	if err != nil {
 		httpx.WriteError(w, h.logger, h.lifecycleError(name, "restart", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "service restart failed"))
@@ -49,43 +45,6 @@ func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"name": name, "runtime": h.runtime.Status(name)})
-}
-
-func (h *pluginsAPI) resolveRuntimePlugin(name string) (*registry.Plugin, bool) {
-	if h.runtimeResolver != nil {
-		return h.runtimeResolver.Resolve(name)
-	}
-
-	pluginState, exists := h.store.Get(name)
-
-	if !exists {
-		return nil, false
-	}
-
-	m, err := manifest.Validate(pluginState.Manifest)
-	if err != nil {
-		return nil, false
-	}
-
-	dir := pluginState.ActiveVersionDir
-
-	if dir == "" {
-		if pluginState.Source == state.SourceBuiltin {
-			dir = filepath.Join(h.builtinPluginsDir, name)
-		} else {
-			dir = filepath.Join(h.userPluginsDir, name)
-		}
-	}
-
-	return &registry.Plugin{
-		Name:           name,
-		Dir:            dir,
-		Manifest:       m,
-		Source:         pluginState.Source,
-		Approval:       pluginState.Approval,
-		Enabled:        pluginState.Enabled && !pluginState.RemovalPending,
-		RemovalPending: pluginState.RemovalPending,
-	}, true
 }
 
 func serviceCapacityError(err error) bool {

@@ -190,6 +190,7 @@ type lifecycleTestRuntime struct {
 	startErr      error
 	startErrors   []error
 	startVersions []string
+	startDirs     []string
 	stopErr       error
 	stopHook      func()
 	drops         int
@@ -223,6 +224,8 @@ func (c *lifecycleTestControl) StartPlugin(plugin *registry.Plugin) error {
 	if plugin.Manifest != nil {
 		c.runtime.startVersions = append(c.runtime.startVersions, plugin.Manifest.Version)
 	}
+
+	c.runtime.startDirs = append(c.runtime.startDirs, plugin.Dir)
 
 	if len(c.runtime.startErrors) > 0 {
 		err := c.runtime.startErrors[0]
@@ -331,7 +334,9 @@ func newTestServerWithConfig(t *testing.T, mutate func(*Config)) (*httptest.Serv
 	mux := http.NewServeMux()
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(logger)
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = logger
 
 	New(cfg).Register(mux)
@@ -345,6 +350,14 @@ func newTestServerWithConfig(t *testing.T, mutate func(*Config)) (*httptest.Serv
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// withPluginRegistry gives a handler a real plugin registry over its plugin directories. It resolves the plugins
+// that enable, disable, restart and capability requests name, and lists the builtins.
+func withPluginRegistry(cfg *Config, store *state.Store) {
+	reg := registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+	cfg.Builtins = reg
+	cfg.RuntimeResolver = reg
 }
 
 func newCapabilityServer(t *testing.T, controller PersistentRCICapabilityController) (*httptest.Server, *state.Store) {
@@ -366,7 +379,9 @@ func newCapabilityServer(t *testing.T, controller PersistentRCICapabilityControl
 
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(discardLogger())
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = discardLogger()
 
 	mux := http.NewServeMux()
@@ -414,7 +429,9 @@ func newLifecycleHarnessWith(t *testing.T, runtime PluginRuntime, controller Per
 	mux := http.NewServeMux()
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(logger)
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = logger
 
 	if adjust != nil {
@@ -502,7 +519,9 @@ func newTestServerWithOpkg(t *testing.T, opkgMgr opkg.Manager) (*httptest.Server
 	mux := http.NewServeMux()
 	cfg.Store = store
 	cfg.OpkgManager = opkgMgr
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = logger
 
 	New(cfg).Register(mux)
@@ -1155,7 +1174,9 @@ func TestStatePluginNameReservesBuiltinInList(t *testing.T) {
 
 	cfg.Store = store
 	cfg.OpkgManager = opkg.NewStub(discardLogger())
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = discardLogger()
 
 	handler := New(cfg)

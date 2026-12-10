@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
-	"time"
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -52,7 +50,7 @@ func (h *pluginsAPI) handleCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m, source, approval, enabled, dir, installedAt, apiErr := h.capabilityTarget(request.Name)
+	plugin, apiErr := h.resolvePlugin(request.Name)
 
 	if apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
@@ -60,7 +58,7 @@ func (h *pluginsAPI) handleCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if approval == state.ApprovalPending {
+	if plugin.Approval == state.ApprovalPending {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin "+request.Name+" must be approved before changing capabilities"))
 
 		return
@@ -72,7 +70,7 @@ func (h *pluginsAPI) handleCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !declaresCapability(m, request.Capability) {
+	if !declaresCapability(plugin.Manifest, request.Capability) {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "plugin manifest does not declare capability"))
 
 		return
@@ -114,7 +112,7 @@ func (h *pluginsAPI) handleCapability(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, source, approval, enabled, dir, installedAt))
+	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, plugin.Enabled, plugin.Dir, plugin.InstalledAt))
 }
 
 func (h *pluginsAPI) reconcileCapability(plugin, reason string) {
@@ -125,50 +123,6 @@ func (h *pluginsAPI) reconcileCapability(plugin, reason string) {
 	if err := h.capabilityController.CapabilityChanged(plugin); err != nil {
 		h.logger.Warn("persistent RCI socket reconciliation failed", "plugin", plugin, "reason", reason)
 	}
-}
-
-func (h *pluginsAPI) capabilityTarget(name string) (*manifest.Manifest, state.Source, state.Approval, bool, string, time.Time, *httpx.APIError) {
-	if plugin, ok := h.store.Get(name); ok {
-		if plugin.Source == state.SourceBuiltin {
-			builtin, apiErr := h.lookupBuiltin(name)
-
-			if apiErr != nil {
-				return nil, "", "", false, "", time.Time{}, apiErr
-			}
-
-			if builtin == nil {
-				return nil, "", "", false, "", time.Time{}, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no such plugin: "+name)
-			}
-
-			return builtin.Manifest, state.SourceBuiltin, plugin.Approval, plugin.Enabled, builtin.Dir, plugin.InstalledAt, nil
-		}
-
-		m, err := manifest.Validate(plugin.Manifest)
-		if err != nil {
-			return nil, "", "", false, "", time.Time{}, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "stored manifest is invalid")
-		}
-
-		dir := filepath.Join(h.userPluginsDir, name)
-
-		if plugin.Approval == state.ApprovalPending {
-			dir = filepath.Join(h.stagingDir, name)
-		}
-
-		return m, plugin.Source, plugin.Approval, plugin.Enabled, dir, plugin.InstalledAt, nil
-	}
-
-	builtins, err := h.builtins.ListBuiltins()
-	if err != nil {
-		return nil, "", "", false, "", time.Time{}, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot read builtin plugins dir")
-	}
-
-	for _, plugin := range builtins {
-		if plugin.Name == name {
-			return plugin.Manifest, state.SourceBuiltin, state.ApprovalApproved, true, plugin.Dir, time.Time{}, nil
-		}
-	}
-
-	return nil, "", "", false, "", time.Time{}, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no such plugin: "+name)
 }
 
 func declaresCapability(m *manifest.Manifest, capability string) bool {

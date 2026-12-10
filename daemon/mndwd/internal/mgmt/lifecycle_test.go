@@ -300,7 +300,7 @@ func TestDeletePersistsRemovalMarkerBeforeStopAndRetainsItOnCleanupFailure(t *te
 
 func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
-	srv, store := newLifecycleServer(t, runtime, nil)
+	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
 	upload(t, srv, makeZip(t, map[string]string{
@@ -312,6 +312,7 @@ func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 
 	runtime.calls = nil
 	runtime.events = nil
+	runtime.startDirs = nil
 
 	resp := postName(t, srv, "/api/mgmt/restart", "svc")
 
@@ -333,6 +334,82 @@ func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 		if runtime.events[index] != want[index] {
 			t.Fatalf("restart events = %v, want %v", runtime.events, want)
 		}
+	}
+
+	// The service is started again from the directory the registry resolved, not from one chosen here.
+	if wantDir := filepath.Join(cfg.UserPluginsDir, "svc"); len(runtime.startDirs) != 1 || runtime.startDirs[0] != wantDir {
+		t.Fatalf("restart started the plugin from %v, want [%s]", runtime.startDirs, wantDir)
+	}
+}
+
+// A state record alone is not a plugin: the record of a builtin that is no longer shipped does not let a restart
+// start it, and no lifecycle operation runs.
+func TestRestartRefusesARecordTheRegistryDoesNotResolve(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store := newLifecycleServer(t, runtime, nil)
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"] = &state.Plugin{
+			Name: "svc", Source: state.SourceBuiltin, Approval: state.ApprovalApproved, Enabled: true,
+			Manifest: []byte(serviceBackendManifest),
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	response := postName(t, srv, "/api/mgmt/restart", "svc")
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("restart status = %d, want 409", response.StatusCode)
+	}
+
+	if len(runtime.calls) != 0 {
+		t.Fatalf("restart ran lifecycle work for an unresolved plugin: %+v", runtime.calls)
+	}
+}
+
+// A stored plugin whose manifest no longer validates is a broken installation: enable and capability requests
+// report that instead of naming an unknown plugin.
+func TestStoredManifestThatNoLongerValidatesIsAnInternalError(t *testing.T) {
+	srv, store := newLifecycleServer(t, &lifecycleTestRuntime{}, &capabilityTestController{available: true})
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["broken"] = &state.Plugin{
+			Name: "broken", Source: state.SourceUpload, Approval: state.ApprovalApproved,
+			Manifest: json.RawMessage(`{"manifestVersion":1,"name":"broken"}`),
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, request := range []struct {
+		endpoint string
+		post     func() *http.Response
+	}{
+		{"enable", func() *http.Response {
+			return postName(t, srv, "/api/mgmt/enable", "broken")
+		}},
+		{"capability", func() *http.Response {
+			return postCapability(t, srv, "broken", "persistent-rci-session:write", true)
+		}},
+	} {
+		t.Run(request.endpoint, func(t *testing.T) {
+			response := request.post()
+
+			defer response.Body.Close()
+
+			if response.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want 500", response.StatusCode)
+			}
+
+			assertCode(t, response, httpx.CodeInternal)
+		})
 	}
 }
 

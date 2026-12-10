@@ -98,7 +98,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, m, apiErr := h.lookupForToggle(name)
+	plugin, apiErr := h.resolvePlugin(name)
 
 	if apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
@@ -106,19 +106,19 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.Approval != state.ApprovalApproved {
+	if plugin.Approval != state.ApprovalApproved {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin "+name+" must be approved before it can be enabled"))
 
 		return
 	}
 
-	if p.Enabled {
-		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, p.Source, p.Approval, true, h.togglePluginDir(p), p.InstalledAt))
+	if plugin.Enabled {
+		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, true, plugin.Dir, plugin.InstalledAt))
 
 		return
 	}
 
-	if prerequisites := h.deviceConditions(name, m); len(prerequisites) > 0 {
+	if prerequisites := h.deviceConditions(name, plugin.Manifest); len(prerequisites) > 0 {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendBlocked,
 			"plugin "+name+" cannot run on this device: "+strings.Join(prerequisites, ", ")))
 
@@ -126,8 +126,8 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	desired := &registry.Plugin{
-		Name: name, Dir: h.togglePluginDir(p), Manifest: m,
-		Source: p.Source, Approval: state.ApprovalApproved, Enabled: true,
+		Name: name, Dir: plugin.Dir, Manifest: plugin.Manifest,
+		Source: plugin.Source, Approval: state.ApprovalApproved, Enabled: true,
 	}
 	err := h.runtime.ExecuteLifecycle(name, backend.OpStarting, backend.IntentRun,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
@@ -139,7 +139,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			if apiErr := h.setEnabled(name, true, "enable", "plugin enabled by operator", p); apiErr != nil {
+			if apiErr := h.setEnabled(name, true, "enable", "plugin enabled by operator", plugin); apiErr != nil {
 				_ = ctrl.StopService()
 
 				return apiErr
@@ -156,7 +156,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("plugin enabled", "plugin", name)
-	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, p.Source, state.ApprovalApproved, true, h.togglePluginDir(p), p.InstalledAt))
+	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, state.ApprovalApproved, true, plugin.Dir, plugin.InstalledAt))
 }
 
 // handleDisable deactivates a plugin and marks it disabled. Routes are gated on
@@ -168,7 +168,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, m, apiErr := h.lookupForToggle(name)
+	plugin, apiErr := h.resolvePlugin(name)
 
 	if apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
@@ -176,8 +176,8 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !p.Enabled {
-		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, p.Source, p.Approval, false, h.togglePluginDir(p), p.InstalledAt))
+	if !plugin.Enabled {
+		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, false, plugin.Dir, plugin.InstalledAt))
 
 		return
 	}
@@ -185,7 +185,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 	err := h.runtime.ExecuteLifecycle(name, backend.OpStopping, backend.IntentStop,
 		func(_ context.Context, ctrl backend.LifecycleControl) error {
 			stopErr := ctrl.StopService()
-			persistErr := h.setEnabled(name, false, "disable", "plugin disabled by operator", p)
+			persistErr := h.setEnabled(name, false, "disable", "plugin disabled by operator", plugin)
 
 			if persistErr == nil {
 				h.reconcileCapability(name, "plugin disable")
@@ -208,81 +208,11 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("plugin disabled", "plugin", name)
-	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, p.Source, p.Approval, false, h.togglePluginDir(p), p.InstalledAt))
+	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, false, plugin.Dir, plugin.InstalledAt))
 }
 
-// lookupForToggle resolves a user or builtin plugin and its manifest for enable/disable.
-func (h *pluginsAPI) lookupForToggle(name string) (*state.Plugin, *manifest.Manifest, *httpx.APIError) {
-	p, ok := h.store.Get(name)
-
-	if !ok || p.Source == state.SourceBuiltin {
-		builtin, apiErr := h.lookupBuiltin(name)
-
-		if apiErr != nil {
-			return nil, nil, apiErr
-		}
-
-		if builtin == nil {
-			return nil, nil, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no such plugin: "+name)
-		}
-
-		builtinState, err := stateForBuiltin(builtin)
-		if err != nil {
-			return nil, nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot encode builtin manifest")
-		}
-
-		if ok {
-			builtinState.Enabled = p.Enabled && !p.RemovalPending
-			builtinState.RemovalPending = p.RemovalPending
-		}
-
-		return builtinState, builtin.Manifest, nil
-	}
-
-	m, err := manifest.Validate(p.Manifest)
-	if err != nil {
-		return nil, nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "stored manifest is invalid")
-	}
-
-	return p, m, nil
-}
-
-func (h *pluginsAPI) lookupBuiltin(name string) (*registry.Plugin, *httpx.APIError) {
-	if h.builtins != nil {
-		plugins, err := h.builtins.ListBuiltins()
-		if err != nil {
-			return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot read builtin plugins dir")
-		}
-
-		for _, plugin := range plugins {
-			if plugin.Name == name {
-				return plugin, nil
-			}
-		}
-
-		return nil, nil
-	}
-
-	if h.builtinPluginsDir == "" {
-		return nil, nil
-	}
-
-	data, err := os.ReadFile(filepath.Join(h.builtinPluginsDir, name, manifestFileName))
-	if err != nil {
-		return nil, nil
-	}
-
-	m, manifestJSON, err := manifest.ValidateCanonical(data)
-	if err != nil {
-		return nil, nil
-	}
-
-	return &registry.Plugin{
-		Name: name, Dir: filepath.Join(h.builtinPluginsDir, name), Manifest: m, ManifestJSON: manifestJSON,
-		Source: state.SourceBuiltin, Approval: state.ApprovalApproved, Enabled: true,
-	}, nil
-}
-
+// stateForBuiltin is the state record of a builtin the registry resolved: approved and enabled until the operator
+// disables it, with the shipped manifest's canonical bytes.
 func stateForBuiltin(plugin *registry.Plugin) (*state.Plugin, error) {
 	if len(plugin.ManifestJSON) == 0 {
 		return nil, errors.New("builtin manifest JSON is missing")
@@ -295,31 +225,27 @@ func stateForBuiltin(plugin *registry.Plugin) (*state.Plugin, error) {
 	}, nil
 }
 
-func (h *pluginsAPI) togglePluginDir(plugin *state.Plugin) string {
-	if plugin.Source == state.SourceBuiltin {
-		return filepath.Join(h.builtinPluginsDir, plugin.Name)
-	}
-
-	return filepath.Join(h.userPluginsDir, plugin.Name)
-}
-
-// setEnabled flips the enabled flag and audits the change. A builtin fallback is
-// inserted when the first disable transition creates its persisted state record.
-func (h *pluginsAPI) setEnabled(name string, enabled bool, action, detail string, fallback ...*state.Plugin) *httpx.APIError {
+// setEnabled flips the enabled flag and audits the change. A builtin has no record until it is first toggled: the
+// record is created from the resolved plugin then.
+func (h *pluginsAPI) setEnabled(name string, enabled bool, action, detail string, plugin resolvedPlugin) *httpx.APIError {
 	return h.mutateWithAudit(action, name, detail, func(st *state.State) error {
-		rec, exists := st.Plugins[name]
+		record, exists := st.Plugins[name]
 
 		if !exists {
-			if len(fallback) == 0 || fallback[0] == nil || fallback[0].Source != state.SourceBuiltin {
+			if plugin.Source != state.SourceBuiltin {
 				return httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "plugin vanished")
 			}
 
-			copy := *fallback[0]
-			rec = &copy
-			st.Plugins[name] = rec
+			builtin, err := stateForBuiltin(plugin.Plugin)
+			if err != nil {
+				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot encode builtin manifest")
+			}
+
+			record = builtin
+			st.Plugins[name] = record
 		}
 
-		rec.Enabled = enabled
+		record.Enabled = enabled
 
 		return nil
 	})

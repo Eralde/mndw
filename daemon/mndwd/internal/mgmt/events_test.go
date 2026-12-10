@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	contractEvents "mndw.local/contracts/events"
-	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
 
@@ -57,7 +56,9 @@ func TestManagementLogsAndIgnoresTypedPublishFailure(t *testing.T) {
 	}
 
 	cfg.Store = store
-	cfg.Builtins = registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, discardLogger())
+
+	withPluginRegistry(&cfg, store)
+
 	cfg.Logger = discardLogger()
 
 	mux := http.NewServeMux()

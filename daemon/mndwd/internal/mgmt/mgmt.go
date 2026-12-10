@@ -45,7 +45,7 @@ type BuiltinSource interface {
 	ListBuiltins() ([]*registry.Plugin, error)
 }
 
-// RuntimeResolver resolves an installed plugin snapshot for lifecycle operations.
+// RuntimeResolver is the one source a management request uses to find a plugin by name. Satisfied by *registry.Registry.
 type RuntimeResolver interface {
 	Resolve(string) (*registry.Plugin, bool)
 }
@@ -94,7 +94,7 @@ type Config struct {
 	Platform Platform
 	// Runtime controls manifest exec/service lifecycle.
 	Runtime PluginRuntime
-	// RuntimeResolver resolves lifecycle targets; nil retains the store-backed fallback.
+	// RuntimeResolver finds the plugins that enable, disable, restart and capability requests name.
 	RuntimeResolver RuntimeResolver
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController

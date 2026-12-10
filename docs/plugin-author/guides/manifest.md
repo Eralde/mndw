@@ -62,9 +62,11 @@ present, a plugin backend runs on the router as root. Install plugins only from 
 `backend` is optional. An `exec` backend defines request-scoped HTTP routes; each route has a unique
 `id`, `transport: "http"`, a supported `method`, a safe relative `path`, and a `command` relative to
 the plugin root. Every backend command must start with `backend/`, such as `backend/main.sh`. A
-`service` backend instead declares one foreground `command`, a positive
-`protocolVersion`, and HTTP or WebSocket routes. Both may set `access` to `session` or `public`; it
-defaults to `session`. Public HTTP routes may only use `GET` or `HEAD`.
+`service` backend instead declares one foreground `command`, a `protocolVersion` (the daemon speaks version 1), and
+HTTP or WebSocket routes. Its optional `runtime` says who runs the command; the
+[Runtime and host services](#runtime-and-host-services) section lists the values and the service entries a hosted
+backend may declare. Both may set `access` to `session` or `public`; it defaults to `session`. Public HTTP
+routes may only use `GET` or `HEAD`.
 
 The daemon runs files under `backend/`; it does not serve that directory as browser assets.
 
@@ -92,16 +94,81 @@ does not, because the service owns its declared route table.
 
 A route can bound the size of what a browser sends it. `maxBodyBytes` is for an HTTP route and `maxMessageBytes` for
 a WebSocket route; both are positive integers, a field on the wrong transport is invalid, and neither is required.
-A body may be at most 1 MiB, and without the field it is limited by the daemon's `--max-request-bytes` (1 MiB by
-default); a route can only lower that. A WebSocket message may be at most 4,194,240 bytes. Without the field the limit
-is 64 KiB for a `native-guest` or `embedded-lua` backend and 32 MiB for a `native-standalone` one. The daemon refuses a
-larger body with 413 before the backend sees it, and a WebSocket that sends a larger message is closed with 1009 (by
-the plugin host, or by the daemon for a standalone backend). The limits belong to the manifest: a backend's code does
-not set them.
+A body may be at most 1 MiB (1,048,576 bytes), and without the field it is limited by the daemon's
+`--max-request-bytes` (1 MiB by default); a route can only lower that. A WebSocket message may be at most 4,194,240
+bytes, which is 4 MiB less the 64 bytes a message costs. Without the field the limit is 64 KiB for a `native-guest` or
+`embedded-lua` backend and 32 MiB for a `native-standalone` one. A value above a ceiling makes the manifest invalid;
+the failure comes at validation, not when the backend starts. The daemon refuses a larger body with 413 before the
+backend sees it, and a WebSocket that sends a larger message is closed with 1009 (by the plugin host, or by the
+daemon for a standalone backend). The limits belong to the manifest: a backend's code does not set them.
 
 ```json
 {"id": "upload", "transport": "http", "method": "POST", "path": "upload", "maxBodyBytes": 65536}
 ```
+
+## Runtime and host services
+
+A `service` backend's `runtime` says who runs its `command`:
+
+| `runtime` | The command is | Where it runs |
+| --- | --- | --- |
+| `native-standalone` | a program | in its own process |
+| `native-guest` | a native program | in the plugin host |
+| `embedded-lua` | a Lua script | in the plugin host |
+
+When `runtime` is absent, it is `native-standalone`. An `exec` backend has no `runtime` field.
+
+A hosted backend (`native-guest` or `embedded-lua`) can get its HTTP and WebSocket routes, timers, processes, storage
+and RCI from the plugin host. Use `embedded-lua` for a [Lua backend](/guides/lua-backend); its command must be a `.lua`
+file, and there is no build step. Use `native-guest` for a [Nim backend](/guides/nim-backend) or a
+[C++ backend](/guides/cpp-backend); the command is a native program built for the router.
+
+```json
+{
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"process": 1},
+    "command": "backend/traceroute.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}
+```
+
+### Host services
+
+`hostServices` declares the host services a hosted backend calls, and the lowest version of each that it needs:
+
+```json
+{"hostServices": {"process": 1, "storage": 1}}
+```
+
+Only `native-guest` and `embedded-lua` backends may set it. A `native-standalone` backend cannot: validation rejects
+the manifest. An absent `runtime` means `native-standalone`, so a manifest that sets `hostServices` must also set
+`runtime`.
+
+`mndwd` serves these services:
+
+| Name | Version | What the backend can do with it |
+| --- | --- | --- |
+| `core` | 1 | answer its HTTP routes and WebSocket messages, set timers, read diagnostics |
+| `process` | 1 | start, capture, signal and stop programs, and read their output |
+| `rci` | 1 | send RCI requests and list targets |
+| `storage` | 1 | read, write, list and remove files in the plugin's storage |
+
+`core` version 1 is implied when you leave it out, so `hostServices: {}` or an absent `hostServices` means only
+`core`. A service you do not list is not available: a call to it fails with `not_permitted`. Starting a program also
+needs an `exec:` capability, as [Capabilities and trust](#capabilities-and-trust) says; `process: 1` alone does not
+grant it.
+
+The number is the lowest version of the service the backend needs. This `mndwd` serves version 1 of each service above.
+A manifest may name a service or a version that this `mndw` does not know: the manifest validates, and `mndw validate`
+prints a warning, so a plugin written for a later release can be published. On a router whose `mndwd` does not serve
+the service or serves an older version, the backend does not start. An HTTP route answers 503 with
+`BACKEND_INCOMPATIBLE`, and the plugin's status lists what is missing.
 
 ## Validate changes
 

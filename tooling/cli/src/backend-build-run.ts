@@ -17,6 +17,11 @@ export interface BackendBuildArgs {
   readonly outDir?: string;
 }
 
+export const BACKEND_BUILD_FLAGS = {
+  target: '--target',
+  outDir: '--out-dir',
+} as const;
+
 export interface BackendBuildConfig {
   readonly plugin: string;
   readonly binaryName: string;
@@ -72,15 +77,15 @@ export function parseBackendBuildArgs(rawArgs: readonly string[]): BackendBuildA
       throw new CliError(`build-backend: ${flag} must be a non-empty value`);
     }
 
-    if (flag === '--target') {
+    if (flag === BACKEND_BUILD_FLAGS.target) {
       if (target !== undefined) {
-        throw new CliError('build-backend: duplicate --target');
+        throw new CliError(`build-backend: duplicate ${BACKEND_BUILD_FLAGS.target}`);
       }
 
       target = value;
-    } else if (flag === '--out-dir') {
+    } else if (flag === BACKEND_BUILD_FLAGS.outDir) {
       if (outDir !== undefined) {
-        throw new CliError('build-backend: duplicate --out-dir');
+        throw new CliError(`build-backend: duplicate ${BACKEND_BUILD_FLAGS.outDir}`);
       }
 
       outDir = value;
@@ -92,7 +97,9 @@ export function parseBackendBuildArgs(rawArgs: readonly string[]): BackendBuildA
   }
 
   if ((target === undefined) !== (outDir === undefined)) {
-    throw new CliError('build-backend: --target and --out-dir must be provided together');
+    throw new CliError(
+      `build-backend: ${BACKEND_BUILD_FLAGS.target} and ${BACKEND_BUILD_FLAGS.outDir} must be provided together`,
+    );
   }
 
   return {target, outDir};

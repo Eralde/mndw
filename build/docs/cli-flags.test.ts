@@ -3,6 +3,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 
+import {BACKEND_BUILD_FLAGS} from '../../tooling/cli/src/backend-build-run.js';
 import {createProgram} from '../../tooling/cli/src/index.js';
 import {authorDocPages, readFencedBlocks} from './markdown-blocks.js';
 
@@ -21,9 +22,10 @@ function optionsFor(commandName: string): Set<string> {
     return new Set();
   }
 
-  return new Set(
-    command.options.flatMap((option) => (option.hidden === true || option.long === undefined ? [] : [option.long])),
-  );
+  return new Set([
+    ...command.options.flatMap((option) => (option.hidden === true || option.long === undefined ? [] : [option.long])),
+    ...(commandName === 'build-backend' ? Object.values(BACKEND_BUILD_FLAGS) : []),
+  ]);
 }
 
 function shellCommands(block: string, lang: string): string[] {
@@ -51,7 +53,9 @@ function errorsForCommand(commandLine: string): InvocationError[] {
   }
 
   const options = optionsFor(commandName);
-  const flags = args.match(/--[\w-]+(?:=[^\s]+)?/g) ?? [];
+  const separator = args.search(/(?:^|\s)--(?=\s|$)/);
+  const commandArgs = separator === -1 ? args : args.slice(0, separator);
+  const flags = commandArgs.match(/--[\w-]+(?:=[^\s]+)?/g) ?? [];
 
   return flags
     .map((flag) => flag.split('=', 1)[0] ?? flag)
@@ -81,6 +85,25 @@ describe('documented CLI flags', () => {
     expect(errorsForBlocks(fixture('bash', 'npx mndw dev demo \\\n  --ui-prot 5180'))).toContainEqual({
       command: 'dev',
       flag: '--ui-prot',
+    });
+  });
+
+  it('stops checking flags at a bare separator', () => {
+    expect(
+      errorsForBlocks(
+        fixture('sh', 'npx mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('accepts flags parsed by build-backend itself', () => {
+    expect(errorsForBlocks(fixture('sh', 'npx mndw build-backend . --target mips --out-dir out'))).toEqual([]);
+  });
+
+  it('still rejects unknown build-backend flags', () => {
+    expect(errorsForBlocks(fixture('sh', 'npx mndw build-backend . --target mips --out-dri out'))).toContainEqual({
+      command: 'build-backend',
+      flag: '--out-dri',
     });
   });
 

@@ -383,13 +383,13 @@ static void host_timers(void) {
   (void)expect_event(MNDW_EV_HELLO);
   CHECK(mndw_core_ready(test_core) == MNDW_OK);
   guest(1);
-  CHECK(mndw_core_timer_set(test_core, 1, 0, 1000, 0, &id) == MNDW_OK && id == 1);
+  CHECK(mndw_core_timer_set(test_core, 1, 1000, 1000, 0, &id) == MNDW_OK && id == 1);
   guest(2);
   host(3);
   host(4);
   (void)expect_result(1, MNDW_OK);
   const mndw_event timer = expect_event(MNDW_EV_TIMER);
-  CHECK(timer.id == 1 && timer.at_ms == 0 && wire_header(timer, 4));
+  CHECK(timer.id == 1 && timer.at_ms == 1000 && wire_header(timer, 4));
   CHECK(mndw_core_timer_cancel(test_core, 1, 0, &id) == MNDW_OK && id == 2);
   guest(5);
   host(6);

@@ -387,6 +387,7 @@ class Reply {
   bool canceled() const { return state_ != nullptr && state_->canceled; }
   template <class F>
   Timer after(uint64_t delay_ms, F &&fn);
+  // The first call comes one period after `every`.
   template <class F>
   Timer every(uint64_t period_ms, F &&fn);
   template <class F>
@@ -593,6 +594,7 @@ class Socket {
   Status start(const ProcessSpec &spec, F &&fn);
   template <class F>
   Timer after(uint64_t delay_ms, F &&fn);
+  // The first call comes one period after `every`.
   template <class F>
   Timer every(uint64_t period_ms, F &&fn);
 
@@ -873,9 +875,10 @@ class Plugin {
     return start_timer(delay_ms, 0, std::forward<F>(fn), nullptr);
   }
 
+  // The first call comes one period after `every`.
   template <class F>
   Timer every(uint64_t period_ms, F &&fn) {
-    return start_timer(0, period_ms, std::forward<F>(fn), nullptr);
+    return start_timer(period_ms, period_ms, std::forward<F>(fn), nullptr);
   }
 
   int run(int fd = 3) {
@@ -1805,7 +1808,7 @@ inline Timer Reply::after(uint64_t delay_ms, F &&fn) {
 template <class F>
 inline Timer Reply::every(uint64_t period_ms, F &&fn) {
   if (state_ == nullptr || state_->owner == nullptr || state_->answered || state_->canceled) { return {}; }
-  return state_->owner->start_timer(0, period_ms, std::forward<F>(fn), &state_->timers);
+  return state_->owner->start_timer(period_ms, period_ms, std::forward<F>(fn), &state_->timers);
 }
 
 inline void Timer::cancel() {
@@ -1903,7 +1906,7 @@ inline Timer Socket::after(uint64_t delay_ms, F &&fn) {
 template <class F>
 inline Timer Socket::every(uint64_t period_ms, F &&fn) {
   if (record_ == nullptr || !record_->open || record_->owner == nullptr) { return {}; }
-  return record_->owner->start_timer(0, period_ms, std::forward<F>(fn), &record_->timers);
+  return record_->owner->start_timer(period_ms, period_ms, std::forward<F>(fn), &record_->timers);
 }
 
 }  // namespace mndw

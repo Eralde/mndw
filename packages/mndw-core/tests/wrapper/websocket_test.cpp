@@ -244,7 +244,7 @@ void websocket_test() {
   wrapper_test::feed(R"({"id":1,"op":"ws.open","protocol":"","query":"","route":"own-timer","sid":65,"t":"call"})");
   wrapper_test::pump();
   wrapper_test::expect_frame(R"({"id":1,"t":"ok"})");
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":1,"op":"timer.set","t":"call","timerId":1})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":1,"op":"timer.set","t":"call","timerId":1})");
   wrapper_test::feed(R"({"id":1,"t":"ok"})");
   wrapper_test::pump();
   wrapper_test::feed(R"({"kind":"text","sid":65,"t":"data"})", "close");

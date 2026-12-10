@@ -81,6 +81,11 @@ var replayScenarios = map[string]replayScenario{
 	},
 	"host-timers": {
 		routes: stateRoute("GET"), fakeClock: true,
+		after: map[int]func(*replay){3: func(r *replay) {
+			if err := r.clock.Step(time.Second); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
 	},
 	"http-call": {
 		routes: stateRoute("POST"),

@@ -30,7 +30,7 @@ void timers_test() {
   std::unique_ptr<DropFlag> capture(new DropFlag{&released});
   mndw::Timer failed = plugin.every(100, [state = std::move(capture)]() { CHECK(state != nullptr); });
   CHECK(failed.active());
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":2,"op":"timer.set","t":"call","timerId":2})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":2,"op":"timer.set","t":"call","timerId":2})");
   wrapper_test::feed(R"({"code":"limit","id":2,"message":"timer limit","t":"err"})");
   wrapper_test::pump();
   CHECK(!failed.active() && released);
@@ -48,7 +48,7 @@ void timers_test() {
   wrapper_test::pump();
 
   mndw::Timer after_answer = plugin.every(100, [&]() { ++fired; });
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":5,"op":"timer.set","t":"call","timerId":4})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":5,"op":"timer.set","t":"call","timerId":4})");
   wrapper_test::feed(R"({"id":5,"t":"ok"})");
   wrapper_test::pump();
   after_answer.cancel();
@@ -65,7 +65,7 @@ void timers_test() {
     ++self_fired;
     self.cancel();
   });
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":7,"op":"timer.set","t":"call","timerId":5})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":7,"op":"timer.set","t":"call","timerId":5})");
   wrapper_test::feed(R"({"id":7,"t":"ok"})");
   wrapper_test::pump();
   wrapper_test::feed(R"({"atMs":4,"t":"timer","timerId":5})");
@@ -76,7 +76,7 @@ void timers_test() {
   wrapper_test::pump();
 
   mndw::Timer throwing = plugin.every(100, []() { throw std::runtime_error("timer exploded"); });
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":9,"op":"timer.set","t":"call","timerId":6})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":9,"op":"timer.set","t":"call","timerId":6})");
   wrapper_test::feed(R"({"id":9,"t":"ok"})");
   wrapper_test::pump();
   const std::string timer_exception_log = wrapper_test::capture_stderr([]() {
@@ -145,7 +145,7 @@ void timers_test() {
   });
   wrapper_test::feed(R"({"id":1,"method":"GET","op":"http.request","query":"","route":"cancel-timer","t":"call"})");
   wrapper_test::pump();
-  wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":1,"op":"timer.set","t":"call","timerId":1})");
+  wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":1,"op":"timer.set","t":"call","timerId":1})");
   wrapper_test::feed(R"({"id":1,"t":"ok"})");
   wrapper_test::pump();
   wrapper_test::feed(R"({"id":1,"t":"cancel"})");
@@ -184,7 +184,7 @@ void timers_test() {
     mndw::Timer trigger = destroyed.after(100, [state = std::move(drop)]() { CHECK(state != nullptr); });
     wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":0,"id":1,"op":"timer.set","t":"call","timerId":1})");
     sibling = destroyed.every(100, []() {});
-    wrapper_test::expect_frame(R"({"afterMs":0,"everyMs":100,"id":2,"op":"timer.set","t":"call","timerId":2})");
+    wrapper_test::expect_frame(R"({"afterMs":100,"everyMs":100,"id":2,"op":"timer.set","t":"call","timerId":2})");
     CHECK(trigger.active() && sibling.active());
     wrapper_test::end();
   }

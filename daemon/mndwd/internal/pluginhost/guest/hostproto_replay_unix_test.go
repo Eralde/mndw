@@ -108,6 +108,7 @@ type replay struct {
 	scenario replayScenario
 	guest    *Guest
 	client   *http.Client
+	clock    *testhost.Clock
 
 	guestConn net.Conn
 	standIn   *exec.Cmd
@@ -180,7 +181,8 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 	}
 
 	if scenario.fakeClock {
-		hostConfig.Clock = testhost.NewClock()
+		r.clock = testhost.NewClock()
+		hostConfig.Clock = r.clock
 	}
 
 	if scenario.program != nil {

@@ -8,10 +8,33 @@ const ENDPOINTS = [
   {title: 'persistent rci-session capability', path: '/api/mndw/rci-session/capability'},
 ] as const;
 
-const SENSITIVE_VALUE_PATTERNS = [
-  /(["']?(?:password|passwd|token|secret|authorization|cookie|x-ndma-tkn)["']?\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,\s}\]]+)/gi,
-  /(\b(?:password|passwd|token|secret|authorization|cookie|x-ndma-tkn)\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)/gi,
-];
+// The same rule as mndwd's internal/redact package; change both together.
+const REDACTED = '[REDACTED]';
+
+// ASCII spaces only, as Go's [[:space:]]: `\s` would also take a no-break space, and the two copies would differ.
+const SPACE = String.raw`[\t\n\v\f\r ]`;
+const NOT_SPACE = String.raw`[^\t\n\v\f\r ]`;
+
+// A quote may close the name, also an escaped one when the line quotes a JSON text (`\"token\":`), and spaces may
+// stand around the sign.
+const SECRET_SEPARATOR = String.raw`(\\?["']?${SPACE}*[=:]${SPACE}*)`;
+
+// A header value has several words (`Bearer <token>`, `a=b; c=d`), so everything up to the end of the line goes.
+const HEADER_SECRET = new RegExp(
+  String.raw`(authorization|cookie|x-ndma-tkn)` + SECRET_SEPARATOR + `${NOT_SPACE}.*`,
+  'gis',
+);
+
+// A quoted value ends at its closing quote; a scheme word belongs to the value (`access_token: Bearer <token>`). A
+// marker from an earlier pass is a whole value: mndwd has already redacted the text this report runs the rule on
+// again, and an unquoted `[redacted],"user":"bob"` would otherwise lose everything up to the next space.
+const VALUE_SECRET = new RegExp(
+  String.raw`(password|passwd|token|secret)` + SECRET_SEPARATOR
+    + String.raw`((?:(?:bearer|basic)${SPACE}+)?(?:\[redacted\]|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|${NOT_SPACE}+))`,
+  'gis',
+);
+
+const SECRET_NAMES = ['authorization', 'cookie', 'x-ndma-tkn', 'password', 'passwd', 'token', 'secret'];
 
 export type RequestFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -128,9 +151,9 @@ export function formatDiagnosticsReport(
     lines.push(`## ${section.title}`);
 
     if (section.error !== undefined) {
-      lines.push(`request failed: ${limitText(section.error)}`);
+      lines.push(`request failed: ${redactText(limitText(section.error))}`);
     } else {
-      const formatted = JSON.stringify(section.value, null, 2);
+      const formatted = JSON.stringify(section.value, redactJSONValue, 2);
 
       lines.push(formatted === undefined ? 'undefined' : formatted);
     }
@@ -138,7 +161,9 @@ export function formatDiagnosticsReport(
     lines.push('');
   }
 
-  return redact(lines.join('\n'));
+  // Redaction runs on the values, before they are printed: in the printed JSON a multi-line string such as the
+  // daemon's log tail is one line, and a header rule would hide everything after its first header.
+  return lines.join('\n');
 }
 
 function errorMessage(error: unknown): string {
@@ -153,14 +178,43 @@ function limitText(value: string): string {
   return value.length > MAX_FAILURE_TEXT ? `${value.slice(0, MAX_FAILURE_TEXT)}…` : value;
 }
 
-function redact(value: string): string {
-  let redacted = value;
-
-  for (const pattern of SENSITIVE_VALUE_PATTERNS) {
-    redacted = redacted.replace(pattern, '$1[REDACTED]');
+function redactJSONValue(key: string, value: unknown): unknown {
+  // A field named like a secret hides its whole value, so `{"Proxy-Authorization": "Bearer x"}` keeps nothing.
+  if (key !== '' && isSecretName(key)) {
+    return REDACTED;
   }
 
-  return redacted;
+  return typeof value === 'string' ? redactText(value) : value;
+}
+
+function isSecretName(name: string): boolean {
+  const lower = name.toLowerCase();
+
+  return SECRET_NAMES.some((secret) => {
+    return lower.endsWith(secret);
+  });
+}
+
+// Line by line: the separator may span spaces, so a name at the end of one line would take the next line's word.
+function redactText(text: string): string {
+  return text
+    .split('\n')
+    .map(redactLine)
+    .join('\n');
+}
+
+function redactLine(line: string): string {
+  // Headers go first: the one-value rule would otherwise take a header name as its value and leave the credential.
+  return line
+    .replace(HEADER_SECRET, `$1$2${REDACTED}`)
+    .replace(VALUE_SECRET, (match: string, name: string, sign: string, value: string) => {
+      // `bad token: } at line 3` names a piece of syntax: no real token is punctuation only.
+      if (name.toLowerCase() === 'token' && !/[\p{L}\p{Nd}]/u.test(value)) {
+        return match;
+      }
+
+      return `${name}${sign}${REDACTED}`;
+    });
 }
 
 function formatFilenameTimestamp(date: Date): string {

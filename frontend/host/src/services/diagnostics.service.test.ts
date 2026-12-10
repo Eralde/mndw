@@ -149,6 +149,64 @@ describe('diagnostics service', () => {
     expect(report).toContain('/tmp/mwsd');
   });
 
+  // The same rule as mndwd's internal/redact table; these rows mirror its cases.
+  it.each([
+    ['bearer', 'Authorization: Bearer abc123', 'Authorization: [REDACTED]'],
+    ['basic', 'Authorization: Basic dXNlcjpwYXNz', 'Authorization: [REDACTED]'],
+    ['cookie', 'Cookie: a=b; c=d', 'Cookie: [REDACTED]'],
+    ['router session token', 'X-Ndma-Tkn: 0123abcd', 'X-Ndma-Tkn: [REDACTED]'],
+    [
+      'header in JSON inside a quoted string',
+      String.raw`body="{\"authorization\":\"Bearer abc123\"}"`,
+      String.raw`body="{\"authorization\":[REDACTED]`,
+    ],
+    [
+      'JSON inside a quoted string',
+      String.raw`{"msg":"req","body":"{\"token\":\"abc123\"}"}`,
+      String.raw`{"msg":"req","body":"{\"token\":[REDACTED]`,
+    ],
+    ['scheme word before the value', 'access_token: Bearer abc123 expired', 'access_token: [REDACTED] expired'],
+    [
+      'twice: the marker of an earlier pass',
+      '{"level":"info","token":[redacted],"user":"bob","msg":"login ok"}',
+      '{"level":"info","token":[REDACTED],"user":"bob","msg":"login ok"}',
+    ],
+    ['no-break space inside a value', 'token=abc def', 'token=[REDACTED]'],
+    ['ideographic space after a header', 'Cookie:　a=b', 'Cookie:[REDACTED]'],
+    [
+      'header name as another name\'s value',
+      'bad token: Authorization: Bearer abc123',
+      'bad token: [REDACTED] [REDACTED]',
+    ],
+    ['double-quoted value with a space', 'password="two words" user=bob', 'password=[REDACTED] user=bob'],
+    ['name not right before the sign', 'token_count: 5', 'token_count: 5'],
+    ['token of punctuation only', 'bad token: } at line 3', 'bad token: } at line 3'],
+  ])('redacts %s in failure text', (_name, text, want) => {
+    const report = formatDiagnosticsReport([{title: 'diagnostics', error: text}], NOW);
+
+    expect(report).toContain(`request failed: ${want}\n`);
+  });
+
+  it('hides fields named like secrets and keeps the log lines after a redacted header', () => {
+    const report = formatDiagnosticsReport([
+      {
+        title: 'diagnostics',
+        value: {
+          'access_token': 'abc123',
+          'Proxy-Authorization': 'Bearer abc123',
+          'headers': {Cookie: 'a=b; c=d'},
+          'logTail': 'Cookie: a=b; c=d\nLATEST_MARKER',
+          'token_count': 5,
+        },
+      },
+    ], NOW);
+
+    expect(report).not.toContain('abc123');
+    expect(report).not.toContain('c=d');
+    expect(report).toContain(String.raw`"logTail": "Cookie: [REDACTED]\nLATEST_MARKER"`);
+    expect(report).toContain('"token_count": 5');
+  });
+
   it('uses a timestamped text download and revokes its object URL', async () => {
     const request = vi.fn<RequestFn>().mockResolvedValue(response({ready: true}));
     const deps = dependencies(request);

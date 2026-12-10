@@ -275,6 +275,13 @@ The daemon's aggregate diagnostics response wraps valid service data as
 and redacts sensitive keys and values. See
 [`internal/diagnostics/diagnostics.go`](../daemon/mndwd/internal/diagnostics/diagnostics.go).
 
+### Logs
+
+The daemon keeps the last lines of the service's standard error, 4,096 bytes and 64 lines at most, and reports them
+as `recentStderr`. Standard output is not kept. Each start of the service gets a new, empty log. The
+[backend logs guide](plugin-author/guides/backend-logs.md) has the rules for what to write there, with examples in
+Go, Lua, Nim and C++.
+
 ### Limits and timeouts
 
 These are current defaults. Configuration fields can override several values. Runtime defaults live in

@@ -34,7 +34,8 @@ command file relative to the plugin root:
 The daemon invokes the command for each request and expects a CGI-style response on stdout: headers,
 a blank line, then the response body. Send JSON with a content type and valid JSON encoding. Prefer a
 JSON serializer over string concatenation when values can contain quotes, backslashes, or newlines.
-Write diagnostics to stderr, not stdout, and exit non-zero on command failure. Keep the script
+Write diagnostics to stderr, not stdout, and exit non-zero on command failure. The
+[backend logs guide](/guides/backend-logs#exec-routes) says what happens to that text. Keep the script
 executable in the source tree; the packer stages declared commands as executable files.
 
 ```sh

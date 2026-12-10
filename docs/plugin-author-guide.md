@@ -12,6 +12,10 @@ of duplicating tutorial content here.
   [frontend lifecycle](plugin-author/guides/frontend-lifecycle.md),
   [styling and UI](plugin-author/guides/styling-and-ui.md),
   [shell backend](plugin-author/guides/shell-backend.md),
+  [C++ backend](plugin-author/guides/cpp-backend.md),
+  [Lua backend](plugin-author/guides/lua-backend.md),
+  [Nim backend](plugin-author/guides/nim-backend.md),
+  [backend logs](plugin-author/guides/backend-logs.md),
   [RCI API](plugin-author/guides/rci-api.md),
   [local development](plugin-author/guides/local-development.md), and
   [validation and packaging](plugin-author/guides/validation-and-packaging.md).

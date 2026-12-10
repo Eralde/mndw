@@ -96,6 +96,7 @@ export default defineConfig({
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'Shared UI components', link: '/guides/ui-components'},
             {text: 'Shell backend', link: '/guides/shell-backend'},
+            {text: 'C++ backend', link: '/guides/cpp-backend'},
             {text: 'RCI API', link: '/guides/rci-api'},
             {text: 'Local development', link: '/guides/local-development'},
             {text: 'Validation and packaging', link: '/guides/validation-and-packaging'},

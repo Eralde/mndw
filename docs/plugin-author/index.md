@@ -11,8 +11,8 @@ mndw is a modular web UI that you install on your router as an Entware package. 
 interface on its own port, and you log in with the same router account.
 
 Everything in mndw is a plugin: a **widget** tile on the dashboard or a whole **page**. Plugins read and change router
-settings through the router's API. A plugin can also bring a backend (a shell script or a Go program) that runs on the
-router.
+settings through the router's API. A plugin can also bring a backend (a shell script, a Go program or a C or C++
+program) that runs on the router.
 
 mndw has two parts: the UI in your browser and `mndwd`, a small daemon on the router that serves the UI and plugins and
 runs plugin backends.

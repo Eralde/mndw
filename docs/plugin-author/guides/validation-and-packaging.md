@@ -6,7 +6,7 @@ Use three CLI commands for the source-to-upload flow:
 | --- | --- | --- |
 | `mndw validate <plugin-dir>` | Checks manifest, source entry, locale catalogs, and built CSS selector scope. CSS scope violations are warnings. | No generated output. |
 | `mndw pack <plugin-dir>` | Builds the frontend and stages declared runtime files. | `<plugin-dir>/dist/` |
-| `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A Go backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a Go-backend plugin |
+| `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A compiled backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a plugin with a compiled backend |
 
 Run these commands from the plugins project, passing the plugin folder as the argument:
 
@@ -22,10 +22,11 @@ whose root contains `manifest.json`; it does not wrap the files in a `dist/` dir
 are excluded. Both `dist/` and `*.zip` are ignored generated output in this repository; edit source
 and manifest, then regenerate instead of editing generated files.
 
-### Go backend targets
+### Backend targets
 
-A plugin that declares `mndw.backendBuildScript` has a Go backend. `mndw zip` cross-builds it for the router instead of
-your machine, so it needs `--target mipsel|mips|aarch64|all`. Without the flag it stops with a hint and writes nothing.
+A plugin that declares `mndw.backendBuildScript` has a compiled backend (Go, C, C++ or Nim). `mndw zip` cross-builds it
+for the router instead of your machine, so it needs `--target mipsel|mips|aarch64|all`. Without the flag it stops with
+a hint and writes nothing.
 
 ```bash
 npx mndw zip my-page --target all

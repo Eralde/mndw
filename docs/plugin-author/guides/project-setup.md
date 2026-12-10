@@ -40,7 +40,8 @@ npx mndw create hello-widget
 ```
 
 Pass `--framework vanilla|svelte|vue|angular` or `--type widget|page` to choose directly. Add `--backend sh` for a shell
-backend. A Go backend requires a vanilla page and Go installed. Add `--no-install` to create the files without
+backend. A Go backend requires a vanilla page and Go installed. Add `--backend cpp` or `--backend c` for a C++ or C
+backend (vanilla page only; see [C++ backend](/guides/cpp-backend)). Add `--no-install` to create the files without
 installing their dependencies. Otherwise, the CLI installs them with the package manager that invoked it.
 
 For example, create a Svelte widget with a shell backend:

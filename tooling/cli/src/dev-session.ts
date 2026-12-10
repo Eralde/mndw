@@ -18,6 +18,8 @@ export interface DevSessionConfig {
   readonly dataDir: string;
   readonly userDir: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Variables for the daemon alone, on top of `env`; the UI host never gets them. */
+  readonly daemonEnv?: Readonly<Record<string, string>>;
   readonly hostDevice?: string;
   readonly sandboxPlugin?: string;
   readonly launchHost?: DevHostLauncher;
@@ -392,7 +394,7 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
         {
           cwd: config.daemon.cwd,
           detached: platform !== 'win32',
-          env: {...config.env, MNDW_PLUGIN_RUNTIME_ROOT: join(config.dataDir, 'plugin-runtime')},
+          env: {...config.env, ...config.daemonEnv, MNDW_PLUGIN_RUNTIME_ROOT: join(config.dataDir, 'plugin-runtime')},
         },
       ),
       role: 'daemon',

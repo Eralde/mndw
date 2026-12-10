@@ -20,6 +20,8 @@ import {
 } from './dev.js';
 import {type WatchBuildOptions, type WatchHandle} from './watch.js';
 
+const STARTUP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
 function deferred<T>(): {promise: Promise<T>; resolve(value: T): void} {
   let resolvePromise: (value: T) => void = () => undefined;
   const promise = new Promise<T>((resolveDeferred) => {
@@ -234,6 +236,10 @@ async function startDev(
   await vi.waitFor(() => expect(h.children).toHaveLength(2));
 
   return {dev};
+}
+
+function spawnEnv(h: Harness, index: number): NodeJS.ProcessEnv | undefined {
+  return (h.spawn.mock.calls[index]?.[2] as {env?: NodeJS.ProcessEnv} | undefined)?.env;
 }
 
 function backendManifest(name: string, kind: 'exec' | 'service'): BackendWatchOptions['manifest'] {
@@ -864,6 +870,113 @@ describe('runDev', () => {
 
     expect(h.sentinel.cleanup).toHaveBeenCalledTimes(1);
     expect(h.removeDir).toHaveBeenCalled();
+  });
+
+  it('stops before the daemon starts when --ssh has no working key', async () => {
+    const h = harness({
+      openSshMaster: vi.fn(() => Promise.reject(new CliError('mndw dev --ssh needs key-based SSH access'))),
+    });
+
+    await expect(runDev('plugins/examples/sample-page', {ssh: 'root@router'}, h.deps)).rejects.toThrow(
+      'needs key-based SSH access',
+    );
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(h.deps.makeTempDir).not.toHaveBeenCalled();
+  });
+
+  it('refuses --record without --ssh', async () => {
+    const h = harness();
+
+    await expect(runDev('plugins/examples/sample-page', {record: 'traceroute'}, h.deps)).rejects.toThrow('--ssh');
+    expect(h.spawn).not.toHaveBeenCalled();
+  });
+
+  it('hands the SSH setting to the daemon alone and closes the master when the session ends', async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const setting = vi.fn((record?: {program: string; dir: string}) => JSON.stringify({record}));
+    const openSshMaster = vi.fn(() => Promise.resolve({controlPath: '/tmp/mndw-ssh-X/m', setting, close}));
+    const h = harness({openSshMaster, env: {PATH: '/bin', MNDW_DEV_EXEC_SSH: 'inherited'}});
+    const {dev} = await startDev(h, 'plugins/examples/sample-page', {ssh: 'root@router', record: 'traceroute'});
+
+    expect(openSshMaster).toHaveBeenCalledWith('root@router');
+    expect(setting).toHaveBeenCalledWith({
+      program: 'traceroute',
+      dir: resolve('plugins/examples/sample-page', 'test', 'scenarios'),
+    });
+    expect(h.spawn.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
+      env: expect.objectContaining({MNDW_DEV_EXEC_SSH: setting.mock.results[0]?.value}),
+    }));
+    expect(spawnEnv(h, 1)).not.toHaveProperty('MNDW_DEV_EXEC_SSH');
+    expect(close).not.toHaveBeenCalled();
+
+    h.getSignalHandler()?.();
+    await dev;
+
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('outlives a Ctrl-C during the build and closes the master once the failed build throws', async () => {
+    const before = STARTUP_SIGNALS.map((signal) => process.listenerCount(signal));
+    let during: number[] = [];
+    const close = vi.fn(() => Promise.resolve());
+    const h = harness({
+      openSshMaster: vi.fn(() => Promise.resolve({controlPath: '/c', setting: () => '{}', close})),
+      // The terminal's SIGINT reaches go build too; it dies, and the build reports the failure.
+      buildGoBackend: vi.fn(() => {
+        during = STARTUP_SIGNALS.map((signal) => process.listenerCount(signal));
+
+        return {success: false, skipped: false, error: 'signal: interrupt'};
+      }),
+    });
+
+    await expect(runDev('plugins/examples/sample-page', {ssh: 'root@router'}, h.deps)).rejects.toThrow('build failed');
+    expect(during).toEqual(before.map((count) => count + 1));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(STARTUP_SIGNALS.map((signal) => process.listenerCount(signal))).toEqual(before);
+  });
+
+  it('stops before the daemon starts when a signal arrived during startup', async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const h = harness({
+      openSshMaster: vi.fn(() => Promise.resolve({controlPath: '/c', setting: () => '{}', close})),
+      buildGoBackend: vi.fn(() => {
+        process.emit('SIGHUP', 'SIGHUP');
+
+        return {success: true, skipped: false};
+      }),
+    });
+
+    await expect(runDev('plugins/examples/sample-page', {ssh: 'root@router'}, h.deps)).rejects.toThrow('SIGHUP');
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when --record names a program that exec: does not declare', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const h = harness({
+      readManifest: (() => ({
+        manifest: {name: 'sample-page', capabilities: ['exec:ping']},
+        path: '/p/manifest.json',
+      })) as unknown as DevDeps['readManifest'],
+      openSshMaster: vi.fn(() =>
+        Promise.resolve({controlPath: '/c', setting: () => '{}', close: () => Promise.resolve()})
+      ),
+    });
+    const {dev} = await startDev(h, 'plugins/examples/sample-page', {ssh: 'root@router', record: 'traceroute'});
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('exec:'));
+    h.getSignalHandler()?.();
+    await dev;
+    warn.mockRestore();
+  });
+
+  it('does not pass an inherited SSH setting on without --ssh', async () => {
+    const h = harness({env: {PATH: '/bin', MNDW_DEV_EXEC_SSH: 'inherited'}});
+    const {dev} = await startDev(h);
+
+    expect(spawnEnv(h, 0)).not.toHaveProperty('MNDW_DEV_EXEC_SSH');
+    h.getSignalHandler()?.();
+    await dev;
   });
 
   it('closes watcher and sentinel during shutdown', async () => {

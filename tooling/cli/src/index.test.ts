@@ -385,6 +385,8 @@ describe('createProgram', () => {
     expect(options.find((option) => option.long === '--host-device')?.hidden).toBe(true);
     expect(options.find((option) => option.long === '--prebuilt-host')?.hidden).toBe(true);
     expect(options.find((option) => option.long === '--ui-port')?.defaultValue).toBe(5173);
+    expect(options.find((option) => option.long === '--ssh')?.flags).toBe('--ssh <user@router[:port]>');
+    expect(options.find((option) => option.long === '--record')?.flags).toBe('--record <program>');
   });
 
   test('prints help', async () => {

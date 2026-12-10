@@ -7,6 +7,7 @@ import {CliError} from './errors.js';
 import {restartService as defaultRestartService} from './dev-reload.js';
 import {type DevHostLauncher, type DevSessionDeps, runDevSession} from './dev-session.js';
 import {resolvePackagedDaemon} from './daemon-binary.js';
+import {DEV_EXEC_SSH_ENV, type SshMaster, openSshMaster as defaultOpenSshMaster} from './dev-ssh.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {cliPackageRoot} from './cli-package-root.js';
 import {normalizeDeviceAddress} from './device-address.js';
@@ -29,6 +30,10 @@ export interface DevOptions {
   readonly uiPort?: number;
   /** Hidden switch for exercising the bundled dev host inside a source checkout. */
   readonly prebuiltHost?: boolean;
+  /** `user@router[:port]`: run the backend's system programs on the router over one SSH connection. */
+  readonly ssh?: string;
+  /** With `ssh`, save every run of this program as a scenario in the plugin's `test/scenarios/`. */
+  readonly record?: string;
 }
 
 /** Injectable boundaries so the supervisor is unit-testable without real processes or fs. */
@@ -49,6 +54,7 @@ export interface DevDeps {
   platform?: NodeJS.Platform;
   cliPackageRoot?: () => string;
   launchHost?: DevHostLauncher;
+  openSshMaster?: (target: string) => Promise<SshMaster>;
 }
 
 /** Outcome of a Go backend build attempt. */
@@ -345,6 +351,51 @@ export function defaultBuildGoBackend(
   return {success: true, skipped: false};
 }
 
+const STARTUP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+interface StartupSignals {
+  stopIfSignaled(): void;
+  release(): void;
+}
+
+/**
+ * Keeps a signal from ending the CLI at once before the session takes over shutdown, and until the SSH master is
+ * closed after it: the `finally` of {@link runDev} must still close the master and remove the temp dirs. The
+ * terminal's Ctrl-C also reaches a foreground ssh or go build, which then fail; a signal that reached only the CLI
+ * stops it before the daemon starts.
+ */
+function holdStartupSignals(): StartupSignals {
+  let received: NodeJS.Signals | undefined;
+  const listener = (signal: NodeJS.Signals): void => {
+    received ??= signal;
+  };
+
+  for (const signal of STARTUP_SIGNALS) {
+    process.on(signal, listener);
+  }
+
+  return {
+    stopIfSignaled: () => {
+      if (received !== undefined) {
+        throw new CliError(`mndw dev: stopped by ${received} during startup`);
+      }
+    },
+    release: () => {
+      for (const signal of STARTUP_SIGNALS) {
+        process.off(signal, listener);
+      }
+    },
+  };
+}
+
+/** Whether the manifest's `exec:` entry lets the plugin start `program` by name. */
+function execDeclares(manifest: LoadedManifest['manifest'], program: string): boolean {
+  const exec = (manifest.capabilities ?? []).find((capability) => capability.startsWith('exec:'));
+  const names = exec?.slice('exec:'.length).split(',') ?? [];
+
+  return names.includes(program) || names.includes('*');
+}
+
 /**
  * Launches a full local development environment for one plugin: an isolated `mndwd --dev`
  * (serving the plugin's backend from a temp builtin root symlinked to its source) plus the
@@ -370,6 +421,20 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
     throw new CliError(
       'mndw dev: plugins with a backend need WSL on Windows. Open a WSL terminal and run mndw dev there.',
     );
+  }
+
+  if (options.record !== undefined && options.ssh === undefined) {
+    throw new CliError('mndw dev: --record needs --ssh: it saves runs of a program on the router');
+  }
+
+  if (options.record !== undefined && (options.record === '' || options.record.includes('/'))) {
+    throw new CliError(
+      `mndw dev: --record takes a program name as the plugin declares it in exec:, not "${options.record}"`,
+    );
+  }
+
+  if (options.record !== undefined && !execDeclares(manifest, options.record)) {
+    console.warn(`[mndw dev] --record ${options.record}: the manifest's exec: does not declare it, so it never starts`);
   }
 
   const pluginName = manifest.name;
@@ -414,7 +479,36 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
     }
   };
 
+  const startupSignals = holdStartupSignals();
+  let sshMaster: SshMaster | undefined;
+
   try {
+    // Opened before anything else starts, so a router that refuses the key stops the command with nothing to undo.
+    sshMaster = options.ssh === undefined
+      ? undefined
+      : await (deps.openSshMaster ?? defaultOpenSshMaster)(options.ssh);
+    startupSignals.stopIfSignaled();
+
+    const daemonEnv: Record<string, string> = {};
+
+    if (sshMaster !== undefined) {
+      const record = options.record === undefined
+        ? undefined
+        : {program: options.record, dir: join(pluginSourceDir, 'test', 'scenarios')};
+
+      daemonEnv[DEV_EXEC_SSH_ENV] = sshMaster.setting(record);
+      console.log(`[mndw dev] Running system programs on ${options.ssh ?? ''} over SSH`);
+
+      if (record !== undefined) {
+        console.log(`[mndw dev] Recording runs of ${record.program} to ${record.dir}`);
+      }
+    }
+
+    // The CLI owns this variable: one left in the shell must not send programs to a router without --ssh.
+    const sessionEnv = {...baseEnv};
+
+    delete sessionEnv[DEV_EXEC_SSH_ENV];
+
     const builtinDir = track(makeTempDir('mndw-dev-builtin-'));
     // Keep daemon-owned Unix socket paths below macOS's pathname limit when tmpdir() is nested.
     const dataDir = track(makeTempDir('d-'));
@@ -441,6 +535,8 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       console.log('[mndw dev] Built Go backend');
     }
 
+    startupSignals.stopIfSignaled();
+
     const launch = resolveDaemonLaunch([], options, {
       daemonPackageDir,
       binaryExists: fileExists,
@@ -465,7 +561,8 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       builtinDir,
       dataDir,
       userDir,
-      env: baseEnv,
+      env: sessionEnv,
+      daemonEnv,
       hostDevice,
       sandboxPlugin: pluginSourceDir,
       launchHost,
@@ -487,5 +584,12 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
     }, deps.session);
   } finally {
     cleanupDirs();
+
+    // The session is over: the master is not reused or reconnected.
+    try {
+      await sshMaster?.close();
+    } finally {
+      startupSignals.release();
+    }
   }
 }

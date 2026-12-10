@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 )
 
@@ -14,9 +15,20 @@ type DevExecSSH struct {
 	Target string `json:"target"`
 	// Control is the path of the OpenSSH master connection's control socket.
 	Control string `json:"control"`
+	// Record, when set, saves every run of one program as a scenario file (`mndw dev --record`).
+	Record *DevExecRecord `json:"record,omitempty"`
 }
 
-// ParseDevExecSSH reads the value of DevExecSSHEnv: one JSON object with both fields and no others.
+// DevExecRecord names the recorded program and the directory its scenario files go to.
+type DevExecRecord struct {
+	// Program is a bare program name, as the plugin declares it in exec:.
+	Program string `json:"program"`
+	// Dir is an absolute path: the plugin's test/scenarios in its source tree.
+	Dir string `json:"dir"`
+}
+
+// ParseDevExecSSH reads the value of DevExecSSHEnv: one JSON object with target and control, an optional record,
+// and no other fields.
 func ParseDevExecSSH(value string) (DevExecSSH, error) {
 	var setting DevExecSSH
 
@@ -38,6 +50,12 @@ func ParseDevExecSSH(value string) (DevExecSSH, error) {
 
 	if strings.HasPrefix(setting.Target, "-") || strings.ContainsAny(setting.Target, " \t\r\n") {
 		return DevExecSSH{}, fmt.Errorf("%s: %q is not an SSH destination", DevExecSSHEnv, setting.Target)
+	}
+
+	if record := setting.Record; record != nil {
+		if record.Program == "" || strings.ContainsRune(record.Program, '/') || !filepath.IsAbs(record.Dir) {
+			return DevExecSSH{}, fmt.Errorf("%s: record needs a program name without a path and an absolute dir", DevExecSSHEnv)
+		}
 	}
 
 	return setting, nil

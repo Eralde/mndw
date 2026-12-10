@@ -28,6 +28,86 @@ The local daemon listens on port `9090` by default. Vite serves the local UI on 
 `--ui-port` if either port is already in use. The local host proxies device RCI and authentication requests through
 the daemon, so use an address reachable from your computer.
 
+## Run system programs on the router
+
+A hosted backend (Lua or Nim) often starts system programs such as `traceroute`. Your computer may not have them, or
+may have a different version. With `--ssh`, the local backend runs those programs on the router and everything else on
+your computer:
+
+```sh
+npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1
+npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1:2222
+```
+
+What runs where:
+
+- A program named in `exec:` (and, under `exec:*`, any path outside `backend/`) runs on the router. The `exec:`
+  check is the same as on a device.
+- Files in the plugin's own `backend/`, such as `./run.sh`, run on your computer, like the backend itself, the host
+  and the local daemon.
+- RCI requests go to the router named by `--addr`, with or without `--ssh`.
+
+`--ssh` needs an OpenSSH client and key-based SSH access to the router's Entware: `ssh root@192.168.1.1 true` must
+work without a password prompt. The router's login shell must run POSIX `sh` scripts, as Keenetic's does.
+
+The CLI opens one SSH connection when it starts and runs `true` through it. If that fails, the CLI stops before it
+starts anything else and prints ssh's own message. Every program then runs over this connection, and the CLI closes
+it when you stop `mndw dev`. It does not reconnect: if the connection drops, the next program start fails with "the
+SSH connection is gone; restart `mndw dev`".
+
+The connection's control socket is in its own short directory under `TMPDIR`. A Unix socket path has a length limit.
+If your `TMPDIR` is too long, the CLI stops and names `TMPDIR`; start it with `TMPDIR=/tmp`.
+
+### Limits
+
+- At most 8 programs run on the router at once. A ninth start fails with `limit`: one SSH connection holds 10
+  sessions, and the stop calls need one more.
+- A start waits for the router for at most 10 s, after a connection check of up to 3 s. After that, the start fails
+  with `internal`, and the terminal prints the run's token, so you can find the program on the router.
+- Programs are found in `/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin`, as on a device. A missing program fails
+  with `not_found`, and the message names the program and this `PATH`.
+- A program runs as the SSH user, and its timing includes the network. `--ssh` shows real output; it does not replace
+  a test on the device.
+- If the connection drops, the CLI cannot stop the program on the router. A program that writes output stops at its
+  next write; a silent one keeps running. The terminal prints its process group, so you can stop it yourself.
+- `process.signal` reaches the program's whole process group, as for a local run. Sending a signal to the program's
+  process alone is not supported under `--ssh` yet.
+
+### Differences from a device
+
+- A program that exits by itself with a code from 129 to 192 is reported as stopped by a signal (code − 128). The
+  shell on the router cannot tell the two apart.
+- If the program file exists but cannot start (its loader or `#!` interpreter is missing), the start succeeds. The
+  program then exits with code 127 or 126. On a device the start itself fails with `not_found` or `permission`.
+- A run whose connection drops ends as an exit with code -1 and no signal. The terminal says why.
+- A cancel that arrives while a start waits for the router takes effect when the start answers.
+
+### Record a run as a test scenario
+
+With `--ssh`, `--record <program>` also saves every run of that program as a scenario file. `mndw test-backend` can
+replay the file without a router:
+
+```sh
+npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1 --record traceroute
+```
+
+Use the plugin to start the program. Each run goes to `test/scenarios/traceroute-1.json`, `traceroute-2.json` and so
+on in the plugin folder; an existing file is never replaced. The terminal prints each saved path. Rename the files
+to describe the case, for example `normal.json` or `unreachable.json`.
+
+A scenario holds each output line with the delay before it and its stream, then the exit code:
+
+- A run that the plugin stops is saved without an exit, so its replay runs until the test stops it.
+- A program that is missing on the router is saved with `"notFound": true`.
+- A run whose connection drops is not saved.
+- A run with more than 10,000 lines or 4 MiB of output is not saved; the plugin still gets all of it, and the
+  terminal says so. Record a bounded run, such as `ping -c 3`, instead of an endless one.
+- A scenario holds text: bytes that are not valid UTF-8 are saved as U+FFFD, and the terminal says so.
+
+Delays include the network, so a recording carries a few milliseconds of jitter. A program outside `exec:` fails
+with `not_permitted` and is never started, so you cannot record "not found" with an undeclared name. To record it,
+declare a second name that does not exist on the router, record that name, then set `"program"` in the saved file.
+
 ## Reload behavior
 
 Vite watches plugin frontend files and refreshes the running page as you edit. The plugin may remount, so its

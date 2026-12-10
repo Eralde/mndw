@@ -35,6 +35,8 @@ interface DevCommandOptions {
   readonly hostDevice?: string;
   readonly uiPort?: number;
   readonly prebuiltHost?: boolean;
+  readonly ssh?: string;
+  readonly record?: string;
 }
 
 interface TestBackendCommandOptions {
@@ -123,6 +125,8 @@ export function createProgram(): Command {
     .addOption(new Option('--host-device <url>', 'compatibility alias for --addr').hideHelp())
     .option('--ui-port <port>', 'local UI dev-server port', (value) => Number.parseInt(value, 10), 5173)
     .addOption(new Option('--prebuilt-host', 'use the packaged dev host').hideHelp())
+    .option('--ssh <user@router[:port]>', 'run the backend\'s system programs on the router (needs key-based SSH)')
+    .option('--record <program>', 'with --ssh, save each run of <program> as a scenario in test/scenarios/')
     .action(async (pluginDir: string, options: DevCommandOptions) => {
       if (options.addr !== undefined && options.hostDevice !== undefined && options.addr !== options.hostDevice) {
         throw new CliError('--addr and --host-device cannot be used with different values');
@@ -134,6 +138,8 @@ export function createProgram(): Command {
         addr: options.addr ?? options.hostDevice,
         uiPort: options.uiPort,
         prebuiltHost: options.prebuiltHost,
+        ssh: options.ssh,
+        record: options.record,
       });
     });
 

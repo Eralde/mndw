@@ -472,3 +472,36 @@ func TestMissingSystemProgramGivesAClearErrorAndLogLine(t *testing.T) {
 		t.Fatalf("host log %q does not name the program and the PATH", log)
 	}
 }
+
+func TestRecordSettingSavesTheRouterRunsOfOneProgram(t *testing.T) {
+	scenarios := filepath.Join(t.TempDir(), "test", "scenarios")
+	_, harness := remoteLuaHost(t, func(router routerDir) string {
+		value, _ := json.Marshal(services.DevExecSSH{
+			Target:  "root@router.test",
+			Control: filepath.Join(router.root, "m.sock"),
+			Record:  &services.DevExecRecord{Program: "traceroute", Dir: scenarios},
+		})
+
+		return string(value)
+	})
+
+	if system := getLua(t, harness, "/system"); !system.Started {
+		t.Fatalf("/system = %+v", system)
+	}
+
+	_ = getLua(t, harness, "/own")
+	_ = getLua(t, harness, "/missing")
+
+	saved, err := runner.NewScriptedFile(filepath.Join(scenarios, "traceroute-1.json"), nil)
+	if err != nil {
+		t.Fatalf("the router run was not saved as a scenario: %v", err)
+	}
+
+	if _, err := saved.Start(runner.Program{Path: "traceroute"}); err != nil {
+		t.Fatalf("the saved scenario does not replay: %v", err)
+	}
+
+	if entries, _ := os.ReadDir(scenarios); len(entries) != 1 {
+		t.Fatalf("saved %v, want only the one run of the recorded program", entries)
+	}
+}

@@ -8,6 +8,12 @@ func TestParseDevExecSSH(t *testing.T) {
 	if err != nil || got.Target != "root@router.lan:2222" || got.Control != "/tmp/mndw-ssh/m" {
 		t.Fatalf("ParseDevExecSSH = %+v, %v", got, err)
 	}
+
+	got, err = ParseDevExecSSH(`{"target":"root@router","control":"/tmp/m","record":{"program":"traceroute","dir":"/src/p/test/scenarios"}}`)
+
+	if err != nil || got.Record == nil || *got.Record != (DevExecRecord{Program: "traceroute", Dir: "/src/p/test/scenarios"}) {
+		t.Fatalf("ParseDevExecSSH with record = %+v, %v", got, err)
+	}
 }
 
 func TestParseDevExecSSHRefusesWhatItCannotUse(t *testing.T) {
@@ -23,6 +29,10 @@ func TestParseDevExecSSHRefusesWhatItCannotUse(t *testing.T) {
 		"stray bracket":   `{"target":"root@router","control":"/tmp/m"}]`,
 		"second object":   `{"target":"root@router","control":"/tmp/m"} {}`,
 		"blank in target": `{"target":"root@rou ter","control":"/tmp/m"}`,
+		"record no dir":   `{"target":"root@router","control":"/tmp/m","record":{"program":"traceroute"}}`,
+		"record rel dir":  `{"target":"root@router","control":"/tmp/m","record":{"program":"traceroute","dir":"test"}}`,
+		"record a path":   `{"target":"root@router","control":"/tmp/m","record":{"program":"/opt/bin/tr","dir":"/t"}}`,
+		"record extra":    `{"target":"root@router","control":"/tmp/m","record":{"program":"tr","dir":"/t","x":1}}`,
 	} {
 		if got, err := ParseDevExecSSH(value); err == nil {
 			t.Errorf("%s: ParseDevExecSSH(%q) = %+v, want an error", name, value, got)

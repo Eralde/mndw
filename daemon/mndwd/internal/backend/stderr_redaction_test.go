@@ -1,0 +1,83 @@
+package backend
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestRedactStderrLines(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		// A header name hides the rest of its line.
+		{"bearer", "Authorization: Bearer abc123", "Authorization: [redacted]"},
+		{"bearer without space", "Authorization:Bearer abc123", "Authorization:[redacted]"},
+		{"basic", "Authorization: Basic dXNlcjpwYXNz", "Authorization: [redacted]"},
+		{"basic without space", "Authorization:Basic dXNlcjpwYXNz", "Authorization:[redacted]"},
+		{"bearer mixed case", "aUtHoRiZaTiOn: bEaReR abc123", "aUtHoRiZaTiOn: [redacted]"},
+		{"basic upper case, space before the colon", "AUTHORIZATION : BASIC dXNlcjpwYXNz", "AUTHORIZATION : [redacted]"},
+		{"bearer after an equals sign", "authorization=Bearer abc123", "authorization=[redacted]"},
+		{
+			"digest",
+			`Authorization: Digest username="bob", realm="r", response="6629fae4"`,
+			"Authorization: [redacted]",
+		},
+		{"cookie", "Cookie: a=b; c=d", "Cookie: [redacted]"},
+		{"cookie without spaces", "cookie:a=b;c=d", "cookie:[redacted]"},
+		{"cookie upper case", "COOKIE: a=b; c=d", "COOKIE: [redacted]"},
+		{"proxy authorization", "Proxy-Authorization: Basic dXNlcjpwYXNz", "Proxy-Authorization: [redacted]"},
+		{"set cookie", "Set-Cookie: sid=abc123; Path=/; HttpOnly", "Set-Cookie: [redacted]"},
+		{"text before a header", "request failed: Authorization: Bearer abc123", "request failed: Authorization: [redacted]"},
+		{"header in JSON", `{"authorization":"Bearer abc123","user":"bob"}`, `{"authorization":[redacted]`},
+		{"printed header map", "map[Authorization:[Bearer abc123] Cookie:[a=b]]", "map[Authorization:[redacted]"},
+		{"header name as another name's value", "bad token: Authorization: Bearer abc123", "bad token: [redacted] [redacted]"},
+		{"value, then a header", "token=abc123 Cookie: a=b; c=d", "token=[redacted] Cookie: [redacted]"},
+		{"header with no value", "Authorization:", "Authorization:"},
+		{"header in JSON inside a quoted string", `body="{\"authorization\":\"Bearer abc123\"}"`, `body="{\"authorization\":[redacted]`},
+		{"router session token", "X-Ndma-Tkn: 0123abcd", "X-Ndma-Tkn: [redacted]"},
+
+		// Any other name hides one value.
+		{"one word", "startup token=abc123 failed", "startup token=[redacted] failed"},
+		{"colon and space", "password: hunter2", "password: [redacted]"},
+		{"two names, upper case", "PASSWD=hunter2 SECRET:abc123", "PASSWD=[redacted] SECRET:[redacted]"},
+		{"name inside a longer name", "X-Auth-Token: abc123 client_secret=def456", "X-Auth-Token: [redacted] client_secret=[redacted]"},
+		{"query string", "GET http://host/?token=abc123&user=bob failed", "GET http://host/?token=[redacted] failed"},
+		{"spaces around the sign", "password = hunter2", "password = [redacted]"},
+		{"JSON", `{"token":"abc123","user":"bob"}`, `{"token":[redacted],"user":"bob"}`},
+		{"double-quoted value with a space", `password="two words" user=bob`, "password=[redacted] user=bob"},
+		{"single-quoted value with a space", "secret: 'two words' next", "secret: [redacted] next"},
+		{"escaped quote in a value", `"password": "a\"b c", "user": "bob"`, `"password": [redacted], "user": "bob"`},
+		{"quote never closed", `password="two words`, "password=[redacted]"},
+		{"JSON inside a quoted string", `{"msg":"req","body":"{\"token\":\"abc123\"}"}`, `{"msg":"req","body":"{\"token\":[redacted]`},
+		{"scheme word before the value", "access_token: Bearer abc123 expired", "access_token: [redacted] expired"},
+
+		// What stays readable.
+		{"no name", "listening on /tmp/demo.sock", "listening on /tmp/demo.sock"},
+		{"name without a sign", "token expired", "token expired"},
+		{"name not right before the sign", "token_count: 5", "token_count: 5"},
+		{"token of punctuation only", "bad token: } at line 3", "bad token: } at line 3"},
+		{"quoted token of punctuation only", `unexpected token: "}" at line 3`, `unexpected token: "}" at line 3`},
+		{"word after token", "bad token: abc at line 3", "bad token: [redacted] at line 3"},
+		{"password of punctuation only", "password: } at line 3", "password: [redacted] at line 3"},
+
+		{"NUL byte", "a\x00b", "a[redacted]b"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := redactStderrLines([]string{test.line}); !reflect.DeepEqual(got, []string{test.want}) {
+				t.Fatalf("redactStderrLines(%q) = %q, want %q", test.line, got, test.want)
+			}
+		})
+	}
+}
+
+func TestRedactStderrStopsAtLineEnd(t *testing.T) {
+	got := redactStderr([]byte("Cookie: a=b; c=d\nexit status 1\n"))
+
+	if want := "Cookie: [redacted]\nexit status 1\n"; got != want {
+		t.Fatalf("redactStderr = %q, want %q", got, want)
+	}
+}

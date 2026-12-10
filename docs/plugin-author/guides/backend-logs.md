@@ -46,13 +46,28 @@ The rules are the same for every language: Go, Lua, Nim, C++ and C.
 
 Before `mndwd` shows a line, it replaces some text with `[redacted]`:
 
-- the word that follows `password`, `passwd`, `token`, `secret`, `authorization` or `cookie` and a `=` or `:` (in
-  upper or lower case);
+- **the rest of the line** after `authorization`, `cookie` or `x-ndma-tkn` (the router's session token) and a `=` or
+  `:`. `Authorization: Bearer abc123` becomes `Authorization: [redacted]`, and `Cookie: a=b; c=d` becomes
+  `Cookie: [redacted]`;
+- **one value** after `password`, `passwd`, `token` or `secret` and a `=` or `:`. A value ends at the next space. A
+  value that starts with a quote ends at the closing quote. The word `Bearer` or `Basic` before a value goes with it.
+  `token=abc123` becomes `token=[redacted]`, `"password": "two words"` becomes `"password": [redacted]`, and
+  `access_token: Bearer abc123` becomes `access_token: [redacted]`;
 - every NUL byte.
 
-Only one word is replaced, up to the next space. `token=abc123` becomes `token=[redacted]`, but
-`Authorization: Bearer abc123` becomes `Authorization: [redacted] abc123`, and the secret is still there. A harmless
-line changes too: `bad token: } at line 3` becomes `bad token: [redacted] at line 3`.
+The seven names are found in upper or lower case, and at the end of a longer name: `Set-Cookie`,
+`Proxy-Authorization` and `client_secret` are covered. There may be spaces around the `=` or `:`, and a quote
+between the name and the sign.
+
+Harmless lines change too. `authorization: denied for user bob` becomes `authorization: [redacted]`, and
+`bad token: abc at line 3` becomes `bad token: [redacted] at line 3`. There is one exception: after `token`, a value
+with no letter and no digit stays, so `bad token: } at line 3` is not changed.
+
+Secrets still get through:
+
+- a token with none of these names before it;
+- a name with no `=` or `:` right after it, such as `secret_key=abc123` or `cookies: sid=abc123`;
+- a value with spaces inside text that is itself quoted: `\"password\":\"two words\"` keeps `words`.
 
 So do not rely on it. Do not write passwords, tokens or cookies to the log at all.
 

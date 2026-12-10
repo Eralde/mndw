@@ -465,6 +465,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		capabilityController: access.session.capabilityController,
 		telemetryController:  access.telemetry.controller,
 		telemetrySession:     adaptTelemetrySession(access.session.service),
+		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})

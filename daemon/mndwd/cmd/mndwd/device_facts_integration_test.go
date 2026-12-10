@@ -75,6 +75,44 @@ func (d *fakeDevice) mwsRequests() []string {
 	return found
 }
 
+// cookieRecordingDevice answers the two device-facts reads and records each request's cookie.
+type cookieRecordingDevice struct {
+	mu       sync.Mutex
+	requests []deviceFactsRequest
+}
+
+type deviceFactsRequest struct {
+	path   string
+	cookie string
+}
+
+func (d *cookieRecordingDevice) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	d.mu.Lock()
+
+	d.requests = append(d.requests, deviceFactsRequest{path: request.URL.Path, cookie: request.Header.Get("Cookie")})
+
+	d.mu.Unlock()
+
+	writer.Header().Set("Content-Type", "application/json")
+
+	switch request.URL.Path {
+	case "/rci/" + devicemode.PathMode:
+		_, _ = io.WriteString(writer, fakeRouterMode)
+	case "/rci/" + devicemode.PathVersion:
+		_, _ = io.WriteString(writer, fakeVersionMWS)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+func (d *cookieRecordingDevice) factReads() []deviceFactsRequest {
+	d.mu.Lock()
+
+	defer d.mu.Unlock()
+
+	return append([]deviceFactsRequest(nil), d.requests...)
+}
+
 type deviceFactsFixture struct {
 	device   *fakeDevice
 	facts    *devicemode.Store
@@ -340,6 +378,56 @@ func TestLearningTheFactsStartsTheMWSControllerPluginWithoutAPoke(t *testing.T) 
 
 	fixture.facts.LearnWithCookie(context.Background(), "session=operator")
 	waitForRuntimeState(t, fixture.runtime, "mws", backend.StateReady)
+}
+
+// The plugin list must learn the device facts itself: only the capability route taught them, and only the settings and
+// diagnostics screens called it, so a dashboard-only session saw "device mode not known yet". The real assembly
+// answers a list GET by reading both facts with that request's cookie.
+func TestPluginListLearnsTheDeviceFactsWithTheRequestCookie(t *testing.T) {
+	device := &cookieRecordingDevice{}
+	server := newFrontDoorIPv4Server(device)
+
+	t.Cleanup(server.Close)
+
+	cfg := frontDoorTestConfig(t, "", server.URL)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	c := deviceInfoAssembly(t, cfg, authz.New(cfg.DeviceURL, cfg.Dev, logger, authz.Options{}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mgmt/list", nil)
+
+	request.Header.Set("Cookie", "session=operator")
+
+	response := httptest.NewRecorder()
+
+	c.handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("list response = %d body=%s", response.Code, response.Body.String())
+	}
+
+	reads := device.factReads()
+
+	if len(reads) != 2 {
+		t.Fatalf("device-facts reads = %#v, want show system mode and show version", reads)
+	}
+
+	for _, path := range []string{"/rci/" + devicemode.PathMode, "/rci/" + devicemode.PathVersion} {
+		found := false
+
+		for _, read := range reads {
+			if read.path == path {
+				found = true
+
+				if read.cookie != "session=operator" {
+					t.Fatalf("%s read cookie = %q, want the request's cookie", path, read.cookie)
+				}
+			}
+		}
+
+		if !found {
+			t.Fatalf("no %s read; the list did not learn the device facts: %#v", path, reads)
+		}
+	}
 }
 
 func readPluginStatus(t *testing.T, mux *http.ServeMux, plugin string) backendStatusResult {

@@ -15,6 +15,11 @@ import {detectFramework} from './framework.js';
 import {type LoadedManifest, readManifest} from './manifest.js';
 import {resolvePluginDir} from './paths.js';
 import {startPluginDevServer} from './dev-server/start.js';
+import {
+  type BackendLanguage,
+  readBackendBuildLanguage,
+  runBuildBackendCommand as defaultRunBackendBuildCommand,
+} from './backend-build-run.js';
 import {type BuildOutcome, type WatchBuildOptions, type WatchHandle, watchAndBuild} from './watch.js';
 
 export interface DevOptions {
@@ -46,6 +51,7 @@ export interface DevDeps {
   resolvePackagedDaemon?: () => string;
   fileExists?: (path: string) => boolean;
   buildGoBackend?: (pluginSourceDir: string) => GoBuildResult;
+  runBackendBuildCommand?: typeof defaultRunBackendBuildCommand;
   repoRoot?: string;
   watchBackend?: (options: WatchBuildOptions<GoBuildResult>) => WatchHandle;
   restartService?: typeof defaultRestartService;
@@ -182,6 +188,7 @@ export interface BackendWatchOptions {
   readonly pluginSourceDir: string;
   readonly pluginName: string;
   readonly daemonUrl: string;
+  readonly backendLanguage?: BackendLanguage;
 }
 
 export interface BackendWatchDeps {
@@ -192,6 +199,26 @@ export interface BackendWatchDeps {
   readonly fetch?: typeof fetch;
 }
 
+const NATIVE_BACKEND_SOURCE_EXTENSIONS = [
+  '.nim',
+  '.nims',
+  '.cfg',
+  '.c',
+  '.cpp',
+  '.h',
+  '.hh',
+  '.hxx',
+  '.hpp',
+  '.inl',
+  '.ipp',
+] as const;
+
+function isNativeBackendLanguage(
+  language: BackendLanguage | undefined,
+): language is 'nim' | 'c' | 'cpp' {
+  return language === 'nim' || language === 'c' || language === 'cpp';
+}
+
 function isLuaBackend(manifest: LoadedManifest['manifest']): boolean {
   return manifest.backend?.kind === 'service' && manifest.backend.runtime === 'embedded-lua';
 }
@@ -199,8 +226,8 @@ function isLuaBackend(manifest: LoadedManifest['manifest']): boolean {
 /**
  * What to watch for one backend: its `backend/` folder, where every command lives. chokidar 5 takes no globs, so
  * `accept` picks the files that count: for Lua the `.lua` files (the script and its modules are the whole backend);
- * otherwise `.go` files anywhere, the declared command files and every file in a subfolder, but never the binaries
- * the Go build writes or `go.sum`.
+ * otherwise source files, the declared command files and every file in a subfolder, but never build outputs or
+ * `go.sum`.
  */
 function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (changedPath: string) => boolean} {
   const backend = options.manifest.backend;
@@ -232,6 +259,14 @@ function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (
       .map((command) => resolve(options.pluginSourceDir, command)),
   );
 
+  const nativeBackend = isNativeBackendLanguage(options.backendLanguage);
+
+  if (nativeBackend) {
+    for (const command of commands) {
+      outputs.add(command);
+    }
+  }
+
   return {
     paths: [backendDir],
     accept: (changedPath) => {
@@ -240,6 +275,10 @@ function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (
 
       if (outputs.has(path) || inBackend.startsWith('..') || isAbsolute(inBackend)) {
         return false;
+      }
+
+      if (nativeBackend) {
+        return NATIVE_BACKEND_SOURCE_EXTENSIONS.some((extension) => path.endsWith(extension));
       }
 
       return path.endsWith('.go') || commands.has(path) || inBackend.includes(sep);
@@ -269,7 +308,7 @@ export function watchPluginBackend(options: BackendWatchOptions, deps: BackendWa
     build: () =>
       Promise.resolve(buildBackend(options.pluginSourceDir)).then((result) => {
         if (!result.success) {
-          throw new CliError(`mndw dev: Go backend rebuild failed: ${result.error ?? 'unknown error'}`);
+          throw new CliError(`mndw dev: backend rebuild failed: ${result.error ?? 'unknown error'}`);
         }
 
         return result;
@@ -350,6 +389,31 @@ export function defaultBuildGoBackend(
   return {success: true, skipped: false};
 }
 
+function configuredBackendLanguage(pluginSourceDir: string): BackendLanguage | undefined {
+  const packagePath = join(pluginSourceDir, 'package.json');
+
+  return existsSync(packagePath) ? readBackendBuildLanguage(pluginSourceDir) : undefined;
+}
+
+/** Builds native backends without LTO during local iteration; release entry points keep the default on. */
+export function defaultBuildBackend(
+  pluginSourceDir: string,
+  backendLanguage: BackendLanguage | undefined,
+  runNativeBuild: typeof defaultRunBackendBuildCommand = defaultRunBackendBuildCommand,
+): GoBuildResult {
+  if (isNativeBackendLanguage(backendLanguage)) {
+    try {
+      runNativeBuild({pluginDir: pluginSourceDir, args: [], lto: false});
+
+      return {success: true, skipped: false};
+    } catch (error) {
+      return {success: false, skipped: false, error: error instanceof Error ? error.message : String(error)};
+    }
+  }
+
+  return defaultBuildGoBackend(pluginSourceDir);
+}
+
 const STARTUP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 interface StartupSignals {
@@ -404,19 +468,22 @@ function execDeclares(manifest: LoadedManifest['manifest'], program: string): bo
  */
 export async function runDev(pluginDir: string, options: DevOptions = {}, deps: DevDeps = {}): Promise<void> {
   const repoRoot = deps.repoRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const platform = deps.platform ?? process.platform;
   const loadManifest = deps.readManifest ?? readManifest;
   const makeTempDir = deps.makeTempDir ?? ((prefix) => mkdtempSync(join(tmpdir(), prefix)));
-  const symlinkDir = deps.symlinkDir ?? defaultSymlinkDir(deps.platform ?? process.platform);
+  const symlinkDir = deps.symlinkDir ?? defaultSymlinkDir(platform);
   const removeDir = deps.removeDir ?? ((dir) => rmSync(dir, {recursive: true, force: true}));
   const findDaemonPackageDir = deps.findDaemonPackageDir ?? defaultFindDaemonPackageDir;
   const fileExists = deps.fileExists ?? existsSync;
-  const buildBackend = deps.buildGoBackend ?? defaultBuildGoBackend;
   const baseEnv = deps.env ?? process.env;
 
   // Validate before launching anything so a bad plugin fails fast with no side effects.
   const {manifest} = loadManifest(pluginDir);
+  const pluginSourceDir = resolvePluginDir(pluginDir);
+  const backendLanguage = manifest.backend === undefined ? undefined : configuredBackendLanguage(pluginSourceDir);
+  const nativeBackend = isNativeBackendLanguage(backendLanguage);
 
-  if ((deps.platform ?? process.platform) === 'win32' && manifest.backend !== undefined) {
+  if (platform === 'win32' && manifest.backend !== undefined && !nativeBackend) {
     throw new CliError(
       'mndw dev: plugins with a backend need WSL on Windows. Open a WSL terminal and run mndw dev there.',
     );
@@ -436,8 +503,23 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
     console.warn(`[mndw dev] --record ${options.record}: the manifest's exec: does not declare it, so it never starts`);
   }
 
+  const skipNativeBuild = nativeBackend && platform !== 'linux';
+
+  if (skipNativeBuild) {
+    const languageName = backendLanguage === 'nim' ? 'Nim' : backendLanguage === 'cpp' ? 'C++' : 'C';
+
+    console.warn(
+      `[mndw dev] Native ${languageName} backend is not built on ${platform}; skipping backend builds. `
+        + 'The frontend will still run.',
+    );
+  }
+
+  const buildBackend = skipNativeBuild
+    ? (): GoBuildResult => ({success: true, skipped: true})
+    : deps.buildGoBackend
+      ?? ((sourceDir: string) => defaultBuildBackend(sourceDir, backendLanguage, deps.runBackendBuildCommand));
+
   const pluginName = manifest.name;
-  const pluginSourceDir = resolvePluginDir(pluginDir);
   const framework = detectFramework(pluginSourceDir);
   const requestedDevice = options.addr ?? options.hostDevice;
   const hostDevice = requestedDevice === undefined
@@ -523,15 +605,15 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       );
     }
 
-    // Build Go backend (if present) before daemon launch so service commands find their binaries.
+    // Build backend (if present) before daemon launch so service commands find their binaries.
     const buildResult = buildBackend(pluginSourceDir);
 
     if (!buildResult.success) {
-      throw new CliError(`mndw dev: Go backend build failed: ${buildResult.error ?? 'unknown error'}`);
+      throw new CliError(`mndw dev: backend build failed: ${buildResult.error ?? 'unknown error'}`);
     }
 
     if (!buildResult.skipped) {
-      console.log('[mndw dev] Built Go backend');
+      console.log('[mndw dev] Built backend');
     }
 
     startupSignals.stopIfSignaled();
@@ -569,10 +651,11 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       isReady,
       createWatcher: ({daemonUrl: watcherDaemonUrl, touchSentinel}) => {
         return watchPluginBackend({
-          manifest,
+          manifest: skipNativeBuild ? {...manifest, backend: undefined} : manifest,
           pluginSourceDir,
           pluginName,
           daemonUrl: watcherDaemonUrl,
+          backendLanguage,
         }, {
           buildBackend,
           touchSentinel,

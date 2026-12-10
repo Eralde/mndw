@@ -64,8 +64,10 @@ my-plugins/
       index.ts
 ```
 
-The CLI installs the matching platform package for `mndwd` as an optional dependency of `@mndw/cli`. You do not need
-Go to run `mndw dev` for a shell or backendless plugin. Go is needed only for a Go backend.
+The CLI installs the matching platform package for `mndwd` as an optional dependency of `@mndw/cli`. `mndw dev`
+builds Go, Nim, C, and C++ backends at startup and after source changes. Native C/C++/Nim dev builds omit LTO and
+need Linux plus Zig 0.17.1; Nim also needs Nim 2.4.2. On another host, dev warns once, skips the native build, and
+still starts the frontend. Go is needed only for a Go backend.
 
 If npm reports that the platform package is missing after you reuse a `package-lock.json` made on another OS, delete
 `package-lock.json` and `node_modules`, then run `npm install` again.

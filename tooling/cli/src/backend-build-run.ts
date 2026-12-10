@@ -32,6 +32,8 @@ export interface BackendBuildConfig {
 export interface RunBuildBackendOptions {
   readonly pluginDir: string;
   readonly args: readonly string[];
+  /** Internal build mode used by `mndw dev`; release entry points leave this unset. */
+  readonly lto?: boolean;
   readonly goSpawn?: GoBuildSpawn;
   readonly nimSpawn?: NimBuildSpawn;
   readonly cSpawn?: BuildSpawn;
@@ -113,6 +115,30 @@ function isBackendLanguage(value: unknown): value is BackendLanguage {
   return (BACKEND_LANGUAGES as readonly unknown[]).includes(value);
 }
 
+function readLanguage(packageValue: unknown, packageDir: string): BackendLanguage | undefined {
+  if (!isRecord(packageValue)) {
+    throw new CliError(`package.json in ${packageDir} must contain a JSON object`);
+  }
+
+  const mndw = isRecord(packageValue.mndw) ? packageValue.mndw : undefined;
+  const backend = mndw !== undefined && isRecord(mndw.backend) ? mndw.backend : undefined;
+  const language = backend?.language;
+
+  if (language !== undefined && !isBackendLanguage(language)) {
+    throw new CliError(`mndw.backend.language in ${packageDir}/package.json must be "go", "nim", "c" or "cpp"`);
+  }
+
+  return language;
+}
+
+/** Reads the optional language declaration used to select a native dev rebuild. */
+export function readBackendBuildLanguage(pluginDir: string): BackendLanguage | undefined {
+  const dir = resolve(pluginDir);
+  const packageValue = readJson(join(dir, 'package.json'), 'package.json');
+
+  return readLanguage(packageValue, dir);
+}
+
 function isSafeBinaryName(value: unknown): value is string {
   return nonEmptyString(value)
     && !isAbsolute(value)
@@ -148,7 +174,7 @@ export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
   const backend = mndw !== undefined && isRecord(mndw.backend) ? mndw.backend : undefined;
   const binaryName = backend?.binaryName;
   const entryPackage = backend?.entryPackage;
-  const language = backend?.language;
+  const language = readLanguage(packageValue, dir);
 
   if (!nonEmptyString(plugin)) {
     throw new CliError(`manifest.json in ${dir} must set a non-empty "name"`);
@@ -160,10 +186,6 @@ export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
 
   if (!isSafeEntryPackage(entryPackage)) {
     throw new CliError(`mndw.backend in ${dir}/package.json must set a safe relative entryPackage`);
-  }
-
-  if (language !== undefined && !isBackendLanguage(language)) {
-    throw new CliError(`mndw.backend.language in ${dir}/package.json must be "go", "nim", "c" or "cpp"`);
   }
 
   return {plugin, binaryName, entryPackage, ...(language === undefined ? {} : {language})};
@@ -192,15 +214,16 @@ export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
     target: productTarget,
     outDir,
   };
+  const ltoOption = options.lto === undefined ? {} : {lto: options.lto};
 
   if (config.language === 'nim') {
-    buildNimBackend({...buildOptions, spawn: options.nimSpawn});
+    buildNimBackend({...buildOptions, ...ltoOption, spawn: options.nimSpawn});
 
     return;
   }
 
   if (config.language === 'c' || config.language === 'cpp') {
-    buildCBackend({...buildOptions, spawn: options.cSpawn});
+    buildCBackend({...buildOptions, ...ltoOption, spawn: options.cSpawn});
 
     return;
   }

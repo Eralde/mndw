@@ -1,7 +1,8 @@
 # Windows
 
-On Windows x64, you can create plugins, validate and package them, and run `mndw dev` for plugins without a backend.
-You can also build an upload ZIP for a plugin with a backend:
+On Windows x64, you can create, validate, and package plugins. `mndw dev` runs frontend development for plugins without
+a backend and for C/C++/Nim plugins whose native backend it skips. You can also build an upload ZIP for a plugin with
+a backend:
 
 ```sh
 npx mndw create hello-widget
@@ -16,7 +17,9 @@ keeps backend commands executable when you create it on Windows and upload it to
 
 ## Develop a plugin with a backend
 
-On Windows, `mndw dev` stops before starting a plugin backend and prints:
+On Windows, `mndw dev` needs WSL for Go and other backend runtimes. For C/C++/Nim, it warns that the native backend
+is skipped and still starts the frontend. The backend itself is unavailable there. Use WSL for full backend
+development. For unsupported backend runtimes, `mndw dev` stops and prints:
 
 > `mndw dev: plugins with a backend need WSL on Windows. Open a WSL terminal and run mndw dev there.`
 

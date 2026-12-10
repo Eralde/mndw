@@ -1,4 +1,4 @@
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
@@ -12,6 +12,7 @@ import {
   type DevDeps,
   type DevOptions,
   type GoBuildResult,
+  defaultBuildBackend,
   defaultBuildGoBackend,
   defaultSymlinkDir,
   resolveDaemonLaunch,
@@ -56,6 +57,27 @@ describe('defaultBuildGoBackend', () => {
     expect(runBuild.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
       env: expect.objectContaining({GOWORK: 'off', CGO_ENABLED: '0'}),
     }));
+  });
+});
+
+describe('defaultBuildBackend', () => {
+  it.each(['nim', 'c', 'cpp'] as const)('builds a %s backend with LTO disabled', (language) => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-native-dev-'));
+    const runBackendBuild = vi.fn();
+
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        mndw: {backend: {language, binaryName: 'demod', entryPackage: 'src'}},
+      }),
+    );
+
+    try {
+      expect(defaultBuildBackend(pluginDir, language, runBackendBuild)).toEqual({success: true, skipped: false});
+      expect(runBackendBuild).toHaveBeenCalledExactlyOnceWith({pluginDir, args: [], lto: false});
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
   });
 });
 
@@ -318,6 +340,73 @@ describe('watchPluginBackend', () => {
         goSum: false,
         topLevelOther: false,
         outsideBackend: false,
+      });
+    } finally {
+      rmSync(pluginSourceDir, {recursive: true, force: true});
+    }
+  });
+
+  it('ignores a native command output without a cmd folder and watches native source and config files', () => {
+    const pluginSourceDir = mkdtempSync(join(tmpdir(), 'mndw-watch-native-plugin-'));
+    const backendDir = join(pluginSourceDir, 'backend');
+    const watch = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())} satisfies WatchHandle;
+    let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
+
+    mkdirSync(backendDir, {recursive: true});
+
+    try {
+      watchPluginBackend({
+        manifest: backendManifest('sample-page', 'service'),
+        pluginSourceDir,
+        pluginName: 'sample-page',
+        daemonUrl: 'http://127.0.0.1:9090',
+        backendLanguage: 'nim',
+      }, {
+        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+          watchOptions = options;
+
+          return watch;
+        },
+        buildBackend: vi.fn(() => successfulBuild()),
+        touchSentinel: vi.fn(),
+        restartService: vi.fn(() => Promise.resolve(true)),
+      });
+
+      const counts = (path: string): boolean | undefined => watchOptions?.accept?.(join(pluginSourceDir, path));
+
+      expect(readdirSync(backendDir)).not.toContain('cmd');
+      expect({
+        nim: counts('backend/main.nim'),
+        nimScript: counts('backend/config.nims'),
+        config: counts('backend/nim.cfg'),
+        c: counts('backend/main.c'),
+        cpp: counts('backend/main.cpp'),
+        header: counts('backend/main.h'),
+        headerPlusPlus: counts('backend/main.hh'),
+        headerXx: counts('backend/main.hxx'),
+        inline: counts('backend/main.inl'),
+        inlinePlusPlus: counts('backend/main.ipp'),
+        unsupportedCc: counts('backend/main.cc'),
+        nestedUnsupportedCc: counts('backend/src/main.cc'),
+        nestedModule: counts('backend/src/module.nim'),
+        nestedText: counts('backend/src/README.md'),
+        commandOutput: counts('backend/service'),
+      }).toEqual({
+        nim: true,
+        nimScript: true,
+        config: true,
+        c: true,
+        cpp: true,
+        header: true,
+        headerPlusPlus: true,
+        headerXx: true,
+        inline: true,
+        inlinePlusPlus: true,
+        unsupportedCc: false,
+        nestedUnsupportedCc: false,
+        nestedModule: true,
+        nestedText: false,
+        commandOutput: false,
       });
     } finally {
       rmSync(pluginSourceDir, {recursive: true, force: true});
@@ -718,6 +807,107 @@ describe('runDev', () => {
     await dev;
   });
 
+  it('uses the native backend builder with LTO disabled', async () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-native-dev-run-'));
+    let nativeBuilds = 0;
+    const runBackendBuildCommand = vi.fn(() => {
+      nativeBuilds += 1;
+
+      if (nativeBuilds === 1) {
+        writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({mndw: {backend: {language: 'go'}}}));
+      }
+    });
+    const readManifest = (() => ({
+      manifest: {
+        name: 'sample-page',
+        backend: {kind: 'service', protocolVersion: 1, command: 'backend/demod', routes: []},
+      },
+      path: join(pluginDir, 'manifest.json'),
+    })) as unknown as DevDeps['readManifest'];
+
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        mndw: {backend: {language: 'nim', binaryName: 'demod', entryPackage: 'main.nim'}},
+      }),
+    );
+
+    try {
+      const h = harness({readManifest, buildGoBackend: undefined, runBackendBuildCommand});
+      let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
+
+      h.deps.watchBackend = (options) => {
+        watchOptions = options;
+
+        return h.watcher;
+      };
+
+      const {dev} = await startDev(h, pluginDir);
+
+      const expectedBuild = {
+        pluginDir: resolve(pluginDir),
+        args: [],
+        lto: false,
+      };
+
+      expect(runBackendBuildCommand).toHaveBeenNthCalledWith(1, expectedBuild);
+      expect(watchOptions?.accept?.(join(pluginDir, 'backend', 'main.nim'))).toBe(true);
+      await expect(watchOptions?.build([join(pluginDir, 'backend', 'main.nim')])).resolves.toEqual({
+        success: true,
+        skipped: false,
+      });
+      expect(runBackendBuildCommand).toHaveBeenNthCalledWith(2, expectedBuild);
+
+      h.getSignalHandler()?.();
+      await dev;
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('skips native builds off Linux and starts the frontend after one warning', async () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-native-dev-nonlinux-'));
+    const runBackendBuildCommand = vi.fn();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const readManifest = (() => ({
+      manifest: {
+        name: 'sample-page',
+        backend: {kind: 'service', protocolVersion: 1, command: 'backend/demod', routes: []},
+      },
+      path: join(pluginDir, 'manifest.json'),
+    })) as unknown as DevDeps['readManifest'];
+
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        mndw: {backend: {language: 'cpp', binaryName: 'demod', entryPackage: 'src'}},
+      }),
+    );
+
+    try {
+      const h = harness({
+        readManifest,
+        platform: 'darwin',
+        buildGoBackend: undefined,
+        runBackendBuildCommand,
+      });
+      const {dev} = await startDev(h, pluginDir);
+
+      expect(runBackendBuildCommand).not.toHaveBeenCalled();
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        '[mndw dev] Native C++ backend is not built on darwin; skipping backend builds. The frontend will still run.',
+      );
+      expect(h.spawn).toHaveBeenCalledTimes(2);
+      expect(h.deps.watchBackend).not.toHaveBeenCalled();
+
+      h.getSignalHandler()?.();
+      await dev;
+    } finally {
+      warning.mockRestore();
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
   it('runs the shared Go helper before either dev child for a generated-style backend', async () => {
     const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-generated-dev-'));
     const backendDir = join(pluginDir, 'backend');
@@ -779,7 +969,7 @@ describe('runDev', () => {
     const buildGoBackend = vi.fn(() => ({success: false, skipped: false, error: 'go build failed'}));
     const h = harness({buildGoBackend});
 
-    await expect(runDev('plugins/examples/sample-page', {}, h.deps)).rejects.toThrow(/Go backend build failed/);
+    await expect(runDev('plugins/examples/sample-page', {}, h.deps)).rejects.toThrow(/backend build failed/);
     expect(h.spawn).not.toHaveBeenCalled();
     expect(h.removeDir).toHaveBeenCalled();
   });

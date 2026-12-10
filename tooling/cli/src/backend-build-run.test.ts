@@ -238,13 +238,46 @@ describe('runBuildBackendCommand for Nim', () => {
   });
 });
 
+describe('runBuildBackendCommand internal LTO mode for Nim', () => {
+  it('passes the internal no-LTO mode through to Nim and core compilation', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      backend: {language: 'nim', binaryName: 'demod', entryPackage: './main.nim'},
+    });
+    const calls: Array<{command: string; args: string[]}> = [];
+
+    vi.stubEnv('ZIG', 'zig');
+
+    const spawn: NimBuildSpawn = (command, args) => {
+      calls.push({command, args});
+
+      return {
+        status: 0,
+        stdout: command === 'nim' && args[0] === '--version'
+          ? 'Nim Compiler Version 2.4.2'
+          : command === 'zig'
+          ? '0.17.1'
+          : undefined,
+      };
+    };
+
+    runBuildBackendCommand({pluginDir: dir, args: [], lto: false, nimSpawn: spawn});
+
+    const compileCall = calls.find((call) => call.command === 'nim' && call.args[0] === 'c');
+
+    expect(compileCall?.args).not.toContain('--passC:-flto');
+    expect(compileCall?.args).not.toContain('--passL:-flto');
+    expect(calls.filter((call) => call.command === 'zig').every((call) => !call.args.includes('-flto'))).toBe(true);
+  });
+});
+
 describe('runBuildBackendCommand for C and C++', () => {
   it.each(['c', 'cpp'])('uses the C and C++ backend builder for language %s', (language) => {
     const dir = pluginDirectory({backend: {language, binaryName: 'demod', entryPackage: 'src'}});
     const outDir = join(dir, 'out');
     const cSpawn: BuildSpawn = () => ({status: 0});
 
-    runBuildBackendCommand({pluginDir: dir, args: ['--target', 'mips', '--out-dir', outDir], cSpawn});
+    runBuildBackendCommand({pluginDir: dir, args: ['--target', 'mips', '--out-dir', outDir], lto: false, cSpawn});
 
     expect(buildCBackendSpy).toHaveBeenCalledExactlyOnceWith({
       plugin: 'demo',
@@ -253,6 +286,7 @@ describe('runBuildBackendCommand for C and C++', () => {
       entryPackage: 'src',
       target: 'mips',
       outDir,
+      lto: false,
       spawn: cSpawn,
     });
   });

@@ -559,16 +559,16 @@ survive a restart when it changes, not at the end.
 
 ### `mndw dev`
 
-`mndw dev` runs the plugin on your computer with a local `mndwd`. It does not build a Nim backend: build it first,
-then start `mndw dev`. From the plugins project:
+`mndw dev` builds the Nim backend on startup, then rebuilds it when backend source files change. From the plugins
+project:
 
 ```sh
-npx mndw build-backend demo
 npx mndw dev demo --addr 192.168.1.1
 ```
 
-`mndw dev` watches the binary. After you change the code, run `npx mndw build-backend demo` again in another
-terminal; `mndw dev` sees the new binary and restarts the backend.
+Dev rebuilds omit LTO to shorten iteration time. They need Linux, Nim 2.4.2, and Zig 0.17.1. On another host,
+`mndw dev` warns once, skips the backend build, and still starts the frontend. Release builds through
+`mndw build-backend` and `mndw zip` use LTO.
 
 Programs such as `traceroute` may be missing on your computer, or have another version. With `--ssh`, the backend
 runs them on the router and everything else on your computer:

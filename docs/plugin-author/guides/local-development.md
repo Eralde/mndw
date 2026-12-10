@@ -6,8 +6,13 @@ Run a plugin from source with the public CLI. Start in the plugins project that 
 npx mndw dev hello-widget
 ```
 
-For a backend in any language, `mndw build-backend` builds from the current plugin directory. Pass a directory to
-build a different plugin:
+`mndw dev` builds Go, Nim, C, and C++ backends when it starts and rebuilds them after backend source changes. Native
+dev rebuilds omit LTO; `mndw build-backend` and `mndw zip` keep LTO enabled. Go backends need Go, C/C++ need Zig
+0.17.1, and Nim needs Nim 2.4.2 plus Zig 0.17.1. Native backend builds need Linux. On another host, `mndw dev`
+warns once, skips the native build, and still starts the frontend.
+
+To build a backend explicitly or for a different plugin, use `mndw build-backend` from its directory or pass that
+directory:
 
 ```sh
 npx mndw build-backend
@@ -111,9 +116,9 @@ declare a second name that does not exist on the router, record that name, then 
 ## Reload behavior
 
 Vite watches plugin frontend files and refreshes the running page as you edit. The plugin may remount, so its
-in-memory state resets. The CLI also watches declared backend command files. It rebuilds Go backends when needed,
-restarts a service after a successful build, then reloads the host. A failed build does not trigger a reload; fix the
-error and save again.
+in-memory state resets. The CLI watches backend sources and declared command files. It rebuilds Go, Nim, C, and C++
+backends when needed, restarts a service after a successful build, then reloads the host. A failed build does not
+trigger a reload; fix the error and save again.
 
 ## Troubleshooting
 
@@ -130,5 +135,7 @@ The daemon port defaults to `9090`; set `--port` if another process is using it.
 ## Working in a clone of mndw
 
 From the repository root, run `pnpm exec mndw dev plugins/examples/<name>`. Use `--out plugins/examples/<name>` to
-scaffold a plugin there. Workspace dependencies use `workspace:*`. Go backend work uses Go, for example
+scaffold a plugin there. Workspace dependencies use `workspace:*`. Edits to `packages/mndw-core` or
+`packages/nim-mndw-backend` are not watched; restart `mndw dev` after changing either package. Native dev rebuilds call
+the CLI builder directly and do not run custom `backendBuildScript` hooks. Go backend work uses Go, for example
 `go run ./cmd/mndwd` from `daemon/mndwd`. See the [repository quick start](https://github.com/Eralde/mndw/blob/master/README.md#quick-start).

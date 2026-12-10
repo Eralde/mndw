@@ -12,7 +12,7 @@ pnpm --filter @mndw/cli exec mndw dev <plugin>        run source plugin with loc
 pnpm --filter @mndw/cli exec mndw validate <path>     validate manifest and entry checks
 pnpm --filter @mndw/cli exec mndw pack <path>         build an isolated loadable plugin directory
 pnpm --filter @mndw/cli exec mndw zip <path>          pack and create an uploadable archive
-pnpm --filter @mndw/cli exec mndw build-backend       build configured Go backend for current plugin
+pnpm --filter @mndw/cli exec mndw build-backend       build configured backend for current plugin
 ```
 
 These commands target the private workspace checkout. Run them from the repository root; paths
@@ -89,6 +89,11 @@ The CLI validates first, creates temporary data and plugin roots, starts
 `mndwd --dev --opkg stub`, waits for `/api/mgmt/list`, and then starts the host.
 Signals or child failure stop both processes and remove only the temporary
 directories created for that run.
+
+Dev builds Go, Nim, C, and C++ backends at startup and rebuilds them after source
+changes. Native C/C++/Nim dev builds omit LTO; they need Linux and Zig 0.17.1,
+with Nim 2.4.2 also required for Nim backends. On another host, dev warns once,
+skips the native build, and still starts the frontend.
 
 Source HMR is transactional. A valid compatible change remounts the candidate;
 an invalid manifest, topology change, or remount failure leaves the prior

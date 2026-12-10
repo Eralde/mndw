@@ -130,6 +130,20 @@ npx mndw build-backend . --target mips --out-dir out/mips
 The first build for a target takes about half a minute, because Zig builds the C and C++ libraries for it. Later
 builds take a few seconds. See [`mndw build-backend`](/reference/cli#mndw-build-backend) for the exact flags.
 
+### Develop with `mndw dev`
+
+`mndw dev` builds the C++ backend on startup and rebuilds it when backend source files change. Dev rebuilds omit LTO
+to shorten iteration time. The native build needs Linux and Zig 0.17.1. On another host, `mndw dev` warns once,
+skips the backend build, and still starts the frontend. From the plugins project:
+
+```sh
+npx mndw dev demo --addr 192.168.1.1
+```
+
+You do not need to run `mndw build-backend` first. Release builds through `mndw build-backend` and `mndw zip` use
+LTO. For programs that must run on the router, use `--ssh`; see
+[Run system programs on the router](/guides/local-development#run-system-programs-on-the-router).
+
 ## The smallest backend
 
 This is the template's `backend/src/main.cpp`:

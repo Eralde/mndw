@@ -725,12 +725,17 @@ end)
 	}
 }
 
-func TestWebSocketSendMayExceedInboundRouteLimit(t *testing.T) {
-	const messageSize = 200 << 10
+// A send may exceed the route's inbound limit; one above the plugin's message cap is refused with "limit" and leaves
+// the socket open, and one of exactly the cap goes out on an empty budget. The cap-sized message is the only one
+// sent: it holds the whole budget until written, so a send after it could find the budget full.
+func TestWebSocketSendLimits(t *testing.T) {
+	const messageSize = 4194240
 	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
 mndw.websocket("/large", {}, function(ws)
-  assert(ws:send(string.rep("x", 204800)))
+  local ok, code, message = ws:send(string.rep("x", 4194241))
+  assert(ok == false and code == "limit" and message == "message above 4194240 bytes", tostring(code))
+  assert(ws:send(string.rep("x", 4194240)))
 end)
 `, nil, nil, func(binding *Binding) {
 		binding.config.Routes = []manifest.BackendRoute{{ID: "large", Transport: "websocket", Path: "/large", MaxMessageBytes: 65536}}

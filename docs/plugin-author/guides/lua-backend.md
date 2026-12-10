@@ -542,6 +542,8 @@ or `false, status, message`. The [reference](/reference/host-api#accepting-or-re
 Limits on the messages:
 
 - A message from the page may be at most the route's `maxMessageBytes`; a bigger one closes the socket with 1009.
+- A `ws:send` of a message longer than 4,194,240 bytes, which can never fit the 4 MiB below, returns
+  `false, "limit", message`, sends nothing and leaves the socket open.
 - `mndwd` keeps a queue for each socket. Each message counts as its length plus 64 bytes. When a `ws:send` finds the
   queue at 256 KiB or more, it returns `false` and the host closes that socket with 1013.
 - All sockets of the plugin share 4 MiB, together with the page's messages that the script has not read yet. A send
@@ -583,7 +585,7 @@ A line of output above 64 KiB is dropped and counted in the exit's `dropped`; `m
 | --- | --- | --- |
 | Programs running at once | 16 | `process.start` and `process.capture` return `nil, "limit"` |
 | Descriptors | 128. Each running program takes 2, each open HTTP request and each WebSocket 1. | `process.start` and `process.capture` return `nil, "limit"`; an HTTP request gets 503; a WebSocket that opens gets 503 |
-| Memory for messages | 4 MiB, shared by all sockets and request bodies | the socket that sends is closed with 1013; a request body that does not fit gets 503 |
+| Memory for messages | 4 MiB, shared by all sockets and request bodies | the socket that sends is closed with 1013 (a single message above 4,194,240 bytes returns `false, "limit"` and the socket stays open); a request body that does not fit gets 503 |
 | A stored document | 1 MiB | `storage.read` and `storage.write` return `nil, "limit"` |
 
 ## Storage

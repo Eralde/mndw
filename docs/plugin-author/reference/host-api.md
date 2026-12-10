@@ -227,10 +227,13 @@ A message above the route's `maxMessageBytes` closes the socket with 1009, and `
 ### `ws:send(data [, kind])`
 
 Queues one message for the browser. `kind` is `"text"` (the default) or `"binary"`. Returns `true` when the message was
-queued, `false` when it was not: the socket is closed or closing, or it was closed just now because a queue is full.
+queued, `false` when it was not: the socket is closed or closing, it was closed just now because a queue is full, or
+the message is too long (then with `"limit"` and a message).
 
 The host keeps a queue for each socket. A message counts as its length plus 64 bytes.
 
+- A message longer than 4,194,240 bytes can never fit the 4 MiB below. The send returns
+  `false, "limit", message`, sends nothing and leaves the socket open.
 - When the socket's queue already holds 256 KiB or more, the send returns `false` and the host closes the socket
   with 1013.
 - All sockets of the plugin share 4 MiB, together with the messages the browsers sent that the plugin has not read
@@ -800,7 +803,7 @@ These are all the codes a call can return. They are the same for Lua and native 
 | `not_permitted` | The manifest does not allow it. | storage, RCI and process calls when their service is not in `hostServices`; `process.start` and `process.capture` for a program that `exec:` does not grant; RCI calls without the grant |
 | `not_found` | It does not exist. | `storage.read`; `process.start` and `process.capture` for a missing program; `rci.request` when the router is not in the plugin's RCI session any more; `proc:wait` for a process the host no longer knows |
 | `permission` | The system refused access. | storage calls; `process.start` and `process.capture` for a program that is not executable |
-| `limit` | A cap is reached. | `storage.read` and `storage.write` (1 MiB, or the disk is full); `process.start` and `process.capture` (16 programs, 128 descriptors) |
+| `limit` | A cap is reached. | `storage.read` and `storage.write` (1 MiB, or the disk is full); `process.start` and `process.capture` (16 programs, 128 descriptors); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
 | `output_limit` | A program wrote more than its limit. | `process.capture` |
 | `timeout` | It took too long. | `process.capture`; RCI calls |
 | `canceled` | The task's scope ended. | every call that waits; `mndw.after`, `mndw.every` and `mndw.sleep` in a scope that is ending |

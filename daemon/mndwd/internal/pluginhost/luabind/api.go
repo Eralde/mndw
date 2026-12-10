@@ -1299,6 +1299,16 @@ func (binding *Binding) socketSend(state *lua.LState) int {
 		}
 	}
 
+	// A message this large can never fit the plugin budget; refusing it keeps the socket open instead of the 1013
+	// close the budget would cause.
+	if int64(len(text)) > core.MaxSocketMessageBytes {
+		state.Push(lua.LFalse)
+		state.Push(lua.LString(core.ErrorLimit))
+		state.Push(lua.LString(fmt.Sprintf("message above %d bytes", core.MaxSocketMessageBytes)))
+
+		return 3
+	}
+
 	state.Push(lua.LBool(binding.host.Send(handle, kind, []byte(text))))
 
 	return 1

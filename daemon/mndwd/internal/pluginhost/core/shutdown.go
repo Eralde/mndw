@@ -86,8 +86,8 @@ func (state *runShutdownState) interruptIfLoopStuck(interruptor guestInterruptor
 }
 
 // beginShutdown stops accepting work and asks every browser WebSocket to close with 1012. The close is best
-// effort: the host does not wait for the browser to answer it. A close always fits in a socket's write queue,
-// which holds one entry more than the 64 messages Send admits.
+// effort: the host does not wait for the browser to answer it. A close is kept separately from queued data, so
+// it remains deliverable after a socket's byte-bounded message queue fills.
 func (host *Host) beginShutdown() {
 	if host.stopping.Swap(true) {
 		return

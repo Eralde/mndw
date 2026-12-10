@@ -14,14 +14,18 @@ import (
 
 	"github.com/coder/websocket"
 	"mndw.local/contracts/manifest"
+	"mndwd/internal/pluginhost/core"
 )
 
 func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) {
+	const messageCount = 3
+	const messageBytes = 1 << 20
+
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 5, "releaseLargeFile": startFile,
-	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 1 << 20}})
-	connections := make([]*websocket.Conn, 0, 5)
+		"sendLargeOnWs": true, "largeMessageBytes": messageBytes, "largeSendCount": messageCount + 1, "releaseLargeFile": startFile,
+	}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: messageBytes}})
+	connections := make([]*websocket.Conn, 0, messageCount+1)
 
 	defer func() {
 		for _, connection := range connections {
@@ -29,7 +33,7 @@ func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) 
 		}
 	}()
 
-	for range 5 {
+	for range messageCount + 1 {
 		connections = append(connections, dialStream(t, harness, "/ws"))
 	}
 
@@ -41,18 +45,18 @@ func TestNativeGuestWebSocketBudgetRefusalIsReportedInDiagnostics(t *testing.T) 
 
 	defer cancelRead()
 
-	_, _, readErr := connections[4].Read(readCtx)
+	_, _, readErr := connections[messageCount].Read(readCtx)
 
 	if websocket.CloseStatus(readErr) != websocket.StatusTryAgainLater {
-		t.Fatalf("fifth browser connection close = %d, error %v; want 1013", websocket.CloseStatus(readErr), readErr)
+		t.Fatalf("fourth browser connection close = %d, error %v; want 1013", websocket.CloseStatus(readErr), readErr)
 	}
 
-	for index := 0; index < 4; index++ {
-		connections[index].SetReadLimit(1 << 20)
+	for index := 0; index < messageCount; index++ {
+		connections[index].SetReadLimit(messageBytes)
 
 		kind, data, err := connections[index].Read(readCtx)
-		if err != nil || kind != websocket.MessageText || len(data) != 1<<20 {
-			t.Fatalf("browser message %d = kind %d, %d bytes, error %v; want 1 MiB text message", index, kind, len(data), err)
+		if err != nil || kind != websocket.MessageText || len(data) != messageBytes {
+			t.Fatalf("browser message %d = kind %d, %d bytes, error %v; want %d-byte text message", index, kind, len(data), err, messageBytes)
 		}
 	}
 
@@ -108,16 +112,19 @@ func TestNativeGuestRefusedHTTPAnswerIsReportedInDiagnostics(t *testing.T) {
 	}
 }
 func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) {
+	const messageCount = 3
+	const messageBytes = 1 << 20
+
 	startFile := filepath.Join(t.TempDir(), "start-large-send")
 	harness := startStreamHarness(t, map[string]any{
-		"sendLargeOnWs": true, "largeMessageBytes": 1 << 20, "largeSendCount": 4,
+		"sendLargeOnWs": true, "largeMessageBytes": messageBytes, "largeSendCount": messageCount,
 		"largeSendRoute": "large", "releaseLargeFile": startFile,
 		"wsOpenResponseBytes": 1 << 20, "wsOpenResponseRoute": "budget",
 	}, []manifest.BackendRoute{
-		{ID: "large", Transport: "websocket", Path: "/large", MaxMessageBytes: 1 << 20},
+		{ID: "large", Transport: "websocket", Path: "/large", MaxMessageBytes: messageBytes},
 		{ID: "budget", Transport: "websocket", Path: "/budget"},
 	})
-	connections := make([]*websocket.Conn, 0, 4)
+	connections := make([]*websocket.Conn, 0, messageCount)
 
 	defer func() {
 		for _, connection := range connections {
@@ -125,7 +132,7 @@ func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) 
 		}
 	}()
 
-	for range 4 {
+	for range messageCount {
 		connections = append(connections, dialStream(t, harness, "/large"))
 	}
 
@@ -136,9 +143,9 @@ func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) 
 	waitForGuestEvents(t, harness.events, func(events []map[string]any) bool {
 		return countGuestEvents(events, func(event map[string]any) bool {
 			return eventString(event, "type") == "send.large.done"
-		}) == 4
-	}, 3*time.Second, "four unread 1 MiB WebSocket messages were not sent")
-	waitForNativeGuestOutboundBudgetFull(t, harness)
+		}) == messageCount
+	}, 3*time.Second, "three unread 1 MiB WebSocket messages were not sent")
+	waitForNativeGuestOutboundBudgetAtLeast(t, harness, core.PluginBudgetBytes-(1<<20)+1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 
@@ -166,11 +173,11 @@ func TestNativeGuestRefusedWebSocketAnswerIsReportedInDiagnostics(t *testing.T) 
 	defer cancelRead()
 
 	for index, connection := range connections {
-		connection.SetReadLimit(1 << 20)
+		connection.SetReadLimit(messageBytes)
 
 		kind, data, err := connection.Read(readCtx)
-		if err != nil || kind != websocket.MessageText || len(data) != 1<<20 {
-			t.Fatalf("browser message %d = kind %d, %d bytes, error %v; want 1 MiB text message", index, kind, len(data), err)
+		if err != nil || kind != websocket.MessageText || len(data) != messageBytes {
+			t.Fatalf("browser message %d = kind %d, %d bytes, error %v; want %d-byte text message", index, kind, len(data), err, messageBytes)
 		}
 	}
 
@@ -217,7 +224,7 @@ func TestNativeGuestCeilingWebSocketAnswerIsNotBudgetRefusal(t *testing.T) {
 	}
 }
 
-func waitForNativeGuestOutboundBudgetFull(t *testing.T, harness *streamHarness) {
+func waitForNativeGuestOutboundBudgetAtLeast(t *testing.T, harness *streamHarness, minimum int64) {
 	t.Helper()
 
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -229,18 +236,14 @@ func waitForNativeGuestOutboundBudgetFull(t *testing.T, harness *streamHarness) 
 	defer timeout.Stop()
 
 	for {
-		release, accepted := harness.guest.host.Budget().Hold(1)
-
-		if !accepted {
+		if used := harness.guest.host.Budget().Used(); used >= minimum {
 			return
 		}
-
-		release()
 
 		select {
 		case <-ticker.C:
 		case <-timeout.C:
-			t.Fatal("four unread WebSocket messages did not fill the plugin outbound budget")
+			t.Fatalf("unread WebSocket messages held less than %d plugin budget bytes", minimum)
 		}
 	}
 }

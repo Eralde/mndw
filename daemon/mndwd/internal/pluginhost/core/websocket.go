@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	websocketQueueSize              = 64
 	websocketQueueByteLimit         = 256 << 10
 	websocketReadChunkSize          = 32 << 10
 	websocketWriteLimit             = 2 * time.Second
@@ -26,12 +25,10 @@ const (
 )
 
 type outgoingMessage struct {
-	kind        websocket.MessageType
-	data        []byte
-	close       bool
-	closeCode   int
-	closeReason string
-	reserved    int64
+	kind      websocket.MessageType
+	data      []byte
+	queueCost int64
+	next      *outgoingMessage
 }
 
 type socketDecision struct {
@@ -47,7 +44,7 @@ type socketConn struct {
 	connectionMu     sync.RWMutex
 	connection       *websocket.Conn
 	receiveRequests  chan struct{}
-	writes           chan outgoingMessage
+	writeWake        chan struct{}
 	done             chan struct{}
 	closeOnce        sync.Once
 	closeEvent       sync.Once
@@ -62,8 +59,11 @@ type socketConn struct {
 	descriptorPermit func()
 	descriptorOnce   sync.Once
 	queueMu          sync.Mutex
-	queuedMessages   int
+	writeHead        *outgoingMessage
+	writeTail        *outgoingMessage
 	queuedBytes      int64
+	closePending     bool
+	closeReason      string
 	readMu           sync.Mutex
 	readBytes        int64
 	readAcks         chan struct{}
@@ -90,7 +90,7 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 			Protocol: request.Header.Get("Sec-WebSocket-Protocol"),
 		},
 		receiveRequests:  make(chan struct{}, 1),
-		writes:           make(chan outgoingMessage, websocketQueueSize+1),
+		writeWake:        make(chan struct{}, 1),
 		done:             make(chan struct{}),
 		acceptDecision:   make(chan socketDecision, 1),
 		descriptorPermit: descriptorPermit,
@@ -527,41 +527,45 @@ func (socket *socketConn) completeRead() {
 
 func (socket *socketConn) writeLoop() {
 	for {
-		select {
-		case <-socket.done:
+		message, closeCode, closeReason, isClose, ok := socket.dequeueMessage()
+
+		if !ok {
+			select {
+			case <-socket.done:
+				return
+			case <-socket.writeWake:
+				continue
+			}
+		}
+
+		if isClose {
+			if delay := socket.host.config.beforeSocketCloseWrite; delay != nil {
+				delay()
+			}
+
+			_ = socket.connection.Close(websocket.StatusCode(closeCode), closeReason)
+
+			socket.finishClose(closeCode, nil)
+
 			return
-		case message := <-socket.writes:
-			if message.close {
-				if delay := socket.host.config.beforeSocketCloseWrite; delay != nil {
-					delay()
-				}
+		}
 
-				_ = socket.connection.Close(websocket.StatusCode(message.closeCode), message.closeReason)
+		if socket.closed.Load() {
+			socket.releaseReserved(message.queueCost)
 
-				socket.finishClose(message.closeCode, nil)
+			return
+		}
 
-				return
-			}
+		ctx, cancel := context.WithTimeout(socket.host.ctx, websocketWriteLimit)
+		err := socket.connection.Write(ctx, message.kind, message.data)
 
-			socket.dequeueMessage(message)
+		cancel()
+		socket.releaseReserved(message.queueCost)
 
-			if socket.closed.Load() {
-				socket.releaseReserved(message.reserved)
+		if err != nil {
+			socket.finishClose(int(websocket.StatusAbnormalClosure), err)
 
-				return
-			}
-
-			ctx, cancel := context.WithTimeout(socket.host.ctx, websocketWriteLimit)
-			err := socket.connection.Write(ctx, message.kind, message.data)
-
-			cancel()
-			socket.releaseReserved(message.reserved)
-
-			if err != nil {
-				socket.finishClose(int(websocket.StatusAbnormalClosure), err)
-
-				return
-			}
+			return
 		}
 	}
 }
@@ -648,20 +652,37 @@ func (socket *socketConn) releaseDescriptor() {
 	})
 }
 
-func (socket *socketConn) dequeueMessage(message outgoingMessage) {
+func (socket *socketConn) dequeueMessage() (*outgoingMessage, int, string, bool, bool) {
 	socket.queueMu.Lock()
+	defer socket.queueMu.Unlock()
 
-	if socket.queuedMessages > 0 {
-		socket.queuedMessages--
+	if message := socket.writeHead; message != nil {
+		socket.writeHead = message.next
+
+		if socket.writeHead == nil {
+			socket.writeTail = nil
+		}
+
+		message.next = nil
+		socket.queuedBytes -= message.queueCost
+
+		if socket.queuedBytes < 0 {
+			socket.queuedBytes = 0
+		}
+
+		return message, 0, "", false, true
 	}
 
-	socket.queuedBytes -= int64(len(message.data))
+	if socket.closePending {
+		code := int(socket.closeCode.Load())
+		reason := socket.closeReason
+		socket.closePending = false
+		socket.closeReason = ""
 
-	if socket.queuedBytes < 0 {
-		socket.queuedBytes = 0
+		return nil, code, reason, true, true
 	}
 
-	socket.queueMu.Unlock()
+	return nil, 0, "", false, false
 }
 
 func (socket *socketConn) releaseReserved(size int64) {
@@ -677,29 +698,20 @@ func (socket *socketConn) discardQueued() {
 }
 
 func (socket *socketConn) discardQueuedLocked() {
-	for {
-		select {
-		case message := <-socket.writes:
-			if message.close {
-				continue
-			}
+	for message := socket.writeHead; message != nil; {
+		next := message.next
 
-			socket.queuedMessages--
-			socket.queuedBytes -= int64(len(message.data))
-
-			socket.releaseReserved(message.reserved)
-		default:
-			if socket.queuedMessages < 0 {
-				socket.queuedMessages = 0
-			}
-
-			if socket.queuedBytes < 0 {
-				socket.queuedBytes = 0
-			}
-
-			return
-		}
+		socket.queuedBytes -= message.queueCost
+		socket.releaseReserved(message.queueCost)
+		message.next = nil
+		message = next
 	}
+
+	socket.writeHead = nil
+	socket.writeTail = nil
+	socket.queuedBytes = 0
+	socket.closePending = false
+	socket.closeReason = ""
 }
 
 func (socket *socketConn) requestClose(code int, reason string, cause websocket1013Cause) bool {
@@ -717,24 +729,24 @@ func (socket *socketConn) requestClose(code int, reason string, cause websocket1
 	socket.host.counters.recordWebSocketClose1013(cause)
 
 	socket.discardQueuedLocked()
-
-	queued := socket.enqueueCloseLocked(code, reason)
+	socket.enqueueCloseLocked(reason)
 
 	socket.queueMu.Unlock()
-
-	if !queued {
-		socket.closeNow()
-	}
 
 	return true
 }
 
-func (socket *socketConn) enqueueCloseLocked(code int, reason string) bool {
+func (socket *socketConn) enqueueCloseLocked(reason string) {
+	socket.closePending = true
+	socket.closeReason = reason
+	socket.wakeWriterLocked()
+}
+
+func (socket *socketConn) wakeWriterLocked() {
 	select {
-	case socket.writes <- outgoingMessage{close: true, closeCode: code, closeReason: reason}:
-		return true
+	case socket.writeWake <- struct{}{}:
 	default:
-		return false
+		// A pending wake means the writer will inspect every queued item before sleeping again.
 	}
 }
 
@@ -818,41 +830,37 @@ func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) b
 		return false
 	}
 
-	if socket.queuedMessages >= websocketQueueSize || socket.queuedBytes >= websocketQueueByteLimit {
+	if socket.queuedBytes >= int64(websocketQueueByteLimit) {
 		socket.queueMu.Unlock()
 		socket.requestClose(int(websocket.StatusTryAgainLater), "message queue full", websocket1013Queue)
 
 		return false
 	}
 
-	reserved := int64(len(data))
+	queueCost := int64(len(data)) + MessageOverheadBytes
 
-	if !host.budget.Reserve(reserved) {
+	if !host.budget.Reserve(queueCost) {
 		socket.queueMu.Unlock()
 		socket.requestClose(int(websocket.StatusTryAgainLater), "message budget exceeded", websocket1013Budget)
 
 		return false
 	}
 
-	message := outgoingMessage{kind: kind, data: append([]byte(nil), data...), reserved: reserved}
-	socket.queuedMessages++
-	socket.queuedBytes += reserved
+	message := &outgoingMessage{kind: kind, data: append([]byte(nil), data...), queueCost: queueCost}
 
-	select {
-	case socket.writes <- message:
-		socket.queueMu.Unlock()
-
-		return true
-	default:
-		socket.queuedMessages--
-		socket.queuedBytes -= reserved
-
-		host.budget.Release(reserved)
-		socket.queueMu.Unlock()
-		socket.requestClose(int(websocket.StatusTryAgainLater), "message queue full", websocket1013Queue)
-
-		return false
+	if socket.writeTail == nil {
+		socket.writeHead = message
+	} else {
+		socket.writeTail.next = message
 	}
+
+	socket.writeTail = message
+	socket.queuedBytes += queueCost
+	socket.wakeWriterLocked()
+
+	socket.queueMu.Unlock()
+
+	return true
 }
 
 // CloseSocket asks the socket to close with a WebSocket code and reason.
@@ -887,13 +895,9 @@ func (host *Host) closeSocketWithCause(handle Handle, code int, reason string, c
 		host.counters.recordWebSocketClose1013(cause)
 	}
 
-	queued := socket.enqueueCloseLocked(code, reason)
+	socket.enqueueCloseLocked(reason)
 
 	socket.queueMu.Unlock()
-
-	if !queued {
-		socket.closeNow()
-	}
 
 	return true
 }

@@ -278,7 +278,7 @@ payload. `dropped` is always present.
 | `storage.*` document | 1 MiB |
 | `process.capture` stdout plus stderr | At most 1 MiB; defaults are 64 KiB plus 4 KiB |
 | Plugin budget | 4 MiB |
-| Guest-to-browser WebSocket queue | Per connection: 64 messages or 256 KiB |
+| Guest-to-browser WebSocket queue | Per connection: 256 KiB; each message charges its payload plus 64 bytes; accepted while the queue holds less than 256 KiB |
 | Call slots | 16 host-to-guest pending calls; 16 asynchronous guest-to-host service/capture calls. `ping` uses no slot. Timer calls and process start, stop, and signal use no slot. |
 | Active timers per guest | 64 |
 | Repeating timer period (`everyMs`) | At least 100 ms |

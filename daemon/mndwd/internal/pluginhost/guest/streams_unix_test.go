@@ -599,6 +599,102 @@ func TestGuestDataMayExceedInboundRouteLimit(t *testing.T) {
 	}
 }
 
+func TestGuestWebSocketBurstWithFastReader(t *testing.T) {
+	tests := []struct {
+		name         string
+		messageCount int
+		messageBytes int
+	}{
+		{name: "300 small messages", messageCount: 300, messageBytes: 16},
+		{name: "1000 small messages", messageCount: 1000, messageBytes: 16},
+		{name: "200 1 KiB messages", messageCount: 200, messageBytes: 1 << 10},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			releaseFile := filepath.Join(t.TempDir(), "send-burst")
+			harness := startStreamHarness(t, map[string]any{
+				"burstOnWs": true, "burstMessageCount": test.messageCount,
+				"burstMessageBytes": test.messageBytes, "burstReleaseFile": releaseFile,
+			}, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws"}})
+			connection := dialStream(t, harness, "/ws")
+
+			defer connection.CloseNow()
+
+			readResult := make(chan burstReadResult, 1)
+			readerStarted := make(chan struct{})
+
+			go func() {
+				close(readerStarted)
+				readResult <- readBurstMessages(connection, test.messageCount, test.messageBytes)
+			}()
+
+			<-readerStarted
+
+			if err := os.WriteFile(releaseFile, []byte("send"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+				return eventString(event, "type") == "burst.sent"
+			}, 3*time.Second)
+
+			result := <-readResult
+
+			if result.received != test.messageCount || result.err != nil || result.closeStatus != 0 || result.extraMessage {
+				t.Fatalf("burst received %d/%d messages before close status %d: %v", result.received, test.messageCount, result.closeStatus, result.err)
+			}
+		})
+	}
+}
+
+type burstReadResult struct {
+	received     int
+	closeStatus  websocket.StatusCode
+	extraMessage bool
+	err          error
+}
+
+func readBurstMessages(connection *websocket.Conn, messageCount int, messageBytes int) burstReadResult {
+	want := strings.Repeat("x", messageBytes)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+	defer cancel()
+
+	result := burstReadResult{}
+
+	for result.received < messageCount {
+		kind, data, err := connection.Read(ctx)
+		if err != nil {
+			result.closeStatus = websocket.CloseStatus(err)
+			result.err = err
+
+			return result
+		}
+
+		if kind != websocket.MessageText || string(data) != want {
+			result.err = fmt.Errorf("message %d = kind %d and %d bytes, want text with %d bytes", result.received+1, kind, len(data), messageBytes)
+
+			return result
+		}
+
+		result.received++
+	}
+
+	probeCtx, probeCancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+
+	defer probeCancel()
+
+	if _, _, err := connection.Read(probeCtx); err == nil {
+		result.extraMessage = true
+	} else if !errors.Is(err, context.DeadlineExceeded) {
+		result.closeStatus = websocket.CloseStatus(err)
+		result.err = err
+	}
+
+	return result
+}
+
 func TestManifestRouteLimitClose1009(t *testing.T) {
 	harness := startStreamHarness(t, nil, []manifest.BackendRoute{{ID: "socket", Transport: "websocket", Path: "/ws", MaxMessageBytes: 4096}})
 	connection := dialStream(t, harness, "/ws")

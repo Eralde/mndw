@@ -86,6 +86,10 @@ type script struct {
 	LargeMessageBytes            int           `json:"largeMessageBytes"`
 	LargeSendCount               int           `json:"largeSendCount"`
 	ReleaseLargeFile             string        `json:"releaseLargeFile"`
+	BurstOnWS                    bool          `json:"burstOnWs"`
+	BurstMessageCount            int           `json:"burstMessageCount"`
+	BurstMessageBytes            int           `json:"burstMessageBytes"`
+	BurstReleaseFile             string        `json:"burstReleaseFile"`
 	NoCredit                     bool          `json:"noCredit"`
 	CreditOnRelease              bool          `json:"creditOnRelease"`
 	CreditAllOnRelease           bool          `json:"creditAllOnRelease"`
@@ -816,6 +820,22 @@ func run(scriptPath string) error {
 						}
 					}()
 				}
+			}
+
+			if behavior.BurstOnWS {
+				if err := waitForRelease(behavior.BurstReleaseFile, 3*time.Second); err != nil {
+					return err
+				}
+
+				payload := bytes.Repeat([]byte("x"), behavior.BurstMessageBytes)
+
+				for range behavior.BurstMessageCount {
+					if err := state.sendPayload("data", map[string]any{"sid": sid, "kind": "text"}, payload); err != nil {
+						return err
+					}
+				}
+
+				state.record(map[string]any{"type": "burst.sent", "sid": sid, "count": behavior.BurstMessageCount, "size": len(payload)})
 			}
 
 			continue

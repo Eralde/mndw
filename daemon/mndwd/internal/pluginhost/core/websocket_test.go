@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/coder/websocket"
 )
@@ -749,13 +750,58 @@ func TestWebSocketOpenedEventHonorsRequestTimeout(t *testing.T) {
 	}
 }
 
+func TestIdleWebSocketHasNoPreallocatedWriteQueue(t *testing.T) {
+	type queueState struct {
+		empty        bool
+		wakeCapacity int
+	}
+
+	state := make(chan queueState, 1)
+	guest := &testGuest{}
+	guest.load = func(host *Host) error {
+		return host.SocketRoute("/idle-queue", 1, SocketRouteOptions{MaxMessageBytes: 128})
+	}
+	guest.opened = func(_ int, handle Handle) {
+		socket, ok := guest.host.socket(handle)
+		if !ok {
+			state <- queueState{}
+
+			return
+		}
+
+		socket.queueMu.Lock()
+		empty := socket.writeHead == nil && socket.writeTail == nil && socket.queuedBytes == 0
+		socket.queueMu.Unlock()
+
+		state <- queueState{empty: empty, wakeCapacity: cap(socket.writeWake)}
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	connection := dialUnixWebSocket(t, client, "/idle-queue")
+
+	defer connection.CloseNow()
+
+	got := <-state
+	if !got.empty || got.wakeCapacity != 1 {
+		t.Fatalf("idle write queue = empty %t, wake capacity %d; want no queued nodes and a one-slot wake", got.empty, got.wakeCapacity)
+	}
+
+	if size := unsafe.Sizeof(outgoingMessage{}); size > uintptr(MessageOverheadBytes) {
+		t.Fatalf("queue node size = %d bytes; per-message overhead charge is %d", size, MessageOverheadBytes)
+	}
+}
+
 func TestFullQueueClosesWith1013(t *testing.T) {
 	t.Run("ordered queued messages", func(t *testing.T) {
+		const messageCount = 300
+
 		sendResults := make(chan []bool, 1)
 		guest := &testGuest{}
 		guest.load = func(host *Host) error { return host.SocketRoute("/queue", 1, SocketRouteOptions{MaxMessageBytes: 128}) }
 		guest.opened = func(_ int, socket Handle) {
-			results := make([]bool, 64)
+			results := make([]bool, messageCount)
 
 			for index := range results {
 				results[index] = guest.host.Send(socket, websocket.MessageText, []byte(fmt.Sprintf("msg-%02d", index)))
@@ -872,10 +918,12 @@ func TestFullQueueClosesWith1013(t *testing.T) {
 	})
 }
 
-func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
-	const smallMessageCount = websocketQueueSize + 1
-	large := make([]byte, PluginBudgetBytes-smallMessageCount)
-	fullBudgetMessage := make([]byte, PluginBudgetBytes)
+func TestQueueByteLimitAndDiscardReleasesOutboundBudget(t *testing.T) {
+	const queuedSmallMessages = (websocketQueueByteLimit-1)/(MessageOverheadBytes+1) + 1
+	const smallMessageCount = queuedSmallMessages + 1
+	const queuedSmallMessageCost = int64(queuedSmallMessages * (MessageOverheadBytes + 1))
+	large := make([]byte, PluginBudgetBytes-queuedSmallMessageCost-MessageOverheadBytes)
+	fullBudgetMessage := make([]byte, MaxSocketMessageBytes)
 	firstHandle := make(chan Handle, 1)
 	firstSent := make(chan bool, 1)
 	probeSent := make(chan bool, 1)
@@ -927,7 +975,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 	for {
 		socket.queueMu.Lock()
 
-		queued := socket.queuedMessages
+		queued := socket.queuedBytes
 
 		socket.queueMu.Unlock()
 
@@ -948,14 +996,14 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 		results[index] = guest.host.Send(handle, websocket.MessageText, []byte("x"))
 	}
 
-	for index := 0; index < websocketQueueSize; index++ {
+	for index := 0; index < queuedSmallMessages; index++ {
 		if !results[index] {
-			t.Fatalf("queued message %d was refused, want first %d accepted", index, websocketQueueSize)
+			t.Fatalf("queued message %d was refused, want first %d accepted", index, queuedSmallMessages)
 		}
 	}
 
-	if results[websocketQueueSize] {
-		t.Fatal("65th small queued message was accepted, want queue 1013")
+	if results[queuedSmallMessages] {
+		t.Fatalf("message %d was accepted after the 256 KiB queue filled", queuedSmallMessages+1)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -969,7 +1017,7 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 
 	_, _, err = first.Read(ctx)
 	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
-		t.Fatalf("queue-count close status = %d, error %v, want 1013", websocket.CloseStatus(err), err)
+		t.Fatalf("queue-byte close status = %d, error %v, want 1013", websocket.CloseStatus(err), err)
 	}
 
 	select {
@@ -980,6 +1028,10 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 
 	if got := guest.host.counters.snapshot(); got.WebSocket1013Queue != 1 || got.WebSocket1013Budget != 0 {
 		t.Fatalf("overflow counters = %#v, want one queue close and no budget close", got)
+	}
+
+	if got := guest.host.budget.Used(); got != 0 {
+		t.Fatalf("outbound budget after queued-message discard = %d, want 0", got)
 	}
 
 	probe := dialUnixWebSocket(t, client, "/queue-cap")
@@ -998,8 +1050,94 @@ func TestQueueMessageCapAndDiscardReleasesOutboundBudget(t *testing.T) {
 	}
 
 	kind, data, err = probe.Read(ctx)
-	if err != nil || kind != websocket.MessageBinary || len(data) != int(PluginBudgetBytes) {
+	if err != nil || kind != websocket.MessageBinary || len(data) != len(fullBudgetMessage) {
 		t.Fatalf("fresh full-budget message = kind %d, length %d, error %v", kind, len(data), err)
+	}
+}
+
+func TestEmptyMessagesAreBoundedByQueueOverhead(t *testing.T) {
+	const queuedEmptyMessages = websocketQueueByteLimit / MessageOverheadBytes
+	const attemptedMessageCount = queuedEmptyMessages + 1
+
+	large := make([]byte, 1<<20)
+	firstHandle := make(chan Handle, 1)
+	firstSent := make(chan bool, 1)
+	guest := &testGuest{}
+	guest.load = func(host *Host) error {
+		return host.SocketRoute("/empty-queue", 1, SocketRouteOptions{MaxMessageBytes: MaxSocketMessageBytes})
+	}
+	guest.opened = func(_ int, socket Handle) {
+		firstHandle <- socket
+		firstSent <- guest.host.Send(socket, websocket.MessageBinary, large)
+	}
+	client, stop := startTestHost(t, Config{}, guest)
+
+	defer stop()
+
+	connection := dialUnixWebSocket(t, client, "/empty-queue")
+
+	connection.SetReadLimit(PluginBudgetBytes)
+
+	defer connection.CloseNow()
+
+	handle := <-firstHandle
+
+	if !<-firstSent {
+		t.Fatal("initial in-flight message was refused")
+	}
+
+	socket, ok := guest.host.socket(handle)
+
+	if !ok {
+		t.Fatal("socket disappeared before the empty-message queue filled")
+	}
+
+	deadline := time.Now().Add(time.Second)
+
+	for {
+		socket.queueMu.Lock()
+
+		queued := socket.queuedBytes
+
+		socket.queueMu.Unlock()
+
+		if queued == 0 {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("writer did not take the initial message")
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	firstRejected := -1
+
+	for index := 0; index < attemptedMessageCount; index++ {
+		if !guest.host.Send(handle, websocket.MessageText, nil) {
+			firstRejected = index
+
+			break
+		}
+	}
+
+	if firstRejected != queuedEmptyMessages {
+		t.Fatalf("first rejected empty message index = %d, want %d accepted and then 1013", firstRejected, queuedEmptyMessages)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	defer cancel()
+
+	kind, data, err := connection.Read(ctx)
+	if err != nil || kind != websocket.MessageBinary || len(data) != len(large) {
+		t.Fatalf("in-flight message = kind %d, length %d, error %v", kind, len(data), err)
+	}
+
+	_, _, err = connection.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+		t.Fatalf("empty-message overflow close = %d, error %v, want 1013", websocket.CloseStatus(err), err)
 	}
 }
 
@@ -1048,7 +1186,7 @@ func TestLargeMessageBehindSmallOneStaysOpen(t *testing.T) {
 func TestPluginBudgetClosesOnlyTheOverflowingConnection(t *testing.T) {
 	largeHandle := make(chan Handle, 1)
 	secondSend := make(chan bool, 1)
-	large := make([]byte, PluginBudgetBytes)
+	large := make([]byte, MaxSocketMessageBytes)
 	guest := &testGuest{}
 	guest.load = func(host *Host) error {
 		if err := host.SocketRoute("/budget-large", 1, SocketRouteOptions{MaxMessageBytes: MaxSocketMessageBytes}); err != nil {
@@ -1062,7 +1200,7 @@ func TestPluginBudgetClosesOnlyTheOverflowingConnection(t *testing.T) {
 			largeHandle <- socket
 
 			if !guest.host.Send(socket, websocket.MessageBinary, large) {
-				t.Error("4 MiB message was refused by an empty budget")
+				t.Error("maximum-sized message was refused by an empty budget")
 			}
 
 			return
@@ -1689,7 +1827,7 @@ func TestFinishCloseKeepsTheCodeTheHostRequested(t *testing.T) {
 	defer cancel()
 
 	host := &Host{ctx: ctx, events: make(chan internalEvent, 1), budget: NewBudget(1 << 20)}
-	socket := &socketConn{host: host, handle: 7, done: make(chan struct{}), writes: make(chan outgoingMessage, 1)}
+	socket := &socketConn{host: host, handle: 7, done: make(chan struct{})}
 
 	socket.closeRequested.Store(true)
 	socket.closeCode.Store(1012)

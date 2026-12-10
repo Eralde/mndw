@@ -589,10 +589,52 @@ error. An offer that is not answered is refused with 503.
 
 - A message the plugin sends may be at most 4 MiB; a bigger one returns `limit` and is not sent. A message from the
   browser is limited by the route's `maxMessageBytes` in the manifest (64 KiB by default).
-- The host keeps at most 64 messages or 256 KiB for one browser, and at most 4 MiB for the whole plugin. A plugin that
-  sends faster than a browser reads, or fills that 4 MiB, gets the socket closed with 1013.
-- `plugin.queued_bytes()` is the number of bytes the plugin has not yet written to the host. It counts every socket
-  and call of the plugin together, not one socket. Check it before you send a large amount.
+- `mndwd` keeps a queue for each browser socket: at most 64 messages or 256 KiB. When a message comes and that queue
+  is full, `mndwd` closes that socket with 1013. Each message has 2 seconds to go out to the browser; if it does not,
+  `mndwd` closes the socket with 1006. The plugin's other sockets go on as before.
+- All queues of the plugin together hold at most 4 MiB. When they are full, the socket that sends next is closed with
+  1013, even if its own browser keeps up.
+- `plugin.queued_bytes()` is the number of bytes the plugin has not yet written into the pipe to `mndwd`, for all
+  sockets and calls together. It says nothing about a browser: `mndwd` reads the pipe at its own speed, and a slow
+  browser does not make the number grow. Use it to avoid building up a large amount in the plugin itself.
+
+### Sending to several browsers
+
+When several pages watch the same data, keep the open sockets in a list and send to each of them from one timer:
+
+```cpp
+std::string read_counters();  // your own code: the whole state as one JSON text
+
+int main() {
+  mndw::Plugin plugin;
+  std::vector<mndw::Socket> watchers;
+  std::string state = read_counters();
+
+  plugin.websocket("status", [&watchers, &state](mndw::Socket socket) {
+    (void)socket.send_text(state);
+    socket.on_close([&watchers, socket](const mndw::Closed &) { std::erase(watchers, socket); });
+    watchers.push_back(socket);
+  });
+
+  mndw::Timer ticker = plugin.every(1000, [&watchers, &state]() {
+    state = read_counters();
+    for (mndw::Socket &socket : watchers) { (void)socket.send_text(state); }
+  });
+
+  return plugin.run();
+}
+```
+
+- Send one message per socket per tick. To send many log lines, join them into one message. Hundreds of small
+  messages from one callback can fill a socket's 64-message queue before `mndwd` has written the first ones, and then
+  even a fast browser is closed.
+- Remove the socket in `on_close`. A closed socket's `send_text` returns `closed`; the list should not keep it.
+- Let the page connect again after a close. Send the whole state on connect, as above, so a page that was closed for
+  being slow catches up at once. For a log, keep the last lines with their numbers, and let the page say in its first
+  message from which number it wants them.
+- When a plugin must treat a slow page differently, for example send it less, let the page acknowledge: it sends
+  "handled up to message n" on the same socket, and the backend keeps per socket how many it sent and how many came
+  back. A socket too far behind skips a tick. This measures what the page really handled, which `mndwd` cannot see.
 
 ## Processes
 

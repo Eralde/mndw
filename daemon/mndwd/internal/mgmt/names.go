@@ -4,11 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -173,14 +170,7 @@ func readPluginNames(logger *slog.Logger, name, dir string, m *manifest.Manifest
 // like the SDK's parseCatalog does it: an object whose values are strings or nested objects, with no key spelled
 // twice once flattened, so a catalog the host would reject gives no names either.
 func readCatalogName(dir, path string) (PluginName, error) {
-	file, err := os.OpenInRoot(dir, filepath.FromSlash(path))
-	if err != nil {
-		return PluginName{}, err
-	}
-
-	defer file.Close()
-
-	contents, err := io.ReadAll(io.LimitReader(file, maxNameCatalogBytes+1))
+	contents, err := readPluginFile(dir, path, maxNameCatalogBytes)
 	if err != nil {
 		return PluginName{}, err
 	}

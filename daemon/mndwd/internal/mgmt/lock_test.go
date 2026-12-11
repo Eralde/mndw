@@ -30,12 +30,34 @@ func TestReadPluginLockValid(t *testing.T) {
 	}
 }
 
+func TestReadPluginLockValidGzipSibling(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mndw.lock.json.gz")
+	body := `{"lockVersion":1,"sdkVersion":"1.2.3","sharedDependencies":{"rxjs":"7.8.2"}}` + strings.Repeat(" ", 2048)
+	compressedSize := writeGzipFile(t, path, body)
+
+	if compressedSize >= int64(len(body)) {
+		t.Fatalf("compressed test lock is %d bytes, want less than %d", compressedSize, len(body))
+	}
+
+	got := readPluginLock(dir)
+
+	if got == nil {
+		t.Fatal("readPluginLock() = nil, want parsed gzip lock")
+	}
+
+	if got.SDKVersion != "1.2.3" || got.SharedDependencies["rxjs"] != "7.8.2" {
+		t.Fatalf("readPluginLock() = %+v, want SDK 1.2.3 and rxjs 7.8.2", got)
+	}
+}
+
 func TestReadPluginLockRejects(t *testing.T) {
 	large := `{"lockVersion":1,"sdkVersion":"1.2.3","sharedDependencies":{}}` + strings.Repeat(" ", 64*1024)
 
 	for _, tc := range []struct {
 		name string
 		body string
+		gzip bool
 	}{
 		{name: "missing file"},
 		{name: "invalid JSON", body: `{`},
@@ -45,13 +67,18 @@ func TestReadPluginLockRejects(t *testing.T) {
 		{name: "missing shared dependencies", body: `{"lockVersion":1,"sdkVersion":"1.2.3"}`},
 		{name: "non-string shared dependency", body: `{"lockVersion":1,"sdkVersion":"1.2.3","sharedDependencies":{"rxjs":2}}`},
 		{name: "oversized file", body: large},
+		{name: "oversized gzip file", body: large, gzip: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 
 			if tc.body != "" {
-				if err := os.WriteFile(filepath.Join(dir, "mndw.lock.json"), []byte(tc.body), 0o644); err != nil {
-					t.Fatal(err)
+				if tc.gzip {
+					writeGzipFile(t, filepath.Join(dir, "mndw.lock.json.gz"), tc.body)
+				} else {
+					if err := os.WriteFile(filepath.Join(dir, "mndw.lock.json"), []byte(tc.body), 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 

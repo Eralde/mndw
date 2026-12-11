@@ -3,9 +3,6 @@ package mgmt
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"os"
-	"path/filepath"
 )
 
 const maxPluginLockBytes = 64 * 1024
@@ -18,14 +15,7 @@ type PluginLock struct {
 
 // readPluginLock reads an optional plugin lock. Invalid or oversized locks are ignored silently.
 func readPluginLock(dir string) *PluginLock {
-	file, err := os.Open(filepath.Join(dir, "mndw.lock.json"))
-	if err != nil {
-		return nil
-	}
-
-	defer file.Close()
-
-	data, err := io.ReadAll(io.LimitReader(file, maxPluginLockBytes+1))
+	data, err := readPluginFile(dir, "mndw.lock.json", maxPluginLockBytes)
 	if err != nil || len(data) > maxPluginLockBytes {
 		return nil
 	}

@@ -2,7 +2,11 @@ package mgmt
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"mndwd/internal/backend"
+	"mndwd/internal/manifest"
 	"mndwd/internal/state"
 )
 
@@ -44,6 +50,183 @@ func writeCatalog(t *testing.T, dir, locale, contents string) {
 
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func writeCatalogGzip(t *testing.T, dir, locale, contents string) {
+	t.Helper()
+
+	path := filepath.Join(dir, "i18n", locale+".json.gz")
+	writeGzipFile(t, path, contents)
+}
+
+func writeGzipFile(t *testing.T, path, contents string) int64 {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writer := gzip.NewWriter(file)
+
+	if _, err := io.WriteString(writer, contents); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return info.Size()
+}
+
+func TestReadPluginNamesFromBuiltinWithOnlyGzipCatalog(t *testing.T) {
+	name := "gzip-builtin"
+	dir := filepath.Join(t.TempDir(), "www", "plugins", name)
+	manifestJSON := strings.Replace(namesManifest(name, "1.0.0"), `,"ru":"i18n/ru.json"`, "", 1)
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifestJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := manifest.Validate([]byte(manifestJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeCatalogGzip(t, dir, "en", `{"manifest.label":"English"}`)
+
+	logs := &lockedBuffer{}
+	logger := slog.New(slog.NewTextHandler(logs, nil))
+	entry := readPluginNames(logger, name, dir, m, &nameCacheEntry{})
+
+	assertNames(t, entry.names, map[string]PluginName{"en": {Label: "English"}})
+
+	if got := logs.String(); got != "" {
+		t.Fatalf("logged a warning for gzip-only catalog: %s", got)
+	}
+}
+
+func TestReadPluginNamesMixesPlainAndGzipCatalogs(t *testing.T) {
+	name := "mixed-catalogs"
+	dir := filepath.Join(t.TempDir(), "plugins", name)
+	m, err := manifest.Validate([]byte(namesManifest(name, "1.0.0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+	writeCatalogGzip(t, dir, "ru", `{"manifest.label":"Русский"}`)
+
+	logs := &lockedBuffer{}
+	entry := readPluginNames(slog.New(slog.NewTextHandler(logs, nil)), name, dir, m, &nameCacheEntry{})
+
+	assertNames(t, entry.names, map[string]PluginName{"en": {Label: "English"}, "ru": {Label: "Русский"}})
+
+	if got := logs.String(); got != "" {
+		t.Fatalf("logged a warning for mixed plain and gzip catalogs: %s", got)
+	}
+}
+
+func TestReadPluginNamesRejectsOversizedGzipCatalog(t *testing.T) {
+	name := "oversized-gzip-catalog"
+	dir := filepath.Join(t.TempDir(), "plugins", name)
+	m, err := manifest.Validate([]byte(namesManifest(name, "1.0.0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+
+	oversized := `{"manifest.label":"` + strings.Repeat("x", maxNameCatalogBytes) + `"}`
+
+	writeCatalogGzip(t, dir, "ru", oversized)
+
+	compressedPath := filepath.Join(dir, "i18n", "ru.json.gz")
+	info, err := os.Stat(compressedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.Size() >= maxNameCatalogBytes {
+		t.Fatalf("compressed test catalog is %d bytes, want less than %d", info.Size(), maxNameCatalogBytes)
+	}
+
+	entry := readPluginNames(nil, name, dir, m, &nameCacheEntry{})
+
+	assertNames(t, entry.names, map[string]PluginName{"en": {Label: "English"}})
+
+	if entry.missing["ru"] {
+		t.Fatal("oversized gzip catalog was treated as missing")
+	}
+}
+
+func TestReadPluginNamesRejectsCorruptGzipAndLogsOnce(t *testing.T) {
+	name := "corrupt-gzip-catalog"
+	dir := filepath.Join(t.TempDir(), "www", "plugins", name)
+	m, err := manifest.Validate([]byte(namesManifest(name, "1.0.0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeCatalog(t, dir, "en", `{"manifest.label":"English"}`)
+
+	corruptPath := filepath.Join(dir, "i18n", "ru.json.gz")
+
+	if err := os.MkdirAll(filepath.Dir(corruptPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(corruptPath, []byte("not gzip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := readCatalogName(dir, "i18n/ru.json"); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("corrupt gzip catalog error = %v, want non-missing read error", err)
+	}
+
+	logs := &lockedBuffer{}
+	api := &pluginsAPI{
+		logger:          slog.New(slog.NewTextHandler(logs, nil)),
+		names:           newNameCache(),
+		activationGates: backend.NewActivationGateRegistry(),
+	}
+	var entry ListEntry
+
+	for range 3 {
+		entry = api.entryFrom(m, state.SourceBuiltin, state.ApprovalApproved, false, dir, time.Time{})
+
+		assertNames(t, entry.Names, map[string]PluginName{"en": {Label: "English"}})
+	}
+
+	if entry.Label != "Manifest "+name || entry.Description != "Manifest description" {
+		t.Fatalf("corrupt gzip catalog did not preserve manifest strings: %+v", entry)
+	}
+
+	if api.names.entries[name].missing["ru"] {
+		t.Fatal("corrupt gzip catalog was treated as missing")
+	}
+
+	if got := strings.Count(logs.String(), "plugin catalog names unavailable"); got != 1 {
+		t.Fatalf("logged %d times for corrupt gzip catalog, want once:\n%s", got, logs.String())
 	}
 }
 

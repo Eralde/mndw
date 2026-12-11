@@ -39,4 +39,3 @@ export function summarizeExec(capabilities: readonly string[]): ExecSummary | un
 
   return summary;
 }
-

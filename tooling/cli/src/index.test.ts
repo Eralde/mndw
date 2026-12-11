@@ -464,30 +464,33 @@ describe('createProgram', () => {
     }
   });
 
-  test.skipIf(skipSlowTests)('warns when native-guest requests a service version outside the Nim SDK table', async () => {
-    const pluginDir = createPluginDirectory(JSON.stringify({
-      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
-      backend: {
-        kind: 'service',
-        protocolVersion: 1,
-        runtime: 'native-guest',
-        hostServices: {process: 2},
-        command: 'backend/server',
-        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
-      },
-    }));
+  test.skipIf(skipSlowTests)(
+    'warns when native-guest requests a service version outside the Nim SDK table',
+    async () => {
+      const pluginDir = createPluginDirectory(JSON.stringify({
+        ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+        backend: {
+          kind: 'service',
+          protocolVersion: 1,
+          runtime: 'native-guest',
+          hostServices: {process: 2},
+          command: 'backend/server',
+          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+        },
+      }));
 
-    mkdirSync(resolve(pluginDir, 'src'));
-    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+      mkdirSync(resolve(pluginDir, 'src'));
+      writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
 
-    const result = await runCli(['validate', pluginDir]);
+      const result = await runCli(['validate', pluginDir]);
 
-    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(result.stdout).toContain(
-      'Warning: backend.hostServices asks for "process" version 2; the Nim SDK service table has version 1',
-    );
-    expect(result.stdout).toContain('Validated source-entry-plugin');
-  });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(result.stdout).toContain(
+        'Warning: backend.hostServices asks for "process" version 2; the Nim SDK service table has version 1',
+      );
+      expect(result.stdout).toContain('Validated source-entry-plugin');
+    },
+  );
 
   test.skipIf(skipSlowTests)(
     'reports unscoped built CSS selectors as warnings without failing validation',

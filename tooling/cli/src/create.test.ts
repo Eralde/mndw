@@ -1123,6 +1123,100 @@ describe('create package installation', () => {
   });
 });
 
+const PNPM_APPROVAL_YAML = [
+  '# Written by mndw create: approves the install scripts of the build tools @mndw/cli uses.',
+  'packages:',
+  '  - "."',
+  'allowBuilds:',
+  '  "@parcel/watcher": true',
+  '  "esbuild": true',
+  'onlyBuiltDependencies:',
+  '  - "@parcel/watcher"',
+  '  - "esbuild"',
+  '',
+].join('\n');
+
+/** Runs `create --no-install` from `cwd` and returns the plugin's pnpm-workspace.yaml, if any, and the output. */
+const createForApprovals = async (
+  cwd: string,
+  outDir: string,
+  env: NodeJS.ProcessEnv,
+  pnpmVersion?: () => string | undefined,
+): Promise<{workspaceYaml: string | undefined; written: string}> => {
+  const io = createStreams();
+  let written = '';
+
+  io.output.setEncoding('utf8');
+  io.output.on('data', (chunk: string) => {
+    written += chunk;
+  });
+  await create({name: 'approvals', outDir, noInstall: true}, {
+    cwd,
+    env,
+    stdin: io.input,
+    stdout: io.output,
+    spawn: vi.fn(),
+    pnpmVersion,
+  });
+
+  const file = join(outDir, 'pnpm-workspace.yaml');
+
+  return {workspaceYaml: existsSync(file) ? readFileSync(file, 'utf8') : undefined, written};
+};
+
+describe('create pnpm build approvals', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'mndw-create-pnpm-'));
+  });
+
+  afterEach(() => {
+    rmSync(root, {recursive: true, force: true});
+  });
+
+  it.each(
+    [
+      ['pnpm/12.23.0 npm/? node/v22.0.0', true],
+      ['pnpm/11.0.0 npm/? node/v22.0.0', true],
+      ['pnpm/10.34.10 npm/? node/v22.0.0', false],
+      ['pnpm/9.15.9 npm/? node/v22.0.0', false],
+      ['npm/10.9.0 node/v22.0.0', false],
+      ['yarn/4.9.0 npm/? node/v22.0.0', false],
+    ] as const,
+  )('with %s writes the build approvals: %s', async (userAgent, expected) => {
+    const result = await createForApprovals(root, join(root, 'approvals'), {npm_config_user_agent: userAgent});
+    const file = join(root, 'approvals', 'pnpm-workspace.yaml');
+
+    expect(result.workspaceYaml).toBe(expected ? PNPM_APPROVAL_YAML : undefined);
+    expect(result.written).toBe(
+      expected ? `Wrote ${file}: it lets pnpm run the install scripts of @parcel/watcher and esbuild.\n` : '',
+    );
+  });
+
+  it('asks the pnpm on PATH for its version when a pnpm lockfile chose pnpm', async () => {
+    writeFileSync(join(root, 'pnpm-lock.yaml'), '');
+
+    const result = await createForApprovals(root, join(root, 'approvals'), {}, () => '12.23.0');
+
+    expect(result.workspaceYaml).toBe(PNPM_APPROVAL_YAML);
+  });
+
+  it('leaves a plugin inside an existing pnpm workspace to the root file and names the command for it', async () => {
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "plugins/*"\n');
+
+    const result = await createForApprovals(root, join(root, 'plugins', 'approvals'), {
+      npm_config_user_agent: 'pnpm/12.23.0',
+    });
+
+    expect(result.workspaceYaml).toBeUndefined();
+    expect(result.written).toBe(
+      `This plugin installs as part of the pnpm workspace at ${root}; if pnpm stops with ERR_PNPM_IGNORED_BUILDS, `
+        + 'run "pnpm approve-builds @parcel/watcher esbuild" there.\n',
+    );
+  });
+});
+
 describe('create defaults and workspace behavior', () => {
   let root: string;
 
@@ -1161,6 +1255,7 @@ describe('create defaults and workspace behavior', () => {
         stdin: io.input,
         stdout: io.output,
         spawn: vi.fn(),
+        pnpmVersion: () => undefined,
       });
 
       const pkg = JSON.parse(readFileSync(join(outDir, 'package.json'), 'utf8')) as {

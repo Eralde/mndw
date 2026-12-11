@@ -2,7 +2,7 @@ import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createProgram} from '../../tooling/cli/src/index.js';
 
@@ -72,6 +72,10 @@ function generatedPaths(directory: string): string[] {
 }
 
 describe('scaffold tree blocks', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('parses two-space directory trees and ignores comments', () => {
     expect(treePaths('# generated files\ndemo/\n  src/\n    main.ts\n  package.json\n')).toEqual([
       'demo/package.json',
@@ -82,6 +86,10 @@ describe('scaffold tree blocks', () => {
   it('matches every scaffold tree to real CLI output', async () => {
     const pages = authorDocPages(repoRoot);
     const failures: string[] = [];
+
+    // The trees show what npm users get. Under pnpm 11+ the CLI adds a pnpm-workspace.yaml, and without a user agent
+    // it finds the repository's pnpm lockfile and asks the pnpm on PATH for its version.
+    vi.stubEnv('npm_config_user_agent', 'npm/10.9.0 node/v22.0.0');
 
     for (const page of pages) {
       const markdown = readFileSync(resolve(repoRoot, page), 'utf8');

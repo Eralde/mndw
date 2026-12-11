@@ -11,6 +11,14 @@ import {type PluginFramework} from './framework.js';
 import {cliPackageRoot} from './cli-package-root.js';
 import {resolveSdkVersion} from './lock.js';
 import {detectPackageManager} from './package-manager.js';
+import {
+  PNPM_ALLOWED_BUILDS,
+  PNPM_PLUGIN_WORKSPACE_YAML,
+  PNPM_WORKSPACE_FILE,
+  pnpmRequiresBuildApproval,
+  pnpmVersionFromUserAgent,
+  pnpmWorkspaceRoot,
+} from './pnpm-workspace.js';
 import {promptFramework} from './prompt-framework.js';
 
 /** Repo root, relative to this module (`src/` → `cli/` → `tooling/` → root). */
@@ -592,6 +600,52 @@ export interface CreateDependencies {
   readonly stdin?: NodeJS.ReadableStream & {readonly isTTY?: boolean};
   readonly stdout?: NodeJS.WritableStream & {readonly isTTY?: boolean};
   readonly spawn?: (command: string, args: string[], options: {cwd: string; stdio: 'inherit'}) => ChildProcess;
+  /** Version of the pnpm on PATH, asked only when pnpm came from a lockfile rather than the invoking agent. */
+  readonly pnpmVersion?: (cwd: string) => string | undefined;
+}
+
+/** A corepack shim may fetch a pinned pnpm first; past this the version counts as unknown and nothing is written. */
+const PNPM_VERSION_TIMEOUT_MS = 10_000;
+
+function readPathPnpmVersion(cwd: string): string | undefined {
+  const probe = crossSpawn.sync('pnpm', ['--version'], {cwd, encoding: 'utf8', timeout: PNPM_VERSION_TIMEOUT_MS});
+
+  return probe.status === 0 ? probe.stdout.trim() : undefined;
+}
+
+/**
+ * pnpm 11 and later fail the first install of a new plugin over the CLI's build tools' install scripts, so the
+ * plugin gets a workspace file that approves them. A plugin inside an existing pnpm workspace installs under that
+ * workspace's root file, and a file of its own there would split it off into a separate workspace, so it gets the
+ * command for the root instead.
+ */
+function writePnpmBuildApprovals(
+  outDir: string,
+  dependencies: CreateDependencies,
+  stdout: NodeJS.WritableStream,
+): void {
+  const userAgent = (dependencies.env ?? process.env).npm_config_user_agent;
+  const version = pnpmVersionFromUserAgent(userAgent) ?? (dependencies.pnpmVersion ?? readPathPnpmVersion)(outDir);
+
+  if (version === undefined || !pnpmRequiresBuildApproval(version)) {
+    return;
+  }
+
+  const workspaceRoot = pnpmWorkspaceRoot(outDir);
+
+  if (workspaceRoot !== undefined) {
+    stdout.write(
+      `This plugin installs as part of the pnpm workspace at ${workspaceRoot}; if pnpm stops with `
+        + `ERR_PNPM_IGNORED_BUILDS, run "pnpm approve-builds ${PNPM_ALLOWED_BUILDS.join(' ')}" there.\n`,
+    );
+
+    return;
+  }
+
+  const file = join(outDir, PNPM_WORKSPACE_FILE);
+
+  writeFileSync(file, PNPM_PLUGIN_WORKSPACE_YAML, {flag: 'wx'});
+  stdout.write(`Wrote ${file}: it lets pnpm run the install scripts of ${PNPM_ALLOWED_BUILDS.join(' and ')}.\n`);
 }
 
 function runInstall(
@@ -652,8 +706,13 @@ export async function create(
     return result;
   }
 
+  const command = detectPackageManager({env: dependencies.env, cwd: dependencies.cwd});
+
+  if (command === 'pnpm') {
+    writePnpmBuildApprovals(result.outDir, dependencies, stdout);
+  }
+
   if (options.noInstall !== true) {
-    const command = detectPackageManager({env: dependencies.env, cwd: dependencies.cwd});
     const spawn = dependencies.spawn ?? crossSpawn;
 
     await runInstall(command, result.outDir, spawn);

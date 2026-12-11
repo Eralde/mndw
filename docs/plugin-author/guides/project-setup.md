@@ -27,8 +27,10 @@ The `mndw` CLI comes from `@mndw/cli`, a development dependency of the plugins p
 `node_modules/.bin`; there is no global install. Run it through the package manager with commands such as
 `npx mndw create`.
 
-With pnpm, use `pnpm add -D @mndw/cli` and `pnpm exec mndw …`. With Yarn, use `yarn add -D @mndw/cli` and
-`yarn mndw …`. Yarn requires `nodeLinker: node-modules` in `.yarnrc.yml`; Plug'n'Play is not supported.
+With pnpm, use `pnpm add -D @mndw/cli` and `pnpm exec mndw …`. pnpm 11 or later stops that install with
+`ERR_PNPM_IGNORED_BUILDS`; run `pnpm approve-builds esbuild @parcel/watcher` once in the plugins project to finish it.
+With Yarn, use `yarn add -D @mndw/cli` and `yarn mndw …`. Yarn requires `nodeLinker: node-modules` in `.yarnrc.yml`;
+Plug'n'Play is not supported.
 
 ## Create a plugin
 
@@ -42,7 +44,9 @@ npx mndw create hello-widget
 Pass `--framework vanilla|svelte|vue|angular` or `--type widget|page` to choose directly. Add `--backend sh` for a shell
 backend. A Go backend requires a vanilla page and Go installed. Add `--backend cpp` or `--backend c` for a C++ or C
 backend (vanilla page only; see [C++ backend](/guides/cpp-backend)). Add `--no-install` to create the files without
-installing their dependencies. Otherwise, the CLI installs them with the package manager that invoked it.
+installing their dependencies. Otherwise, the CLI installs them with the package manager that invoked it. With pnpm 11
+or later, the plugin folder also gets a `pnpm-workspace.yaml` that lets pnpm run the install scripts of `esbuild` and
+`@parcel/watcher`; a plugin inside a pnpm workspace that lists it uses that workspace's file instead.
 
 For example, create a Svelte widget with a shell backend:
 

@@ -5,7 +5,7 @@ import {defineConfig} from 'vitepress';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 
 import {uiDemoFence} from './ui-demo-fence.js';
-import {UI_CATALOG} from './ui-catalog.js';
+import {UI_CATALOG_GROUPS} from './ui-catalog.js';
 
 const typedocSidebarPath = resolve(import.meta.dirname, '../api/typedoc-sidebar.json');
 const hostRoot = resolve(import.meta.dirname, '../../../frontend/host');
@@ -114,7 +114,10 @@ export default defineConfig({
           collapsed: false,
           items: [
             {text: 'Overview', link: '/ui/'},
-            ...UI_CATALOG.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`})),
+            ...UI_CATALOG_GROUPS.map((group) => ({
+              text: group.title,
+              items: group.entries.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`})),
+            })),
           ],
         },
         {

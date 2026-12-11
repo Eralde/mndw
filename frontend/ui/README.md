@@ -28,36 +28,41 @@ The host calls `defineMndwUi()` once because custom element registration is page
 `@mndw/ui` is a host-provided shared dependency and is externalized when packing. For standalone use, pass
 `iconSpriteUrl` to `defineMndwUi` so `<mndw-icon>` can load the SVG sprite; see [icon setup](https://eralde.github.io/mndw/ui/icon).
 
+## Styles
+
+| Page | Summary |
+| --- | --- |
+| [CSS classes](https://eralde.github.io/mndw/ui/css-classes) | Global layout, status, form, and table styles. |
+| [Typography](https://eralde.github.io/mndw/ui/typography) | Seven text roles as tokens and classes. |
+
 ## Components
 
 | Component | Summary |
 | --- | --- |
+| [`<mndw-accordion>`](https://eralde.github.io/mndw/ui/accordion) | Collapsible blocks, one or several open, with title, actions, and always-visible status slots. |
+| [`<mndw-bar-chart>`](https://eralde.github.io/mndw/ui/bar-chart) | Timestamped positional bar chart. |
 | [`<mndw-button>`](https://eralde.github.io/mndw/ui/button) | `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; `type` accepts `button`, `submit`, or `reset`. |
-| [`<mndw-icon>`](https://eralde.github.io/mndw/ui/icon) | Renders a Lucide symbol from the shared sprite; host supplies `iconSpriteUrl`. |
 | [`<mndw-checkbox>`](https://eralde.github.io/mndw/ui/checkbox) | Form-associated checkbox; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
+| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |
+| [`<mndw-field>`](https://eralde.github.io/mndw/ui/field) | Light-DOM label, hint, and error wrapper. |
+| [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
+| [`<mndw-icon>`](https://eralde.github.io/mndw/ui/icon) | Renders a Lucide symbol from the shared sprite; host supplies `iconSpriteUrl`. |
+| [`<mndw-input>`](https://eralde.github.io/mndw/ui/input) | Native input with delegated focus; fires native `input` and `change`. |
+| [`<mndw-line-chart>`](https://eralde.github.io/mndw/ui/line-chart) | Timestamped multi-series line and area chart. |
+| [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
+| [`<mndw-radio-group>`](https://eralde.github.io/mndw/ui/radio-group) | Radiogroup with slotted `<mndw-radio>` children; fires native `input` and `change`. |
+| [`<mndw-scroll-area>`](https://eralde.github.io/mndw/ui/scroll-area) | Scrolls itself natively and draws mndw's thin scrollbar when content overflows. |
+| [`<mndw-segmented>`](https://eralde.github.io/mndw/ui/segmented) | Radiogroup with slotted `<mndw-segment>` children; fires native `input` and `change`. |
+| [`<mndw-select>`](https://eralde.github.io/mndw/ui/select) | Slotted `<mndw-option>` children; fires native `input` and `change`. |
+| [`<mndw-slider>`](https://eralde.github.io/mndw/ui/slider) | Numeric range with pointer drag; fires native `input` and `change`. |
+| [`<mndw-sparkline>`](https://eralde.github.io/mndw/ui/sparkline) | Compact percentage bar chart. |
+| [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
 | [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-switchport>`](https://eralde.github.io/mndw/ui/switchport) | Decorative Ethernet, SFP, DSL, and combo port art; the caller owns the button. |
-| [`<mndw-input>`](https://eralde.github.io/mndw/ui/input) | Native input with delegated focus; fires native `input` and `change`. |
-| [`<mndw-textarea>`](https://eralde.github.io/mndw/ui/textarea) | Native textarea with optional autosize; fires native `input` and `change`. |
-| [`<mndw-field>`](https://eralde.github.io/mndw/ui/field) | Light-DOM label, hint, and error wrapper. |
-| [`<mndw-select>`](https://eralde.github.io/mndw/ui/select) | Slotted `<mndw-option>` children; fires native `input` and `change`. |
-| [`<mndw-segmented>`](https://eralde.github.io/mndw/ui/segmented) | Radiogroup with slotted `<mndw-segment>` children; fires native `input` and `change`. |
-| [`<mndw-radio-group>`](https://eralde.github.io/mndw/ui/radio-group) | Radiogroup with slotted `<mndw-radio>` children; fires native `input` and `change`. |
-| [`<mndw-slider>`](https://eralde.github.io/mndw/ui/slider) | Numeric range with pointer drag; fires native `input` and `change`. |
-| [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
-| [`<mndw-accordion>`](https://eralde.github.io/mndw/ui/accordion) | Collapsible blocks, one or several open, with title, actions, and always-visible status slots. |
-| [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
-| [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
-| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |
-| [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
-| [`<mndw-scroll-area>`](https://eralde.github.io/mndw/ui/scroll-area) | Scrolls itself natively and draws mndw's thin scrollbar when content overflows. |
 | [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; includes `<mndw-column-menu>`. |
-| [`<mndw-line-chart>`](https://eralde.github.io/mndw/ui/line-chart) | Timestamped multi-series line and area chart. |
-| [`<mndw-bar-chart>`](https://eralde.github.io/mndw/ui/bar-chart) | Timestamped positional bar chart. |
-| [`<mndw-sparkline>`](https://eralde.github.io/mndw/ui/sparkline) | Compact percentage bar chart. |
-| [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
-| [CSS classes](https://eralde.github.io/mndw/ui/css-classes) | Global layout, status, form, and table styles. |
-| [Typography](https://eralde.github.io/mndw/ui/typography) | Seven text roles as tokens and classes. |
+| [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
+| [`<mndw-textarea>`](https://eralde.github.io/mndw/ui/textarea) | Native textarea with optional autosize; fires native `input` and `change`. |
+| [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
 
 ## Read on
 

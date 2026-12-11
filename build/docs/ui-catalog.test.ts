@@ -3,7 +3,12 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 
-import {UI_CATALOG} from '../../docs/plugin-author/.vitepress/ui-catalog.js';
+import {
+  UI_CATALOG,
+  UI_CATALOG_GROUPS,
+  UI_COMPONENT_PAGES,
+  UI_STYLE_PAGES,
+} from '../../docs/plugin-author/.vitepress/ui-catalog.js';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -79,36 +84,54 @@ describe('UI component sidebar catalog', () => {
 
     expect(groupStart).toBeGreaterThanOrEqual(0);
     expect(referenceStart).toBeGreaterThan(groupStart);
-    expect(group).toContain('{text: \'Overview\', link: \'/ui/\'}');
-    expect(group).toContain('...UI_CATALOG.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`}))');
-    expect(UI_CATALOG.map((entry) => entry.slug)).toEqual([
+    expect(group).toMatch(/items: \[\s*\{text: 'Overview', link: '\/ui\/'\},\s*\.\.\.UI_CATALOG_GROUPS\.map\(/u);
+    expect(group).toContain(
+      'items: group.entries.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`}))',
+    );
+    expect(UI_CATALOG_GROUPS.map((catalogGroup) => catalogGroup.title)).toEqual(['Styles', 'Components']);
+    expect(UI_STYLE_PAGES.map((entry) => entry.slug)).toEqual(['css-classes', 'typography']);
+    expect(UI_CATALOG).toEqual([...UI_STYLE_PAGES, ...UI_COMPONENT_PAGES]);
+  });
+
+  it('lists the components A-Z by tag name', () => {
+    const tags = UI_COMPONENT_PAGES.map((entry) => entry.tags[0]);
+
+    expect(tags).toEqual([...tags].sort());
+    expect(UI_COMPONENT_PAGES.map((entry) => entry.slug)).toEqual([
+      'accordion',
+      'bar-chart',
       'button',
-      'icon',
       'checkbox',
+      'dropzone',
+      'field',
+      'heat-strip',
+      'icon',
+      'input',
+      'line-chart',
+      'progress',
+      'radio-group',
+      'scroll-area',
+      'segmented',
+      'select',
+      'slider',
+      'sparkline',
+      'status-notice',
       'switch',
       'switchport',
-      'input',
-      'textarea',
-      'field',
-      'select',
-      'segmented',
-      'radio-group',
-      'slider',
-      'tabs',
-      'accordion',
-      'tooltip',
-      'progress',
-      'dropzone',
-      'status-notice',
-      'scroll-area',
       'table',
-      'line-chart',
-      'bar-chart',
-      'sparkline',
-      'heat-strip',
-      'css-classes',
-      'typography',
+      'tabs',
+      'textarea',
+      'tooltip',
     ]);
+  });
+
+  it('shows each group on the overview under its own heading', () => {
+    const overview = readFileSync(resolve(repoRoot, 'docs/plugin-author/ui/index.md'), 'utf8');
+    const blocks = UI_CATALOG_GROUPS.map((catalogGroup) => {
+      return `## ${catalogGroup.title}\n\n<UiCatalog group="${catalogGroup.id}" />`;
+    });
+
+    expect(overview).toContain(blocks.join('\n\n'));
   });
 
   it('uses escaped text for UI page titles rendered through VitePress v-html', () => {

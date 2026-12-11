@@ -61,6 +61,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The role and token names of the typography scale stay whole. VitePress tables scroll sideways, so a narrow
+   screen scrolls the table instead of breaking a name. */
+.vp-doc .type-scale :is(th, td):nth-child(-n + 2) code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .vp-doc div[class*='language-'] pre:focus-visible {
   outline: none;
 }

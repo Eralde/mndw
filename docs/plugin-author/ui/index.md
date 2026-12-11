@@ -5,4 +5,10 @@ the elements, so plugins can use their tags directly.
 
 For framework integrations, see [Shared UI components](/guides/ui-components).
 
-<UiCatalog />
+## Styles
+
+<UiCatalog group="styles" />
+
+## Components
+
+<UiCatalog group="components" />

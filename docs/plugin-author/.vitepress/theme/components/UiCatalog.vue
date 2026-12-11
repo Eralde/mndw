@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import {computed} from 'vue';
 import {withBase} from 'vitepress';
 
-import {UI_CATALOG} from '../../ui-catalog.js';
+import {UI_CATALOG_GROUPS} from '../../ui-catalog.js';
+
+const props = defineProps<{group: string}>();
+
+const entries = computed(() => UI_CATALOG_GROUPS.find((candidate) => candidate.id === props.group)?.entries ?? []);
 </script>
 
 <template>
   <div class="ui-catalog">
     <a
-      v-for="entry in UI_CATALOG"
+      v-for="entry in entries"
       :key="entry.slug"
       class="ui-catalog__card"
       :href="withBase('/ui/' + entry.slug)"

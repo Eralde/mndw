@@ -8,6 +8,8 @@ Roles come as CSS custom properties and as classes. Import `@mndw/sdk/tokens.css
 
 ## The scale
 
+<div class="type-scale">
+
 | Role | Property | Size | Line height | Weight | Use |
 | --- | --- | --- | --- | --- | --- |
 | `heading-1` | `--mndw-type-heading-1` | 1.25rem (20 px) | 1.75rem (28 px) | 600 | Page title |
@@ -18,6 +20,8 @@ Roles come as CSS custom properties and as classes. Import `@mndw/sdk/tokens.css
 | `micro` | `--mndw-type-micro` | 0.6875rem (11 px) | 1rem (16 px) | 400 | Chart axes and chart legends only |
 | `metric` | `--mndw-type-metric` | 1.75rem (28 px) | 2rem (32 px) | 600 | Large values in widgets: counters, gauges, the clock |
 
+</div>
+
 Each property is a `font` shorthand: `--mndw-type-body` is `400 0.875rem/1.25rem var(--mndw-font-sans)`. The three
 parts are also available as `--mndw-type-<role>-size`, `--mndw-type-<role>-line-height` and
 `--mndw-type-<role>-weight`. The sizes are rem values, so they follow the root font size.
@@ -25,6 +29,31 @@ parts are also available as `--mndw-type-<role>-size`, `--mndw-type-<role>-line-
 The font families (`--mndw-font-sans`, `--mndw-font-mono`) and the weights (`--mndw-weight-normal`,
 `--mndw-weight-semibold`) stay separate tokens. The `--mndw-text`, `--mndw-text-subtle` and `--mndw-text-muted` color
 tokens are not sizes and keep their names.
+
+## Samples
+
+Each row shows one role, set with its class from `@mndw/ui/styles.css`. The table takes `mndw-type-body`, the role
+that plugin content inherits in the host, so the header and the role names have the host's body size.
+
+```html demo
+<table class="mndw-simple-table mndw-type-body">
+  <thead>
+    <tr><th scope="col">Role</th><th scope="col">Sample</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row" class="mndw-type-mono">heading-1</th><td class="mndw-type-heading-1">Network overview</td></tr>
+    <tr><th scope="row" class="mndw-type-mono">heading-2</th><td class="mndw-type-heading-2">Wi-Fi settings</td></tr>
+    <tr><th scope="row" class="mndw-type-mono">heading-3</th><td class="mndw-type-heading-3">Connected clients</td></tr>
+    <tr>
+      <th scope="row" class="mndw-type-mono">body</th>
+      <td class="mndw-type-body">The router applies the changes after you save them.</td>
+    </tr>
+    <tr><th scope="row" class="mndw-type-mono">caption</th><td class="mndw-type-caption">Updated 2 minutes ago</td></tr>
+    <tr><th scope="row" class="mndw-type-mono">micro</th><td class="mndw-type-micro">12:00 · 12:15 · 12:30 · 12:45</td></tr>
+    <tr><th scope="row" class="mndw-type-mono">metric</th><td class="mndw-type-metric">128.4</td></tr>
+  </tbody>
+</table>
+```
 
 ## Choose a role
 
@@ -93,31 +122,15 @@ nothing else. Classes style light DOM: host and plugin markup. They do not reach
 elements; components use the properties there.
 
 ```html demo
-<p class="mndw-type-heading-1">Heading 1: page title</p>
-```
-
-```html demo
-<p class="mndw-type-heading-2">Heading 2: dialog or section title</p>
-```
-
-```html demo
-<p class="mndw-type-heading-3">Heading 3: title of an area</p>
-```
-
-```html demo
-<p class="mndw-type-body">Body: running text, controls and table cells.</p>
-```
-
-```html demo
-<p class="mndw-type-caption">Caption: a hint, a badge or a timestamp.</p>
-```
-
-```html demo
-<p class="mndw-type-micro">Micro: chart axes and legends only.</p>
-```
-
-```html demo
-<p class="mndw-type-metric">128.4</p>
+<div>
+  <p class="mndw-type-heading-1">Heading 1: page title</p>
+  <p class="mndw-type-heading-2">Heading 2: dialog or section title</p>
+  <p class="mndw-type-heading-3">Heading 3: title of an area</p>
+  <p class="mndw-type-body">Body: running text, controls and table cells.</p>
+  <p class="mndw-type-caption">Caption: a hint, a badge or a timestamp.</p>
+  <p class="mndw-type-micro">Micro: chart axes and legends only.</p>
+  <p class="mndw-type-metric">128.4</p>
+</div>
 ```
 
 The class sets the look, not the meaning. Choose the element for the document outline and add the class for the

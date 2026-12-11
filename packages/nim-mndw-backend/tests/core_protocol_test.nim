@@ -1,7 +1,6 @@
 import std/[json, options, os, strutils, unittest]
 import mndw/private/core
-import mndw/private/core_http_events
-import mndw/private/frame
+import ./wire_test_client
 
 proc decodeHex(value: string): string =
   var index = 0
@@ -20,15 +19,6 @@ proc fixtureWires(name, direction: string): seq[string] =
   result = fixtureFrames(name, direction)
 
 suite "Nim SDK shared-core protocol probe":
-  test "HTTP receive accepts only HTTP, call-result and timer events":
-    check CoreEvent(kind: CoreEventHttpRequest).coreHttpEventRoute() == coreHttpRequestRoute
-    check CoreEvent(kind: CoreEventCallResult).coreHttpEventRoute() == deferredCoreEventRoute
-    check CoreEvent(kind: CoreEventTimer).coreHttpEventRoute() == deferredCoreEventRoute
-    expect ProtocolError:
-      discard CoreEvent(kind: CoreEventStreamData).coreHttpEventRoute()
-    expect ProtocolError:
-      discard CoreEvent(kind: CoreEventShutdown).coreHttpEventRoute()
-
   test "core handles the shared handshake transcript and emits its ready frame":
     let core = newCore()
     defer: core.destroy()

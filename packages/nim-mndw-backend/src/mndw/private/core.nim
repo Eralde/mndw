@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options]
-from ./frame import ProtocolError
+import ./errors
 
 type
   MndwCoreHandle {.importc: "mndw_core", header: "mndw_core.h", incompleteStruct.} = object
@@ -148,6 +148,7 @@ proc cCoreCreate(abi: uint32, outCore: ptr (ptr MndwCoreHandle)): int32 {.import
 proc cCoreDestroy(core: ptr MndwCoreHandle) {.importc: "mndw_core_destroy", header: "mndw_core.h".}
 proc cCoreErrorText(core: ptr MndwCoreHandle): cstring {.importc: "mndw_core_error_text", header: "mndw_core.h".}
 proc cCoreReceived(core: ptr MndwCoreHandle, bytes: pointer, len: csize_t): int32 {.importc: "mndw_core_received", header: "mndw_core.h".}
+proc cCoreEnd(core: ptr MndwCoreHandle): int32 {.importc: "mndw_core_end", header: "mndw_core.h".}
 proc cCorePendingOutput(core: ptr MndwCoreHandle, bytes: ptr pointer, len: ptr csize_t): int32 {.importc: "mndw_core_pending_output", header: "mndw_core.h".}
 proc cCoreWritten(core: ptr MndwCoreHandle, len: csize_t): int32 {.importc: "mndw_core_written", header: "mndw_core.h".}
 proc cCoreNextEvent(core: ptr MndwCoreHandle, event: ptr CoreRawEvent): int32 {.importc: "mndw_core_next_event", header: "mndw_core.h".}
@@ -257,6 +258,34 @@ proc receive*(core: Core, wire: string) =
   if wire.len == 0:
     raise newException(IOError, "cannot feed an empty frame to mndw core")
   core.checkStatus("mndw_core_received", cCoreReceived(core.handle, unsafeAddr wire[0], csize_t(wire.len)))
+
+proc endInput*(core: Core) =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  core.checkStatus("mndw_core_end", cCoreEnd(core.handle))
+
+proc pendingOutput*(core: Core, maxBytes: int): string =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  if maxBytes <= 0:
+    raise newException(ValueError, "pending output chunk size must be positive")
+  var bytes: pointer
+  var length: csize_t
+  core.checkStatus("mndw_core_pending_output", cCorePendingOutput(core.handle, addr bytes, addr length))
+  if length == 0:
+    return ""
+  if bytes.isNil:
+    raise newException(IOError, "mndw core returned null output with a nonzero length")
+  let chunkLength = min(int(length), maxBytes)
+  result = newString(chunkLength)
+  copyMem(addr result[0], bytes, chunkLength)
+
+proc written*(core: Core, byteCount: int) =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  if byteCount <= 0:
+    raise newException(ValueError, "written byte count must be positive")
+  core.checkStatus("mndw_core_written", cCoreWritten(core.handle, csize_t(byteCount)))
 
 proc copiedEvent(raw: CoreRawEvent): CoreEvent =
   CoreEvent(
@@ -459,18 +488,19 @@ proc streamConsumed*(core: Core, sid: uint64) =
     raise newException(IOError, "mndw core is closed")
   core.checkStatus("mndw_core_stream_consumed", cCoreStreamConsumed(core.handle, sid))
 
-proc takeOutput*(core: Core): seq[string] =
-  if core.isNil or core.handle.isNil:
-    raise newException(IOError, "mndw core is closed")
-  while true:
-    var bytes: pointer
-    var length: csize_t
-    core.checkStatus("mndw_core_pending_output", cCorePendingOutput(core.handle, addr bytes, addr length))
-    if length == 0:
-      return
-    if bytes.isNil:
-      raise newException(IOError, "mndw core returned null output with a nonzero length")
-    var wire = newString(int(length))
-    copyMem(addr wire[0], bytes, int(length))
-    core.checkStatus("mndw_core_written", cCoreWritten(core.handle, length))
-    result.add wire
+when defined(mndwBackendTests):
+  proc takeOutput*(core: Core): seq[string] =
+    if core.isNil or core.handle.isNil:
+      raise newException(IOError, "mndw core is closed")
+    while true:
+      var bytes: pointer
+      var length: csize_t
+      core.checkStatus("mndw_core_pending_output", cCorePendingOutput(core.handle, addr bytes, addr length))
+      if length == 0:
+        return
+      if bytes.isNil:
+        raise newException(IOError, "mndw core returned null output with a nonzero length")
+      var wire = newString(int(length))
+      copyMem(addr wire[0], bytes, int(length))
+      core.checkStatus("mndw_core_written", cCoreWritten(core.handle, length))
+      result.add wire

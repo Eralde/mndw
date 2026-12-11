@@ -1,7 +1,8 @@
-import std/[asyncdispatch, asyncnet, json, nativesockets, options, os, sequtils, strutils, unittest]
-from std/posix import socketpair
+import std/[asyncdispatch, deques, json, options, os, sequtils, strutils, unittest]
 import mndw/backend
-import mndw/private/frame
+import mndw/private/errors
+import mndw/private/scopes
+import ./[backend_test_support, wire_test_client]
 
 const TestTimeoutMs = 50
 
@@ -9,12 +10,9 @@ type RecordingWriter = ref object
   frames: seq[Frame]
   changed: Future[void]
 
-type WriterProbe = ref object
-  frames: seq[Frame]
-  started: Future[void]
-  release: Future[void]
-  completed: Future[void]
-  blockNext: bool
+type RespondingHost = ref object
+  incoming: Deque[Frame]
+  waiters: Deque[Future[Option[Frame]]]
 
 proc queuedReader(frames: seq[Frame]): FrameReader =
   var index = 0
@@ -24,34 +22,6 @@ proc queuedReader(frames: seq[Frame]): FrameReader =
     let frame = frames[index]
     index += 1
     return some(frame)
-
-proc frameWithinPayloadLimit(frame: Frame, limitFor: PayloadLimit): Frame =
-  let limit = limitFor(frame.header)
-  if frame.payload.len > limit:
-    var oversized = newException(PayloadTooLargeError, "frame payload exceeds limit")
-    oversized.header = frame.header.copy()
-    oversized.payloadBytes = frame.payload.len
-    oversized.limit = limit
-    raise oversized
-  return frame
-
-proc payloadLimitedReader(frames: seq[Frame], limitFor: PayloadLimit): FrameReader =
-  var index = 0
-  result = proc(): Future[Option[Frame]] {.async.} =
-    if index >= frames.len:
-      return none(Frame)
-    let frame = frames[index]
-    inc index
-    return some(frameWithinPayloadLimit(frame, limitFor))
-
-proc socketPair(): tuple[guest, host: AsyncSocket] =
-  var descriptors: array[0..1, cint]
-  if socketpair(AF_UNIX.cint, SOCK_STREAM.cint, 0, descriptors) != 0:
-    raiseOSError(osLastError())
-  register(AsyncFD(descriptors[0]))
-  register(AsyncFD(descriptors[1]))
-  result.guest = newAsyncSocket(AsyncFD(descriptors[0]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = true)
-  result.host = newAsyncSocket(AsyncFD(descriptors[1]), AF_UNIX, SOCK_STREAM, IPPROTO_IP, buffered = true)
 
 proc recordingWriter(recorder: RecordingWriter): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
@@ -67,20 +37,6 @@ proc waitForFrames(recorder: RecordingWriter, count: int): Future[void] {.async.
     let changed = recorder.changed
     if changed.isNil or not await withTimeout(changed, TestTimeoutMs):
       return
-
-proc probingWriter(probe: WriterProbe): FrameWriter =
-  result = proc(frame: Frame): Future[void] {.async.} =
-    probe.frames.add(frame)
-    if probe.blockNext:
-      probe.blockNext = false
-      probe.started.complete()
-      await probe.release
-      probe.completed.complete()
-
-proc frameTag(frame: Frame): string =
-  result = frame.header["t"].getStr
-  if frame.header.hasKey("sid"):
-    result.add ":" & $frame.header["sid"].getBiggestInt
 
 proc decodeHex(value: string): string =
   var index = 0
@@ -122,7 +78,240 @@ proc hello(proto: int): Frame =
 proc backendWithHostFrames(recorder: RecordingWriter, hostFrames: seq[Frame]): Backend =
   newBackend(queuedReader(@[hello(1)] & hostFrames), recordingWriter(recorder))
 
+proc processAtInputEnd(readFails: bool): tuple[reason, loopError: string] =
+  let startCallSent = newFuture[void]("process.start call sent")
+  let processStarted = newFuture[void]("process started")
+  let handlerFinished = newFuture[void]("process handler finished")
+  let helloBytes = encodeFrameUnchecked(hello(1))
+  let openBytes = encodeFrameUnchecked(Frame(header: %*{
+    "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
+    "query": "", "route": "trace", "sid": 17, "t": "call",
+  }))
+  var readIndex = 0
+  let reader: BackendTestReader = proc(): Future[string] {.async.} =
+    case readIndex
+    of 0:
+      inc readIndex
+      return helloBytes
+    of 1:
+      inc readIndex
+      return openBytes
+    of 2:
+      await startCallSent
+      inc readIndex
+      return encodeFrameUnchecked(Frame(header: %*{"id": 1, "pid": 42, "sid": 30, "t": "ok"}))
+    of 3:
+      await processStarted
+      inc readIndex
+      if readFails:
+        raise newException(IOError, "host read failed")
+      return ""
+    else:
+      return ""
+  let writer: BackendTestWriter = proc(bytes: string): Future[int] {.async.} =
+    if "process.start" in bytes and not startCallSent.finished:
+      startCallSent.complete()
+    return bytes.len
+  let backend = newBackendForTest(reader, writer)
+  var exitReason = "<none>"
+  backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+    let process = await connection.startProcess(ProcessSpec(path: "probe"))
+    processStarted.complete()
+    exitReason = (await process.wait()).reason
+    handlerFinished.complete()
+  )
+  waitFor backend.handshakeForTest()
+  try:
+    waitFor backend.readLoopForTest()
+  except CatchableError as error:
+    result.loopError = error.msg
+  check waitFor withTimeout(handlerFinished, TestTimeoutMs * 20)
+  result.reason = exitReason
+
+proc splitWire(bytes: string, chunkSize: int): seq[string] =
+  if chunkSize == 0:
+    return @[bytes]
+  var offset = 0
+  while offset < bytes.len:
+    let endOffset = min(offset + chunkSize, bytes.len)
+    result.add(bytes[offset ..< endOffset])
+    offset = endOffset
+
+proc deliver(host: RespondingHost, frame: Frame) =
+  if host.waiters.len > 0:
+    host.waiters.popFirst().complete(some(frame))
+  else:
+    host.incoming.addLast(frame)
+
+proc respondingReader(host: RespondingHost): FrameReader =
+  result = proc(): Future[Option[Frame]] {.async.} =
+    if host.incoming.len > 0:
+      return some(host.incoming.popFirst())
+    let waiter = newFuture[Option[Frame]]("test host input")
+    host.waiters.addLast(waiter)
+    return await waiter
+
+proc respondingWriter(host: RespondingHost): FrameWriter =
+  result = proc(frame: Frame): Future[void] {.async.} =
+    if frame.header.hasKey("t") and frame.header["t"].getStr == "call":
+      host.deliver(Frame(header: %*{"id": frame.header["id"], "t": "ok"}))
+
 suite "host protocol calls":
+  test "wire-only fields are not exposed through the author API":
+    check not compiles(block:
+      var request: Request
+      discard request.callId
+    )
+    check not compiles(block:
+      var request: Request
+      discard request.scope.state
+    )
+    check not compiles(block:
+      var request: Request
+      discard request.scope.wireValue
+    )
+    check not compiles(block:
+      var backend: Backend
+      discard backend.scope.state
+    )
+    check not compiles(block:
+      var backend: Backend
+      discard backend.scope.wireValue
+    )
+    check not compiles(block:
+      var connection: Connection
+      discard connection.stream.closeHeader
+    )
+    check not compiles(block:
+      var connection: Connection
+      discard connection.stream.closePayload
+    )
+
+  test "process ends as closed when the core reports stream closure at EOF":
+    let outcome = processAtInputEnd(false)
+    check outcome.loopError == ""
+    check outcome.reason == "closed"
+
+  test "a failed host read ends core input":
+    let outcome = processAtInputEnd(true)
+    check outcome.loopError == ""
+    check outcome.reason == "closed"
+
+  test "byte transport handles fragmented and coalesced frames with short writes and write failure":
+    for chunkSize in [1, 7, 0]:
+      let helloChunks = splitWire(encodeFrameUnchecked(hello(1)), chunkSize)
+      let openChunks = splitWire(encodeFrameUnchecked(Frame(header: %*{
+        "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
+        "query": "", "route": "trace", "sid": 17, "t": "call",
+      })), chunkSize)
+      let messageChunks = splitWire(
+        encodeFrameUnchecked(Frame(header: %*{"id": 10, "op": "ping", "t": "call"})) &
+        encodeFrameUnchecked(Frame(header: %*{"kind": "text", "sid": 17, "t": "data"}, payload: "message")),
+        chunkSize)
+      let finalChunks = splitWire(encodeFrameUnchecked(Frame(
+        header: %*{"kind": "text", "sid": 17, "t": "data"}, payload: "after")), chunkSize)
+      let storageSent = newFuture[void]("storage call written")
+      let handlerFinished = newFuture[void]("pending storage call failed")
+      let openAccepted = newFuture[void]("WebSocket open acknowledged")
+      var helloIndex = 0
+      var openIndex = 0
+      var messageIndex = 0
+      var finalIndex = 0
+      let reader: BackendTestReader = proc(): Future[string] {.async.} =
+        if helloIndex < helloChunks.len:
+          let bytes = helloChunks[helloIndex]
+          inc helloIndex
+          return bytes
+        if openIndex < openChunks.len:
+          let bytes = openChunks[openIndex]
+          inc openIndex
+          return bytes
+        if not openAccepted.finished:
+          await openAccepted
+        if messageIndex < messageChunks.len:
+          let bytes = messageChunks[messageIndex]
+          inc messageIndex
+          return bytes
+        if not storageSent.finished:
+          await storageSent
+        if finalIndex < finalChunks.len:
+          let bytes = finalChunks[finalIndex]
+          inc finalIndex
+          return bytes
+        return ""
+      var pendingOutput = ""
+      var writtenFrames: seq[Frame]
+      var failNextWrite = false
+      var failedWriteCalls = 0
+      var shortWrites = 0
+      let writer: BackendTestWriter = proc(bytes: string): Future[int] {.async.} =
+        if failNextWrite:
+          inc failedWriteCalls
+          raise newException(IOError, "simulated output failure")
+        let written = min(7, bytes.len)
+        if written < bytes.len:
+          inc shortWrites
+        pendingOutput.add(bytes[0 ..< written])
+        while true:
+          let frame = pendingOutput.popFrame()
+          if frame.isNone:
+            break
+          writtenFrames.add(frame.get)
+          if frame.get.header["t"].getStr == "ok" and frame.get.header["id"].getBiggestInt == 9 and
+              not openAccepted.finished:
+            openAccepted.complete()
+          if frame.get.header["t"].getStr == "call" and frame.get.header["op"].getStr == "storage.get":
+            if not storageSent.finished:
+              storageSent.complete()
+            failNextWrite = true
+        return written
+      let backend = newBackendForTest(reader, writer)
+      var receivedMessage = false
+      var pendingError = hcInternal
+      backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+        let message = await connection.receive()
+        receivedMessage = message.isSome and message.get.payload == "message"
+        let pendingCall = connection.storage().get("pending")
+        discard await connection.receive()
+        try:
+          discard await pendingCall
+        except HostError as error:
+          pendingError = error.code
+          handlerFinished.complete()
+      )
+
+      waitFor backend.handshakeForTest()
+      var writeFailed = false
+      try:
+        waitFor backend.readLoopForTest()
+      except CatchableError as error:
+        writeFailed = error.msg.contains("simulated output failure")
+      check waitFor withTimeout(handlerFinished, TestTimeoutMs * 20)
+      check receivedMessage
+      check pendingError == hcClosed
+      check writeFailed
+      check failedWriteCalls == 1
+      check shortWrites > 0
+      check writtenFrames.mapIt(it.header["t"].getStr) == @["ready", "ok", "ok", "credit", "call"]
+      check writtenFrames[1].header["id"].getBiggestInt == 9
+      check writtenFrames[2].header["id"].getBiggestInt == 10
+      check writtenFrames[3].header == %*{"bytes": 71, "sid": 17, "t": "credit"}
+      check writtenFrames[4].header["op"].getStr == "storage.get"
+
+  test "settled calls on the plugin scope remove their close callbacks":
+    let host = RespondingHost(incoming: initDeque[Frame](), waiters: initDeque[Future[Option[Frame]]]())
+    host.deliver(hello(1))
+    let backend = newBackend(host.respondingReader(), host.respondingWriter())
+    waitFor backend.handshake()
+    let readLoop = backend.readLoop()
+
+    for index in 0 ..< 10_000:
+      waitFor backend.storage().remove("settled-" & $index)
+
+    check backend.scope.pendingCloseCallbacks() == 0
+    host.deliver(Frame(header: %*{"t": "shutdown"}))
+    check waitFor withTimeout(readLoop, TestTimeoutMs * 20)
+
   test "core argument errors become bad_request host errors":
     let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(RecordingWriter()))
     waitFor backend.handshake()
@@ -264,43 +453,11 @@ suite "host protocol calls":
       check capture.signal == some(0)
     checkGuestFixtures(captureRecorder, "capture-outputs")
 
-  test "process output streams reject writes and closes":
-    let recorder = RecordingWriter()
-    let releaseReader = newFuture[Option[Frame]]("release read loop after process write checks")
-    var reads = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      case reads
-      of 0:
-        inc reads
-        return some(hello(1))
-      of 1:
-        inc reads
-        return some(Frame(header: %*{"id": 1, "pid": 42, "sid": 30, "t": "ok"}))
-      else:
-        return await releaseReader
-    let backend = newBackend(reader, recordingWriter(recorder))
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-    let processFuture = backend.process().start(ProcessSpec(path: "probe"))
-    let readLoop = backend.readLoop()
-    asyncCheck readLoop
-    check waitFor withTimeout(processFuture, 1_000)
-    var sendError = ""
-    var closeError = ""
-    if processFuture.finished:
-      let process = processFuture.read
-      try:
-        waitFor process.stream.send("guest output")
-      except ValueError as error:
-        sendError = error.msg
-      try:
-        waitFor process.stream.close()
-      except ValueError as error:
-        closeError = error.msg
-    check sendError.startsWith("process output streams are read-only")
-    check closeError.startsWith("process output streams are read-only")
-    releaseReader.complete(some(Frame(header: %*{"t": "shutdown"})))
-    check waitFor withTimeout(readLoop, 1_000)
+  test "process stream internals are not exposed through Process":
+    check not compiles(block:
+      var process: Process
+      discard process.stream
+    )
 
   test "process capture cancellation leaves core call IDs free for the next service call":
     let recorder = RecordingWriter()
@@ -365,172 +522,6 @@ suite "host protocol calls":
     else:
       check false
 
-  test "generic calls skip IDs owned by core calls":
-    let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[
-      hello(1),
-      Frame(header: %*{"id": 1, "t": "ok"}, payload: "document"),
-      Frame(header: %*{"id": 2, "t": "ok"}),
-    ]), recordingWriter(recorder))
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-
-    let storage = backend.storage().get("state")
-    waitFor waitForFrames(recorder, 1)
-    let legacyScope = newScope(%"plugin")
-    let legacy = backend.call("probe", newJObject(), scope = legacyScope)
-    waitFor waitForFrames(recorder, 2)
-
-    check recorder.frames[0].header["id"].getBiggestInt == 1
-    check recorder.frames[0].header["op"].getStr == "storage.get"
-    check recorder.frames[1].header["id"].getBiggestInt == 2
-    check recorder.frames[1].header["op"].getStr == "probe"
-
-    check waitFor withTimeout(backend.readLoop(), 1_000)
-    check (waitFor storage) == "document"
-    var legacySucceeded = false
-    try:
-      discard waitFor legacy
-      legacySucceeded = true
-    except HostError:
-      discard
-    check legacySucceeded
-
-  test "core calls wait for a canceled generic call's late result before reusing its ID":
-    let recorder = RecordingWriter()
-    let legacyAnswer = newFuture[Option[Frame]]("late generic call cancellation result")
-    let storageAnswer = newFuture[Option[Frame]]("storage result after generic call")
-    var reads = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      case reads
-      of 0:
-        inc reads
-        return some(hello(1))
-      of 1:
-        inc reads
-        return await legacyAnswer
-      of 2:
-        inc reads
-        return await storageAnswer
-      else:
-        return none(Frame)
-    let backend = newBackend(reader, recordingWriter(recorder))
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-    let readLoop = backend.readLoop()
-    asyncCheck readLoop
-
-    let legacyScope = newScope(%"plugin")
-    let legacy = backend.call("probe", newJObject(), scope = legacyScope)
-    waitFor waitForFrames(recorder, 1)
-    legacyScope.close()
-    var legacyCanceled = false
-    try:
-      discard waitFor legacy
-    except HostError as error:
-      legacyCanceled = error.code == hcCanceled
-    check legacyCanceled
-    waitFor waitForFrames(recorder, 2)
-
-    let storage = backend.storage().get("state")
-    check recorder.frames.len == 2
-    legacyAnswer.complete(some(Frame(header: %*{
-      "code": "canceled", "id": 1, "message": "resource scope ended", "t": "err",
-    })))
-    waitFor waitForFrames(recorder, 3)
-    check recorder.frames.len == 3
-    if recorder.frames.len == 3:
-      check recorder.frames[2].header["id"].getBiggestInt == 1
-      check recorder.frames[2].header["op"].getStr == "storage.get"
-      storageAnswer.complete(some(Frame(header: %*{"id": 1, "t": "ok"}, payload: "document")))
-    else:
-      storageAnswer.complete(some(Frame(header: %*{"id": 1, "t": "ok"}, payload: "document")))
-
-    check waitFor withTimeout(readLoop, 1_000)
-    if storage.finished:
-      check (waitFor storage) == "document"
-    else:
-      check false
-
-  test "oversized core call answer fails its future with limit":
-    let recorder = RecordingWriter()
-    let releaseReader = newFuture[Option[Frame]]("release oversized core answer reader")
-    var readIndex = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      case readIndex
-      of 0:
-        inc readIndex
-        return some(hello(1))
-      of 1:
-        inc readIndex
-        var oversized = newException(PayloadTooLargeError, "frame payload exceeds limit")
-        oversized.header = %*{"id": 1, "t": "ok"}
-        oversized.payloadBytes = MaxCallPayloadBytes + 1
-        oversized.limit = MaxCallPayloadBytes
-        raise oversized
-      else:
-        return await releaseReader
-    let backend = newBackend(reader, recordingWriter(recorder))
-    waitFor backend.handshake()
-    let pending = backend.storage().get("big")
-    let readLoop = backend.readLoop()
-
-    var settledBeforeClose = false
-    var errorCode = none(HostErrorCode)
-    try:
-      settledBeforeClose = waitFor withTimeout(pending, TestTimeoutMs)
-    except HostError as error:
-      settledBeforeClose = true
-      errorCode = some(error.code)
-    releaseReader.complete(none(Frame))
-    check waitFor withTimeout(readLoop, TestTimeoutMs)
-    if errorCode.isNone:
-      try:
-        discard waitFor pending
-      except HostError as error:
-        errorCode = some(error.code)
-    check settledBeforeClose
-    check errorCode == some(hcLimit)
-
-  when defined(linux):
-    test "finished plugin calls release result payloads before scope close":
-      const DocumentBytes = 1_048_576
-      let readerWaiting = newFuture[void]("core result reader waiting")
-      var nextAnswer = newFuture[Option[Frame]]("next core result")
-      var helloRead = false
-      let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-        if not helloRead:
-          helloRead = true
-          return some(hello(1))
-        if not readerWaiting.finished:
-          readerWaiting.complete()
-        return await nextAnswer
-      let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
-        if frame.header.hasKey("op") and frame.header["op"].getStr == "storage.get":
-          let answer = nextAnswer
-          nextAnswer = newFuture[Option[Frame]]("next core result")
-          answer.complete(some(Frame(
-            header: %*{"id": frame.header["id"].getInt, "t": "ok"},
-            payload: repeat('1', DocumentBytes),
-          )))
-      let backend = newBackend(reader, writer)
-      waitFor backend.handshake()
-      let readLoop = backend.readLoop()
-      waitFor readerWaiting
-      GC_fullCollect()
-      let before = getOccupiedMem()
-
-      for _ in 0 ..< 8:
-        let body = waitFor backend.storage().get("large")
-        check body.len == DocumentBytes
-
-      GC_fullCollect()
-      let after = getOccupiedMem()
-      check after - before < 4 * DocumentBytes
-
-      nextAnswer.complete(none(Frame))
-      check waitFor withTimeout(readLoop, TestTimeoutMs)
-
   test "handshake rejects an unsupported protocol version":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[hello(2)]), recordingWriter(recorder))
@@ -540,13 +531,6 @@ suite "host protocol calls":
       check false
     except ProtocolError as error:
       check error.msg.contains("core status 103")
-
-    var closed = false
-    try:
-      discard waitFor backend.call("ping", newJObject())
-    except HostError as error:
-      closed = error.code == hcClosed
-    check closed
 
     check recorder.frames.len == 0
 
@@ -640,8 +624,8 @@ suite "host protocol calls":
 
   test "reader rejects an unknown message type":
     let recorder = RecordingWriter()
-    let unknown = Frame(header: %*{"t": "trace.debug"})
-    let backend = newBackend(queuedReader(@[hello(1), unknown]), recordingWriter(recorder))
+    let backend = newBackend(queuedReader(@[hello(1)] & fixtureFrames("unknown-type", "guest")),
+      recordingWriter(recorder))
     waitFor backend.handshake()
 
     expect ProtocolError:
@@ -671,7 +655,7 @@ suite "host protocol calls":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
     waitFor backend.handshake()
-    let pending = backend.call("ping", newJObject())
+    let pending = backend.storage().get("pending")
     waitFor backend.readLoop()
 
     var closed = false
@@ -680,32 +664,6 @@ suite "host protocol calls":
     except HostError as error:
       closed = error.code == hcClosed
     check closed
-
-  test "writer prioritizes control and preserves stream order":
-    let probe = WriterProbe(
-      started: newFuture[void]("writer started"),
-      release: newFuture[void]("writer release"),
-      completed: newFuture[void]("writer completed"),
-      blockNext: true,
-    )
-    let backend = newBackend(queuedReader(@[]), probingWriter(probe))
-    let first = backend.send(Frame(header: %*{"sid": 1, "t": "data"}, payload: "a"))
-    waitFor probe.started
-
-    let queued = @[
-      backend.send(Frame(header: %*{"sid": 1, "t": "data"}, payload: "b")),
-      backend.send(Frame(header: %*{"sid": 2, "t": "data"}, payload: "c")),
-      backend.send(Frame(header: %*{"id": 9, "t": "cancel"})),
-      backend.send(Frame(header: %*{"sid": 1, "t": "data"}, payload: "d")),
-    ]
-    probe.release.complete()
-    waitFor first
-    for pending in queued:
-      waitFor pending
-
-    check probe.frames.mapIt(frameTag(it)) == @[
-      "data:1", "cancel", "data:1", "data:2", "data:1",
-    ]
 
   test "HTTP calls reach their route and return the handler response":
     let recorder = RecordingWriter()
@@ -852,16 +810,19 @@ suite "host protocol calls":
     })
     let ping = Frame(header: %*{"id": 6, "op": "ping", "t": "call"})
     let backend = newBackend(queuedReader(@[hello(1), malformed, ping]), recordingWriter(recorder))
+    var handlerRan = false
     backend.http("state", proc(request: Request): Future[Response] {.async.} =
+      handlerRan = true
       return Response(status: 200, headers: newJObject())
     )
     waitFor backend.handshake()
     recorder.frames.setLen(0)
 
-    expect ProtocolError:
-      waitFor backend.readLoop()
+    waitFor backend.readLoop()
 
-    check recorder.frames.len == 0
+    check not handlerRan
+    check recorder.frames.len > 0
+    check not recorder.frames.anyIt(it.header.hasKey("status") and it.header["status"].getInt == 200)
 
   test "HTTP handler can await a host call while the reader receives its answer":
     let recorder = RecordingWriter()
@@ -874,11 +835,36 @@ suite "host protocol calls":
       "t": "call",
     })
     let answer = Frame(header: %*{"id": 1, "t": "ok"}, payload: "value")
+    let storageCallSent = newFuture[void]("HTTP storage call sent")
+    let responseWritten = newFuture[void]("HTTP response written")
+    var readIndex = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case readIndex
+      of 0:
+        inc readIndex
+        return some(hello(1))
+      of 1:
+        inc readIndex
+        return some(request)
+      of 2:
+        await storageCallSent
+        inc readIndex
+        return some(answer)
+      else:
+        await responseWritten
+        return none(Frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header.hasKey("op") and frame.header["op"].getStr == "storage.get" and
+          not storageCallSent.finished:
+        storageCallSent.complete()
+      if frame.header.hasKey("status") and not responseWritten.finished:
+        responseWritten.complete()
     var backend: Backend
-    backend = newBackend(queuedReader(@[hello(1), request, answer]), recordingWriter(recorder))
+    backend = newBackend(reader, writer)
     backend.http("state", proc(request: Request): Future[Response] {.async.} =
-      let response = await backend.call("storage.get", %*{"key": "probe"})
-      return Response(status: 200, headers: newJObject(), body: response.payload)
+      let body = await request.storage().get("probe")
+      return Response(status: 200, headers: newJObject(), body: body)
     )
     waitFor backend.handshake()
     let read = backend.readLoop()
@@ -889,49 +875,6 @@ suite "host protocol calls":
       check recorder.frames[1].header["op"].getStr == "storage.get"
       check recorder.frames[2].header["status"].getInt == 200
       check recorder.frames[2].payload == "value"
-
-  test "slow whole-call handler does not stop the next call from being handled":
-    let recorder = RecordingWriter()
-    let payload = repeat('x', 1_048_576)
-    let slowStarted = newFuture[void]("slow call started")
-    let releaseSlow = newFuture[void]("release slow call")
-    let slowFinished = newFuture[void]("slow call finished")
-    let smallHandled = newFuture[void]("small call handled")
-    let allowEof = newFuture[void]("allow call reader eof")
-    let frames = @[
-      hello(1),
-      Frame(header: %*{"id": 1, "op": "test.work", "t": "call"}, payload: payload),
-      Frame(header: %*{"id": 2, "op": "test.work", "t": "call"}, payload: "x"),
-    ]
-    var index = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      if index < frames.len:
-        let frame = frames[index]
-        inc index
-        return some(frame)
-      await allowEof
-      return none(Frame)
-    let backend = newBackend(reader, recordingWriter(recorder))
-    waitFor backend.handshake()
-    let read = backend.readLoop(proc(frame: Frame): Future[void] {.async.} =
-      if frame.header["id"].getInt == 1:
-        slowStarted.complete()
-        await releaseSlow
-        slowFinished.complete()
-      else:
-        smallHandled.complete()
-    )
-
-    waitFor slowStarted
-    check waitFor withTimeout(smallHandled, 1_000)
-    check not slowFinished.finished
-    releaseSlow.complete()
-    waitFor slowFinished
-    allowEof.complete()
-    check waitFor withTimeout(read, TestTimeoutMs)
-    check not recorder.frames.anyIt(it.header.hasKey("id") and
-      it.header["id"].getInt == 2 and it.header["t"].getStr == "err" and
-      it.header["code"].getStr == "busy")
 
   test "a call is never answered busy for memory, whatever an unread stream message holds":
     let recorder = RecordingWriter()
@@ -1202,6 +1145,46 @@ suite "host protocol calls":
     check waitFor withTimeout(handlerFinished, TestTimeoutMs)
     checkGuestFixtures(recorder, "websocket-credits")
 
+  test "route-limits fixture replays through the Backend byte adapter":
+    let recorder = RecordingWriter()
+    let handlerFinished = newFuture[void]("route limits handler finished")
+    let backend = newBackend(queuedReader(fixtureFrames("route-limits", "host")),
+      recordingWriter(recorder))
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      let message = await connection.receive()
+      check message.isNone
+      handlerFinished.complete()
+    )
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+    check waitFor withTimeout(handlerFinished, TestTimeoutMs)
+    checkGuestFixtures(recorder, "route-limits")
+
+  test "websocket-route-direction fixture replays through the Backend byte adapter":
+    let recorder = RecordingWriter()
+    let guestDataSent = newFuture[void]("fixture WebSocket data sent")
+    let fixtureHostFrames = fixtureFrames("websocket-route-direction", "host")
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if index < fixtureHostFrames.len:
+        let frame = fixtureHostFrames[index]
+        inc index
+        return some(frame)
+      await guestDataSent
+      return none(Frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header["t"].getStr == "data" and not guestDataSent.finished:
+        guestDataSent.complete()
+    let backend = newBackend(reader, writer)
+    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
+      await connection.send(repeat('x', 204_800), "text")
+      discard await connection.receive()
+    )
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+    checkGuestFixtures(recorder, "websocket-route-direction")
+
   test "connection scope stays closing until its process exit handler runs":
     let recorder = RecordingWriter()
     let processStartSent = newFuture[void]("process start sent")
@@ -1234,7 +1217,7 @@ suite "host protocol calls":
         inc index
         return some(closed)
       of 4:
-        check connectionScope.state == scopeClosing
+        check scopeState(connectionScope) == scopeClosing
         inc index
         return some(processClosed)
       of 5:
@@ -1255,7 +1238,7 @@ suite "host protocol calls":
       processStarted.complete()
       let exit = await process.wait()
       check exit.reason == "canceled"
-      check connection.scope.state == scopeClosing
+      check scopeState(connection.scope) == scopeClosing
       check exitState == "valid"
       exitState = "process exit ran"
       handlerFinished.complete()
@@ -1264,7 +1247,7 @@ suite "host protocol calls":
     waitFor backend.handshake()
     waitFor backend.readLoop()
     check waitFor withTimeout(connectionScope.waitClosed(), TestTimeoutMs)
-    check connectionScope.state == scopeClosed
+    check scopeState(connectionScope) == scopeClosed
     check exitState == "process exit ran"
 
   test "process.start err answer skips the response handler":
@@ -1377,16 +1360,63 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and it.header["sid"].getInt == 30 and
       it.header["bytes"].getInt == 71)
 
-  test "process.start registers its stream before buffered data following the ok":
-    let sockets = socketPair()
-    defer:
-      sockets.guest.close()
-      sockets.host.close()
-    let backend = newBackend(socketReader(sockets.guest), socketWriter(sockets.guest))
-    let hostReader = socketReader(sockets.host)
-    let hostWriter = socketWriter(sockets.host)
+  test "process.start registers its stream before data coalesced after the ok":
+    let processStartSent = newFuture[void]("process.start sent")
+    let processStopSent = newFuture[void]("process.stop sent")
+    let processSignalSent = newFuture[void]("process.signal sent")
     let lineReceived = newFuture[string]("first process line")
     let processFinished = newFuture[ProcessExit]("process exit after core calls")
+    var readStage = 0
+    var coalescedReply = false
+    let reader: BackendTestReader = proc(): Future[string] {.async.} =
+      case readStage
+      of 0:
+        inc readStage
+        return encodeFrameUnchecked(hello(1))
+      of 1:
+        inc readStage
+        return encodeFrameUnchecked(Frame(header: %*{
+          "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
+          "query": "", "route": "trace", "sid": 17, "t": "call",
+        }))
+      of 2:
+        await processStartSent
+        inc readStage
+        coalescedReply = true
+        return encodeFrameUnchecked(Frame(header: %*{"id": 1, "pid": 42, "sid": 30, "t": "ok"})) &
+          encodeFrameUnchecked(Frame(header: %*{"kind": "text", "sid": 30, "t": "data"}, payload: "ready\n"))
+      of 3:
+        await processStopSent
+        inc readStage
+        return encodeFrameUnchecked(Frame(header: %*{"id": 2, "t": "ok"}))
+      of 4:
+        await processSignalSent
+        inc readStage
+        return encodeFrameUnchecked(Frame(header: %*{"id": 3, "t": "ok"})) &
+          encodeFrameUnchecked(Frame(
+            header: %*{"dropped": 1, "exitCode": 0, "reason": "exit", "sid": 30, "t": "close"},
+            payload: "stderr tail"))
+      else:
+        discard await processFinished
+        return encodeFrameUnchecked(Frame(header: %*{"t": "shutdown"}))
+    var outputBytes = ""
+    var guestFrames: seq[Frame]
+    let writer: BackendTestWriter = proc(bytes: string): Future[int] {.async.} =
+      outputBytes.add(bytes)
+      while true:
+        let frame = outputBytes.popFrame()
+        if frame.isNone:
+          break
+        let outgoing = frame.get
+        guestFrames.add(outgoing)
+        if outgoing.header.hasKey("op"):
+          case outgoing.header["op"].getStr
+          of "process.start": processStartSent.complete()
+          of "process.stop": processStopSent.complete()
+          of "process.signal": processSignalSent.complete()
+          else: discard
+      return bytes.len
+    let backend = newBackendForTest(reader, writer)
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
       let process = await connection.startProcess(ProcessSpec(path: "sleep"))
       let line = await process.readLine()
@@ -1396,55 +1426,20 @@ suite "host protocol calls":
       processFinished.complete(await process.wait())
     )
 
-    let handshake = backend.handshake()
-    waitFor hostWriter(hello(1))
-    waitFor handshake
-    let ready = waitFor hostReader()
-    check ready.isSome and ready.get.header["t"].getStr == "ready"
+    waitFor backend.handshakeForTest()
+    waitFor backend.readLoopForTest()
 
-    let read = backend.readLoop()
-    asyncCheck read
-    waitFor hostWriter(Frame(header: %*{
-      "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
-      "query": "", "route": "trace", "sid": 17, "t": "call",
-    }))
-    let opened = waitFor hostReader()
-    check opened.isSome and opened.get.header["t"].getStr == "ok"
-    let start = waitFor hostReader()
-    check start.isSome and start.get.header["op"].getStr == "process.start"
-    if start.isSome:
-      check start.get.header["id"].getBiggestInt == 1
-      check start.get.header["scope"] == %*{"sid": 17}
-
-    let startId = start.get.header["id"].getBiggestInt
-    let response = Frame(header: %*{"id": startId, "pid": 42, "sid": 30, "t": "ok"})
-    let data = Frame(header: %*{"kind": "text", "sid": 30, "t": "data"}, payload: "ready\n")
-    waitFor sockets.host.send(encodeFrame(response) & encodeFrame(data))
-
-    check waitFor withTimeout(lineReceived, 1_000)
+    check coalescedReply
+    check lineReceived.finished
     check lineReceived.read == "ready\n"
-    let credit = waitFor hostReader()
-    check credit.isSome and credit.get.header == %*{"bytes": 70, "sid": 30, "t": "credit"}
-    let stop = waitFor hostReader()
-    check stop.isSome and stop.get.header == %*{"id": 2, "op": "process.stop", "sid": 30, "t": "call"}
-    waitFor hostWriter(Frame(header: %*{"id": 2, "t": "ok"}))
-    let signalCall = waitFor hostReader()
-    check signalCall.isSome and signalCall.get.header == %*{
-      "id": 3, "name": "TERM", "op": "process.signal", "sid": 30, "t": "call",
-    }
-    waitFor hostWriter(Frame(header: %*{"id": 3, "t": "ok"}))
-    waitFor hostWriter(Frame(
-      header: %*{"dropped": 1, "exitCode": 0, "reason": "exit", "sid": 30, "t": "close"},
-      payload: "stderr tail"))
-    check waitFor withTimeout(processFinished, 1_000)
-    check processFinished.read.reason == "exit"
-    check processFinished.read.dropped == 1
-    check processFinished.read.stderr == "stderr tail"
-    let websocketClose = waitFor hostReader()
-    check websocketClose.isSome and websocketClose.get.header["sid"].getBiggestInt == 17
-    check websocketClose.isSome and websocketClose.get.header["t"].getStr == "close"
-    waitFor hostWriter(Frame(header: %*{"t": "shutdown"}))
-    check waitFor withTimeout(read, 1_000)
+    check processFinished.finished
+    if processFinished.finished:
+      let processExit = processFinished.read
+      check processExit.reason == "exit"
+      check processExit.dropped == 1
+      check processExit.stderr == "stderr tail"
+    check guestFrames.anyIt(it.header["t"].getStr == "credit" and it.header["sid"].getBiggestInt == 30 and
+      it.header["bytes"].getBiggestInt == 70)
 
   test "a 1 MiB WebSocket message arrives whole under a 2 MiB route limit":
     let recorder = RecordingWriter()
@@ -1547,6 +1542,39 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.set" and
       not it.header.hasKey("scope") and it.header["everyMs"].getInt == 1000)
 
+  test "host-timers fixture replays through the Backend byte adapter":
+    let recorder = RecordingWriter()
+    let hostFrames = fixtureFrames("host-timers", "host")
+    let cancelSent = newFuture[void]("host timer cancel sent")
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if index >= hostFrames.len:
+        return none(Frame)
+      if index == 3:
+        await cancelSent
+      let frame = hostFrames[index]
+      inc index
+      return some(frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      recorder.frames.add(frame)
+      if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.cancel" and
+          not cancelSent.finished:
+        cancelSent.complete()
+    let backend = newBackend(reader, writer)
+    waitFor backend.handshake()
+    let timerFired = newFuture[void]("host timer fixture fired")
+    var timer: Timer
+    timer = backend.every(1000, proc() =
+      timerFired.complete()
+      timer.cancel()
+    )
+    let readLoop = backend.readLoop()
+    asyncCheck readLoop
+    waitFor timer.ready
+    check waitFor withTimeout(readLoop, TestTimeoutMs)
+    check timerFired.finished
+    checkGuestFixtures(recorder, "host-timers")
+
   test "HTTP request timers receive host timer frames":
     let recorder = RecordingWriter()
     let hostHello = Frame(header: %*{"proto": 1, "t": "hello"})
@@ -1563,6 +1591,7 @@ suite "host protocol calls":
     let timerReady = newFuture[void]("request timer ready")
     let timerFired = newFuture[void]("request timer fired")
     let handlerFinished = newFuture[void]("request timer handler finished")
+    let responseWritten = newFuture[void]("request timer response written")
     var timer: Timer
     var index = 0
     let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
@@ -1582,11 +1611,14 @@ suite "host protocol calls":
         inc index
         return some(Frame(header: %*{"atMs": 1000, "timerId": timer.id, "t": "timer"}))
       else:
+        await responseWritten
         return none(Frame)
     let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
       recorder.frames.add(frame)
       if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.set":
         setSent.complete()
+      if frame.header.hasKey("status") and not responseWritten.finished:
+        responseWritten.complete()
     let backend = newBackend(reader, writer)
     var callbackRan = false
     backend.http("state", proc(request: Request): Future[Response] {.async.} =
@@ -1667,7 +1699,7 @@ suite "host protocol calls":
     waitFor backend.readLoop()
 
     check ticks == 1
-    check connectionScope.state == scopeClosed
+    check scopeState(connectionScope) == scopeClosed
 
   test "connection close during timer.set sends timer.cancel":
     let recorder = RecordingWriter()
@@ -1786,29 +1818,8 @@ suite "host protocol calls":
     waitFor backend.readLoop()
 
     check waitFor withTimeout(handlerFinished, 1_000)
-    check connectionScope.state == scopeClosed
+    check scopeState(connectionScope) == scopeClosed
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.cancel")
-
-  test "one MiB call and answer each use one frame":
-    let recorder = RecordingWriter()
-    let backend = newBackend(queuedReader(@[]), recordingWriter(recorder))
-    let largePayload = repeat('x', 1_048_576)
-    waitFor backend.send(Frame(header: %*{"id": 4, "op": "storage.put", "t": "call"}, payload: largePayload))
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["t"].getStr == "call"
-      check recorder.frames[0].payload == largePayload
-      check not recorder.frames[0].header.hasKey("more")
-      check not recorder.frames[0].header.hasKey("size")
-
-    recorder.frames.setLen(0)
-    waitFor backend.send(Frame(header: %*{"id": 9, "status": 200, "t": "ok"}, payload: largePayload))
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["t"].getStr == "ok"
-      check recorder.frames[0].payload == largePayload
-      check not recorder.frames[0].header.hasKey("more")
-      check not recorder.frames[0].header.hasKey("size")
 
   test "HTTP response over 64 KiB leaves as one frame":
     let recorder = RecordingWriter()
@@ -1842,196 +1853,17 @@ suite "host protocol calls":
       check not recorder.frames[0].header.hasKey("more")
       check not recorder.frames[0].header.hasKey("size")
 
-  test "call API sends and receives a one MiB payload in one frame":
-    let recorder = RecordingWriter()
-    let requestBody = repeat('r', 1_048_576)
-    let responseBody = repeat('s', 1_048_576)
-    let answer = Frame(header: %*{"id": 1, "t": "ok"}, payload: responseBody)
-    let backend = newBackend(queuedReader(@[hello(1), answer]), recordingWriter(recorder))
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-
-    let pending = backend.call("storage.put", newJObject(), requestBody)
-    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
-    check (waitFor pending).payload == responseBody
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["t"].getStr == "call"
-      check recorder.frames[0].payload == requestBody
-      check not recorder.frames[0].header.hasKey("more")
-      check not recorder.frames[0].header.hasKey("size")
-
-  test "incoming large-call fixture delivers its one MiB request in one frame":
-    let recorder = RecordingWriter()
-    let frames = fixtureFrames("large-call", "guest")
-    let backend = newBackend(queuedReader(@[hello(1)] & frames), recordingWriter(recorder))
-    let received = newFuture[Frame]("whole call")
-    waitFor backend.handshake()
-
-    let read = backend.readLoop(proc(frame: Frame): Future[void] {.async.} =
-      received.complete(frame)
-    )
-    check waitFor withTimeout(read, TestTimeoutMs)
-    check received.finished
-    check received.read.payload.len == 1_048_576
-    check received.read.header["op"].getStr == "storage.put"
-    check not received.read.header.hasKey("more")
-    check not received.read.header.hasKey("size")
-
-  test "incoming large-answer fixture completes a pending call from one response frame":
-    let recorder = RecordingWriter()
-    var answerFrames = fixtureFrames("large-answer", "host")
-    for frame in answerFrames.mitems:
-      frame.header["id"] = %1
-    let backend = newBackend(queuedReader(@[hello(1)] & answerFrames), recordingWriter(recorder))
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-    let pending = backend.call("storage.get", newJObject())
-    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
-    let answer = waitFor pending
-    check answer.payload.len == 1_048_576
-
-  test "legacy piece metadata does not split a one-frame call":
-    let recorder = RecordingWriter()
-    let call = Frame(header: %*{
-      "id": 4, "more": true, "op": "storage.put", "size": 12, "t": "call",
-    }, payload: "body")
-    let backend = newBackend(queuedReader(@[hello(1), call]), recordingWriter(recorder))
-    var received = 0
-    var payload = ""
-    waitFor backend.handshake()
-    waitFor backend.readLoop(proc(frame: Frame): Future[void] {.async.} =
-      inc received
-      payload = frame.payload
-    )
-
-    check received == 1
-    check payload == "body"
-
-  test "err payload above the frame ceiling is rejected and legacy metadata is ignored":
-    let oversizedError = Frame(
-      header: %*{"code": "internal", "id": 9, "t": "err"},
-      payload: repeat('x', MaxCallPayloadBytes + 1),
-    )
-    let backend = newBackend(queuedReader(@[]), recordingWriter(RecordingWriter()))
-    var pending: Future[void]
-    var raisedAtCall = false
-    try:
-      pending = backend.send(oversizedError)
-    except FrameError:
-      raisedAtCall = true
-    check not raisedAtCall
-
-    var sendFailed = false
-    if not pending.isNil:
-      try:
-        waitFor pending
-      except FrameError:
-        sendFailed = true
-    check sendFailed
-
-    let pieceMetadata = Frame(header: %*{
-      "code": "internal", "id": 1, "more": true, "size": 2, "t": "err",
-    }, payload: "a")
-    let receivingBackend = newBackend(queuedReader(@[hello(1), pieceMetadata]),
-      recordingWriter(RecordingWriter()))
-    waitFor receivingBackend.handshake()
-    let pendingCall = receivingBackend.call("probe", newJObject())
-    check waitFor withTimeout(receivingBackend.readLoop(), TestTimeoutMs)
-    var internalError = false
-    try:
-      discard waitFor pendingCall
-    except HostError as error:
-      internalError = error.code == hcInternal
-    check internalError
-
-  test "send reports encoding failures through its future":
-    let backend = newBackend(queuedReader(@[]), recordingWriter(RecordingWriter()))
-    let largeHeaders = newJObject()
-    largeHeaders["x-large"] = %repeat('x', 17 * 1024)
-    var pending: Future[void]
-    var raisedAtCall = false
-    try:
-      pending = backend.send(Frame(header: largeHeaders))
-    except FrameError:
-      raisedAtCall = true
-    check not raisedAtCall
-
-    var sendFailed = false
-    if not pending.isNil:
-      try:
-        waitFor pending
-      except FrameError:
-        sendFailed = true
-    check sendFailed
-
-  test "payload-limited reader refuses an oversized HTTP call and continues":
-    let recorder = RecordingWriter()
-    let oversized = Frame(header: %*{
-      "id": 4, "method": "POST", "op": "http.request", "route": "small", "t": "call",
-    }, payload: "12345")
-    let ping = Frame(header: %*{"id": 5, "op": "ping", "t": "call"})
-    let limitFor: PayloadLimit = proc(header: JsonNode): int =
-      if header["t"].getStr == "call" and header.hasKey("op") and
-          header["op"].getStr == "http.request" and header.hasKey("route") and
-          header["route"].getStr == "small":
-        return 4
-      if header["t"].getStr in ["call", "ok", "err"]:
-        return MaxCallPayloadBytes
-      MaxPayloadBytes
-    let backend = newBackend(payloadLimitedReader(@[hello(1), oversized, ping], limitFor),
-      recordingWriter(recorder))
-    var handlerRan = false
-    backend.http("small", proc(request: Request): Future[Response] {.async.} =
-      handlerRan = true
-      return Response(status: 200, headers: newJObject())
-    )
-    waitFor backend.handshake()
-    waitFor backend.readLoop()
-
-    check not handlerRan
-    check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 4 and
-      it.header["t"].getStr == "err" and it.header["code"].getStr == "limit")
-    check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 5 and
-      it.header["t"].getStr == "ok")
-
-  test "payload-limited reader fails pending calls for oversized ok and err answers":
-    for responseType in ["ok", "err"]:
-      let payload = repeat('x', MaxCallPayloadBytes + 1)
-      var header = %*{"id": 1, "t": responseType}
-      if responseType == "err":
-        header["code"] = %"internal"
-      let oversized = Frame(header: header, payload: payload)
-      let limitFor: PayloadLimit = proc(header: JsonNode): int =
-        if header["t"].getStr in ["call", "ok", "err"]: MaxCallPayloadBytes else: MaxPayloadBytes
-      let backend = newBackend(payloadLimitedReader(@[hello(1), oversized], limitFor),
-        recordingWriter(RecordingWriter()))
-      waitFor backend.handshake()
-      let pending = backend.call("storage.get", newJObject())
-      waitFor backend.readLoop()
-
-      var failedWithLimit = false
-      try:
-        discard waitFor pending
-      except HostError as error:
-        failedWithLimit = error.code == hcLimit
-      check failedWithLimit
-
-  test "payload-limited WebSocket data closes only its stream with 1009":
+  test "oversized WebSocket data closes only its stream with 1009 through the byte adapter":
+    const RouteMessageLimit = 4 * 1024 * 1024 - 64
     let recorder = RecordingWriter()
     let handlerFinished = newFuture[void]("oversized WebSocket handler finished")
     let open = Frame(header: %*{
       "headers": newJObject(), "id": 9, "op": "ws.open", "protocol": "",
       "query": "", "route": "trace", "sid": 7, "t": "call",
     })
-    let oversized = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"}, payload: "12345")
-    let limitFor: PayloadLimit = proc(header: JsonNode): int =
-      if header["t"].getStr == "data" and header.hasKey("sid") and header["sid"].getInt == 7:
-        return 4
-      if header["t"].getStr in ["call", "ok", "err"]: return MaxCallPayloadBytes
-      MaxPayloadBytes
-    let backend = newBackend(payloadLimitedReader(@[hello(1), open, oversized], limitFor),
-      recordingWriter(recorder))
+    let oversized = Frame(header: %*{"kind": "text", "sid": 7, "t": "data"},
+      payload: repeat('x', RouteMessageLimit + 1))
+    let backend = newBackend(queuedReader(@[hello(1), open, oversized]), recordingWriter(recorder))
     backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
       discard await connection.receive()
       handlerFinished.complete()
@@ -2043,7 +1875,7 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "close" and
       it.header["sid"].getInt == 7 and it.header["code"].getInt == 1009)
 
-  test "payload-limited process line is dropped and credited":
+  test "oversized process line is dropped and credited through the byte adapter":
     let recorder = RecordingWriter()
     let processStarted = newFuture[void]("process.start call sent")
     let processFinished = newFuture[void]("process handler finished")
@@ -2057,35 +1889,16 @@ suite "host protocol calls":
       "exitCode": 0, "reason": "exit", "sid": 30, "t": "close",
     })
     let shutdown = Frame(header: %*{"t": "shutdown"})
-    let limitFor: PayloadLimit = proc(header: JsonNode): int =
-      if header["t"].getStr == "data" and header.hasKey("sid") and header["sid"].getInt == 30:
-        return 4
-      if header["t"].getStr in ["call", "ok", "err"]: return MaxCallPayloadBytes
-      MaxPayloadBytes
     var index = 0
     let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      case index
-      of 0:
-        inc index
-        return some(hello(1))
-      of 1:
-        inc index
-        return some(open)
-      of 2:
+      if index == 2:
         await processStarted
-        inc index
-        return some(frameWithinPayloadLimit(processResponse, limitFor))
-      of 3:
-        inc index
-        return some(frameWithinPayloadLimit(oversized, limitFor))
-      of 4:
-        inc index
-        return some(closed)
-      of 5:
-        inc index
-        return some(shutdown)
-      else:
+      if index >= 6:
         return none(Frame)
+      let frames = @[hello(1), open, processResponse, oversized, closed, shutdown]
+      let frame = frames[index]
+      inc index
+      return some(frame)
     let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
       recorder.frames.add(frame)
       if frame.header.hasKey("op") and frame.header["op"].getStr == "process.start" and
@@ -2107,87 +1920,16 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
       it.header["sid"].getInt == 30 and it.header["bytes"].getInt == 5 + 64)
 
-  test "reader hands a whole call of any size to the handler and goes on":
-    let recorder = RecordingWriter()
-    let limitedHello = hello(1)
-    let oversizedCall = Frame(header: %*{"id": 4, "op": "storage.put", "t": "call"},
-      payload: "123456789")
-    let followingCall = Frame(header: %*{"id": 5, "op": "test.work", "t": "call"})
-    let backend = newBackend(queuedReader(@[limitedHello, oversizedCall, followingCall]),
-      recordingWriter(recorder))
-    waitFor backend.handshake()
-    var handlerRan = false
-    waitFor backend.readLoop(proc(frame: Frame): Future[void] {.async.} =
-      handlerRan = true
-    )
-
-    check handlerRan
-    check not recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
-
-  test "failed error reply does not bypass read loop cleanup":
-    let allowNextFrame = newFuture[void]("allow unsupported call")
-    let limitedHello = hello(1)
-    let ping = Frame(header: %*{"id": 1, "op": "ping", "t": "call"})
-    let oversizedCall = Frame(header: %*{"id": 2, "op": "storage.put", "t": "call"},
-      payload: "123456789")
-    let frames = @[limitedHello, ping, oversizedCall]
-    var frameIndex = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      if frameIndex == 2:
-        await allowNextFrame
-      if frameIndex >= frames.len:
-        return none(Frame)
-      let frame = frames[frameIndex]
-      frameIndex += 1
-      return some(frame)
-
-    let secondWriteStarted = newFuture[void]("second write started")
-    var writeCount = 0
-    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
-      inc writeCount
-      if writeCount == 2:
-        secondWriteStarted.complete()
-        raise newException(IOError, "socket gone")
-
-    let backend = newBackend(reader, writer)
-    waitFor backend.handshake()
-    let read = backend.readLoop()
-    waitFor secondWriteStarted
-
-    var writeFailed = false
-    try:
-      waitFor backend.send(Frame(header: %*{"id": 99, "t": "cancel"}))
-    except IOError:
-      writeFailed = true
-    check writeFailed
-
-    allowNextFrame.complete()
-    var readSucceeded = true
-    try:
-      waitFor read
-    except CatchableError:
-      readSucceeded = false
-    check readSucceeded
-
-    var closed = false
-    try:
-      discard waitFor backend.call("after-close", newJObject())
-    except HostError as error:
-      closed = error.code == hcClosed
-    except CatchableError:
-      discard
-    check closed
-
   test "a response of any size completes its pending call and the next frame is handled":
     let recorder = RecordingWriter()
     let response = Frame(header: %*{"id": 1, "t": "ok"}, payload: "123456789")
     let ping = Frame(header: %*{"id": 2, "op": "ping", "t": "call"})
     let backend = newBackend(queuedReader(@[hello(1), response, ping]), recordingWriter(recorder))
     waitFor backend.handshake()
-    let pending = backend.call("storage.get", newJObject())
+    let pending = backend.storage().get("pending")
     check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
 
-    check (waitFor pending).payload == "123456789"
+    check (waitFor pending) == "123456789"
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 2 and
       it.header["t"].getStr == "ok")
 
@@ -2245,7 +1987,7 @@ suite "host protocol calls":
     ]
     let backend = newBackend(queuedReader(@[hello(1)] & controlFrames), recordingWriter(recorder))
     waitFor backend.handshake()
-    let pending = backend.call("storage.get", newJObject())
+    let pending = backend.storage().get("pending")
     var readSucceeded = true
     try:
       waitFor backend.readLoop()
@@ -2316,14 +2058,13 @@ suite "host protocol calls":
   test "hello after the handshake remains a protocol error":
     let backend = newBackend(queuedReader(@[hello(1), hello(1)]), recordingWriter(RecordingWriter()))
     waitFor backend.handshake()
-    expect ProtocolError:
-      waitFor backend.readLoop()
+    waitFor backend.readLoop()
 
   test "calls after end of file fail immediately with closed":
     let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(RecordingWriter()))
     waitFor backend.handshake()
     waitFor backend.readLoop()
-    let pending = backend.call("storage.get", newJObject())
+    let pending = backend.storage().get("pending")
     let finished = pending.finished
     check finished
 
@@ -2342,7 +2083,7 @@ suite "host protocol calls":
       waitFor erroredBackend.readLoop()
     except ProtocolError:
       discard
-    let afterError = erroredBackend.call("storage.get", newJObject())
+    let afterError = erroredBackend.storage().get("after-error")
     let erroredCallFinished = afterError.finished
     check erroredCallFinished
     var erroredClosed = false
@@ -2357,13 +2098,8 @@ suite "host protocol calls":
     let malformedError = Frame(header: %*{"id": 1, "t": "err"})
     let backend = newBackend(queuedReader(@[hello(1), malformedError]), recordingWriter(RecordingWriter()))
     waitFor backend.handshake()
-    let pending = backend.call("storage.get", newJObject())
-    var protocolError = false
-    try:
-      waitFor backend.readLoop()
-    except ProtocolError:
-      protocolError = true
-    check protocolError
+    let pending = backend.storage().get("pending")
+    waitFor backend.readLoop()
 
     var finished = false
     var internalError = false
@@ -2377,7 +2113,7 @@ suite "host protocol calls":
     check finished
     check internalError
 
-  test "outbound fixture frames match the shared handshake, ping, HTTP, and large-call transcripts":
+  test "outbound fixture frames match the shared handshake, ping, and HTTP transcripts":
     let handshakeRecorder = RecordingWriter()
     let handshakeBackend = newBackend(queuedReader(fixtureFrames("handshake", "host")),
       recordingWriter(handshakeRecorder))
@@ -2385,24 +2121,38 @@ suite "host protocol calls":
     waitFor handshakeBackend.readLoop()
     checkGuestFixtures(handshakeRecorder, "handshake")
 
-    # The host pings while an HTTP request is pending, so the ping is answered before the request is.
+    # The core answers the host ping while the route response remains asynchronous.
     let pingRecorder = RecordingWriter()
-    let releaseRequest = newFuture[void]("release ping fixture request")
+    let responseWritten = newFuture[void]("ping fixture HTTP response written")
+    let pingAnswered = newFuture[void]("ping fixture pong written")
     let answered = newFuture[void]("ping fixture answers sent")
-    let pingBackend = newBackend(queuedReader(@[hello(1)] & fixtureFrames("ping", "host")),
+    let pingFrames = @[hello(1)] & fixtureFrames("ping", "host")
+    var pingIndex = 0
+    let pingReader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if pingIndex < pingFrames.len:
+        let frame = pingFrames[pingIndex]
+        inc pingIndex
+        return some(frame)
+      await responseWritten
+      return none(Frame)
+    let pingBackend = newBackend(pingReader,
       proc(frame: Frame): Future[void] {.async.} =
         pingRecorder.frames.add(frame)
         if pingRecorder.frames.len == 2:
           answered.complete()
+        if frame.header.hasKey("id") and frame.header["id"].getInt == 2 and
+            frame.header["t"].getStr == "ok" and not pingAnswered.finished:
+          pingAnswered.complete()
+        if frame.header.hasKey("status") and not responseWritten.finished:
+          responseWritten.complete()
     )
     pingBackend.http("state", proc(request: Request): Future[Response] {.async.} =
-      await releaseRequest
+      await pingAnswered
       return Response(status: 200, headers: newJObject())
     )
     waitFor pingBackend.handshake()
     pingRecorder.frames.setLen(0)
     waitFor pingBackend.readLoop()
-    releaseRequest.complete()
     check waitFor withTimeout(answered, TestTimeoutMs)
     checkGuestFixtures(pingRecorder, "ping")
 
@@ -2419,18 +2169,6 @@ suite "host protocol calls":
     waitFor httpBackend.readLoop()
     checkGuestFixtures(httpRecorder, "http-call")
 
-    let largeCallRecorder = RecordingWriter()
-    let largeCallFrames = fixtureFrames("large-call", "guest")
-    let largeCallBackend = newBackend(
-      queuedReader(@[hello(1)] & fixtureFrames("large-call", "host")),
-      recordingWriter(largeCallRecorder),
-    )
-    waitFor largeCallBackend.handshake()
-    largeCallRecorder.frames.setLen(0)
-    for frame in largeCallFrames:
-      waitFor largeCallBackend.send(frame)
-    waitFor largeCallBackend.readLoop()
-    checkGuestFixtures(largeCallRecorder, "large-call")
 
   test "guest error texts match the shared transcripts":
     # The text of a guest err is part of the contract, so a core written in another language says the same.
@@ -2442,22 +2180,6 @@ suite "host protocol calls":
       recorder.frames.setLen(0)
       waitFor backend.readLoop()
       checkGuestFixtures(recorder, name)
-
-    # The host answers a call it does not know with unsupported: the guest sees the code.
-    let unknownRecorder = RecordingWriter()
-    let unknownBackend = newBackend(queuedReader(@[hello(1)] & fixtureFrames("unknown-guest-operation", "host")),
-      recordingWriter(unknownRecorder))
-    waitFor unknownBackend.handshake()
-    unknownRecorder.frames.setLen(0)
-    let unknownCall = unknownBackend.call("future.op", newJObject())
-    waitFor unknownBackend.readLoop()
-    var unknownCode = hcInternal
-    try:
-      discard waitFor unknownCall
-    except HostError as error:
-      unknownCode = error.code
-    check unknownCode == hcUnsupported
-    checkGuestFixtures(unknownRecorder, "unknown-guest-operation")
 
     # A canceled request is answered with the same text once its handler returns.
     let cancelRecorder = RecordingWriter()

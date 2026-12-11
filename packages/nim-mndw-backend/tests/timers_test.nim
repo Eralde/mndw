@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, unittest]
-import mndw/private/[calls, core, scopes, timers]
+import mndw/private/[core, errors, scopes, timers]
 
 type TimerCallLog = ref object
   operations: seq[string]
@@ -31,6 +31,32 @@ proc waitForOperations(log: TimerCallLog, count: int): Future[void] {.async.} =
       return
 
 suite "backend timers":
+  test "fired and canceled timers remove their plugin-scope close callbacks":
+    let scope = newScope(%"plugin")
+    var cancelCount = 0
+    let cancelsFinished = newFuture[void]("all timer cancellations completed")
+    let call: CoreCall = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.async.} =
+      discard payload
+      let timerId = uint64(fields["timerId"].getBiggestInt)
+      if operation == "timer.cancel":
+        inc cancelCount
+        if cancelCount == 10_000:
+          cancelsFinished.complete()
+      return CoreEvent(kind: CoreEventCallResult, id: timerId, tag: timerId, timerCanceled: true)
+    let manager = newTimerManager(call)
+    var ticks = 0
+
+    for index in 0 ..< 10_000:
+      let timer = manager.every(scope, 100, proc() = inc ticks)
+      waitFor timer.ready
+      manager.handleEvent(CoreEvent(kind: CoreEventTimer, id: uint64(timer.id), tag: uint64(timer.id)))
+      timer.cancel()
+
+    check waitFor withTimeout(cancelsFinished, 1_000)
+    check ticks == 10_000
+    check cancelCount == 10_000
+    check scope.pendingCloseCallbacks() == 0
+
   test "a timer waits for matching set acknowledgement and ignores unrelated firing tags":
     let log = TimerCallLog(
       setAnswer: newFuture[CoreEvent]("timer set response"),

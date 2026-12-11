@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options, strutils]
-import ./private/[calls, core, frame, scopes, streams]
+import ./private/[core, errors, scopes, streams]
 
 type
   ProcessSpec* = object
@@ -27,7 +27,7 @@ type
   Process* = ref object
     pid*: int64
     sid*: int64
-    stream*: Stream
+    stream: Stream
     stdoutMode: string
     service: ProcessService
     exit: ProcessExit
@@ -36,11 +36,10 @@ type
   ProcessStartResponseHandler* = proc(event: CoreEvent) {.closure.}
   ProcessStartCall* = proc(fields: JsonNode,
       onResponse: ProcessStartResponseHandler): Future[CoreEvent] {.closure.}
-  ProcessStreamConsumedAction* = proc(sid: int64, payloadBytes: int): Future[void] {.closure.}
+  ProcessStreamConsumedAction* = proc(sid: int64): Future[void] {.closure.}
   ProcessService* = ref object
     call: CoreCall
     startCall: ProcessStartCall
-    writer: FrameWriter
     registerStream: StreamRegistrar
     consumedAction: ProcessStreamConsumedAction
     scope: Scope
@@ -50,16 +49,14 @@ const
   DefaultProcessStopGraceMs* = 2_000'i64
   MaxProcessLineBytes* = 1_048_576
 
-proc newProcessService*(call: CoreCall, writer: FrameWriter,
-    registerStream: StreamRegistrar, scope: Scope,
+proc newProcessService*(call: CoreCall, registerStream: StreamRegistrar, scope: Scope,
     startCall: ProcessStartCall = nil,
     consumedAction: ProcessStreamConsumedAction = nil): ProcessService =
-  if call.isNil or writer.isNil or registerStream.isNil or scope.isNil:
+  if call.isNil or registerStream.isNil or scope.isNil:
     raise newException(ValueError, "process service requires calls, streams and a scope")
   ProcessService(
     call: call,
     startCall: startCall,
-    writer: writer,
     registerStream: registerStream,
     consumedAction: consumedAction,
     scope: scope,
@@ -124,20 +121,31 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
       let pid = requiredPositiveInt(header, "pid")
       let consumedAction: StreamConsumedAction =
         if service.consumedAction.isNil:
-          nil
+          proc(): Future[void] {.async.} =
+            return
         else:
-          proc(payloadBytes: int): Future[void] {.closure.} =
-            service.consumedAction(sid, payloadBytes)
-      let stream = newStream(sid, service.writer, service.scope,
+          proc(): Future[void] {.closure.} =
+            service.consumedAction(sid)
+      let rejectWrite: StreamSendAction = proc(payload, kind: string): Future[void] {.async.} =
+        discard payload
+        discard kind
+        raise newException(ValueError, "process output streams are read-only")
+      let rejectClose: StreamCloseAction = proc(code: int, reason: string): Future[void] {.async.} =
+        discard code
+        discard reason
+        raise newException(ValueError, "process output streams are read-only")
+      let stream = newStream(sid, service.scope,
         window = if spec.window > 0: spec.window else: DefaultStreamWindow,
         defaultKind = stdoutMode,
         maxMessageBytes = if stdoutMode == "lines" and spec.maxLineBytes > 0:
           spec.maxLineBytes else: MaxProcessLineBytes,
+        sendAction = rejectWrite,
+        closeAction = rejectClose,
         consumedAction = consumedAction)
       process = Process(pid: pid, sid: sid, stream: stream, stdoutMode: stdoutMode,
         service: service)
       stream.onClose(proc() =
-        let header = stream.closeHeader
+        let header = stream.closeHeaderValue()
         process.exit = ProcessExit(
           reason: if header.hasKey("reason") and header["reason"].kind == JString:
             header["reason"].getStr
@@ -149,7 +157,7 @@ proc start*(service: ProcessService, spec: ProcessSpec): Future[Process] {.async
             high(int)
           else:
             max(0, intField(header, "dropped")) + stream.droppedLines,
-          stderr: stream.closePayload,
+          stderr: stream.closePayloadValue(),
         )
         process.hasExit = true
         service.scope.release()
@@ -196,18 +204,18 @@ proc capture*(service: ProcessService, spec: ProcessSpec): Future[ProcessCapture
 proc readLine*(process: Process): Future[Option[string]] {.async.} =
   if process.isNil or process.stdoutMode != "lines":
     raise newException(ValueError, "process was not started in lines mode")
-  let message = await process.stream.receive()
+  var message = await process.stream.receive()
   if message.isNone:
     return none(string)
-  return some(message.get.payload)
+  return some(move(message.get.payload))
 
 proc readBytes*(process: Process): Future[Option[string]] {.async.} =
   if process.isNil or process.stdoutMode != "bytes":
     raise newException(ValueError, "process was not started in bytes mode")
-  let message = await process.stream.receive()
+  var message = await process.stream.receive()
   if message.isNone:
     return none(string)
-  return some(message.get.payload)
+  return some(move(message.get.payload))
 
 proc wait*(process: Process): Future[ProcessExit] {.async.} =
   if process.isNil:

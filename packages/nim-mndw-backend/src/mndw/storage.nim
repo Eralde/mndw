@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json]
-import ./private/[calls, core, frame]
+import ./private/[core, errors]
 
 const MaxStorageDocumentBytes* = 1_048_576
 

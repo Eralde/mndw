@@ -1,8 +1,9 @@
 import std/[asyncdispatch, json, options, os, sequtils, strutils, unittest]
 import mndw/backend
-import mndw/private/frame
+import mndw/private/scopes
 import mndw/rci
 import mndw/storage
+import ./[backend_test_support, wire_test_client]
 
 const TestTimeoutMs = 100
 const LargeFixtureTimeoutMs = 10_000
@@ -114,6 +115,32 @@ suite "host storage and RCI services":
       errorCode = some(error.code)
     check errorCode == some(hcBusy)
     checkGuestFixtures(recorder, "busy-payload")
+
+  test "large-call fixture replays through the typed storage service":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(fixtureFrames("large-call", "host"), recorder)
+    let pending = backend.storage().put("large", repeat('x', 1_048_576))
+
+    check waitFor withTimeout(backend.readLoop(), LargeFixtureTimeoutMs)
+    waitFor pending
+    checkGuestFixtures(recorder, "large-call")
+
+  test "unknown-guest-operation fixture maps unsupported to a typed service error":
+    let recorder = RecordingWriter()
+    let hostFrames = fixtureFrames("unknown-guest-operation", "host")
+    let backend = readyBackend(hostFrames, recorder)
+    let pending = backend.storage().get("unsupported")
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    var errorCode = none(HostErrorCode)
+    try:
+      discard waitFor pending
+    except HostError as error:
+      errorCode = some(error.code)
+    check errorCode == some(hcUnsupported)
+    check hostFrames.len == 1
+    if hostFrames.len == 1:
+      check fixtureWires("unknown-guest-operation", "host") == @[encodeFrame(hostFrames[0])]
 
   test "storage.put encodes a one MiB document in one frame":
     let recorder = RecordingWriter()

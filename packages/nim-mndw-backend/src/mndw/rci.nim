@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, options]
-import ./private/[core, frame]
+import ./private/[core, errors]
 
 type
   RciService* = ref object

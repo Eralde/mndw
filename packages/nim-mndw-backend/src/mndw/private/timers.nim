@@ -1,5 +1,5 @@
 import std/[asyncdispatch, json, tables]
-import ./[calls, core, frame, scopes]
+import ./[core, errors, scopes]
 
 const MinRepeatIntervalMs* = 100'i64
   ## The smallest period the host accepts for a repeating timer (PROTOCOL.md, timers).
@@ -15,6 +15,7 @@ type
     afterMs: int64
     everyMs: int64
     setTag: uint64
+    scopeCallbackId: uint64
     canceled: bool
     cancelRequested: bool
     acknowledged: bool
@@ -43,6 +44,7 @@ proc removeTimer(timer: Timer) =
   if timer.isNil or timer.canceled:
     return
   timer.canceled = true
+  timer.scope.removeOnClose(timer.scopeCallbackId)
   if timer.manager.registry.timers.hasKey(timer.id):
     timer.manager.registry.timers.del(timer.id)
   timer.scope.release()
@@ -128,7 +130,7 @@ proc createTimer(manager: TimerManager, scope: Scope, afterMs, everyMs: int64,
   )
   result = timer
   manager.registry.timers[id] = timer
-  scope.onClose(proc() = timer.cancel())
+  timer.scopeCallbackId = scope.addOnClose(proc() = timer.cancel())
   asyncCheck timer.setRemoteTimer()
 
 proc after*(manager: TimerManager, scope: Scope, delayMs: int64,

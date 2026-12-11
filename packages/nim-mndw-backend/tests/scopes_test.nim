@@ -14,19 +14,19 @@ suite "backend resource scopes":
     scope.onClose(proc() = events.add "cleanup")
     scope.close()
 
-    check scope.state == scopeClosing
+    check scopeState(scope) == scopeClosing
     check state.value == "available"
     events.add "exit:" & state.value
     scope.release()
 
-    check scope.state == scopeClosed
+    check scopeState(scope) == scopeClosed
     check events == @["cleanup", "exit:available"]
 
   test "a closing scope rejects resources created after its end event":
     let scope = newScope()
     scope.close()
 
-    check scope.state == scopeClosed
+    check scopeState(scope) == scopeClosed
     check not scope.retain()
 
   test "cleanup registered after closure runs immediately":
@@ -36,3 +36,11 @@ suite "backend resource scopes":
     scope.onClose(proc() = cleaned = true)
 
     check cleaned
+
+  test "settled registrations can be removed without retaining callbacks":
+    let scope = newScope()
+    for _ in 0 ..< 10_000:
+      let callbackId = scope.addOnClose(proc() = discard)
+      scope.removeOnClose(callbackId)
+
+    check scope.pendingCloseCallbacks() == 0

@@ -37,18 +37,19 @@ run_tests() {
   fi
   common="$common $core_args"
 
-  for suite in core_protocol frame calls scopes streams timers process services; do
+  for suite in core_protocol calls scopes streams timers process services; do
     # Keep separate caches because Nim emits target-specific C and object files.
     # shellcheck disable=SC2086
-    "$nim" c $common --nimcache:"$tmp/cache-$target-$suite" --path:packages/nim-mndw-backend/src \
+    "$nim" c $common -d:mndwBackendTests --nimcache:"$tmp/cache-$target-$suite" \
+      --path:packages/nim-mndw-backend/src --path:packages/nim-mndw-backend/tests \
       --out:"$tmp/$target-$suite" "packages/nim-mndw-backend/tests/$suite"_test.nim
     if [ "$target" = native ]; then
-      if [ "$suite" = core_protocol ] || [ "$suite" = frame ] || [ "$suite" = services ]; then
+      if [ "$suite" = core_protocol ] || [ "$suite" = services ]; then
         MNDW_FIXTURE_DIR="$root/contracts/hostproto/fixtures" "$tmp/$target-$suite"
       else
         "$tmp/$target-$suite"
       fi
-    elif [ "$suite" = core_protocol ] || [ "$suite" = frame ] || [ "$suite" = services ]; then
+    elif [ "$suite" = core_protocol ] || [ "$suite" = services ]; then
       MNDW_FIXTURE_DIR="$root/contracts/hostproto/fixtures" "$runner" "$tmp/$target-$suite"
     else
       "$runner" "$tmp/$target-$suite"

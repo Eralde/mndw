@@ -1,6 +1,7 @@
 import std/[asyncdispatch, json, options, os, strutils, unittest]
-import mndw/private/[core, frame, scopes, streams]
+import mndw/private/[core, errors, scopes, streams]
 import mndw/process
+import ./[backend_test_support, wire_test_client]
 
 type
   CallLog = ref object
@@ -8,8 +9,8 @@ type
     fields: seq[JsonNode]
   StreamLog = ref object
     streams: seq[Stream]
-  FrameLog = ref object
-    frames: seq[Frame]
+  CreditLog = ref object
+    sids: seq[int64]
 
 proc fakeCall(log: CallLog): CoreCall =
   result = proc(operation: string, fields: JsonNode, payload: string): Future[CoreEvent] {.async.} =
@@ -21,9 +22,9 @@ proc fakeCall(log: CallLog): CoreCall =
       return CoreEvent(header: $(%*{"exitCode": 3, "stdoutBytes": 3, "t": "ok"}), payload: "outERR")
     return CoreEvent(header: $(%*{"id": 2, "t": "ok"}))
 
-proc recordingWriter(log: FrameLog): FrameWriter =
-  result = proc(frame: Frame): Future[void] {.async.} =
-    log.frames.add(frame)
+proc consumedAction(log: CreditLog): ProcessStreamConsumedAction =
+  result = proc(sid: int64): Future[void] {.async.} =
+    log.sids.add(sid)
 
 proc registerStream(log: StreamLog): StreamRegistrar =
   result = proc(stream: Stream, tag: uint64) =
@@ -45,8 +46,7 @@ proc fixtureFields(name, operation: string): JsonNode =
 suite "backend processes":
   test "start, capture and stop write only the fields the transcripts show":
     let calls = CallLog()
-    let service = newProcessService(fakeCall(calls), recordingWriter(FrameLog()),
-      registerStream(StreamLog()), newScope(%"plugin"))
+    let service = newProcessService(fakeCall(calls), registerStream(StreamLog()), newScope(%"plugin"))
     let process = waitFor service.start(ProcessSpec(path: "traceroute", args: @["-n", "example.org"]))
     discard waitFor service.capture(ProcessSpec(path: "traceroute", args: @["--version"]))
     waitFor process.stop()
@@ -62,13 +62,14 @@ suite "backend processes":
   test "connection process remains readable through scope close and reports its exit":
     let calls = CallLog()
     let registered = StreamLog()
-    let writer = FrameLog()
+    let credits = CreditLog()
     let scope = newScope(%*{"sid": 7})
     check scope.retain()
     var state = "valid"
-    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
-      registerStream(registered), scope)
+    let service = newProcessService(fakeCall(calls), registerStream(registered), scope,
+      consumedAction = consumedAction(credits))
     let process = waitFor service.start(ProcessSpec(path: "traceroute", stdout: "lines"))
+    let stream = registered.streams[0]
     check process.pid == 42
     check process.sid == 11
     check calls.operations == @["process.start"]
@@ -76,15 +77,14 @@ suite "backend processes":
     check registered.streams.len == 1
 
     scope.close()
-    check scope.state == scopeClosing
-    waitFor process.stream.receiveFrame(Frame(header: %*{"sid": 11, "t": "data"}, payload: "hop 1"))
+    check scopeState(scope) == scopeClosing
+    waitFor stream.receiveData(CoreDataOutput, "hop 1")
     let line = waitFor process.readLine()
     check line.isSome
     if line.isSome:
       check line.get == "hop 1"
-    waitFor process.stream.receiveFrame(Frame(
-      header: %*{"dropped": 2, "exitCode": 0, "reason": "exit", "sid": 11, "t": "close"},
-      payload: "stderr tail"))
+    stream.receiveClosed(%*{"dropped": 2, "exitCode": 0, "reason": "exit", "sid": 11, "t": "close"},
+      "stderr tail")
     let exit = waitFor process.wait()
     state = state & ":" & exit.reason
     check state == "valid:exit"
@@ -93,14 +93,13 @@ suite "backend processes":
       check exit.code.get == 0
     check exit.dropped == 2
     check exit.stderr == "stderr tail"
-    check scope.state == scopeClosing
+    check scopeState(scope) == scopeClosing
     scope.release()
-    check scope.state == scopeClosed
+    check scopeState(scope) == scopeClosed
 
   test "capture returns stdout and stderr split at the host byte count":
     let calls = CallLog()
-    let service = newProcessService(fakeCall(calls), recordingWriter(FrameLog()),
-      registerStream(StreamLog()), newScope(%"plugin"))
+    let service = newProcessService(fakeCall(calls), registerStream(StreamLog()), newScope(%"plugin"))
     let captured = waitFor service.capture(ProcessSpec(path: "probe"))
 
     check calls.operations == @["process.capture"]
@@ -112,53 +111,51 @@ suite "backend processes":
 
   test "bytes-mode chunk ignores maxLineBytes":
     let calls = CallLog()
-    let writer = FrameLog()
-    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
-      registerStream(StreamLog()), newScope(%"plugin"))
+    let registered = StreamLog()
+    let credits = CreditLog()
+    let service = newProcessService(fakeCall(calls), registerStream(registered), newScope(%"plugin"),
+      consumedAction = consumedAction(credits))
     let process = waitFor service.start(ProcessSpec(
       path: "probe", stdout: "bytes", maxLineBytes: 4096))
+    let stream = registered.streams[0]
     let chunk = repeat('b', 5000)
-    waitFor process.stream.receiveFrame(Frame(
-      header: %*{"sid": process.sid, "t": "data"}, payload: chunk))
+    waitFor stream.receiveData(CoreDataOutput, chunk)
 
     let received = waitFor process.readBytes()
     check received.isSome
     if received.isSome:
       check received.get == chunk
-    check process.stream.droppedLines == 0
-    check writer.frames.len == 1
-    if writer.frames.len == 1:
-      check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == chunk.len + 64
+    check credits.sids == @[process.sid]
 
   test "process line above its configured limit is dropped and counted":
     let calls = CallLog()
-    let writer = FrameLog()
-    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
-      registerStream(StreamLog()), newScope(%"plugin"))
+    let registered = StreamLog()
+    let credits = CreditLog()
+    let service = newProcessService(fakeCall(calls), registerStream(registered), newScope(%"plugin"),
+      consumedAction = consumedAction(credits))
     let process = waitFor service.start(ProcessSpec(path: "probe", maxLineBytes: 3))
-    waitFor process.stream.receiveFrame(Frame(
-      header: %*{"sid": process.sid, "t": "data"}, payload: "long"))
+    let stream = registered.streams[0]
+    waitFor stream.receiveData(CoreDataOutput, "long")
+    stream.receiveClosed(%*{"dropped": 0, "reason": "exit", "sid": process.sid, "t": "close"}, "")
+    let exit = waitFor process.wait()
 
-    check process.stream.droppedLines == 1
-    check writer.frames.len == 1
-    if writer.frames.len == 1:
-      check writer.frames[0].header["t"].getStr == "credit"
-      check writer.frames[0].header["bytes"].getInt == 4 + 64
+    check exit.dropped == 1
+    check credits.sids == @[process.sid]
 
   test "queued process output survives close without adding local dropped lines":
     let calls = CallLog()
-    let writer = FrameLog()
-    let service = newProcessService(fakeCall(calls), recordingWriter(writer),
-      registerStream(StreamLog()), newScope(%"plugin"))
+    let registered = StreamLog()
+    let credits = CreditLog()
+    let service = newProcessService(fakeCall(calls), registerStream(registered), newScope(%"plugin"),
+      consumedAction = consumedAction(credits))
     let process = waitFor service.start(ProcessSpec(path: "probe", stdout: "lines"))
-    waitFor process.stream.receiveFrame(Frame(
-      header: %*{"sid": process.sid, "t": "data"}, payload: "123456789"))
-    waitFor process.stream.receiveFrame(Frame(header: %*{
+    let stream = registered.streams[0]
+    waitFor stream.receiveData(CoreDataOutput, "123456789")
+    stream.receiveClosed(%*{
       "dropped": 2, "exitCode": 0, "reason": "exit", "sid": process.sid, "t": "close",
-    }))
+    }, "")
 
-    check (waitFor process.stream.receive()).get.payload == "123456789"
+    check (waitFor process.readLine()).get == "123456789"
     let exit = waitFor process.wait()
     check exit.dropped == 2
-    check writer.frames.len == 0
+    check credits.sids.len == 0

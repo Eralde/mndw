@@ -56,12 +56,12 @@ describe('<mndw-scroll-area>', () => {
     expect(isScrollbarActive(area)).toBe(true);
   });
 
-  it('forces display: block and leaves overflow to the page, with axis as only the default', () => {
+  it('forces display: block, clips sideways unless axis is both, and leaves overflow to the page', () => {
     const styles = String(MndwScrollArea.styles);
 
     expect(styles).toMatch(/:host\s*\{[^}]*display:\s*block\s*!important/u);
-    expect(styles).toMatch(/:host\s*\{[^}]*overflow-y:\s*auto/u);
-    expect(styles).toMatch(/:host\(\[axis='both'\]\)\s*\{\s*overflow:\s*auto/u);
+    expect(styles).toMatch(/:host\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto/u);
+    expect(styles).toMatch(/:host\(\[axis='both'\]\)\s*\{\s*overflow:\s*auto;?\s*\}/u);
     expect(styles).not.toMatch(/overflow[^;]*!important/u);
   });
 

@@ -136,7 +136,7 @@ export class MndwSelectPanel extends LitElement {
     const selectedIndex = this.options.findIndex((option) => option.value === this.value);
 
     return html`
-      <mndw-scroll-area exportparts="viewport,scrollbar,track,thumb">
+      <mndw-scroll-area exportparts="scrollbar,track,thumb">
         <div
           class="listbox"
           part="listbox"

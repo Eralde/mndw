@@ -164,12 +164,14 @@ export const scrollbarCoreStyles: CSSResult = css`
  * the element. `:host([hidden])` is the way to hide it (the attribute is an inner-context declaration too): the
  * alternative, a page `display: flex` or `grid`, would bring back the layer's gap or cell, so the forced block display
  * stays and that layout belongs on one plain child. `overflow` is not forced: the page's own CSS wins and decides which
- * axes are drawn.
+ * axes are drawn. The default axis clips sideways: next to `overflow-y: auto`, a `visible` `overflow-x` computes to
+ * `auto`, so wide content would scroll sideways, where the element's earlier inner viewport clipped it.
  */
 export const scrollbarElementStyles: CSSResult = css`
   :host {
     box-sizing: border-box;
     display: block !important;
+    overflow-x: hidden;
     overflow-y: auto;
   }
 

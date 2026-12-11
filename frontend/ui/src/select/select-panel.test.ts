@@ -102,7 +102,7 @@ describe('<mndw-select-panel>', () => {
     expect(styles).not.toMatch(/(?:^|\n)[ \t]*\.listbox[ \t]*\{[^}]*background:/);
     expect(styles).not.toMatch(/(?:^|\n)[ \t]*\.listbox[ \t]*\{[^}]*box-shadow:/);
     expect(styles).not.toMatch(/(?:^|\n)[ \t]*\.listbox[ \t]*\{[^}]*overflow/);
-    expect(scrollArea?.getAttribute('exportparts')).toBe('viewport,scrollbar,track,thumb');
+    expect(scrollArea?.getAttribute('exportparts')).toBe('scrollbar,track,thumb');
   });
 
   it('names the listbox from the label', async () => {

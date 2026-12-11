@@ -890,6 +890,11 @@ describe('runTestBackend: limits and the files it is given', () => {
 describe('mndw test-backend with a fake daemon', () => {
   const CLI = resolve(import.meta.dirname, 'index.ts');
   const CLI_ROOT = resolve(import.meta.dirname, '..');
+  // The CLI starts through `node --import tsx`, which transforms its sources on every cold start; on a loaded CI
+  // runner that start alone took close to 10 s. These limits only end a hung run: a passing run never waits for them.
+  const CLI_START_LIMIT_MS = 30_000;
+  const CLI_RUN_LIMIT_MS = CLI_START_LIMIT_MS + 10_000;
+  const TEST_LIMIT_MS = CLI_RUN_LIMIT_MS + 5_000;
   const spawned: ChildProcess[] = [];
   let root = '';
   let record = '';
@@ -1055,7 +1060,7 @@ setTimeout(() => process.exit(9), 20000);
     });
 
     const closed = new Promise<number | null>((resolveClosed) => {
-      const limit = setTimeout(() => child.kill('SIGKILL'), 12_000);
+      const limit = setTimeout(() => child.kill('SIGKILL'), CLI_RUN_LIMIT_MS);
 
       child.once('close', (status) => {
         clearTimeout(limit);
@@ -1074,7 +1079,10 @@ setTimeout(() => process.exit(9), 20000);
       output: () => ({stdout, stderr}),
       waitForStdout: (text) =>
         new Promise<void>((resolveWait, rejectWait) => {
-          const limit = setTimeout(() => rejectWait(new Error(`no "${text}" in stdout: ${stdout} ${stderr}`)), 10_000);
+          const limit = setTimeout(
+            () => rejectWait(new Error(`no "${text}" in stdout: ${stdout} ${stderr}`)),
+            CLI_START_LIMIT_MS,
+          );
           const check = (): void => {
             if (stdout.includes(text)) {
               clearTimeout(limit);
@@ -1141,7 +1149,7 @@ setTimeout(() => process.exit(9), 20000);
     expect(existsSync(info.env.MNDW_BACKEND_SOCKET ?? '')).toBe(false);
     expect(existsSync(info.env.MNDW_PLUGIN_RUNTIME_DIR ?? '')).toBe(false);
     expect(existsSync(info.env.MNDW_PLUGIN_DATA_DIR ?? '')).toBe(false);
-  }, 15_000);
+  }, TEST_LIMIT_MS);
 
   it(
     'without a command, stops the host and removes its files on SIGTERM, with the real signal and probe wiring',
@@ -1171,7 +1179,7 @@ setTimeout(() => process.exit(9), 20000);
       expect(existsSync(info.env.MNDW_PLUGIN_RUNTIME_DIR ?? '')).toBe(false);
       expect(existsSync(info.env.MNDW_PLUGIN_DATA_DIR ?? '')).toBe(false);
     },
-    15_000,
+    TEST_LIMIT_MS,
   );
 
   it('ends the host stdin at stop: a host that ignores SIGTERM still exits, through the pipe', async () => {
@@ -1197,7 +1205,7 @@ setTimeout(() => process.exit(9), 20000);
     expect(Math.abs(stdinAt - sigtermAt)).toBeLessThan(2_500);
     expect(['fifo', 'socket']).toContain(recorded().stdinKind);
     expect(() => process.kill(recorded().pid, 0)).toThrow(/ESRCH/);
-  }, 15_000);
+  }, TEST_LIMIT_MS);
 
   it('the host exits by itself when the CLI is SIGKILLed', async () => {
     const {pluginDir, daemon, scenario} = fixture();
@@ -1216,5 +1224,5 @@ setTimeout(() => process.exit(9), 20000);
       }
     });
     expect(readFileSync(`${record}.exit`, 'utf8')).toBe('stdin');
-  }, 15_000);
+  }, TEST_LIMIT_MS);
 });

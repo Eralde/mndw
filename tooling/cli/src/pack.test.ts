@@ -37,6 +37,7 @@ import {checkNimToolchain} from './nim-backend-build.js';
 import {packExamplePlugins, packPlugin} from './pack.js';
 import {parsePackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
+import {checkZigToolchain} from './zig-toolchain.js';
 
 // The full suites run in .github/workflows/ci-weekly.yml.
 const skipSlowTests = process.env.MNDW_SKIP_SLOW_TESTS === '1';
@@ -1121,21 +1122,29 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
       .sort();
   }
 
-  /** Examples whose backend build hook needs the Nim toolchain, and so cannot pack without it. */
-  function nimExampleNames(): string[] {
-    return exampleNames()
-      .filter((name) => readPluginPackage(join(examplesDir, name))?.mndw?.backend?.language === 'nim');
+  /**
+   * Examples whose backend build hook needs a toolchain this machine lacks, so they cannot pack here: Nim (with
+   * Zig) for a Nim backend, Zig for a C or C++ one.
+   */
+  function examplesMissingToolchain(): Array<{readonly name: string; readonly reason: string}> {
+    const nim = checkNimToolchain();
+    const zig = checkZigToolchain();
+
+    return exampleNames().flatMap((name) => {
+      const language = readPluginPackage(join(examplesDir, name))?.mndw?.backend?.language;
+      const check = language === 'nim' ? nim : language === 'c' || language === 'cpp' ? zig : undefined;
+
+      return check === undefined || check.available ? [] : [{name, reason: check.reason}];
+    });
   }
 
   beforeAll(() => {
-    const nim = checkNimToolchain();
+    const missing = examplesMissingToolchain();
 
-    skipped = nim.available ? [] : nimExampleNames();
+    skipped = missing.map(({name}) => name);
 
-    if (!nim.available) {
-      for (const name of skipped) {
-        console.info(`skipped ${name}: ${nim.reason}`);
-      }
+    for (const {name, reason} of missing) {
+      console.info(`skipped ${name}: ${reason}`);
     }
   });
 

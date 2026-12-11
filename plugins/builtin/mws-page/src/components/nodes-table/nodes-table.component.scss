@@ -26,8 +26,9 @@
   align-items: center;
   min-width: 0;
 
-  // The pinned cell is 300px; subtract its padding so a long name ellipsizes under auto layout.
-  max-width: calc(300px - 2 * var(--mndw-space-2));
+  // The pinned cell is 300px (18.75rem at a 16px root); subtract its padding so a long name ellipsizes under auto
+  // layout.
+  max-width: calc(18.75rem - 2 * var(--mndw-space-2));
   padding: 0;
   border: 0;
   background: transparent;

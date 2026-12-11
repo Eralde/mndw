@@ -58,6 +58,12 @@ describe('auditPx', () => {
     ['@container card (max-width: 420px)', true],
     ['width: min(80vw, 280px)', true],
     ['width: calc(var(--size) - 8px)', false],
+    ['margin-block-end: calc(0.75rem - var(--mndw-scrollbar-gutter, 0px))', true],
+    ['padding: var(--gap, 0px)', true],
+    ['padding: var(--gap, 4px)', false],
+    ['padding: var(--gap, 0px 4px)', false],
+    ['padding: calc(var(--gap, 0px) + 0px)', false],
+    ['margin: 0px', false],
     ['style.padding = `${padding}px`', false],
   ])('classifies %s as %s', async (source, allowed) => {
     const root = await makeFixture(source);

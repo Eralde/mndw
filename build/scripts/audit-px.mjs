@@ -303,6 +303,12 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
   return false;
 };
 
+// `var(--x, 0px)`: a zero fallback keeps its unit because a unitless 0 makes the surrounding `calc()` invalid.
+const isZeroVarFallback = (source, index, occurrence) =>
+  /^(?:0+(?:\.0+)?|\.0+)px$/u.test(occurrence)
+  && /var\(\s*--[-\w]+\s*,\s*$/u.test(source.slice(source.lastIndexOf('\n', index - 1) + 1, index))
+  && /^\s*\)/u.test(source.slice(index + occurrence.length));
+
 export const classify = (file, source, index, occurrence) => {
   const {declaration, property} = declarationAt(source, index);
   const line = lineAt(source, index);
@@ -322,6 +328,9 @@ export const classify = (file, source, index, occurrence) => {
     return null;
   }
   if (/\d(?:vw|vh|vmin|vmax)\b/u.test(declaration)) {
+    return null;
+  }
+  if (isZeroVarFallback(source, index, occurrence)) {
     return null;
   }
   if (isVisuallyHidden(source, index, declaration)) {

@@ -124,7 +124,7 @@ describe('MwsClientsTableComponent', () => {
 
     expect(tableScss).toMatch(/mndw-table::part\(table\)\s*\{[^}]*min-width: 100%;/);
     expect(tableScss).toMatch(
-      /\.client-name\s*\{[^}]*max-width: calc\(300px - 2 \* var\(--mndw-space-2\)\);/s,
+      /\.client-name\s*\{[^}]*max-width: calc\(18\.75rem - 2 \* var\(--mndw-space-2\)\);/s,
     );
     expect(table.getAttribute('layout')).toBe('auto');
     expect(table.hasAttribute('min-width')).toBe(false);

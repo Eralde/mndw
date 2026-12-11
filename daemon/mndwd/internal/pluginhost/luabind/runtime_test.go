@@ -198,12 +198,17 @@ func startRuntimeWithGuest(t *testing.T, source string, files map[string]string,
 		harness.done <- core.Run(ctx, hostConfig, guest)
 	}()
 
+	// The dial gets the same bound as the whole request: under -race on a loaded CI runner, 200 concurrent dials
+	// (TestTwoHundredWebSocketTasksSuspendAndResume) took over 100 ms to connect. A missing or closed socket still
+	// fails at once, so no test waits on this bound.
+	const requestTimeout = 2 * time.Second
+
 	harness.transport = &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(ctx, "unix", harness.socket)
+			return (&net.Dialer{Timeout: requestTimeout}).DialContext(ctx, "unix", harness.socket)
 		},
 	}
-	harness.client = &http.Client{Transport: harness.transport, Timeout: 2 * time.Second}
+	harness.client = &http.Client{Transport: harness.transport, Timeout: requestTimeout}
 
 	t.Cleanup(harness.close)
 	harness.waitReady()

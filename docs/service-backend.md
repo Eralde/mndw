@@ -165,9 +165,11 @@ The environment is assembled in
 | `MNDW_BACKEND_PROTOCOL`   | Manifest `protocolVersion`; readiness must echo it.                                  |
 | `MNDW_RCI_SESSION_SOCKET` | Optional daemon-owned persistent-RCI socket when the plugin declares the capability. |
 
-`PATH` is also supplied. Do not daemonize, create a PID file, choose another socket, or bind a
-public TCP listener. The service command must stay attached to the process group that `mndwd`
-supervises.
+`PATH` is also supplied: Entware's directories only, `/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`,
+so a bare program name finds an Entware program and never a firmware one (firmware 6.0 ships its own
+`traceroute` and `ping`, with other options). Call a firmware-only tool by its absolute path. Do not
+daemonize, create a PID file, choose another socket, or bind a public TCP listener. The service
+command must stay attached to the process group that `mndwd` supervises.
 
 ### Unix socket and readiness
 

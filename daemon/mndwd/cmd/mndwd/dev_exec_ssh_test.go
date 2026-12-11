@@ -34,3 +34,15 @@ func TestDevExecSSHIsReadOnlyWithDev(t *testing.T) {
 		t.Errorf("under --dev without the variable: DevExecSSH = %q, want none", got)
 	}
 }
+
+func TestPluginChildrenKeepTheDaemonPathOnlyWithDev(t *testing.T) {
+	environment := map[string]string{"PATH": "/home/dev/bin:/usr/bin"}
+
+	if got := runtimeConfigFor(t, Config{Dev: true}, environment).ChildPath; got != "/home/dev/bin:/usr/bin" {
+		t.Errorf("under --dev: ChildPath = %q, want the developer's PATH", got)
+	}
+
+	if got := runtimeConfigFor(t, Config{Dev: false}, environment).ChildPath; got != "" {
+		t.Errorf("without --dev: ChildPath = %q, want none, so the backend default (Entware only) holds", got)
+	}
+}

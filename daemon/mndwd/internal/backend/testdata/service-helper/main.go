@@ -58,7 +58,8 @@ func main() {
 
 	go func() { _ = server.Serve(listener) }()
 
-	child := exec.Command("sleep", "60")
+	// By its path: a device-like daemon gives this helper Entware's directories only, which a test machine lacks.
+	child := exec.Command("/bin/sleep", "60")
 
 	if err := child.Start(); err != nil {
 		panic(fmt.Sprintf("start descendant: %v", err))

@@ -9,10 +9,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 func TestLocalArgv0HelperProcess(t *testing.T) {
@@ -54,6 +57,68 @@ func TestLocalUsesConfiguredArgv0(t *testing.T) {
 
 	if !strings.HasPrefix(string(output), "./run.sh\n") {
 		t.Fatalf("child argv[0] = %q, want ./run.sh", output)
+	}
+}
+
+func TestLocalFindsABareNameOnlyOnTheBasePath(t *testing.T) {
+	entware, firmware := t.TempDir(), t.TempDir()
+	write := func(dir string, name string, text string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho "+text+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(entware, "tool", "entware")
+	write(firmware, "tool", "firmware")
+	write(firmware, "firmware-only", "firmware")
+	// The host's own PATH holds the firmware directory, as a device daemon's does: it must not count.
+	t.Setenv("PATH", firmware+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	local := NewLocal([]string{"PATH=" + entware})
+	tests := []struct {
+		name    string
+		local   *Local
+		program Program
+		output  string
+		missing string
+	}{
+		{name: "in both", local: local, program: Program{Path: "tool"}, output: "entware\n"},
+		{name: "firmware only", local: local, program: Program{Path: "firmware-only"},
+			missing: `"firmware-only" was not found (searched PATH=` + entware + `)`},
+		{name: "a PATH from the program does not count", local: local,
+			program: Program{Path: "firmware-only", Env: []string{"PATH=" + firmware}},
+			missing: `"firmware-only" was not found (searched PATH=` + entware + `)`},
+		{name: "empty and relative entries are not the working directory", local: NewLocalIn(entware, []string{"PATH=:."}),
+			program: Program{Path: "tool"}, missing: `"tool" was not found (searched PATH=:.)`},
+		{name: "a device names Entware and opkg", local: NewLocal([]string{"PATH=" + services.EntwarePath}),
+			program: Program{Path: "mndw-no-such-program"},
+			missing: `"mndw-no-such-program" was not found in Entware (/opt/sbin, /opt/bin, /opt/usr/sbin, /opt/usr/bin); install it with opkg`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			process, err := test.local.Start(test.program)
+
+			if test.missing != "" {
+				if !errors.Is(err, os.ErrNotExist) || !strings.Contains(fmt.Sprint(err), test.missing) {
+					t.Fatalf("Start = %v, want not found with %q", err, test.missing)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+
+			output, _ := io.ReadAll(process.Stdout())
+			_ = process.Wait()
+			_ = process.Close()
+
+			if string(output) != test.output {
+				t.Fatalf("output = %q, want %q", output, test.output)
+			}
+		})
 	}
 }
 

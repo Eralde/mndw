@@ -43,6 +43,10 @@ type RuntimeConfig struct {
 	// DevExecSSH is the value of MNDW_DEV_EXEC_SSH for every host process the daemon starts: the remote runner's
 	// target and control socket. Empty sets none. cmd/mndwd fills it only under --dev; this package does not know the flag.
 	DevExecSSH string
+	// ChildPath is the PATH of every plugin child: host processes, services and exec routes. Empty means
+	// services.EntwarePath, a device's. cmd/mndwd sets the developer's PATH under --dev, where children run on the
+	// developer's computer; a plugin never sets it.
+	ChildPath string
 }
 
 type LifecycleEvent struct {
@@ -96,6 +100,11 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 	config.Exec.Limits = config.Limits
 	config.Exec.RuntimeRoot = config.RuntimeRoot
 	config.Exec.PluginDataRoot = config.PluginDataRoot
+
+	if config.ChildPath != "" {
+		config.Exec.ChildPath = config.ChildPath
+	}
+
 	config.Exec = config.Exec.withDefaults()
 
 	if config.Supervisor.RuntimeRoot == "" {
@@ -114,6 +123,10 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 
 	if config.DevExecSSH != "" {
 		config.Supervisor.DevExecSSH = config.DevExecSSH
+	}
+
+	if config.ChildPath != "" {
+		config.Supervisor.ChildPath = config.ChildPath
 	}
 
 	config.Supervisor.Limits = config.Limits

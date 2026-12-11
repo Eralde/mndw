@@ -182,6 +182,8 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	args, environment := guestTestArgs(t, dir, fmt.Sprintf(`{"environmentFile":%q,"replyBody":"ok"}`, environmentFile), declarations)
 	environment["MNDW_PLUGIN_DATA_DIR"] = dataDir
 	environment["MNDW_PLUGIN_RUNTIME_DIR"] = runtimeDir
+	// The host's PATH, as the daemon gives it; the test process's own PATH must not reach the guest.
+	environment["PATH"] = "/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin"
 	harness := startMainForTest(t, args, environment)
 	response, err := harness.client.Get("http://unix/state")
 	if err != nil {
@@ -206,6 +208,7 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	want := []string{
 		"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1", "MNDW_PLUGIN_ID=test.guest",
 		"MNDW_PLUGIN_DIR=" + dir, "MNDW_PLUGIN_DATA_DIR=" + dataDir, "MNDW_PLUGIN_RUNTIME_DIR=" + runtimeDir,
+		"PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin",
 	}
 
 	sort.Strings(want)

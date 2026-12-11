@@ -66,7 +66,8 @@ the plugin root. Every backend command must start with `backend/`, such as `back
 HTTP or WebSocket routes. Its optional `runtime` says who runs the command; the
 [Runtime and host services](#runtime-and-host-services) section lists the values and the service entries a hosted
 backend may declare. Both may set `access` to `session` or `public`; it defaults to `session`. Public HTTP
-routes may only use `GET` or `HEAD`.
+routes may only use `GET` or `HEAD`. A backend command runs with `PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`:
+a bare program name it runs is an Entware program, never a firmware one.
 
 The daemon runs files under `backend/`; it does not serve that directory as browser assets.
 

@@ -311,6 +311,7 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		return nil, err
 	}
 
+	searchPath, _ := lookup("PATH")
 	readyTimeout := settings.readyTimeout
 
 	if readyTimeout <= 0 {
@@ -324,6 +325,7 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		PluginDir:    built.pluginDir,
 		DataDir:      built.dataDir,
 		RuntimeDir:   built.runtimeDir,
+		SearchPath:   searchPath,
 		Storage:      built.storage,
 		RCI:          built.rci,
 		GateService:  built.declarations.Gate,

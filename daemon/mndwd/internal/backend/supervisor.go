@@ -93,6 +93,8 @@ type SupervisorConfig struct {
 	HostMemoryLimit string
 	// DevExecSSH is the value of MNDW_DEV_EXEC_SSH for a host process. Empty sets none.
 	DevExecSSH string
+	// ChildPath is the PATH of a service or host process. Empty means defaultChildPath, Entware's directories.
+	ChildPath string
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable
@@ -144,6 +146,10 @@ func (s *Supervisor) unlock() {
 
 func (cfg SupervisorConfig) withDefaults() SupervisorConfig {
 	cfg.Limits = cfg.Limits.WithDefaults()
+
+	if cfg.ChildPath == "" {
+		cfg.ChildPath = defaultChildPath
+	}
 
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)

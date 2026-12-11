@@ -8,7 +8,8 @@ events](#native-input-and-change-events). It removes, renames, or makes internal
 with an element; see [Stop using classes that name an element](#stop-using-classes-that-name-an-element).
 `<mndw-button>` loses its `ariaHaspopup` and `ariaControls` properties; see [Set `aria-haspopup` and `aria-controls`
 as attributes](#set-aria-haspopup-and-aria-controls-as-attributes). `<mndw-scroll-area>` loses its `viewport` part;
-see [`<mndw-scroll-area>` scrolls itself](#mndw-scroll-area-scrolls-itself).
+see [`<mndw-scroll-area>` scrolls itself](#mndw-scroll-area-scrolls-itself). Programs that a backend runs by a bare name
+come only from Entware; see [Programs come from Entware](#programs-come-from-entware).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 
 ## Update package ranges
@@ -322,6 +323,24 @@ A widget now mounts into a `.mndw-grid-tile__mount` element inside the tile body
 A widget root with `height: 100%` still fills the body. The tile body's padding is `--mndw-tile-inset`, so a widget
 that scrolls an inner element can put that element's bar on the tile's edge; see
 [Scrolling inside a dashboard tile](/ui/scroll-area#scrolling-inside-a-dashboard-tile).
+
+## Programs come from Entware
+
+A program that a backend runs by a bare name now comes only from Entware: from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin`
+and `/opt/usr/bin`, in that order. Firmware 6.0 ships its own `traceroute` and `ping` under the usual names, with other
+options, and a firmware update may change them; Entware's tools keep their options.
+
+- Lua, Nim, C and C++ backends: an `exec:` bare name is looked up only in those directories. A program Entware does not
+  have fails with `not_found`, and the message says to install it with opkg. Before, the name was looked up on `mndwd`'s
+  `PATH`, firmware directories first.
+- Go service backends and exec routes get `PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`, so their own
+  `exec.Command("ping")` or a script's bare `ping` finds Entware's. Before, they inherited `mndwd`'s `PATH`, firmware
+  directories first. A script's bare `cat`, `sed` or `awk` now comes from Entware's busybox.
+- `mndw dev --ssh` looks programs up in the same directories on the router. Without `--ssh`, programs still run on your
+  computer with your own `PATH`.
+
+A backend that relied on a firmware program must call it by its absolute path, from a script in its own `backend/` for a
+hosted backend, or install the Entware package that provides it.
 
 ## Check behavior changes
 

@@ -70,7 +70,9 @@ GET and HEAD requests that include a body are rejected with `400 BAD_REQUEST`.
 - Invalid JSON or a response with headers in its body usually means stdout contains a debug line,
   the CGI header separator is missing, or JSON was assembled without escaping.
 - A command that works from an interactive shell may still fail if it is missing from the package,
-  has the wrong relative path, or is not executable. Run `npx mndw validate hello-widget` then
+  has the wrong relative path, or is not executable. Its `PATH` holds Entware's directories only
+  (`/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`): a bare program name is an Entware program, and a
+  firmware-only tool such as `ndmc` needs its absolute path. Run `npx mndw validate hello-widget` then
   `npx mndw pack hello-widget`.
 
 For a hands-on walkthrough, follow the [Hello widget tutorial](/tutorials/hello-widget). RCI calls

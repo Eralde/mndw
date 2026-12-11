@@ -409,7 +409,7 @@ exit = await run.process.wait()
 
 | Field | Meaning |
 | --- | --- |
-| `path` | The program: a bare name on the router's `PATH`, or a path. |
+| `path` | The program: a bare name of an Entware program, or a path. |
 | `args` | Its arguments. |
 | `env` | Extra environment, as `NAME=value` strings. |
 | `timeoutMs` | For `start`, 0 means no time limit. For `capture`, 0 means 30 seconds. |
@@ -454,9 +454,13 @@ The backend may start only the programs that its manifest grants with an `exec:`
 {"capabilities": ["exec:traceroute"]}
 ```
 
-A bare name (`traceroute`) is a program on the router's `PATH`. `./tool` is a file in the plugin's `backend/` folder.
-`*` allows any program outside the plugin. A program that is not granted fails with `not_permitted`, and a program
-that does not exist fails with `not_found`.
+A bare name (`traceroute`) is a system program. `./tool` is a file in the plugin's `backend/` folder. `*` allows any
+program outside the plugin. A program that is not granted fails with `not_permitted`, and a program that does not exist
+fails with `not_found`.
+
+A bare name is an Entware program, from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` or `/opt/usr/bin`; install a missing
+one with opkg. Firmware programs are not used, even where the firmware has one of the same name; for a firmware-only
+tool such as `ndmc`, see [Programs](/reference/host-api#programs).
 
 ## Storage
 

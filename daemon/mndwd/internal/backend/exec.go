@@ -40,6 +40,8 @@ type ExecRunnerConfig struct {
 	PluginDataRoot string
 	Logger         *slog.Logger
 	Dev            bool
+	// ChildPath is the PATH of an exec route's process. Empty means defaultChildPath, Entware's directories.
+	ChildPath string
 }
 
 type ExecRunner struct {
@@ -49,6 +51,10 @@ type ExecRunner struct {
 
 func (cfg ExecRunnerConfig) withDefaults() ExecRunnerConfig {
 	cfg.Limits = cfg.Limits.WithDefaults()
+
+	if cfg.ChildPath == "" {
+		cfg.ChildPath = defaultChildPath
+	}
 
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = DefaultExecTimeout
@@ -125,7 +131,7 @@ func (r *ExecRunner) ServeReserved(ctx context.Context, request ExecRequest, wri
 	}
 
 	command.Env = BuildChildEnvironment(EnvironmentSpec{
-		Path:             os.Getenv("PATH"),
+		Path:             r.cfg.ChildPath,
 		PluginID:         request.PluginID,
 		PluginDir:        request.Dir,
 		PluginDataDir:    dataDirectory,

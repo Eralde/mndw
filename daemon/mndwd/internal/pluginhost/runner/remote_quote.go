@@ -25,8 +25,10 @@ func markerPrefix(token string) string {
 // line, joined with "; ": the router's /bin/sh has only been measured on one-line commands. Only an argument that
 // itself holds a newline makes it longer. path is the PATH to set on the router; empty leaves the login shell's own.
 //
-// The leader check comes before any variable of the spec's env, so an IFS there cannot break its `read`. The
-// variables come before `command -v`, so a PATH there counts.
+// A bare name is looked up with `command -v` on path alone, as the device's host looks it up on its own PATH: the
+// spec's env never reaches this shell. It is set only on the program's start, as assignments before the command, so a
+// PATH there cannot widen the lookup, and no variable there (IFS, or the one that holds the path found) can change
+// what the script does. The program still gets the whole env, PATH included.
 func remoteScript(token string, program Program, path string) (string, error) {
 	if program.Path == "" {
 		return "", errors.New("runner: program path is required")
@@ -52,13 +54,23 @@ func remoteScript(token string, program Program, path string) (string, error) {
 		"[ \"$pgrp\" = \"$$\" ] || { " + marker("not-leader") + "; exit 125; }",
 	}
 
-	export := func(variable string, value string) {
-		parts = append(parts, variable+"="+quoteWord(value)+"; export "+variable)
+	if path != "" {
+		parts = append(parts, "PATH="+quoteWord(path)+"; export PATH")
 	}
 
-	if path != "" {
-		export("PATH", path)
+	start := quotedName
+
+	if strings.Contains(name, "/") {
+		parts = append(parts,
+			"[ -e "+quotedName+" ] || { "+marker("not-found")+"; exit 127; }",
+			"[ -x "+quotedName+" ] || { "+marker("not-executable")+"; exit 126; }",
+		)
+	} else {
+		parts = append(parts, "mndw_program=$(command -v "+quotedName+") || { "+marker("not-found")+"; exit 127; }")
+		start = `"$mndw_program"`
 	}
+
+	assignments := ""
 
 	for _, entry := range program.Env {
 		variable, value, ok := strings.Cut(entry, "=")
@@ -71,23 +83,14 @@ func remoteScript(token string, program Program, path string) (string, error) {
 			return "", fmt.Errorf("runner: environment name %q cannot be set through a remote shell", variable)
 		}
 
-		export(variable, value)
+		assignments += variable + "=" + quoteWord(value) + " "
 	}
 
 	if program.PluginID != "" {
-		export("MNDW_PLUGIN_ID", program.PluginID)
+		assignments += "MNDW_PLUGIN_ID=" + quoteWord(program.PluginID) + " "
 	}
 
-	if strings.Contains(name, "/") {
-		parts = append(parts,
-			"[ -e "+quotedName+" ] || { "+marker("not-found")+"; exit 127; }",
-			"[ -x "+quotedName+" ] || { "+marker("not-executable")+"; exit 126; }",
-		)
-	} else {
-		parts = append(parts, "command -v "+quotedName+" >/dev/null 2>&1 || { "+marker("not-found")+"; exit 127; }")
-	}
-
-	run := quotedName
+	run := assignments + start
 
 	for _, argument := range program.Args {
 		run += " " + quoteWord(argument)

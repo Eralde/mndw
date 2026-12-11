@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 		os.Exit(hostMain(os.Args[3:]))
 	}
 
+	// The test machine has no Entware: real children of these tests find their programs on the machine's own PATH.
+	// productionChildPath keeps the value a device gets, for the test that pins it.
+	defaultChildPath = os.Getenv("PATH")
 	status := m.Run()
 
 	invariantWatch.mu.Lock()

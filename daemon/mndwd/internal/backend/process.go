@@ -238,7 +238,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 	declarations, _ := hostDeclarationsJSON(spec)
 
 	return EnvironmentSpec{
-		Path:             os.Getenv("PATH"),
+		Path:             s.cfg.ChildPath,
 		PluginID:         spec.PluginID,
 		PluginDir:        spec.Dir,
 		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),
@@ -256,7 +256,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 	command := exec.Command(validated.Path, spec.Args...)
 	environment := EnvironmentSpec{
-		Path:             os.Getenv("PATH"),
+		Path:             s.cfg.ChildPath,
 		PluginID:         spec.PluginID,
 		PluginDir:        spec.Dir,
 		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),

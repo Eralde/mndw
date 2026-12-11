@@ -6,6 +6,11 @@ import (
 	"mndwd/internal/pluginhost/services"
 )
 
+// defaultChildPath is the PATH of every plugin child when the configuration names none: services.EntwarePath, so a
+// bare program name means an Entware program and never a firmware one. A variable only so that this package's tests,
+// whose machine has no Entware, can start real children.
+var defaultChildPath = services.EntwarePath
+
 type EnvironmentSpec struct {
 	Path             string
 	PluginID         string

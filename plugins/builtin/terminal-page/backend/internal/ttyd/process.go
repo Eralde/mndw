@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// shellPath is the PATH of ttyd, and so of the console's shell and of ndmc: Entware first, then the firmware's
+// directories, as /opt/etc/profile gives a login shell. mndwd gives a plugin Entware's directories only, which would
+// leave the shell without the firmware's tools and the ndmc console without ndmc. Its Entware part is mndwd's
+// services.EntwarePath; a test there checks that this value starts with it.
+const shellPath = "/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 // Console identifies one independent ttyd server. Each console owns its own
 // process, socket and terminal command; starting one never stops another.
 type Console string
@@ -105,6 +111,7 @@ func (process *Process) Start(_ context.Context) error {
 
 	configure(command)
 
+	command.Env = withPath(os.Environ(), shellPath)
 	command.WaitDelay = time.Second
 	stderrTail := newTailBuffer(stderrTailLines, stderrTailBytes)
 	stdout, stderr := newOutputStream(stderrTail, process.forwarder), newOutputStream(stderrTail, process.forwarder)
@@ -272,4 +279,17 @@ func stoppedProcessError(command *exec.Cmd, err error) error {
 	}
 
 	return err
+}
+
+// withPath returns environment with its PATH, if any, replaced by path.
+func withPath(environment []string, path string) []string {
+	result := make([]string, 0, len(environment)+1)
+
+	for _, entry := range environment {
+		if !strings.HasPrefix(entry, "PATH=") {
+			result = append(result, entry)
+		}
+	}
+
+	return append(result, "PATH="+path)
 }

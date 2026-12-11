@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 // MaxRemoteRuns is how many programs run on the router at once. An OpenSSH server takes 10 sessions on one
@@ -30,11 +32,11 @@ const (
 	remoteStderrTail          = 2 << 10
 )
 
-// RouterPath is the PATH a program gets on the router under `mndw dev --ssh`: the one a device's own daemon gives its
-// children, Entware first. It has not been read from a real daemon yet: the owner will confirm it from
-// /proc/<mndwd pid>/environ on the router, and this is the only place to change if it differs. It is deliberately not
-// the developer machine's PATH, and not the login shell's, which puts /opt/bin last and has no /opt/sbin.
-const RouterPath = "/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+// RouterPath is the PATH a program gets on the router under `mndw dev --ssh`: the one a device's daemon gives every
+// plugin child, Entware only, so development runs the program the installed plugin runs. It is deliberately not the
+// developer machine's PATH, and not the login shell's, which puts the firmware's directories first: on firmware 6.0
+// a bare traceroute there is the firmware's /usr/sbin/traceroute, with other flags.
+const RouterPath = services.EntwarePath
 
 // ErrLimit is the error of a start the runner refuses because too many programs already run.
 var ErrLimit = errors.New("remote run limit reached")
@@ -342,13 +344,11 @@ func (found marker) startError(program string, path string) error {
 			return fmt.Errorf("%q does not exist on the router: %w", program, os.ErrNotExist)
 		}
 
-		searched := "the login shell's PATH, because the host sent none"
-
 		if path != "" {
-			searched = "PATH=" + path
+			return notFoundError(program, path, " on the router")
 		}
 
-		return fmt.Errorf("%q was not found on the router (searched %s): %w", program, searched, os.ErrNotExist)
+		return fmt.Errorf("%q was not found on the router (searched the login shell's PATH, because the host sent none): %w", program, os.ErrNotExist)
 	case "not-executable":
 		return fmt.Errorf("%q cannot be executed on the router: %w", program, os.ErrPermission)
 	default:

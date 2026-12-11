@@ -3,6 +3,8 @@ package services
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -195,5 +197,20 @@ func TestExecStarCoversOutsideButNotOwnFiles(t *testing.T) {
 
 	if _, err := policy.Resolve("bin/probe"); CodeOf(err) != CodeBadRequest {
 		t.Errorf("a relative path without ./ = %v, want bad_request", err)
+	}
+}
+
+// The builtin terminal is its own Go module and cannot import EntwarePath, so it keeps a copy at the front of its
+// shells' PATH. This keeps the two in step.
+func TestTerminalShellPathStartsWithEntwarePath(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "plugins", "builtin", "terminal-page", "backend", "internal", "ttyd", "process.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := regexp.MustCompile(`(?m)^const shellPath = "([^"]*)"$`).FindSubmatch(source)
+
+	if found == nil || !strings.HasPrefix(string(found[1]), EntwarePath+":") {
+		t.Fatalf("terminal shellPath = %q, want it to start with %q", found, EntwarePath+":")
 	}
 }

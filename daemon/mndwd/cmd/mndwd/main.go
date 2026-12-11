@@ -330,14 +330,19 @@ func daemonBackendRuntimeConfig(
 	lifetime context.Context,
 ) backend.RuntimeConfig {
 	devExecSSH := ""
+	childPath := ""
 
 	if cfg.Dev {
 		// The remote runner of `mndw dev --ssh`. Read only under --dev, so a device's daemon never passes it on.
 		devExecSSH = getenv(services.DevExecSSHEnv)
+		// Under --dev the plugin's children run on the developer's computer, which has no Entware: they keep the
+		// developer's PATH. A device's daemon leaves it empty, and every plugin child gets Entware's directories only.
+		childPath = getenv("PATH")
 	}
 
 	return backend.RuntimeConfig{
 		DevExecSSH:      devExecSSH,
+		ChildPath:       childPath,
 		RuntimeRoot:     cfg.PluginRuntimeRoot,
 		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
 		ActivationGates: activationGates,

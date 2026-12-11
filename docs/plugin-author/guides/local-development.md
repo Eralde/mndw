@@ -69,8 +69,9 @@ If your `TMPDIR` is too long, the CLI stops and names `TMPDIR`; start it with `T
   sessions, and the stop calls need one more.
 - A start waits for the router for at most 10 s, after a connection check of up to 3 s. After that, the start fails
   with `internal`, and the terminal prints the run's token, so you can find the program on the router.
-- Programs are found in `/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin`, as on a device. A missing program fails
-  with `not_found`, and the message names the program and this `PATH`.
+- Programs are found only in Entware's `/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`, as on a device, so a bare
+  name runs the same program as the installed plugin. A missing program fails with `not_found`, and the message names
+  the program and these directories.
 - A program runs as the SSH user, and its timing includes the network. `--ssh` shows real output; it does not replace
   a test on the device.
 - If the connection drops, the CLI cannot stop the program on the router. A program that writes output stops at its

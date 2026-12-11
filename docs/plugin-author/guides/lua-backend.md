@@ -555,11 +555,14 @@ new lines in it.
 
 ## Programs
 
-The script may start only the programs that the manifest grants with `exec:`. `exec:traceroute` allows the
-`traceroute` on the router's `PATH`; `exec:./tool` allows `backend/tool` in the plugin; `exec:*` allows any program
-outside the plugin. A program that is not granted fails with `not_permitted`. A path is a bare name, `./name` or an
-absolute path; any other relative path, such as `bin/tool`, fails with `bad_request`. Process calls also need
-`"process": 1` in `hostServices`.
+The script may start only the programs that the manifest grants with `exec:`. `exec:traceroute` allows Entware's
+`traceroute`; `exec:./tool` allows `backend/tool` in the plugin; `exec:*` allows any program outside the plugin. A
+program that is not granted fails with `not_permitted`. A path is a bare name, `./name` or an absolute path; any other
+relative path, such as `bin/tool`, fails with `bad_request`. Process calls also need `"process": 1` in `hostServices`.
+
+A bare name is an Entware program, from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` or `/opt/usr/bin`; install a missing
+one with opkg. Firmware programs are not used, even where the firmware has one of the same name; for a firmware-only
+tool such as `ndmc`, see [Programs](/reference/host-api#programs).
 
 - `mndw.process.start(spec)` starts a program and returns it at once. Read its lines with `proc:read_line()` and its
   end with `proc:wait()`.

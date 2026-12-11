@@ -684,9 +684,13 @@ The plugin may start only the programs that its manifest grants with an `exec:` 
 {"capabilities": ["exec:traceroute"]}
 ```
 
-A bare name (`traceroute`) is a program on the router's `PATH`. `./tool` is a file in the plugin's `backend/` folder.
-`*` allows any program outside the plugin. A program that is not granted fails with `not_permitted`. Process calls
-also need `"process": 1` in `hostServices`.
+A bare name (`traceroute`) is a system program. `./tool` is a file in the plugin's `backend/` folder. `*` allows any
+program outside the plugin. A program that is not granted fails with `not_permitted`. Process calls also need
+`"process": 1` in `hostServices`.
+
+A bare name is an Entware program, from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` or `/opt/usr/bin`; install a missing
+one with opkg. Firmware programs are not used, even where the firmware has one of the same name; for a firmware-only
+tool such as `ndmc`, see [Programs](/reference/host-api#programs).
 
 ## Timers
 

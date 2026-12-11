@@ -60,6 +60,9 @@ type Config struct {
 	LivenessResponseTimeout time.Duration
 	WriteTimeout            time.Duration
 	ShutdownTimeout         time.Duration
+	// SearchPath is the guest's PATH: the host's own, which on a device is Entware's directories only. Without one a
+	// guest's own popen or execvp would use the C library's default, the firmware's /bin:/usr/bin.
+	SearchPath string
 
 	// launch replaces startGuestProcess so a test can play the guest's side of the socket itself.
 	launch func(path string, args []string, output io.Writer, environment []string, directory string) (net.Conn, *exec.Cmd, error)
@@ -168,6 +171,7 @@ func (guest *Guest) childEnvironment() []string {
 		{name: "MNDW_PLUGIN_DIR", value: guest.config.PluginDir},
 		{name: "MNDW_PLUGIN_DATA_DIR", value: guest.config.DataDir},
 		{name: "MNDW_PLUGIN_RUNTIME_DIR", value: guest.config.RuntimeDir},
+		{name: "PATH", value: guest.config.SearchPath},
 	}
 
 	for _, value := range values {

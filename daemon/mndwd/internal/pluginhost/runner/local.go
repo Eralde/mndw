@@ -2,17 +2,26 @@ package runner
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 // Local starts programs as child processes of the host.
 type Local struct {
 	dir     string
 	baseEnv []string
+	// path is the PATH a bare program name is looked up on: the base environment's, never one from a program's own
+	// Env, so a plugin cannot widen it. hasPath is false when the base environment has none; a bare name then goes
+	// to os/exec and the host's own PATH, as a runner built without an environment always did.
+	path    string
+	hasPath bool
 }
 
 // NewLocal returns a runner with a copied base environment.
@@ -22,13 +31,37 @@ func NewLocal(baseEnv []string) *Local {
 
 // NewLocalIn returns a runner that starts children in dir with a copied base environment.
 func NewLocalIn(dir string, baseEnv []string) *Local {
-	return &Local{dir: dir, baseEnv: append([]string(nil), baseEnv...)}
+	local := &Local{dir: dir, baseEnv: append([]string(nil), baseEnv...)}
+
+	for _, entry := range baseEnv {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			local.path, local.hasPath = value, true
+		}
+	}
+
+	return local
 }
 
 // Start launches a child with private output pipes and a separate process group.
 func (local *Local) Start(program Program) (Process, error) {
 	if program.Path == "" {
 		return nil, errors.New("runner: program path is required")
+	}
+
+	path := program.Path
+	argv0 := program.Argv0
+
+	if local.hasPath && !strings.Contains(path, "/") {
+		found, err := lookPath(path, local.path)
+		if err != nil {
+			return nil, err
+		}
+
+		if argv0 == "" {
+			argv0 = program.Path
+		}
+
+		path = found
 	}
 
 	stdoutRead, stdoutWrite, err := os.Pipe()
@@ -44,10 +77,10 @@ func (local *Local) Start(program Program) (Process, error) {
 		return nil, err
 	}
 
-	command := exec.Command(program.Path, program.Args...)
+	command := exec.Command(path, program.Args...)
 
-	if program.Argv0 != "" {
-		command.Args[0] = program.Argv0
+	if argv0 != "" {
+		command.Args[0] = argv0
 	}
 
 	command.Env = commandEnvironment(local.baseEnv, program.Env, program.PluginID)
@@ -170,4 +203,34 @@ func setEnvironmentValue(values map[string]string, entry string) {
 	if ok && key != "" {
 		values[key] = value
 	}
+}
+
+// lookPath finds a bare name in the absolute directories of path. An empty or relative entry is skipped: it would mean
+// the host's working directory, which is the plugin's own folder.
+func lookPath(name string, path string) (string, error) {
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+
+		candidate := filepath.Join(dir, name)
+		info, err := os.Stat(candidate)
+
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+
+	return "", notFoundError(name, path, "")
+}
+
+// notFoundError is the error of a bare name that no directory of path holds. where names the machine, when it is not
+// the host's own. On EntwarePath the message says so and how to install the program.
+func notFoundError(name string, path string, where string) error {
+	if path == services.EntwarePath {
+		return fmt.Errorf("%q was not found in Entware%s (%s); install it with opkg: %w",
+			name, where, strings.ReplaceAll(path, ":", ", "), os.ErrNotExist)
+	}
+
+	return fmt.Errorf("%q was not found%s (searched PATH=%s): %w", name, where, path, os.ErrNotExist)
 }

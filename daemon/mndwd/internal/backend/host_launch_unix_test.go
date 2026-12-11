@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -452,5 +454,46 @@ func TestRemoteSettingReachesHostOnlyWhenConfigured(t *testing.T) {
 
 	if env := BuildChildEnvironment(EnvironmentSpec{PluginID: "x"}); strings.Contains(strings.Join(env, "\n"), services.DevExecSSHEnv) {
 		t.Errorf("an exec environment names %s: %v", services.DevExecSSHEnv, env)
+	}
+}
+
+// productionChildPath is defaultChildPath as the package sets it, read before TestMain swaps in the machine's PATH.
+var productionChildPath = defaultChildPath
+
+func TestPluginChildrenGetEntwareOnlyOnADevice(t *testing.T) {
+	if productionChildPath != services.EntwarePath {
+		t.Fatalf("default child PATH = %q, want Entware only, %q", productionChildPath, services.EntwarePath)
+	}
+}
+
+func TestChildPathReachesEveryPluginChild(t *testing.T) {
+	// The configured PATH must still find the dump script's env and sed on this machine; the marker tells it apart.
+	childPath := os.Getenv("PATH") + string(os.PathListSeparator) + "/mndw-child-path-marker"
+	config := (RuntimeConfig{ChildPath: childPath, RuntimeRoot: t.TempDir()}).withDefaults()
+
+	for _, spec := range []ServiceSpec{
+		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),
+		hostSpec(t, "native-guest", "backend/guest", 0o755),
+		hostSpecWithoutRuntime(t),
+	} {
+		if got := launchAndDump(t, config.Supervisor, spec).env["PATH"]; got != childPath {
+			t.Errorf("%q service: PATH = %q, want %q", spec.Runtime, got, childPath)
+		}
+	}
+
+	dir := t.TempDir()
+	command := filepath.Join(dir, "route.sh")
+
+	writeHostFile(t, command, "#!/bin/sh\nprintf 'Content-Type: text/plain\\n\\n%s' \"$PATH\"\n", 0o755)
+
+	recorder := httptest.NewRecorder()
+	request := ExecRequest{PluginID: "demo", RouteID: "path", Dir: dir, Command: command, Method: http.MethodGet}
+
+	if err := NewExecRunner(config.Exec).Serve(context.Background(), request, recorder); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := recorder.Body.String(); got != childPath {
+		t.Errorf("exec route: PATH = %q, want %q", got, childPath)
 	}
 }

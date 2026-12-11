@@ -297,9 +297,17 @@ end)
 ## Programs
 
 A backend may start only the programs that its manifest grants with an `exec:` capability, and it needs `"process": 1`
-in `hostServices`. A path is a bare name, `./name` or an absolute path. A bare name such as `ping` is a program on the
-router's `PATH`; `./tool` is a file in the plugin's `backend/` folder; `exec:*` allows any program outside the
-plugin. Any other relative path, such as `bin/tool` or `../tool`, fails with `bad_request`.
+in `hostServices`. A path is a bare name, `./name` or an absolute path. A bare name such as `ping` is an Entware
+program: it is looked up only in `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` and `/opt/usr/bin`, in that order. `./tool` is
+a file in the plugin's `backend/` folder; `exec:*` allows any program outside the plugin. Any other relative path, such
+as `bin/tool` or `../tool`, fails with `bad_request`.
+
+A program that Entware does not have fails with `not_found`, and the message names the directories; install it with
+opkg. Firmware programs are not used, even where the firmware has one of the same name: firmware 6.0 ships its own
+`traceroute` and `ping`, with other options. To run a firmware-only tool such as `ndmc`, call it by its absolute path
+from a script in the plugin's own `backend/`, granted as `exec:./script`. Your backend's own `PATH` is the same Entware
+list. These rules cover how a bare `exec:` name is looked up; a backend that sets `PATH` in a program's `env` chooses
+the programs that program runs by name.
 
 A plugin runs at most 16 programs at once, and holds at most 128 descriptors. Each running program takes 2
 descriptors until its output is closed; each open HTTP request and each WebSocket takes 1. A start above either cap

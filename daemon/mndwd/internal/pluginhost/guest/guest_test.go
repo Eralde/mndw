@@ -131,12 +131,13 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 		PluginDir:  "/plugins/test.plugin",
 		DataDir:    "/data/test.plugin",
 		RuntimeDir: "/run/test.plugin",
+		SearchPath: "/opt/sbin:/opt/bin",
 	})
 	got := guest.childEnvironment()
 	want := []string{
 		"MNDW_HOST_FD=3", "MNDW_HOST_PROTOCOL=1", "MNDW_PLUGIN_ID=test.plugin",
 		"MNDW_PLUGIN_DIR=/plugins/test.plugin", "MNDW_PLUGIN_DATA_DIR=/data/test.plugin",
-		"MNDW_PLUGIN_RUNTIME_DIR=/run/test.plugin",
+		"MNDW_PLUGIN_RUNTIME_DIR=/run/test.plugin", "PATH=/opt/sbin:/opt/bin",
 	}
 
 	if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -147,8 +148,8 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 		PluginID: "test.plugin", PluginDir: "/plugins/test.plugin", DataDir: "/data/test.plugin",
 	}).childEnvironment()
 
-	if fmt.Sprint(emptyRuntime) != fmt.Sprint(want[:len(want)-1]) {
-		t.Fatalf("guest environment with empty runtime dir = %v, want %v", emptyRuntime, want[:len(want)-1])
+	if fmt.Sprint(emptyRuntime) != fmt.Sprint(want[:len(want)-2]) {
+		t.Fatalf("guest environment with empty runtime dir and PATH = %v, want %v", emptyRuntime, want[:len(want)-2])
 	}
 }
 

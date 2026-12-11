@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 const fakeToken = "0123456789abcdef0123456789abcdef"
@@ -1196,8 +1198,8 @@ func TestDefaultStartTimeoutEndsBeforeTheGuestLivenessWindow(t *testing.T) {
 }
 
 func TestRouterPathIsTheOneADeviceDaemonGives(t *testing.T) {
-	if RouterPath != "/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin" {
-		t.Fatalf("RouterPath = %q", RouterPath)
+	if RouterPath != services.EntwarePath {
+		t.Fatalf("RouterPath = %q, want the PATH a device's daemon gives every plugin child, %q", RouterPath, services.EntwarePath)
 	}
 }
 
@@ -1241,6 +1243,25 @@ func TestMissingProgramNamesItAndThePathThatWasSearched(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), `"no-such-program"`) || !strings.Contains(err.Error(), "login shell") ||
 		!strings.Contains(bareLog.String(), `"no-such-program"`) {
 		t.Fatalf("without a PATH: error %v, log %q", err, bareLog.String())
+	}
+
+	// A PATH in the program's env does not widen the lookup, as on a device: the name is still not found.
+	elsewhere := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(elsewhere, "hidden"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := remote.Start(Program{Path: "hidden", Env: []string{"PATH=" + elsewhere}}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a name found only through the program's own PATH: error %v, want not found", err)
+	}
+
+	// On the device's PATH the message names Entware and how to install the program.
+	entware, _ := router.remote(func(config *RemoteConfig) { config.Path = services.EntwarePath })
+	_, err = entware.Start(Program{Path: "no-such-program"})
+
+	if want := `"no-such-program" was not found in Entware on the router (/opt/sbin, /opt/bin, /opt/usr/sbin, /opt/usr/bin); install it with opkg`; !errors.Is(err, os.ErrNotExist) || !strings.Contains(fmt.Sprint(err), want) {
+		t.Fatalf("on Entware's PATH: error %v, want %q", err, want)
 	}
 
 	// A path is not searched for: the message does not talk about PATH.

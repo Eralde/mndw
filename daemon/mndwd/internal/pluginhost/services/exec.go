@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// EntwarePath is the PATH of every plugin child on a device, and so the only place a bare program name is found
+// there: Entware's directories, in the order /opt/etc/profile gives them. The firmware's directories are left out on
+// purpose: firmware 6.0 ships programs of its own under the usual names (traceroute, ping) with other flags, and a
+// firmware update may change them. A missing program then fails as not found instead of running a different one. The
+// builtin terminal's shellPath starts with a copy of it (TestTerminalShellPathStartsWithEntwarePath).
+const EntwarePath = "/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin"
+
 // ExecPolicy decides which programs a plugin may start, and which file each start resolves to. Its list is
 // the body of the manifest's exec: entry, which the manifest validators already checked against the generated
 // pattern. The process call contract is in contracts/hostproto/PROTOCOL.md#guest-calls.
@@ -61,8 +68,8 @@ func NewExecPolicy(list string, backendDir string) (*ExecPolicy, error) {
 // returned path and nothing else, and keeps the plugin's own spelling for argv[0] (busybox picks its applet
 // by that name).
 //
-//   - A bare name (no slash) is a system program: the name comes back unchanged and the runner finds it in
-//     PATH. It needs its name in the list, or `*`.
+//   - A bare name (no slash) is a system program: the name comes back unchanged and the runner looks it up on the
+//     host's PATH, which on a device is EntwarePath. It needs its name in the list, or `*`.
 //   - `./x` is resolved against backend/; an absolute path is taken as it is. Either way the answer is the
 //     real path, symbolic links included, and that is the path that was judged. A real path inside backend/ is
 //     the plugin's own file and needs its ./ name in the list, however it was spelled; `*` never covers it. A

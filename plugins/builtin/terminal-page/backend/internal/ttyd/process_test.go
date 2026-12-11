@@ -111,7 +111,7 @@ func TestProcessEntwareUsesItsOwnSocketAndShell(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")
 	bin := filepath.Join(dir, "ttyd")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"" + argsPath + "\"\nsleep 30\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$PATH\" \"$@\" > \"" + argsPath + "\"\nsleep 30\n"
 
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -150,6 +150,11 @@ func TestProcessEntwareUsesItsOwnSocketAndShell(t *testing.T) {
 
 	if !strings.Contains(string(args), "-i\n"+socketPath+"\n-W\n/opt/bin/sh") {
 		t.Fatalf("ttyd args = %q", args)
+	}
+
+	// The shell gets a login shell's PATH, not the plugin's Entware-only one.
+	if line, _, _ := strings.Cut(string(args), "\n"); line != shellPath {
+		t.Fatalf("ttyd PATH = %q, want %q", line, shellPath)
 	}
 
 	if !strings.HasSuffix(socketPath, "ttyd-entware.sock") {

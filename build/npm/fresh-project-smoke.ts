@@ -54,10 +54,67 @@ const readJson = async (path: string): Promise<PackageJson> => {
 
 const fileSpec = (path: string): string => `file:${resolve(path)}`;
 
+const overridesFor = (tarballs: TarballMap): Record<string, string> => {
+  return Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, fileSpec(tarball)]));
+};
+
+/** pnpm 11 and later ignore `pnpm.overrides` in package.json and read overrides only from pnpm-workspace.yaml. */
+export function pnpmReadsManifestOverrides(pnpmVersion: string): boolean {
+  return Number.parseInt(pnpmVersion.split('.')[0] ?? '', 10) < 11;
+}
+
+/**
+ * Dependencies of the published packages whose install scripts must run. pnpm 11 and later skip unapproved
+ * install scripts, and pnpm 12 fails the install over them; a user approves them once with `pnpm approve-builds`.
+ */
+const PNPM_ALLOWED_BUILDS = ['@parcel/watcher', 'esbuild'] as const;
+
+/**
+ * The pnpm-workspace.yaml that makes a directory its own one-project workspace, points every local package at
+ * its tarball and approves the install scripts the packages need. `packages` keeps pnpm 9 and older from
+ * rejecting the file; JSON strings are valid YAML scalars.
+ */
+export function pnpmWorkspaceYaml(tarballs: TarballMap): string {
+  const overrides = Object.entries(overridesFor(tarballs)).map(([name, spec]) =>
+    `  ${JSON.stringify(name)}: ${JSON.stringify(spec)}\n`
+  );
+  const allowBuilds = PNPM_ALLOWED_BUILDS.map((name) => `  ${JSON.stringify(name)}: true\n`);
+
+  return `packages:\n  - "."\noverrides:\n${overrides.join('')}allowBuilds:\n${allowBuilds.join('')}`;
+}
+
+const addPackageManagerOverrides = (
+  manifest: Record<string, unknown>,
+  packageManager: PackageManager,
+  tarballs: TarballMap,
+  pnpmVersion?: string,
+): void => {
+  const overrides = overridesFor(tarballs);
+
+  if (packageManager === 'npm') {
+    manifest.overrides = overrides;
+  } else if (packageManager === 'pnpm') {
+    if (pnpmVersion === undefined) {
+      throw new Error('pnpm version is required to choose where overrides go');
+    }
+
+    if (pnpmReadsManifestOverrides(pnpmVersion)) {
+      manifest.pnpm = {overrides};
+    }
+  } else {
+    manifest.resolutions = overrides;
+  }
+};
+
+const writePnpmWorkspace = async (projectDir: string, tarballs: TarballMap): Promise<void> => {
+  await writeFile(join(projectDir, 'pnpm-workspace.yaml'), pnpmWorkspaceYaml(tarballs));
+};
+
 export function buildPackageManagerManifest(
   packageManager: PackageManager,
   tarballs: TarballMap,
   directPackages: readonly string[],
+  pnpmVersion?: string,
 ): Record<string, unknown> {
   const dependencies = Object.fromEntries(directPackages.map((name) => {
     const tarball = tarballs[name];
@@ -68,7 +125,6 @@ export function buildPackageManagerManifest(
 
     return [name, fileSpec(tarball)];
   }));
-  const resolutions = Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, fileSpec(tarball)]));
   const manifest: Record<string, unknown> = {
     name: 'mndw-npm-smoke',
     version: '1.0.0',
@@ -77,13 +133,7 @@ export function buildPackageManagerManifest(
     dependencies,
   };
 
-  if (packageManager === 'npm') {
-    manifest.overrides = resolutions;
-  } else if (packageManager === 'pnpm') {
-    manifest.pnpm = {overrides: resolutions};
-  } else {
-    manifest.resolutions = resolutions;
-  }
+  addPackageManagerOverrides(manifest, packageManager, tarballs, pnpmVersion);
 
   return manifest;
 }
@@ -338,26 +388,11 @@ export function packageManagerExecCommand(
   return {command: packageManager, args: ['run', executable, ...args]};
 }
 
-const addPackageManagerOverrides = (
-  manifest: PackageJson,
-  packageManager: PackageManager,
-  tarballs: TarballMap,
-): void => {
-  const overrides = Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, fileSpec(tarball)]));
-
-  if (packageManager === 'npm') {
-    manifest.overrides = overrides;
-  } else if (packageManager === 'pnpm') {
-    manifest.pnpm = {overrides};
-  } else {
-    manifest.resolutions = overrides;
-  }
-};
-
 const rewritePluginManifest = async (
   pluginDir: string,
   packageManager: PackageManager,
   tarballs: TarballMap,
+  pnpmVersion?: string,
 ): Promise<void> => {
   const manifestPath = join(pluginDir, 'package.json');
   const manifest = await readJson(manifestPath);
@@ -378,8 +413,12 @@ const rewritePluginManifest = async (
     }
   }
 
-  addPackageManagerOverrides(manifest, packageManager, tarballs);
+  addPackageManagerOverrides(manifest, packageManager, tarballs, pnpmVersion);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  if (packageManager === 'pnpm') {
+    await writePnpmWorkspace(pluginDir, tarballs);
+  }
 };
 
 const getFreePort = async (): Promise<number> => {
@@ -652,10 +691,14 @@ const installRootPackages = async (
     return 'completed';
   });
 
+  const pnpmVersion = packageManager === 'pnpm'
+    ? runCapture('pnpm', ['--version'], projectRoot, process.env)
+    : undefined;
   const projectManifest = buildPackageManagerManifest(
     packageManager,
     tarballs,
     Object.keys(OTHER_PACKAGE_DIRS),
+    pnpmVersion,
   );
   const platform = mndwdPlatformFor(process.platform, process.arch);
 
@@ -672,6 +715,10 @@ const installRootPackages = async (
 
   rootDependencies[platform.packageName] = fileSpec(daemonTarball);
   await writeFile(join(projectRoot, 'package.json'), `${JSON.stringify(projectManifest, null, 2)}\n`);
+
+  if (packageManager === 'pnpm') {
+    await writePnpmWorkspace(projectRoot, tarballs);
+  }
 
   let yarnVersion: string | undefined;
 
@@ -720,12 +767,15 @@ const installSvelteDemo = async (
   const yarnVersion = packageManager === 'yarn'
     ? runCapture('yarn', ['--version'], demoRoot, process.env)
     : undefined;
+  const pnpmVersion = packageManager === 'pnpm'
+    ? runCapture('pnpm', ['--version'], demoRoot, process.env)
+    : undefined;
 
   if (yarnVersion !== undefined && yarnBerryNeedsLockBoundary(yarnVersion)) {
     await writeFile(join(demoRoot, 'yarn.lock'), '');
   }
 
-  await rewritePluginManifest(demoRoot, packageManager, tarballs);
+  await rewritePluginManifest(demoRoot, packageManager, tarballs, pnpmVersion);
   await runSmokeStep(rows, `${packageManager} demo install`, () => {
     runCommand(installCommand(packageManager), packageManagerArgs(packageManager, yarnVersion), demoRoot, process.env);
 

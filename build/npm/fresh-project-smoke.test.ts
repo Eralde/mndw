@@ -11,6 +11,7 @@ import {
   localeCatalogPaths,
   packageManagerArgs,
   packageManagerExecCommand,
+  pnpmWorkspaceYaml,
   yarnBerryConfig,
   yarnBerryNeedsLockBoundary,
 } from './fresh-project-smoke.js';
@@ -34,11 +35,31 @@ describe('buildPackageManagerManifest', () => {
   });
 
   it('writes package-manager-specific dependency overrides', () => {
-    const pnpm = buildPackageManagerManifest('pnpm', tarballs, ['@mndw/cli']);
+    const pnpm10 = buildPackageManagerManifest('pnpm', tarballs, ['@mndw/cli'], '10.12.1');
+    const pnpm12 = buildPackageManagerManifest('pnpm', tarballs, ['@mndw/cli'], '12.23.0');
     const yarn = buildPackageManagerManifest('yarn', tarballs, ['@mndw/cli']);
 
-    expect(pnpm.pnpm).toEqual({overrides: expect.objectContaining({'@mndw/sdk': 'file:/tmp/mndw-sdk.tgz'})});
+    expect(pnpm10.pnpm).toEqual({overrides: expect.objectContaining({'@mndw/sdk': 'file:/tmp/mndw-sdk.tgz'})});
+    expect(pnpm12).not.toHaveProperty('pnpm');
     expect(yarn.resolutions).toEqual(expect.objectContaining({'@mndw/ui-svelte': 'file:/tmp/mndw-ui-svelte.tgz'}));
+  });
+});
+
+describe('pnpmWorkspaceYaml', () => {
+  it('makes a one-project workspace that overrides local packages with tarballs and approves needed builds', () => {
+    expect(pnpmWorkspaceYaml({'@mndw/cli': '/tmp/mndw-cli.tgz', '@mndw/sdk': '/tmp/mndw-sdk.tgz'})).toBe(
+      [
+        'packages:',
+        '  - "."',
+        'overrides:',
+        '  "@mndw/cli": "file:/tmp/mndw-cli.tgz"',
+        '  "@mndw/sdk": "file:/tmp/mndw-sdk.tgz"',
+        'allowBuilds:',
+        '  "@parcel/watcher": true',
+        '  "esbuild": true',
+        '',
+      ].join('\n'),
+    );
   });
 });
 

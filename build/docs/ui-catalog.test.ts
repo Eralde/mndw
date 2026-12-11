@@ -180,12 +180,14 @@ describe('UI component reference coverage', () => {
 
     for (
       const hook of [
-        'viewport',
         'scrollbar',
         'track',
         'thumb',
         'refresh()',
         'viewportElement',
+        'overscroll=',
+        'axis="both"',
+        'attachScrollbar',
         '--mndw-scrollbar-size',
         '--mndw-scrollbar-thumb-hover',
         '--mndw-scrollbar-thumb-min-size',

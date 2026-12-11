@@ -1,6 +1,6 @@
 # `<mndw-scroll-area>`
 
-Provides a native scrolling viewport with a bespoke scrollbar when content overflows.
+A scrolling box that draws mndw's thin scrollbar when its content overflows.
 
 ## Examples
 
@@ -22,17 +22,49 @@ Provides a native scrolling viewport with a bespoke scrollbar when content overf
 
 ## Reference
 
-The component provides a native scrolling viewport and displays its bespoke scrollbar when content overflows. Set a
-bounded height on the host when the surrounding page needs an independently scrolling region. The viewport owns
-scroll interaction and remains the accessible surface; scrollbar chrome is `aria-hidden`.
+The element itself is the scrolling box. The wheel, the keyboard, touch, `scroll` events, `scrollTop` and
+`scrollTo()` all work on the element as on any native scroller. Only the bar is drawn; it is `aria-hidden`. Touch
+screens and forced colors show the browser's own bar instead.
 
-Style its `viewport`, `scrollbar`, `track`, and `thumb` parts. Scrollbar variables are `--mndw-scrollbar-size`,
-`--mndw-scrollbar-thumb`, `--mndw-scrollbar-thumb-hover`, `--mndw-scrollbar-track`, `--mndw-scrollbar-radius`, and
-`--mndw-scrollbar-thumb-min-size` (default `1.5rem`). Generator defaults inherit from ancestor overrides.
+Give the element a `height`, or a `max-height` for a box that grows up to a limit. By default it scrolls vertically
+and clips content that is too wide. `axis="both"` scrolls both ways. These are only defaults: `overflow` in your CSS
+wins, and the bars follow the computed `overflow-x` and `overflow-y`.
 
-Call `refresh()` after content changes that observers cannot see. Use `viewportElement` to access the native viewport
-for direct `scrollTop` or `scrollTo` operations. In a select panel, these same parts are forwarded by the panel and
-the nested scroll area owns option scrolling.
+`overscroll="auto|contain|none"` sets the element's `overscroll-behavior`. `contain` stops a wheel at the end from
+scrolling the page behind it. `auto`, the default, leaves the property to your CSS.
+
+The element is always `display: block`, and page CSS cannot hide it: use the `hidden` attribute, or do not render it.
+Its bar layer is an in-flow box, so put a `flex` or `grid` layout on one plain child, not on the element. When the
+area is a region of its own, add `tabindex="0"`, an accessible name and `role="region"`: Safari does not focus a
+scroller on its own.
+
+Style the `scrollbar`, `track`, and `thumb` parts; there is one set per axis. Scrollbar variables are
+`--mndw-scrollbar-size`, `--mndw-scrollbar-thumb`, `--mndw-scrollbar-thumb-hover`, `--mndw-scrollbar-track`,
+`--mndw-scrollbar-radius`, and `--mndw-scrollbar-thumb-min-size` (default `1.5rem`). Generator defaults inherit from
+ancestor overrides. The bar overlays the content. To keep room for it, add `var(--mndw-scrollbar-gutter, 0px)` to your
+own inline-end padding; it is zero where the browser's bar is used.
+
+Call `refresh()` after content changes that observers cannot see. `viewportElement` returns the element itself; it is
+kept for code written for 0.4, where the viewport was an inner part. In a select panel, the panel forwards the same
+parts and the nested scroll area owns option scrolling.
+
+Before 0.5 the element scrolled an inner `viewport` part; see the
+[upgrade guide](/guides/upgrading-to-0-5#mndw-scroll-area-scrolls-itself).
+
+### The same bar on your own scroller
+
+`attachScrollbar(element, {overscroll})` from `@mndw/ui` draws the same bar on a scroller you already own and returns
+the function that removes it. It works on a `div`, `main`, `nav`, `section` or `aside`. The framework packages wrap
+it:
+
+| Package | Use |
+| --- | --- |
+| `@mndw/ui-svelte` | `<div {@attach scrollbar()}>` |
+| `@mndw/ui-vue` | `<div v-mndw-scrollbar>`, with `vMndwScrollbar` |
+| `@mndw/ui-angular` | `<div mndwScrollbar>`, with `MndwScrollbarDirective` |
+
+For a `<textarea>` or a third-party scroller, add the `.mndw-scrollbar` class from `@mndw/ui/styles.css` to the
+scrolling element. The [upgrade guide](/guides/upgrading-to-0-5#mndw-scroll-area-scrolls-itself) has an example.
 
 ### Scrolling inside a dashboard tile
 

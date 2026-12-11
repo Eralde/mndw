@@ -6,6 +6,9 @@ Version 0.5 adds typography roles and removes the old size tokens. It has breaki
 It also replaces the value events of eight `@mndw/ui` elements; see [Native `input` and `change`
 events](#native-input-and-change-events). It removes, renames, or makes internal the CSS classes that shared a name
 with an element; see [Stop using classes that name an element](#stop-using-classes-that-name-an-element).
+`<mndw-button>` loses its `ariaHaspopup` and `ariaControls` properties; see [Set `aria-haspopup` and `aria-controls`
+as attributes](#set-aria-haspopup-and-aria-controls-as-attributes). `<mndw-scroll-area>` loses its `viewport` part;
+see [`<mndw-scroll-area>` scrolls itself](#mndw-scroll-area-scrolls-itself).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 
 ## Update package ranges
@@ -212,6 +215,113 @@ wrapper also hears bubbling events from controls inside it; when handling a cont
 Rename the detail type from `MndwTabsChangeDetail` to `MndwTabChangeDetail`. The event does not bubble, so move
 listeners on an ancestor onto the `<mndw-tabs>` element. ArrowLeft, ArrowRight, Home, and End pressed in a field
 inside a panel now stay in that field.
+
+## Set `aria-haspopup` and `aria-controls` as attributes
+
+`<mndw-button>` no longer has the `ariaHaspopup` and `ariaControls` properties. Search your plugin for
+`ariaHaspopup` and `ariaControls`, and set the `aria-haspopup` and `aria-controls` attributes instead:
+
+<!-- docs-check: skip -->
+```ts
+const button = document.createElement('mndw-button');
+
+button.ariaHaspopup = 'menu';
+button.ariaControls = 'network-menu';
+```
+
+```ts
+const button = document.createElement('mndw-button');
+
+button.setAttribute('aria-haspopup', 'menu');
+button.setAttribute('aria-controls', 'network-menu');
+```
+
+In a template, bind the attribute: `:aria-controls="menuId"` in Vue, `aria-controls={menuId}` in Svelte, and
+`[attr.aria-controls]="menuId"` in Angular. Markup that already sets the attributes, such as
+`<mndw-button aria-haspopup="menu">`, keeps working. `ariaLabel`, `ariaExpanded` and `ariaPressed` are no longer
+properties of `<mndw-button>` either; the browser's own properties of the same name set the attribute, so code that
+assigns them keeps working.
+
+`<mndw-button>`, `<mndw-input>`, `<mndw-textarea>` and `<mndw-dropzone>` now pass the same list of ARIA attributes to
+their inner control. In 0.4 the button passed only `aria-label`, `aria-expanded`, `aria-pressed`, `aria-haspopup` and
+`aria-controls`, and dropped the rest. It now also passes `aria-labelledby`, `aria-describedby`, `aria-description`,
+`aria-current`, `aria-disabled`, `aria-keyshortcuts`, `aria-roledescription` and `aria-busy`. Check these attributes
+on your buttons: they did nothing before and now reach screen readers. `aria-labelledby` replaces the button's own
+content as its name.
+
+Id references such as `aria-describedby` and `aria-controls` now work across the shadow boundary. Ids are looked up in
+the element's own tree: the document, or the shadow root the element sits in. A referenced element added later is
+picked up. Attributes outside the list are still not passed on. The table in
+[ARIA on UI elements](/guides/ui-components#aria-on-ui-elements) lists them per element.
+
+## `<mndw-scroll-area>` scrolls itself
+
+`<mndw-scroll-area>` no longer has an inner `viewport` part. The element itself is the scrolling box: `scrollTop`,
+`scrollTo()`, `scroll` events, the wheel and the keyboard all work on the element. Search your plugin for
+`::part(viewport)` and for code that finds `[part="viewport"]` in the element's shadow root. Move those styles and
+calls to the element:
+
+```css
+.client-list::part(viewport) {
+  padding-block: 0.5rem;
+  overscroll-behavior: contain;
+}
+```
+
+```css
+.client-list {
+  padding-block: 0.5rem;
+  overscroll-behavior: contain;
+}
+```
+
+<!-- docs-check: skip -->
+```ts
+const area = container.querySelector('mndw-scroll-area');
+const viewport = area?.shadowRoot?.querySelector('[part="viewport"]');
+
+viewport?.scrollTo({top: 0});
+```
+
+```ts
+const area = container.querySelector('mndw-scroll-area');
+
+area?.scrollTo({top: 0});
+```
+
+`viewportElement` still exists and returns the element itself, so code that uses it keeps working.
+
+The `overscroll="auto|contain|none"` attribute sets the element's `overscroll-behavior`; `auto` leaves it to your CSS.
+By default the element scrolls vertically and clips content that is too wide, as in 0.4; `axis="both"` scrolls both
+ways. The `scrollbar`, `track` and `thumb` parts remain, once per axis. Touch screens and forced colors show the
+browser's own bar.
+
+The element is always `display: block`, and page CSS cannot hide it: use the `hidden` attribute. In 0.4 it was a flex
+column. Put a `flex` or `grid` layout on one plain child, not on the element.
+
+To draw the same bar on a scroller you own, call `attachScrollbar(element, {overscroll})` from `@mndw/ui`. It returns
+the function that removes the bar. The framework packages wrap it: the `scrollbar()` attachment in
+`@mndw/ui-svelte`, `v-mndw-scrollbar` in `@mndw/ui-vue`, and the `mndwScrollbar` directive in `@mndw/ui-angular`. It
+works on a `div`, `main`, `nav`, `section` or `aside`. For a `<textarea>` or a third-party scroller, use the
+`.mndw-scrollbar` class from `@mndw/ui/styles.css`.
+
+```ts
+import {attachScrollbar} from '@mndw/ui';
+
+const list = document.createElement('div');
+
+list.style.overflowY = 'auto';
+container.append(list);
+
+const detach = attachScrollbar(list, {overscroll: 'contain'});
+```
+
+Call `detach()` when you remove the element.
+
+A widget now mounts into a `.mndw-grid-tile__mount` element inside the tile body, not into the tile body itself.
+A widget root with `height: 100%` still fills the body. The tile body's padding is `--mndw-tile-inset`, so a widget
+that scrolls an inner element can put that element's bar on the tile's edge; see
+[Scrolling inside a dashboard tile](/ui/scroll-area#scrolling-inside-a-dashboard-tile).
 
 ## Check behavior changes
 

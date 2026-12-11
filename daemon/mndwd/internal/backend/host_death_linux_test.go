@@ -1,5 +1,3 @@
-//go:build realhost && linux
-
 package backend
 
 import (

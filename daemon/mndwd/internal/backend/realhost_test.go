@@ -1,4 +1,4 @@
-//go:build realhost && (darwin || linux)
+//go:build darwin || linux
 
 package backend
 
@@ -23,8 +23,8 @@ import (
 )
 
 // The tests of this file start the real host: the test binary is the host executable. A start of the form
-// `<test binary> backend host --lua <script>` is dispatched by TestMain to run.Main (see invariants_test.go), so the
-// ordinary suite does not link the host. Real-host-specific cases live here.
+// `<test binary> backend host --lua <script>` is dispatched by TestMain to run.Main (see invariants_test.go).
+// Real-host-specific cases live here.
 func init() {
 	hostMain = run.Main
 }

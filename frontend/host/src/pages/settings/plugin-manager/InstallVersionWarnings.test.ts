@@ -40,7 +40,7 @@ function warning(kind: InstallVersionWarning['kind'], name: string): InstallVers
     kind,
     name,
     pluginVersion: '2.0.0',
-    hostVersion: '0.4.3',
+    hostVersion: '0.5.0',
   };
 }
 
@@ -67,7 +67,7 @@ describe('InstallVersionWarnings', () => {
 
     expect(target.querySelector('[role="note"]')?.textContent).toContain('Version compatibility');
     expect(target.querySelector('li')?.textContent).toBe(
-      'Built for @mndw/sdk 2.0.0; this dashboard provides 0.4.3. The plugin may not work.',
+      'Built for @mndw/sdk 2.0.0; this dashboard provides 0.5.0. The plugin may not work.',
     );
     expect(target.textContent).toContain('You can still install it.');
   });
@@ -93,7 +93,7 @@ describe('InstallVersionWarnings', () => {
     const target = mountWarnings();
 
     expect(target.querySelector('li')?.textContent).toBe(
-      'Built for rxjs 2.0.0; this dashboard provides 0.4.3. The plugin may not work.',
+      'Built for rxjs 2.0.0; this dashboard provides 0.5.0. The plugin may not work.',
     );
   });
 

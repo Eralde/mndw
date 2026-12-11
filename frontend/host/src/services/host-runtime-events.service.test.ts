@@ -35,7 +35,7 @@ function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().m
     listPlugins,
     syncPlugins,
     refreshRouter,
-    bundleVersion: '0.4.3',
+    bundleVersion: '0.5.0',
   });
 
   return {service, events, resync, listPlugins, syncPlugins, refreshRouter};

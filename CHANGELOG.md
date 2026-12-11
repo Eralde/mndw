@@ -14,311 +14,404 @@ A part with nothing in it is left out.
 
 ### For users
 
-- Upgrading from 0.2.x: update to 0.4.x first. A newer version no longer converts the plugin approvals that 0.2.x
-  saved, so a direct update from 0.2.x would ask you to approve those plugins again.
-- Fixed: on routers where `ip` is only in `/opt/sbin`, mndw did not start after an install or update over SSH, or
-  after `S70mndwd start` from SSH, and stayed down until a reboot.
-- Text across mndw follows one size scale. Body text is 14 px (was 13) and small text 12 px (was 11) in
-  Settings, the dashboard, dialogs, tables, the package and plugin managers, the add-widget panel, the built-in
-  widgets and the mesh Wi-Fi, System Log and Terminal pages. Hints and status lines are 12 px (were 13). Tile
-  titles are 14 px (was 13), the dialog title 16 px (was 15), and the mesh Wi-Fi page title 20 px (was 16).
-- The clock scales its time with the tile (14–28 px, semibold; it was a fixed 32 px). The badge shown while
-  resizing a tile is 20 px semibold (was 24 px).
-- mndw no longer turns on the opkg download cache for every package. Installing or upgrading any Entware package
-  used to leave its `.ipk` in `/opt/var/mndw/opkg-cache` forever; the upgrade removes that folder and the option.
-  Rollback after a self-update keeps working from mndw's own copy of the installed package, also after a manual
-  `opkg upgrade mndw`.
-- The plugin manager explains when an uploaded plugin's backend is built for a different router architecture.
-- Fixed: when the session expires, mndw goes to the login screen as soon as the daemon refuses a request and says
-  that the session has expired. It used to show "Your session has expired" toasts and tile errors for up to 30
-  seconds first.
-- The CPU temperature and device info widgets and the Terminal and mesh Wi-Fi pages load about 330 KB less
-  code each.
-- Fixed (security): the Terminal page runs ttyd on a private socket file instead of TCP ports 7681 and 7682.
-  While a terminal was open, any program on the router could get a root shell through those ports without a
-  password, and a ttyd of your own on port 7681 made the page fail with "terminal is not running". When ttyd
-  cannot start, the page now says so in your language and shows ttyd's last error lines.
-- Fixed: arrow keys, Home and End in a field on a tabbed page (the package search, Settings, the mesh Wi-Fi page)
-  move the cursor instead of switching the tab.
-- The mesh Wi-Fi page queries the mesh nodes every 60 s while the page is closed or in a background tab (it was
-  every 5 s around the clock) and spreads the queries over the minute instead of asking every node at once.
-  With the page open, nodes update every 5 s as before.
-- Fixed: the mesh Wi-Fi page's styles stay on that page. After the page had loaded, some of its rules (for tables,
-  form groups, and status and error text) also applied to the dashboard, Settings and other plugins. While you
-  rearrange the map, the pointer over a node is a grab hand (it was the link pointer).
-- The mesh Wi-Fi page reads the radio power of each node once a minute and right after you change it (it was
-  read on every 5 s poll).
-- mndw forwards large WebSocket messages as they arrive instead of holding each whole message, up to 32 MB, in
-  memory.
-- The Terminal page's backend also passes input and output on in 8 KB pieces, so pasting a large block of text no
-  longer makes it hold the whole paste in memory.
-- Fixed: a plugin backend whose child process outlived it stayed "running" and was never restarted, and the
-  children of a stopped or crashed backend kept running. mndw now stops every process a backend started when the
-  backend exits or is stopped, and cleans up after a crash of mndw itself when it starts again.
-- Fixed: an IPK built with `pnpm build-ipk` from a Windows checkout was refused by opkg ("incompatible with the
-  architectures configured"), and its shell scripts failed on the router. The build now converts CRLF line ends
-  in the control files, the scripts, `mndw.conf` and the NDMS hooks, and says how many files it converted.
-- Fixed: the mesh Wi-Fi page backend notices at once when its connection to the mesh nodes drops, and reconnects.
-  While the page was closed, this could take up to 60 seconds, and until then its diagnostics still showed it as
-  connected.
-- An unknown address shows a "Page not found" page with a link to the dashboard. It used to show the dashboard
-  under the wrong address.
-- Fixed: on a phone, a tile's remove (×) button covered the first control of the widget, such as the ports
-  widget's settings gear.
-- Fixed: after you removed a tile, the remove button of the tile that moved into its place was already red under
-  the mouse, and a second click removed that widget too.
-- Fixed: on a desktop screen, notifications covered the language picker, the theme toggle and Log out. They now
-  appear below the header.
-- Fixed: switching the language while mndw starts could leave plugin texts in the previous language.
-- Fixed: the mesh Wi-Fi page showed a radio's Wi-Fi TX power as 100% when it could not read it. It now shows
-  "Unknown", and you can still set the power.
-- Durations, sizes and speeds in the built-in widgets and on the mesh Wi-Fi page follow the interface language:
-  uptime, last seen, link and Wi-Fi speeds, traffic totals, free space and refresh intervals. English speeds read
-  "Mb/s" and "Gb/s" (were "Mbps" and "Mbit/s"), and the free space in the event log counts 1 MB as 1000 KB.
-- The web interface loads faster on slow links: mndwd sends its scripts, styles and translations gzip-compressed
-  (the login page downloads about 150 KB instead of 520 KB), and mndw takes about 3 MB less space on the router.
-- The login page says why Log in does nothing. Pressing it with an empty field marks that field with a message,
-  and after a wrong username or password a line under the error asks you to change one of them before trying
-  again.
-- mndw follows your device's light or dark setting, also when it changes while the page is open, and shows the
-  right theme from the first moment the page loads. Settings → General has a Theme choice (System, Light, Dark);
-  System is the default, and a Light or Dark choice saved earlier is kept. The theme button in the header switches
-  to the other theme first, then back to System.
-- Open mndw tabs now follow plugin changes made elsewhere. Installing, removing, enabling or disabling a plugin
-  in another tab or by another administrator shows up in the plugin manager, the menu and the dashboard without
-  reloading the page. A widget or page whose plugin was removed or disabled stays where it is with a "Plugin
-  removed or disabled" note: you remove the tile yourself, and the page comes back at the same address when the
-  plugin returns. Tiles of a deleted plugin are no longer removed from the dashboard automatically, and their
-  settings are kept. After mndw updates itself, open tabs ask you to reload the page.
-- The browser tab shows the page and the router's name, such as "Settings — Keenetic Giga", and just the router's
-  name on the dashboard. Before login it still says "mndw".
-- The language menu names the language ("English", "Русский") in the header and on the login page, as Settings
-  does. On a phone the header still shows EN / RU.
-- The Terminal page highlights the console you chose (Router CLI or Entware shell) and explains the two in one line
-  before you start. On the error and disconnect screens, Retry and Reconnect are now secondary buttons, so the
-  chosen console stays the one filled button.
-- Fixed: the Terminal page's console hint and keyboard focus ring were hard to read in the light theme; both now use
-  the page's fixed dark palette.
-- Device info and CPU temperature keep the selected period highlighted when you narrow the window and widen it
-  again.
-- Device info shows a scroll bar when its content is taller than the tile, and keeps the period selector in view.
-- Clients no longer leaves an empty strip under the last row of the table.
-- Ports at its smallest size shows whole port icons; the settings button moved to the side.
-- DNS Lookup gives up after 5 seconds and says the lookup timed out (it waited up to 30), rejects names that are
-  not valid hostnames with a clear message, looks up names with non-Latin letters and shows the CNAME only when it
-  differs from the name.
-- Fixed: when the mesh Wi-Fi page's backend fails to start or stops on an error, the diagnostics report
-  (Settings → Diagnostics) shows one line about it instead of a Go stack trace, and the backend closes its session
-  with mndw before it exits. The Terminal page's report now also keeps ttyd's errors and warnings, at most 8 lines
-  in 10 minutes.
-- The Network traffic monitor widget's axis, tooltips and screen-reader labels follow the interface language:
-  "1,5 кбит/с" in Russian. English keeps "Kb/s" and "Mb/s"; below 1 Kb/s it shows whole bits ("150 b/s", was
-  "150.25 b/s").
-- Russian speed units are written with a Cyrillic "с" everywhere ("Мбит/с"), in the ports, clients and mesh
-  Wi-Fi views too.
-- Fixed: after you disabled two backend plugins one after the other, the one disabled first could not be enabled
-  again until mndw restarted ("plugin lifecycle operation already in progress"). Enabling, disabling or deleting
-  another plugin, revoking a capability or changing the controller token had the same effect. A refused plugin
-  action is now written to the mndw log with the plugin and the action, and the log no longer folds lines about two
-  different plugins into "last message repeated".
-- Fixed: plugins in Settings stay in one order, by their name in your language. Enabling, disabling or approving a
-  plugin, a load error or a warning no longer moves its row, and a disabled or not yet approved plugin shows its
-  translated name.
-- Fixed: on a Keenetic that is not a router (extender, access point, repeater) or whose firmware has no MWS
-  component, mndw no longer fills the system log with "command not found" for `show mws member`. The MWS page is
-  not loaded and its backend does not start there; Settings shows it as "Not available" with the reason ("this
-  device is not in router mode", "this firmware has no MWS component", or "device mode not known yet") and does
-  not let you turn it on. Background router access still works on such a device; instead of the extender list,
-  Settings says why there are no extenders to list.
+### For plugin authors
+
+## 0.5.0 — 2026-12-11
+
+### For users
+
+- Upgrading from 0.2.x: update to 0.4.x first. 0.5.0 no longer converts the plugin approvals that 0.2.x saved, so a
+  direct update from 0.2.x asks you to approve those plugins again.
+
+#### New
+
+- Settings → Plugins shows each plugin as one row: its name, a Widget or Page tag, its state (such as Running,
+  Waiting, or Error with the reason) and the enable switch. Search and an All / Enabled / Disabled / Needs attention
+  filter sit above the list. Open a row for the description, the capabilities, Restart backend, Delete, and why the
+  backend stopped. A row you act on stays where it is. Plugins and palettes are uploaded through a drop zone.
+- Open tabs follow plugin changes made in another tab or by another administrator: the plugin manager, the menu and
+  the dashboard update without a reload. A tile or page whose plugin was removed or disabled stays in place with a
+  "Plugin removed or disabled" note and keeps its settings; remove the tile yourself if you no longer want it. After
+  mndw updates itself, open tabs ask you to reload.
+- mndw follows your device's light or dark setting, also when it changes while the page is open. Settings → General
+  has a Theme choice (System, Light, Dark); a Light or Dark choice saved earlier is kept. The theme button in the
+  header switches to the other theme first, then back to System.
+- The browser tab shows the page and the router's name, such as "Settings — Keenetic Giga". The language menu names
+  the language ("English", "Русский"); on a phone the header still shows EN / RU.
+- An unknown address shows a "Page not found" page with a link to the dashboard.
+- The login page says why Log in does nothing: an empty field is marked, and after a wrong username or password a line
+  asks you to change one of them.
+- Settings → General says when the router rejected the saved controller token, which pauses background router access,
+  and has a "Re-check saved token" button. Plugins that need background router access say so in their row.
+- The plugin manager explains when an uploaded plugin's backend is built for another router architecture.
+
+#### Changed
+
+- Text across mndw follows one size scale and is a little larger: body text is 14 px (was 13), small text and hints
+  12 px, tile titles 14 px, dialog titles 16 px. The clock's time grows and shrinks with its tile.
+- The web interface loads faster on slow links: mndw sends its files compressed (the login page downloads about 150 KB
+  instead of 520 KB) and takes about 3 MB less space on the router. The CPU temperature and device info widgets and the
+  Terminal and mesh Wi-Fi pages each load about 330 KB less code.
+- One thin scrollbar across the dashboard, tiles, the side menu, Settings and the built-in widgets and pages. Touch
+  screens and forced colors keep the browser's own bar.
+- Durations, sizes and speeds in the built-in widgets and on the mesh Wi-Fi page follow the interface language, as do
+  the Network traffic monitor chart and Wi-Fi band names. English speeds read "Mb/s" (was "Mbps" or "Mbit/s"); Russian
+  ones use a Cyrillic "с" ("Мбит/с"). The free space in the event log counts 1 MB as 1000 KB.
+- Mesh Wi-Fi page: while the page is closed or in a background tab, mndw asks the mesh nodes every 60 s instead of
+  every 5 s, spread over the minute; with the page open they update every 5 s as before. Radio power is read once a
+  minute and right after you change it. The node and client tables fit their columns to the content and scroll
+  sideways on a narrow panel, and the extra-features popover opens under its badge.
+- Terminal page: the console you chose (Router CLI or Entware shell) is highlighted, a line explains the two, and
+  Retry and Reconnect are secondary buttons.
+- DNS Lookup gives up after 5 seconds (was 30), says when a name is not a valid hostname, looks up names with
+  non-Latin letters and shows the CNAME only when it differs from the name.
+- Device info and CPU temperature keep the selected period highlighted after you narrow and widen the window. Device
+  info scrolls when its content is taller than the tile and keeps the period selector in view. Ports at its smallest
+  size shows whole port icons, with the settings button on the side. Clients no longer leaves an empty strip under
+  the table.
+- mndw no longer turns on the opkg download cache for every Entware package, which kept every installed `.ipk` in
+  `/opt/var/mndw/opkg-cache` forever. The upgrade removes that folder. Rollback after a self-update still works, also
+  after a manual `opkg upgrade mndw`.
+- mndw, and the Terminal page when you paste a large block, pass large WebSocket messages on in pieces instead of
+  holding each whole message in memory.
+
+#### Fixed
+
+- Security: while a Terminal page was open, any program on the router could get a root shell without a password
+  through TCP ports 7681 and 7682. ttyd now runs on a private socket file. A ttyd of your own on port 7681 no longer
+  breaks the page, and when ttyd cannot start the page shows why in your language.
+- Security: the diagnostics download and a plugin's error output in Settings hide the whole value of an
+  `Authorization`, `Cookie` or `X-Ndma-Tkn` line; before, only its first word was hidden.
+- On a Keenetic that is not a router (extender, access point, repeater) or whose firmware has no MWS component, mndw
+  no longer fills the system log with "command not found" for `show mws member`. The mesh Wi-Fi page is not loaded
+  there, and Settings shows it as "Not available" with the reason.
+- On routers where `ip` is only in `/opt/sbin`, mndw did not start after an install or update over SSH and stayed down
+  until a reboot.
+- On firmware 6.0 the traceroute and ping examples ran the firmware's own tools, which take other options, and
+  failed. Plugins now get programs only from Entware.
+- After the router's LAN address changed, mndw could not log in or reach the router until it was restarted. It now
+  restarts itself. After a change of the router web interface's port, restart mndw by hand.
+- When the session expires, mndw goes to the login screen at once. It used to show "Your session has expired" toasts
+  and tile errors for up to 30 seconds first.
+- A plugin could get stuck until mndw restarted ("plugin lifecycle operation already in progress"): after another
+  plugin was enabled, disabled or deleted, after an update to a version without a backend, or when it was installed
+  again or deleted while mndw was still stopping it. A refused plugin action is now written to the mndw log.
+- When a plugin backend exits or is stopped, mndw stops every process it started; before, a leftover child kept the
+  backend "running" and it was never restarted. A backend stuck while starting no longer holds up stopping mndw for
+  more than 20 seconds.
+- The mesh Wi-Fi page backend notices at once when its connection to the mesh nodes drops, and reconnects. When it
+  fails, Settings → Diagnostics shows one line instead of a Go stack trace. The Terminal page's report keeps ttyd's
+  errors and warnings.
+- Plugins in Settings stay in one order, by their name in your language, and a disabled or not yet approved plugin
+  shows its translated name.
+- Arrow keys, Home and End in a field on a tabbed page (package search, Settings, mesh Wi-Fi) move the cursor instead
+  of switching the tab.
+- The mesh Wi-Fi page's styles no longer leak into the dashboard, Settings and other plugins after the page has
+  loaded. While you rearrange the map, the pointer over a node is a grab hand.
+- The mesh Wi-Fi page showed a radio's TX power as 100% when it could not read it. It now shows "Unknown", and you can
+  still set the power.
+- Dashboard: on a phone, a tile's remove (×) button no longer covers the widget's first control, such as the ports
+  widget's settings button. After you remove a tile, a second click no longer removes the tile that moved into its
+  place. On a desktop, notifications appear below the header instead of over the language picker, the theme toggle
+  and Log out.
+- Holding Enter or Space on the control that opens a dialog no longer answers the dialog before you see it.
+- Switching the language while mndw starts no longer leaves plugin texts in the previous language.
+- The Clients widget showed a signal level of 0 as unknown.
+- The Terminal page's console hint and focus ring were hard to read in the light theme.
+- On a phone, the Install button of an Entware package row stuck out past the table edge.
 
 ### For plugin authors
 
-- **Breaking.** `@mndw/ui` no longer publishes its internal focus, positioning, locale, generated-label, and
-  test-geometry helpers in the package type declarations and subpaths; runtime exports and the shared bundle are
-  unchanged, and `computeTooltipCoords`, `mndwIconHref`, and `subscribeMndwIconSprite` stay public.
+- **Breaking.** Update `@mndw/sdk` and `@mndw/ui` to `^0.5.0`. A plugin built for 0.4 still loads on a 0.5 host and
+  shows the "Built for another SDK version" badge until you rebuild it. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#update-package-ranges).
 - **Breaking.** `--mndw-text-xs`, `--mndw-text-sm`, `--mndw-text-md`, `--mndw-text-lg` and `--mndw-leading` are
-  removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography
-  roles instead; [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5) maps each old token.
+  removed, and `MNDW_SCALE.text` and `MNDW_SCALE.leading` are replaced by `MNDW_SCALE.type`. Use the typography roles
+  instead. See [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#replace-the-removed-tokens).
+  ([67c5937](https://github.com/Eralde/mndw/commit/67c593767460949b96e9f7b9d12daae55f11262f))
 - **Breaking.** `mndw-checkbox`, `mndw-switch`, `mndw-select`, `mndw-segmented`, `mndw-radio-group`, `mndw-input`,
-  `mndw-textarea` and `mndw-slider` fire native `input` and `change` events from the element itself, and no longer
-  fire `mndwinput` or `mndwchange`. Read `.value`, or `.checked`, from the element. The `MndwCheckboxChangeDetail`,
-  `MndwSwitchChangeDetail`, `MndwSelectChangeDetail`, `MndwSegmentedChangeDetail`, `MndwRadioGroupChangeDetail`,
-  `MndwInputChangeDetail`, `MndwTextareaChangeDetail`, `MndwSliderChangeDetail` and `MndwSliderInputDetail` types
-  are removed. `@mndw/ui-angular/forms` adds `MndwCheckedValueAccessor` for `mndw-checkbox` and `mndw-switch` and
-  `MndwGroupValueAccessor` for `mndw-segmented` and `mndw-radio-group`, and `MndwSelectValueAccessor` for
-  `mndw-select`: it marks the control touched when focus leaves the select, not when the panel opens, and supports
-  `updateOn: 'blur'`. Input, textarea and slider work with `ngDefaultControl`. See
+  `mndw-textarea` and `mndw-slider` fire native `input` and `change` events and no longer fire `mndwinput` or
+  `mndwchange`. Read `.value`, or `.checked`, from the element. The `Mndw*ChangeDetail` types of these elements and
+  `MndwSliderInputDetail` are removed. In Angular, use `MndwSelectValueAccessor`, `MndwCheckedValueAccessor` and
+  `MndwGroupValueAccessor` from the new `@mndw/ui-angular/forms`; input, textarea and slider work with
+  `ngDefaultControl`. See
   [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#native-input-and-change-events).
+  ([711abef](https://github.com/Eralde/mndw/commit/711abef411e6a15cfb8dd1eed936741595e222ea),
+  [8335ebf](https://github.com/Eralde/mndw/commit/8335ebf936c1606c600fe68f03992666e996f6f3),
+  [50a464b](https://github.com/Eralde/mndw/commit/50a464b75e7c32a1053d0dfe91d378250feeb9a9))
 - **Breaking.** `mndw-tabs` fires `mndwtabchange` (`MNDW_TAB_CHANGE_EVENT`, detail `{value}`) instead of
-  `mndwchange`, and the event does not bubble: put the listener on the `<mndw-tabs>` element itself. It fires on a
-  user change only, not when `value` is set from code. `MndwTabsChangeDetail` is renamed `MndwTabChangeDetail`.
-  Keys, clicks, `input` and `change` from panel content no longer reach the tabs. See
+  `mndwchange`, on user changes only, and the event does not bubble: listen on the `<mndw-tabs>` element itself.
+  `MndwTabsChangeDetail` is renamed `MndwTabChangeDetail`. Keys, clicks, `input` and `change` from panel content no
+  longer reach the tabs. See
   [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#tabs-fire-mndwtabchange).
+  ([9bcebfd](https://github.com/Eralde/mndw/commit/9bcebfdbd1a6bc2bc016ddbb0bd3f78a971e1f7e))
+- **Breaking.** `@mndw/ui/styles.css` has no class named after an element any more: `.mndw-progress` is gone (use
+  `<mndw-progress>`), and `.mndw-table` with its modifiers is renamed `.mndw-simple-table`. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#stop-using-classes-that-name-an-element).
+  ([c9ad830](https://github.com/Eralde/mndw/commit/c9ad8305f449b519d2402159d5c5ceb56073bd69))
+- **Breaking.** `mndw-button` no longer has the `ariaHaspopup` and `ariaControls` properties: set the
+  `aria-haspopup` and `aria-controls` attributes. `mndw-button`, `mndw-input`, `mndw-textarea` and `mndw-dropzone` now
+  pass one list of ARIA attributes to their inner control, so `aria-describedby` and `aria-current` on a button reach
+  screen readers, and id references work across the shadow boundary. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#set-aria-haspopup-and-aria-controls-as-attributes).
+  ([663f9a2](https://github.com/Eralde/mndw/commit/663f9a26da0d9c67a02ce25b2f7d72f864870dcf))
+- **Breaking.** `<mndw-scroll-area>` scrolls itself (`scrollTop`, `scroll` events, wheel and keys work on the element)
+  and its `viewport` part is gone; `scrollbar`, `track` and `thumb` remain. A widget now mounts into a
+  `.mndw-grid-tile__mount` element inside the tile body. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#mndw-scroll-area-scrolls-itself).
+  ([6ded9fc](https://github.com/Eralde/mndw/commit/6ded9fcdfb46c1450f595b5e13278826f97b89c5),
+  [8d72c25](https://github.com/Eralde/mndw/commit/8d72c25cbed41859f3ab5f4f2fa28a26e8f332f1))
+- **Breaking.** A bare program name and a backend's `PATH` mean Entware only (`/opt/sbin`, `/opt/bin`,
+  `/opt/usr/sbin`, `/opt/usr/bin`); a firmware program is no longer found by name. Call it by its absolute path or
+  install the Entware package. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#programs-come-from-entware).
+  ([eb4493f](https://github.com/Eralde/mndw/commit/eb4493f3576ad12bf9739d82ff0a28346aebef13))
+- **Breaking.** `@mndw/ui` no longer publishes its internal focus, positioning, locale, generated-label and
+  test-geometry helpers in its type declarations and subpaths. `computeTooltipCoords`, `mndwIconHref` and
+  `subscribeMndwIconSprite` stay public. See
+  [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#check-behavior-changes).
+  ([8cc15a4](https://github.com/Eralde/mndw/commit/8cc15a41cd75eaadbd7c68fcd28fdbffb13038d8))
 - **Breaking.** The closed socket that `ctx.backend.socket()` returns for a disabled or unapproved backend has
-  `DISABLED` or `NOT_APPROVED` as its close reason instead of a readable sentence. Pass the close event to
+  `DISABLED` or `NOT_APPROVED` as its close reason instead of a sentence. Pass the close event to
   `backendSocketCloseError(event, id)` and show `error.message`.
+  ([2b73ede](https://github.com/Eralde/mndw/commit/2b73eded137075b215836afc504705ffa8c9a11a))
 - **Breaking.** `mndw pack` ships Angular component stylesheets only encapsulated, inside `index.js`, as `mndw dev`
-  already did. `index.css` holds only `.scss` files under `src/` whose path no `.ts` file quotes, and an Angular
-  plugin without such a file has no `index.css`. Nodes created outside Angular templates (d3,
-  `document.createElement`) get no encapsulation attribute: style them from such a sheet, scoped under the plugin
-  class. See [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
-- **Breaking.** A route's size limits live in the manifest, not in the backend: `maxBodyBytes` on an HTTP route
-  (up to 1 MiB) and `maxMessageBytes` on a WebSocket route (up to 4,194,240 bytes). A larger body gets 413 before
-  the backend sees it, and a larger WebSocket message closes the connection with 1009. Without a limit, a body may
-  be as large as the daemon's `--max-request-bytes` (1 MiB by default), and a WebSocket message 64 KiB in a Lua or
-  Nim backend and 32 MiB in a standalone one. Nim: `backend.http` and `backend.websocket` no longer take the limits.
-  Lua: the `max_body_bytes` and `max_message_bytes` options are gone, and using one is a load error.
-- **Breaking.** A Nim backend's `Request.headers` has lowercase names (`content-type`, not `Content-Type`). Look a
-  header up by its lowercase name.
-- **Breaking.** Nim backends: timers always run on the host's clock, on the router as under `mndw test-backend`, and
-  the host's `hello` no longer has a `clock` field. A backend holds at most 64 active timers (a 65th timer's `ready`
-  fails with `limit`), a repeating timer's period is at least 100 ms (`every` below that raises `ValueError`), and the
-  host keeps no growing queue of firings for a backend that falls behind: once its socket is full, the firings in
-  between are dropped.
-- Plugin backends: at shutdown the host closes browser WebSockets with 1012 and sends the backend `shutdown` at once,
-  without waiting for the browsers to answer; a plugin no longer waits up to 1 s for a browser that does not answer.
-  A Nim backend gets no `close` for its WebSocket streams at shutdown: `shutdown` ends them, and a `data` or `close`
-  that was already on its way is dropped. Process output and the process `close` still reach the backend during
-  shutdown. In Lua, `on_shutdown` hooks can run before a WebSocket handler's `ws:receive()` returns nil.
-- Plugin backends: a WebSocket stream ends when the browser closes or reloads the page, even while the backend is
-  not reading it (a Nim backend that has not taken its messages, a Lua handler that does not call `ws:receive()`).
-  Within about 15 s the stream closes with 1006 (a Nim backend gets `close`), and the messages the backend held stop
-  counting against its 4 MiB budget. Before, they counted until the backend read or wrote again, so browsers that
-  reloaded could fill the budget, and then every new connection got 1013.
-- Fixed: plugin backends: the answer to a process start (its `sid` and `pid`) always reaches a Nim backend before
-  that process's `close`. For a process that exited or timed out at once, the `close` could come first, for a stream
-  the backend did not know yet.
-- `@mndw/ui` adds `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, a
-  chevron at the start or end, an optional `heading-level`, an `actions` slot for controls beside the title, a
-  `status` slot that stays visible while the item is closed, and `mndwaccordiontoggle` (`{open}`, user changes only,
-  does not bubble). See [Accordion](https://eralde.github.io/mndw/ui/accordion).
-- Nim backends: `Process.stop()` without `graceMs` leaves the grace to the host (2 s, as before), and a negative
-  `graceMs` now means the same instead of raising `ValueError`. An `RciRequest` with `timeoutMs` of 0 or less uses
-  the host's default timeout.
-- The gateway may split a WebSocket message into fragments (currently those over 8 KiB); a service backend's
-  WebSocket reader must reassemble them (RFC 6455).
-- New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
-  `micro` and `metric`. Each is a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
-  `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and
-  `.mndw-type-numeric` modifiers. The [Typography](https://eralde.github.io/mndw/ui/typography) page lists them.
-- `mndw-select` fires `mndwselectopen` and `mndwselectclose` (`MNDW_SELECT_OPEN_EVENT`, `MNDW_SELECT_CLOSE_EVENT`)
-  when its panel opens and closes. Neither event bubbles. The close event comes last, after `change` and after the
-  select has moved focus back to the trigger or, on Tab, to the next control.
-- The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Set
-  `line-height` together with any `font-size` you set, or use a role. Bare `h1`–`h4` follow the roles. A page's
-  title is its `h1`; the tile title is an `h2`, so widget headings start at `h3`. New page projects from
-  `mndw create` title the page with an `h1` (was `h2`).
-- `@mndw/ui` components default to 14 px text on a 20 px line (was 13 px), so table rows, menu options and
-  textareas get a few pixels taller. Field hints and errors, badges and tooltips are 12 px; table headers and
-  captions are semibold.
-- `<mndw-line-chart>` and `<mndw-bar-chart>` take an optional `axisFormatter` for the value-axis labels (the default
-  tooltip keeps `valueFormatter`). Chart axis text is 11 px at every size, the plot makes room for the widest axis
-  label, and labels that do not fit are left out. `<mndw-line-chart>` labels its zero value tick like any other
-  (it was left blank). On short charts the zero label and the first time label can meet in the bottom-left corner;
-  shorten the labels with `axisFormatter` if they meet. Sparkline and heat-strip tooltips and empty states are
-  12 px (was 11) and their axes 11 px (was 10).
-- The example plugins and the `rci-device-name-widget` tutorial use the typography roles, and the iperf gauge value
-  scales with the gauge (14–28 px).
-- **Breaking.** `mndw zip` needs `--target mipsel|mips|aarch64|all` for a plugin with a Go backend and builds
-  the backend for the router; archives are named `<plugin>-<target>.zip`. Without the flag it stops with a hint
-  instead of packing a binary built for your machine. New Go projects from `mndw create` get a `zip` script.
-- Uploading a plugin whose backend binary is built for another architecture (or for macOS or Windows) is
-  rejected with `BACKEND_ARCH_MISMATCH` instead of failing later at service start.
-- Importing a value from `@mndw/sdk` (`historyStatus`, `isBackendMaintenanceClose`, the `Backend*` error
-  classes) no longer pulls Zod into the plugin bundle. Rebuild to get an `index.js` about 330 KB smaller.
-  `@mndw/sdk` now declares `sideEffects` (only its CSS has side effects).
-- New example `traceroute-widget`: a Go service backend that runs BusyBox `traceroute` and streams hops over
-  WebSocket. Its `check/` script tests the backend contract without a device.
-- The integration test of a `mndw create --backend go` plugin creates its socket in the system temp directory
-  (`os.TempDir()`) instead of `/tmp`, so it also runs in a sandbox that allows sockets only under `$TMPDIR`.
-- WebSocket messages pass through mndwd as a stream: the other side starts receiving a large message before the
-  sender has finished it, and every message arrives as two or more frames (RFC 6455 fragmentation, which
-  WebSocket libraries reassemble). A message is still limited to 32 MiB. A larger one closes its sender with 1009;
-  the browser on the other side gets 1011, a backend on the other side a dropped connection.
-- On Linux a service backend starts as a session leader. When it exits or is stopped, mndwd kills every process
-  left in its session within 2 s, so no child of the backend outlives it.
-- `mndw pack` and `mndw zip` convert CRLF line ends to LF in executable backend files that start with `#!`, so a
-  shell backend packed on Windows runs on the router. Other files are packed as they are.
-- Angular plugins pack smaller: `mndw pack` defines Angular's production globals (`ngDevMode`, `ngJitMode` and
-  `ngI18nClosureMode`) as `false`, so dev-only `ɵsetClassMetadata` metadata no longer ships in `index.js`.
-- Fixed: in `mndw dev`, `events.select$` works for the `events:<namespace>` capabilities the manifest declares.
-  It used to fail with "Event topic … is not granted" whatever the manifest said.
-- Fixed: `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager (the one that started
-  `mndw`, else the nearest lockfile, else `npm`); it always used `pnpm`. It skips an empty script name and refuses
-  a script missing from `scripts`. When `mndw pack` or `mndw zip --target` cannot start the build, the error names
-  the command it tried.
-- Fixed: `instanceof` on the `@mndw/sdk` error classes (`BackendError` and its subclasses, `TelemetryError`,
-  `PageRouteError`) was always false in a packed plugin, because the plugin bundles its own copy of the SDK and
-  mndw creates the errors. It works when both mndw and the plugin's `@mndw/sdk` are 0.5.0 or later.
-- Fixed: a WebSocket upgrade that a backend refuses with a 4xx or 5xx reaches the browser with its status, body,
-  `Content-Type` and `Retry-After`; it used to become 502 `BAD_GATEWAY`. Close codes and reasons cross the gateway
-  in both directions (they were replaced by 1000 "proxy closed"). A backend that drops the connection gives the
-  browser 1011, and a close without a code stays a close without a code. Proxied request bodies carry their
-  `Content-Length` instead of going upstream chunked.
-- Fixed: a request to the backend of a disabled plugin, or of one being removed, gets 403 `DISABLED`, as
-  `_mndw/status` reports. It got a retryable 503 `BACKEND_MAINTENANCE`, so SDK clients kept retrying. A disabled
-  plugin with an unmet prerequisite also answers `DISABLED`, not `BACKEND_BLOCKED`.
-- Fixed: under `mndw dev --addr <router>`, and `pnpm dev` with `MNDW_HOST_DEVICE`, `/api/mgmt/device-hardware`
-  answers from the router. It failed with 502 because the dev daemon asked `127.0.0.1`.
-- `@mndw/ui`: an `md` control placed inside an `sm` one (for example in its slot) keeps its own height and padding;
-  it used to inherit the small ones. An `sm` control now takes its height only from `--mndw-control-h-sm`: setting
-  `--mndw-control-h` on it no longer changes it, and plugin CSS that reads `var(--mndw-control-h)` gets the `md`
-  height there.
-- Fixed: the thumb of a checked `md` `mndw-switch` reaches the end of the track; it stopped 2 px short.
-- A WebSocket route whose backend cannot take the connection now opens and closes at once with an application
-  code and the error code as the reason; it used to fail with close 1006 and no reason. The codes are 4001
-  `NOT_APPROVED`, 4002 `DISABLED`, 4003 `BACKEND_STARTING`, 4004 `BACKEND_UNAVAILABLE`, 4005 `BACKEND_INCOMPATIBLE`,
-  4006 `BACKEND_MAINTENANCE`, 4007 `BACKEND_BLOCKED` and 4008 `BAD_GATEWAY`; 4009 `BACKEND_BUSY` is reserved. So
-  `open` no longer means the backend took the connection: anything sent before such a close is dropped. Codes
-  4001-4009 are reserved for mndw; do not close with them from a backend.
-- New `backendSocketCloseError(event, id)` in `@mndw/sdk` turns such a close into the error `ctx.backend.fetch()`
-  would reject with. Its `retryAfterSeconds` is `null` and `blockers` is empty; call `ctx.backend.status()` for
-  them.
-- `mndw test-backend` runs a hosted backend with scripted programs and a fake clock, without a router.
-- The host serves Vue at `/shared/vue@3.5.40.js`, and `mndw pack` stamps `vue` `3.5.40` into `mndw.lock.json`.
-  Both said 3.5.39, though the bundled Vue was already 3.5.40.
-- `Translator` and `PluginI18n` have `formatDuration(seconds, {style: 'long' | 'short', maxUnits?})` and
-  `formatBytes(bytes)`: durations and sizes in the host language, built on `Intl.NumberFormat` units, in the
-  Svelte, Angular and Vue adapters and in `@mndw/sdk/testing`. For speeds and other units, use `formatNumber`
-  with `style: 'unit'`. A `Translator` or `PluginI18n` built by hand, such as a test fake, needs the two methods
-  too, or use `createTestI18n`.
-- The daemon no longer serves `GET /api/mgmt/opkg/list-installed`, `GET /api/mgmt/opkg/list-available` and
-  `/api/mndw/rci-session/extenders`, which nothing called. Use `GET /api/mgmt/opkg/list` and
-  `/api/mndw/rci-session/capability`.
-- A plugin made with `mndw create --framework vanilla` builds its markup with DOM APIs instead of `innerHTML`, and
-  the Angular starter explains its `zone.js` and compiler imports and when it sets the device name input.
-- New `<mndw-status-notice>` element: an info, warning or error notice with a message, `details` and `actions`.
-  Only the message is announced (polite for info and warning, an alert for error), so a countdown in `details`
-  is not read every second and buttons in `actions` keep their tab order. With an empty message it draws
-  nothing, so it can stay mounted and be filled when there is something to say. Pass your own localized text and
-  controls, such as `<mndw-button>`; the element has no events and makes no requests.
-- The example plugins pass the whole plugin context (`ctx`) to their root component instead of picking services
-  out of it. The frontend lifecycle guide adds Svelte and Vue recipes for mounting a component in an overlay.
-- The iperf example's speed gauge hides its inner tick labels on a small tile, so they no longer run into the speed
-  value.
-- `Translator` and `PluginI18n` have `formatSpeed(bitsPerSecond)`: a bit rate in decimal steps in the host
-  language ("1.5 Kb/s", "1,5 кбит/с"). Pass it as a chart's `valueFormatter`; in Angular and vanilla code build a
-  new function when the locale changes, because a chart redraws its labels only when the property changes. A
-  hand-written `Translator` or `PluginI18n` fake needs the method too, or use `createTestI18n`. The `@mndw/ui`
-  `formatSpeed` export is unchanged and stays English-only. The device-traffic example uses the translator.
-- `formatNumber` writes the Russian per-second unit suffix with a Cyrillic "с" ("100 Мбит/с") instead of the Latin
-  "c" that `Intl` returns.
-- Nim backends built by `mndw build-backend` for aarch64, mips and mipsel are about 30% smaller (for example
-  1,256 kB → 861 kB on mips): unused functions and data are no longer linked in.
-- `mndw build-backend` keeps Zig's global cache between Nim backend builds, so a rebuild no longer compiles musl and
-  libc++ again for every target. The cache is in `ZIG_GLOBAL_CACHE_DIR` when it is set, otherwise in Zig's default
-  place (`$XDG_CACHE_HOME/zig`, usually `~/.cache/zig`). Set `ZIG_GLOBAL_CACHE_DIR` to move it.
-- Plugin backends can be written in C or C++. Set `"language": "c"` or `"cpp"` in `mndw.backend` in the plugin's
-  `package.json`, and `mndw build-backend` compiles every `.c` file as C11 and every `.cpp` file as C++20 with Zig,
-  for your machine or, with `--target`, for aarch64, mips and mipsel. Each binary has the mndw core compiled in: it
-  speaks the host protocol, so the backend only handles events. C code includes `mndw_core.h` and may use the
-  ready-made loop `mndw_run`; C++ code includes `mndw.hpp`, and `mndw_json.hpp` for JSON. See the
+  already did. `index.css` holds only `.scss` files under `src/` that no `.ts` file references. To style nodes created
+  outside Angular templates (d3, `document.createElement`), put their rules in such a sheet, scoped under the plugin
+  class. See
+  [Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui).
+  ([6c08d09](https://github.com/Eralde/mndw/commit/6c08d0980259d8dad324eeb4dad23310624d96cc))
+- **Breaking.** `mndw zip` needs `--target mipsel|mips|aarch64|all` for a plugin with a Go backend, builds the backend
+  for the router and names archives `<plugin>-<target>.zip`. Without the flag it stops with a hint. New Go projects
+  from `mndw create` get a `zip` script.
+  ([6a651db](https://github.com/Eralde/mndw/commit/6a651db529920a8373a47afc1c52f5abbe4424a3))
+
+#### New
+
+- **Backends that mndw runs for you.** A `service` backend's new manifest field `backend.runtime` picks how it runs:
+  `native-standalone` (the default: your own program on a Unix socket, as before), `embedded-lua` (a Lua script that
+  mndwd runs, with nothing to build) or `native-guest` (a Nim, C or C++ program that mndwd starts and talks to over one
+  socket). Such a backend lists the mndw services it uses (storage, RCI, programs, timers) in `backend.hostServices`,
+  and the programs it may start as `exec:` capabilities. mndw refuses a plugin that needs a newer mndw or a service it
+  does not offer, and Settings says why. See the [Lua](https://eralde.github.io/mndw/guides/lua-backend),
+  [Nim](https://eralde.github.io/mndw/guides/nim-backend) and
+  [C++](https://eralde.github.io/mndw/guides/cpp-backend) backend guides, the
+  [Host API](https://eralde.github.io/mndw/reference/host-api) for Lua and
+  [Backend logs](https://eralde.github.io/mndw/guides/backend-logs).
+  ([93d427a](https://github.com/Eralde/mndw/commit/93d427a0339a426b084c6261bb81b918f12da0e1))
+- Backends in C or C++: set `"language": "c"` or `"cpp"` in `mndw.backend` in `package.json`, and
+  `mndw build-backend` compiles `.c` files as C11 and `.cpp` files as C++20 with Zig, for your machine or, with
+  `--target`, for aarch64, mips and mipsel. Each binary has the mndw core compiled in, which speaks the host protocol,
+  so the backend only handles events. C code includes `mndw_core.h` and may use the ready-made loop `mndw_run`; C++
+  code includes `mndw.hpp`, and `mndw_json.hpp` for JSON. Nim backends use the same core. See the
   [`mndw build-backend` reference](https://eralde.github.io/mndw/reference/cli#mndw-build-backend).
+  ([1437b79](https://github.com/Eralde/mndw/commit/1437b79061edbfbc2b6c0283ed808b2135de735c),
+  [596cf4d](https://github.com/Eralde/mndw/commit/596cf4df0721072e769b0ae3974bbd4f02511f97))
+- `mndw create --backend lua`, `nim`, `c` and `cpp` make a page plugin whose backend answers a `hello` route, as
+  `--backend go` does (all need `--framework vanilla --type page`). Each project has a `check-backend` script. New
+  examples `traceroute-widget-lua`, `traceroute-widget-nim` and `traceroute-widget-cpp` show the traceroute tile with
+  its backend in each language.
+  ([ebaeea7](https://github.com/Eralde/mndw/commit/ebaeea768dc16fc59762e7a810da234e2d3313ea),
+  [2e54ae8](https://github.com/Eralde/mndw/commit/2e54ae820c91c7a2f8f4f6de2b06601532230d9c))
+- A backend that mndw runs has limits per plugin: 16 running programs, 4 MiB for messages and request bodies in
+  flight, 1 MiB for a stored document, 30 s for an HTTP request (then 504), and for Nim, C and C++ at most 16 waiting
+  storage, RCI and capture calls and 64 timers, each repeating at most every 100 ms. See
+  [Limits per plugin](https://eralde.github.io/mndw/guides/nim-backend#limits-per-plugin).
+  ([93d427a](https://github.com/Eralde/mndw/commit/93d427a0339a426b084c6261bb81b918f12da0e1),
+  [04e0a00](https://github.com/Eralde/mndw/commit/04e0a00ea06432a84048262afb040b929af241a7))
+- Route size limits in the manifest: `maxBodyBytes` on an HTTP route (up to 1 MiB) and `maxMessageBytes` on a
+  WebSocket route (up to 4,194,240 bytes). A larger body gets 413 before the backend sees it, and a larger WebSocket
+  message closes the connection with 1009. Without a limit, a body may be as large as the daemon's
+  `--max-request-bytes` (1 MiB by default), and a WebSocket message 64 KiB in a backend that mndw runs and 32 MiB in
+  a standalone one.
+  ([63a88d5](https://github.com/Eralde/mndw/commit/63a88d5bf38abe8570c26566f0b2fc8350d2a407))
+- `mndw test-backend` runs a backend that mndw hosts with scripted programs and a fake clock, without a router.
+  ([93d427a](https://github.com/Eralde/mndw/commit/93d427a0339a426b084c6261bb81b918f12da0e1))
+- `mndw dev --ssh <user@router[:port]>` runs a hosted backend's system programs on the router over one SSH connection
+  (key login only), while the plugin's own `backend/` files run on your computer. `--record <program>` saves each run
+  as a scenario in `test/scenarios/` for `mndw test-backend`.
+  ([314d2df](https://github.com/Eralde/mndw/commit/314d2df93d1611a641a717caa8ff76c9b75f10b3),
+  [c5816cf](https://github.com/Eralde/mndw/commit/c5816cf6620e808552a75a70680b9bf63e8e6178))
+- `mndw dev` builds a Nim, C or C++ backend when it starts and when a source, header or Nim config file in `backend/`
+  changes, without LTO so the build stays fast, and restarts a Lua backend when any `.lua` file changes. On a computer
+  that is not Linux it warns once and skips the native build.
+  ([79b11bc](https://github.com/Eralde/mndw/commit/79b11bc3bc2472e686a1250fe197c5fc06c2a203),
+  [6d9bdfb](https://github.com/Eralde/mndw/commit/6d9bdfb291e18e500d1262d9233f318dc929900c))
+- `mndw build-backend` and `mndw zip` link Nim, C and C++ backends with LTO and leave out unused code and, on mips
+  and mipsel, the `.pdr` section. The C++ traceroute example is about 461 KB on mips (523 KB without LTO). Zig's global
+  cache is kept between builds (`ZIG_GLOBAL_CACHE_DIR`, else usually `~/.cache/zig`).
+  ([fdd2909](https://github.com/Eralde/mndw/commit/fdd29098964f44b1cf1fc037c5f8761623f448fa),
+  [fd6a0ab](https://github.com/Eralde/mndw/commit/fd6a0abc33f1af8f6ac4b51b2b403b3d53f73de9),
+  [a302583](https://github.com/Eralde/mndw/commit/a30258344f69ece1e74c9fc6b96ebddd25a5a84d))
+- New typography role tokens `--mndw-type-<role>` for `heading-1`, `heading-2`, `heading-3`, `body`, `caption`,
+  `micro` and `metric`, each a `font` shorthand with `-size`, `-line-height` and `-weight` parts.
+  `@mndw/ui/styles.css` adds a `.mndw-type-<role>` class per role and the `.mndw-type-mono` and `.mndw-type-numeric`
+  modifiers. See [Typography](https://eralde.github.io/mndw/ui/typography).
+  ([7e9ac94](https://github.com/Eralde/mndw/commit/7e9ac940b08503c6cca4ed662ab697aff2fa45b5),
+  [7b04ad4](https://github.com/Eralde/mndw/commit/7b04ad44dc5c401e56228d90eb952de10e48aa83))
+- New `<mndw-accordion>` and `<mndw-accordion-item>`: collapsible blocks with one or several open, an `actions` slot
+  beside the title, a `status` slot that stays visible while closed, and a `mndwaccordiontoggle` event. See
+  [Accordion](https://eralde.github.io/mndw/ui/accordion).
+  ([acb48b4](https://github.com/Eralde/mndw/commit/acb48b446b5cc99f90c537ef2e06bab02343d320))
+- New `<mndw-status-notice>`: an info, warning or error notice with a message, `details` and `actions`. Only the
+  message is announced, and with an empty message it draws nothing, so it can stay mounted. See
+  [Status notice](https://eralde.github.io/mndw/ui/status-notice).
+  ([f0febed](https://github.com/Eralde/mndw/commit/f0febed440068ec7d4857daea1da2cd35e145b1f))
+- New `<mndw-dropzone>`: a file drop target with a heading, a hint and a browse button. A drop or a pick sets its
+  `files` and fires one bubbling `change`, as `<input type="file">` does. See
+  [Dropzone](https://eralde.github.io/mndw/ui/dropzone).
+  ([f4dde8c](https://github.com/Eralde/mndw/commit/f4dde8cb0919e2f6534577cfca365a3c66ac203f),
+  [ae42354](https://github.com/Eralde/mndw/commit/ae42354e9ac3d90fa15a104564817328a781ae59))
+- `mndw-switch` and `mndw-checkbox` fire a cancelable `mndwbeforechange` before a user toggle. Cancel it to ask for
+  confirmation first and set the value yourself.
+  ([df2cc26](https://github.com/Eralde/mndw/commit/df2cc262b01e431415f163478d08a2dd108b4fa0))
+- `mndw-select` fires `mndwselectopen` and `mndwselectclose` when its panel opens and closes. Neither bubbles; the
+  close event comes after `change` and after focus has moved back.
+  ([fec8655](https://github.com/Eralde/mndw/commit/fec865555bbe308ef04afbc120e679ed53f8d3f7))
+- `<mndw-line-chart>` and `<mndw-bar-chart>` take an optional `axisFormatter` for the value-axis labels.
+  ([204f95d](https://github.com/Eralde/mndw/commit/204f95d2bb05d4b267ab200166f028666386707d))
+- `Translator` and `PluginI18n` have `formatDuration(seconds, {style, maxUnits?})`, `formatBytes(bytes)` and
+  `formatSpeed(bitsPerSecond)`, in the host language and in every framework adapter and `@mndw/sdk/testing`. Pass
+  `formatSpeed` as a chart's `valueFormatter`. A hand-written `Translator` or `PluginI18n` fake needs the new methods,
+  or use `createTestI18n`. The `@mndw/ui` `formatSpeed` export stays English-only.
+  ([2fb127c](https://github.com/Eralde/mndw/commit/2fb127c54d7082b0091b6c048a4f4c77c713bb79),
+  [4d00e6c](https://github.com/Eralde/mndw/commit/4d00e6cea04f0010dd19f1a389502ee180a5580f))
+- `backendSocketCloseError(event, id)` in `@mndw/sdk` turns a WebSocket close from mndw into the error
+  `ctx.backend.fetch()` would reject with (see the close codes under Changed).
+  ([2b73ede](https://github.com/Eralde/mndw/commit/2b73eded137075b215836afc504705ffa8c9a11a))
 - New capability `mws-controller`: a device condition, never granted. A plugin that declares it is started and loaded
-  only on a router whose firmware has the MWS component, and only a plugin with a `service` backend may declare it.
-  Persistent RCI `targets` answers `target-unreachable` while mndw does not know yet whether the device is such a
-  router, and an empty list once it knows it is not. Needs mndw ≥ this release: an older mndw rejects the manifest
-  with "unknown capability".
+  only on a router whose firmware has the MWS component; only a plugin with a `service` backend may declare it. An
+  older mndw rejects the manifest with "unknown capability".
+  ([7e2691b](https://github.com/Eralde/mndw/commit/7e2691bdfcc720bdfd72d0f1f4804faabfc282ce))
+- `@mndw/sdk/testing`: `createTestPluginContext()` mounts `ctx.overlay` content into the test DOM, and
+  `createTestBackend()` and `createTestRci()` answer backend routes and RCI commands from a table and fail the test on
+  an unknown one.
+  ([244bf93](https://github.com/Eralde/mndw/commit/244bf939b66dd3831f3bc238d9fa00dd44df89c9))
+- `@mndw/ui` adds the `app-window` and `layout-dashboard` icons.
+  ([141bd31](https://github.com/Eralde/mndw/commit/141bd3152db3c492e5f69c586a5a0cf0c6137d42))
+- New example `traceroute-widget`: a Go service backend that runs BusyBox `traceroute` and streams hops over
+  WebSocket, with a `check/` script that tests the backend without a device. Each example plugin now has a README
+  that says what it shows and what to read next.
+  ([1d3e06a](https://github.com/Eralde/mndw/commit/1d3e06aa0077c3a1f6584ffd9df083f714b69bd4),
+  [726b5c6](https://github.com/Eralde/mndw/commit/726b5c66f7d52f11c7a5706c9d42a4a96ffbe6d3))
+
+#### Changed
+
+- The host page text is 14 px on a 20 px line (was the browser's 16 px), and plugin light DOM inherits it. Set
+  `line-height` together with any `font-size`, or use a role. Bare `h1`–`h4` follow the heading roles; a page's title
+  is its `h1` and the tile title is an `h2`, so widget headings start at `h3`. Pages from `mndw create` use `h1`.
+  `@mndw/ui` components use 14 px text (was 13), so table rows, menu options and textareas are a few pixels taller.
+  See [Upgrading to 0.5](https://eralde.github.io/mndw/guides/upgrading-to-0-5#check-behavior-changes).
+  ([e4daef0](https://github.com/Eralde/mndw/commit/e4daef00a43df41730fa971652f05523149fca8b),
+  [3077bd1](https://github.com/Eralde/mndw/commit/3077bd11b7e2f23309c23c92a32f960eb2c05e42),
+  [e2a09e3](https://github.com/Eralde/mndw/commit/e2a09e3d7443907284ada9af93589e09d54c4e66))
+- Chart axis text is 11 px at every size, the plot makes room for the widest axis label, and labels that do not fit
+  are left out. `<mndw-line-chart>` labels its zero tick again, and time labels no longer cross the chart edge in
+  Firefox. Sparkline and heat-strip tooltips are 12 px.
+  ([204f95d](https://github.com/Eralde/mndw/commit/204f95d2bb05d4b267ab200166f028666386707d),
+  [2c3e81b](https://github.com/Eralde/mndw/commit/2c3e81be700ad92ff78738836c557a301de5284f))
+- The example plugins and the `rci-device-name-widget` tutorial use the typography roles; the iperf gauge value
+  scales with the gauge and hides its inner tick labels on a small tile. The examples pass the whole plugin context
+  to their root component, and a `mndw create --framework vanilla` plugin builds its markup with DOM APIs instead of
+  `innerHTML`.
+  ([c30bef0](https://github.com/Eralde/mndw/commit/c30bef0a09027a277069715c964fc39c08909d02),
+  [9aa040e](https://github.com/Eralde/mndw/commit/9aa040e16e4d6047efdf00d9255662efa94d1f73),
+  [6355299](https://github.com/Eralde/mndw/commit/6355299340d5560ea6dcb0bec6d607df4225d6a9),
+  [250f814](https://github.com/Eralde/mndw/commit/250f81487c1d11cc4e32fc0bfbb947401d473b55))
+- A WebSocket route whose backend cannot take the connection opens and closes at once with an application code and
+  the error code as the reason (4001 `NOT_APPROVED` to 4008 `BAD_GATEWAY`; 4009 is reserved). It used to fail with
+  1006 and no reason. So `open` no longer means the backend took the connection. Do not close with 4001–4009 from a
+  backend.
+  ([2b73ede](https://github.com/Eralde/mndw/commit/2b73eded137075b215836afc504705ffa8c9a11a))
+- WebSocket messages pass through mndwd as a stream. A message up to 8 KiB arrives as one frame; a larger one may
+  arrive in several frames, so a service backend's WebSocket reader must reassemble them, as WebSocket libraries do.
+  A message over 32 MiB closes its sender with 1009.
+  ([4733b25](https://github.com/Eralde/mndw/commit/4733b25915cb3ec9393e4e1c5760293e7f3d0922),
+  [5d5f422](https://github.com/Eralde/mndw/commit/5d5f42289c04b2ed05c137708aa6ff503e8c9a8f))
+- On Linux a service backend starts as a session leader, and mndwd kills every process left in its session within
+  2 s after it exits or is stopped.
+  ([e59e810](https://github.com/Eralde/mndw/commit/e59e81077e8371bb7528434565b8b3332cdfe348))
+- Uploading a plugin whose backend binary is built for another architecture (or for macOS or Windows) is refused with
+  `BACKEND_ARCH_MISMATCH` instead of failing at service start.
+  ([e0dc8e7](https://github.com/Eralde/mndw/commit/e0dc8e750b92db7f57d62f8e5956206155d2831d))
+- mndwd refuses a plugin archive with an absolute entry name, and a link in a plugin folder that leads outside it,
+  instead of following it.
+  ([bdaebf7](https://github.com/Eralde/mndw/commit/bdaebf733ed01bf9cd54352648b33c0c48bf6e2e))
+- Importing a value from `@mndw/sdk` no longer pulls Zod into the plugin bundle: rebuild for an `index.js` about
+  330 KB smaller. `@mndw/sdk` declares `sideEffects`.
+  ([320317d](https://github.com/Eralde/mndw/commit/320317d183609023a321c0f6ca8b1cd29299676f))
+- `mndw pack` defines Angular's production globals as `false`, so dev-only metadata no longer ships in `index.js`.
+  ([f861004](https://github.com/Eralde/mndw/commit/f8610040556165e2bb82082c4e6111fa4ce2f191))
+- `@mndw/ui`: an `md` control inside an `sm` one keeps its own size, and an `sm` control takes its height only from
+  `--mndw-control-h-sm`.
+  ([b129d66](https://github.com/Eralde/mndw/commit/b129d6638ffa36ff35167830a3795934f7b383fe))
+- Overlays: when the element named for first focus cannot take focus, focus goes to the first control in the dialog
+  or drawer, then to the dialog itself. On close, focus returns to the opener only when it was left inside the
+  closing layer or nowhere.
+  ([9b59274](https://github.com/Eralde/mndw/commit/9b59274034529885572fb27e828b7af7d380010c),
+  [9b5d39b](https://github.com/Eralde/mndw/commit/9b5d39b12edf3ed7413f2bf6e1a667bf57b883c6))
+- The host serves Vue at `/shared/vue@3.5.40.js`, and `mndw pack` stamps `vue` `3.5.40` into `mndw.lock.json`; both
+  said 3.5.39, though the bundled Vue was already 3.5.40.
+  ([a00a59c](https://github.com/Eralde/mndw/commit/a00a59c66e363e3bd32bfb88d357dbdd3f241939))
+- The daemon no longer serves `GET /api/mgmt/opkg/list-installed`, `GET /api/mgmt/opkg/list-available` and
+  `/api/mndw/rci-session/extenders`; use `GET /api/mgmt/opkg/list` and `/api/mndw/rci-session/capability`. The
+  management plugin list no longer has `depsStatus`.
+  ([ace5a25](https://github.com/Eralde/mndw/commit/ace5a25ce2a1612e0265e0228c6e0d98b7941fff),
+  [b468768](https://github.com/Eralde/mndw/commit/b468768c05fce0fd6645e897f034116ae4ebfd82))
+- Build Go backends with Go 1.26.2 or later: Go 1.26.0 and 1.26.1 make `mips` and `mipsel` binaries that crash at
+  startup on every Keenetic kernel ([golang/go#77730](https://github.com/golang/go/issues/77730)).
+  ([9879825](https://github.com/Eralde/mndw/commit/987982570cf49b53bcc4569cc7f4d71c00cb0181))
+
+#### Fixed
+
+- With pnpm 11 or later, `mndw create` no longer stops at the first install with `ERR_PNPM_IGNORED_BUILDS`: it writes
+  a `pnpm-workspace.yaml` into the new plugin folder that lets pnpm run the install scripts of `esbuild` and
+  `@parcel/watcher`. A plugin inside a pnpm workspace that lists it keeps using that workspace's file.
+- `instanceof` on the `@mndw/sdk` error classes was always false in a packed plugin. It works when both mndw and the
+  plugin's `@mndw/sdk` are 0.5.0 or later.
+  ([ef6d2b3](https://github.com/Eralde/mndw/commit/ef6d2b343af09a97b32298822f780dc9927a992a))
+- A WebSocket upgrade that a backend refuses reaches the browser with its status, body, `Content-Type` and
+  `Retry-After` instead of 502 `BAD_GATEWAY`. Close codes and reasons cross the gateway in both directions.
+  ([8d9bbb5](https://github.com/Eralde/mndw/commit/8d9bbb5a3155d57e15a9ece56cb22e203ea63d77))
+- A request to the backend of a disabled plugin, or of one being removed, gets 403 `DISABLED` instead of a retryable
+  503 `BACKEND_MAINTENANCE`.
+  ([c40a681](https://github.com/Eralde/mndw/commit/c40a6814c12641becd05610912d55a089c56fcf0))
+- `ctx.backend.status()` turned an abort during the read of the answer into "Backend status response is invalid".
+  ([cf9963e](https://github.com/Eralde/mndw/commit/cf9963e99d25e8cb786c38911487ddce3ea28665))
+- `mndw-slider` refused values on a decimal step (0.3 with step 0.1), could not reach some maximums and rounded a half
+  step down with a large `min`. Its messages and the `mndw-table` row expand labels follow the interface language.
+  ([29fd6f0](https://github.com/Eralde/mndw/commit/29fd6f074f094a4940294c84073a3cf068a534b5),
+  [2fef52a](https://github.com/Eralde/mndw/commit/2fef52a10912593024228eac5a1ea47a11c57d53),
+  [4f772af](https://github.com/Eralde/mndw/commit/4f772af3ddf43dad462e523e3b230a0ce2a7da97))
+- The thumb of a checked `md` `mndw-switch` stopped 2 px short of the track end.
+  ([b129d66](https://github.com/Eralde/mndw/commit/b129d6638ffa36ff35167830a3795934f7b383fe))
+- `formatNumber` wrote the Russian per-second suffix with a Latin "c".
+  ([4d00e6c](https://github.com/Eralde/mndw/commit/4d00e6cea04f0010dd19f1a389502ee180a5580f))
+- `mndw dev`: `events.select$` failed with "Event topic … is not granted" whatever the manifest declared; the page
+  did not reload after a backend change; a `.go` file directly in `backend/` did not trigger a rebuild; and the host
+  UI server outlived SIGTERM. Under `mndw dev --addr <router>`, `/api/mgmt/device-hardware` failed with 502.
+  ([ad67ff7](https://github.com/Eralde/mndw/commit/ad67ff7ff7dd3562f1f7de8502fdc0e7fdaf6584),
+  [e907ce2](https://github.com/Eralde/mndw/commit/e907ce28d8153ba4cf8bdfe138390281beabad9a),
+  [6d9bdfb](https://github.com/Eralde/mndw/commit/6d9bdfb291e18e500d1262d9233f318dc929900c),
+  [5a698de](https://github.com/Eralde/mndw/commit/5a698de7fdc383d23fcfb321d94ee01f24d271f2),
+  [4936bf1](https://github.com/Eralde/mndw/commit/4936bf1bd02069fd792f29fd7cde1792845772b8))
+- `mndw pack` runs `mndw.backendBuildScript` with the plugin's package manager instead of always `pnpm`, and says
+  which command it tried when the build cannot start.
+  ([65a0ab9](https://github.com/Eralde/mndw/commit/65a0ab95f0014c34f3e43b436187ea4876f9600b))
+- On a Windows checkout, `mndw pack` and `mndw zip` now convert CRLF to LF in executable backend files that start with
+  `#!`, and `pnpm build-ipk` in the control files, scripts and config, so opkg accepts the IPK and the scripts run.
+  ([942fb14](https://github.com/Eralde/mndw/commit/942fb1406f1ad0f45999f0ee73f4857dbf50b7ce))
+- The integration test of a `mndw create --backend go` plugin creates its socket under `os.TempDir()` instead of
+  `/tmp`.
+  ([779f4f2](https://github.com/Eralde/mndw/commit/779f4f2eb8b9e899d17504c87612e62cda8922e1))
+
+#### Known limits
+
+- On mips routers (for example KN-2410), a Lua or native (C, C++, Nim) backend costs much more CPU per WebSocket
+  message than a plugin with its own Go service: at 100 messages a second the plugin host uses 65-99% of one core,
+  against about 20% for the Go service. Go has no fast clock on 32-bit mips, and the host wakes several threads for
+  every message. Plugins that exchange a few messages a second are not affected; a plugin that streams many messages a
+  second on mips should batch them. On aarch64 routers the host adds about 6-13% of one core at that rate.
 
 ## 0.4.3 — 2026-11-26
 

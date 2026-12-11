@@ -63,6 +63,9 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
   const watcher: WatchHandle = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve(undefined))};
   const watchBackend = vi.fn(() => watcher);
   const session: DevSessionDeps = {
+    // Children start detached in their own process group everywhere but Windows; pin the platform so the
+    // spawn expectations below hold on any machine.
+    platform: 'linux',
     spawn: spawn as unknown as DevSessionDeps['spawn'],
     killProcessGroup,
     subscribeShutdown: (handler: () => void) => {
@@ -218,6 +221,7 @@ describe('repository dev orchestration', () => {
       ['--filter', '@mndw/host', 'dev'],
       {
         cwd: '/repo',
+        detached: true,
         env: {
           MNDW_HOST_DEVICE: 'http://router.test',
           MNDW_DAEMON: 'http://127.0.0.1:9090',

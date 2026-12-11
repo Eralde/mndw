@@ -155,6 +155,8 @@ describe('SDK public surface', () => {
     expect(options.role).toBe('alertdialog');
   });
 
+  // Builds a TypeScript program over the whole SDK; it took up to 2.5 s on a loaded CI runner, half the 5 s
+  // default, so allow 15 s.
   it('exports exactly the public types and values', () => {
     const indexPath = fileURLToPath(new URL('./index.ts', import.meta.url));
     const program = ts.createProgram([indexPath], {
@@ -186,7 +188,7 @@ describe('SDK public surface', () => {
       .sort();
 
     expect(exports).toEqual([...EXPECTED_RUNTIME_EXPORTS, ...EXPECTED_TYPE_EXPORTS].sort());
-  });
+  }, 15_000);
 
   it('exports exactly the public runtime values', async () => {
     const runtime = await import('./index.js');

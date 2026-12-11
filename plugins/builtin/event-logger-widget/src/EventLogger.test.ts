@@ -201,6 +201,7 @@ it('keeps filter separate from a wrapping toolbar actions group', async () => {
   }
 });
 
+// Renders 501 events; it took up to 2.6 s on a loaded CI runner, above half the 5 s default, so allow 15 s.
 it('bounds capture oldest first, freezes while paused, clears locally, filters and cleans up', async () => {
   const fixture = createTestPluginContext({events: true});
   const target = document.createElement('div');
@@ -286,7 +287,7 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
     fixture.unmount();
     target.remove();
   }
-});
+}, 15_000);
 
 it('shows only the chosen category and keeps markers in every category', async () => {
   const harness = mountLogger();

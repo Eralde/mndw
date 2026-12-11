@@ -1051,6 +1051,8 @@ describe('createPlugin', () => {
 
         expect(existsSync(zipped.outputPath)).toBe(true);
       },
+      // An Angular plugin's scaffold, AOT build and zip took up to 22 s on a loaded CI runner, close to the 30 s default.
+      60_000,
     );
   }
 });

@@ -1148,6 +1148,7 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
     }
   });
 
+  // Packing every example took up to 58 s on a loaded CI runner, close to the old 60 s limit; wait up to 180 s.
   beforeEach(async () => {
     outDir = mkdtempSync(join(tmpdir(), 'mndw-example-plugins-'));
     names = await packExamplePlugins({
@@ -1155,7 +1156,7 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
       sourceDir: examplesDir,
       include: (name) => !skipped.includes(name),
     });
-  }, 60_000);
+  }, 180_000);
 
   afterEach(() => {
     rmSync(outDir, {recursive: true, force: true});

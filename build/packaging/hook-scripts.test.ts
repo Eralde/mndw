@@ -15,6 +15,37 @@ interface HookCase {
   readonly event: {readonly topic: string; readonly payload: unknown};
 }
 
+interface HookRootOptions {
+  readonly curl?: boolean;
+}
+
+const fakeCurlScript = `#!/bin/sh
+printf '%s\\n' "$*" > "$MNDW_ROOT/curl-call"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -d|--data) printf '%s' "$2" > "$MNDW_ROOT/curl-body"; shift ;;
+    -X|--request) printf '%s' "$2" > "$MNDW_ROOT/curl-method"; shift ;;
+    -H|--header) printf '%s' "$2" > "$MNDW_ROOT/curl-header"; shift ;;
+    http://*) printf '%s' "$1" > "$MNDW_ROOT/curl-url" ;;
+  esac
+  shift
+done
+`;
+
+const fakeGnuWgetScript = `#!/bin/sh
+printf '%s\\n' "$*" > "$MNDW_ROOT/wget-call"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --post-data=*) printf '%s' "\${1#--post-data=}" > "$MNDW_ROOT/wget-body"; printf 'POST' > "$MNDW_ROOT/wget-method" ;;
+    --post-data) printf '%s' "$2" > "$MNDW_ROOT/wget-body"; printf 'POST' > "$MNDW_ROOT/wget-method"; shift ;;
+    --header=*) printf '%s' "\${1#--header=}" > "$MNDW_ROOT/wget-header" ;;
+    --header) printf '%s' "$2" > "$MNDW_ROOT/wget-header"; shift ;;
+    http://*) printf '%s' "$1" > "$MNDW_ROOT/wget-url" ;;
+  esac
+  shift
+done
+`;
+
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const goldenDirectory = path.join(repoRoot, 'contracts', 'hooks');
 const cases: HookCase[] = fs.readdirSync(goldenDirectory)
@@ -35,7 +66,33 @@ const hookCase = (name: string): HookCase => {
   return testCase;
 };
 
-const createHookRoot = (): {root: string; bin: string} => {
+const writeExecutable = (file: string, contents: string): void => {
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, contents);
+  fs.chmodSync(file, 0o755);
+};
+
+const linkSystemTools = (bin: string, tools: readonly string[]): void => {
+  const directories = (process.env.PATH ?? '').split(path.delimiter);
+
+  for (const tool of tools) {
+    const source = directories.map((directory) => path.join(directory, tool)).find((candidate) =>
+      fs.existsSync(candidate)
+    );
+
+    if (!source) {
+      throw new Error(`Cannot find ${tool} on PATH`);
+    }
+
+    fs.symlinkSync(source, path.join(bin, tool));
+  }
+};
+
+const readFixture = (root: string, file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
+
+const hookPathTools = ['sh', 'dirname', 'cat', 'pwd', 'tr', 'sed'];
+
+const createHookRoot = (options: HookRootOptions = {}): {root: string; bin: string} => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-hook-'));
   const bin = path.join(root, 'bin');
 
@@ -44,15 +101,13 @@ const createHookRoot = (): {root: string; bin: string} => {
   fs.mkdirSync(path.join(root, 'var', 'run'), {recursive: true});
   fs.mkdirSync(bin, {recursive: true});
   fs.writeFileSync(path.join(root, 'var', 'lib', 'mndw', 'frontend-port'), '99\n');
-  fs.writeFileSync(
-    path.join(bin, 'curl'),
-    '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = -d ]; then printf "%s" "$2" > "$MNDW_ROOT/curl-body"; fi\n  shift\ndone\n',
-  );
-  fs.writeFileSync(path.join(bin, 'init-script'), '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$MNDW_ROOT/init-calls"\n');
-  fs.writeFileSync(path.join(bin, 'logger'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$MNDW_ROOT/logger.log"\n');
-  fs.chmodSync(path.join(bin, 'curl'), 0o755);
-  fs.chmodSync(path.join(bin, 'init-script'), 0o755);
-  fs.chmodSync(path.join(bin, 'logger'), 0o755);
+
+  if (options.curl !== false) {
+    writeExecutable(path.join(bin, 'curl'), fakeCurlScript);
+  }
+
+  writeExecutable(path.join(bin, 'init-script'), '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$MNDW_ROOT/init-calls"\n');
+  writeExecutable(path.join(bin, 'logger'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$MNDW_ROOT/logger.log"\n');
 
   return {root, bin};
 };
@@ -111,7 +166,12 @@ const waitForRecordChange = async (file: string, current: string, timeoutMs = 25
   return fs.readFileSync(file, 'utf8');
 };
 
-const runHook = (root: string, bin: string, testCase: HookCase): string => {
+const invokeHook = (
+  root: string,
+  bin: string,
+  testCase: HookCase,
+  env: Record<string, string> = {},
+): {stdout: string; stderr: string} => {
   const script = path.join(repoRoot, 'build', 'packaging', 'hooks', 'ndm', testCase.hook, '10-mndw');
   const result = spawnSync('sh', [script, ...testCase.args], {
     cwd: repoRoot,
@@ -121,13 +181,20 @@ const runHook = (root: string, bin: string, testCase: HookCase): string => {
       MNDW_ROOT: root,
       MNDW_PORT_FILE: path.join(root, 'var', 'lib', 'mndw', 'frontend-port'),
       ...testCase.env,
+      ...env,
     },
     encoding: 'utf8',
   });
 
   expect(result.status, result.stderr).toBe(0);
 
-  return fs.readFileSync(path.join(root, 'curl-body'), 'utf8');
+  return {stdout: result.stdout, stderr: result.stderr};
+};
+
+const runHook = (root: string, bin: string, testCase: HookCase): string => {
+  invokeHook(root, bin, testCase);
+
+  return readFixture(root, 'curl-body');
 };
 
 const assertContractBody = (body: string, testCase: HookCase): void => {
@@ -137,6 +204,13 @@ const assertContractBody = (body: string, testCase: HookCase): void => {
     actualBody = JSON.parse(body) as unknown;
   }).not.toThrow();
   expect(actualBody).toEqual(testCase.body);
+};
+
+const assertPostRequest = (root: string, client: string, testCase: HookCase): void => {
+  assertContractBody(readFixture(root, `${client}-body`), testCase);
+  expect(readFixture(root, `${client}-method`)).toBe('POST');
+  expect(readFixture(root, `${client}-header`)).toBe('Content-Type: application/json');
+  expect(readFixture(root, `${client}-url`)).toBe('http://127.0.0.1:99/_internal/hook');
 };
 
 const assertExpectedFiles = (root: string, expectedFiles?: Record<string, string | null>): void => {
@@ -274,5 +348,59 @@ describe('NDMS hook scripts', () => {
 
     assertContractBody(runHook(root, bin, testCase), testCase);
     expect(fs.existsSync(path.join(root, 'init-calls'))).toBe(false);
+  });
+
+  it('posts with the bundled GNU wget when curl is absent', () => {
+    const {root, bin} = createHookRoot({curl: false});
+    const testCase = hookCase('time-synced');
+
+    writeExecutable(path.join(root, 'libexec', 'wget-ssl'), fakeGnuWgetScript);
+    linkSystemTools(bin, hookPathTools);
+
+    invokeHook(root, bin, testCase, {PATH: bin});
+
+    assertPostRequest(root, 'wget', testCase);
+
+    const call = readFixture(root, 'wget-call');
+
+    expect(call).toContain('-q');
+    expect(call).toContain('-O /dev/null');
+    expect(call).toContain('--timeout=1');
+    expect(call).toContain('--tries=1');
+  });
+
+  it('falls back to curl when the bundled GNU wget is missing', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = hookCase('time-synced');
+
+    invokeHook(root, bin, testCase);
+
+    assertPostRequest(root, 'curl', testCase);
+  });
+
+  it('prefers the bundled GNU wget over a wget on PATH and curl', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = hookCase('time-synced');
+
+    writeExecutable(path.join(root, 'libexec', 'wget-ssl'), fakeGnuWgetScript);
+    writeExecutable(path.join(bin, 'wget'), '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$MNDW_ROOT/path-wget-call"\n');
+
+    invokeHook(root, bin, testCase);
+
+    assertPostRequest(root, 'wget', testCase);
+    expect(fs.existsSync(path.join(root, 'path-wget-call'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'curl-body'))).toBe(false);
+  });
+
+  it('exits quietly when neither the bundled GNU wget nor curl is installed', () => {
+    const {root, bin} = createHookRoot({curl: false});
+    const testCase = hookCase('time-synced');
+
+    linkSystemTools(bin, hookPathTools);
+
+    const result = invokeHook(root, bin, testCase, {PATH: bin});
+
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('');
   });
 });

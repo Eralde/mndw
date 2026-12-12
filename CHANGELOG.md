@@ -17,6 +17,8 @@ A part with nothing in it is left out.
 #### Fixed
 
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
+- Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
+  them with the GNU wget that mndw already installs, and use curl only when that wget is missing.
 
 ### For plugin authors
 

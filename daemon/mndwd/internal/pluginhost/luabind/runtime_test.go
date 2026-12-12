@@ -2397,7 +2397,7 @@ local announced = false
 mndw.http("GET", "/arm-timers", function()
   for index = 1, 50 do
     mndw.spawn(function()
-      mndw.every(0.001, function()
+      mndw.after(0.001, function()
         callbacks = callbacks + 1
         if callbacks >= 50 and not announced then
           announced = true
@@ -3053,7 +3053,7 @@ local mndw = require("mndw")
 local ticks = 0
 local repeating
 local failures = 0
-repeating = mndw.every(0.01, function()
+repeating = mndw.every(0.1, function()
   ticks = ticks + 1
   if ticks == 2 then
     repeating:cancel()
@@ -3061,12 +3061,12 @@ repeating = mndw.every(0.01, function()
   end
 end)
 mndw.after(0.01, function() mndw.log("after-fired") end)
-mndw.every(0.01, function()
+mndw.every(0.1, function()
   failures = failures + 1
   mndw.log("failing-every-fired")
   error("repeat-callback-boom")
 end)
-mndw.after(0.06, function() mndw.log("failing-count:" .. failures) end)
+mndw.after(0.15, function() mndw.log("failing-count:" .. failures) end)
 mndw.spawn(function()
   mndw.log("spawn-started")
   error("spawn-task-boom")
@@ -3075,7 +3075,7 @@ mndw.http("GET", "/normal-timer", function()
   mndw.spawn(function()
     local ticks = 0
     local normalTimer
-    normalTimer = mndw.every(0.01, function()
+    normalTimer = mndw.every(0.1, function()
       ticks = ticks + 1
       if ticks == 2 then
         normalTimer:cancel()
@@ -3217,6 +3217,93 @@ end)
 	}
 }
 
+func TestEveryRefusesPeriodBelow100Milliseconds(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+local shortOk, shortError = pcall(function() mndw.every(0.099, function() end) end)
+local zeroOk, zeroError = pcall(function() mndw.every(0, function() end) end)
+local edgeOk = pcall(function() mndw.every(0.1, function() end) end)
+local afterOk = pcall(function() mndw.after(0.001, function() end) end)
+mndw.http("GET", "/periods", function()
+  return {json = {
+    shortNamesMinimum = not shortOk and string.find(tostring(shortError), "100 ms", 1, true) ~= nil,
+    zeroNamesMinimum = not zeroOk and string.find(tostring(zeroError), "100 ms", 1, true) ~= nil,
+    edgeAccepted = edgeOk,
+    afterAccepted = afterOk
+  }}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/periods")
+	if err != nil {
+		t.Fatalf("GET periods route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK ||
+		string(body) != `{"afterAccepted":true,"edgeAccepted":true,"shortNamesMinimum":true,"zeroNamesMinimum":true}` {
+		t.Fatalf("period response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
+func TestPluginTimerCountIsCapped(t *testing.T) {
+	harness := startRuntime(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/fill", function()
+  local timers = {}
+  for index = 1, 64 do
+    timers[index] = mndw.after(60, function() end)
+  end
+  local extra, extraCode, extraMessage = mndw.every(0.2, function() end)
+  local canceled = timers[1]:cancel()
+  local replacement = mndw.after(60, function() end)
+  timers[2]:cancel()
+  local fired = false
+  local short = mndw.after(0.01, function() fired = true end)
+  mndw.sleep(0.05)
+  local oneShot = mndw.after(60, function() end)
+  return {json = {
+    refused = extra == nil,
+    code = extraCode,
+    namesLimit = string.find(tostring(extraMessage), "64", 1, true) ~= nil,
+    canceled = canceled,
+    replacement = replacement ~= nil,
+    oneShotFired = fired,
+    oneShotSlot = short ~= nil and oneShot ~= nil
+  }}
+end)
+mndw.http("GET", "/fresh", function()
+  return {json = {available = mndw.after(60, function() end) ~= nil}}
+end)
+`, nil)
+	response, err := harness.client.Get("http://unix/fill")
+	if err != nil {
+		t.Fatalf("GET fill route: %v", err)
+	}
+
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	want := `{"canceled":true,"code":"limit","namesLimit":true,"oneShotFired":true,"oneShotSlot":true,"refused":true,"replacement":true}`
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != want {
+		t.Fatalf("timer cap response = %d %q err=%v, want %s", response.StatusCode, body, err, want)
+	}
+
+	response, err = harness.client.Get("http://unix/fresh")
+	if err != nil {
+		t.Fatalf("GET fresh route: %v", err)
+	}
+
+	body, err = io.ReadAll(response.Body)
+	_ = response.Body.Close()
+
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != `{"available":true}` {
+		t.Fatalf("timer scope cleanup response = %d %q err=%v", response.StatusCode, body, err)
+	}
+}
+
 func TestRouteLimitsAreNotLuaOptions(t *testing.T) {
 	harness := startRuntime(t, `
 local mndw = require("mndw")
@@ -3254,7 +3341,7 @@ local repeating
 local waitingProcess
 mndw.http("GET", "/start-every", function()
   mndw.spawn(function()
-    repeating = mndw.every(0.01, function()
+    repeating = mndw.every(0.1, function()
       ticks = ticks + 1
       if ticks == 1 then
         waitingProcess = mndw.process.start({path = "/bin/sleep", args = {"30"}})
@@ -3265,7 +3352,7 @@ mndw.http("GET", "/start-every", function()
         mndw.log("every-second-fired")
       end
     end)
-    mndw.after(0.08, function() mndw.log("every-checkpoint") end)
+    mndw.after(0.15, function() mndw.log("every-checkpoint") end)
   end, {scope = "plugin"})
   return {body = "started"}
 end)
@@ -3584,7 +3671,7 @@ local ownedProcess
 mndw.http("GET", "/fail-cleanup", function()
   ownedProcess = mndw.process.start({path = "/bin/sh", args = {"-c", "echo $$ > \"$TASK162_PID_FILE\"; echo started; exec sleep 10"}})
   assert(ownedProcess:read_line() == "started")
-  ownedTimer = mndw.every(0.01, function() mndw.log("owned-timer-fired") end)
+  ownedTimer = mndw.every(0.1, function() mndw.log("owned-timer-fired") end)
   error("cleanup-failure")
 end)
 mndw.http("GET", "/cleanup-state", function()

@@ -18,6 +18,13 @@ import (
 	"mndwd/internal/pluginhost/services"
 )
 
+const (
+	// maxTimers is the number of active timers one plugin may hold, the same limit the native guest enforces.
+	maxTimers = 64
+	// minTimerPeriod is the smallest period of a repeating timer, the same limit the native guest enforces.
+	minTimerPeriod = 100 * time.Millisecond
+)
+
 const blockingPrelude = `
 local host_socket_receive = __mndw_socket_receive
 local host_process_read = __mndw_process_read
@@ -401,7 +408,7 @@ func (binding *Binding) startTimer(state *lua.LState, repeating bool) int {
 	seconds := float64(state.CheckNumber(1))
 	function := binding.taskFunction(state, 2, "mndw."+map[bool]string{true: "every", false: "after"}[repeating])
 
-	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || repeating && seconds == 0 {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
 		state.ArgError(1, "timer interval must be finite and within duration bounds")
 	}
 
@@ -413,8 +420,16 @@ func (binding *Binding) startTimer(state *lua.LState, repeating bool) int {
 
 	duration := time.Duration(nanoseconds)
 
-	if repeating && duration <= 0 {
-		state.ArgError(1, "timer interval must be at least one nanosecond")
+	if repeating && duration < minTimerPeriod {
+		state.ArgError(1, fmt.Sprintf("timer period must be at least %d ms", minTimerPeriod.Milliseconds()))
+	}
+
+	if len(binding.timers) >= maxTimers {
+		state.Push(lua.LNil)
+		state.Push(lua.LString(services.CodeLimit))
+		state.Push(lua.LString(fmt.Sprintf("plugin already has %d active timers", maxTimers)))
+
+		return 3
 	}
 
 	var owner *task

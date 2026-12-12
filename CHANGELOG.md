@@ -20,6 +20,11 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+#### Changed
+
+- Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a
+  plugin can keep at most 64 active timers at once (`after` and `every` together).
+
 ## 0.5.0 — 2026-12-11
 
 ### For users

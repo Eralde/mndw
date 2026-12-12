@@ -27,7 +27,7 @@ func TestGoFunctionsAreRejectedAsTaskBodies(t *testing.T) {
 		{name: "spawn pcall", source: `local m = require("mndw"); m.spawn(pcall, function() end)`},
 		{name: "spawn table.sort", source: `local m = require("mndw"); m.spawn(table.sort, {}, function() end)`},
 		{name: "after print", source: `local m = require("mndw"); m.after(0.01, print)`},
-		{name: "every print", source: `local m = require("mndw"); m.every(0.01, print)`},
+		{name: "every print", source: `local m = require("mndw"); m.every(1, print)`},
 		{name: "http tostring", source: `local m = require("mndw"); m.http("GET", "/x", tostring)`},
 		{name: "websocket tostring", source: `local m = require("mndw"); m.websocket("/x", {}, tostring)`},
 	} {

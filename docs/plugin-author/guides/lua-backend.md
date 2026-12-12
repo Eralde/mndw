@@ -417,7 +417,9 @@ end
 the program's output.
 
 - `mndw.every(1, fn)` calls `fn` every second as a new task; the first call comes one second from now. It returns a
-  timer, or `nil` when the task's scope has already ended.
+  timer, or `nil` when the task's scope has already ended. The period is at least 0.1 seconds (100 ms), and a plugin
+  can have at most 64 active timers, one-shot and repeating together; a call above that returns
+  `nil, "limit", message`.
 - `run.proc:read_line()` waits for the next line and returns `nil` when the output ends or the program was stopped.
 - `run.proc:wait()` waits for the end and returns the exit table.
 

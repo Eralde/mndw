@@ -511,6 +511,10 @@ end)
 `every`. `seconds` may be a fraction. Each call of `fn` is a new task. When `fn` of an `every` timer is still running
 at the next period, that period is skipped.
 
+`every` needs a period of at least 0.1 seconds (100 ms); a shorter one raises an error. A plugin has at most 64 active
+timers, `after` and `every` together; the 65th returns `nil, "limit", message`. A timer stops counting once it is
+canceled, its one-shot has fired, or its scope ends.
+
 Both return a timer. `timer:cancel()` stops it and returns `true`, or `false` when it had already ended. Called in a
 scope that is ending, they return `nil, "canceled", message`.
 
@@ -811,7 +815,7 @@ These are all the codes a call can return. They are the same for Lua and native 
 | `not_permitted` | The manifest does not allow it. | storage, RCI and process calls when their service is not in `hostServices`; `process.start` and `process.capture` for a program that `exec:` does not grant; RCI calls without the grant |
 | `not_found` | It does not exist. | `storage.read`; `process.start` and `process.capture` for a missing program; `rci.request` when the router is not in the plugin's RCI session any more; `proc:wait` for a process the host no longer knows |
 | `permission` | The system refused access. | storage calls; `process.start` and `process.capture` for a program that is not executable |
-| `limit` | A cap is reached. | `storage.read` and `storage.write` (1 MiB, or the disk is full); `process.start` and `process.capture` (16 programs, 128 descriptors); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
+| `limit` | A cap is reached. | `storage.read` and `storage.write` (1 MiB, or the disk is full); `process.start` and `process.capture` (16 programs, 128 descriptors); `mndw.after` and `mndw.every` (64 active timers); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
 | `output_limit` | A program wrote more than its limit. | `process.capture` |
 | `timeout` | It took too long. | `process.capture`; RCI calls |
 | `canceled` | The task's scope ended. | every call that waits; `mndw.after`, `mndw.every` and `mndw.sleep` in a scope that is ending |

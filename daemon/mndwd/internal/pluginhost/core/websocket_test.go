@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,62 @@ import (
 
 	"github.com/coder/websocket"
 )
+
+var readMessageAllocationSink []byte
+
+func TestReadMessageSmallMessageAllocations(t *testing.T) {
+	const runs = 1000
+
+	payload := []byte("small message")
+	budget := NewBudget(1 << 20)
+	socket := &socketConn{host: &Host{budget: budget}}
+	reader := bytes.NewReader(payload)
+	read := func() {
+		reader.Reset(payload)
+
+		message, charged, err := socket.readMessage(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !bytes.Equal(message, payload) {
+			t.Fatalf("read message = %q, want %q", message, payload)
+		}
+
+		readMessageAllocationSink = message
+
+		if !budget.Release(charged) {
+			t.Fatalf("release read charge %d failed", charged)
+		}
+	}
+
+	allocationsPerMessage := testing.AllocsPerRun(runs, read)
+
+	runtime.GC()
+
+	var before runtime.MemStats
+	var after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+
+	for range runs {
+		read()
+	}
+
+	runtime.ReadMemStats(&after)
+
+	bytesPerMessage := (after.TotalAlloc - before.TotalAlloc) / runs
+
+	t.Logf("small WebSocket message allocated %d bytes and %.2f allocations per read", bytesPerMessage, allocationsPerMessage)
+
+	if bytesPerMessage > 4<<10 {
+		t.Fatalf("small WebSocket message allocated %d bytes per read, want at most %d", bytesPerMessage, 4<<10)
+	}
+
+	if allocationsPerMessage > 2 {
+		t.Fatalf("small WebSocket message used %.2f allocations per read, want at most 2", allocationsPerMessage)
+	}
+}
 
 func dialUnixWebSocket(t *testing.T, client *http.Client, path string) *websocket.Conn {
 	t.Helper()
@@ -763,6 +820,7 @@ func TestIdleWebSocketHasNoPreallocatedWriteQueue(t *testing.T) {
 	}
 	guest.opened = func(_ int, handle Handle) {
 		socket, ok := guest.host.socket(handle)
+
 		if !ok {
 			state <- queueState{}
 
@@ -770,7 +828,9 @@ func TestIdleWebSocketHasNoPreallocatedWriteQueue(t *testing.T) {
 		}
 
 		socket.queueMu.Lock()
+
 		empty := socket.writeHead == nil && socket.writeTail == nil && socket.queuedBytes == 0
+
 		socket.queueMu.Unlock()
 
 		state <- queueState{empty: empty, wakeCapacity: cap(socket.writeWake)}
@@ -784,6 +844,7 @@ func TestIdleWebSocketHasNoPreallocatedWriteQueue(t *testing.T) {
 	defer connection.CloseNow()
 
 	got := <-state
+
 	if !got.empty || got.wakeCapacity != 1 {
 		t.Fatalf("idle write queue = empty %t, wake capacity %d; want no queued nodes and a one-slot wake", got.empty, got.wakeCapacity)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +17,10 @@ import (
 )
 
 const (
-	websocketQueueByteLimit         = 256 << 10
+	websocketQueueByteLimit = 256 << 10
+	// websocketFirstReadSize is the first buffer of a message read; most messages fit in it.
+	websocketFirstReadSize = 512
+	// websocketReadChunkSize caps how much a message buffer grows at a time.
 	websocketReadChunkSize          = 32 << 10
 	websocketWriteLimit             = 2 * time.Second
 	maxWebSocketRefusalMessageBytes = 512
@@ -457,13 +461,19 @@ func (socket *socketConn) probeIdle(limit time.Duration) {
 	}()
 }
 
+// readMessage reads straight into the message, which starts small and grows as the reads fill it. A buffer of the
+// read chunk's size for every message made the garbage collector run every few dozen messages, and on a slow router
+// that cost more CPU than the message itself.
 func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {
-	message := make([]byte, 0, websocketReadChunkSize)
-	chunk := make([]byte, websocketReadChunkSize)
+	message := make([]byte, 0, websocketFirstReadSize)
 	var charged int64
 
 	for {
-		count, err := reader.Read(chunk)
+		if len(message) == cap(message) {
+			message = slices.Grow(message, min(cap(message), websocketReadChunkSize))
+		}
+
+		count, err := reader.Read(message[len(message):cap(message)])
 
 		if count > 0 {
 			if !socket.host.budget.Reserve(int64(count)) {
@@ -473,7 +483,7 @@ func (socket *socketConn) readMessage(reader io.Reader) ([]byte, int64, error) {
 			}
 
 			charged += int64(count)
-			message = append(message, chunk[:count]...)
+			message = message[:len(message)+count]
 		}
 
 		if err != nil {
@@ -654,6 +664,7 @@ func (socket *socketConn) releaseDescriptor() {
 
 func (socket *socketConn) dequeueMessage() (*outgoingMessage, int, string, bool, bool) {
 	socket.queueMu.Lock()
+
 	defer socket.queueMu.Unlock()
 
 	if message := socket.writeHead; message != nil {
@@ -702,7 +713,9 @@ func (socket *socketConn) discardQueuedLocked() {
 		next := message.next
 
 		socket.queuedBytes -= message.queueCost
+
 		socket.releaseReserved(message.queueCost)
+
 		message.next = nil
 		message = next
 	}
@@ -739,6 +752,7 @@ func (socket *socketConn) requestClose(code int, reason string, cause websocket1
 func (socket *socketConn) enqueueCloseLocked(reason string) {
 	socket.closePending = true
 	socket.closeReason = reason
+
 	socket.wakeWriterLocked()
 }
 
@@ -856,6 +870,7 @@ func (host *Host) Send(handle Handle, kind websocket.MessageType, data []byte) b
 
 	socket.writeTail = message
 	socket.queuedBytes += queueCost
+
 	socket.wakeWriterLocked()
 
 	socket.queueMu.Unlock()

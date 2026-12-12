@@ -2,7 +2,7 @@
 
 Use an `exec` backend for short, request-scoped work: one declared command handles one HTTP request
 and exits. Use a `service` backend for a long-running process, retained in-memory state, or WebSocket
-connections; read the [service backend guide](https://github.com/Eralde/mndw/blob/master/docs/service-backend.md)
+connections; read the [service backend guide](./service-backend.md)
 for that protocol. Backend approval is a trust boundary: approved commands run with daemon/device
 privileges. Approve only code you trust.
 

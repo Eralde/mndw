@@ -113,7 +113,7 @@ A `service` backend's `runtime` says who runs its `command`:
 
 | `runtime` | The command is | Where it runs |
 | --- | --- | --- |
-| `native-standalone` | a program | in its own process |
+| [`native-standalone`](/guides/service-backend) | a program | in its own process |
 | `native-guest` | a native program | in the plugin host |
 | `embedded-lua` | a Lua script | in the plugin host |
 

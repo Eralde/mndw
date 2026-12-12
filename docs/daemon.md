@@ -115,7 +115,7 @@ device-session trust tier.
 
 ## Service backends
 
-Plugin authors should use the [service backend guide](service-backend.md) for
+Plugin authors should use the [service backend guide](https://eralde.github.io/mndw/guides/service-backend) for
 the child-facing contract. This page covers daemon-owned supervision and
 security behavior.
 

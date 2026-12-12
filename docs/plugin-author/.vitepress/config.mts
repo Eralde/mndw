@@ -95,6 +95,7 @@ export default defineConfig({
             {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'Shared UI components', link: '/guides/ui-components'},
+            {text: 'Service backend (Go)', link: '/guides/service-backend'},
             {text: 'Shell backend', link: '/guides/shell-backend'},
             {text: 'C++ backend', link: '/guides/cpp-backend'},
             {text: 'Lua backend', link: '/guides/lua-backend'},

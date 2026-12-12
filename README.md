@@ -43,8 +43,8 @@ Start with the [plugin author site](https://eralde.github.io/mndw/), including t
 
 Plugins can declare `exec` backends for request-scoped commands or `service` backends for long-running processes;
 backends need approval before they run. See the
-[shell backend guide](https://eralde.github.io/mndw/guides/shell-backend) and, for `service` backends,
-[`docs/service-backend.md`](docs/service-backend.md).
+[shell backend guide](https://eralde.github.io/mndw/guides/shell-backend) and the
+[service backend guide](https://eralde.github.io/mndw/guides/service-backend).
 
 ## npm packages
 
@@ -157,7 +157,7 @@ pnpm exec mndw zip my-widget
 - [CLI and development](docs/cli-and-development.md)
 - [Daemon](docs/daemon.md)
 - [Deployment](docs/deployment.md)
-- [Service backend](docs/service-backend.md)
+- [Service backend (Go)](https://eralde.github.io/mndw/guides/service-backend)
 - [Plugin-author site source](docs/plugin-author/index.md)
 - [SDK package README](frontend/sdk/README.md) and [SDK API manual](https://eralde.github.io/mndw/api/sdk)
 

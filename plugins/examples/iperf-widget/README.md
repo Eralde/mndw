@@ -33,7 +33,7 @@ need the plugin installed on the router.
 
 ## Read next
 
-- [Service backends](../../../docs/service-backend.md)
+- [Service backend (Go)](https://eralde.github.io/mndw/guides/service-backend)
 - [Frontend lifecycle](../../../docs/plugin-author/guides/frontend-lifecycle.md)
 - [Styling and UI](../../../docs/plugin-author/guides/styling-and-ui.md)
 - [All examples](../README.md)

@@ -32,7 +32,7 @@ from `backend/` with `GOWORK=off go test ./...`.
 
 ## Read next
 
-- [Service backends](../../../docs/service-backend.md)
+- [Service backend (Go)](https://eralde.github.io/mndw/guides/service-backend)
 - [Frontend lifecycle](../../../docs/plugin-author/guides/frontend-lifecycle.md)
 - [Shell backends](../../../docs/plugin-author/guides/shell-backend.md)
 - [All examples](../README.md)

@@ -95,8 +95,8 @@ The template's manifest declares a `service` backend with the `embedded-lua` run
 }
 ```
 
-- `runtime` must be `"embedded-lua"`. Left out, it means `"native-standalone"`, a program of its own, which a `.lua`
-  file is not.
+- `runtime` must be `"embedded-lua"`. Left out, it means `"native-standalone"`, a
+  [program of its own](/guides/service-backend), which a `.lua` file is not.
 - `command` is the script. It must end in `.lua`.
 - `routes` lists every route. The script registers a handler for each one; a route without a handler stops the
   plugin at start.

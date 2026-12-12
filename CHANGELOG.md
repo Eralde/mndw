@@ -262,6 +262,12 @@ A part with nothing in it is left out.
   [Dropzone](https://eralde.github.io/mndw/ui/dropzone).
   ([f4dde8c](https://github.com/Eralde/mndw/commit/f4dde8cb0919e2f6534577cfca365a3c66ac203f),
   [ae42354](https://github.com/Eralde/mndw/commit/ae42354e9ac3d90fa15a104564817328a781ae59))
+- `attachScrollbar(element, {overscroll})` in `@mndw/ui` draws the shared thin scrollbar on a scroller you own and
+  returns the function that removes it. The framework packages wrap it: the `scrollbar()` attachment in
+  `@mndw/ui-svelte`, `vMndwScrollbar` (`v-mndw-scrollbar`) in `@mndw/ui-vue` and `MndwScrollbarDirective`
+  (`mndwScrollbar`) in `@mndw/ui-angular`; a Lit element can use `ScrollbarController`. See
+  [The same bar on your own scroller](https://eralde.github.io/mndw/ui/scroll-area#the-same-bar-on-your-own-scroller).
+  ([6ded9fc](https://github.com/Eralde/mndw/commit/6ded9fcdfb46c1450f595b5e13278826f97b89c5))
 - `mndw-switch` and `mndw-checkbox` fire a cancelable `mndwbeforechange` before a user toggle. Cancel it to ask for
   confirmation first and set the value yourself.
   ([df2cc26](https://github.com/Eralde/mndw/commit/df2cc262b01e431415f163478d08a2dd108b4fa0))

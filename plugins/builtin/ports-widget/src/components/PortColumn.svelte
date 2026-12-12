@@ -12,6 +12,7 @@ import type {LinkInfo, LinkStatus} from '../rci/parse-interface.js';
 
 let {
   port,
+  unavailable,
   columnIndex,
   rowKinds,
   status,
@@ -40,6 +41,7 @@ let {
   ondescriptionkeydown,
 }: {
   port: Switchport;
+  unavailable: boolean;
   columnIndex: number;
   rowKinds: readonly RowKind[];
   status: LinkStatus;
@@ -210,6 +212,7 @@ $effect(() => {
 
 <div
   class="port-column"
+  class:unavailable
   class:warning
   data-port-id={port.id}
   style={`grid-row: 1 / -1; grid-column: ${columnIndex + 1};`}
@@ -222,9 +225,10 @@ $effect(() => {
       bind:this={portTrigger}
       class:up={status === 'up'}
       class:down={status === 'down'}
+      title={unavailable ? translator.t('port.dslUnavailable') : undefined}
       role="img"
       tabindex={portTabIndex}
-      aria-label={name}
+      aria-label={unavailable ? `${name}, ${translator.t('port.dslUnavailable')}` : name}
       aria-describedby={tooltipOpen ? tooltipId : undefined}
       onfocus={(event) => onportfocus(event.currentTarget as HTMLElement)}
       onblur={onportblur}
@@ -238,6 +242,7 @@ $effect(() => {
         color={port.color}
         label={port.label}
         reversed={port.isReversed}
+        disabled={unavailable}
         combo={combo}
         active={link?.activeMedium ?? ''}
         link={status === 'up'}
@@ -287,6 +292,7 @@ $effect(() => {
       <button
         type="button"
         class="cell description"
+        disabled={unavailable}
         data-description-button=""
         aria-label={renameLabel}
         title={description
@@ -348,6 +354,10 @@ $effect(() => {
   padding: 2px;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
+}
+
+.port-column.unavailable {
+  color: var(--mndw-text-muted);
 }
 
 .port-column:hover,

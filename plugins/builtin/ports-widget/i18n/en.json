@@ -7,6 +7,7 @@
   "link.up": "link up",
   "link.down": "link down",
   "link.unknown": "link state unknown",
+  "port.dslUnavailable": "Firmware has no DSL component",
   "duplex.full": "full duplex",
   "duplex.half": "half duplex",
   "duplex.short.full": "FDX",

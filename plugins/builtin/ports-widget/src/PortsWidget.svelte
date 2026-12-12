@@ -25,6 +25,9 @@ let {context}: {context: PluginContext} = $props();
 const translator = createTranslator(context.i18n);
 // svelte-ignore state_referenced_locally
 const inventory = context.device.info.switchports;
+// Device inventory describes hardware; firmware component membership decides which ports can be queried.
+// svelte-ignore state_referenced_locally
+const hasDslComponent = context.device.info.hasComponent('dsl');
 // svelte-ignore state_referenced_locally
 const tooltipIdPrefix = `ports-tooltip-${context.instanceId}`;
 const SETTINGS_KEY = 'line-settings';
@@ -46,6 +49,7 @@ let stale = $state(false);
 
 const rows = $derived.by(() => buildRows(inventory.layout, inventory.list));
 const ports = $derived.by(() => rows.flatMap((row) => row.ports));
+const queryablePorts = $derived.by(() => ports.filter((port) => !isUnavailablePort(port)));
 const isEmpty = $derived(inventory.list.length === 0);
 const positions = $derived.by(() => {
   const list: Array<{port: Switchport; row: number; column: number}> = [];
@@ -64,14 +68,18 @@ let disposed = false;
 let polling = false;
 let hotspotRequest = 0;
 
+function isUnavailablePort(port: Switchport): boolean {
+  return port.type === 'dsl' && !hasDslComponent;
+}
+
 async function readCapabilities(): Promise<void> {
-  if (ports.length === 0) {
+  if (queryablePorts.length === 0) {
     return;
   }
 
   try {
     const replies = await context.device.rci.query(
-      ports.map((port) => capabilitiesQuery(port)),
+      queryablePorts.map((port) => capabilitiesQuery(port)),
     );
 
     if (disposed) {
@@ -80,7 +88,7 @@ async function readCapabilities(): Promise<void> {
 
     const next = {...maxSpeeds};
 
-    ports.forEach((port, index) => {
+    queryablePorts.forEach((port, index) => {
       const maximum = parseMaxSpeedMbps(replies[index]);
 
       if (maximum !== null) {
@@ -153,6 +161,10 @@ async function saveName(
 }
 
 function openRename(port: Switchport): void {
+  if (isUnavailablePort(port)) {
+    return;
+  }
+
   openRenameDialog(
     context,
     port.label,
@@ -209,7 +221,7 @@ function syncTooltip(nextLinks: Record<string, LinkInfo>): void {
 }
 
 async function poll(): Promise<void> {
-  if (disposed || polling || ports.length === 0) {
+  if (disposed || polling || queryablePorts.length === 0) {
     return;
   }
 
@@ -219,7 +231,7 @@ async function poll(): Promise<void> {
     const requests: RciQuery[] = [];
     const targets: Array<{port: Switchport; counter: boolean}> = [];
 
-    for (const port of ports) {
+    for (const port of queryablePorts) {
       requests.push(linkQuery(port));
       targets.push({port, counter: false});
 
@@ -462,12 +474,14 @@ onMount(() => {
           >
             {#each row.ports as port, columnIndex (port.id)}
               {@const link = links[port.id] ?? null}
+              {@const unavailable = isUnavailablePort(port)}
               {@const maxSpeed = maxSpeeds[port.id] ?? null}
               {@const description = descriptions[port.interfaceId] ?? null}
               {@const warning = hasWarning(portWarning(link, maxSpeed))}
               {@const changed = timeAgo(link?.lastChangeSeconds ?? null)}
               <PortColumn
                 {port}
+                {unavailable}
                 {columnIndex}
                 rowKinds={settings.rows}
                 status={link?.status ?? 'unknown'}

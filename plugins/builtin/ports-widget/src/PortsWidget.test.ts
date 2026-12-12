@@ -31,7 +31,26 @@ function inventory(overrides: Partial<Switchports> = {}): Switchports {
   return {...(switchportsFixture as unknown as Switchports), ...overrides};
 }
 
-function deviceInfo(switchports: Switchports): DeviceInfo {
+function kn2410DslInventory(): Switchports {
+  return {
+    list: [{
+      id: 'DSL',
+      label: 'DSL',
+      index: 5,
+      type: 'dsl',
+      group: 'WAN',
+      color: 'gray',
+      interfaceId: 'Dsl0',
+      isReversed: false,
+      isCombo: false,
+      isComboInverted: false,
+    }],
+    layout: [],
+    hasPortStats: true,
+  };
+}
+
+function deviceInfo(switchports: Switchports, components: readonly string[] = []): DeviceInfo {
   return {
     deviceName: '',
     vendor: '',
@@ -44,11 +63,11 @@ function deviceInfo(switchports: Switchports): DeviceInfo {
     firmwareVersion: '',
     firmwareRelease: '',
     features: [],
-    components: [],
+    components,
     switchports,
     usb: {ports: []},
     hasFeature: () => false,
-    hasComponent: () => false,
+    hasComponent: (name) => components.includes(name),
   };
 }
 
@@ -170,6 +189,7 @@ async function flush(): Promise<void> {
 
 interface HarnessOptions {
   readonly switchports?: Switchports;
+  readonly components?: readonly string[];
   readonly state?: RciState;
   readonly storedSettings?: unknown;
   readonly useInstance?: boolean;
@@ -193,7 +213,7 @@ async function createHarness(options: HarnessOptions = {}) {
   const i18n = createTestI18n(messages);
   const fixture = createTestPluginContext({
     i18n,
-    device: {info: deviceInfo(switchports), rci: {queue: queue as never}},
+    device: {info: deviceInfo(switchports, options.components), rci: {queue: queue as never}},
   });
   const target = document.createElement('div');
 
@@ -258,6 +278,73 @@ it('draws the ports in their physical rows and order', async () => {
         ['LAN1', 'LAN2', 'LAN3', 'LAN4'],
       ]);
     expect(harness.target.querySelector('.label')).toBeNull();
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps a DSL port visible and idle when firmware has no DSL component', async () => {
+  const harness = await createHarness({
+    switchports: kn2410DslInventory(),
+    components: [],
+  });
+
+  try {
+    harness.fixture.tick();
+    harness.target.querySelector('[data-port-id="DSL"] .port-trigger')?.focus();
+    await flush();
+
+    const dslQueries = harness.batches.flat().filter((query) => query.data?.name === 'Dsl0');
+
+    expect(dslQueries).toEqual([]);
+
+    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] .port-trigger');
+    const icon = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] mndw-switchport');
+    const rename = harness.target.querySelector<HTMLButtonElement>('[data-port-id="DSL"] .description');
+
+    expect(trigger?.getAttribute('title')).toBe('Firmware has no DSL component');
+    expect(trigger?.getAttribute('aria-label')).toContain('Firmware has no DSL component');
+    expect(harness.target.querySelector('[data-port-id="DSL"]')?.classList.contains('unavailable')).toBe(true);
+    expect(icon?.hasAttribute('disabled')).toBe(true);
+    expect(rename?.disabled).toBe(true);
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
+    expect(harness.batches.flat().some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+
+    harness.i18n.setLocale('ru', ruMessages);
+    await flush();
+
+    expect(trigger?.getAttribute('title')).toBe('В прошивке нет компонента DSL');
+    expect(trigger?.getAttribute('aria-label')).toContain('В прошивке нет компонента DSL');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('polls and draws the DSL port when firmware has the DSL component', async () => {
+  const switchports = kn2410DslInventory();
+  const state = defaultState(switchports);
+
+  state.links.Dsl0 = {id: 'Dsl0', link: 'up', speed: '100', duplex: 'full'};
+
+  const harness = await createHarness({
+    switchports,
+    components: ['dsl'],
+    state,
+  });
+
+  try {
+    const dslQueries = harness.batches.flat().filter((query) => query.data?.name === 'Dsl0');
+    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] .port-trigger');
+    const icon = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] mndw-switchport');
+
+    expect(dslQueries.map((query) => query.path).sort()).toEqual([
+      'show.interface',
+      'show.interface.ethernet.capabilities',
+      'show.interface.stat',
+    ]);
+    expect(trigger?.classList.contains('up')).toBe(true);
+    expect(trigger?.hasAttribute('title')).toBe(false);
+    expect(icon?.hasAttribute('disabled')).toBe(false);
   } finally {
     await harness.close();
   }

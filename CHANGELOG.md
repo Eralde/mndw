@@ -14,6 +14,10 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Fixed
+
+- The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
+
 ### For plugin authors
 
 ## 0.5.0 — 2026-12-11

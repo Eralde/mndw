@@ -7,6 +7,7 @@
   "link.up": "связь есть",
   "link.down": "связи нет",
   "link.unknown": "состояние связи неизвестно",
+  "port.dslUnavailable": "В прошивке нет компонента DSL",
   "duplex.full": "полный дуплекс",
   "duplex.half": "полудуплекс",
   "duplex.short.full": "FDX",

@@ -111,6 +111,21 @@
   max-width: 24rem;
 }
 
+.mermaid-diagram {
+  margin: 1.5rem 0 2rem;
+}
+
+.mermaid-diagram__svg {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+
+.mermaid-diagram__svg > svg {
+  max-width: 100%;
+  height: auto;
+}
+
 .vp-doc .ui-demo > div[class*='language-'] {
   margin: 0;
   border-top-left-radius: 0;

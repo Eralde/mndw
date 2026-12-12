@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vitepress';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 
+import {mermaidFence} from './mermaid-fence.js';
 import {uiDemoFence} from './ui-demo-fence.js';
 import {UI_CATALOG_GROUPS} from './ui-catalog.js';
 
@@ -46,6 +47,7 @@ export default defineConfig({
   markdown: {
     config: (markdown) => {
       uiDemoFence(markdown);
+      mermaidFence(markdown);
     },
   },
   vite: {

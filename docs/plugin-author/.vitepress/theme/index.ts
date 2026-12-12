@@ -7,6 +7,7 @@ import '@mndw/ui/styles.css';
 
 import './custom.css';
 import HomeHero from './components/HomeHero.vue';
+import MermaidDiagram from './components/MermaidDiagram.vue';
 import SidebarFooter from './components/SidebarFooter.vue';
 import UiCatalog from './components/UiCatalog.vue';
 import UiHtmlDemo from './components/UiHtmlDemo.vue';
@@ -21,6 +22,7 @@ const theme: Theme = {
   Layout: () => h(DefaultTheme.Layout, null, {'sidebar-nav-after': () => h(SidebarFooter)}),
   enhanceApp({app}) {
     app.component('HomeHero', HomeHero);
+    app.component('MermaidDiagram', MermaidDiagram);
     app.component('UiCatalog', UiCatalog);
     app.component('UiHtmlDemo', UiHtmlDemo);
     app.component('UiScriptDemo', UiScriptDemo);

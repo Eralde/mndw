@@ -6,6 +6,7 @@ import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
 import {type NimBuildSpawn, buildNimBackend} from './nim-backend-build.js';
+import {type LicenseSources} from './third-party-licenses.js';
 import {type BuildSpawn} from './zig-toolchain.js';
 
 const BACKEND_LANGUAGES = ['go', 'nim', 'c', 'cpp'] as const;
@@ -35,6 +36,7 @@ export interface RunBuildBackendOptions {
   /** Internal build mode used by `mndw dev`; release entry points leave this unset. */
   readonly lto?: boolean;
   readonly goSpawn?: GoBuildSpawn;
+  readonly goLicenses?: LicenseSources;
   readonly nimSpawn?: NimBuildSpawn;
   readonly cSpawn?: BuildSpawn;
 }
@@ -228,5 +230,5 @@ export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
     return;
   }
 
-  buildGoBackend({...buildOptions, spawn: options.goSpawn});
+  buildGoBackend({...buildOptions, spawn: options.goSpawn, licenses: options.goLicenses});
 }

@@ -50,6 +50,9 @@ A part with nothing in it is left out.
   by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has router objects can delete them on `remove` and keep them
   on a restart. A plugin with a backend is still updated by deleting it and uploading the new version, so it gets
   `remove`.
+- `mndw build-backend` and `mndw zip` put a `THIRD_PARTY_LICENSES` file at the root of every plugin archive with a
+  Go backend: the Go license and the license text of every outside module linked into the binary. A linked module
+  without a license file fails the build, and a plugin that ships its own file of that name is refused.
 
 #### Changed
 

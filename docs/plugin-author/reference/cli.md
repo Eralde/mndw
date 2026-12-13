@@ -35,6 +35,12 @@ Builds the plugin's backend for your machine into `backend/<binaryName>`. With `
 `--out-dir <dir>`, given together, it cross-builds for a router instead: the binary goes to `<dir>/<binaryName>`, next
 to a `backend-artifact.json` that `mndw zip` reads. The plugin directory defaults to the current one.
 
+A Go cross build also writes `THIRD_PARTY_LICENSES` into `<dir>`: the Go license, then the name, version and license
+text of each module from outside the plugin that the binary links. The licenses come from the module cache, or from
+`vendor/` when `vendor/modules.txt` exists. A module replaced by a local directory is included when that directory has
+a `LICENSE`, `COPYING` or `NOTICE` file, and left out when it has none. A backend that links only the Go standard
+library gets the Go license alone. `mndw zip` puts the file at the archive root.
+
 The build reads `mndw.backend` in the plugin's `package.json`:
 
 | Field | Meaning |

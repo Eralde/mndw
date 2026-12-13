@@ -1,4 +1,4 @@
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -7,8 +7,17 @@ import {describe, expect, it} from 'vitest';
 import {CliError} from './errors.js';
 import {parseBackendArtifact} from './backend-artifact.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
+import {type LicenseSources} from './third-party-licenses.js';
 
 const okSpawn = (): ReturnType<GoBuildSpawn> => ({status: 0, signal: null});
+
+const STDLIB_ONLY = 'food: go1.27.4\n\tpath\tfood/cmd/food\n\tmod\tfood\t(devel)\t\n';
+
+// No Go installation is read: the missing GOROOT/LICENSE makes the notice use the bundled Go license.
+const stdlibOnlyLicenses: LicenseSources = {
+  buildInfo: () => STDLIB_ONLY,
+  goEnvironment: () => ({goRoot: '/nonexistent', moduleCache: '/nonexistent'}),
+};
 
 describe('buildGoBackend', () => {
   it('builds host binaries hermetically and preserves GOCACHE', () => {
@@ -66,10 +75,12 @@ describe('buildGoBackend', () => {
         target: 'aarch64',
         outDir,
         spawn,
+        licenses: stdlibOnlyLicenses,
       });
 
       expect(result.binaryPath).toBe(join(outDir, 'food'));
       expect(result.artifactPath).toBe(join(outDir, 'backend-artifact.json'));
+      expect(readFileSync(join(outDir, 'THIRD_PARTY_LICENSES'), 'utf8')).toContain('Copyright 2009 The Go Authors.');
       expect(calls[0]?.env).toMatchObject({
         GOOS: 'linux',
         GOARCH: 'arm64',
@@ -91,6 +102,42 @@ describe('buildGoBackend', () => {
       expect(existsSync(artifactPath)).toBe(true);
     } finally {
       rmSync(outDir, {recursive: true, force: true});
+    }
+  });
+
+  it('writes the notices of linked outside modules beside a cross-built binary', () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'mndw-go-backend-licenses-'));
+    const cache = mkdtempSync(join(tmpdir(), 'mndw-go-backend-cache-'));
+    const goRoot = mkdtempSync(join(tmpdir(), 'mndw-go-backend-root-'));
+
+    try {
+      mkdirSync(join(cache, 'example.com', 'lib@v1.2.3'), {recursive: true});
+      writeFileSync(join(cache, 'example.com', 'lib@v1.2.3', 'LICENSE'), 'Library license text\n');
+      writeFileSync(join(goRoot, 'LICENSE'), 'Go license text\n');
+
+      const options = {
+        plugin: 'foo',
+        backendDir: '/repo/foo/backend',
+        binaryName: 'food',
+        entryPackage: './cmd/food',
+        target: 'aarch64' as const,
+        outDir,
+        spawn: okSpawn,
+      };
+      const linked = buildGoBackend({
+        ...options,
+        licenses: {
+          buildInfo: () => `${STDLIB_ONLY}\tdep\texample.com/lib\tv1.2.3\th1:abc\n`,
+          goEnvironment: () => ({goRoot, moduleCache: cache}),
+        },
+      });
+
+      expect(linked.licensesPath).toBe(join(outDir, 'THIRD_PARTY_LICENSES'));
+      expect(readFileSync(join(outDir, 'THIRD_PARTY_LICENSES'), 'utf8')).toContain('Library license text');
+    } finally {
+      rmSync(outDir, {recursive: true, force: true});
+      rmSync(cache, {recursive: true, force: true});
+      rmSync(goRoot, {recursive: true, force: true});
     }
   });
 

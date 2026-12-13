@@ -33,6 +33,7 @@ import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
 import {resolveDevelopmentSourceEntry, resolveProductionSourceEntry} from './source-entry.js';
+import {THIRD_PARTY_LICENSES_FILE} from './third-party-licenses.js';
 
 /**
  * The global defs Angular's production AOT builds use (`GLOBAL_DEFS_FOR_TERSER_WITH_AOT` in
@@ -335,7 +336,18 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
         writeStaged(staging, asset.rel, asset.contents);
       }
 
-      for (const asset of [...backendAssets, ...luaModules]) {
+      const licenseAssets = collectBackendLicenses(options.backendOverride);
+
+      const ownLicenses = [...backendAssets, ...luaModules, ...catalogAssets]
+        .some((asset) => asset.rel === THIRD_PARTY_LICENSES_FILE);
+
+      if (ownLicenses && licenseAssets.length > 0) {
+        throw new CliError(
+          `${THIRD_PARTY_LICENSES_FILE} at the plugin root is reserved for the licenses of the linked backend modules`,
+        );
+      }
+
+      for (const asset of [...backendAssets, ...luaModules, ...licenseAssets]) {
         writeStaged(staging, asset.rel, asset.contents, asset.mode);
       }
 
@@ -573,6 +585,24 @@ function collectLuaModuleAssets(
   }
 
   return assets;
+}
+
+/**
+ * The notice file a cross build wrote beside its binaries, when the backend links outside modules. It is not a
+ * backend asset: it ships at the archive root and stays out of the packed backend metadata.
+ */
+function collectBackendLicenses(override: BackendOverride | undefined): StagedAsset[] {
+  if (override === undefined) {
+    return [];
+  }
+
+  const source = join(resolve(override.sourceRoot), THIRD_PARTY_LICENSES_FILE);
+
+  if (statSync(source, {throwIfNoEntry: false})?.isFile() !== true) {
+    return [];
+  }
+
+  return [{rel: THIRD_PARTY_LICENSES_FILE, contents: readFileSync(source), mode: 0o644}];
 }
 
 function collectBackendOverrideAssets(

@@ -177,7 +177,15 @@ describe('runBuildBackendCommand', () => {
       return {status: 0, signal: null};
     };
 
-    runBuildBackendCommand({pluginDir: dir, args: ['--', '--target', 'aarch64', '--out-dir', outDir], goSpawn: spawn});
+    runBuildBackendCommand({
+      pluginDir: dir,
+      args: ['--', '--target', 'aarch64', '--out-dir', outDir],
+      goSpawn: spawn,
+      goLicenses: {
+        buildInfo: () => 'demod: go1.27.4\n\tpath\tdemo/cmd/demod\n\tmod\tdemo\t(devel)\t\n',
+        goEnvironment: () => ({goRoot: '/nonexistent', moduleCache: '/nonexistent'}),
+      },
+    });
 
     expect(calls[0]?.args).toEqual([
       'build',

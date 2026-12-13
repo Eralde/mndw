@@ -3,7 +3,8 @@
   "version": "0.5.0",
   "description": "Prebuilt mndwd daemon binary for Linux x64.",
   "files": [
-    "bin"
+    "bin",
+    "THIRD_PARTY_LICENSES"
   ],
   "bin": {
     "mndwd": "./bin/mndwd"

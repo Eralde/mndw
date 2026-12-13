@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "name": "smart-page",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "page",
   "label": "S.M.A.R.T. status",
   "description": "View S.M.A.R.T. storage diagnostics.",

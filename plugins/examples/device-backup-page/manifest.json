@@ -7,7 +7,7 @@
   "description": "Save the router's full backup to a USB disk on a schedule. Sends the router's copy command to write the backup file.",
   "route": "/backup",
   "entry": "index.js",
-  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json"}},
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
   "capabilities": ["persistent-rci-session:write"],
   "backend": {
     "kind": "service",

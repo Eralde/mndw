@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "copies": [
+      {
+        "durationMs": 13000,
+        "name": "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z",
+        "size": 10,
+        "time": "2026-12-12T20:23:06Z"
+      },
+      {
+        "durationMs": 13000,
+        "name": "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-11T20-23-06.813Z.unconfirmed",
+        "size": 6,
+        "time": "2026-12-11T20:23:06Z",
+        "unconfirmed": true
+      }
+    ],
+    "diskPresent": true,
+    "ok": true
+  }
+}

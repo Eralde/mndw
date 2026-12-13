@@ -1,11 +1,20 @@
+import {mount, unmount} from 'svelte';
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
+import BackupPage from './BackupPage.svelte';
 
-// Placeholder: the page itself comes with the next step. The backend's routes
-// are declared in manifest.json and already work.
-export function createInstance(el: HTMLElement, _ctx: PluginContext): PluginInstance {
-  el.textContent = 'Backup';
+export function createInstance(container: HTMLElement, context: PluginContext): PluginInstance {
+  if (context.kind !== 'page') {
+    throw new Error('device-backup-page requires a page context');
+  }
+
+  const app = mount(BackupPage, {
+    target: container,
+    props: {context},
+  });
 
   return {
-    unmount(): void {},
+    async unmount(): Promise<void> {
+      await unmount(app);
+    },
   };
 }

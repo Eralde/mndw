@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "last": null,
+    "now": "2026-12-13T12:00:00Z",
+    "ok": true,
+    "run": {
+      "elapsedSec": 0,
+      "running": false
+    },
+    "settings": {
+      "cron": "30 3 * * *",
+      "disk": "",
+      "enabled": false,
+      "keepLocal": 7,
+      "subfolder": "mndw-backups"
+    },
+    "zone": {
+      "known": false,
+      "name": "UTC"
+    }
+  }
+}

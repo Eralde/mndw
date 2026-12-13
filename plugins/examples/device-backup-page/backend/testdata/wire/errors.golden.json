@@ -1,0 +1,89 @@
+{
+  "copies-no-disk": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "no-disk",
+        "field": "disk"
+      },
+      "ok": false
+    }
+  },
+  "delete-not-found": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not-found",
+        "field": "name"
+      },
+      "ok": false
+    }
+  },
+  "run-no-disk": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "no-disk",
+        "field": "disk"
+      },
+      "ok": false
+    }
+  },
+  "settings-bad-cron": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "bad-cron",
+        "field": "cron",
+        "schedule": {
+          "code": "out-of-range",
+          "field": "hour",
+          "max": 23,
+          "min": 0,
+          "token": "25"
+        }
+      },
+      "ok": false
+    }
+  },
+  "settings-bad-keep": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "bad-keep-local",
+        "field": "keepLocal"
+      },
+      "ok": false
+    }
+  },
+  "settings-bad-subfolder": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "bad-subfolder",
+        "field": "subfolder"
+      },
+      "ok": false
+    }
+  },
+  "settings-disk-missing": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "disk-missing",
+        "field": "disk"
+      },
+      "ok": false
+    }
+  },
+  "settings-no-disk": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "no-disk",
+        "field": "disk"
+      },
+      "ok": false
+    }
+  }
+}

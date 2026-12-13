@@ -38,6 +38,11 @@ Its bar layer is an in-flow box, so put a `flex` or `grid` layout on one plain c
 area is a region of its own, add `tabindex="0"`, an accessible name and `role="region"`: Safari does not focus a
 scroller on its own.
 
+The element is a containing block for absolutely positioned content. While the bar is attached, the element you pass to
+`attachScrollbar` is one too. Absolute content inside is laid out against the scroller, so it stays with the scrolled
+content and cannot grow a box outside the scroller. A tooltip, menu or popover that must hang outside the area has to
+be `position: fixed` or live in the overlay layer.
+
 Style the `scrollbar`, `track`, and `thumb` parts; there is one set per axis. Scrollbar variables are
 `--mndw-scrollbar-size`, `--mndw-scrollbar-thumb`, `--mndw-scrollbar-thumb-hover`, `--mndw-scrollbar-track`,
 `--mndw-scrollbar-radius`, and `--mndw-scrollbar-thumb-min-size` (default `1.5rem`). Generator defaults inherit from

@@ -65,6 +65,13 @@ describe('<mndw-scroll-area>', () => {
     expect(styles).not.toMatch(/overflow[^;]*!important/u);
   });
 
+  // Both entries adopt the host sheet while the bar is drawn. A scroller that is not positioned lets an absolute
+  // child take its containing block from an ancestor outside the scroller; a hidden live region then sits at its
+  // static position, stays unclipped, and grows that ancestor's box (a dashboard tile, for example).
+  it('is a containing block for absolutely positioned content', () => {
+    expect(String(scrollbarHostStyles)).toMatch(/:host\s*\{[^}]*position:\s*relative;/u);
+  });
+
   it('can be hidden with the hidden attribute, which no page CSS can override', () => {
     const styles = String(MndwScrollArea.styles);
 
@@ -121,7 +128,9 @@ describe('<mndw-scroll-area>', () => {
     const host = String(scrollbarHostStyles).replace(/\s+/gu, ' ');
     const core = String(scrollbarCoreStyles).replace(/\s+/gu, ' ');
 
-    expect(host).toContain(':host { scrollbar-width: none; --mndw-scrollbar-gutter: var(--mndw-scrollbar-size); }');
+    expect(host).toContain(
+      ':host { position: relative; scrollbar-width: none; --mndw-scrollbar-gutter: var(--mndw-scrollbar-size); }',
+    );
     expect(host).toMatch(
       /@media \(hover: none\) and \(pointer: coarse\), \(forced-colors: active\) \{ :host \{ scrollbar-width: auto; --mndw-scrollbar-gutter: 0rem; \} \}/u,
     );

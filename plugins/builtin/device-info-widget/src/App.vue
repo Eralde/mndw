@@ -576,10 +576,9 @@ onUnmounted(() => {
    clipped tail never looks like the end of the widget. The header above it stays put. The scroll area runs through
    the root's and the tile body's padding to the tile's edge, so its bar sits there; the body gives that width back,
    so the content stays where the padding put it. The root keeps its padding: the card's container query measures it.
-   The scroll area is positioned so the copy field's hidden live region, which is absolute, is contained by it: its
-   static position at the bottom of the card would otherwise make the tile taller than its box. */
+   The shared scroll-area host contains the copy field's absolute live region, so its static position at the bottom of
+   the card cannot make the tile taller than its box. */
 .app__scroll {
-  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   margin-inline-end: calc(-1 * (var(--app-inset) + var(--mndw-tile-inset, 0px)));

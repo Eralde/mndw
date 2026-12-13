@@ -260,11 +260,10 @@ mndw-input {
 }
 
 /* The entries run through the tile body's padding to the tile's edge, so the bar sits there; their own padding gives
-   that width back, so the rows stay where they were. They are positioned so the hidden repeat text, which is
-   absolute, is contained here: its static position deep in the log would otherwise make the tile taller than its box
-   and GridStack's surface scroll. */
+   that width back, so the rows stay where they were. The drawn bar's host sheet positions them, so the hidden repeat
+   text, which is absolute, is contained here: its static position deep in the log would otherwise make the tile
+   taller than its box and GridStack's surface scroll. */
 .entries {
-  position: relative;
   flex: 1;
   overflow: auto;
   min-height: 0;

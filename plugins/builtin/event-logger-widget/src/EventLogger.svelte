@@ -241,10 +241,12 @@ header {
   gap: var(--mndw-space-2);
 }
 
+/* At a narrow tile the buttons are 63 + 86 + 102 px; with the default 8 px gap they took two rows at a 279 px tile
+   and left the list 10 px. The smaller gap and filter basis keep the controls on two rows. */
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--mndw-space-2);
+  gap: var(--mndw-space-1);
 }
 
 .category {
@@ -253,13 +255,16 @@ header {
 }
 
 mndw-input {
-  flex: 1 1 12rem;
+  flex: 1 1 6rem;
   min-width: 0;
 }
 
 /* The entries run through the tile body's padding to the tile's edge, so the bar sits there; their own padding gives
-   that width back, so the rows stay where they were. */
+   that width back, so the rows stay where they were. They are positioned so the hidden repeat text, which is
+   absolute, is contained here: its static position deep in the log would otherwise make the tile taller than its box
+   and GridStack's surface scroll. */
 .entries {
+  position: relative;
   flex: 1;
   overflow: auto;
   min-height: 0;

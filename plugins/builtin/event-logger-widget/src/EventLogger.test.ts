@@ -8,6 +8,7 @@ import {createInstance} from './index.js';
 import EventLogger from './EventLogger.svelte';
 import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
+import manifest from '../manifest.json';
 
 interface LoggerHarness {
   app: ReturnType<typeof mount>;
@@ -537,9 +538,27 @@ it('draws the shared bar on the entries and stretches them to the tile edge', as
     expect(region?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
     expect(entriesRule).toContain('margin-inline-end: calc(-1 * var(--mndw-tile-inset, 0px));');
     expect(entriesRule).toContain('padding-inline-end: var(--mndw-tile-inset, 0);');
+    // The entries contain the hidden repeat text (absolute), so its static position cannot grow the tile.
+    expect(entriesRule).toContain('position: relative;');
   } finally {
     await harness.close();
   }
+});
+
+it('keeps the controls to two rows at a narrow tile so the entries keep height', () => {
+  const source = readFileSync(join(import.meta.dirname, 'EventLogger.svelte'), 'utf8');
+  const rule = (selector: string): string =>
+    new RegExp(String.raw`\n${selector}\s*\{([^}]*)\}`).exec(source)?.[1] ?? '';
+
+  // The category and filter share the first row and the three buttons the second at a 279 px tile; otherwise the
+  // header wraps into four rows and leaves the list 10 px.
+  expect(rule('mndw-input')).toContain('flex: 1 1 6rem;');
+  expect(rule('\\.actions')).toContain('gap: var(--mndw-space-1);');
+});
+
+it('needs four rows for the compact controls', () => {
+  // The compact header is about 144 px; a 3-row tile leaves the body about 110 px, so the list would have no height.
+  expect(manifest.size.minH).toBe(4);
 });
 
 it('matches the text filter against the localized summary', async () => {

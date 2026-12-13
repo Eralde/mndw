@@ -18,6 +18,8 @@ A part with nothing in it is left out.
 
 - The plugin approval dialog and the expanded details of an installed plugin show the plugin id, so plugins with
   the same name (such as the traceroute variants) can be told apart.
+- Settings > Plugins warns about a CPU architecture mismatch for any archive whose name ends in `-aarch64.zip`,
+  `-mips.zip` or `-mipsel.zip`, not only for a few bundled examples.
 
 #### Fixed
 
@@ -28,6 +30,10 @@ A part with nothing in it is left out.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
 - Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.
+- Device Info and Event Logger no longer grow their dashboard tile to many times its height through a hidden
+  screen-reader line; on Windows that growth showed a second, classic scroll bar beside the widget's own. The Event
+  Logger also keeps a usable event list when its tile is short: its controls take less height, and its minimum tile
+  is now four rows instead of three.
 
 ### For plugin authors
 

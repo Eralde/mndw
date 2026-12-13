@@ -465,6 +465,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.observerAttempted = false;
     this.cellRegistry = new CellRegistry<Row>(this);
     this.lastCellReconcileSignature = null;
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {
@@ -476,7 +477,12 @@ export class MndwTable<Row = unknown> extends LitElement {
   }
 
   public override willUpdate(changedProperties: Map<string | number | symbol, unknown>): void {
-    if (!this.hasUpdated || changedProperties.size > 0 || this.internalVisibilityNeedsReconcile) {
+    if (
+      !this.hasUpdated
+      || changedProperties.size > 0
+      || this.internalVisibilityNeedsReconcile
+      || this.lastCellReconcileSignature === null
+    ) {
       this.internalVisibilityNeedsReconcile = false;
       this.reconcileState(true);
     } else {

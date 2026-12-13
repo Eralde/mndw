@@ -10,7 +10,7 @@ import {
   type UiOverlayProvider,
   setOverlayProvider,
 } from '../overlay.js';
-import {defineComponents, resetUiTestState} from '../testing/index.js';
+import {defineComponents, reparentElement, resetUiTestState} from '../testing/index.js';
 import {column} from './table-builder.js';
 import {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './column-menu.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
@@ -928,6 +928,37 @@ describe('MndwTable built-in cells', () => {
     expect(badge?.textContent).toContain('cherry');
     expect(shadowOf(el).querySelector('[part="badge-dot"]')).not.toBeNull();
     expect(shadowOf(el).querySelector('mndw-switch')).toBeNull();
+  });
+});
+
+describe('MndwTable re-parenting', () => {
+  it('restores custom cell content without a row update', async () => {
+    const el = makeTable();
+
+    el.columns = [
+      column<TestRow>()({
+        id: 'name',
+        label: 'Name',
+        accessor: (row) => row.name,
+        renderer: () => ({
+          mount: ({node}): void => {
+            node.textContent = 'Framework cell';
+          },
+          update: (): void => {},
+          destroy: (): void => {},
+        }),
+      }),
+    ];
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    expect(el.querySelector<HTMLElement>('[slot^="mc-"]')?.textContent).toBe('Framework cell');
+
+    reparentElement(el);
+    await el.updateComplete;
+
+    expect(el.querySelector<HTMLElement>('[slot^="mc-"]')?.textContent).toBe('Framework cell');
   });
 });
 

@@ -284,6 +284,10 @@ export class ChartTouchTooltip {
     this.outsideListener = null;
   }
 
+  public attach(): void {
+    this.syncOutsideListener();
+  }
+
   private hide(): void {
     this.detach();
     this.options.hide();

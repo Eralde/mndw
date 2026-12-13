@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {setMndwUiLocale} from '../i18n.js';
-import {defineComponents} from '../testing/index.js';
+import {defineComponents, reparentElement} from '../testing/index.js';
 import {MNDW_BAR_CHART_TAG, MndwBarChart} from './bar-chart.js';
 import {
   renderedLabels,
@@ -587,6 +587,31 @@ describe('<mndw-bar-chart>', () => {
 
     element.remove();
     expect(removeEventListener).toHaveBeenCalledWith('pointerdown', reconnectedListener, true);
+  });
+
+  it('restores outside-tap dismissal for a pinned tooltip after re-parenting', async () => {
+    const element = await mount();
+
+    element.points = points;
+    await element.updateComplete;
+
+    const overlay = chartOverlay(element);
+    const outside = document.createElement('button');
+
+    document.body.append(outside);
+    dispatchPointer(overlay, 'pointerdown', {pointerType: 'touch', buttons: 1, clientX: 100, clientY: 100});
+    await element.updateComplete;
+    dispatchPointer(overlay, 'pointerup', {pointerType: 'touch'});
+    dispatchPointer(overlay, 'pointerleave', {pointerType: 'touch'});
+    await element.updateComplete;
+
+    expect(tooltipIsVisible(element)).toBe(true);
+
+    reparentElement(element);
+    dispatchPointer(outside, 'pointerdown', {pointerType: 'touch'});
+    await element.updateComplete;
+
+    expect(tooltipIsVisible(element)).toBe(false);
   });
 
   it('hides a touch tooltip when the browser cancels the gesture', async () => {

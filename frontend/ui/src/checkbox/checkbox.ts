@@ -169,6 +169,7 @@ export class MndwCheckbox extends LitElement {
     super.connectedCallback();
     this.formState.captureInitialAttributes(['checked']);
     this.labelObserver.observe(this, {childList: true, subtree: true, characterData: true});
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

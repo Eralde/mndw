@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {defineComponents, mount as mountComponent, settle} from '../testing/index.js';
+import {defineComponents, mount as mountComponent, reparentElement, settle} from '../testing/index.js';
 import {MNDW_INPUT_TAG, MndwInput} from '../input/input.js';
 import {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tab-panel.js';
 import {MNDW_TAB_TAG, MndwTab} from './tab.js';
@@ -683,5 +683,22 @@ describe('<mndw-tabs> panel value events', () => {
     plain.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(changes).not.toHaveBeenCalled();
+  });
+});
+
+describe('<mndw-tabs> re-parenting', () => {
+  it('restores tab relationships and the selected panel without a child mutation', async () => {
+    const element = await mount(THREE_TABS);
+    const tab = tabOf(element, 'general');
+    const general = panelFor(element, 'general');
+    const network = panelFor(element, 'network');
+
+    reparentElement(element);
+    await element.updateComplete;
+
+    expect(tab.getAttribute('role')).toBe('tab');
+    expect(tab.getAttribute('slot')).toBe('tab');
+    expect(general.hidden).toBe(false);
+    expect(network.hidden).toBe(true);
   });
 });

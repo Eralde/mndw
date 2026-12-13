@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
-import {defineComponents, mount as mountComponent, press, settle} from '../testing/index.js';
+import {defineComponents, mount as mountComponent, press, reparentElement, settle} from '../testing/index.js';
 import {MNDW_RADIO_GROUP_TAG, MndwRadioGroup} from './radio-group.js';
 import {MNDW_RADIO_TAG, MndwRadio} from './radio.js';
 
@@ -282,6 +282,19 @@ describe('<mndw-radio-group> keyboard navigation', () => {
     await press(element, 'ArrowLeft', radios(element)[2]);
 
     expect(element.value).toBe('day');
+  });
+});
+
+describe('<mndw-radio-group> re-parenting', () => {
+  it('restores radio selection and tab stops without a child mutation', async () => {
+    const element = await mount(THREE_RADIOS, 'value="week"');
+
+    reparentElement(element);
+    await element.updateComplete;
+
+    expect(element.getAttribute('role')).toBe('radiogroup');
+    expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
+    expect(tabStops(element)).toEqual(['-1', '0', '-1']);
   });
 });
 

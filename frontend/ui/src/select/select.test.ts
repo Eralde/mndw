@@ -7,7 +7,7 @@ import {MNDW_SELECT_TAG, MndwSelect} from './select.js';
 import {deepActiveElement} from '../focus.js';
 import {setMndwUiLocale} from '../i18n.js';
 import {type UiCloseReason, type UiLayerOptions, type UiOverlayProvider, setOverlayProvider} from '../overlay.js';
-import {defineComponents, mount as mountComponent, resetUiTestState} from '../testing/index.js';
+import {defineComponents, mount as mountComponent, reparentElement, resetUiTestState} from '../testing/index.js';
 
 defineComponents(
   [MNDW_OPTION_TAG, MndwOption],
@@ -965,6 +965,31 @@ describe('<mndw-select> externally closed layers', () => {
 });
 
 describe('<mndw-select> option mutation', () => {
+  it('continues announcing nested text changes after an option is re-parented', async () => {
+    const element = await mount();
+    const option = element.querySelector<MndwOption>(MNDW_OPTION_TAG);
+
+    if (!option) {
+      throw new Error('missing option');
+    }
+
+    const text = option.firstChild;
+    let announcements = 0;
+
+    if (!text) {
+      throw new Error('missing option text');
+    }
+
+    option.addEventListener('mndwoptionchange', () => {
+      announcements += 1;
+    });
+    reparentElement(option);
+    text.textContent = 'Wired LAN';
+    await Promise.resolve();
+
+    expect(announcements).toBe(1);
+  });
+
   it('re-reads options when a child option is relabelled in place', async () => {
     const element = await mount();
     const opened = await openPanel(element);

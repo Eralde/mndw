@@ -127,6 +127,7 @@ export class MndwTooltip extends LitElement {
     document.addEventListener('keydown', this.onKeyDown, true);
     document.addEventListener('pointerup', this.onPointerUp);
     document.addEventListener('pointercancel', this.onPointerUp);
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

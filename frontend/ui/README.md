@@ -28,6 +28,13 @@ The host calls `defineMndwUi()` once because custom element registration is page
 `@mndw/ui` is a host-provided shared dependency and is externalized when packing. For standalone use, pass
 `iconSpriteUrl` to `defineMndwUi` so `<mndw-icon>` can load the SVG sprite; see [icon setup](https://eralde.github.io/mndw/ui/icon).
 
+## Element lifecycle
+
+The host can move a live tile between containers without remounting its elements. Treat `disconnectedCallback()` as
+temporary: if it releases child state, listeners, or observers, restore them in `connectedCallback()`. When restoration
+needs a Lit update or slot reconciliation, call `requestUpdate()` on reconnect because moving a host does not guarantee
+another `slotchange`.
+
 ## Styles
 
 | Page | Summary |

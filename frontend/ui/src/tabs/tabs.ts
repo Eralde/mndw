@@ -82,6 +82,7 @@ export class MndwTabs extends LitElement {
       attributes: true,
       attributeFilter: OBSERVED_ATTRIBUTES,
     });
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

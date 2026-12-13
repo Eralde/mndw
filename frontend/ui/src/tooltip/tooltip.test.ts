@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {defineComponents, mount as mountComponent, settle} from '../testing/index.js';
+import {defineComponents, mount as mountComponent, reparentElement, settle} from '../testing/index.js';
 import {deepActiveElement} from '../focus.js';
 import {MNDW_TOOLTIP_TAG, MndwTooltip} from './tooltip.js';
 
@@ -635,5 +635,23 @@ describe('<mndw-tooltip> visibility', () => {
     expect(cssText).toContain('user-select: text;');
     expect(cssText).toContain('pointer-events: none;');
     expect(cssText).toContain('pointer-events: auto;');
+  });
+});
+
+describe('<mndw-tooltip> re-parenting', () => {
+  it('restores the trigger description and listeners', async () => {
+    const element = await mountOpenable('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
+    const button = trigger(element);
+
+    reparentElement(element);
+    await element.updateComplete;
+
+    expect(describedBy(element)).toEqual([element.id]);
+
+    button.dispatchEvent(new Event('pointerenter', {bubbles: true, composed: true}));
+    await vi.advanceTimersByTimeAsync(element.delay);
+    await element.updateComplete;
+
+    expect(element.hasAttribute('open')).toBe(true);
   });
 });

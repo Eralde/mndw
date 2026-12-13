@@ -102,6 +102,7 @@ export class MndwRadioGroup extends LitElement {
     super.connectedCallback();
     this.formState.captureInitialAttributes(['value']);
     this.addEventListener(MNDW_RADIO_CHANGE_EVENT, this.onRadioChange);
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

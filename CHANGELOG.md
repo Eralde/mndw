@@ -53,6 +53,8 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no `timeoutMs` has no
+  time limit.
 - Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a
   plugin can keep at most 64 active timers at once (`after` and `every` together).
 - `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for absolutely

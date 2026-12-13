@@ -27,6 +27,10 @@ type
     processStartResponseHandler: ProcessStartResponseHandler
   CoreCallScopeState = ref object
     canceled: bool
+  ReadLoopWake = ref object
+    current: Future[void]
+    readyWorkObserved: bool
+    loopEnded: bool
   Backend* = ref object
     reader: TransportReader
     writer: TransportWriter
@@ -48,6 +52,16 @@ type
     timerRegistry: TimerRegistry
     canceledRequests: Table[int64, bool]
     runningCalls: Table[int64, Future[void]]
+    readyHandler: ReadyHandler
+    shutdownHandler: ShutdownHandler
+    readyWork: Future[void]
+    shutdownWork: Future[void]
+    shutdownDeadline: Future[void]
+    shutdownDeadlineMsValue: int64
+    readLoopWake: ReadLoopWake
+    handshakeStarted: bool
+    readyHookStarted: bool
+    shutdownHookStarted: bool
     transport: AsyncSocket
     coreFailure: ref CoreError
     writerBusy: bool
@@ -57,6 +71,8 @@ type
     shutdownSeen: bool
     inputEnded: bool
   BeforeReadyHandler* = proc(backend: Backend): Future[void] {.closure.}
+  ReadyHandler* = proc(backend: Backend): Future[void] {.closure.}
+  ShutdownHandler* = proc(backend: Backend, deadlineMs: int64, reason: string): Future[void] {.closure.}
   Request* = object
     backend*: Backend
     scope*: Scope
@@ -107,6 +123,7 @@ proc newBackendWithTransport(reader: TransportReader, writer: TransportWriter): 
     timerRegistry: newTimerRegistry(),
     canceledRequests: initTable[int64, bool](),
     runningCalls: initTable[int64, Future[void]](),
+    readLoopWake: ReadLoopWake(),
   )
 
 proc newSocketBackend(socket: AsyncSocket): Backend =
@@ -127,11 +144,50 @@ proc openBackend(): Backend =
 proc newBackend*(): Backend =
   openBackend()
 
+proc onReady*(backend: Backend, handler: ReadyHandler) =
+  if backend.isNil or handler.isNil:
+    raise newException(ValueError, "ready handler is required")
+  if backend.handshakeStarted or not backend.readyHandler.isNil:
+    raise newException(ValueError, "ready handler must be registered once before run")
+  backend.readyHandler = handler
+
+proc onShutdown*(backend: Backend, handler: ShutdownHandler) =
+  if backend.isNil or handler.isNil:
+    raise newException(ValueError, "shutdown handler is required")
+  if backend.handshakeStarted or not backend.shutdownHandler.isNil:
+    raise newException(ValueError, "shutdown handler must be registered once before run")
+  backend.shutdownHandler = handler
+
 proc scopedCoreCall(backend: Backend, scope: Scope): CoreCall
 proc unscopedCoreCall(backend: Backend): CoreCall
 proc configureTimerManager(backend: Backend)
 proc cancelCoreCall(backend: Backend, callId: uint64): Future[void]
 proc closeCoreCalls(backend: Backend, error: ref Exception)
+proc startShutdownHook(backend: Backend)
+
+proc watchReadLoop[T](backend: Backend, future: Future[T]) =
+  if future.isNil or future.finished:
+    return
+  let wakeState = backend.readLoopWake
+  future.addCallback(proc() {.gcsafe.} =
+    let wake = wakeState.current
+    if not wake.isNil and not wake.finished:
+      wake.complete()
+  )
+
+proc watchReadyWork(backend: Backend, future: Future[void]) =
+  if future.isNil or future.finished:
+    return
+  let wakeState = backend.readLoopWake
+  future.addCallback(proc() {.gcsafe.} =
+    let wake = wakeState.current
+    if not wake.isNil and not wake.finished:
+      wake.complete()
+    if wakeState.loopEnded and not wakeState.readyWorkObserved:
+      wakeState.readyWorkObserved = true
+      if future.failed:
+        stderr.writeLine("mndw: exception in ready hook: " & future.readError().msg)
+  )
 
 proc hostInfo*(backend: Backend): JsonNode =
   if backend.hello.isNil:
@@ -792,9 +848,16 @@ proc drainCoreEvents(backend: Backend): Future[void] {.async.} =
     of CoreEventShutdown:
       backend.shutdownReasonValue = event.shutdownReason
       backend.shutdownSeen = true
-      backend.closed = true
-      backend.closeCoreCalls(backendError("closed", "host connection closed"))
-      backend.scope.close()
+      backend.shutdownDeadlineMsValue = event.deadlineMs
+      let timeoutMs = if event.deadlineMs <= 0:
+        0
+      elif event.deadlineMs > int64(high(int)):
+        high(int)
+      else:
+        int(event.deadlineMs)
+      backend.shutdownDeadline = sleepAsync(timeoutMs)
+      backend.watchReadLoop(backend.shutdownDeadline)
+      backend.startShutdownHook()
     of CoreEventEnd:
       backend.inputEnded = true
       backend.closed = true
@@ -890,6 +953,7 @@ proc finishCallWork(backend: Backend, callId: int64, work: Future[void]): Future
   backend.canceledRequests.del(callId)
 
 proc handshake(backend: Backend, beforeReady: BeforeReadyHandler = nil): Future[void] {.async.} =
+  backend.handshakeStarted = true
   var helloEvent = none(CoreEvent)
   while helloEvent.isNone:
     let next = backend.nextCoreEvent()
@@ -975,6 +1039,66 @@ proc rci*(connection: Connection): RciService =
 proc configureTimerManager(backend: Backend) =
   backend.timers = newTimerManager(backend.unscopedCoreCall(), backend.timerRegistry)
 
+proc runReadyHook(backend: Backend): Future[void] {.async.} =
+  await backend.readyHandler(backend)
+
+proc runShutdownHook(backend: Backend): Future[void] {.async.} =
+  try:
+    await backend.shutdownHandler(backend, backend.shutdownDeadlineMsValue, backend.shutdownReasonValue)
+  except CatchableError as error:
+    stderr.writeLine("mndw: exception in shutdown hook: " & error.msg)
+
+proc startShutdownHook(backend: Backend) =
+  if backend.shutdownHookStarted or not backend.shutdownSeen:
+    return
+  backend.shutdownHookStarted = true
+  if backend.shutdownHandler.isNil:
+    backend.shutdownWork = newFuture[void]("mndw empty shutdown hook")
+    backend.shutdownWork.complete()
+  else:
+    backend.shutdownWork = backend.runShutdownHook()
+  backend.watchReadLoop(backend.shutdownWork)
+
+proc awaitReadOrLifecycle(backend: Backend, input: Future[string]): Future[bool] {.async.} =
+  if backend.shutdownSeen:
+    if backend.shutdownDeadline.isNil or backend.shutdownDeadline.finished:
+      return false
+  if input.finished:
+    return true
+
+  let wake = newFuture[void]("mndw read or lifecycle hook")
+  backend.readLoopWake.current = wake
+  if input.finished or
+      (not backend.readLoopWake.readyWorkObserved and not backend.readyWork.isNil and backend.readyWork.finished) or
+      (backend.shutdownSeen and not backend.shutdownWork.isNil and backend.shutdownWork.finished and
+        (backend.readyWork.isNil or backend.readyWork.finished) and backend.coreCalls.len == 0) or
+      (backend.shutdownSeen and not backend.shutdownDeadline.isNil and backend.shutdownDeadline.finished):
+    wake.complete()
+  await wake
+  if backend.readLoopWake.current == wake:
+    backend.readLoopWake.current = nil
+  if backend.shutdownSeen and (backend.shutdownDeadline.isNil or backend.shutdownDeadline.finished):
+    return false
+  return true
+
+proc observeReadyWork(backend: Backend, afterLoop = false) =
+  if backend.readyWork.isNil or backend.readLoopWake.readyWorkObserved or not backend.readyWork.finished:
+    return
+  backend.readLoopWake.readyWorkObserved = true
+  try:
+    backend.readyWork.read()
+  except CatchableError as error:
+    if afterLoop or backend.shutdownSeen:
+      stderr.writeLine("mndw: exception in ready hook: " & error.msg)
+    else:
+      raise
+
+proc logShutdownDeadline(backend: Backend) =
+  if not backend.shutdownWork.isNil and not backend.shutdownWork.finished:
+    stderr.writeLine("mndw: shutdown deadline passed before shutdown hook finished")
+  elif (not backend.readyWork.isNil and not backend.readyWork.finished) or backend.coreCalls.len > 0:
+    stderr.writeLine("mndw: shutdown deadline passed with backend work still pending")
+
 proc endInput(backend: Backend): Future[void] {.async.} =
   try:
     backend.core.endInput()
@@ -985,21 +1109,47 @@ proc endInput(backend: Backend): Future[void] {.async.} =
   await backend.flushCoreOutput()
 
 proc readLoop(backend: Backend): Future[void] {.async.} =
+  var input: Future[string]
+  if not backend.readyHookStarted:
+    backend.readyHookStarted = true
+    if not backend.readyHandler.isNil:
+      backend.readyWork = backend.runReadyHook()
+      backend.watchReadyWork(backend.readyWork)
   try:
-    while not backend.shutdownSeen and not backend.inputEnded:
+    while not backend.inputEnded:
       if not backend.coreFailure.isNil:
         raise backend.coreFailure
       await backend.drainCoreEvents()
       await backend.flushCoreOutput()
-      if backend.shutdownSeen or backend.inputEnded:
+      if backend.shutdownSeen:
+        backend.startShutdownHook()
+      backend.observeReadyWork()
+      if backend.shutdownSeen:
+        let readyWorkDone = backend.readyWork.isNil or backend.readyWork.finished
+        if not backend.shutdownWork.isNil and backend.shutdownWork.finished and readyWorkDone and
+            backend.coreCalls.len == 0:
+          backend.shutdownWork.read()
+          break
+        if backend.shutdownDeadline.isNil or backend.shutdownDeadline.finished:
+          backend.logShutdownDeadline()
+          break
+      if backend.inputEnded:
         break
-      var bytes: string
+      if input.isNil:
+        input = backend.reader()
+        backend.watchReadLoop(input)
+      if not await backend.awaitReadOrLifecycle(input):
+        backend.logShutdownDeadline()
+        break
+      if not input.finished:
+        continue
+      var bytes = ""
       try:
-        bytes = await backend.reader()
+        bytes = await input
       except CatchableError:
         if not backend.coreFailure.isNil:
           raise backend.coreFailure
-        bytes = ""
+      input = nil
       if bytes.len == 0:
         await backend.endInput()
         break
@@ -1023,6 +1173,8 @@ proc readLoop(backend: Backend): Future[void] {.async.} =
       stream.scope.close()
     if not backend.transport.isNil:
       backend.transport.close()
+  backend.readLoopWake.loopEnded = true
+  backend.observeReadyWork(afterLoop = true)
 
 when defined(mndwBackendTests):
   type

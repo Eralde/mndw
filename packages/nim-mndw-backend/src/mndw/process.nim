@@ -45,7 +45,6 @@ type
     scope: Scope
 
 const
-  DefaultProcessTimeoutMs* = 30_000'i64
   DefaultProcessStopGraceMs* = 2_000'i64
   MaxProcessLineBytes* = 1_048_576
 

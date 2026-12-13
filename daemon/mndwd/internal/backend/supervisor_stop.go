@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"mndwd/internal/pluginhost/core"
 )
 
 type stopOperationResult struct {
@@ -19,6 +21,10 @@ type processReapWait func(context.Context, <-chan struct{}, time.Duration) (bool
 
 // StopAll stops every supervised service and removes its runtime evidence.
 func (s *Supervisor) StopAll(ctx context.Context) error {
+	return s.stopAll(ctx, core.ShutdownReasonStop)
+}
+
+func (s *Supervisor) stopAll(ctx context.Context, reason core.ShutdownReason) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -70,6 +76,7 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 	startStops := func(indices []int) {
 		for _, index := range indices {
 			pluginID := pluginIDs[index]
+
 			stops.Add(1)
 
 			go func(index int, pluginID string) {
@@ -77,7 +84,7 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 
 				record := stopResults[index].record
 
-				stopErr := s.stopProcessBounded(ctx, pluginID, stopRelease)
+				stopErr := s.stopProcessBoundedWithReason(ctx, pluginID, stopRelease, reason)
 
 				var stop *stopState
 
@@ -174,6 +181,14 @@ func stopFinished(ctx context.Context, done <-chan struct{}) bool {
 }
 
 func (s *Supervisor) stopService(run *operationRun) error {
+	if run == nil {
+		return errSuperseded
+	}
+
+	return s.stopServiceWithReason(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
+}
+
+func (s *Supervisor) stopServiceWithReason(run *operationRun, reason core.ShutdownReason) error {
 	if !s.isCurrent(run) {
 		return errSuperseded
 	}
@@ -190,15 +205,24 @@ func (s *Supervisor) stopService(run *operationRun) error {
 
 	defer cancel()
 
-	return s.stopProcess(stopCtx, run.name, stopRelease)
+	return s.stopProcessWithReason(stopCtx, run.name, stopRelease, reason)
 }
 
 func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stopKind) error {
-	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessReap)
+	return s.stopProcessWithReason(ctx, pluginID, kind, core.ShutdownReasonStop)
 }
 
-func (s *Supervisor) stopProcessBounded(ctx context.Context, pluginID string, kind stopKind) error {
-	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessExitContext)
+func (s *Supervisor) stopProcessWithReason(ctx context.Context, pluginID string, kind stopKind, reason core.ShutdownReason) error {
+	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessReap, reason)
+}
+
+func (s *Supervisor) stopProcessBoundedWithReason(
+	ctx context.Context,
+	pluginID string,
+	kind stopKind,
+	reason core.ShutdownReason,
+) error {
+	return s.stopProcessWithReapWait(ctx, pluginID, kind, waitForProcessExitContext, reason)
 }
 
 func (s *Supervisor) stopProcessWithReapWait(
@@ -206,6 +230,7 @@ func (s *Supervisor) stopProcessWithReapWait(
 	pluginID string,
 	kind stopKind,
 	waitForReap processReapWait,
+	reason core.ShutdownReason,
 ) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -284,6 +309,10 @@ func (s *Supervisor) stopProcessWithReapWait(
 		reaped := process == nil
 
 		if process != nil {
+			if err := writeShutdownReason(paths, reason); err != nil {
+				s.cfg.Logger.Warn("shutdown reason file unavailable", "plugin", pluginID, "error", err)
+			}
+
 			if process.handle != nil {
 				_ = process.handle.Terminate()
 			}

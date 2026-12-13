@@ -554,6 +554,22 @@ suite "host protocol calls":
     else:
       check false
 
+  test "shutdown reason is read-only and defaults to stop when no reason arrives":
+    let shutdown = Frame(header: %*{"deadlineMs": 1000, "reason": "remove", "t": "shutdown"})
+    let backend = newBackend(queuedReader(@[hello(1), shutdown]), recordingWriter(RecordingWriter()))
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+    check backend.shutdownReason == "remove"
+    when compiles(backend.shutdownReason = "disable"):
+      check false
+    else:
+      check true
+
+    let ended = newBackend(queuedReader(@[hello(1)]), recordingWriter(RecordingWriter()))
+    waitFor ended.handshake()
+    waitFor ended.readLoop()
+    check ended.shutdownReason == "stop"
+
   test "run performs the handshake and reads until end of file":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))

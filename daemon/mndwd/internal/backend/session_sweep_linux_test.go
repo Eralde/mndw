@@ -576,6 +576,76 @@ func TestStaleRuntimeDoesNotGroupSignalNonLeaderLease(t *testing.T) {
 	}
 }
 
+func TestRecoverStaleRuntimeRemovesShutdownReasonBeforeTerminatingProcess(t *testing.T) {
+	paths, reader := staleRecoveryFixture(t, "boot-a", 84)
+	reader.identities[84] = processIdentityForLease(reader.lease)
+	reader.processes = []sessionProcess{{PID: 84, PGID: 84, SessionID: 84, State: 'S', StartTimeTicks: 100}}
+
+	if err := os.WriteFile(paths.ShutdownReasonFile, []byte("remove"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sawFreshReasonState := false
+	reader.beforeSignal = func() {
+		_, err := os.Stat(paths.ShutdownReasonFile)
+		sawFreshReasonState = errors.Is(err, os.ErrNotExist)
+	}
+
+	if err := recoverStaleRuntimeLinuxWithReader(paths, 100*time.Millisecond, reader, backendTestLogger()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !sawFreshReasonState {
+		t.Fatal("stale shutdown reason file was still present when recovery signaled the process")
+	}
+}
+
+func TestRecoverStaleRuntimeSignalsAfterShutdownReasonRemovalFailure(t *testing.T) {
+	paths, reader := staleRecoveryFixture(t, "boot-a", 85)
+	reader.identities[85] = processIdentityForLease(reader.lease)
+	reader.processes = []sessionProcess{{PID: 85, PGID: 85, SessionID: 85, State: 'S', StartTimeTicks: 100}}
+
+	if err := os.WriteFile(paths.ShutdownReasonFile, []byte("remove"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(paths.PluginDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = os.Chmod(paths.PluginDir, 0o700)
+	})
+
+	var reasonAtSignal []byte
+	var readErr error
+	var chmodErr error
+	reader.beforeSignal = func() {
+		reasonAtSignal, readErr = os.ReadFile(paths.ShutdownReasonFile)
+		chmodErr = os.Chmod(paths.PluginDir, 0o700)
+	}
+
+	if err := recoverStaleRuntimeLinuxWithReader(paths, 100*time.Millisecond, reader, backendTestLogger()); err != nil {
+		t.Fatal(err)
+	}
+
+	if readErr != nil {
+		t.Fatalf("read shutdown reason before signal: %v", readErr)
+	}
+
+	if chmodErr != nil {
+		t.Fatalf("restore runtime directory permissions: %v", chmodErr)
+	}
+
+	if string(reasonAtSignal) != "stop" {
+		t.Fatalf("shutdown reason at signal = %q, want stop after removal failed", reasonAtSignal)
+	}
+
+	if got := strings.Join(reader.actions, ","); got != "group:85:15" {
+		t.Fatalf("signals = %q, want SIGTERM to stale process group despite removal failure", got)
+	}
+}
+
 func TestRecoverStaleRuntimeFromAnotherBootKillsNothing(t *testing.T) {
 	paths, reader := staleRecoveryFixture(t, "old-boot", 90)
 	reader.bootID = "current-boot"
@@ -738,6 +808,7 @@ type fakeSessionSweepReader struct {
 	ignoreProcessTerm bool
 	ignoreGroupTerm   bool
 	lease             ServiceLease
+	beforeSignal      func()
 }
 
 func (reader *fakeSessionSweepReader) BootID() (string, error) {
@@ -775,6 +846,10 @@ func (reader *fakeSessionSweepReader) ProcessEnvironment(pid int) ([]byte, error
 }
 
 func (reader *fakeSessionSweepReader) SignalProcess(pid int, signal syscall.Signal) error {
+	if reader.beforeSignal != nil {
+		reader.beforeSignal()
+	}
+
 	reader.actions = append(reader.actions, fmt.Sprintf("pid:%d:%d", pid, signal))
 
 	if !reader.survive && !(reader.ignoreProcessTerm && signal == syscall.SIGTERM) {
@@ -785,6 +860,10 @@ func (reader *fakeSessionSweepReader) SignalProcess(pid int, signal syscall.Sign
 }
 
 func (reader *fakeSessionSweepReader) SignalProcessGroup(pgid int, signal syscall.Signal) error {
+	if reader.beforeSignal != nil {
+		reader.beforeSignal()
+	}
+
 	reader.actions = append(reader.actions, fmt.Sprintf("group:%d:%d", pgid, signal))
 
 	if !reader.survive && !(reader.ignoreGroupTerm && signal == syscall.SIGTERM) {

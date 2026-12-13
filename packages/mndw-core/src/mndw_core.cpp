@@ -190,6 +190,7 @@ struct Event {
   mndw_event pub{};
   Doc header;
   std::string header_text;
+  std::string shutdown_reason;
   std::string payload;
   std::string route;
   std::string method;
@@ -493,6 +494,7 @@ struct mndw_core {
     current.pub.query = borrowed(current.query);
     current.pub.protocol = borrowed(current.protocol);
     current.pub.message = borrowed(current.message);
+    current.pub.shutdown_reason = borrowed(current.shutdown_reason);
   }
 
   void next_event(mndw_event *out, bool deferred_credit) {
@@ -671,6 +673,15 @@ struct mndw_core {
     std::string header_text(wire);
     Event &event = push(MNDW_EV_SHUTDOWN);
     event.pub.deadline_ms = optional_int(header, "deadlineMs", 0);
+    event.shutdown_reason = "stop";
+    yyjson_val *reason = field(header, "reason");
+    if (yyjson_is_str(reason)) {
+      const std::string_view value = str_of(reason);
+      if (value == "remove" || value == "disable" || value == "restart" || value == "upgrade" || value == "stop" ||
+          value == "reconcile") {
+        event.shutdown_reason = std::string(value);
+      }
+    }
     event.header = std::move(header);
     event.header_text = std::move(header_text);
   }

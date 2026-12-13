@@ -41,6 +41,7 @@ type
     processTags: Table[int64, uint64]
     websocketTags: Table[int64, uint64]
     nextTag: uint64
+    shutdownReasonValue: string
     requestScopes: Table[int64, Scope]
     scope*: Scope
     timers*: TimerManager
@@ -100,6 +101,7 @@ proc newBackendWithTransport(reader: TransportReader, writer: TransportWriter): 
     processTags: initTable[int64, uint64](),
     websocketTags: initTable[int64, uint64](),
     nextTag: 1'u64,
+    shutdownReasonValue: "stop",
     requestScopes: initTable[int64, Scope](),
     scope: newScope(%"plugin"),
     timerRegistry: newTimerRegistry(),
@@ -135,6 +137,9 @@ proc hostInfo*(backend: Backend): JsonNode =
   if backend.hello.isNil:
     return newJObject()
   result = backend.hello.copy()
+
+proc shutdownReason*(backend: Backend): string =
+  backend.shutdownReasonValue
 
 proc backendError(code, message: string): ref HostError =
   result = newException(HostError, message)
@@ -785,6 +790,7 @@ proc drainCoreEvents(backend: Backend): Future[void] {.async.} =
           backend.canceledRequests[callId] = true
           backend.requestScopes[callId].close()
     of CoreEventShutdown:
+      backend.shutdownReasonValue = event.shutdownReason
       backend.shutdownSeen = true
       backend.closed = true
       backend.closeCoreCalls(backendError("closed", "host connection closed"))

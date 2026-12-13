@@ -34,6 +34,7 @@ type
     dropped: int64
     atMs {.importc: "at_ms".}: int64
     deadlineMs {.importc: "deadline_ms".}: int64
+    shutdownReason {.importc: "shutdown_reason".}: CoreString
     timerCanceled {.importc: "timer_canceled".}: uint32
   CoreRawProcess {.importc: "mndw_process", header: "mndw_core.h", bycopy.} = object
     path: CoreString
@@ -80,6 +81,7 @@ type
     dropped*: int64
     atMs*: int64
     deadlineMs*: int64
+    shutdownReason*: string
     timerCanceled*: bool
   CoreHeader* = object
     name*: string
@@ -99,7 +101,7 @@ type
     maxStderrBytes*: uint32
 
 const
-  CoreAbi = 1'u32
+  CoreAbi = 2'u32
   CoreStatusOk* = 0'i32
   CoreStatusBadRequest* = 1'i32
   CoreStatusUnsupported* = 2'i32
@@ -313,6 +315,7 @@ proc copiedEvent(raw: CoreRawEvent): CoreEvent =
     dropped: raw.dropped,
     atMs: raw.atMs,
     deadlineMs: raw.deadlineMs,
+    shutdownReason: copyString(raw.shutdownReason),
     timerCanceled: raw.timerCanceled != 0,
   )
 

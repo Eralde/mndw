@@ -8,12 +8,13 @@ import (
 )
 
 type RuntimePaths struct {
-	Root             string
-	PluginID         string
-	PluginDir        string
-	BackendSocket    string
-	RCISessionSocket string
-	ServiceLease     string
+	Root               string
+	PluginID           string
+	PluginDir          string
+	BackendSocket      string
+	ShutdownReasonFile string
+	RCISessionSocket   string
+	ServiceLease       string
 }
 
 func NewRuntimePaths(root, pluginID string) (RuntimePaths, error) {
@@ -28,12 +29,13 @@ func NewRuntimePaths(root, pluginID string) (RuntimePaths, error) {
 	pluginDir := filepath.Join(root, pluginID)
 
 	return RuntimePaths{
-		Root:             root,
-		PluginID:         pluginID,
-		PluginDir:        pluginDir,
-		BackendSocket:    filepath.Join(pluginDir, "backend.sock"),
-		RCISessionSocket: filepath.Join(pluginDir, "rci-session.sock"),
-		ServiceLease:     filepath.Join(pluginDir, "service.lease"),
+		Root:               root,
+		PluginID:           pluginID,
+		PluginDir:          pluginDir,
+		BackendSocket:      filepath.Join(pluginDir, "backend.sock"),
+		ShutdownReasonFile: filepath.Join(pluginDir, ".mndw-shutdown-reason"),
+		RCISessionSocket:   filepath.Join(pluginDir, "rci-session.sock"),
+		ServiceLease:       filepath.Join(pluginDir, "service.lease"),
 	}, nil
 }
 

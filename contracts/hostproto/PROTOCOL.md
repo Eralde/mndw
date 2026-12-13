@@ -24,7 +24,7 @@ Unknown header fields are ignored. An unknown message type ends the connection; 
 | `credit` | guest to host | `sid`, positive `bytes`; no payload | Returns cost of host-to-guest messages the guest has taken. |
 | `close` | both | Direction-specific; see [close codes and stream endings](#close-codes-and-stream-endings) | Ends a WebSocket or process stream. |
 | `cancel` | both | `id`; no payload | Requests cancellation of a call. |
-| `shutdown` | host | `deadlineMs`; no payload | Host is stopping; guest should save state and exit. |
+| `shutdown` | host | `deadlineMs`, `reason`; no payload | Host is stopping the plugin; guest should save state and exit. |
 | `timer` | host | `timerId`, `atMs`; no payload | A timer the guest set fires ([timers](#timers)). |
 
 The message types are the eleven in this table, fixed by `proto`. A new type needs a new `proto`; neither side
@@ -319,6 +319,21 @@ connection closed, and the `close` of a browser that left just before. The guest
 for a stream it has ended, and owes no `credit` for them. Process `data` and `close`, answers to the guest's calls,
 `timer` and `cancel` still arrive and are handled as usual. The host sends no new `http.request` or `ws.open` after
 `shutdown`.
+
+`shutdown.reason` is a closed string set. Its value describes why the host is stopping this plugin:
+
+| Value | Meaning |
+| --- | --- |
+| `remove` | The plugin is being deleted. |
+| `disable` | The plugin is being disabled. |
+| `restart` | An explicit restart was requested. A later disable or removal may supersede it before another start. |
+| `upgrade` | The plugin is being updated. |
+| `stop` | `mndwd` is stopping or preparing platform maintenance; it may keep running afterwards. |
+| `reconcile` | The host is correcting runtime state after a configuration, approval, or activation-gate change. |
+
+The field is additive: older guests ignore it as an unknown header field. A guest receiving a shutdown frame without
+`reason`, or with an unknown reason value, must treat it as `stop`. This keeps new guests compatible with older hosts
+and gives unknown values a safe fallback.
 
 During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
 timers. `timer.set` answers `closed` only in two spans: after the host starts to stop and before it has queued the

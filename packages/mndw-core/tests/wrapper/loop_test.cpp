@@ -99,8 +99,9 @@ void loop_test() {
 
   mndw::Plugin shutdown_signal;
   bool shutdown_called = false;
-  shutdown_signal.on_shutdown([&](int64_t deadline_ms) {
+  shutdown_signal.on_shutdown([&](int64_t deadline_ms, std::string_view reason) {
     CHECK(deadline_ms == 5000);
+    CHECK(reason == "remove");
     CHECK(!shutdown_signal.stopped());
     shutdown_called = true;
   });
@@ -108,7 +109,7 @@ void loop_test() {
   custom_loop_feed(shutdown_signal, R"({"proto":1,"t":"hello"})");
   custom_loop_dispatch(shutdown_signal);
   CHECK(!shutdown_signal.stopped());
-  custom_loop_feed(shutdown_signal, R"({"deadlineMs":5000,"t":"shutdown"})");
+  custom_loop_feed(shutdown_signal, R"({"deadlineMs":5000,"reason":"remove","t":"shutdown"})");
   custom_loop_dispatch(shutdown_signal);
   CHECK(shutdown_called);
   CHECK(shutdown_signal.stopped());

@@ -19,13 +19,14 @@ import (
 )
 
 type testGuest struct {
-	host         *Host
-	load         func(*Host) error
-	request      func(int, Handle)
-	opened       func(int, Handle)
-	event        func(Event)
-	shutdown     func()
-	shutdownDone <-chan struct{}
+	host               *Host
+	load               func(*Host) error
+	request            func(int, Handle)
+	opened             func(int, Handle)
+	event              func(Event)
+	shutdown           func()
+	shutdownWithReason func(ShutdownReason)
+	shutdownDone       <-chan struct{}
 }
 
 func TestHostListensOnlyAfterScriptLoaded(t *testing.T) {
@@ -113,7 +114,13 @@ func (guest *testGuest) Event(event Event) {
 	}
 }
 
-func (guest *testGuest) Shutdown() {
+func (guest *testGuest) Shutdown(reason ShutdownReason) {
+	if guest.shutdownWithReason != nil {
+		guest.shutdownWithReason(reason)
+
+		return
+	}
+
 	if guest.shutdown != nil {
 		guest.shutdown()
 	}

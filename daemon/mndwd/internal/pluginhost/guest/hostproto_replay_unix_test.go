@@ -403,6 +403,18 @@ func (r *replay) readHostFrame(index int, expected protoFrame) {
 
 	if strings.Contains(header, `"t":"shutdown"`) {
 		r.sawShutdown = true
+
+		var shutdown struct {
+			Reason string `json:"reason"`
+		}
+
+		if err := json.Unmarshal([]byte(header), &shutdown); err != nil {
+			t.Fatalf("frame %d: decode shutdown reason: %v", index, err)
+		}
+
+		if shutdown.Reason != "stop" {
+			t.Fatalf("frame %d: shutdown reason = %q, want stop", index, shutdown.Reason)
+		}
 	}
 
 	r.learnHostIDs(expected.Header, header)

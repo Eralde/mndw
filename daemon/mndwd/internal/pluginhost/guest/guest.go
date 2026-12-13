@@ -635,14 +635,14 @@ func (guest *Guest) CancelRequests() {
 }
 
 // Shutdown sends the protocol stop. It does not wait for WebSocket streams: shutdown itself ends them.
-func (guest *Guest) Shutdown() {
-	guest.shutdownOnce.Do(func() { go guest.shutdownGuestProcess() })
+func (guest *Guest) Shutdown(reason core.ShutdownReason) {
+	guest.shutdownOnce.Do(func() { go guest.shutdownGuestProcess(reason) })
 }
 
 // ShutdownDone closes after the guest exits or is killed at its configured shutdown deadline.
 func (guest *Guest) ShutdownDone() <-chan struct{} { return guest.shutdownDone }
 
-func (guest *Guest) shutdownGuestProcess() {
+func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 	defer close(guest.shutdownDone)
 
 	guest.closing.Store(true)
@@ -663,7 +663,14 @@ func (guest *Guest) shutdownGuestProcess() {
 		deadlineMS = 1
 	}
 
-	if err := guest.writer.writeControl(makeFrame("shutdown", map[string]any{"deadlineMs": deadlineMS}, nil)); err != nil {
+	if !reason.Valid() {
+		reason = core.ShutdownReasonStop
+	}
+
+	if err := guest.writer.writeControl(makeFrame("shutdown", map[string]any{
+		"deadlineMs": deadlineMS,
+		"reason":     string(reason),
+	}, nil)); err != nil {
 		_ = guest.stopProcess()
 
 		return

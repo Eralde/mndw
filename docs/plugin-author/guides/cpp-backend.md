@@ -738,13 +738,20 @@ const std::string text = reply.text();
 ## Shutdown
 
 When `mndwd` stops the plugin, the host first closes every WebSocket: each `on_close` runs with `shutdown`. Then
-`on_shutdown` runs:
+`on_shutdown` runs with the shutdown deadline and reason:
 
 ```cpp
-plugin.on_shutdown([&plugin](int64_t /* deadline_ms */) {
+plugin.on_shutdown([&plugin](int64_t deadline_ms, std::string_view reason) {
+  (void)deadline_ms;
+  (void)reason;  // remove, disable, restart, upgrade, stop or reconcile
   (void)plugin.storage_put("state.json", state_json(), [](const mndw::Result &) {});
 });
 ```
+
+The values mean plugin deletion, operator disable, explicit restart, update, daemon stop or platform maintenance, and
+host-side correction after a configuration, approval, or activation-gate change. A later disable or removal may
+supersede a restart before another start. Existing callbacks that accept only `deadline_ms` continue to work. A missing
+or unknown reason is exposed as `stop`.
 
 Storage and RCI calls still work here, and programs that are already running still send their output and `on_exit`.
 A new `start` or `capture` may fail with `closed`. Save what you need. The plugin ends as soon as no call of its own

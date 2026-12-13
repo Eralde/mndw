@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+
+	"mndwd/internal/pluginhost/core"
 )
 
 // The launch events are the steps startService takes after planStartLocked: the launch ends or the child is attached,
@@ -362,7 +364,7 @@ func TestRuleCleanupFailedStart(t *testing.T) {
 			start: []rulePlugin{plug("beta", launchRegistered)},
 			drive: func(h *ruleHarness) string {
 				h.closeExit("beta", nil)
-				h.s.cleanupFailedStart("beta")
+				h.s.cleanupFailedStart(h.run["beta"], core.ShutdownReasonReconcile)
 
 				return "cleaned"
 			},
@@ -372,7 +374,7 @@ func TestRuleCleanupFailedStart(t *testing.T) {
 			name:  "cleanup: a child that does not exit leaves the keep stop in flight when the window ends, until the child exits",
 			start: []rulePlugin{plug("beta", launchRegistered)},
 			drive: func(h *ruleHarness) string {
-				h.s.cleanupFailedStart("beta")
+				h.s.cleanupFailedStart(h.run["beta"], core.ShutdownReasonReconcile)
 
 				inFlight := h.projectNow("beta")
 
@@ -389,7 +391,7 @@ func TestRuleCleanupFailedStart(t *testing.T) {
 			start:    []rulePlugin{plug("beta", launchRegistered)},
 			drive: func(h *ruleHarness) string {
 				h.closeExit("beta", nil)
-				h.s.cleanupFailedStart("beta")
+				h.s.cleanupFailedStart(h.run["beta"], core.ShutdownReasonReconcile)
 
 				return "cleaned"
 			},
@@ -411,7 +413,7 @@ func TestRuleReapUnregisteredProcess(t *testing.T) {
 			h.closeExit("beta", nil)
 		}
 
-		h.s.reapUnregisteredProcess("beta", process)
+		h.s.reapUnregisteredProcess(h.run["beta"], process, core.ShutdownReasonReconcile)
 
 		return "reaped"
 	}
@@ -427,7 +429,7 @@ func TestRuleReapUnregisteredProcess(t *testing.T) {
 			name:  "reap: a registered child is not the reaper's to stop",
 			start: []rulePlugin{plug("beta", launchRegistered)},
 			drive: func(h *ruleHarness) string {
-				h.s.reapUnregisteredProcess("beta", h.process["beta"])
+				h.s.reapUnregisteredProcess(h.run["beta"], h.process["beta"], core.ShutdownReasonReconcile)
 
 				return "reaped"
 			},
@@ -437,7 +439,7 @@ func TestRuleReapUnregisteredProcess(t *testing.T) {
 			name:  "reap: a child the record does not own is not the reaper's to stop",
 			start: []rulePlugin{plug("beta", launchStarted)},
 			drive: func(h *ruleHarness) string {
-				h.s.reapUnregisteredProcess("beta", newLaunchChild())
+				h.s.reapUnregisteredProcess(h.run["beta"], newLaunchChild(), core.ShutdownReasonReconcile)
 
 				return "reaped"
 			},

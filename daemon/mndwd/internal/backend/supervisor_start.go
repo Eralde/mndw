@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"mndwd/internal/pluginhost/core"
 )
 
 type startAction int
@@ -209,13 +211,13 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		// An updated service may already own a slot. Stop that old process,
 		// then leave the incompatible manifest represented as stopped without
 		// exposing a listener or scheduling retries for the unsupported version.
-		_ = s.stopProcess(run.ctx, spec.PluginID, stopRelease)
+		_ = s.stopProcessWithReason(run.ctx, spec.PluginID, stopRelease, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
 		s.restampIncompatible(run, spec)
 
 		return plan.err
 	case startReplace:
-		if err := s.stopProcess(run.ctx, spec.PluginID, stopRestart); err != nil {
+		if err := s.stopProcessWithReason(run.ctx, spec.PluginID, stopRestart, shutdownReasonForLifecycle(run.op, run.targetIntent)); err != nil {
 			return err
 		}
 
@@ -287,14 +289,14 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 	registered := s.registerServiceProcess(run, record, spec.PluginID, paths, process, stderr)
 
 	if !registered {
-		s.reapUnregisteredProcess(spec.PluginID, process)
+		s.reapUnregisteredProcess(run, process, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
 		return errSuperseded
 	}
 
 	if err := s.probeServiceReadiness(run.ctx, paths, spec); err != nil {
 		// Readiness can fail because run.ctx was canceled, so cleanup needs its own bounded stop window.
-		s.cleanupFailedStart(spec.PluginID)
+		s.cleanupFailedStart(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
 		s.failStart(run, spec.PluginID, err)
 
@@ -303,14 +305,14 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 
 	if !s.refreshServiceLease(run, record, paths, process) {
 		// Supersession cancels run.ctx too; let process cleanup finish under the configured stop timeouts.
-		s.cleanupFailedStart(spec.PluginID)
+		s.cleanupFailedStart(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
 		return errSuperseded
 	}
 
 	if !s.markServiceReady(run, record) {
 		// Supersession cancels run.ctx too; let process cleanup finish under the configured stop timeouts.
-		s.cleanupFailedStart(spec.PluginID)
+		s.cleanupFailedStart(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
 		return errSuperseded
 	}
@@ -382,7 +384,7 @@ func (s *Supervisor) attachStartedProcess(record *pluginRecord, launch *launchId
 	s.unlock()
 }
 
-func (s *Supervisor) cleanupFailedStart(pluginID string) {
+func (s *Supervisor) cleanupFailedStart(run *operationRun, reason core.ShutdownReason) {
 	cleanupCtx, cancel := context.WithTimeout(s.lifetimeCtx, s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
 
 	defer cancel()
@@ -393,13 +395,15 @@ func (s *Supervisor) cleanupFailedStart(pluginID string) {
 
 	s.mu.Lock()
 
+	reason = s.shutdownReasonForCleanupLocked(run, reason)
+
 	if s.shuttingDown {
 		kind = stopRelease
 	}
 
 	s.unlock()
 
-	_ = s.stopProcess(cleanupCtx, pluginID, kind)
+	_ = s.stopProcessWithReason(cleanupCtx, run.name, kind, reason)
 }
 
 func (s *Supervisor) registerServiceProcess(

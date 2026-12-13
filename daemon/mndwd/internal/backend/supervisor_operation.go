@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+
+	"mndwd/internal/pluginhost/core"
 )
 
 type lifecycleToken struct {
@@ -269,6 +271,14 @@ func (s *Supervisor) stopServiceForLifecycle(token *lifecycleToken) error {
 	}
 
 	return s.stopService(token.run)
+}
+
+func (s *Supervisor) stopServiceForLifecycleWithReason(token *lifecycleToken, reason core.ShutdownReason) error {
+	if token == nil {
+		return errSuperseded
+	}
+
+	return s.stopServiceWithReason(token.run, reason)
 }
 
 // dropServiceForLifecycle marks the service record of a plugin whose new manifest no longer declares a backend for

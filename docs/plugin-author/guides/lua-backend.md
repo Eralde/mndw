@@ -681,7 +681,8 @@ there, and so do programs that are already running, so save what you need. A new
 For example:
 
 ```lua
-mndw.on_shutdown(function()
+mndw.on_shutdown(function(reason)
+  -- reason: remove, disable, restart, upgrade, stop or reconcile
   mndw.storage.write("state.json", mndw.json.encode(state))
 end)
 ```

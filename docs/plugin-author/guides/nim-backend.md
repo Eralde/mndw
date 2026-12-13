@@ -557,8 +557,11 @@ stderr.writeLine("traceroute could not start: " & hostErrorCodeName(error.code))
 
 When `mndwd` stops the plugin, the host closes every browser WebSocket with 1012. The backend then sees the end at
 once: every `receive` returns `none`, every waiting call fails with `canceled` or `closed`, and `run` returns.
-Programs that are still running are stopped by the host. Nim backends have no shutdown hook, so save what must
-survive a restart when it changes, not at the end.
+Programs that are still running are stopped by the host. After `run` returns, the read-only getter
+`backend.shutdownReason` reports one of `remove`, `disable`, `restart`, `upgrade`, `stop` or `reconcile`. It reports
+`stop` if the host omits the field, sends an unknown value, or the connection ends without a shutdown frame. Nim
+backends have no shutdown hook. By the time this getter is available, host calls are closed, so it is useful for
+logging only; save state as it changes. A hook that can still call RCI and storage remains a follow-up.
 
 ## Errors
 

@@ -735,9 +735,13 @@ func (binding *Binding) Close() {
 }
 
 // BeginShutdown queues Lua shutdown hooks as plugin-scoped host tasks.
-func (binding *Binding) BeginShutdown() {
+func (binding *Binding) BeginShutdown(shutdownReason core.ShutdownReason) {
 	if binding.state == nil || binding.shutdownStarted {
 		return
+	}
+
+	if !shutdownReason.Valid() {
+		shutdownReason = core.ShutdownReasonStop
 	}
 
 	binding.shutdownStarted = true
@@ -750,7 +754,12 @@ func (binding *Binding) BeginShutdown() {
 	for _, hook := range binding.shutdownHooks {
 		binding.shutdownRemaining++
 
-		binding.enqueue(&task{kind: taskShutdown, function: hook, scope: binding.config.PluginScope})
+		binding.enqueue(&task{
+			kind:     taskShutdown,
+			function: hook,
+			args:     []lua.LValue{lua.LString(shutdownReason)},
+			scope:    binding.config.PluginScope,
+		})
 	}
 
 	if binding.shutdownRemaining == 0 {
@@ -799,8 +808,8 @@ func (binding *Binding) ShutdownDone() <-chan struct{} {
 }
 
 // Shutdown queues hooks for compatibility with callers that begin shutdown on the host event loop.
-func (binding *Binding) Shutdown() {
-	binding.BeginShutdown()
+func (binding *Binding) Shutdown(reason core.ShutdownReason) {
+	binding.BeginShutdown(reason)
 }
 
 // Diagnostics returns the merged fields from registered diagnostics hooks.

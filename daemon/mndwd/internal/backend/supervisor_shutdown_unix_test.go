@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/registry"
 )
 
@@ -102,6 +103,7 @@ func stopAllWithGuard(t *testing.T, supervisor *Supervisor, ctx context.Context)
 	t.Helper()
 
 	result := make(chan error, 1)
+
 	go func() { result <- supervisor.StopAll(ctx) }()
 
 	select {
@@ -147,6 +149,7 @@ func (p *gracefulShutdownProcess) Kill() error {
 func (p *gracefulShutdownProcess) finish(err error) {
 	p.exitOnce.Do(func() {
 		p.exit.err = err
+
 		close(p.exit.done)
 	})
 }
@@ -279,6 +282,7 @@ func TestStopAllReturnsAtDeadlineWhileLauncherIsBeforeCommandStart(t *testing.T)
 	}
 
 	releaseLaunchGate()
+
 	select {
 	case err := <-launchResult:
 		if !errors.Is(err, context.Canceled) {
@@ -287,6 +291,7 @@ func TestStopAllReturnsAtDeadlineWhileLauncherIsBeforeCommandStart(t *testing.T)
 	case <-time.After(time.Second):
 		t.Fatal("late launch did not return after its run context was canceled")
 	}
+
 	waitForStartupIdleForTest(t, runtime.supervisor)
 
 	if got := runtime.Limits().ReservedServices; got != 0 {
@@ -327,6 +332,7 @@ func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
 
 		return nil, nil, errors.New("launcher failed without a child")
 	}
+
 	t.Cleanup(releaseLaunchGate)
 
 	reconcilePlugins(runtime, []*registry.Plugin{plugin})
@@ -337,24 +343,30 @@ func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("healthy runtime paths: %v", err)
 	}
+
 	if err := healthyPaths.Ensure(); err != nil {
 		t.Fatalf("ensure healthy runtime paths: %v", err)
 	}
+
 	observed := &gracefulShutdownProcess{
 		exit:       newProcessExit(),
 		terminated: make(chan struct{}),
 		killed:     make(chan struct{}),
 		grace:      40 * time.Millisecond,
 	}
+
 	runtime.supervisor.mu.Lock()
+
 	healthyRecord := runtime.supervisor.ensureServiceRecordLocked(healthySpec.PluginID)
 	healthyRecord.service.spec = healthySpec
 	healthyRecord.service.paths = healthyPaths
 	healthyRecord.service.status = RuntimeStatus{State: StateReady}
+
 	if !runtime.supervisor.acquireServiceSlotLocked(healthyRecord) {
 		runtime.supervisor.unlock()
 		t.Fatal("failed to reserve the healthy service slot")
 	}
+
 	runtime.supervisor.nextProcessID++
 	healthyRecord.service.proc = procRegistered{process: &registeredProcess{
 		id:            runtime.supervisor.nextProcessID,
@@ -362,16 +374,22 @@ func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
 		handle:        observed,
 		exit:          observed.exit,
 	}}
+
 	markInvariantFixtureForTest(runtime.supervisor, healthySpec.PluginID)
 	runtime.supervisor.mu.Unlock()
 
 	stopContext, cancel := context.WithTimeout(context.Background(), time.Second)
+
 	defer cancel()
+
 	if got, want := runtime.supervisor.cfg.StopTimeout, 300*time.Millisecond; got != want {
 		t.Fatalf("test supervisor StopTimeout = %s, want %s", got, want)
 	}
+
 	stopResult := make(chan error, 1)
+
 	go func() { stopResult <- runtime.supervisor.StopAll(stopContext) }()
+
 	waitForShutdownAdmission(t, runtime.supervisor)
 
 	select {
@@ -379,12 +397,15 @@ func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 		t.Fatal("StopAll did not TERM the healthy service while the launcher was blocked")
 	}
+
 	select {
 	case <-observed.exit.done:
 	case <-time.After(250 * time.Millisecond):
 		t.Fatal("healthy service did not exit during its TERM grace")
 	}
+
 	waitForSupervisorStopForTest(t, runtime.supervisor, healthySpec.PluginID)
+
 	select {
 	case <-observed.killed:
 		t.Fatalf("StopAll sent KILL to the healthy service before its %s TERM grace elapsed", observed.grace)
@@ -397,6 +418,7 @@ func TestStopAllStopsNonLaunchingServicesWhileLauncherIsBlocked(t *testing.T) {
 
 	releaseLaunchGate()
 	waitForStartupIdleForTest(t, runtime.supervisor)
+
 	select {
 	case err := <-stopResult:
 		if err != nil {
@@ -786,6 +808,7 @@ func TestLifecycleStopRetainsPostDeadlineReapGrace(t *testing.T) {
 	})
 	spec := enabledSpec("lifecycle-stop-reap-grace")
 	_, _, startWait := seedTermIgnoringService(t, runtime, spec)
+
 	startWait()
 
 	err := stopSupervisorForTest(runtime.supervisor, spec.PluginID)
@@ -793,9 +816,11 @@ func TestLifecycleStopRetainsPostDeadlineReapGrace(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("lifecycle stop error = %v, want the TERM grace deadline", err)
 	}
+
 	if strings.Contains(err.Error(), "did not exit after kill") {
 		t.Fatalf("lifecycle stop reported a failed reap after the child exited: %v", err)
 	}
+
 	if got := runtime.Limits().ReservedServices; got != 0 {
 		t.Fatalf("reserved services after lifecycle stop returned = %d, want 0", got)
 	}
@@ -815,11 +840,12 @@ func TestFailedStartCleanupHonorsLifetimeCancellation(t *testing.T) {
 	spec := enabledSpec("join-stop-lifetime")
 	_, _, startWait := seedTermIgnoringService(t, runtime, spec)
 	stopDone := timeoutTermIgnoringService(t, runtime, spec.PluginID)
+	run := runtime.supervisor.beginLifecycle(spec.PluginID, OpStarting, IntentRun)
 
 	joined := make(chan struct{})
 
 	go func() {
-		runtime.supervisor.cleanupFailedStart(spec.PluginID)
+		runtime.supervisor.cleanupFailedStart(run.run, core.ShutdownReasonReconcile)
 		close(joined)
 	}()
 

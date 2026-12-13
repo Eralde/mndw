@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 )
 
@@ -59,6 +60,10 @@ func TestRuntimePathsAreDeterministicAndPrivate(t *testing.T) {
 
 	if paths.BackendSocket != filepath.Join(paths.PluginDir, "backend.sock") {
 		t.Fatalf("BackendSocket = %q", paths.BackendSocket)
+	}
+
+	if paths.ShutdownReasonFile != filepath.Join(paths.PluginDir, ".mndw-shutdown-reason") {
+		t.Fatalf("ShutdownReasonFile = %q", paths.ShutdownReasonFile)
 	}
 
 	if paths.RCISessionSocket != filepath.Join(paths.PluginDir, "rci-session.sock") {
@@ -118,15 +123,16 @@ func TestAdmissionChecksGlobalBeforePluginAndReleasesImmediately(t *testing.T) {
 
 func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 	env := BuildChildEnvironment(EnvironmentSpec{
-		Path:             "/opt/bin",
-		PluginID:         "demo",
-		PluginDir:        "/plugins/demo",
-		PluginDataDir:    "/data/demo",
-		PluginRuntimeDir: "/runtime/demo",
-		BackendSocket:    "/runtime/demo/backend.sock",
-		ProtocolVersion:  1,
-		RCISessionSocket: "/runtime/demo/rci-session.sock",
-		Service:          true,
+		Path:               "/opt/bin",
+		PluginID:           "demo",
+		PluginDir:          "/plugins/demo",
+		PluginDataDir:      "/data/demo",
+		PluginRuntimeDir:   "/runtime/demo",
+		BackendSocket:      "/runtime/demo/backend.sock",
+		ShutdownReasonFile: "/runtime/demo/.mndw-shutdown-reason",
+		ProtocolVersion:    1,
+		RCISessionSocket:   "/runtime/demo/rci-session.sock",
+		Service:            true,
 	})
 	joined := strings.Join(env, "\n")
 
@@ -137,6 +143,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		"MNDW_PLUGIN_DATA_DIR=/data/demo",
 		"MNDW_PLUGIN_RUNTIME_DIR=/runtime/demo",
 		"MNDW_BACKEND_SOCKET=/runtime/demo/backend.sock",
+		services.ShutdownReasonFileEnv + "=/runtime/demo/.mndw-shutdown-reason",
 		"MNDW_BACKEND_PROTOCOL=1",
 		"MNDW_RCI_SESSION_SOCKET=/runtime/demo/rci-session.sock",
 	} {

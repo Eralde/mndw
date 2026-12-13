@@ -77,6 +77,7 @@ static void handshake(void) {
   host(2);
   mndw_event shutdown = expect_event(MNDW_EV_SHUTDOWN);
   CHECK(shutdown.deadline_ms == 5000 && wire_header(shutdown, 2));
+  CHECK(str_is(shutdown.shutdown_reason, "stop"));
   quiet();
 }
 

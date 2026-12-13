@@ -45,6 +45,28 @@ const (
 	ProcessReasonOutputLimit ProcessReason = "output_limit"
 )
 
+// ShutdownReason is why mndwd is asking a plugin backend to stop.
+type ShutdownReason string
+
+const (
+	ShutdownReasonRemove    ShutdownReason = "remove"
+	ShutdownReasonDisable   ShutdownReason = "disable"
+	ShutdownReasonRestart   ShutdownReason = "restart"
+	ShutdownReasonUpgrade   ShutdownReason = "upgrade"
+	ShutdownReasonStop      ShutdownReason = "stop"
+	ShutdownReasonReconcile ShutdownReason = "reconcile"
+)
+
+func (reason ShutdownReason) Valid() bool {
+	switch reason {
+	case ShutdownReasonRemove, ShutdownReasonDisable, ShutdownReasonRestart, ShutdownReasonUpgrade,
+		ShutdownReasonStop, ShutdownReasonReconcile:
+		return true
+	default:
+		return false
+	}
+}
+
 // ProcessError reports a process-service failure with a protocol error code.
 type ProcessError struct {
 	Code    ErrorCode
@@ -99,16 +121,17 @@ type Config struct {
 	AcceptTimeout      time.Duration
 	// ShutdownDone, when non-nil, is closed after bounded guest shutdown, resource cleanup,
 	// log draining, and Unix socket server shutdown. The caller must pass an open channel.
-	ShutdownDone     chan struct{}
-	LogWriter        io.Writer
-	LogProcessStarts bool
-	ProcessRunner    runner.Runner
-	ProcessResolve   func(program string) (resolvedPath string, err error)
-	Limiter          *Limiter
-	PluginScope      *Scope
-	ProcessStopGrace time.Duration
-	PipeIdleLimit    time.Duration
-	Clock            runner.Clock
+	ShutdownDone       chan struct{}
+	ReadShutdownReason func() ShutdownReason
+	LogWriter          io.Writer
+	LogProcessStarts   bool
+	ProcessRunner      runner.Runner
+	ProcessResolve     func(program string) (resolvedPath string, err error)
+	Limiter            *Limiter
+	PluginScope        *Scope
+	ProcessStopGrace   time.Duration
+	PipeIdleLimit      time.Duration
+	Clock              runner.Clock
 
 	// beforeSocketCloseWrite, set only by tests, runs just before a socket writes its close frame, so a test can
 	// make the write late.

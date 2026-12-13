@@ -108,6 +108,52 @@ func TestBuildHostGivesLuaAndNativeHostTheirFields(t *testing.T) {
 	}
 }
 
+func TestBuildHostReadsShutdownReasonFromConfiguredFile(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		content string
+		write   bool
+		want    core.ShutdownReason
+	}{
+		{name: "present", content: "remove\n", write: true, want: core.ShutdownReasonRemove},
+		{name: "missing", want: core.ShutdownReasonStop},
+		{name: "unknown", content: "future-value\n", write: true, want: core.ShutdownReasonStop},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			reasonPath := filepath.Join(dir, "reason")
+
+			if test.write {
+				if err := os.WriteFile(reasonPath, []byte(test.content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			environment := map[string]string{
+				"MNDW_BACKEND_SOCKET":          filepath.Join(dir, "socket"),
+				"MNDW_PLUGIN_DIR":              dir,
+				services.DeclarationsEnv:       `{"hostServices":{}}`,
+				services.ShutdownReasonFileEnv: reasonPath,
+			}
+			options, err := parseHostArguments([]string{"--lua", "main.lua"}, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			built, err := buildHost(options, lookupMap(environment), io.Discard, hostSettings{})
+			if err != nil {
+				t.Fatalf("buildHost: %v", err)
+			}
+
+			defer built.release()
+
+			if got := built.config.ReadShutdownReason(); got != test.want {
+				t.Fatalf("ReadShutdownReason() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 type blockingStartRunner struct {
 	started chan struct{}
 	release chan struct{}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/services"
 )
 
@@ -238,33 +239,35 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 	declarations, _ := hostDeclarationsJSON(spec)
 
 	return EnvironmentSpec{
-		Path:             s.cfg.ChildPath,
-		PluginID:         spec.PluginID,
-		PluginDir:        spec.Dir,
-		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),
-		PluginRuntimeDir: paths.PluginDir,
-		BackendSocket:    paths.BackendSocket,
-		ProtocolVersion:  spec.ProtocolVersion,
-		RCISessionSocket: spec.RCISessionSocket,
-		Service:          true,
-		HostDeclarations: declarations,
-		HostMemoryLimit:  s.cfg.HostMemoryLimit,
-		DevExecSSH:       s.cfg.DevExecSSH,
+		Path:               s.cfg.ChildPath,
+		PluginID:           spec.PluginID,
+		PluginDir:          spec.Dir,
+		PluginDataDir:      serviceDataDir(s.cfg.PluginDataRoot, spec),
+		PluginRuntimeDir:   paths.PluginDir,
+		BackendSocket:      paths.BackendSocket,
+		ShutdownReasonFile: paths.ShutdownReasonFile,
+		ProtocolVersion:    spec.ProtocolVersion,
+		RCISessionSocket:   spec.RCISessionSocket,
+		Service:            true,
+		HostDeclarations:   declarations,
+		HostMemoryLimit:    s.cfg.HostMemoryLimit,
+		DevExecSSH:         s.cfg.DevExecSSH,
 	}
 }
 
 func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
 	command := exec.Command(validated.Path, spec.Args...)
 	environment := EnvironmentSpec{
-		Path:             s.cfg.ChildPath,
-		PluginID:         spec.PluginID,
-		PluginDir:        spec.Dir,
-		PluginDataDir:    serviceDataDir(s.cfg.PluginDataRoot, spec),
-		PluginRuntimeDir: paths.PluginDir,
-		BackendSocket:    paths.BackendSocket,
-		ProtocolVersion:  spec.ProtocolVersion,
-		RCISessionSocket: spec.RCISessionSocket,
-		Service:          true,
+		Path:               s.cfg.ChildPath,
+		PluginID:           spec.PluginID,
+		PluginDir:          spec.Dir,
+		PluginDataDir:      serviceDataDir(s.cfg.PluginDataRoot, spec),
+		PluginRuntimeDir:   paths.PluginDir,
+		BackendSocket:      paths.BackendSocket,
+		ShutdownReasonFile: paths.ShutdownReasonFile,
+		ProtocolVersion:    spec.ProtocolVersion,
+		RCISessionSocket:   spec.RCISessionSocket,
+		Service:            true,
 	}
 
 	if spec.Runtime != "" {
@@ -297,23 +300,56 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 	return newExecProcess(command, s.cfg.FinalReapTimeout, s.cfg.Logger), stderr, nil
 }
 
-func (s *Supervisor) reapUnregisteredProcess(pluginID string, process *registeredProcess) {
+func (s *Supervisor) reapUnregisteredProcess(run *operationRun, process *registeredProcess, reason core.ShutdownReason) {
 	s.mu.Lock()
 
-	record := s.serviceRecordLocked(pluginID)
+	record := s.serviceRecordLocked(run.name)
 	owned := record != nil && record.service.process() == process && !record.service.registered()
 
-	s.unlock()
-
 	if !owned {
+		s.unlock()
+
 		return
 	}
+
+	reason = s.shutdownReasonForCleanupLocked(run, reason)
+
+	s.unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
 
 	defer cancel()
 
-	_ = s.stopProcess(ctx, pluginID, stopRelease)
+	_ = s.stopProcessWithReason(ctx, run.name, stopRelease, reason)
+}
+
+// shutdownReasonForCleanupLocked prefers the operation that superseded a start. Its mutex must be held.
+func (s *Supervisor) shutdownReasonForCleanupLocked(run *operationRun, fallback core.ShutdownReason) core.ShutdownReason {
+	if s.shuttingDown {
+		return core.ShutdownReasonStop
+	}
+
+	if !s.isCurrentLocked(run) {
+		if record := s.transitionRecordLocked(run.name); record != nil {
+			transition := record.transition
+
+			if transition.operation == OpNone {
+				if transition.intent == IntentRemove {
+					return core.ShutdownReasonRemove
+				}
+
+				return core.ShutdownReasonReconcile
+			}
+
+			return shutdownReasonForLifecycle(transition.operation, transition.intent)
+		}
+	}
+
+	if fallback.Valid() {
+		return fallback
+	}
+
+	return core.ShutdownReasonStop
 }
 
 func serviceDataDir(root string, spec ServiceSpec) string {
@@ -441,13 +477,25 @@ func waitForProcessReap(ctx context.Context, done <-chan struct{}, timeout time.
 func removeRuntimeEvidence(paths RuntimePaths) error {
 	// The persistent-RCI listener is a daemon-owned facility and intentionally
 	// outlives child start, crash, and restart. Its reconciler owns this socket.
-	for _, path := range []string{paths.BackendSocket, paths.ServiceLease} {
+	for _, path := range []string{paths.BackendSocket, paths.ServiceLease, paths.ShutdownReasonFile} {
 		if err := removeIfExists(path); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func writeShutdownReason(paths RuntimePaths, reason core.ShutdownReason) error {
+	if paths.ShutdownReasonFile == "" {
+		return nil
+	}
+
+	if !reason.Valid() {
+		return fmt.Errorf("invalid shutdown reason %q", reason)
+	}
+
+	return os.WriteFile(paths.ShutdownReasonFile, []byte(reason), 0o600)
 }
 
 func removeIfExists(path string) error {

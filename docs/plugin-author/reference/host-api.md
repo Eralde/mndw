@@ -732,7 +732,12 @@ end)
 ### `mndw.on_shutdown(fn)`
 
 Registers a function to run when the plugin stops. Call it while the script loads; each registered function runs as
-its own task in the plugin's scope.
+its own task in the plugin's scope. The function receives one string argument, `reason`.
+
+`reason` is one of `remove`, `disable`, `restart`, `upgrade`, `stop` or `reconcile`. These mean plugin deletion,
+operator disable, explicit restart, update, daemon stop or platform maintenance, and host-side correction after a
+configuration, approval, or activation-gate change. A later disable or removal may supersede a restart before another
+start. Missing or unknown values are treated as `stop`.
 
 When the plugin stops, the host first answers the HTTP requests in progress with 503 and ends their tasks, and asks
 each browser socket to close with 1012. Then the hooks run. Storage, RCI and timers still work there, and so do

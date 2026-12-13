@@ -45,7 +45,7 @@
 extern "C" {
 #endif
 
-#define MNDW_CORE_ABI 1   /* adding functions without changing structs or enums does not bump this number */
+#define MNDW_CORE_ABI 2   /* adding functions without changing structs or enums does not bump this number */
 #define MNDW_CORE_PROTO 1 /* the hello.proto the core speaks */
 
 /* "literal" as the pointer and length pair the functions below take, and as the initializer of a mndw_str field.
@@ -124,39 +124,40 @@ enum { MNDW_SIGNAL_TERM = 1, MNDW_SIGNAL_KILL };
  * with another type; exit_code is -1 wherever the frame has none. */
 typedef struct mndw_event {
   uint32_t kind;
-  mndw_status code;        /* CALL_RESULT: MNDW_OK or the host's error code. STREAM_CLOSED: MNDW_OK when the host sent
-                              the close; MNDW_E_CLOSED when the core ended the stream itself (a WebSocket at shutdown,
-                              any stream at END); MNDW_E_CANCELED when the host canceled the ws.open before the
-                              plugin's accept could go out. */
-  uint64_t id;             /* HTTP_REQUEST, WS_OPEN, CANCELED: the host's call id. CALL_RESULT: our call id.
-                              TIMER: the timerId. */
-  uint64_t sid;            /* WS_OPEN, STREAM_DATA, STREAM_CLOSED; CALL_RESULT of process.start */
-  uint64_t tag;            /* the caller's own value, which the core never reads. CALL_RESULT: the call's tag.
-                              TIMER: the tag of the timer_set that made the timer. STREAM_DATA, STREAM_CLOSED: the tag
-                              of the mndw_core_ws_accept, or of the process.start. */
-  mndw_str header;         /* the frame's JSON header, for what this struct does not name: the bytes the host sent,
-                              with its key order, spacing and numbers */
-  mndw_str payload;        /* request body, answer payload, WebSocket message, process output, stderr tail */
-  mndw_str route;          /* HTTP_REQUEST, WS_OPEN: the route's id in the manifest */
-  mndw_str method;         /* HTTP_REQUEST */
-  mndw_str query;          /* HTTP_REQUEST, WS_OPEN: raw, without '?' */
-  mndw_str protocol;       /* WS_OPEN: the raw Sec-WebSocket-Protocol offer */
-  mndw_str message;        /* CALL_RESULT with an error: the host's text */
-  uint32_t stream_kind;    /* STREAM_DATA, STREAM_CLOSED: MNDW_STREAM_* */
-  uint32_t data_kind;      /* STREAM_DATA: MNDW_DATA_* */
-  uint32_t reason;         /* STREAM_CLOSED of a process: MNDW_CLOSE_*; 0 when the core ended the stream */
-  uint32_t close_code;     /* STREAM_CLOSED of a WebSocket: the host's close code; 1012 at shutdown; 1006 at END and
-                              for a canceled ws.open whose `close` has not come yet */
-  int64_t status;          /* CALL_RESULT of rci.request */
-  int64_t pid;             /* CALL_RESULT of process.start */
-  int64_t exit_code;       /* STREAM_CLOSED of a process, CALL_RESULT of process.capture */
-  int64_t signal;          /* the same two; 0 when none */
-  int64_t stdout_bytes;    /* CALL_RESULT of process.capture: the payload is stdout, then stderr;
-                              0 <= stdout_bytes <= payload.len */
-  int64_t dropped;         /* STREAM_CLOSED of a process: lines the host dropped */
-  int64_t at_ms;           /* TIMER: host wall clock, Unix milliseconds */
-  int64_t deadline_ms;     /* SHUTDOWN */
-  uint32_t timer_canceled; /* CALL_RESULT of timer.cancel: the wire's `cancelled` */
+  mndw_status code;         /* CALL_RESULT: MNDW_OK or the host's error code. STREAM_CLOSED: MNDW_OK when the host sent
+                               the close; MNDW_E_CLOSED when the core ended the stream itself (a WebSocket at shutdown,
+                               any stream at END); MNDW_E_CANCELED when the host canceled the ws.open before the
+                               plugin's accept could go out. */
+  uint64_t id;              /* HTTP_REQUEST, WS_OPEN, CANCELED: the host's call id. CALL_RESULT: our call id.
+                               TIMER: the timerId. */
+  uint64_t sid;             /* WS_OPEN, STREAM_DATA, STREAM_CLOSED; CALL_RESULT of process.start */
+  uint64_t tag;             /* the caller's own value, which the core never reads. CALL_RESULT: the call's tag.
+                               TIMER: the tag of the timer_set that made the timer. STREAM_DATA, STREAM_CLOSED: the tag
+                               of the mndw_core_ws_accept, or of the process.start. */
+  mndw_str header;          /* the frame's JSON header, for what this struct does not name: the bytes the host sent,
+                               with its key order, spacing and numbers */
+  mndw_str payload;         /* request body, answer payload, WebSocket message, process output, stderr tail */
+  mndw_str route;           /* HTTP_REQUEST, WS_OPEN: the route's id in the manifest */
+  mndw_str method;          /* HTTP_REQUEST */
+  mndw_str query;           /* HTTP_REQUEST, WS_OPEN: raw, without '?' */
+  mndw_str protocol;        /* WS_OPEN: the raw Sec-WebSocket-Protocol offer */
+  mndw_str message;         /* CALL_RESULT with an error: the host's text */
+  uint32_t stream_kind;     /* STREAM_DATA, STREAM_CLOSED: MNDW_STREAM_* */
+  uint32_t data_kind;       /* STREAM_DATA: MNDW_DATA_* */
+  uint32_t reason;          /* STREAM_CLOSED of a process: MNDW_CLOSE_*; 0 when the core ended the stream */
+  uint32_t close_code;      /* STREAM_CLOSED of a WebSocket: the host's close code; 1012 at shutdown; 1006 at END and
+                               for a canceled ws.open whose `close` has not come yet */
+  int64_t status;           /* CALL_RESULT of rci.request */
+  int64_t pid;              /* CALL_RESULT of process.start */
+  int64_t exit_code;        /* STREAM_CLOSED of a process, CALL_RESULT of process.capture */
+  int64_t signal;           /* the same two; 0 when none */
+  int64_t stdout_bytes;     /* CALL_RESULT of process.capture: the payload is stdout, then stderr;
+                               0 <= stdout_bytes <= payload.len */
+  int64_t dropped;          /* STREAM_CLOSED of a process: lines the host dropped */
+  int64_t at_ms;            /* TIMER: host wall clock, Unix milliseconds */
+  int64_t deadline_ms;      /* SHUTDOWN */
+  mndw_str shutdown_reason; /* SHUTDOWN: why the host is stopping this plugin. */
+  uint32_t timer_canceled;  /* CALL_RESULT of timer.cancel: the wire's `cancelled` */
 } mndw_event;
 
 /* ---- Life ---- */

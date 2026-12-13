@@ -5,7 +5,7 @@ state and queues; the plugin owns descriptor 3 and feeds bytes into the core.
 
 ## Layout
 
-- `include/mndw_core.h` defines ABI 1, events, and the C interface.
+- `include/mndw_core.h` defines ABI 2, events, and the C interface.
 - `src/mndw_core.cpp` contains the frame codec and core state machine.
 - `third_party/yyjson/` contains yyjson 0.13.0 (`yyjson.c`, `yyjson.h`) and its MIT license, unchanged.
 - `tests/` contains the fixture replay, malformed-frame tests, and cross-target runner.

@@ -10,6 +10,7 @@ import (
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
@@ -253,6 +254,16 @@ func (r *Runtime) executeReconcileStop(pluginID string, remove bool) {
 				r.hooks.beforeReconcileRemove(ctx, pluginID)
 			}
 
+			if !remove {
+				lifecycleControl, ok := control.(*lifecycleControl)
+
+				if !ok {
+					return errors.New("reconcile stop received an unexpected lifecycle control")
+				}
+
+				return lifecycleControl.stopServiceWithReason(core.ShutdownReasonReconcile)
+			}
+
 			return control.StopService()
 		})
 
@@ -282,14 +293,14 @@ func (r *Runtime) Limits() RuntimeLimitsSnapshot {
 func (r *Runtime) BeginPlatformMaintenance(ctx context.Context) error {
 	r.supervisor.beginPlatformMaintenance()
 
-	return r.supervisor.StopAll(ctx)
+	return r.supervisor.stopAll(ctx, core.ShutdownReasonStop)
 }
 
 func (r *Runtime) Shutdown(ctx context.Context) error {
 	r.supervisor.beginPlatformMaintenance()
 
 	pluginIDs := r.supervisor.runningPluginIDs()
-	err := r.supervisor.StopAll(ctx)
+	err := r.supervisor.stopAll(ctx, core.ShutdownReasonStop)
 	if err == nil {
 		for _, pluginID := range pluginIDs {
 			r.lifecycleObserver(LifecycleEvent{Plugin: pluginID, State: LifecycleStopped, Reason: LifecycleReasonShutdown})

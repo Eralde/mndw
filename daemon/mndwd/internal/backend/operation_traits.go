@@ -1,6 +1,10 @@
 package backend
 
-import "errors"
+import (
+	"errors"
+
+	"mndwd/internal/pluginhost/core"
+)
 
 type opTraits struct {
 	restoreOnFail bool
@@ -34,4 +38,21 @@ func lifecycleStopReason(op Operation, target Intent) LifecycleReason {
 	}
 
 	return traitsOf(op).stopReason
+}
+
+func shutdownReasonForLifecycle(op Operation, target Intent) core.ShutdownReason {
+	switch lifecycleStopReason(op, target) {
+	case LifecycleReasonRemoved:
+		return core.ShutdownReasonRemove
+	case LifecycleReasonDisabled:
+		return core.ShutdownReasonDisable
+	case LifecycleReasonRestarted:
+		return core.ShutdownReasonRestart
+	case LifecycleReasonUpdated:
+		return core.ShutdownReasonUpgrade
+	case LifecycleReasonReconciled:
+		return core.ShutdownReasonReconcile
+	default:
+		return core.ShutdownReasonStop
+	}
 }

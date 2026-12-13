@@ -12,15 +12,16 @@ import (
 var defaultChildPath = services.EntwarePath
 
 type EnvironmentSpec struct {
-	Path             string
-	PluginID         string
-	PluginDir        string
-	PluginDataDir    string
-	PluginRuntimeDir string
-	BackendSocket    string
-	ProtocolVersion  int
-	RCISessionSocket string
-	Service          bool
+	Path               string
+	PluginID           string
+	PluginDir          string
+	PluginDataDir      string
+	PluginRuntimeDir   string
+	BackendSocket      string
+	ShutdownReasonFile string
+	ProtocolVersion    int
+	RCISessionSocket   string
+	Service            bool
 	// HostDeclarations is the JSON the host reads as its declarations. Empty for a process that is not a host.
 	HostDeclarations string
 	// HostMemoryLimit becomes GOMEMLIMIT. Only a host process gets one, so the caller sets it for hosts alone.
@@ -43,6 +44,10 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 			"MNDW_BACKEND_SOCKET="+spec.BackendSocket,
 			"MNDW_BACKEND_PROTOCOL="+strconv.Itoa(spec.ProtocolVersion),
 		)
+
+		if spec.ShutdownReasonFile != "" {
+			env = append(env, services.ShutdownReasonFileEnv+"="+spec.ShutdownReasonFile)
+		}
 
 		if spec.RCISessionSocket != "" {
 			env = append(env, "MNDW_RCI_SESSION_SOCKET="+spec.RCISessionSocket)

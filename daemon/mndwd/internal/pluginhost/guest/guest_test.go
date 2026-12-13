@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -150,6 +152,52 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 
 	if fmt.Sprint(emptyRuntime) != fmt.Sprint(want[:len(want)-2]) {
 		t.Fatalf("guest environment with empty runtime dir and PATH = %v, want %v", emptyRuntime, want[:len(want)-2])
+	}
+}
+
+func TestShutdownFrameCarriesValidReasonAndDefaultsUnknownToStop(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		reason core.ShutdownReason
+		want   string
+	}{
+		{name: "non-default reason", reason: core.ShutdownReasonRemove, want: "remove"},
+		{name: "unknown reason", reason: core.ShutdownReason("future-value"), want: "stop"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			hostConnection, guestConnection := net.Pipe()
+			guest := New(Config{ShutdownTimeout: time.Second})
+			guest.writer = newLaneWriter(guestConnection)
+			guest.command = &exec.Cmd{Process: &os.Process{}}
+			guest.waitDone = make(chan struct{})
+
+			defer hostConnection.Close()
+
+			defer guestConnection.Close()
+
+			guest.Shutdown(test.reason)
+
+			shutdown, err := frame.DecodeFrame(hostConnection)
+			if err != nil {
+				t.Fatalf("read shutdown frame: %v", err)
+			}
+
+			if got := messageType(shutdown); got != "shutdown" {
+				t.Fatalf("frame type = %q, want shutdown", got)
+			}
+
+			if got := string(shutdown.Header["reason"]); got != `"`+test.want+`"` {
+				t.Fatalf("frame reason = %s, want %q", got, test.want)
+			}
+
+			close(guest.waitDone)
+
+			select {
+			case <-guest.ShutdownDone():
+			case <-time.After(time.Second):
+				t.Fatal("guest shutdown did not finish")
+			}
+		})
 	}
 }
 

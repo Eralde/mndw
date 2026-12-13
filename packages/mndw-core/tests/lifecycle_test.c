@@ -107,6 +107,26 @@ static void second_shutdown_is_dropped(void) {
   finish();
 }
 
+static void shutdown_reason_is_preserved_and_defaults_to_stop(void) {
+  begin("shutdown reason preserves known values and defaults missing or unknown values");
+  feed_header("{\"deadlineMs\":1000,\"reason\":\"remove\",\"t\":\"shutdown\"}");
+  CHECK(str_is(expect_event(MNDW_EV_SHUTDOWN).shutdown_reason, "remove"));
+  quiet();
+  finish();
+
+  begin("shutdown without a reason defaults to stop");
+  feed_header("{\"deadlineMs\":1000,\"t\":\"shutdown\"}");
+  CHECK(str_is(expect_event(MNDW_EV_SHUTDOWN).shutdown_reason, "stop"));
+  quiet();
+  finish();
+
+  begin("unknown shutdown reason defaults to stop");
+  feed_header("{\"deadlineMs\":1000,\"reason\":\"future-value\",\"t\":\"shutdown\"}");
+  CHECK(str_is(expect_event(MNDW_EV_SHUTDOWN).shutdown_reason, "stop"));
+  quiet();
+  finish();
+}
+
 static void host_requests_after_shutdown_are_dropped(void) {
   static const char *const requests[] = {
       "{\"id\":1,\"method\":\"GET\",\"op\":\"http.request\",\"query\":\"\",\"route\":\"r\",\"t\":\"call\"}",
@@ -279,6 +299,7 @@ static void end_closes_every_held_item_in_order(void) {
 void lifecycle_test(void) {
   process_start_without_positive_sid_returns_error();
   process_start_reused_sid_returns_error();
+  shutdown_reason_is_preserved_and_defaults_to_stop();
   second_shutdown_is_dropped();
   host_requests_after_shutdown_are_dropped();
   process_close_with_invalid_reason_is_counted();

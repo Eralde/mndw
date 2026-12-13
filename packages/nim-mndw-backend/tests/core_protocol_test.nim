@@ -18,6 +18,19 @@ proc fixtureFrames(name, direction: string): seq[string] =
 proc fixtureWires(name, direction: string): seq[string] =
   result = fixtureFrames(name, direction)
 
+proc shutdownReason(header: JsonNode): string =
+  let core = newCore()
+  defer: core.destroy()
+
+  core.receive(fixtureFrames("handshake", "host")[0])
+  discard core.nextEvent()
+  core.ready()
+  discard core.takeOutput()
+  core.receive(encodeFrame(Frame(header: header)))
+  let event = core.nextEvent()
+  if event.isSome and event.get.kind == CoreEventShutdown:
+    return event.get.shutdownReason
+
 suite "Nim SDK shared-core protocol probe":
   test "core handles the shared handshake transcript and emits its ready frame":
     let core = newCore()
@@ -34,6 +47,17 @@ suite "Nim SDK shared-core protocol probe":
 
     core.ready()
     check core.takeOutput() == fixtureFrames("handshake", "guest")
+    core.receive(hostFrames[1])
+    let shutdown = core.nextEvent()
+    check shutdown.isSome
+    if shutdown.isSome:
+      check shutdown.get.kind == CoreEventShutdown
+      check shutdown.get.shutdownReason == "stop"
+
+  test "core preserves known shutdown reasons and normalizes missing or unknown values":
+    check shutdownReason(%*{"deadlineMs": 1000, "reason": "remove", "t": "shutdown"}) == "remove"
+    check shutdownReason(%*{"deadlineMs": 1000, "reason": "future-value", "t": "shutdown"}) == "stop"
+    check shutdownReason(%*{"deadlineMs": 1000, "t": "shutdown"}) == "stop"
 
   test "core dispatches the shared HTTP transcript and emits the same response":
     let core = newCore()

@@ -25,7 +25,7 @@ const (
 const shutdownSocketGrace = 150 * time.Millisecond
 
 type shutdownGuest interface {
-	Shutdown()
+	Shutdown(ShutdownReason)
 	ShutdownDone() <-chan struct{}
 }
 
@@ -172,7 +172,13 @@ func (host *Host) startShutdownHooks(guest Guest, state *runShutdownState) {
 			return
 		}
 
-		shutdown.Shutdown()
+		reason := ShutdownReasonStop
+
+		if host.config.ReadShutdownReason != nil {
+			reason = host.config.ReadShutdownReason()
+		}
+
+		shutdown.Shutdown(reason)
 
 		done := shutdown.ShutdownDone()
 

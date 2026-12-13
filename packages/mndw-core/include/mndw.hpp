@@ -726,7 +726,17 @@ class Plugin {
 
   template <class F>
   void on_shutdown(F &&fn) {
-    if (!shutdown_.set(std::forward<F>(fn))) { failed_ = true; }
+    using Stored = typename std::decay<F>::type;
+    if constexpr (std::is_invocable<Stored &, int64_t, std::string_view>::value) {
+      if (!shutdown_.set(std::forward<F>(fn))) { failed_ = true; }
+    } else {
+      static_assert(std::is_invocable<Stored &, int64_t>::value,
+                    "on_shutdown callback must accept (deadline_ms, reason) or deadline_ms");
+      auto legacy = [callback = std::forward<F>(fn)](int64_t deadline_ms, std::string_view) mutable {
+        callback(deadline_ms);
+      };
+      if (!shutdown_.set(std::move(legacy))) { failed_ = true; }
+    }
   }
 
   template <class F>
@@ -927,7 +937,9 @@ class Plugin {
           auto callback = std::move(shutdown_);
           if (callback) {
             try {
-              callback(event.deadline_ms);
+              callback(event.deadline_ms,
+                       std::string_view(event.shutdown_reason.ptr == nullptr ? "" : event.shutdown_reason.ptr,
+                                        event.shutdown_reason.len));
             } catch (const std::bad_alloc &error) {
               failed_ = true;
               stopped_ = true;
@@ -1709,7 +1721,7 @@ class Plugin {
   mndw_status core_status_ = MNDW_OK;
   detail::Callback<bool(const Hello &)> hello_;
   detail::Callback<void()> ready_;
-  detail::Callback<void(int64_t)> shutdown_;
+  detail::Callback<void(int64_t, std::string_view)> shutdown_;
   std::vector<HttpRoute> routes_;
   std::vector<WsRoute> ws_routes_;
   std::vector<std::shared_ptr<detail::ReplyState>> replies_;

@@ -31,10 +31,13 @@ func TestContextShutdownClosesSocketsWith1012AndStartsHookWithoutWaiting(t *test
 	hookStarted := make(chan struct{})
 	hookDone := make(chan struct{})
 	guest := &testGuest{shutdownDone: hookDone}
+	var shutdownReason ShutdownReason
 	guest.load = func(host *Host) error {
 		return host.SocketRoute("/updates", 1, SocketRouteOptions{MaxMessageBytes: 128})
 	}
-	guest.shutdown = func() {
+	guest.shutdownWithReason = func(reason ShutdownReason) {
+		shutdownReason = reason
+
 		close(hookStarted)
 		close(hookDone)
 	}
@@ -42,7 +45,13 @@ func TestContextShutdownClosesSocketsWith1012AndStartsHookWithoutWaiting(t *test
 	guest.opened = func(_ int, socket Handle) { guest.host.Receive(socket) }
 	// The hook ends at once and every close frame is written late: the 1012 still reaches the browser only
 	// because the host waits for the sockets before it stops.
-	config := Config{SocketPath: socketPath, beforeSocketCloseWrite: func() { time.Sleep(50 * time.Millisecond) }}
+	config := Config{
+		SocketPath:         socketPath,
+		ReadShutdownReason: func() ShutdownReason { return ShutdownReasonUpgrade },
+		beforeSocketCloseWrite: func() {
+			time.Sleep(50 * time.Millisecond)
+		},
+	}
 
 	go func() { runDone <- Run(ctx, config, guest) }()
 
@@ -80,6 +89,9 @@ func TestContextShutdownClosesSocketsWith1012AndStartsHookWithoutWaiting(t *test
 
 	select {
 	case <-hookStarted:
+		if shutdownReason != ShutdownReasonUpgrade {
+			t.Fatalf("shutdown reason = %q, want %q", shutdownReason, ShutdownReasonUpgrade)
+		}
 	case <-time.After(shutdownLoopTimeout / 3):
 		t.Fatal("shutdown hook waited for the WebSocket closes")
 	}

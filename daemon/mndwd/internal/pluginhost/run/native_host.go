@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,6 +145,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	}
 
 	declarationsValue, declarationsSet := lookup(services.DeclarationsEnv)
+	shutdownReasonFile, _ := lookup(services.ShutdownReasonFileEnv)
 	var declarationsVariable *string
 
 	if declarationsSet && !options.testMode {
@@ -254,6 +257,21 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		Limiter:            limiter,
 		PluginScope:        core.NewScope(),
 		Clock:              hostClock,
+		ReadShutdownReason: func() core.ShutdownReason {
+			contents, readErr := os.ReadFile(shutdownReasonFile)
+
+			if readErr != nil {
+				return core.ShutdownReasonStop
+			}
+
+			reason := core.ShutdownReason(strings.TrimSpace(string(contents)))
+
+			if !reason.Valid() {
+				return core.ShutdownReasonStop
+			}
+
+			return reason
+		},
 	}
 
 	withRemote := func(local runner.Runner) runner.Runner {

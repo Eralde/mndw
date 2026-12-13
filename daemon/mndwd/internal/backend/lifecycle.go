@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/registry"
 )
 
@@ -54,6 +55,14 @@ func (c *lifecycleControl) StopService() error {
 	}
 
 	return c.runtime.supervisor.stopServiceForLifecycle(c.token)
+}
+
+func (c *lifecycleControl) stopServiceWithReason(reason core.ShutdownReason) error {
+	if !c.IsCurrent() {
+		return errSuperseded
+	}
+
+	return c.runtime.supervisor.stopServiceForLifecycleWithReason(c.token, reason)
 }
 
 func (c *lifecycleControl) DropService() error {

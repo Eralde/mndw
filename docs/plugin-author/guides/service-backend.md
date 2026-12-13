@@ -361,7 +361,10 @@ Disable, delete, update, maintenance, and daemon shutdown stop the supervised pr
 exact `Wait` confirms exit, the daemon removes any remaining socket and its lease. When the service
 context is canceled, the shared Go `go-httpsocket` package stops accepting requests and waits up to
 10 seconds for in-flight handlers; it then closes remaining connections. The child should handle
-`SIGTERM` and persist only intentional application state. The daemon shutdown stop phase can last
+`SIGTERM` and persist only intentional application state. Before sending `SIGTERM`, `mndwd` writes the stop reason to
+the path in `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. Read that file from the signal handler to distinguish `remove`,
+`disable`, `restart`, `upgrade`, `stop` and `reconcile`; the daemon removes it after the process exits. The path is
+provided in the service environment. The daemon shutdown stop phase can last
 up to 19 seconds at defaults: 15 seconds before KILL, up to two seconds for the initial reap, then
 one shared two-second wait for pending finalizers. A process whose exact `Wait` remains pending
 keeps its lease and slot until exit. It must not depend on a separate reaper.

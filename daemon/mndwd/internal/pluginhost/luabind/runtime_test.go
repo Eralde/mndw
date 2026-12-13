@@ -2815,7 +2815,8 @@ func TestShutdownHooksRunAsHostTasks(t *testing.T) {
 	var began bool
 	harness := startRuntimeWith(t, `
 local mndw = require("mndw")
-mndw.on_shutdown(function()
+mndw.on_shutdown(function(reason)
+  assert(reason == "upgrade", "shutdown reason: " .. tostring(reason))
   local ok, code, message = mndw.storage.write("shutdown.json", [[{"saved":true}]])
   assert(ok, tostring(code) .. ":" .. tostring(message))
   mndw.log("shutdown-task-finished")
@@ -2833,7 +2834,7 @@ mndw.http("GET", "/shutdown-task", function() return {body = "ready"} end)
 			if !began {
 				began = true
 
-				binding.BeginShutdown()
+				binding.BeginShutdown(core.ShutdownReasonUpgrade)
 			}
 		}
 	}, func(config *core.Config) { config.PluginScope = pluginScope })

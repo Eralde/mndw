@@ -300,9 +300,30 @@ func recoverStaleRuntimeLinuxWithReader(paths RuntimePaths, timeout time.Duratio
 	identity, identityErr := reader.ProcessIdentity(lease.PID)
 	leaderMatches := identityErr == nil && processIdentityMatchesLease(lease, identity)
 
+	var shutdownReasonErr error
+
 	if leaderMatches && lease.PGID == lease.PID {
+		if removeErr := removeIfExists(paths.ShutdownReasonFile); removeErr != nil {
+			if writeErr := os.WriteFile(paths.ShutdownReasonFile, []byte("stop"), 0o600); writeErr != nil {
+				shutdownReasonErr = errors.Join(
+					fmt.Errorf("remove stale shutdown reason for service %q: %w", paths.PluginID, removeErr),
+					fmt.Errorf("write stop shutdown reason for service %q: %w", paths.PluginID, writeErr),
+				)
+
+				if logger != nil {
+					logger.Warn(
+						"stale shutdown reason file unavailable; continuing process recovery",
+						"plugin", paths.PluginID,
+						"error", shutdownReasonErr,
+					)
+
+					shutdownReasonErr = nil
+				}
+			}
+		}
+
 		if err := reader.SignalProcessGroup(lease.PGID, syscall.SIGTERM); err != nil {
-			return err
+			return errors.Join(shutdownReasonErr, err)
 		}
 
 		reapProcessGroupWith(
@@ -319,5 +340,5 @@ func recoverStaleRuntimeLinuxWithReader(paths RuntimePaths, timeout time.Duratio
 		requireMark:  true,
 	}, timeout, reader, logger)
 
-	return removeRuntimeEvidence(paths)
+	return errors.Join(shutdownReasonErr, removeRuntimeEvidence(paths))
 }

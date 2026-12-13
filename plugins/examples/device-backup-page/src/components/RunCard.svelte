@@ -2,20 +2,22 @@
 import type {Translator} from '@mndw/sdk';
 import type {Status} from '../model/api';
 import {formatInstant, formatSeconds, formatWallClock} from '../model/format';
-import {describeLastRun} from '../model/run-text';
+import {type Blocker, describeLastRun} from '../model/run-text';
 
 interface Props {
   status: Status;
-  /** Why "Back up now" is off, as a sentence; null when it can start. */
-  runBlocked: string | null;
+  /** Why "Back up now" is off; null when it can start. */
+  blocker: Blocker | null;
   runProblem: string | null;
   /** The form holds changes that are not saved; a run uses the saved settings. */
   unsaved: boolean;
   i18n: Translator;
   onRun: () => void;
+  /** Selects the Settings tab, where every blocker but an unsupported firmware is fixed. */
+  onOpenSettings: () => void;
 }
 
-let {status, runBlocked, runProblem, unsaved, i18n, onRun}: Props = $props();
+let {status, blocker, runProblem, unsaved, i18n, onRun, onOpenSettings}: Props = $props();
 
 const last = $derived.by(() => status.last === null ? null : describeLastRun(status.last, i18n));
 </script>
@@ -50,11 +52,25 @@ const last = $derived.by(() => status.last === null ? null : describeLastRun(sta
     <mndw-button
       variant="primary"
       data-testid="run-now"
-      disabled={runBlocked !== null}
+      disabled={blocker !== null}
       onclick={onRun}
     >{i18n.t('run.now')}</mndw-button>
-    {#if runBlocked !== null}
-      <p class="hint">{runBlocked}</p>
+    {#if blocker !== null}
+      <mndw-status-notice
+        tone="warning"
+        data-testid="blocked"
+        data-reason={blocker}
+      >
+        {i18n.t(`run.blocked.${blocker}`)}
+        {#if blocker !== 'unsupported'}
+          <mndw-button
+            slot="actions"
+            size="sm"
+            data-testid="open-settings"
+            onclick={onOpenSettings}
+          >{i18n.t('run.open-settings')}</mndw-button>
+        {/if}
+      </mndw-status-notice>
     {:else if unsaved}
       <p class="hint">{i18n.t('run.unsaved')}</p>
     {/if}

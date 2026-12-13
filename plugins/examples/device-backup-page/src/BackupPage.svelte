@@ -8,12 +8,14 @@ import PasswordCard from './components/PasswordCard.svelte';
 import RunCard from './components/RunCard.svelte';
 import ScheduleCard from './components/ScheduleCard.svelte';
 import type {CopiesAnswer, DiskInfo, Preview, Settings, Status} from './model/api';
+import {type Blocker} from './model/run-text';
 import {isValidSubfolder} from './model/subfolder';
 import {DEFAULT_PARTS, type QuickChoice, type QuickParts, cronOf, parseTime, quickPartsOf} from './model/quick-choice';
 import {type SettingsField, describeSettingsFailure} from './model/settings-errors';
 import {BackupClient} from './services/backup-client';
-import {type BackupPassword, readBackupPassword} from './services/backup-password';
+import {type BackupPassword, readBackupPassword, setBackupPassword} from './services/backup-password';
 
+type Tab = 'copies' | 'settings';
 type DownReason = 'blocked' | 'starting' | 'disabled' | 'not-approved' | 'unavailable';
 type Availability = {kind: 'loading'} | {kind: 'ready'} | {kind: 'down'; reason: DownReason};
 
@@ -35,6 +37,8 @@ const translator = createTranslator(context.i18n);
 const client = new BackupClient(context.backend);
 
 let availability = $state<Availability>({kind: 'loading'});
+// Kept for as long as the page is open, so a poll that redraws the page does not bring the user back to Copies.
+let tab = $state<Tab>('copies');
 let password = $state<BackupPassword | null>(null);
 let status = $state<Status | null>(null);
 let disks = $state<DiskInfo[] | null>(null);
@@ -96,16 +100,20 @@ const previewOk = $derived(!previewPending && !previewFailed && preview?.ok === 
 const canSave = $derived(
   dirty && !saving && keepValue !== null && !timeInvalid && subfolderProblem === null && previewOk,
 );
-const runBlocked = $derived.by((): string | null => {
+const blocker = $derived.by((): Blocker | null => {
   if (status === null || status.settings.disk === '') {
-    return $translator.t('run.blocked.no-disk');
+    return 'no-disk';
   }
 
   if (password === 'not-set') {
-    return $translator.t('run.blocked.no-password');
+    return 'no-password';
   }
 
-  return password === 'unsupported' ? $translator.t('run.blocked.unsupported') : null;
+  if (password === 'unsupported') {
+    return 'unsupported';
+  }
+
+  return copies !== null && !copies.diskPresent ? 'disk-away' : null;
 });
 const settingsHref = $derived(context.navigation.href({kind: 'settings', tab: 'plugins'}));
 
@@ -205,6 +213,17 @@ async function loadPassword(): Promise<void> {
   if (!context.signal.aborted) {
     password = answer;
   }
+}
+
+/** Sends the security key to the router, then asks the router again whether one is set. */
+async function setPassword(key: string): Promise<boolean> {
+  const ok = await setBackupPassword(context.device.rci, key);
+
+  if (ok) {
+    await loadPassword();
+  }
+
+  return ok;
 }
 
 async function loadDisks(): Promise<void> {
@@ -472,11 +491,6 @@ onMount(() => {
 >
   <h1>{$translator.t('title')}</h1>
 
-  <PasswordCard
-    {password}
-    i18n={$translator}
-  />
-
   {#if availability.kind === 'down'}
     <mndw-status-notice
       tone="warning"
@@ -492,109 +506,145 @@ onMount(() => {
         >{$translator.t('access.open-settings')}</a>
       {/if}
     </mndw-status-notice>
-  {:else if availability.kind === 'ready' && status !== null}
-    <DestinationCard
-      {disks}
-      {disk}
-      {subfolder}
-      {disksError}
-      diskProblem={problems.disk ?? null}
-      subfolderProblem={problems.subfolder ?? subfolderProblem}
-      i18n={$translator}
-      onDisk={(uuid) => {
-        disk = uuid;
-        touched('disk');
-      }}
-      onSubfolder={(value) => {
-        subfolder = value;
-        touched('subfolder');
-      }}
-      onRefresh={refreshDisks}
-    />
-
-    <ScheduleCard
-      {enabled}
-      canEnable={disk !== ''}
-      {choice}
-      {parts}
-      {cron}
-      {preview}
-      {previewFailed}
-      pending={previewPending}
-      {keepText}
-      {timeInvalid}
-      cronProblem={problems.cron ?? null}
-      keepProblem={keepValue === null ? $translator.t('settings.error.bad-keep-local') : (problems.keepLocal ?? null)}
-      i18n={$translator}
-      onEnabled={(value) => {
-        enabled = value;
-        touched();
-      }}
-      {onChoice}
-      {onTime}
-      onWeekday={(weekday) => writeQuick('weekly', {...parts, weekday})}
-      onDay={(day) => writeQuick('monthly', {...parts, day})}
-      {onCron}
-      onKeep={(text) => {
-        keepText = text;
-        touched('keepLocal');
-      }}
-    />
-
-    <div class="save">
-      <mndw-button
-        variant="primary"
-        data-testid="save"
-        disabled={!canSave}
-        onclick={() => void save()}
-      >{$translator.t('settings.save')}</mndw-button>
-      {#if saving}
-        <span class="hint">{$translator.t('settings.saving')}</span>
-      {:else if justSaved && !dirty}
-        <span
-          class="hint"
-          role="status"
-          data-testid="saved"
-        >{$translator.t('settings.saved')}</span>
-      {:else if dirty}
-        <span class="hint">{$translator.t('settings.unsaved')}</span>
-      {/if}
-      {#if problems.form !== undefined}
-        <span
-          class="problem"
-          role="alert"
-          data-testid="form-problem"
-        >{problems.form}</span>
-      {/if}
-    </div>
-
-    <RunCard
-      {status}
-      {runBlocked}
-      {runProblem}
-      unsaved={dirty}
-      i18n={$translator}
-      onRun={() => void runNow()}
-    />
-
-    {#if copies !== null && status.settings.disk !== ''}
-      <CopiesCard
-        {copies}
-        zone={status.zone}
-        {deleting}
-        problem={copiesProblem}
-        i18n={$translator}
-        onDelete={(name) => void deleteCopy(name)}
-      />
-    {/if}
   {/if}
+
+  <mndw-tabs
+    data-testid="tabs"
+    value={tab}
+    onmndwtabchange={(event: CustomEvent<{value: string}>) => {
+      tab = event.detail.value === 'settings' ? 'settings' : 'copies';
+    }}
+  >
+    <mndw-tab id="copies">{$translator.t('tab.copies')}</mndw-tab>
+    <mndw-tab id="settings">{$translator.t('tab.settings')}</mndw-tab>
+
+    <mndw-tab-panel for="copies">
+      {#if tab === 'copies' && availability.kind === 'ready' && status !== null}
+        <div class="panel">
+          <RunCard
+            {status}
+            {blocker}
+            {runProblem}
+            unsaved={dirty}
+            i18n={$translator}
+            onRun={() => void runNow()}
+            onOpenSettings={() => (tab = 'settings')}
+          />
+
+          {#if copies !== null && status.settings.disk !== ''}
+            <CopiesCard
+              {copies}
+              zone={status.zone}
+              {deleting}
+              problem={copiesProblem}
+              i18n={$translator}
+              onDelete={(name) => void deleteCopy(name)}
+            />
+          {/if}
+        </div>
+      {/if}
+    </mndw-tab-panel>
+
+    <mndw-tab-panel for="settings">
+      {#if tab === 'settings'}
+        <div class="panel">
+          {#if availability.kind === 'ready' && status !== null}
+            <DestinationCard
+              {disks}
+              {disk}
+              {subfolder}
+              {disksError}
+              diskProblem={problems.disk ?? null}
+              subfolderProblem={problems.subfolder ?? subfolderProblem}
+              i18n={$translator}
+              onDisk={(uuid) => {
+                disk = uuid;
+                touched('disk');
+              }}
+              onSubfolder={(value) => {
+                subfolder = value;
+                touched('subfolder');
+              }}
+              onRefresh={refreshDisks}
+            />
+
+            <ScheduleCard
+              {enabled}
+              canEnable={disk !== ''}
+              {choice}
+              {parts}
+              {cron}
+              {preview}
+              {previewFailed}
+              pending={previewPending}
+              {keepText}
+              {timeInvalid}
+              cronProblem={problems.cron ?? null}
+              keepProblem={keepValue === null
+              ? $translator.t('settings.error.bad-keep-local')
+              : (problems.keepLocal ?? null)}
+              i18n={$translator}
+              onEnabled={(value) => {
+                enabled = value;
+                touched();
+              }}
+              {onChoice}
+              {onTime}
+              onWeekday={(weekday) => writeQuick('weekly', {...parts, weekday})}
+              onDay={(day) => writeQuick('monthly', {...parts, day})}
+              {onCron}
+              onKeep={(text) => {
+                keepText = text;
+                touched('keepLocal');
+              }}
+            />
+
+            <div class="save">
+              <mndw-button
+                variant="primary"
+                data-testid="save"
+                disabled={!canSave}
+                onclick={() => void save()}
+              >{$translator.t('settings.save')}</mndw-button>
+              {#if saving}
+                <span class="hint">{$translator.t('settings.saving')}</span>
+              {:else if justSaved && !dirty}
+                <span
+                  class="hint"
+                  role="status"
+                  data-testid="saved"
+                >{$translator.t('settings.saved')}</span>
+              {:else if dirty}
+                <span class="hint">{$translator.t('settings.unsaved')}</span>
+              {/if}
+              {#if problems.form !== undefined}
+                <span
+                  class="problem"
+                  role="alert"
+                  data-testid="form-problem"
+                >{problems.form}</span>
+              {/if}
+            </div>
+          {/if}
+
+          <PasswordCard
+            {password}
+            i18n={$translator}
+            onSet={setPassword}
+          />
+        </div>
+      {/if}
+    </mndw-tab-panel>
+  </mndw-tabs>
 </div>
 
 <style>
 .page {
   display: grid;
   gap: var(--mndw-space-4);
+  box-sizing: border-box;
   max-width: 48rem;
+  min-width: 0;
   margin: 0 auto;
   padding: var(--mndw-space-4);
   color: var(--mndw-text);
@@ -604,6 +654,12 @@ onMount(() => {
 h1 {
   margin: 0;
   font: var(--mndw-type-heading-1);
+}
+
+.panel {
+  display: grid;
+  gap: var(--mndw-space-4);
+  padding-top: var(--mndw-space-4);
 }
 
 .save {

@@ -61,7 +61,6 @@ export interface CopyInfo {
   name: string;
   size: number;
   time: string;
-  durationMs: number;
   unconfirmed: boolean;
 }
 

@@ -40,6 +40,13 @@ describe('the catalogs', () => {
     }
   });
 
+  it('call the password the security key, as the router\'s own interface does', () => {
+    expect(Object.values(en).filter((text) => /password/i.test(text))).toEqual([]);
+    expect(Object.values(ru).filter((text) => /парол/i.test(text))).toEqual([]);
+    expect(en['password.title']).toBe('Security key');
+    expect(ru['password.title']).toBe('Ключ безопасности');
+  });
+
   it('describe the plugin in both languages', () => {
     expect(enCatalog.manifest.label).not.toBe('');
     expect(ruCatalog.manifest.label).not.toBe('');

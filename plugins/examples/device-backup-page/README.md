@@ -24,9 +24,14 @@ What it does not do:
 ## What you need
 
 - A USB disk with a file system the router mounts, plugged into the router.
-- A **backup password** set on the router. The router makes a full backup only when one is set. Set it in the router's
-  web interface (system settings). The plugin never asks for the password and never stores it. The page only reads
-  whether a password is set.
+- A **security key** set on the router (the router's web interface calls it that; the router uses it to encrypt
+  backups). The router makes a full backup only when one is set. Set it on the page, in the Security key card: type the
+  key twice and press Set the key. The page sends the key once, straight to the router through your own router session
+  (the same `system backup password set` command the web interface uses), never through the plugin's backend. Nothing
+  keeps the key: the plugin does not store, log or show it, and the fields are cleared after the request. You need the
+  key to restore a backup, and the router cannot show it again, so keep it somewhere safe. Changing the key does not
+  re-encrypt the copies already on the disk: they keep the old key. You can also set it in the router's web interface
+  (Back up and restore).
 - mndw with the router session enabled in Settings. Without it mndwd does not start the backend.
 - The capability below, approved when you install the plugin.
 
@@ -108,12 +113,12 @@ The page shows the code as a sentence. These are the codes of the last run.
 | Code                   | What it means                                                  | What to do                                                                                      |
 | ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `no-disk`              | No disk is saved in the settings.                              | Choose a disk and press Save.                                                                   |
-| `no-password`          | The router says no backup password is set.                     | Set it in the router's web interface and reload the page.                                       |
+| `no-password`          | The router says no security key is set.                        | Set the security key in the card on this page.                                                  |
 | `unsupported-firmware` | The router has no `show system backup status`.                 | This firmware has no full backup. Update it.                                                    |
 | `disk-missing`         | The disk is not connected, not mounted or not known to the router, or the folder vanished during the run. | Plug the disk in and wait for the router to mount it. Press Refresh disks.                      |
 | `disk-unsupported`     | The disk is on flash or a memory file system.                  | Use a USB disk with a normal file system.                                                       |
 | `no-space`             | Free space is under 1.5 times the newest copy (64 MiB when there is none yet). | Free space on the disk or delete old files.                                           |
-| `copy-failed`          | The router refused `copy`. The router's message is shown.      | Read the message. Check the backup password and the disk.                                       |
+| `copy-failed`          | The router refused `copy`. The router's message is shown.      | Read the message. Check the security key and the disk.                                          |
 | `timeout`              | The router did not answer in time (mndwd waits 60 seconds, the plugin 65). | See the note below.                                                                             |
 | `no-access`            | The router session refused the call, or there is none.         | Grant write access to the plugin and enable the router session in Settings.                     |
 | `bad-copy`             | The router said "copied" but the file is missing or under 1 MiB. The plugin removes it. | Run again. If it repeats, check the disk.                                                       |
@@ -129,15 +134,31 @@ run looks at it first.
 
 ### The page itself
 
-The page shows why the backend is not answering, and polls again by itself:
+The page has two tabs. It opens on **Copies**; the choice of tab lasts until you leave the page, and the page's own
+refreshes do not change it.
+
+- **Copies:** the run card (what is running, the last backup, the next one, "Back up now") and the saved copies with
+  time, size, download and delete. The card shows how long the last backup took, so you can see a slow router
+  approach the 60-second limit; the list has no duration column, because nothing can be done with it.
+- **Settings:** the disk and folder, the schedule with Save, and the security key.
+
+When something keeps "Back up now" off, the Copies tab shows one notice under the button, with a button that opens
+Settings, where it is fixed:
+
+- **No disk is chosen.** Choose a disk and save.
+- **No security key is set.** Set it in the Security key card. The page reads this from the router itself, so it
+  works when the backend is down.
+- **The disk is not connected.** The list shows what was saved. Download and delete are off. Plug the disk in, or pick
+  another one in Settings.
+- **This firmware has no full backup.** The notice has no button: there is nothing to change.
+
+When the backend is not answering, the page shows why above the tabs and polls again by itself. The Settings tab then
+holds only the security key, which works without the backend:
 
 - **Grant write access and enable the router session in Settings.** The backend is not running because the
-  capability is not granted or the session is off.
-- **The plugin is not approved yet / is disabled.** Approve or enable it in Settings.
+  capability is not granted or the session is off. The link opens mndw's own Settings, not the tab.
+- **The plugin is not approved yet / is disabled.** Approve or enable it in mndw's Settings.
 - **The backup service is starting.** Wait.
-- **Backup password: Not set.** The page reads this from the router itself, so it works when the backend is down.
-  "Back up now" stays off until a password is set.
-- **The disk is not connected.** The list shows what was saved. Download and delete are off.
 
 ## For plugin authors
 
@@ -165,8 +186,8 @@ The page never parses cron. It sends the text to `schedule/preview`, so what it 
 ### How it is built
 
 - `manifest.json`: a `page` plugin with a `service` backend (protocol version 1) and the capability above.
-- `src/`: a Svelte 5 page. `model/` holds wire decoding and wording, `services/` the backend client and the backup
-  password read, `components/` one card per area.
+- `src/`: a Svelte 5 page. `model/` holds wire decoding and wording, `services/` the backend client and the security key
+  read and write, `components/` one card per area, `BackupPage.svelte` the two tabs.
 - `backend/`: a standalone Go module, `GOWORK=off`, not in the root `go.work`. It uses
   `mndw.local/rcisock` (the router session socket), `mndw.local/httpsocket`, and
   `github.com/netresearch/go-cron` v0.19.0 for cron parsing. Its MIT text is in `licenses/`.

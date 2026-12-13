@@ -19,6 +19,9 @@ export const RUN_CODES: readonly string[] = [
   'previous-copy-active',
 ];
 
+/** What keeps "Back up now" off, in the order the page names them. */
+export type Blocker = 'no-disk' | 'no-password' | 'unsupported' | 'disk-away';
+
 export const RUN_PHASES: readonly RunPhase[] = ['preparing', 'copying', 'cleaning'];
 
 export type RunTone = 'success' | 'warning' | 'error';

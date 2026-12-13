@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
 import type {CopiesAnswer, Zone} from '../model/api';
-import {formatInstant, formatSeconds} from '../model/format';
+import {formatInstant} from '../model/format';
 import {downloadUrl} from '../services/backup-client';
 
 interface Props {
@@ -29,13 +29,6 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
     {i18n.t('copies.title')}
   </h2>
 
-  {#if !copies.diskPresent}
-    <mndw-status-notice
-      tone="warning"
-      data-testid="disk-away"
-    >{i18n.t('copies.disk-away')}</mndw-status-notice>
-  {/if}
-
   {#if problem !== null}
     <p
       class="problem"
@@ -54,7 +47,6 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
         <tr>
           <th scope="col">{i18n.t('copies.time')}</th>
           <th scope="col">{i18n.t('copies.size')}</th>
-          <th scope="col">{i18n.t('copies.duration')}</th>
           <th scope="col"><span class="visually-hidden">{i18n.t('copies.actions')}</span></th>
         </tr>
       </thead>
@@ -72,7 +64,6 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
               {/if}
             </td>
             <td>{i18n.formatBytes(copy.size)}</td>
-            <td>{formatSeconds(copy.durationMs, i18n)}</td>
             <td class="actions">
               {#if copies.diskPresent}
                 <a
@@ -126,7 +117,8 @@ p {
 
 .actions {
   display: flex;
-  gap: var(--mndw-space-3);
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2) var(--mndw-space-3);
   justify-content: flex-end;
   align-items: center;
 }

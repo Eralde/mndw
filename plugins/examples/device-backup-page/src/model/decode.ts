@@ -166,7 +166,6 @@ export function decodeCopies(value: unknown): CopiesAnswer {
       name: text(copy.name, 'copy.name'),
       size: optionalNum(copy.size) ?? 0,
       time: text(copy.time, 'copy.time'),
-      durationMs: optionalNum(copy.durationMs) ?? 0,
       unconfirmed: copy.unconfirmed === true,
     };
   });

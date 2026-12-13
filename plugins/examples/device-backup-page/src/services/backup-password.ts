@@ -1,8 +1,8 @@
-import type {PluginRciManager} from '@mndw/sdk';
+import {type PluginRciManager, RciResponseHelper} from '@mndw/sdk';
 
 /**
  * - `set`: the router makes a full backup;
- * - `not-set`: it will not until the user sets a backup password;
+ * - `not-set`: it will not until the user sets a security key;
  * - `unsupported`: this firmware has no full backup;
  * - `unknown`: the router did not answer.
  */
@@ -34,5 +34,30 @@ export async function readBackupPassword(rci: PluginRciManager, signal?: AbortSi
     return 'unsupported';
   } catch (error: unknown) {
     return isNotFound(error) ? 'unsupported' : 'unknown';
+  }
+}
+
+/**
+ * Sets the router's security key (`system backup password set`) through the browser's own router session. The key goes
+ * to the router and nowhere else: it is not stored, not logged and not part of a result. Any error status in the reply
+ * and any failed request give `false`; the router's own text is dropped because it may echo the key. A reply without
+ * an error status counts as success.
+ */
+export async function setBackupPassword(rci: PluginRciManager, key: string): Promise<boolean> {
+  try {
+    const reply: unknown = await rci.query({
+      path: 'system.backup.password.set',
+      data: {password: key},
+      // The status sits next to the command in the raw reply; extraction would cut it off.
+      extractData: false,
+    });
+
+    if (!isRecord(reply) && !Array.isArray(reply)) {
+      return true;
+    }
+
+    return !RciResponseHelper.hasErrors(reply);
+  } catch {
+    return false;
   }
 }

@@ -30,6 +30,8 @@ export interface Backend {
   previewOf: (cron: string) => Body;
   /** The password flag the router reports through the browser session; a function can reject. */
   password: () => Promise<unknown>;
+  /** What the router answers to the security key; a function can reject, and the default takes the key. */
+  setKey: (data: unknown) => Promise<unknown>;
   down: TestBackendRoute | null;
 }
 
@@ -45,6 +47,7 @@ export function backendWith(change?: (backend: Backend) => void): Backend {
     deleteCopy: null,
     previewOf: previewBody,
     password: () => Promise.resolve({'password-set': true, 'state': 'idle'}),
+    setKey: () => Promise.resolve({}),
     down: null,
   };
 
@@ -102,7 +105,10 @@ export function mountPage(
     'run': () => answered(state.run ?? {status: 202, body: {ok: true, started: true}}),
     'delete-copy': () => answered(state.deleteCopy ?? {status: 200, body: {ok: true}}),
   }, {status: live});
-  const rci = createTestRci({'show.system.backup.status': () => state.password() as Promise<object>});
+  const rci = createTestRci({
+    'show.system.backup.status': () => state.password() as Promise<object>,
+    'system.backup.password.set': (query) => state.setKey(query.data) as Promise<object>,
+  });
   const fixture = createTestPluginContext({kind: 'page', i18n: en, backend, device: {rci}});
   const host = document.createElement('div');
 

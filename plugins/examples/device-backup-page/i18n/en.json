@@ -1,0 +1,6 @@
+{
+  "manifest": {
+    "label": "Backup",
+    "description": "Save the router's full backup to a USB disk on a schedule. Sends the router's copy command to write the backup file."
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "Media0": {
+    "bus": "usb",
+    "removable": true,
+    "state": "ACTIVE",
+    "manufacturer": "Samsung",
+    "product": "PSSD T7",
+    "usb": {"port": 1, "version": "3.20"},
+    "initialize-supported": true,
+    "partition": {
+      "Media0": {
+        "id": "Media0",
+        "uuid": "d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0",
+        "label": "",
+        "fstype": "ext4",
+        "state": "MOUNTED",
+        "total": "2000398934016",
+        "free": "1900000000000"
+      }
+    }
+  },
+  "FlashStorage": {
+    "bus": "mtd",
+    "removable": false,
+    "manufacturer": "Keenetic",
+    "product": "Flash",
+    "partition": {
+      "Partition1": {"uuid": "7080000", "label": "Storage", "fstype": "ubifs", "state": "MOUNTED"}
+    }
+  }
+}

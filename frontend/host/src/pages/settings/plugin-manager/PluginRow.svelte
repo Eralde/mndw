@@ -518,6 +518,10 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         <p class="mndw-installed__description">{model.description}</p>
       {/if}
 
+      <p class="mndw-installed__id">
+        {hostT('settings.plugin-manager.plugin-id')}: {item.name}
+      </p>
+
       {#if model.backendSummary.length > 0}
         <p class="mndw-installed__backend">{model.backendSummary.join(', ')}</p>
       {/if}
@@ -782,6 +786,13 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 .mndw-installed__capability-note {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
+}
+
+.mndw-installed__id {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+  font-family: var(--mndw-font-mono);
+  overflow-wrap: anywhere;
 }
 
 .mndw-installed__runtime {

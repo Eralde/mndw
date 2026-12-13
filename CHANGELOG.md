@@ -14,8 +14,15 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Changed
+
+- The plugin approval dialog and the expanded details of an installed plugin show the plugin id, so plugins with
+  the same name (such as the traceroute variants) can be told apart.
+
 #### Fixed
 
+- Settings > Plugins: dragging a plugin archive highlights a single drop target, and the "Plugins run with full
+  access" notice is shown only in the confirmation dialog, not twice.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
 - Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.

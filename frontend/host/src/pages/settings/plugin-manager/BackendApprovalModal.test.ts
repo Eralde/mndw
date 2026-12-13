@@ -63,10 +63,28 @@ describe('BackendApprovalModal', () => {
   it('renders declared backend routes', () => {
     const {component, target} = mountModal();
 
-    expect(target.textContent).toContain('Network Tools (network-tools) declares a backend');
+    expect(target.textContent).toContain('Network Tools declares a backend');
     expect(target.textContent).toContain('status: GET status');
 
     void unmount(component);
+  });
+
+  it('shows the plugin id as its own secondary line, in the active locale', async () => {
+    const {component, target} = mountModal();
+    const id = (): string | undefined =>
+      target.querySelector('.mndw-approval__id')?.textContent?.replace(/\s+/g, ' ').trim();
+
+    try {
+      expect(id()).toBe('Plugin ID: network-tools');
+
+      await setLocale('ru');
+      flushSync();
+
+      expect(id()).toBe('ID плагина: network-tools');
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
   });
 
   it('returns approval result from action buttons', () => {

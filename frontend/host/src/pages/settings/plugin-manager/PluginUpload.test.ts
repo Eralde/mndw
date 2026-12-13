@@ -128,22 +128,6 @@ describe('PluginUpload', () => {
     document.body.innerHTML = '';
   });
 
-  it('explains plugin access and manifest capability limits before upload', () => {
-    const {component, target} = mountUpload();
-    const warning = target.querySelector('[role="note"]');
-    const paragraphs = [...(warning?.querySelectorAll('p') ?? [])].map((paragraph) => paragraph.textContent?.trim());
-
-    expect(warning).not.toBeNull();
-    expect(paragraphs).toEqual([
-      'Plugins run with full access.',
-      'A plugin page runs in this dashboard and can call the router API; if it has a backend, that backend runs on the router as root.',
-      'Manifest capabilities describe what the plugin asks for; they are not a sandbox. Install plugins only from authors you trust.',
-    ]);
-    expect(warning?.classList.contains('mndw-alert--warning')).toBe(true);
-
-    void unmount(component);
-  });
-
   it('uploads the same ZIP again after the prior upload fails', async () => {
     const file = new File(['plugin'], 'plugin.zip', {type: 'application/zip'});
     const uploadFile = vi.fn().mockRejectedValue(new Error('offline'));
@@ -554,7 +538,8 @@ describe('PluginUpload', () => {
       expect(panel.hasAttribute('hidden')).toBe(false);
       expect(item.querySelector('[slot="title"]')?.textContent).toContain('Upload plugin');
       expect(item.querySelector('[slot="title"] mndw-icon')?.getAttribute('name')).toBe('upload');
-      expect(item.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+      expect(item.querySelector('[role="note"]')).toBeNull();
+      expect(target.textContent).not.toContain('Plugins run with full access.');
       expect(item.querySelector('mndw-dropzone')).not.toBeNull();
       expect(target.querySelector('mndw-dropzone')?.id).toBe('mndw-plugin-upload');
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
@@ -634,7 +619,7 @@ describe('PluginUpload', () => {
       void unmount(second.component);
     });
 
-    it('expands the panel in place with the risk warning and the dropzone', async () => {
+    it('expands the panel in place with the dropzone and no risk warning', async () => {
       const {component, target} = mountUpload();
 
       await toggleUpload(target);
@@ -645,7 +630,8 @@ describe('PluginUpload', () => {
       expect(item.open).toBe(true);
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
-      expect(item.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+      expect(item.querySelector('[role="note"]')).toBeNull();
+      expect(target.textContent).not.toContain('Plugins run with full access.');
       expect(item.querySelector('mndw-dropzone')).not.toBeNull();
 
       void unmount(component);
@@ -762,7 +748,6 @@ describe('PluginUpload', () => {
       await uploadUi(target);
 
       expect((await uploadUi(target)).item.open).toBe(true);
-      expect(target.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
       expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
       expect(instance.isBusy()).toBe(true);
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');

@@ -293,7 +293,7 @@ function onFiles(event: Event): void {
 
 /** Upload a file that was dropped on the plugin list area instead of on the dropzone. */
 export function submit(file: File): void {
-  // A collapsed zone opens first, so the risk warning is on screen with the upload's status and errors.
+  // A collapsed zone opens first, so the dropzone is on screen with the upload's status and errors.
   // This reveal is not the user's choice: the remembered value is left untouched.
   open = true;
   void upload(file);
@@ -304,6 +304,11 @@ export async function reveal(): Promise<void> {
   open = true;
   await tick();
   dropzone?.focus();
+}
+
+/** True while the dropzone is on screen, so it is the visible drop target. */
+export function isOpen(): boolean {
+  return open;
 }
 
 /** True while an upload or its approval is in flight; a further file would be ignored. */
@@ -367,15 +372,6 @@ function onUploadToggle(event: Event): void {
       </span>
 
       <div class="mndw-upload__panel">
-        <div
-          class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
-          role="note"
-        >
-          <p>{hostT('settings.plugin-risk-warning-intro')}</p>
-          <p>{hostT('settings.plugin-risk-warning-page')}</p>
-          <p>{hostT('settings.plugin-risk-warning-trust')}</p>
-        </div>
-
         <mndw-dropzone
           id="mndw-plugin-upload"
           bind:this={dropzone}
@@ -429,14 +425,6 @@ function onUploadToggle(event: Event): void {
 .mndw-upload__panel {
   display: grid;
   gap: var(--mndw-space-2);
-}
-
-.mndw-plugin-risk-warning > p {
-  margin: 0;
-}
-
-.mndw-plugin-risk-warning > p + p {
-  margin-top: var(--mndw-space-2);
 }
 
 .mndw-upload__status {

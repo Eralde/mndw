@@ -53,6 +53,7 @@ let areaDragging = $state(false);
 let uploader: {
   submit: (file: File) => void;
   isBusy: () => boolean;
+  isOpen: () => boolean;
   reveal: () => Promise<void>;
 } | undefined = $state();
 let list: {reveal: (name: string) => void} | undefined = $state();
@@ -301,7 +302,8 @@ function onAreaDragOver(event: DragEvent): void {
     return;
   }
 
-  areaDragging = true;
+  // An open dropzone is the one visible target; the list area still takes a drop but adds no frame of its own.
+  areaDragging = uploader?.isOpen() !== true;
 }
 
 function onAreaDragLeave(event: DragEvent): void {
@@ -372,7 +374,8 @@ onMount(() => {
     </div>
   {/if}
 
-  <!-- A file dropped anywhere on the plugin list area uploads, like a drop on the dropzone. -->
+  <!-- A file dropped anywhere on the plugin list area uploads, like a drop on the dropzone. The area is framed
+       only while the dropzone is collapsed and so cannot show the target itself. -->
   <div
     class="mndw-plugin-list-area"
     class:mndw-plugin-list-area--dragging={areaDragging}

@@ -920,6 +920,25 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
+    it('shows the plugin id in the details only while the row is open', async () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin({name: 'traceroute-widget-nim'})]});
+      const row = rowFor(target, 'traceroute-widget-nim') as MndwAccordionItem | null;
+      const trigger = await triggerOf(row);
+
+      expect(target.querySelector('.mndw-installed__id')).toBeNull();
+
+      trigger?.click();
+      flushSync();
+      await row?.updateComplete;
+
+      expect(
+        target.querySelector('.mndw-installed__details .mndw-installed__id')?.textContent?.replace(/\s+/g, ' ').trim(),
+      )
+        .toBe('Plugin ID: traceroute-widget-nim');
+
+      void unmount(component);
+    });
+
     it('keeps several rows open at once', async () => {
       const {component, target} = mountInstalledPluginList({items: fleet()});
 

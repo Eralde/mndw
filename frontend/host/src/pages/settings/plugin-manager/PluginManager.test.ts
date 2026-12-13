@@ -772,7 +772,9 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('highlights the list area while a file is dragged over it and clears it on leave', async () => {
+    it('frames the list area for a file dragged over it only while the dropzone is collapsed', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
       const {component, target} = await mountManager(clientWith([plugin()]));
       const area = listArea(target);
 
@@ -783,6 +785,22 @@ describe('PluginManager', () => {
       area.dispatchEvent(fileDrag('dragleave', []));
       flushSync();
       expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+
+      void unmount(component);
+    });
+
+    it('leaves the list area unframed while the open dropzone is the visible target', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+      const area = listArea(target);
+      const over = fileDrag('dragover', [zipFile()]);
+
+      expect(uploadItem(target).open).toBe(true);
+
+      area.dispatchEvent(over);
+      flushSync();
+
+      expect(area.classList.contains('mndw-plugin-list-area--dragging')).toBe(false);
+      expect(over.defaultPrevented).toBe(true);
 
       void unmount(component);
     });
@@ -981,7 +999,7 @@ describe('PluginManager', () => {
     });
   });
   describe('area drop details', () => {
-    it('opens the stored-closed zone with the risk warning when a file lands on the list area', async () => {
+    it('opens the stored-closed zone when a file lands on the list area', async () => {
       localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
 
       const client = clientWith([plugin()]);
@@ -992,15 +1010,11 @@ describe('PluginManager', () => {
       const {component, target} = await mountManager(client);
 
       expect(uploadItem(target).open).toBe(false);
-      expect(target.querySelector('[role="note"]')).not.toBeNull();
 
       listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
       flushSync();
 
       expect(uploadItem(target).open).toBe(true);
-      expect(target.querySelector('.mndw-upload [role="note"]')?.textContent).toContain(
-        'Plugins run with full access.',
-      );
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
       expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
@@ -1018,7 +1032,6 @@ describe('PluginManager', () => {
       listArea(target).dispatchEvent(dragEvent('drop', [new File(['x'], 'notes.txt')]));
       flushSync();
 
-      expect(target.querySelector('.mndw-upload [role="note"]')).not.toBeNull();
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
       expect(target.querySelector('.mndw-upload [role="alert"]')?.textContent).toContain('Choose a ZIP file.');
 

@@ -205,6 +205,7 @@
       "no-installed": "No plugins installed.",
       "no-installed-next": "Upload a plugin to add it to this router.",
       "version": "Version",
+      "plugin-id": "Plugin ID",
       "type-widget": "Widget",
       "type-page": "Page",
       "builtin": "Built-in",

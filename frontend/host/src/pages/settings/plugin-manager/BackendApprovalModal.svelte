@@ -14,7 +14,11 @@ let {entry, close}: Props = $props();
 <div class="mndw-approval">
   <p class="mndw-approval__declaration">
     <strong>{entry.label}</strong>
-    ({entry.name}) {hostT('settings.backend-approval-declaration')}
+    {hostT('settings.backend-approval-declaration')}
+  </p>
+
+  <p class="mndw-approval__id">
+    {hostT('settings.plugin-manager.plugin-id')}: <code>{entry.name}</code>
   </p>
 
   <div
@@ -61,6 +65,17 @@ let {entry, close}: Props = $props();
 .mndw-approval__declaration {
   margin: 0;
   font: var(--mndw-type-body);
+}
+
+.mndw-approval__id {
+  margin: calc(var(--mndw-space-2) * -1) 0 0;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.mndw-approval__id code {
+  font-family: var(--mndw-font-mono);
+  overflow-wrap: anywhere;
 }
 
 .mndw-plugin-risk-warning > p {

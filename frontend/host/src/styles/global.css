@@ -482,27 +482,22 @@ h4 {
 
 .mndw-grid-tile__notice {
   display: flex;
+  gap: 0.5rem;
   justify-content: center;
   align-items: center;
   height: 100%;
   padding: 0.5rem;
   font: var(--mndw-type-caption);
   text-align: center;
-  opacity: 0.7;
 }
 
-/* A native button takes the browser's default font, not the surrounding text. */
-.mndw-grid-tile__retry {
-  font: var(--mndw-type-body);
+/* The text is muted, the actions are not: opacity on the section would dim the kit buttons and read as disabled. */
+.mndw-grid-tile__notice h3 {
+  opacity: 0.7;
 }
 
 .mndw-grid-tile__notice--plugin-unavailable {
   flex-direction: column;
-  gap: 0.5rem;
-}
-
-.mndw-grid-tile__remove-unavailable {
-  font: var(--mndw-type-body);
 }
 
 .mndw-grid-tile__close {

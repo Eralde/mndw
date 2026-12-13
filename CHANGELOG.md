@@ -34,22 +34,30 @@ A part with nothing in it is left out.
   screen-reader line; on Windows that growth showed a second, classic scroll bar beside the widget's own. The Event
   Logger also keeps a usable event list when its tile is short: its controls take less height, and its minimum tile
   is now four rows instead of three.
+- The Retry and Remove buttons on a dashboard tile whose plugin failed to load, or was removed or disabled, look
+  like the rest of the dashboard instead of the browser's default buttons.
 
 ### For plugin authors
 
 #### Added
 
+- Nim backends can run `onReady` after `ready` to start timers or call host services, and `onShutdown` to save state
+  within the host's deadline. Shutdown callbacks receive the reason and budget; the `shutdownReason` getter remains
+  available after `run` returns.
 - Shutdown hooks learn why the plugin stops: `remove`, `disable`, `restart`, `upgrade`, `stop` (mndwd stops or the
   firmware updates) or `reconcile`. Lua gets it as the argument of the `mndw.on_shutdown` callback, C and C++ in the
-  shutdown event (core ABI 2; C++ callbacks with one argument still work), Nim from `shutdownReason` after `run`
-  returns, and Go services read it from the file named by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has
-  router objects can delete them on `remove` and keep them on a restart. A plugin with a backend is still updated by
-  deleting it and uploading the new version, so it gets `remove`.
+  shutdown event (core ABI 2; C++ callbacks with one argument still work), and Go services read it from the file named
+  by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has router objects can delete them on `remove` and keep them
+  on a restart. A plugin with a backend is still updated by deleting it and uploading the new version, so it gets
+  `remove`.
 
 #### Changed
 
 - Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a
   plugin can keep at most 64 active timers at once (`after` and `every` together).
+- `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for absolutely
+  positioned content: such content stays inside the scroller and can no longer grow the dashboard tile. A tooltip or
+  menu that must hang outside the area has to be `position: fixed` or use the overlay layer.
 
 ## 0.5.0 — 2026-12-11
 

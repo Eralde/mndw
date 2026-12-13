@@ -1,4 +1,4 @@
-import {type AttachedScrollbar, attachScrollbar} from '@mndw/ui';
+import {type AttachedScrollbar, type MndwButton, attachScrollbar} from '@mndw/ui';
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {type PluginContextServices, createPluginContext} from '../runtime/plugin-context.js';
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
@@ -109,6 +109,17 @@ function placeholderTileHandle(): WidgetTileHandle {
   };
 }
 
+/** A notice action in the same secondary style the dashboard toolbar uses for its own actions. */
+function createNoticeButton(className: string, label: string): MndwButton {
+  const button = document.createElement('mndw-button');
+
+  button.className = className;
+  button.variant = 'secondary';
+  button.textContent = label;
+
+  return button;
+}
+
 function renderPluginLoadFailure(
   controller: TileController,
   onRemoveRequest: (tileId: string) => void,
@@ -143,11 +154,8 @@ function renderPluginLoadFailure(
 
   heading.textContent = hostT('dashboard.plugin-load-failed', {label});
 
-  const retryButton = document.createElement('button');
+  const retryButton = createNoticeButton('mndw-grid-tile__retry', hostT('dashboard.retry-plugin-load'));
 
-  retryButton.type = 'button';
-  retryButton.className = 'mndw-grid-tile__retry';
-  retryButton.textContent = hostT('dashboard.retry-plugin-load');
   retryButton.disabled = retrying;
   retryButton.setAttribute('aria-busy', String(retrying));
   retryButton.onclick = () => {
@@ -161,11 +169,8 @@ function renderPluginLoadFailure(
     retry();
   };
 
-  const removeButton = document.createElement('button');
+  const removeButton = createNoticeButton('mndw-grid-tile__remove-failed', hostT('dashboard.remove-failed-plugin'));
 
-  removeButton.type = 'button';
-  removeButton.className = 'mndw-grid-tile__remove-failed';
-  removeButton.textContent = hostT('dashboard.remove-failed-plugin');
   removeButton.onclick = () => onRemoveRequest(controller.id);
 
   notice.append(heading, retryButton, removeButton);
@@ -193,11 +198,11 @@ function renderPluginUnavailable(
 
   heading.textContent = hostT('dashboard.plugin-unavailable');
 
-  const removeButton = document.createElement('button');
+  const removeButton = createNoticeButton(
+    'mndw-grid-tile__remove-unavailable',
+    hostT('dashboard.remove-unavailable-plugin'),
+  );
 
-  removeButton.type = 'button';
-  removeButton.className = 'mndw-grid-tile__remove-unavailable';
-  removeButton.textContent = hostT('dashboard.remove-unavailable-plugin');
   removeButton.onclick = () => onRemoveRequest(controller.id);
 
   notice.append(heading, removeButton);

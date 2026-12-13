@@ -93,7 +93,7 @@ describe('MobileDashboard', () => {
     const {component, target} = mountList([id], onRemoveRequest);
 
     const mobileTile = target.querySelector('.mndw-mobile-tile');
-    const actions = mobileTile?.querySelectorAll<HTMLButtonElement>('[role="alert"] button');
+    const actions = mobileTile?.querySelectorAll<HTMLElement>('[role="alert"] mndw-button');
 
     expect(actions?.[0]?.textContent).toBe('Retry');
     expect(actions?.[1]?.textContent).toBe('Remove');

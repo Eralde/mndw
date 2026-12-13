@@ -118,6 +118,37 @@ describe('PendingApprovals', () => {
     }
   });
 
+  it('shows a pending plugin by its list name across a locale switch', async () => {
+    const localized: PluginListEntry = {
+      ...item,
+      label: 'Manifest label',
+      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+      names: {en: {label: 'Network Tools'}, ru: {label: 'Сетевые инструменты'}},
+    };
+    const {component, target} = mountPendingApprovals({
+      items: [localized],
+      confirmingName: 'network-tools',
+    });
+
+    try {
+      expect(target.textContent).toContain('Network Tools');
+      expect(target.textContent).not.toContain('Manifest label');
+      expect(target.querySelector('.mndw-pending__confirmation')?.textContent).toContain('Deny Network Tools?');
+
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.textContent).toContain('Сетевые инструменты');
+      expect(target.textContent).not.toContain('Manifest label');
+      expect(target.querySelector('.mndw-pending__confirmation')?.textContent).toContain(
+        'Отклонить Сетевые инструменты?',
+      );
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
   it('requests denial confirmation without local confirmation state', () => {
     const onRequestConfirm = vi.fn();
     const {component, target} = mountPendingApprovals({onRequestConfirm});

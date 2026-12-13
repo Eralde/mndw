@@ -1,6 +1,8 @@
 <script lang="ts">
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
+import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview from './CapabilityReview.svelte';
 import type {PluginRowState} from './reconcile.js';
 
@@ -39,6 +41,7 @@ let {
 
   <ul class="mndw-pending__list">
     {#each items as item (item.name)}
+      {@const presentation = getPluginListPresentation(item, appState.locale)}
       {@const row = rowStateFor(item.name)}
       {@const rowTone = row?.state === 'error'
         ? 'danger'
@@ -49,7 +52,7 @@ let {
       {@const busy = row?.state === 'working' || row?.state === 'reconciling'}
       <li class="mndw-pending__item">
         <div class="mndw-pending__identity">
-          <strong>{item.label}</strong>
+          <strong>{presentation.label}</strong>
           <span>{item.name}</span>
         </div>
 
@@ -89,7 +92,7 @@ let {
             <p>
               {
                 hostT('settings.plugin-manager.deny-confirmation', {
-                  label: item.label,
+                  label: presentation.label,
                 })
               }
             </p>

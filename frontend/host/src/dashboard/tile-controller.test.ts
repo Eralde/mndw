@@ -169,6 +169,26 @@ function labelledWidget(name: string, text: string): LoadedPlugin {
   });
 }
 
+const LIST_I18N = {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}};
+
+/** A widget whose list entry carries a translated name, as the management list does. */
+function localizedWidget(name: string): WidgetListEntry {
+  return {
+    type: 'widget',
+    name,
+    version: '1.0.0',
+    label: 'Manifest label',
+    entry: 'index.js',
+    source: 'builtin',
+    approval: 'approved',
+    enabled: true,
+    backend: emptyBackend,
+    size: {w: 4, h: 3},
+    i18n: LIST_I18N,
+    names: {en: {label: 'English name'}, ru: {label: 'Русское имя'}},
+  };
+}
+
 beforeAll(() => {
   defineMndwUi();
 });
@@ -652,6 +672,69 @@ describe('tile controller', () => {
     finishRetry?.(false);
     await Promise.resolve();
     await Promise.resolve();
+  });
+
+  it('shows a disabled plugin by its list name, in the current language', async () => {
+    replacePluginLoadStates([localizedWidget('localized')]);
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      'localized',
+      'localized:1',
+      vi.fn(),
+    );
+    const title = (): string | undefined =>
+      controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent ?? undefined;
+
+    try {
+      expect(title()).toBe('English name');
+
+      await hostServices.locale.setLocale('ru');
+
+      expect(title()).toBe('Русское имя');
+    } finally {
+      await hostServices.locale.setLocale('en');
+    }
+  });
+
+  it('follows a locale switch on a placeholder after its plugin stops running', async () => {
+    const entry = localizedWidget('stopping');
+    const disabled = {...entry, enabled: false};
+    const plugin: LoadedPlugin = {entry, module: {createInstance: () => noop()}};
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadState('stopping', 'loaded');
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      'stopping',
+      'stopping:1',
+      vi.fn(),
+    );
+    const title = (): string | undefined =>
+      controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent ?? undefined;
+
+    try {
+      expect(title()).toBe('Manifest label');
+
+      replacePluginLoadStates([disabled]);
+      vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+      refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
+
+      expect(controller?.pluginUnavailablePlaceholder).toBe(true);
+
+      await hostServices.locale.setLocale('ru');
+
+      expect(title()).toBe('Русское имя');
+    } finally {
+      await hostServices.locale.setLocale('en');
+    }
   });
 
   it('unmounts a removed widget into a removable placeholder without retry', async () => {

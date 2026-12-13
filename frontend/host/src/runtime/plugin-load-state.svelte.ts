@@ -14,6 +14,9 @@ export interface PluginLoadState {
   version: string;
   label: string;
   description?: string;
+  i18n?: PluginListEntry['i18n'];
+  /** The list's translated names: a plugin that does not run has no catalog cell to follow a locale switch. */
+  names?: PluginListEntry['names'];
   catalog?: PluginCatalogCell;
   size?: WidgetSize;
   route?: string;
@@ -57,6 +60,8 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
       version: entry.version,
       label: entry.label,
       ...(entry.description === undefined ? {} : {description: entry.description}),
+      ...(entry.i18n === undefined ? {} : {i18n: entry.i18n}),
+      ...(entry.names === undefined ? {} : {names: entry.names}),
       ...(preserveCatalogs && previousStates[entry.name]?.version === entry.version
           && previousStates[entry.name].catalog !== undefined
         ? {catalog: previousStates[entry.name].catalog}

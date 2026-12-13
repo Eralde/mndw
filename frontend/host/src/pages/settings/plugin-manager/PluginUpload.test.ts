@@ -17,12 +17,14 @@ const entry: PluginListEntry = {
   type: 'page',
   name: 'network-tools',
   version: '1.0.0',
-  label: 'Network Tools',
+  label: 'Manifest label',
   entry: 'index.js',
   source: 'upload',
   approval: 'pending',
   enabled: false,
   route: '/network-tools',
+  i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+  names: {en: {label: 'Network Tools'}, ru: {label: 'Сетевые инструменты'}},
   backend: {
     routes: {},
   },
@@ -321,6 +323,21 @@ describe('PluginUpload', () => {
     void unmount(component);
   });
 
+  it('names an installed plugin from the list in the current language', async () => {
+    const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+    const {component, target} = mountUpload({uploadFile});
+
+    try {
+      await setLocale('ru');
+      await drop(target, new File(['plugin'], 'plugin.zip', {type: 'application/zip'}));
+
+      await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Плагин «Сетевые инструменты» установлен.'));
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
   it('shows compatibility warning after a backendless plugin installs', async () => {
     const installedEntry: PluginListEntry = {
       ...entry,
@@ -412,6 +429,26 @@ describe('PluginUpload', () => {
     expect(target.querySelector('.mndw-upload__success')).toBeNull();
 
     void unmount(component);
+  });
+
+  it('names an approved plugin from the list in the current language', async () => {
+    const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
+    const openApproval = vi.fn().mockResolvedValue('approve');
+    const {component, target} = mountUpload({
+      uploadFile,
+      openApproval,
+      onApprove: vi.fn().mockResolvedValue(true),
+    });
+
+    try {
+      await setLocale('ru');
+      await drop(target, new File(['plugin'], 'plugin.zip', {type: 'application/zip'}));
+
+      await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Плагин «Сетевые инструменты» подтверждён.'));
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
   });
 
   it('denies a pending upload when approval modal denies', async () => {

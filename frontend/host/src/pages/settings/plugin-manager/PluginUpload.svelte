@@ -4,6 +4,7 @@ import {onDestroy, tick} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
@@ -65,6 +66,11 @@ function openApproval(
 
 function formatError(error: unknown): string {
   return messageForError(error, hostT, () => getUploadLimitLabel(hostT));
+}
+
+/** The list's translated name, as the installed list shows it, in the language active when the toast appears. */
+function pluginLabel(entry: PluginListEntry): string {
+  return getPluginListPresentation(entry, services.locale.getLocale()).label;
 }
 
 let status = $state<UploadStatus>('idle');
@@ -134,7 +140,7 @@ function markInstalled(entry: PluginListEntry): void {
     hostT(
       'settings.plugin-manager.installed-success',
       {
-        label: entry.label,
+        label: pluginLabel(entry),
       },
     ),
     {key: PLUGIN_INSTALL_TOAST_KEY},
@@ -192,7 +198,7 @@ async function resolvePending(
       hostT(
         'settings.plugin-manager.approved-success',
         {
-          label: entry.label,
+          label: pluginLabel(entry),
         },
       ),
       {key: PLUGIN_APPROVAL_TOAST_KEY},

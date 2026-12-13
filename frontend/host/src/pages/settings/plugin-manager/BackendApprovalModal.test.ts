@@ -24,12 +24,14 @@ const entry: PluginListEntry = {
   type: 'page',
   name: 'network-tools',
   version: '1.0.0',
-  label: 'Network Tools',
+  label: 'Manifest label',
   entry: 'index.js',
   source: 'upload',
   approval: 'pending',
   enabled: false,
   route: '/network-tools',
+  i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+  names: {en: {label: 'Network Tools'}, ru: {label: 'Сетевые инструменты'}},
   backend: {
     routes: {status: {transport: 'http', method: 'GET', path: 'status'}},
   },
@@ -121,7 +123,7 @@ describe('BackendApprovalModal', () => {
       expect(openHostModal).toHaveBeenLastCalledWith(
         expect.anything(),
         BackendApprovalModal,
-        expect.objectContaining({title: 'Подтвердить серверную часть для Network Tools'}),
+        expect.objectContaining({title: 'Подтвердить серверную часть для Сетевые инструменты'}),
       );
     } finally {
       await services.locale.setLocale('en');
@@ -138,7 +140,7 @@ describe('BackendApprovalModal', () => {
       ].map((paragraph) => paragraph.textContent?.trim());
 
     try {
-      expect(text()).toContain('declares a backend. Review its capabilities before approving.');
+      expect(text()).toContain('Network Tools declares a backend. Review its capabilities before approving.');
       expect(warningParagraphs()).toEqual([
         'Plugins run with full access.',
         'A plugin page runs in this dashboard and can call the router API; if it has a backend, that backend runs on the router as root.',
@@ -150,7 +152,9 @@ describe('BackendApprovalModal', () => {
       await setLocale('ru');
       flushSync();
 
-      expect(text()).toContain('объявляет серверную часть. Проверьте её возможности перед подтверждением.');
+      expect(text()).toContain(
+        'Сетевые инструменты объявляет серверную часть. Проверьте её возможности перед подтверждением.',
+      );
       expect(warningParagraphs()).toEqual([
         'Плагины работают с полным доступом.',
         'Страница плагина работает внутри mndw и может вызывать API роутера; если у плагина есть серверная часть, она запускается на роутере с правами root.',

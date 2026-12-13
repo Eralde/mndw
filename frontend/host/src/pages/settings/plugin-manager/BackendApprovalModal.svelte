@@ -1,6 +1,8 @@
 <script lang="ts">
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
+import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview from './CapabilityReview.svelte';
 
 interface Props {
@@ -9,11 +11,12 @@ interface Props {
 }
 
 let {entry, close}: Props = $props();
+let label = $derived(getPluginListPresentation(entry, appState.locale).label);
 </script>
 
 <div class="mndw-approval">
   <p class="mndw-approval__declaration">
-    <strong>{entry.label}</strong>
+    <strong>{label}</strong>
     {hostT('settings.backend-approval-declaration')}
   </p>
 

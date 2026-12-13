@@ -36,6 +36,8 @@ A part with nothing in it is left out.
   is now four rows instead of three.
 - The Retry and Remove buttons on a dashboard tile whose plugin failed to load, or was removed or disabled, look
   like the rest of the dashboard instead of the browser's default buttons.
+- The plugin name in pending approvals, the approval dialog, upload messages and a disabled plugin's dashboard
+  tile follows the interface language, like the plugins list.
 
 ### For plugin authors
 

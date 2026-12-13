@@ -7,7 +7,11 @@ import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
 import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import {retrySandboxPlugin} from '../runtime/sandbox-loader.js';
-import {type PluginCatalogCell, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
+import {
+  type PluginCatalogCell,
+  getPluginListPresentation,
+  getPluginManifestPresentation,
+} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
 import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
@@ -41,6 +45,8 @@ export interface TileController {
   initialResizeHandle?: WidgetTileHandle;
   themeUnsubscribe: () => void;
   catalogUnsubscribe: () => void;
+  /** Stops the tile title following locale switches. */
+  localeUnsubscribe: () => void;
   setTileTitle: (title: string) => void;
   setManifestLabel: (label: string) => void;
   getTileTitle: () => string;
@@ -323,10 +329,11 @@ function updateControllerManifestLabel(
   controller: TileController,
   plugin: LoadedPlugin,
   cell: PluginCatalogCell | undefined,
+  locale = appState.locale,
 ): void {
   controller.catalogUnsubscribe();
   controller.setManifestLabel(
-    getPluginManifestPresentation(plugin.entry, cell, appState.locale).label,
+    getPluginManifestPresentation(plugin.entry, cell, locale).label,
   );
 
   controller.catalogUnsubscribe = cell?.subscribe(() => {
@@ -334,6 +341,30 @@ function updateControllerManifestLabel(
       getPluginManifestPresentation(plugin.entry, cell, appState.locale).label,
     );
   }) ?? (() => {});
+}
+
+/** The translated name from the list: a plugin that does not run has no catalog cell to follow a locale switch. */
+function listLabel(pluginName: string, locale: string): string {
+  const state = getPluginLoadState(pluginName);
+
+  return state === undefined ? pluginName : getPluginListPresentation(state, locale).label;
+}
+
+/** The title follows the running plugin's catalog, and the list's names once it stops running. */
+function refreshControllerLabel(
+  controller: TileController,
+  registry: Pick<PluginRegistry, 'get'>,
+  locale: string,
+): void {
+  const plugin = registry.get(controller.pluginName);
+
+  if (plugin === undefined) {
+    controller.setManifestLabel(listLabel(controller.pluginName, locale));
+
+    return;
+  }
+
+  updateControllerManifestLabel(controller, plugin, plugin.catalog, locale);
 }
 
 function hydrateLoadedPlugin(
@@ -428,6 +459,7 @@ function createTileController(tile: {
       mount.dataset.theme = theme;
     }),
     catalogUnsubscribe: () => {},
+    localeUnsubscribe: () => {},
     handle: placeholderTileHandle(),
     setTileTitle,
     getTileTitle,
@@ -479,9 +511,7 @@ export function ensureTileController(
   }
 
   const label = loadedWidget === undefined
-    ? loadState === undefined
-      ? pluginName
-      : getPluginManifestPresentation(loadState, loadState.catalog, appState.locale).label
+    ? listLabel(pluginName, appState.locale)
     : getPluginManifestPresentation(loadedWidget.entry, loadedWidget.catalog, appState.locale).label;
   const controller = createTileController({
     id,
@@ -497,6 +527,13 @@ export function ensureTileController(
   controller.pluginUnavailablePlaceholder = unavailableWidget;
   controller.retrying = loadState?.status === 'loading';
   controllers.set(id, controller);
+  controller.localeUnsubscribe = pluginContextServices.locale.subscribeLocale((locale) => {
+    if (controllers.get(id) !== controller) {
+      return;
+    }
+
+    refreshControllerLabel(controller, registry, locale);
+  });
 
   if (loadedWidget !== undefined) {
     updateControllerManifestLabel(controller, loadedWidget, loadedWidget.catalog);
@@ -656,6 +693,7 @@ export function removeTileController(
   controllers.delete(tileId);
   controller.themeUnsubscribe();
   controller.catalogUnsubscribe();
+  controller.localeUnsubscribe();
   controller.detachScrollbar();
   controller.frame.remove();
   controller.handle.dispose({
@@ -750,6 +788,7 @@ export function destroyAllTiles(closeReason: OverlayTeardownReason = 'plugin-unm
     } finally {
       controller.themeUnsubscribe();
       controller.catalogUnsubscribe();
+      controller.localeUnsubscribe();
       controller.detachScrollbar();
     }
   }

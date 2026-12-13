@@ -1,5 +1,6 @@
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {openHostModal} from '../../../services/overlay/host-overlay.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import type {HostServices} from '../../../host-services.js';
 import BackendApprovalModal from './BackendApprovalModal.svelte';
 
@@ -19,7 +20,9 @@ export async function openApprovalModal(
     services.hostOverlay,
     BackendApprovalModal,
     {
-      title: services.locale.hostT('settings.backend-approval-title', {label: entry.label}),
+      title: services.locale.hostT('settings.backend-approval-title', {
+        label: getPluginListPresentation(entry, services.locale.getLocale()).label,
+      }),
       props: {entry},
     },
   );

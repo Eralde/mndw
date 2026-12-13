@@ -16,6 +16,8 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- Plugin service downloads continue while bytes are moving, up to one hour total; a 30-second idle gap ends the
+  download.
 - The plugin approval dialog and the expanded details of an installed plugin show the plugin id, so plugins with
   the same name (such as the traceroute variants) can be told apart.
 - Settings > Plugins warns about a CPU architecture mismatch for any archive whose name ends in `-aarch64.zip`,

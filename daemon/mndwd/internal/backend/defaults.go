@@ -11,6 +11,8 @@ const (
 	DefaultExecKillGrace                  = 2 * time.Second
 	DefaultBackendBodyReadTimeout         = httpx.DefaultBodyReadTimeout
 	DefaultServiceHTTPTimeout             = 30 * time.Second
+	DefaultServiceHTTPIdleTimeout         = 30 * time.Second
+	DefaultServiceHTTPMaxDuration         = time.Hour
 	DefaultDaemonServiceStopTimeout       = 15 * time.Second
 	DefaultStandaloneStopTimeout          = 10 * time.Second
 	DefaultFinalReapTimeout               = 2 * time.Second

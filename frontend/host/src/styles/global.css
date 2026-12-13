@@ -392,7 +392,13 @@ h4 {
   font-variant-numeric: tabular-nums;
 }
 
+/* GridStack's surface is a native scroller, and neither the host's drawn bar nor the shared native-bar hiding
+   applies to it. If it ever overflowed (a fractional layout, an old engine), Windows would show its classic bar at
+   the tile edge beside the body's drawn one. Clip it instead: the body is the tile's only scroller and draws the only
+   bar. `overflow: hidden` creates no stacking context, so the Ports tooltip, which is positioned against the
+   viewport, still hangs over the next tile. */
 .mndw-dashboard-page .grid-stack-item-content {
+  overflow: hidden;
   border: 1px solid var(--mndw-border);
   border-radius: 0.25rem;
   background: var(--mndw-surface);

@@ -221,6 +221,15 @@ it('pads the tile body with the public inset widgets use to stretch their own sc
   expect(cssRuleBody(source, '.mndw-mobile-tile .mndw-grid-tile__body')).not.toMatch(/padding|--mndw-tile-inset/u);
 });
 
+it('clips GridStack\'s tile surface so only the tile body scrolls and draws a bar', async () => {
+  const source = await readFile(globalCss, 'utf8');
+
+  // GridStack's surface is a native scroller the host does not attach a bar to. A fractional overflow would show a
+  // second, classic bar on Windows beside the body's drawn one, so the surface clips and the body keeps scrolling.
+  expect(cssRuleBody(source, '.mndw-dashboard-page .grid-stack-item-content')).toContain('overflow: hidden;');
+  expect(cssRuleBody(source, '.mndw-grid-tile__body')).toContain('overflow: auto;');
+});
+
 it('keeps GridStack\'s resize handle above the tile body\'s bar without isolating the tile', async () => {
   const source = await readFile(globalCss, 'utf8');
   const barStyles = await readFile(

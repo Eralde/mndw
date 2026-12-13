@@ -17,6 +17,8 @@ type sysfsBinding struct {
 	usbVendor  sysfsValue
 	usbProduct sysfsValue
 	usbSerial  sysfsValue
+	nvmeModel  string
+	nvmeSerial string
 }
 
 type sysfsValue struct {
@@ -76,6 +78,76 @@ func inspectSysfs(sysRoot string, majorMinor string) (sysfsBinding, error) {
 		usbProduct: product,
 		usbSerial:  serial,
 	}, nil
+}
+
+func inspectNVMeControllerSysfs(sysRoot string, majorMinor string) (sysfsBinding, error) {
+	if !validMajorMinor(majorMinor) {
+		return sysfsBinding{}, fmt.Errorf("invalid device number")
+	}
+
+	root, err := filepath.EvalSymlinks(sysRoot)
+	if err != nil {
+		return sysfsBinding{}, fmt.Errorf("resolve sysfs root: %w", err)
+	}
+
+	devicePath, err := filepath.EvalSymlinks(filepath.Join(root, "dev", "char", majorMinor))
+	if err != nil {
+		return sysfsBinding{}, fmt.Errorf("resolve NVMe controller sysfs device: %w", err)
+	}
+
+	devicePath, err = filepath.Abs(devicePath)
+	if err != nil || !insidePath(root, devicePath) {
+		return sysfsBinding{}, fmt.Errorf("NVMe controller sysfs device escaped root")
+	}
+
+	controller := filepath.Base(devicePath)
+	if !validNVMeControllerName(controller) {
+		return sysfsBinding{}, fmt.Errorf("sysfs character device is not an NVMe controller")
+	}
+
+	classPath, err := filepath.EvalSymlinks(filepath.Join(root, "class", "nvme", controller))
+	if err != nil {
+		return sysfsBinding{}, fmt.Errorf("resolve NVMe controller class device: %w", err)
+	}
+
+	classPath, err = filepath.Abs(classPath)
+	if err != nil || !insidePath(root, classPath) || classPath != devicePath {
+		return sysfsBinding{}, fmt.Errorf("NVMe controller class device does not match character device")
+	}
+
+	model, err := readSysfsValue(filepath.Join(classPath, "model"))
+	if err != nil {
+		return sysfsBinding{}, fmt.Errorf("read NVMe controller model: %w", err)
+	}
+
+	serial, err := readSysfsValue(filepath.Join(classPath, "serial"))
+	if err != nil {
+		return sysfsBinding{}, fmt.Errorf("read NVMe controller serial: %w", err)
+	}
+
+	if model == "" || serial == "" {
+		return sysfsBinding{}, fmt.Errorf("NVMe controller identity is empty")
+	}
+
+	return sysfsBinding{
+		devicePath: devicePath,
+		nvmeModel:  model,
+		nvmeSerial: serial,
+	}, nil
+}
+
+func validNVMeControllerName(value string) bool {
+	if !strings.HasPrefix(value, "nvme") || len(value) == len("nvme") {
+		return false
+	}
+
+	for _, character := range value[len("nvme"):] {
+		if character < '0' || character > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func readUSBIdentity(root string, devicePath string) (string, sysfsValue, sysfsValue, sysfsValue) {

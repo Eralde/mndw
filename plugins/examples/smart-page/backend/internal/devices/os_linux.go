@@ -39,7 +39,7 @@ func (operatingSystem linuxOS) Inspect(path string) (Binding, error) {
 		return Binding{}, fmt.Errorf("stat device: %w", err)
 	}
 
-	if info.Mode()&os.ModeDevice == 0 || info.Mode()&os.ModeCharDevice != 0 {
+	if info.Mode()&os.ModeDevice == 0 {
 		return Binding{}, fmt.Errorf("path is not a block device")
 	}
 
@@ -52,22 +52,36 @@ func (operatingSystem linuxOS) Inspect(path string) (Binding, error) {
 	major, minor := linuxMajorMinor(uint64(stat.Rdev))
 	majorMinor := fmt.Sprintf("%d:%d", major, minor)
 
-	sysfs, err := inspectSysfs(operatingSystem.sysRoot, majorMinor)
+	characterDevice := info.Mode()&os.ModeCharDevice != 0
+	var sysfs sysfsBinding
+
+	if characterDevice {
+		sysfs, err = inspectNVMeControllerSysfs(operatingSystem.sysRoot, majorMinor)
+	} else {
+		sysfs, err = inspectSysfs(operatingSystem.sysRoot, majorMinor)
+	}
+
 	if err != nil {
 		return Binding{}, err
 	}
 
-	token := strings.Join([]string{
-		majorMinor,
-		sysfs.devicePath,
-		sysfs.size,
-		sysfs.usbVendor.status,
-		sysfs.usbVendor.value,
-		sysfs.usbProduct.status,
-		sysfs.usbProduct.value,
-		sysfs.usbSerial.status,
-		sysfs.usbSerial.value,
-	}, "\x00")
+	identity := []string{majorMinor, sysfs.devicePath}
+
+	if characterDevice {
+		identity = append(identity, "nvme", sysfs.nvmeModel, sysfs.nvmeSerial)
+	} else {
+		identity = append(identity,
+			sysfs.size,
+			sysfs.usbVendor.status,
+			sysfs.usbVendor.value,
+			sysfs.usbProduct.status,
+			sysfs.usbProduct.value,
+			sysfs.usbSerial.status,
+			sysfs.usbSerial.value,
+		)
+	}
+
+	token := strings.Join(identity, "\x00")
 
 	return Binding{Path: canonical, Token: token, USBBridge: sysfs.usbBridge}, nil
 }

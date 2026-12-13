@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"smart-page/internal/model"
@@ -39,6 +40,15 @@ var sanitizedFixtures = []sanitizedFixture{
 		wantExitStatus: 0,
 		originalHashes: map[string]string{
 			"serial_number": "1f9d8d8f5268be812902a2abd23a239282bba58f17584ed294050ee4c98ff979",
+		},
+	},
+	{
+		name:           "nvme-internal.json",
+		wantExitStatus: 0,
+		originalHashes: map[string]string{
+			"serial_number":                  "5e88d9912598ddf0599a25a4ffb577853b50301909dc502e9c8e9f78be9d9cb1",
+			"nvme_namespaces.0.eui64.oui":    "5129d21bb3f7f0be7b46f17a260296775a7794832c13fb8e4337abee8733690c",
+			"nvme_namespaces.0.eui64.ext_id": "4ec2dcfa3231e409eddf25b6ac56bccd22f69bf7e3706af9ac3a957e0307cbe4",
 		},
 	},
 	{
@@ -255,6 +265,24 @@ func sanitizedField(document map[string]json.RawMessage, name string) ([]byte, b
 		}
 
 		return value, true
+	}
+
+	if strings.HasPrefix(name, "nvme_namespaces.0.eui64.") {
+		var namespaces []map[string]json.RawMessage
+
+		if err := json.Unmarshal(document["nvme_namespaces"], &namespaces); err != nil || len(namespaces) == 0 {
+			return nil, false
+		}
+
+		var eui64 map[string]json.RawMessage
+
+		if err := json.Unmarshal(namespaces[0]["eui64"], &eui64); err != nil {
+			return nil, false
+		}
+
+		value, ok := eui64[strings.TrimPrefix(name, "nvme_namespaces.0.eui64.")]
+
+		return value, ok
 	}
 
 	value, ok := document[name]

@@ -171,6 +171,7 @@ func protocolFixtures() []decodeFixture {
 		{name: "ATA SSD", file: "ata-ssd.json", protocol: model.ProtocolATA, health: model.HealthPassed, temperature: floatPointer(31), powerHours: stringPointer("18446744073709551615")},
 		{name: "SCSI HDD", file: "scsi-usb-hdd.json", protocol: model.ProtocolSCSI, health: model.HealthUnknown},
 		{name: "NVMe", file: "nvme-usb-asmedia.json", protocol: model.ProtocolNVMe, health: model.HealthPassed, temperature: floatPointer(23), powerHours: stringPointer("526")},
+		{name: "built-in NVMe", file: "nvme-internal.json", protocol: model.ProtocolNVMe, health: model.HealthPassed, temperature: floatPointer(32), powerHours: stringPointer("0")},
 		{name: "SCSI NVMe bridge", file: "scsi-usb-nvme.json", exitCode: 4, protocol: model.ProtocolSCSI, health: model.HealthPassed},
 		{name: "health failed", file: "health-failed.json", exitCode: 8, protocol: model.ProtocolATA, health: model.HealthFailed, temperature: floatPointer(30), powerHours: stringPointer("100")},
 	}
@@ -253,6 +254,29 @@ func TestDecodeProtocolMatrix(t *testing.T) {
 					if !hasCounterValue(sample.Counters, expected.name, expected.value, expected.unit) {
 						t.Errorf("counter %q = %+v, want value=%q unit=%q", expected.name, sample.Counters, expected.value, expected.unit)
 					}
+				}
+			}
+
+			if fixture.file == "nvme-internal.json" {
+				if sample.Identity.Model == nil || string(*sample.Identity.Model) != "CT500P3SSD8" {
+					t.Errorf("Identity.Model = %v, want built-in NVMe model", sample.Identity.Model)
+				}
+
+				for _, expected := range []struct{ name, value, unit string }{
+					{"critical_warning", "0", "bitmask"},
+					{"available_spare", "100", "percent"},
+					{"percentage_used", "0", "percent"},
+					{"data_units_read", "3", "data-units"},
+					{"data_units_written", "17319", "data-units"},
+					{"media_errors", "0", "errors"},
+				} {
+					if !hasCounterValue(sample.Counters, expected.name, expected.value, expected.unit) {
+						t.Errorf("counter %q = %+v, want value=%q unit=%q", expected.name, sample.Counters, expected.value, expected.unit)
+					}
+				}
+
+				if sample.NVMeAvailableSpareThreshold == nil || *sample.NVMeAvailableSpareThreshold != "5" {
+					t.Errorf("NVMeAvailableSpareThreshold = %v, want 5", sample.NVMeAvailableSpareThreshold)
 				}
 			}
 

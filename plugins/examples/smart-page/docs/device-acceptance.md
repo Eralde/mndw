@@ -22,6 +22,11 @@ The WD hard drive returned usable JSON through both SAT and SCSI. Its standby ch
 `-n standby,3,5` returned status 3 and a standby result, confirming the command profile for that drive. This is
 fixture evidence for Task 8 and the separate M4 gate; it does not enable standby polling by itself.
 
+On the NC-4210, the built-in NVMe controller appears in the plain scan as `/dev/nvme0` with type `nvme`. It is a
+character device; its namespace is `/dev/nvme0n1`. The controller SMART capture reports passed health, 32 °C,
+100% available spare, 0% used endurance, and no critical warning. Sanitized capture is stored as
+`backend/testdata/nvme-internal.json`; this verifies decoding, not supervised device access.
+
 The kernel device path was identical after a disk swap. A path is therefore a current OS binding, not proof of
 device identity. The user-selected bridge type and a later accepted manual read remain necessary checks.
 
@@ -54,6 +59,11 @@ await smartRequest(`operation?id=${encodeURIComponent(scan.operationId)}`);
 const snapshot = await smartRequest('snapshot');
 ```
 
+For the NC-4210 built-in NVMe, confirm discovery lists one `/dev/nvme0` device with type `nvme`. Refresh that device
+and confirm passed SMART health, 32 °C temperature, critical warning `0`, 100% available spare, and 0% endurance
+used. Confirm the displayed NVMe counters include the capture's data-unit and media-error fields. One controller
+entry represents its namespaces; the page does not create one entry per namespace.
+
 Poll only the operation GET, at intervals of at least one second, until it reaches a terminal state. Select the
 device by its snapshot `deviceId`, not by supplying a raw path. After a separate wake confirmation, submit one
 refresh:
@@ -65,9 +75,8 @@ const read = await smartRequest('refresh', {deviceId, acknowledgeWake: true});
 await smartRequest(`operation?id=${encodeURIComponent(read.operationId)}`);
 ```
 
-Poll the refresh operation the same way. Record snapshot UID/GID/groups, utility path/version/availability, and
-command exit/collection result. Do not elevate permissions automatically. Until Decode lands, refresh only
-confirms child execution and collection, not SMART health.
+Poll the refresh operation the same way. Record snapshot UID/GID/groups, utility path/version/availability,
+command exit/collection result, and decoded health fields. Do not elevate permissions automatically.
 
 For SSH capture checks, record `id`, utility version, and the type/path returned by discovery. Run only the type
 and path confirmed by that scan; do not probe other bridge types. The fixed argv forms are:
@@ -91,10 +100,11 @@ and hourly-write effects remain separate M4/M3 checks.
 
 ## Sanitized fixtures
 
-Five sanitized captures are stored under `backend/testdata/`: `ata-hdd.json` (SAT, status 0),
+Six sanitized captures are stored under `backend/testdata/`: `ata-hdd.json` (SAT, status 0),
 `scsi-usb-hdd.json` (SCSI, status 0), `nvme-usb-asmedia.json` (ASMedia, status 0),
+`nvme-internal.json` (built-in NVMe controller, status 0),
 `scsi-usb-nvme.json` (SCSI, status 4), and `standby.json` (standby, status 3). Serial numbers, device-specific
-WWN components, logical unit identifiers, and capture times were replaced. Other JSON content and status
+WWN/EUI components, logical unit identifiers, and capture times were replaced. Other JSON content and status
 bitmasks were retained. The Realtek capture was excluded because it can contain data read from disk content.
 
 Gate decision: continue fixtures-first. The API run and final service-access acceptance remain pending; these

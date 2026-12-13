@@ -21,6 +21,8 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- The S.M.A.R.T. example (`smart-page`) finds built-in NVMe disks, such as the one in a Netcraze NC-4210, which
+  smartctl reports as the controller `/dev/nvme0`.
 - Settings > Plugins: dragging a plugin archive highlights a single drop target, and the "Plugins run with full
   access" notice is shown only in the confirmation dialog, not twice.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
@@ -28,6 +30,15 @@ A part with nothing in it is left out.
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.
 
 ### For plugin authors
+
+#### Added
+
+- Shutdown hooks learn why the plugin stops: `remove`, `disable`, `restart`, `upgrade`, `stop` (mndwd stops or the
+  firmware updates) or `reconcile`. Lua gets it as the argument of the `mndw.on_shutdown` callback, C and C++ in the
+  shutdown event (core ABI 2; C++ callbacks with one argument still work), Nim from `shutdownReason` after `run`
+  returns, and Go services read it from the file named by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has
+  router objects can delete them on `remove` and keep them on a restart. A plugin with a backend is still updated by
+  deleting it and uploading the new version, so it gets `remove`.
 
 #### Changed
 

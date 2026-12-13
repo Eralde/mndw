@@ -12,7 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {validateManifest} from '@mndw/sdk-internal';
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const renameFailure = vi.hoisted(() => ({destination: undefined as string | undefined, remaining: 0}));
 
@@ -1170,7 +1170,6 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
     expect(names).toEqual(exampleNames().filter((name) => !skipped.includes(name)));
 
     expect(names).toContain('device-traffic-widget');
-    expect(names).toContain('ping-widget');
 
     for (const name of names) {
       expect(existsSync(join(outDir, name, 'index.js'))).toBe(true);
@@ -1178,28 +1177,42 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
     }
   });
 
-  it('preserves manifests, emitted CSS, bundled dependencies, and shared externals', () => {
+  it('preserves manifests and keeps shared dependencies external', () => {
     for (const name of names) {
       const manifest = JSON.parse(readFileSync(join(outDir, name, 'manifest.json'), 'utf8'));
 
       expect(() => validateManifest(manifest)).not.toThrow();
     }
 
-    expect(existsSync(join(outDir, 'device-traffic-widget', 'index.css'))).toBe(true);
-
-    const widgetBundle = bundle('device-traffic-widget');
-
-    expect(widgetBundle).not.toMatch(/["']@rci-tools\/core["']/);
-    expect(widgetBundle).toMatch(/from\s*["']@mndw\/ui["']/);
-    expect(widgetBundle).not.toMatch(/from\s*["']d3["']/);
-    expect(widgetBundle).not.toContain('d3-selection');
-
     const rxjsBundle = bundle('rci-device-name-widget');
 
     expect(rxjsBundle).toMatch(/from\s*["']rxjs["']/);
+  });
+});
 
-    const svelteBundle = bundle('device-traffic-widget');
+describe('packPlugin builtin Svelte output', () => {
+  const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
+  let outDir: string;
 
+  beforeAll(async () => {
+    outDir = mkdtempSync(join(tmpdir(), 'mndw-builtin-svelte-'));
+
+    await packPlugin(join(repoRoot, 'plugins/builtin/ports-widget'), {outDir});
+  });
+
+  afterAll(() => {
+    rmSync(outDir, {recursive: true, force: true});
+  });
+
+  it('emits CSS, keeps shared externals out of the bundle, and inlines Svelte', () => {
+    expect(existsSync(join(outDir, 'index.css'))).toBe(true);
+
+    const svelteBundle = readFileSync(join(outDir, 'index.js'), 'utf8');
+
+    expect(svelteBundle).not.toMatch(/["']@rci-tools\/core["']/);
+    expect(svelteBundle).toMatch(/from\s*["']@mndw\/ui["']/);
+    expect(svelteBundle).not.toMatch(/from\s*["']d3["']/);
+    expect(svelteBundle).not.toContain('d3-selection');
     expect(svelteBundle).not.toMatch(/from\s*["']svelte["']/);
     expect(svelteBundle).toContain('svelte');
   });

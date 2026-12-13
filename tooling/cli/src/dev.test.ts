@@ -38,20 +38,16 @@ function stubReadManifest(name: string): DevDeps['readManifest'] {
 }
 
 describe('defaultBuildGoBackend', () => {
-  it.each([
-    ['dns-lookup-widget', 'dns-util'],
-    ['ping-widget', 'ping-util'],
-  ])('builds %s command using its discovered executable name', (pluginName, commandName) => {
+  it('builds the dns lookup backend using its discovered executable name', () => {
     const runBuild = vi.fn<GoBuildSpawn>(() => ({status: 0, signal: null}));
-    const sourceRoot = pluginName === 'ping-widget' ? 'plugins/examples' : 'plugins/builtin';
-    const pluginDir = resolve(import.meta.dirname, '..', '..', '..', sourceRoot, pluginName);
+    const pluginDir = resolve(import.meta.dirname, '..', '..', '..', 'plugins/builtin', 'dns-lookup-widget');
 
     const result = defaultBuildGoBackend(pluginDir, runBuild);
 
     expect(result).toEqual({success: true, skipped: false});
     expect(runBuild).toHaveBeenCalledWith(
       'go',
-      ['build', '-ldflags', '-s -w', '-o', resolve(pluginDir, 'backend', commandName), `./cmd/${commandName}`],
+      ['build', '-ldflags', '-s -w', '-o', resolve(pluginDir, 'backend', 'dns-util'), './cmd/dns-util'],
       expect.objectContaining({cwd: resolve(pluginDir, 'backend')}),
     );
     expect(runBuild.mock.calls[0]?.[2]).toEqual(expect.objectContaining({

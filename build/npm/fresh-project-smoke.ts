@@ -572,7 +572,7 @@ const startAndCheckDev = async (
 };
 
 export function commandVersionArguments(command: string): string[] {
-  return command === 'go' ? ['version'] : ['--version'];
+  return command === 'go' || command === 'zig' ? ['version'] : ['--version'];
 }
 
 export function backendSmokeOutputDir(projectRoot: string, target: string): string {
@@ -607,11 +607,15 @@ const assertNoFile = async (path: string): Promise<void> => {
   }
 };
 
-const available = (command: string, env: NodeJS.ProcessEnv): boolean => {
-  const result = spawnSync(command, commandVersionArguments(command), {env, stdio: 'ignore'});
+const available = (command: string, env: NodeJS.ProcessEnv, args = commandVersionArguments(command)): boolean => {
+  const result = spawnSync(command, args, {env, stdio: 'ignore'});
 
   return result.error === undefined && result.status === 0;
 };
+
+export function nativeBackendSmokeEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.MNDW_SMOKE_NATIVE === '1';
+}
 
 const parseArgs = (args: readonly string[]): {packageManager: PackageManager; addr?: string} => {
   let packageManager: PackageManager = 'npm';
@@ -865,6 +869,85 @@ const runGoBackendSmoke = async (projectRoot: string, rows: SmokeRow[]): Promise
   });
 };
 
+const buildNativeBackend = async (projectRoot: string, backend: 'cpp' | 'nim'): Promise<string> => {
+  const env = smokeCliEnvironment(projectRoot);
+  const pluginName = `demo-${backend}`;
+
+  runCommand(
+    'mndw',
+    ['create', pluginName, '--backend', backend, '--type', 'page', '--framework', 'vanilla', '--no-install'],
+    projectRoot,
+    env,
+  );
+  runCommand('mndw', ['validate', pluginName], projectRoot, env);
+
+  const target = PRODUCT_TARGETS[0];
+
+  if (target === undefined) {
+    throw new Error('No IPK target is configured');
+  }
+
+  const pluginRoot = join(projectRoot, pluginName);
+  const pluginManifest = await readJson(join(pluginRoot, 'package.json'));
+  const binaryName = pluginManifest.mndw?.backend?.binaryName;
+
+  if (typeof binaryName !== 'string' || binaryName.length === 0) {
+    throw new Error(`${pluginName} package.json has no mndw.backend.binaryName`);
+  }
+
+  const outputDir = join(projectRoot, `backend-${backend}-${target}`);
+
+  runCommand('mndw', ['build-backend', '--target', target, '--out-dir', outputDir], pluginRoot, env);
+  await assertBackendBinary(join(outputDir, binaryName));
+  runCommand('mndw', ['pack', pluginName], projectRoot, env);
+  runCommand('mndw', ['zip', pluginName, '--target', target], projectRoot, env);
+  await assertFileExists(join(pluginRoot, `${pluginName}-${target}.zip`));
+
+  return `created, validated, built, packed and zipped ${backend} backend for ${target}`;
+};
+
+const runNativeBackendSmoke = async (
+  projectRoot: string,
+  rows: SmokeRow[],
+  backend: 'cpp' | 'nim',
+  enabled: boolean,
+): Promise<void> => {
+  const missing: string[] = [];
+  const zigCommand = process.env.ZIG ?? 'zig';
+
+  if (!available(zigCommand, process.env, ['version'])) {
+    missing.push(`Zig (${zigCommand})`);
+  }
+
+  if (backend === 'nim' && !available('nim', process.env)) {
+    missing.push('Nim (nim)');
+  }
+
+  const step = `${backend === 'cpp' ? 'C++' : 'Nim'} backend smoke`;
+
+  if (!enabled) {
+    const toolchainDetail = missing.length === 0
+      ? 'required toolchains found'
+      : `unavailable ${missing.join(' and ')}`;
+
+    rows.push({step, status: 'skipped', detail: `${toolchainDetail}; set MNDW_SMOKE_NATIVE=1 to run`});
+
+    return;
+  }
+
+  if (missing.length > 0) {
+    rows.push({
+      step,
+      status: 'skipped',
+      detail: `unavailable ${missing.join(' and ')}; native backend smoke skipped`,
+    });
+
+    return;
+  }
+
+  await runSmokeStep(rows, step, () => buildNativeBackend(projectRoot, backend));
+};
+
 const runDevSmoke = (projectRoot: string, addr: string | undefined, rows: SmokeRow[]): Promise<void> => {
   return runSmokeStep(rows, 'mndw dev HTTP and wrapper', () => {
     return startAndCheckDev(projectRoot, 'demo', addr);
@@ -894,6 +977,11 @@ export async function runFreshProjectSmoke(options: {
 
     await installSvelteDemo(projectRoot, options.packageManager, tarballs, rows);
     await runGoBackendSmoke(projectRoot, rows);
+
+    const nativeSmokeEnabled = nativeBackendSmokeEnabled(process.env);
+
+    await runNativeBackendSmoke(projectRoot, rows, 'cpp', nativeSmokeEnabled);
+    await runNativeBackendSmoke(projectRoot, rows, 'nim', nativeSmokeEnabled);
     await runDevSmoke(projectRoot, options.addr, rows);
 
     succeeded = true;

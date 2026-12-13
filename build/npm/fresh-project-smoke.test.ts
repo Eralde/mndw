@@ -9,6 +9,7 @@ import {
   commandVersionArguments,
   fetchUiSvelteImportGraph,
   localeCatalogPaths,
+  nativeBackendSmokeEnabled,
   packageManagerArgs,
   packageManagerExecCommand,
   pnpmWorkspaceYaml,
@@ -64,9 +65,18 @@ describe('pnpmWorkspaceYaml', () => {
 });
 
 describe('commandVersionArguments', () => {
-  it('uses go version for Go and --version for package managers', () => {
+  it('uses version subcommands for Go and Zig and --version for package managers', () => {
     expect(commandVersionArguments('go')).toEqual(['version']);
+    expect(commandVersionArguments('zig')).toEqual(['version']);
     expect(commandVersionArguments('npm')).toEqual(['--version']);
+  });
+});
+
+describe('nativeBackendSmokeEnabled', () => {
+  it('requires the explicit opt-in value', () => {
+    expect(nativeBackendSmokeEnabled({})).toBe(false);
+    expect(nativeBackendSmokeEnabled({MNDW_SMOKE_NATIVE: 'true'})).toBe(false);
+    expect(nativeBackendSmokeEnabled({MNDW_SMOKE_NATIVE: '1'})).toBe(true);
   });
 });
 

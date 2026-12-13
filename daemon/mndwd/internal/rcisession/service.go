@@ -56,6 +56,7 @@ type Enumerator interface {
 type ServiceConfig struct {
 	Store            Store
 	HTTPClient       *http.Client
+	ProxyHTTPClient  *http.Client
 	ControllerURL    string
 	MaxResponseBytes int64
 	OperationTimeout time.Duration
@@ -147,7 +148,9 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		Do(*http.Request) (*http.Response, error)
 	}
 
-	if cfg.HTTPClient != nil {
+	if cfg.ProxyHTTPClient != nil {
+		proxyClient = cfg.ProxyHTTPClient
+	} else if cfg.HTTPClient != nil {
 		proxyClient = cfg.HTTPClient
 	}
 

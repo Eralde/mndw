@@ -58,6 +58,8 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- A service backend's request on the persistent RCI socket may now take up to 60 seconds (raise the client's IO
+  timeout to use it); `mndw.rci.request` in Lua, Nim, C and C++ backends keeps its 30-second limit.
 - `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no `timeoutMs` has no
   time limit.
 - Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a

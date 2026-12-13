@@ -29,8 +29,9 @@ const defaultRRDDir = "/opt/var/lib/mndw/rrd"
 const defaultRCISessionKeyDir = "/opt/var/lib/mndw-secrets"
 
 const (
-	defaultHTTPIdleTimeout  = 120 * time.Second
-	defaultHTTPDrainTimeout = 35 * time.Second
+	defaultHTTPIdleTimeout          = 120 * time.Second
+	defaultHTTPDrainTimeout         = 35 * time.Second
+	DefaultRCIProxyOperationTimeout = 60 * time.Second
 )
 
 // Config is the daemon's fully-resolved runtime configuration, including package
@@ -191,7 +192,7 @@ func (c Config) withDefaults() Config {
 	}
 
 	if c.RCIProxyOperationTimeout == 0 {
-		c.RCIProxyOperationTimeout = c.ExecTimeout
+		c.RCIProxyOperationTimeout = DefaultRCIProxyOperationTimeout
 	}
 
 	if c.Service == "" {

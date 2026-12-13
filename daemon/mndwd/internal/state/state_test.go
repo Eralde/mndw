@@ -922,3 +922,113 @@ func TestLoadBacksUpStateWithInvalidCombination(t *testing.T) {
 
 	oneStateBackup(t, path)
 }
+
+func TestPendingUpdateMutationRejectsBuiltinAndPendingRecords(t *testing.T) {
+	store, _ := newStore(t)
+
+	for _, record := range []*Plugin{
+		{Name: "builtin", Source: SourceBuiltin, Approval: ApprovalApproved, Manifest: json.RawMessage(`{"name":"builtin"}`)},
+		{Name: "pending", Source: SourceUpload, Approval: ApprovalPending, Manifest: json.RawMessage(`{"name":"pending"}`)},
+	} {
+		if err := store.Mutate(func(st *State) error {
+			st.Plugins[record.Name] = record
+
+			return nil
+		}); err != nil {
+			t.Fatalf("seed %s: %v", record.Name, err)
+		}
+
+		err := store.Mutate(func(st *State) error {
+			st.Plugins[record.Name].PendingUpdate = &PendingUpdate{Phase: PendingUpdatePhaseStaged}
+
+			return nil
+		})
+		if err == nil {
+			t.Fatalf("Mutate accepted pending update on %s record", record.Name)
+		}
+
+		stored, ok := store.Get(record.Name)
+
+		if !ok || stored.PendingUpdate != nil {
+			t.Fatalf("rejected mutation changed %s record: %+v, exists=%t", record.Name, stored, ok)
+		}
+	}
+}
+
+func TestPendingUpdateLoadDropsOutOfPlaceFieldAndKeepsRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	data := []byte(`{"version":1,"plugins":{` +
+		`"builtin":{"name":"builtin","source":"builtin","approval":"approved","enabled":true,"manifest":{"name":"builtin"},"pendingUpdate":{"digest":"a","manifest":{"name":"next"},"phase":"staged"}},` +
+		`"pending":{"name":"pending","source":"upload","approval":"pending","enabled":false,"manifest":{"name":"pending"},"pendingUpdate":{"digest":"b","manifest":{"name":"next"},"phase":"staged"}},` +
+		`"approved":{"name":"approved","source":"upload","approval":"approved","enabled":true,"manifest":{"name":"approved"}}},"audit":[]}`)
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	store, err := Open(path, logger)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	for _, name := range []string{"builtin", "pending", "approved"} {
+		if _, ok := store.Get(name); !ok {
+			t.Fatalf("load dropped %s record", name)
+		}
+	}
+
+	for _, name := range []string{"builtin", "pending"} {
+		record, _ := store.Get(name)
+
+		if record.PendingUpdate != nil {
+			t.Errorf("out-of-place pending update survived on %s: %+v", name, record.PendingUpdate)
+		}
+	}
+
+	if strings.Count(logs.String(), "invalid pending update dropped from state") != 2 {
+		t.Fatalf("load warnings = %q, want one for each invalid pending update", logs.String())
+	}
+
+	if backups := stateBackupPaths(t, path); len(backups) != 0 {
+		t.Fatalf("load backed up otherwise valid state: %v", backups)
+	}
+}
+
+func TestPendingUpdateCloneIsDeep(t *testing.T) {
+	store, _ := newStore(t)
+	pending := &PendingUpdate{
+		Digest:   "abcdef0123456789",
+		Manifest: json.RawMessage(`{"name":"next"}`),
+		Changes:  json.RawMessage(`{"needsApproval":true}`),
+		Phase:    PendingUpdatePhaseStaged,
+	}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Plugins["svc"] = &Plugin{
+			Name: "svc", Source: SourceUpload, Approval: ApprovalApproved, Enabled: true,
+			Manifest: json.RawMessage(`{"name":"svc"}`), PendingUpdate: pending,
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	copy, _ := store.Get("svc")
+	copy.PendingUpdate.Manifest[2] = 'X'
+	copy.PendingUpdate.Changes[2] = 'X'
+	copy.PendingUpdate.Phase = PendingUpdatePhaseApplying
+
+	snapshot := store.Snapshot()
+	snapshot.Plugins["svc"].PendingUpdate.Manifest[3] = 'Y'
+
+	stored, _ := store.Get("svc")
+
+	if string(stored.PendingUpdate.Manifest) != `{"name":"next"}` ||
+		string(stored.PendingUpdate.Changes) != `{"needsApproval":true}` ||
+		stored.PendingUpdate.Phase != PendingUpdatePhaseStaged {
+		t.Fatalf("stored pending update aliased a returned clone: %+v", stored.PendingUpdate)
+	}
+}

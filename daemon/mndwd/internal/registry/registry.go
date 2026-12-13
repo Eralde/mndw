@@ -40,12 +40,19 @@ type Plugin struct {
 	Enabled  bool
 	// RemovalPending is the durable crash-recovery tombstone for cleanup.
 	RemovalPending bool
+	// UpdateRecoveryFailed blocks backend traffic while an applying journal remains unrepaired.
+	UpdateRecoveryFailed bool
 }
 
 // BackendServable reports whether the plugin's backend may serve traffic: it
-// must be approved and enabled. It returns nil when servable, or the matching
-// 403 APIError.
+// must be approved, enabled, and clear of failed update recovery. It returns nil
+// when servable, or the matching APIError.
 func (p *Plugin) BackendServable() *httpx.APIError {
+	if p.UpdateRecoveryFailed {
+		return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendBlocked,
+			"plugin update recovery failed; delete the plugin to restore availability")
+	}
+
 	if p.Approval != state.ApprovalApproved {
 		return httpx.NewError(http.StatusForbidden, httpx.CodeNotApproved, "plugin backend is not approved")
 	}
@@ -133,6 +140,8 @@ func (r *Registry) Resolve(name string) (*Plugin, bool) {
 			Approval:       rec.Approval,
 			Enabled:        rec.Enabled && !rec.RemovalPending,
 			RemovalPending: rec.RemovalPending,
+			UpdateRecoveryFailed: rec.PendingUpdate != nil &&
+				rec.PendingUpdate.Phase == state.PendingUpdatePhaseApplying,
 		}, true
 	}
 
@@ -425,8 +434,10 @@ func (r *Registry) backendPlugins(withInactive bool) []*Plugin {
 
 	for _, name := range userNames {
 		record := snapshot.Plugins[name]
+		recoveryFailed := record != nil && record.PendingUpdate != nil &&
+			record.PendingUpdate.Phase == state.PendingUpdatePhaseApplying
 
-		if record == nil || record.Approval != state.ApprovalApproved || (!record.Enabled && !withInactive) {
+		if record == nil || record.Approval != state.ApprovalApproved || ((!record.Enabled || recoveryFailed) && !withInactive) {
 			continue
 		}
 
@@ -434,6 +445,10 @@ func (r *Registry) backendPlugins(withInactive bool) []*Plugin {
 
 		if !ok || plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
 			continue
+		}
+
+		if recoveryFailed {
+			plugin.Enabled = false
 		}
 
 		plugins = append(plugins, plugin)

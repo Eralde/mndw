@@ -1,0 +1,971 @@
+package mgmt
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"mndwd/internal/backend"
+	"mndwd/internal/httpx"
+	"mndwd/internal/opkg"
+	"mndwd/internal/registry"
+	"mndwd/internal/state"
+)
+
+type updatePreflightRuntime struct {
+	*lifecycleTestRuntime
+	unsupported map[int]bool
+	missing     []backend.MissingService
+}
+
+func (r *updatePreflightRuntime) SupportsProtocol(protocol int) bool {
+	return protocol == 1 && !r.unsupported[protocol]
+}
+
+func (r *updatePreflightRuntime) MissingHost(map[string]int) []backend.MissingService {
+	return r.missing
+}
+
+type failedUpdateInstall struct {
+	opkg.Manager
+	err error
+}
+
+func (m failedUpdateInstall) Install(context.Context, []string) error { return m.err }
+
+type failRollbackStateStore struct {
+	StateStore
+	failRollback bool
+}
+
+type updateJournalOrderStore struct {
+	StateStore
+	activeDir  string
+	stagedDir  string
+	backupDir  string
+	seenBefore bool
+	runtime    *lifecycleTestRuntime
+	insideRun  bool
+}
+
+func (s *updateJournalOrderStore) Mutate(mutate func(*state.State) error) error {
+	before := s.Snapshot()
+	probe := s.Snapshot()
+
+	if err := mutate(probe); err == nil {
+		oldRecord := before.Plugins["svc"]
+		newRecord := probe.Plugins["svc"]
+
+		if oldRecord != nil && newRecord != nil && oldRecord.PendingUpdate != nil &&
+			oldRecord.PendingUpdate.Phase == state.PendingUpdatePhaseStaged && newRecord.PendingUpdate != nil &&
+			newRecord.PendingUpdate.Phase == state.PendingUpdatePhaseApplying {
+			active, activeErr := os.ReadFile(filepath.Join(s.activeDir, "index.js"))
+			_, stagedErr := os.Stat(s.stagedDir)
+			_, backupErr := os.Stat(s.backupDir)
+			s.seenBefore = activeErr == nil && string(active) == "old" && stagedErr == nil && errors.Is(backupErr, os.ErrNotExist)
+			s.insideRun = s.runtime != nil && len(s.runtime.calls) > 0 &&
+				s.runtime.calls[len(s.runtime.calls)-1].op == backend.OpUpdating
+		}
+	}
+
+	return s.StateStore.Mutate(mutate)
+}
+
+type failGrantPurgeStore struct {
+	StateStore
+}
+
+func (s *failGrantPurgeStore) Mutate(mutate func(*state.State) error) error {
+	before := s.Snapshot()
+	probe := s.Snapshot()
+
+	if err := mutate(probe); err == nil && !reflect.DeepEqual(before.CapabilityGrants, probe.CapabilityGrants) {
+		return errors.New("injected capability grant persistence failure")
+	}
+
+	return s.StateStore.Mutate(mutate)
+}
+
+func (s *failRollbackStateStore) Mutate(mutate func(*state.State) error) error {
+	if s.failRollback {
+		probe := s.Snapshot()
+
+		if err := mutate(probe); err == nil && len(probe.Audit) > 0 && probe.Audit[len(probe.Audit)-1].Action == "rollback" {
+			s.failRollback = false
+
+			return errors.New("injected rollback state write failure")
+		}
+	}
+
+	return s.StateStore.Mutate(mutate)
+}
+
+func serviceUpdateManifest(t *testing.T, version string, protocol int, packages, capabilities []string) string {
+	t.Helper()
+
+	var document map[string]any
+
+	if err := json.Unmarshal([]byte(serviceBackendManifest), &document); err != nil {
+		t.Fatalf("decode service manifest: %v", err)
+	}
+
+	document["version"] = version
+
+	if len(capabilities) > 0 {
+		document["capabilities"] = capabilities
+	}
+
+	backendFields := document["backend"].(map[string]any)
+	backendFields["protocolVersion"] = protocol
+
+	if packages != nil {
+		backendFields["packages"] = packages
+	}
+
+	encoded, err := json.Marshal(document)
+	if err != nil {
+		t.Fatalf("encode service manifest: %v", err)
+	}
+
+	return string(encoded)
+}
+
+func serviceUpdateArchive(t *testing.T, manifestJSON, entry string) []byte {
+	t.Helper()
+
+	return makeZip(t, map[string]string{
+		"manifest.json":  manifestJSON,
+		"index.js":       entry,
+		"backend/run.sh": "#!/bin/sh\n",
+	})
+}
+
+func parseServiceUpdate(t *testing.T, data []byte) updateArchive {
+	t.Helper()
+
+	archive, apiErr := parseUpdateArchive(data)
+
+	if apiErr != nil {
+		t.Fatalf("parse update archive: %v", apiErr)
+	}
+
+	return archive
+}
+
+func stageServiceUpdate(t *testing.T, handler *Handler, version string, protocol int, packages, capabilities []string, entry string) (*updatePlan, []byte) {
+	t.Helper()
+
+	data := serviceUpdateArchive(t, serviceUpdateManifest(t, version, protocol, packages, capabilities), entry)
+	plan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, data))
+
+	if apiErr != nil {
+		t.Fatalf("stage service update: %v", apiErr)
+	}
+
+	return plan, data
+}
+
+func TestUpdatePreflightRunsBeforeStopAndKeepsPendingUpdate(t *testing.T) {
+	for _, testCase := range []struct {
+		name     string
+		protocol int
+		packages []string
+		missing  []backend.MissingService
+		failPkg  bool
+		wantCode string
+	}{
+		{name: "unsupported protocol", protocol: 9, wantCode: httpx.CodeBackendBlocked},
+		{name: "missing host service", protocol: 1, missing: []backend.MissingService{{Name: "host.net", Required: 1}}, wantCode: httpx.CodeBackendBlocked},
+		{name: "dependency install failure", protocol: 1, packages: []string{"curl"}, failPkg: true, wantCode: httpx.CodeOpkgFailed},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			runtime := &updatePreflightRuntime{
+				lifecycleTestRuntime: &lifecycleTestRuntime{}, unsupported: map[int]bool{}, missing: testCase.missing,
+			}
+			adjust := func(cfg *Config) {
+				if testCase.failPkg {
+					cfg.OpkgManager = failedUpdateInstall{
+						Manager: cfg.OpkgManager,
+						err:     errors.New("opkg unavailable"),
+					}
+				}
+			}
+			srv, store, handler, cfg := newLifecycleHarnessWith(t, runtime, nil, adjust)
+			runtime.store = store
+
+			installApprovedService(t, srv)
+
+			runtime.calls = nil
+			runtime.events = nil
+			plan, _ := stageServiceUpdate(t, handler, "2.0.0", testCase.protocol, testCase.packages, nil, "new")
+
+			apiErr := handler.plugins.applyUpdate(plan)
+
+			if apiErr == nil || apiErr.Status == http.StatusOK || apiErr.Code != testCase.wantCode {
+				t.Fatalf("preflight error = %v, want code %s", apiErr, testCase.wantCode)
+			}
+
+			if len(runtime.calls) != 0 || len(runtime.events) != 0 {
+				t.Fatalf("preflight entered lifecycle work: calls=%+v events=%v", runtime.calls, runtime.events)
+			}
+
+			record, exists := store.Get("svc")
+
+			if !exists || record.PendingUpdate == nil || record.PendingUpdate.Digest != plan.digest ||
+				record.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+				t.Fatalf("pending update after preflight refusal = %+v", record)
+			}
+
+			contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+			if err != nil || string(contents) != "old" {
+				t.Fatalf("active plugin after preflight refusal = %q, %v; want old", contents, err)
+			}
+		})
+	}
+}
+
+func TestBackendUpdateApplyStopsSwapsAndRecordsNewVersion(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.calls = nil
+	runtime.events = nil
+	runtime.startVersions = nil
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "new")
+	orderStore := &updateJournalOrderStore{
+		StateStore: store, activeDir: plan.activeDir, stagedDir: plan.stagedDir, backupDir: plan.backupDir, runtime: runtime,
+	}
+	handler.plugins.store = orderStore
+
+	stopSawOldFiles := false
+	runtime.stopHook = func() {
+		contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+		record, _ := store.Get("svc")
+		stopSawOldFiles = err == nil && string(contents) == "old" && record.PendingUpdate != nil &&
+			record.PendingUpdate.Phase == state.PendingUpdatePhaseApplying
+	}
+	startSawNewState := false
+	runtime.startHook = func(plugin *registry.Plugin) {
+		record, _ := store.Get("svc")
+		contents, err := os.ReadFile(filepath.Join(plugin.Dir, "index.js"))
+		startSawNewState = plugin.Manifest.Version == "2.0.0" && err == nil && string(contents) == "new" &&
+			record.Version == "2.0.0" && record.PendingUpdate == nil
+	}
+
+	if apiErr := handler.plugins.applyUpdate(plan); apiErr != nil {
+		t.Fatalf("apply service update: %v", apiErr)
+	}
+
+	if !reflect.DeepEqual(runtime.calls, []lifecycleTestCall{{name: "svc", op: backend.OpUpdating, intent: backend.IntentRun}}) {
+		t.Fatalf("lifecycle calls = %+v, want one update run", runtime.calls)
+	}
+
+	if !orderStore.seenBefore || !orderStore.insideRun || !stopSawOldFiles || !startSawNewState {
+		t.Fatalf("swap order observations: journal before moves=%t inside run=%t stop saw old=%t start saw new state=%t",
+			orderStore.seenBefore, orderStore.insideRun, stopSawOldFiles, startSawNewState)
+	}
+
+	record, _ := store.Get("svc")
+
+	if record.Version != "2.0.0" || record.PendingUpdate != nil || record.ActiveVersionDir != filepath.Join(cfg.UserPluginsDir, "svc") {
+		t.Fatalf("record after apply = %+v", record)
+	}
+
+	if _, err := os.Stat(plan.backupDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("previous version backup remains: %v", err)
+	}
+
+	if _, err := os.Stat(plan.stagedDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged version remains after apply: %v", err)
+	}
+}
+
+func TestUpdateReadinessFailureRestoresSnapshotAndKeepsEveryGrant(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.startErrors = []error{errors.New("new readiness failed")}
+	runtime.startVersions = nil
+	stopCount := 0
+	runtime.stopHook = func() { stopCount++ }
+
+	if err := store.SetCapabilityGrant("svc", "persistent-rci-session:write", true); err != nil {
+		t.Fatalf("set existing grant: %v", err)
+	}
+
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "new")
+	failedCopyPresentDuringRollbackStart := false
+	runtime.startHook = func(plugin *registry.Plugin) {
+		if plugin.Manifest.Version != "1.0.0" {
+			return
+		}
+
+		info, statErr := os.Stat(plan.stagedDir)
+		failedCopyPresentDuringRollbackStart = statErr == nil && info.IsDir()
+	}
+
+	apiErr := handler.plugins.applyUpdate(plan)
+
+	if apiErr == nil || apiErr.Status != http.StatusBadGateway {
+		t.Fatalf("apply error = %v, want 502", apiErr)
+	}
+
+	record, _ := store.Get("svc")
+	contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+	if !existsAndEqual(record, err, contents, "1.0.0", "old") || record.PendingUpdate != nil {
+		t.Fatalf("record/files after rollback = %+v, %q, %v", record, contents, err)
+	}
+
+	if len(runtime.startVersions) != 2 || !reflect.DeepEqual(runtime.startVersions, []string{"2.0.0", "1.0.0"}) {
+		t.Fatalf("start versions = %v, want failed new start then prior version", runtime.startVersions)
+	}
+
+	if stopCount != 2 {
+		t.Fatalf("service stop count = %d, want initial stop and rollback reset before old start", stopCount)
+	}
+
+	if !failedCopyPresentDuringRollbackStart {
+		t.Fatal("failed update copy was removed before the lifecycle run completed")
+	}
+
+	if !store.HasCapabilityGrant("svc", "persistent-rci-session:write") {
+		t.Fatal("rollback purged a capability grant")
+	}
+
+	if _, err := os.Stat(plan.stagedDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed staged update remains: %v", err)
+	}
+}
+
+func TestUpdateMoveFailureLeavesPriorVersionAvailable(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "new")
+
+	blockedParent := filepath.Join(cfg.UserPluginsDir, "not-a-directory")
+
+	if err := os.WriteFile(blockedParent, []byte("file"), 0o600); err != nil {
+		t.Fatalf("create move obstruction: %v", err)
+	}
+
+	plan.backupDir = filepath.Join(blockedParent, "svc.previous-1.0.0")
+
+	apiErr := handler.plugins.applyUpdate(plan)
+
+	if apiErr == nil || apiErr.Status != http.StatusInternalServerError {
+		t.Fatalf("apply error = %v, want 500 after move failure", apiErr)
+	}
+
+	record, _ := store.Get("svc")
+	contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+	if !existsAndEqual(record, err, contents, "1.0.0", "old") || record.PendingUpdate != nil {
+		t.Fatalf("record/files after move failure = %+v, %q, %v", record, contents, err)
+	}
+}
+
+func TestRollbackToBackendFreeVersionStopsAndDropsService(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	_, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	activeDir := filepath.Join(cfg.UserPluginsDir, "hello")
+	backupDir := filepath.Join(cfg.UserPluginsDir, "hello.previous-1.0.0")
+	stagedDir := filepath.Join(cfg.StagingDir, "hello.update-failed")
+
+	for directory, contents := range map[string]string{activeDir: "new", backupDir: "old"} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatalf("create %s: %v", directory, err)
+		}
+
+		if err := os.WriteFile(filepath.Join(directory, "index.js"), []byte(contents), 0o644); err != nil {
+			t.Fatalf("write %s: %v", directory, err)
+		}
+	}
+
+	previous := &state.Plugin{
+		Name: "hello", Source: state.SourceUpload, Type: "widget", Version: "1.0.0", Label: "Hello",
+		Approval: state.ApprovalApproved, Enabled: true, Manifest: json.RawMessage(noBackendManifest), ActiveVersionDir: activeDir,
+	}
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"] = clonePluginRecord(previous)
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed prior plugin: %v", err)
+	}
+
+	pending := &state.PendingUpdate{
+		Digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Phase:  state.PendingUpdatePhaseApplying,
+	}
+	plan := &updatePlan{
+		name: "hello", digest: pending.Digest, previous: previous,
+		activeDir: activeDir, backupDir: backupDir, stagedDir: stagedDir,
+	}
+	stopCount := 0
+	runtime.stopHook = func() { stopCount++ }
+	control := &lifecycleTestControl{runtime: runtime, name: "hello"}
+
+	if restartErr, restoreErr := handler.plugins.rollbackUpdate(control, plan, previous, pending); restartErr != nil || restoreErr != nil {
+		t.Fatalf("rollback errors = restart %v, restore %v", restartErr, restoreErr)
+	}
+
+	record, _ := store.Get("hello")
+	contents, readErr := os.ReadFile(filepath.Join(activeDir, "index.js"))
+
+	if stopCount != 1 || runtime.drops != 1 || len(runtime.startVersions) != 0 {
+		t.Fatalf("rollback lifecycle calls: stops=%d drops=%d starts=%v", stopCount, runtime.drops, runtime.startVersions)
+	}
+
+	if record.Version != "1.0.0" || record.PendingUpdate != nil || readErr != nil || string(contents) != "old" {
+		t.Fatalf("backend-free rollback result = %+v files=%q/%v", record, contents, readErr)
+	}
+}
+
+func TestUpdateRollbackJournalFailureKeepsNewVersionAndFilesIntact(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.startErrors = []error{errors.New("new readiness failed")}
+	faultStore := &failRollbackStateStore{StateStore: store}
+	handler.plugins.store = faultStore
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "new")
+	faultStore.failRollback = true
+
+	apiErr := handler.plugins.applyUpdate(plan)
+
+	if apiErr == nil || apiErr.Status != http.StatusInternalServerError {
+		t.Fatalf("apply error = %v, want 500", apiErr)
+	}
+
+	if !runtime.BlocksTraffic("svc") {
+		t.Fatal("unrecoverable restore failure left plugin traffic open")
+	}
+
+	record, _ := store.Get("svc")
+
+	if record.Version != "2.0.0" || !record.Enabled || record.PendingUpdate != nil {
+		t.Fatalf("durable state after rollback journal failure = %+v", record)
+	}
+
+	if _, err := os.Stat(plan.backupDir); err != nil {
+		t.Fatalf("old version backup missing after rollback journal failure: %v", err)
+	}
+
+	activeContents, err := os.ReadFile(filepath.Join(plan.activeDir, "index.js"))
+	if err != nil || string(activeContents) != "new" {
+		t.Fatalf("active directory = %q, %v; want active version retained after rollback journal failure", activeContents, err)
+	}
+
+	if err := handler.RecoverPendingUpdates(); err != nil {
+		t.Fatalf("clean completed update after rollback journal failure: %v", err)
+	}
+
+	recovered, _ := store.Get("svc")
+	contents, err := os.ReadFile(filepath.Join(plan.activeDir, "index.js"))
+	if recovered.Version != "2.0.0" || recovered.PendingUpdate != nil || err != nil || string(contents) != "new" {
+		t.Fatalf("recovered state/files = %+v, %q, %v", recovered, contents, err)
+	}
+}
+
+func TestUpdatePurgesRemovedGrantsOnlyAfterNewReadiness(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.calls = nil
+	runtime.events = nil
+	oldManifest := serviceUpdateManifest(t, "1.0.0", 1, nil,
+		[]string{"persistent-rci-session:read", "persistent-rci-session:write"})
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].Manifest = json.RawMessage(oldManifest)
+
+		return nil
+	}); err != nil {
+		t.Fatalf("set prior capabilities: %v", err)
+	}
+
+	for _, capability := range []string{"persistent-rci-session:read", "persistent-rci-session:write"} {
+		if err := store.SetCapabilityGrant("svc", capability, true); err != nil {
+			t.Fatalf("set %s grant: %v", capability, err)
+		}
+	}
+
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil,
+		[]string{"persistent-rci-session:write"}, "new")
+	retainedBeforeReady := false
+	runtime.startHook = func(*registry.Plugin) {
+		retainedBeforeReady = store.HasCapabilityGrant("svc", "persistent-rci-session:write") &&
+			store.HasCapabilityGrant("svc", "persistent-rci-session:read")
+	}
+
+	if apiErr := handler.plugins.applyUpdate(plan); apiErr != nil {
+		t.Fatalf("apply capability update: %v", apiErr)
+	}
+
+	if !retainedBeforeReady {
+		t.Fatal("capability grants changed before the new version passed readiness")
+	}
+
+	if !store.HasCapabilityGrant("svc", "persistent-rci-session:write") ||
+		store.HasCapabilityGrant("svc", "persistent-rci-session:read") {
+		t.Fatal("post-readiness grants do not match the updated manifest")
+	}
+}
+
+func TestFailedGrantPurgeDoesNotRollBackReadyVersion(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	for _, capability := range []string{"persistent-rci-session:read", "persistent-rci-session:write"} {
+		if err := store.SetCapabilityGrant("svc", capability, true); err != nil {
+			t.Fatalf("set %s grant: %v", capability, err)
+		}
+	}
+
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, []string{"persistent-rci-session:write"}, "new")
+	handler.plugins.store = &failGrantPurgeStore{StateStore: store}
+
+	if apiErr := handler.plugins.applyUpdate(plan); apiErr != nil {
+		t.Fatalf("ready update with failed grant cleanup: %v", apiErr)
+	}
+
+	record, _ := store.Get("svc")
+	contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+	if !existsAndEqual(record, err, contents, "2.0.0", "new") || record.PendingUpdate != nil {
+		t.Fatalf("ready version after failed grant cleanup = %+v, %q, %v", record, contents, err)
+	}
+
+	if !store.HasCapabilityGrant("svc", "persistent-rci-session:read") {
+		t.Fatal("injected grant cleanup failure unexpectedly removed the stale grant")
+	}
+
+	handler.plugins.store = store
+
+	handler.RecoverPendingUpdates()
+
+	if store.HasCapabilityGrant("svc", "persistent-rci-session:read") {
+		t.Fatal("startup recovery did not retry stale grant cleanup")
+	}
+}
+
+func TestDisabledPluginUpdateSwapsWithoutStartingService(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.calls = nil
+	runtime.events = nil
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].Enabled = false
+
+		return nil
+	}); err != nil {
+		t.Fatalf("disable fixture plugin: %v", err)
+	}
+
+	plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "new")
+	requestedEnabled := true
+	runtime.startHook = func(plugin *registry.Plugin) { requestedEnabled = plugin.Enabled }
+
+	if apiErr := handler.plugins.applyUpdate(plan); apiErr != nil {
+		t.Fatalf("apply disabled update: %v", apiErr)
+	}
+
+	if len(runtime.calls) != 1 || runtime.calls[0].intent != backend.IntentStop {
+		t.Fatalf("disabled update lifecycle calls = %+v, want IntentStop", runtime.calls)
+	}
+
+	if requestedEnabled {
+		t.Fatal("disabled update requested an enabled service")
+	}
+
+	record, _ := store.Get("svc")
+
+	if record.Enabled || record.Version != "2.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("disabled plugin state after update = %+v", record)
+	}
+}
+
+func TestUpdateStagingFailurePreservesEarlierPendingUpdate(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	firstPlan, firstArchive := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "first")
+	firstRecord, _ := store.Get("svc")
+	firstPending := firstRecord.PendingUpdate
+
+	badData := makeZip(t, map[string]string{
+		"manifest.json":  serviceUpdateManifest(t, "3.0.0", 1, nil, nil),
+		"index.js":       "bad",
+		"../escape":      "no",
+		"backend/run.sh": "#!/bin/sh\n",
+	})
+	badArchive := parseServiceUpdate(t, badData)
+
+	if _, apiErr := handler.plugins.stageUpdate(badArchive); apiErr == nil || apiErr.Code != httpx.CodeInvalidZip {
+		t.Fatalf("unsafe archive staging error = %v, want INVALID_ZIP", apiErr)
+	}
+
+	afterFailure, _ := store.Get("svc")
+
+	if afterFailure.PendingUpdate == nil || afterFailure.PendingUpdate.Digest != firstPending.Digest {
+		t.Fatalf("pending update after failed extraction = %+v", afterFailure.PendingUpdate)
+	}
+
+	entries, err := os.ReadDir(cfg.StagingDir)
+	if err != nil {
+		t.Fatalf("read staging after failed extraction: %v", err)
+	}
+
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(firstPlan.stagedDir) {
+		t.Fatalf("staging entries after failed extraction = %v, want only earlier staged update", entries)
+	}
+
+	marker := filepath.Join(firstPlan.stagedDir, "repeat-marker")
+
+	if err := os.WriteFile(marker, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	auditCount := len(store.Snapshot().Audit)
+	firstUploadedAt := firstPending.UploadedAt
+
+	if _, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, firstArchive)); apiErr != nil {
+		t.Fatalf("stage identical archive again: %v", apiErr)
+	}
+
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("identical archive was extracted again: %v", err)
+	}
+
+	afterRepeat, _ := store.Get("svc")
+
+	if afterRepeat.PendingUpdate.UploadedAt != firstUploadedAt || len(store.Snapshot().Audit) != auditCount {
+		t.Fatal("identical archive rewrote the staged update or its audit record")
+	}
+}
+
+func TestStagingRepairsApplyingUpdateBeforeReplacingIt(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	oldPlan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "second")
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].PendingUpdate.Phase = state.PendingUpdatePhaseApplying
+
+		return nil
+	}); err != nil {
+		t.Fatalf("mark update applying: %v", err)
+	}
+
+	if err := moveDir(oldPlan.activeDir, oldPlan.backupDir); err != nil {
+		t.Fatalf("simulate crash after moving prior version: %v", err)
+	}
+
+	newData := serviceUpdateArchive(t, serviceUpdateManifest(t, "3.0.0", 1, nil, nil), "third")
+	newPlan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData))
+
+	if apiErr != nil {
+		t.Fatalf("stage update after repairing prior journal: %v", apiErr)
+	}
+
+	record, _ := store.Get("svc")
+	contents, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "svc", "index.js"))
+	if record.Version != "1.0.0" || record.PendingUpdate == nil || record.PendingUpdate.Version != "3.0.0" ||
+		record.PendingUpdate.Phase != state.PendingUpdatePhaseStaged || err != nil || string(contents) != "old" {
+		t.Fatalf("state/files after staging over applying record = %+v, %q, %v", record, contents, err)
+	}
+
+	if _, err := os.Stat(oldPlan.backupDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old backup remained after repair: %v", err)
+	}
+
+	if _, err := os.Stat(oldPlan.stagedDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old staged update remained after repair: %v", err)
+	}
+
+	if _, err := os.Stat(newPlan.stagedDir); err != nil {
+		t.Fatalf("new staged update missing: %v", err)
+	}
+}
+
+func TestStagingRefusesToReplaceUnrecoverableApplyingUpdate(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	oldPlan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, nil, "second")
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].PendingUpdate.Phase = state.PendingUpdatePhaseApplying
+
+		return nil
+	}); err != nil {
+		t.Fatalf("mark update applying: %v", err)
+	}
+
+	if err := os.RemoveAll(oldPlan.activeDir); err != nil {
+		t.Fatalf("remove active directory: %v", err)
+	}
+
+	if err := os.RemoveAll(oldPlan.stagedDir); err != nil {
+		t.Fatalf("remove staged directory: %v", err)
+	}
+
+	newData := serviceUpdateArchive(t, serviceUpdateManifest(t, "3.0.0", 1, nil, nil), "third")
+	_, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData))
+
+	if apiErr == nil || apiErr.Status != http.StatusConflict || !strings.Contains(apiErr.Message, "update recovery failed") {
+		t.Fatalf("stage error = %v, want 409 saying update recovery failed", apiErr)
+	}
+
+	record, _ := store.Get("svc")
+
+	if record.PendingUpdate == nil || record.PendingUpdate.Digest != oldPlan.digest ||
+		record.PendingUpdate.Phase != state.PendingUpdatePhaseApplying {
+		t.Fatalf("unrecoverable update journal was replaced: %+v", record.PendingUpdate)
+	}
+
+	if _, err := os.Stat(filepath.Join(cfg.StagingDir, updateStageName("svc", oldPlan.digest))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed old staged tree = %v, want absent", err)
+	}
+}
+
+func TestUnrecoveredApplyingUpdateBlocksEnableAndRestartButAllowsDelete(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	pending := &state.PendingUpdate{
+		Digest:  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Version: "2.0.0", Manifest: json.RawMessage(serviceUpdateManifest(t, "2.0.0", 1, nil, nil)),
+		Phase: state.PendingUpdatePhaseApplying,
+	}
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].PendingUpdate = pending
+
+		return nil
+	}); err != nil {
+		t.Fatalf("mark update applying: %v", err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(cfg.UserPluginsDir, "svc")); err != nil {
+		t.Fatalf("remove active directory: %v", err)
+	}
+
+	handler.RecoverPendingUpdates()
+
+	runtime.calls = nil
+
+	for _, path := range []string{"/api/mgmt/enable", "/api/mgmt/restart"} {
+		response := postName(t, srv, path, "svc")
+		body := readBody(t, response, http.StatusConflict)
+
+		if !strings.Contains(string(body), "update recovery failed") {
+			t.Errorf("%s response = %s, want recovery failure detail", path, body)
+		}
+	}
+
+	if len(runtime.calls) != 0 {
+		t.Fatalf("lifecycle ran for an unrecovered update: %+v", runtime.calls)
+	}
+
+	deleted := postName(t, srv, "/api/mgmt/delete", "svc")
+	_ = readBody(t, deleted, http.StatusOK)
+
+	if _, exists := store.Get("svc"); exists {
+		t.Fatal("delete did not remove the unrecoverable plugin record")
+	}
+}
+
+func TestEnableAndRestartRunAfterApplyingRecoveryReleasesNameLock(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		path string
+		op   backend.Operation
+	}{
+		{name: "enable", path: "/api/mgmt/enable", op: backend.OpStarting},
+		{name: "restart", path: "/api/mgmt/restart", op: backend.OpRestarting},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			runtime := &lifecycleTestRuntime{}
+			srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+			runtime.store = store
+
+			installApprovedService(t, srv)
+
+			activeDir := filepath.Join(cfg.UserPluginsDir, "svc")
+			backupDir := filepath.Join(cfg.UserPluginsDir, "svc.previous-1.0.0")
+
+			if err := os.Rename(activeDir, backupDir); err != nil {
+				t.Fatalf("move prior plugin to recovery backup: %v", err)
+			}
+
+			if err := os.MkdirAll(activeDir, 0o755); err != nil {
+				t.Fatalf("create failed active version: %v", err)
+			}
+
+			if err := os.WriteFile(filepath.Join(activeDir, "index.js"), []byte("new"), 0o644); err != nil {
+				t.Fatalf("write failed active version: %v", err)
+			}
+
+			pending := &state.PendingUpdate{
+				Digest:  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+				Version: "2.0.0", Manifest: json.RawMessage(serviceUpdateManifest(t, "2.0.0", 1, nil, nil)),
+				Phase: state.PendingUpdatePhaseApplying,
+			}
+
+			if err := store.Mutate(func(st *state.State) error {
+				st.Plugins["svc"].PendingUpdate = pending
+
+				return nil
+			}); err != nil {
+				t.Fatalf("mark update applying: %v", err)
+			}
+
+			runtime.calls = nil
+			runtime.startVersions = nil
+			nameLockAvailableDuringStart := false
+			runtime.startHook = func(plugin *registry.Plugin) {
+				nameLockAvailableDuringStart = handler.plugins.nameLocks.tryLock("svc")
+
+				if nameLockAvailableDuringStart {
+					handler.plugins.nameLocks.unlock("svc")
+				}
+
+				if plugin.Manifest.Version != "1.0.0" {
+					t.Errorf("lifecycle started version %q, want recovered prior version", plugin.Manifest.Version)
+				}
+			}
+
+			response := postName(t, srv, testCase.path, "svc")
+			_ = readBody(t, response, http.StatusOK)
+
+			if !nameLockAvailableDuringStart {
+				t.Fatal("name lock remained held across the lifecycle run")
+			}
+
+			if len(runtime.calls) != 1 || runtime.calls[0].op != testCase.op {
+				t.Fatalf("lifecycle calls = %+v, want one %v run", runtime.calls, testCase.op)
+			}
+
+			record, _ := store.Get("svc")
+			contents, err := os.ReadFile(filepath.Join(activeDir, "index.js"))
+			if record.PendingUpdate != nil || record.Version != "1.0.0" || err != nil || string(contents) != "old" {
+				t.Fatalf("plugin after repair and lifecycle = %+v files=%q/%v", record, contents, err)
+			}
+		})
+	}
+}
+
+func TestUpdateNameLockRejectsConcurrentSameNameRequest(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+	initial := upload(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"}))
+
+	initial.Body.Close()
+
+	if initial.StatusCode != http.StatusCreated {
+		t.Fatalf("initial upload status = %d, want 201", initial.StatusCode)
+	}
+
+	manifestJSON := strings.Replace(noBackendManifest, "1.0.0", "2.0.0", 1)
+	updateData := makeZip(t, map[string]string{"manifest.json": manifestJSON, "index.js": "new"})
+
+	if !handler.plugins.nameLocks.tryLock("hello") {
+		t.Fatal("failed to hold the same-name lock")
+	}
+
+	defer handler.plugins.nameLocks.unlock("hello")
+
+	runtime.calls = nil
+
+	second, err := http.Post(srv.URL+"/api/mgmt/update", "application/zip", bytes.NewReader(updateData))
+	if err != nil {
+		t.Fatalf("second update request: %v", err)
+	}
+
+	defer second.Body.Close()
+
+	if second.StatusCode != http.StatusConflict {
+		t.Fatalf("second update status = %d, want 409", second.StatusCode)
+	}
+
+	var response struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+
+	if err := json.NewDecoder(second.Body).Decode(&response); err != nil {
+		t.Fatalf("decode second update response: %v", err)
+	}
+
+	if response.Error.Code != httpx.CodeBackendMaintenance {
+		t.Fatalf("second update code = %q, want %s", response.Error.Code, httpx.CodeBackendMaintenance)
+	}
+
+	if len(runtime.calls) != 0 {
+		t.Fatalf("lifecycle ran while the staging name lock was held: %+v", runtime.calls)
+	}
+
+	if record, _ := store.Get("hello"); record.PendingUpdate != nil || record.Version != "1.0.0" {
+		t.Fatalf("plugin changed while request was refused: %+v", record)
+	}
+
+	entries, readErr := os.ReadDir(cfg.StagingDir)
+
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		t.Fatalf("inspect staging after lock refusal: %v", readErr)
+	}
+
+	if len(entries) != 0 {
+		t.Fatalf("update staged while lock was held: entries=%v", entries)
+	}
+}
+
+func existsAndEqual(record *state.Plugin, readErr error, contents []byte, version, wantContents string) bool {
+	return record != nil && readErr == nil && record.Version == version && string(contents) == wantContents
+}

@@ -160,10 +160,52 @@ func moveDir(src, dst string) error {
 	}
 
 	if err := copyTree(src, dst); err != nil {
+		_ = os.RemoveAll(dst)
+
 		return err
 	}
 
 	return os.RemoveAll(src)
+}
+
+func moveDirAndSync(src, dst string) error {
+	if err := moveDir(src, dst); err != nil {
+		return err
+	}
+
+	parents := []string{filepath.Dir(src), filepath.Dir(dst)}
+
+	for index, parent := range parents {
+		if index > 0 && parent == parents[0] {
+			continue
+		}
+
+		if err := syncDirectory(parent); err != nil {
+			return fmt.Errorf("sync moved directory parent %q: %w", parent, err)
+		}
+	}
+
+	return nil
+}
+
+func removeDirAndSync(path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+
+	return syncDirectory(filepath.Dir(path))
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+
+	syncErr := directory.Sync()
+	closeErr := directory.Close()
+
+	return errors.Join(syncErr, closeErr)
 }
 
 func copyTree(src, dst string) error {

@@ -647,6 +647,8 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		EventPublisher:                    services.events,
 	})
 
+	mgmtHandler.RecoverPendingUpdates()
+
 	mgmtMux := http.NewServeMux()
 
 	mgmtHandler.Register(mgmtMux)

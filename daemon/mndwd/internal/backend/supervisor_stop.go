@@ -205,7 +205,13 @@ func (s *Supervisor) stopServiceWithReason(run *operationRun, reason core.Shutdo
 
 	defer cancel()
 
-	return s.stopProcessWithReason(stopCtx, run.name, stopRelease, reason)
+	kind := stopRelease
+
+	if run.op == OpUpdating {
+		kind = stopRestart
+	}
+
+	return s.stopProcessWithReason(stopCtx, run.name, kind, reason)
 }
 
 func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stopKind) error {

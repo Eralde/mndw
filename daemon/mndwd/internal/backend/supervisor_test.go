@@ -3,7 +3,10 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1607,6 +1610,277 @@ func TestPlanStartWithChangedSpecKeepsItsSlotFromEarlierWaiter(t *testing.T) {
 
 	if got := supervisor.Status(waiter.PluginID).State; got != StateCapacityBlocked {
 		t.Fatalf("waiter state = %q, want %q", got, StateCapacityBlocked)
+	}
+}
+
+func TestUpdateWithIdenticalServiceSpecLaunchesNewProcess(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: shortUnixSocketDir(t),
+		Limits:      Limits{MaxSupervisedServices: 1},
+		Supervisor: SupervisorConfig{
+			ReadinessTimeout: time.Second,
+			StopTimeout:      time.Second,
+			FinalReapTimeout: time.Second,
+		},
+	})
+
+	t.Cleanup(func() {
+		if err := runtime.Shutdown(context.Background()); err != nil {
+			t.Errorf("runtime shutdown: %v", err)
+		}
+	})
+
+	plugin := testServicePlugin(t, "binary-only-update", nil, "backend/run.sh", true)
+	commandPath := filepath.Join(plugin.Dir, plugin.Manifest.Backend.Command)
+
+	if err := os.MkdirAll(filepath.Dir(commandPath), 0o700); err != nil {
+		t.Fatalf("create backend directory: %v", err)
+	}
+
+	if err := os.WriteFile(commandPath, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatalf("write backend command: %v", err)
+	}
+
+	spec, ok := runtime.serviceSpec(plugin)
+
+	if !ok {
+		t.Fatal("service plugin produced no runtime spec")
+	}
+
+	paths, err := NewRuntimePaths(runtime.supervisor.cfg.RuntimeRoot, plugin.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := paths.Ensure(); err != nil {
+		t.Fatalf("create runtime path: %v", err)
+	}
+
+	startReadiness := func() (*http.Server, net.Listener) {
+		listener := listenUnixForTest(t, paths.BackendSocket)
+		server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/_mndw/ready" {
+				http.NotFound(writer, request)
+
+				return
+			}
+
+			_, _ = fmt.Fprintf(writer, `{"pluginId":%q,"protocolVersion":1}`, plugin.Name)
+		})}
+
+		go func() { _ = server.Serve(listener) }()
+
+		return server, listener
+	}
+	var server *http.Server
+	var listener net.Listener
+	stopReadiness := func() {
+		if server != nil {
+			_ = server.Close()
+			server = nil
+		}
+
+		if listener != nil {
+			_ = listener.Close()
+			listener = nil
+		}
+	}
+
+	t.Cleanup(stopReadiness)
+
+	launches := 0
+	launch := runtime.supervisor.launchServiceFunc
+	runtime.supervisor.launchServiceFunc = func(ctx context.Context, startSpec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+		if listener == nil {
+			server, listener = startReadiness()
+		}
+
+		launches++
+
+		return launch(ctx, startSpec, paths, validated)
+	}
+
+	if err := startSupervisorForTest(runtime.supervisor, spec); err != nil {
+		t.Fatalf("initial service start: %v", err)
+	}
+
+	operation := runtime.supervisor.beginLifecycleOperation(plugin.Name, OpUpdating, IntentRun)
+
+	if operation.conflict || operation.token == nil {
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	control := &lifecycleControl{runtime: runtime, token: operation.token}
+
+	if err := control.StopService(); err != nil {
+		t.Fatalf("stop service for update: %v", err)
+	}
+
+	stopReadiness()
+
+	if err := control.StartPlugin(plugin); err != nil {
+		t.Fatalf("start unchanged service spec after update stop: %v", err)
+	}
+
+	close(operation.token.run.workDone)
+	runtime.supervisor.finishLifecycle(operation.token, OpUpdating)
+
+	if launches != 2 {
+		t.Fatalf("service process launches = %d, want initial process plus update process", launches)
+	}
+
+	if status := runtime.Status(plugin.Name); status.State != StateReady {
+		t.Fatalf("updated service state = %q, want %q", status.State, StateReady)
+	}
+
+	stopReadiness()
+
+	if err := stopSupervisorForTest(runtime.supervisor, plugin.Name); err != nil {
+		t.Fatalf("stop updated service: %v", err)
+	}
+}
+
+func TestFailedUpdateStartRestartsIdenticalSpecInsideRun(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: shortUnixSocketDir(t),
+		Limits:      Limits{MaxSupervisedServices: 1},
+		Supervisor: SupervisorConfig{
+			ReadinessTimeout: 250 * time.Millisecond,
+			StopTimeout:      time.Second,
+			FinalReapTimeout: time.Second,
+		},
+	})
+
+	t.Cleanup(func() {
+		if err := runtime.Shutdown(context.Background()); err != nil {
+			t.Errorf("runtime shutdown: %v", err)
+		}
+	})
+
+	oldPlugin := testServicePlugin(t, "failed-update-retry", nil, "backend/old.sh", true)
+	pluginDir := oldPlugin.Dir
+	commandPath := filepath.Join(pluginDir, "backend", "old.sh")
+
+	if err := os.MkdirAll(filepath.Dir(commandPath), 0o700); err != nil {
+		t.Fatalf("create backend directory: %v", err)
+	}
+
+	if err := os.WriteFile(commandPath, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatalf("write old backend command: %v", err)
+	}
+
+	oldSpec, ok := runtime.serviceSpec(oldPlugin)
+
+	if !ok {
+		t.Fatal("service plugin produced no runtime spec")
+	}
+
+	seedSupervisorStateForTest(runtime.supervisor, oldSpec.PluginID, &oldSpec, &serviceRecord{
+		spec:        oldSpec,
+		status:      RuntimeStatus{State: StateStopped},
+		serviceHeld: true,
+	}, &transition{intent: IntentRun})
+
+	paths, err := NewRuntimePaths(runtime.supervisor.cfg.RuntimeRoot, oldSpec.PluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := paths.Ensure(); err != nil {
+		t.Fatalf("create runtime path: %v", err)
+	}
+
+	startReadiness := func() (*http.Server, net.Listener) {
+		listener := listenUnixForTest(t, paths.BackendSocket)
+		server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/_mndw/ready" {
+				http.NotFound(writer, request)
+
+				return
+			}
+
+			_, _ = fmt.Fprintf(writer, `{"pluginId":%q,"protocolVersion":1}`, oldSpec.PluginID)
+		})}
+
+		go func() { _ = server.Serve(listener) }()
+
+		return server, listener
+	}
+	var server *http.Server
+	var listener net.Listener
+	stopReadiness := func() {
+		if server != nil {
+			_ = server.Close()
+			server = nil
+		}
+
+		if listener != nil {
+			_ = listener.Close()
+			listener = nil
+		}
+	}
+
+	t.Cleanup(stopReadiness)
+
+	launches := 0
+	launch := runtime.supervisor.launchServiceFunc
+	runtime.supervisor.launchServiceFunc = func(ctx context.Context, startSpec ServiceSpec, paths RuntimePaths, validated ValidatedCommand) (serviceProcess, *StderrRing, error) {
+		launches++
+
+		if launches == 2 {
+			server, listener = startReadiness()
+		}
+
+		return launch(ctx, startSpec, paths, validated)
+	}
+
+	operation := runtime.supervisor.beginLifecycleOperation(oldSpec.PluginID, OpUpdating, IntentRun)
+
+	if operation.conflict || operation.token == nil {
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	newErr := runtime.supervisor.startServiceForLifecycle(operation.token, oldSpec)
+
+	if newErr == nil {
+		t.Fatal("new binary start succeeded without a readiness listener")
+	}
+
+	if status := runtime.Status(oldSpec.PluginID); status.State != StateBackoff || status.NextAttemptAt == nil {
+		t.Fatalf("failed new version state = %+v, want a retryable backoff", status)
+	}
+
+	control := &lifecycleControl{runtime: runtime, token: operation.token}
+
+	if err := control.StopService(); err != nil {
+		t.Fatalf("reset failed update service before restoring old version: %v", err)
+	}
+
+	if err := control.StartPlugin(oldPlugin); err != nil {
+		t.Fatalf("start identical old service spec inside update run: %v", err)
+	}
+
+	close(operation.token.run.workDone)
+	runtime.supervisor.finishLifecycle(operation.token, OpUpdating)
+
+	status := runtime.Status(oldSpec.PluginID)
+
+	if status.State != StateReady || status.NextAttemptAt != nil {
+		t.Fatalf("restored version status = %+v, want ready without a queued retry", status)
+	}
+
+	if runtime.BlocksTraffic(oldSpec.PluginID) {
+		t.Fatal("failed update left restored plugin traffic blocked")
+	}
+
+	if launches != 2 {
+		t.Fatalf("service process launches = %d, want failed new start plus restored old start", launches)
+	}
+
+	stopReadiness()
+
+	if err := stopSupervisorForTest(runtime.supervisor, oldSpec.PluginID); err != nil {
+		t.Fatalf("stop restored service: %v", err)
 	}
 }
 

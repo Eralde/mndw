@@ -51,6 +51,11 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 	}
 
 	priorIntent := IntentRemove
+	createdRecord := record == nil
+
+	if createdRecord && op == OpStarting {
+		priorIntent = IntentRun
+	}
 
 	if record != nil {
 		priorIntent = record.transition.intent
@@ -61,6 +66,7 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 	}
 
 	run := s.newRunLocked(name, op, want)
+	run.discardRecordOnFailure = createdRecord && op == OpUpdating
 	record = s.ensureTransitionRecordLocked(name)
 	record.transition.intent = want
 	record.transition.operation = op
@@ -80,6 +86,7 @@ func (s *Supervisor) supersedeLocked(record *pluginRecord, op Operation, want In
 	oldRun.cancel()
 
 	run := s.newRunLocked(oldRun.name, op, want)
+	run.discardRecordOnFailure = false
 	record.transition.intent = want
 	record.transition.operation = op
 	record.transition.priorIntent = priorIntent
@@ -196,15 +203,32 @@ func (s *Supervisor) terminalizeLocked(run *operationRun, intent Intent, err err
 	run.cancel()
 	close(run.done)
 
-	effects := s.settleAndAdmitLocked(run.name)
 	retire := record.retireOnCommit && err == nil
+	discard := run.discardRecordOnFailure && err != nil
 	record.retireOnCommit = false
 
-	if retire {
-		delete(s.plugins, run.name)
+	if retire || discard {
+		service := record.service
+
+		if service != nil && (service.proc != nil || service.stop != nil) {
+			// Reconcile must see a live service that is being retired and stop it before removing its record.
+			s.setDesiredLocked(run.name, nil)
+			s.stopRetryTimerLocked(run.name)
+
+			record.transition.intent = IntentRemove
+		} else {
+			s.setDesiredLocked(run.name, nil)
+			s.stopRetryTimerLocked(run.name)
+
+			if service != nil {
+				s.releaseServiceSlotLocked(record)
+			}
+
+			delete(s.plugins, run.name)
+		}
 	}
 
-	return effects
+	return s.settleAndAdmitLocked(run.name)
 }
 
 func (s *Supervisor) completeSupersededLocked(run *operationRun) {
@@ -281,10 +305,9 @@ func (s *Supervisor) stopServiceForLifecycleWithReason(token *lifecycleToken, re
 	return s.stopServiceWithReason(token.run, reason)
 }
 
-// dropServiceForLifecycle marks the service record of a plugin whose new manifest no longer declares a backend for
-// removal when the installing or updating run commits. The operation stops the service first. The whole record is
-// deleted in terminalizeLocked, so the plugin ends as an ordinary frontend-only plugin: no service presence and no
-// transition state, which is what keeps Reconcile's "absent means removed" rule from giving it the remove intent.
+// dropServiceForLifecycle removes a service record whose new manifest no longer declares a backend. An update has
+// already stopped the service and can discard its service part immediately; other operations keep the record until
+// commit so a refusal cannot lose a slot or a live process.
 func (s *Supervisor) dropServiceForLifecycle(token *lifecycleToken) error {
 	if token == nil {
 		return errSuperseded
@@ -294,28 +317,64 @@ func (s *Supervisor) dropServiceForLifecycle(token *lifecycleToken) error {
 
 	s.mu.Lock()
 
-	defer s.unlock()
-
 	if !s.isCurrentLocked(run) {
+		s.unlock()
+
 		return errSuperseded
 	}
 
-	record := s.serviceRecordLocked(run.name)
+	record := s.transitionRecordLocked(run.name)
 
 	if record == nil {
+		s.unlock()
+
 		return nil
 	}
 
-	if record.service.proc != nil || record.service.slot != slotNone || record.service.stop != nil {
+	if record.service == nil {
+		record.retireOnCommit = true
+
+		s.unlock()
+
+		return nil
+	}
+
+	if record.service.proc != nil || record.service.stop != nil {
+		s.unlock()
+
 		return fmt.Errorf("drop service %q: the service is still running", run.name)
+	}
+
+	if record.service.slot != slotNone && run.op != OpUpdating {
+		s.unlock()
+
+		return fmt.Errorf("drop service %q: the service still owns a slot", run.name)
 	}
 
 	s.setDesiredLocked(run.name, nil)
 	s.stopRetryTimerLocked(run.name)
 
+	if run.op == OpUpdating {
+		s.releaseServiceSlotLocked(record)
+		discardServicePartForUpdateLocked(record)
+	}
+
 	record.retireOnCommit = true
+	var effects []effect
+
+	if run.op == OpUpdating {
+		effects = s.admitLocked()
+	}
+
+	s.unlock()
+	s.runEffects(effects)
 
 	return nil
+}
+
+// Updating to a backend-free manifest discards only service ownership; the lifecycle record survives if the run fails.
+func discardServicePartForUpdateLocked(record *pluginRecord) {
+	record.service = nil
 }
 
 func (s *Supervisor) markLifecycleServiceReady(token *lifecycleToken, record *pluginRecord) bool {

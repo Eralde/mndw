@@ -67,6 +67,10 @@ func (passthroughRuntime) Limits() backend.RuntimeLimitsSnapshot {
 	return backend.RuntimeLimitsSnapshot{SupportedServiceProtocols: []int{}}
 }
 
+func (passthroughRuntime) SupportsProtocol(protocol int) bool { return protocol == 1 }
+
+func (passthroughRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
+
 func TestNewPanicsWithoutRuntime(t *testing.T) {
 	defer func() {
 		if recovered := recover(); recovered != "mgmt: Config.Runtime is required" {
@@ -207,6 +211,7 @@ type lifecycleTestRuntime struct {
 	startDirs     []string
 	stopErr       error
 	stopHook      func()
+	startHook     func(*registry.Plugin)
 	drops         int
 	blocked       bool
 }
@@ -234,6 +239,10 @@ func (c *lifecycleTestControl) StartPlugin(plugin *registry.Plugin) error {
 	}
 
 	c.runtime.events = append(c.runtime.events, fmt.Sprintf("start:stored=%s/%t:requested=%s/%t", storedApproval, storedEnabled, plugin.Approval, plugin.Enabled))
+
+	if c.runtime.startHook != nil {
+		c.runtime.startHook(plugin)
+	}
 
 	if plugin.Manifest != nil {
 		c.runtime.startVersions = append(c.runtime.startVersions, plugin.Manifest.Version)
@@ -301,6 +310,10 @@ func (r *lifecycleTestRuntime) BlocksTraffic(string) bool { return r.blocked }
 func (r *lifecycleTestRuntime) Limits() backend.RuntimeLimitsSnapshot {
 	return backend.RuntimeLimitsSnapshot{}
 }
+
+func (*lifecycleTestRuntime) SupportsProtocol(protocol int) bool { return protocol == 1 }
+
+func (*lifecycleTestRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
 
 func (c *capabilityTestController) ControllerCapabilityAvailable() bool {
 	return c.available

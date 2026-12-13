@@ -61,6 +61,8 @@ type PluginRuntime interface {
 	BlocksTraffic(string) bool
 	Status(string) backend.RuntimeStatus
 	Limits() backend.RuntimeLimitsSnapshot
+	SupportsProtocol(int) bool
+	MissingHost(map[string]int) []backend.MissingService
 }
 
 // SelfUpdateService exposes the update operations used by management handlers.
@@ -125,6 +127,7 @@ type pluginsAPI struct {
 	maxUploadBytes       int64
 	platform             Platform
 	store                StateStore
+	actionRoot           context.Context
 	opkg                 opkg.Manager
 	pluginSource         PluginSource
 	runtime              PluginRuntime
@@ -137,6 +140,34 @@ type pluginsAPI struct {
 	newTimer             func(time.Duration) <-chan time.Time
 	removalWatchdog      time.Duration
 	names                *nameCache
+	nameLocks            *pluginNameLocks
+}
+
+type pluginNameLocks struct {
+	mu   sync.Mutex
+	held map[string]struct{}
+}
+
+func (l *pluginNameLocks) tryLock(name string) bool {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	if _, exists := l.held[name]; exists {
+		return false
+	}
+
+	l.held[name] = struct{}{}
+
+	return true
+}
+
+func (l *pluginNameLocks) unlock(name string) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	delete(l.held, name)
 }
 
 type telemetryAPI struct {
@@ -225,6 +256,7 @@ func New(cfg Config) *Handler {
 			maxUploadBytes:       cfg.MaxUploadBytes,
 			platform:             platform,
 			store:                cfg.Store,
+			actionRoot:           cfg.ServiceActionRoot,
 			opkg:                 cfg.OpkgManager,
 			pluginSource:         cfg.PluginSource,
 			runtime:              cfg.Runtime,
@@ -237,6 +269,7 @@ func New(cfg Config) *Handler {
 			newTimer:             time.After,
 			removalWatchdog:      30 * time.Second,
 			names:                newNameCache(),
+			nameLocks:            &pluginNameLocks{held: make(map[string]struct{})},
 		},
 		telemetry: &telemetryAPI{
 			store:      cfg.Store,

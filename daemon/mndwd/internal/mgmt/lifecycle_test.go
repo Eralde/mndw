@@ -524,11 +524,14 @@ func TestSuccessfulUpdatesRemovePreviousVersionBackups(t *testing.T) {
 		manifestJSON := strings.Replace(staticServiceManifest(version), `"name":"svc"`, `"name":"hello"`, 1)
 		resp := postUpdate(t, srv, manifestJSON, version)
 
-		resp.Body.Close()
-
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("update to %s status = %d, want 200", version, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+
+			resp.Body.Close()
+			t.Fatalf("update to %s status = %d, want 200: %s", version, resp.StatusCode, body)
 		}
+
+		resp.Body.Close()
 	}
 
 	entries, err := os.ReadDir(cfg.UserPluginsDir)
@@ -568,11 +571,14 @@ func TestUpdateBackupCleanupFailureDoesNotFailUpdate(t *testing.T) {
 	manifestJSON := strings.Replace(staticServiceManifest("2.0.0"), `"name":"svc"`, `"name":"hello"`, 1)
 	resp := postUpdate(t, srv, manifestJSON, "new")
 
-	resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("update status = %d, want 200", resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+
+		resp.Body.Close()
+		t.Fatalf("update status = %d, want 200: %s", resp.StatusCode, body)
 	}
+
+	resp.Body.Close()
 
 	wantBackup := filepath.Join(cfg.UserPluginsDir, "hello.previous-1.0.0")
 
@@ -602,7 +608,9 @@ func TestUpdateFailureRestoresPriorSnapshotAndDurableState(t *testing.T) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("update status = %d, want 502", resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+
+		t.Fatalf("update status = %d, want 502: %s", resp.StatusCode, body)
 	}
 
 	if len(runtime.startVersions) != 2 || runtime.startVersions[0] != "2.0.0" || runtime.startVersions[1] != "1.0.0" {
@@ -616,7 +624,7 @@ func TestUpdateFailureRestoresPriorSnapshotAndDurableState(t *testing.T) {
 	}
 }
 
-func TestUpdateRollbackFailureLeavesPluginStoppedAndBlocked(t *testing.T) {
+func TestUpdateOldRestartFailureLeavesPluginEnabledAndAvailable(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store := newLifecycleServer(t, runtime, nil)
 	runtime.store = store
@@ -632,18 +640,20 @@ func TestUpdateRollbackFailureLeavesPluginStoppedAndBlocked(t *testing.T) {
 
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusInternalServerError {
-		t.Fatalf("update status = %d, want 500", resp.StatusCode)
+	if resp.StatusCode != http.StatusBadGateway {
+		body, _ := io.ReadAll(resp.Body)
+
+		t.Fatalf("update status = %d, want 502: %s", resp.StatusCode, body)
 	}
 
 	record, _ := store.Get("svc")
 
-	if record.Enabled {
-		t.Fatalf("rollback-failed record remained enabled: %+v", record)
+	if !record.Enabled || record.Version != "1.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("restored record after old restart failure = %+v", record)
 	}
 
-	if !runtime.BlocksTraffic("svc") {
-		t.Fatal("rollback failure reopened plugin traffic")
+	if runtime.BlocksTraffic("svc") {
+		t.Fatal("old restart failure blocked restored plugin traffic")
 	}
 }
 

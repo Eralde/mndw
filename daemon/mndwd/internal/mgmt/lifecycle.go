@@ -97,6 +97,14 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	repaired, apiErr := h.recoverApplyingUpdateForRequest(name)
+
+	if apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	plugin, apiErr := h.resolvePlugin(name)
 
 	if apiErr != nil {
@@ -111,7 +119,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if plugin.Enabled {
+	if plugin.Enabled && !repaired {
 		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, true, plugin.Dir, plugin.InstalledAt))
 
 		return

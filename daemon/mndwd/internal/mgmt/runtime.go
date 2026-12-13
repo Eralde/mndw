@@ -21,6 +21,12 @@ func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if _, apiErr := h.recoverApplyingUpdateForRequest(name); apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	plugin, apiErr := h.resolvePlugin(name)
 
 	// A plugin the registry does not answer for gets the same answer as one without a service backend.

@@ -12,6 +12,24 @@ describe('generated token freshness', () => {
     expect(await readFile(committedTs, 'utf8')).toBe(renderTs());
   });
 
+  it('emits target-min values with CSS length units', () => {
+    const targetMinValues: string[] = [];
+
+    for (const match of renderCss().matchAll(/--mndw-target-min:\s*([^;]+);/gu)) {
+      const value = match[1];
+
+      if (value !== undefined) {
+        targetMinValues.push(value.trim());
+      }
+    }
+
+    expect(targetMinValues.length).toBeGreaterThan(0);
+
+    for (const value of targetMinValues) {
+      expect(value).toMatch(/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem)$/u);
+    }
+  });
+
   it('emits every UI-required token', async () => {
     const css = await readFile(committedCss, 'utf8');
 

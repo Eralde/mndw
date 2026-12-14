@@ -115,7 +115,7 @@ export const MNDW_SCALE = {
     "sm": "1.75rem",
     "lg": "2.5rem"
   },
-  "targetMin": "0",
+  "targetMin": "0px",
   "touch": {
     "control": {
       "base": "2.75rem",

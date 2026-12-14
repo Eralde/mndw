@@ -21,7 +21,7 @@ describe('SCALE', () => {
 
   it('contains shared control and component geometry', () => {
     expect(SCALE.control).toEqual({base: '2rem', sm: '1.75rem', lg: '2.5rem'});
-    expect(SCALE.targetMin).toBe('0');
+    expect(SCALE.targetMin).toBe('0px');
     expect(SCALE.touch).toEqual({
       control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
       sliderThumbSize: '1.25rem',
@@ -90,7 +90,7 @@ describe('generated token rules', () => {
     const touchRule = css.slice(touchStart, compactStart);
     const compactRule = css.slice(compactStart);
 
-    expect(css).toContain('--mndw-target-min: 0;');
+    expect(css).toContain('--mndw-target-min: 0px;');
     expect(mediaStart).toBeGreaterThan(css.indexOf(':root {'));
     expect(touchStart).toBeGreaterThan(mediaStart);
     expect(compactStart).toBeGreaterThan(touchStart);
@@ -109,10 +109,10 @@ describe('generated token rules', () => {
     expect(compactRule).toContain('--mndw-control-h-sm: 1.75rem;');
     expect(compactRule).toContain('--mndw-control-h-lg: 2.5rem;');
     expect(compactRule).toContain('--mndw-slider-thumb-size: 1rem;');
-    expect(compactRule).toContain('--mndw-target-min: 0;');
+    expect(compactRule).toContain('--mndw-target-min: 0px;');
     expect(mediaBlock).not.toContain('--mndw-switch-w');
     expect(mediaBlock).not.toContain('--mndw-switch-h');
-    expect(ts).toContain('"targetMin": "0"');
+    expect(ts).toContain('"targetMin": "0px"');
     expect(ts).toContain('"sliderThumbSize": "1.25rem"');
   });
 

@@ -58,7 +58,7 @@ export const SCALE: TokenScale = {
   space: {1: '0.25rem', 2: '0.5rem', 3: '0.75rem', 4: '1rem', 5: '1.5rem', 6: '2rem'},
   radius: {sm: '0.1875rem', md: '0.375rem', lg: '0.5rem'},
   control: {base: '2rem', sm: '1.75rem', lg: '2.5rem'},
-  targetMin: '0',
+  targetMin: '0px',
   touch: {
     control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
     sliderThumbSize: '1.25rem',

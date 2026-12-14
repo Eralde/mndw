@@ -57,7 +57,7 @@
   --mndw-control-h: 2rem;
   --mndw-control-h-sm: 1.75rem;
   --mndw-control-h-lg: 2.5rem;
-  --mndw-target-min: 0;
+  --mndw-target-min: 0px;
   --mndw-border-w: 1px;
   --mndw-focus-w: 2px;
 
@@ -113,7 +113,7 @@
   --mndw-control-h-sm: 1.75rem;
   --mndw-control-h-lg: 2.5rem;
   --mndw-slider-thumb-size: 1rem;
-  --mndw-target-min: 0;
+  --mndw-target-min: 0px;
 }
 
 :root,

@@ -117,6 +117,9 @@ vi.mock('../../services/self-update-client.js', async (importOriginal) => {
 
 import SettingsPage from './SettingsPage.svelte';
 import generalSettingsSource from './GeneralSettings.svelte?raw';
+import pageSource from './SettingsPage.svelte?raw';
+import paletteManagerSource from './palette-manager/PaletteManager.svelte?raw';
+import pluginRowSource from './plugin-manager/PluginRow.svelte?raw';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
 import {ToastStore} from '../../services/toast/toast.svelte.js';
@@ -305,6 +308,23 @@ describe('SettingsPage', () => {
     );
 
     void unmount(component);
+  });
+
+  // jsdom computes no layout, so the phone rules are checked in the stylesheet text, as the field spacing above is.
+  it('keeps Settings content on a phone screen: tight panels, wrapping notices, switch on its own line', () => {
+    const phone = /@media \(max-width: 720px\)\s*\{([\s\S]*?)\n\}/u;
+
+    expect(pageSource.match(phone)?.[1]).toMatch(/\.mndw-settings mndw-tab-panel\s*\{\s*padding-inline:\s*0;/u);
+    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(header\)\s*\{\s*flex-wrap:\s*wrap;/u);
+    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(heading\)\s*\{\s*flex:\s*1 1 0;/u);
+    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(actions\)\s*\{[^}]*flex:\s*1 0 100%;[^}]*order:\s*3;/u);
+    expect(pluginRowSource).toMatch(/\.mndw-installed__notes\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u);
+    expect(pluginRowSource).toMatch(/\.mndw-installed__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+
+    for (const source of [generalSettingsSource, paletteManagerSource]) {
+      expect(source).toMatch(/__notice\s*\{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/u);
+      expect(source).toContain('mndw-alert mndw-alert--danger');
+    }
   });
 
   it('stores the chosen theme from the select change event', () => {

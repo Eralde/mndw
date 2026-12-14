@@ -203,10 +203,10 @@ async function reset(): Promise<void> {
 
   {#if refreshError}
     <div
-      class="mndw-alert mndw-alert--danger"
+      class="mndw-alert mndw-alert--danger mndw-palette-manager__notice"
       role="alert"
     >
-      {refreshError}
+      <span>{refreshError}</span>
       <mndw-button
         variant="secondary"
         disabled={paletteState !== 'idle'}
@@ -286,9 +286,20 @@ async function reset(): Promise<void> {
 <style>
 .mndw-palette-manager {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
+}
+
+/* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */
+.mndw-palette-manager__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-2);
+  overflow-wrap: anywhere;
+  font: var(--mndw-type-body);
 }
 
 .mndw-palette-manager__actions {

@@ -615,6 +615,7 @@ onMount(() => {
 <style>
 .mndw-plugin-manager {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-4);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
@@ -627,6 +628,7 @@ onMount(() => {
 
 .mndw-plugin-list-area {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-4);
   border-radius: var(--mndw-radius-md);
 }
@@ -654,6 +656,8 @@ onMount(() => {
 
 .mndw-plugin-diagnostics__panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--mndw-space-2);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);

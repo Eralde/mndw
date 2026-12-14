@@ -711,8 +711,9 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__title {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--mndw-space-2);
+  gap: 0 var(--mndw-space-2);
   min-width: 0;
 }
 
@@ -723,6 +724,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 
 .mndw-installed__version {
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
@@ -781,6 +783,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
    row. Blocks that set their own color and font keep them. */
 .mndw-installed__notes {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
   color: var(--mndw-text);
   font: var(--mndw-type-body);
@@ -794,6 +797,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 
 .mndw-installed__load-failed-reason {
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
@@ -805,6 +809,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 
@@ -821,6 +826,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 /* The status line continues the title, so it starts under the name, past the dot and its gap. */
 .mndw-installed__status {
   padding-inline-start: calc(var(--_dot-size) + var(--_dot-gap));
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
@@ -898,5 +904,27 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
   font: var(--mndw-type-body);
+}
+
+/* On a phone the row header keeps the name and the chevron on the first line and puts the switch on a second line,
+   away from the chevron, so a long name is not squeezed beside two controls. The switch stays after the trigger in
+   the DOM, so keyboard order does not change. The parts are styled from here because the kit has no phone layout
+   of its own. */
+@media (max-width: 720px) {
+  .mndw-installed__item::part(header) {
+    flex-wrap: wrap;
+  }
+
+  /* A zero basis keeps a long title from filling the line, so the chevron never drops to a line of its own. */
+  .mndw-installed__item::part(heading) {
+    flex: 1 1 0;
+  }
+
+  .mndw-installed__item::part(actions) {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    order: 3;
+    padding-inline-start: calc(var(--_dot-size) + var(--_dot-gap));
+  }
 }
 </style>

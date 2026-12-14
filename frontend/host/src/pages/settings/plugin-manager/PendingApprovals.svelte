@@ -180,6 +180,7 @@ let {
 <style>
 .mndw-pending {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
@@ -191,6 +192,7 @@ let {
 
 .mndw-pending__list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   margin: 0;
   padding: 0;
@@ -199,6 +201,7 @@ let {
 
 .mndw-pending__item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   padding: var(--mndw-space-3);
   border: 1px solid var(--mndw-border);
@@ -208,6 +211,8 @@ let {
 
 .mndw-pending__identity {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--mndw-space-1);
 }
 

@@ -57,6 +57,7 @@
   --mndw-control-h: 2rem;
   --mndw-control-h-sm: 1.75rem;
   --mndw-control-h-lg: 2.5rem;
+  --mndw-target-min: 0;
   --mndw-border-w: 1px;
   --mndw-focus-w: 2px;
 
@@ -87,6 +88,32 @@
   --mndw-util-elevated: #e6c229;
   --mndw-util-high: #e8873a;
   --mndw-util-critical: #d5432f;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --mndw-control-h: 2.75rem;
+    --mndw-control-h-sm: 2.5rem;
+    --mndw-control-h-lg: 3rem;
+    --mndw-slider-thumb-size: 1.25rem;
+    --mndw-target-min: 2.75rem;
+  }
+}
+
+[data-mndw-density='touch'] {
+  --mndw-control-h: 2.75rem;
+  --mndw-control-h-sm: 2.5rem;
+  --mndw-control-h-lg: 3rem;
+  --mndw-slider-thumb-size: 1.25rem;
+  --mndw-target-min: 2.75rem;
+}
+
+[data-mndw-density='compact'] {
+  --mndw-control-h: 2rem;
+  --mndw-control-h-sm: 1.75rem;
+  --mndw-control-h-lg: 2.5rem;
+  --mndw-slider-thumb-size: 1rem;
+  --mndw-target-min: 0;
 }
 
 :root,

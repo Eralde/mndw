@@ -13,6 +13,12 @@ export interface TokenScale {
   space: Record<1 | 2 | 3 | 4 | 5 | 6, string>;
   radius: Record<'sm' | 'md' | 'lg', string>;
   control: {base: string; sm: string; lg: string};
+  targetMin: string;
+  touch: {
+    control: {base: string; sm: string; lg: string};
+    sliderThumbSize: string;
+    targetMin: string;
+  };
   border: {width: string; focusWidth: string};
   motion: {fast: string; base: string; easing: string};
   scrollbar: {size: string; radius: string; thumbMinSize: string};
@@ -52,6 +58,12 @@ export const SCALE: TokenScale = {
   space: {1: '0.25rem', 2: '0.5rem', 3: '0.75rem', 4: '1rem', 5: '1.5rem', 6: '2rem'},
   radius: {sm: '0.1875rem', md: '0.375rem', lg: '0.5rem'},
   control: {base: '2rem', sm: '1.75rem', lg: '2.5rem'},
+  targetMin: '0',
+  touch: {
+    control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
+    sliderThumbSize: '1.25rem',
+    targetMin: '2.75rem',
+  },
   border: {width: '1px', focusWidth: '2px'},
   motion: {fast: '120ms', base: '180ms', easing: 'ease'},
   scrollbar: {size: '0.625rem', radius: '0.375rem', thumbMinSize: '1.5rem'},

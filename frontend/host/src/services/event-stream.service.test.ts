@@ -18,6 +18,37 @@ const event = (id: string, topic: string) => ({
     : {resolvers: ['1.1.1.1']},
 });
 
+const limitedManager = () => {
+  const sockets: FakeWebSocket[] = [];
+  const delays: number[] = [];
+  const reconnects: Array<() => void> = [];
+  const manager = new EventStreamManager({
+    WebSocket: class extends FakeWebSocket {
+      constructor() {
+        super();
+        sockets.push(this);
+      }
+    } as unknown as typeof WebSocket,
+    setTimeout: ((handler: () => void, delay: number) => {
+      reconnects.push(handler);
+      delays.push(delay);
+
+      return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
+    }) as typeof globalThis.setTimeout,
+    clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
+    random: () => 0.5,
+  });
+  const states: boolean[] = [];
+
+  manager.subscribeLiveUpdatesUnavailable((unavailable) => states.push(unavailable));
+
+  const facade = manager.createFacade('instance-1', 'demo', ['events:net'], createPluginLifetime());
+
+  facade.select$('net').subscribe();
+
+  return {manager, sockets, delays, reconnects, states};
+};
+
 describe('EventStreamManager', () => {
   it('select$ delivers matching events and unregisters on unsubscribe', () => {
     const sockets: FakeWebSocket[] = [];
@@ -549,5 +580,57 @@ describe('EventStreamManager', () => {
     expect(subscriberError).toHaveBeenCalledOnce();
     expect(resync).toHaveBeenCalledTimes(1);
     expect(diagnostic).toHaveBeenCalled();
+  });
+
+  describe('subscriber limit', () => {
+    it('reports live updates unavailable and retries with a growing delay until a slot frees', () => {
+      const {manager, sockets, delays, reconnects, states} = limitedManager();
+
+      sockets[0]?.open();
+      sockets[0]?.closeWith(4100, 'SUBSCRIBER_LIMIT');
+
+      expect(manager.isLiveUpdatesUnavailable()).toBe(true);
+      expect(states).toEqual([true]);
+
+      reconnects[0]?.();
+      sockets[1]?.open();
+      sockets[1]?.closeWith(4100, 'SUBSCRIBER_LIMIT');
+
+      // Opening the socket is not recovery, so the delay keeps growing.
+      expect(delays).toEqual([2_000, 4_000]);
+      expect(states).toEqual([true]);
+
+      reconnects[1]?.();
+      sockets[2]?.open();
+      sockets[2]?.receive({type: 'replay', events: [], hasMore: false});
+
+      expect(manager.isLiveUpdatesUnavailable()).toBe(false);
+      expect(states).toEqual([true, false]);
+
+      // A healthy connection starts the backoff over: the earlier refusals do not slow the next retry.
+      sockets[2]?.closeWith(1006);
+
+      expect(delays).toEqual([2_000, 4_000, 500]);
+    });
+
+    it('does not report an ordinary disconnect as unavailable', () => {
+      const {manager, sockets, delays} = limitedManager();
+
+      sockets[0]?.open();
+      sockets[0]?.closeWith(1006);
+
+      expect(manager.isLiveUpdatesUnavailable()).toBe(false);
+      expect(delays).toEqual([500]);
+    });
+
+    it('clears the state when the last subscriber leaves', () => {
+      const {manager, sockets, states} = limitedManager();
+
+      sockets[0]?.closeWith(4100, 'SUBSCRIBER_LIMIT');
+      manager.disposeFacade('instance-1');
+
+      expect(manager.isLiveUpdatesUnavailable()).toBe(false);
+      expect(states).toEqual([true, false]);
+    });
   });
 });

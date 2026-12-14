@@ -459,7 +459,10 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}
 
 	mux.Handle("POST /_internal/hook", intake.Middleware(hookLimit, events.NewHookHandler(ingestPublisher, normalizer)))
-	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin))))
+
+	eventSessions := events.NewSessions()
+
+	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin, events.WithSessions(eventSessions, authz.SessionKey), events.WithSessionCheck(events.SessionCheckInterval, func(request *http.Request) bool { return verifier.Verdict(request) == authz.VerdictRefused })))))
 
 	access := registerAccess(mux, core, intake)
 	var eventRCIClient *rci.Client
@@ -535,12 +538,13 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 			httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)),
 			httpx.JSONBodyTimeout,
 		),
-		reg:       reg,
-		runtime:   runtime,
-		gateway:   gateway,
-		telemetry: access.telemetry.capability,
-		events:    eventLife,
-		cleanup:   cleanup,
+		reg:            reg,
+		runtime:        runtime,
+		gateway:        gateway,
+		telemetry:      access.telemetry.capability,
+		events:         eventLife,
+		recoverUpdates: recoverUpdates,
+		cleanup:        cleanup,
 	}, startupErr
 }
 
@@ -554,7 +558,7 @@ func backendExecConfig(cfg Config, logger *slog.Logger) backend.ExecRunnerConfig
 	}
 }
 
-func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, verifier *authz.Verifier, reg *registry.Registry) error {
+func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, verifier *authz.Verifier, eventSessions *events.Sessions, reg *registry.Registry) error {
 	if !cfg.FrontDoorMode() {
 		return nil
 	}
@@ -566,7 +570,7 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 
 	proxyIntake := httpx.NewBodyIntake(httpx.DefaultBodyIntakeLimit)
 
-	registerDeviceProxyRoutes(mux, proxy, proxyIntake, httpx.JSONBodyTimeout)
+	registerDeviceProxyRoutes(mux, endSessionOnLogout(proxy, verifier, eventSessions), proxyIntake, httpx.JSONBodyTimeout)
 
 	apiReserved := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		http.NotFound(writer, request)

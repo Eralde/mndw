@@ -20,6 +20,11 @@ export class FakeWebSocket {
     this.emit('close', {});
   }
 
+  public closeWith(code: number, reason = ''): void {
+    this.readyState = 3;
+    this.emit('close', {code, reason});
+  }
+
   public open(): void {
     this.readyState = 1;
     this.emit('open', {});

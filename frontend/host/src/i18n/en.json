@@ -3,7 +3,8 @@
     "loading": "Loading…",
     "error": "Something went wrong.",
     "plugin-load-error": "Couldn't load plugins.",
-    "daemon-updated": "mndw was updated. Reload the page to use the new version."
+    "daemon-updated": "mndw was updated. Reload the page to use the new version.",
+    "live-updates-unavailable": "Live updates are unavailable: too many tabs and browsers are connected to this device. Close one and they will resume on their own."
   },
   "nav": {
     "toggle-menu": "Toggle menu",

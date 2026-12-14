@@ -3,9 +3,12 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -398,6 +401,203 @@ func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 
 	if len(forwarded) != 1 || forwarded[0].ID != want.ID {
 		t.Fatalf("forwarded events = %#v, want only event %q", forwarded, want.ID)
+	}
+}
+
+func TestWebSocketClosesWithOwnCodeAtSubscriberLimit(t *testing.T) {
+	bus := NewBus()
+	filter, err := ParseTopicFilter([]string{"*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range MaxEventSubscribers {
+		subscription, subscribeErr := bus.SubscribeHandle(filter)
+
+		if subscribeErr != nil {
+			t.Fatal(subscribeErr)
+		}
+
+		defer subscription.Cancel()
+	}
+
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }))
+
+	defer server.Close()
+
+	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer connection.CloseNow()
+
+	if err := connection.Write(context.Background(), websocket.MessageText, []byte(`{"type":"subscribe","topics":["net"]}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = readWithin(connection)
+
+	assertClose(t, err, 4100, "SUBSCRIBER_LIMIT")
+}
+
+func TestWebSocketClosesOnlyTheEndedSession(t *testing.T) {
+	bus := NewBus()
+	sessions := NewSessions()
+	sessionKey := func(request *http.Request) string { return request.Header.Get("X-Test-Session") }
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }, WithSessions(sessions, sessionKey)))
+
+	defer server.Close()
+
+	ended := dialSubscribed(t, server, http.Header{"X-Test-Session": {"ended"}})
+	kept := dialSubscribed(t, server, http.Header{"X-Test-Session": {"kept"}})
+
+	defer ended.CloseNow()
+
+	defer kept.CloseNow()
+
+	sessions.End("ended")
+
+	_, _, err := readWithin(ended)
+
+	assertClose(t, err, 4101, "SESSION_ENDED")
+
+	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
+
+	_, message, err := readWithin(kept)
+	if err != nil {
+		t.Fatalf("other session's socket: %v", err)
+	}
+
+	if !strings.Contains(string(message), "net.dns_changed") {
+		t.Fatalf("other session's socket got %s, want the event", message)
+	}
+}
+
+func TestWebSocketSessionCheckClosesOnlyAfterTheDeviceRefuses(t *testing.T) {
+	bus := NewBus()
+	checks := make(chan struct{}, 64)
+
+	var refuse atomic.Bool
+
+	revoked := func(*http.Request) bool {
+		select {
+		case checks <- struct{}{}:
+		default:
+		}
+
+		return refuse.Load()
+	}
+
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }, WithSessionCheck(time.Millisecond, revoked)))
+
+	defer server.Close()
+
+	connection := dialSubscribed(t, server, nil)
+
+	defer connection.CloseNow()
+
+	for range 3 {
+		select {
+		case <-checks:
+		case <-time.After(readDeadline):
+			t.Fatal("session check did not run")
+		}
+	}
+
+	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
+
+	if _, message, err := readWithin(connection); err != nil || !strings.Contains(string(message), "net.dns_changed") {
+		t.Fatalf("socket after unrefused checks: message %s, error %v; want the event", message, err)
+	}
+
+	refuse.Store(true)
+
+	_, _, err := readWithin(connection)
+
+	assertClose(t, err, 4101, "SESSION_ENDED")
+}
+
+func TestWatchSessionStopsCheckingWhenStopped(t *testing.T) {
+	var stopped atomic.Bool
+
+	checked := make(chan struct{}, 1)
+	options := webSocketOptions{
+		checkInterval: time.Millisecond,
+		sessionRevoked: func(*http.Request) bool {
+			if stopped.Load() {
+				t.Error("session check ran after the watcher was stopped")
+			}
+
+			select {
+			case checked <- struct{}{}:
+			default:
+			}
+
+			return false
+		},
+	}
+
+	_, stop := watchSession(httptest.NewRequest(http.MethodGet, "/ws/events", nil), options, nil)
+
+	select {
+	case <-checked:
+	case <-time.After(readDeadline):
+		t.Fatal("session check did not run")
+	}
+
+	stop()
+	stopped.Store(true)
+
+	// Several intervals pass with the watcher gone; a leaked ticker would call the check again.
+	time.Sleep(20 * time.Millisecond)
+}
+
+// readDeadline bounds every wait that should end at once, so a regression fails the test instead of hanging it.
+const readDeadline = 3 * time.Second
+
+func readWithin(connection *websocket.Conn) (websocket.MessageType, []byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), readDeadline)
+
+	defer cancel()
+
+	return connection.Read(ctx)
+}
+
+// dialSubscribed opens a socket and returns it once the server has installed its subscription: the replay
+// answer follows the subscribe on the same connection.
+func dialSubscribed(t *testing.T, server *httptest.Server, header http.Header) *websocket.Conn {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), readDeadline)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "ws"+server.URL[4:], &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, message := range []string{`{"type":"subscribe","topics":["net"]}`, `{"type":"replay","after":"","limit":1}`} {
+		if err := connection.Write(ctx, websocket.MessageText, []byte(message)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, reply, err := connection.Read(ctx); err != nil || !strings.Contains(string(reply), `"replay"`) {
+		t.Fatalf("replay answer = %s, error %v", reply, err)
+	}
+
+	return connection
+}
+
+func assertClose(t *testing.T, err error, code websocket.StatusCode, reason string) {
+	t.Helper()
+
+	var closeErr websocket.CloseError
+
+	if !errors.As(err, &closeErr) || closeErr.Code != code || closeErr.Reason != reason {
+		t.Fatalf("read error = %v, want close %d %s", err, code, reason)
 	}
 }
 

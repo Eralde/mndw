@@ -54,6 +54,9 @@ A part with nothing in it is left out.
   panels, and tooltips, radio groups, checkboxes, list options and pinned chart tooltips keep responding.
 - The plugin name in pending approvals, the approval dialog, upload messages and a disabled plugin's dashboard
   tile follows the interface language, like the plugins list.
+- A browser tab that cannot get live updates because too many tabs are connected now says so and keeps retrying,
+  so updates return on their own once another tab is closed. Live-update connections now close when their login
+  ends: at once on logout through mndw, within about a minute otherwise.
 
 ### For plugin authors
 

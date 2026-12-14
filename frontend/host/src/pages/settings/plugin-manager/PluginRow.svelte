@@ -195,10 +195,14 @@ let rowElement: MndwAccordionItem | undefined = $state();
 let retryButton: Focusable | undefined = $state();
 let deleteButton: Focusable | undefined = $state();
 let cancelButton: Focusable | undefined = $state();
+let grantButton: Focusable | undefined = $state();
 // Set by a Retry the operator clicked, so an automatic retry never moves focus.
 let retryClicked = false;
 // Set by this row's Delete, Cancel or Confirm, so a confirmation opened or closed elsewhere never moves focus.
 let confirmClicked = false;
+// Set by this row's Grant, so only a Grant the operator clicked moves focus.
+let grantRequested = false;
+let grantHadFocus = false;
 
 function retry(): void {
   retryClicked = true;
@@ -268,21 +272,51 @@ function onItemToggle(event: Event): void {
   }
 }
 
-async function grant(capability: PluginCapability): Promise<void> {
-  if (!expanded) {
-    onExpandedChange(true);
+function grant(capability: PluginCapability): void {
+  grantRequested = true;
+  grantHadFocus = document.activeElement === grantButton;
+  onCapabilityChange(item.name, capability, true);
+}
+
+// Grant disables itself while it runs and disappears once the list drops the blocker. Keep focus in the row: its
+// trigger after acceptance, Grant itself after a refusal or failure. An accepted request clears the row before the
+// refreshed list lands, so a still-present Grant waits until the list either removes it or the row reports an error.
+$effect(() => {
+  const target = grantTarget;
+  const busy = model.busy;
+  const currentRow = row;
+
+  if (!grantRequested || busy) {
+    return;
   }
 
-  await tick();
+  if (target === undefined) {
+    grantRequested = false;
+    const restore = grantHadFocus;
 
-  const control = rowElement?.querySelector<HTMLElement & {updateComplete?: Promise<unknown>}>(
-    `mndw-switch[data-capability="${capability}"]`,
-  );
+    grantHadFocus = false;
 
-  // A freshly rendered custom element becomes focusable (tabindex) only after its first update.
-  await control?.updateComplete;
-  control?.focus();
-}
+    if (restore) {
+      rowElement?.focus({preventScroll: true});
+    }
+
+    return;
+  }
+
+  if (currentRow === undefined) {
+    return;
+  }
+
+  grantRequested = false;
+  const restore = grantHadFocus;
+
+  grantHadFocus = false;
+
+  if (restore) {
+    // The button is enabled again only after its own update.
+    focusAfterUpdate(grantButton);
+  }
+});
 // A grant switch that cannot be turned on says why: the daemon has no usable controller token.
 const capabilityNeedsToken = $derived(
   !capabilityAvailable
@@ -414,9 +448,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       {statusLabel}
       {#if grantTarget !== undefined}
         <mndw-button
+          bind:this={grantButton}
           class="mndw-installed__grant"
           variant="secondary"
-          onclick={() => void grant(grantTarget)}
+          disabled={model.busy}
+          aria-busy={model.busy}
+          onclick={() => grant(grantTarget)}
         >
           {hostT('settings.plugin-manager.grant')}
         </mndw-button>

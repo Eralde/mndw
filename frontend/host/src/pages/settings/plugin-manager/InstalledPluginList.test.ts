@@ -1319,7 +1319,7 @@ describe('InstalledPluginList', () => {
     describe('a capability grant', () => {
       const GRANT = 'persistent-rci-session:write';
 
-      async function mountGrant(): Promise<{
+      async function mountGrant({expanded = true}: {expanded?: boolean} = {}): Promise<{
         component: ReturnType<typeof mount>;
         target: HTMLElement;
         entries: SvelteMap<string, PluginListEntry>;
@@ -1328,7 +1328,14 @@ describe('InstalledPluginList', () => {
         control: () => (HTMLElement & {checked: boolean; disabled: boolean}) | null;
       }> {
         const entries = new SvelteMap<string, PluginListEntry>([
-          ['network-tools', plugin({capabilities: [GRANT], capabilityGrants: {[GRANT]: false}})],
+          [
+            'network-tools',
+            plugin({
+              capabilities: [GRANT],
+              capabilityGrants: {[GRANT]: false},
+              activationBlockers: [{capability: GRANT, reason: 'not-granted'}],
+            }),
+          ],
         ]);
         const rows = new SvelteMap<string, PluginRowState>();
         const onCapabilityChange = vi.fn();
@@ -1359,7 +1366,10 @@ describe('InstalledPluginList', () => {
         });
 
         flushSync();
-        await expandRows(target);
+
+        if (expanded) {
+          await expandRows(target);
+        }
 
         return {
           component,
@@ -1417,6 +1427,58 @@ describe('InstalledPluginList', () => {
 
         expect(onCapabilityChange).toHaveBeenLastCalledWith('network-tools', GRANT, false);
         expect(control()?.checked).toBe(true);
+
+        void unmount(component);
+      });
+
+      it('grants from Grant without expanding and moves focus to the row trigger once the blocker is gone', async () => {
+        const {component, target, entries, rows, onCapabilityChange} = await mountGrant({expanded: false});
+        const grant = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__grant');
+
+        grant?.focus();
+        grant?.click();
+
+        expect(onCapabilityChange).toHaveBeenCalledWith('network-tools', GRANT, true);
+        expect(target.querySelector('.mndw-installed__details')).toBeNull();
+
+        rows.set('network-tools', {state: 'working', message: ''});
+        flushSync();
+        expect(grant?.disabled).toBe(true);
+
+        rows.delete('network-tools');
+        flushSync();
+        entries.set('network-tools', plugin({capabilities: [GRANT], capabilityGrants: {[GRANT]: true}}));
+        flushSync();
+
+        expect(target.querySelector('.mndw-installed__grant')).toBeNull();
+        await vi.waitFor(async () => {
+          expect(await triggerFocused(rowFor(target, 'network-tools'))).toBe(true);
+        });
+
+        void unmount(component);
+      });
+
+      it('keeps Grant and shows the error, with focus back on Grant, when the request fails', async () => {
+        const {component, target, rows, onCapabilityChange} = await mountGrant({expanded: false});
+        const grant = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__grant');
+
+        grant?.focus();
+        grant?.click();
+        rows.set('network-tools', {state: 'working', message: ''});
+        flushSync();
+        expect(grant?.disabled).toBe(true);
+
+        rows.set('network-tools', {state: 'error', message: 'Grant failed'});
+        flushSync();
+
+        expect(onCapabilityChange).toHaveBeenCalledWith('network-tools', GRANT, true);
+        expect(target.querySelector('[data-plugin] [slot="status"] > .mndw-alert--danger')?.textContent)
+          .toContain('Grant failed');
+        expect(target.querySelector('.mndw-installed__grant')).toBe(grant);
+        expect(grant?.disabled).toBe(false);
+        await vi.waitFor(() => {
+          expect(document.activeElement).toBe(grant);
+        });
 
         void unmount(component);
       });
@@ -2251,10 +2313,12 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('Grant expands the row and focuses the capability switch', async () => {
+    it('Grant requests the missing capability without expanding the row', () => {
+      const onCapabilityChange = vi.fn();
       const {component, target} = mountInstalledPluginList({
         capabilityVisible: true,
         capabilityAvailable: true,
+        onCapabilityChange,
         items: [plugin({...service, ...declares, runtime: runtimeOf('stopped'), activationBlockers: [notGranted]})],
       });
       const grant = target.querySelector<HTMLElement>('.mndw-installed__grant');
@@ -2263,18 +2327,9 @@ describe('InstalledPluginList', () => {
       expect(target.querySelector('.mndw-installed__details')).toBeNull();
 
       grant?.click();
-      await tick();
-      flushSync();
 
-      const control = target.querySelector<HTMLElement>(
-        '.mndw-installed__capability-switch mndw-switch[data-capability="persistent-rci-session:write"]',
-      );
-
-      expect(target.querySelector('.mndw-installed__details')).not.toBeNull();
-      expect(control).not.toBeNull();
-      await vi.waitFor(() => {
-        expect(document.activeElement === control || control?.contains(document.activeElement)).toBe(true);
-      });
+      expect(onCapabilityChange).toHaveBeenCalledWith('network-tools', 'persistent-rci-session:write', true);
+      expect(target.querySelector('.mndw-installed__details')).toBeNull();
 
       void unmount(component);
     });

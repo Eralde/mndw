@@ -35,6 +35,8 @@ A part with nothing in it is left out.
   and asks for approval again.
 - Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
   visible while the table scrolls sideways.
+- Settings > Plugins: the Grant button on a plugin that waits for a permission grants it at once instead of opening
+  the plugin's details.
 
 #### Fixed
 

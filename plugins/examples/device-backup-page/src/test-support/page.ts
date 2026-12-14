@@ -23,15 +23,21 @@ export interface Backend {
   disksStatus: number;
   copies: Body;
   copiesStatus: number;
+  /** While set, the copies route waits for it before it answers. */
+  copiesGate: Promise<void> | null;
   /** Answers of `settings`, `run` and `delete-copy`; null means the save works. */
   settings: Answer | null;
   run: Answer | null;
   deleteCopy: Answer | null;
   previewOf: (cron: string) => Body;
+  /** While set, a preview waits for it before it answers; the answer is the one of the moment it was asked. */
+  previewGate: Promise<void> | null;
   /** The password flag the router reports through the browser session; a function can reject. */
   password: () => Promise<unknown>;
   /** What the router answers to the security key; a function can reject, and the default takes the key. */
   setKey: (data: unknown) => Promise<unknown>;
+  /** What the router answers to the strength check; a function can reject. */
+  validate: (data: unknown) => Promise<unknown>;
   down: TestBackendRoute | null;
 }
 
@@ -42,12 +48,15 @@ export function backendWith(change?: (backend: Backend) => void): Backend {
     disksStatus: 200,
     copies: golden<Answer>('copies').body,
     copiesStatus: 200,
+    copiesGate: null,
     settings: null,
     run: null,
     deleteCopy: null,
     previewOf: previewBody,
+    previewGate: null,
     password: () => Promise.resolve({'password-set': true, 'state': 'idle'}),
     setKey: () => Promise.resolve({}),
+    validate: () => Promise.resolve({strength: 'good'}),
     down: null,
   };
 
@@ -90,7 +99,14 @@ export function mountPage(
       return typeof state.down === 'function' ? state.down(call) : state.down;
     },
     'disks': () => new Response(JSON.stringify(state.disks), {status: state.disksStatus}),
-    'copies': () => new Response(JSON.stringify(state.copies), {status: state.copiesStatus}),
+    'copies': async () => {
+      // The answer is taken when the request arrives, not when the gate opens.
+      const answer = new Response(JSON.stringify(state.copies), {status: state.copiesStatus});
+
+      await state.copiesGate;
+
+      return answer;
+    },
     'settings': (call) => {
       if (state.settings !== null) {
         return answered(state.settings);
@@ -101,13 +117,20 @@ export function mountPage(
 
       return {ok: true, settings: call.options.body};
     },
-    'schedule-preview': (call) => state.previewOf((call.options.body as {cron: string}).cron),
+    'schedule-preview': async (call) => {
+      const answer = state.previewOf((call.options.body as {cron: string}).cron);
+
+      await state.previewGate;
+
+      return answer;
+    },
     'run': () => answered(state.run ?? {status: 202, body: {ok: true, started: true}}),
     'delete-copy': () => answered(state.deleteCopy ?? {status: 200, body: {ok: true}}),
   }, {status: live});
   const rci = createTestRci({
     'show.system.backup.status': () => state.password() as Promise<object>,
     'system.backup.password.set': (query) => state.setKey(query.data) as Promise<object>,
+    'system.backup.password.validate': (query) => state.validate(query.data) as Promise<object>,
   });
   const fixture = createTestPluginContext({kind: 'page', i18n: en, backend, device: {rci}});
   const host = document.createElement('div');

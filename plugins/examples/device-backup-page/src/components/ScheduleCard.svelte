@@ -19,10 +19,8 @@ interface Props {
   previewFailed: boolean;
   /** The text in the field changed after the preview was asked for. */
   pending: boolean;
-  keepText: string;
   timeInvalid: boolean;
   cronProblem: string | null;
-  keepProblem: string | null;
   i18n: Translator;
   onEnabled: (enabled: boolean) => void;
   onChoice: (choice: QuickChoice) => void;
@@ -30,7 +28,6 @@ interface Props {
   onWeekday: (weekday: number) => void;
   onDay: (day: number) => void;
   onCron: (text: string) => void;
-  onKeep: (text: string) => void;
 }
 
 let {
@@ -42,10 +39,8 @@ let {
   preview,
   previewFailed,
   pending,
-  keepText,
   timeInvalid,
   cronProblem,
-  keepProblem,
   i18n,
   onEnabled,
   onChoice,
@@ -53,7 +48,6 @@ let {
   onWeekday,
   onDay,
   onCron,
-  onKeep,
 }: Props = $props();
 
 const MONTH_DAYS = Array.from({length: MAX_MONTHLY_DAY}, (_, index) => index + 1);
@@ -149,19 +143,22 @@ const notes = $derived.by((): string[] => {
     </div>
   {/if}
 
-  <mndw-field
-    label={i18n.t('schedule.cron')}
-    hint={i18n.t('schedule.cron-help')}
-    error={cronProblem ?? ''}
-  >
-    <mndw-input
-      class="cron"
-      data-testid="cron"
-      value={cron}
-      spellcheck="false"
-      oninput={(event: Event) => onCron((event.currentTarget as MndwInput).value)}
-    ></mndw-input>
-  </mndw-field>
+  <!-- A refusal of the text belongs at its field, so the field also shows then. -->
+  {#if choice === 'custom' || cronProblem !== null}
+    <mndw-field
+      label={i18n.t('schedule.cron')}
+      hint={i18n.t('schedule.cron-help')}
+      error={cronProblem ?? ''}
+    >
+      <mndw-input
+        class="cron"
+        data-testid="cron"
+        value={cron}
+        spellcheck="false"
+        oninput={(event: Event) => onCron((event.currentTarget as MndwInput).value)}
+      ></mndw-input>
+    </mndw-field>
+  {/if}
 
   <div
     class="preview"
@@ -198,22 +195,6 @@ const notes = $derived.by((): string[] => {
       {/if}
     {/if}
   </div>
-
-  <mndw-field
-    label={i18n.t('schedule.keep')}
-    hint={i18n.t('schedule.keep-hint')}
-    error={keepProblem ?? ''}
-  >
-    <mndw-input
-      class="keep"
-      data-testid="keep"
-      type="number"
-      min="1"
-      max="30"
-      value={keepText}
-      oninput={(event: Event) => onKeep((event.currentTarget as MndwInput).value)}
-    ></mndw-input>
-  </mndw-field>
 </section>
 
 <style>
@@ -230,10 +211,6 @@ const notes = $derived.by((): string[] => {
 
 .cron {
   font-family: var(--mndw-font-mono);
-}
-
-.keep {
-  max-width: 8rem;
 }
 
 h2,

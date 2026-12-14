@@ -1,4 +1,5 @@
 import {type PluginRciManager, RciResponseHelper} from '@mndw/sdk';
+import {type KeyStrength, decodeStrength} from '../model/key-strength';
 
 /**
  * - `set`: the router makes a full backup;
@@ -59,5 +60,27 @@ export async function setBackupPassword(rci: PluginRciManager, key: string): Pro
     return !RciResponseHelper.hasErrors(reply);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Asks the router how strong a key is (`system backup password validate`), through the browser's own router session. It
+ * sets nothing, and the reply never contains the key. A failed request, an aborted one and an answer that is not a
+ * verdict all give null: the strength is then not known, and the user can still try to set the key.
+ */
+export async function validateBackupPassword(
+  rci: PluginRciManager,
+  key: string,
+  signal?: AbortSignal,
+): Promise<KeyStrength | null> {
+  try {
+    const reply: unknown = await rci.query(
+      {path: 'system.backup.password.validate', data: {password: key}},
+      signal === undefined ? undefined : {signal},
+    );
+
+    return decodeStrength(reply);
+  } catch {
+    return null;
   }
 }

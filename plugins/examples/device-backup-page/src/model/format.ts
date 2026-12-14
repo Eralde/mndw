@@ -63,6 +63,14 @@ export function formatSeconds(milliseconds: number, i18n: Translator): string {
   return i18n.formatDuration(Math.round(milliseconds / 1000), {style: 'short'});
 }
 
+/**
+ * A byte count with a non-breaking space before the unit, so "12.3 MB" never wraps between the number and the unit. The
+ * locale's own format may use a plain space.
+ */
+export function formatSize(bytes: number, i18n: Translator): string {
+  return i18n.formatBytes(bytes).replace(/ /g, '\u00a0');
+}
+
 /** The disk's name for the picker: label, else make and model, else the file system. */
 export function diskName(disk: {label: string; manufacturer: string; product: string; fsType: string}): string {
   if (disk.label !== '') {

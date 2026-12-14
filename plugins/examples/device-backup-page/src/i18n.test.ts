@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {enCatalog, goConstants, ruCatalog} from './test-support/catalogs';
+import {ERROR_REASONS} from './model/header-status';
 import {RUN_CODES} from './model/run-text';
 import {SETTINGS_ERROR_CODES} from './model/settings-errors';
 
@@ -61,6 +62,16 @@ describe('the catalogs', () => {
 
     expect(en['run.code.copy-failed-detail']).toContain('{message}');
     expect(en['run.code.unknown']).toBeDefined();
+  });
+
+  it('word every state and error reason of the header', () => {
+    for (const key of ['on', 'off', 'error']) {
+      expect(en[`status.${key}`], key).toBeDefined();
+    }
+
+    for (const reason of ERROR_REASONS) {
+      expect(en[`status.reason.${reason}`], reason).toBeDefined();
+    }
   });
 
   it('name every code the settings route can refuse with', () => {

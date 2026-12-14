@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
 import type {Status} from '../model/api';
-import {formatInstant, formatSeconds, formatWallClock} from '../model/format';
+import {formatInstant, formatSeconds, formatSize, formatWallClock} from '../model/format';
 import {type Blocker, describeLastRun} from '../model/run-text';
 
 interface Props {
@@ -93,17 +93,25 @@ const last = $derived.by(() => status.last === null ? null : describeLastRun(sta
         {i18n.t('run.never')}
       {:else}
         <span
-          class={['mndw-badge', `mndw-badge--${last.tone === 'error' ? 'danger' : last.tone}`]}
-          data-testid="last-result"
+          class={['stamp', `stamp--${last.tone}`]}
+          data-testid="last-time"
           data-tone={last.tone}
-        >{last.text}</span>
+        >{formatInstant(status.last.finishedAt, status.zone, i18n)}</span>
         <span class="hint">
-          {formatInstant(status.last.finishedAt, status.zone, i18n)}
           · {i18n.t('run.duration', {time: formatSeconds(status.last.durationMs, i18n)})}
           {#if status.last.size !== null}
-            · {i18n.formatBytes(status.last.size)}
+            · {formatSize(status.last.size, i18n)}
           {/if}
         </span>
+        {#if last.tone !== 'success'}
+          <p
+            class={['outcome', `outcome--${last.tone}`]}
+            data-testid="last-result"
+            data-tone={last.tone}
+          >
+            {last.text}
+          </p>
+        {/if}
       {/if}
     </dd>
 
@@ -146,6 +154,28 @@ dl {
   grid-template-columns: max-content 1fr;
   gap: var(--mndw-space-1) var(--mndw-space-3);
   margin: 0;
+}
+
+.stamp {
+  font-weight: var(--mndw-weight-semibold);
+}
+
+.stamp--success {
+  color: var(--mndw-success);
+}
+
+.stamp--warning,
+.outcome--warning {
+  color: var(--mndw-warning);
+}
+
+.stamp--error,
+.outcome--error {
+  color: var(--mndw-danger);
+}
+
+.outcome {
+  margin: var(--mndw-space-1) 0 0;
 }
 
 dt {

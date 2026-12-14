@@ -17,6 +17,8 @@
       }
     ],
     "diskPresent": true,
+    "freeBytes": 1099511627776,
+    "neededBytes": 15,
     "ok": true
   }
 }

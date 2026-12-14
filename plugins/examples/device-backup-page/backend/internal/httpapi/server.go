@@ -152,7 +152,14 @@ func (api *server) copies(writer http.ResponseWriter, request *http.Request) {
 		items[index] = copyOf(entry)
 	}
 
-	writeJSON(writer, http.StatusOK, map[string]any{"ok": true, "diskPresent": listing.DiskPresent, "copies": items})
+	body := map[string]any{"ok": true, "diskPresent": listing.DiskPresent, "copies": items}
+
+	// Only a disk that is there has a free space to report; a zero from an absent one would read as "full".
+	if listing.DiskPresent {
+		body["freeBytes"], body["neededBytes"] = listing.FreeBytes, listing.NeededBytes
+	}
+
+	writeJSON(writer, http.StatusOK, body)
 }
 
 // download streams the file of a copy the index lists. The query names the

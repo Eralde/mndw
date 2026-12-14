@@ -11,6 +11,7 @@ import (
 
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/router"
+	"device-backup-page/internal/store"
 )
 
 func TestARunLeavesOneNamedAndIndexedCopy(t *testing.T) {
@@ -463,5 +464,29 @@ func TestAMissedSlotIsShownUntilARunSucceeds(t *testing.T) {
 
 	if h.runner.Status().Missed != nil {
 		t.Fatal("a successful run must clear the missed mark")
+	}
+}
+
+func TestNeededForIsTheRunsOwnRule(t *testing.T) {
+	const firstRun = 100
+
+	newest := []store.Copy{{Size: 1000}, {Size: 9000}}
+	confirmed := &store.Run{OK: true, Size: 400}
+
+	for _, tc := range []struct {
+		name   string
+		copies []store.Copy
+		last   *store.Run
+		want   uint64
+	}{
+		{"the newest copy, 1.5 times", newest, confirmed, 1500},
+		{"no copy: the last confirmed run", nil, confirmed, 600},
+		{"no copy: a failed run says nothing", nil, &store.Run{OK: false, Size: 400}, firstRun},
+		{"no copy: a run without a size says nothing", nil, &store.Run{OK: true}, firstRun},
+		{"nothing known: the first-run limit", nil, nil, firstRun},
+	} {
+		if got := NeededFor(tc.copies, tc.last, firstRun); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
 	}
 }

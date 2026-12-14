@@ -236,12 +236,21 @@ func TestCopiesAreListedOnlyWhileTheDiskIsThere(t *testing.T) {
 
 	name := listing.Copies[0].Name
 
+	// What the page needs to say "the disk is too full" is the disk's free space and the run's own threshold.
+	if want := uint64(listing.Copies[0].Size) * 3 / 2; listing.FreeBytes != 1<<40 || listing.NeededBytes != want {
+		t.Fatalf("free %d, needed %d, want free %d, needed %d", listing.FreeBytes, listing.NeededBytes, uint64(1<<40), want)
+	}
+
 	r.disks.setErr(disk.ErrNotMounted)
 
 	listing, err = r.service.Copies(ctx)
 
 	if err != nil || listing.DiskPresent || len(listing.Copies) != 1 {
 		t.Fatalf("got %+v, %v: the remembered copies stay listed", listing, err)
+	}
+
+	if listing.FreeBytes != 0 || listing.NeededBytes != 0 {
+		t.Fatalf("a disk that is away has no free space to report: %+v", listing)
 	}
 
 	if _, _, err := r.service.Download(ctx, name); !errors.Is(err, disk.ErrNotMounted) {

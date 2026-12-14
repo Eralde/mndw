@@ -1,42 +1,31 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
-import type {MndwInput} from '@mndw/ui';
 import type {BackupPassword} from '../services/backup-password';
 
 interface Props {
   password: BackupPassword | null;
   i18n: Translator;
-  /** Sends the key to the router; true when the router took it. */
-  onSet: (key: string) => Promise<boolean>;
+  /** Opens the dialog that sets the key; true when the router took the key. */
+  onChange: () => Promise<boolean>;
 }
 
-let {password, i18n, onSet}: Props = $props();
+let {password, i18n, onChange}: Props = $props();
 
-// The key lives only in these two fields and is gone from them as soon as the request ends.
-let key = $state('');
-let repeat = $state('');
-let busy = $state(false);
-let outcome = $state<'saved' | 'failed' | null>(null);
+let outcome = $state<'saved' | null>(null);
+let opening = $state(false);
 
-const mismatch = $derived(repeat !== '' && repeat !== key);
-const canSet = $derived(!busy && key !== '' && key === repeat);
-
-async function submit(): Promise<void> {
-  if (!canSet) {
+async function change(): Promise<void> {
+  if (opening) {
     return;
   }
 
-  const sent = key;
-
-  busy = true;
+  opening = true;
   outcome = null;
 
   try {
-    outcome = (await onSet(sent)) ? 'saved' : 'failed';
+    outcome = (await onChange()) ? 'saved' : null;
   } finally {
-    key = '';
-    repeat = '';
-    busy = false;
+    opening = false;
   }
 }
 </script>
@@ -70,72 +59,31 @@ async function submit(): Promise<void> {
     {/if}
 
     {#if password === 'set' || password === 'not-set'}
-      <form
-        class="key-form"
-        data-testid="key-form"
-        onsubmit={(event: SubmitEvent) => {
-          event.preventDefault();
-          void submit();
-        }}
+      <div>
+        <mndw-button
+          variant={password === 'set' ? 'secondary' : 'primary'}
+          data-testid="key-open"
+          disabled={opening}
+          onclick={() => void change()}
+        >{i18n.t(password === 'set' ? 'password.change' : 'password.save')}</mndw-button>
+      </div>
+
+      <p
+        class="outcome"
+        aria-live="polite"
+        data-testid="key-outcome"
+        data-outcome={outcome ?? ''}
       >
-        <p class="hint">{i18n.t('password.lost-warning')}</p>
-        {#if password === 'set'}
-          <p class="hint">{i18n.t('password.change-warning')}</p>
+        {#if outcome === 'saved'}
+          {i18n.t('password.saved')}
         {/if}
-
-        <mndw-field label={i18n.t(password === 'set' ? 'password.new-key' : 'password.key')}>
-          <mndw-input
-            data-testid="key"
-            type="password"
-            autocomplete="new-password"
-            value={key}
-            disabled={busy}
-            oninput={(event: Event) => (key = (event.currentTarget as MndwInput).value)}
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field
-          label={i18n.t('password.repeat')}
-          error={mismatch ? i18n.t('password.mismatch') : ''}
-        >
-          <mndw-input
-            data-testid="key-repeat"
-            type="password"
-            autocomplete="new-password"
-            value={repeat}
-            disabled={busy}
-            oninput={(event: Event) => (repeat = (event.currentTarget as MndwInput).value)}
-          ></mndw-input>
-        </mndw-field>
-
-        <div>
-          <mndw-button
-            variant="primary"
-            data-testid="key-set"
-            disabled={!canSet}
-            onclick={() => void submit()}
-          >{i18n.t(password === 'set' ? 'password.change' : 'password.save')}</mndw-button>
-        </div>
-
-        <p
-          class="outcome"
-          aria-live="polite"
-          data-testid="key-outcome"
-          data-outcome={outcome ?? ''}
-        >
-          {#if outcome === 'saved'}
-            {i18n.t('password.saved')}
-          {:else if outcome === 'failed'}
-            {i18n.t('password.failed')}
-          {/if}
-        </p>
-      </form>
+      </p>
     {/if}
   </section>
 {/if}
 
 <style>
-.password,
-.key-form {
+.password {
   display: grid;
   gap: var(--mndw-space-2);
 }
@@ -143,15 +91,6 @@ async function submit(): Promise<void> {
 h2,
 p {
   margin: 0;
-}
-
-.hint {
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-caption);
-}
-
-.outcome[data-outcome='failed'] {
-  color: var(--mndw-danger);
 }
 
 .outcome:empty {

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {en} from '../test-support/catalogs';
-import {diskName, formatInstant, formatSeconds, formatWallClock} from './format';
+import {en, ru} from '../test-support/catalogs';
+import {diskName, formatInstant, formatSeconds, formatSize, formatWallClock} from './format';
 
 describe('times in the router zone', () => {
   it('shows the wall clock of a run time as the router writes it', () => {
@@ -36,4 +36,16 @@ describe('the disk name', () => {
     expect(diskName({label: '', manufacturer: 'Samsung', product: 'T7', fsType: 'ext4'})).toBe('Samsung T7');
     expect(diskName({label: '', manufacturer: '', product: '', fsType: 'ext4'})).toBe('ext4');
   });
+});
+
+describe('a size', () => {
+  it.each([[en, 12_300_000], [ru, 12_300_000], [en, 10]])(
+    'never breaks between the number and the unit',
+    (i18n, bytes) => {
+      const text = formatSize(bytes, i18n);
+
+      expect(text).toMatch(/\d\u00a0\S+$/);
+      expect(text).not.toContain(' ');
+    },
+  );
 });

@@ -1,19 +1,23 @@
 <script lang="ts">
-import {onMount} from 'svelte';
+import {mount, onMount, unmount} from 'svelte';
 import type {PluginContext} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import CopiesCard from './components/CopiesCard.svelte';
 import DestinationCard from './components/DestinationCard.svelte';
+import KeyDialog from './components/KeyDialog.svelte';
 import PasswordCard from './components/PasswordCard.svelte';
 import RunCard from './components/RunCard.svelte';
 import ScheduleCard from './components/ScheduleCard.svelte';
 import type {CopiesAnswer, DiskInfo, Preview, Settings, Status} from './model/api';
+import {normalizeCron, sameAsSaved} from './model/form-state';
+import {formatWallClock} from './model/format';
+import {headerStatus} from './model/header-status';
 import {type Blocker} from './model/run-text';
 import {isValidSubfolder} from './model/subfolder';
 import {DEFAULT_PARTS, type QuickChoice, type QuickParts, cronOf, parseTime, quickPartsOf} from './model/quick-choice';
 import {type SettingsField, describeSettingsFailure} from './model/settings-errors';
 import {BackupClient} from './services/backup-client';
-import {type BackupPassword, readBackupPassword, setBackupPassword} from './services/backup-password';
+import {type BackupPassword, readBackupPassword} from './services/backup-password';
 
 type Tab = 'copies' | 'settings';
 type DownReason = 'blocked' | 'starting' | 'disabled' | 'not-approved' | 'unavailable';
@@ -44,6 +48,10 @@ let status = $state<Status | null>(null);
 let disks = $state<DiskInfo[] | null>(null);
 let disksError = $state<string | null>(null);
 let copies = $state<CopiesAnswer | null>(null);
+// The disk the copies were read for, and whether the last read failed: either way the free space and the disk's
+// presence in `copies` are old news, and the header and the run button must not judge by them.
+let copiesFor = $state('');
+let copiesStale = $state(false);
 let copiesProblem = $state<string | null>(null);
 let deleting = $state<string | null>(null);
 
@@ -66,6 +74,17 @@ let saving = $state(false);
 let justSaved = $state(false);
 let runProblem = $state<string | null>(null);
 
+// Counts the saves that went through. A status answer asked for before the latest one carries the settings from before
+// it, so it must not become the saved baseline (which would turn Save on for a form that is just saved).
+let saveEpoch = 0;
+const askedAtEpoch = new WeakMap<Status, number>();
+// What the choices held the last time they were on screen, so a detour through another choice and back gives the
+// same weekday, day and Custom text again. It starts empty and is dropped when the saved schedule changes.
+const held: {weekday: number | null; day: number | null; custom: string | null} = {
+  weekday: null,
+  day: null,
+  custom: null,
+};
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let previewAbort: AbortController | null = null;
 let previewSeq = 0;
@@ -77,12 +96,11 @@ const keepValue = $derived.by((): number | null => {
 
   return text !== '' && Number.isInteger(value) && value >= KEEP_MIN && value <= KEEP_MAX ? value : null;
 });
+// Save is on only while the form differs from the saved values; a change that is undone turns it off again.
 const dirty = $derived.by((): boolean => {
   const saved = status?.settings;
 
-  return saved !== undefined
-    && (enabled !== saved.enabled || cron !== saved.cron || disk !== saved.disk || subfolder !== saved.subfolder
-      || keepText.trim() !== String(saved.keepLocal));
+  return saved !== undefined && !sameAsSaved({enabled, cron, keepText, disk, subfolder}, saved);
 });
 const previewPending = $derived(previewFor !== cron);
 const parts = $derived.by((): QuickParts => {
@@ -100,6 +118,10 @@ const previewOk = $derived(!previewPending && !previewFailed && preview?.ok === 
 const canSave = $derived(
   dirty && !saving && keepValue !== null && !timeInvalid && subfolderProblem === null && previewOk,
 );
+// The copies of the disk the settings name, as of the last successful read; null when there is no such read.
+const liveCopies = $derived.by((): CopiesAnswer | null => {
+  return copies !== null && !copiesStale && copiesFor === status?.settings.disk ? copies : null;
+});
 const blocker = $derived.by((): Blocker | null => {
   if (status === null || status.settings.disk === '') {
     return 'no-disk';
@@ -113,7 +135,21 @@ const blocker = $derived.by((): Blocker | null => {
     return 'unsupported';
   }
 
-  return copies !== null && !copies.diskPresent ? 'disk-away' : null;
+  return liveCopies !== null && !liveCopies.diskPresent ? 'disk-away' : null;
+});
+const header = $derived.by(() =>
+  headerStatus({
+    down: availability.kind === 'down' ? availability.reason : null,
+    status,
+    password,
+    copies: liveCopies,
+  })
+);
+// The same value the run card shows as "Next backup".
+const nextText = $derived.by((): string | null => {
+  return status !== null && status.settings.enabled && status.next !== null
+    ? `${$translator.t('run.next')} ${formatWallClock(status.next, $translator)}`
+    : null;
 });
 const settingsHref = $derived(context.navigation.href({kind: 'settings', tab: 'plugins'}));
 
@@ -132,15 +168,22 @@ function adopt(settings: Settings): void {
 }
 
 function formMatches(saved: Settings): boolean {
-  return enabled === saved.enabled && cron === saved.cron && disk === saved.disk && subfolder === saved.subfolder
-    && keepText.trim() === String(saved.keepLocal);
+  return sameAsSaved({enabled, cron, keepText, disk, subfolder}, saved);
 }
 
 // Changes when a run finishes, including one that started and ended between two polls.
 const lastKey = (run: Status['last']): string => run === null ? '' : `${run.startedAt}|${run.finishedAt}`;
 
-function applyStatus(next: Status): void {
+function applyStatus(answer: Status): void {
   const previous = status;
+  // An answer asked for before the latest save keeps the settings the page already has; the rest of it is current.
+  const stale = previous !== null && (askedAtEpoch.get(answer) ?? saveEpoch) < saveEpoch;
+  const next = stale ? {...answer, settings: previous.settings} : answer;
+
+  if (previous !== null && next.settings.cron !== previous.settings.cron) {
+    forgetHeld();
+  }
+
   const wasRunning = previous?.run.running ?? false;
   const recovered = previous === null || availability.kind !== 'ready';
 
@@ -199,9 +242,19 @@ async function handleDown(error: unknown): Promise<void> {
   }
 }
 
+/** Reads the status, remembering how many saves had gone through when the question was asked. */
+async function askStatus(signal: AbortSignal): Promise<Status> {
+  const epoch = saveEpoch;
+  const answer = await client.status(signal);
+
+  askedAtEpoch.set(answer, epoch);
+
+  return answer;
+}
+
 async function refreshStatus(): Promise<void> {
   try {
-    applyStatus(await client.status(context.signal));
+    applyStatus(await askStatus(context.signal));
   } catch (error: unknown) {
     await handleDown(error);
   }
@@ -215,15 +268,61 @@ async function loadPassword(): Promise<void> {
   }
 }
 
-/** Sends the security key to the router, then asks the router again whether one is set. */
-async function setPassword(key: string): Promise<boolean> {
-  const ok = await setBackupPassword(context.device.rci, key);
+/**
+ * Opens the host's modal with the key form in it and resolves with whether the router took the key. The dialog is this
+ * plugin's own component mounted into the host's modal body; the state is read from the router again after every close.
+ */
+async function changeKey(): Promise<boolean> {
+  const title = (): string => $translator.t(password === 'set' ? 'password.change' : 'password.save');
+  const layer = context.overlay.open<boolean>({
+    kind: 'modal',
+    title: title(),
+    mount: (target, own) => {
+      const app = mount(KeyDialog, {
+        target,
+        props: {
+          translator,
+          rci: context.device.rci,
+          hasKey: password === 'set',
+          onDone: (ok: boolean) => own.close(ok, 'action'),
+          // The request can end after the dialog was closed (Escape, the close button): the router may have taken the
+          // key meanwhile, so the state is read again.
+          onSettled: () => {
+            if (own.state === 'closing' || own.state === 'closed') {
+              void loadPassword();
+            }
+          },
+        },
+      });
 
-  if (ok) {
+      own.setCleanup(() => unmount(app));
+    },
+  });
+  // The title is set when the dialog opens; it follows the language while the dialog stays open.
+  let first = true;
+  const unsubscribe = translator.subscribe(() => {
+    if (first) {
+      first = false;
+
+      return;
+    }
+
+    if (layer.isOpen) {
+      layer.update({title: title()});
+    }
+  });
+
+  try {
+    const closed = await layer.closed;
+
+    // Every close reads the key state again, with or without a result: a request still running when the dialog was
+    // closed is read by `onSettled` when it ends.
     await loadPassword();
-  }
 
-  return ok;
+    return closed.result === true;
+  } finally {
+    unsubscribe();
+  }
 }
 
 async function loadDisks(): Promise<void> {
@@ -254,19 +353,25 @@ async function loadCopies(): Promise<void> {
     return;
   }
 
+  const requested = status.settings.disk;
+
   try {
     const reply = await client.copies(context.signal);
 
     if (reply.ok) {
       copies = reply.value;
+      copiesFor = requested;
+      copiesStale = false;
       copiesProblem = null;
     } else if (reply.failure.code === 'no-disk') {
       copies = null;
     } else {
+      copiesStale = true;
       copiesProblem = $translator.t('copies.error.list');
     }
   } catch {
     if (!context.signal.aborted) {
+      copiesStale = true;
       copiesProblem = $translator.t('copies.error.list');
     }
   }
@@ -320,7 +425,35 @@ function touched(field?: SettingsField): void {
   }
 }
 
+function forgetHeld(): void {
+  held.weekday = null;
+  held.day = null;
+  held.custom = null;
+}
+
+// Keeps what the choice on screen holds before another one replaces it. A reading that is not in yet says nothing about
+// a quick choice, and a Custom text is only kept when the user chose it or its reading is in.
+function remember(): void {
+  const readingIn = !previewPending || written !== null;
+
+  if (choice === 'custom') {
+    if (customLock || (!previewPending && !previewFailed)) {
+      held.custom = cron;
+    }
+  } else if (readingIn && choice === 'weekly') {
+    held.weekday = parts.weekday;
+  } else if (readingIn && choice === 'monthly') {
+    held.day = parts.day;
+  }
+}
+
 function writeQuick(next: Exclude<QuickChoice, 'custom'>, from: Omit<QuickParts, 'choice'>): void {
+  if (next === 'weekly') {
+    held.weekday = from.weekday;
+  } else if (next === 'monthly') {
+    held.day = from.day;
+  }
+
   cron = cronOf(next, from);
   written = {...from, choice: next};
   timeInvalid = false;
@@ -338,14 +471,30 @@ function onCron(text: string): void {
 }
 
 function onChoice(next: QuickChoice): void {
+  remember();
+
   if (next === 'custom') {
     customLock = true;
+
+    // The text the user had in Custom comes back, unless the cron on screen is the saved one: that is the newer text.
+    const saved = status?.settings.cron;
+    const restore = held.custom;
+
+    if (
+      restore !== null && restore !== cron && (saved === undefined || normalizeCron(saved) !== normalizeCron(cron))
+    ) {
+      cron = restore;
+      written = null;
+      timeInvalid = false;
+      touched('cron');
+      requestPreview(cron, 0);
+    }
 
     return;
   }
 
   customLock = false;
-  writeQuick(next, parts);
+  writeQuick(next, {...parts, weekday: held.weekday ?? parts.weekday, day: held.day ?? parts.day});
 }
 
 function onTime(text: string): void {
@@ -376,6 +525,10 @@ async function save(): Promise<void> {
     const reply = await client.saveSettings({enabled, cron, keepLocal: keepValue, disk, subfolder}, context.signal);
 
     if (reply.ok) {
+      saveEpoch += 1;
+      forgetHeld();
+      // The saved values are the baseline from now on, before the next status says so.
+      status = status === null ? status : {...status, settings: reply.value};
       adopt(reply.value);
       justSaved = true;
       await refreshStatus();
@@ -453,7 +606,7 @@ async function deleteCopy(name: string): Promise<void> {
 
 onMount(() => {
   const refresh = context.timers.createRefreshLoop<Status>({
-    load: (signal) => client.status(signal),
+    load: askStatus,
     intervalMs: IDLE_POLL_MS,
     onSuccess: applyStatus,
     onError: (error) => void handleDown(error),
@@ -489,7 +642,42 @@ onMount(() => {
   class="page"
   data-testid="backup-page"
 >
-  <h1>{$translator.t('title')}</h1>
+  <div class="head">
+    <h1>{$translator.t('title')}</h1>
+    {#if header !== null}
+      {#snippet badge(focusable: boolean)}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <span
+          class={[
+            'mndw-badge',
+            header.state === 'on' && 'mndw-badge--success',
+            header.state === 'error' && 'mndw-badge--danger',
+          ]}
+          role="status"
+          tabindex={focusable ? 0 : undefined}
+          data-testid="header-status"
+          data-state={header.state}
+          data-reason={header.reason ?? ''}
+        >{$translator.t(`status.${header.state}`)}</span>
+      {/snippet}
+      <!-- Only "Runs on schedule" has something to say: when the next backup is. Off has nothing planned, Error says why. -->
+      {#if header.state === 'on' && nextText !== null}
+        <mndw-tooltip
+          text={nextText}
+          placement="bottom"
+          data-testid="header-tooltip"
+        >{@render badge(true)}</mndw-tooltip>
+      {:else}
+        {@render badge(false)}
+      {/if}
+      {#if header.reason !== null}
+        <span
+          class="reason"
+          data-testid="header-reason"
+        >{$translator.t(`status.reason.${header.reason}`)}</span>
+      {/if}
+    {/if}
+  </div>
 
   {#if availability.kind === 'down'}
     <mndw-status-notice
@@ -531,7 +719,7 @@ onMount(() => {
             onOpenSettings={() => (tab = 'settings')}
           />
 
-          {#if copies !== null && status.settings.disk !== ''}
+          {#if copies !== null && copiesFor === status.settings.disk && status.settings.disk !== ''}
             <CopiesCard
               {copies}
               zone={status.zone}
@@ -548,6 +736,12 @@ onMount(() => {
     <mndw-tab-panel for="settings">
       {#if tab === 'settings'}
         <div class="panel">
+          <PasswordCard
+            {password}
+            i18n={$translator}
+            onChange={changeKey}
+          />
+
           {#if availability.kind === 'ready' && status !== null}
             <DestinationCard
               {disks}
@@ -556,6 +750,10 @@ onMount(() => {
               {disksError}
               diskProblem={problems.disk ?? null}
               subfolderProblem={problems.subfolder ?? subfolderProblem}
+              {keepText}
+              keepProblem={keepValue === null
+              ? $translator.t('settings.error.bad-keep-local')
+              : (problems.keepLocal ?? null)}
               i18n={$translator}
               onDisk={(uuid) => {
                 disk = uuid;
@@ -564,6 +762,10 @@ onMount(() => {
               onSubfolder={(value) => {
                 subfolder = value;
                 touched('subfolder');
+              }}
+              onKeep={(text) => {
+                keepText = text;
+                touched('keepLocal');
               }}
               onRefresh={refreshDisks}
             />
@@ -577,12 +779,8 @@ onMount(() => {
               {preview}
               {previewFailed}
               pending={previewPending}
-              {keepText}
               {timeInvalid}
               cronProblem={problems.cron ?? null}
-              keepProblem={keepValue === null
-              ? $translator.t('settings.error.bad-keep-local')
-              : (problems.keepLocal ?? null)}
               i18n={$translator}
               onEnabled={(value) => {
                 enabled = value;
@@ -593,10 +791,6 @@ onMount(() => {
               onWeekday={(weekday) => writeQuick('weekly', {...parts, weekday})}
               onDay={(day) => writeQuick('monthly', {...parts, day})}
               {onCron}
-              onKeep={(text) => {
-                keepText = text;
-                touched('keepLocal');
-              }}
             />
 
             <div class="save">
@@ -626,12 +820,6 @@ onMount(() => {
               {/if}
             </div>
           {/if}
-
-          <PasswordCard
-            {password}
-            i18n={$translator}
-            onSet={setPassword}
-          />
         </div>
       {/if}
     </mndw-tab-panel>
@@ -651,9 +839,33 @@ onMount(() => {
   font: var(--mndw-type-body);
 }
 
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-1) var(--mndw-space-3);
+  align-items: center;
+}
+
+/* The badge takes focus only when it carries the tooltip, so the keyboard reaches the next backup's time. */
+span[tabindex]:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 2px;
+}
+
+.reason {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
 h1 {
   margin: 0;
   font: var(--mndw-type-heading-1);
+}
+
+/* The panel element pads its content on every side; the cards would sit inside the title's edge, and a narrow tile
+   would lose that width twice. The cards carry their own padding. */
+mndw-tab-panel {
+  padding: 0;
 }
 
 .panel {

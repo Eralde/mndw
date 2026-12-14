@@ -313,11 +313,14 @@ type Listing struct {
 	// DiskPresent is false when the disk is away: the copies listed are the ones
 	// remembered.
 	DiskPresent bool
+	// FreeBytes is the free space on the disk, and NeededBytes what a run wants there; both are zero while the disk
+	// is away.
+	FreeBytes, NeededBytes uint64
 }
 
 // Copies lists the copies, newest first.
 func (s *Service) Copies(ctx context.Context) (Listing, error) {
-	dest, present, err := s.dest(ctx)
+	dest, found, present, err := s.destFound(ctx)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -327,7 +330,13 @@ func (s *Service) Copies(ctx context.Context) (Listing, error) {
 		return Listing{}, err
 	}
 
-	return Listing{Copies: copies, DiskPresent: present}, nil
+	listing := Listing{Copies: copies, DiskPresent: present}
+
+	if present {
+		listing.FreeBytes, listing.NeededBytes = found.FreeBytes, s.runner.NeededBytes(copies)
+	}
+
+	return listing, nil
 }
 
 // Delete removes one copy.
@@ -361,10 +370,17 @@ func (s *Service) Download(ctx context.Context, name string) (*os.File, store.Co
 // dest is the destination of the settings. present is false when the disk is
 // away; the router failing is an error.
 func (s *Service) dest(ctx context.Context) (backup.Dest, bool, error) {
+	dest, _, present, err := s.destFound(ctx)
+
+	return dest, present, err
+}
+
+// destFound is dest with the disk as the router described it, for the free space.
+func (s *Service) destFound(ctx context.Context) (backup.Dest, disk.Disk, bool, error) {
 	settings := s.opt.Store.Settings()
 
 	if settings.Disk == "" {
-		return backup.Dest{}, false, ErrNoDisk
+		return backup.Dest{}, disk.Disk{}, false, ErrNoDisk
 	}
 
 	dest := backup.Dest{UUID: settings.Disk, Subfolder: settings.Subfolder}
@@ -375,10 +391,10 @@ func (s *Service) dest(ctx context.Context) (backup.Dest, bool, error) {
 	case err == nil:
 		dest.Mount, dest.Dev = found.Mount, found.Dev
 
-		return dest, true, nil
+		return dest, found, true, nil
 	case errors.Is(err, disk.ErrNotFound), errors.Is(err, disk.ErrNotMounted), errors.Is(err, disk.ErrUnsupportedFS):
-		return dest, false, nil
+		return dest, disk.Disk{}, false, nil
 	}
 
-	return backup.Dest{}, false, err
+	return backup.Dest{}, disk.Disk{}, false, err
 }

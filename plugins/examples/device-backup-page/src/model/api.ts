@@ -67,6 +67,9 @@ export interface CopyInfo {
 export interface CopiesAnswer {
   diskPresent: boolean;
   copies: CopyInfo[];
+  /** The disk's free space and what a run wants there; null while the disk is away. */
+  freeBytes: number | null;
+  neededBytes: number | null;
 }
 
 /** One parsed cron field: every value (`*`) or the values it selects, ascending. */

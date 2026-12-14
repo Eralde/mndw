@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk';
 import type {CopiesAnswer, Zone} from '../model/api';
-import {formatInstant} from '../model/format';
+import {formatInstant, formatSize} from '../model/format';
 import {downloadUrl} from '../services/backup-client';
 
 interface Props {
@@ -42,55 +42,72 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
   {#if copies.copies.length === 0}
     <p class="hint">{i18n.t('copies.empty')}</p>
   {:else}
-    <table class="mndw-simple-table">
-      <thead>
-        <tr>
-          <th scope="col">{i18n.t('copies.time')}</th>
-          <th scope="col">{i18n.t('copies.size')}</th>
-          <th scope="col"><span class="visually-hidden">{i18n.t('copies.actions')}</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each copies.copies as copy (copy.name)}
-          <tr data-testid="copy-row">
-            <td>
-              {formatInstant(copy.time, zone, i18n)}
-              <span class="name">{copy.name}</span>
-              {#if copy.unconfirmed}
-                <span
-                  class="mndw-badge mndw-badge--warning"
-                  data-testid="unconfirmed"
-                >{i18n.t('copies.unconfirmed')}</span>
-              {/if}
-            </td>
-            <td>{i18n.formatBytes(copy.size)}</td>
-            <td class="actions">
-              {#if copies.diskPresent}
-                <a
-                  class="mndw-link"
-                  data-testid="download"
-                  href={downloadUrl(copy.name)}
-                  download={copy.name}
-                >{i18n.t('copies.download')}</a>
-              {:else}
-                <span
-                  class="off"
-                  data-testid="download-off"
-                  aria-disabled="true"
-                >{i18n.t('copies.download')}</span>
-              {/if}
-              <mndw-button
-                variant="danger"
-                size="sm"
-                data-testid="delete"
-                disabled={!copies.diskPresent || deleting !== null}
-                onclick={() => onDelete(copy.name)}
-              >{i18n.t('copies.delete')}</mndw-button>
-            </td>
+    <!-- A narrow tile scrolls the table sideways: a file name never wraps and Download and Delete never stack. -->
+    <div
+      class="table-scroll"
+      data-testid="copies-scroll"
+    >
+      <table class="mndw-simple-table">
+        <thead>
+          <tr>
+            <th scope="col">{i18n.t('copies.time')}</th>
+            <th scope="col">{i18n.t('copies.size')}</th>
+            <th scope="col"><span class="visually-hidden">{i18n.t('copies.actions')}</span></th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {#each copies.copies as copy (copy.name)}
+            <tr data-testid="copy-row">
+              <td>
+                <span
+                  class="file"
+                  data-testid="copy-name"
+                >{copy.name}</span>
+                <span
+                  class="saved"
+                  data-testid="copy-saved"
+                >{formatInstant(copy.time, zone, i18n)}</span>
+                {#if copy.unconfirmed}
+                  <span
+                    class="mndw-badge mndw-badge--warning"
+                    data-testid="unconfirmed"
+                  >{i18n.t('copies.unconfirmed')}</span>
+                {/if}
+              </td>
+              <td class="size">{formatSize(copy.size, i18n)}</td>
+              <td>
+                <div
+                  class="actions"
+                  data-testid="copy-actions"
+                >
+                  {#if copies.diskPresent}
+                    <a
+                      class="mndw-link"
+                      data-testid="download"
+                      href={downloadUrl(copy.name)}
+                      download={copy.name}
+                    >{i18n.t('copies.download')}</a>
+                  {:else}
+                    <span
+                      class="off"
+                      data-testid="download-off"
+                      aria-disabled="true"
+                    >{i18n.t('copies.download')}</span>
+                  {/if}
+                  <mndw-button
+                    variant="danger"
+                    size="sm"
+                    data-testid="delete"
+                    disabled={!copies.diskPresent || deleting !== null}
+                    onclick={() => onDelete(copy.name)}
+                  >{i18n.t('copies.delete')}</mndw-button>
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 
   <p class="hint">{i18n.t('copies.restore')}</p>
@@ -107,20 +124,38 @@ p {
   margin: 0;
 }
 
-.name {
+.file {
+  display: block;
+  white-space: nowrap;
+}
+
+.saved {
   display: block;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
-  font-family: var(--mndw-font-mono);
-  overflow-wrap: anywhere;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* The main text of a row sits on one line: the name, the size, Download and Delete share a baseline, and the saved date
+   hangs below it. The kit centres cells vertically, which would put the buttons between the name and the date. */
+.table-scroll :is(td, th) {
+  vertical-align: baseline;
+}
+
+.size {
+  white-space: nowrap;
 }
 
 .actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-2) var(--mndw-space-3);
+  flex-wrap: nowrap;
+  gap: var(--mndw-space-3);
   justify-content: flex-end;
-  align-items: center;
+  align-items: baseline;
+  white-space: nowrap;
 }
 
 .off {

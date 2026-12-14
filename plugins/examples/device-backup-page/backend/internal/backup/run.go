@@ -564,7 +564,10 @@ func (r *Runner) prepare(ctx context.Context, settings store.Settings) (Dest, *f
 
 	dest := Dest{UUID: settings.Disk, Subfolder: settings.Subfolder, Mount: found.Mount, Dev: found.Dev}
 
-	if need := r.neededBytes(ctx, dest); found.FreeBytes < need {
+	// An index that cannot be read leaves the list empty here: the run then goes by the last run's size.
+	copies, _ := r.opt.Library.Copies(ctx, dest)
+
+	if need := r.NeededBytes(copies); found.FreeBytes < need {
 		return Dest{}, nil, &result{code: CodeNoSpace}
 	}
 
@@ -584,17 +587,25 @@ func (r *Runner) prepare(ctx context.Context, settings store.Settings) (Dest, *f
 	return dest, f, nil
 }
 
-// neededBytes is 1.5 times the last copy, or FirstRunFree before there is one.
-func (r *Runner) neededBytes(ctx context.Context, dest Dest) uint64 {
-	if copies, err := r.opt.Library.Copies(ctx, dest); err == nil && len(copies) > 0 {
+// NeededFor is the free space a run wants on the disk: 1.5 times the newest copy in the list, or 1.5 times the last
+// confirmed run when the list is empty, or firstRunFree before any size is known. The run refuses from it, and the
+// page shows a disk that is too full from it, so the answer and the refusal never differ.
+func NeededFor(copies []store.Copy, last *store.Run, firstRunFree int64) uint64 {
+	if len(copies) > 0 {
 		return uint64(copies[0].Size) * 3 / 2
 	}
 
-	if last := r.opt.Store.State().Last; last != nil && last.OK && last.Size > 0 {
+	if last != nil && last.OK && last.Size > 0 {
 		return uint64(last.Size) * 3 / 2
 	}
 
-	return uint64(r.opt.FirstRunFree)
+	return uint64(firstRunFree)
+}
+
+// NeededBytes is NeededFor for the copies already read (newest first), with this runner's last run and limit. A copy
+// list that could not be read counts as an empty one, as it always has for the run.
+func (r *Runner) NeededBytes(copies []store.Copy) uint64 {
+	return NeededFor(copies, r.opt.Store.State().Last, r.opt.FirstRunFree)
 }
 
 // reconcile deals with the temporary files an earlier run left: regular files

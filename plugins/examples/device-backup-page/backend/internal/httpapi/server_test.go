@@ -357,6 +357,32 @@ func TestCopiesAndDeleteRoutes(t *testing.T) {
 	}
 }
 
+// A disk that is away has no free space to report: a zero would read as "full". The route leaves both keys out, and the
+// remembered copies stay listed.
+func TestCopiesOfADiskThatIsAwayLeaveOutTheFreeSpace(t *testing.T) {
+	a := newAPI(t)
+	away := "11111111-2222-3333-4444-555555555555"
+	name := "KN-3811_nightly_6.0_router_backup_2026-12-12T20-23-06.000Z"
+
+	_ = a.store.SaveSettings(store.Settings{Cron: store.DefaultCron, KeepLocal: 7, Disk: away, Subfolder: "mndw-backups"})
+
+	if err := a.store.SaveIndex([]store.Copy{{Name: name, Disk: away, Folder: "mndw-backups", Size: 3}}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := decoded(t, a.call("GET", "/copies", ""))
+
+	if list["diskPresent"] != false || len(list["copies"].([]any)) != 1 {
+		t.Fatalf("got %v", list)
+	}
+
+	for _, key := range []string{"freeBytes", "neededBytes"} {
+		if _, found := list[key]; found {
+			t.Errorf("%s must be absent while the disk is away: %v", key, list)
+		}
+	}
+}
+
 func TestAnUnconfirmedCopyIsMarkedInTheListAndAFolderLinkIsRefused(t *testing.T) {
 	a := newAPI(t)
 	name := "KN-3811_nightly_6.0_router_backup_2026-12-12T20-23-06.000Z"

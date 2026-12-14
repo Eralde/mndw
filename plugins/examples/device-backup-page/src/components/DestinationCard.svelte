@@ -2,7 +2,7 @@
 import type {Translator} from '@mndw/sdk';
 import type {MndwInput, MndwSelect} from '@mndw/ui';
 import type {DiskInfo} from '../model/api';
-import {diskName} from '../model/format';
+import {diskName, formatSize} from '../model/format';
 
 interface Props {
   disks: DiskInfo[] | null;
@@ -13,25 +13,52 @@ interface Props {
   disksError: string | null;
   diskProblem: string | null;
   subfolderProblem: string | null;
+  /** The copies to keep, as typed. */
+  keepText: string;
+  keepProblem: string | null;
   i18n: Translator;
   onDisk: (uuid: string) => void;
   onSubfolder: (value: string) => void;
+  onKeep: (text: string) => void;
   onRefresh: () => void;
 }
 
-let {disks, disk, subfolder, disksError, diskProblem, subfolderProblem, i18n, onDisk, onSubfolder, onRefresh}: Props =
-  $props();
+let {
+  disks,
+  disk,
+  subfolder,
+  disksError,
+  diskProblem,
+  subfolderProblem,
+  keepText,
+  keepProblem,
+  i18n,
+  onDisk,
+  onSubfolder,
+  onKeep,
+  onRefresh,
+}: Props = $props();
 
 const chosen = $derived.by((): DiskInfo | null => disks?.find((candidate) => candidate.uuid === disk) ?? null);
 // A saved disk the router no longer lists stays in the picker, so the form does not forget it.
 const missing = $derived(disk !== '' && disks !== null && chosen === null);
 const noDisks = $derived(disks !== null && disks.length === 0 && disk === '' && disksError === null);
 
+// The router names a disk's mount by its label, or by its UUID when it has none; this is how its own file views and the
+// `copy` command write the place, so it is the path a user recognises.
+const folderPath = $derived.by((): string => {
+  const name = chosen !== null && chosen.label !== '' ? chosen.label : disk;
+
+  return `${name}:/${subfolder}/`;
+});
+
 function optionText(candidate: DiskInfo): string {
   const parts = [
     diskName(candidate),
-    i18n.formatBytes(candidate.totalBytes),
-    i18n.t('destination.free', {size: i18n.formatBytes(candidate.freeBytes)}),
+    i18n.t('destination.space', {
+      free: formatSize(candidate.freeBytes, i18n),
+      total: formatSize(candidate.totalBytes, i18n),
+    }),
   ];
 
   if (candidate.fsType !== '') {
@@ -59,7 +86,7 @@ function optionText(candidate: DiskInfo): string {
       {i18n.t('destination.title')}
     </h2>
     <mndw-button
-      variant="ghost"
+      variant="secondary"
       size="sm"
       data-testid="refresh-disks"
       onclick={onRefresh}
@@ -116,7 +143,6 @@ function optionText(candidate: DiskInfo): string {
 
     <mndw-field
       label={i18n.t('destination.folder')}
-      hint={i18n.t('destination.folder-hint')}
       error={subfolderProblem ?? ''}
     >
       <mndw-input
@@ -125,7 +151,33 @@ function optionText(candidate: DiskInfo): string {
         oninput={(event: Event) => onSubfolder((event.currentTarget as MndwInput).value)}
       ></mndw-input>
     </mndw-field>
+
+    {#if disk !== '' && subfolderProblem === null}
+      <p
+        class="path"
+        data-testid="folder-path"
+      >
+        {i18n.t('destination.path')}
+        <strong data-testid="folder-path-text">{folderPath}</strong>
+      </p>
+    {/if}
   {/if}
+
+  <mndw-field
+    label={i18n.t('schedule.keep')}
+    hint={i18n.t('schedule.keep-hint')}
+    error={keepProblem ?? ''}
+  >
+    <mndw-input
+      class="keep"
+      data-testid="keep"
+      type="number"
+      min="1"
+      max="30"
+      value={keepText}
+      oninput={(event: Event) => onKeep((event.currentTarget as MndwInput).value)}
+    ></mndw-input>
+  </mndw-field>
 </section>
 
 <style>
@@ -144,6 +196,21 @@ function optionText(candidate: DiskInfo): string {
 h2,
 p {
   margin: 0;
+}
+
+.path {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+strong {
+  color: var(--mndw-text);
+  font-weight: var(--mndw-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.keep {
+  max-width: 8rem;
 }
 
 .hint {

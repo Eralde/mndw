@@ -170,7 +170,12 @@ export function decodeCopies(value: unknown): CopiesAnswer {
     };
   });
 
-  return {diskPresent: body.diskPresent !== false, copies};
+  return {
+    diskPresent: body.diskPresent !== false,
+    copies,
+    freeBytes: optionalNum(body.freeBytes),
+    neededBytes: optionalNum(body.neededBytes),
+  };
 }
 
 export function decodeSavedSettings(value: unknown): Settings {

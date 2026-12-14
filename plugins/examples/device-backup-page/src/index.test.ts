@@ -1,9 +1,12 @@
+import {readFileSync} from 'node:fs';
 import {settled} from 'svelte';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {testBackendErrors} from '@mndw/sdk/testing';
 import type {MndwInput, MndwSegmented, MndwSwitch} from '@mndw/ui';
+import {VALIDATE_REPLIES} from './test-support/validate-replies';
 import {type Answer, golden, previewBody, statusBody} from './test-support/wire';
 import {type Backend, type Mounted, backendWith, choose, mountPage, type} from './test-support/page';
+import {en, enCatalog, ruCatalog} from './test-support/catalogs';
 
 let mounted: Mounted | null = null;
 let current: Backend | null = null;
@@ -132,63 +135,122 @@ describe('the backup password', () => {
 });
 
 describe('setting the security key', () => {
-  const KEY = 'correct horse 9';
+  const KEY = 'fake-key-for-tests-9';
 
   type Control = HTMLElement & {value: string; disabled: boolean};
 
-  const control = (page: Mounted, testId: string): Control => page.q(testId) as Control;
+  /** The open key dialog's own DOM, which the host's modal holds. */
+  const dialog = (page: Mounted): HTMLElement => {
+    const layer = page.fixture.overlay.openLayers[0];
 
-  const fill = async (page: Mounted, key: string, repeat: string): Promise<void> => {
-    await type(control(page, 'key'), key);
-    await type(control(page, 'key-repeat'), repeat);
+    if (layer === undefined) {
+      throw new Error('no dialog is open');
+    }
+
+    return layer.contentElement;
   };
 
-  const press = async (page: Mounted): Promise<void> => {
-    control(page, 'key-set').click();
-    await vi.waitFor(() => expect(page.q('key-outcome').dataset.outcome).not.toBe(''));
+  const inDialog = (page: Mounted, testId: string): Control => {
+    const found = dialog(page).querySelector<Control>(`[data-testid="${testId}"]`);
+
+    if (found === null) {
+      throw new Error(`no element with data-testid="${testId}" in the dialog`);
+    }
+
+    return found;
+  };
+
+  const dialogText = (page: Mounted): string => (dialog(page).textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  const fill = async (page: Mounted, key: string, repeat: string): Promise<void> => {
+    await type(inDialog(page, 'key'), key);
+    await type(inDialog(page, 'key-repeat'), repeat);
   };
 
   const notSet = (backend: Backend): void => {
     backend.password = () => Promise.resolve({'password-set': false, 'state': 'idle'});
   };
 
-  const openForm = async (change?: (backend: Backend) => void): Promise<Mounted> => {
+  /** Settings tab, the card's button pressed, the dialog open. */
+  const openDialog = async (change?: (backend: Backend) => void): Promise<Mounted> => {
     const page = open((backend) => {
       notSet(backend);
       change?.(backend);
     });
 
     await openTab(page, 'settings');
-
-    await vi.waitFor(() => expect(page.has('key-form')).toBe(true));
+    await vi.waitFor(() => expect(page.has('key-open')).toBe(true));
+    page.q('key-open').click();
+    await vi.waitFor(() => expect(page.fixture.overlay.openLayers).toHaveLength(1));
+    await vi.waitFor(() => expect(dialog(page).querySelector('[data-testid="key"]')).not.toBeNull());
 
     return page;
   };
 
-  it('keeps Set off until both fields hold the same, non-empty key, and says when they differ', async () => {
-    const page = await openForm();
+  const setQueries = (page: Mounted): string[] =>
+    page.rci.queries.map((query) => query.path).filter((path) => !path.endsWith('.validate'));
 
-    expect(control(page, 'key-set').disabled).toBe(true);
+  /** Presses Set and waits until the request has been made and answered. */
+  const press = async (page: Mounted): Promise<void> => {
+    await vi.waitFor(() => expect(inDialog(page, 'key-set').disabled).toBe(false));
+    inDialog(page, 'key-set').click();
+    await vi.waitFor(() => expect(setQueries(page)).toContain('system.backup.password.set'));
+    await settled();
+    await settled();
+  };
+
+  it('keeps the key block at the top of Settings, with a button that opens the dialog', async () => {
+    const page = open();
+
+    await openTab(page, 'settings');
+    await vi.waitFor(() => expect(page.has('schedule-card')).toBe(true));
+
+    const panel = page.q('password-card').parentElement;
+
+    expect(panel?.firstElementChild?.getAttribute('data-testid')).toBe('password-card');
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
+    expect(page.has('key')).toBe(false);
+  });
+
+  it.each([
+    ['not set', {'password-set': false, 'state': 'idle'}, 'Set the key'],
+    ['set', {'password-set': true, 'state': 'idle'}, 'Change the key'],
+  ])('names the button, and the dialog, for a key that is %s', async (_name, answer, label) => {
+    const page = await openDialog((backend) => {
+      backend.password = () => Promise.resolve(answer);
+    });
+
+    expect(text(page, 'key-open')).toBe(label);
+    expect(page.fixture.overlay.openLayers[0]?.options.title).toBe(label);
+    expect(inDialog(page, 'key-set').textContent).toBe(label);
+  });
+
+  it('keeps Set off until both fields hold the same, non-empty key, and says when they differ', async () => {
+    const page = await openDialog();
+
+    expect(inDialog(page, 'key-set').disabled).toBe(true);
 
     await fill(page, KEY, '');
 
-    expect(control(page, 'key-set').disabled).toBe(true);
+    expect(inDialog(page, 'key-set').disabled).toBe(true);
 
     await fill(page, KEY, `${KEY}x`);
 
-    expect(control(page, 'key-set').disabled).toBe(true);
-    expect(page.host.textContent).toContain('The keys do not match.');
+    expect(inDialog(page, 'key-set').disabled).toBe(true);
+    expect(dialogText(page)).toContain('The keys do not match.');
 
     await fill(page, KEY, KEY);
 
-    expect(control(page, 'key-set').disabled).toBe(false);
-    expect(page.host.textContent).not.toContain('The keys do not match.');
-    expect(page.rci.queries.map((query) => query.path)).not.toContain('system.backup.password.set');
+    // Set waits for the router's verdict on this text (300 ms pause and one question).
+    expect(inDialog(page, 'key-set').disabled).toBe(true);
+    await vi.waitFor(() => expect(inDialog(page, 'key-set').disabled).toBe(false));
+    expect(dialogText(page)).not.toContain('The keys do not match.');
+    expect(setQueries(page)).not.toContain('system.backup.password.set');
   });
 
-  it('sends the key once to the router, then reads the state again and shows Set', async () => {
+  it('sends the key once to the router, closes, reads the state again and shows Set', async () => {
     let isSet = false;
-    const page = await openForm((backend) => {
+    const page = await openDialog((backend) => {
       backend.password = () => Promise.resolve({'password-set': isSet, 'state': 'idle'});
       backend.setKey = () => {
         isSet = true;
@@ -202,34 +264,164 @@ describe('setting the security key', () => {
 
     await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('set'));
 
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
     expect(page.rci.queries.filter((query) => query.path === 'system.backup.password.set')).toEqual([
       {path: 'system.backup.password.set', data: {password: KEY}, extractData: false},
     ]);
-    expect(page.rci.queries.map((query) => query.path)).toEqual([
+    expect(setQueries(page)).toEqual([
       'show.system.backup.status',
       'system.backup.password.set',
       'show.system.backup.status',
     ]);
     expect(page.q('key-outcome').dataset.outcome).toBe('saved');
     expect(text(page, 'key-outcome')).toBe('The router took the security key.');
-    expect(text(page, 'password-card')).toContain('does not re-encrypt the copies already on the disk');
   });
 
-  it('warns that the key cannot be recovered, and that a change leaves the old copies on the old key', async () => {
-    const unset = await openForm();
+  describe('when the dialog is closed while the router is still answering', () => {
+    /** A router that takes the key only when the test lets it. */
+    const slowRouter = (): {change: (backend: Backend) => void; release: () => void} => {
+      let isSet = false;
+      let finish: () => void = () => undefined;
 
-    expect(text(unset, 'password-card')).toContain('cannot be recovered from the router');
-    expect(text(unset, 'password-card')).not.toContain('does not re-encrypt');
+      return {
+        change: (backend) => {
+          backend.password = () => Promise.resolve({'password-set': isSet, 'state': 'idle'});
+          backend.setKey = () =>
+            new Promise((resolve) => {
+              finish = () => {
+                isSet = true;
+                resolve({});
+              };
+            });
+        },
+        release: () => finish(),
+      };
+    };
+
+    const pressAndWait = async (page: Mounted): Promise<void> => {
+      await fill(page, KEY, KEY);
+      await vi.waitFor(() => expect(inDialog(page, 'key-set').disabled).toBe(false));
+      inDialog(page, 'key-set').click();
+      await vi.waitFor(() => expect(setQueries(page)).toContain('system.backup.password.set'));
+      await settled();
+    };
+
+    it.each(['escape', 'outside-click'] as const)(
+      'shows the key as set when it was taken after the dialog was closed with %s',
+      async (how) => {
+        const router = slowRouter();
+        const page = await openDialog(router.change);
+
+        await pressAndWait(page);
+        page.fixture.overlay.openLayers[0]?.cancel(how);
+        await settled();
+
+        expect(page.fixture.overlay.openLayers).toHaveLength(0);
+        // The state read at the close still says "not set": the router has not taken the key yet.
+        await vi.waitFor(() =>
+          expect(page.rci.queries.filter((query) => query.path === 'show.system.backup.status')).toHaveLength(2)
+        );
+        expect(page.q('password-card').dataset.state).toBe('not-set');
+
+        router.release();
+        await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('set'));
+
+        // No "no security key" error is left in the header.
+        expect(page.q('header-status').dataset.reason).not.toBe('no-key');
+        expect(page.q('header-status').dataset.state).not.toBe('error');
+      },
+    );
+
+    it('keeps Cancel off while the request runs, so the dialog stays until the router has answered', async () => {
+      const router = slowRouter();
+      const page = await openDialog(router.change);
+
+      await pressAndWait(page);
+
+      expect(inDialog(page, 'key-cancel').disabled).toBe(true);
+
+      inDialog(page, 'key-cancel').click();
+      await settled();
+
+      expect(page.fixture.overlay.openLayers).toHaveLength(1);
+
+      router.release();
+      await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('set'));
+      expect(page.fixture.overlay.openLayers).toHaveLength(0);
+    });
+
+    it('reads the key state again after a close with no result, even when nothing was sent', async () => {
+      const page = await openDialog();
+      const reads = (): number => page.rci.queries.filter((query) => query.path === 'show.system.backup.status').length;
+      const before = reads();
+
+      page.fixture.overlay.openLayers[0]?.cancel('escape');
+      await settled();
+
+      await vi.waitFor(() => expect(reads()).toBe(before + 1));
+    });
+
+    it('reads the state once, not twice, when the request ends while the dialog is still open', async () => {
+      let isSet = false;
+      const page = await openDialog((backend) => {
+        backend.password = () => Promise.resolve({'password-set': isSet, 'state': 'idle'});
+        backend.setKey = () => {
+          isSet = true;
+
+          return Promise.resolve({});
+        };
+      });
+
+      await fill(page, KEY, KEY);
+      await press(page);
+      await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('set'));
+
+      expect(page.rci.queries.filter((query) => query.path === 'show.system.backup.status')).toHaveLength(2);
+    });
+  });
+
+  it('keeps the dialog\'s title in the language of the page when the language changes while it is open', async () => {
+    const page = await openDialog();
+
+    expect(page.fixture.overlay.openLayers[0]?.options.title).toBe('Set the key');
+
+    try {
+      en.setLocale('ru', ruCatalog);
+      await vi.waitFor(() =>
+        expect(page.fixture.overlay.openLayers[0]?.options.title).toBe(ruCatalog['password.save'])
+      );
+    } finally {
+      en.setLocale('en', enCatalog);
+    }
+  });
+
+  it('closes without a request when the user cancels', async () => {
+    const page = await openDialog();
+
+    await fill(page, KEY, KEY);
+    inDialog(page, 'key-cancel').click();
+    await settled();
+
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
+    expect(setQueries(page)).toEqual(['show.system.backup.status']);
+    expect(page.q('key-outcome').dataset.outcome).toBe('');
+  });
+
+  it('warns that the key cannot be recovered, and, for a key that is set, that old copies keep the old key', async () => {
+    const unset = await openDialog();
+
+    expect(dialogText(unset)).toContain('cannot be recovered from the router');
+    expect(dialogText(unset)).not.toContain('does not re-encrypt');
 
     await unset.unmount();
     mounted = null;
 
-    const set = await openForm((backend) => {
+    const set = await openDialog((backend) => {
       backend.password = () => Promise.resolve({'password-set': true, 'state': 'idle'});
     });
 
-    expect(text(set, 'password-card')).toContain('cannot be recovered from the router');
-    expect(text(set, 'password-card')).toContain('they keep the old key');
+    expect(dialogText(set)).toContain('cannot be recovered from the router');
+    expect(dialogText(set)).toContain('they keep the old key');
   });
 
   it.each([
@@ -240,37 +432,51 @@ describe('setting the security key', () => {
         message: `rejected ${KEY}`,
       }]}}}}})],
     ['a request that fails', () => Promise.reject(new Error(`network ${KEY}`))],
-  ])('says so in plain words on %s, and does not read the state again', async (_name, answer) => {
-    const page = await openForm((backend) => {
+  ])('says so in plain words on %s, stays open, and does not read the state again', async (_name, answer) => {
+    const page = await openDialog((backend) => {
       backend.setKey = answer;
     });
 
     await fill(page, KEY, KEY);
     await press(page);
 
-    expect(page.q('key-outcome').dataset.outcome).toBe('failed');
-    expect(text(page, 'key-outcome')).toBe('The router did not accept the security key. Try again.');
-    expect(page.host.textContent).not.toContain(KEY);
-    expect(page.host.textContent).not.toContain('rejected');
+    expect(page.fixture.overlay.openLayers).toHaveLength(1);
+    expect(text(page, 'key-outcome')).toBe('');
+    expect(inDialog(page, 'key-failed').textContent).toBe('The router did not accept the security key. Try again.');
+    expect(dialogText(page)).not.toContain(KEY);
+    expect(dialogText(page)).not.toContain('rejected');
     expect(page.q('password-card').dataset.state).toBe('not-set');
     expect(page.rci.queries.filter((query) => query.path === 'show.system.backup.status')).toHaveLength(1);
   });
 
   it.each([
-    ['takes it', () => Promise.resolve({})],
-    ['refuses it', () => Promise.resolve({status: [{status: 'error'}]})],
-    ['does not answer', () => Promise.reject(new Error('network'))],
-  ])('empties both fields once the router %s', async (_name, answer) => {
-    const page = await openForm((backend) => {
+    ['takes it', () => Promise.resolve({}), false],
+    ['refuses it', () => Promise.resolve({status: [{status: 'error'}]}), true],
+    ['does not answer', () => Promise.reject(new Error('network')), true],
+  ])('empties both fields once the router %s', async (_name, answer, staysOpen) => {
+    const page = await openDialog((backend) => {
       backend.setKey = answer;
     });
+    const key = inDialog(page, 'key');
+    const repeat = inDialog(page, 'key-repeat');
 
     await fill(page, KEY, KEY);
-    await press(page);
+    await vi.waitFor(() => expect(inDialog(page, 'key-set').disabled).toBe(false));
+    inDialog(page, 'key-set').click();
+    await vi.waitFor(() => expect(setQueries(page)).toContain('system.backup.password.set'));
+    await settled();
+    await settled();
 
-    expect(control(page, 'key').value).toBe('');
-    expect(control(page, 'key-repeat').value).toBe('');
-    expect(control(page, 'key-set').disabled).toBe(true);
+    if (staysOpen) {
+      await vi.waitFor(() => expect(key.value).toBe(''));
+      expect(key.value).toBe('');
+      expect(repeat.value).toBe('');
+      expect(inDialog(page, 'key-set').disabled).toBe(true);
+    } else {
+      // The dialog is gone with its fields, so no field keeps the text.
+      expect(page.fixture.overlay.openLayers).toHaveLength(0);
+      expect(key.isConnected).toBe(false);
+    }
   });
 
   it.each([
@@ -281,7 +487,7 @@ describe('setting the security key', () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
       vi.spyOn(console, method).mockImplementation(() => undefined)
     );
-    const page = await openForm((backend) => {
+    const page = await openDialog((backend) => {
       backend.setKey = answer;
     });
 
@@ -300,8 +506,383 @@ describe('setting the security key', () => {
     expect(leaked(await page.fixture.context.storage.shared.keys())).toBe(false);
     expect(leaked(location.href)).toBe(false);
     expect(leaked(page.host.textContent)).toBe(false);
+    expect(leaked(document.body.textContent)).toBe(false);
 
     vi.restoreAllMocks();
+  });
+});
+
+describe('the strength of the key', () => {
+  const KEY = 'fake-key-for-tests-9';
+
+  const dialogOf = (page: Mounted): HTMLElement => {
+    const layer = page.fixture.overlay.openLayers[0];
+
+    if (layer === undefined) {
+      throw new Error('no dialog is open');
+    }
+
+    return layer.contentElement;
+  };
+
+  type Control = HTMLElement & {value: string; disabled: boolean; invalid: boolean};
+
+  const field = (page: Mounted, testId: string): Control =>
+    dialogOf(page).querySelector(`[data-testid="${testId}"]`) as Control;
+
+  const strength = (page: Mounted): HTMLElement => field(page, 'key-strength');
+
+  const validations = (page: Mounted): unknown[] =>
+    page.rci.queries.filter((query) => query.path === 'system.backup.password.validate').map((query) => query.data);
+
+  const openWith = async (reply: () => Promise<unknown>): Promise<Mounted> => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+
+    const page = open((backend) => {
+      backend.password = () => Promise.resolve({'password-set': false, 'state': 'idle'});
+      backend.validate = reply;
+    });
+
+    await openTab(page, 'settings');
+    await vi.waitFor(() => expect(page.has('key-open')).toBe(true));
+    page.q('key-open').click();
+    await vi.waitFor(() => expect(page.fixture.overlay.openLayers).toHaveLength(1));
+    await vi.waitFor(() => expect(field(page, 'key')).not.toBeNull());
+
+    return page;
+  };
+
+  const typeBoth = async (page: Mounted, key: string): Promise<void> => {
+    await type(field(page, 'key'), key);
+    await type(field(page, 'key-repeat'), key);
+  };
+
+  const settle = async (page: Mounted): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.waitFor(() => expect(validations(page).length).toBeGreaterThan(0));
+    await settled();
+  };
+
+  it.each(
+    [
+      ['tooShort', 'weak', 'too-short', 'Too short: use at least 8 characters. 15 characters or more is best.'],
+      ['blocklist', 'weak', 'blocklist', 'This key is too common or too simple.'],
+      ['formatShort', 'weak', 'format', 'Spaces and non-Latin letters are not allowed.'],
+      ['formatLong', 'weak', 'format', 'Spaces and non-Latin letters are not allowed.'],
+      ['truncated', 'weak', 'truncated', 'Too long: use at most 64 characters.'],
+      ['fairShort', 'average', '', 'Average key. 15 characters or more is best.'],
+      ['fairLong', 'average', '', 'Average key. Mix upper and lower case, digits and symbols to make it strong.'],
+      ['good', 'strong', '', 'Strong key.'],
+    ] as const,
+  )('shows the router\'s verdict "%s" as %s with its words under the bar', async (reply, level, reason, words) => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES[reply]));
+
+    await typeBoth(page, KEY);
+    await settle(page);
+
+    expect(strength(page).dataset.strength).toBe(level);
+    expect(strength(page).dataset.reason).toBe(reason);
+    expect(text(page, 'password-card')).not.toContain(KEY);
+    // One helper line, under the bar; the bar says the level, the field is in the error style for a weak key only.
+    expect((strength(page).textContent ?? '').trim()).toBe(words);
+    expect(field(page, 'key-bar').dataset.level).toBe(level);
+    expect(field(page, 'key').invalid).toBe(level === 'weak');
+    expect(strength(page).classList.contains('helper--error')).toBe(level === 'weak');
+  });
+
+  // The kit's indicator: three equal segments; weak one red + two pale red, average two amber + one pale amber,
+  // strong three green, none three grey. The colors live in the dialog's CSS under the level; this pins the structure.
+  it('draws a bar of three equal segments under the key field, above the helper line, grey before a verdict', async () => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+    const bar = field(page, 'key-bar');
+
+    expect(bar.children).toHaveLength(3);
+    expect([...bar.children].every((segment) => segment.classList.contains('segment'))).toBe(true);
+    expect(bar.dataset.level).toBe('');
+    expect(bar.getAttribute('aria-hidden')).toBe('true');
+    expect(
+      field(page, 'key').closest('.key')
+        ?.contains(bar),
+    ).toBe(true);
+    expect(bar.nextElementSibling).toBe(strength(page));
+    expect(
+      field(page, 'key').closest('mndw-field')
+        ?.contains(bar),
+    ).toBe(false);
+    expect(field(page, 'key').invalid).toBe(false);
+  });
+
+  it('gives the key field the show/hide eye (a password input) and the repeat field no bar or helper line', async () => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+    expect(field(page, 'key').getAttribute('type')).toBe('password');
+    expect(field(page, 'key-repeat').getAttribute('type')).toBe('password');
+    expect(dialogOf(page).querySelectorAll('[data-testid="key-bar"]')).toHaveLength(1);
+    expect(dialogOf(page).querySelectorAll('[data-testid="key-strength"]')).toHaveLength(1);
+    expect(field(page, 'key').getAttribute('aria-describedby')).toBe('key-helper');
+  });
+
+  it('colors the segments by level with the kit tokens, in both themes', () => {
+    const source = readFileSync('src/components/KeyDialog.svelte', 'utf8');
+    const rule = (selector: string): string => {
+      const match = new RegExp(`${selector.replace(/[[\]().]/g, '\\$&')}\\s*{([^}]*)}`).exec(source);
+
+      return match?.[1] ?? '';
+    };
+
+    expect(rule('.bar[data-level=\'weak\'] .segment:first-child')).toContain('var(--mndw-danger)');
+    expect(rule('.bar[data-level=\'weak\'] .segment')).toContain('var(--mndw-danger-bg)');
+    expect(rule('.bar[data-level=\'average\'] .segment')).toContain('var(--mndw-warning)');
+    expect(rule('.bar[data-level=\'average\'] .segment:last-child')).toContain('var(--mndw-warning-bg)');
+    expect(rule('.bar[data-level=\'strong\'] .segment')).toContain('var(--mndw-success)');
+    expect(rule('.segment')).toContain('var(--mndw-border)');
+    // No fixed colors: the tokens carry both themes.
+    expect(source.slice(source.indexOf('<style>'))).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
+  });
+
+  // Set waits for the verdict on the text in the field, so a key the router would call low is not sent first.
+  describe('before the first verdict', () => {
+    const submit = async (page: Mounted): Promise<void> => {
+      field(page, 'key').closest('form')
+        ?.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+      await settled();
+    };
+    const sets = (page: Mounted): number =>
+      page.rci.queries.filter((query) => query.path === 'system.backup.password.set').length;
+
+    it('sends nothing when the key is pasted into both fields and Enter is pressed at once', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      await typeBoth(page, KEY);
+
+      expect(field(page, 'key-set').disabled).toBe(true);
+
+      await submit(page);
+
+      expect(sets(page)).toBe(0);
+
+      // Once the router has answered, Enter sends it.
+      await settle(page);
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+
+      await submit(page);
+      await vi.waitFor(() => expect(sets(page)).toBe(1));
+    });
+
+    it('sends nothing for a key the router calls low, before or after its verdict', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.tooShort));
+
+      await typeBoth(page, KEY);
+      await submit(page);
+      await settle(page);
+      await submit(page);
+
+      expect(field(page, 'key-set').disabled).toBe(true);
+      expect(sets(page)).toBe(0);
+    });
+
+    it('holds Set back again for each new text until that text has its verdict', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      await typeBoth(page, KEY);
+      await settle(page);
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+
+      await typeBoth(page, `${KEY}x`);
+
+      expect(field(page, 'key-set').disabled).toBe(true);
+    });
+
+    it('stops waiting for a check that does not answer 3 s after the last keystroke, and then sends', async () => {
+      const page = await openWith(() => new Promise(() => undefined));
+
+      await typeBoth(page, KEY);
+      await vi.advanceTimersByTimeAsync(2999);
+
+      expect(field(page, 'key-set').disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await settled();
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+
+      await submit(page);
+      await vi.waitFor(() => expect(sets(page)).toBe(1));
+    });
+
+    it('counts the 3 s from the last keystroke, not from the first', async () => {
+      const page = await openWith(() => new Promise(() => undefined));
+
+      await typeBoth(page, KEY);
+      await vi.advanceTimersByTimeAsync(2000);
+      await typeBoth(page, `${KEY}x`);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(field(page, 'key-set').disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await settled();
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+    });
+
+    it('does not hold Set back for a check that failed', async () => {
+      const page = await openWith(() => Promise.reject(new Error('network')));
+
+      await typeBoth(page, KEY);
+      await settle(page);
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+    });
+
+    it('does not keep Set off for an emptied field that was waiting for a check', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      await typeBoth(page, KEY);
+      await type(field(page, 'key'), '');
+      await type(field(page, 'key'), KEY);
+      await settle(page);
+
+      expect(field(page, 'key-set').disabled).toBe(false);
+    });
+  });
+
+  // The two rules the review found unpinned.
+  describe('a check that is replaced or overtaken', () => {
+    it('does not take the answer to an earlier text for the answer to the same text typed again', async () => {
+      const held: Array<(value: unknown) => void> = [];
+      const page = await openWith(() => new Promise((resolve) => held.push(resolve)));
+
+      await type(field(page, 'key'), 'a');
+      await vi.advanceTimersByTimeAsync(300);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+
+      // a -> ab -> a: the first request is aborted, and its late answer must not count for the new "a".
+      await type(field(page, 'key'), 'ab');
+      await type(field(page, 'key'), 'a');
+      held[0]?.(VALIDATE_REPLIES.good);
+      await settled();
+      await settled();
+
+      expect(strength(page).dataset.strength).toBe('');
+      expect((strength(page).textContent ?? '').trim()).toBe('Use at least 8 characters; 15 or more is best.');
+    });
+
+    it('drops a check that is still on its way when Set is pressed, so its late answer is not kept for the text', async () => {
+      const held: Array<(value: unknown) => void> = [];
+      const page = await openWith(() => new Promise((resolve) => held.push(resolve)));
+
+      // The router refuses the key, so the user is back at empty fields in the open dialog.
+      mountedState().setKey = () => Promise.reject(new Error('refused'));
+
+      await typeBoth(page, KEY);
+      await vi.advanceTimersByTimeAsync(3000);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await settled();
+      field(page, 'key-set').click();
+      await vi.waitFor(() => expect(field(page, 'key').value).toBe(''));
+
+      // The check that was on its way answers after Set: it must not count for the text typed again.
+      held[0]?.(VALIDATE_REPLIES.tooShort);
+      await settled();
+      await settled();
+      await typeBoth(page, KEY);
+
+      expect(strength(page).dataset.strength).toBe('');
+      expect(field(page, 'key').invalid).toBe(false);
+
+      // Nothing asks the router about the key again on its own account until the new text has had its pause.
+      expect(validations(page)).toHaveLength(1);
+    });
+  });
+
+  it('asks only after the typing pauses for 300 ms, once, for the last text, and not for an empty field', async () => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+    await type(field(page, 'key'), 'a');
+    await type(field(page, 'key'), 'ab');
+    await type(field(page, 'key'), 'abc');
+    await vi.advanceTimersByTimeAsync(299);
+
+    expect(validations(page)).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(validations(page)).toEqual([{password: 'abc'}]));
+
+    await type(field(page, 'key'), '');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(validations(page)).toHaveLength(1);
+    expect(strength(page).dataset.strength).toBe('');
+  });
+
+  it('shows a length hint until the router has answered', async () => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+    expect((strength(page).textContent ?? '').trim()).toBe('Use at least 8 characters; 15 or more is best.');
+  });
+
+  it('keeps Set off while the router calls the key low, and turns it on for average and strong', async () => {
+    let reply: keyof typeof VALIDATE_REPLIES = 'tooShort';
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES[reply]));
+
+    await typeBoth(page, KEY);
+    await settle(page);
+
+    expect(field(page, 'key-set').disabled).toBe(true);
+
+    reply = 'fairShort';
+    await type(field(page, 'key'), `${KEY}x`);
+    await type(field(page, 'key-repeat'), `${KEY}x`);
+    // The old verdict does not block a text it was not asked about; the check for the new text holds Set back until
+    // it answers.
+    expect(field(page, 'key-set').disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.waitFor(() => expect(strength(page).dataset.strength).toBe('average'));
+
+    expect(field(page, 'key-set').disabled).toBe(false);
+
+    reply = 'good';
+    await type(field(page, 'key'), `${KEY}xy`);
+    await type(field(page, 'key-repeat'), `${KEY}xy`);
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.waitFor(() => expect(strength(page).dataset.strength).toBe('strong'));
+
+    expect(field(page, 'key-set').disabled).toBe(false);
+  });
+
+  it.each([
+    ['a request that fails', () => Promise.reject(new Error('network'))],
+    ['an answer that is not a verdict', () => Promise.resolve({unexpected: true})],
+    ['no answer', () => Promise.resolve(undefined)],
+  ])('does not block Set on %s, and says the strength is not known', async (_name, reply) => {
+    const page = await openWith(reply);
+
+    await typeBoth(page, KEY);
+    await settle(page);
+
+    expect(strength(page).dataset.strength).toBe('');
+    expect((strength(page).textContent ?? '').trim()).toContain('could not check how strong');
+    expect(field(page, 'key-set').disabled).toBe(false);
+  });
+
+  it('asks the router through the browser session, with the key only in the request', async () => {
+    const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await typeBoth(page, KEY);
+    await settle(page);
+
+    expect(page.rci.queries.filter((query) => query.path.endsWith('.validate'))).toEqual([
+      {path: 'system.backup.password.validate', data: {password: KEY}},
+    ]);
+    expect(JSON.stringify(page.backend.callsOf('fetch'))).not.toContain(KEY);
+    expect(JSON.stringify(page.fixture.toastCalls)).not.toContain(KEY);
+    expect(JSON.stringify(spy.mock.calls)).not.toContain(KEY);
+
+    spy.mockRestore();
   });
 });
 
@@ -449,6 +1030,128 @@ describe('the tabs', () => {
   });
 });
 
+describe('the status in the header', () => {
+  const chip = (page: Mounted): {state: string; reason: string; text: string; why: string} => ({
+    state: page.q('header-status').dataset.state ?? '',
+    reason: page.q('header-status').dataset.reason ?? '',
+    text: text(page, 'header-status'),
+    why: page.has('header-reason') ? text(page, 'header-reason') : '',
+  });
+
+  it.each([
+    ['the schedule is on and nothing is wrong', () => undefined, 'on', '', 'Runs on schedule', ''],
+    [
+      'the schedule is off',
+      (backend: Backend) => {
+        backend.status = statusBody('status-ok', (body) => {
+          body.settings.enabled = false;
+        });
+      },
+      'off',
+      '',
+      'Off',
+      '',
+    ],
+    [
+      'no security key is set',
+      (backend: Backend) => {
+        backend.password = () => Promise.resolve({'password-set': false, 'state': 'idle'});
+      },
+      'error',
+      'no-key',
+      'Error',
+      'No security key',
+    ],
+    [
+      'the firmware has no full backup',
+      (backend: Backend) => {
+        backend.password = () => Promise.resolve(Object.assign(new Error('not found'), {status: 404}));
+      },
+      'error',
+      'unsupported',
+      'Error',
+      'This firmware has no full backup',
+    ],
+    [
+      'the disk is not connected',
+      (backend: Backend) => {
+        backend.copies = {...backend.copies, diskPresent: false};
+      },
+      'error',
+      'disk-away',
+      'Error',
+      'The disk is not connected',
+    ],
+    [
+      'the disk has less free space than a run needs',
+      (backend: Backend) => {
+        backend.copies = {...backend.copies, freeBytes: 10_000_000, neededBytes: 50_000_000};
+      },
+      'error',
+      'no-space',
+      'Error',
+      'Not enough free space on the disk',
+    ],
+    [
+      'the last backup failed',
+      (backend: Backend) => {
+        backend.status = statusBody('status-failed');
+      },
+      'error',
+      'last-failed',
+      'Error',
+      'The last backup failed',
+    ],
+  ])('says the right thing when %s', async (_name, change, state, reason, label, why) => {
+    const page = open(change);
+
+    await vi.waitFor(() => expect(page.has('header-status')).toBe(true));
+    await vi.waitFor(() => expect(chip(page).state).toBe(state));
+
+    expect(chip(page)).toEqual({state, reason, text: label, why});
+  });
+
+  it('says Error and why when the backend does not answer, and nothing while it starts', async () => {
+    const down = open((backend) => {
+      backend.down = testBackendErrors.unavailable('status');
+    }, {kind: 'service', state: 'blocked', retryAfterSeconds: null, blockers: []} as never);
+
+    await vi.waitFor(() => expect(down.has('header-status')).toBe(true));
+
+    expect(chip(down)).toEqual({
+      state: 'error',
+      reason: 'backend',
+      text: 'Error',
+      why: 'The backup service is not available',
+    });
+
+    await down.unmount();
+    mounted = null;
+
+    const starting = open((backend) => {
+      backend.down = testBackendErrors.unavailable('status');
+    }, {kind: 'service', state: 'starting', retryAfterSeconds: 2} as never);
+
+    await vi.waitFor(() => expect(starting.has('backend-down')).toBe(true));
+
+    expect(starting.has('header-status')).toBe(false);
+  });
+
+  it('is in the page header, next to the title, whichever tab is open', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('header-status')).toBe(true));
+
+    const chipRoot = page.q('header-status').closest('mndw-tooltip') ?? page.q('header-status');
+
+    expect(chipRoot.previousElementSibling?.localName).toBe('h1');
+
+    await openTab(page, 'settings');
+
+    expect(page.has('header-status')).toBe(true);
+  });
+});
+
 describe('a backend that does not answer', () => {
   it.each(
     [
@@ -531,10 +1234,11 @@ describe('the destination', () => {
 
     const options = [...page.q('destination-card').querySelectorAll('mndw-option')];
 
-    expect(options.map((option) => option.textContent?.trim())).toEqual([
-      'ext4 · 2 TB · 1.5 TB free · ext4',
-      'Camera · 8 GB · 1 GB free · ntfs · file system not supported',
-      'Samsung T7 · 1 GB · 0 B free · ext4 · not mounted',
+    // free / total, and no break inside a size
+    expect(options.map((option) => option.textContent?.trim().replace(/\u00a0/g, '_'))).toEqual([
+      'ext4 · 1.5_TB / 2_TB free · ext4',
+      'Camera · 1_GB / 8_GB free · ntfs · file system not supported',
+      'Samsung T7 · 0_B / 1_GB free · ext4 · not mounted',
     ]);
     expect(options.map((option) => (option as HTMLElement & {disabled: boolean}).disabled)).toEqual([
       false,
@@ -595,7 +1299,68 @@ describe('the destination', () => {
   });
 });
 
+describe('the destination card details', () => {
+  it('draws Refresh disks as a secondary (outlined) button', async () => {
+    const page = open();
+
+    await ready(page);
+
+    expect((page.q('refresh-disks') as HTMLElement & {variant: string}).variant).toBe('secondary');
+  });
+
+  it('shows the full place the copies go to, as the user types the folder', async () => {
+    const page = open((backend) => {
+      backend.disks = {ok: true, disks: [
+        {...(golden<Answer>('disks').body.disks as Array<Record<string, unknown>>)[0], label: 'Backups'},
+      ]};
+    });
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.has('folder-path')).toBe(true));
+
+    const path = (): string => page.q('folder-path-text').textContent ?? '';
+    const saved = (mountedState().status.settings as {subfolder: string}).subfolder;
+
+    expect(path()).toBe(`Backups:/${saved}/`);
+
+    await type(page.q('subfolder'), 'nightly');
+
+    expect(path()).toBe('Backups:/nightly/');
+
+    await type(page.q('subfolder'), '../x');
+
+    expect(page.has('folder-path')).toBe(false);
+  });
+
+  it('names a disk without a label by its UUID, the way the router mounts it', async () => {
+    const page = open();
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.has('folder-path')).toBe(true));
+
+    expect(page.q('folder-path-text').textContent).toMatch(/^[0-9a-f-]{36}:\//);
+  });
+});
+
 describe('the schedule card', () => {
+  const lastPreview = (page: Mounted): string | undefined => {
+    const bodies = page.posted('schedule-preview') as Array<{cron: string}>;
+
+    return bodies.at(-1)?.cron;
+  };
+
+  it.each([['daily', false], ['weekly', false], ['monthly', false], ['custom', true]])(
+    'shows the cron field only for the Custom choice (%s)',
+    async (choice, shown) => {
+      const page = open();
+
+      await ready(page);
+      await choose(page.q('quick-choice'), choice);
+
+      expect(page.has('cron')).toBe(shown);
+    },
+  );
+
   it.each([
     ['0 4 * * *', 'daily'],
     ['0 4 * * 1', 'weekly'],
@@ -650,7 +1415,7 @@ describe('the schedule card', () => {
     await ready(page);
     await choose(page.q('quick-choice'), 'weekly');
 
-    expect((page.q('cron') as MndwInput).value).toBe('30 3 * * 1');
+    expect(page.has('cron')).toBe(false);
     await vi.waitFor(() => expect(page.posted('schedule-preview')).toContainEqual({cron: '30 3 * * 1'}));
     await vi.waitFor(() => expect(text(page, 'reading')).toBe('At 03:30, every Monday'));
     expect((page.q('quick-choice') as MndwSegmented).value).toBe('weekly');
@@ -663,13 +1428,13 @@ describe('the schedule card', () => {
     await choose(page.q('quick-choice'), 'weekly');
     await vi.waitFor(() => expect(page.has('quick-weekday')).toBe(true));
     await type(page.q('quick-time'), '4:15', 'change');
-    await vi.waitFor(() => expect((page.q('cron') as MndwInput).value).toBe('15 4 * * 1'));
+    await vi.waitFor(() => expect(lastPreview(page)).toBe('15 4 * * 1'));
     await choose(page.q('quick-weekday'), '0');
-    await vi.waitFor(() => expect((page.q('cron') as MndwInput).value).toBe('15 4 * * 0'));
+    await vi.waitFor(() => expect(lastPreview(page)).toBe('15 4 * * 0'));
     await choose(page.q('quick-choice'), 'monthly');
     await vi.waitFor(() => expect(page.has('quick-day')).toBe(true));
     await choose(page.q('quick-day'), '28');
-    await vi.waitFor(() => expect((page.q('cron') as MndwInput).value).toBe('15 4 28 * *'));
+    await vi.waitFor(() => expect(lastPreview(page)).toBe('15 4 28 * *'));
   });
 
   it('refuses a time that is not HH:MM and leaves the cron field alone', async () => {
@@ -679,7 +1444,7 @@ describe('the schedule card', () => {
     await type(page.q('quick-time'), '25:00', 'change');
 
     expect(page.q('schedule-card').textContent).toContain('Enter the time as HH:MM');
-    expect((page.q('cron') as MndwInput).value).toBe('30 3 * * *');
+    expect(lastPreview(page)).toBe('30 3 * * *');
     expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
   });
 
@@ -691,6 +1456,7 @@ describe('the schedule card', () => {
 
     expect(page.has('quick-time')).toBe(false);
     expect((page.q('cron') as MndwInput).value).toBe('30 3 * * *');
+    expect(page.q('cron').closest('[data-testid="schedule-card"]')).not.toBeNull();
   });
 
   it('previews typed text after 300 ms, once, and words it', async () => {
@@ -699,6 +1465,7 @@ describe('the schedule card', () => {
     const page = open();
 
     await ready(page);
+    await choose(page.q('quick-choice'), 'custom');
 
     const before = page.count('schedule-preview');
 
@@ -728,6 +1495,7 @@ describe('the schedule card', () => {
     const page = open();
 
     await ready(page);
+    await choose(page.q('quick-choice'), 'custom');
     await type(page.q('cron'), cron);
     await vi.advanceTimersByTimeAsync(300);
     await vi.waitFor(() => expect(page.has('preview-error')).toBe(true));
@@ -813,7 +1581,7 @@ describe('saving', () => {
     await ready(page);
     await type(page.q('keep'), value);
 
-    expect(page.q('schedule-card').textContent).toContain(sentence);
+    expect(page.q('destination-card').textContent).toContain(sentence);
     expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
   });
 
@@ -885,8 +1653,11 @@ describe('the last run', () => {
 
     await ready(page, 'copies');
 
-    expect(text(page, 'last-run')).toBe('Backup saved Dec 13, 2026, 03:30 · took 14s · 34 MB');
-    expect(page.q('last-result').dataset.tone).toBe('success');
+    expect(text(page, 'last-run')).toBe('Dec 13, 2026, 03:30 · took 14s · 34 MB');
+    expect(text(page, 'run-card')).toContain('Last backup: Dec 13, 2026, 03:30');
+    // The time carries the outcome in its color; a success needs no sentence besides it.
+    expect(page.q('last-time').dataset.tone).toBe('success');
+    expect(page.has('last-result')).toBe(false);
     expect(text(page, 'next-run')).toBe('Mon, Dec 14, 03:30');
   });
 
@@ -899,6 +1670,7 @@ describe('the last run', () => {
 
     expect(text(page, 'last-result')).toBe('The router could not write the backup: no space left on device');
     expect(page.q('last-result').dataset.tone).toBe('error');
+    expect(page.q('last-time').dataset.tone).toBe('error');
     expect(text(page, 'missed')).toContain('A backup planned for Sat, Dec 12, 03:30 did not run');
   });
 
@@ -937,6 +1709,7 @@ describe('the last run', () => {
     await ready(page, 'copies');
 
     expect(page.q('last-result').dataset.tone).toBe('warning');
+    expect(page.q('last-time').dataset.tone).toBe('warning');
     expect(text(page, 'last-result')).toContain('did not confirm it');
   });
 });
@@ -1040,6 +1813,7 @@ describe('what Save sends', () => {
     const page = open();
 
     await ready(page);
+    await choose(page.q('quick-choice'), 'custom');
     await type(page.q('cron'), '0 4 * * 1');
 
     expect(saveButton(page).disabled).toBe(true);
@@ -1054,6 +1828,7 @@ describe('what Save sends', () => {
     const page = open();
 
     await ready(page);
+    await choose(page.q('quick-choice'), 'custom');
     await type(page.q('cron'), '0 25 * * *');
     (saveButton(page)).click();
     await vi.advanceTimersByTimeAsync(299);
@@ -1068,6 +1843,7 @@ describe('what Save sends', () => {
     const page = open();
 
     await ready(page);
+    await choose(page.q('quick-choice'), 'custom');
     mountedState().previewOf = () => {
       throw new Error('down');
     };
@@ -1202,14 +1978,43 @@ describe('the copies', () => {
 
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent?.replace(/\s+/g, ' ')).toContain('Dec 12, 2026, 20:23');
-    expect(rows[0]?.textContent).toContain('10 B');
+    expect(rows[0]?.textContent).toContain('10\u00a0B');
     expect(rows[0]?.textContent).not.toContain('13s');
     expect(page.host.querySelectorAll('thead th')).toHaveLength(3);
+    expect(page.host.querySelector('thead th')?.textContent).toBe('Backup');
+    // The file name first, the date and time under it.
+    expect(
+      [...(rows[0]?.querySelector('td')?.children ?? [])].slice(0, 2).map((child) => child.getAttribute('data-testid')),
+    )
+      .toEqual(['copy-name', 'copy-saved']);
+    expect(text(page, 'copy-saved')).toBe('Dec 12, 2026, 20:23');
+    expect(rows[0]?.querySelector('[data-testid="copy-name"]')?.textContent).toBe(NAME);
 
     const link = rows[0]?.querySelector('a');
 
     expect(link?.getAttribute('href')).toBe(`/api/plugins/device-backup-page/download?name=${NAME}`);
     expect(link?.getAttribute('download')).toBe(NAME);
+  });
+
+  it('keeps the size on one line and Download and Delete in one row, in a table that scrolls when it is too wide', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+    for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
+      const size = row.querySelector('td.size')?.textContent ?? '';
+
+      expect(size).toMatch(/^\d+\u00a0B$/);
+
+      const actions = row.querySelector('[data-testid="copy-actions"]');
+
+      expect([...(actions?.children ?? [])].map((child) => child.getAttribute('data-testid'))).toEqual([
+        'download',
+        'delete',
+      ]);
+    }
+
+    expect(page.q('copies-scroll').querySelector('table')).not.toBeNull();
   });
 
   it('marks a copy the router did not confirm', async () => {
@@ -1303,5 +2108,745 @@ describe('the copies', () => {
     expect(text(page, 'copies-card')).toContain(
       'To restore, open the router\'s web interface and load the file there.',
     );
+  });
+});
+
+describe('the next-backup tooltip on "Runs on schedule"', () => {
+  const chip = (page: Mounted): HTMLElement => page.q('header-status');
+  const tooltipOf = (page: Mounted): (HTMLElement & {text: string}) | null =>
+    chip(page).closest<HTMLElement & {text: string}>('mndw-tooltip');
+
+  it('carries the date and time the run card shows as "Next backup", and the badge takes keyboard focus', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('next-run')).toBe(true));
+
+    const tooltip = tooltipOf(page);
+
+    expect(chip(page).dataset.state).toBe('on');
+    expect(tooltip).not.toBeNull();
+    expect(tooltip?.text).toBe(`Next backup: ${text(page, 'next-run')}`);
+    expect(tooltip?.text).toContain('Dec 14');
+    // A tooltip shows on hover and on focus; the badge is the trigger, so it must be focusable.
+    expect(tooltip?.firstElementChild).toBe(chip(page));
+    expect(chip(page).getAttribute('tabindex')).toBe('0');
+  });
+
+  it('has no tooltip for Off', async () => {
+    const page = open((backend) => {
+      backend.status = statusBody('status-ok', (body) => {
+        body.settings.enabled = false;
+      });
+    });
+
+    await vi.waitFor(() => expect(page.has('header-status')).toBe(true));
+
+    expect(chip(page).dataset.state).toBe('off');
+    expect(tooltipOf(page)).toBeNull();
+    expect(chip(page).hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('has no tooltip for Error, which already shows its reason', async () => {
+    const page = open((backend) => {
+      backend.password = () => Promise.resolve({'password-set': false, 'state': 'idle'});
+    });
+
+    await vi.waitFor(() => expect(chip(page).dataset.state).toBe('error'));
+
+    expect(tooltipOf(page)).toBeNull();
+    expect(chip(page).hasAttribute('tabindex')).toBe(false);
+    expect(page.has('header-reason')).toBe(true);
+  });
+
+  it('has no tooltip when there is no next backup to name', async () => {
+    const page = open((backend) => {
+      backend.status = statusBody('status-ok', (body) => {
+        body.next = null;
+      });
+    });
+
+    await vi.waitFor(() => expect(page.has('header-status')).toBe(true));
+
+    expect(chip(page).dataset.state).toBe('on');
+    expect(tooltipOf(page)).toBeNull();
+  });
+});
+
+describe('Save follows the saved values', () => {
+  const NAME = 'd4d01d6d-bba0-45dd-adcd-16c9ea80c1d0';
+  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
+  const switchTo = async (page: Mounted, checked: boolean): Promise<void> => {
+    (page.q('schedule-switch') as MndwSwitch).checked = checked;
+    page.q('schedule-switch').dispatchEvent(new Event('change', {bubbles: true}));
+    await settled();
+  };
+  const waitPreview = async (page: Mounted): Promise<void> => {
+    await vi.waitFor(() => expect(page.q('preview').getAttribute('aria-busy')).toBe('false'));
+    await settled();
+  };
+
+  // Each field: change it (Save turns on), put it back (Save turns off, no "Unsaved changes" line).
+  const FIELDS: Array<[string, (page: Mounted) => Promise<void>, (page: Mounted) => Promise<void>]> = [
+    ['the switch', (page) => switchTo(page, false), (page) => switchTo(page, true)],
+    ['the disk', (page) => choose(page.q('disk-select'), ''), (page) => choose(page.q('disk-select'), NAME)],
+    [
+      'the folder',
+      (page) => type(page.q('subfolder'), 'other'),
+      (page) => type(page.q('subfolder'), 'mndw-backups'),
+    ],
+    [
+      'the schedule choice',
+      async (page) => {
+        await choose(page.q('quick-choice'), 'weekly');
+        await waitPreview(page);
+      },
+      async (page) => {
+        await choose(page.q('quick-choice'), 'daily');
+        await waitPreview(page);
+      },
+    ],
+    [
+      'the schedule choice, through monthly and weekly',
+      async (page) => {
+        await choose(page.q('quick-choice'), 'monthly');
+        await waitPreview(page);
+        await choose(page.q('quick-choice'), 'weekly');
+        await waitPreview(page);
+      },
+      async (page) => {
+        await choose(page.q('quick-choice'), 'daily');
+        await waitPreview(page);
+      },
+    ],
+    [
+      'the cron text',
+      async (page) => {
+        await choose(page.q('quick-choice'), 'custom');
+        await type(page.q('cron'), '0 4 * * 1');
+        await waitPreview(page);
+      },
+      async (page) => {
+        await type(page.q('cron'), '30 3 * * *');
+        await waitPreview(page);
+      },
+    ],
+    ['the copies to keep', (page) => type(page.q('keep'), '9'), (page) => type(page.q('keep'), '7')],
+  ];
+
+  it.each(FIELDS)('is on while %s differs and off again once it is put back', async (_name, change, undo) => {
+    const page = open();
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.host.querySelectorAll('mndw-option').length).toBe(1));
+
+    expect(saveOff(page)).toBe(true);
+
+    await change(page);
+    await vi.waitFor(() => expect(saveOff(page)).toBe(false));
+    expect(page.q('save').parentElement?.textContent).toContain('Unsaved changes');
+
+    await undo(page);
+    await vi.waitFor(() => expect(saveOff(page)).toBe(true));
+    expect(page.q('save').parentElement?.textContent).not.toContain('Unsaved changes');
+    expect(page.has('saved')).toBe(false);
+  });
+
+  it('stays off when a field is retyped to the saved value in other spelling', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('keep'), ' 07 ');
+
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('is on for two fields until both are back', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'other');
+    await type(page.q('keep'), '9');
+    await type(page.q('subfolder'), 'mndw-backups');
+
+    expect(saveOff(page)).toBe(false);
+
+    await type(page.q('keep'), '7');
+
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('compares with what was saved last, not with what the page loaded', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+    await vi.waitFor(() => expect(saveOff(page)).toBe(true));
+
+    await type(page.q('subfolder'), 'mndw-backups');
+
+    expect(saveOff(page)).toBe(false);
+
+    await type(page.q('subfolder'), 'nightly');
+
+    expect(saveOff(page)).toBe(true);
+  });
+});
+
+describe('the storage block', () => {
+  it('is called Storage and holds the disk, the folder and the copies to keep, in that order', async () => {
+    const page = open();
+
+    await ready(page);
+
+    const card = page.q('destination-card');
+
+    expect(card.querySelector('h2')?.textContent?.trim()).toBe('Storage');
+
+    const order = ['disk-select', 'subfolder', 'folder-path', 'keep'].map((id) =>
+      card.querySelector(`[data-testid="${id}"]`)
+    );
+
+    expect(order.every((node) => node !== null)).toBe(true);
+
+    for (let index = 1; index < order.length; index += 1) {
+      expect(
+        order[index - 1]?.compareDocumentPosition(order[index] as Node) ?? 0,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+
+    expect(page.q('schedule-card').querySelector('[data-testid="keep"]')).toBeNull();
+    expect(page.q('schedule-card').textContent).not.toContain('Copies to keep');
+  });
+
+  it('shows the copies to keep even when no disk is connected', async () => {
+    const page = open((backend) => {
+      backend.disks = {ok: true, disks: []};
+      backend.status = statusBody('status-new');
+    });
+
+    await ready(page);
+
+    expect(page.has('no-disk')).toBe(true);
+    expect(page.q('destination-card').querySelector('[data-testid="keep"]')).not.toBeNull();
+  });
+
+  it('drops the folder rules hint and says where the backups go, the path in bold', async () => {
+    const page = open();
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.has('folder-path')).toBe(true));
+
+    const card = page.q('destination-card');
+
+    expect(card.textContent).not.toContain('Letters, digits, dot, dash');
+    expect(card.textContent).not.toContain('Two routers of the same model');
+    expect(text(page, 'folder-path')).toMatch(/^Backups are saved to .+:\/mndw-backups\/$/);
+
+    const path = page.q('folder-path-text');
+
+    expect(path.localName).toBe('strong');
+    expect(path.parentElement).toBe(page.q('folder-path'));
+    // Right under the folder field.
+    expect(page.q('subfolder').closest('mndw-field')?.nextElementSibling).toBe(page.q('folder-path'));
+  });
+
+  it('still shows the field\'s own error for a folder name the rules refuse', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), '.hidden');
+
+    expect(page.q('destination-card').textContent).toContain('Use letters, digits, dot, dash and underscore');
+    expect(page.has('folder-path')).toBe(false);
+  });
+});
+
+describe('a row of the copies table', () => {
+  const component = readFileSync('src/components/CopiesCard.svelte', 'utf8');
+  const style = component.slice(component.indexOf('<style>'));
+  const rule = (selector: string): string => {
+    const match = new RegExp(`${selector.replace(/[[\]().|, ]/g, '\\$&')}\\s*{([^}]*)}`).exec(style);
+
+    return match?.[1] ?? '';
+  };
+
+  it('has the file name, the size and the buttons as the cells of one row, the saved date inside the name cell', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+    for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
+      const cells = [...row.children];
+
+      expect(cells.map((cell) => cell.localName)).toEqual(['td', 'td', 'td']);
+      expect(cells[0]?.querySelector('[data-testid="copy-name"]')).not.toBeNull();
+      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')).not.toBeNull();
+      expect(cells[1]?.classList.contains('size')).toBe(true);
+      expect(cells[2]?.querySelector('[data-testid="download"]')).not.toBeNull();
+      expect(cells[2]?.querySelector('[data-testid="delete"]')).not.toBeNull();
+      // The date is not a second row of the table: it hangs under the name inside the same cell.
+      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')?.parentElement).toBe(cells[0]);
+    }
+  });
+
+  it('never wraps a file name, and the table scrolls sideways when it does not fit', () => {
+    expect(rule('.file')).toContain('white-space: nowrap');
+    expect(rule('.file')).not.toContain('overflow-wrap');
+    expect(rule('.table-scroll')).toContain('overflow-x: auto');
+    expect(rule('.size')).toContain('white-space: nowrap');
+    expect(rule('.actions')).toContain('flex-wrap: nowrap');
+  });
+
+  it('puts the name, the size, Download and Delete on one baseline, not centred between the name and the date', () => {
+    expect(rule('.table-scroll :is(td, th)')).toContain('vertical-align: baseline');
+    expect(rule('.actions')).toContain('align-items: baseline');
+    expect(rule('.actions')).not.toContain('align-items: center');
+    // The date hangs below that line, smaller and muted.
+    expect(rule('.saved')).toContain('display: block');
+    expect(rule('.saved')).toContain('var(--mndw-text-muted)');
+  });
+});
+
+describe('what the header and the run button trust', () => {
+  const chip = (page: Mounted): HTMLElement => page.q('header-status');
+  const visible = (): void => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it.each([
+    ['not enough free space', {freeBytes: 10, neededBytes: 50}, 'no-space'],
+    ['a disk that is away', {diskPresent: false}, 'disk-away'],
+  ])(
+    'forgets %s when the next read of the copies fails, so the header does not keep a verdict it cannot check',
+    async (_name, bad, reason) => {
+      const page = open((backend) => {
+        backend.copies = {...backend.copies, ...bad};
+      });
+
+      await vi.waitFor(() => expect(chip(page).dataset.reason).toBe(reason));
+
+      mountedState().copiesStatus = 500;
+      visible();
+
+      await vi.waitFor(() => expect(chip(page).dataset.state).toBe('on'));
+      await vi.waitFor(() => expect(page.has('copies-problem')).toBe(true));
+
+      expect(text(page, 'copies-problem')).toBe('Could not read the list of copies.');
+      // The run button does not rest on a disk that is no longer known to be away.
+      expect(page.has('blocked')).toBe(false);
+
+      // The next good read brings the verdict back.
+      mountedState().copiesStatus = 200;
+      visible();
+
+      await vi.waitFor(() => expect(chip(page).dataset.reason).toBe(reason));
+    },
+  );
+
+  it('does not judge the old disk\'s copies against the new disk after a save, and waits for the reload', async () => {
+    const other = '11111111-2222-3333-4444-555555555555';
+    const first = (golden<Answer>('disks').body.disks as Array<Record<string, unknown>>)[0];
+    const page = open((backend) => {
+      backend.disks = {ok: true, disks: [first, {...first, uuid: other, label: 'Other'}]};
+      backend.copies = {...backend.copies, diskPresent: false};
+    });
+
+    await ready(page);
+    await vi.waitFor(() => expect(chip(page).dataset.reason).toBe('disk-away'));
+    await vi.waitFor(() => expect(page.host.querySelectorAll('mndw-option').length).toBe(2));
+
+    // The reload for the new disk is held: until it arrives nothing is known about that disk.
+    let open_: () => void = () => undefined;
+
+    mountedState().copiesGate = new Promise<void>((resolve) => {
+      open_ = resolve;
+    });
+    mountedState().copies = {...mountedState().copies, diskPresent: true};
+    await choose(page.q('disk-select'), other);
+    await vi.waitFor(() => expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(false));
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+
+    expect(chip(page).dataset.reason).toBe('');
+    expect(chip(page).dataset.state).toBe('on');
+
+    open_();
+    await settled();
+    await settled();
+
+    expect(chip(page).dataset.state).toBe('on');
+    expect(chip(page).dataset.reason).toBe('');
+
+    // A different answer, once it is for the new disk, is trusted.
+    mountedState().copiesGate = null;
+    mountedState().copies = {...mountedState().copies, diskPresent: false};
+    visible();
+
+    await vi.waitFor(() => expect(chip(page).dataset.reason).toBe('disk-away'));
+  });
+
+  it('keeps the old disk\'s list off the Copies tab until the new disk\'s list has been read', async () => {
+    const other = '11111111-2222-3333-4444-555555555555';
+    const first = (golden<Answer>('disks').body.disks as Array<Record<string, unknown>>)[0];
+    const page = open((backend) => {
+      backend.disks = {ok: true, disks: [first, {...first, uuid: other, label: 'Other'}]};
+    });
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.host.querySelectorAll('mndw-option').length).toBe(2));
+
+    mountedState().copiesGate = new Promise<void>(() => undefined);
+    await choose(page.q('disk-select'), other);
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+    await openTab(page, 'copies');
+
+    expect(page.has('copies-card')).toBe(false);
+  });
+});
+
+describe('a status answer that was asked for before a save', () => {
+  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
+
+  // The held answer travels through fetch and a JSON read: it lands a few ticks after the gate opens.
+  const landed = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await settled();
+  };
+
+  const holdOnePoll = async (page: Mounted): Promise<() => void> => {
+    // The answer is taken when the question arrives, as the router would have it then.
+    const old = structuredClone(mountedState().status);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    mountedState().down = () => gate.then(() => old);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(page.count('status')).toBeGreaterThan(1));
+    mountedState().down = null;
+
+    return release;
+  };
+
+  it('does not put the old settings back into the form or make the saved values unsaved', async () => {
+    const page = open();
+
+    await ready(page);
+
+    const release = await holdOnePoll(page);
+
+    await type(page.q('subfolder'), 'nightly');
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+
+    expect(saveOff(page)).toBe(true);
+
+    release();
+    await landed();
+
+    expect((page.q('subfolder') as unknown as {value: string}).value).toBe('nightly');
+    expect(saveOff(page)).toBe(true);
+    expect(page.has('saved')).toBe(true);
+    expect(page.q('save').parentElement?.textContent).not.toContain('Unsaved changes');
+
+    // And what the page now calls saved is the new value: putting the old one back is a change again.
+    await type(page.q('subfolder'), 'mndw-backups');
+
+    expect(saveOff(page)).toBe(false);
+
+    await type(page.q('subfolder'), 'nightly');
+
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('takes the settings of an answer that was asked after the save', async () => {
+    const page = open();
+
+    await ready(page);
+
+    const release = await holdOnePoll(page);
+
+    await type(page.q('subfolder'), 'nightly');
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+    release();
+    await landed();
+
+    // The next poll is asked after the save; it carries the new settings and the form follows it.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(page.count('status')).toBeGreaterThan(3));
+    await settled();
+
+    expect((page.q('subfolder') as unknown as {value: string}).value).toBe('nightly');
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('still brings in settings changed elsewhere while the form is untouched', async () => {
+    const page = open();
+
+    await ready(page);
+
+    mountedState().status = statusBody('status-ok', (body) => {
+      body.settings.subfolder = 'changed-elsewhere';
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect((page.q('subfolder') as unknown as {value: string}).value).toBe('changed-elsewhere'));
+
+    expect(saveOff(page)).toBe(true);
+  });
+});
+
+describe('the schedule after a detour through another choice', () => {
+  const quick = (page: Mounted): MndwSegmented => page.q('quick-choice') as MndwSegmented;
+  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
+  const lastPreview = (page: Mounted): string | undefined => {
+    const bodies = page.posted('schedule-preview') as Array<{cron: string}>;
+
+    return bodies.at(-1)?.cron;
+  };
+  const waitPreview = async (page: Mounted): Promise<void> => {
+    await vi.waitFor(() => expect(page.q('preview').getAttribute('aria-busy')).toBe('false'));
+    await settled();
+  };
+  // A preview for the plain `M H D * W` texts these tests use, built from a recorded one.
+  const readCron = (cron: string): Record<string, unknown> => {
+    const [minute = '', hour = '', dom = '', , dow = ''] = cron.split(' ');
+    const list = (field: string): number[] | '*' => {
+      if (field === '*') {
+        return '*';
+      }
+
+      const range = /^(\d+)-(\d+)$/.exec(field);
+
+      if (range !== null) {
+        const from = Number(range[1]);
+
+        return Array.from({length: Number(range[2]) - from + 1}, (_, index) => from + index);
+      }
+
+      return [Number(field)];
+    };
+    const template = previewBody('30 3 * * *') as {fields: Record<string, unknown>};
+
+    return {
+      ...template,
+      fields: {
+        ...template.fields,
+        minute: list(minute),
+        hour: list(hour),
+        dom: list(dom),
+        dow: list(dow),
+        dayMatch: dom !== '*' ? 'dom' : dow !== '*' ? 'dow' : 'every',
+      },
+    };
+  };
+  const savedAs = (cron: string) => (backend: Backend): void => {
+    backend.status = statusBody('status-ok', (body) => {
+      body.settings.cron = cron;
+      body.next = undefined;
+    });
+    backend.previewOf = readCron;
+  };
+  const pick = async (page: Mounted, choice: string): Promise<void> => {
+    await choose(quick(page), choice);
+    await waitPreview(page);
+  };
+
+  it('puts a weekly schedule back on its weekday after Daily', async () => {
+    const page = open(savedAs('30 3 * * 5'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('weekly'));
+    await waitPreview(page);
+    await pick(page, 'daily');
+
+    expect(saveOff(page)).toBe(false);
+
+    await pick(page, 'weekly');
+
+    expect(lastPreview(page)).toBe('30 3 * * 5');
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('puts a monthly schedule back on its day after Daily', async () => {
+    const page = open(savedAs('30 3 15 * *'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('monthly'));
+    await waitPreview(page);
+    await pick(page, 'daily');
+    await pick(page, 'monthly');
+
+    expect(lastPreview(page)).toBe('30 3 15 * *');
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('puts a Custom schedule back with its typed text after Daily', async () => {
+    const page = open(savedAs('30 3 * * 1-5'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('custom'));
+    await waitPreview(page);
+    await pick(page, 'daily');
+
+    expect(page.has('cron')).toBe(false);
+
+    await pick(page, 'custom');
+
+    expect((page.q('cron') as MndwInput).value).toBe('30 3 * * 1-5');
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('puts a weekly schedule back after Monthly and after Custom, too', async () => {
+    const page = open(savedAs('30 3 * * 5'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('weekly'));
+    await waitPreview(page);
+    await pick(page, 'monthly');
+    await pick(page, 'weekly');
+
+    expect(lastPreview(page)).toBe('30 3 * * 5');
+    expect(saveOff(page)).toBe(true);
+
+    await pick(page, 'custom');
+
+    expect((page.q('cron') as MndwInput).value).toBe('30 3 * * 5');
+    expect(saveOff(page)).toBe(true);
+  });
+
+  it('keeps the weekday and the day the user picked while the choice changes', async () => {
+    const page = open(savedAs('30 3 * * *'));
+
+    await ready(page);
+    await waitPreview(page);
+    await pick(page, 'weekly');
+    await choose(page.q('quick-weekday'), '3');
+    await waitPreview(page);
+    await pick(page, 'monthly');
+    await choose(page.q('quick-day'), '9');
+    await waitPreview(page);
+    await pick(page, 'weekly');
+
+    expect(lastPreview(page)).toBe('30 3 * * 3');
+
+    await pick(page, 'monthly');
+
+    expect(lastPreview(page)).toBe('30 3 9 * *');
+  });
+
+  it('gives Custom back the text typed last, not the cron of a quick choice', async () => {
+    const page = open(savedAs('30 3 * * *'));
+
+    await ready(page);
+    await waitPreview(page);
+    await pick(page, 'custom');
+    await type(page.q('cron'), '0 4 * * 1-5');
+    await waitPreview(page);
+    await pick(page, 'weekly');
+    await pick(page, 'custom');
+
+    expect((page.q('cron') as MndwInput).value).toBe('0 4 * * 1-5');
+
+    await type(page.q('cron'), '0 5 * * 1-5');
+    await waitPreview(page);
+    await pick(page, 'daily');
+    await pick(page, 'custom');
+
+    expect((page.q('cron') as MndwInput).value).toBe('0 5 * * 1-5');
+  });
+
+  it('keeps the time of the quick choices through a detour', async () => {
+    const page = open(savedAs('30 3 * * 5'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('weekly'));
+    await waitPreview(page);
+    await type(page.q('quick-time'), '4:15', 'change');
+    await waitPreview(page);
+    await pick(page, 'daily');
+    await pick(page, 'weekly');
+
+    expect(lastPreview(page)).toBe('15 4 * * 5');
+  });
+
+  it('forgets what a choice held once other settings are saved', async () => {
+    const page = open(savedAs('30 3 * * 5'));
+
+    await ready(page);
+    await vi.waitFor(() => expect(quick(page).value).toBe('weekly'));
+    await waitPreview(page);
+    await pick(page, 'daily');
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+    await waitPreview(page);
+    await pick(page, 'weekly');
+
+    expect(lastPreview(page)).toBe('30 3 * * 1');
+  });
+
+  it('builds two quick edits on each other even when the preview of the first is slow', async () => {
+    const page = open(savedAs('30 3 * * *'));
+
+    await ready(page);
+    await waitPreview(page);
+
+    let release: () => void = () => undefined;
+
+    mountedState().previewGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await choose(quick(page), 'weekly');
+    await vi.waitFor(() => expect(page.has('quick-weekday')).toBe(true));
+    await choose(page.q('quick-weekday'), '4');
+    await type(page.q('quick-time'), '5:10', 'change');
+    await choose(page.q('quick-weekday'), '2');
+
+    expect((page.q('quick-weekday') as MndwSegmented).value).toBe('2');
+    expect((page.q('quick-time') as MndwInput).value).toBe('05:10');
+
+    mountedState().previewGate = null;
+    release();
+    await vi.waitFor(() => expect(lastPreview(page)).toBe('10 5 * * 2'));
+    await waitPreview(page);
+
+    expect(quick(page).value).toBe('weekly');
+    expect((page.q('quick-weekday') as MndwSegmented).value).toBe('2');
+    expect((page.q('quick-time') as MndwInput).value).toBe('05:10');
+  });
+
+  it('leaves the controls and the cron in step when an older reading arrives after a newer edit', async () => {
+    const page = open(savedAs('30 3 * * *'));
+
+    await ready(page);
+    await waitPreview(page);
+
+    let release: () => void = () => undefined;
+
+    mountedState().previewGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await choose(quick(page), 'weekly');
+    await vi.waitFor(() => expect(page.has('quick-weekday')).toBe(true));
+    // The first reading is still on its way; the next edit and a detour come in before it.
+    await choose(quick(page), 'monthly');
+    await choose(quick(page), 'weekly');
+
+    mountedState().previewGate = null;
+    release();
+    await vi.waitFor(() => expect(page.q('preview').getAttribute('aria-busy')).toBe('false'));
+    await settled();
+
+    const shown = (page.q('quick-weekday') as MndwSegmented).value;
+
+    expect(lastPreview(page)).toBe(`30 3 * * ${shown}`);
+    expect(quick(page).value).toBe('weekly');
   });
 });

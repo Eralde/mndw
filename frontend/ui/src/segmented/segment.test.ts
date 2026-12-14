@@ -44,6 +44,7 @@ describe('<mndw-segment>', () => {
   it('uses the validated accent pair for selected segments and an accent hover', () => {
     const cssText = String(MndwSegment.styles);
 
+    expect(cssText).toContain('white-space: var(--_mndw-segment-white-space, nowrap)');
     expect(cssText).toMatch(
       /:host\(\[aria-checked='true'\]\)\s+\[part='segment'\]\s*\{[^}]*background:\s*var\(--mndw-accent\);[^}]*color:\s*var\(--mndw-accent-contrast\);/u,
     );

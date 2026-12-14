@@ -215,6 +215,11 @@ export class MndwBarChart extends LitElement {
     super.disconnectedCallback();
   }
 
+  public override connectedCallback(): void {
+    super.connectedCallback();
+    this.touchTooltip.attach();
+  }
+
   private updateAccessibilityLabel(): void {
     this.ariaLabelState.setGenerated(buildBarAriaLabel(
       this.points,

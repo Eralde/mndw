@@ -256,6 +256,11 @@ shows the Svelte adapter; its component also invalidates an in-flight request on
 the component into `target`, then pass `layer.setCleanup` a function that unmounts it. The host
 runs the cleanup when the overlay closes, the plugin unmounts, or mounting fails.
 
+At 720 px wide and below, the host's phone layout turns modal and drawer overlays into full-width bottom sheets,
+including plugin dialogs: the host drops the requested width, height and limits, and sizes the dialog to its content
+up to the viewport height. Keep dialog content usable at that width and let it scroll inside the dialog body rather
+than relying on a fixed dialog size.
+
 Svelte:
 
 ```ts

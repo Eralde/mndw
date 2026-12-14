@@ -3,11 +3,13 @@ import {describe, expect, it} from 'vitest';
 import type {OverlayPlacement} from '@mndw/sdk';
 import {
   type AnchorRect,
+  MOBILE_OVERLAY_MAX_WIDTH,
   POPOVER_FLIP_ORDER,
   availablePopoverHeight,
   coercePlacement,
   computePopoverCoords,
   computeTooltipCoords,
+  isMobileSheet,
   resolveSizing,
   selectPresentation,
 } from './position.js';
@@ -57,11 +59,21 @@ describe('shared positioning', () => {
     });
   });
 
-  it('parameterizes select presentation breakpoint', () => {
-    expect(selectPresentation(600)).toBe('sheet');
-    expect(selectPresentation(601)).toBe('popover');
-    expect(selectPresentation(720, 720)).toBe('sheet');
-    expect(selectPresentation(721, 720)).toBe('popover');
+  it('turns modal and drawer overlays into sheets at 720px and below', () => {
+    expect(MOBILE_OVERLAY_MAX_WIDTH).toBe(720);
+    expect(isMobileSheet('modal', 720)).toBe(true);
+    expect(isMobileSheet('modal', 721)).toBe(false);
+    expect(isMobileSheet('drawer', 720)).toBe(true);
+    expect(isMobileSheet('drawer', 721)).toBe(false);
+    expect(isMobileSheet('popover', 720)).toBe(false);
+    expect(isMobileSheet('custom', 720)).toBe(false);
+  });
+
+  it('uses the default phone breakpoint for select sheets and keeps the override', () => {
+    expect(selectPresentation(720)).toBe('sheet');
+    expect(selectPresentation(721)).toBe('popover');
+    expect(selectPresentation(600, 600)).toBe('sheet');
+    expect(selectPresentation(601, 600)).toBe('popover');
   });
 
   it('parameterizes popover gap and viewport padding', () => {

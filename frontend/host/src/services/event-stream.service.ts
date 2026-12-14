@@ -9,6 +9,12 @@ const RECONNECT_JITTER = 0.2;
 const REPLAY_PAGE_SIZE = 100;
 const LIVE_BUFFER_LIMIT = 1_024;
 const DEDUP_LIMIT = 2_048;
+// A tab refused at the subscriber limit waits for another tab to leave, which takes far longer than a dropped
+// connection, so it retries more slowly than the ordinary reconnect.
+const LIMIT_RECONNECT_MIN_MS = 2_000;
+const LIMIT_RECONNECT_MAX_MS = 30_000;
+// Application close code of `/ws/events` when the daemon has no free subscriber slot (contracts/routing.md).
+export const EVENT_SOCKET_CLOSE_SUBSCRIBER_LIMIT = 4100;
 
 type Timer = ReturnType<typeof globalThis.setTimeout>;
 type EventHandler = (event: MndwEvent) => void;
@@ -36,6 +42,12 @@ export interface EventStreamEnvironment {
   readonly clearTimeout?: typeof globalThis.clearTimeout;
   readonly random?: () => number;
   readonly diagnostic?: (message: string, error?: unknown) => void;
+}
+
+/** Whether the daemon refuses this tab's live updates; true until a slot frees and the stream reconnects. */
+export interface LiveUpdatesStatus {
+  isLiveUpdatesUnavailable(): boolean;
+  subscribeLiveUpdatesUnavailable(listener: (unavailable: boolean) => void): () => void;
 }
 
 export interface EventStreamService {
@@ -159,7 +171,7 @@ const deepFreezeEvent = (value: unknown): void => {
   Object.freeze(value);
 };
 
-export class EventStreamManager implements EventStreamService {
+export class EventStreamManager implements EventStreamService, LiveUpdatesStatus {
   private readonly socketFactory: typeof WebSocket | undefined;
   private readonly schedule: typeof globalThis.setTimeout;
   private readonly cancelSchedule: typeof globalThis.clearTimeout;
@@ -169,6 +181,8 @@ export class EventStreamManager implements EventStreamService {
   private readonly deliveredIds = new Set<string>();
   private readonly deliveredOrder: string[] = [];
   private readonly liveBuffer: MndwEvent[] = [];
+  private readonly unavailableListeners = new Set<(unavailable: boolean) => void>();
+  private unavailable = false;
   private socket: WebSocket | undefined;
   private lastSentWireFilters: readonly string[] | undefined;
   private reconnectTimer: Timer | undefined;
@@ -231,6 +245,30 @@ export class EventStreamManager implements EventStreamService {
         };
       }).pipe(takeUntil(lifetime.ended$)),
     };
+  }
+
+  public isLiveUpdatesUnavailable(): boolean {
+    return this.unavailable;
+  }
+
+  public subscribeLiveUpdatesUnavailable(listener: (unavailable: boolean) => void): () => void {
+    this.unavailableListeners.add(listener);
+
+    return () => {
+      this.unavailableListeners.delete(listener);
+    };
+  }
+
+  private setUnavailable(unavailable: boolean): void {
+    if (this.unavailable === unavailable) {
+      return;
+    }
+
+    this.unavailable = unavailable;
+
+    for (const listener of [...this.unavailableListeners]) {
+      listener(unavailable);
+    }
   }
 
   private selectEvents(
@@ -323,7 +361,7 @@ export class EventStreamManager implements EventStreamService {
     this.socket = socket;
     socket.addEventListener('open', () => this.handleOpen(socket));
     socket.addEventListener('message', (event) => this.handleMessage(socket, event.data));
-    socket.addEventListener('close', () => this.handleClose(socket));
+    socket.addEventListener('close', (event) => this.handleClose(socket, event));
     socket.addEventListener('error', (error) => this.diagnostic('event stream socket error', error));
   }
 
@@ -332,7 +370,6 @@ export class EventStreamManager implements EventStreamService {
       return;
     }
 
-    this.reconnectAttempt = 0;
     this.lastSentWireFilters = undefined;
     this.sendSubscribe();
     this.catchingUp = true;
@@ -341,13 +378,17 @@ export class EventStreamManager implements EventStreamService {
     this.requestReplay(this.lastSeenId);
   }
 
-  private handleClose(socket: WebSocket): void {
+  private handleClose(socket: WebSocket, event: CloseEvent): void {
     if (this.socket !== socket) {
       return;
     }
 
     this.socket = undefined;
     this.lastSentWireFilters = undefined;
+
+    if (event.code === EVENT_SOCKET_CLOSE_SUBSCRIBER_LIMIT) {
+      this.setUnavailable(true);
+    }
 
     if (this.registrations.size > 0 && !this.closing) {
       this.scheduleReconnect();
@@ -370,6 +411,12 @@ export class EventStreamManager implements EventStreamService {
     }
 
     const message = asObject(decoded) as SocketMessage | undefined;
+
+    // The daemon answered after the subscribe, so it kept the subscription: any earlier refusal is over.
+    if (typeof message?.type === 'string') {
+      this.reconnectAttempt = 0;
+      this.setUnavailable(false);
+    }
 
     if (message?.type === 'event') {
       this.handleIncomingEvent(message.event);
@@ -573,7 +620,10 @@ export class EventStreamManager implements EventStreamService {
       return;
     }
 
-    const base = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * 2 ** this.reconnectAttempt++);
+    const [min, max] = this.unavailable
+      ? [LIMIT_RECONNECT_MIN_MS, LIMIT_RECONNECT_MAX_MS]
+      : [RECONNECT_MIN_MS, RECONNECT_MAX_MS];
+    const base = Math.min(max, min * 2 ** this.reconnectAttempt++);
     const jitter = 1 - RECONNECT_JITTER + this.random() * 2 * RECONNECT_JITTER;
 
     this.reconnectTimer = this.schedule(() => {
@@ -604,6 +654,8 @@ export class EventStreamManager implements EventStreamService {
     this.replaying = false;
     this.liveBuffer.length = 0;
     this.lastSentWireFilters = undefined;
+    this.reconnectAttempt = 0;
+    this.setUnavailable(false);
 
     const socket = this.socket;
 
@@ -615,6 +667,8 @@ export class EventStreamManager implements EventStreamService {
   }
 }
 
-export function createEventStreamService(environment: EventStreamEnvironment = {}): EventStreamService {
+export function createEventStreamService(
+  environment: EventStreamEnvironment = {},
+): EventStreamService & LiveUpdatesStatus {
   return new EventStreamManager(environment);
 }

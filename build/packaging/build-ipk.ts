@@ -8,6 +8,11 @@ import {pathToFileURL} from 'node:url';
 import {pack as tarPack} from 'tar-stream';
 import crossSpawn from 'cross-spawn';
 import {hasShebang, toLf, toLfBuffer} from '../../tooling/cli/src/line-endings.js';
+import {
+  type LicenseSources,
+  THIRD_PARTY_LICENSES_FILE,
+  writeThirdPartyLicenses,
+} from '../../tooling/cli/src/third-party-licenses.js';
 import {PRODUCT_TARGETS, PRODUCT_TARGET_CONFIG, type ProductTarget, isProductTarget} from '../targets.js';
 import {discoverBuiltinPlugins} from '../builtin-plugins.js';
 import {type PrecompressResult, precompressWebRoot} from './precompress.js';
@@ -193,6 +198,7 @@ export function collectStagePaths(): {
   devicePortHelper: string;
   selfUpdateHelper: string;
   daemonConfig: string;
+  thirdPartyLicenses: string;
   hooks: string[];
 } {
   const hookScripts = [
@@ -215,6 +221,7 @@ export function collectStagePaths(): {
     devicePortHelper: path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-device-port.sh'),
     selfUpdateHelper: path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-self-update.sh'),
     daemonConfig: path.join('opt', 'etc', 'mndw.conf'),
+    thirdPartyLicenses: path.join('opt', 'share', 'doc', 'mndw', THIRD_PARTY_LICENSES_FILE),
     hooks: [
       path.join('opt', 'etc', 'ndm', 'mndw-hook-common.sh'),
       ...hookScripts.map((hook) => path.join('opt', 'etc', 'ndm', hook, '10-mndw')),
@@ -237,6 +244,7 @@ export function verifyStage(
     [p.devicePortHelper, 'device port helper'],
     [p.selfUpdateHelper, 'self-update helper'],
     [p.daemonConfig, 'daemon config'],
+    [p.thirdPartyLicenses, 'third-party licenses'],
   ];
 
   for (const [relPath, label] of checks) {
@@ -414,6 +422,19 @@ export function stageDeployFiles(repoRoot: string, stagingDir: string): void {
 
   fs.mkdirSync(hooksDestination, {recursive: true});
   fs.cpSync(hooksSource, hooksDestination, {recursive: true});
+}
+
+/**
+ * Writes the notices of the outside Go modules linked into the staged `mndwd`. The built-in backends run
+ * inside `mndwd` (`mndwd backend <name>`), so this one binary covers them all. The package always ships the file.
+ */
+export function stageThirdPartyLicenses(repoRoot: string, stagingDir: string, sources: LicenseSources = {}): void {
+  const daemon = path.join(stagingDir, collectStagePaths().mndwd);
+  const noticeDir = path.dirname(path.join(stagingDir, collectStagePaths().thirdPartyLicenses));
+
+  fs.mkdirSync(noticeDir, {recursive: true});
+
+  writeThirdPartyLicenses(daemon, noticeDir, {cwd: path.join(repoRoot, 'daemon', 'mndwd'), ...sources});
 }
 
 export async function buildDataTar(
@@ -778,6 +799,7 @@ export async function buildOneArch(
     stageSharedArtifacts(repoRoot, stagingDir, descriptor.shared);
     stageDeployFiles(repoRoot, stagingDir);
     stageTargetArtifacts(repoRoot, stagingDir, descriptor, arch);
+    stageThirdPartyLicenses(repoRoot, stagingDir);
     verifyStage(stagingDir, descriptor.shared.frontend.sharedBundles);
 
     const precompressed = precompressStagedWebRoot(stagingDir);

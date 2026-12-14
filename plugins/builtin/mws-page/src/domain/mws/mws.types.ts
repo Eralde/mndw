@@ -1,4 +1,5 @@
 import type {FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
+import type {AirtimeLoadHistory} from './airtime-load';
 
 export interface MwsClient {
   mac: string;
@@ -60,6 +61,8 @@ export interface MwsLiveTelemetry {
   readonly memory: MwsUtilSeries;
   readonly wifi24: MwsUtilSeries;
   readonly wifi5: MwsUtilSeries;
+  /** Router-time channel-load history; absent when the sample has neither uptime nor points. */
+  readonly airtime?: AirtimeLoadHistory;
 }
 
 export interface MwsNode {

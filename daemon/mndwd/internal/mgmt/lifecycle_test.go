@@ -524,11 +524,14 @@ func TestSuccessfulUpdatesRemovePreviousVersionBackups(t *testing.T) {
 		manifestJSON := strings.Replace(staticServiceManifest(version), `"name":"svc"`, `"name":"hello"`, 1)
 		resp := postUpdate(t, srv, manifestJSON, version)
 
-		resp.Body.Close()
-
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("update to %s status = %d, want 200", version, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+
+			resp.Body.Close()
+			t.Fatalf("update to %s status = %d, want 200: %s", version, resp.StatusCode, body)
 		}
+
+		resp.Body.Close()
 	}
 
 	entries, err := os.ReadDir(cfg.UserPluginsDir)
@@ -568,11 +571,14 @@ func TestUpdateBackupCleanupFailureDoesNotFailUpdate(t *testing.T) {
 	manifestJSON := strings.Replace(staticServiceManifest("2.0.0"), `"name":"svc"`, `"name":"hello"`, 1)
 	resp := postUpdate(t, srv, manifestJSON, "new")
 
-	resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("update status = %d, want 200", resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+
+		resp.Body.Close()
+		t.Fatalf("update status = %d, want 200: %s", resp.StatusCode, body)
 	}
+
+	resp.Body.Close()
 
 	wantBackup := filepath.Join(cfg.UserPluginsDir, "hello.previous-1.0.0")
 
@@ -602,7 +608,9 @@ func TestUpdateFailureRestoresPriorSnapshotAndDurableState(t *testing.T) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("update status = %d, want 502", resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+
+		t.Fatalf("update status = %d, want 502: %s", resp.StatusCode, body)
 	}
 
 	if len(runtime.startVersions) != 2 || runtime.startVersions[0] != "2.0.0" || runtime.startVersions[1] != "1.0.0" {
@@ -616,7 +624,7 @@ func TestUpdateFailureRestoresPriorSnapshotAndDurableState(t *testing.T) {
 	}
 }
 
-func TestUpdateRollbackFailureLeavesPluginStoppedAndBlocked(t *testing.T) {
+func TestUpdateOldRestartFailureLeavesPluginEnabledAndAvailable(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store := newLifecycleServer(t, runtime, nil)
 	runtime.store = store
@@ -632,18 +640,27 @@ func TestUpdateRollbackFailureLeavesPluginStoppedAndBlocked(t *testing.T) {
 
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusInternalServerError {
-		t.Fatalf("update status = %d, want 500", resp.StatusCode)
+	if resp.StatusCode != http.StatusBadGateway {
+		body, _ := io.ReadAll(resp.Body)
+
+		t.Fatalf("update status = %d, want 502: %s", resp.StatusCode, body)
+	}
+
+	body, _ := io.ReadAll(resp.Body)
+
+	if !strings.Contains(string(body), "previous version is restored; it is being started") ||
+		!strings.Contains(string(body), "Upload the update again") {
+		t.Fatalf("old restart failure message = %s", body)
 	}
 
 	record, _ := store.Get("svc")
 
-	if record.Enabled {
-		t.Fatalf("rollback-failed record remained enabled: %+v", record)
+	if !record.Enabled || record.Version != "1.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("restored record after old restart failure = %+v", record)
 	}
 
-	if !runtime.BlocksTraffic("svc") {
-		t.Fatal("rollback failure reopened plugin traffic")
+	if runtime.BlocksTraffic("svc") {
+		t.Fatal("old restart failure blocked restored plugin traffic")
 	}
 }
 
@@ -682,12 +699,31 @@ func TestUpdateBackendToBackendRequiresApproval(t *testing.T) {
 	runtime.events = nil
 	runtime.drops = 0
 	manifestJSON := strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
-	resp := postUpdate(t, srv, manifestJSON, "new")
+	resp := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json":  manifestJSON,
+		"index.js":       "new",
+		"backend/run.sh": "#!/bin/sh\n",
+	}))
 
 	defer resp.Body.Close()
 
-	assertApprovalRequired(t, resp)
+	var staged ListEntry
+
+	if resp.StatusCode != http.StatusAccepted || json.NewDecoder(resp.Body).Decode(&staged) != nil {
+		t.Fatalf("update upload status = %d, want 202 with pending update", resp.StatusCode)
+	}
+
+	if staged.PendingUpdate == nil || !staged.PendingUpdate.NeedsApproval || staged.PendingUpdate.Digest == "" || staged.PendingUpdate.Size == 0 {
+		t.Fatalf("staged update projection = %+v, want digest, size, and approval requirement", staged.PendingUpdate)
+	}
+
 	assertUpdateWasNotStarted(t, runtime, store, cfg.UserPluginsDir, "1.0.0", "old")
+
+	stagedCommand := filepath.Join(cfg.StagingDir, updateStageName("svc", staged.PendingUpdate.Digest), "backend", "run.sh")
+	info, err := os.Stat(stagedCommand)
+	if err != nil || info.Mode().Perm()&0o111 != 0 {
+		t.Fatalf("staged command mode = %v, %v; want non-executable", info, err)
+	}
 }
 
 func TestUpdateAddingBackendToStaticPluginRequiresApproval(t *testing.T) {
@@ -710,34 +746,21 @@ func TestUpdateAddingBackendToStaticPluginRequiresApproval(t *testing.T) {
 	runtime.events = nil
 	runtime.drops = 0
 	manifestJSON := strings.Replace(backendManifest, `"1.0.0"`, `"2.0.0"`, 1)
-	resp = postUpdate(t, srv, manifestJSON, "new")
+	resp = upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json":  manifestJSON,
+		"index.js":       "new",
+		"backend/run.sh": "#!/bin/sh\n",
+	}))
 
 	defer resp.Body.Close()
 
-	assertApprovalRequired(t, resp)
+	var staged ListEntry
+
+	if resp.StatusCode != http.StatusAccepted || json.NewDecoder(resp.Body).Decode(&staged) != nil || staged.PendingUpdate == nil || !staged.PendingUpdate.NeedsApproval {
+		t.Fatalf("backend-adding upload = status %d, entry %+v", resp.StatusCode, staged)
+	}
+
 	assertUpdateWasNotStarted(t, runtime, store, cfg.UserPluginsDir, "1.0.0", "old")
-}
-
-func assertApprovalRequired(t *testing.T, resp *http.Response) {
-	t.Helper()
-
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("update status = %d, want 409", resp.StatusCode)
-	}
-
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatalf("decode update error: %v", err)
-	}
-
-	if body.Error.Code != "APPROVAL_REQUIRED" {
-		t.Fatalf("update error code = %q, want APPROVAL_REQUIRED", body.Error.Code)
-	}
 }
 
 func assertUpdateWasNotStarted(t *testing.T, runtime *lifecycleTestRuntime, store *state.Store, userPluginsDir, version, fileContents string) {
@@ -749,7 +772,7 @@ func assertUpdateWasNotStarted(t *testing.T, runtime *lifecycleTestRuntime, stor
 
 	record, ok := store.Get("svc")
 
-	if !ok || record.Version != version || !record.Enabled || record.Approval != state.ApprovalApproved {
+	if !ok || record.Version != version || !record.Enabled || record.Approval != state.ApprovalApproved || record.PendingUpdate == nil {
 		t.Fatalf("state after refused update = %+v, exists=%t", record, ok)
 	}
 
@@ -770,14 +793,57 @@ func staticServiceManifest(version string) string {
 func postUpdate(t *testing.T, srv *httptest.Server, manifestJSON, index string) *http.Response {
 	t.Helper()
 
-	body := makeZip(t, map[string]string{
+	entry := uploadStagedUpdate(t, srv, manifestJSON, index)
+
+	return postNameWithUpdate(t, srv, "/api/mgmt/approve", entry.Name, entry.PendingUpdate.Digest)
+}
+
+func uploadStagedUpdate(t *testing.T, srv *httptest.Server, manifestJSON, index string) ListEntry {
+	t.Helper()
+
+	archive := makeZip(t, map[string]string{
 		"manifest.json":  manifestJSON,
 		"index.js":       index,
 		"backend/run.sh": "#!/bin/sh\n",
 	})
-	resp, err := http.Post(srv.URL+"/api/mgmt/update", "application/zip", bytes.NewReader(body))
+
+	return uploadArchiveStagedUpdate(t, srv, archive)
+}
+
+func uploadArchiveStagedUpdate(t *testing.T, srv *httptest.Server, archive []byte) ListEntry {
+	t.Helper()
+
+	staged := upload(t, srv, archive)
+	var entry ListEntry
+
+	if staged.StatusCode != http.StatusAccepted {
+		contents, _ := io.ReadAll(staged.Body)
+
+		staged.Body.Close()
+		t.Fatalf("update upload status = %d, want 202: %s", staged.StatusCode, contents)
+	}
+
+	if err := json.NewDecoder(staged.Body).Decode(&entry); err != nil {
+		staged.Body.Close()
+		t.Fatalf("decode staged update: %v", err)
+	}
+
+	staged.Body.Close()
+
+	if entry.PendingUpdate == nil {
+		t.Fatal("uploaded update has no pendingUpdate projection")
+	}
+
+	return entry
+}
+
+func postNameWithUpdate(t *testing.T, srv *httptest.Server, path, name, digest string) *http.Response {
+	t.Helper()
+
+	body, _ := json.Marshal(map[string]string{"name": name, "update": digest})
+	resp, err := http.Post(srv.URL+path, "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("update POST: %v", err)
+		t.Fatalf("POST %s: %v", path, err)
 	}
 
 	return resp

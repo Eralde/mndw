@@ -2,7 +2,14 @@ import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} f
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
 import {dispatchBeforeChange} from '../forms/before-change.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
-import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
+import {
+  type MndwControlSize,
+  accentHover,
+  focusRing,
+  hostTypography,
+  surfaceHover,
+  touchTarget,
+} from '../styles/base.js';
 
 export const MNDW_SWITCH_TAG = 'mndw-switch';
 
@@ -49,6 +56,8 @@ export class MndwSwitch extends LitElement {
 
       gap: var(--mndw-space-1);
     }
+
+    ${touchTarget(':host', 'after')}
 
     :host([disabled]) {
       color: var(--mndw-text-muted);

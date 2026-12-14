@@ -138,7 +138,7 @@ describe('MwsNodesTableComponent', () => {
       'connection',
       'firmware',
     ]);
-    expect(headers).toHaveLength(8);
+    expect(headers).toHaveLength(7);
     expect(table.querySelector('.node-name')?.textContent).toContain('Node A');
     expect(table.querySelector('.node-name')?.textContent).toContain('Controller');
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
@@ -276,7 +276,10 @@ describe('MwsNodesTableComponent', () => {
 
     await settle(table);
 
-    table.shadowRoot.querySelector<HTMLButtonElement>('[part="column-menu-trigger"]')?.click();
+    const trigger = table.shadowRoot.querySelector<HTMLButtonElement>('[part="column-menu-trigger"]');
+
+    expect(trigger?.closest('[part="toolbar"]')).not.toBeNull();
+    trigger?.click();
     await settle(table);
 
     const menu = document.querySelector('mndw-column-menu') as unknown as TableElement | null;

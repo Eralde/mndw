@@ -89,12 +89,16 @@ describe('mwsd status', () => {
         live: true,
         telemetry: {
           sampledAt: new Date(now - 1_000).toISOString(),
-          system: {memtotal: 1000},
+          system: {memtotal: 1000, uptime: '5021'},
           cpuRrd: {data: [{t: 100, v: 27}, {t: 103, v: 31}]},
           memoryRrd: {data: [{t: 100, v: 500}, {t: 103, v: 750}]},
           wifiUtil: [
             {interface: 'WifiMaster0', t: [200, 203], load: [28, 31]},
             {interface: 'WifiMaster1', t: [200], load: [10]},
+          ],
+          wifiUtilMinute: [
+            {interface: 'WifiMaster0', t: [60, 120], load: [40, 44]},
+            {interface: 'WifiMaster1', t: [120], load: [9]},
           ],
         },
       }],
@@ -109,6 +113,38 @@ describe('mwsd status', () => {
     // Newest Wi-Fi sample is anchored at sampledAt; the earlier one is 3s before.
     expect(telemetry?.wifi24).toEqual({times: [anchor - 3_000, anchor], values: [28, 31]});
     expect(telemetry?.wifi5).toEqual({times: [anchor], values: [10]});
+    // The load history keeps the router's own seconds instead of the epoch anchor.
+    expect(telemetry?.airtime?.uptime).toBe(5021);
+    expect(telemetry?.airtime?.wifi24).toEqual({
+      seconds: [{start: 200, load: 28}, {start: 203, load: 31}],
+      minutes: [{start: 60, load: 40}, {start: 120, load: 44}],
+    });
+    expect(telemetry?.airtime?.wifi5).toEqual({seconds: [{start: 200, load: 10}], minutes: [{start: 120, load: 9}]});
+  });
+
+  it('drops a load series whose times and loads do not pair up', () => {
+    const now = Date.parse('2026-08-12T10:00:00Z');
+    const snapshot = parsePersistentSessionsResponse({
+      lastRefreshAt: new Date(now).toISOString(),
+      persistentAvailable: true,
+      persistentSessions: [{
+        mac: MAC,
+        live: true,
+        telemetry: {
+          sampledAt: new Date(now).toISOString(),
+          system: {uptime: '500'},
+          wifiUtil: [
+            {interface: 'WifiMaster0', t: [10, 13], load: [20]},
+            {interface: 'WifiMaster1', t: [20], load: [7]},
+          ],
+        },
+      }],
+    }, newPersistentSessionSnapshot(true, new Map()));
+
+    const telemetry = mergePersistentSessions([node(MAC)], snapshot, now)[0]?.liveTelemetry;
+
+    expect(telemetry?.airtime?.wifi24).toEqual({seconds: [], minutes: []});
+    expect(telemetry?.airtime?.wifi5).toEqual({seconds: [{start: 20, load: 7}], minutes: []});
   });
 
   it('drops memory history when the total is unknown but keeps other series', () => {
@@ -132,6 +168,7 @@ describe('mwsd status', () => {
     expect(telemetry?.cpu).toEqual({times: [now], values: [5]});
     expect(telemetry?.memory).toEqual({times: [], values: []});
     expect(telemetry?.wifi24).toEqual({times: [], values: []});
+    expect(telemetry?.airtime).toBeUndefined();
   });
 
   it('ages cached live telemetry to stale at merge time', () => {

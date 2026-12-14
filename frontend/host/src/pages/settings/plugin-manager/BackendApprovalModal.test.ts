@@ -8,6 +8,7 @@ import {createHostServicesContext} from '../../../host-services-context.js';
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
+import {withPendingUpdate} from '../../../testing/plugin-update.js';
 import {openApprovalModal} from './approval-modal.js';
 import BackendApprovalModal from './BackendApprovalModal.svelte';
 
@@ -24,25 +25,30 @@ const entry: PluginListEntry = {
   type: 'page',
   name: 'network-tools',
   version: '1.0.0',
-  label: 'Network Tools',
+  label: 'Manifest label',
   entry: 'index.js',
   source: 'upload',
   approval: 'pending',
   enabled: false,
   route: '/network-tools',
+  i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+  names: {en: {label: 'Network Tools'}, ru: {label: 'Сетевые инструменты'}},
   backend: {
     routes: {status: {transport: 'http', method: 'GET', path: 'status'}},
   },
 };
 
-function mountModal(close = vi.fn()): {component: ReturnType<typeof mount>; target: HTMLElement} {
+function mountModal(
+  close = vi.fn(),
+  shown: PluginListEntry = entry,
+): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
   document.body.appendChild(target);
 
   const component = mount(BackendApprovalModal, {
     target,
-    props: {entry, close},
+    props: {entry: shown, close},
     context: createHostServicesContext(services),
   });
 
@@ -121,7 +127,7 @@ describe('BackendApprovalModal', () => {
       expect(openHostModal).toHaveBeenLastCalledWith(
         expect.anything(),
         BackendApprovalModal,
-        expect.objectContaining({title: 'Подтвердить серверную часть для Network Tools'}),
+        expect.objectContaining({title: 'Подтвердить серверную часть для Сетевые инструменты'}),
       );
     } finally {
       await services.locale.setLocale('en');
@@ -138,7 +144,7 @@ describe('BackendApprovalModal', () => {
       ].map((paragraph) => paragraph.textContent?.trim());
 
     try {
-      expect(text()).toContain('declares a backend. Review its capabilities before approving.');
+      expect(text()).toContain('Network Tools declares a backend. Review its capabilities before approving.');
       expect(warningParagraphs()).toEqual([
         'Plugins run with full access.',
         'A plugin page runs in this dashboard and can call the router API; if it has a backend, that backend runs on the router as root.',
@@ -150,7 +156,9 @@ describe('BackendApprovalModal', () => {
       await setLocale('ru');
       flushSync();
 
-      expect(text()).toContain('объявляет серверную часть. Проверьте её возможности перед подтверждением.');
+      expect(text()).toContain(
+        'Сетевые инструменты объявляет серверную часть. Проверьте её возможности перед подтверждением.',
+      );
       expect(warningParagraphs()).toEqual([
         'Плагины работают с полным доступом.',
         'Страница плагина работает внутри mndw и может вызывать API роутера; если у плагина есть серверная часть, она запускается на роутере с правами root.',
@@ -208,5 +216,119 @@ describe('BackendApprovalModal', () => {
     controller.abort();
 
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BackendApprovalModal update mode', () => {
+  const installed: PluginListEntry = {...entry, approval: 'approved', enabled: true};
+  const text = (target: HTMLElement): string => target.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const titleFor = async (shown: PluginListEntry): Promise<string> => {
+    openHostModal.mockReturnValue({closed: Promise.resolve({result: undefined}), close: vi.fn()});
+
+    await openApprovalModal(services, shown);
+
+    return (openHostModal.mock.lastCall?.[2] as {title: string}).title;
+  };
+
+  beforeAll(() => {
+    defineMndwUi();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    openHostModal.mockReset();
+  });
+
+  it.each([
+    ['1.0.0', '1.1.0', 'Update Network Tools: 1.0.0 → 1.1.0'],
+    ['1.1.0', '1.0.0', 'Downgrade Network Tools: 1.1.0 → 1.0.0'],
+    ['1.0.0', '1.0.0', 'Reinstall Network Tools 1.0.0'],
+    ['1.0.0', '1.0.0-rc.1', 'Update Network Tools: 1.0.0 → 1.0.0-rc.1'],
+  ])('titles an update from %s to %s', async (from, to, title) => {
+    expect(await titleFor(withPendingUpdate({...installed, version: from}, {version: to}))).toBe(title);
+  });
+
+  it('lists what changed, including the files the backend can read, and asks for approval', () => {
+    const shown = withPendingUpdate(installed, {
+      changes: {
+        needsApproval: true,
+        backendFiles: false,
+        otherFiles: true,
+        backendSettings: ['command', 'packages'],
+        addedCapabilities: ['exec:./probe'],
+        removedCapabilities: ['persistent-rci-session:read'],
+      },
+      entry: {
+        capabilities: ['exec:./probe'],
+        backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}},
+      },
+    });
+    const {component, target} = mountModal(vi.fn(), shown);
+
+    expect(text(target)).toContain('Other plugin files changed; this backend can read them');
+    expect(text(target)).not.toContain('Backend program changed');
+    expect(text(target)).toContain('Backend settings changed: command, system packages');
+    expect(text(target)).toContain('New capabilities: runs its own program: probe');
+    expect(text(target)).toContain('Capabilities removed: persistent-rci-session:read');
+    expect(target.querySelector('[role="note"]')?.textContent).toContain('Plugins run with full access.');
+    expect(text(target)).toContain('Approve update');
+    expect(text(target)).toContain('Decline');
+    // The operator approves the staged version, so its routes are reviewed, not the installed version's.
+    expect(text(target)).toContain('export: POST export');
+    expect(text(target)).not.toContain('status: GET status');
+
+    void unmount(component);
+  });
+
+  it('shows no risk warning and offers a plain confirmation when nothing the backend runs changed', () => {
+    const close = vi.fn();
+    const shown = withPendingUpdate(installed, {
+      needsApproval: false,
+      changes: {needsApproval: false, backendFiles: false, otherFiles: false},
+    });
+    const {component, target} = mountModal(close, shown);
+
+    expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+    expect(text(target)).not.toContain('What changed');
+    expect(text(target)).toContain('Update');
+    expect(text(target)).toContain('Decline');
+    expect(text(target)).not.toContain('Cancel');
+    expect(text(target)).not.toContain('status: GET status');
+
+    target.querySelector<HTMLButtonElement>('.mndw-approval__approve')?.click();
+    expect(close).toHaveBeenLastCalledWith('approve');
+
+    void unmount(component);
+  });
+
+  it('renders no empty list when only capabilities changed, and puts the name where the language wants it', async () => {
+    const shown = withPendingUpdate(installed, {
+      changes: {needsApproval: true, backendFiles: false, otherFiles: false,
+        addedCapabilities: ['persistent-rci-session:read']},
+    });
+    const {component, target} = mountModal(vi.fn(), shown);
+
+    try {
+      expect(target.querySelector('.mndw-update-changes__list')).toBeNull();
+      expect(target.querySelector('.mndw-update-changes__added')).not.toBeNull();
+
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.querySelector('.mndw-approval__declaration')?.textContent?.replace(/\s+/g, ' ').trim())
+        .toMatch(/^Для Сетевые инструменты есть обновление/);
+      expect(target.querySelector('.mndw-approval__declaration strong')?.textContent).toBe('Сетевые инструменты');
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
+  it('warns that a downgrade may not read newer data', () => {
+    const {component, target} = mountModal(vi.fn(), withPendingUpdate({...installed, version: '2.0.0'}));
+
+    expect(text(target)).toContain('This is an older version.');
+
+    void unmount(component);
   });
 });

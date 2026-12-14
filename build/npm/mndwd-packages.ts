@@ -4,6 +4,11 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {MNDWD_PLATFORMS, type MndwdPlatform} from '../../tooling/cli/src/mndwd-platforms.js';
+import {
+  type LicenseSources,
+  THIRD_PARTY_LICENSES_FILE,
+  writeThirdPartyLicenses,
+} from '../../tooling/cli/src/third-party-licenses.js';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const cliPackagePath = join(repositoryRoot, 'tooling/cli/package.json');
@@ -66,7 +71,7 @@ export function mndwdPackageJson(platform: MndwdPlatform, version: string): Reco
     name: platform.packageName,
     version,
     description: platformDescription(platform),
-    files: ['bin'],
+    files: ['bin', THIRD_PARTY_LICENSES_FILE],
     bin: {mndwd: `./bin/${platform.binary}`},
     license: metadata.license,
     homepage: metadata.homepage,
@@ -124,10 +129,14 @@ export interface BuildMndwdPackagesOptions {
   readonly version: string;
   readonly packagesDir: string;
   readonly write?: boolean;
+  /** Test seam for the `go build` call. */
+  readonly spawn?: typeof spawnSync;
+  /** Test seams for the notices written beside each binary. */
+  readonly licenses?: LicenseSources;
 }
 
 export function buildMndwdPackages(options: BuildMndwdPackagesOptions): Promise<string[]> {
-  const {version, packagesDir, write = false} = options;
+  const {version, packagesDir, write = false, spawn = spawnSync} = options;
   const outputs: string[] = [];
 
   if (write) {
@@ -142,7 +151,7 @@ export function buildMndwdPackages(options: BuildMndwdPackagesOptions): Promise<
 
     mkdirSync(binDir, {recursive: true});
 
-    const result = spawnSync('go', [
+    const result = spawn('go', [
       'build',
       '-trimpath',
       '-ldflags',
@@ -174,6 +183,8 @@ export function buildMndwdPackages(options: BuildMndwdPackagesOptions): Promise<
     }
 
     chmodSync(binaryPath, 0o755);
+    // The licenses come from the binary just built, so the package names exactly the modules it links.
+    writeThirdPartyLicenses(binaryPath, packageDir, {cwd: daemonDir, ...options.licenses});
     outputs.push(binaryPath);
   }
 

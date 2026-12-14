@@ -1,4 +1,9 @@
+// __MNDW_BACKEND_ONLY_START__
 import {CUSTOM_ELEMENTS_SCHEMA, Component, InjectionToken, inject, input, signal} from '@angular/core';
+// __MNDW_BACKEND_ONLY_END__
+// __MNDW_NO_BACKEND_START__
+import {CUSTOM_ELEMENTS_SCHEMA, Component, InjectionToken, inject, input} from '@angular/core';
+// __MNDW_NO_BACKEND_END__
 import type {PluginContext} from '@mndw/sdk';
 import {TRANSLATOR} from '@mndw/sdk/angular';
 
@@ -15,6 +20,7 @@ export const PLUGIN_CONTEXT = new InjectionToken<PluginContext>('PLUGIN_CONTEXT'
         <h1 id="plugin-title">{{ translator.t('l10n.title') }}</h1>
       }
       <p>Device: {{ deviceName() }}</p>
+      <!-- __MNDW_BACKEND_ONLY_START__ -->
       <mndw-button variant="primary" type="button" (click)="load()">
         {{ translator.t('l10n.button') }}
       </mndw-button>
@@ -27,6 +33,7 @@ export const PLUGIN_CONTEXT = new InjectionToken<PluginContext>('PLUGIN_CONTEXT'
           {{ translator.t('l10n.result') }}
         }
       </p>
+      <!-- __MNDW_BACKEND_ONLY_END__ -->
     </section>
   `,
 })
@@ -35,9 +42,12 @@ export class AppComponent {
   protected readonly isPage = this.ctx.kind === 'page';
   protected readonly translator = inject(TRANSLATOR);
   public readonly deviceName = input('');
+  // __MNDW_BACKEND_ONLY_START__
   protected readonly backendMessage = signal<string | undefined>(undefined);
   protected readonly backendError = signal(false);
+  // __MNDW_BACKEND_ONLY_END__
 
+  // __MNDW_BACKEND_ONLY_START__
   protected async load(): Promise<void> {
     try {
       const response = await this.ctx.backend.call<{message: string}>('hello', {as: 'json'});
@@ -48,4 +58,5 @@ export class AppComponent {
       this.backendError.set(true);
     }
   }
+  // __MNDW_BACKEND_ONLY_END__
 }

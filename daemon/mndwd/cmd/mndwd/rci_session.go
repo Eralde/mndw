@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -49,10 +50,7 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 		persistentStore = rcisessionstore.Disabled()
 	}
 
-	deviceClient := &http.Client{
-		Timeout:       cfg.RCIProxyOperationTimeout,
-		CheckRedirect: httpx.NoRedirect,
-	}
+	deviceClient, proxyClient, proxyTransport := newRCIHTTPClients(cfg.ExecTimeout)
 	// The session keeps its own lifetime rather than core.lifetime: in-flight
 	// requests still proxy through it while the HTTP server drains after the
 	// shutdown signal, and components.Close stops it explicitly afterwards.
@@ -62,6 +60,7 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 	sessionService, serviceErr := rcisession.NewService(rcisession.ServiceConfig{
 		Store:            persistentStore,
 		HTTPClient:       deviceClient,
+		ProxyHTTPClient:  proxyClient,
 		ControllerURL:    cfg.ControllerURL,
 		MaxResponseBytes: cfg.RCIProxyMaxResponseBytes,
 		OperationTimeout: cfg.RCIProxyOperationTimeout,
@@ -74,13 +73,14 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 
 	if serviceErr != nil {
 		cancel()
+		proxyTransport.CloseIdleConnections()
 
 		registration.err = fmt.Errorf("persistent RCI service: %w", serviceErr)
 
 		return registration
 	}
 
-	controllerTester := rcisession.ControllerHTTPTester{Client: deviceClient, Timeout: cfg.RCIProxyOperationTimeout, BaseURL: cfg.ControllerURL}
+	controllerTester := rcisession.ControllerHTTPTester{Client: deviceClient, Timeout: cfg.ExecTimeout, BaseURL: cfg.ControllerURL}
 
 	rciMux := http.NewServeMux()
 
@@ -112,12 +112,26 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 	registration.close = func() {
 		sessionCoordinator.Close()
 		cancel()
+		proxyTransport.CloseIdleConnections()
 	}
 	registration.capabilityController = sessionCoordinator
 	registration.service = sessionService
 	registration.lifetime = lifetime
 
 	return registration
+}
+
+// newRCIHTTPClients isolates long proxy calls from the shared client used by control-plane requests.
+func newRCIHTTPClients(execTimeout time.Duration) (*http.Client, *http.Client, *http.Transport) {
+	deviceClient := &http.Client{
+		Timeout:       execTimeout,
+		CheckRedirect: httpx.NoRedirect,
+	}
+	proxyTransport := http.DefaultTransport.(*http.Transport).Clone()
+	proxyTransport.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	proxyClient := &http.Client{Transport: proxyTransport, CheckRedirect: httpx.NoRedirect}
+
+	return deviceClient, proxyClient, proxyTransport
 }
 
 // newDeviceFacts builds the store that says whether the device can be an MWS controller, and registers it as the

@@ -687,6 +687,8 @@ mndw.on_shutdown(function(reason)
 end)
 ```
 
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+
 A shutdown function may run before a WebSocket handler's `ws:receive()` returns `nil`. The host waits at most 5 seconds
 for the shutdown functions, then cancels the timers and stops every program.
 

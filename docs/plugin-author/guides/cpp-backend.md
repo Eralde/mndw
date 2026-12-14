@@ -753,6 +753,8 @@ host-side correction after a configuration, approval, or activation-gate change.
 supersede a restart before another start. Existing callbacks that accept only `deadline_ms` continue to work. A missing
 or unknown reason is exposed as `stop`.
 
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+
 Storage and RCI calls still work here, and programs that are already running still send their output and `on_exit`.
 A new `start` or `capture` may fail with `closed`. Save what you need. The plugin ends as soon as no call of its own
 waits for an answer; `run()` then returns. A timer does not keep it running: the host confirms a new timer at once,

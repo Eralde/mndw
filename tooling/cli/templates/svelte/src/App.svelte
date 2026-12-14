@@ -4,6 +4,7 @@ import {createTranslator} from '@mndw/sdk/svelte';
 
 let {ctx}: {ctx: PluginContext} = $props();
 const translator = $derived(createTranslator(ctx.i18n));
+// __MNDW_BACKEND_ONLY_START__
 let backendMessage = $state<string | undefined>();
 let backendError = $state(false);
 
@@ -19,6 +20,7 @@ const load = async (): Promise<void> => {
     backendError = true;
   }
 };
+// __MNDW_BACKEND_ONLY_END__
 </script>
 
 <section
@@ -29,6 +31,7 @@ const load = async (): Promise<void> => {
     <h1 id="plugin-title">{$translator.t('l10n.title')}</h1>
   {/if}
   <p class="device">Device: {ctx.device.info.deviceName}</p>
+  <!-- __MNDW_BACKEND_ONLY_START__ -->
   <mndw-button
     variant="primary"
     type="button"
@@ -49,6 +52,7 @@ const load = async (): Promise<void> => {
       {$translator.t('l10n.result')}
     {/if}
   </p>
+  <!-- __MNDW_BACKEND_ONLY_END__ -->
 </section>
 
 <style>
@@ -63,8 +67,10 @@ const load = async (): Promise<void> => {
   margin: 0 0 var(--mndw-space-3);
   color: var(--mndw-text-muted);
 }
+/* __MNDW_BACKEND_ONLY_START__ */
 
 .__MNDW_NAME__ .result {
   margin-block: var(--mndw-space-3) 0;
 }
+/* __MNDW_BACKEND_ONLY_END__ */
 </style>

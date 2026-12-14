@@ -6,6 +6,20 @@ import type {BuiltPluginBinary} from './index.js';
 import type {ProductTarget} from './targets.js';
 import {BUILTIN_BACKEND_NAMES} from './builtin-backends.js';
 
+/**
+ * Only a backend compiled into mndwd is covered by the IPK's THIRD_PARTY_LICENSES. A Go binary built here would carry
+ * its own notice file in its output directory, and the IPK stages only the binaries, so that file would be dropped.
+ * Fail instead of shipping the binary without its notices.
+ */
+function assertNotGoBackend(plugin: string, language: unknown): void {
+  if (language === undefined || language === 'go') {
+    throw new Error(
+      `built-in plugin ${plugin} has a Go backend that is not compiled into mndwd; `
+        + 'add it to BUILTIN_BACKEND_NAMES and the daemon dispatch table',
+    );
+  }
+}
+
 export function buildPluginBackends(
   repoRoot: string,
   target: ProductTarget,
@@ -26,7 +40,7 @@ export function buildPluginBackends(
     const packageJson = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8')) as {
       readonly mndw?: {
         readonly backendBuildScript?: unknown;
-        readonly backend?: {readonly binaryName?: unknown};
+        readonly backend?: {readonly binaryName?: unknown; readonly language?: unknown};
       };
     };
 
@@ -51,6 +65,8 @@ export function buildPluginBackends(
 
       continue;
     }
+
+    assertNotGoBackend(plugin, packageJson.mndw?.backend?.language);
 
     const result = buildBackendFn({
       pluginDir,

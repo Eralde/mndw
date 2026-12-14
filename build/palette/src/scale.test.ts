@@ -21,6 +21,12 @@ describe('SCALE', () => {
 
   it('contains shared control and component geometry', () => {
     expect(SCALE.control).toEqual({base: '2rem', sm: '1.75rem', lg: '2.5rem'});
+    expect(SCALE.targetMin).toBe('0px');
+    expect(SCALE.touch).toEqual({
+      control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
+      sliderThumbSize: '1.25rem',
+      targetMin: '2.75rem',
+    });
     expect(SCALE.border).toEqual({width: '1px', focusWidth: '2px'});
     expect(SCALE.motion).toEqual({fast: '120ms', base: '180ms', easing: 'ease'});
     expect(SCALE.scrollbar).toEqual({size: '0.625rem', radius: '0.375rem', thumbMinSize: '1.5rem'});
@@ -70,6 +76,44 @@ describe('SCALE', () => {
     }
 
     expect(ts).toContain('export const MNDW_SCALE =');
+  });
+});
+
+describe('generated token rules', () => {
+  it('emits coarse-pointer sizes before explicit density overrides', async () => {
+    const css = await readFile(generatedCss, 'utf8');
+    const ts = await readFile(generatedTs, 'utf8');
+    const mediaStart = css.indexOf('@media (pointer: coarse)');
+    const touchStart = css.indexOf('[data-mndw-density=\'touch\']');
+    const compactStart = css.indexOf('[data-mndw-density=\'compact\']');
+    const mediaBlock = css.slice(mediaStart, touchStart);
+    const touchRule = css.slice(touchStart, compactStart);
+    const compactRule = css.slice(compactStart);
+
+    expect(css).toContain('--mndw-target-min: 0px;');
+    expect(mediaStart).toBeGreaterThan(css.indexOf(':root {'));
+    expect(touchStart).toBeGreaterThan(mediaStart);
+    expect(compactStart).toBeGreaterThan(touchStart);
+    expect(mediaBlock).toContain(':root {');
+    expect(mediaBlock).toContain('--mndw-control-h: 2.75rem;');
+    expect(mediaBlock).toContain('--mndw-control-h-sm: 2.5rem;');
+    expect(mediaBlock).toContain('--mndw-control-h-lg: 3rem;');
+    expect(mediaBlock).toContain('--mndw-slider-thumb-size: 1.25rem;');
+    expect(mediaBlock).toContain('--mndw-target-min: 2.75rem;');
+    expect(touchRule).toContain('--mndw-control-h: 2.75rem;');
+    expect(touchRule).toContain('--mndw-control-h-sm: 2.5rem;');
+    expect(touchRule).toContain('--mndw-control-h-lg: 3rem;');
+    expect(touchRule).toContain('--mndw-slider-thumb-size: 1.25rem;');
+    expect(touchRule).toContain('--mndw-target-min: 2.75rem;');
+    expect(compactRule).toContain('--mndw-control-h: 2rem;');
+    expect(compactRule).toContain('--mndw-control-h-sm: 1.75rem;');
+    expect(compactRule).toContain('--mndw-control-h-lg: 2.5rem;');
+    expect(compactRule).toContain('--mndw-slider-thumb-size: 1rem;');
+    expect(compactRule).toContain('--mndw-target-min: 0px;');
+    expect(mediaBlock).not.toContain('--mndw-switch-w');
+    expect(mediaBlock).not.toContain('--mndw-switch-h');
+    expect(ts).toContain('"targetMin": "0px"');
+    expect(ts).toContain('"sliderThumbSize": "1.25rem"');
   });
 
   it('has no token fallbacks or fixed sheet cap in migrated UI sources', async () => {

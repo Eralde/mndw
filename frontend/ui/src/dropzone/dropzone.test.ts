@@ -104,6 +104,29 @@ describe('<mndw-dropzone> accessible name', () => {
   });
 });
 
+describe('<mndw-dropzone> touch screens', () => {
+  it('hides the drag hint and shrinks the zone under the touch media query', () => {
+    const styles = MndwDropzone.styles.cssText;
+
+    expect(styles).toMatch(
+      /@media \(hover: none\) and \(pointer: coarse\) \{[\s\S]*?\.hint\s*\{[^}]*display:\s*none;/u,
+    );
+    expect(styles).toMatch(/@media \(hover: none\) and \(pointer: coarse\) \{[\s\S]*?\.zone\s*\{[^}]*min-height:/u);
+  });
+
+  it('leaves the hidden drag hint out of the accessible name on touch screens', async () => {
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockReturnValue({matches: true} as MediaQueryList);
+
+    try {
+      const element = await mount(MARKUP, MNDW_DROPZONE_TAG);
+
+      expect(zone(element).getAttribute('aria-label')).toBe('Upload. Browse');
+    } finally {
+      matchMedia.mockRestore();
+    }
+  });
+});
+
 describe('<mndw-dropzone> rendering details', () => {
   it('hides an empty heading and hint', async () => {
     const element = await mount('<mndw-dropzone hint="Drop"></mndw-dropzone>', MNDW_DROPZONE_TAG);

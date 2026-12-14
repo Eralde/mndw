@@ -4,11 +4,13 @@ import {onDestroy, tick} from 'svelte';
 
 import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 import {openApprovalModal} from './approval-modal.js';
+import {decisionArgs} from './decision-args.js';
 import {readPluginUploadOpen, writePluginUploadOpen} from './plugin-upload-state.js';
 import {type UploadTargetMismatch, validateExampleUploadTarget} from './upload-target.js';
 
@@ -26,8 +28,9 @@ interface ApprovalOutcome {
 interface Props {
   uploadFile: (file: File) => Promise<UploadResult>;
   onInstalled: () => void;
-  onApprove: (name: string) => Promise<boolean>;
-  onDeny: (name: string) => Promise<boolean>;
+  /** `update` is the digest of the staged update being decided, absent for a first install. */
+  onApprove: (name: string, update?: string) => Promise<boolean>;
+  onDeny: (name: string, update?: string) => Promise<boolean>;
   onDismiss: () => void;
   /** Called with the plugin's name once an upload (or its approval) succeeded. */
   onUploaded?: (name: string) => void;
@@ -67,9 +70,15 @@ function formatError(error: unknown): string {
   return messageForError(error, hostT, () => getUploadLimitLabel(hostT));
 }
 
+/** The list's translated name, as the installed list shows it, in the language active when the toast appears. */
+function pluginLabel(entry: PluginListEntry): string {
+  return getPluginListPresentation(entry, services.locale.getLocale()).label;
+}
+
 let status = $state<UploadStatus>('idle');
 // Expanded by default, whatever the number of installed plugins; only an explicit collapse changes that.
-let open = $state(readPluginUploadOpen());
+let rememberedOpen = readPluginUploadOpen();
+let open = $state(rememberedOpen);
 let uploadItem: MndwAccordionItem | undefined = $state();
 let dropzone: MndwDropzone | undefined = $state();
 let error = $state('');
@@ -134,14 +143,14 @@ function markInstalled(entry: PluginListEntry): void {
     hostT(
       'settings.plugin-manager.installed-success',
       {
-        label: entry.label,
+        label: pluginLabel(entry),
       },
     ),
     {key: PLUGIN_INSTALL_TOAST_KEY},
   );
 
   status = 'success';
-  collapseUpload();
+  restoreUploadOpen();
   onInstalled();
   onUploaded(entry.name);
 }
@@ -176,7 +185,7 @@ async function resolvePending(
   }
 
   if (decision === 'approve') {
-    const approved = await onApprove(entry.name);
+    const approved = await onApprove(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
 
     if (destroyed) {
       return;
@@ -184,31 +193,36 @@ async function resolvePending(
 
     if (!approved) {
       status = 'idle';
+      restoreUploadOpen();
 
       return;
     }
 
     toast.success(
       hostT(
-        'settings.plugin-manager.approved-success',
+        entry.pendingUpdate === undefined
+          ? 'settings.plugin-manager.approved-success'
+          : 'settings.plugin-manager.updated-success',
         {
-          label: entry.label,
+          label: pluginLabel(entry),
+          version: entry.pendingUpdate?.version,
         },
       ),
       {key: PLUGIN_APPROVAL_TOAST_KEY},
     );
 
     status = 'success';
-    collapseUpload();
+    restoreUploadOpen();
     onUploaded(entry.name);
   } else if (decision === 'deny') {
-    await onDeny(entry.name);
+    await onDeny(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
 
     if (destroyed) {
       return;
     }
 
     status = 'idle';
+    restoreUploadOpen();
   } else {
     if (destroyed) {
       return;
@@ -217,6 +231,7 @@ async function resolvePending(
     onDismiss();
 
     status = 'idle';
+    restoreUploadOpen();
   }
 }
 
@@ -333,7 +348,7 @@ function focusIsInsideUploadPanel(): boolean {
 }
 
 /**
- * The auto-collapse after an install or approval is not the user's choice, so it does not write the stored value.
+ * Returning to a remembered collapse is not a new choice, so it does not write the stored value.
  * Move focus to the trigger first when the panel held it, or it would fall to the page body as the panel hides.
  */
 function collapseUpload(): void {
@@ -346,6 +361,17 @@ function collapseUpload(): void {
   }
 }
 
+/** After an upload flow that may have opened the block, show the user's own open or collapsed state. */
+function restoreUploadOpen(): void {
+  if (rememberedOpen) {
+    open = true;
+
+    return;
+  }
+
+  collapseUpload();
+}
+
 /**
  * The only place that writes the remembered choice: the item reports user toggles with `mndwaccordiontoggle`,
  * which does not fire for the programmatic reveal and collapse below.
@@ -353,6 +379,7 @@ function collapseUpload(): void {
 function onUploadToggle(event: Event): void {
   const next = (event as CustomEvent<MndwAccordionToggleDetail>).detail.open;
 
+  rememberedOpen = next;
   open = next;
   writePluginUploadOpen(next);
 }
@@ -417,6 +444,7 @@ function onUploadToggle(event: Event): void {
 <style>
 .mndw-upload {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
@@ -424,11 +452,18 @@ function onUploadToggle(event: Event): void {
 
 .mndw-upload__panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 
 .mndw-upload__status {
   margin: 0;
   font: var(--mndw-type-body);
+  overflow-wrap: anywhere;
+}
+
+/* Error text can carry a plugin or file name, which has no break opportunity. */
+.mndw-upload > .mndw-alert {
+  overflow-wrap: anywhere;
 }
 </style>

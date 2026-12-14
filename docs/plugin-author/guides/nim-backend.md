@@ -257,7 +257,7 @@ At most 16 storage, RCI and capture calls can wait for their answer at once. The
 
 ## Startup
 
-`run` takes an optional proc that runs once, before the host sends any request:
+`run` takes an optional `beforeReady` proc. It runs after the host's `hello` and before the backend sends `ready`:
 
 ```nim
 proc initialize(backend: Backend): Future[void] {.async.} =
@@ -277,9 +277,9 @@ when isMainModule:
 - `services`: the services the host offers and their versions;
 - `capabilities`: the plugin's capabilities.
 
-The proc must not make calls to the host or set timers: the host does not take them yet, and the backend stops. Read
-what the backend needs this early from files in `dataDir`, not from storage. An exception out of the proc stops the
-backend. The host waits at most 5 seconds for the backend to be ready.
+Use `beforeReady` to validate arguments or read local files. Do not call host services or set timers there: the shared
+core rejects those operations locally with `closed`. An uncaught exception stops the backend. The host waits at most
+5 seconds for the backend to be ready.
 
 The example reads its arguments here. Its `ensureArguments` parses `args` and makes a relative program path absolute
 with the plugin's `dir`:
@@ -287,6 +287,33 @@ with the plugin's `dir`:
 ```nim
 proc initialize(backend: Backend): Future[void] {.async.} =
   ensureArguments(backend)
+```
+
+For startup work that needs host calls or timers, register `onReady` before `run`. It runs after the `ready` frame is
+sent. It can await storage or RCI calls and timer setup:
+
+```nim
+service.onReady(proc(backend: Backend): Future[void] {.async.} =
+  let ticker = backend.every(60_000, proc() = discard)
+  await ticker.ready
+)
+```
+
+An uncaught `onReady` exception before shutdown propagates from `run` and stops the backend. If it fails after
+shutdown starts, the backend logs the exception and continues shutdown.
+
+Register `onShutdown` before `run` to save state while the host is stopping the backend. The callback receives the
+backend, the host's `deadlineMs` budget, and the shutdown reason. Storage, RCI, and timer calls remain available during
+this window. It starts as soon as shutdown arrives, even if `onReady` is still running, so the two hooks may overlap.
+`run` returns when `onShutdown`, any still-running `onReady`, and all outstanding host calls finish. It also stops
+when host input ends or `deadlineMs` passes; the backend enforces that local deadline even if work remains, and the
+host may stop it sooner:
+
+```nim
+service.onShutdown(proc(backend: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
+  if deadlineMs > 0:
+    await backend.storage().put("last-shutdown", reason)
+)
 ```
 
 ## WebSockets
@@ -555,13 +582,15 @@ stderr.writeLine("traceroute could not start: " & hostErrorCodeName(error.code))
 
 ## Shutdown
 
-When `mndwd` stops the plugin, the host closes every browser WebSocket with 1012. The backend then sees the end at
-once: every `receive` returns `none`, every waiting call fails with `canceled` or `closed`, and `run` returns.
-Programs that are still running are stopped by the host. After `run` returns, the read-only getter
-`backend.shutdownReason` reports one of `remove`, `disable`, `restart`, `upgrade`, `stop` or `reconcile`. It reports
-`stop` if the host omits the field, sends an unknown value, or the connection ends without a shutdown frame. Nim
-backends have no shutdown hook. By the time this getter is available, host calls are closed, so it is useful for
-logging only; save state as it changes. A hook that can still call RCI and storage remains a follow-up.
+When `mndwd` stops the plugin, the host closes every browser WebSocket with 1012 and calls `onShutdown` with one of
+`remove`, `disable`, `restart`, `upgrade`, `stop` or `reconcile`. The callback can save state through storage or RCI
+before the host's `deadlineMs` budget expires. The core closes backend WebSocket streams before it delivers shutdown,
+so `connection.receive()` returns `none` and handlers can end their receive loops. Exceptions from `onShutdown` are
+logged and ignored so shutdown can continue. Programs that are still running are stopped by the host. After `run`
+returns, the read-only getter `backend.shutdownReason` still reports the reason; it reports `stop` if the host omits
+the field, sends an unknown value, or the connection ends without a shutdown frame.
+
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
 
 ## Errors
 

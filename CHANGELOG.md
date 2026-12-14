@@ -14,42 +14,128 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Added
+
+- MWS map: Wi-Fi channel load. When turned on in the map settings, each node shows its average channel load over
+  1–60 minutes (the busier band, or each band on its own line) and is highlighted when the load stays above a chosen
+  threshold; the node drawer shows the average and how long the channel was above the threshold.
+
 #### Changed
 
+- MWS map: the map settings moved into one dialog behind a gear button: connection speed on or off, the link color
+  thresholds and the Wi-Fi load options.
+- Plugin service downloads continue while bytes are moving, up to one hour total; a 30-second idle gap ends the
+  download.
 - The plugin approval dialog and the expanded details of an installed plugin show the plugin id, so plugins with
   the same name (such as the traceroute variants) can be told apart.
 - Settings > Plugins warns about a CPU architecture mismatch for any archive whose name ends in `-aarch64.zip`,
   `-mips.zip` or `-mipsel.zip`, not only for a few bundled examples.
+- Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
+  data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
+  and asks for approval again.
+- On touch screens the upload areas drop the "drag a file here" sentence and take less room; the browse button stays.
+- Dialogs and select lists open as bottom sheets at 720 px and below (it was 600 px), the same width where the rest
+  of the interface switches to its phone layout.
+- Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
+  visible while the table scrolls sideways.
+- Settings > Plugins: the Grant button on a plugin that waits for a permission grants it at once instead of opening
+  the plugin's details.
+- On phones and tablets buttons, fields, lists, tabs and the rows of expandable lists are 44 px high, so they are
+  easier to tap. With a mouse nothing changes.
+- Settings on phones: the tabs scroll sideways instead of widening the page, and the plugin state filter (All,
+  Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
+- On phones and tablets the header buttons, side menu items, dashboard order controls, toast close and dialog close
+  buttons are 44 px; the header bar grows a little to fit them. With a mouse nothing changes.
+- On phones and tablets segmented choices and checkbox and radio rows are 44 px high, and switches, slider thumbs,
+  icon buttons and the expand arrow of lists get a 44 px tap area around them. With a mouse nothing changes.
 
 #### Fixed
 
+- MWS map: the Wi-Fi charts no longer show 0% load for the time before a node rebooted.
 - The S.M.A.R.T. example (`smart-page`) finds built-in NVMe disks, such as the one in a Netcraze NC-4210, which
   smartctl reports as the controller `/dev/nvme0`.
 - Settings > Plugins: dragging a plugin archive highlights a single drop target, and the "Plugins run with full
   access" notice is shown only in the confirmation dialog, not twice.
+- Settings > Plugins: the Upload plugin block stays as you left it after an install, an update or an approval
+  instead of collapsing on its own.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
 - Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.
+- On phones the header shows Log out as an icon, so it is no longer cut off at the screen edge; a long device name
+  is shortened with an ellipsis instead.
 - Device Info and Event Logger no longer grow their dashboard tile to many times its height through a hidden
   screen-reader line; on Windows that growth showed a second, classic scroll bar beside the widget's own. The Event
   Logger also keeps a usable event list when its tile is short: its controls take less height, and its minimum tile
   is now four rows instead of three.
+- The Retry and Remove buttons on a dashboard tile whose plugin failed to load, or was removed or disabled, look
+  like the rest of the dashboard instead of the browser's default buttons.
+- Settings > Plugins: a long unbroken piece of text in a plugin error, such as a hash, no longer pushes the row past
+  its edge and hides its Grant and Retry buttons.
+- Settings on phones: the plugin row puts the expand arrow at the start and keeps the switch at the end of the first
+  line, away from the arrow, with the status under the name; the plugin name and its version wrap under each other,
+  notices with buttons wrap evenly, and the tabs lose their side padding.
+- Widgets whose tile moves when the window crosses 720 px keep working: tables keep their custom cells, tabs their
+  panels, and tooltips, radio groups, checkboxes, list options and pinned chart tooltips keep responding.
+- The plugin name in pending approvals, the approval dialog, upload messages and a disabled plugin's dashboard
+  tile follows the interface language, like the plugins list.
+- A browser tab that cannot get live updates because too many tabs are connected now says so and keeps retrying,
+  so updates return on their own once another tab is closed. Live-update connections now close when their login
+  ends: at once on logout through mndw, within about a minute otherwise.
 
 ### For plugin authors
 
 #### Added
 
+- Nim backends can run `onReady` after `ready` to start timers or call host services, and `onShutdown` to save state
+  within the host's deadline. Shutdown callbacks receive the reason and budget; the `shutdownReason` getter remains
+  available after `run` returns.
 - Shutdown hooks learn why the plugin stops: `remove`, `disable`, `restart`, `upgrade`, `stop` (mndwd stops or the
   firmware updates) or `reconcile`. Lua gets it as the argument of the `mndw.on_shutdown` callback, C and C++ in the
-  shutdown event (core ABI 2; C++ callbacks with one argument still work), Nim from `shutdownReason` after `run`
-  returns, and Go services read it from the file named by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has
-  router objects can delete them on `remove` and keep them on a restart. A plugin with a backend is still updated by
-  deleting it and uploading the new version, so it gets `remove`.
+  shutdown event (core ABI 2; C++ callbacks with one argument still work), and Go services read it from the file named
+  by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has router objects can delete them on `remove` and keep them
+  on a restart. A plugin with a backend is still updated by deleting it and uploading the new version, so it gets
+  `remove`.
+- `mndw build-backend` and `mndw zip` put a `THIRD_PARTY_LICENSES` file at the root of every plugin archive with a
+  Go backend: the Go license and the license text of every outside module linked into the binary. A linked module
+  without a license file fails the build, and a plugin that ships its own file of that name is refused.
+- Touch sizes: on a touch screen (`pointer: coarse`) `--mndw-control-h` is 2.75rem (`-sm` 2.5rem, `-lg` 3rem) and the
+  slider thumb 1.25rem, and the new `--mndw-target-min` is 2.75rem (0 with a mouse) for minimum tap areas. Put
+  `data-mndw-density="compact"` on an element to keep the mouse sizes inside it, or `"touch"` to force the touch sizes.
+- Kit controls follow the touch size: `<mndw-segmented>` segments, `<mndw-checkbox>` and `<mndw-radio>` rows grow
+  to `--mndw-target-min`; `<mndw-button>`, `<mndw-switch>`, the `<mndw-slider>` thumb and the `<mndw-accordion-item>`
+  chevron get an invisible tap area of that size (a pseudo-element); with a mouse their sizes do not change. The
+  `.mndw-touch-target` class in `kit.css` gives a plugin's own small control the same tap area; use it only on an
+  element that handles the click itself, and not on stacked small targets whose areas would overlap.
 
 #### Changed
 
+- `mndw create` starters: the backend button, its call and its test exist only with `--backend`; generated packages
+  are named `mndw-plugin-<name>` and add `dev`, `validate` and `zip` scripts. `mndw validate` builds the styles from
+  source and reports `(styles checked)`, `(no styles)` or `(component styles not checked)` for Angular; a build
+  failure is a normal error with the file, line and column. A misspelled `package.json#mndw` key is an error in
+  `validate`, `pack`, `zip` and `build-backend`. A service backend's binary name comes from its `backend/<name>`
+  command; a wrapper command may name another binary when `mndw.backendAssets` lists it.
+- A service backend's request on the persistent RCI socket may now take up to 60 seconds (raise the client's IO
+  timeout to use it); `mndw.rci.request` in Lua, Nim, C and C++ backends keeps its 30-second limit.
+- `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no `timeoutMs` has no
+  time limit.
 - Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a
   plugin can keep at most 64 active timers at once (`after` and `every` together).
+- `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for absolutely
+  positioned content: such content stays inside the scroller and can no longer grow the dashboard tile. A tooltip or
+  menu that must hang outside the area has to be `position: fixed` or use the overlay layer.
+- Uploading a new version of an installed plugin updates it in place. The backend gets the shutdown reason
+  `upgrade`, not `remove`. A changed backend, a new capability or changed backend settings asks the operator to
+  approve again; the old version keeps running until then. `POST /api/mgmt/update` is removed.
+- `<mndw-tabs>` scrolls its tab row sideways when the tabs do not fit and keeps the selected tab in view; it no
+  longer widens its parent. `<mndw-segmented layout="grid">` fills its container with two equal columns (four
+  choices make 2×2), lets labels wrap and never sets its parent's minimum width; `layout="row"` stays the default.
+- `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above `viewport`.
+  `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer reserves a
+  header or body cell for it.
+- Overlays (dialogs, drawers, select panels) become bottom sheets at 720 px and below instead of 600 px, the width
+  where the host switches to its phone layout. `<mndw-dropzone>` hides its `hint` on touch screens
+  (`hover: none` and `pointer: coarse`) and leaves it out of its accessible name there.
 
 ## 0.5.0 — 2026-12-11
 

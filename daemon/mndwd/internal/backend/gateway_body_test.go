@@ -26,8 +26,17 @@ import (
 const execBodyManifest = `{"manifestVersion":1,"name":"demo","version":"1.0.0","type":"page","label":"Demo","entry":"index.js","route":"/demo","backend":{"kind":"exec","routes":[{"id":"get","transport":"http","method":"GET","path":"get","command":"backend/command.sh","access":"public"},{"id":"head","transport":"http","method":"HEAD","path":"get","command":"backend/command.sh","access":"public"},{"id":"post","transport":"http","method":"POST","path":"post","command":"backend/command.sh"}]}}`
 
 func TestGatewayBodyReadTimeoutDefault(t *testing.T) {
-	if got := (GatewayConfig{}).withDefaults().BodyReadTimeout; got != DefaultBackendBodyReadTimeout {
+	cfg := (GatewayConfig{}).withDefaults()
+
+	if got := cfg.BodyReadTimeout; got != DefaultBackendBodyReadTimeout {
 		t.Fatalf("body read timeout = %s, want %s", got, DefaultBackendBodyReadTimeout)
+	}
+
+	if cfg.ServiceHTTPTimeout != DefaultServiceHTTPTimeout || cfg.ServiceHTTPIdleTimeout != DefaultServiceHTTPIdleTimeout ||
+		cfg.ServiceHTTPMaxDuration != DefaultServiceHTTPMaxDuration {
+		t.Fatalf("service timeouts = %s/%s/%s, want %s/%s/%s", cfg.ServiceHTTPTimeout, cfg.ServiceHTTPIdleTimeout,
+			cfg.ServiceHTTPMaxDuration,
+			DefaultServiceHTTPTimeout, DefaultServiceHTTPIdleTimeout, DefaultServiceHTTPMaxDuration)
 	}
 }
 

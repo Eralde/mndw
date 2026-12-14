@@ -55,7 +55,7 @@ func nameRevision(dir string, m *manifest.Manifest, installedAt time.Time) strin
 
 // lookup returns the plugin's translated names, reading its declared catalogs on a new revision. A nil cache
 // reads every time.
-func (c *nameCache) lookup(logger *slog.Logger, name, dir string, m *manifest.Manifest, installedAt time.Time) map[string]PluginName {
+func (c *nameCache) lookup(logger *slog.Logger, name, cacheKey, dir string, m *manifest.Manifest, installedAt time.Time) map[string]PluginName {
 	if m.I18n.DefaultLocale == "" || len(m.I18n.Locales) == 0 {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (c *nameCache) lookup(logger *slog.Logger, name, dir string, m *manifest.Ma
 
 	defer c.mu.Unlock()
 
-	previous := c.entries[name]
+	previous := c.entries[cacheKey]
 
 	if previous != nil && previous.revision == revision && len(previous.missing) == 0 {
 		return previous.names
@@ -84,7 +84,7 @@ func (c *nameCache) lookup(logger *slog.Logger, name, dir string, m *manifest.Ma
 
 	readPluginNames(logger, name, dir, m, entry)
 
-	c.entries[name] = entry
+	c.entries[cacheKey] = entry
 
 	return entry.names
 }

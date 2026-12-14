@@ -126,6 +126,8 @@ h4 {
 }
 
 .mndw-header__menu-toggle::part(button) {
+  /* `0` with a mouse, 44px on a touch screen. `min-width` takes the token as is: `max()` rejects a bare 0. */
+  min-width: var(--mndw-target-min);
   padding: 0.25rem;
   line-height: 1; /* type-exception: icon */
 }
@@ -137,6 +139,7 @@ h4 {
 }
 
 .mndw-header__theme-toggle::part(button) {
+  min-width: var(--mndw-target-min);
   padding: 0.25rem;
   line-height: 1; /* type-exception: icon */
 }
@@ -151,6 +154,7 @@ h4 {
 
 .mndw-header__logout::part(button) {
   gap: 0.375rem;
+  min-width: var(--mndw-target-min);
   padding: 0.25rem 0.75rem;
 }
 
@@ -180,7 +184,9 @@ h4 {
 }
 
 .mndw-sidebar__link {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: var(--mndw-target-min);
   padding: 0.5rem 1rem;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
@@ -218,11 +224,43 @@ h4 {
     height: var(--mndw-header-height);
   }
 
+  .mndw-header {
+    gap: 0.5rem;
+  }
+
+  /* The left block gives way first, so the right controls and the logout button stay on screen. */
+  .mndw-header__left {
+    flex: 1 1 auto;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .mndw-header__menu-toggle,
+  .mndw-header__brand {
+    flex: 0 0 auto;
+  }
+
   .mndw-header__device {
+    flex: 0 1 auto;
     overflow: hidden;
-    max-width: 35vw;
+    min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .mndw-header__right {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
+
+  /* Logout is an icon here; its accessible name and tooltip come from the button's aria-label and title. */
+  .mndw-header__logout-label {
+    display: none;
+  }
+
+  .mndw-header__logout::part(button) {
+    padding: 0.25rem;
+    line-height: 1; /* type-exception: icon */
   }
 
   .mndw-sidebar {
@@ -248,6 +286,20 @@ h4 {
     z-index: 88;
     display: block;
     background: rgb(0 0 0 / 30%);
+  }
+}
+
+/* A 44px header button does not fit the 3rem bar. The bar is as high as the buttons plus a thin padding, and the side
+   menu, the backdrop and the toasts take their offset from the same variable. Fixed to a touch screen, not to the
+   token: a custom property cannot be added to a length when the token is a bare `0`. */
+@media (pointer: coarse) {
+  :root {
+    --mndw-header-height: 3.5rem;
+  }
+
+  .mndw-header {
+    min-height: var(--mndw-header-height);
+    padding-block: 0.25rem;
   }
 }
 
@@ -482,27 +534,22 @@ h4 {
 
 .mndw-grid-tile__notice {
   display: flex;
+  gap: 0.5rem;
   justify-content: center;
   align-items: center;
   height: 100%;
   padding: 0.5rem;
   font: var(--mndw-type-caption);
   text-align: center;
-  opacity: 0.7;
 }
 
-/* A native button takes the browser's default font, not the surrounding text. */
-.mndw-grid-tile__retry {
-  font: var(--mndw-type-body);
+/* The text is muted, the actions are not: opacity on the section would dim the kit buttons and read as disabled. */
+.mndw-grid-tile__notice h3 {
+  opacity: 0.7;
 }
 
 .mndw-grid-tile__notice--plugin-unavailable {
   flex-direction: column;
-  gap: 0.5rem;
-}
-
-.mndw-grid-tile__remove-unavailable {
-  font: var(--mndw-type-body);
 }
 
 .mndw-grid-tile__close {
@@ -746,6 +793,11 @@ h4 {
 }
 
 .mndw-order-card__handle {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: var(--mndw-target-min);
+  min-height: var(--mndw-target-min);
   color: var(--mndw-text-subtle);
   cursor: grab;
   user-select: none;
@@ -770,7 +822,9 @@ h4 {
 .mndw-order-card__moves mndw-button {
   display: inline-block;
   width: 1.75rem;
+  min-width: var(--mndw-target-min);
   height: 1.75rem;
+  min-height: var(--mndw-target-min);
 }
 
 .mndw-order-card__moves mndw-button::part(button) {

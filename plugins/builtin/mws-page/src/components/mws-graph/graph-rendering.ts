@@ -14,6 +14,37 @@ export interface GraphPosition {
 }
 
 export const EDGE_LABEL_GAP = 6;
+/** The extra height one load line adds below the node's text. */
+export const LOAD_LINE_HEIGHT = 16;
+/** Gap between the card's name/model, status, and load parts. */
+export const NODE_PART_GAP = 4;
+export const NODE_NAME_Y = -11;
+export const NODE_MODEL_Y = 5;
+export const NODE_STATUS_Y = NODE_MODEL_Y + NODE_PART_GAP + LOAD_LINE_HEIGHT;
+export const NODE_CARD_TOP = -DEFAULT_LAYOUT_CONFIG.nodeHeight / 2;
+const NODE_CARD_BOTTOM_PADDING = 11;
+const NODE_ICON_SIZE = 14;
+const NODE_ICON_TOP = 10;
+const NODE_ICON_STEP = 16;
+
+export function firstLoadLineY(hasStatus: boolean): number {
+  return (hasStatus ? NODE_STATUS_Y : NODE_MODEL_Y) + NODE_PART_GAP + LOAD_LINE_HEIGHT;
+}
+
+export function nodeBodyHeight(hasStatus: boolean, loadLines: number, iconCount = 0): number {
+  const lastBaseline = loadLines > 0
+    ? firstLoadLineY(hasStatus) + (loadLines - 1) * LOAD_LINE_HEIGHT
+    : hasStatus
+    ? NODE_STATUS_Y
+    : NODE_MODEL_Y;
+  const textHeight = lastBaseline + NODE_CARD_BOTTOM_PADDING - NODE_CARD_TOP;
+  const iconBottom = iconCount > 0
+    ? NODE_CARD_TOP + NODE_ICON_TOP + (iconCount - 1) * NODE_ICON_STEP + NODE_ICON_SIZE
+    : NODE_CARD_TOP;
+  const iconHeight = iconBottom + NODE_CARD_BOTTOM_PADDING - NODE_CARD_TOP;
+
+  return Math.max(textHeight, iconHeight);
+}
 
 export function edgeLabelPosition(target: GraphPosition): GraphPosition {
   return {
@@ -22,18 +53,22 @@ export function edgeLabelPosition(target: GraphPosition): GraphPosition {
   };
 }
 
-export function edgePath(edge: {source: GraphPosition; target: GraphPosition}): string {
+export function edgePath(
+  edge: {source: GraphPosition; target: GraphPosition},
+  offsets: {source?: number; target?: number} = {},
+): string {
   const half = DEFAULT_LAYOUT_CONFIG.nodeHeight / 2;
-  const y1 = edge.source.y + half;
-  const y2 = edge.target.y - half;
+  const y1 = edge.source.y + (offsets.source ?? half);
+  const y2 = edge.target.y - (offsets.target ?? half);
   const midY = (y1 + y2) / 2;
 
   return `M ${edge.source.x} ${y1} C ${edge.source.x} ${midY} ${edge.target.x} ${midY} ${edge.target.x} ${y2}`;
 }
 
-export function nodeClass(node: MwsNode, selection: GraphSelectionState): string {
+export function nodeClass(node: MwsNode, selection: GraphSelectionState, loadHigh = false): string {
   const stateClass = [
     node.isController ? 'controller' : '',
+    loadHigh ? 'load-high' : '',
     node.isOnline ? '' : 'offline',
     node.mwsdStatus === undefined || node.isController ? '' : `mwsd-${node.mwsdStatus.state}`,
     node.persistentSession === undefined || node.isController
@@ -68,6 +103,7 @@ export function effectivePosition(
   positioned: PositionedNode,
   manual: ReadonlyMap<string, GraphPosition>,
   dragged: ReadonlyMap<string, GraphPosition>,
+  rowShift = 0,
 ): GraphPosition {
   const drag = dragged.get(positioned.node.id);
 
@@ -75,7 +111,13 @@ export function effectivePosition(
     return drag;
   }
 
-  return manual.get(positioned.node.id) ?? {x: positioned.x, y: positioned.y};
+  const saved = manual.get(positioned.node.id);
+
+  if (saved !== undefined) {
+    return {x: saved.x, y: saved.y + rowShift};
+  }
+
+  return {x: positioned.x, y: positioned.y};
 }
 
 export function edgeMidpoint(source: GraphPosition, target: GraphPosition): GraphPosition {

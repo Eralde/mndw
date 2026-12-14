@@ -2,7 +2,12 @@
 
 import {createApp, nextTick} from 'vue';
 import type {PluginContext} from '@mndw/sdk';
+// __MNDW_BACKEND_ONLY_START__
 import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+// __MNDW_BACKEND_ONLY_END__
+// __MNDW_NO_BACKEND_START__
+import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+// __MNDW_NO_BACKEND_END__
 import {describe, expect, it, vi} from 'vitest';
 import App from './App.vue';
 import {createInstance} from './index.js';
@@ -11,7 +16,7 @@ const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext =>
   createTestPluginContext({i18n, kind: 'page'}).context;
 
 describe('generated Vue locale reactivity', () => {
-  it('updates visible result without remounting', async () => {
+  it('updates the visible title without remounting', async () => {
     const en = {l10n: {title: 'Plugin title', button: 'Run English', result: 'English result', error: 'Error'}};
     const ru = {l10n: {title: 'Заголовок', button: 'Запустить', result: 'Русский результат', error: 'Ошибка'}};
     const i18n = createTestI18n(en, 'en');
@@ -19,19 +24,25 @@ describe('generated Vue locale reactivity', () => {
     const app = createApp(App, {ctx: contextFor(i18n)});
     app.mount(root);
     const title = root.querySelector('h1');
+    // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('.result');
+    // __MNDW_BACKEND_ONLY_END__
 
     expect(title?.textContent).toBe(en.l10n.title);
     expect(root.firstElementChild?.getAttribute('aria-labelledby')).toBe(title?.id);
+    // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(en.l10n.button);
     expect(result?.textContent).toBe(en.l10n.result);
+    // __MNDW_BACKEND_ONLY_END__
     i18n.setLocale('ru', ru);
     await nextTick();
 
     expect(title?.textContent).toBe(ru.l10n.title);
+    // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(ru.l10n.button);
     expect(result?.textContent).toBe(ru.l10n.result);
+    // __MNDW_BACKEND_ONLY_END__
     app.unmount();
   });
 
@@ -54,6 +65,7 @@ describe('generated Vue locale reactivity', () => {
     instance.unmount();
     fixture.unmount();
   });
+  // __MNDW_BACKEND_ONLY_START__
 
   it('calls the backend when the shared button is clicked', async () => {
     const backend = createTestBackend({hello: {message: 'hello'}});
@@ -75,4 +87,5 @@ describe('generated Vue locale reactivity', () => {
     app.unmount();
     fixture.unmount();
   });
+  // __MNDW_BACKEND_ONLY_END__
 });

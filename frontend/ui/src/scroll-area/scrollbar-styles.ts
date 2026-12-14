@@ -2,12 +2,20 @@ import {type CSSResult, css} from 'lit';
 
 /**
  * The host-only sheet of {@link attachScrollbar} and `<mndw-scroll-area>`. The core adopts it when drawing starts and
- * removes it when drawing stops, so a live element that is detached gets its native bar and gutter back. The tokens are
- * used without fallbacks (the generated `tokens.css` always declares them); `--mndw-scrollbar-gutter` is the one variable
- * the core adds, so a caller can reserve the bar's width in its own padding.
+ * removes it when drawing stops, so a live element that is detached gets its native bar, gutter and position back.
+ *
+ * The host is positioned while the bar is drawn: an absolutely positioned child then takes the scroller as its
+ * containing block and is clipped with the scrolled content. Otherwise a visually hidden live region or a pinned
+ * decoration would take an ancestor outside the scroller as its containing block, stay unclipped and grow that
+ * ancestor's box (a dashboard tile, for example).
+ *
+ * The tokens are used without fallbacks (the generated `tokens.css` always declares them);
+ * `--mndw-scrollbar-gutter` is the one variable the core adds, so a caller can reserve the bar's width in its own
+ * padding.
  */
 export const scrollbarHostStyles: CSSResult = css`
   :host {
+    position: relative;
     scrollbar-width: none;
     --mndw-scrollbar-gutter: var(--mndw-scrollbar-size);
   }

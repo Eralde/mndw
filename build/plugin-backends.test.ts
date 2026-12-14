@@ -23,7 +23,7 @@ const makeFixture = (): {repoRoot: string; outputRoot: string} => {
     fs.writeFileSync(
       path.join(pluginDir, 'package.json'),
       JSON.stringify({
-        mndw: {backendBuildScript: 'build-backend', backend: {binaryName}},
+        mndw: {backendBuildScript: 'build-backend', backend: {binaryName, language: 'nim'}},
       }),
     );
   }
@@ -72,6 +72,20 @@ describe('buildPluginBackends', () => {
         destination: 'opt/share/www/mndw/plugins/fallback-plugin/backend/compiled-backend',
       },
     ]);
+  });
+
+  it('refuses a built-in Go backend that is not compiled into mndwd', () => {
+    const fixture = makeFixture();
+    const pluginDir = path.join(fixture.repoRoot, 'plugins', 'builtin', 'own-go-plugin');
+
+    fs.mkdirSync(pluginDir, {recursive: true});
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({mndw: {backendBuildScript: 'build-backend', backend: {binaryName: 'own-backend'}}}),
+    );
+
+    expect(() => buildPluginBackends(fixture.repoRoot, 'aarch64', fixture.outputRoot, () => null))
+      .toThrow(/own-go-plugin has a Go backend that is not compiled into mndwd/u);
   });
 
   it('keeps wrapper names aligned with the daemon dispatch table', () => {

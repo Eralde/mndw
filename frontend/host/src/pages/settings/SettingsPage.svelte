@@ -95,3 +95,13 @@ function handleCapabilityStateChange(state: CapabilityState): void {
     </mndw-tab-panel>
   </mndw-tabs>
 </div>
+
+<style>
+/* The tab panel's own side padding and the content inset add up to more than a phone can spare. The dashboard reads
+   the root inset, so only the panels of this page give up their side padding. */
+@media (max-width: 720px) {
+  .mndw-settings mndw-tab-panel {
+    padding-inline: 0;
+  }
+}
+</style>

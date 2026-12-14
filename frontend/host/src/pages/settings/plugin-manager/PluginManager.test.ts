@@ -11,6 +11,7 @@ import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
+import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 import PluginManager from './PluginManager.svelte';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 
@@ -710,6 +711,136 @@ describe('PluginManager', () => {
 
     void unmount(component);
   });
+  describe('update of an installed plugin', () => {
+    const staged = (): PluginListEntry => withPendingUpdate(plugin());
+
+    it('lists the plugin as waiting for the update and decides it by digest', async () => {
+      const client = clientWith([staged()]);
+      const {component, target} = await mountManager(client);
+
+      expect(target.querySelector('.mndw-pending')?.textContent).toContain('1.0.0 → 1.1.0');
+      expect(target.querySelector('.mndw-installed__update-badge')?.textContent).toContain('Update to 1.1.0 waiting');
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
+
+      void unmount(component);
+    });
+
+    it('declines the update by digest after the confirmation', async () => {
+      const client = clientWith([staged()]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
+      flushSync();
+      target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+      await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
+
+      void unmount(component);
+    });
+
+    it.each(['approvePlugin', 'denyPlugin'] as const)(
+      'reloads the list and asks for a new review when %s meets a replaced update',
+      async (method) => {
+        const client = clientWith([staged()]);
+
+        client[method].mockRejectedValue(new MgmtError('the pending update changed', 'CONFLICT', undefined, 409));
+
+        const {component, target} = await mountManager(client);
+
+        client.listPlugins.mockClear();
+        client.listPlugins.mockResolvedValue([withPendingUpdate(plugin(), {digest: 'd'.repeat(64), version: '1.2.0'})]);
+
+        if (method === 'approvePlugin') {
+          target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        } else {
+          target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
+          flushSync();
+          target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+        }
+
+        await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
+        await vi.waitFor(() =>
+          expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain(
+            'The update changed. Review it again.',
+          )
+        );
+        expect(target.querySelector('.mndw-pending')?.textContent).toContain('1.0.0 → 1.2.0');
+
+        void unmount(component);
+      },
+    );
+
+    it.each([
+      [502, 'BACKEND_UNAVAILABLE', 'The update could not be applied and was dropped. The previous version is back.'],
+      [500, 'INTERNAL', 'The update failed and the plugin could not be restored.'],
+    ])('says what happened when applying the update fails with %d %s', async (status, code, message) => {
+      const client = clientWith([staged()]);
+
+      client.approvePlugin.mockRejectedValue(new MgmtError('daemon text', code, undefined, status));
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() => expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain(message));
+
+      void unmount(component);
+    });
+
+    it('does not reword a failure of a first-install approval', async () => {
+      const client = clientWith([plugin({approval: 'pending', enabled: false})]);
+
+      client.approvePlugin.mockRejectedValue(new MgmtError('daemon text', 'BACKEND_UNAVAILABLE', undefined, 502));
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('The backend is unavailable.')
+      );
+
+      void unmount(component);
+    });
+
+    it('says the update was already decided when nothing waits after the conflict', async () => {
+      const client = clientWith([staged()]);
+
+      client.approvePlugin.mockRejectedValue(new MgmtError('not pending approval', 'CONFLICT', undefined, 409));
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('This update was already decided.')
+      );
+
+      void unmount(component);
+    });
+
+    it('offers a reload once the applied version differs from the one loaded in this tab', async () => {
+      const name = 'plugin-manager-applied-update';
+      const loaded = plugin({name, version: '1.0.0'});
+
+      pluginRegistry.register({entry: loaded, module: {createInstance: () => ({unmount: () => {}})}});
+
+      try {
+        const client = clientWith([withPendingUpdate(loaded)]);
+        const {component, target} = await mountManager(client);
+
+        expect(target.querySelector('.mndw-reload')).toBeNull();
+        client.listPlugins.mockResolvedValue([plugin({name, version: '1.1.0'})]);
+
+        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        await vi.waitFor(() => expect(target.querySelector('.mndw-reload')).not.toBeNull());
+
+        void unmount(component);
+      } finally {
+        pluginRegistry.remove(name);
+      }
+    });
+  });
+
   describe('upload and list area', () => {
     it('shows the expanded upload item and the empty state when no plugin is installed', async () => {
       const {component, target} = await mountManager(clientWith([]));
@@ -874,7 +1005,7 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('collapses the zone after an upload and shows the new plugin even through a filter', async () => {
+    it('keeps the zone open after an upload and shows the new plugin even through a filter', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
 
@@ -895,7 +1026,8 @@ describe('PluginManager', () => {
       target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
 
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
-      await vi.waitFor(() => expect(uploadItem(target).open).toBe(false));
+      expect(uploadItem(target).open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
       expect(input.value).toBe('');
       expect(target.querySelector('[data-plugin="fresh"] .mndw-installed__details')).not.toBeNull();
 

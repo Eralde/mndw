@@ -1949,6 +1949,189 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header.hasKey("id") and it.header["id"].getInt == 2 and
       it.header["t"].getStr == "ok")
 
+  test "ready hook can call the host after ready":
+    let recorder = RecordingWriter()
+    let storageAnswer = fixtureFrames("storage-calls", "host")[0]
+    let backend = newBackend(queuedReader(@[hello(1), storageAnswer]), recordingWriter(recorder))
+    var readyCalled = false
+    backend.onReady(proc(service: Backend): Future[void] {.async.} =
+      readyCalled = true
+      await service.storage().put("state", "document")
+    )
+
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+
+    let expectedGuest = fixtureWires("storage-calls", "guest")
+    check readyCalled
+    check recorder.frames.len == 2
+    if recorder.frames.len == 2:
+      check encodeFrame(recorder.frames[0]) == fixtureWires("handshake", "guest")[0]
+      check encodeFrame(recorder.frames[1]) == expectedGuest[0]
+
+  test "ready hook can set and fire a host timer":
+    let recorder = RecordingWriter()
+    let hostFrames = fixtureFrames("host-timers", "host")
+    let cancelSent = newFuture[void]("ready hook timer cancel sent")
+    var index = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      if index >= hostFrames.len:
+        return none(Frame)
+      if index == 3:
+        await cancelSent
+      let frame = hostFrames[index]
+      inc index
+      return some(frame)
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      await recordingWriter(recorder)(frame)
+      if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.cancel" and not cancelSent.finished:
+        cancelSent.complete()
+    let backend = newBackend(reader, writer)
+    var timer: Timer
+    var timerFired = false
+    backend.onReady(proc(service: Backend): Future[void] {.async.} =
+      timer = service.every(1000, proc() =
+        timerFired = true
+        timer.cancel()
+      )
+      await timer.ready
+    )
+
+    waitFor backend.handshake()
+    waitFor backend.readLoop()
+
+    check timerFired
+    checkGuestFixtures(recorder, "host-timers")
+
+  test "shutdown hook starts while the ready hook is still running":
+    let readyStarted = newFuture[void]("ready hook started")
+    let readyPending = newFuture[void]("ready hook held open")
+    var readIndex = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case readIndex
+      of 0:
+        inc readIndex
+        return some(hello(1))
+      of 1:
+        inc readIndex
+        await readyStarted
+        return some(Frame(header: %*{"deadlineMs": 5000, "reason": "stop", "t": "shutdown"}))
+      else:
+        await sleepAsync(TestTimeoutMs)
+        return none(Frame)
+    let backend = newBackend(reader, recordingWriter(RecordingWriter()))
+    var shutdownCalled = false
+    var shutdownDeadlineMs = 0'i64
+    var shutdownReason = ""
+    backend.onReady(proc(service: Backend): Future[void] =
+      discard service
+      readyStarted.complete()
+      return readyPending
+    )
+    backend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] =
+      discard service
+      shutdownCalled = true
+      shutdownDeadlineMs = deadlineMs
+      shutdownReason = reason
+      let completed = newFuture[void]("shutdown hook completed")
+      completed.complete()
+      return completed
+    )
+
+    waitFor backend.handshake()
+    let read = backend.readLoop()
+    check waitFor withTimeout(read, TestTimeoutMs * 10)
+    check shutdownCalled
+    check shutdownDeadlineMs == 5000
+    check shutdownReason == "stop"
+    check not readyPending.finished
+    readyPending.complete()
+
+  test "shutdown hook gets the host budget and reason and can save state":
+    let recorder = RecordingWriter()
+    let handshakeHost = fixtureFrames("handshake", "host")
+    let storageAnswer = fixtureFrames("storage-calls", "host")[0]
+    let callSent = newFuture[void]("shutdown storage call sent")
+    let hostOpen = newFuture[Option[Frame]]("host kept open after shutdown save")
+    var readIndex = 0
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case readIndex
+      of 0:
+        inc readIndex
+        return some(handshakeHost[0])
+      of 1:
+        inc readIndex
+        return some(handshakeHost[1])
+      of 2:
+        await callSent
+        inc readIndex
+        return some(storageAnswer)
+      else:
+        return await hostOpen
+    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
+      if frame.header["t"].getStr == "call" and frame.header["op"].getStr == "storage.put" and
+          not callSent.finished:
+        callSent.complete()
+      await recordingWriter(recorder)(frame)
+    let backend = newBackend(reader, writer)
+    var shutdownDeadlineMs = 0'i64
+    var shutdownReason = ""
+    var saved = false
+    backend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
+      shutdownDeadlineMs = deadlineMs
+      shutdownReason = reason
+      await service.storage().put("state", "document")
+      saved = true
+    )
+
+    waitFor backend.handshake()
+    let read = backend.readLoop()
+    check waitFor withTimeout(read, TestTimeoutMs * 10)
+
+    let expectedGuest = fixtureWires("storage-calls", "guest")
+    check shutdownDeadlineMs == 5000
+    check shutdownReason == "stop"
+    check saved
+    check recorder.frames.len == 2
+    if recorder.frames.len == 2:
+      check encodeFrame(recorder.frames[0]) == fixtureWires("handshake", "guest")[0]
+      check encodeFrame(recorder.frames[1]) == expectedGuest[0]
+    hostOpen.complete(none(Frame))
+
+  test "shutdown hook is bounded by the host deadline":
+    let handshakeHost = @[
+      hello(1),
+      Frame(header: %*{"deadlineMs": 20, "reason": "stop", "t": "shutdown"}),
+    ]
+    let hookPending = newFuture[void]("shutdown hook pending past deadline")
+    let hostOpen = newFuture[Option[Frame]]("host connection held open")
+    var readIndex = 0
+    var hookStarted = false
+    var hookDeadlineMs = 0'i64
+    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
+      case readIndex
+      of 0, 1:
+        let frame = handshakeHost[readIndex]
+        inc readIndex
+        return some(frame)
+      else:
+        return await hostOpen
+    let backend = newBackend(reader, recordingWriter(RecordingWriter()))
+    backend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] =
+      discard service
+      discard reason
+      hookStarted = true
+      hookDeadlineMs = deadlineMs
+      return hookPending
+    )
+
+    waitFor backend.handshake()
+    let read = backend.readLoop()
+    check waitFor withTimeout(read, TestTimeoutMs * 10)
+    check hookStarted
+    check hookDeadlineMs == 20
+    check not hookPending.finished
+
   test "shutdown ends an open WebSocket without a close from the host":
     let recorder = RecordingWriter()
     let accepted = newFuture[void]("ws.open answered")
@@ -2023,7 +2206,7 @@ suite "host protocol calls":
     check finished
     check closed
 
-  test "shutdown closes core calls before a handler can start another core call":
+  test "request-scoped pending calls are canceled at input end and later calls are closed":
     let recorder = RecordingWriter()
     let shutdownFrame = newFuture[Option[Frame]]("shutdown after storage call")
     let request = fixtureFrames("http-call", "host")[0]
@@ -2066,7 +2249,7 @@ suite "host protocol calls":
     let loop = backend.readLoop()
     check waitFor withTimeout(loop, 1_000)
     check waitFor withTimeout(handlerDone, 1_000)
-    check firstErrorCode == hcClosed
+    check firstErrorCode == hcCanceled
     if handlerDone.finished:
       check handlerDone.read == hcClosed
     check recorder.frames.countIt(it.header.hasKey("op") and it.header["op"].getStr == "storage.get") == 1

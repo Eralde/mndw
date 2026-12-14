@@ -1,0 +1,55 @@
+/* The host overlay mounts this form into its own shell body, outside the map
+   root, so the form carries the plugin class itself. */
+.mws-page.map-settings-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-4);
+  min-width: min(20rem, 100%);
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+
+  mndw-switch {
+    align-self: flex-start;
+  }
+
+  .map-settings-section {
+    display: grid;
+    gap: var(--mndw-space-2);
+    padding: var(--mndw-space-3);
+    border: var(--mndw-border-w) solid var(--mndw-border);
+    border-radius: var(--mndw-radius-md);
+    background: var(--mndw-surface);
+  }
+
+  .map-settings-title {
+    margin: 0;
+    color: var(--mndw-text-subtle);
+    font: var(--mndw-type-caption);
+    font-weight: var(--mndw-weight-semibold);
+  }
+
+  .map-settings-fields {
+    display: grid;
+    gap: var(--mndw-space-3);
+  }
+
+  /* Field treats its first element child as the control, so the label follows the input and sorts above it. */
+  .map-settings-threshold-label {
+    order: -1;
+    color: var(--mndw-text);
+    font-weight: var(--mndw-weight-semibold);
+  }
+
+  .map-settings-quality-good {
+    color: var(--mndw-success);
+  }
+
+  .map-settings-quality-fair {
+    color: var(--mndw-warning);
+  }
+
+  .map-settings-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+}

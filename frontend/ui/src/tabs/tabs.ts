@@ -45,6 +45,7 @@ export class MndwTabs extends LitElement {
       ${hostTypography}
 
       display: block;
+      min-width: 0;
     }
 
     ${controlSize}
@@ -52,7 +53,16 @@ export class MndwTabs extends LitElement {
     [part='tablist'] {
       display: flex;
       gap: var(--mndw-space-1);
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
       border-bottom: var(--mndw-border-w) solid var(--mndw-border);
+      scrollbar-width: none;
+    }
+
+    [part='tablist']::-webkit-scrollbar {
+      display: none;
     }
   `;
 
@@ -82,6 +92,7 @@ export class MndwTabs extends LitElement {
       attributes: true,
       attributeFilter: OBSERVED_ATTRIBUTES,
     });
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {
@@ -134,6 +145,13 @@ export class MndwTabs extends LitElement {
     );
     this.syncTabs(pairing, active);
     this.syncPanels(pairing, active);
+    void Promise.allSettled(pairing.tabs.map((tab) => tab.updateComplete)).then(() => {
+      if (!this.isConnected) {
+        return;
+      }
+
+      this.scrollTabIntoView(this.resolveActive(this.tabChildren()));
+    });
     this.ownedTabs = pairing.tabs;
     this.ownedPanels = pairing.panels;
   }
@@ -241,6 +259,30 @@ export class MndwTabs extends LitElement {
     }
   }
 
+  private scrollTabIntoView(tab: MndwTab | null): void {
+    if (!tab) {
+      return;
+    }
+
+    const tablist = this.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+
+    if (!tablist) {
+      return;
+    }
+
+    const listRect = tablist.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const visibleLeft = listRect.left + tablist.clientLeft;
+    const visibleRight = visibleLeft + tablist.clientWidth;
+
+    // Adjust only horizontal scroll; calling scrollIntoView can move the page vertically.
+    if (tabRect.left < visibleLeft) {
+      tablist.scrollLeft += tabRect.left - visibleLeft;
+    } else if (tabRect.right > visibleRight) {
+      tablist.scrollLeft += tabRect.right - visibleRight;
+    }
+  }
+
   // No `slotchange` listener: the group reads its light-DOM children directly, so `childList` is
   // the real signal — and listening for slot changes would loop, since assigning `slot="tab"` is
   // itself a slot change.
@@ -317,7 +359,7 @@ export class MndwTabs extends LitElement {
     const changed = this.value !== tab.id;
 
     this.value = tab.id;
-    tab.focus();
+    tab.focus({preventScroll: true});
 
     if (changed) {
       // Non-bubbling keeps a group from hearing tabs nested in its panels.

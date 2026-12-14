@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {MndwAccordionItem, MndwInput, MndwSegmented} from '@mndw/ui';
-import {untrack} from 'svelte';
+import {onMount, untrack} from 'svelte';
 import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
@@ -10,6 +10,7 @@ import type {PluginBackendDescriptor, PluginListEntry} from '../../../runtime/pl
 import {getPluginVersionWarnings} from '../../../runtime/plugin-version-warnings.svelte.js';
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {mobileMediaQuery} from '../../../layout/breakpoint.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import EmptyState from '../../../components/EmptyState.svelte';
@@ -127,6 +128,7 @@ let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
 // The filter lives in component state: the settings router only carries the tab path, not a query.
 let query = $state('');
 let stateFilter = $state<PluginStateFilter>('all');
+let isMobile = $state(false);
 let revealName = $state<string | null>(null);
 // The rows the operator acted on. A pin keeps a row a member of the state filter it was visible under, so the
 // action's own effect (restarted, disabled, retried) does not drop the row and its focused control from the list.
@@ -137,6 +139,20 @@ let pinnedRows = $state<Record<string, true>>({});
 let searchInput: MndwInput | undefined = $state();
 let listElement: HTMLElement | undefined = $state();
 const expanded = new SvelteSet<string>();
+
+onMount(() => {
+  const mobileQuery = mobileMediaQuery();
+  const handleBreakpointChange = (event: MediaQueryListEvent): void => {
+    isMobile = event.matches;
+  };
+
+  isMobile = mobileQuery.matches;
+  mobileQuery.addEventListener('change', handleBreakpointChange);
+
+  return () => {
+    mobileQuery.removeEventListener('change', handleBreakpointChange);
+  };
+});
 
 function retryPlugin(name: string): void {
   pin(name);
@@ -370,6 +386,7 @@ $effect(() => {
       ></mndw-input>
       <mndw-segmented
         class="mndw-installed__filter"
+        layout={isMobile ? 'grid' : 'row'}
         label={hostT('settings.plugin-manager.filter-label')}
         value={stateFilter}
         onchange={onStateChange}
@@ -408,7 +425,7 @@ $effect(() => {
         bind:this={listElement}
         class="mndw-installed__list"
         role="list"
-        chevron="end"
+        chevron={isMobile ? 'start' : 'end'}
         multiple
       >
         {#each visible as model (model.item.name)}
@@ -439,6 +456,7 @@ $effect(() => {
 <style>
 .mndw-installed {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);

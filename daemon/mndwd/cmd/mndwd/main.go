@@ -210,13 +210,14 @@ func run(cfg Config) (err error) {
 // components is the fully-wired daemon. Close releases everything assemble
 // started, newest first.
 type components struct {
-	handler   http.Handler
-	reg       *registry.Registry
-	runtime   *backend.Runtime
-	gateway   *backend.Gateway
-	telemetry *telemetry.Capability
-	events    *eventLifecycle
-	cleanup   cleanupStack
+	handler        http.Handler
+	reg            *registry.Registry
+	runtime        *backend.Runtime
+	gateway        *backend.Gateway
+	telemetry      *telemetry.Capability
+	events         *eventLifecycle
+	recoverUpdates func()
+	cleanup        cleanupStack
 }
 
 // start reconciles the backends and starts the event stream, once, after the
@@ -225,6 +226,10 @@ type components struct {
 // service manifests; it never runs opkg retries or executes plugin commands
 // before the listener is available.
 func (c *components) start(ctx context.Context) error {
+	if c.recoverUpdates != nil {
+		c.recoverUpdates()
+	}
+
 	reconcileBackendList(ctx, c.runtime, c.reg)
 
 	return c.events.Start(ctx)
@@ -454,7 +459,10 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}
 
 	mux.Handle("POST /_internal/hook", intake.Middleware(hookLimit, events.NewHookHandler(ingestPublisher, normalizer)))
-	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin))))
+
+	eventSessions := events.NewSessions()
+
+	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin, events.WithSessions(eventSessions, authz.SessionKey), events.WithSessionCheck(events.SessionCheckInterval, func(request *http.Request) bool { return verifier.Verdict(request) == authz.VerdictRefused })))))
 
 	access := registerAccess(mux, core, intake)
 	var eventRCIClient *rci.Client
@@ -475,7 +483,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return nil
 	})
 
-	mgmtMux := registerMgmt(mux, core, intake, mgmtServices{
+	mgmtMux, recoverUpdates := registerMgmt(mux, core, intake, mgmtServices{
 		opkg:                 opkgMgr,
 		selfUpdate:           selfUpdateService,
 		service:              serviceMgr,
@@ -494,7 +502,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	registerPalette(mux, mgmtMux, paletteStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
-	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, reg)
+	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
 
 	var routed http.Handler = mux
 
@@ -530,12 +538,13 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 			httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)),
 			httpx.JSONBodyTimeout,
 		),
-		reg:       reg,
-		runtime:   runtime,
-		gateway:   gateway,
-		telemetry: access.telemetry.capability,
-		events:    eventLife,
-		cleanup:   cleanup,
+		reg:            reg,
+		runtime:        runtime,
+		gateway:        gateway,
+		telemetry:      access.telemetry.capability,
+		events:         eventLife,
+		recoverUpdates: recoverUpdates,
+		cleanup:        cleanup,
 	}, startupErr
 }
 
@@ -549,7 +558,7 @@ func backendExecConfig(cfg Config, logger *slog.Logger) backend.ExecRunnerConfig
 	}
 }
 
-func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, verifier *authz.Verifier, reg *registry.Registry) error {
+func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, verifier *authz.Verifier, eventSessions *events.Sessions, reg *registry.Registry) error {
 	if !cfg.FrontDoorMode() {
 		return nil
 	}
@@ -561,7 +570,7 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 
 	proxyIntake := httpx.NewBodyIntake(httpx.DefaultBodyIntakeLimit)
 
-	registerDeviceProxyRoutes(mux, proxy, proxyIntake, httpx.JSONBodyTimeout)
+	registerDeviceProxyRoutes(mux, endSessionOnLogout(proxy, verifier, eventSessions), proxyIntake, httpx.JSONBodyTimeout)
 
 	apiReserved := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		http.NotFound(writer, request)
@@ -626,7 +635,7 @@ func rejectWebSocketBody(next http.Handler) http.Handler {
 
 // registerMgmt mounts the session-gated management surface and returns its mux so
 // other session-gated routes (e.g. protected palette) can share the gate.
-func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) *http.ServeMux {
+func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) (*http.ServeMux, func()) {
 	mgmtHandler := mgmt.New(mgmt.Config{
 		StagingDir:                        core.cfg.StagingDir(),
 		UserPluginsDir:                    core.cfg.UserPluginsDir,
@@ -652,7 +661,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 	mgmtHandler.Register(mgmtMux)
 	mux.Handle("/api/mgmt/", core.verifier.Middleware(intake.Middleware(mgmt.BodyLimitForRequest(maxUploadBytes), mgmtMux)))
 
-	return mgmtMux
+	return mgmtMux, mgmtHandler.RecoverPendingUpdates
 }
 
 // registerAccess mounts the consent/diagnostics surface and assembles the

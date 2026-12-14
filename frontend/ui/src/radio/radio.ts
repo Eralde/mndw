@@ -20,6 +20,7 @@ export class MndwRadio extends LitElement {
 
       display: inline-flex;
       align-items: center;
+      min-height: var(--mndw-target-min);
       gap: var(--_mndw-radio-label-gap, var(--mndw-space-2));
       color: var(--mndw-text);
       cursor: pointer;

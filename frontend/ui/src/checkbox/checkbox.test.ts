@@ -2,7 +2,7 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_LABEL_CHANGE_EVENT} from '../field/field.js';
 import {MndwBeforeChangeEvent} from '../forms/before-change.js';
-import {defineComponents, mount} from '../testing/index.js';
+import {defineComponents, mount, reparentElement, settle} from '../testing/index.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
 
@@ -332,6 +332,26 @@ describe('<mndw-checkbox>', () => {
     const element = await mount('<mndw-checkbox>Toggle</mndw-checkbox>', MNDW_CHECKBOX_TAG);
 
     expect(() => box(element).click()).not.toThrow();
+  });
+});
+
+describe('<mndw-checkbox> re-parenting', () => {
+  it('restores the label slot listener without a child update', async () => {
+    const element = await mount('<mndw-checkbox><span>Enable radio</span></mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const labelChanges = vi.fn();
+    const label = element.querySelector('span');
+
+    if (!label) {
+      throw new Error('missing slotted label');
+    }
+
+    element.addEventListener(MNDW_LABEL_CHANGE_EVENT, labelChanges);
+    reparentElement(element);
+    await element.updateComplete;
+    label.setAttribute('slot', 'other');
+    await settle(element, 2);
+
+    expect(labelChanges).toHaveBeenCalled();
   });
 });
 

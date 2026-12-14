@@ -119,10 +119,12 @@ async function handleLogout(): Promise<void> {
     <mndw-button
       variant="ghost"
       class="mndw-header__logout"
+      aria-label={hostT('nav.logout')}
+      title={isMobile ? hostT('nav.logout') : ''}
       onclick={handleLogout}
     >
       <mndw-icon name="log-out"></mndw-icon>
-      {hostT('nav.logout')}
+      <span class="mndw-header__logout-label">{hostT('nav.logout')}</span>
     </mndw-button>
   </div>
 </header>

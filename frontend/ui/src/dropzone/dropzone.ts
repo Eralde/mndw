@@ -12,6 +12,13 @@ const ARIA_OPTIONS = {
   observeHost: false,
 } as const satisfies AriaForwardingOptions;
 
+const TOUCH_PRIMARY_QUERY = '(hover: none) and (pointer: coarse)';
+
+function isTouchPrimary(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia(TOUCH_PRIMARY_QUERY).matches;
+}
+
 /**
  * A dashed drop target with a pictogram, a heading, a hint and a browse button. It only collects files: it
  * never reads, filters by type or uploads them, and it owns no state beyond the drag highlight. The caller
@@ -168,6 +175,37 @@ export class MndwDropzone extends LitElement {
       display: none;
     }
 
+    @media (hover: none) and (pointer: coarse) {
+      .zone {
+        min-height: 5rem;
+        padding: var(--mndw-space-3);
+      }
+
+      :host([size='xl']) .zone {
+        min-height: 6rem;
+        padding: var(--mndw-space-4);
+      }
+
+      .content,
+      :host([size='xl']) .content {
+        gap: var(--mndw-space-2);
+      }
+
+      .pictogram {
+        width: 1.5rem;
+        height: 1.5rem;
+      }
+
+      :host([size='xl']) .pictogram {
+        width: 2rem;
+        height: 2rem;
+      }
+
+      .hint {
+        display: none;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .zone {
         transition: none;
@@ -299,8 +337,9 @@ export class MndwDropzone extends LitElement {
   }
 
   // Every visible text is in the name (the browse button is aria-hidden), so "click Browse" works by voice.
+  // The drag hint is hidden on touch screens, so it leaves the name there too.
   private visibleName(): string {
-    const action = [this.hint, this.browse].filter((text) => text !== '').join(' ');
+    const action = [isTouchPrimary() ? '' : this.hint, this.browse].filter((text) => text !== '').join(' ');
 
     return [this.heading, action].filter((text) => text !== '').join('. ');
   }

@@ -43,6 +43,7 @@ export const TOKENS_REQUIRED = [
   '--mndw-switch-w',
   '--mndw-surface-hover',
   '--mndw-surface-raised',
+  '--mndw-target-min',
   '--mndw-text',
   '--mndw-text-muted',
   '--mndw-text-subtle',

@@ -141,7 +141,7 @@ func TestCatalogArchiveErrorNamesDeclaredPath(t *testing.T) {
 	}
 }
 
-func TestUpdateRejectsInvalidCatalogArchiveBeforeFilesystemMutation(t *testing.T) {
+func TestUploadRejectsInvalidUpdateCatalogBeforeFilesystemMutation(t *testing.T) {
 	srv, cfg := newTestServer(t)
 	initial := upload(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
@@ -155,10 +155,7 @@ func TestUpdateRejectsInvalidCatalogArchiveBeforeFilesystemMutation(t *testing.T
 		"manifest.json": updateManifest,
 		"index.js":      "new",
 	})
-	resp, err := http.Post(srv.URL+"/api/mgmt/update", "application/zip", bytes.NewReader(archive))
-	if err != nil {
-		t.Fatalf("update POST: %v", err)
-	}
+	resp := upload(t, srv, archive)
 
 	defer resp.Body.Close()
 

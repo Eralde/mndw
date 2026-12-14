@@ -70,7 +70,8 @@ never takes focus.
 `FormData` submits the selected radio's `value` under `name`, and omits the group while no radio matches. Reset
 restores the authored `value` attribute or clears the selection. `required` reports a missing value only while no
 radio matches. The group's `label` is its accessible name, and changes emit `mndwlabelchange` for a wrapping
-`<mndw-field>`.
+`<mndw-field>`. On coarse pointers, each radio row grows to the 44 px target height, including in a vertical group,
+so stacked rows do not rely on overlapping hit areas.
 
 Each `<mndw-radio>` carries required `value` and reflected `disabled`; its slotted text is its label. Parts are
 `circle`, `dot`, and `label`. A radio without a value is ignored.

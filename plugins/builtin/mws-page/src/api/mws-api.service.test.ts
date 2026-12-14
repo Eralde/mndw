@@ -84,6 +84,33 @@ describe('MwsApiService', () => {
     expect(queue).toHaveBeenCalledWith({path: 'show.version'});
   });
 
+  it('queries both channel-utilization details for the controller in one batch', async () => {
+    const {service, queue} = serviceWith(() =>
+      of([
+        {uptime: '5021', memtotal: 1000},
+        {data: []},
+        {data: []},
+        {data: []},
+        {data: []},
+        {data: []},
+        {data: []},
+      ])
+    );
+
+    const telemetry = await firstValueFrom(service.showControllerTelemetry());
+
+    expect(queue).toHaveBeenCalledWith([
+      {path: 'show.system'},
+      {path: 'show.system.rrd.cpu', data: {detail: 0, attribute: 'avg'}},
+      {path: 'show.system.rrd.memory', data: {detail: 0, attribute: 'used'}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster0', detail: 0}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster1', detail: 0}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster0', detail: 1}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster1', detail: 1}},
+    ]);
+    expect(telemetry?.telemetry.airtime?.uptime).toBe(5021);
+  });
+
   it('renames a controller with the system.description RCI path', async () => {
     const {service, queue} = serviceWith(() => of({status: [{status: 'ok'}]}));
 

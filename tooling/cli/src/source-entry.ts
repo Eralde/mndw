@@ -1,5 +1,5 @@
 import {statSync} from 'node:fs';
-import {extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {extname, isAbsolute, relative, resolve, sep} from 'node:path';
 
 import {CliError} from './errors.js';
 import {readPluginPackage} from './plugin-package.js';
@@ -59,20 +59,10 @@ export function resolveProductionSourceEntry(pluginDir: string): string {
     return validateSourceEntry(pluginDir, DEFAULT_SOURCE_ENTRY);
   }
 
-  if (typeof mndw !== 'object' || mndw === null || Array.isArray(mndw)) {
-    throw new CliError(`Plugin package mndw configuration at ${join(pluginDir, 'package.json')} must be an object`);
-  }
-
   const configured = mndw.productionEntry;
 
   if (configured === undefined) {
     return validateSourceEntry(pluginDir, DEFAULT_SOURCE_ENTRY);
-  }
-
-  if (typeof configured !== 'string' || configured.length === 0) {
-    throw new CliError(
-      `Plugin package productionEntry at ${join(pluginDir, 'package.json')} must be a non-empty string`,
-    );
   }
 
   return validateSourceEntry(pluginDir, configured);

@@ -9,7 +9,7 @@ const cases = [
 
 for (const currentCase of cases) {
   test(`${currentCase.theme} ${currentCase.content} fallback sheet`, async ({page}) => {
-    await page.setViewportSize({width: 600, height: 500});
+    await page.setViewportSize({width: 720, height: 500});
     await page.goto(`/e2e/fixtures/sheet.html?count=${currentCase.optionCount}`);
     await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
     await page.locator('html').evaluate((element, theme) => {

@@ -40,7 +40,7 @@ export class MndwOption extends HTMLElement {
 
   public connectedCallback(): void {
     if (!this.observer && typeof MutationObserver !== 'undefined') {
-      const observer = new MutationObserver(() => {
+      this.observer = new MutationObserver(() => {
         if (this.skipNextTextMutation) {
           this.skipNextTextMutation = false;
 
@@ -49,11 +49,10 @@ export class MndwOption extends HTMLElement {
 
         this.announce();
       });
+    }
 
-      if (typeof observer.observe === 'function') {
-        this.observer = observer;
-        observer.observe(this, {characterData: true, childList: true, subtree: true});
-      }
+    if (this.observer && typeof this.observer.observe === 'function') {
+      this.observer.observe(this, {characterData: true, childList: true, subtree: true});
     }
   }
 

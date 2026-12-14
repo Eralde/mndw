@@ -78,6 +78,26 @@ func TestRuleStopProcess(t *testing.T) {
 	backoff := recBackoff().with(op(OpStarting), withRetry())
 	waiter := plug("alpha", recBlocked())
 	reservedWaiter := recBlocked().with(slot(slotReservedByReconcile))
+	updateStopThenPlan := func(h *ruleHarness) string {
+		h.closeExit("beta", nil)
+
+		if err := h.s.stopService(h.run["beta"]); err != nil {
+			return errorName(err)
+		}
+
+		paths, err := NewRuntimePaths(h.s.cfg.RuntimeRoot, "beta")
+		if err != nil {
+			return "paths: " + err.Error()
+		}
+
+		plan := h.s.planStartForRun(h.run["beta"], ruleSpec("beta", "v2"), paths)
+
+		if plan.action != startProceed {
+			return fmt.Sprintf("start action = %d, want startProceed", plan.action)
+		}
+
+		return "nil"
+	}
 
 	runTable(t, []ruleRow{
 		{
@@ -100,6 +120,19 @@ func TestRuleStopProcess(t *testing.T) {
 				plugins: map[string]ruleRec{"alpha": reservedWaiter, "beta": recStopped().with(op(OpStarting))},
 				started: []string{"alpha:base"},
 				out:     "nil",
+			},
+		},
+		{
+			name:  "update stop: the updated plugin keeps its slot for its next start",
+			slots: 1,
+			start: []rulePlugin{waiter, plug("beta", running.with(op(OpUpdating)))},
+			drive: updateStopThenPlan,
+			want: ruleWant{
+				plugins: map[string]ruleRec{
+					"alpha": recBlocked(),
+					"beta":  recStopped().with(op(OpUpdating), desired("v2"), svcSpec("v2"), inState(StateStarting), slot(slotHeld)),
+				},
+				out: "nil",
 			},
 		},
 		{

@@ -19,6 +19,7 @@ import {
   precompressStagedWebRoot,
   readVersion,
   stageDeployFiles,
+  stageThirdPartyLicenses,
   substituteControl,
   verifyElfBytes,
   verifyStage,
@@ -272,6 +273,7 @@ describe('collectStagePaths', () => {
     expect(paths.cleanupScript).toBe(path.join('opt', 'bin', 'mndw-cleanup'));
     expect(paths.devicePortHelper).toBe(path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-device-port.sh'));
     expect(paths.daemonConfig).toBe(path.join('opt', 'etc', 'mndw.conf'));
+    expect(paths.thirdPartyLicenses).toBe(path.join('opt', 'share', 'doc', 'mndw', 'THIRD_PARTY_LICENSES'));
     expect(paths.selfUpdateHelper).toBe(
       path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-self-update.sh'),
     );
@@ -381,6 +383,7 @@ describe('verifyStage', () => {
     stageFile('opt/share/www/mndw/bin/mndw-device-port.sh');
     stageFile('opt/share/www/mndw/bin/mndw-self-update.sh');
     stageFile('opt/etc/mndw.conf');
+    stageFile('opt/share/doc/mndw/THIRD_PARTY_LICENSES');
 
     for (const hook of collectStagePaths().hooks) {
       stageFile(hook);
@@ -415,6 +418,49 @@ describe('verifyStage', () => {
     stageRequired();
     stageDir('opt/share/www/mndw/plugins');
     expect(() => verifyStage(tmpDir)).toThrow('builtin plugins');
+  });
+
+  it('throws when the third-party licenses file is missing', () => {
+    stageRequired();
+    fs.rmSync(path.join(tmpDir, 'opt/share/doc/mndw/THIRD_PARTY_LICENSES'));
+    stageFile('opt/share/www/mndw/plugins/some-plugin/manifest.json');
+    expect(() => verifyStage(tmpDir)).toThrow('third-party licenses');
+  });
+});
+
+describe('stageThirdPartyLicenses', () => {
+  let tmpDir: string;
+  let moduleCache: string;
+
+  const environment = {goRoot: '', moduleCache: ''};
+  const buildInfo = (extra: string) => (): string =>
+    `/out/mndwd: go1.27.4\n\tpath\tmndwd/cmd/mndwd\n\tmod\tmndwd\t(devel)\t\n${extra}`;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-licenses-'));
+    moduleCache = path.join(tmpDir, 'mod');
+    environment.goRoot = path.join(tmpDir, 'goroot');
+    environment.moduleCache = moduleCache;
+    fs.mkdirSync(environment.goRoot);
+    fs.writeFileSync(path.join(environment.goRoot, 'LICENSE'), 'Go license\n');
+    fs.mkdirSync(path.join(moduleCache, 'example.com', 'lib@v1.0.0'), {recursive: true});
+    fs.writeFileSync(path.join(moduleCache, 'example.com', 'lib@v1.0.0', 'LICENSE'), 'Library license\n');
+    fs.mkdirSync(path.join(tmpDir, 'stage', 'opt', 'sbin'), {recursive: true});
+    fs.writeFileSync(path.join(tmpDir, 'stage', 'opt', 'sbin', 'mndwd'), 'daemon');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  });
+
+  it('writes the licenses of the modules the staged daemon links to the path verifyStage expects', () => {
+    stageThirdPartyLicenses(tmpDir, path.join(tmpDir, 'stage'), {
+      buildInfo: buildInfo('\tdep\texample.com/lib\tv1.0.0\th1:abc\n'),
+      goEnvironment: () => environment,
+    });
+
+    expect(fs.readFileSync(path.join(tmpDir, 'stage', collectStagePaths().thirdPartyLicenses), 'utf8'))
+      .toContain('example.com/lib v1.0.0\n\nLibrary license');
   });
 });
 

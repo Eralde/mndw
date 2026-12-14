@@ -28,6 +28,10 @@ var valueSecret = regexp.MustCompile(
 		`((?:(?:bearer|basic)[[:space:]]+)?(?:\[redacted\]|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|[^[:space:]]+))`,
 )
 
+var bareCredential = regexp.MustCompile(`(?i)\b(bearer|basic)[[:space:]]+([^[:space:]]+)`)
+
+var tokenCredentialChars = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
+
 var secretNames = []string{"authorization", "cookie", "x-ndma-tkn", "password", "passwd", "token", "secret"}
 
 // Line replaces the credentials in one line with marker. The separator may span spaces, so text with newlines must
@@ -37,8 +41,26 @@ func Line(line, marker string) string {
 	// credential after it.
 	line = headerSecret.ReplaceAllString(line, "${1}${2}"+marker)
 
-	return valueSecret.ReplaceAllStringFunc(line, func(match string) string {
+	line = valueSecret.ReplaceAllStringFunc(line, func(match string) string {
 		return redactValue(match, marker)
+	})
+
+	return bareCredential.ReplaceAllStringFunc(line, func(match string) string {
+		parts := bareCredential.FindStringSubmatch(match)
+
+		if parts == nil {
+			return match
+		}
+
+		rawValue := parts[2]
+		// JSON closing punctuation can be attached to a value when the rule scans a serialized name/value pair.
+		credential := strings.TrimRight(rawValue, `"'{}[](),;`)
+
+		if !isTokenCredential(credential) {
+			return match
+		}
+
+		return parts[1] + " " + marker + rawValue[len(credential):]
 	})
 }
 
@@ -83,6 +105,33 @@ func redactValue(match, marker string) string {
 	}
 
 	return name + sign + marker
+}
+
+// Require token-safe characters plus a shape unlike ordinary prose such as "basic settings".
+func isTokenCredential(value string) bool {
+	if len(value) < 6 || !tokenCredentialChars.MatchString(value) {
+		return false
+	}
+
+	var uppercase, lowercase int
+	hasDigitOrPunctuation := false
+
+	for index := 0; index < len(value); index++ {
+		char := value[index]
+
+		switch {
+		case char >= 'A' && char <= 'Z':
+			uppercase++
+		case char >= 'a' && char <= 'z':
+			lowercase++
+		case char >= '0' && char <= '9':
+			hasDigitOrPunctuation = true
+		default:
+			hasDigitOrPunctuation = true
+		}
+	}
+
+	return hasDigitOrPunctuation || (uppercase >= 2 && lowercase >= 2) || len(value) >= 24
 }
 
 func isLetterOrDigit(r rune) bool {

@@ -1,8 +1,9 @@
 import type {OverlayAnchor, OverlayKind, OverlayLayerOptions, OverlayPlacement} from '@mndw/sdk';
 import type {UiLayerPresentation} from '../overlay.js';
 
+// Matches the host's phone layout breakpoint so dialogs become sheets with the shell.
 /** @internal */
-export const MOBILE_OVERLAY_MAX_WIDTH = 600;
+export const MOBILE_OVERLAY_MAX_WIDTH = 720;
 /** @internal */
 export const POPOVER_ANCHOR_GAP = 8;
 /** @internal */

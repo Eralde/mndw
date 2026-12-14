@@ -1,4 +1,5 @@
 import {normalizeMac} from './normalize';
+import type {AirtimeLoadHistory, BandLoadHistory, LoadPoint} from '../domain/mws/airtime-load';
 import type {MwsLiveTelemetry, MwsNode, MwsRadioPower, MwsUtilSeries} from '../domain/mws/mws.types';
 
 export const MWSD_STATUS_STALE_AFTER_MS = 90_000;
@@ -249,19 +250,22 @@ export function parseLiveTelemetry(
 
   const system = asRecord(telemetry.system);
   const memTotal = toFiniteNumber(system?.memtotal);
+  const uptime = toFiniteNumber(system?.uptime);
   const memoryUsed = parseRrdSeries(telemetry.memoryRrd, sampledAt);
   const memory: MwsUtilSeries = memTotal !== null && memTotal > 0
     ? {times: memoryUsed.times, values: memoryUsed.values.map((used) => (used / memTotal) * 100)}
     : EMPTY_UTIL_SERIES;
   const wifi = parseWifiUtil(telemetry.wifiUtil, sampledAt);
-
-  return {
+  const live: MwsLiveTelemetry = {
     sampledAt,
     cpu: parseRrdSeries(telemetry.cpuRrd, sampledAt),
     memory,
     wifi24: wifi.WifiMaster0 ?? EMPTY_UTIL_SERIES,
     wifi5: wifi.WifiMaster1 ?? EMPTY_UTIL_SERIES,
   };
+  const airtime = parseAirtimeLoadHistory(telemetry.wifiUtil, telemetry.wifiUtilMinute, uptime);
+
+  return airtime === undefined ? live : {...live, airtime};
 }
 
 /** Maps relative device-seconds to wall-clock epoch-ms, anchoring the newest sample at `sampledAt`. */
@@ -331,6 +335,80 @@ function parseWifiUtil(
   return result;
 }
 
+const EMPTY_LOAD_POINTS: readonly LoadPoint[] = [];
+
+function parseAirtimeLoadHistory(
+  wifiUtil: unknown,
+  wifiUtilMinute: unknown,
+  uptime: number | null,
+): AirtimeLoadHistory | undefined {
+  const seconds = parseLoadPoints(wifiUtil);
+  const minutes = parseLoadPoints(wifiUtilMinute);
+  const wifi24: BandLoadHistory = {
+    seconds: seconds.WifiMaster0 ?? EMPTY_LOAD_POINTS,
+    minutes: minutes.WifiMaster0 ?? EMPTY_LOAD_POINTS,
+  };
+  const wifi5: BandLoadHistory = {
+    seconds: seconds.WifiMaster1 ?? EMPTY_LOAD_POINTS,
+    minutes: minutes.WifiMaster1 ?? EMPTY_LOAD_POINTS,
+  };
+
+  if (
+    uptime === null
+    && wifi24.seconds.length === 0
+    && wifi24.minutes.length === 0
+    && wifi5.seconds.length === 0
+    && wifi5.minutes.length === 0
+  ) {
+    return undefined;
+  }
+
+  return {uptime, wifi24, wifi5};
+}
+
+/**
+ * Pairs each bucket's start and load in router seconds. A series whose two arrays
+ * do not line up is dropped rather than shifted.
+ */
+function parseLoadPoints(value: unknown): {WifiMaster0?: LoadPoint[]; WifiMaster1?: LoadPoint[]} {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const result: {WifiMaster0?: LoadPoint[]; WifiMaster1?: LoadPoint[]} = {};
+
+  for (const item of value) {
+    const record = asRecord(item);
+    const iface = record?.interface;
+    const times = record?.t;
+    const loads = record?.load;
+
+    if (
+      !(iface === 'WifiMaster0' || iface === 'WifiMaster1')
+      || !Array.isArray(times)
+      || !Array.isArray(loads)
+      || times.length !== loads.length
+    ) {
+      continue;
+    }
+
+    const points: LoadPoint[] = [];
+
+    for (let index = 0; index < times.length; index += 1) {
+      const start = toFiniteNumber(times[index]);
+      const load = toFiniteNumber(loads[index]);
+
+      if (start !== null && load !== null) {
+        points.push({start, load});
+      }
+    }
+
+    result[iface] = points;
+  }
+
+  return result;
+}
+
 // RRD ticks arrive with `t`/`v` as either numbers or numeric strings, so parse
 // both forms.
 function toFiniteNumber(value: unknown): number | null {
@@ -357,7 +435,8 @@ function sameLiveTelemetry(left: MwsNode['liveTelemetry'], right: MwsNode['liveT
   }
 
   // Each poll rebuilds the series arrays, so a stable sampledAt is the cheap,
-  // reliable signal that the underlying samples have not changed.
+  // reliable signal that the underlying samples have not changed. The airtime
+  // history rides in the same sample, so it needs no separate check.
   return left.sampledAt === right.sampledAt;
 }
 

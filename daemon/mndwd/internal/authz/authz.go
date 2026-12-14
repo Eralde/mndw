@@ -47,18 +47,32 @@ type Verifier struct {
 	mu         sync.Mutex
 	cache      map[string]entry
 	inflight   map[string]*check
+	forgotten  uint64
 	checks     chan struct{}
 	maxEntries int
 }
 
+// Verdict is the device's answer about one session cookie.
+type Verdict uint8
+
+const (
+	// VerdictRefused means the device answered and the cookie is not a live session.
+	VerdictRefused Verdict = iota
+	// VerdictAccepted means the device answered and the cookie is a live session.
+	VerdictAccepted
+	// VerdictUnknown means the device could not be asked or did not answer properly (a transport error or a 5xx).
+	// Authenticate treats it as a refusal; a caller that holds a session open must not.
+	VerdictUnknown
+)
+
 type entry struct {
-	ok      bool
+	verdict Verdict
 	expires time.Time
 }
 
 type check struct {
 	done      chan struct{}
-	ok        bool
+	verdict   Verdict
 	cacheable bool
 }
 
@@ -126,33 +140,60 @@ func New(deviceURL string, dev bool, logger *slog.Logger, opts Options) *Verifie
 // Authenticate reports whether r may proceed. It returns nil when the request
 // carries a valid session (or dev mode is on), or a 401 *httpx.APIError otherwise.
 func (v *Verifier) Authenticate(r *http.Request) *httpx.APIError {
-	if v.dev {
+	if v.Verdict(r) == VerdictAccepted {
 		return nil
+	}
+
+	return unauthorized()
+}
+
+// Verdict is Authenticate's decision with the device-unreachable case kept apart from a refusal. Dev mode
+// accepts everything; a request without a cookie is refused.
+func (v *Verifier) Verdict(r *http.Request) Verdict {
+	if v.dev {
+		return VerdictAccepted
 	}
 
 	cookie := r.Header.Get("Cookie")
 
 	if cookie == "" {
-		return unauthorized()
+		return VerdictRefused
 	}
 
 	key := hashKey(cookie)
 
 	if verdict, cached := v.lookup(key); cached {
-		if verdict {
-			return nil
-		}
-
-		return unauthorized()
+		return verdict
 	}
 
-	ok := v.check(r.Context(), key, cookie)
+	return v.check(r.Context(), key, cookie)
+}
 
-	if ok {
-		return nil
+// SessionKey names the device session a request carries, or "" when it carries none. It is the
+// key of the verdict cache, so raw cookies are never kept.
+func SessionKey(r *http.Request) string {
+	cookie := r.Header.Get("Cookie")
+
+	if cookie == "" {
+		return ""
 	}
 
-	return unauthorized()
+	return hashKey(cookie)
+}
+
+// Forget drops the cached verdict of a session so its next request asks the device again. A
+// logout calls it: without it a logged-out cookie would still pass for up to the positive TTL. A check
+// already waiting for the device is not cached and no later request joins it, so its earlier "yes"
+// cannot outlive the logout either.
+func (v *Verifier) Forget(key string) {
+	v.mu.Lock()
+
+	defer v.mu.Unlock()
+
+	delete(v.cache, key)
+	delete(v.inflight, key)
+
+	v.forgotten++
 }
 
 // Middleware wraps next with the session gate, writing the 401 envelope on failure.
@@ -183,14 +224,14 @@ func requiresCSRF(method string) bool {
 	}
 }
 
-// replay asks the device whether the cookie names a live session. Any transport
-// failure is treated as "not authenticated" — the daemon fails closed.
-func (v *Verifier) replay(ctx context.Context, cookie string) bool {
+// replay asks the device whether the cookie names a live session. A transport failure or a 5xx answer is
+// VerdictUnknown, which Authenticate treats as "not authenticated" — the daemon fails closed.
+func (v *Verifier) replay(ctx context.Context, cookie string) Verdict {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.deviceURL+"/auth", nil)
 	if err != nil {
 		v.logger.Error("authz: build auth request failed", "error", err)
 
-		return false
+		return VerdictUnknown
 	}
 
 	req.Header.Set("Cookie", cookie)
@@ -201,17 +242,24 @@ func (v *Verifier) replay(ctx context.Context, cookie string) bool {
 	if err != nil {
 		v.logger.Warn("authz: device auth request failed", "error", err)
 
-		return false
+		return VerdictUnknown
 	}
 
 	defer resp.Body.Close()
 
 	_, _ = io.Copy(io.Discard, resp.Body)
 
-	return resp.StatusCode >= 200 && resp.StatusCode < 300
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return VerdictAccepted
+	case resp.StatusCode >= 500:
+		return VerdictUnknown
+	default:
+		return VerdictRefused
+	}
 }
 
-func (v *Verifier) lookup(key string) (verdict, cached bool) {
+func (v *Verifier) lookup(key string) (verdict Verdict, cached bool) {
 	v.mu.Lock()
 
 	defer v.mu.Unlock()
@@ -219,22 +267,22 @@ func (v *Verifier) lookup(key string) (verdict, cached bool) {
 	e, ok := v.cache[key]
 
 	if !ok {
-		return false, false
+		return VerdictRefused, false
 	}
 
 	if v.now().After(e.expires) {
 		delete(v.cache, key)
 
-		return false, false
+		return VerdictRefused, false
 	}
 
-	return e.ok, true
+	return e.verdict, true
 }
 
-func (v *Verifier) storeLocked(key string, ok bool) {
+func (v *Verifier) storeLocked(key string, verdict Verdict) {
 	ttl := v.ttl
 
-	if !ok {
+	if verdict != VerdictAccepted {
 		ttl = negativeTTL
 	}
 
@@ -266,10 +314,10 @@ func (v *Verifier) storeLocked(key string, ok bool) {
 		}
 	}
 
-	v.cache[key] = entry{ok: ok, expires: v.now().Add(ttl)}
+	v.cache[key] = entry{verdict: verdict, expires: v.now().Add(ttl)}
 }
 
-func (v *Verifier) check(ctx context.Context, key, cookie string) (ok bool) {
+func (v *Verifier) check(ctx context.Context, key, cookie string) (verdict Verdict) {
 	v.mu.Lock()
 
 	if c, exists := v.inflight[key]; exists {
@@ -277,14 +325,15 @@ func (v *Verifier) check(ctx context.Context, key, cookie string) (ok bool) {
 
 		select {
 		case <-c.done:
-			return c.ok
+			return c.verdict
 		case <-ctx.Done():
-			return false
+			return VerdictUnknown
 		}
 	}
 
 	c := &check{done: make(chan struct{})}
 	v.inflight[key] = c
+	forgottenAtStart := v.forgotten
 
 	v.mu.Unlock()
 
@@ -292,13 +341,18 @@ func (v *Verifier) check(ctx context.Context, key, cookie string) (ok bool) {
 
 	defer func() {
 		v.mu.Lock()
-		delete(v.inflight, key)
 
-		c.ok = ok
+		// Forget replaces the entry, so a later check's entry is not ours to remove.
+		if v.inflight[key] == c {
+			delete(v.inflight, key)
+		}
+
+		c.verdict = verdict
 		c.cacheable = cacheable
 
-		if cacheable {
-			v.storeLocked(key, ok)
+		// A logout while the device was answering makes that answer stale.
+		if cacheable && v.forgotten == forgottenAtStart {
+			v.storeLocked(key, verdict)
 		}
 
 		close(c.done)
@@ -314,15 +368,15 @@ func (v *Verifier) check(ctx context.Context, key, cookie string) (ok bool) {
 		func() {
 			defer func() { <-v.checks }()
 
-			ok = v.replay(checkCtx, cookie)
+			verdict = v.replay(checkCtx, cookie)
 		}()
 
 		cacheable = true
 	case <-checkCtx.Done():
-		return false
+		return VerdictUnknown
 	}
 
-	return ok
+	return verdict
 }
 
 // hashKey derives the cache key from the cookie header so raw session credentials are

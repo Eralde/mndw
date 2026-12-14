@@ -131,6 +131,25 @@ These paths end a browser socket with 1012:
 A `native-guest` backend that exits on its own is not a planned stop. The host closes its sockets with 1011,
 and the supervisor treats the exit as a failure and retries the plugin.
 
+### Event socket close codes
+
+`/ws/events` is the host's own event stream, not a plugin route. It has its own application close codes, outside
+the 4001-4009 range above. The reason repeats the name.
+
+| Code | Reason | When |
+| --- | --- | --- |
+| 4100 | `SUBSCRIBER_LIMIT` | The daemon is already at its subscriber limit. It closes the socket on the `subscribe` message that did not fit. The host shows that live updates are unavailable and retries with a growing delay (2 s, up to 30 s). |
+| 4101 | `SESSION_ENDED` | The device session of the socket has ended. |
+
+The session is checked at the upgrade and then again about every 30 seconds with the cookie the socket was
+opened with, through the same cached device check as every other request. When the device refuses it, the socket
+closes with 4101. So a session that ended anywhere (it expired on the device, was ended in the device's own web
+interface or by another client) closes its event sockets within about a minute: one interval, plus the time the
+daemon trusts a positive answer. A logout through the daemon (`DELETE /auth` on the device proxy) closes them at
+once and makes the daemon ask the device again. A device that cannot be reached does not end the session: the
+socket stays and the next check asks again. With `--dev` the daemon accepts every session, so nothing closes
+there.
+
 ### Request bodies and Content-Length
 
 - The gateway reads the whole request body before the host sees it. A body with a known length over the

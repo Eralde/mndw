@@ -1,4 +1,35 @@
-import {type CSSResult, css} from 'lit';
+import {type CSSResult, css, unsafeCSS} from 'lit';
+
+export type TouchTargetPseudo = 'before' | 'after';
+
+/**
+ * Adds an invisible tap area to an existing activation target. Keep the pseudo-element on the control that handles
+ * the bubbled event; use real row sizing for stacked controls so adjacent hit areas cannot overlap.
+ */
+export const touchTarget = (
+  selector: string,
+  pseudo: TouchTargetPseudo,
+  position: 'relative' | 'absolute' = 'relative',
+): CSSResult => {
+  return css`
+  ${unsafeCSS(selector)} {
+    position: ${unsafeCSS(position)};
+    isolation: isolate;
+  }
+
+  ${unsafeCSS(selector)}::${unsafeCSS(pseudo)} {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(var(--mndw-target-min), 100%);
+    height: max(var(--mndw-target-min), 100%);
+    transform: translate(-50%, -50%);
+    z-index: 0;
+    pointer-events: auto;
+  }
+`;
+};
 
 /**
  * Focus indicator shared by every control. Palette generator validates focus ring against

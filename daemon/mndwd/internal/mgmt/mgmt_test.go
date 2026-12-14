@@ -67,6 +67,10 @@ func (passthroughRuntime) Limits() backend.RuntimeLimitsSnapshot {
 	return backend.RuntimeLimitsSnapshot{SupportedServiceProtocols: []int{}}
 }
 
+func (passthroughRuntime) SupportsProtocol(protocol int) bool { return protocol == 1 }
+
+func (passthroughRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
+
 func TestNewPanicsWithoutRuntime(t *testing.T) {
 	defer func() {
 		if recovered := recover(); recovered != "mgmt: Config.Runtime is required" {
@@ -207,6 +211,7 @@ type lifecycleTestRuntime struct {
 	startDirs     []string
 	stopErr       error
 	stopHook      func()
+	startHook     func(*registry.Plugin)
 	drops         int
 	blocked       bool
 }
@@ -234,6 +239,10 @@ func (c *lifecycleTestControl) StartPlugin(plugin *registry.Plugin) error {
 	}
 
 	c.runtime.events = append(c.runtime.events, fmt.Sprintf("start:stored=%s/%t:requested=%s/%t", storedApproval, storedEnabled, plugin.Approval, plugin.Enabled))
+
+	if c.runtime.startHook != nil {
+		c.runtime.startHook(plugin)
+	}
 
 	if plugin.Manifest != nil {
 		c.runtime.startVersions = append(c.runtime.startVersions, plugin.Manifest.Version)
@@ -301,6 +310,10 @@ func (r *lifecycleTestRuntime) BlocksTraffic(string) bool { return r.blocked }
 func (r *lifecycleTestRuntime) Limits() backend.RuntimeLimitsSnapshot {
 	return backend.RuntimeLimitsSnapshot{}
 }
+
+func (*lifecycleTestRuntime) SupportsProtocol(protocol int) bool { return protocol == 1 }
+
+func (*lifecycleTestRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
 
 func (c *capabilityTestController) ControllerCapabilityAvailable() bool {
 	return c.available
@@ -1018,7 +1031,11 @@ func TestDeleteStalePluginRecordAfterFilesDisappear(t *testing.T) {
 
 func TestDuplicateUploadConflicts(t *testing.T) {
 	srv, _ := newTestServer(t)
-	z := makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "x"})
+	z := makeZip(t, map[string]string{
+		"manifest.json":  backendManifest,
+		"index.js":       "x",
+		"backend/run.sh": "#!/bin/sh\n",
+	})
 
 	upload(t, srv, z).Body.Close()
 
@@ -1031,6 +1048,71 @@ func TestDuplicateUploadConflicts(t *testing.T) {
 	}
 
 	assertCode(t, resp, "CONFLICT")
+}
+
+func TestBuiltinUploadConflicts(t *testing.T) {
+	srv, cfg := newTestServer(t)
+
+	writeBuiltinFixture(t, cfg, "core-demo")
+
+	manifestJSON := `{"manifestVersion":1,"name":"core-demo","version":"1.0.0","type":"page","label":"Demo","entry":"index.js","route":"/demo"}`
+	resp := upload(t, srv, makeZip(t, map[string]string{"manifest.json": manifestJSON, "index.js": "x"}))
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("builtin upload status = %d, want 409", resp.StatusCode)
+	}
+
+	assertCode(t, resp, "CONFLICT")
+}
+
+func TestPendingListsApprovedPluginWithStagedUpdate(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	staged := uploadStagedUpdate(t, srv, strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1), "new")
+
+	entries := listPlugins(t, srv, "/api/mgmt/pending")
+	entry, found := findEntry(entries, "svc")
+
+	if !found || entry.Approval != state.ApprovalApproved || entry.PendingUpdate == nil ||
+		entry.PendingUpdate.Digest != staged.PendingUpdate.Digest || entry.PendingUpdate.Version != "2.0.0" {
+		t.Fatalf("pending list entry = %+v, found=%t; want approved plugin with staged update", entry, found)
+	}
+}
+
+func TestRemovalPendingPluginDoesNotProjectStagedUpdate(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+	uploadStagedUpdate(t, srv, strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1), "new")
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatalf("mark plugin removal pending: %v", err)
+	}
+
+	entries := listPlugins(t, srv, "/api/mgmt/list")
+	entry, found := findEntry(entries, "svc")
+
+	if !found || entry.PendingUpdate != nil {
+		t.Fatalf("list entry = %+v, found=%t; want installed plugin without staged update projection", entry, found)
+	}
+
+	pending := listPlugins(t, srv, "/api/mgmt/pending")
+
+	if entry, found := findEntry(pending, "svc"); found {
+		t.Fatalf("pending entry = %+v; removal-pending plugin must not be offered for update", entry)
+	}
 }
 
 func TestUploadInvalidManifest(t *testing.T) {

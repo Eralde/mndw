@@ -538,8 +538,6 @@ it('draws the shared bar on the entries and stretches them to the tile edge', as
     expect(region?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
     expect(entriesRule).toContain('margin-inline-end: calc(-1 * var(--mndw-tile-inset, 0px));');
     expect(entriesRule).toContain('padding-inline-end: var(--mndw-tile-inset, 0);');
-    // The entries contain the hidden repeat text (absolute), so its static position cannot grow the tile.
-    expect(entriesRule).toContain('position: relative;');
   } finally {
     await harness.close();
   }

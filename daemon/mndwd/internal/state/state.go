@@ -63,7 +63,25 @@ type Plugin struct {
 	InstalledVersion string          `json:"installedVersion,omitempty"`
 	ActiveVersion    string          `json:"activeVersion,omitempty"`
 	ActiveVersionDir string          `json:"activeVersionDir,omitempty"`
+	PendingUpdate    *PendingUpdate  `json:"pendingUpdate,omitempty"`
 }
+
+// PendingUpdate records an archive staged for an installed plugin and the durable phase needed to recover an
+// interrupted swap.
+type PendingUpdate struct {
+	Digest     string          `json:"digest"`
+	Version    string          `json:"version"`
+	Manifest   json.RawMessage `json:"manifest"`
+	UploadedAt time.Time       `json:"uploadedAt"`
+	Size       int64           `json:"size"`
+	Changes    json.RawMessage `json:"changes,omitempty"`
+	Phase      string          `json:"phase"`
+}
+
+const (
+	PendingUpdatePhaseStaged   = "staged"
+	PendingUpdatePhaseApplying = "applying"
+)
 
 // AuditEntry is one durable, security-relevant state change.
 type AuditEntry struct {
@@ -195,6 +213,8 @@ func load(path string, logger *slog.Logger) (*State, error) {
 		st.Plugins = map[string]*Plugin{}
 	}
 
+	dropInvalidPendingUpdates(&st, logger)
+
 	return &st, nil
 }
 
@@ -223,7 +243,7 @@ func validState(st *State) bool {
 			return false
 		}
 
-		if err := validatePlugin(name, plugin); err != nil {
+		if err := validatePluginBase(name, plugin); err != nil {
 			return false
 		}
 	}
@@ -242,6 +262,22 @@ func validSource(s Source) bool {
 // validatePlugin enforces the durable approval invariant: known source and
 // approval values, and enabled implying approved. pending+enabled is invalid.
 func validatePlugin(name string, p *Plugin) error {
+	if err := validatePluginBase(name, p); err != nil {
+		return err
+	}
+
+	if p.PendingUpdate != nil && (p.Source == SourceBuiltin || p.Approval != ApprovalApproved) {
+		return fmt.Errorf("plugin %q: pending update requires an approved user plugin", name)
+	}
+
+	if p.PendingUpdate != nil && p.PendingUpdate.Phase != PendingUpdatePhaseStaged && p.PendingUpdate.Phase != PendingUpdatePhaseApplying {
+		return fmt.Errorf("plugin %q: invalid pending update phase %q", name, p.PendingUpdate.Phase)
+	}
+
+	return nil
+}
+
+func validatePluginBase(name string, p *Plugin) error {
 	if p == nil {
 		return fmt.Errorf("plugin %q: nil record", name)
 	}
@@ -259,6 +295,23 @@ func validatePlugin(name string, p *Plugin) error {
 	}
 
 	return nil
+}
+
+func dropInvalidPendingUpdates(st *State, logger *slog.Logger) {
+	for name, plugin := range st.Plugins {
+		if plugin.PendingUpdate == nil {
+			continue
+		}
+
+		if plugin.Source != SourceBuiltin && plugin.Approval == ApprovalApproved &&
+			(plugin.PendingUpdate.Phase == PendingUpdatePhaseStaged || plugin.PendingUpdate.Phase == PendingUpdatePhaseApplying) {
+			continue
+		}
+
+		plugin.PendingUpdate = nil
+
+		logger.Warn("invalid pending update dropped from state", "plugin", name)
+	}
 }
 
 func emptyState() *State {
@@ -467,6 +520,13 @@ func clonePlugin(p *Plugin) *Plugin {
 
 	if p.Manifest != nil {
 		cp.Manifest = append(json.RawMessage(nil), p.Manifest...)
+	}
+
+	if p.PendingUpdate != nil {
+		pending := *p.PendingUpdate
+		pending.Manifest = append(json.RawMessage(nil), p.PendingUpdate.Manifest...)
+		pending.Changes = append(json.RawMessage(nil), p.PendingUpdate.Changes...)
+		cp.PendingUpdate = &pending
 	}
 
 	return &cp

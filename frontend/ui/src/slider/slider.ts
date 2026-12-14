@@ -11,6 +11,7 @@ import {
   hostTypography,
   invalidField,
   surfaceHover,
+  touchTarget,
 } from '../styles/base.js';
 
 export const MNDW_SLIDER_TAG = 'mndw-slider';
@@ -126,6 +127,8 @@ export class MndwSlider extends LitElement {
       box-sizing: border-box;
       transform: translate(-50%, -50%);
     }
+
+    ${touchTarget('[part=\'thumb\']', 'after', 'absolute')}
 
     :host(:not([disabled]):not([aria-disabled='true']):not([invalid]):not([aria-invalid='true'])) [part='thumb']:hover {
       ${accentHover}

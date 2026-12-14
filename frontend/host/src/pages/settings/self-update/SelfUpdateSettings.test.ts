@@ -8,6 +8,7 @@ import {createHostServicesContext} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {ToastStore} from '../../../services/toast/toast.svelte.js';
 import SelfUpdateSettings from './SelfUpdateSettings.svelte';
+import selfUpdateSource from './SelfUpdateSettings.svelte?raw';
 
 // The graph owns its store; the tests keep one here and inject it into each graph they mount.
 const toast = new ToastStore();
@@ -282,5 +283,15 @@ describe('SelfUpdateSettings errors', () => {
     expect(target.textContent).not.toContain('private detail');
 
     void unmount(component);
+  });
+});
+
+describe('SelfUpdateSettings layout', () => {
+  // jsdom computes no layout, so the rules are checked in the stylesheet text.
+  it('keeps the section grid to one shrinkable column and wraps long version text', () => {
+    expect(selfUpdateSource).toMatch(
+      /\.mndw-self-update-settings\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
+    );
+    expect(selfUpdateSource).toMatch(/\.mndw-self-update-settings p\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
   });
 });

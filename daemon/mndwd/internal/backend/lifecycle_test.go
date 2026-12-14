@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"mndwd/internal/registry"
 )
 
 func TestLifecycleObserverPublishesTypedTransitions(t *testing.T) {
@@ -65,7 +67,9 @@ func TestSupersededLifecycleRunPublishesNoEvent(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
 			setSupervisorTransitionForTest(runtime.supervisor, "p", &transition{intent: testCase.intent})
+
 			old := runtime.supervisor.beginLifecycleOperation("p", testCase.op, testCase.intent)
 
 			if err := (&lifecycleControl{runtime: runtime, token: old.token}).StopService(); err != nil {
@@ -252,6 +256,47 @@ func TestDropServiceRetiresTheRecord(t *testing.T) {
 	if err := runtime.ExecuteLifecycle("p", OpStarting, IntentRun,
 		func(context.Context, LifecycleControl) error { return nil }); err != nil {
 		t.Fatalf("lifecycle operation on the frontend-only plugin: %v", err)
+	}
+}
+
+func TestFailedFreshStartWithoutServiceDiscardsSupervisorRecord(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	err := runtime.ExecuteLifecycle("unseen", OpStarting, IntentRun,
+		func(context.Context, LifecycleControl) error { return errors.New("start failed before runtime setup") })
+	if err == nil {
+		t.Fatal("start lifecycle succeeded, want the injected failure")
+	}
+
+	snapshot := runtime.supervisor.pluginSnapshot("unseen")
+
+	if snapshot.transitionPresent || snapshot.servicePresent || snapshot.desiredPresent {
+		t.Fatalf("failed fresh start retained supervisor state: %+v", snapshot)
+	}
+}
+
+func TestUpdateWithStopIntentIsAdmittedForDisabledPlugin(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+	called := false
+
+	err := runtime.ExecuteLifecycle("disabled", OpUpdating, IntentStop,
+		func(_ context.Context, control LifecycleControl) error {
+			called = true
+
+			return control.StartPlugin(&registry.Plugin{Name: "disabled", Enabled: false})
+		})
+	if err != nil {
+		t.Fatalf("disabled update lifecycle: %v", err)
+	}
+
+	if !called {
+		t.Fatal("disabled update work did not run")
+	}
+
+	snapshot := runtime.supervisor.pluginSnapshot("disabled")
+
+	if !snapshot.transitionPresent || snapshot.intent != IntentStop || snapshot.servicePresent {
+		t.Fatalf("disabled update snapshot = %+v, want a lifecycle-only stop intent", snapshot)
 	}
 }
 

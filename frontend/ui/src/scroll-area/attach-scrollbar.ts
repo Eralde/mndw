@@ -47,9 +47,9 @@ const noop = (): void => undefined;
  *   `overscroll` attribute.
  * - `overscroll` sets the element's `overscroll-behavior` (`auto` leaves the page's CSS in charge).
  *
- * Detaching removes the bar and the host-only sheet (the native bar and the gutter come back) and restores
- * `overscroll-behavior`; call the returned function when you remove the element. The shadow root cannot be removed, so
- * it is reused if the element is attached again.
+ * Detaching removes the bar and the host-only sheet (the native bar, the gutter and the host's position come back) and
+ * restores `overscroll-behavior`; call the returned function when you remove the element. The shadow root cannot be
+ * removed, so it is reused if the element is attached again.
  */
 export const attachScrollbar = (element: HTMLElement, options: ScrollbarOptions = {}): AttachedScrollbar => {
   const handle = activateScrollbar(element, options);

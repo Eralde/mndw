@@ -11,6 +11,7 @@ import {
   hostTypography,
   surfaceHover,
   textHover,
+  touchTarget,
 } from '../styles/base.js';
 
 export const MNDW_BUTTON_TAG = 'mndw-button';
@@ -72,6 +73,8 @@ export class MndwButton extends LitElement {
     button {
       ${controlBase}
 
+      min-width: var(--mndw-target-min);
+
       display: inline-flex;
       gap: var(--mndw-space-2);
       align-items: center;
@@ -80,6 +83,8 @@ export class MndwButton extends LitElement {
       font-weight: var(--mndw-weight-semibold);
       cursor: pointer;
     }
+
+    ${touchTarget('button', 'after')}
 
     button:focus-visible {
       ${focusRing}

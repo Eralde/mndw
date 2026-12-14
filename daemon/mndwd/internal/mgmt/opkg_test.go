@@ -78,6 +78,15 @@ func TestRemovedManagementRoutesReturnNotFound(t *testing.T) {
 			}
 		})
 	}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/mgmt/update", nil)
+	response := httptest.NewRecorder()
+
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("POST /api/mgmt/update status = %d, want 404", response.Code)
+	}
 }
 
 func TestOpkgContextDerivesFromServiceActionRoot(t *testing.T) {

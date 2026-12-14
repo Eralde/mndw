@@ -232,6 +232,9 @@ export class MwsApiService implements MwsRenameApi {
    * with no data, so a firmware without a given radio (or the channel-utilization
    * endpoint) simply contributes no series. Only a whole-batch transport failure
    * falls back to null.
+   *
+   * The charts come at both detail levels: 3-second points for the last few
+   * minutes and 60-second points for the last hour.
    */
   public showControllerTelemetry(): Observable<ControllerTelemetry | null> {
     const queries = [
@@ -240,6 +243,8 @@ export class MwsApiService implements MwsRenameApi {
       {path: 'show.system.rrd.memory', data: {detail: 0, attribute: 'used'}},
       {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster0', detail: 0}},
       {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster1', detail: 0}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster0', detail: 1}},
+      {path: 'show.interface.channel-utilization.chart', data: {name: 'WifiMaster1', detail: 1}},
     ];
 
     return this.rci.queue(queries)
@@ -248,6 +253,9 @@ export class MwsApiService implements MwsRenameApi {
           parseControllerTelemetry(responses[0], responses[1], responses[2], [
             {interface: 'WifiMaster0', chart: responses[3]},
             {interface: 'WifiMaster1', chart: responses[4]},
+          ], [
+            {interface: 'WifiMaster0', chart: responses[5]},
+            {interface: 'WifiMaster1', chart: responses[6]},
           ], Date.now())
         ),
         catchError(() => of<ControllerTelemetry | null>(null)),

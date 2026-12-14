@@ -82,7 +82,7 @@ describe('OverlayHost', () => {
   it('renders modal overlays as full-width content-sized sheets on mobile', async () => {
     const originalWidth = window.innerWidth;
 
-    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 600});
+    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 720});
 
     try {
       const harness = mountHost();
@@ -121,7 +121,7 @@ describe('OverlayHost', () => {
   it('keeps modal sizing and centered presentation above mobile breakpoint', async () => {
     const originalWidth = window.innerWidth;
 
-    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 601});
+    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 721});
 
     try {
       const harness = mountHost();
@@ -156,7 +156,7 @@ describe('OverlayHost', () => {
   it('renders right drawers as bottom sheets on mobile', async () => {
     const originalWidth = window.innerWidth;
 
-    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 600});
+    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 720});
 
     try {
       const harness = mountHost();

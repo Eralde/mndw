@@ -35,6 +35,8 @@ type GatewayConfig struct {
 	MaxRequestBytes           int64
 	BodyReadTimeout           time.Duration
 	ServiceHTTPTimeout        time.Duration
+	ServiceHTTPIdleTimeout    time.Duration
+	ServiceHTTPMaxDuration    time.Duration
 	AllowSymlinkedBuiltinRoot bool
 	ActivationGates           *ActivationGateRegistry
 }
@@ -79,6 +81,14 @@ func (cfg GatewayConfig) withDefaults() GatewayConfig {
 
 	if cfg.ServiceHTTPTimeout <= 0 {
 		cfg.ServiceHTTPTimeout = DefaultServiceHTTPTimeout
+	}
+
+	if cfg.ServiceHTTPIdleTimeout <= 0 {
+		cfg.ServiceHTTPIdleTimeout = DefaultServiceHTTPIdleTimeout
+	}
+
+	if cfg.ServiceHTTPMaxDuration <= 0 {
+		cfg.ServiceHTTPMaxDuration = DefaultServiceHTTPMaxDuration
 	}
 
 	return cfg
@@ -423,13 +433,15 @@ func (g *Gateway) serveService(writer http.ResponseWriter, request *http.Request
 		return
 	}
 
-	if err := proxyServiceHTTP(request.Context(), writer, request, socketPath, plugin.Name, route.ID, route.Path, g.cfg.ServiceHTTPTimeout); err != nil {
+	if err := proxyServiceHTTP(request.Context(), writer, request, socketPath, plugin.Name, route.ID, route.Path,
+		g.cfg.ServiceHTTPTimeout, g.cfg.ServiceHTTPIdleTimeout, g.cfg.ServiceHTTPMaxDuration); err != nil {
 		if serviceProxyResponseCommitted(err) {
 			if request.Context().Err() != nil {
 				return
 			}
 
-			g.logger.Error("service proxy response aborted", "plugin", plugin.Name, "route", route.ID)
+			g.logger.Error("service proxy response aborted", "plugin", plugin.Name, "route", route.ID,
+				"cause", serviceProxyResponseAbortCause(err))
 
 			panic(http.ErrAbortHandler)
 		}

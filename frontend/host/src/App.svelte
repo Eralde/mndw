@@ -4,6 +4,7 @@ import {Router} from 'sv-router';
 import OverlayHost from './components/overlay/OverlayHost.svelte';
 import ToastHost from './components/toast/ToastHost.svelte';
 import DaemonUpdatedBanner from './components/DaemonUpdatedBanner.svelte';
+import LiveUpdatesBanner from './components/LiveUpdatesBanner.svelte';
 import LoginPage from './pages/login/LoginPage.svelte';
 import {appState} from './state/app.svelte.js';
 import {hostT} from './services/host-i18n.svelte.js';
@@ -50,6 +51,7 @@ $effect(() => {
 <OverlayHost runtime={hostServices.overlayRuntime} />
 <ToastHost store={hostServices.toast} />
 <DaemonUpdatedBanner />
+<LiveUpdatesBanner />
 
 {#if !appState.authenticated}
   <LoginPage />

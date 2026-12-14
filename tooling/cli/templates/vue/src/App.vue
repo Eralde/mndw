@@ -5,6 +5,7 @@ import {useTranslator} from '@mndw/sdk/vue';
 
 const {ctx} = defineProps<{ctx: PluginContext}>();
 const translator = useTranslator(ctx.i18n);
+// __MNDW_BACKEND_ONLY_START__
 const backendMessage = ref<string | undefined>();
 const backendError = ref(false);
 
@@ -18,12 +19,14 @@ const load = async (): Promise<void> => {
     backendError.value = true;
   }
 };
+// __MNDW_BACKEND_ONLY_END__
 </script>
 
 <template>
   <section class="__MNDW_NAME__" :aria-labelledby="ctx.kind === 'page' ? 'plugin-title' : undefined">
     <h1 v-if="ctx.kind === 'page'" id="plugin-title">{{ translator.t('l10n.title') }}</h1>
     <p class="device">Device: {{ ctx.device.info.deviceName }}</p>
+    <!-- __MNDW_BACKEND_ONLY_START__ -->
     <mndw-button variant="primary" type="button" @click="void load()">
       {{ translator.t('l10n.button') }}
     </mndw-button>
@@ -34,6 +37,7 @@ const load = async (): Promise<void> => {
       </template>
       <template v-else>{{ translator.t('l10n.result') }}</template>
     </p>
+    <!-- __MNDW_BACKEND_ONLY_END__ -->
   </section>
 </template>
 
@@ -49,8 +53,10 @@ const load = async (): Promise<void> => {
   margin: 0 0 var(--mndw-space-3);
   color: var(--mndw-text-muted);
 }
+/* __MNDW_BACKEND_ONLY_START__ */
 
 .__MNDW_NAME__ .result {
   margin-block: var(--mndw-space-3) 0;
 }
+/* __MNDW_BACKEND_ONLY_END__ */
 </style>

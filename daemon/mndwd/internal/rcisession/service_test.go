@@ -926,9 +926,15 @@ func TestNewServiceRejectsInvalidControllerURL(t *testing.T) {
 
 func TestNewServiceUsesConfiguredControllerURLAndClient(t *testing.T) {
 	store := &testServiceStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}}
-	requests := 0
-	client := &http.Client{Transport: testRoundTripper(func(request *http.Request) (*http.Response, error) {
-		requests++
+	sharedRequests := 0
+	sharedClient := &http.Client{Transport: testRoundTripper(func(*http.Request) (*http.Response, error) {
+		sharedRequests++
+
+		return nil, errors.New("shared client used for proxy request")
+	})}
+	proxyRequests := 0
+	proxyClient := &http.Client{Transport: testRoundTripper(func(request *http.Request) (*http.Response, error) {
+		proxyRequests++
 
 		if request.URL.Host != "192.0.2.1:79" || !strings.HasPrefix(request.URL.Path, "/rci/") || request.Header.Get("X-Ndma-Tkn") != "controller" {
 			t.Fatalf("request = %s token=%q", request.URL, request.Header.Get("X-Ndma-Tkn"))
@@ -936,14 +942,14 @@ func TestNewServiceUsesConfiguredControllerURLAndClient(t *testing.T) {
 
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`[]`))}, nil
 	})}
-	service := newTestService(t, ServiceConfig{Store: store, HTTPClient: client, ControllerURL: "http://192.0.2.1:79/"})
+	service := newTestService(t, ServiceConfig{Store: store, HTTPClient: sharedClient, ProxyHTTPClient: proxyClient, ControllerURL: "http://192.0.2.1:79/"})
 
 	if _, err := service.Do(context.Background(), proxy.Request{Target: "controller", Method: http.MethodGet, Path: "rci/show/version"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if requests != 1 {
-		t.Fatalf("requests = %d, want 1", requests)
+	if sharedRequests != 0 || proxyRequests != 1 {
+		t.Fatalf("shared requests = %d, proxy requests = %d; want 0 and 1", sharedRequests, proxyRequests)
 	}
 }
 

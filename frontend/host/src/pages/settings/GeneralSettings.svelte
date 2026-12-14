@@ -644,7 +644,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     {:else}
       {#if persistentAuth === 'unknown'}
         <div
-          class="mndw-alert mndw-alert--danger"
+          class="mndw-alert mndw-alert--danger mndw-general-settings__notice"
           role="alert"
         >
           <p>{hostT('settings.persistent-state-unavailable')}</p>
@@ -847,7 +847,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     <p>{hostT('settings.telemetry-wear-note')}</p>
     {#if telemetryError}
       <div
-        class="mndw-alert mndw-alert--danger"
+        class="mndw-alert mndw-alert--danger mndw-general-settings__notice"
         role="alert"
       >
         <p>{telemetryError}</p>
@@ -865,6 +865,19 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 <style>
 .mndw-general-settings mndw-field {
   margin: 0.75rem 0;
+}
+
+/* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */
+.mndw-general-settings__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.mndw-general-settings__notice p {
+  margin: 0;
 }
 
 .persistent-rci-actions {

@@ -195,12 +195,19 @@ func TestSanitizeMapHidesSecretFieldsAndText(t *testing.T) {
 	got := mustJSON(t, sanitizeMap(map[string]any{
 		"Proxy-Authorization": "Bearer abc123",
 		"access_token":        "abc123",
-		"headers":             map[string]any{"Cookie": "a=b; c=d"},
-		"note":                "Authorization: Bearer abc123",
-		"token_count":         5,
+		"has_token":           true,
+		"session_cookie":      nil,
+		"har": []any{map[string]any{
+			"name":  "Authorization",
+			"value": "Bearer abc123",
+		}},
+		"headers":     map[string]any{"Cookie": "a=b; c=d"},
+		"note":        "Authorization: Bearer abc123",
+		"token_count": 5,
 	}))
-	want := `{"Proxy-Authorization":"[REDACTED]","access_token":"[REDACTED]","headers":{"Cookie":"[REDACTED]"},` +
-		`"note":"Authorization: [REDACTED]","token_count":5}`
+	want := `{"Proxy-Authorization":"[REDACTED]","access_token":"[REDACTED]","har":[{"name":"Authorization",` +
+		`"value":"Bearer [REDACTED]"}],"has_token":true,"headers":{"Cookie":"[REDACTED]"},` +
+		`"note":"Authorization: [REDACTED]","session_cookie":null,"token_count":5}`
 
 	if got != want {
 		t.Fatalf("sanitizeMap = %s, want %s", got, want)

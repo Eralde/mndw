@@ -12,7 +12,7 @@ import {ZIP_TARGET_CHOICES, parseZipTargets} from './go-target.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
 import {validatePluginCss} from './css-scope-validator.js';
 import {readManifest} from './manifest.js';
-import {packPlugin} from './pack.js';
+import {buildPluginStyles, packPlugin} from './pack.js';
 import {resolvePluginDir} from './paths.js';
 import {runBuildBackendCommand} from './backend-build-run.js';
 import {runTestBackend} from './test-backend.js';
@@ -163,7 +163,7 @@ export function createProgram(): Command {
   program
     .command('validate <plugin-dir>')
     .option('--strict', 'treat catalog key-parity warnings as errors')
-    .action((pluginDir: string, options: ValidateCommandOptions) => {
+    .action(async (pluginDir: string, options: ValidateCommandOptions) => {
       let result;
 
       try {
@@ -172,19 +172,27 @@ export function createProgram(): Command {
         rethrowManifestError(pluginDir, error);
       }
 
-      const warnings = [
-        ...result.warnings,
-        ...validatePluginCss(resolvePluginDir(pluginDir), result.manifest.name),
-        ...validatePluginCatalogs(resolvePluginDir(pluginDir), result.manifest, {
-          strict: options.strict === true,
-        }),
-      ];
+      const catalogWarnings = validatePluginCatalogs(resolvePluginDir(pluginDir), result.manifest, {
+        strict: options.strict === true,
+      });
 
-      for (const warning of warnings) {
+      for (const warning of [...result.warnings, ...catalogWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
-      process.stdout.write(`Validated ${result.manifest.name}: ${result.path}\n`);
+      const styles = await buildPluginStyles(pluginDir);
+
+      for (const warning of validatePluginCss(resolvePluginDir(pluginDir), result.manifest.name, styles.css)) {
+        process.stdout.write(`Warning: ${warning}\n`);
+      }
+
+      const styleStatus = styles.framework === 'angular'
+        ? 'component styles not checked'
+        : styles.css === undefined
+        ? 'no styles'
+        : 'styles checked';
+
+      process.stdout.write(`Validated ${result.manifest.name}: ${result.path} (${styleStatus})\n`);
     });
 
   program

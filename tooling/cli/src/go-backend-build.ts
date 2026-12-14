@@ -5,6 +5,7 @@ import {join, resolve} from 'node:path';
 import {writeBackendArtifact} from './backend-artifact.js';
 import {CliError} from './errors.js';
 import {type ProductTarget, goTargetEnvironment} from './go-target.js';
+import {type LicenseSources, writeThirdPartyLicenses} from './third-party-licenses.js';
 
 export type GoBuildSpawn = (
   command: string,
@@ -20,11 +21,15 @@ export interface BuildGoBackendOptions {
   readonly target?: ProductTarget;
   readonly outDir?: string;
   readonly spawn?: GoBuildSpawn;
+  /** Test seams for the notice file written beside a cross-built binary. */
+  readonly licenses?: LicenseSources;
 }
 
 export interface BuildGoBackendResult {
   readonly binaryPath: string;
   readonly artifactPath?: string;
+  /** Set for a cross build: the notices of the Go code the binary links. */
+  readonly licensesPath?: string;
 }
 
 const defaultSpawn: GoBuildSpawn = (command, args, options) =>
@@ -77,7 +82,12 @@ export function buildGoBackend(options: BuildGoBackendOptions): BuildGoBackendRe
     throw new CliError(`${plugin}: cross build requires both --target and --out-dir`);
   }
 
+  // A cross build is the one that ships, so only it carries the notices of the Go code it links.
+  const licensesPath = writeThirdPartyLicenses(binaryPath, destinationDir, {
+    cwd: resolve(backendDir),
+    ...options.licenses,
+  });
   const artifactPath = writeBackendArtifact(plugin, target, destinationDir, binaryName);
 
-  return {binaryPath, artifactPath};
+  return {binaryPath, artifactPath, licensesPath};
 }

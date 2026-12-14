@@ -49,6 +49,20 @@ invoked it. With pnpm 11 or later, the plugin folder also gets a `pnpm-workspace
 scripts of `esbuild` and `@parcel/watcher`; a plugin inside a pnpm workspace that lists it uses that workspace's file
 instead.
 
+The starter shows backend controls only when you pass `--backend`; without a backend it renders the plugin title and
+device name, and its test does not mention the backend client. The generated `package.json` is named
+`mndw-plugin-<name>`, so a third-party plugin does not take the project's own npm scope. It defines four scripts:
+
+| Script | Command |
+| --- | --- |
+| `dev` | `mndw dev .` |
+| `validate` | `mndw validate .` |
+| `zip` | `mndw zip .` |
+| `test` | `vitest run` |
+
+A compiled backend's `package.json` adds `build-backend`. Go's `test` script also runs `go test`; C, C++, Nim and Lua
+add a `check-backend` script, and the compiled backends override `zip` with `mndw zip . --target all`.
+
 For example, create a Svelte widget with a shell backend:
 
 ```sh

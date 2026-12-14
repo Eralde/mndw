@@ -493,20 +493,61 @@ describe('createProgram', () => {
   );
 
   test.skipIf(skipSlowTests)(
-    'reports unscoped built CSS selectors as warnings without failing validation',
+    'builds source styles in memory and ignores a stale dist CSS file',
     async () => {
       const pluginDir = createPluginDirectory(VALID_MANIFEST);
 
       mkdirSync(resolve(pluginDir, 'src'));
       mkdirSync(resolve(pluginDir, 'dist'));
-      writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
-      writeFileSync(resolve(pluginDir, 'dist/index.css'), '.source-entry-plugin { color: red } body { margin: 0 }');
+      writeFileSync(resolve(pluginDir, 'src/index.ts'), 'import \'./index.css\';\nexport {}');
+      writeFileSync(resolve(pluginDir, 'src/index.css'), '.source-entry-plugin { color: red } body { margin: 0 }');
+      writeFileSync(resolve(pluginDir, 'dist/index.css'), '.source-entry-plugin { color: black }');
 
       const result = await runCli(['validate', pluginDir]);
 
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Warning: CSS selector "body" is not scoped under .source-entry-plugin');
       expect(result.stdout).toContain('Validated source-entry-plugin');
+      expect(result.stdout).toContain('(styles checked)');
+    },
+  );
+
+  test.skipIf(skipSlowTests)(
+    'reports a build failure after the catalog warnings and without a stack trace',
+    async () => {
+      const pluginDir = createLocalizedPluginDirectory();
+
+      writeFileSync(resolve(pluginDir, 'src/index.ts'), 'import \'./missing.js\';\nexport {}');
+
+      const result = await runCli(['validate', pluginDir]);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain(
+        'Warning: localized-command-plugin locale ru has extra key extra not present in en',
+      );
+      expect(result.stderr).toContain('Build failed:');
+      expect(result.stderr).toContain('src/index.ts');
+      expect(result.stderr).toContain('Could not resolve "./missing.js"');
+      expect(result.stderr).not.toContain('failureErrorWithLog');
+      expect(result.stderr).not.toMatch(/\bat\s+.+\(.+\.ts:\d+:\d+\)/);
+    },
+  );
+
+  test.skipIf(skipSlowTests)(
+    'reports no styles without reading a stale dist CSS file',
+    async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+      mkdirSync(resolve(pluginDir, 'src'));
+      mkdirSync(resolve(pluginDir, 'dist'));
+      writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+      writeFileSync(resolve(pluginDir, 'dist/index.css'), 'body { margin: 0 }');
+
+      const result = await runCli(['validate', pluginDir]);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('CSS selector');
+      expect(result.stdout).toContain('(no styles)');
     },
   );
 
@@ -514,10 +555,9 @@ describe('createProgram', () => {
     const pluginDir = createPluginDirectory(VALID_MANIFEST);
 
     mkdirSync(resolve(pluginDir, 'src'));
-    mkdirSync(resolve(pluginDir, 'dist'));
-    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'import \'./index.css\';\nexport {}');
     writeFileSync(
-      resolve(pluginDir, 'dist/index.css'),
+      resolve(pluginDir, 'src/index.css'),
       '.source-entry-plugin { color: red } .vendor-chart { color: blue }',
     );
     writeFileSync(
@@ -529,6 +569,39 @@ describe('createProgram', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain('CSS selector');
+  });
+
+  test.skipIf(skipSlowTests)('fails validation for a wrong package mndw type', async () => {
+    const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    writeFileSync(
+      resolve(pluginDir, 'package.json'),
+      JSON.stringify({mndw: {cssSelectorAllowlist: '.vendor-chart'}}),
+    );
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('cssSelectorAllowlist');
+    expect(result.stderr).toContain('expected array');
+  });
+
+  test.skipIf(skipSlowTests)('fails validation for an unknown package mndw key', async () => {
+    const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    writeFileSync(
+      resolve(pluginDir, 'package.json'),
+      JSON.stringify({mndw: {cssSelectorAllowlistt: ['.vendor-chart']}}),
+    );
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('unknown key "cssSelectorAllowlistt"');
   });
 
   test('scaffolds, packs, and validates CSS under the manifest name', async () => {
@@ -558,6 +631,7 @@ describe('createProgram', () => {
 
     expect(validated.status).toBe(0);
     expect(validated.stdout).toContain('Validated scope-smoke');
+    expect(validated.stdout).toContain('(styles checked)');
     expect(validated.stdout).not.toContain('CSS selector');
   }, 60_000);
 
@@ -683,6 +757,21 @@ describe('createProgram', () => {
     expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
     expect(result.stdout).toContain('(angular)');
     expect(existsSync(resolve(workdir, 'ng-cmd', 'src', 'app.component.ts'))).toBe(true);
+  });
+
+  test.skipIf(skipSlowTests)('reports Angular component styles as not checked', async () => {
+    const workdir = mkdtempSync(resolve(tmpdir(), 'mndw-cli-validate-ng-'));
+
+    temporaryDirectories.push(workdir);
+
+    const created = await runCliFrom(workdir, ['create', 'ng-styles', '--framework', 'angular', '--no-install']);
+
+    expect(created.status, `${created.stderr}\n${created.stdout}`).toBe(0);
+
+    const result = await runCliFrom(workdir, ['validate', 'ng-styles']);
+
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(result.stdout).toContain('(component styles not checked)');
   });
 
   test.skipIf(skipSlowTests)('create --backend go forwards the backend option to the Go scaffold', async () => {

@@ -105,6 +105,105 @@ func TestAuthenticateValidCookieIsCached(t *testing.T) {
 	}
 }
 
+func TestForgetMakesNextRequestAskTheDevice(t *testing.T) {
+	device, calls := fakeDevice(t)
+	v := New(device.URL, false, discardLogger(), Options{})
+
+	if err := v.Authenticate(req("session=valid")); err != nil {
+		t.Fatalf("authenticate = %v, want nil", err)
+	}
+
+	v.Forget(SessionKey(req("session=valid")))
+
+	if err := v.Authenticate(req("session=valid")); err != nil {
+		t.Fatalf("authenticate after forget = %v, want nil", err)
+	}
+
+	if got := atomic.LoadInt64(calls); got != 2 {
+		t.Errorf("device hit %d times, want 2 (forget drops the cached verdict)", got)
+	}
+
+	if key := SessionKey(req("")); key != "" {
+		t.Errorf("session key without a cookie = %q, want empty", key)
+	}
+}
+
+func TestForgetDuringACheckKeepsItsAnswerOutOfTheCache(t *testing.T) {
+	var calls atomic.Int64
+
+	arrived := make(chan struct{})
+	release := make(chan struct{})
+	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(arrived)
+			<-release
+		}
+	}))
+
+	t.Cleanup(device.Close)
+
+	v := New(device.URL, false, discardLogger(), Options{})
+	first := make(chan *httpx.APIError, 1)
+
+	go func() { first <- v.Authenticate(req("session=valid")) }()
+
+	<-arrived
+	v.Forget(SessionKey(req("session=valid")))
+	close(release)
+
+	if err := <-first; err != nil {
+		t.Fatalf("the check in flight = %v, want its own answer (nil)", err)
+	}
+
+	if err := v.Authenticate(req("session=valid")); err != nil {
+		t.Fatalf("authenticate after forget = %v, want nil", err)
+	}
+
+	if got := calls.Load(); got != 2 {
+		t.Errorf("device hit %d times, want 2 (the answer that began before the forget must not be cached)", got)
+	}
+}
+
+func TestVerdictTellsARefusalFromADeviceThatDidNotAnswer(t *testing.T) {
+	var status atomic.Int64
+
+	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(int(status.Load()))
+	}))
+
+	t.Cleanup(device.Close)
+
+	for _, test := range []struct {
+		name   string
+		status int
+		want   Verdict
+	}{
+		{name: "live session", status: http.StatusOK, want: VerdictAccepted},
+		{name: "session refused", status: http.StatusUnauthorized, want: VerdictRefused},
+		{name: "device failing", status: http.StatusServiceUnavailable, want: VerdictUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			status.Store(int64(test.status))
+
+			v := New(device.URL, false, discardLogger(), Options{})
+
+			if got := v.Verdict(req("session=any")); got != test.want {
+				t.Errorf("verdict = %v, want %v", got, test.want)
+			}
+		})
+	}
+
+	unreachable := New("http://127.0.0.1:1", false, discardLogger(), Options{Client: &http.Client{Timeout: 200 * time.Millisecond}})
+
+	if got := unreachable.Verdict(req("session=any")); got != VerdictUnknown {
+		t.Errorf("verdict with the device unreachable = %v, want unknown", got)
+	}
+
+	if got := unreachable.Verdict(req("")); got != VerdictRefused {
+		t.Errorf("verdict without a cookie = %v, want refused", got)
+	}
+}
+
 func TestAuthenticateInvalidCookieRejected(t *testing.T) {
 	device, _ := fakeDevice(t)
 	v := New(device.URL, false, discardLogger(), Options{})

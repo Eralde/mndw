@@ -7,6 +7,8 @@ import {
   edgeMidpoint,
   edgePath,
   effectivePosition,
+  firstLoadLineY,
+  nodeBodyHeight,
   nodeClass,
   pathSelectionClass,
   signalBars,
@@ -33,6 +35,33 @@ describe('graph rendering helpers', () => {
     expect(edgePath({source: {x: 10, y: 20}, target: {x: 30, y: 80}})).toBe('M 10 52 C 10 50 30 50 30 48');
   });
 
+  it('starts the edge below an expanded source box and keeps the target edge on its top border', () => {
+    expect(
+      edgePath(
+        {source: {x: 10, y: 20}, target: {x: 30, y: 80}},
+        {
+          source: nodeBodyHeight(false, 1) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2,
+          target: DEFAULT_LAYOUT_CONFIG.nodeHeight / 2,
+        },
+      ),
+    ).toBe('M 10 56 C 10 52 30 52 30 48');
+  });
+
+  it('sizes the node box by the card parts that are present', () => {
+    expect(nodeBodyHeight(false, 0)).toBe(48);
+    expect(nodeBodyHeight(true, 0)).toBe(68);
+    expect(nodeBodyHeight(false, 1)).toBe(68);
+    expect(nodeBodyHeight(true, 1)).toBe(88);
+    expect(nodeBodyHeight(false, 2)).toBe(84);
+    expect(nodeBodyHeight(true, 2)).toBe(104);
+    expect(nodeBodyHeight(false, 0, 3)).toBe(67);
+  });
+
+  it('places the load part one gap below the part above it', () => {
+    expect(firstLoadLineY(false)).toBe(25);
+    expect(firstLoadLineY(true)).toBe(45);
+  });
+
   it('places an edge label above the top-left corner of the target card', () => {
     expect(edgeLabelPosition({x: 100, y: 200})).toEqual({
       x: 100 - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2,
@@ -57,6 +86,14 @@ describe('graph rendering helpers', () => {
 
     expect(nodeClass(child, selection)).toContain('selected');
     expect(pathSelectionClass({source: {node: root}, target: {node: child}}, selection)).toBe('on-path');
+  });
+
+  it('adds the busy class only when load highlighting asks for it', () => {
+    const selection = {selected: null, path: new Set<string>(), reachedController: false};
+
+    expect(nodeClass(node('child'), selection, true)).toContain('load-high');
+    expect(nodeClass(node('child'), selection, false)).not.toContain('load-high');
+    expect(nodeClass(node('child'), selection)).not.toContain('load-high');
   });
 
   describe('edgeMidpoint', () => {

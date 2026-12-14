@@ -164,6 +164,8 @@ pressed inside the `actions` slot, the `status` slot, or the panel are left to t
 an item. Repeats from a held Enter or Space are consumed, so a held key toggles once.
 
 The chevron rotates while the item is open. With `prefers-reduced-motion: reduce` it changes without animation.
+On coarse pointers, the chevron receives an invisible 44 px tap area. Its layout width and the header gap stay
+unchanged, so it does not move the title or actions.
 
 ## ARIA
 

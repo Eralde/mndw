@@ -600,6 +600,34 @@ func TestBackendServable(t *testing.T) {
 	}
 }
 
+func TestResolveApplyingExecBackendBlocksTraffic(t *testing.T) {
+	reg, store, _, _ := newRegistry(t)
+
+	if err := store.Mutate(func(st *state.State) error {
+		record := registryStatePlugin("exec-recovery", state.ApprovalApproved, true,
+			registryBackendManifest("exec-recovery", false))
+		record.PendingUpdate = &state.PendingUpdate{Phase: state.PendingUpdatePhaseApplying}
+		st.Plugins[record.Name] = record
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed applying exec plugin: %v", err)
+	}
+
+	plugin, ok := reg.Resolve("exec-recovery")
+
+	if !ok || plugin.Manifest.Backend.Kind != manifest.BackendKindExec {
+		t.Fatalf("resolved applying exec plugin = %+v, %t", plugin, ok)
+	}
+
+	apiErr := plugin.BackendServable()
+
+	if apiErr == nil || apiErr.Status != http.StatusServiceUnavailable || apiErr.Code != httpx.CodeBackendBlocked ||
+		apiErr.Message != "plugin update recovery failed; delete the plugin to restore availability" {
+		t.Fatalf("applying exec backend servability error = %v, want blocked recovery failure", apiErr)
+	}
+}
+
 func TestAllBackendPluginsMergesActiveUsersAndBuiltins(t *testing.T) {
 	reg, store, _, builtinDir := newRegistry(t)
 
@@ -692,6 +720,8 @@ func TestReconcileBackendPluginsKeepsDisabledAndRemovalPendingPlugins(t *testing
 		st.Plugins["user-disabled"] = registryStatePlugin("user-disabled", state.ApprovalApproved, false, registryBackendManifest("user-disabled", false))
 		st.Plugins["user-removing"] = registryStatePlugin("user-removing", state.ApprovalApproved, false, registryBackendManifest("user-removing", false))
 		st.Plugins["user-removing"].RemovalPending = true
+		st.Plugins["user-recovery-failed"] = registryStatePlugin("user-recovery-failed", state.ApprovalApproved, true, registryBackendManifest("user-recovery-failed", false))
+		st.Plugins["user-recovery-failed"].PendingUpdate = &state.PendingUpdate{Phase: state.PendingUpdatePhaseApplying}
 		st.Plugins["user-pending"] = registryStatePlugin("user-pending", state.ApprovalPending, false, registryBackendManifest("user-pending", false))
 		st.Plugins["user-page"] = registryStatePlugin("user-page", state.ApprovalApproved, false, registryPageManifest("user-page"))
 		st.Plugins["user-invalid"] = registryStatePlugin("user-invalid", state.ApprovalApproved, false, `{"name":"user-invalid"}`)
@@ -728,6 +758,7 @@ func TestReconcileBackendPluginsKeepsDisabledAndRemovalPendingPlugins(t *testing
 		{"shadowed", state.SourceUpload, false, false},
 		{"user-disabled", state.SourceUpload, false, false},
 		{"user-enabled", state.SourceUpload, true, false},
+		{"user-recovery-failed", state.SourceUpload, false, false},
 		{"user-removing", state.SourceUpload, false, true},
 		{"builtin-enabled", state.SourceBuiltin, true, false},
 	}

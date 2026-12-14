@@ -19,4 +19,4 @@ export function resetUiTestState(): void {
   document.body.innerHTML = '';
 }
 
-export {defineComponents, mount, press, settle} from './harness.js';
+export {defineComponents, mount, press, reparentElement, settle} from './harness.js';

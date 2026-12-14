@@ -20,26 +20,27 @@ export interface ControllerTelemetry {
 
 /**
  * Assembles controller telemetry from the raw `show system`, CPU/memory RRD, and
- * per-radio channel-utilization responses, reusing the persistent-session parser
- * by rebuilding its `{system, cpuRrd, memoryRrd, wifiUtil}` envelope.
+ * per-radio channel-utilization responses at both detail levels, reusing the
+ * persistent-session parser by rebuilding its
+ * `{system, cpuRrd, memoryRrd, wifiUtil, wifiUtilMinute}` envelope.
  */
 export function parseControllerTelemetry(
   system: unknown,
   cpuRrd: unknown,
   memoryRrd: unknown,
   wifiCharts: readonly ControllerWifiChart[],
+  wifiMinuteCharts: readonly ControllerWifiChart[],
   sampledAt: number,
 ): ControllerTelemetry | null {
   const systemRecord = asRecord(system);
   const memory = parseMemory(systemRecord?.memory);
   const memTotal = toFiniteNumber(systemRecord?.memtotal) ?? memory.total;
 
-  const wifiUtil = wifiCharts
-    .map((entry) => flattenWifiChart(entry))
-    .filter((entry): entry is {interface: string; t: number[]; load: number[]} => entry !== null);
+  const wifiUtil = flattenWifiCharts(wifiCharts);
+  const wifiUtilMinute = flattenWifiCharts(wifiMinuteCharts);
 
   const telemetry = parseLiveTelemetry(
-    {system: {memtotal: memTotal}, cpuRrd, memoryRrd, wifiUtil},
+    {system: {memtotal: memTotal, uptime: systemRecord?.uptime}, cpuRrd, memoryRrd, wifiUtil, wifiUtilMinute},
     sampledAt,
   );
 
@@ -55,6 +56,14 @@ export function parseControllerTelemetry(
   };
 }
 
+function flattenWifiCharts(
+  charts: readonly ControllerWifiChart[],
+): {interface: string; t: number[]; load: number[]}[] {
+  return charts
+    .map((entry) => flattenWifiChart(entry))
+    .filter((entry): entry is {interface: string; t: number[]; load: number[]} => entry !== null);
+}
+
 function flattenWifiChart(entry: ControllerWifiChart): {interface: string; t: number[]; load: number[]} | null {
   const data = asRecord(entry.chart)?.data;
 
@@ -67,16 +76,24 @@ function flattenWifiChart(entry: ControllerWifiChart): {interface: string; t: nu
 
   for (const tick of data) {
     const record = asRecord(tick);
+    const values = asRecord(record?.v);
     const time = toFiniteNumber(record?.t);
-    const value = toFiniteNumber(asRecord(record?.v)?.load);
+    const value = toFiniteNumber(values?.load);
 
-    if (time !== null && value !== null) {
+    if (time !== null && value !== null && isRealPoint(values)) {
       t.push(time);
       load.push(value);
     }
   }
 
   return load.length === 0 ? null : {interface: entry.interface, t, load};
+}
+
+// The firmware pads a chart with `load: 0, flags: ""` points before the radio came up.
+function isRealPoint(values: Record<string, unknown> | null): boolean {
+  const flags = values?.flags;
+
+  return flags === undefined || flags === null || (typeof flags === 'string' && flags.includes('v'));
 }
 
 function parseMemory(value: unknown): {used: number | null; total: number | null} {

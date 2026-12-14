@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {expectedStateReached, reconcile} from './reconcile.js';
+import {withPendingUpdate} from '../../../testing/plugin-update.js';
 
 const backend = {routes: {}};
 
@@ -71,5 +72,33 @@ describe('plugin lifecycle reconciliation', () => {
     [{kind: 'restart'} as const, [plugin()], false],
   ])('evaluates %o against the refreshed list', (operation, list, expected) => {
     expect(expectedStateReached(operation, 'network-tools', list)).toBe(expected);
+  });
+});
+
+describe('reconciling a decision about an update', () => {
+  const before = plugin({installedAt: '2026-12-13T10:00:00Z'});
+  const staged = withPendingUpdate(before);
+  const replaced = withPendingUpdate(before, {digest: 'e'.repeat(64)});
+  const applied = plugin({installedAt: '2026-12-13T10:05:00Z', version: '1.1.0'});
+  const digest = staged.pendingUpdate?.digest;
+  const approve = {kind: 'approve', update: digest, installedAt: before.installedAt} as const;
+
+  it('counts a declined update as done once that archive is no longer pending, and not before', () => {
+    const decline = {kind: 'deny', update: digest} as const;
+
+    expect(expectedStateReached(decline, 'network-tools', [staged])).toBe(false);
+    expect(expectedStateReached(decline, 'network-tools', [before])).toBe(true);
+    expect(expectedStateReached(decline, 'network-tools', [replaced])).toBe(true);
+  });
+
+  it('counts an approved update as done only when it was applied, not when it was dropped', () => {
+    expect(expectedStateReached(approve, 'network-tools', [staged])).toBe(false);
+    expect(expectedStateReached(approve, 'network-tools', [applied])).toBe(true);
+    // A rollback or startup recovery clears the digest and restores the old record, so its stamp is unchanged.
+    expect(expectedStateReached(approve, 'network-tools', [before])).toBe(false);
+  });
+
+  it('does not count a deleted plugin as a declined update', () => {
+    expect(expectedStateReached({kind: 'deny', update: digest}, 'network-tools', [])).toBe(false);
   });
 });

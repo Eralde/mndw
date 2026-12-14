@@ -162,6 +162,23 @@
         --mndw-heat-strip-height: 2rem;
       }
 
+      .util-note {
+        margin: 0;
+        color: var(--mndw-text-subtle);
+        font: var(--mndw-type-caption);
+      }
+
+      .util-note-above::before {
+        content: '';
+        display: inline-block;
+        vertical-align: 0.05em;
+        width: 0.375rem;
+        height: 0.375rem;
+        margin-inline-end: 0.375rem;
+        border-radius: 50%;
+        background: var(--mndw-util-critical);
+      }
+
       mndw-sparkline {
         height: 3.5rem;
       }

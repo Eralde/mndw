@@ -381,8 +381,8 @@ func TestParseDefaultsPersistentSessionConfig(t *testing.T) {
 		t.Fatalf("RCI key file = %q, want %q", got, want)
 	}
 
-	if cfg.RCIProxyOperationTimeout != cfg.ExecTimeout {
-		t.Fatalf("RCI proxy operation timeout = %s, want exec timeout %s", cfg.RCIProxyOperationTimeout, cfg.ExecTimeout)
+	if cfg.RCIProxyOperationTimeout != 60*time.Second {
+		t.Fatalf("RCI proxy operation timeout = %s, want 60s", cfg.RCIProxyOperationTimeout)
 	}
 
 	if cfg.RCIProxyMaxResponseBytes != rcisession.DefaultMaxResponseBytes {
@@ -541,8 +541,8 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 		}
 	}
 
-	if cfg.RCIProxyOperationTimeout != cfg.ExecTimeout {
-		t.Errorf("RCIProxyOperationTimeout = %s, want exec timeout %s", cfg.RCIProxyOperationTimeout, cfg.ExecTimeout)
+	if cfg.RCIProxyOperationTimeout != 60*time.Second {
+		t.Errorf("RCIProxyOperationTimeout = %s, want 60s", cfg.RCIProxyOperationTimeout)
 	}
 
 	if cfg.TelemetryMaxUnsynced != system.DefaultSyncEvery || cfg.ExecTimeout != backend.DefaultExecTimeout ||
@@ -562,9 +562,10 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 
 func TestDefaultHTTPDrainTimeoutCoversShutdownWindows(t *testing.T) {
 	minimumDrain := backend.DefaultExecTimeout + backend.DefaultExecKillGrace
+	headerTimeout := backend.DefaultServiceHTTPTimeout
 
-	if backend.DefaultServiceHTTPTimeout > minimumDrain {
-		minimumDrain = backend.DefaultServiceHTTPTimeout
+	if headerTimeout > minimumDrain {
+		minimumDrain = headerTimeout
 	}
 
 	if defaultHTTPDrainTimeout < minimumDrain {
@@ -574,6 +575,7 @@ func TestDefaultHTTPDrainTimeoutCoversShutdownWindows(t *testing.T) {
 
 func TestDaemonBackendShutdownTimeoutDefault(t *testing.T) {
 	cfg := (Config{}).withDefaults()
+
 	if got, want := daemonBackendShutdownTimeout(cfg), 20*time.Second; got != want {
 		t.Fatalf("default backend shutdown timeout = %s, want 20s (15s + 2×2s + 1s)", got)
 	}

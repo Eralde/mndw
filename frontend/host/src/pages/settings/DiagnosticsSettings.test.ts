@@ -7,6 +7,7 @@ import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {appState, beginAuthRun, finishAuthRun, resetToLogin} from '../../state/app.svelte.js';
+import diagnosticsSource from './DiagnosticsSettings.svelte?raw';
 
 const {downloadDiagnostics, fetchWithDeadline} = vi.hoisted(() => ({
   downloadDiagnostics: vi.fn<typeof import('../../services/diagnostics.service.js').downloadDiagnostics>(),
@@ -222,5 +223,14 @@ describe('DiagnosticsSettings lifetime', () => {
     await request.catch(() => {});
 
     expect(toast.toasts).toHaveLength(0);
+  });
+});
+
+describe('DiagnosticsSettings layout', () => {
+  // jsdom computes no layout, so the rule is checked in the stylesheet text.
+  it('keeps the section grid to one column that can shrink below its content', () => {
+    expect(diagnosticsSource).toMatch(
+      /\.mndw-diagnostics-settings\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
+    );
   });
 });

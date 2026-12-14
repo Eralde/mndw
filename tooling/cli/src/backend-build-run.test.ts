@@ -20,14 +20,28 @@ vi.mock('./c-backend-build.js', async (importOriginal) => {
 
 const temporaryDirectories: string[] = [];
 
-function pluginDirectory(options: {name?: unknown; backend?: unknown} = {}): string {
+function pluginDirectory(
+  options: {name?: unknown; backend?: unknown; manifestBackend?: unknown; backendAssets?: unknown} = {},
+): string {
   const dir = mkdtempSync(join(tmpdir(), 'mndw-build-run-'));
 
   temporaryDirectories.push(dir);
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({name: options.name ?? 'demo'}));
+  writeFileSync(
+    join(dir, 'manifest.json'),
+    JSON.stringify({
+      name: options.name ?? 'demo',
+      ...(options.manifestBackend === undefined ? {} : {backend: options.manifestBackend}),
+    }),
+  );
   writeFileSync(
     join(dir, 'package.json'),
-    JSON.stringify({mndw: {backendBuildScript: 'build-backend', backend: options.backend}}),
+    JSON.stringify({
+      mndw: {
+        backendBuildScript: 'build-backend',
+        backend: options.backend,
+        ...(options.backendAssets === undefined ? {} : {backendAssets: options.backendAssets}),
+      },
+    }),
   );
 
   return dir;
@@ -98,6 +112,74 @@ describe('readBackendBuildConfig', () => {
     });
   });
 
+  it('derives binaryName from manifest.backend.command when package.json omits it', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      manifestBackend: {kind: 'service', protocolVersion: 1, command: 'backend/demod', routes: []},
+      backend: {entryPackage: './cmd/demod'},
+    });
+
+    expect(readBackendBuildConfig(dir)).toEqual({
+      plugin: 'demo',
+      binaryName: 'demod',
+      entryPackage: './cmd/demod',
+    });
+  });
+
+  it('accepts an explicit binaryName that matches the manifest command', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      manifestBackend: {kind: 'service', protocolVersion: 1, command: 'backend/demod', routes: []},
+      backend: {binaryName: 'demod', entryPackage: './cmd/demod'},
+    });
+
+    expect(readBackendBuildConfig(dir).binaryName).toBe('demod');
+  });
+
+  it('rejects an explicit binaryName that disagrees with the manifest command', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      manifestBackend: {kind: 'service', protocolVersion: 1, command: 'backend/demod', routes: []},
+      backend: {binaryName: 'other', entryPackage: './cmd/demod'},
+    });
+
+    expect(() => readBackendBuildConfig(dir)).toThrow(
+      `mndw.backend.binaryName in ${dir}/package.json is "other" but manifest.backend.command is "backend/demod"`,
+    );
+  });
+
+  it('allows a wrapper command when backendAssets carries the explicit binary', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      manifestBackend: {kind: 'service', protocolVersion: 1, command: 'backend/start.sh', routes: []},
+      backend: {binaryName: 'server', entryPackage: './cmd/server'},
+      backendAssets: ['backend/server'],
+    });
+
+    expect(readBackendBuildConfig(dir).binaryName).toBe('server');
+  });
+
+  it('rejects a service command that does not name a binary under backend/', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      manifestBackend: {kind: 'service', protocolVersion: 1, command: 'backend/bin/server', routes: []},
+      backend: {entryPackage: './cmd/server'},
+    });
+
+    expect(() => readBackendBuildConfig(dir)).toThrow(
+      `manifest.backend.command in ${dir}/manifest.json must name a binary under backend/, got "backend/bin/server"`,
+    );
+  });
+
+  it('rejects an unknown mndw.backend key', () => {
+    const dir = pluginDirectory({
+      name: 'demo',
+      backend: {binaryNmae: 'demod', entryPackage: './cmd/demod'},
+    });
+
+    expect(() => readBackendBuildConfig(dir)).toThrow(/unknown key "binaryNmae"/);
+  });
+
   it('throws a CliError when mndw.backend is missing', () => {
     const dir = pluginDirectory({name: 'demo', backend: undefined});
 
@@ -125,7 +207,7 @@ describe('readBackendBuildConfig', () => {
     const dir = pluginDirectory({backend: {language: 'rust', binaryName: 'demod', entryPackage: 'src'}});
 
     expect(() => readBackendBuildConfig(dir)).toThrow(
-      `mndw.backend.language in ${dir}/package.json must be "go", "nim", "c" or "cpp"`,
+      /backend\.language: Invalid option: expected one of "go"\|"nim"\|"c"\|"cpp"/,
     );
   });
 
@@ -177,7 +259,15 @@ describe('runBuildBackendCommand', () => {
       return {status: 0, signal: null};
     };
 
-    runBuildBackendCommand({pluginDir: dir, args: ['--', '--target', 'aarch64', '--out-dir', outDir], goSpawn: spawn});
+    runBuildBackendCommand({
+      pluginDir: dir,
+      args: ['--', '--target', 'aarch64', '--out-dir', outDir],
+      goSpawn: spawn,
+      goLicenses: {
+        buildInfo: () => 'demod: go1.27.4\n\tpath\tdemo/cmd/demod\n\tmod\tdemo\t(devel)\t\n',
+        goEnvironment: () => ({goRoot: '/nonexistent', moduleCache: '/nonexistent'}),
+      },
+    });
 
     expect(calls[0]?.args).toEqual([
       'build',

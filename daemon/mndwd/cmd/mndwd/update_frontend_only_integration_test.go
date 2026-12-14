@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -165,7 +166,41 @@ func TestStaticUploadOverServiceTombstoneKeepsLifecycleUsable(t *testing.T) {
 func (f *toggleFixture) update(t *testing.T, manifestJSON string) (int, string) {
 	t.Helper()
 
-	return f.postArchive(t, "update", manifestJSON)
+	status, body := f.postArchive(t, "upload", manifestJSON)
+
+	if status != http.StatusAccepted {
+		return status, body
+	}
+
+	var staged struct {
+		Name          string `json:"name"`
+		PendingUpdate *struct {
+			Digest string `json:"digest"`
+		} `json:"pendingUpdate"`
+	}
+
+	if err := json.Unmarshal([]byte(body), &staged); err != nil {
+		t.Fatalf("decode staged update: %v", err)
+	}
+
+	if staged.Name == "" || staged.PendingUpdate == nil || staged.PendingUpdate.Digest == "" {
+		t.Fatalf("upload response has no staged update identity: %s", body)
+	}
+
+	requestBody, err := json.Marshal(map[string]string{"name": staged.Name, "update": staged.PendingUpdate.Digest})
+	if err != nil {
+		t.Fatalf("encode update approval: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/mgmt/approve", bytes.NewReader(requestBody))
+
+	request.Header.Set("Content-Type", "application/json")
+
+	response := httptest.NewRecorder()
+
+	f.mgmtMux.ServeHTTP(response, request)
+
+	return response.Code, response.Body.String()
 }
 
 func (f *toggleFixture) upload(t *testing.T, manifestJSON string) (int, string) {

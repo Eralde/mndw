@@ -1,15 +1,18 @@
 import '@angular/compiler';
 import {readFileSync} from 'node:fs';
-import {signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
+import {type WritableSignal, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
+import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
+import {LoadThresholdsStore} from '../../services/load-thresholds.store';
+import {NodeLoadService} from '../../services/node-load.service';
 import {MwsWriteService} from '../../services/mws-write.service';
 import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
@@ -44,6 +47,20 @@ function withPower(
   power5g: {value: number | null; available: boolean} = {value: 50, available: true},
 ): MwsNode {
   return {...node, persistentSession: live, wifiPower: {power2g, power5g}};
+}
+
+function withLiveTelemetry(node: MwsNode): MwsNode {
+  return {
+    ...node,
+    persistentSession: true,
+    liveTelemetry: {
+      sampledAt: 1_000,
+      cpu: {times: [1, 2], values: [10, 20]},
+      memory: {times: [1, 2], values: [40, 45]},
+      wifi24: {times: [1, 2], values: [28, 31]},
+      wifi5: {times: [1, 2], values: [12, 15]},
+    },
+  };
 }
 
 function slider(
@@ -87,6 +104,9 @@ describe('NodeDrawerComponent', () => {
   let setName: ReturnType<typeof vi.fn>;
   let settingsQueue: ReturnType<typeof vi.fn>;
   let availability: ReturnType<typeof signal<ExtraFeaturesAvailability>>;
+  let nodeLoadResult: NodeLoadResult;
+  let forNode: (id: string) => NodeLoadResult;
+  let loadSettings: WritableSignal<LoadSettings>;
   let testI18n: TestI18n;
 
   beforeEach(async () => {
@@ -105,6 +125,14 @@ describe('NodeDrawerComponent', () => {
       ])
     );
     availability = signal<ExtraFeaturesAvailability>('active');
+    nodeLoadResult = {
+      wifi24: {kind: 'no-data'},
+      wifi5: {kind: 'no-data'},
+      worst: {kind: 'no-data'},
+      highlighted: false,
+    };
+    forNode = vi.fn((_id: string) => nodeLoadResult);
+    loadSettings = signal({threshold: 70, intervalMinutes: 3});
     testI18n = createTestI18n(enCatalog);
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-drawer.component.html')) {
@@ -123,6 +151,8 @@ describe('NodeDrawerComponent', () => {
         {provide: MWS_RENAME_API, useValue: {renameNode, getAuthUrl}},
         {provide: MwsDataService, useValue: {refreshNow, freshnessNow: () =>
           10_000, extraFeaturesAvailability: availability}},
+        {provide: NodeLoadService, useValue: {forNode}},
+        {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
         {provide: MwsWriteService, useValue: {setPower, setName}},
         {provide: RCI_MANAGER, useValue: createTestPluginContext({
           device: {rci: {queue: settingsQueue as never}},
@@ -708,6 +738,75 @@ describe('NodeDrawerComponent', () => {
     // Controller is dualBand:false but the 5 GHz strip still shows because it has data.
     expect(panel?.querySelectorAll('mndw-heat-strip')).toHaveLength(2);
     expect(panel?.textContent).toContain('12%');
+  });
+
+  it('shows rounded load averages and marks only a band above the threshold', () => {
+    nodeLoadResult = {
+      wifi24: {kind: 'data', average: 76.4, secondsAbove: 75, coverage: 1},
+      wifi5: {kind: 'data', average: 61.2, secondsAbove: 0, coverage: 1},
+      worst: {kind: 'data', average: 76.4, secondsAbove: 75, coverage: 1},
+      highlighted: true,
+    };
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected dual-band extender fixture node');
+    }
+
+    fixture.componentRef.setInput('node', withLiveTelemetry(node));
+    fixture.detectChanges();
+
+    const notes = Array.from(fixture.nativeElement.querySelectorAll<HTMLElement>('.util-note'));
+
+    expect(notes.map((note) => note.textContent?.trim())).toEqual([
+      'Average over 3m: 76%, above 70% for 1m 15s',
+      'Average over 3m: 61%, never above 70%',
+    ]);
+    expect(notes[0]?.classList.contains('util-note-above')).toBe(true);
+    expect(notes[1]?.classList.contains('util-note-above')).toBe(false);
+    expect(drawerStyles).toContain('color: var(--mndw-text-subtle);');
+    expect(drawerStyles).toContain('font: var(--mndw-type-caption);');
+    expect(drawerStyles).toContain('background: var(--mndw-util-critical);');
+    expect(forNode).toHaveBeenCalledWith(node.id);
+  });
+
+  it('shows rounded coverage when channel-load history is too short', () => {
+    nodeLoadResult = {
+      wifi24: {kind: 'too-little', coverage: 0.756},
+      wifi5: {kind: 'no-data'},
+      worst: {kind: 'too-little', coverage: 0.756},
+      highlighted: false,
+    };
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected dual-band extender fixture node');
+    }
+
+    fixture.componentRef.setInput('node', withLiveTelemetry(node));
+    fixture.detectChanges();
+
+    const notes = Array.from(fixture.nativeElement.querySelectorAll<HTMLElement>('.util-note'));
+
+    expect(notes.map((note) => note.textContent?.trim())).toEqual(['Too little data (76% of the interval)']);
+  });
+
+  it('omits load notes when neither band has data', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected dual-band extender fixture node');
+    }
+
+    fixture.componentRef.setInput('node', withLiveTelemetry(node));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.util-note')).toHaveLength(0);
   });
 
   it.each([

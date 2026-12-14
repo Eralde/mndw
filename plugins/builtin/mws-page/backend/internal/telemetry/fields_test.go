@@ -1,8 +1,13 @@
 package telemetry
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	rci "mndw.local/rci"
 )
 
 func TestParsePersistentTelemetryPreservesSystemAndRrdData(t *testing.T) {
@@ -66,18 +71,80 @@ func TestParsePersistentTelemetryRejectsMalformedRrdResponse(t *testing.T) {
 	}
 }
 
-func TestParseWifiUtilizationExtractsPerSampleTimeAndLoad(t *testing.T) {
-	times, loads, err := ParseWifiUtilization([]byte(`{"ch":3,"bw":"20","data":[{"t":4562,"v":{"load":28,"flags":"v"}},{"t":4565,"v":{"load":31,"flags":"v"}}]}`))
+func TestParseWifiUtilizationDropsPadding(t *testing.T) {
+	longRunning := loadWifiUtilizationFixtureChart(t, "channel-utilization-long-running.json", 3)
+	afterReboot := loadWifiUtilizationFixtureChart(t, "channel-utilization-after-reboot.json", 3)
+
+	tests := []struct {
+		name       string
+		payload    []byte
+		wantCount  int
+		wantFirstT float64
+		wantLastT  float64
+		wantFirstL float64
+		minTime    float64
+	}{
+		{name: "long-running capture keeps all real points", payload: longRunning, wantCount: 64, wantFirstT: 30308, wantLastT: 30497, wantFirstL: 12},
+		{name: "after-reboot capture drops padding", payload: afterReboot, wantCount: 26, wantFirstT: 38, wantLastT: 113, wantFirstL: 15, minTime: 38},
+		{name: "missing flags keeps point", payload: []byte(`{"data":[{"t":4562,"v":{"load":28}}]}`), wantCount: 1, wantFirstT: 4562, wantLastT: 4562, wantFirstL: 28},
+		{name: "empty flags drops point", payload: []byte(`{"data":[{"t":4562,"v":{"load":0,"flags":""}}]}`), wantCount: 0},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			times, loads, err := ParseWifiUtilization(test.payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(times) != test.wantCount || len(loads) != test.wantCount {
+				t.Fatalf("points = %d/%d, want %d", len(times), len(loads), test.wantCount)
+			}
+
+			if test.wantCount == 0 {
+				return
+			}
+
+			if times[0] != test.wantFirstT || times[len(times)-1] != test.wantLastT || loads[0] != test.wantFirstL {
+				t.Fatalf("first/last point = (%v, %v)/(%v, %v), want (%v, %v)/(%v, any)",
+					times[0], loads[0], times[len(times)-1], loads[len(loads)-1], test.wantFirstT, test.wantFirstL, test.wantLastT)
+			}
+
+			if test.minTime > 0 {
+				for _, timestamp := range times {
+					if timestamp < test.minTime {
+						t.Fatalf("timestamp %v is before capture since %v", timestamp, test.minTime)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestParseWifiUtilizationTreatsMissingRadioCaptureAsNoData(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("testdata", "channel-utilization-missing-radio.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(times) != 2 || times[0] != 4562 || times[1] != 4565 {
-		t.Fatalf("times = %#v, want 4562,4565", times)
+	var responses []json.RawMessage
+
+	if err := json.Unmarshal(fixture, &responses); err != nil {
+		t.Fatal(err)
 	}
 
-	if len(loads) != 2 || loads[0] != 28 || loads[1] != 31 {
-		t.Fatalf("loads = %#v, want 28,31", loads)
+	chart, err := rci.Extract(responses[7], "show.interface.channel-utilization.chart")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	times, loads, err := ParseWifiUtilization(chart)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if times != nil || loads != nil {
+		t.Fatalf("times/loads = %#v/%#v, want no data for missing-radio response", times, loads)
 	}
 }
 
@@ -98,4 +165,30 @@ func TestParseWifiUtilizationRejectsMalformedPayload(t *testing.T) {
 	if _, _, err := ParseWifiUtilization([]byte(`{"data":"malformed"}`)); err == nil {
 		t.Fatal("error = nil, want decode failure")
 	}
+}
+
+func loadWifiUtilizationFixtureChart(t *testing.T, name string, index int) json.RawMessage {
+	t.Helper()
+
+	fixture, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var responses []json.RawMessage
+
+	if err := json.Unmarshal(fixture, &responses); err != nil {
+		t.Fatal(err)
+	}
+
+	chart, err := rci.Extract(responses[index], "show.interface.channel-utilization.chart")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(chart) == 0 {
+		t.Fatalf("fixture %q response %d has no chart", name, index)
+	}
+
+	return chart
 }

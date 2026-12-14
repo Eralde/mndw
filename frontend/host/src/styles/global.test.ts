@@ -154,7 +154,11 @@ it('keeps the tile title row at least as tall as the 44px close target so the ta
     return source.slice(start, source.indexOf('}', start));
   };
   const titleLine = Number(tokens.match(/--mndw-type-heading-3:[^;]*\/([\d.]+)rem/u)?.[1]);
-  const coarse = source.indexOf('@media (pointer: coarse) {');
+  // The block that holds the tile close rule; the header has a coarse block of its own.
+  const coarse = source.lastIndexOf(
+    '@media (pointer: coarse) {',
+    source.indexOf('.mndw-grid-tile__close,\n  .mndw-mobile-dashboard .mndw-grid-tile__close'),
+  );
   const targets = [
     {close: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__close'),
       title: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__title')},
@@ -247,4 +251,42 @@ it('keeps GridStack\'s resize handle above the tile body\'s bar without isolatin
   expect(handleZ).toBeGreaterThan(barLayerZ);
   // A stacking context on the tile would trap a widget's `position: fixed` tooltip under the tiles after it.
   expect(cssRuleBody(source, '.mndw-dashboard-page .grid-stack-item-content')).not.toContain('isolation');
+});
+
+it('sizes the host controls from the shared touch target token', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const srcDir = resolve(dirname(globalCss), '..');
+  const toast = await readFile(join(srcDir, 'components/toast/ToastHost.svelte'), 'utf8');
+  const dialog = await readFile(join(srcDir, 'components/overlay/OverlayShell.svelte'), 'utf8');
+  const token = 'var(--mndw-target-min)';
+
+  for (
+    const selector of [
+      '.mndw-header__menu-toggle::part(button)',
+      '.mndw-header__theme-toggle::part(button)',
+      '.mndw-header__logout::part(button)',
+    ]
+  ) {
+    expect(cssRuleBody(source, selector)).toContain(`min-width: ${token};`);
+  }
+
+  expect(cssRuleBody(source, '.mndw-sidebar__link')).toContain(`min-height: ${token};`);
+  expect(cssRuleBody(source, '.mndw-order-card__handle')).toContain(`min-height: ${token};`);
+  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-width: ${token};`);
+  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-height: ${token};`);
+  expect(toast).toMatch(/\.mndw-toast__dismiss\s*\{[^}]*min-width: var\(--mndw-target-min\);/u);
+  expect(dialog).toMatch(/\.mndw-overlay-dialog__close\s*\{[^}]*min-height: var\(--mndw-target-min\);/u);
+  // The token is a bare `0` with a mouse, which `max()` and `calc()` reject: the whole declaration would be dropped.
+  expect(`${source}${toast}${dialog}`.replace(/\/\*[\s\S]*?\*\//gu, '')).not.toMatch(
+    /(?:max|calc)\([^;]*--mndw-target-min/u,
+  );
+});
+
+it('makes the header bar fit a 44px button on a touch screen', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const coarse = source.match(/@media \(pointer: coarse\) \{\s*:root \{([^}]*)\}\s*\.mndw-header \{([^}]*)\}/u);
+
+  // The side menu, its backdrop and the toasts take their top offset from the header height variable.
+  expect(Number(coarse?.[1]?.match(/--mndw-header-height:\s*([\d.]+)rem/u)?.[1])).toBeGreaterThanOrEqual(3.25);
+  expect(coarse?.[2]).toContain('min-height: var(--mndw-header-height);');
 });

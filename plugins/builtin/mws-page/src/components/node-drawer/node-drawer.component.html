@@ -126,6 +126,9 @@
                       [attr.empty-label]="t('drawer.util-no-data')"
                     >
                     </mndw-heat-strip>
+                    @if (metric.note) {
+                      <p class="util-note" [class.util-note-above]="metric.noteAboveThreshold">{{ metric.note }}</p>
+                    }
                   } @else {
                     <mndw-sparkline
                       [points]="metric.points"

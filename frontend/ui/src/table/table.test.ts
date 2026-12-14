@@ -2,6 +2,7 @@
 import {nonNull, shadowOf, shadowQuery} from '@mndw/sdk/testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from '../checkbox/checkbox.js';
+import {tabbableElements} from '../focus.js';
 import {setMndwUiLocale} from '../i18n.js';
 import {
   type UiCloseReason,
@@ -10,7 +11,7 @@ import {
   type UiOverlayProvider,
   setOverlayProvider,
 } from '../overlay.js';
-import {defineComponents, resetUiTestState} from '../testing/index.js';
+import {defineComponents, reparentElement, resetUiTestState} from '../testing/index.js';
 import {column} from './table-builder.js';
 import {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './column-menu.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
@@ -606,6 +607,73 @@ describe('MndwTable rendering and properties', () => {
     expect(shadowOf(el).querySelector('[part="empty"]')?.textContent).toBe('No devices');
   });
 
+  it('renders the column-menu trigger in a toolbar before the scrolling viewport', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.columnMenu = true;
+    await el.updateComplete;
+
+    const root = shadowOf(el);
+    const toolbar = nonNull(root.querySelector<HTMLElement>('[part="toolbar"]'), 'toolbar');
+    const viewport = nonNull(root.querySelector<HTMLElement>('[part="viewport"]'), 'viewport');
+
+    expect(toolbar.querySelector('[part="column-menu-trigger"]')).not.toBeNull();
+    expect(viewport.querySelector('[part="column-menu-trigger"]')).toBeNull();
+    expect(toolbar.contains(viewport)).toBe(false);
+    expect(viewport.contains(toolbar)).toBe(false);
+    expect(toolbar.nextElementSibling).toBe(viewport);
+  });
+
+  it('omits the toolbar in the empty state', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = [];
+    el.rowKey = 'id';
+    el.emptyLabel = 'No devices';
+    el.columnMenu = true;
+    await el.updateComplete;
+
+    expect(shadowOf(el).querySelector('[part="empty"]')).not.toBeNull();
+    expect(shadowOf(el).querySelector('[part="toolbar"]')).toBeNull();
+    expect(shadowOf(el).querySelector('[part="column-menu-trigger"]')).toBeNull();
+  });
+
+  it('adds no header or body cell for the column menu', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.columnMenu = true;
+    await el.updateComplete;
+
+    const root = shadowOf(el);
+
+    expect(root.querySelectorAll('thead th')).toHaveLength(4);
+    expect(root.querySelector('[part="row"]')?.querySelectorAll('td')).toHaveLength(4);
+  });
+
+  it('puts the toolbar trigger first in the table tab order', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.columnMenu = true;
+    await el.updateComplete;
+
+    const trigger = shadowQuery<HTMLButtonElement>(el, '[part="column-menu-trigger"]');
+    const viewport = shadowQuery<HTMLElement>(el, '[part="viewport"]');
+    const tabbables = tabbableElements(el);
+
+    expect(tabbables[0]).toBe(trigger);
+    expect(tabbables).not.toContain(viewport);
+  });
+
   it('renders the error part with role alert when data is invalid', async () => {
     const el = makeTable();
 
@@ -668,7 +736,7 @@ describe('MndwTable rendering and properties', () => {
     expect(
       shadowOf(el).querySelector('[part="detail-cell"]')
         ?.getAttribute('colspan'),
-    ).toBe('7');
+    ).toBe('6');
     expect(shadowOf(el).querySelectorAll('[part="detail-row"]')).toHaveLength(1);
   });
 
@@ -702,7 +770,7 @@ describe('MndwTable rendering and properties', () => {
       await colspanFor((table) => {
         table.columnMenu = true;
       }),
-    ).toBe('6');
+    ).toBe('5');
     expect(
       await colspanFor((table) => {
         table.reorderable = true;
@@ -928,6 +996,37 @@ describe('MndwTable built-in cells', () => {
     expect(badge?.textContent).toContain('cherry');
     expect(shadowOf(el).querySelector('[part="badge-dot"]')).not.toBeNull();
     expect(shadowOf(el).querySelector('mndw-switch')).toBeNull();
+  });
+});
+
+describe('MndwTable re-parenting', () => {
+  it('restores custom cell content without a row update', async () => {
+    const el = makeTable();
+
+    el.columns = [
+      column<TestRow>()({
+        id: 'name',
+        label: 'Name',
+        accessor: (row) => row.name,
+        renderer: () => ({
+          mount: ({node}): void => {
+            node.textContent = 'Framework cell';
+          },
+          update: (): void => {},
+          destroy: (): void => {},
+        }),
+      }),
+    ];
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    expect(el.querySelector<HTMLElement>('[slot^="mc-"]')?.textContent).toBe('Framework cell');
+
+    reparentElement(el);
+    await el.updateComplete;
+
+    expect(el.querySelector<HTMLElement>('[slot^="mc-"]')?.textContent).toBe('Framework cell');
   });
 });
 
@@ -1701,7 +1800,51 @@ describe('MndwTable column menu', () => {
     el.columnMenu = false;
     await el.updateComplete;
 
+    expect(shadowOf(el).querySelector('[part="toolbar"]')).toBeNull();
     expect(shadowOf(el).querySelector('[part="column-menu-trigger"]')).toBeNull();
+  });
+
+  it('returns focus to the toolbar trigger after Escape', async () => {
+    let settle!: (reason: UiCloseReason) => void;
+    const closed = new Promise<UiCloseReason>((resolve) => {
+      settle = resolve;
+    });
+    const provider: UiOverlayProvider = {
+      open(): UiLayer {
+        const contentElement = document.createElement('div');
+
+        document.body.appendChild(contentElement);
+
+        return {
+          contentElement,
+          closed,
+          close: vi.fn(() => settle('escape')),
+          reposition: vi.fn(),
+        };
+      },
+    };
+
+    setOverlayProvider(provider);
+
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.columnMenu = true;
+    await el.updateComplete;
+
+    const trigger = shadowQuery<HTMLButtonElement>(el, '[part="column-menu-trigger"]');
+
+    trigger.focus();
+    trigger.click();
+    await el.updateComplete;
+
+    settle('escape');
+    await closed;
+    await el.updateComplete;
+
+    expect(shadowOf(el).activeElement).toBe(trigger);
   });
 });
 

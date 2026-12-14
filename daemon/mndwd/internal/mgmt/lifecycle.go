@@ -23,9 +23,61 @@ import (
 // any file move) so an opkg failure leaves the plugin cleanly pending; a failure
 // after the move rolls the files back to staging so a retry is possible.
 func (h *pluginsAPI) handleApprove(w http.ResponseWriter, r *http.Request) {
-	name, ok := h.decodeLifecycleName(w, r)
+	req, ok := h.decodeLifecycleRequest(w, r)
 
 	if !ok {
+		return
+	}
+
+	name := req.Name
+
+	if !h.lockNameForRequest(w, name) {
+		return
+	}
+
+	defer h.nameLocks.unlock(name)
+
+	if plugin, exists := h.store.Get(name); exists && plugin.PendingUpdate != nil {
+		if req.Update == "" || req.Update != plugin.PendingUpdate.Digest ||
+			plugin.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed"))
+
+			return
+		}
+
+		plan, apiErr := h.buildUpdatePlan(name, req.Update)
+
+		if apiErr != nil {
+			httpx.WriteError(w, h.logger, apiErr)
+
+			return
+		}
+
+		if apiErr := h.applyUpdate(plan); apiErr != nil {
+			httpx.WriteError(w, h.logger, apiErr)
+
+			return
+		}
+
+		updated, exists := h.store.Get(name)
+
+		if !exists {
+			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "updated plugin record disappeared"))
+
+			return
+		}
+
+		updatedManifest, err := manifest.Validate(updated.Manifest)
+		if err != nil {
+			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "updated manifest is invalid"))
+
+			return
+		}
+
+		h.logger.Info("plugin update approved", "plugin", name)
+		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(updatedManifest, updated.Source, updated.Approval,
+			updated.Enabled, filepath.Join(h.userPluginsDir, name), updated.InstalledAt))
+
 		return
 	}
 
@@ -97,6 +149,14 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	repaired, apiErr := h.recoverApplyingUpdateForRequest(name)
+
+	if apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	plugin, apiErr := h.resolvePlugin(name)
 
 	if apiErr != nil {
@@ -111,7 +171,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if plugin.Enabled {
+	if plugin.Enabled && !repaired {
 		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(plugin.Manifest, plugin.Source, plugin.Approval, true, plugin.Dir, plugin.InstalledAt))
 
 		return
@@ -250,18 +310,74 @@ func (h *pluginsAPI) setEnabled(name string, enabled bool, action, detail string
 	})
 }
 
-// handleDeny drops a pending plugin: its staging tree is removed and the record deleted.
+// handleDeny drops a staged update or deletes a pending first install.
 func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
-	name, ok := h.decodeLifecycleName(w, r)
+	req, ok := h.decodeLifecycleRequest(w, r)
 
 	if !ok {
 		return
 	}
 
+	name := req.Name
+
+	if !h.lockNameForRequest(w, name) {
+		return
+	}
+
+	defer h.nameLocks.unlock(name)
+
 	p, apiErr := h.lookupStoredPlugin(name)
 
 	if apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
+	if p.PendingUpdate != nil {
+		if req.Update == "" || req.Update != p.PendingUpdate.Digest || p.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed"))
+
+			return
+		}
+
+		stagedDir := filepath.Join(h.stagingDir, updateStageName(name, req.Update))
+
+		if err := h.removeAll(stagedDir); err != nil {
+			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to remove staged update"))
+
+			return
+		}
+
+		if err := h.store.Mutate(func(st *state.State) error {
+			current := st.Plugins[name]
+
+			if current == nil || current.PendingUpdate == nil || current.PendingUpdate.Digest != req.Update ||
+				current.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+				return errUpdateRecordChanged
+			}
+
+			current.PendingUpdate = nil
+
+			st.AppendAudit("update-declined", name, "operator declined staged plugin update")
+
+			return nil
+		}); err != nil {
+			if errors.Is(err, errUpdateRecordChanged) {
+				httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed"))
+			} else {
+				httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
+					"failed to record declined update"))
+			}
+
+			return
+		}
+
+		if err := h.removeStagedUpdates(name); err != nil {
+			h.logger.Warn("failed to remove orphaned staged updates after decline", "plugin", name, "error", err)
+		}
+
+		httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"ok": true})
 
 		return
 	}
@@ -317,6 +433,12 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.lockNameForRequest(w, name) {
+		return
+	}
+
+	defer h.nameLocks.unlock(name)
+
 	err := h.runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			p, exists := h.store.Get(name)
@@ -345,6 +467,10 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 			if err := h.removePluginFiles(name, filepath.Join(dir, name)); err != nil {
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to remove plugin files")
+			}
+
+			if err := h.removeStagedUpdates(name); err != nil {
+				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to remove staged plugin updates")
 			}
 
 			if p.Approval == state.ApprovalApproved {

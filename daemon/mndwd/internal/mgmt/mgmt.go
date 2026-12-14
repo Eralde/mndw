@@ -8,6 +8,7 @@
 package mgmt
 
 import (
+	"archive/zip"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -61,6 +62,8 @@ type PluginRuntime interface {
 	BlocksTraffic(string) bool
 	Status(string) backend.RuntimeStatus
 	Limits() backend.RuntimeLimitsSnapshot
+	SupportsProtocol(int) bool
+	MissingHost(map[string]int) []backend.MissingService
 }
 
 // SelfUpdateService exposes the update operations used by management handlers.
@@ -125,6 +128,7 @@ type pluginsAPI struct {
 	maxUploadBytes       int64
 	platform             Platform
 	store                StateStore
+	actionRoot           context.Context
 	opkg                 opkg.Manager
 	pluginSource         PluginSource
 	runtime              PluginRuntime
@@ -134,9 +138,38 @@ type pluginsAPI struct {
 	logger               *slog.Logger
 	events               managementPublisher
 	removeAll            func(string) error
+	extractZip           func(*zip.Reader, string) error
 	newTimer             func(time.Duration) <-chan time.Time
 	removalWatchdog      time.Duration
 	names                *nameCache
+	nameLocks            *pluginNameLocks
+}
+
+type pluginNameLocks struct {
+	mu   sync.Mutex
+	held map[string]struct{}
+}
+
+func (l *pluginNameLocks) tryLock(name string) bool {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	if _, exists := l.held[name]; exists {
+		return false
+	}
+
+	l.held[name] = struct{}{}
+
+	return true
+}
+
+func (l *pluginNameLocks) unlock(name string) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	delete(l.held, name)
 }
 
 type telemetryAPI struct {
@@ -225,6 +258,7 @@ func New(cfg Config) *Handler {
 			maxUploadBytes:       cfg.MaxUploadBytes,
 			platform:             platform,
 			store:                cfg.Store,
+			actionRoot:           cfg.ServiceActionRoot,
 			opkg:                 cfg.OpkgManager,
 			pluginSource:         cfg.PluginSource,
 			runtime:              cfg.Runtime,
@@ -234,9 +268,11 @@ func New(cfg Config) *Handler {
 			logger:               logger,
 			events:               publisher,
 			removeAll:            os.RemoveAll,
+			extractZip:           extractZip,
 			newTimer:             time.After,
 			removalWatchdog:      30 * time.Second,
 			names:                newNameCache(),
+			nameLocks:            &pluginNameLocks{held: make(map[string]struct{})},
 		},
 		telemetry: &telemetryAPI{
 			store:      cfg.Store,
@@ -281,7 +317,6 @@ func (h *pluginsAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/mgmt/disable", h.handleDisable)
 	mux.HandleFunc("POST /api/mgmt/delete", h.handleDelete)
 	mux.HandleFunc("POST /api/mgmt/restart", h.handleRestart)
-	mux.HandleFunc("POST /api/mgmt/update", h.handleUpdate)
 	mux.HandleFunc("GET /api/mgmt/runtime", h.handleRuntime)
 	mux.HandleFunc("POST /api/mgmt/capability", h.handleCapability)
 }
@@ -326,6 +361,7 @@ type ListEntry struct {
 	Backend          *manifest.BackendDescriptor `json:"backend"`
 	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
 	Runtime          *backend.RuntimeStatus      `json:"runtime,omitempty"`
+	PendingUpdate    *pendingUpdateView          `json:"pendingUpdate,omitempty"`
 	// ActivationBlockers lists the unmet activation prerequisites of an approved service backend, whatever its runtime
 	// state: all of them while it is enabled, only the device conditions (router-mode, mws-component, device-mode)
 	// while it is disabled.
@@ -359,7 +395,7 @@ func (h *pluginsAPI) handlePending(w http.ResponseWriter, _ *http.Request) {
 	pending := make([]ListEntry, 0)
 
 	for _, e := range entries {
-		if e.Approval == state.ApprovalPending {
+		if e.Approval == state.ApprovalPending || e.PendingUpdate != nil {
 			pending = append(pending, e)
 		}
 	}
@@ -413,7 +449,27 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 			dir = filepath.Join(h.stagingDir, p.Name)
 		}
 
-		entries = append(entries, h.entryFrom(m, p.Source, p.Approval, p.Enabled, dir, p.InstalledAt))
+		entry := h.entryFrom(m, p.Source, p.Approval, p.Enabled, dir, p.InstalledAt)
+
+		if p.Approval == state.ApprovalApproved && !p.RemovalPending && p.PendingUpdate != nil &&
+			p.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
+			stagedManifest, err := manifest.Validate(p.PendingUpdate.Manifest)
+			if err != nil {
+				h.logger.Error("staged update manifest failed re-validation", "plugin", p.Name, "error", err)
+			} else {
+				stagedDir := filepath.Join(h.stagingDir, updateStageName(p.Name, p.PendingUpdate.Digest))
+				entry.PendingUpdate = &pendingUpdateView{
+					Digest: p.PendingUpdate.Digest, Version: p.PendingUpdate.Version,
+					UploadedAt: p.PendingUpdate.UploadedAt.UTC().Format(time.RFC3339Nano), Size: p.PendingUpdate.Size,
+					NeedsApproval: pendingChanges(p.PendingUpdate).NeedsApproval,
+					Changes:       pendingChanges(p.PendingUpdate),
+					Entry: h.entryFromWithOptions(stagedManifest, p.Source, p.Approval, p.Enabled, stagedDir,
+						time.Time{}, updateNameCacheKey(p.Name), false),
+				}
+			}
+		}
+
+		entries = append(entries, entry)
 	}
 
 	for _, plugin := range builtinPlugins {
@@ -430,6 +486,10 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 
 	for _, entry := range entries {
 		listed[entry.Name] = true
+
+		if entry.PendingUpdate != nil {
+			listed[updateNameCacheKey(entry.Name)] = true
+		}
 	}
 
 	h.names.retain(listed)
@@ -439,6 +499,23 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 
 // entryFrom projects a validated manifest plus runtime state into a ListEntry.
 func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approval state.Approval, enabled bool, dir string, installedAt time.Time) ListEntry {
+	return h.entryFromWithOptions(m, source, approval, enabled, dir, installedAt, m.Name, true)
+}
+
+func updateNameCacheKey(name string) string {
+	return name + "\x00pending-update"
+}
+
+func (h *pluginsAPI) entryFromWithOptions(
+	m *manifest.Manifest,
+	source state.Source,
+	approval state.Approval,
+	enabled bool,
+	dir string,
+	installedAt time.Time,
+	cacheKey string,
+	installedState bool,
+) ListEntry {
 	e := ListEntry{
 		Name:        m.Name,
 		Type:        string(m.Type),
@@ -463,7 +540,7 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 	if m.I18n.DefaultLocale != "" {
 		i18n := m.I18n
 		e.I18n = &i18n
-		e.Names = h.names.lookup(h.logger, e.Name, dir, m, installedAt)
+		e.Names = h.names.lookup(h.logger, e.Name, cacheKey, dir, m, installedAt)
 	}
 
 	if !installedAt.IsZero() {
@@ -481,7 +558,7 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 			continue
 		}
 
-		if h.store.HasCapabilityGrant(e.Name, capability) {
+		if installedState && h.store.HasCapabilityGrant(e.Name, capability) {
 			if e.CapabilityGrants == nil {
 				e.CapabilityGrants = make(map[string]bool)
 			}
@@ -490,12 +567,12 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 		}
 	}
 
-	if m.Backend.Kind != manifest.BackendKindNone {
+	if installedState && m.Backend.Kind != manifest.BackendKindNone {
 		status := h.runtime.Status(e.Name)
 		e.Runtime = &status
 	}
 
-	if approval == state.ApprovalApproved {
+	if installedState && approval == state.ApprovalApproved {
 		for _, blocker := range h.activationGates.EvaluateManifest(e.Name, m) {
 			// A disabled entry carries only what the device sets, so its row can say why it cannot be enabled.
 			if !enabled && !blocker.DeviceCondition() {
@@ -515,23 +592,34 @@ func (h *pluginsAPI) entryFrom(m *manifest.Manifest, source state.Source, approv
 
 // nameRequest is the shared body of approve/deny/delete.
 type nameRequest struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Update string `json:"update,omitempty"`
 }
 
 // decodeName reads and lightly validates the {name} body common to the lifecycle
 // endpoints.
-func decodeName(w http.ResponseWriter, r *http.Request) (string, *httpx.APIError) {
+func decodeName(_ http.ResponseWriter, r *http.Request) (string, *httpx.APIError) {
+	req, apiErr := decodeNameRequest(r)
+
+	if apiErr != nil {
+		return "", apiErr
+	}
+
+	return req.Name, nil
+}
+
+func decodeNameRequest(r *http.Request) (nameRequest, *httpx.APIError) {
 	var req nameRequest
 
 	defer r.Body.Close()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return "", httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "request body must be JSON with a name field")
+		return nameRequest{}, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "request body must be JSON with a name field")
 	}
 
 	if req.Name == "" {
-		return "", httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "name is required")
+		return nameRequest{}, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "name is required")
 	}
 
-	return req.Name, nil
+	return req, nil
 }

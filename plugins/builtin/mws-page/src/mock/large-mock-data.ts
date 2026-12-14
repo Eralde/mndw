@@ -11,7 +11,7 @@ const CONTROLLER_MAC = '02:7d:4a:91:c3:10';
 const MODELS = ['Buddy 6 (KN-3411)', 'Atlas SE (KN-4310)', 'Hopper (KN-3811)'];
 const OFFLINE_EVERY = 6;
 
-function extenderMac(index: number): string {
+export function extenderMac(index: number): string {
   return `02:7d:4a:91:c4:${(0x20 + index).toString(16).padStart(2, '0')}`;
 }
 

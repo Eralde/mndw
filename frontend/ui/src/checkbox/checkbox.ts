@@ -34,6 +34,7 @@ export class MndwCheckbox extends LitElement {
 
         display: inline-flex;
         align-items: center;
+        min-height: var(--mndw-target-min);
         gap: var(--mndw-space-2);
         color: var(--mndw-text);
         cursor: pointer;
@@ -169,6 +170,7 @@ export class MndwCheckbox extends LitElement {
     super.connectedCallback();
     this.formState.captureInitialAttributes(['checked']);
     this.labelObserver.observe(this, {childList: true, subtree: true, characterData: true});
+    this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {

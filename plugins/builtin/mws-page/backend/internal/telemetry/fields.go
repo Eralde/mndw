@@ -3,6 +3,7 @@ package telemetry
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -28,8 +29,9 @@ func ParsePersistentTelemetry(systemData, cpuData, memoryData []byte, sampledAt 
 
 // ParseWifiUtilization extracts the per-sample timestamp (device seconds) and
 // channel load (percent) from a `show interface channel-utilization chart`
-// response. An empty payload yields nil slices so callers can treat a band with
-// no data as simply absent.
+// response. Padding points are dropped, so a band right after a reboot can
+// have fewer than 64 points. An empty payload yields nil slices so callers can
+// treat a band with no data as simply absent.
 func ParseWifiUtilization(chartData []byte) ([]float64, []float64, error) {
 	if len(chartData) == 0 {
 		return nil, nil, nil
@@ -39,7 +41,8 @@ func ParseWifiUtilization(chartData []byte) ([]float64, []float64, error) {
 		Data []struct {
 			T float64 `json:"t"`
 			V struct {
-				Load float64 `json:"load"`
+				Load  float64 `json:"load"`
+				Flags *string `json:"flags"`
 			} `json:"v"`
 		} `json:"data"`
 	}
@@ -56,6 +59,10 @@ func ParseWifiUtilization(chartData []byte) ([]float64, []float64, error) {
 	loads := make([]float64, 0, len(chart.Data))
 
 	for _, tick := range chart.Data {
+		if tick.V.Flags != nil && !strings.Contains(*tick.V.Flags, "v") {
+			continue
+		}
+
 		times = append(times, tick.T)
 		loads = append(loads, tick.V.Load)
 	}

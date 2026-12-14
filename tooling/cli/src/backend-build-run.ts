@@ -6,11 +6,11 @@ import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
 import {type NimBuildSpawn, buildNimBackend} from './nim-backend-build.js';
+import {readPluginPackage} from './plugin-package.js';
+import {type LicenseSources} from './third-party-licenses.js';
 import {type BuildSpawn} from './zig-toolchain.js';
 
-const BACKEND_LANGUAGES = ['go', 'nim', 'c', 'cpp'] as const;
-
-export type BackendLanguage = (typeof BACKEND_LANGUAGES)[number];
+export type BackendLanguage = 'go' | 'nim' | 'c' | 'cpp';
 
 export interface BackendBuildArgs {
   readonly target?: string;
@@ -35,6 +35,7 @@ export interface RunBuildBackendOptions {
   /** Internal build mode used by `mndw dev`; release entry points leave this unset. */
   readonly lto?: boolean;
   readonly goSpawn?: GoBuildSpawn;
+  readonly goLicenses?: LicenseSources;
   readonly nimSpawn?: NimBuildSpawn;
   readonly cSpawn?: BuildSpawn;
 }
@@ -111,32 +112,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isBackendLanguage(value: unknown): value is BackendLanguage {
-  return (BACKEND_LANGUAGES as readonly unknown[]).includes(value);
-}
-
-function readLanguage(packageValue: unknown, packageDir: string): BackendLanguage | undefined {
-  if (!isRecord(packageValue)) {
-    throw new CliError(`package.json in ${packageDir} must contain a JSON object`);
-  }
-
-  const mndw = isRecord(packageValue.mndw) ? packageValue.mndw : undefined;
-  const backend = mndw !== undefined && isRecord(mndw.backend) ? mndw.backend : undefined;
-  const language = backend?.language;
-
-  if (language !== undefined && !isBackendLanguage(language)) {
-    throw new CliError(`mndw.backend.language in ${packageDir}/package.json must be "go", "nim", "c" or "cpp"`);
-  }
-
-  return language;
-}
-
 /** Reads the optional language declaration used to select a native dev rebuild. */
 export function readBackendBuildLanguage(pluginDir: string): BackendLanguage | undefined {
-  const dir = resolve(pluginDir);
-  const packageValue = readJson(join(dir, 'package.json'), 'package.json');
-
-  return readLanguage(packageValue, dir);
+  return readPluginPackage(resolve(pluginDir))?.mndw?.backend?.language;
 }
 
 function isSafeBinaryName(value: unknown): value is string {
@@ -156,29 +134,84 @@ function isSafeEntryPackage(value: unknown): value is string {
     && !value.split('/').includes('..');
 }
 
+/** The service command a manifest declares, when the plugin has one. */
+function serviceCommand(manifestValue: Record<string, unknown>): string | undefined {
+  const backend = manifestValue.backend;
+
+  if (!isRecord(backend) || backend.kind !== 'service') {
+    return undefined;
+  }
+
+  return nonEmptyString(backend.command) ? backend.command : undefined;
+}
+
+/** Binary name a manifest service command names, when the build can put it at that path. */
+function binaryNameFromCommand(command: string): string | undefined {
+  const prefix = 'backend/';
+
+  if (!command.startsWith(prefix)) {
+    return undefined;
+  }
+
+  const name = command.slice(prefix.length);
+
+  return isSafeBinaryName(name) ? name : undefined;
+}
+
 export function readBackendBuildConfig(pluginDir: string): BackendBuildConfig {
   const dir = resolve(pluginDir);
   const manifestValue = readJson(join(dir, 'manifest.json'), 'manifest.json');
-  const packageValue = readJson(join(dir, 'package.json'), 'package.json');
+  const packageValue = readPluginPackage(dir);
 
   if (!isRecord(manifestValue)) {
     throw new CliError(`manifest.json in ${dir} must contain a JSON object`);
   }
 
-  if (!isRecord(packageValue)) {
-    throw new CliError(`package.json in ${dir} must contain a JSON object`);
+  if (packageValue === null) {
+    throw new CliError(`Missing package.json in ${dir}`);
   }
 
   const plugin = manifestValue.name;
-  const mndw = isRecord(packageValue.mndw) ? packageValue.mndw : undefined;
-  const backend = mndw !== undefined && isRecord(mndw.backend) ? mndw.backend : undefined;
-  const binaryName = backend?.binaryName;
+  const mndw = packageValue.mndw;
+  const backend = mndw?.backend;
+  const declaredBinaryName = backend?.binaryName;
   const entryPackage = backend?.entryPackage;
-  const language = readLanguage(packageValue, dir);
+  const language = backend?.language;
+  const backendAssets = mndw?.backendAssets ?? [];
+  const command = serviceCommand(manifestValue);
+  const derivedBinaryName = command === undefined ? undefined : binaryNameFromCommand(command);
 
   if (!nonEmptyString(plugin)) {
     throw new CliError(`manifest.json in ${dir} must set a non-empty "name"`);
   }
+
+  if (command !== undefined && derivedBinaryName === undefined) {
+    throw new CliError(
+      `manifest.backend.command in ${dir}/manifest.json must name a binary under backend/, got "${command}"`,
+    );
+  }
+
+  if (declaredBinaryName !== undefined && !isSafeBinaryName(declaredBinaryName)) {
+    throw new CliError(`mndw.backend in ${dir}/package.json must set a safe binaryName`);
+  }
+
+  // A wrapper command may start another binary built beside it; backendAssets then carries that binary.
+  const declaredIsAsset = declaredBinaryName !== undefined
+    && backendAssets.includes(`backend/${declaredBinaryName}`);
+
+  if (
+    declaredBinaryName !== undefined
+    && derivedBinaryName !== undefined
+    && declaredBinaryName !== derivedBinaryName
+    && !declaredIsAsset
+  ) {
+    throw new CliError(
+      `mndw.backend.binaryName in ${dir}/package.json is "${declaredBinaryName}" but manifest.backend.command `
+        + `is "${command ?? ''}"`,
+    );
+  }
+
+  const binaryName = declaredBinaryName ?? derivedBinaryName;
 
   if (!isSafeBinaryName(binaryName)) {
     throw new CliError(`mndw.backend in ${dir}/package.json must set a safe binaryName`);
@@ -228,5 +261,5 @@ export function runBuildBackendCommand(options: RunBuildBackendOptions): void {
     return;
   }
 
-  buildGoBackend({...buildOptions, spawn: options.goSpawn});
+  buildGoBackend({...buildOptions, spawn: options.goSpawn, licenses: options.goLicenses});
 }

@@ -8,6 +8,8 @@ export interface GraphLayoutConfig {
   treeSpacing: number;
 }
 
+export type NodeHeight = (node: MwsNode) => number;
+
 export const DEFAULT_LAYOUT_CONFIG: GraphLayoutConfig = {
   nodeWidth: 180,
   nodeHeight: 64,
@@ -15,10 +17,15 @@ export const DEFAULT_LAYOUT_CONFIG: GraphLayoutConfig = {
   treeSpacing: 120,
 };
 
+/** Extra vertical space per row so tall cards and rings clear the next row's link labels. */
+export const NODE_ROW_CLEARANCE = 8;
+
 export interface PositionedNode {
   node: MwsNode;
   x: number;
   y: number;
+  /** Unshifted row centre, used to look up the saved-position row shift. */
+  rowY: number;
 }
 
 export interface PositionedEdge {
@@ -33,6 +40,8 @@ export interface GraphLayout {
   edges: PositionedEdge[];
   width: number;
   height: number;
+  /** Row shift keyed by the unshifted row centre. */
+  rowShifts: ReadonlyMap<number, number>;
 }
 
 interface StratumDatum {
@@ -74,9 +83,13 @@ export function topologySignature(roots: MwsNode[]): string {
   return entries.sort().join('\n');
 }
 
-export function layoutForest(roots: MwsNode[], config: GraphLayoutConfig = DEFAULT_LAYOUT_CONFIG): GraphLayout {
+export function layoutForest(
+  roots: MwsNode[],
+  config: GraphLayoutConfig = DEFAULT_LAYOUT_CONFIG,
+  nodeHeightOf: NodeHeight = () => config.nodeHeight,
+): GraphLayout {
   if (roots.length === 0) {
-    return {nodes: [], edges: [], width: 0, height: 0};
+    return {nodes: [], edges: [], width: 0, height: 0, rowShifts: new Map()};
   }
 
   const trees = roots.map(flatten).sort((a, b) => b.length - a.length);
@@ -94,7 +107,6 @@ export function layoutForest(roots: MwsNode[], config: GraphLayoutConfig = DEFAU
   const nodes: PositionedNode[] = [];
   const edges: PositionedEdge[] = [];
   let offsetX = 0;
-  let maxHeight = 0;
 
   for (const data of ordered) {
     const dag = graphStratify()(data);
@@ -105,12 +117,17 @@ export function layoutForest(roots: MwsNode[], config: GraphLayoutConfig = DEFAU
       .coord(coordGreedy())
       .nodeSize([config.nodeWidth + config.nodePadding, config.nodeHeight + config.nodePadding])
       .gap([config.nodePadding, config.nodePadding]);
-    const {width, height} = layout(dag);
+    const {width} = layout(dag);
     const positioned = new Map<string, PositionedNode>();
 
     for (const dagNode of dag.nodes()) {
       const datum = dagNode.data;
-      const entry: PositionedNode = {node: datum.node, x: offsetX + dagNode.x, y: dagNode.y};
+      const entry: PositionedNode = {
+        node: datum.node,
+        x: offsetX + dagNode.x,
+        y: dagNode.y,
+        rowY: dagNode.y,
+      };
 
       positioned.set(datum.id, entry);
       nodes.push(entry);
@@ -131,8 +148,36 @@ export function layoutForest(roots: MwsNode[], config: GraphLayoutConfig = DEFAU
     }
 
     offsetX += width + config.treeSpacing;
-    maxHeight = Math.max(maxHeight, height);
   }
+
+  const rowHeights = new Map<number, number>();
+
+  for (const positioned of nodes) {
+    rowHeights.set(positioned.y, Math.max(rowHeights.get(positioned.y) ?? 0, nodeHeightOf(positioned.node)));
+  }
+
+  const rows = [...rowHeights.keys()].sort((a, b) => a - b);
+  const rowShift = new Map<number, number>();
+  let shift = 0;
+
+  for (let index = 0; index < rows.length; index += 1) {
+    if (index > 0) {
+      const previousRow = rows[index - 1];
+      const previousHeight = rowHeights.get(previousRow) ?? config.nodeHeight;
+
+      shift += Math.max(0, previousHeight - config.nodeHeight) + NODE_ROW_CLEARANCE;
+    }
+
+    rowShift.set(rows[index], shift);
+  }
+
+  for (const positioned of nodes) {
+    positioned.y += rowShift.get(positioned.rowY) ?? 0;
+  }
+
+  const height = Math.max(
+    ...nodes.map((positioned) => positioned.y - config.nodeHeight / 2 + nodeHeightOf(positioned.node)),
+  );
 
   const baseWidth = Math.max(0, offsetX - config.treeSpacing);
   const largestIds = new Set(largestTree.map((datum) => datum.id));
@@ -147,5 +192,5 @@ export function layoutForest(roots: MwsNode[], config: GraphLayoutConfig = DEFAU
     positioned.x += centerShift;
   }
 
-  return {nodes, edges, width, height: maxHeight};
+  return {nodes, edges, width, height, rowShifts: rowShift};
 }

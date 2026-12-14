@@ -19,6 +19,7 @@ docs/plugin-author/api/
 /tmp/
 /out/
 build/npm/mndwd/*/bin/
+build/npm/mndwd/*/THIRD_PARTY_LICENSES
 .dev-data/
 /test-results/
 

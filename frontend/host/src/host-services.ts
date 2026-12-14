@@ -13,7 +13,11 @@ import {
 } from './services/persistent-rci-session.service.js';
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
-import {type EventStreamService, createEventStreamService} from './services/event-stream.service.js';
+import {
+  type EventStreamService,
+  type LiveUpdatesStatus,
+  createEventStreamService,
+} from './services/event-stream.service.js';
 import {type HostRuntimeEventsService, createHostRuntimeEventsService} from './services/host-runtime-events.service.js';
 import {
   type TelemetryGatheringService,
@@ -59,6 +63,7 @@ export interface HostServices {
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
+  liveUpdates: LiveUpdatesStatus;
   runtimeEvents: HostRuntimeEventsService;
   theme: ThemeService;
   tickerPool: TickerPool;
@@ -116,6 +121,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
       eventStream,
     }),
     eventStream,
+    liveUpdates: eventStream,
     runtimeEvents,
     theme: createThemeService({storage: env.storage, document: env.document}),
     tickerPool: createTickerPool(),

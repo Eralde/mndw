@@ -1,6 +1,139 @@
 {
   "plugins": [
     {
+      "name": "beta-service",
+      "type": "widget",
+      "version": "2.0.0",
+      "label": "Beta",
+      "entry": "index.js",
+      "source": "upload",
+      "approval": "approved",
+      "enabled": true,
+      "installedAt": "2026-09-01T09:30:00Z",
+      "capabilities": [
+        "events:wan"
+      ],
+      "size": {
+        "w": 6,
+        "h": 4,
+        "minW": 3,
+        "minH": 2
+      },
+      "backend": {
+        "runtime": "native-standalone",
+        "routes": {
+          "health": {
+            "transport": "http",
+            "path": "health",
+            "method": "GET"
+          },
+          "status": {
+            "transport": "http",
+            "path": "status",
+            "method": "GET"
+          },
+          "terminal": {
+            "transport": "websocket",
+            "path": "terminal",
+            "protocols": [
+              "tty"
+            ]
+          }
+        }
+      },
+      "review": {
+        "kind": "service",
+        "args": [
+          "--foreground"
+        ],
+        "publicRoutes": [
+          "health"
+        ]
+      },
+      "runtime": {
+        "state": "ready",
+        "startedAt": "2026-09-01T10:00:00Z",
+        "consecutiveFailures": 0,
+        "restartCount": 1,
+        "requiredProtocol": 1,
+        "compatible": true,
+        "supportedProtocols": [
+          1
+        ]
+      },
+      "pendingUpdate": {
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "2.1.0",
+        "uploadedAt": "2026-09-01T10:00:00Z",
+        "size": 2048,
+        "needsApproval": true,
+        "changes": {
+          "needsApproval": true,
+          "backendFiles": true,
+          "otherFiles": false,
+          "backendSettings": [
+            "command"
+          ],
+          "addedCapabilities": [
+            "persistent-rci-session:write"
+          ],
+          "removedCapabilities": [
+            "events:wan"
+          ]
+        },
+        "entry": {
+          "name": "beta-service",
+          "type": "widget",
+          "version": "2.1.0",
+          "label": "Beta",
+          "entry": "index.js",
+          "source": "upload",
+          "approval": "approved",
+          "enabled": true,
+          "capabilities": [
+            "persistent-rci-session:write"
+          ],
+          "size": {
+            "w": 6,
+            "h": 4,
+            "minW": 3,
+            "minH": 2
+          },
+          "backend": {
+            "runtime": "native-standalone",
+            "routes": {
+              "health": {
+                "transport": "http",
+                "path": "health",
+                "method": "GET"
+              },
+              "status": {
+                "transport": "http",
+                "path": "status",
+                "method": "GET"
+              },
+              "terminal": {
+                "transport": "websocket",
+                "path": "terminal",
+                "protocols": [
+                  "tty"
+                ]
+              }
+            }
+          },
+          "review": {
+            "kind": "service",
+            "args": [
+              "--foreground"
+            ],
+            "publicRoutes": [
+              "health"
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "gamma-exec",
       "type": "widget",
       "version": "3.0.0",

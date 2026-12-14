@@ -33,6 +33,10 @@ async function sourceFiles(directory: string): Promise<SourceFile[]> {
 }
 
 describe('TOKENS_REQUIRED', () => {
+  it('requires the minimum target size token', () => {
+    expect(TOKENS_REQUIRED).toContain('--mndw-target-min');
+  });
+
   it('declares design tokens and scopes local timing fallbacks to kit.css', async () => {
     const files = await sourceFiles(resolve(process.cwd(), 'src'));
     const references = new Map<string, string[]>();

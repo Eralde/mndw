@@ -277,6 +277,133 @@ func TestRuleReleaseOwnerlessSlot(t *testing.T) {
 	})
 }
 
+func TestRuleUpdateDropServiceReleasesKeptSlotToWaiter(t *testing.T) {
+	supervisor, started := newAdmissionSupervisorForTest(t)
+	waiter := enabledSpec("alpha")
+	updated := enabledSpec("beta")
+
+	seedSupervisorStateForTest(supervisor, waiter.PluginID, &waiter, &serviceRecord{
+		spec:   waiter,
+		status: RuntimeStatus{State: StateCapacityBlocked},
+	}, &transition{intent: IntentRun})
+	seedSupervisorStateForTest(supervisor, updated.PluginID, &updated, &serviceRecord{
+		spec:        updated,
+		status:      RuntimeStatus{State: StateStopped},
+		serviceHeld: true,
+	}, &transition{intent: IntentRun})
+
+	operation := supervisor.beginLifecycleOperation(updated.PluginID, OpUpdating, IntentRun)
+
+	if operation.conflict || operation.token == nil {
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	if err := supervisor.dropServiceForLifecycle(operation.token); err != nil {
+		t.Fatalf("drop service after frontend-only update: %v", err)
+	}
+
+	close(operation.token.run.workDone)
+	supervisor.finishLifecycle(operation.token, OpUpdating)
+
+	receiveStartedForTest(t, started, waiter.PluginID)
+
+	if supervisorPluginRecordPresentForTest(supervisor, updated.PluginID) {
+		t.Fatal("frontend-only plugin retained its supervisor record")
+	}
+
+	if !supervisor.pluginSnapshot(waiter.PluginID).serviceSlotHeld {
+		t.Fatal("waiting plugin did not receive the slot released by DropService")
+	}
+
+	requireSlotsForTest(t, supervisor, 1, "after DropService admitted the waiter")
+}
+
+func TestRuleInstallingCannotDropAServiceWithAReservation(t *testing.T) {
+	supervisor, _ := newAdmissionSupervisorForTest(t)
+	spec := enabledSpec("beta")
+
+	seedSupervisorStateForTest(supervisor, spec.PluginID, &spec, &serviceRecord{
+		spec:        spec,
+		status:      RuntimeStatus{State: StateBackoff},
+		serviceHeld: true,
+	}, &transition{intent: IntentRun})
+
+	operation := supervisor.beginLifecycleOperation(spec.PluginID, OpInstalling, IntentRun)
+
+	if operation.conflict || operation.token == nil {
+		t.Fatal("install lifecycle was not admitted")
+	}
+
+	err := supervisor.dropServiceForLifecycle(operation.token)
+
+	close(operation.token.run.workDone)
+	supervisor.failLifecycle(operation.token, err)
+
+	if err == nil {
+		t.Fatal("install dropped a service record that still held a slot")
+	}
+
+	if !supervisorPluginRecordPresentForTest(supervisor, spec.PluginID) {
+		t.Fatal("install deleted a service record that still held a slot")
+	}
+
+	if !supervisor.pluginSnapshot(spec.PluginID).serviceSlotHeld {
+		t.Fatal("install released a slot owned by the prior service")
+	}
+
+	requireSlotsForTest(t, supervisor, 1, "after refused install DropService")
+}
+
+func TestRuleFailedUpdateOfKnownFrontendPluginLeavesNoServiceAndStaysUpdatableAfterReconcile(t *testing.T) {
+	supervisor, _ := newAdmissionSupervisorForTest(t)
+
+	seedSupervisorStateForTest(supervisor, "beta", nil, nil, &transition{intent: IntentRun})
+
+	operation := supervisor.beginLifecycleOperation("beta", OpUpdating, IntentRun)
+
+	if operation.conflict || operation.token == nil {
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	supervisor.mu.Lock()
+
+	spec := enabledSpec("beta")
+
+	supervisor.setDesiredLocked("beta", &spec)
+
+	record := supervisor.transitionRecordLocked("beta")
+	record.service = &serviceState{spec: spec, status: RuntimeStatus{State: StateBackoff}, slot: slotHeld}
+	supervisor.reservedServices++
+
+	supervisor.mu.Unlock()
+
+	if err := supervisor.dropServiceForLifecycle(operation.token); err != nil {
+		t.Fatalf("drop failed update service: %v", err)
+	}
+
+	if snapshot := supervisor.pluginSnapshot("beta"); snapshot.servicePresent || snapshot.serviceSlotHeld {
+		t.Fatalf("service part after update DropService = %+v, want removed immediately", snapshot)
+	}
+
+	close(operation.token.run.workDone)
+	supervisor.failLifecycle(operation.token, errSuperseded)
+	supervisor.Reconcile(context.Background(), nil)
+
+	if snapshot := supervisor.pluginSnapshot("beta"); !snapshot.transitionPresent || snapshot.intent != IntentRun || snapshot.servicePresent {
+		t.Fatalf("known frontend plugin after failed update and reconcile = %+v", snapshot)
+	}
+
+	retry := supervisor.beginLifecycleOperation("beta", OpUpdating, IntentRun)
+
+	if retry.conflict || retry.token == nil {
+		t.Fatalf("update after reconcile was refused: %+v", retry)
+	}
+
+	close(retry.token.run.workDone)
+	supervisor.failLifecycle(retry.token, errSuperseded)
+	requireSlotsForTest(t, supervisor, 0, "after failed frontend-only update")
+}
+
 // takeUnstartedReservationLocked gives an unclaimed reservation back and admits the first waiter in the same section.
 func TestRuleTakeUnstartedReservation(t *testing.T) {
 	take := func(h *ruleHarness) ([]effect, string) {

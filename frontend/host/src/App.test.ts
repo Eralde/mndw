@@ -67,6 +67,7 @@ afterEach(async () => {
 
 function renderForHostEvents(useFakeTimers = false): {
   socket: FakeWebSocket;
+  sockets: FakeWebSocket[];
   listPlugins: ReturnType<typeof vi.spyOn>;
 } {
   const sockets: FakeWebSocket[] = [];
@@ -101,7 +102,7 @@ function renderForHostEvents(useFakeTimers = false): {
   socket.open();
   socket.receive({type: 'replay', events: [], hasMore: false});
 
-  return {socket, listPlugins};
+  return {socket, sockets, listPlugins};
 }
 
 function sendHostEvent(
@@ -152,6 +153,26 @@ describe('host runtime events', () => {
     expect(target.querySelector('.mndw-daemon-updated')?.textContent).toBe(
       'mndw was updated. Reload the page to use the new version.',
     );
+  });
+});
+
+describe('live updates banner', () => {
+  it('appears when the daemon refuses the event stream and goes away when it reconnects', () => {
+    const {socket, sockets} = renderForHostEvents(true);
+
+    expect(target.querySelector('.mndw-live-updates-unavailable')).toBeNull();
+
+    socket.closeWith(4100, 'SUBSCRIBER_LIMIT');
+    flushSync();
+    expect(target.querySelector('.mndw-live-updates-unavailable')?.textContent?.trim()).toContain(
+      'Live updates are unavailable',
+    );
+
+    vi.advanceTimersByTime(60_000);
+    sockets[1]?.open();
+    sockets[1]?.receive({type: 'replay', events: [], hasMore: false});
+    flushSync();
+    expect(target.querySelector('.mndw-live-updates-unavailable')).toBeNull();
   });
 });
 

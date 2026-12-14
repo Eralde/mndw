@@ -739,6 +739,8 @@ operator disable, explicit restart, update, daemon stop or platform maintenance,
 configuration, approval, or activation-gate change. A later disable or removal may supersede a restart before another
 start. Missing or unknown values are treated as `stop`.
 
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+
 When the plugin stops, the host first answers the HTTP requests in progress with 503 and ends their tasks, and asks
 each browser socket to close with 1012. Then the hooks run. Storage, RCI and timers still work there, and so do
 programs that are already running. A new `process.start` or `process.capture` fails with `closed`. The hooks may

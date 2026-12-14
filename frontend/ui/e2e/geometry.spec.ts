@@ -5,6 +5,25 @@ test.beforeEach(async ({page}) => {
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
 });
 
+const selectedTabIsVisible = (page: Page): Promise<boolean> => {
+  return page.evaluate(() => {
+    const tabs = document.querySelector<HTMLElement>('#geometry-tabs');
+    const tablist = tabs?.shadowRoot?.querySelector<HTMLElement>('[part=tablist]');
+    const selected = tabs?.querySelector<HTMLElement>('mndw-tab[aria-selected=true]');
+
+    if (!tablist || !selected) {
+      return false;
+    }
+
+    const listRect = tablist.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    const visibleLeft = listRect.left + tablist.clientLeft;
+    const visibleRight = visibleLeft + tablist.clientWidth;
+
+    return selectedRect.left >= visibleLeft - 1 && selectedRect.right <= visibleRight + 1;
+  });
+};
+
 test('keeps DOM rows bounded and contributes positive native spacers', async ({page}) => {
   const table = page.locator('#geometry-table');
   const rows = table.locator('[part="row"]');
@@ -73,8 +92,8 @@ test('keeps table controls outside the bounded horizontal scroll owner', async (
       cardScrollWidth: cardElement.scrollWidth,
       documentClientWidth: document.documentElement.clientWidth,
       documentScrollWidth: document.documentElement.scrollWidth,
-      tableClientWidth: tableElement.clientWidth,
-      viewportClientWidth: viewportElement.clientWidth,
+      tableBorderBoxWidth: tableElement.getBoundingClientRect().width,
+      viewportBorderBoxWidth: viewportElement.getBoundingClientRect().width,
       viewportScrollWidth: viewportElement.scrollWidth,
       viewportOverflowX: getComputedStyle(viewportElement).overflowX,
     };
@@ -84,7 +103,174 @@ test('keeps table controls outside the bounded horizontal scroll owner', async (
   expect(geometry.viewportOverflowX).toBe('auto');
   expect(geometry.cardScrollWidth).toBeLessThanOrEqual(geometry.cardClientWidth);
   expect(geometry.documentScrollWidth).toBeLessThanOrEqual(geometry.documentClientWidth);
-  expect(geometry.tableClientWidth).toBe(geometry.viewportClientWidth);
+  expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
+});
+
+test.describe('touch-sized selectable table', () => {
+  test('gives row controls 44px targets and keeps plain data rows dense', async ({page}) => {
+    await page.setViewportSize({width: 600, height: 900});
+
+    const geometry = await page.evaluate(async () => {
+      type Row = {id: string; name: string};
+      type TableElement = HTMLElement & {
+        columns: Array<{id: string; label: string; accessor: (row: Row) => string; sortable?: boolean}>;
+        rows: Row[];
+        rowKey: string;
+        selectable: boolean;
+        expandable: boolean;
+        columnMenu: boolean;
+        updateComplete: Promise<unknown>;
+      };
+      const card = document.createElement('section');
+
+      card.style.cssText = 'width: 480px; max-width: 100%;';
+      document.body.append(card);
+
+      const createTable = async (id: string, controls: boolean): Promise<TableElement> => {
+        const table = document.createElement('mndw-table') as TableElement;
+
+        table.id = id;
+        table.setAttribute('data-mndw-density', 'touch');
+        table.columns = [{id: 'name', label: 'Name', accessor: (row) => row.name, sortable: true}];
+        table.rows = [{id: 'row-1', name: 'Router'}, {id: 'row-2', name: 'Extender'}];
+        table.rowKey = 'id';
+        table.selectable = controls;
+        table.expandable = controls;
+        table.columnMenu = controls;
+        card.append(table);
+        await table.updateComplete;
+
+        return table;
+      };
+
+      const touchTable = await createTable('geometry-touch-table', true);
+      const plainTable = await createTable('geometry-plain-table', false);
+      const root = touchTable.shadowRoot;
+      const row = root?.querySelector<HTMLElement>('[part="row"]');
+      const selectCell = row?.querySelector<HTMLElement>('[part~="select-cell"]');
+      const sortButton = root?.querySelector<HTMLElement>('[data-sort-column="name"]');
+      const sortCell = sortButton?.closest<HTMLElement>('th');
+      const headerRow = root?.querySelector<HTMLElement>('[part="header-row"]');
+      const expandToggle = row?.querySelector<HTMLElement>('[part="expand-toggle"]');
+      const menuTrigger = root?.querySelector<HTMLElement>('[part="column-menu-trigger"]');
+      const plainRow = plainTable.shadowRoot?.querySelector<HTMLElement>('[part="row"]');
+      const viewport = root?.querySelector<HTMLElement>('[part="viewport"]');
+
+      if (!row || !selectCell || !sortButton || !sortCell || !headerRow || !expandToggle || !menuTrigger
+        || !plainRow || !viewport) {
+        throw new Error('touch table geometry fixture missing');
+      }
+
+      const buttonBox = sortButton.getBoundingClientRect();
+      const cellBox = sortCell.getBoundingClientRect();
+
+      return {
+        targetToken: getComputedStyle(touchTable).getPropertyValue('--mndw-target-min').trim(),
+        headerHeight: headerRow.getBoundingClientRect().height,
+        rowHeight: row.getBoundingClientRect().height,
+        selectCellHeight: selectCell.getBoundingClientRect().height,
+        plainRowHeight: plainRow.getBoundingClientRect().height,
+        sortButtonWidth: buttonBox.width,
+        sortCellWidth: cellBox.width,
+        sortButtonLeft: buttonBox.left,
+        sortCellLeft: cellBox.left,
+        expandTargetWidth: getComputedStyle(expandToggle, '::after').width,
+        expandTargetHeight: getComputedStyle(expandToggle, '::after').height,
+        menuTargetWidth: getComputedStyle(menuTrigger, '::after').width,
+        menuTargetHeight: getComputedStyle(menuTrigger, '::after').height,
+        tableBorderBoxWidth: touchTable.getBoundingClientRect().width,
+        viewportBorderBoxWidth: viewport.getBoundingClientRect().width,
+      };
+    });
+
+    expect(geometry.targetToken).toBe('2.75rem');
+    expect(geometry.headerHeight).toBeGreaterThanOrEqual(44);
+    expect(geometry.rowHeight).toBeGreaterThanOrEqual(44);
+    expect(geometry.selectCellHeight).toBeGreaterThanOrEqual(44);
+    expect(geometry.plainRowHeight).toBeLessThan(44);
+    expect(geometry.sortButtonWidth).toBeCloseTo(geometry.sortCellWidth, 0);
+    expect(geometry.sortButtonLeft).toBeCloseTo(geometry.sortCellLeft, 0);
+    expect(Number.parseFloat(geometry.expandTargetWidth)).toBeGreaterThanOrEqual(44);
+    expect(Number.parseFloat(geometry.expandTargetHeight)).toBeGreaterThanOrEqual(44);
+    expect(Number.parseFloat(geometry.menuTargetWidth)).toBeGreaterThanOrEqual(44);
+    expect(Number.parseFloat(geometry.menuTargetHeight)).toBeGreaterThanOrEqual(44);
+    expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
+  });
+});
+
+test('keeps overflowing tabs inside a narrow container and the selected tab visible', async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await page.evaluate(() => {
+    const card = document.createElement('section');
+
+    card.id = 'geometry-tabs-card';
+    card.style.cssText = 'display: flex; width: 240px; box-sizing: border-box; padding: 8px; border: 1px solid #999;';
+    card.innerHTML = `
+      <mndw-tabs id="geometry-tabs" value="system">
+        <mndw-tab id="general">General settings</mndw-tab>
+        <mndw-tab id="network">Network settings</mndw-tab>
+        <mndw-tab id="wireless">Wireless settings</mndw-tab>
+        <mndw-tab id="system">System settings</mndw-tab>
+      </mndw-tabs>
+    `;
+    document.body.append(card);
+  });
+
+  await expect.poll(() => selectedTabIsVisible(page)).toBe(true);
+
+  const initialGeometry = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('#geometry-tabs-card');
+    const tabs = document.querySelector<HTMLElement>('#geometry-tabs');
+    const tablist = tabs?.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+
+    if (!card || !tabs || !tablist) {
+      throw new Error('tabs geometry fixture missing');
+    }
+
+    return {
+      cardClientWidth: card.clientWidth,
+      cardScrollWidth: card.scrollWidth,
+      tablistClientWidth: tablist.clientWidth,
+      tablistScrollWidth: tablist.scrollWidth,
+      tablistScrollLeft: tablist.scrollLeft,
+      tabsWidth: tabs.getBoundingClientRect().width,
+    };
+  });
+
+  expect(initialGeometry.tablistScrollWidth).toBeGreaterThan(initialGeometry.tablistClientWidth);
+  expect(initialGeometry.tablistScrollLeft).toBeGreaterThan(0);
+  expect(initialGeometry.cardScrollWidth).toBeLessThanOrEqual(initialGeometry.cardClientWidth);
+  expect(initialGeometry.tabsWidth).toBeLessThanOrEqual(initialGeometry.cardClientWidth);
+
+  await page.locator('#geometry-tabs').scrollIntoViewIfNeeded();
+
+  const pageScrollBeforeClick = await page.evaluate(() => window.scrollY);
+
+  await page.evaluate(() => {
+    const tab = document.querySelector<HTMLElement>('#geometry-tabs mndw-tab#general');
+
+    if (!tab) {
+      throw new Error('general tab is missing');
+    }
+
+    tab.click();
+  });
+  await expect(page.locator('#geometry-tabs mndw-tab#general')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => selectedTabIsVisible(page)).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageScrollBeforeClick);
+
+  await page.evaluate(() => {
+    const tab = document.querySelector<HTMLElement>('#geometry-tabs mndw-tab#general');
+
+    if (!tab) {
+      throw new Error('general tab is missing');
+    }
+
+    tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'End', bubbles: true, composed: true}));
+  });
+  await expect(page.locator('#geometry-tabs mndw-tab#system')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => selectedTabIsVisible(page)).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageScrollBeforeClick);
 });
 
 test('keeps shared scroll-area scrolling bounded and exposes a visible themed thumb', async ({page}) => {
@@ -286,4 +472,67 @@ test.describe('the docs bar chart demo (270x150)', () => {
     expect(insideSvg(time, svg)).toBe(true);
     expect(overlapping(time)).toBe(false);
   });
+});
+
+test.describe('plugins tab at phone widths', () => {
+  for (const locale of ['en', 'ru']) {
+    for (const width of [360, 414]) {
+      test(`shows all four ${locale} filters without sideways overflow at ${width}px`, async ({page}) => {
+        await page.setViewportSize({width, height: 900});
+        await page.goto(`/e2e/fixtures/geometry.html?locale=${locale}`);
+        await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+
+        const geometry = await page.evaluate(() => {
+          const tab = document.querySelector<HTMLElement>('#geometry-plugin-tab');
+          const installed = document.querySelector<HTMLElement>('#geometry-installed');
+          const filter = document.querySelector<HTMLElement>('#geometry-plugin-filter');
+          const segments = [...document.querySelectorAll<HTMLElement>('#geometry-plugin-filter mndw-segment')];
+
+          if (!tab || !installed || !filter) {
+            throw new Error('plugin tab geometry fixture missing');
+          }
+
+          const tabRect = tab.getBoundingClientRect();
+
+          return {
+            viewportWidth: window.innerWidth,
+            documentClientWidth: document.documentElement.clientWidth,
+            documentScrollWidth: document.documentElement.scrollWidth,
+            tabClientWidth: tab.clientWidth,
+            tabScrollWidth: tab.scrollWidth,
+            tabLeft: tabRect.left,
+            tabRight: tabRect.right,
+            installedClientWidth: installed.clientWidth,
+            installedScrollWidth: installed.scrollWidth,
+            filterClientWidth: filter.clientWidth,
+            filterScrollWidth: filter.scrollWidth,
+            segmentBoxes: segments.map((segment) => {
+              const {left, right, top, bottom} = segment.getBoundingClientRect();
+
+              return {left, right, top, bottom};
+            }),
+            filterLabels: segments.map((segment) => segment.firstChild?.textContent?.trim() ?? ''),
+          };
+        });
+
+        expect(geometry.viewportWidth).toBe(width);
+        expect(geometry.documentScrollWidth).toBeLessThanOrEqual(geometry.documentClientWidth);
+        expect(geometry.tabScrollWidth).toBeLessThanOrEqual(geometry.tabClientWidth);
+        expect(geometry.installedScrollWidth).toBeLessThanOrEqual(geometry.installedClientWidth);
+        expect(geometry.filterScrollWidth).toBeLessThanOrEqual(geometry.filterClientWidth);
+        expect(geometry.segmentBoxes).toHaveLength(4);
+        expect(geometry.segmentBoxes.every((box) => box.right > box.left && box.bottom > box.top)).toBe(true);
+        expect(geometry.segmentBoxes.every((box) => box.left >= geometry.tabLeft && box.right <= geometry.tabRight))
+          .toBe(true);
+        expect(geometry.segmentBoxes.every((box) => box.top >= 0)).toBe(true);
+        expect(geometry.segmentBoxes.every((box) => box.bottom <= 900)).toBe(true);
+        expect(new Set(geometry.segmentBoxes.map((box) => Math.round(box.top))).size).toBe(2);
+        expect(geometry.filterLabels).toEqual(
+          locale === 'ru'
+            ? ['Все', 'Включённые', 'Отключённые', 'Требуют внимания']
+            : ['All', 'Enabled', 'Disabled', 'Needs attention'],
+        );
+      });
+    }
+  }
 });

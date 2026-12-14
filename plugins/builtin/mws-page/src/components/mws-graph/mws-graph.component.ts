@@ -1,5 +1,6 @@
 import {
   AfterViewInit,
+  ApplicationRef,
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
   ElementRef,
@@ -7,19 +8,20 @@ import {
   HostListener,
   type OnDestroy,
   ViewChild,
-  computed,
   effect,
   inject,
   input,
   output,
-  signal,
 } from '@angular/core';
 import * as d3 from 'd3';
+import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {findNodeById, hasUpdate} from '../../domain/mws/map-builder';
 import type {PositionsLoadOutcome} from '../../services/node-position.store';
 import type {ExtraFeaturesAvailability} from '../../services/mwsd-status.service';
-import {RSSI_THRESHOLD_MAX, RSSI_THRESHOLD_MIN, RssiThresholdsStore} from '../../services/rssi-thresholds.store';
+import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
+import {LoadThresholdsStore} from '../../services/load-thresholds.store';
+import {NodeLoadService} from '../../services/node-load.service';
 import {
   DEFAULT_LAYOUT_CONFIG,
   type GraphLayout,
@@ -28,45 +30,33 @@ import {
   layoutForest,
   topologySignature,
 } from './graph-layout';
-import {edgeLinkValue, edgeTooltip, edgeType, linkQuality} from './link-quality';
-import {TRANSLATOR} from '../../tokens';
+import {bandLoadLine, edgeLinkValue, edgeTooltip, edgeType, higherLoadLine, linkQuality} from './link-quality';
+import {OVERLAY, TRANSLATOR} from '../../tokens';
 import {getNodeStatusLabels} from '../../status-labels';
-import {type MndwIconName, type MndwInput, mndwIconHref, subscribeMndwIconSprite} from '@mndw/ui';
+import {type MndwIconName, mndwIconHref, subscribeMndwIconSprite} from '@mndw/ui';
 import {dragPosition, isClickWithinSlop} from './graph-interaction';
 import {
   type GraphSelectionState,
+  LOAD_LINE_HEIGHT,
+  NODE_MODEL_Y,
+  NODE_NAME_Y,
+  NODE_STATUS_Y,
   edgeLabelPosition,
   edgePath,
   effectivePosition,
+  firstLoadLineY,
+  nodeBodyHeight,
   nodeClass,
   pathSelectionClass,
 } from './graph-rendering';
+import {openMapSettingsDialog} from '../../open-map-settings-dialog';
 
 export const FIT_PADDING = 40;
 export const CLICK_SLOP = 4;
 const MAX_TEXT_FIT_RETRIES = 2;
 const NAME_AVERAGE_GLYPH_WIDTH = 8.5;
 const DETAIL_AVERAGE_GLYPH_WIDTH = 7.5;
-const EDITABLE_TAGS = new Set(['input', 'textarea', 'select', 'mndw-input']);
-
-let nextThresholdsPanelId = 0;
-
-function isEditableKeyTarget(event: KeyboardEvent): boolean {
-  return event.composedPath().some((target) => {
-    if (!(target instanceof Element)) {
-      return false;
-    }
-
-    if (EDITABLE_TAGS.has(target.localName)) {
-      return true;
-    }
-
-    const contentEditable = target.getAttribute('contenteditable');
-
-    return (contentEditable !== null && contentEditable !== 'false')
-      || target.closest('.rssi-thresholds-panel') !== null;
-  });
-}
+const LOAD_AVERAGE_GLYPH_WIDTH = 6;
 
 interface Position {
   x: number;
@@ -78,6 +68,7 @@ interface DragState {
   origin: Position;
   pointerOrigin: Position;
   screenOrigin: Position;
+  rowShift: number;
   moved: boolean;
 }
 
@@ -85,6 +76,11 @@ interface NodeIcon {
   name: MndwIconName;
   label: string;
   color: string;
+}
+
+interface NodeLoadBand {
+  band: 'wifi24' | 'wifi5';
+  result: BandLoadResult;
 }
 
 function truncateTextByEstimatedWidth(value: string, maxWidth: number, averageGlyphWidth: number): string {
@@ -99,18 +95,6 @@ function truncateTextByEstimatedWidth(value: string, maxWidth: number, averageGl
   }
 
   return `${value.slice(0, maxCharacters - 1)}…`;
-}
-
-function parseRssiThreshold(value: string): number | null {
-  const trimmed = value.trim();
-
-  if (trimmed === '') {
-    return null;
-  }
-
-  const parsed = Number(trimmed);
-
-  return Number.isInteger(parsed) && parsed >= RSSI_THRESHOLD_MIN && parsed <= RSSI_THRESHOLD_MAX ? parsed : null;
 }
 
 function truncateSvgText(
@@ -181,77 +165,53 @@ function truncateSvgText(
   selector: 'mws-map-graph',
   standalone: true,
   template: `
-    <div class="graph-view-controls" [attr.aria-label]="t('graph.view-controls')">
-      <mndw-button variant="secondary" [attr.aria-label]="t('action.zoom-in')" (click)="zoomIn()">+</mndw-button>
-      <mndw-button variant="secondary" [attr.aria-label]="t('action.zoom-out')" (click)="zoomOut()">−</mndw-button>
-      <mndw-button variant="secondary" [attr.aria-label]="t('action.fit')" (click)="recenter()">⌖</mndw-button>
+    <div class="graph-settings-controls">
       <mndw-button
-        #thresholdsToggle
+        #settingsButton
         variant="secondary"
         type="button"
-        class="thresholds-button"
-        [attr.aria-label]="t('graph.rssi-thresholds')"
-        [attr.aria-expanded]="thresholdsOpen()"
-        [attr.aria-controls]="thresholdsPanelId"
-        (click)="toggleThresholdsPanel()"
-      >{{ t('graph.rssi-thresholds-button') }}</mndw-button>
+        class="graph-action settings-button"
+        aria-haspopup="dialog"
+        [attr.aria-label]="t('graph.settings-title')"
+        [attr.title]="t('graph.settings-title')"
+        (click)="openSettings()"
+      ><mndw-icon name="settings"></mndw-icon>{{ t('graph.settings-button') }}</mndw-button>
     </div>
-    <div class="graph-edit-controls" [attr.aria-label]="t('graph.layout-controls')">
-      @if (editMode()) {
-        <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.auto-layout')" (click)="requestAutoLayout()">{{ t('action.auto-layout') }}</mndw-button>
-        <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.done')" (click)="requestDoneEditing()">{{ t('action.done') }}</mndw-button>
-      }
+    <div class="graph-view-controls" role="group" [attr.aria-label]="t('graph.view-controls')">
       <mndw-button
         variant="secondary"
-        type="button"
-        class="graph-action rearrange-button"
-        [attr.aria-label]="t('action.rearrange')"
-        [attr.aria-pressed]="editMode()"
-        [disabled]="editMode()"
-        (click)="toggleEditMode()"
-      ><mndw-icon name="pencil"></mndw-icon>{{ t('action.rearrange') }}</mndw-button>
-    </div>
-    @if (thresholdsOpen()) {
-      <div
-        [id]="thresholdsPanelId"
-        class="rssi-thresholds-panel"
-        role="group"
-        [attr.aria-label]="t('graph.rssi-thresholds')"
-      >
-        <p class="rssi-thresholds-title">{{ t('graph.rssi-thresholds-title') }}</p>
-        <mndw-field [label]="t('graph.rssi-good')" [error]="goodError()">
-          <mndw-input
-            data-field="rssi-good"
-            type="number"
-            [min]="thresholdMin"
-            [max]="thresholdMax"
-            step="1"
-            [value]="goodDraft()"
-            (input)="onThresholdInput('good', $event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field [label]="t('graph.rssi-fair')" [error]="fairError()">
-          <mndw-input
-            data-field="rssi-fair"
-            type="number"
-            [min]="thresholdMin"
-            [max]="thresholdMax"
-            step="1"
-            [value]="fairDraft()"
-            (input)="onThresholdInput('fair', $event)"
-          ></mndw-input>
-        </mndw-field>
-        <div class="rssi-thresholds-actions">
-          <mndw-button
-            variant="primary"
-            type="button"
-            data-action="apply-rssi-thresholds"
-            (click)="saveThresholds()"
-          >{{ t('action.apply') }}</mndw-button>
-          <mndw-button variant="secondary" type="button" (click)="closeThresholdsPanel()">{{ t('action.cancel') }}</mndw-button>
-        </div>
+        [attr.aria-label]="t('action.zoom-in')"
+        [attr.title]="t('action.zoom-in')"
+        (click)="zoomIn()"
+      ><mndw-icon name="plus"></mndw-icon></mndw-button>
+      <mndw-button
+        variant="secondary"
+        [attr.aria-label]="t('action.zoom-out')"
+        [attr.title]="t('action.zoom-out')"
+        (click)="zoomOut()"
+      ><mndw-icon name="minus"></mndw-icon></mndw-button>
+      <mndw-button
+        variant="secondary"
+        [attr.aria-label]="t('action.fit')"
+        [attr.title]="t('action.fit')"
+        (click)="recenter()"
+      ><mndw-icon name="locate"></mndw-icon></mndw-button>
+      <div class="graph-action-group">
+        @if (editMode()) {
+          <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.auto-layout')" (click)="requestAutoLayout()">{{ t('action.auto-layout') }}</mndw-button>
+          <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.done')" (click)="requestDoneEditing()">{{ t('action.done') }}</mndw-button>
+        }
+        <mndw-button
+          variant="secondary"
+          type="button"
+          class="graph-action rearrange-button"
+          [attr.aria-label]="t('action.rearrange')"
+          [attr.aria-pressed]="editMode()"
+          [disabled]="editMode()"
+          (click)="toggleEditMode()"
+        ><mndw-icon name="pencil"></mndw-icon>{{ t('action.rearrange') }}</mndw-button>
       </div>
-    }
+    </div>
     <svg #svg class="mws-graph" role="group" [attr.aria-label]="t('graph.topology')" tabindex="0"></svg>
   `,
   styleUrls: ['./mws-graph.component.scss'],
@@ -260,6 +220,10 @@ function truncateSvgText(
 export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private readonly translator = inject(TRANSLATOR);
   private readonly thresholdsStore = inject(RssiThresholdsStore);
+  private readonly loadStore = inject(LoadThresholdsStore);
+  private readonly loads = inject(NodeLoadService);
+  private readonly overlay = inject(OVERLAY);
+  private readonly appRef = inject(ApplicationRef);
 
   public readonly roots = input.required<MwsNode[]>();
 
@@ -283,30 +247,6 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   public readonly doneEditingRequested = output<void>();
 
-  protected readonly thresholdMin = RSSI_THRESHOLD_MIN;
-  protected readonly thresholdMax = RSSI_THRESHOLD_MAX;
-  protected readonly thresholdsPanelId = `mws-rssi-thresholds-panel-${++nextThresholdsPanelId}`;
-  protected readonly thresholdsOpen = signal(false);
-  protected readonly goodDraft = signal('');
-  protected readonly fairDraft = signal('');
-  protected readonly goodError = computed(() => {
-    void this.translator.locale;
-
-    const good = parseRssiThreshold(this.goodDraft());
-    const fair = parseRssiThreshold(this.fairDraft());
-
-    if (good === null) {
-      return this.t('graph.rssi-invalid');
-    }
-
-    return fair !== null && good <= fair ? this.t('graph.rssi-order') : '';
-  });
-  protected readonly fairError = computed(() => {
-    void this.translator.locale;
-
-    return parseRssiThreshold(this.fairDraft()) === null ? this.t('graph.rssi-invalid') : '';
-  });
-
   @HostBinding('class.editing')
   public get editingClass(): boolean {
     return this.editMode();
@@ -315,8 +255,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   @ViewChild('svg', {static: true})
   private svgRef?: ElementRef<SVGSVGElement>;
 
-  @ViewChild('thresholdsToggle', {static: true})
-  private thresholdsToggleRef?: ElementRef<HTMLElement>;
+  @ViewChild('settingsButton', {static: true})
+  private settingsButtonRef?: ElementRef<HTMLElement>;
 
   private svg: d3.Selection<SVGSVGElement, unknown, null, undefined> | null = null;
   private zoomGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
@@ -347,6 +287,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     this.positionsLoadOutcome();
     this.extraFeaturesAvailability();
     this.thresholdsStore.thresholds();
+    this.loadStore.settings();
+    this.loads.results();
     void this.translator.locale;
 
     const editMode = this.editMode();
@@ -422,17 +364,6 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('keydown', ['$event'])
   public onHostKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.thresholdsOpen()) {
-      event.preventDefault();
-      this.closeThresholdsPanel();
-
-      return;
-    }
-
-    if (isEditableKeyTarget(event)) {
-      return;
-    }
-
     if (event.key === '+' || event.key === '=') {
       event.preventDefault();
       this.zoomIn();
@@ -473,45 +404,9 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     this.fitToContent(true);
   }
 
-  protected toggleThresholdsPanel(): void {
-    if (this.thresholdsOpen()) {
-      this.closeThresholdsPanel();
-
-      return;
-    }
-
-    const current = this.thresholdsStore.thresholds();
-
-    this.goodDraft.set(String(current.good));
-    this.fairDraft.set(String(current.fair));
-    this.thresholdsOpen.set(true);
-  }
-
-  protected closeThresholdsPanel(): void {
-    this.thresholdsOpen.set(false);
-    this.thresholdsToggleRef?.nativeElement.focus();
-  }
-
-  protected onThresholdInput(field: 'good' | 'fair', event: Event): void {
-    const value = (event.currentTarget as MndwInput).value;
-
-    if (field === 'good') {
-      this.goodDraft.set(value);
-    } else {
-      this.fairDraft.set(value);
-    }
-  }
-
-  protected saveThresholds(): void {
-    const good = parseRssiThreshold(this.goodDraft());
-    const fair = parseRssiThreshold(this.fairDraft());
-
-    if (good === null || fair === null || good <= fair) {
-      return;
-    }
-
-    this.thresholdsStore.setThresholds({good, fair});
-    this.closeThresholdsPanel();
+  protected openSettings(): void {
+    this.settingsButtonRef?.nativeElement.focus();
+    openMapSettingsDialog(this.overlay, this.appRef, this.t('graph.settings-title'));
   }
 
   private observeResize(svgElement: SVGSVGElement): void {
@@ -555,11 +450,11 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const signature = topologySignature(this.roots());
+    const signature = this.layoutSignature();
     const topologyChanged = signature !== this.lastTopologySignature;
 
     if (topologyChanged || this.layout === null) {
-      this.layout = layoutForest(this.roots());
+      this.layout = layoutForest(this.roots(), DEFAULT_LAYOUT_CONFIG, (node) => this.layoutHeight(node));
       this.lastTopologySignature = signature;
     } else {
       this.repointLayout(this.layout);
@@ -592,6 +487,23 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         this.forceFit = false;
       }
     }
+  }
+
+  private layoutSignature(): string {
+    const heights: string[] = [];
+    const visit = (node: MwsNode): void => {
+      heights.push(`${node.id}:${this.layoutHeight(node)}`);
+
+      for (const child of node.children) {
+        visit(child.node);
+      }
+    };
+
+    for (const root of this.roots()) {
+      visit(root);
+    }
+
+    return `${topologySignature(this.roots())}\n#${heights.sort().join(',')}`;
   }
 
   private repointLayout(layout: GraphLayout): void {
@@ -651,11 +563,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
           .filter((value) => value !== '')
           .join(' ');
       })
-      .attr('d', (edge) =>
-        edgePath({
-          source: effectivePosition(edge.source, this.nodePositions(), this.dragPositions),
-          target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions),
-        }))
+      .attr('d', (edge) => this.edgeGeometry(edge))
       .select('title')
       .text((edge) => edgeTooltip(this.translator, edge.target.node));
   }
@@ -664,7 +572,9 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     group: d3.Selection<SVGGElement, unknown, null, undefined>,
     edges: PositionedEdge[],
   ): void {
-    const labelled = edges.filter((edge) => edgeLinkValue(this.translator, edge.target.node) !== null);
+    const labelled = this.showSpeed()
+      ? edges.filter((edge) => edgeLinkValue(this.translator, edge.target.node) !== null)
+      : [];
     const layer = group.selectAll<SVGGElement, null>('g.edge-labels')
       .data([null])
       .join('g')
@@ -679,13 +589,126 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('data-target-id', (edge) => edge.target.node.id)
       .attr(
         'x',
-        (edge) => edgeLabelPosition(effectivePosition(edge.target, this.nodePositions(), this.dragPositions)).x,
+        (edge) =>
+          edgeLabelPosition(
+            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+          ).x,
       )
       .attr(
         'y',
-        (edge) => edgeLabelPosition(effectivePosition(edge.target, this.nodePositions(), this.dragPositions)).y,
+        (edge) =>
+          edgeLabelPosition(
+            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+          ).y,
       )
       .text((edge) => edgeLinkValue(this.translator, edge.target.node) ?? '');
+  }
+
+  private edgeGeometry(edge: PositionedEdge): string {
+    return edgePath(
+      {
+        source: effectivePosition(edge.source, this.nodePositions(), this.dragPositions, this.rowShift(edge.source)),
+        target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+      },
+      {source: this.sourceOffset(edge.source.node), target: DEFAULT_LAYOUT_CONFIG.nodeHeight / 2},
+    );
+  }
+
+  private showSpeed(): boolean {
+    return this.loadStore.settings().showSpeed;
+  }
+
+  private showLoad(): boolean {
+    return this.loadStore.settings().showLoad;
+  }
+
+  private nodeShowsLoad(node: MwsNode): boolean {
+    return node.isOnline && this.showLoad();
+  }
+
+  private bodyHeight(node: MwsNode): number {
+    return nodeBodyHeight(this.hasStatusPart(node), this.loadPartLineCount(node), this.nodeIcons(node).length);
+  }
+
+  private layoutHeight(node: MwsNode): number {
+    return nodeBodyHeight(true, this.loadPartLineCount(node), this.nodeIcons(node).length);
+  }
+
+  private rowShift(positioned: PositionedNode): number {
+    return this.layout?.rowShifts.get(positioned.rowY) ?? 0;
+  }
+
+  private rowShiftForNode(id: string): number {
+    const positioned = this.layout?.nodes.find((entry) => entry.node.id === id);
+
+    return positioned === undefined ? 0 : this.rowShift(positioned);
+  }
+
+  private loadPartLineCount(node: MwsNode): number {
+    return this.nodeShowsLoad(node) ? 1 + this.loadLineTexts(node).length : 0;
+  }
+
+  private loadHeadingText(): string {
+    return this.t('graph.load-heading');
+  }
+
+  private hasStatusPart(node: MwsNode): boolean {
+    return !node.isOnline || node.clients.length > 0;
+  }
+
+  private sourceOffset(node: MwsNode): number {
+    return this.bodyHeight(node) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2;
+  }
+
+  private loadLineTexts(node: MwsNode): string[] {
+    if (!this.nodeShowsLoad(node)) {
+      return [];
+    }
+
+    const load = this.loads.forNode(node.id);
+
+    if (this.loadStore.settings().bandMode === 'higher') {
+      return [higherLoadLine(this.translator, load)];
+    }
+
+    const bands = this.loadBands(node, load);
+
+    return bands.length === 0
+      ? [higherLoadLine(this.translator, load)]
+      : bands.map(({band, result}) => bandLoadLine(this.translator, band, result));
+  }
+
+  private loadBands(node: MwsNode, load: NodeLoadResult): NodeLoadBand[] {
+    const bands = new Set(node.wirelessBands);
+    const twoFourDeclared = node.dualBand || bands.has('2.4') || bands.has('0');
+    const fiveDeclared = node.dualBand || bands.has('5') || bands.has('1');
+    const declared: NodeLoadBand[] = [];
+
+    if (twoFourDeclared) {
+      declared.push({band: 'wifi24', result: load.wifi24});
+    }
+
+    if (fiveDeclared) {
+      declared.push({band: 'wifi5', result: load.wifi5});
+    }
+
+    if (declared.length > 0) {
+      return declared;
+    }
+
+    const inferred: NodeLoadBand[] = [];
+    const has24 = load.wifi24.kind !== 'no-data' || (node.liveTelemetry?.wifi24.values.length ?? 0) > 0;
+    const has5 = load.wifi5.kind !== 'no-data' || (node.liveTelemetry?.wifi5.values.length ?? 0) > 0;
+
+    if (has24) {
+      inferred.push({band: 'wifi24', result: load.wifi24});
+    }
+
+    if (has5) {
+      inferred.push({band: 'wifi5', result: load.wifi5});
+    }
+
+    return inferred;
   }
 
   private renderNodes(
@@ -707,14 +730,21 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         nodeGroup.append('text').attr('class', 'name');
         nodeGroup.append('text').attr('class', 'model');
         nodeGroup.append('text').attr('class', 'client-count status-line');
+        const loadGroup = nodeGroup.append('g').attr('class', 'load-lines');
+        loadGroup.append('text').attr('class', 'load-heading');
         nodeGroup.append('g').attr('class', 'node-icons');
 
         return nodeGroup;
       })
-      .attr('class', (positioned) => nodeClass(positioned.node, selected))
+      .attr('class', (positioned) => nodeClass(positioned.node, selected, this.isLoadHighlighted(positioned.node)))
       .attr('data-node-id', (positioned) => positioned.node.id)
       .attr('transform', (positioned) => {
-        const position = effectivePosition(positioned, this.nodePositions(), this.dragPositions);
+        const position = effectivePosition(
+          positioned,
+          this.nodePositions(),
+          this.dragPositions,
+          this.rowShift(positioned),
+        );
 
         return `translate(${position.x},${position.y})`;
       })
@@ -752,7 +782,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', nodeHeight + 10)
+      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
       .attr('rx', 11)
       .style('display', (positioned) => positioned.node.id === selected.selected?.id ? null : 'none');
 
@@ -760,18 +790,18 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('x', -nodeWidth / 2)
       .attr('y', -nodeHeight / 2)
       .attr('width', nodeWidth)
-      .attr('height', nodeHeight)
+      .attr('height', (positioned) => this.bodyHeight(positioned.node))
       .attr('rx', 6);
 
     nodeGroups.select('rect.focus-ring')
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', nodeHeight + 10)
+      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
       .attr('rx', 11);
 
     nodeGroups.select('title.node-name-title')
-      .text((positioned) => positioned.node.name);
+      .text((positioned) => this.nodeTitle(positioned.node));
 
     nodeGroups.select('text.controller-badge')
       .attr('text-anchor', 'middle')
@@ -787,9 +817,39 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('text-anchor', 'start')
       .attr('x', textStart);
 
-    nodeGroups.select<SVGTextElement>('text.name').attr('y', -11);
-    nodeGroups.select<SVGTextElement>('text.model').attr('y', 5);
-    nodeGroups.select<SVGTextElement>('text.status-line').attr('y', 20);
+    nodeGroups.select<SVGTextElement>('text.name').attr('y', NODE_NAME_Y);
+    nodeGroups.select<SVGTextElement>('text.model').attr('y', NODE_MODEL_Y);
+    nodeGroups.select<SVGTextElement>('text.status-line').attr('y', NODE_STATUS_Y);
+
+    nodeGroups.each((positioned, index, elements) => {
+      const node = elements[index];
+
+      if (node === undefined) {
+        return;
+      }
+
+      const firstLoadY = firstLoadLineY(this.hasStatusPart(positioned.node));
+      const showLoad = this.nodeShowsLoad(positioned.node);
+
+      d3.select(node)
+        .select<SVGTextElement>('text.load-heading')
+        .attr('text-anchor', 'start')
+        .attr('x', textStart)
+        .attr('y', firstLoadY)
+        .style('display', showLoad ? '' : 'none')
+        .text(showLoad ? this.loadHeadingText() : '');
+
+      d3.select(node)
+        .select<SVGGElement>('g.load-lines')
+        .selectAll<SVGTextElement, string>('text.load-line')
+        .data(this.loadLineTexts(positioned.node))
+        .join('text')
+        .attr('class', 'load-line')
+        .attr('text-anchor', 'start')
+        .attr('x', textStart)
+        .attr('y', (_line, lineIndex) => firstLoadY + LOAD_LINE_HEIGHT * (lineIndex + 1))
+        .text((line) => line);
+    });
 
     const icons = nodeGroups.select('g.node-icons')
       .selectAll<SVGSVGElement, NodeIcon>('svg.node-icon')
@@ -848,9 +908,11 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
         const hasIcons = this.nodeIcons(positioned.node).length > 0;
         const maxWidth = nodeWidth - 24 - (hasIcons ? 14 + 8 : 0);
+        const loadMaxWidth = nodeWidth - 24;
         const name = node.querySelector<SVGTextElement>('text.name');
         const model = node.querySelector<SVGTextElement>('text.model');
         const status = node.querySelector<SVGTextElement>('text.status-line');
+        const heading = node.querySelector<SVGTextElement>('text.load-heading');
 
         if (name !== null) {
           const fit = truncateSvgText(name, positioned.node.name, maxWidth, NAME_AVERAGE_GLYPH_WIDTH);
@@ -877,6 +939,21 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
           status.textContent = fit.text;
           pending ||= fit.pending;
         }
+
+        if (heading !== null) {
+          const fit = truncateSvgText(heading, heading.textContent ?? '', maxWidth, LOAD_AVERAGE_GLYPH_WIDTH);
+
+          heading.textContent = fit.text;
+          pending ||= fit.pending;
+        }
+
+        node.querySelectorAll<SVGTextElement>('text.load-line').forEach((load) => {
+          const value = d3.select<SVGTextElement, string>(load).datum();
+          const fit = truncateSvgText(load, value, loadMaxWidth, LOAD_AVERAGE_GLYPH_WIDTH);
+
+          load.textContent = fit.text;
+          pending ||= fit.pending;
+        });
       });
 
     this.pendingNodeTextFit = pending;
@@ -953,7 +1030,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     }
 
     const source = this.screenPoint(event.sourceEvent);
-    const position = effectivePosition(positioned, this.nodePositions(), this.dragPositions);
+    const position = effectivePosition(positioned, this.nodePositions(), this.dragPositions, this.rowShift(positioned));
     const pointer = d3.pointer(event.sourceEvent, group.node());
 
     this.dragState = {
@@ -961,6 +1038,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       origin: {...position},
       pointerOrigin: {x: pointer[0], y: pointer[1]},
       screenOrigin: source,
+      rowShift: this.rowShift(positioned),
       moved: false,
     };
   }
@@ -1000,7 +1078,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.dragPositions.delete(state.id);
       this.selectNode(state.id);
     } else {
-      this.nodePositionChanged.emit({id: state.id, ...next});
+      this.nodePositionChanged.emit({id: state.id, x: next.x, y: next.y - state.rowShift});
     }
 
     if (this.skippedChangeDuringDrag) {
@@ -1036,21 +1114,23 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     this.zoomGroup.selectAll<SVGPathElement, PositionedEdge>('path.edge')
       .filter((edge) => edge.source.node.id === id || edge.target.node.id === id)
-      .attr('d', (edge) =>
-        edgePath({
-          source: effectivePosition(edge.source, this.nodePositions(), this.dragPositions),
-          target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions),
-        }));
+      .attr('d', (edge) => this.edgeGeometry(edge));
 
     this.zoomGroup.selectAll<SVGTextElement, PositionedEdge>('text.edge-label')
       .filter((edge) => edge.target.node.id === id)
       .attr(
         'x',
-        (edge) => edgeLabelPosition(effectivePosition(edge.target, this.nodePositions(), this.dragPositions)).x,
+        (edge) =>
+          edgeLabelPosition(
+            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+          ).x,
       )
       .attr(
         'y',
-        (edge) => edgeLabelPosition(effectivePosition(edge.target, this.nodePositions(), this.dragPositions)).y,
+        (edge) =>
+          edgeLabelPosition(
+            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+          ).y,
       );
   }
 
@@ -1058,7 +1138,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     for (const [id, position] of this.dragPositions) {
       const manualPosition = this.nodePositions().get(id);
 
-      if (manualPosition?.x === position.x && manualPosition?.y === position.y) {
+      if (manualPosition?.x === position.x && manualPosition.y + this.rowShiftForNode(id) === position.y) {
         this.dragPositions.delete(id);
       }
     }
@@ -1135,12 +1215,12 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const thresholds = this.thresholdsStore.thresholds();
 
     group.selectAll<SVGGElement, PositionedNode>('g.node')
-      .attr('class', (positioned) => nodeClass(positioned.node, selection))
+      .attr('class', (positioned) => nodeClass(positioned.node, selection, this.isLoadHighlighted(positioned.node)))
       .select('rect.selection-ring')
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', nodeHeight + 10)
+      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
       .attr('rx', 11)
       .style('display', (positioned) => positioned.node.id === selection.selected?.id ? null : 'none');
 
@@ -1211,8 +1291,27 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       : null;
   }
 
+  private isLoadHighlighted(node: MwsNode): boolean {
+    return this.nodeShowsLoad(node) && this.loads.forNode(node.id).highlighted;
+  }
+
+  private nodeTitle(node: MwsNode): string {
+    if (!this.nodeShowsLoad(node)) {
+      return node.name;
+    }
+
+    const {intervalMinutes, threshold} = this.loadStore.settings();
+
+    return `${node.name} · ${this.t('graph.load-tooltip', {minutes: intervalMinutes, threshold})}`;
+  }
+
   private nodeLabel(node: MwsNode): string {
     const labels = getNodeStatusLabels(node, (key, values) => this.t(key, values));
+    const showLoad = this.nodeShowsLoad(node);
+    const load = showLoad ? this.loads.forNode(node.id) : null;
+    const loadText = showLoad
+      ? [this.loadHeadingText(), ...this.loadLineTexts(node)].join(', ')
+      : '';
     const parts = [
       node.name,
       node.model ?? '',
@@ -1222,6 +1321,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.hasRemoteControlMarker(node) ? labels.remoteControl : '',
       hasUpdate(node) ? this.t('nodes.update-available') : '',
       labels.clients,
+      loadText,
+      load?.highlighted === true ? this.t('graph.load-high') : '',
     ];
 
     return parts.filter((part) => part !== '').join(', ');
@@ -1301,13 +1402,17 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     }
 
     const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
-    const positions = this.layout.nodes.map((positioned) =>
-      effectivePosition(positioned, this.nodePositions(), this.dragPositions)
-    );
-    const minX = Math.min(...positions.map((position) => position.x)) - nodeWidth / 2 - FIT_PADDING;
-    const maxX = Math.max(...positions.map((position) => position.x)) + nodeWidth / 2 + FIT_PADDING;
-    const minY = Math.min(...positions.map((position) => position.y)) - nodeHeight / 2 - FIT_PADDING;
-    const maxY = Math.max(...positions.map((position) => position.y)) + nodeHeight / 2 + FIT_PADDING;
+    const positions = this.layout.nodes.map((positioned) => {
+      return {
+        node: positioned.node,
+        position: effectivePosition(positioned, this.nodePositions(), this.dragPositions, this.rowShift(positioned)),
+      };
+    });
+    const minX = Math.min(...positions.map(({position}) => position.x)) - nodeWidth / 2 - FIT_PADDING;
+    const maxX = Math.max(...positions.map(({position}) => position.x)) + nodeWidth / 2 + FIT_PADDING;
+    const minY = Math.min(...positions.map(({position}) => position.y)) - nodeHeight / 2 - FIT_PADDING;
+    const maxY = Math.max(...positions.map(({node, position}) => position.y - nodeHeight / 2 + this.bodyHeight(node)))
+      + FIT_PADDING;
     const boxWidth = maxX - minX;
     const boxHeight = maxY - minY;
     const scale = Math.min(1, Math.max(0.1, Math.min(viewport.width / boxWidth, viewport.height / boxHeight)));

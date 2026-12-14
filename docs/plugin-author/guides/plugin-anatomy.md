@@ -15,7 +15,8 @@ mount with the tile's size in grid units, then on every resize; the mobile layou
 
 A backend is optional. Shell and Go backends expose declared routes through the typed `ctx.backend` client; device
 management calls use `ctx.device.rci` through the host. Read the [shell backend guide](/guides/shell-backend) and
-[RCI API guide](/guides/rci-api) for those boundaries.
+[RCI API guide](/guides/rci-api) for those boundaries. `mndw create` adds backend controls to the starter only with
+`--backend`; a plugin without one shows its title and device name.
 Backend commands must use relative paths under `backend/`, and the daemon does not serve files in that directory as
 browser assets.
 
@@ -72,8 +73,9 @@ hello-widget/
 - `backend/main.sh` handles the scaffold's shell route.
 - `i18n/en.json` and `i18n/ru.json` hold the English and Russian catalogs.
 - `manifest.json` declares the plugin identity, entry, and backend route.
-- `package.json` is the plugin npm package manifest; it lists `@mndw/sdk`, `@mndw/ui`, the framework wrapper such as
-  `@mndw/ui-svelte`, and the build and test tools.
+- `package.json` is the plugin npm package manifest; it is named `mndw-plugin-<name>`, defines `dev`, `validate`,
+  `zip`, and `test` scripts, and lists `@mndw/sdk`, `@mndw/ui`, the framework wrapper such as `@mndw/ui-svelte`, and
+  the build and test tools.
 - `src/App.svelte` implements the widget view.
 - `src/index.ts` exports the frontend plugin entry.
 - `src/l10n.test.ts` checks that the generated view updates when the locale changes.

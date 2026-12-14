@@ -1,8 +1,10 @@
 package backend
 
 import (
+	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 // beginLocked: one operation owns a plugin at a time; a joinable one joins, a superseding one supersedes a
@@ -30,9 +32,14 @@ func TestRuleBeginOperation(t *testing.T) {
 
 	runTable(t, []ruleRow{
 		{
-			name:  "begin: a plugin the supervisor never saw starts a run, and removal is what it falls back to",
+			name:  "begin: a missing plugin starts an update run with a removable fallback",
+			event: begin(OpUpdating, IntentRun),
+			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "run", Op: OpUpdating, Prior: "remove"}}, out: "new"},
+		},
+		{
+			name:  "begin: a plugin the supervisor never saw starts a start run with run intent",
 			event: begin(OpStarting, IntentRun),
-			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "run", Op: OpStarting, Prior: "remove"}}, out: "new"},
+			want:  ruleWant{plugins: map[string]ruleRec{"beta": {Intent: "run", Op: OpStarting}}, out: "new"},
 		},
 		{
 			name:  "begin: an idle plugin starts a run and remembers the intent it had",
@@ -157,6 +164,204 @@ func TestRuleBeginOperation(t *testing.T) {
 			want:  ruleWant{out: "conflict"},
 		},
 	})
+}
+
+func TestRuleFailedUpdateWithoutRecordLeavesNoTrace(t *testing.T) {
+	failedUpdateThenRetry := func(h *ruleHarness) ([]effect, string) {
+		first := h.s.beginLocked("beta", OpUpdating, IntentRun)
+
+		if first.conflict || first.run == nil {
+			return nil, "first update was not admitted"
+		}
+
+		effects := h.s.failRestoreLocked(first.run, errSuperseded)
+		removed := h.s.transitionRecordLocked("beta") == nil
+		second := h.s.beginLocked("beta", OpUpdating, IntentRun)
+		admitted := !second.conflict && second.run != nil
+
+		if admitted {
+			effects = append(effects, h.s.failRestoreLocked(second.run, errSuperseded)...)
+		}
+
+		return effects, fmt.Sprintf("failed record removed=%t next update admitted=%t", removed, admitted)
+	}
+
+	runTable(t, []ruleRow{{
+		name:  "update failure: an unknown plugin leaves no removal intent and accepts the next update",
+		event: failedUpdateThenRetry,
+		want:  ruleWant{out: "failed record removed=true next update admitted=true"},
+	}})
+}
+
+func TestRuleFailedUpdateReleasesCreatedBackoffSlot(t *testing.T) {
+	failedUpdate := func(h *ruleHarness) ([]effect, string) {
+		outcome := h.s.beginLocked("beta", OpUpdating, IntentRun)
+
+		if outcome.conflict || outcome.run == nil {
+			return nil, "update was not admitted"
+		}
+
+		spec := ruleSpec("beta", "base")
+
+		h.s.setDesiredLocked("beta", &spec)
+
+		record := h.s.transitionRecordLocked("beta")
+		record.service = &serviceState{
+			spec: spec, status: RuntimeStatus{State: StateBackoff, ConsecutiveFailures: 1}, slot: slotHeld,
+		}
+		h.s.reservedServices++
+
+		h.s.scheduleRetryLocked("beta", time.Hour)
+
+		effects := h.s.failRestoreLocked(outcome.run, errors.New("new service failed"))
+
+		return effects, fmt.Sprintf("record removed=%t reserved=%d", h.s.transitionRecordLocked("beta") == nil, h.s.reservedServices)
+	}
+
+	failedUpdateToWaiter := func(h *ruleHarness) ([]effect, string) {
+		effects, _ := failedUpdate(h)
+
+		return effects, fmt.Sprintf("record removed=%t reserved=%d", h.s.transitionRecordLocked("beta") == nil, h.s.reservedServices)
+	}
+
+	runTable(t, []ruleRow{
+		{
+			name:  "update failure: a new backoff service releases its slot before its record is removed",
+			event: failedUpdate,
+			want:  ruleWant{plugins: map[string]ruleRec{"beta": {}}, free: freeSlots(1), out: "record removed=true reserved=0"},
+		},
+		{
+			name:  "update failure: the freed slot admits a waiting plugin at capacity",
+			slots: 1,
+			mid:   "the failed update created its backoff service inside the run before terminalization",
+			start: []rulePlugin{plug("alpha", recBlocked())},
+			event: failedUpdateToWaiter,
+			want: ruleWant{
+				plugins: map[string]ruleRec{
+					"alpha": recBlocked().with(slot(slotReservedByReconcile), withStartup()),
+					"beta":  {},
+				},
+				free:    freeSlots(0),
+				effects: []string{"start alpha:base"},
+				out:     "record removed=true reserved=1",
+			},
+		},
+	})
+}
+
+func TestRuleRetiredRecordWithProcessRemainsUntilRemoval(t *testing.T) {
+	h := newRuleHarness(t, 1, false)
+	s := h.s
+
+	s.mu.Lock()
+	h.seedLocked([]rulePlugin{plug("beta", recRunning())}, time.Hour)
+
+	outcome := s.beginLocked("beta", OpUpdating, IntentRun)
+
+	if outcome.conflict || outcome.run == nil {
+		s.mu.Unlock()
+		t.Fatal("update was not admitted")
+	}
+
+	record := s.transitionRecordLocked("beta")
+	record.retireOnCommit = true
+	_ = s.commitLocked(outcome.run)
+	record = s.transitionRecordLocked("beta")
+
+	if record == nil || record.service == nil || record.service.proc == nil || record.service.slot != slotHeld ||
+		record.transition.intent != IntentRemove || s.reservedServices != 1 {
+		s.mu.Unlock()
+		t.Fatalf("retired record with a live process = %+v, reserved=%d; want retained remove intent and held slot", record, s.reservedServices)
+	}
+
+	s.mu.Unlock()
+}
+
+func TestRuleDiscardedUpdateWithProcessKeepsRecordForRemoval(t *testing.T) {
+	h := newRuleHarness(t, 1, false)
+	s := h.s
+
+	s.mu.Lock()
+
+	outcome := s.beginLocked("beta", OpUpdating, IntentRun)
+
+	if outcome.conflict || outcome.run == nil {
+		s.mu.Unlock()
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	spec := ruleSpec("beta", "base")
+
+	s.setDesiredLocked("beta", &spec)
+
+	record := s.transitionRecordLocked("beta")
+	record.service = &serviceState{
+		spec: spec, status: RuntimeStatus{State: StateReady}, slot: slotHeld, proc: procLaunching{},
+	}
+	s.reservedServices++
+
+	s.failRestoreLocked(outcome.run, errors.New("update failed after process launch"))
+
+	record = s.transitionRecordLocked("beta")
+
+	if record == nil || record.service == nil || record.service.proc == nil || record.service.slot != slotHeld ||
+		record.transition.intent != IntentRemove || record.desired != nil || s.reservedServices != 1 {
+		s.mu.Unlock()
+		t.Fatalf("failed update discarded process owner: record=%+v reserved=%d", record, s.reservedServices)
+	}
+
+	s.mu.Unlock()
+}
+
+func TestRuleEndingRunWithoutProcessReleasesRetiredSlotToWaiter(t *testing.T) {
+	h := newRuleHarness(t, 1, false)
+	s := h.s
+
+	s.mu.Lock()
+
+	waiter := ruleSpec("alpha", "base")
+
+	s.setDesiredLocked("alpha", &waiter)
+
+	waiterRecord := s.ensureTransitionRecordLocked("alpha")
+	waiterRecord.transition.intent = IntentRun
+	blocked := &serviceState{spec: waiter, status: RuntimeStatus{State: StateCapacityBlocked}}
+	waiterRecord.service = blocked
+
+	updated := ruleSpec("beta", "base")
+
+	s.setDesiredLocked("beta", &updated)
+
+	updatedRecord := s.ensureTransitionRecordLocked("beta")
+	updatedRecord.service = &serviceState{
+		spec: updated, status: RuntimeStatus{State: StateBackoff}, slot: slotHeld,
+	}
+	s.reservedServices++
+	updatedRecord.transition.intent = IntentRun
+
+	outcome := s.beginLocked("beta", OpUpdating, IntentRun)
+
+	if outcome.conflict || outcome.run == nil {
+		s.mu.Unlock()
+		t.Fatal("update lifecycle was not admitted")
+	}
+
+	updatedRecord.retireOnCommit = true
+	effects := s.commitLocked(outcome.run)
+
+	s.mu.Unlock()
+
+	s.runEffects(effects)
+
+	if supervisorPluginRecordPresentForTest(s, "beta") {
+		t.Fatal("retired plugin record remained after its ownerless slot was released")
+	}
+
+	if !s.pluginSnapshot("alpha").serviceSlotHeld {
+		t.Fatal("waiting plugin did not receive the released slot")
+	}
+
+	requireSlotsForTest(t, s, 1, "after an operation ended without a process")
 }
 
 // The rules that end a run: the intent the plugin is left with depends on how the run ended, and every one of them

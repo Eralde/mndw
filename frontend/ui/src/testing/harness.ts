@@ -40,6 +40,26 @@ export async function settle(element: UpdateCompleteElement, turns: 1 | 2 = 1): 
   }
 }
 
+export function reparentElement<T extends HTMLElement>(element: T): void {
+  const slots = [...(element.shadowRoot?.querySelectorAll('slot') ?? [])];
+  const suppressReconnectSlotChange = (event: Event): void => {
+    event.stopImmediatePropagation();
+  };
+  const destination = document.createElement('div');
+
+  // happy-dom emits slotchange while a shadow host reconnects, masking missing reconnect updates.
+  for (const slot of slots) {
+    slot.addEventListener('slotchange', suppressReconnectSlotChange, true);
+  }
+
+  document.body.append(destination);
+  destination.append(element);
+
+  for (const slot of slots) {
+    slot.removeEventListener('slotchange', suppressReconnectSlotChange, true);
+  }
+}
+
 export async function press(
   element: UpdateCompleteElement,
   key: string,

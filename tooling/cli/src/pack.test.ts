@@ -442,6 +442,7 @@ describe('packPlugin', () => {
 
     mkdirSync(join(dir, 'target-build'), {recursive: true});
     writeFileSync(backendPath, backendBytes);
+    writeFileSync(join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), 'licenses of the linked modules\n');
 
     await packPlugin(dir, {
       backendOverride: {
@@ -460,11 +461,41 @@ describe('packPlugin', () => {
     }
 
     expect(readFileSync(join(dir, 'dist', 'backend', 'ping-util'))).toEqual(backendBytes);
+    expect(readFileSync(join(dir, 'dist', 'THIRD_PARTY_LICENSES'), 'utf8')).toBe('licenses of the linked modules\n');
     expect(artifact.backend.target).toBe('mipsel');
     expect(artifact.backend.files).toEqual([{
       path: 'backend/ping-util',
       sha256: '81f1557e4ad8e28f7900eadff63cb52a314ad75145ca70f0882af382e8b5963d',
     }]);
+  });
+
+  it('refuses a plugin backend asset that collides with the generated THIRD_PARTY_LICENSES', async () => {
+    scaffold(dir, {
+      manifest: widgetManifest({
+        name: 'colliding-widget',
+        backend: {
+          kind: 'exec',
+          routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+        },
+      }),
+      index: 'export const createInstance = () => ({unmount() {}});\n',
+      files: {
+        'backend/lookup.sh': '#!/bin/sh\n',
+        THIRD_PARTY_LICENSES: 'a file of the plugin\n',
+        'package.json': JSON.stringify({mndw: {backendAssets: ['THIRD_PARTY_LICENSES']}}),
+      },
+    });
+    mkdirSync(join(dir, 'target-build'), {recursive: true});
+    writeFileSync(join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), 'generated\n');
+
+    await expect(packPlugin(dir, {
+      backendOverride: {
+        target: 'mipsel',
+        sourceRoot: join(dir, 'target-build'),
+        files: [{source: join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), destination: 'THIRD_PARTY_LICENSES'}],
+      },
+    })).rejects.toThrow(/THIRD_PARTY_LICENSES at the plugin root is reserved/u);
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
   });
 
   it('bundles configured production source instead of the development source', async () => {
@@ -984,6 +1015,7 @@ describe('packPlugin', () => {
       expect(runHook).not.toHaveBeenCalled();
       expect(readFileSync(join(outDir, 'backend', 'lookup.sh'), 'utf8')).toContain('#!/bin/sh');
       expect(readFileSync(join(outDir, 'backend', 'dns-util'), 'utf8')).toBe('target binary');
+      expect(existsSync(join(outDir, 'THIRD_PARTY_LICENSES'))).toBe(false);
       expect(parsePackedPluginArtifact(JSON.parse(readFileSync(join(outDir, 'mndw-artifact.json'), 'utf8'))))
         .toMatchObject({
           staticBackends: ['backend/lookup.sh'],

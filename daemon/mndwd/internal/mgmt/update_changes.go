@@ -1,0 +1,363 @@
+package mgmt
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"mndwd/internal/httpx"
+	"mndwd/internal/manifest"
+	"mndwd/internal/state"
+)
+
+type updateChanges struct {
+	NeedsApproval       bool     `json:"needsApproval"`
+	BackendFiles        bool     `json:"backendFiles"`
+	OtherFiles          bool     `json:"otherFiles"`
+	BackendSettings     []string `json:"backendSettings,omitempty"`
+	AddedCapabilities   []string `json:"addedCapabilities,omitempty"`
+	RemovedCapabilities []string `json:"removedCapabilities,omitempty"`
+}
+
+type pendingUpdateView struct {
+	Digest        string        `json:"digest"`
+	Version       string        `json:"version"`
+	UploadedAt    string        `json:"uploadedAt"`
+	Size          int64         `json:"size"`
+	NeedsApproval bool          `json:"needsApproval"`
+	Changes       updateChanges `json:"changes"`
+	Entry         ListEntry     `json:"entry"`
+}
+
+func pendingChanges(pending *state.PendingUpdate) updateChanges {
+	if pending == nil {
+		return updateChanges{NeedsApproval: true}
+	}
+
+	var changes updateChanges
+
+	if len(pending.Changes) == 0 || json.Unmarshal(pending.Changes, &changes) != nil {
+		return updateChanges{NeedsApproval: true}
+	}
+
+	return changes
+}
+
+func updateChangesFor(oldDir string, oldManifest *manifest.Manifest, newDir string, newManifest *manifest.Manifest) (updateChanges, error) {
+	changes := updateChanges{}
+
+	if oldManifest == nil || newManifest == nil {
+		return changes, errors.New("update manifests are required")
+	}
+
+	if newManifest.Backend.Kind == manifest.BackendKindNone {
+		changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
+		changes.NeedsApproval = len(changes.AddedCapabilities) > 0
+
+		return changes, nil
+	}
+
+	narrow := oldManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
+		newManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
+		!hasExecCapability(oldManifest.Capabilities) && !hasExecCapability(newManifest.Capabilities)
+
+	oldBackend, err := hashPluginFiles(oldDir, func(path string) bool { return strings.HasPrefix(path, "backend/") })
+	if err != nil {
+		return changes, err
+	}
+
+	newBackend, err := hashPluginFiles(newDir, func(path string) bool { return strings.HasPrefix(path, "backend/") })
+	if err != nil {
+		return changes, err
+	}
+
+	changes.BackendFiles = oldBackend != newBackend
+
+	if !narrow {
+		oldOther, err := hashPluginFiles(oldDir, func(path string) bool {
+			return path != "manifest.json" && path != "mndw.lock.json" && !strings.HasPrefix(path, "backend/")
+		})
+		if err != nil {
+			return changes, err
+		}
+
+		newOther, err := hashPluginFiles(newDir, func(path string) bool {
+			return path != "manifest.json" && path != "mndw.lock.json" && !strings.HasPrefix(path, "backend/")
+		})
+		if err != nil {
+			return changes, err
+		}
+
+		changes.OtherFiles = oldOther != newOther
+	}
+
+	changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
+	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
+	changes.NeedsApproval = changes.BackendFiles || changes.OtherFiles || len(changes.BackendSettings) > 0 || len(changes.AddedCapabilities) > 0
+
+	return changes, nil
+}
+
+func hasExecCapability(capabilities []string) bool {
+	for _, capability := range capabilities {
+		if strings.HasPrefix(capability, "exec:") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func compareCapabilities(oldCapabilities, newCapabilities []string) ([]string, []string) {
+	oldSet := make(map[string]struct{}, len(oldCapabilities))
+	newSet := make(map[string]struct{}, len(newCapabilities))
+
+	for _, capability := range oldCapabilities {
+		oldSet[capability] = struct{}{}
+	}
+
+	for _, capability := range newCapabilities {
+		newSet[capability] = struct{}{}
+	}
+
+	added := make([]string, 0)
+	removed := make([]string, 0)
+
+	for capability := range newSet {
+		if _, ok := oldSet[capability]; !ok {
+			added = append(added, capability)
+		}
+	}
+
+	for capability := range oldSet {
+		if _, ok := newSet[capability]; !ok {
+			removed = append(removed, capability)
+		}
+	}
+
+	slices.Sort(added)
+	slices.Sort(removed)
+
+	return added, removed
+}
+
+func compareBackendSettings(oldBackend, newBackend manifest.Backend) []string {
+	changed := make([]string, 0)
+	addIf := func(name string, differs bool) {
+		if differs {
+			changed = append(changed, name)
+		}
+	}
+
+	addIf("kind", oldBackend.Kind != newBackend.Kind)
+	addIf("runtime", oldBackend.Runtime != newBackend.Runtime)
+	addIf("protocolVersion", oldBackend.ProtocolVersion != newBackend.ProtocolVersion)
+	addIf("command", oldBackend.Command != newBackend.Command)
+	addIf("args", !slices.Equal(oldBackend.Args, newBackend.Args))
+	addIf("packages", !sameStringSet(oldBackend.Packages, newBackend.Packages))
+	addIf("hostServices", !maps.Equal(oldBackend.HostServices, newBackend.HostServices))
+	addIf("routes", routeApprovalSettingsChanged(oldBackend.Routes, newBackend.Routes))
+
+	return changed
+}
+
+func routeApprovalSettingsChanged(oldRoutes, newRoutes []manifest.BackendRoute) bool {
+	oldByID := make(map[string]manifest.BackendRoute, len(oldRoutes))
+	newByID := make(map[string]manifest.BackendRoute, len(newRoutes))
+
+	for _, route := range oldRoutes {
+		oldByID[route.ID] = route
+	}
+
+	for _, route := range newRoutes {
+		newByID[route.ID] = route
+	}
+
+	for id, oldRoute := range oldByID {
+		newRoute, exists := newByID[id]
+
+		if !exists {
+			if oldRoute.Command != "" || oldRoute.Access == manifest.BackendAccessPublic {
+				return true
+			}
+
+			continue
+		}
+
+		if oldRoute.Command != newRoute.Command {
+			return true
+		}
+
+		if oldRoute.Access == manifest.BackendAccessPublic || newRoute.Access == manifest.BackendAccessPublic {
+			if oldRoute.Access != newRoute.Access || oldRoute.ID != newRoute.ID || oldRoute.Path != newRoute.Path ||
+				oldRoute.Method != newRoute.Method || oldRoute.Transport != newRoute.Transport ||
+				!slices.Equal(oldRoute.Protocols, newRoute.Protocols) {
+				return true
+			}
+		}
+	}
+
+	for id, route := range newByID {
+		if _, exists := oldByID[id]; !exists {
+			if route.Command != "" || route.Access == manifest.BackendAccessPublic {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func sameStringSet(left, right []string) bool {
+	if len(left) != len(right) {
+		leftSet := make(map[string]struct{}, len(left))
+		rightSet := make(map[string]struct{}, len(right))
+
+		for _, value := range left {
+			leftSet[value] = struct{}{}
+		}
+
+		for _, value := range right {
+			rightSet[value] = struct{}{}
+		}
+
+		if len(leftSet) != len(rightSet) {
+			return false
+		}
+
+		for value := range leftSet {
+			if _, exists := rightSet[value]; !exists {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	leftCopy := slices.Clone(left)
+	rightCopy := slices.Clone(right)
+
+	slices.Sort(leftCopy)
+	slices.Sort(rightCopy)
+
+	return slices.Equal(leftCopy, rightCopy)
+}
+
+func hashPluginFiles(root string, include func(string) bool) (string, error) {
+	paths := make([]string, 0)
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if entry.IsDir() {
+			return nil
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+
+		relative = filepath.ToSlash(relative)
+
+		if include(relative) {
+			paths = append(paths, relative)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	slices.Sort(paths)
+
+	hash := sha256.New()
+
+	for _, relative := range paths {
+		contents, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
+		if err != nil {
+			return "", err
+		}
+
+		_, _ = hash.Write([]byte(relative))
+		_, _ = hash.Write([]byte{0})
+		_, _ = hash.Write(contents)
+		_, _ = hash.Write([]byte{0})
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func validateDeclaredBackendFiles(dir string, m *manifest.Manifest) *httpx.APIError {
+	if m == nil || m.Backend.Kind == manifest.BackendKindNone {
+		return nil
+	}
+
+	for _, declared := range declaredBackendFiles(m) {
+		path, err := safeJoin(dir, declared.path)
+		if err != nil {
+			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "declared backend file path is invalid: "+declared.name)
+		}
+
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "declared backend file missing or unreadable: "+declared.name)
+		}
+	}
+
+	return nil
+}
+
+type declaredBackendFile struct {
+	path string
+	name string
+}
+
+func declaredBackendFiles(m *manifest.Manifest) []declaredBackendFile {
+	files := make([]declaredBackendFile, 0, len(m.Backend.Routes)+1)
+
+	if m.Backend.Command != "" {
+		files = append(files, declaredBackendFile{path: m.Backend.Command, name: m.Backend.Command})
+	}
+
+	for _, route := range m.Backend.Routes {
+		if route.Command != "" {
+			files = append(files, declaredBackendFile{path: route.Command, name: route.Command})
+		}
+	}
+
+	for _, capability := range m.Capabilities {
+		list, isExec := strings.CutPrefix(capability, "exec:")
+
+		if !isExec {
+			continue
+		}
+
+		for _, name := range strings.Split(list, ",") {
+			if own, ok := strings.CutPrefix(name, "./"); ok {
+				files = append(files, declaredBackendFile{path: "backend/" + own, name: name})
+			}
+		}
+	}
+
+	return files
+}

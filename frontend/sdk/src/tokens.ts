@@ -115,6 +115,16 @@ export const MNDW_SCALE = {
     "sm": "1.75rem",
     "lg": "2.5rem"
   },
+  "targetMin": "0px",
+  "touch": {
+    "control": {
+      "base": "2.75rem",
+      "sm": "2.5rem",
+      "lg": "3rem"
+    },
+    "sliderThumbSize": "1.25rem",
+    "targetMin": "2.75rem"
+  },
   "border": {
     "width": "1px",
     "focusWidth": "2px"

@@ -281,8 +281,6 @@ describe('App', () => {
 
     expect(rule('\\.app')).toContain('padding: var(--app-inset);');
     expect(rule('\\.app__scroll')).toContain(`margin-inline-end: calc(-1 * (${stretch}));`);
-    // The scroll area contains the copy field's absolute live region, so its static position cannot grow the tile.
-    expect(rule('\\.app__scroll')).toContain('position: relative;');
     expect(rule('\\.app__body')).toContain(`padding-inline-end: calc(var(--mndw-scrollbar-gutter, 0px) + ${stretch});`);
     expect(source).not.toContain('var(--mndw-scrollbar-size)');
     expect(rule('\\.range-scroll')).toContain('margin-block-end: calc(-1 * var(--mndw-scrollbar-gutter, 0px));');

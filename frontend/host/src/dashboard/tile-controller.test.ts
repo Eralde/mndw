@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /* eslint id-blacklist: 0 */
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {GridStack} from 'gridstack';
+import {type MndwButton, defineMndwUi} from '@mndw/ui';
 
 const mountWidgetTile = vi.hoisted(() => vi.fn());
 const retryPluginLoad = vi.hoisted(() => vi.fn());
@@ -167,6 +168,30 @@ function labelledWidget(name: string, text: string): LoadedPlugin {
     return noop();
   });
 }
+
+const LIST_I18N = {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}};
+
+/** A widget whose list entry carries a translated name, as the management list does. */
+function localizedWidget(name: string): WidgetListEntry {
+  return {
+    type: 'widget',
+    name,
+    version: '1.0.0',
+    label: 'Manifest label',
+    entry: 'index.js',
+    source: 'builtin',
+    approval: 'approved',
+    enabled: true,
+    backend: emptyBackend,
+    size: {w: 4, h: 3},
+    i18n: LIST_I18N,
+    names: {en: {label: 'English name'}, ru: {label: 'Русское имя'}},
+  };
+}
+
+beforeAll(() => {
+  defineMndwUi();
+});
 
 describe('tile controller', () => {
   beforeEach(() => {
@@ -585,12 +610,17 @@ describe('tile controller', () => {
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:1', onRemove);
     const frame = controller?.frame;
     const notice = controller?.body.querySelector<HTMLElement>('[role="alert"]');
-    const retryButton = notice?.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry');
+    const retryButton = notice?.querySelector<MndwButton>('.mndw-grid-tile__retry');
+    const removeButton = notice?.querySelector<MndwButton>('.mndw-grid-tile__remove-failed');
 
     expect(notice?.querySelector('h3')?.textContent).toBe('Plugin “retry” failed to load');
+    expect(retryButton?.tagName).toBe('MNDW-BUTTON');
+    expect(retryButton?.variant).toBe('secondary');
     expect(retryButton?.textContent).toBe('Retry');
     expect(retryButton?.disabled).toBe(false);
-    expect(notice?.querySelector('.mndw-grid-tile__remove-failed')?.textContent).toBe('Remove');
+    expect(removeButton?.tagName).toBe('MNDW-BUTTON');
+    expect(removeButton?.variant).toBe('secondary');
+    expect(removeButton?.textContent).toBe('Remove');
 
     retryButton?.click();
 
@@ -615,6 +645,96 @@ describe('tile controller', () => {
     removeTileController('widget-retry:1');
 
     expect(mountedHandle.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a second retry click while the first retry is still running', async () => {
+    let finishRetry: ((loaded: boolean) => void) | undefined;
+
+    replacePluginLoadStates([widgetPlugin('retry', noop).entry]);
+    setPluginLoadState('retry', 'failed');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+    retryPluginLoad.mockImplementation(() =>
+      new Promise<boolean>((resolve) => {
+        finishRetry = resolve;
+      })
+    );
+
+    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:1', vi.fn());
+    const retryButton = controller?.body.querySelector<MndwButton>('.mndw-grid-tile__retry');
+
+    retryButton?.click();
+    retryButton?.click();
+
+    expect(retryPluginLoad).toHaveBeenCalledTimes(1);
+    expect(retryButton?.disabled).toBe(true);
+    expect(retryButton?.getAttribute('aria-busy')).toBe('true');
+
+    finishRetry?.(false);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  it('shows a disabled plugin by its list name, in the current language', async () => {
+    replacePluginLoadStates([localizedWidget('localized')]);
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      'localized',
+      'localized:1',
+      vi.fn(),
+    );
+    const title = (): string | undefined =>
+      controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent ?? undefined;
+
+    try {
+      expect(title()).toBe('English name');
+
+      await hostServices.locale.setLocale('ru');
+
+      expect(title()).toBe('Русское имя');
+    } finally {
+      await hostServices.locale.setLocale('en');
+    }
+  });
+
+  it('follows a locale switch on a placeholder after its plugin stops running', async () => {
+    const entry = localizedWidget('stopping');
+    const disabled = {...entry, enabled: false};
+    const plugin: LoadedPlugin = {entry, module: {createInstance: () => noop()}};
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadState('stopping', 'loaded');
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      'stopping',
+      'stopping:1',
+      vi.fn(),
+    );
+    const title = (): string | undefined =>
+      controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent ?? undefined;
+
+    try {
+      expect(title()).toBe('Manifest label');
+
+      replacePluginLoadStates([disabled]);
+      vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+      refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
+
+      expect(controller?.pluginUnavailablePlaceholder).toBe(true);
+
+      await hostServices.locale.setLocale('ru');
+
+      expect(title()).toBe('Русское имя');
+    } finally {
+      await hostServices.locale.setLocale('en');
+    }
   });
 
   it('unmounts a removed widget into a removable placeholder without retry', async () => {
@@ -653,9 +773,14 @@ describe('tile controller', () => {
     expect(controller?.body.firstElementChild).toBe(controller?.mount);
     expect(controller?.body.childElementCount).toBe(1);
     expect(controller?.body.querySelector('.mndw-grid-tile__retry')).toBeNull();
-    expect(controller?.body.querySelector('.mndw-grid-tile__remove-unavailable')?.textContent).toBe('Remove');
 
-    controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__remove-unavailable')?.click();
+    const removeButton = controller?.body.querySelector<MndwButton>('.mndw-grid-tile__remove-unavailable');
+
+    expect(removeButton?.tagName).toBe('MNDW-BUTTON');
+    expect(removeButton?.variant).toBe('secondary');
+    expect(removeButton?.textContent).toBe('Remove');
+
+    removeButton?.click();
 
     expect(onRemove).toHaveBeenCalledWith('widget-vanishing:1');
   });
@@ -710,7 +835,7 @@ describe('tile controller', () => {
     await Promise.resolve();
 
     const notice = controller?.body.querySelector<HTMLElement>('[role="alert"]');
-    const retryButton = notice?.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry');
+    const retryButton = notice?.querySelector<MndwButton>('.mndw-grid-tile__retry');
     const firstContext = mountWidgetTile.mock.calls[0]?.[2];
 
     expect(notice?.querySelector('h3')?.textContent).toBe('Plugin “mount-retry” failed to load');
@@ -742,7 +867,7 @@ describe('tile controller', () => {
       'sandbox-retry:1',
       vi.fn(),
     );
-    const retryButton = controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry');
+    const retryButton = controller?.body.querySelector<MndwButton>('.mndw-grid-tile__retry');
 
     retryButton?.click();
     await Promise.resolve();
@@ -767,8 +892,8 @@ describe('tile controller', () => {
     const first = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:1', vi.fn());
     const second = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:2', vi.fn());
 
-    first?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry')?.click();
-    second?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__retry')?.click();
+    first?.body.querySelector<MndwButton>('.mndw-grid-tile__retry')?.click();
+    second?.body.querySelector<MndwButton>('.mndw-grid-tile__retry')?.click();
     vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('retry', noop));
     setPluginLoadState('retry', 'loaded');
     refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
@@ -799,7 +924,7 @@ describe('tile controller', () => {
     const onRemove = vi.fn();
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'retry', 'retry:4', onRemove);
 
-    controller?.body.querySelector<HTMLButtonElement>('.mndw-grid-tile__remove-failed')?.click();
+    controller?.body.querySelector<MndwButton>('.mndw-grid-tile__remove-failed')?.click();
 
     expect(onRemove).toHaveBeenCalledWith('widget-retry:4');
   });

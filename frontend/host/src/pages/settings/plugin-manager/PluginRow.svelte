@@ -195,10 +195,14 @@ let rowElement: MndwAccordionItem | undefined = $state();
 let retryButton: Focusable | undefined = $state();
 let deleteButton: Focusable | undefined = $state();
 let cancelButton: Focusable | undefined = $state();
+let grantButton: Focusable | undefined = $state();
 // Set by a Retry the operator clicked, so an automatic retry never moves focus.
 let retryClicked = false;
 // Set by this row's Delete, Cancel or Confirm, so a confirmation opened or closed elsewhere never moves focus.
 let confirmClicked = false;
+// Set by this row's Grant, so only a Grant the operator clicked moves focus.
+let grantRequested = false;
+let grantHadFocus = false;
 
 function retry(): void {
   retryClicked = true;
@@ -268,21 +272,51 @@ function onItemToggle(event: Event): void {
   }
 }
 
-async function grant(capability: PluginCapability): Promise<void> {
-  if (!expanded) {
-    onExpandedChange(true);
+function grant(capability: PluginCapability): void {
+  grantRequested = true;
+  grantHadFocus = document.activeElement === grantButton;
+  onCapabilityChange(item.name, capability, true);
+}
+
+// Grant disables itself while it runs and disappears once the list drops the blocker. Keep focus in the row: its
+// trigger after acceptance, Grant itself after a refusal or failure. An accepted request clears the row before the
+// refreshed list lands, so a still-present Grant waits until the list either removes it or the row reports an error.
+$effect(() => {
+  const target = grantTarget;
+  const busy = model.busy;
+  const currentRow = row;
+
+  if (!grantRequested || busy) {
+    return;
   }
 
-  await tick();
+  if (target === undefined) {
+    grantRequested = false;
+    const restore = grantHadFocus;
 
-  const control = rowElement?.querySelector<HTMLElement & {updateComplete?: Promise<unknown>}>(
-    `mndw-switch[data-capability="${capability}"]`,
-  );
+    grantHadFocus = false;
 
-  // A freshly rendered custom element becomes focusable (tabindex) only after its first update.
-  await control?.updateComplete;
-  control?.focus();
-}
+    if (restore) {
+      rowElement?.focus({preventScroll: true});
+    }
+
+    return;
+  }
+
+  if (currentRow === undefined) {
+    return;
+  }
+
+  grantRequested = false;
+  const restore = grantHadFocus;
+
+  grantHadFocus = false;
+
+  if (restore) {
+    // The button is enabled again only after its own update.
+    focusAfterUpdate(grantButton);
+  }
+});
 // A grant switch that cannot be turned on says why: the daemon has no usable controller token.
 const capabilityNeedsToken = $derived(
   !capabilityAvailable
@@ -382,6 +416,11 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             {hostT('settings.plugin-manager.sdk-major-badge')}
           </span>
         {/if}
+        {#if item.pendingUpdate !== undefined}
+          <span class="mndw-installed__tag mndw-installed__update-badge">
+            {hostT('settings.plugin-manager.update-waiting', {to: item.pendingUpdate.version})}
+          </span>
+        {/if}
       </span>
     </span>
   </span>
@@ -409,9 +448,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       {statusLabel}
       {#if grantTarget !== undefined}
         <mndw-button
+          bind:this={grantButton}
           class="mndw-installed__grant"
           variant="secondary"
-          onclick={() => void grant(grantTarget)}
+          disabled={model.busy}
+          aria-busy={model.busy}
+          onclick={() => grant(grantTarget)}
         >
           {hostT('settings.plugin-manager.grant')}
         </mndw-button>
@@ -490,23 +532,25 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     {#if canManage && confirming}
       <div class="mndw-installed__confirmation">
         <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
-        <mndw-button
-          bind:this={cancelButton}
-          class="mndw-installed__cancel"
-          variant="ghost"
-          disabled={model.busy}
-          onclick={cancelDelete}
-        >
-          {hostT('settings.plugin-manager.cancel')}
-        </mndw-button>
-        <mndw-button
-          class="mndw-installed__confirm"
-          variant="danger"
-          disabled={model.busy}
-          onclick={confirmDelete}
-        >
-          {hostT('settings.plugin-manager.delete-plugin')}
-        </mndw-button>
+        <div class="mndw-installed__confirmation-actions">
+          <mndw-button
+            bind:this={cancelButton}
+            class="mndw-installed__cancel"
+            variant="secondary"
+            disabled={model.busy}
+            onclick={cancelDelete}
+          >
+            {hostT('settings.plugin-manager.cancel')}
+          </mndw-button>
+          <mndw-button
+            class="mndw-installed__confirm"
+            variant="danger"
+            disabled={model.busy}
+            onclick={confirmDelete}
+          >
+            {hostT('settings.plugin-manager.delete-plugin')}
+          </mndw-button>
+        </div>
       </div>
     {/if}
   </div>
@@ -667,8 +711,9 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__title {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--mndw-space-2);
+  gap: 0 var(--mndw-space-2);
   min-width: 0;
 }
 
@@ -679,6 +724,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 
 .mndw-installed__version {
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
@@ -721,6 +767,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font-weight: var(--mndw-weight-semibold);
 }
 
+.mndw-installed__update-badge {
+  border-color: var(--mndw-accent);
+  color: var(--mndw-accent);
+  font-weight: var(--mndw-weight-semibold);
+}
+
 .mndw-installed__deps-badge--failed {
   border-color: var(--mndw-danger);
   color: var(--mndw-danger);
@@ -731,6 +783,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
    row. Blocks that set their own color and font keep them. */
 .mndw-installed__notes {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
   color: var(--mndw-text);
   font: var(--mndw-type-body);
@@ -744,6 +797,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 
 .mndw-installed__load-failed-reason {
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
@@ -755,6 +809,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 
@@ -771,8 +826,15 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 /* The status line continues the title, so it starts under the name, past the dot and its gap. */
 .mndw-installed__status {
   padding-inline-start: calc(var(--_dot-size) + var(--_dot-gap));
+  overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
+}
+
+/* With the chevron at the start (phones) the name moves right by the chevron icon and the header gap; the status moves
+   with it, so it still starts under the name. */
+:global(mndw-accordion[chevron='start']) .mndw-installed__status {
+  padding-inline-start: calc(1rem + var(--mndw-space-2) + var(--_dot-size) + var(--_dot-gap));
 }
 
 .mndw-installed__status--warning {
@@ -831,6 +893,13 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 .mndw-installed__actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--mndw-space-2);
 }
 

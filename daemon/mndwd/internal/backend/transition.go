@@ -34,16 +34,17 @@ const (
 var errSuperseded = errors.New("operation superseded")
 
 type operationRun struct {
-	name         string
-	generation   uint64
-	op           Operation
-	targetIntent Intent
-	ctx          context.Context
-	done         chan struct{}
-	result       error
-	completed    bool
-	workDone     chan struct{}
-	cancel       context.CancelFunc
+	name                   string
+	generation             uint64
+	op                     Operation
+	targetIntent           Intent
+	discardRecordOnFailure bool
+	ctx                    context.Context
+	done                   chan struct{}
+	result                 error
+	completed              bool
+	workDone               chan struct{}
+	cancel                 context.CancelFunc
 }
 
 type beginOutcome struct {

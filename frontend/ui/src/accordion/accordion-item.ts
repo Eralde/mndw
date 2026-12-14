@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
-import {focusRing, hostTypography} from '../styles/base.js';
+import {focusRing, hostTypography, touchTarget} from '../styles/base.js';
 
 export const MNDW_ACCORDION_ITEM_TAG = 'mndw-accordion-item';
 export const MNDW_ACCORDION_TOGGLE_EVENT = 'mndwaccordiontoggle';
@@ -142,6 +142,8 @@ export class MndwAccordionItem extends LitElement {
       cursor: pointer;
       transition: transform var(--mndw-duration-fast) var(--mndw-easing);
     }
+
+    ${touchTarget('.chevron', 'after')}
 
     :host([open]) .chevron {
       transform: rotate(180deg);

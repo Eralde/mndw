@@ -4,7 +4,7 @@ Use three CLI commands for the source-to-upload flow:
 
 | Command | What it does | Default output |
 | --- | --- | --- |
-| `mndw validate <plugin-dir>` | Checks manifest, source entry, locale catalogs, and built CSS selector scope. CSS scope violations are warnings. | No generated output. |
+| `mndw validate <plugin-dir>` | Checks the manifest, source entry, locale catalogs, and the styles built from source. CSS scope violations are warnings. | No generated output. |
 | `mndw pack <plugin-dir>` | Builds the frontend and stages declared runtime files. | `<plugin-dir>/dist/` |
 | `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A compiled backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a plugin with a compiled backend |
 
@@ -46,8 +46,15 @@ The daemon rejects an upload whose backend binary is built for another architect
 
 ### CSS selector warnings
 
-When built `dist/index.css` is present, validation checks its selectors and warns when one is not scoped beneath
-the plugin root class, such as `.status-widget`. Warnings do not make validation fail. Selectors for
+Validation builds the plugin's production entry in memory with the same toolchain as `pack`, so it checks the styles
+the sources emit even before `dist/` exists; a previous `dist/index.css` is never read. The last line says
+`(styles checked)` when the build emitted CSS, `(no styles)` when it emitted none, and
+`(component styles not checked)` for Angular, whose AOT build inlines component styles into the script bundle where
+the CSS check cannot see them. A build that cannot run fails validation with the file, line and column of each
+problem instead of passing without a style check.
+
+Validation checks the built selectors and warns when one is not scoped beneath the plugin root class, such as
+`.status-widget`. Warnings do not make validation fail. Selectors for
 third-party CSS can be allowlisted in `package.json`:
 
 ```json
@@ -61,6 +68,20 @@ third-party CSS can be allowlisted in `package.json`:
 Each entry is an exact selector string. Keep the list limited to selectors supplied by dependencies;
 plugin-authored selectors should use the prefix described in [styling and UI](styling-and-ui.md).
 
+### Plugin package metadata
+
+The `mndw` block of a plugin's `package.json` is checked against a schema. An unknown key, such as a misspelled
+`cssSelectorAllowlist`, and a value of the wrong type both fail validation with the key path in the message. The block
+accepts:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `productionEntry` | string | TypeScript source entry whose output replaces `src/index.ts` in `pack`. |
+| `backendBuildScript` | string | Script name that builds a compiled backend. |
+| `backendAssets` | non-empty string list | Extra backend files to stage in `dist/`. |
+| `backend` | object | Compiled backend metadata; see [`mndw build-backend`](/reference/cli#mndw-build-backend). |
+| `cssSelectorAllowlist` | string list | Exact selectors validation may accept outside the plugin scope. |
+
 ZIP entries for backend commands declared in the manifest use mode `0755`, so the device can execute
 them after installation.
 
@@ -70,6 +91,26 @@ All `@mndw/*` packages share the product version. Scaffolded plugin dependencies
 version that created the project; while the product is `0.x`, breaking API, manifest, or protocol changes bump the
 minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated upgrade rule.
 `mndw pack` records the exact SDK and shared dependency versions used to build the plugin in `mndw.lock.json`.
+
+## Updating a plugin
+
+Upload a new ZIP for an installed user plugin through Settings → Plugins. The current version keeps running while the
+update waits for approval. Approving swaps the files and starts the new version. The backend receives shutdown reason
+`upgrade`; keep router objects available across that restart and recreate process-local state when the new version
+starts. A deletion sends `remove` instead.
+
+The daemon asks for approval when backend files or settings change, when the update adds a capability, or when files
+the backend can read change:
+
+- For a Lua backend on both versions with no `exec:` capability on either, only regular files under `backend/` count.
+- For native or shell backends, or either version declaring `exec:`, every regular plugin file counts except
+  `manifest.json` and `mndw.lock.json`.
+- Backend settings include kind, runtime, protocol version, command, arguments, packages, host services, route commands,
+  and every field of a public route. A binary rebuild changes a backend file, so it always asks for approval.
+
+Removing capabilities or dropping the backend does not need approval. Files outside `backend/` do not need approval
+under the Lua-only scope. A running `exec` script is not waited for during the swap; avoid relying on its plugin
+directory path after an update begins.
 
 During approval, the install screen warns if the plugin was built for a newer SDK or a different
 major version of a host-shared dependency. The warning explains the compatibility risk, but installing

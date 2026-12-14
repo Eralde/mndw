@@ -49,12 +49,16 @@ staged. On a Linux daemon an ELF file for another architecture or byte order, a 
 shorter than its header is refused with `400 BACKEND_ARCH_MISMATCH`; `detail` names the command, the binary's platform,
 and the device's (`backend/svc: built for aarch64, device is mipsel`). Scripts (`#!`) and entries that cannot be read
 are skipped, the latter then end in `INVALID_ZIP` from extraction. A non-Linux dev daemon never rejects. The check
-covers upload only, because `update` already refuses every plugin that declares a backend. It does not compare MIPS
-`e_flags`, so a hard-float C binary passes; Go backends build with `GOMIPS=softfloat`.
+covers first installs and updates. It does not compare MIPS `e_flags`, so a hard-float C binary passes; Go backends
+build with `GOMIPS=softfloat`.
+
+Uploading a ZIP for an installed, approved user plugin stages an in-place update and leaves its current version
+running. The update appears in `/api/mgmt/pending`; approve or deny with the staged digest. `/api/mgmt/update` is
+removed. A changed backend, backend setting, new capability, or file readable by the backend requires approval.
 
 Service activation is owned by the backend runtime; startup reconciles approved
-and enabled services without background package-install retries. `enable`,
-`disable`, `delete`, `restart`, `list`, and `pending` complete management.
+and enabled services without background package-install retries. `upload`, `approve`, `deny`, `enable`, `disable`,
+`delete`, `restart`, `list`, and `pending` complete management.
 
 ### Plugin file layout
 

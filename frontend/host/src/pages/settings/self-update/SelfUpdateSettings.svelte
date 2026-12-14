@@ -589,12 +589,18 @@ const canRevert = $derived.by(() => {
 <style>
 .mndw-self-update-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 
 .mndw-self-update-settings h2,
 .mndw-self-update-settings p {
   margin: 0;
+}
+
+/* Version strings come from the device and the release feed and may have no break opportunity. */
+.mndw-self-update-settings p {
+  overflow-wrap: anywhere;
 }
 
 .mndw-self-update-actions {

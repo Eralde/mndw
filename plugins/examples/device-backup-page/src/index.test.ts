@@ -2069,10 +2069,7 @@ describe('the copies', () => {
 
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).not.toContain('13s');
-    expect([...page.host.querySelectorAll('thead th')].map((th) => th.textContent?.trim())).toEqual([
-      'Backup',
-      'Actions',
-    ]);
+    expect(page.host.querySelector('table')).toBeNull();
     expect(text(page, 'copy-saved')).toBe('Dec 12, 2026, 20:23');
     expect(rows[0]?.querySelector('[data-testid="copy-meta"]')?.textContent?.replace(/[ \n]+/g, ' ').trim())
       .toBe('Dec 12, 2026, 20:23 · 10\u00a0B');
@@ -2087,7 +2084,7 @@ describe('the copies', () => {
     expect(rows[0]?.textContent).not.toContain('Download');
   });
 
-  it('keeps the actions cell to Delete, in a table that scrolls when it is too wide', async () => {
+  it('keeps the actions to Delete, and lists the copies as items of a list', async () => {
     const page = open();
 
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
@@ -2095,10 +2092,14 @@ describe('the copies', () => {
     for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
       const actions = row.querySelector('[data-testid="copy-actions"]');
 
-      expect([...(actions?.children ?? [])].map((child) => child.getAttribute('data-testid'))).toEqual(['delete']);
+      expect([...(actions?.querySelectorAll('mndw-button') ?? [])].map((child) => child.getAttribute('data-testid')))
+        .toEqual(['delete']);
     }
 
-    expect(page.q('copies-scroll').querySelector('table')).not.toBeNull();
+    const list = page.q('copies-list');
+
+    expect(list.localName).toBe('ul');
+    expect([...list.children].map((child) => child.localName)).toEqual(['li', 'li']);
   });
 
   it('marks a copy the router did not confirm', async () => {
@@ -2109,7 +2110,7 @@ describe('the copies', () => {
     const marks = page.host.querySelectorAll('[data-testid="unconfirmed"]');
 
     expect(marks).toHaveLength(1);
-    expect(marks[0]?.closest('tr')?.textContent).toContain('.unconfirmed');
+    expect(marks[0]?.closest('li')?.textContent).toContain('.unconfirmed');
     expect(marks[0]?.parentElement?.getAttribute('data-testid')).toBe('copy-meta');
     expect(marks[0]?.textContent).toBe('The router did not confirm this copy');
   });
@@ -2453,31 +2454,31 @@ describe('the storage block', () => {
   });
 });
 
-describe('a row of the copies table', () => {
+describe('a row of the copies list', () => {
   const NAME = 'KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z';
   const component = readFileSync('src/components/CopiesCard.svelte', 'utf8');
   const style = component.slice(component.indexOf('<style>'));
-  const rule = (selector: string): string => {
-    const match = new RegExp(`${selector.replace(/[[\]().|, ]/g, '\\$&')}\\s*{([^}]*)}`).exec(style);
+  const wide = style.slice(0, style.indexOf('@container copies'));
+  const narrow = style.slice(style.indexOf('@container copies (max-width: 44rem)'));
+  const rule = (block: string, selector: string): string => {
+    const match = new RegExp(`${selector.replace(/[[\]().|,:+ ]/g, '\\$&')}\\s*{([^}]*)}`).exec(block);
 
     return match?.[1] ?? '';
   };
 
-  it('has the file name and the button as the two cells of one row, the date and size inside the name cell', async () => {
+  it('holds the name, the date and size line and the button as the children of one item', async () => {
     const page = open();
 
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
 
     for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
-      const cells = [...row.children];
-
-      expect(cells.map((cell) => cell.localName)).toEqual(['td', 'td']);
-      expect(cells[0]?.querySelector('[data-testid="copy-name"]')).not.toBeNull();
-      expect(cells[0]?.querySelector('[data-testid="copy-size"]')).not.toBeNull();
-      expect(cells[1]?.querySelector('[data-testid="delete"]')).not.toBeNull();
-      // The date is not a second row of the table: it hangs under the name inside the same cell.
-      expect(cells[0]?.querySelector('[data-testid="copy-meta"]')?.parentElement).toBe(cells[0]);
-      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')?.parentElement?.parentElement).toBe(cells[0]);
+      expect(row.localName).toBe('li');
+      expect([...row.children].map((child) => child.getAttribute('data-testid'))).toEqual([
+        'copy-name',
+        'copy-meta',
+        'copy-actions',
+      ]);
+      expect(row.querySelector('[data-testid="copy-size"]')?.closest('[data-testid="copy-meta"]')).not.toBeNull();
     }
   });
 
@@ -2503,36 +2504,97 @@ describe('a row of the copies table', () => {
     expect(link?.textContent?.endsWith('_')).toBe(false);
   });
 
-  it('turns the table into blocks when the card, not the window, is narrow', () => {
+  it('puts the name and Delete on the first line of a block and the date and size on the second', () => {
+    expect(rule(wide, '.copy')).toContain('grid-template-columns: minmax(0, 1fr) auto;');
+    expect(rule(wide, '.copy')).toContain('align-items: baseline;');
+    expect(rule(wide, '.file')).toMatch(/grid-row: 1;[^}]*grid-column: 1;/);
+    expect(rule(wide, '.actions')).toMatch(/grid-row: 1;[^}]*grid-column: 2;/);
+    expect(rule(wide, '.meta')).toMatch(/grid-row: 2;[^}]*grid-column: 1 \/ -1;/);
+    expect(rule(wide, '.meta')).toContain('var(--mndw-text-muted)');
+    expect(rule(wide, '.size')).toContain('font-weight: var(--mndw-weight-semibold)');
+  });
+
+  it('never wraps a name on a wide card, and wraps it only after an underscore on a narrow one', () => {
+    expect(rule(wide, '.file')).toContain('white-space: nowrap');
+    expect(rule(wide, '.piece')).toContain('white-space: nowrap');
+    expect(rule(narrow, '.file')).toContain('white-space: normal');
+    // The pieces stay whole on a narrow card too: only the <wbr> after an underscore is a place to break.
+    expect(narrow).not.toContain('.piece');
     expect(style).toContain('container: copies / inline-size;');
-
-    const narrow = style.slice(style.indexOf('@container copies (max-width: 44rem)'));
-
-    expect(narrow).toContain('.table-scroll thead {\n    display: none;');
-    expect(narrow).toContain('display: contents;');
-    expect(narrow).toContain('grid-template-columns: minmax(0, 1fr) auto;');
-    expect(narrow).toMatch(/\.file {[^}]*white-space: normal;/);
-    // A piece of a name stays whole outside the media block as well.
-    expect(rule('.piece')).toContain('white-space: nowrap');
     expect(style).not.toContain('@media');
   });
 
-  it('never wraps a file name, and the table scrolls sideways when it does not fit', () => {
-    expect(rule('.file')).toContain('white-space: nowrap');
-    expect(rule('.file')).not.toContain('overflow-wrap');
-    expect(rule('.table-scroll')).toContain('overflow-x: auto');
-    expect(rule('.size')).toContain('white-space: nowrap');
-    expect(rule('.actions')).toContain('flex-wrap: nowrap');
+  it('separates the blocks with a thin line and no cell padding on the sides', () => {
+    expect(rule(wide, '.copy + .copy')).toContain('border-top: var(--mndw-border-w) solid var(--mndw-border);');
+    expect(rule(wide, '.copy')).toMatch(/padding: var\(--mndw-space-2\) 0;/);
+    expect(rule(wide, '.list')).toContain('list-style: none');
   });
 
-  it('puts the name and Delete on one baseline, not centred between the name and the date', () => {
-    expect(rule('.table-scroll :is(td, th)')).toContain('vertical-align: baseline');
-    expect(rule('.actions')).toContain('align-items: baseline');
-    expect(rule('.actions')).not.toContain('align-items: center');
-    // The date hangs below that line, smaller and muted.
-    expect(rule('.meta')).toContain('display: block');
-    expect(rule('.meta')).toContain('var(--mndw-text-muted)');
-    expect(rule('.size')).toContain('font-weight: var(--mndw-weight-semibold)');
+  it('turns Delete into a trash icon, with its name and a tooltip, on a narrow card only', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+    const button = page.host.querySelector('[data-testid="delete"]');
+
+    expect(button?.getAttribute('aria-label')).toBe(`Delete ${NAME}`);
+    expect(button?.querySelector('mndw-icon')?.getAttribute('name')).toBe('trash');
+    expect(button?.querySelector('.word')?.textContent).toBe('Delete');
+    expect((button?.closest('mndw-tooltip') as (HTMLElement & {text: string}) | null)?.text).toBe('Delete');
+
+    expect(rule(wide, '.icon')).toContain('display: none');
+    expect(rule(narrow, '.word')).toContain('display: none');
+    expect(rule(narrow, '.icon')).toContain('display: inline-block');
+    // A wide card says "Delete" in words, so its tooltip bubble stays hidden.
+    expect(rule(wide, '.tip::part(tooltip)')).toContain('display: none');
+    expect(rule(narrow, '.tip::part(tooltip)')).toContain('display: block');
+  });
+
+  it('keeps Delete on the first line of the name when the name wraps', () => {
+    expect(rule(narrow, '.actions')).toContain('align-self: start');
+  });
+});
+
+describe('the Settings tab on a phone', () => {
+  const read = (file: string): string => readFileSync(`src/${file}`, 'utf8');
+
+  it('lets every grid of the tab shrink to the screen instead of to its widest line', () => {
+    expect(read('BackupPage.svelte')).toMatch(/\.panel\s*{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+
+    for (const file of ['DestinationCard', 'ScheduleCard', 'PasswordCard']) {
+      expect(read(`components/${file}.svelte`), file).toMatch(
+        /\.(destination|schedule|password)\s*{[^}]*grid-template-columns: minmax\(0, 1fr\);/,
+      );
+    }
+  });
+
+  it('lets the schedule choices wrap their segments rather than run past the card', async () => {
+    const page = open();
+
+    await ready(page);
+
+    expect(page.q('quick-choice').classList.contains('choices')).toBe(true);
+
+    const style = read('components/ScheduleCard.svelte');
+
+    expect(style).toMatch(/\.choices\s*{[^}]*max-width: 100%;/);
+    expect(style).toMatch(/\.choices::part\(group\)\s*{[^}]*flex-wrap: wrap;/);
+  });
+
+  it('puts the security key button in the row of the block title, which wraps when there is no room', async () => {
+    const page = open();
+
+    await openTab(page, 'settings');
+    await vi.waitFor(() => expect(page.has('key-open')).toBe(true));
+
+    const heading = page.q('key-open').parentElement;
+
+    expect(heading?.classList.contains('heading')).toBe(true);
+    expect(heading?.querySelector('h2')?.textContent?.trim()).toBe('Security key');
+    expect(heading?.parentElement).toBe(page.q('password-card'));
+    expect(read('components/PasswordCard.svelte')).toMatch(
+      /\.heading\s*{[^}]*flex-wrap: wrap;[^}]*justify-content: space-between;/,
+    );
   });
 });
 

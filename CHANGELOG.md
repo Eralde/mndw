@@ -22,6 +22,9 @@ A part with nothing in it is left out.
   the same name (such as the traceroute variants) can be told apart.
 - Settings > Plugins warns about a CPU architecture mismatch for any archive whose name ends in `-aarch64.zip`,
   `-mips.zip` or `-mipsel.zip`, not only for a few bundled examples.
+- Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
+  data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
+  and asks for approval again.
 
 #### Fixed
 

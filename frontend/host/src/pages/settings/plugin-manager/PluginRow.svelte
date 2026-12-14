@@ -382,6 +382,11 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             {hostT('settings.plugin-manager.sdk-major-badge')}
           </span>
         {/if}
+        {#if item.pendingUpdate !== undefined}
+          <span class="mndw-installed__tag mndw-installed__update-badge">
+            {hostT('settings.plugin-manager.update-waiting', {to: item.pendingUpdate.version})}
+          </span>
+        {/if}
       </span>
     </span>
   </span>
@@ -490,23 +495,25 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     {#if canManage && confirming}
       <div class="mndw-installed__confirmation">
         <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
-        <mndw-button
-          bind:this={cancelButton}
-          class="mndw-installed__cancel"
-          variant="ghost"
-          disabled={model.busy}
-          onclick={cancelDelete}
-        >
-          {hostT('settings.plugin-manager.cancel')}
-        </mndw-button>
-        <mndw-button
-          class="mndw-installed__confirm"
-          variant="danger"
-          disabled={model.busy}
-          onclick={confirmDelete}
-        >
-          {hostT('settings.plugin-manager.delete-plugin')}
-        </mndw-button>
+        <div class="mndw-installed__confirmation-actions">
+          <mndw-button
+            bind:this={cancelButton}
+            class="mndw-installed__cancel"
+            variant="secondary"
+            disabled={model.busy}
+            onclick={cancelDelete}
+          >
+            {hostT('settings.plugin-manager.cancel')}
+          </mndw-button>
+          <mndw-button
+            class="mndw-installed__confirm"
+            variant="danger"
+            disabled={model.busy}
+            onclick={confirmDelete}
+          >
+            {hostT('settings.plugin-manager.delete-plugin')}
+          </mndw-button>
+        </div>
       </div>
     {/if}
   </div>
@@ -721,6 +728,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font-weight: var(--mndw-weight-semibold);
 }
 
+.mndw-installed__update-badge {
+  border-color: var(--mndw-accent);
+  color: var(--mndw-accent);
+  font-weight: var(--mndw-weight-semibold);
+}
+
 .mndw-installed__deps-badge--failed {
   border-color: var(--mndw-danger);
   color: var(--mndw-danger);
@@ -831,6 +844,13 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 .mndw-installed__actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--mndw-space-2);
 }
 

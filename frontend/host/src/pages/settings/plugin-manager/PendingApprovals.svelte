@@ -4,14 +4,18 @@ import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview from './CapabilityReview.svelte';
+import UpdateChanges from './UpdateChanges.svelte';
+import {decisionArgs} from './decision-args.js';
+import {formatSize} from './format-size.js';
 import type {PluginRowState} from './reconcile.js';
 
 interface Props {
   items: PluginListEntry[];
   confirmingName: string | null;
   rowStateFor: (name: string) => PluginRowState | undefined;
-  onApprove: (name: string) => void;
-  onDeny: (name: string) => void;
+  /** `update` is the digest of the staged update being decided, absent for a first install. */
+  onApprove: (name: string, update?: string) => void;
+  onDeny: (name: string, update?: string) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -50,16 +54,47 @@ let {
         : 'info'}
       {@const rowRole = row?.state === 'error' ? 'alert' : 'status'}
       {@const busy = row?.state === 'working' || row?.state === 'reconciling'}
+      {@const update = item.pendingUpdate}
+      {@const approveKey = update === undefined
+        ? 'settings.plugin-manager.approve'
+        : update.needsApproval
+        ? 'settings.update-approve'
+        : 'settings.update-confirm'}
+      {@const denyKey = update === undefined ? 'settings.plugin-manager.deny' : 'settings.update-decline'}
       <li class="mndw-pending__item">
         <div class="mndw-pending__identity">
           <strong>{presentation.label}</strong>
           <span>{item.name}</span>
+          {#if update !== undefined}
+            <span class="mndw-pending__update">
+              {
+                hostT('settings.plugin-manager.update-versions', {
+                  from: item.version,
+                  to: update.version,
+                })
+              }
+              · {formatSize(update.size, appState.locale)}
+            </span>
+          {/if}
         </div>
 
-        <CapabilityReview
-          entry={item}
-          headingLevel={4}
-        />
+        {#if update !== undefined}
+          {#if update.needsApproval}
+            <UpdateChanges
+              changes={update.changes}
+              headingLevel={4}
+            />
+          {:else}
+            <p class="mndw-pending__no-approval">{hostT('settings.plugin-manager.update-no-approval')}</p>
+          {/if}
+        {/if}
+
+        {#if update === undefined || update.needsApproval}
+          <CapabilityReview
+            entry={update?.entry ?? item}
+            headingLevel={4}
+          />
+        {/if}
 
         {#if row !== undefined && row.message !== ''}
           <div
@@ -91,15 +126,18 @@ let {
           <div class="mndw-pending__confirmation">
             <p>
               {
-                hostT('settings.plugin-manager.deny-confirmation', {
-                  label: presentation.label,
-                })
+                hostT(
+                  update === undefined
+                    ? 'settings.plugin-manager.deny-confirmation'
+                    : 'settings.plugin-manager.decline-update-confirmation',
+                  {label: presentation.label},
+                )
               }
             </p>
             <div class="mndw-pending__actions">
               <mndw-button
                 class="mndw-pending__cancel"
-                variant="ghost"
+                variant="secondary"
                 onclick={onCancelConfirm}
               >
                 {hostT('settings.plugin-manager.cancel')}
@@ -108,9 +146,9 @@ let {
                 class="mndw-pending__confirm"
                 variant="danger"
                 disabled={busy}
-                onclick={() => onDeny(item.name)}
+                onclick={() => onDeny(...decisionArgs(item.name, update?.digest))}
               >
-                {hostT('settings.plugin-manager.deny-plugin')}
+                {hostT(update === undefined ? 'settings.plugin-manager.deny-plugin' : denyKey)}
               </mndw-button>
             </div>
           </div>
@@ -122,15 +160,15 @@ let {
               disabled={busy}
               onclick={() => onRequestConfirm(item.name)}
             >
-              {hostT('settings.plugin-manager.deny')}
+              {hostT(denyKey)}
             </mndw-button>
             <mndw-button
               class="mndw-pending__approve"
               variant="primary"
               disabled={busy}
-              onclick={() => onApprove(item.name)}
+              onclick={() => onApprove(...decisionArgs(item.name, update?.digest))}
             >
-              {hostT('settings.plugin-manager.approve')}
+              {hostT(approveKey)}
             </mndw-button>
           </div>
         {/if}
@@ -184,6 +222,12 @@ let {
   font-family: var(--mndw-font-mono);
 }
 
+.mndw-pending__no-approval {
+  margin: 0;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-body);
+}
+
 .mndw-pending__confirmation {
   display: grid;
   gap: var(--mndw-space-2);
@@ -199,6 +243,7 @@ let {
 
 .mndw-pending__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--mndw-space-2);
 }

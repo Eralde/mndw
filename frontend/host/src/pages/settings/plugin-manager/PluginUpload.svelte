@@ -10,6 +10,7 @@ import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 import {openApprovalModal} from './approval-modal.js';
+import {decisionArgs} from './decision-args.js';
 import {readPluginUploadOpen, writePluginUploadOpen} from './plugin-upload-state.js';
 import {type UploadTargetMismatch, validateExampleUploadTarget} from './upload-target.js';
 
@@ -27,8 +28,9 @@ interface ApprovalOutcome {
 interface Props {
   uploadFile: (file: File) => Promise<UploadResult>;
   onInstalled: () => void;
-  onApprove: (name: string) => Promise<boolean>;
-  onDeny: (name: string) => Promise<boolean>;
+  /** `update` is the digest of the staged update being decided, absent for a first install. */
+  onApprove: (name: string, update?: string) => Promise<boolean>;
+  onDeny: (name: string, update?: string) => Promise<boolean>;
   onDismiss: () => void;
   /** Called with the plugin's name once an upload (or its approval) succeeded. */
   onUploaded?: (name: string) => void;
@@ -182,7 +184,7 @@ async function resolvePending(
   }
 
   if (decision === 'approve') {
-    const approved = await onApprove(entry.name);
+    const approved = await onApprove(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
 
     if (destroyed) {
       return;
@@ -196,9 +198,12 @@ async function resolvePending(
 
     toast.success(
       hostT(
-        'settings.plugin-manager.approved-success',
+        entry.pendingUpdate === undefined
+          ? 'settings.plugin-manager.approved-success'
+          : 'settings.plugin-manager.updated-success',
         {
           label: pluginLabel(entry),
+          version: entry.pendingUpdate?.version,
         },
       ),
       {key: PLUGIN_APPROVAL_TOAST_KEY},
@@ -208,7 +213,7 @@ async function resolvePending(
     collapseUpload();
     onUploaded(entry.name);
   } else if (decision === 'deny') {
-    await onDeny(entry.name);
+    await onDeny(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
 
     if (destroyed) {
       return;

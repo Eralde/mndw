@@ -3,6 +3,7 @@ import {type Mock, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
+import {withPendingUpdate} from '../testing/plugin-update.js';
 import {translateHostMessage} from './locale.service.svelte.js';
 import {getUploadLimitLabel} from './upload-limit.js';
 import {
@@ -585,5 +586,42 @@ describe('mgmt-client timeouts', () => {
     expect(classifyMutationFailure(new TypeError('network error'))).toBe('ambiguous');
     expect(classifyMutationFailure(new MgmtError('busy', 'BACKEND_MAINTENANCE'))).toBe('rejected-maintenance');
     expect(classifyMutationFailure(new MgmtError('nope', 'CONFLICT'))).toBe('error');
+  });
+});
+
+describe('mgmt-client plugin update', () => {
+  const digest = 'c'.repeat(64);
+  const staged = (): PluginListEntry => withPendingUpdate(entry('x'), {digest});
+
+  beforeEach(() => {
+    fetchImpl.mockResolvedValue(jsonResponse(202, staged()));
+  });
+
+  it('reports a 202 carrying a staged update as an update, not a first-install approval', async () => {
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+    const result = await client.uploadPlugin(new File([new Uint8Array([1])], 'p.zip'));
+
+    expect(result.status).toBe('update');
+    expect(result.entry.pendingUpdate?.digest).toBe(digest);
+  });
+
+  it('sends the digest of the decided update with approve and deny', async () => {
+    fetchImpl.mockImplementation(() => Promise.resolve(jsonResponse(200, entry('x'))));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await client.approvePlugin('x', digest);
+    await client.denyPlugin('x', digest);
+
+    expect(fetchImpl.mock.calls.map(([url, init]) => [url, JSON.parse(init?.body as string) as unknown])).toEqual([
+      ['/api/mgmt/approve', {name: 'x', update: digest}],
+      ['/api/mgmt/deny', {name: 'x', update: digest}],
+    ]);
+  });
+
+  it('tells a full device from a failed upload', () => {
+    const error = new MgmtError('no space', 'STORAGE_FULL', undefined, 507);
+
+    expect(friendlyMessage(error)).toBe('There is not enough free space on the device to unpack the plugin.');
   });
 });

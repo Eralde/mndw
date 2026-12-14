@@ -4,10 +4,12 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 
 export type LifecycleOp =
   | {kind: 'delete'}
-  | {kind: 'deny'}
+  | {kind: 'deny'; update?: string}
   | {kind: 'enable'}
   | {kind: 'disable'}
-  | {kind: 'approve'}
+  // `installedAt` is the installed record's stamp when the update was decided: apply always writes a new one, while a
+  // rollback or startup recovery drops the update and restores the old record unchanged.
+  | {kind: 'approve'; update?: string; installedAt?: string}
   | {kind: 'restart'}
   | {kind: 'capability'; capability: PluginCapability; enabled: boolean};
 
@@ -32,14 +34,23 @@ export function expectedStateReached(op: LifecycleOp, name: string, list: Plugin
 
   switch (op.kind) {
     case 'delete':
-    case 'deny':
       return entry === undefined;
+    case 'deny':
+      // Declining an update leaves the plugin in the list; the staged archive is what goes away.
+      return op.update === undefined
+        ? entry === undefined
+        : entry !== undefined && entry.pendingUpdate?.digest !== op.update;
     case 'enable':
       return entry?.enabled === true;
     case 'disable':
       return entry?.enabled === false;
     case 'approve':
-      return entry?.approval === 'approved';
+      return op.update === undefined
+        ? entry?.approval === 'approved'
+        : entry?.approval === 'approved'
+          && entry.pendingUpdate?.digest !== op.update
+          // A discarded update clears the digest too, so the digest alone cannot tell applied from dropped.
+          && entry.installedAt !== op.installedAt;
     case 'restart':
       return false;
     case 'capability':

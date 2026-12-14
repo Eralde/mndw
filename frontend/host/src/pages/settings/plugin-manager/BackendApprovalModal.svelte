@@ -4,6 +4,8 @@ import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview from './CapabilityReview.svelte';
+import UpdateChanges from './UpdateChanges.svelte';
+import {compareVersions} from './version-compare.js';
 
 interface Props {
   entry: PluginListEntry;
@@ -12,31 +14,84 @@ interface Props {
 
 let {entry, close}: Props = $props();
 let label = $derived(getPluginListPresentation(entry, appState.locale).label);
+// An installed plugin's staged update; the installed version keeps running until the operator decides.
+let update = $derived(entry.pendingUpdate);
+let direction = $derived(update === undefined ? undefined : compareVersions(entry.version, update.version));
+let approveText = $derived(
+  update === undefined
+    ? hostT('settings.backend-approval-approve')
+    : hostT(update.needsApproval ? 'settings.update-approve' : 'settings.update-confirm'),
+);
+let denyText = $derived(
+  update === undefined
+    ? hostT('settings.backend-approval-deny')
+    : hostT('settings.update-decline'),
+);
+// The declaration names the plugin in bold, and its position in the sentence differs by language.
+const LABEL_MARK = '\uE000';
+let declaration = $derived.by(() => {
+  if (update === undefined) {
+    return undefined;
+  }
+
+  const [before = '', after = ''] = hostT(
+    update.needsApproval ? 'settings.update-approval-declaration' : 'settings.update-confirm-declaration',
+    {label: LABEL_MARK},
+  ).split(LABEL_MARK);
+
+  return {before, after};
+});
 </script>
 
 <div class="mndw-approval">
-  <p class="mndw-approval__declaration">
-    <strong>{label}</strong>
-    {hostT('settings.backend-approval-declaration')}
-  </p>
+  {#if update === undefined}
+    <p class="mndw-approval__declaration">
+      <strong>{label}</strong>
+      {hostT('settings.backend-approval-declaration')}
+    </p>
+  {:else if declaration !== undefined}
+    <p class="mndw-approval__declaration">
+      {declaration.before}<strong>{label}</strong>{declaration.after}
+    </p>
+  {/if}
 
   <p class="mndw-approval__id">
     {hostT('settings.plugin-manager.plugin-id')}: <code>{entry.name}</code>
   </p>
 
-  <div
-    class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
-    role="note"
-  >
-    <p>{hostT('settings.plugin-risk-warning-intro')}</p>
-    <p>{hostT('settings.plugin-risk-warning-page')}</p>
-    <p>{hostT('settings.plugin-risk-warning-trust')}</p>
-  </div>
+  {#if direction === 'older'}
+    <p
+      class="mndw-approval__downgrade mndw-alert mndw-alert--warning"
+      role="note"
+    >
+      {hostT('settings.update-downgrade-warning')}
+    </p>
+  {/if}
 
-  <CapabilityReview
-    {entry}
-    headingLevel={3}
-  />
+  {#if update === undefined || update.needsApproval}
+    <div
+      class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
+      role="note"
+    >
+      <p>{hostT('settings.plugin-risk-warning-intro')}</p>
+      <p>{hostT('settings.plugin-risk-warning-page')}</p>
+      <p>{hostT('settings.plugin-risk-warning-trust')}</p>
+    </div>
+  {/if}
+
+  {#if update !== undefined && update.needsApproval}
+    <UpdateChanges
+      changes={update.changes}
+      headingLevel={3}
+    />
+  {/if}
+
+  {#if update === undefined || update.needsApproval}
+    <CapabilityReview
+      entry={update?.entry ?? entry}
+      headingLevel={3}
+    />
+  {/if}
 
   <div class="mndw-approval__actions">
     <mndw-button
@@ -44,14 +99,14 @@ let label = $derived(getPluginListPresentation(entry, appState.locale).label);
       variant="danger"
       onclick={() => close('deny')}
     >
-      {hostT('settings.backend-approval-deny')}
+      {denyText}
     </mndw-button>
     <mndw-button
       class="mndw-approval__approve"
       variant="primary"
       onclick={() => close('approve')}
     >
-      {hostT('settings.backend-approval-approve')}
+      {approveText}
     </mndw-button>
   </div>
 </div>
@@ -79,6 +134,10 @@ let label = $derived(getPluginListPresentation(entry, appState.locale).label);
 .mndw-approval__id code {
   font-family: var(--mndw-font-mono);
   overflow-wrap: anywhere;
+}
+
+.mndw-approval__downgrade {
+  margin: 0;
 }
 
 .mndw-plugin-risk-warning > p {

@@ -11,10 +11,12 @@ import type {PersistentSupport} from '../../../services/persistent-rci-session.s
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
   type MgmtClient,
+  MgmtError,
   type RuntimeLimits,
   classifyMutationFailure,
   messageForError,
 } from '../../../services/mgmt-client.js';
+import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginUpload from './PluginUpload.svelte';
@@ -64,8 +66,9 @@ const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
 let installed = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'approved');
 });
+// A first install waiting for approval, or an installed plugin whose staged update waits for the operator.
 let pending = $derived.by(() => {
-  return plugins.filter((plugin) => plugin.approval === 'pending');
+  return plugins.filter((plugin) => plugin.approval === 'pending' || plugin.pendingUpdate !== undefined);
 });
 
 function rowStateFor(name: string): PluginRowState | undefined {
@@ -251,14 +254,67 @@ async function mutate(
         });
       }
     } else {
-      rowStates.set(name, {state: 'error', message: formatError(caught), operation});
+      // The staged archive is no longer the one the operator was shown: the reloaded list shows the current one.
+      const updateChanged = (operation.kind === 'approve' || operation.kind === 'deny')
+        && operation.update !== undefined
+        && caught instanceof MgmtError
+        && caught.code === 'CONFLICT';
+
+      rowStates.set(name, {
+        state: 'error',
+        message: updateChanged
+          ? hostT('settings.plugin-manager.update-changed')
+          : updateFailureMessage(operation, caught)
+            ?? formatError(caught),
+        operation,
+      });
       await refresh();
+
+      // Nothing waits any more: another tab decided it first, so there is nothing to review again.
+      if (updateChanged && plugins.find((plugin) => plugin.name === name)?.pendingUpdate === undefined) {
+        rowStates.set(name, {
+          state: 'error',
+          message: hostT('settings.plugin-manager.update-already-decided'),
+          operation,
+        });
+      }
     }
   } finally {
     confirmingName = null;
   }
 
   return succeeded;
+}
+
+// The daemon drops a failed update and answers 502 (the previous version is back) or 500 (it could not be restored).
+function updateFailureMessage(operation: LifecycleOp, error: unknown): string | undefined {
+  if (operation.kind !== 'approve' || operation.update === undefined || !(error instanceof MgmtError)) {
+    return undefined;
+  }
+
+  if (error.status === 502 && error.code === 'BACKEND_UNAVAILABLE') {
+    return hostT('settings.plugin-manager.update-failed-restored');
+  }
+
+  if (error.status === 500 && error.code === 'INTERNAL') {
+    return hostT('settings.plugin-manager.update-failed-unrestored');
+  }
+
+  return undefined;
+}
+
+function approve(name: string, update?: string): Promise<boolean> {
+  const installedAt = update === undefined ? undefined : plugins.find((plugin) => plugin.name === name)?.installedAt;
+
+  return mutate(
+    name,
+    {kind: 'approve', update, installedAt},
+    () => client.approvePlugin(...decisionArgs(name, update)),
+  );
+}
+
+function deny(name: string, update?: string): Promise<boolean> {
+  return mutate(name, {kind: 'deny', update}, () => client.denyPlugin(...decisionArgs(name, update)));
 }
 
 function onInstalled(): void {
@@ -391,8 +447,8 @@ onMount(() => {
       architecture={appState.deviceInfo?.architecture}
       uploadFile={(file) => client.uploadPlugin(file)}
       {onInstalled}
-      onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
-      onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
+      onApprove={approve}
+      onDeny={deny}
       onDismiss={dismissed}
     />
 
@@ -517,8 +573,8 @@ onMount(() => {
           items={pending}
           {confirmingName}
           {rowStateFor}
-          onApprove={(name) => mutate(name, {kind: 'approve'}, () => client.approvePlugin(name))}
-          onDeny={(name) => mutate(name, {kind: 'deny'}, () => client.denyPlugin(name))}
+          onApprove={approve}
+          onDeny={deny}
           onRequestConfirm={(name) => (confirmingName = name)}
           onCancelConfirm={() => (confirmingName = null)}
           onRefresh={() => void refresh()}

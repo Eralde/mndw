@@ -25,7 +25,11 @@ import {isNonEmptyString, isRecord} from './json.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
 export interface UploadResult {
-  status: 'installed' | 'pending';
+  /**
+   * `installed`: a new plugin was installed. `pending`: a new plugin waits for its first approval. `update`: a staged
+   * update of an installed plugin waits for the operator; the installed version keeps running meanwhile.
+   */
+  status: 'installed' | 'pending' | 'update';
   entry: PluginListEntry;
 }
 
@@ -52,11 +56,12 @@ const makeMgmtError = (message: string, code: string, detail?: unknown, status?:
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
-  approvePlugin(name: string): Promise<PluginListEntry>;
+  /** `update` is the digest of the staged update being decided; it is required for an installed plugin's update. */
+  approvePlugin(name: string, update?: string): Promise<PluginListEntry>;
   enablePlugin(name: string): Promise<PluginListEntry>;
   disablePlugin(name: string): Promise<PluginListEntry>;
   setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry>;
-  denyPlugin(name: string): Promise<void>;
+  denyPlugin(name: string, update?: string): Promise<void>;
   deletePlugin(name: string): Promise<void>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
@@ -149,17 +154,17 @@ export function createMgmtClient(
     throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
   }
 
-  async function postName(url: string, name: string, kind: MgmtTimeoutKind): Promise<Response> {
+  async function postName(url: string, name: string, kind: MgmtTimeoutKind, update?: string): Promise<Response> {
     return await rest.request(url, {
       method: 'POST',
-      json: {name},
+      json: update === undefined ? {name} : {name, update},
       signal: timeout(kind),
       response: 'raw',
     });
   }
 
-  async function mutateEntry(url: string, name: string): Promise<PluginListEntry> {
-    const response = await postName(url, name, url === MGMT_APPROVE_URL ? 'install' : 'mutation');
+  async function mutateEntry(url: string, name: string, update?: string): Promise<PluginListEntry> {
+    const response = await postName(url, name, url === MGMT_APPROVE_URL ? 'install' : 'mutation', update);
 
     return decodeMgmtListEntry(await rest.parseJson(response));
   }
@@ -182,13 +187,17 @@ export function createMgmtClient(
       if (response.status === 201 || response.status === 202) {
         const entry = decodeMgmtListEntry(await rest.parseJson(response));
 
-        return {status: response.status === 201 ? 'installed' : 'pending', entry};
+        if (response.status === 201) {
+          return {status: 'installed', entry};
+        }
+
+        return {status: entry.pendingUpdate === undefined ? 'pending' : 'update', entry};
       }
 
       throw await rest.errorFromResponse(response);
     },
 
-    approvePlugin: (name) => mutateEntry(MGMT_APPROVE_URL, name),
+    approvePlugin: (name, update) => mutateEntry(MGMT_APPROVE_URL, name, update),
     enablePlugin: (name) => mutateEntry(MGMT_ENABLE_URL, name),
     disablePlugin: (name) => mutateEntry(MGMT_DISABLE_URL, name),
 
@@ -202,8 +211,8 @@ export function createMgmtClient(
       return decodeMgmtListEntry(body);
     },
 
-    async denyPlugin(name: string): Promise<void> {
-      await postName(MGMT_DENY_URL, name, 'mutation');
+    async denyPlugin(name: string, update?: string): Promise<void> {
+      await postName(MGMT_DENY_URL, name, 'mutation', update);
     },
 
     async deletePlugin(name: string): Promise<void> {
@@ -309,6 +318,7 @@ const MESSAGE_KEYS: Record<string, string> = {
   BACKEND_MAINTENANCE: 'errors.backend-maintenance',
   CONTROLLER_SESSION_UNAVAILABLE: 'errors.controller-session-unavailable',
   RCI_SOCKET_START_FAILED: 'errors.rci-socket-start-failed',
+  STORAGE_FULL: 'errors.storage-full',
 };
 
 export function messageForError(

@@ -5,6 +5,7 @@ import {flushSync, mount, unmount} from 'svelte';
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
+import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 import PendingApprovals from './PendingApprovals.svelte';
 import type {PluginRowState} from './reconcile.js';
 
@@ -172,6 +173,16 @@ describe('PendingApprovals', () => {
 
     expect(target.querySelector('.mndw-pending__confirmation')?.textContent).toContain('Deny Network Tools?');
 
+    const cancel = target.querySelector<HTMLElement & {variant: string}>('.mndw-pending__cancel');
+
+    // One row, Cancel first and secondary, as in the overlay's own confirmation.
+    expect(cancel?.parentElement?.classList.contains('mndw-pending__actions')).toBe(true);
+    expect([...(cancel?.parentElement?.children ?? [])].map((button) => button.classList[0])).toEqual([
+      'mndw-pending__cancel',
+      'mndw-pending__confirm',
+    ]);
+    expect(cancel?.variant).toBe('secondary');
+
     target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
     expect(onDeny).toHaveBeenCalledWith('network-tools');
 
@@ -193,6 +204,74 @@ describe('PendingApprovals', () => {
 
     expect(error?.getAttribute('role')).toBe('alert');
     expect(error?.textContent).toContain('Approval failed');
+
+    void unmount(component);
+  });
+});
+
+describe('PendingApprovals for an update', () => {
+  const installed: PluginListEntry = {...item, approval: 'approved', enabled: true};
+
+  beforeAll(() => {
+    defineMndwUi();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('shows the versions, the size and what changed, and decides by digest', () => {
+    const onApprove = vi.fn();
+    const onDeny = vi.fn();
+    const update = withPendingUpdate(installed, {
+      size: 1843200,
+      changes: {needsApproval: true, backendFiles: true, otherFiles: true},
+      entry: {backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}}},
+    });
+    const {component, target} = mountPendingApprovals({items: [update], onApprove, onDeny});
+
+    expect(target.querySelector('.mndw-pending__update')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '1.0.0 → 1.1.0 · 1.8 MB',
+    );
+    expect(target.textContent).toContain('Backend program changed');
+    expect(target.textContent).toContain('Other plugin files changed; this backend can read them');
+    // The staged version is what the operator is asked to approve, not the installed one.
+    expect(target.textContent).toContain('export: POST export');
+    expect(target.textContent).not.toContain('status: GET status');
+
+    target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+    expect(onApprove).toHaveBeenCalledWith('network-tools', UPDATE_DIGEST);
+
+    void unmount(component);
+  });
+
+  it('declines through the confirmation with the digest', () => {
+    const onDeny = vi.fn();
+    const {component, target} = mountPendingApprovals({
+      items: [withPendingUpdate(installed)],
+      confirmingName: 'network-tools',
+      onDeny,
+    });
+
+    target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+    expect(onDeny).toHaveBeenCalledWith('network-tools', UPDATE_DIGEST);
+
+    void unmount(component);
+  });
+
+  it('asks only for a confirmation when the backend is unchanged', () => {
+    const {component, target} = mountPendingApprovals({
+      items: [withPendingUpdate(installed, {
+        needsApproval: false,
+        changes: {needsApproval: false, backendFiles: false, otherFiles: false},
+      })],
+    });
+
+    expect(target.textContent).toContain('Nothing that needs approval changed.');
+    expect(target.textContent).not.toContain('status: GET status');
+    expect(target.querySelector('.mndw-pending__approve')?.textContent?.trim()).toBe('Update');
+    // Declining deletes the staged update, so it never reads "Cancel".
+    expect(target.querySelector('.mndw-pending__deny')?.textContent?.trim()).toBe('Decline');
 
     void unmount(component);
   });

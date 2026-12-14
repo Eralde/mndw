@@ -161,3 +161,40 @@ describe('decodeMgmtListEntry', () => {
     expect(() => decodeMgmtListEntry({...widgetEntry, backend: null})).toThrow();
   });
 });
+
+describe('pendingUpdate', () => {
+  const digest = 'b'.repeat(64);
+  const stagedUpdate = {
+    digest,
+    version: '1.1.0',
+    uploadedAt: '2026-12-13T10:00:00Z',
+    size: 2048,
+    needsApproval: true,
+    changes: {
+      needsApproval: true,
+      backendFiles: true,
+      otherFiles: false,
+      backendSettings: ['command'],
+      addedCapabilities: ['exec:./probe'],
+    },
+    entry: {...widgetEntry, version: '1.1.0', source: 'upload'},
+  };
+
+  it('decodes a staged update with the daemon omitting empty capability lists', () => {
+    const decoded = decodeMgmtListEntry({...widgetEntry, pendingUpdate: stagedUpdate});
+
+    expect(decoded.pendingUpdate).toMatchObject({digest, version: '1.1.0', size: 2048});
+    expect(decoded.pendingUpdate?.changes.removedCapabilities).toBeUndefined();
+    expect(decoded.pendingUpdate?.entry.version).toBe('1.1.0');
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('pendingUpdate');
+  });
+
+  it.each([
+    ['a digest that is not 64 hex characters', {...stagedUpdate, digest: 'abc'}],
+    ['a missing size', {...stagedUpdate, size: undefined}],
+    ['changes without the backend flag', {...stagedUpdate, changes: {needsApproval: true, otherFiles: false}}],
+    ['a staged entry that is not a list entry', {...stagedUpdate, entry: {name: 'demo'}}],
+  ])('rejects %s', (_label, pendingUpdate) => {
+    expect(() => decodeMgmtListEntry({...widgetEntry, pendingUpdate})).toThrow();
+  });
+});

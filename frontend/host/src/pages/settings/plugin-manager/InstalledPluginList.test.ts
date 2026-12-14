@@ -310,6 +310,18 @@ describe('InstalledPluginList', () => {
     });
 
     expect(target.querySelector('.mndw-installed__confirm')).not.toBeNull();
+
+    const cancel = target.querySelector<HTMLElement & {variant: string}>('.mndw-installed__cancel');
+
+    // One row inside the confirmation, Cancel first and secondary, as in the overlay's own confirmation.
+    expect(cancel?.parentElement?.classList.contains('mndw-installed__confirmation-actions')).toBe(true);
+    expect(cancel?.parentElement?.parentElement?.classList.contains('mndw-installed__confirmation')).toBe(true);
+    expect([...(cancel?.parentElement?.children ?? [])].map((button) => button.classList[0])).toEqual([
+      'mndw-installed__cancel',
+      'mndw-installed__confirm',
+    ]);
+    expect(cancel?.variant).toBe('secondary');
+
     target.querySelector<HTMLButtonElement>('.mndw-installed__confirm')?.click();
     expect(onDelete).toHaveBeenCalledWith('network-tools');
 

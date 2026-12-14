@@ -126,17 +126,46 @@ const baseFields = {
   lock: lockSchema.optional(),
 };
 
-const widgetListEntrySchema = z.object({
-  ...baseFields,
-  type: z.literal('widget'),
-  size: sizeSchema,
+const widgetFields = {...baseFields, type: z.literal('widget'), size: sizeSchema};
+const pageFields = {...baseFields, type: z.literal('page'), route: z.string()};
+
+/**
+ * What the staged manifest would change, as mndwd compares it with the installed version. The capability lists are
+ * omitted by the daemon when empty.
+ */
+const updateChangesSchema = z.object({
+  needsApproval: z.boolean(),
+  backendFiles: z.boolean(),
+  otherFiles: z.boolean(),
+  backendSettings: z.array(z.string()).optional(),
+  addedCapabilities: z.array(z.string()).optional(),
+  removedCapabilities: z.array(z.string()).optional(),
 });
 
-const pageListEntrySchema = z.object({
-  ...baseFields,
-  type: z.literal('page'),
-  route: z.string(),
+/**
+ * The staged manifest projected like a list entry, without the running version's runtime, grants and blockers.
+ * It never carries a `pendingUpdate` of its own.
+ */
+const stagedEntrySchema = z.discriminatedUnion('type', [z.object(widgetFields), z.object(pageFields)]);
+
+const pendingUpdateSchema = z.object({
+  /** The identity of the staged archive: approve and deny must send it back. */
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  version: z.string(),
+  uploadedAt: z.string(),
+  size: z.number()
+    .int()
+    .nonnegative(),
+  needsApproval: z.boolean(),
+  changes: updateChangesSchema,
+  entry: stagedEntrySchema,
 });
+
+/** Present only on an approved plugin that has a staged update waiting for the operator. */
+const pendingUpdateField = {pendingUpdate: pendingUpdateSchema.optional()};
+
+const widgetListEntrySchema = z.object({...widgetFields, ...pendingUpdateField});
+const pageListEntrySchema = z.object({...pageFields, ...pendingUpdateField});
 
 export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema]);
 
@@ -146,6 +175,9 @@ export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)}
 export type PluginBackendDescriptor = z.infer<typeof backendDescriptorSchema>;
 export type PluginActivationBlocker = z.infer<typeof activationBlockerSchema>;
 export type PluginApprovalReview = z.infer<typeof approvalReviewSchema>;
+export type PluginPendingUpdate = z.infer<typeof pendingUpdateSchema>;
+export type PluginUpdateChanges = z.infer<typeof updateChangesSchema>;
+export type PluginStagedEntry = z.infer<typeof stagedEntrySchema>;
 export type WidgetListEntry = z.infer<typeof widgetListEntrySchema>;
 export type PageListEntry = z.infer<typeof pageListEntrySchema>;
 export type PluginListEntry = z.infer<typeof pluginListEntrySchema>;

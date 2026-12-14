@@ -9,6 +9,7 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import PluginUpload from './PluginUpload.svelte';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
+import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 
 const {context, services, setLocale} = createTestLocaleController();
 const toast = services.toast;
@@ -883,6 +884,59 @@ describe('PluginUpload', () => {
         getItem.mockRestore();
         setItem.mockRestore();
       }
+    });
+  });
+
+  describe('update of an installed plugin', () => {
+    const installed = withPendingUpdate({...entry, approval: 'approved', enabled: true});
+    const dropUpdate = async (
+      decision: 'approve' | 'deny' | undefined,
+      callbacks: Partial<ComponentProps<typeof PluginUpload>> = {},
+    ) => {
+      const openApproval = vi.fn().mockResolvedValue(decision);
+      const uploadFile = vi.fn().mockResolvedValue({status: 'update', entry: installed} satisfies UploadResult);
+      const mounted = mountUpload({uploadFile, openApproval, ...callbacks});
+
+      await drop(mounted.target, new File(['plugin'], 'plugin.zip', {type: 'application/zip'}));
+
+      return {...mounted, openApproval};
+    };
+
+    it('opens the approval modal with the staged update and approves it by digest', async () => {
+      const onApprove = vi.fn().mockResolvedValue(true);
+      const {component, openApproval} = await dropUpdate('approve', {onApprove});
+
+      await vi.waitFor(() => expect(onApprove).toHaveBeenCalledWith(entry.name, UPDATE_DIGEST));
+      expect(openApproval).toHaveBeenCalledWith(installed, expect.any(AbortSignal));
+      await vi.waitFor(() =>
+        expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Updated “Network Tools” to 1.1.0.'})
+      );
+
+      void unmount(component);
+    });
+
+    it('declines the update by digest', async () => {
+      const onApprove = vi.fn();
+      const onDeny = vi.fn().mockResolvedValue(true);
+      const {component} = await dropUpdate('deny', {onApprove, onDeny});
+
+      await vi.waitFor(() => expect(onDeny).toHaveBeenCalledWith(entry.name, UPDATE_DIGEST));
+      expect(onApprove).not.toHaveBeenCalled();
+
+      void unmount(component);
+    });
+
+    it('leaves the update pending when the modal is dismissed', async () => {
+      const onApprove = vi.fn();
+      const onDeny = vi.fn();
+      const onDismiss = vi.fn();
+      const {component} = await dropUpdate(undefined, {onApprove, onDeny, onDismiss});
+
+      await vi.waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
+      expect(onApprove).not.toHaveBeenCalled();
+      expect(onDeny).not.toHaveBeenCalled();
+
+      void unmount(component);
     });
   });
 });

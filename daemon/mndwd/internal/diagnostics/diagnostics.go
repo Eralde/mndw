@@ -342,6 +342,13 @@ func sanitizeMap(value map[string]any) map[string]any {
 
 	for key, item := range value {
 		if redact.IsSecretName(key) {
+			switch item.(type) {
+			case bool, nil:
+				result[key] = item
+
+				continue
+			}
+
 			result[key] = redactedMarker
 
 			continue

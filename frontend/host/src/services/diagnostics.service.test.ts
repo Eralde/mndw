@@ -136,14 +136,20 @@ describe('diagnostics service', () => {
         value: {
           password: 'DO_NOT_EXPORT',
           token: 'DO_NOT_EXPORT',
+          has_token: true,
+          session_cookie: null,
           credState: 'absent',
           status: 'ready',
           path: '/tmp/mwsd',
+          har: [{name: 'Authorization', value: 'Bearer abc123'}],
         },
       },
     ], NOW);
 
     expect(report).not.toContain('DO_NOT_EXPORT');
+    expect(report).toContain('"has_token": true');
+    expect(report).toContain('"session_cookie": null');
+    expect(report).toContain('"value": "Bearer [REDACTED]"');
     expect(report).toContain('"credState": "absent"');
     expect(report).toContain('"status": "ready"');
     expect(report).toContain('/tmp/mwsd');
@@ -153,6 +159,19 @@ describe('diagnostics service', () => {
   it.each([
     ['bearer', 'Authorization: Bearer abc123', 'Authorization: [REDACTED]'],
     ['basic', 'Authorization: Basic dXNlcjpwYXNz', 'Authorization: [REDACTED]'],
+    ['bare bearer', 'diagnostic: Bearer abc123 expired', 'diagnostic: Bearer [REDACTED] expired'],
+    ['bare basic', 'Basic dXNlcjpwYXNz', 'Basic [REDACTED]'],
+    ['bare mixed-case scheme', 'bEaReR abc123', 'bEaReR [REDACTED]'],
+    [
+      'HAR authorization value',
+      '{"name":"Authorization","value":"Bearer abc123"}',
+      '{"name":"Authorization","value":"Bearer [REDACTED]"}',
+    ],
+    ['tail after authorization header', 'Bearer abc123 request failed', 'Bearer [REDACTED] request failed'],
+    ['basic settings prose', 'basic settings', 'basic settings'],
+    ['bearer authentication prose', 'Bearer authentication required', 'Bearer authentication required'],
+    ['basic title-case prose', 'Basic Settings', 'Basic Settings'],
+    ['invalid credential characters', 'Bearer abc$123', 'Bearer abc$123'],
     ['cookie', 'Cookie: a=b; c=d', 'Cookie: [REDACTED]'],
     ['router session token', 'X-Ndma-Tkn: 0123abcd', 'X-Ndma-Tkn: [REDACTED]'],
     [

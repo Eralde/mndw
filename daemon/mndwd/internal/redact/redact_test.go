@@ -35,6 +35,21 @@ func TestLine(t *testing.T) {
 		{"header in JSON inside a quoted string", `body="{\"authorization\":\"Bearer abc123\"}"`, `body="{\"authorization\":[redacted]`},
 		{"router session token", "X-Ndma-Tkn: 0123abcd", "X-Ndma-Tkn: [redacted]"},
 
+		// A named credential is not always available, such as in a HAR name/value pair or a tail cut after its header.
+		{"bare bearer", "diagnostic: Bearer abc123 expired", "diagnostic: Bearer [redacted] expired"},
+		{"bare basic", "Basic dXNlcjpwYXNz", "Basic [redacted]"},
+		{"bare mixed-case scheme", "bEaReR abc123", "bEaReR [redacted]"},
+		{
+			"HAR authorization value",
+			`{"name":"Authorization","value":"Bearer abc123"}`,
+			`{"name":"Authorization","value":"Bearer [redacted]"}`,
+		},
+		{"tail after authorization header", "Bearer abc123 request failed", "Bearer [redacted] request failed"},
+		{"basic settings prose", "basic settings", "basic settings"},
+		{"bearer authentication prose", "Bearer authentication required", "Bearer authentication required"},
+		{"basic title-case prose", "Basic Settings", "Basic Settings"},
+		{"invalid credential characters", "Bearer abc$123", "Bearer abc$123"},
+
 		// Any other name hides one value.
 		{"one word", "startup token=abc123 failed", "startup token=[redacted] failed"},
 		{"colon and space", "password: hunter2", "password: [redacted]"},

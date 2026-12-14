@@ -34,6 +34,9 @@ const VALUE_SECRET = new RegExp(
   'gis',
 );
 
+const BARE_CREDENTIAL = new RegExp(String.raw`\b(bearer|basic)${SPACE}+(${NOT_SPACE}+)`, 'gi');
+const TOKEN_CREDENTIAL_CHARS = /^[A-Za-z0-9._~+\/-]+=*$/;
+
 const SECRET_NAMES = ['authorization', 'cookie', 'x-ndma-tkn', 'password', 'passwd', 'token', 'secret'];
 
 export type RequestFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -179,8 +182,8 @@ function limitText(value: string): string {
 }
 
 function redactJSONValue(key: string, value: unknown): unknown {
-  // A field named like a secret hides its whole value, so `{"Proxy-Authorization": "Bearer x"}` keeps nothing.
-  if (key !== '' && isSecretName(key)) {
+  // Secret fields hide credentials while flags remain useful diagnostic data.
+  if (key !== '' && isSecretName(key) && typeof value !== 'boolean' && value !== null) {
     return REDACTED;
   }
 
@@ -195,6 +198,27 @@ function isSecretName(name: string): boolean {
   });
 }
 
+// Require token-safe characters plus a shape unlike ordinary prose such as "basic settings".
+function isTokenCredential(value: string): boolean {
+  if (value.length < 6 || !TOKEN_CREDENTIAL_CHARS.test(value)) {
+    return false;
+  }
+
+  let uppercase = 0;
+  let lowercase = 0;
+  const hasDigitOrPunctuation = /[0-9._~+\/=-]/.test(value);
+
+  for (const character of value) {
+    if (/[A-Z]/.test(character)) {
+      uppercase += 1;
+    } else if (/[a-z]/.test(character)) {
+      lowercase += 1;
+    }
+  }
+
+  return hasDigitOrPunctuation || (uppercase >= 2 && lowercase >= 2) || value.length >= 24;
+}
+
 // Line by line: the separator may span spaces, so a name at the end of one line would take the next line's word.
 function redactText(text: string): string {
   return text
@@ -205,7 +229,7 @@ function redactText(text: string): string {
 
 function redactLine(line: string): string {
   // Headers go first: the one-value rule would otherwise take a header name as its value and leave the credential.
-  return line
+  const redacted = line
     .replace(HEADER_SECRET, `$1$2${REDACTED}`)
     .replace(VALUE_SECRET, (match: string, name: string, sign: string, value: string) => {
       // `bad token: } at line 3` names a piece of syntax: no real token is punctuation only.
@@ -215,6 +239,17 @@ function redactLine(line: string): string {
 
       return `${name}${sign}${REDACTED}`;
     });
+
+  return redacted.replace(BARE_CREDENTIAL, (match: string, scheme: string, value: string) => {
+    // JSON closing punctuation can be attached when a bare value appears in a serialized name/value pair.
+    const credential = value.replace(/["'{}\[\](),;]+$/, '');
+
+    if (!isTokenCredential(credential)) {
+      return match;
+    }
+
+    return `${scheme} ${REDACTED}${value.slice(credential.length)}`;
+  });
 }
 
 function formatFilenameTimestamp(date: Date): string {

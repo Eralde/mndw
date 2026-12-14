@@ -67,9 +67,9 @@ A part with nothing in it is left out.
   like the rest of the dashboard instead of the browser's default buttons.
 - Settings > Plugins: a long unbroken piece of text in a plugin error, such as a hash, no longer pushes the row past
   its edge and hides its Grant and Retry buttons.
-- Settings on phones: the plugin switch sits on a second line of the plugin row, away from the expand arrow; the
-  plugin name and its version wrap under each other, notices with buttons wrap evenly, and the tabs lose their side
-  padding.
+- Settings on phones: the plugin row puts the expand arrow at the start and keeps the switch at the end of the first
+  line, away from the arrow, with the status under the name; the plugin name and its version wrap under each other,
+  notices with buttons wrap evenly, and the tabs lose their side padding.
 - Widgets whose tile moves when the window crosses 720 px keep working: tables keep their custom cells, tabs their
   panels, and tooltips, radio groups, checkboxes, list options and pinned chart tooltips keep responding.
 - The plugin name in pending approvals, the approval dialog, upload messages and a disabled plugin's dashboard

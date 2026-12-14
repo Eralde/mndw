@@ -425,7 +425,7 @@ $effect(() => {
         bind:this={listElement}
         class="mndw-installed__list"
         role="list"
-        chevron="end"
+        chevron={isMobile ? 'start' : 'end'}
         multiple
       >
         {#each visible as model (model.item.name)}

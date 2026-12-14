@@ -311,15 +311,16 @@ describe('SettingsPage', () => {
   });
 
   // jsdom computes no layout, so the phone rules are checked in the stylesheet text, as the field spacing above is.
-  it('keeps Settings content on a phone screen: tight panels, wrapping notices, switch on its own line', () => {
+  it('keeps Settings content on a phone screen: tight panels, wrapping notices, no row-header wrapping', () => {
     const phone = /@media \(max-width: 720px\)\s*\{([\s\S]*?)\n\}/u;
 
     expect(pageSource.match(phone)?.[1]).toMatch(/\.mndw-settings mndw-tab-panel\s*\{\s*padding-inline:\s*0;/u);
-    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(header\)\s*\{\s*flex-wrap:\s*wrap;/u);
-    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(heading\)\s*\{\s*flex:\s*1 1 0;/u);
-    expect(pluginRowSource.match(phone)?.[1]).toMatch(/::part\(actions\)\s*\{[^}]*flex:\s*1 0 100%;[^}]*order:\s*3;/u);
+    expect(pluginRowSource).not.toMatch(/@media \(max-width: 720px\)/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__notes\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+    expect(pluginRowSource).toMatch(
+      /mndw-accordion\[chevron='start'\]\)\s*\.mndw-installed__status\s*\{[^}]*padding-inline-start:/u,
+    );
 
     for (const source of [generalSettingsSource, paletteManagerSource]) {
       expect(source).toMatch(/__notice\s*\{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/u);

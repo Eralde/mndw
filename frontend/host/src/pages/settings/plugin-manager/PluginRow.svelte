@@ -831,6 +831,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font: var(--mndw-type-body);
 }
 
+/* With the chevron at the start (phones) the name moves right by the chevron icon and the header gap; the status moves
+   with it, so it still starts under the name. */
+:global(mndw-accordion[chevron='start']) .mndw-installed__status {
+  padding-inline-start: calc(1rem + var(--mndw-space-2) + var(--_dot-size) + var(--_dot-gap));
+}
+
 .mndw-installed__status--warning {
   color: var(--mndw-warning);
 }
@@ -904,27 +910,5 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
   font: var(--mndw-type-body);
-}
-
-/* On a phone the row header keeps the name and the chevron on the first line and puts the switch on a second line,
-   away from the chevron, so a long name is not squeezed beside two controls. The switch stays after the trigger in
-   the DOM, so keyboard order does not change. The parts are styled from here because the kit has no phone layout
-   of its own. */
-@media (max-width: 720px) {
-  .mndw-installed__item::part(header) {
-    flex-wrap: wrap;
-  }
-
-  /* A zero basis keeps a long title from filling the line, so the chevron never drops to a line of its own. */
-  .mndw-installed__item::part(heading) {
-    flex: 1 1 0;
-  }
-
-  .mndw-installed__item::part(actions) {
-    box-sizing: border-box;
-    flex: 1 0 100%;
-    order: 3;
-    padding-inline-start: calc(var(--_dot-size) + var(--_dot-gap));
-  }
 }
 </style>

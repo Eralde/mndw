@@ -51,73 +51,74 @@ const pieces = (name: string): string[] => name.split('_');
   {#if copies.copies.length === 0}
     <p class="hint">{i18n.t('copies.empty')}</p>
   {:else}
-    <!-- A narrow tile scrolls the table sideways: a file name never wraps and the name and Delete never stack. -->
-    <div
-      class="table-scroll"
-      data-testid="copies-scroll"
+    <ul
+      class="list"
+      data-testid="copies-list"
     >
-      <table class="mndw-simple-table">
-        <thead>
-          <tr>
-            <th scope="col">{i18n.t('copies.time')}</th>
-            <th scope="col"><span class="visually-hidden">{i18n.t('copies.actions')}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each copies.copies as copy (copy.name)}
-            <tr data-testid="copy-row">
-              <td>
-                {#if copies.diskPresent}
-                  <a
-                    class="mndw-link file"
-                    data-testid="copy-name"
-                    href={downloadUrl(copy.name)}
-                    download={copy.name}
-                  >{@render fileName(copy.name)}</a>
-                {:else}
-                  <span
-                    class="file off"
-                    data-testid="copy-name"
-                    aria-disabled="true"
-                  >{@render fileName(copy.name)}</span>
-                {/if}
-                <span
-                  class="meta"
-                  data-testid="copy-meta"
-                >
-                  <span data-testid="copy-saved">{formatInstant(copy.time, zone, i18n)}</span>
-                  <span aria-hidden="true">·</span>
-                  <strong
-                    class="size"
-                    data-testid="copy-size"
-                  >{formatSize(copy.size, i18n)}</strong>
-                  {#if copy.unconfirmed}
-                    <span
-                      class="mndw-badge mndw-badge--warning"
-                      data-testid="unconfirmed"
-                    >{i18n.t('copies.unconfirmed')}</span>
-                  {/if}
-                </span>
-              </td>
-              <td>
-                <div
-                  class="actions"
-                  data-testid="copy-actions"
-                >
-                  <mndw-button
-                    variant="danger"
-                    size="sm"
-                    data-testid="delete"
-                    disabled={!copies.diskPresent || deleting !== null}
-                    onclick={() => onDelete(copy.name)}
-                  >{i18n.t('copies.delete')}</mndw-button>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+      {#each copies.copies as copy (copy.name)}
+        <li
+          class="copy"
+          data-testid="copy-row"
+        >
+          {#if copies.diskPresent}
+            <a
+              class="mndw-link file"
+              data-testid="copy-name"
+              href={downloadUrl(copy.name)}
+              download={copy.name}
+            >{@render fileName(copy.name)}</a>
+          {:else}
+            <span
+              class="file off"
+              data-testid="copy-name"
+              aria-disabled="true"
+            >{@render fileName(copy.name)}</span>
+          {/if}
+          <span
+            class="meta"
+            data-testid="copy-meta"
+          >
+            <span data-testid="copy-saved">{formatInstant(copy.time, zone, i18n)}</span>
+            <span aria-hidden="true">·</span>
+            <strong
+              class="size"
+              data-testid="copy-size"
+            >{formatSize(copy.size, i18n)}</strong>
+            {#if copy.unconfirmed}
+              <span
+                class="mndw-badge mndw-badge--warning"
+                data-testid="unconfirmed"
+              >{i18n.t('copies.unconfirmed')}</span>
+            {/if}
+          </span>
+          <div
+            class="actions"
+            data-testid="copy-actions"
+          >
+            <!-- On a wide card the button says "Delete" and the tooltip would repeat it; a narrow card shows the icon only. -->
+            <mndw-tooltip
+              class="tip"
+              text={i18n.t('copies.delete')}
+            >
+              <mndw-button
+                variant="danger"
+                size="sm"
+                data-testid="delete"
+                aria-label={i18n.t('copies.delete-named', {name: copy.name})}
+                disabled={!copies.diskPresent || deleting !== null}
+                onclick={() => onDelete(copy.name)}
+              >
+                <mndw-icon
+                  class="icon"
+                  name="trash"
+                ></mndw-icon>
+                <span class="word">{i18n.t('copies.delete')}</span>
+              </mndw-button>
+            </mndw-tooltip>
+          </div>
+        </li>
+      {/each}
+    </ul>
   {/if}
 
   <p class="hint">{i18n.t('copies.restore')}</p>
@@ -135,14 +136,37 @@ p {
   margin: 0;
 }
 
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The name and Delete share the first line, the saved date and size sit under the name. */
+.copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--mndw-space-3);
+  align-items: baseline;
+  padding: var(--mndw-space-2) 0;
+}
+
+.copy + .copy {
+  border-top: var(--mndw-border-w) solid var(--mndw-border);
+}
+
 .file {
   display: block;
+  grid-row: 1;
+  grid-column: 1;
   width: fit-content;
   white-space: nowrap;
 }
 
 .meta {
   display: block;
+  grid-row: 2;
+  grid-column: 1 / -1;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
 }
@@ -156,74 +180,48 @@ p {
   white-space: nowrap;
 }
 
-.table-scroll {
-  overflow-x: auto;
-}
-
-/* The main text of a row sits on one line: the name and Delete share a baseline, and the saved date and size hang below
-   it. The kit centres cells vertically, which would put the button between the name and the date. */
-.table-scroll :is(td, th) {
-  vertical-align: baseline;
-}
-
 .actions {
   display: flex;
-  flex-wrap: nowrap;
-  gap: var(--mndw-space-3);
+  grid-row: 1;
+  grid-column: 2;
   justify-content: flex-end;
   align-items: baseline;
-  white-space: nowrap;
 }
 
 .off {
   color: var(--mndw-text-subtle);
 }
 
-/* A card too narrow for the wide row (a long name, the date and Delete need about 43rem) turns each row into a block:
-   the name and Delete on the first line, the date and size under them. The card is the container, not the window,
-   because the page can be a tile. The markup stays the same, so the order for the keyboard and the screen reader is
-   still the name, then Delete. */
+.icon {
+  display: none;
+}
+
+/* A wide card says "Delete" in words, so the tooltip would only repeat it. */
+.tip::part(tooltip) {
+  display: none;
+}
+
+/* A card too narrow for a whole name and Delete on one line (about 44rem) lets the name wrap, after an underscore only,
+   and Delete shrinks to the trash icon. The card is the container, not the window, because the page can be a tile. */
 @container copies (max-width: 44rem) {
-  .table-scroll {
-    overflow-x: visible;
-  }
-
-  .table-scroll :is(table, tbody, tr, td) {
-    display: block;
-  }
-
-  .table-scroll thead {
-    display: none;
-  }
-
-  .table-scroll tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--mndw-space-3);
-    align-items: baseline;
-    padding: var(--mndw-space-2) var(--mndw-space-3);
-  }
-
-  /* The name cell dissolves so the name and the date line become cells of the row grid. */
-  .table-scroll td:first-child {
-    display: contents;
-  }
-
-  .table-scroll td:last-child {
-    grid-row: 1;
-    grid-column: 2;
-    padding: 0;
-  }
-
   .file {
-    grid-row: 1;
-    grid-column: 1;
     white-space: normal;
   }
 
-  .meta {
-    grid-row: 2;
-    grid-column: 1 / -1;
+  .actions {
+    align-self: start;
+  }
+
+  .word {
+    display: none;
+  }
+
+  .icon {
+    display: inline-block;
+  }
+
+  .tip::part(tooltip) {
+    display: block;
   }
 }
 
@@ -234,14 +232,5 @@ p {
 
 .problem {
   color: var(--mndw-danger);
-}
-
-.visually-hidden {
-  position: absolute;
-  overflow: hidden;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
-  white-space: nowrap;
 }
 </style>

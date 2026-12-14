@@ -185,6 +185,7 @@ function optionText(candidate: DiskInfo): string {
 <style>
 .destination {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
 }
 

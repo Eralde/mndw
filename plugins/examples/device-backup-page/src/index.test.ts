@@ -640,6 +640,95 @@ describe('the strength of the key', () => {
     expect(source.slice(source.indexOf('<style>'))).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
   });
 
+  // The router has not rated the text yet: the bar pulses and the line says so, until the verdict, the give-up or an
+  // empty field.
+  describe('while the router has not rated the text', () => {
+    const checking = (page: Mounted): string | undefined => field(page, 'key-bar').dataset.checking;
+    const line = (page: Mounted): string =>
+      (dialogOf(page).querySelector('[data-testid="key-checking"]')?.textContent ?? '').trim();
+
+    it('marks the bar and says "Checking…" from the keystroke to the verdict, then shows the verdict', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      expect(checking(page)).toBe('false');
+      expect(line(page)).toBe('');
+
+      await type(field(page, 'key'), KEY);
+
+      // Still in the debounce wait: nothing has been asked yet.
+      expect(validations(page)).toHaveLength(0);
+      expect(checking(page)).toBe('true');
+      expect(line(page)).toBe('Checking…');
+
+      await settle(page);
+
+      expect(checking(page)).toBe('false');
+      expect(line(page)).toBe('');
+      expect(field(page, 'key-bar').dataset.level).toBe('strong');
+      expect((strength(page).textContent ?? '').trim()).toBe('Strong key.');
+    });
+
+    it('shows no pulse for an empty field', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      await type(field(page, 'key'), KEY);
+      await type(field(page, 'key'), '');
+
+      expect(checking(page)).toBe('false');
+      expect(line(page)).toBe('');
+    });
+
+    it('stops the pulse for a check that failed and for one that did not answer in 3 s', async () => {
+      const failed = await openWith(() => Promise.reject(new Error('network')));
+
+      await type(field(failed, 'key'), KEY);
+      await settle(failed);
+
+      expect(checking(failed)).toBe('false');
+      expect(line(failed)).toBe('');
+
+      const hung = await openWith(() => new Promise(() => undefined));
+
+      await type(field(hung, 'key'), KEY);
+      await vi.advanceTimersByTimeAsync(2999);
+
+      expect(checking(hung)).toBe('true');
+
+      await vi.advanceTimersByTimeAsync(1);
+      await settled();
+
+      expect(checking(hung)).toBe('false');
+      expect(line(hung)).toBe('');
+    });
+
+    it('keeps "Checking…" out of the live region, so a screen reader does not say it for each keystroke', async () => {
+      const page = await openWith(() => Promise.resolve(VALIDATE_REPLIES.good));
+
+      await type(field(page, 'key'), KEY);
+
+      const spoken = strength(page);
+      const visible = dialogOf(page).querySelector('[data-testid="key-checking"]');
+
+      expect(visible?.getAttribute('aria-hidden')).toBe('true');
+      expect(visible?.closest('[aria-live]')).toBeNull();
+      expect(spoken.getAttribute('aria-live')).toBe('polite');
+      expect(spoken.textContent).not.toContain('Checking');
+    });
+
+    it('pulses the segments and keeps still for people who ask for less motion', () => {
+      const source = readFileSync('src/components/KeyDialog.svelte', 'utf8');
+      const style = source.slice(source.indexOf('<style>'));
+
+      expect(style).toMatch(
+        /\.bar\[data-checking='true'\] \.segment\s*{[^}]*animation: key-checking 1s ease-in-out infinite;/,
+      );
+      expect(style).toMatch(/@keyframes key-checking\s*{\s*50%\s*{\s*opacity: 0\.35;/);
+      expect(style).toMatch(
+        /@media \(prefers-reduced-motion: reduce\)\s*{\s*\.bar\[data-checking='true'\] \.segment\s*{\s*animation: none;/,
+      );
+    });
+  });
+
   // Set waits for the verdict on the text in the field, so a key the router would call low is not sent first.
   describe('before the first verdict', () => {
     const submit = async (page: Mounted): Promise<void> => {

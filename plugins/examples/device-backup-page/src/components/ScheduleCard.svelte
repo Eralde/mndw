@@ -90,6 +90,7 @@ const notes = $derived.by((): string[] => {
   {/if}
 
   <mndw-segmented
+    class="choices"
     data-testid="quick-choice"
     label={i18n.t('schedule.quick')}
     value={choice}
@@ -117,6 +118,7 @@ const notes = $derived.by((): string[] => {
 
       {#if choice === 'weekly'}
         <mndw-segmented
+          class="choices"
           data-testid="quick-weekday"
           label={i18n.t('schedule.weekday')}
           size="sm"
@@ -201,11 +203,13 @@ const notes = $derived.by((): string[] => {
 <style>
 .schedule {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
 }
 
 .quick {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
   justify-items: start;
 }
@@ -213,6 +217,16 @@ const notes = $derived.by((): string[] => {
 /* The page is wide; the cron text stretched across all of it is hard to read. */
 .field {
   max-width: 40rem;
+}
+
+/* The segments sit in one row and the row is as wide as all of them. On a phone it would run past the card, so the row
+   wraps its segments instead and the control never grows beyond the card. */
+.choices {
+  max-width: 100%;
+}
+
+.choices::part(group) {
+  flex-wrap: wrap;
 }
 
 .cron {

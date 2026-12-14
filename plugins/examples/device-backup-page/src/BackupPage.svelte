@@ -868,8 +868,11 @@ mndw-tab-panel {
   padding: 0;
 }
 
+/* A grid column is as wide as its widest item by default. The disk picker shows a long line, and that line would make
+   every card in the tab wider than a phone; the columns shrink to the tab instead. */
 .panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-4);
   padding-top: var(--mndw-space-4);
 }

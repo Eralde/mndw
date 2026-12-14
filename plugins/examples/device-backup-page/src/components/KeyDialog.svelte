@@ -205,15 +205,31 @@ function helperOf(value: KeyStrength | null, unknown: boolean, t: Translator['t'
       aria-hidden="true"
       data-testid="key-bar"
       data-level={level ?? ''}
+      data-checking={checking ? 'true' : 'false'}
     >
       <span class="segment"></span>
       <span class="segment"></span>
       <span class="segment"></span>
     </div>
 
+    <!--
+      While the router has not rated the text, this line replaces the helper visually. It is not a live region and is
+      hidden from screen readers: a screen reader would otherwise say "Checking…" after every keystroke. The helper
+      below keeps its text meanwhile, so the announced text changes only when the verdict arrives.
+    -->
+    {#if checking}
+      <div
+        class="helper"
+        aria-hidden="true"
+        data-testid="key-checking"
+      >
+        {$translator.t('password.checking')}
+      </div>
+    {/if}
+
     <div
       id="key-helper"
-      class={['helper', weak && 'helper--error']}
+      class={['helper', weak && 'helper--error', checking && 'helper--quiet']}
       aria-live="polite"
       data-testid="key-strength"
       data-strength={level ?? ''}
@@ -322,6 +338,32 @@ p {
 
 .bar[data-level='strong'] .segment {
   background: var(--mndw-success);
+}
+
+/* Out of sight but still read: the visible line is "Checking…" until the verdict arrives. */
+.helper--quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bar[data-checking='true'] .segment {
+  animation: key-checking 1s ease-in-out infinite;
+}
+
+@keyframes key-checking {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar[data-checking='true'] .segment {
+    animation: none;
+  }
 }
 
 .helper--error {

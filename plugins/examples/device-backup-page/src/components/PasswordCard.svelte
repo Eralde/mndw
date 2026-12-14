@@ -37,12 +37,24 @@ async function change(): Promise<void> {
     data-testid="password-card"
     data-state={password}
   >
-    <h2
-      id="password-title"
-      class="mndw-type-heading-3"
-    >
-      {i18n.t('password.title')}
-    </h2>
+    <!-- The button sits beside the title and drops under it only when the card has no room for both. -->
+    <div class="heading">
+      <h2
+        id="password-title"
+        class="mndw-type-heading-3"
+      >
+        {i18n.t('password.title')}
+      </h2>
+      {#if password === 'set' || password === 'not-set'}
+        <mndw-button
+          variant={password === 'set' ? 'secondary' : 'primary'}
+          size="sm"
+          data-testid="key-open"
+          disabled={opening}
+          onclick={() => void change()}
+        >{i18n.t(password === 'set' ? 'password.change' : 'password.save')}</mndw-button>
+      {/if}
+    </div>
     {#if password === 'set'}
       <p>
         <span class="mndw-badge mndw-badge--success">{i18n.t('password.set')}</span>
@@ -59,15 +71,6 @@ async function change(): Promise<void> {
     {/if}
 
     {#if password === 'set' || password === 'not-set'}
-      <div>
-        <mndw-button
-          variant={password === 'set' ? 'secondary' : 'primary'}
-          data-testid="key-open"
-          disabled={opening}
-          onclick={() => void change()}
-        >{i18n.t(password === 'set' ? 'password.change' : 'password.save')}</mndw-button>
-      </div>
-
       <p
         class="outcome"
         aria-live="polite"
@@ -85,7 +88,16 @@ async function change(): Promise<void> {
 <style>
 .password {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  justify-content: space-between;
+  align-items: center;
 }
 
 h2,

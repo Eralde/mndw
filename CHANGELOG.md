@@ -45,6 +45,8 @@ A part with nothing in it is left out.
   smartctl reports as the controller `/dev/nvme0`.
 - Settings > Plugins: dragging a plugin archive highlights a single drop target, and the "Plugins run with full
   access" notice is shown only in the confirmation dialog, not twice.
+- Settings > Plugins: the Upload plugin block stays as you left it after an install, an update or an approval
+  instead of collapsing on its own.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
 - Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.

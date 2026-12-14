@@ -103,6 +103,7 @@ function themeLabel(theme: (typeof themes)[number]): string {
 <style>
 .mndw-palette-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
 }
 
@@ -133,6 +134,12 @@ function themeLabel(theme: (typeof themes)[number]): string {
 .mndw-palette-preview__warnings {
   color: var(--mndw-warning, var(--mndw-text));
   font: var(--mndw-type-body);
+  overflow-wrap: anywhere;
+}
+
+/* Error text can carry a token name or path, which has no break opportunity. */
+.mndw-palette-preview > .mndw-alert {
+  overflow-wrap: anywhere;
 }
 
 .mndw-palette-preview__actions {

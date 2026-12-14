@@ -7,6 +7,7 @@ import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import type {UploadResult} from '../../../services/mgmt-client.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import PluginUpload from './PluginUpload.svelte';
+import uploadSource from './PluginUpload.svelte?raw';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
@@ -954,5 +955,22 @@ describe('PluginUpload', () => {
 
       void unmount(component);
     });
+  });
+});
+
+describe('PluginUpload layout', () => {
+  // jsdom computes no layout, so the rules are checked in the stylesheet text.
+  it('keeps both grids to one shrinkable column and wraps long status and error text', () => {
+    for (const selector of ['mndw-upload', 'mndw-upload__panel']) {
+      expect(uploadSource).toMatch(
+        new RegExp(
+          `\\.${selector}\\s*\\{[^}]*display:\\s*grid;[^}]*grid-template-columns:\\s*minmax\\(0, 1fr\\);`,
+          'u',
+        ),
+      );
+    }
+
+    expect(uploadSource).toMatch(/\.mndw-upload__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+    expect(uploadSource).toMatch(/\.mndw-upload > \.mndw-alert\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
   });
 });

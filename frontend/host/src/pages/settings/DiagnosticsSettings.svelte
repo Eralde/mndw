@@ -63,6 +63,7 @@ async function downloadHostDiagnostics(): Promise<void> {
 <style>
 .mndw-diagnostics-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 

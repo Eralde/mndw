@@ -444,6 +444,7 @@ function onUploadToggle(event: Event): void {
 <style>
 .mndw-upload {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
@@ -451,11 +452,18 @@ function onUploadToggle(event: Event): void {
 
 .mndw-upload__panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
 }
 
 .mndw-upload__status {
   margin: 0;
   font: var(--mndw-type-body);
+  overflow-wrap: anywhere;
+}
+
+/* Error text can carry a plugin or file name, which has no break opportunity. */
+.mndw-upload > .mndw-alert {
+  overflow-wrap: anywhere;
 }
 </style>

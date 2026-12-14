@@ -204,6 +204,10 @@ p {
 /* A card too narrow for a whole name and Delete on one line (about 44rem) lets the name wrap, after an underscore only,
    and Delete shrinks to the trash icon. The card is the container, not the window, because the page can be a tile. */
 @container copies (max-width: 44rem) {
+  .copy {
+    row-gap: var(--mndw-space-2);
+  }
+
   .file {
     white-space: normal;
   }

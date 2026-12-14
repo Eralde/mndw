@@ -2550,8 +2550,10 @@ describe('a row of the copies list', () => {
     expect(rule(narrow, '.tip::part(tooltip)')).toContain('display: block');
   });
 
-  it('keeps Delete on the first line of the name when the name wraps', () => {
+  it('keeps Delete on the first line and separates a wrapped name from its date line', () => {
     expect(rule(narrow, '.actions')).toContain('align-self: start');
+    expect(rule(narrow, '.copy')).toContain('row-gap: var(--mndw-space-2);');
+    expect(rule(wide, '.copy')).not.toContain('row-gap');
   });
 });
 

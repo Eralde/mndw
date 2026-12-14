@@ -24,6 +24,7 @@ export class MndwSegmented extends LitElement {
   public static readonly properties: PropertyDeclarations = {
     value: {type: String},
     size: {type: String, reflect: true},
+    layout: {type: String, reflect: true},
     label: {type: String},
     disabled: {type: Boolean, reflect: true},
     required: {type: Boolean, reflect: true},
@@ -36,6 +37,12 @@ export class MndwSegmented extends LitElement {
       ${hostTypography}
 
       display: inline-flex;
+    }
+
+    :host([layout='grid']) {
+      display: flex;
+      width: 100%;
+      min-width: 0;
     }
 
     ${controlSize}
@@ -56,8 +63,22 @@ export class MndwSegmented extends LitElement {
       background: var(--mndw-surface);
     }
 
+    :host([layout='grid']) [part='group'] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      min-width: 0;
+    }
+
     ::slotted(mndw-segment) {
       --_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem);
+    }
+
+    :host([layout='grid']) ::slotted(mndw-segment) {
+      --_mndw-segment-white-space: normal;
+
+      width: 100%;
+      min-width: 0;
     }
 
     ::slotted(mndw-segment:focus-visible) {
@@ -69,6 +90,7 @@ export class MndwSegmented extends LitElement {
 
   declare public value: string;
   declare public size: MndwControlSize;
+  declare public layout: 'row' | 'grid';
   declare public label: string;
   declare public disabled: boolean;
   declare public required: boolean;
@@ -92,6 +114,7 @@ export class MndwSegmented extends LitElement {
     super();
     this.value = '';
     this.size = 'md';
+    this.layout = 'row';
     this.label = '';
     this.disabled = false;
     this.required = false;

@@ -50,6 +50,8 @@ The container owns an internal tab list, active value, and the child elements' A
 `<mndw-tabs>` carries `value`, the active tab's `id`, `size`, and part `tablist`. `size` accepts `sm` or `md` and
 defaults to `md`; it applies to every tab in the set, and a `size` on a single `<mndw-tab>` is not supported. The
 group has no role of its own; the role is on an internal wrapper around the tabs. Tabs are view state, not form data.
+When tabs do not fit, the tab list scrolls horizontally on its own with its scrollbar hidden. The selected tab stays
+in view after the first render and whenever selection changes, without scrolling the page vertically.
 
 `<mndw-tab>` carries a required `id` and `disabled`, with part `tab`. `<mndw-tab-panel>` carries `for`, pointing at
 the tab id, receives a generated `mndw-tab-panel-N` id if none is supplied, and exposes part `panel`. The panel

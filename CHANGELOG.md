@@ -42,6 +42,8 @@ A part with nothing in it is left out.
   the plugin's details.
 - On phones and tablets buttons, fields, lists, tabs and the rows of expandable lists are 44 px high, so they are
   easier to tap. With a mouse nothing changes.
+- Settings on phones: the tabs scroll sideways instead of widening the page, and the plugin state filter (All,
+  Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
 
 #### Fixed
 
@@ -116,6 +118,9 @@ A part with nothing in it is left out.
 - Uploading a new version of an installed plugin updates it in place. The backend gets the shutdown reason
   `upgrade`, not `remove`. A changed backend, a new capability or changed backend settings asks the operator to
   approve again; the old version keeps running until then. `POST /api/mgmt/update` is removed.
+- `<mndw-tabs>` scrolls its tab row sideways when the tabs do not fit and keeps the selected tab in view; it no
+  longer widens its parent. `<mndw-segmented layout="grid">` fills its container with two equal columns (four
+  choices make 2×2), lets labels wrap and never sets its parent's minimum width; `layout="row"` stays the default.
 - `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above `viewport`.
   `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer reserves a
   header or body cell for it.

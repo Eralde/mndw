@@ -2,7 +2,9 @@ import '@mndw/sdk/tokens.css';
 import '../../src/styles/kit.css';
 import {
   type MndwBarChart,
+  type MndwInput,
   type MndwLineChart,
+  type MndwSegmented,
   MndwTable,
   column,
   defineMndwUi,
@@ -24,6 +26,59 @@ declare global {
 }
 
 defineMndwUi();
+
+const pluginLocale = new URLSearchParams(location.search).get('locale') === 'ru' ? 'ru' : 'en';
+const pluginTitle = document.querySelector<HTMLElement>('#geometry-plugin-title');
+const installedTitle = document.querySelector<HTMLElement>('#geometry-installed-title');
+const pluginSearch = document.querySelector<MndwInput>('#geometry-plugin-search');
+const pluginFilter = document.querySelector<MndwSegmented>('#geometry-plugin-filter');
+const pluginResults = document.querySelector<HTMLElement>('#geometry-plugin-results');
+
+if (!pluginTitle || !installedTitle || !pluginSearch || !pluginFilter || !pluginResults) {
+  throw new Error('plugin tab geometry fixture missing');
+}
+
+const pluginCopy = pluginLocale === 'ru'
+  ? {
+    title: 'Плагины',
+    installed: 'Установленные плагины',
+    search: 'Поиск плагинов',
+    filter: 'Фильтр по состоянию',
+    results: 'Показано 4 из 4',
+    states: ['Все', 'Включённые', 'Отключённые', 'Требуют внимания'],
+  }
+  : {
+    title: 'Plugins',
+    installed: 'Installed plugins',
+    search: 'Search plugins',
+    filter: 'Filter by state',
+    results: 'Showing 4 of 4',
+    states: ['All', 'Enabled', 'Disabled', 'Needs attention'],
+  };
+
+document.documentElement.lang = pluginLocale;
+pluginTitle.textContent = pluginCopy.title;
+installedTitle.textContent = pluginCopy.installed;
+pluginSearch.setAttribute('aria-label', pluginCopy.search);
+pluginSearch.setAttribute('placeholder', pluginCopy.search);
+pluginFilter.label = pluginCopy.filter;
+pluginResults.textContent = pluginCopy.results;
+
+for (const [index, segment] of [...pluginFilter.querySelectorAll('mndw-segment')].entries()) {
+  const count = segment.querySelector('.geometry-filter-count');
+
+  if (count === null) {
+    throw new Error('plugin filter count missing');
+  }
+
+  const label = segment.firstChild;
+
+  if (label === null) {
+    throw new Error('plugin filter label missing');
+  }
+
+  label.textContent = `${pluginCopy.states[index] ?? ''} `;
+}
 
 const table = document.querySelector<MndwTable<GeometryRow>>('#geometry-table');
 
@@ -97,4 +152,6 @@ window.__geometryTable = table;
 window.__geometryRows = rows;
 
 await table.updateComplete;
+await pluginFilter.updateComplete;
+await Promise.all([...pluginFilter.querySelectorAll('mndw-segment')].map((segment) => segment.updateComplete));
 document.documentElement.dataset.ready = 'true';

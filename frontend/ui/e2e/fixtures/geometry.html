@@ -85,9 +85,85 @@
         width: 270px;
         height: 150px;
       }
+
+      #geometry-plugin-tab {
+        box-sizing: border-box;
+        width: calc(100% + 48px);
+        margin-inline: -24px;
+        padding: 16px;
+        color: #202124;
+        font: 16px/1.4 Arial, sans-serif;
+      }
+
+      #geometry-plugin-tab h1,
+      #geometry-plugin-tab h2,
+      #geometry-plugin-tab p {
+        margin: 0;
+      }
+
+      #geometry-installed {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+
+      #geometry-installed__toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+
+      #geometry-plugin-search {
+        flex: 1 1 14rem;
+        min-width: 0;
+      }
+
+      #geometry-plugin-filter {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+
+      #geometry-plugin-filter .geometry-filter-count {
+        margin-inline-start: 4px;
+      }
+
+      #geometry-plugin-list {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+
+      #geometry-plugin-list > div {
+        min-width: 0;
+        padding: 12px;
+        border: 1px solid #999;
+        border-radius: 6px;
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
   <body>
+    <section id="geometry-plugin-tab" aria-labelledby="geometry-plugin-title">
+      <h1 id="geometry-plugin-title">Plugins</h1>
+      <section id="geometry-installed" aria-labelledby="geometry-installed-title">
+        <h2 id="geometry-installed-title">Installed plugins</h2>
+        <div id="geometry-installed__toolbar">
+          <mndw-input id="geometry-plugin-search" type="search"></mndw-input>
+          <mndw-segmented id="geometry-plugin-filter" layout="grid" value="all">
+            <mndw-segment value="all">All <span class="geometry-filter-count">4</span></mndw-segment>
+            <mndw-segment value="enabled">Enabled <span class="geometry-filter-count">3</span></mndw-segment>
+            <mndw-segment value="disabled">Disabled <span class="geometry-filter-count">1</span></mndw-segment>
+            <mndw-segment value="attention">Needs attention <span class="geometry-filter-count">1</span></mndw-segment>
+          </mndw-segmented>
+        </div>
+        <p id="geometry-plugin-results" role="status">Showing 4 of 4</p>
+        <div id="geometry-plugin-list">
+          <div>Network tools</div>
+          <div>Device information</div>
+        </div>
+      </section>
+    </section>
     <section id="geometry-table-card" aria-label="Table geometry">
       <div id="geometry-controls" class="mndw-table-controls">
         <mndw-button variant="secondary">Refresh</mndw-button>

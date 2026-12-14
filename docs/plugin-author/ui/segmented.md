@@ -40,10 +40,26 @@ The host has `role="radiogroup"` and manages slotted `<mndw-segment>` choices. A
 </div>
 ```
 
+### Grid layout
+
+Set `layout="grid"` when the control should fill its available width. The grid has two equal columns and places
+choices in row order, so four choices make a 2×2 grid; with an odd number, the final choice occupies the left cell of
+the last row. Segment labels wrap when needed. The default `layout="row"` keeps the compact inline layout.
+
+```html demo
+<mndw-segmented layout="grid" label="Plugin state" value="all">
+  <mndw-segment value="all">All</mndw-segment>
+  <mndw-segment value="enabled">Enabled</mndw-segment>
+  <mndw-segment value="disabled">Disabled</mndw-segment>
+  <mndw-segment value="attention">Needs attention</mndw-segment>
+</mndw-segmented>
+```
+
 ## Reference
 
-The group owns `value`, `label`, `size`, and shared `name`, `disabled`, `required`, and `invalid`; `size` accepts `sm` or `md` and defaults to `md`, and `value` is state and does
-not reflect. Part `group` is the segmented container. A user activation that changes the selection fires `input` then
+The group owns `value`, `label`, `size`, `layout`, and shared `name`, `disabled`, `required`, and `invalid`. `size`
+accepts `sm` or `md` and defaults to `md`; `layout` accepts `row` or `grid` and defaults to `row`. `value` is state and
+does not reflect. Part `group` is the segmented container. A user activation that changes the selection fires `input` then
 `change`; read the current value from `event.currentTarget.value`. Activating the selected choice fires neither.
 Programmatic writes emit neither event. Each `<mndw-segment>` carries required `value` and `disabled`, both reflected,
 and exposes part `segment`; a segment without a value is ignored.

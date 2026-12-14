@@ -76,6 +76,10 @@ function panelFor(element: MndwTabs, id: string): MndwTabPanel {
   return panel;
 }
 
+function horizontalRect(left: number, right: number): DOMRect {
+  return new DOMRect(left, 0, right - left, 40);
+}
+
 async function press(element: MndwTabs, key: string, from: Element): Promise<KeyboardEvent> {
   const event = new KeyboardEvent('keydown', {key, bubbles: true, composed: true, cancelable: true});
 
@@ -177,6 +181,41 @@ describe('<mndw-tabs> size', () => {
 
     expect(element.getAttribute('size')).toBe('compact');
     expect(groupCss).not.toContain(':host([size=\'compact\'])');
+  });
+});
+
+describe('<mndw-tabs> horizontal overflow', () => {
+  it('scrolls the selected tab into view after click and keyboard activation', async () => {
+    const element = await mount(THREE_TABS);
+    const tablist = element.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+
+    if (!tablist) {
+      throw new Error('missing tablist');
+    }
+
+    Object.defineProperty(tablist, 'clientLeft', {configurable: true, value: 0});
+    Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 100});
+    tablist.getBoundingClientRect = () => horizontalRect(0, 100);
+
+    [...element.querySelectorAll<MndwTab>(MNDW_TAB_TAG)].forEach((tab, index) => {
+      tab.getBoundingClientRect = () => {
+        const left = index * 90 - tablist.scrollLeft;
+
+        return horizontalRect(left, left + 80);
+      };
+    });
+
+    const network = tabOf(element, 'network');
+
+    network.click();
+    await settle(element, 2);
+
+    expect(tablist.scrollLeft).toBe(70);
+
+    await press(element, 'ArrowLeft', network);
+
+    expect(element.value).toBe('general');
+    expect(tablist.scrollLeft).toBe(0);
   });
 });
 

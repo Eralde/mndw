@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwSegmented, defineMndwUi} from '@mndw/ui';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, tick, unmount} from 'svelte';
@@ -1088,6 +1088,49 @@ describe('InstalledPluginList', () => {
         .toBe('Filter by state');
 
       void unmount(component);
+    });
+
+    it('uses the grid layout only at the mobile breakpoint', async () => {
+      let matches = true;
+      const listeners = new Set<(event: MediaQueryListEvent) => void>();
+      const mobileQuery = {
+        get matches(): boolean {
+          return matches;
+        },
+        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+          listeners.add(listener);
+        },
+        removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+          listeners.delete(listener);
+        },
+      } as unknown as MediaQueryList;
+
+      vi.spyOn(window, 'matchMedia').mockReturnValue(mobileQuery);
+
+      const {component, target} = mountInstalledPluginList();
+      const filter = target.querySelector<MndwSegmented>('.mndw-installed__filter');
+
+      if (filter === null) {
+        throw new Error('plugin state filter is missing');
+      }
+
+      try {
+        await filter.updateComplete;
+        expect(filter.layout).toBe('grid');
+
+        matches = false;
+
+        for (const listener of listeners) {
+          listener({matches} as MediaQueryListEvent);
+        }
+
+        flushSync();
+        await filter.updateComplete;
+
+        expect(filter.layout).toBe('row');
+      } finally {
+        await unmount(component);
+      }
     });
 
     it('searches by label, description and id', () => {

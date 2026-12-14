@@ -59,7 +59,7 @@ another `slotchange`.
 | [`<mndw-progress>`](https://eralde.github.io/mndw/ui/progress) | `value`/`max` bar, or indeterminate without a value; role and ARIA live in `ElementInternals`. |
 | [`<mndw-radio-group>`](https://eralde.github.io/mndw/ui/radio-group) | Radiogroup with slotted `<mndw-radio>` children; fires native `input` and `change`. |
 | [`<mndw-scroll-area>`](https://eralde.github.io/mndw/ui/scroll-area) | Scrolls itself natively and draws mndw's thin scrollbar when content overflows. |
-| [`<mndw-segmented>`](https://eralde.github.io/mndw/ui/segmented) | Radiogroup with slotted `<mndw-segment>` children; fires native `input` and `change`. |
+| [`<mndw-segmented>`](https://eralde.github.io/mndw/ui/segmented) | Radiogroup with slotted `<mndw-segment>` children; `layout="grid"` fills its container with two columns; fires native `input` and `change`. |
 | [`<mndw-select>`](https://eralde.github.io/mndw/ui/select) | Slotted `<mndw-option>` children; fires native `input` and `change`. |
 | [`<mndw-slider>`](https://eralde.github.io/mndw/ui/slider) | Numeric range with pointer drag; fires native `input` and `change`. |
 | [`<mndw-sparkline>`](https://eralde.github.io/mndw/ui/sparkline) | Compact percentage bar chart. |
@@ -67,7 +67,7 @@ another `slotchange`.
 | [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-switchport>`](https://eralde.github.io/mndw/ui/switchport) | Decorative Ethernet, SFP, DSL, and combo port art; the caller owns the button. |
 | [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; the column settings button sits in part `toolbar`, above the scrolling part `viewport`, so it stays visible; includes `<mndw-column-menu>`. |
-| [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`. |
+| [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`; scrolls horizontally when tabs do not fit. |
 | [`<mndw-textarea>`](https://eralde.github.io/mndw/ui/textarea) | Native textarea with optional autosize; fires native `input` and `change`. |
 | [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |
 

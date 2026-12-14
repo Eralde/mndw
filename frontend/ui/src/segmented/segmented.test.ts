@@ -53,6 +53,7 @@ describe('<mndw-segmented> semantics', () => {
     const element = await mount(THREE_SEGMENTS);
 
     expect(element.value).toBe('');
+    expect(element.layout).toBe('row');
     expect(element.label).toBe('');
     expect(element.disabled).toBe(false);
     expect(element.required).toBe(false);
@@ -86,6 +87,31 @@ describe('<mndw-segmented> semantics', () => {
 
     expect(element.getAttribute('size')).toBe('compact');
     expect(cssText).not.toContain(':host([size=\'compact\'])');
+  });
+
+  it('fills its container with a two-column grid when layout is grid', async () => {
+    const element = await mount(THREE_SEGMENTS, 'layout="grid"');
+
+    expect(element.layout).toBe('grid');
+    expect(element.getAttribute('layout')).toBe('grid');
+
+    const cssText = MndwSegmented.styles.cssText;
+
+    expect(cssText).toContain(':host([layout=\'grid\'])');
+    expect(cssText).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(cssText).toContain('width: 100%');
+    expect(cssText).toContain('min-width: 0');
+    expect(cssText).toContain('--_mndw-segment-white-space: normal');
+  });
+
+  it('keeps selection and keyboard behavior in grid layout', async () => {
+    const element = await mount(THREE_SEGMENTS, 'layout="grid"');
+
+    await press(element, 'ArrowRight', segments(element)[0]);
+
+    expect(element.value).toBe('week');
+    expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
+    expect(tabStops(element)).toEqual(['-1', '0', '-1']);
   });
 
   it('carries horizontal radiogroup semantics without a host tabindex', async () => {

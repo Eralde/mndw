@@ -9,9 +9,10 @@ import (
 	"strings"
 )
 
-// usableBuses are the media the plugin offers. The internal flash is `mtd`; no
-// capture shows another bus a disk can sit on.
-var usableBuses = map[string]bool{"usb": true}
+// usableBuses are the media the plugin offers: a USB disk, and the NVMe drive
+// of a router with a built-in slot, which the router reports as `pcie`. The
+// internal flash is `mtd` and is never offered.
+var usableBuses = map[string]bool{"usb": true, "pcie": true}
 
 // Partition is one partition of an external medium in `show media`.
 type Partition struct {
@@ -29,7 +30,8 @@ type Partition struct {
 }
 
 // Media reads `show media` and returns the partitions of external media. The
-// internal flash is left out by its bus, not by its file system.
+// internal flash is left out by its bus, not by its file system. A swap
+// partition is left out too: it is not a place for files.
 func (r *Router) Media(ctx context.Context) ([]Partition, error) {
 	body, err := r.get(ctx, "show/media")
 	if err != nil {
@@ -115,7 +117,7 @@ func partitionsOf(key string, medium map[string]any) []Partition {
 	}
 
 	if !keyed {
-		return []Partition{fillPartition(base, raw)}
+		return storable([]Partition{fillPartition(base, raw)})
 	}
 
 	names := make([]string, 0, len(raw))
@@ -134,7 +136,21 @@ func partitionsOf(key string, medium map[string]any) []Partition {
 		}
 	}
 
-	return partitions
+	return storable(partitions)
+}
+
+// storable drops the partitions that hold no files: a router with an NVMe drive
+// keeps its swap on the same medium as the data partition.
+func storable(partitions []Partition) []Partition {
+	kept := partitions[:0]
+
+	for _, partition := range partitions {
+		if !strings.EqualFold(partition.FSType, "swap") {
+			kept = append(kept, partition)
+		}
+	}
+
+	return kept
 }
 
 func fillPartition(base Partition, object map[string]any) Partition {

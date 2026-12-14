@@ -69,6 +69,24 @@ func TestParseMediaOffersExternalPartitionsOnly(t *testing.T) {
 	}
 }
 
+// A router with a built-in NVMe slot reports the drive as bus pcie, with partitions keyed Partition1, Partition2 and
+// no block name. The swap partition shares the medium with the data one and is no place for backups.
+func TestParseMediaOffersTheNVMeDataPartitionAndNotItsSwap(t *testing.T) {
+	partitions, err := ParseMedia(fixture(t, "media-nvme.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := Partition{
+		Medium: "Media0", Product: "CT500P3SSD8", UUID: "b3e8deee-a3ea-4fe0-b6db-d8d37e5fd708",
+		Label: "EXT4-GI1NdTQm", FSType: "ext4", Mounted: true, TotalBytes: 488984395776,
+	}
+
+	if len(partitions) != 1 || partitions[0] != want {
+		t.Fatalf("got %+v, want only %+v (not the internal flash, bus mtd, and not the swap partition)", partitions, want)
+	}
+}
+
 func TestParseMediaReadsTheOtherShapes(t *testing.T) {
 	tests := []struct {
 		name string

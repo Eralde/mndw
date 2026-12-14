@@ -19,7 +19,7 @@ What it does not do:
 - **No restore.** To restore, open the router's web interface and load the file there.
 - **No cloud upload.** Copies stay on the disk.
 - **No stop button.** The router cannot cancel a `copy` that has started.
-- **No internal flash.** Only USB disks are offered.
+- **No internal flash.** Only USB disks and a built-in NVMe drive are offered; a swap partition is left out.
 
 ## What you need
 
@@ -63,7 +63,7 @@ no data moves. With older builds a backup is cut at 30 seconds and a large downl
 
 ## Where the files go
 
-- **Disk.** Pick it on the page. The list holds USB partitions that have a UUID. A disk that is not mounted, or whose
+- **Disk.** Pick it on the page. The list holds USB and NVMe partitions that have a UUID. A disk that is not mounted, or whose
   file system is flash or memory (`ubifs`, `jffs2`, `squashfs`, `tmpfs`, `ramfs`, `overlay`), is listed with the
   reason and cannot be chosen. If Entware's `/opt` is on the disk, the page warns that a failing disk loses both.
 - **Folder.** One folder on the disk, `mndw-backups` by default. Use letters, digits, dot, dash and underscore, up to

@@ -1,6 +1,6 @@
 # device-backup-page
 
-A page plugin that has the router save its full configuration backup to a USB disk. It runs on a schedule or on
+A page plugin that has the router save its full configuration backup to a disk. It runs on a schedule or on
 demand, keeps the newest copies, and lets you download any of them to your computer. A Go service backend does the
 work. The page shows the state and edits the settings.
 
@@ -9,7 +9,7 @@ trims the files.
 
 ## What it does
 
-- Saves a backup to a folder on a USB disk, by schedule or with "Back up now".
+- Saves a backup to a folder on a disk, by schedule or with "Back up now".
 - Keeps the newest N copies (1 to 30, default 7) and deletes older ones after a new copy is saved.
 - Lists the copies with their time and size, and lets you download or delete each one.
 - Shows the last run, the next run and why a run failed.
@@ -23,7 +23,7 @@ What it does not do:
 
 ## What you need
 
-- A USB disk with a file system the router mounts, plugged into the router.
+- A disk with a file system the router mounts: a USB disk plugged into the router, or a built-in NVMe drive.
 - A **security key** set on the router (the router's web interface calls it that; the router uses it to encrypt
   backups). The router makes a full backup only when one is set. Set it on the page, in the Security key card at the top of
   the Settings tab: press Set the key (Change the key when one is set), type the key twice in the dialog and press the
@@ -133,7 +133,7 @@ The page shows the code as a sentence. These are the codes of the last run.
 | `no-password`          | The router says no security key is set.                        | Set the security key in the card on this page.                                                  |
 | `unsupported-firmware` | The router has no `show system backup status`.                 | This firmware has no full backup. Update it.                                                    |
 | `disk-missing`         | The disk is not connected, not mounted or not known to the router, or the folder vanished during the run. | Plug the disk in and wait for the router to mount it. Press Refresh disks.                      |
-| `disk-unsupported`     | The disk is on flash or a memory file system.                  | Use a USB disk with a normal file system.                                                       |
+| `disk-unsupported`     | The disk is on flash or a memory file system.                  | Use a disk with a normal file system.                                                           |
 | `no-space`             | Free space is under 1.5 times the newest copy (64 MiB when there is none yet). | Free space on the disk or delete old files.                                           |
 | `copy-failed`          | The router refused `copy`. The router's message is shown.      | Read the message. Check the security key and the disk.                                          |
 | `timeout`              | The router did not answer in time (mndwd waits 60 seconds, the plugin 65). | See the note below.                                                                             |
@@ -219,7 +219,7 @@ All routes need a session. The page calls them through `ctx.backend.fetch`. The 
 | Route                     | Method | What                                                                      |
 | ------------------------- | ------ | ------------------------------------------------------------------------- |
 | `status`                  | GET    | settings, run state and phase, last run, next run, router zone            |
-| `disks`                   | GET    | USB partitions with free space and problems                               |
+| `disks`                   | GET    | USB and NVMe partitions with free space and problems                      |
 | `copies`                  | GET    | copies, newest first, whether the disk is present, and its free space and the space a run needs |
 | `download?name=<file>`    | GET    | streams a listed copy. `Content-Disposition: attachment`, `Range` works.  |
 | `settings`                | POST   | validates and saves the settings                                          |

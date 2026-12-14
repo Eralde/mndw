@@ -1,7 +1,7 @@
 {
   "manifest": {
     "label": "Backup",
-    "description": "Save the router's full backup to a USB disk on a schedule. Sends the router's copy command to write the backup file."
+    "description": "Save the router's full backup to a disk on a schedule. Sends the router's copy command to write the backup file."
   },
   "title": "Backup",
   "tab.copies": "Copies",
@@ -63,7 +63,7 @@
   "destination.folder": "Folder on the disk",
   "destination.path": "Backups are saved to",
   "destination.none.title": "No external disk",
-  "destination.none.hint": "Connect a USB disk to the router, then refresh the list.",
+  "destination.none.hint": "Connect a USB disk or insert an NVMe drive, then refresh the list.",
   "destination.error.no-access": "Could not read the disks: the plugin has no access to the router.",
   "destination.error.timeout": "The router did not answer when asked for its disks.",
   "destination.error.unknown": "Could not read the list of disks.",

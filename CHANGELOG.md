@@ -33,6 +33,8 @@ A part with nothing in it is left out.
 - Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
   data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
   and asks for approval again.
+- Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
+  visible while the table scrolls sideways.
 
 #### Fixed
 
@@ -95,6 +97,9 @@ A part with nothing in it is left out.
 - Uploading a new version of an installed plugin updates it in place. The backend gets the shutdown reason
   `upgrade`, not `remove`. A changed backend, a new capability or changed backend settings asks the operator to
   approve again; the old version keeps running until then. `POST /api/mgmt/update` is removed.
+- `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above `viewport`.
+  `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer reserves a
+  header or body cell for it.
 
 ## 0.5.0 — 2026-12-11
 

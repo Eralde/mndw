@@ -17,8 +17,8 @@ sortable header sorts then reverses it.
 
 ### Column visibility
 
-The gear button at the end of the header row opens the column menu; IP address, MAC address, and Traffic (MB) can be
-hidden, while Name stays visible.
+The gear button in the toolbar above the table opens the column menu and stays visible while the table scrolls
+sideways; IP address, MAC address, and Traffic (MB) can be hidden, while Name stays visible.
 
 <UiScriptDemo :mount="mountVisibility" />
 
@@ -61,10 +61,10 @@ limitation. `Column.nowrap: true` prevents wrapping. `layout="auto"` uses `table
 `data-mndw-layout-inactive="virtual"`. `min-width` applies to the table and can force overflow. `sticky-header` makes
 the header sticky; with pinned columns, the top-left cell sticks on both axes.
 
-The table exposes parts `viewport`, `table`, `caption`, `header`, `header-cell`, `sort-indicator`, `row`, `cell`,
-`select-cell`, `select-all`, `drag-handle`, `column-menu-trigger`, `empty`, and `error`. The viewport also has class
-`mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM sibling region named
-`mndw-table-controls`; the class and part are stable hooks for host and framework consumers.
+The table exposes parts `toolbar`, `viewport`, `table`, `caption`, `header`, `header-cell`, `sort-indicator`,
+`row`, `cell`, `select-cell`, `select-all`, `drag-handle`, `column-menu-trigger`, `empty`, and `error`. The viewport
+also has class `mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM sibling
+region named `mndw-table-controls`; the class and part are stable hooks for host and framework consumers.
 
 Rich cells use a `CellRenderer` with `mount`, `update`, and `destroy`, supplied through `column.renderer`. Renderers
 mount into parked light-DOM nodes so plugin cell styles apply. The `@mndw/ui-svelte`, `@mndw/ui-vue`, and

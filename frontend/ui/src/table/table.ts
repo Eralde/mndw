@@ -128,6 +128,18 @@ export class MndwTable<Row = unknown> extends LitElement {
       color: var(--mndw-text);
     }
 
+    [part='toolbar'] {
+      display: flex;
+      align-items: center;
+      gap: var(--mndw-space-2);
+      padding-block: var(--mndw-space-1);
+      padding-inline: var(--mndw-space-2);
+    }
+
+    [part='column-menu-trigger'] {
+      margin-inline-start: auto;
+    }
+
     [part='viewport'] {
       box-sizing: border-box;
       overflow: auto;
@@ -616,9 +628,11 @@ export class MndwTable<Row = unknown> extends LitElement {
   protected override render(): unknown {
     const labels = this.resolveLabels();
     const showEmpty = this.displayRows.length === 0 && this.emptyLabel;
+    const showToolbar = this.columnMenu && !showEmpty;
 
     return html`
       ${this.violations.length > 0 ? html`<div part="error" role="alert">${labels.invalidData}</div>` : nothing}
+      ${showToolbar ? this.renderToolbar(labels) : nothing}
       ${
       showEmpty
         ? html`<div part="empty">${this.emptyLabel}</div>`
@@ -647,6 +661,21 @@ export class MndwTable<Row = unknown> extends LitElement {
           </div>`
     }
       <div part="live-region" aria-live="polite">${this.announceText}</div>
+    `;
+  }
+
+  private renderToolbar(labels: MndwTableLabels): unknown {
+    return html`
+      <div part="toolbar">
+        <button
+          part="column-menu-trigger"
+          class="sort-button"
+          type="button"
+          aria-label=${labels.columnMenu}
+          aria-haspopup="menu"
+          aria-expanded=${String(this.columnMenuOpen)}
+        ><mndw-icon name="settings"></mndw-icon></button>
+      </div>
     `;
   }
 
@@ -703,20 +732,6 @@ export class MndwTable<Row = unknown> extends LitElement {
           ${this.shouldRenderToggleAfter(column.id) ? this.renderExpandHeaderCell() : nothing}
         `
         )
-    }
-          ${
-      this.columnMenu
-        ? html`<th part="header-cell" scope="col" class="align-end">
-              <button
-                part="column-menu-trigger"
-                class="sort-button"
-                type="button"
-                aria-label=${labels.columnMenu}
-                aria-haspopup="menu"
-                aria-expanded=${String(this.columnMenuOpen)}
-              ><mndw-icon name="settings"></mndw-icon></button>
-            </th>`
-        : nothing
     }
           ${this.shouldRenderTrailingToggle() ? this.renderExpandHeaderCell() : nothing}
         </tr>
@@ -819,7 +834,6 @@ export class MndwTable<Row = unknown> extends LitElement {
         `
         )
     }
-        ${this.columnMenu ? html`<td part="cell"></td>` : nothing}
         ${this.shouldRenderTrailingToggle() ? this.renderExpandCell(row, index, key, labels) : nothing}
       </tr>
       ${
@@ -1552,8 +1566,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     return (this.expandable ? 1 : 0)
       + (this.selectable ? 1 : 0)
       + (this.reorderable && this.effectiveSortState === null ? 1 : 0)
-      + visibleData
-      + (this.columnMenu ? 1 : 0);
+      + visibleData;
   }
 
   private alignClassList(column: Column<Row>): string[] {

@@ -37,6 +37,8 @@ A part with nothing in it is left out.
   visible while the table scrolls sideways.
 - Settings > Plugins: the Grant button on a plugin that waits for a permission grants it at once instead of opening
   the plugin's details.
+- On phones and tablets buttons, fields, lists, tabs and the rows of expandable lists are 44 px high, so they are
+  easier to tap. With a mouse nothing changes.
 
 #### Fixed
 
@@ -87,6 +89,9 @@ A part with nothing in it is left out.
 - `mndw build-backend` and `mndw zip` put a `THIRD_PARTY_LICENSES` file at the root of every plugin archive with a
   Go backend: the Go license and the license text of every outside module linked into the binary. A linked module
   without a license file fails the build, and a plugin that ships its own file of that name is refused.
+- Touch sizes: on a touch screen (`pointer: coarse`) `--mndw-control-h` is 2.75rem (`-sm` 2.5rem, `-lg` 3rem) and the
+  slider thumb 1.25rem, and the new `--mndw-target-min` is 2.75rem (0 with a mouse) for minimum tap areas. Put
+  `data-mndw-density="compact"` on an element to keep the mouse sizes inside it, or `"touch"` to force the touch sizes.
 
 #### Changed
 

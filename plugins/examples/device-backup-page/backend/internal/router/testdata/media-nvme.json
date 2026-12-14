@@ -1,0 +1,86 @@
+{
+  "FlashStorage": {
+    "bus": "mtd",
+    "ejectable": false,
+    "removable": false,
+    "state": "ACTIVE",
+    "manufacturer": "Keenetic",
+    "product": "KN-4210",
+    "serial": "SERIAL",
+    "initialize-supported": [],
+    "size": "117964800",
+    "partition": {
+      "Partition1": {
+        "id": "Partition1",
+        "uuid": "7080000",
+        "label": "Storage",
+        "fstype": "ubifs",
+        "check-supported": false,
+        "format-supported": [],
+        "state": "MOUNTED",
+        "total": "102989824",
+        "free": "72798208",
+        "used-by": [
+          "opkg"
+        ]
+      }
+    }
+  },
+  "Media0": {
+    "bus": "pcie",
+    "ejectable": false,
+    "removable": true,
+    "temperature": 33,
+    "state": "ACTIVE",
+    "manufacturer": "",
+    "product": "CT500P3SSD8",
+    "serial": "SERIAL",
+    "initialize-supported": [
+      "ntfs",
+      "ext4"
+    ],
+    "size": "500107862016",
+    "partition": {
+      "Partition1": {
+        "id": "Partition1",
+        "uuid": "124b46c3-6dfb-b705-83ee-c41adb5de44a",
+        "label": "SWAP-IiLYH0Iy",
+        "fstype": "swap",
+        "check-supported": true,
+        "format-supported": [
+          "ext4",
+          "ntfs",
+          "vfat",
+          "exfat",
+          "swap"
+        ],
+        "state": "MOUNTED",
+        "total": "2147479552",
+        "free": "2147479552",
+        "used-by": [
+          "swap"
+        ]
+      },
+      "Partition2": {
+        "id": "Partition2",
+        "uuid": "b3e8deee-a3ea-4fe0-b6db-d8d37e5fd708",
+        "label": "EXT4-GI1NdTQm",
+        "fstype": "ext4",
+        "check-supported": true,
+        "format-supported": [
+          "ext4",
+          "ntfs",
+          "vfat",
+          "exfat",
+          "swap"
+        ],
+        "state": "MOUNTED",
+        "total": "488984395776",
+        "free": "488984354816",
+        "used-by": [
+          "cifs"
+        ]
+      }
+    }
+  }
+}

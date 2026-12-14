@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "name": "device-backup-page",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "Backup",
+  "description": "Save the router's full backup to a disk on a schedule. Sends the router's copy command to write the backup file.",
+  "route": "/backup",
+  "entry": "index.js",
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
+  "capabilities": ["persistent-rci-session:write"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/device-backup-page",
+    "routes": [
+      {"id": "status", "transport": "http", "method": "GET", "path": "status", "access": "session"},
+      {"id": "disks", "transport": "http", "method": "GET", "path": "disks", "access": "session"},
+      {"id": "copies", "transport": "http", "method": "GET", "path": "copies", "access": "session"},
+      {"id": "download", "transport": "http", "method": "GET", "path": "download", "access": "session"},
+      {"id": "settings", "transport": "http", "method": "POST", "path": "settings", "access": "session", "maxBodyBytes": 4096},
+      {"id": "schedule-preview", "transport": "http", "method": "POST", "path": "schedule/preview", "access": "session", "maxBodyBytes": 4096},
+      {"id": "run", "transport": "http", "method": "POST", "path": "run", "access": "session", "maxBodyBytes": 1024},
+      {"id": "delete-copy", "transport": "http", "method": "POST", "path": "copies/delete", "access": "session", "maxBodyBytes": 4096}
+    ]
+  }
+}

@@ -1,0 +1,289 @@
+# device-backup-page
+
+A page plugin that has the router save its full configuration backup to a disk. It runs on a schedule or on
+demand, keeps the newest copies, and lets you download any of them to your computer. A Go service backend does the
+work. The page shows the state and edits the settings.
+
+The router makes the backup file itself. The plugin sends the router's `copy` command and then names, lists and
+trims the files.
+
+## What it does
+
+- Saves a backup to a folder on a disk, by schedule or with "Back up now".
+- Keeps the newest N copies (1 to 30, default 7) and deletes older ones after a new copy is saved.
+- Lists the copies with their time and size, and lets you download or delete each one.
+- Shows the last run, the next run and why a run failed.
+
+What it does not do:
+
+- **No restore.** To restore, open the router's web interface and load the file there.
+- **No cloud upload.** Copies stay on the disk.
+- **No stop button.** The router cannot cancel a `copy` that has started.
+- **No internal flash.** Only USB disks and a built-in NVMe drive are offered; a swap partition is left out.
+
+## What you need
+
+- A disk with a file system the router mounts: a USB disk plugged into the router, or a built-in NVMe drive.
+- A **security key** set on the router (the router's web interface calls it that; the router uses it to encrypt
+  backups). The router makes a full backup only when one is set. Set it on the page, in the Security key card at the top of
+  the Settings tab: press Set the key (Change the key when one is set), type the key twice in the dialog and press the
+  button. While you type, the page asks the router how strong the key is (the same `system backup password validate`
+  check, through your own router session, after a pause of 300 ms) and shows it the way the router's own forms do: the
+  key field has an eye button to show the key, under it a bar of three equal segments (weak: one red; average: two
+  amber; strong: three green; grey before the first answer) and one line of words. The router's low, fair and good are
+  weak, average and strong. Before an answer the line is the hint (at least 8 characters, 15 or more is best). A weak
+  key puts the field in the error style and the line gives the reason: too short (the router wants at least 8
+  characters; 15 or more is best), too common, spaces or non-Latin letters, or longer than 64. Set stays off while the
+  key is weak, since the router refuses such a key, and also while the check for the text in the field is still on its way (so a
+  key the router would call weak is not sent first); a check that has not answered 3 s after the last keystroke stops
+  holding it back. Cancel is off while the key is being sent; if the dialog is closed anyway (Escape), the page reads
+  the key state from the router again when the request ends. The second field has no bar; if the two differ, it says so. If
+  the check cannot be made, you can still try to set the key. The page sends the key once, straight to the router through your own router session
+  (the same `system backup password set` command the web interface uses), never through the plugin's backend. Nothing
+  keeps the key: the plugin does not store, log or show it, and the fields are cleared after the request. You need the
+  key to restore a backup, and the router cannot show it again, so keep it somewhere safe. Changing the key does not
+  re-encrypt the copies already on the disk: they keep the old key. You can also set it in the router's web interface
+  (Back up and restore).
+- mndw with the router session enabled in Settings. Without it mndwd does not start the backend.
+- The capability below, approved when you install the plugin.
+
+### Capability
+
+| Capability                     | Why                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------- |
+| `persistent-rci-session:write` | `copy` writes a file, so the router session must allow writes. A write grant includes read. |
+
+With this capability the backend sends only these router commands: `show media`, `show clock date`,
+`show system backup status`, `show version`, `show system mode`, and `copy` from `flash:/backup`. Nothing from a
+request goes into `copy` as free text. The disk UUID, the folder and the temporary name are checked against fixed
+patterns first.
+
+mndwd must also be new enough: it needs the 60 second limit for router calls and the download that is cut only when
+no data moves. With older builds a backup is cut at 30 seconds and a large download can stop early.
+
+## Where the files go
+
+- **Disk.** Pick it on the page. The list holds USB and NVMe partitions that have a UUID. A disk that is not mounted, or whose
+  file system is flash or memory (`ubifs`, `jffs2`, `squashfs`, `tmpfs`, `ramfs`, `overlay`), is listed with the
+  reason and cannot be chosen. If Entware's `/opt` is on the disk, the page warns that a failing disk loses both.
+- **Folder.** One folder on the disk, `mndw-backups` by default. Use letters, digits, dot, dash and underscore, up to
+  64 characters, not starting with a dot (the field says so when the name is not valid). The plugin creates it with mode
+  0700. Two routers of the same model on one disk need different folders.
+- **File name.** The firmware's own format: `<hw_id>_<sandbox>_<release>_<mode>_backup_<time>`. For example
+  `KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z`. The time is when the run started, by the
+  router's clock, in UTC. Each field keeps only letters, digits, dot and dash, up to 64 characters. A field the router
+  does not give becomes `unknown`.
+- **While the router writes.** The file is called `mndw-incoming-<12 letters or digits>`. When the router reports
+  success, the plugin checks the file is at least 1 MiB and renames it.
+- **Plugin data.** Settings, the list of copies and the last run are in the plugin's data directory
+  (`settings.json`, `index.json`, `state.json`). If `index.json` is lost, the plugin rebuilds it from the folder. It
+  takes only files in the firmware's name format that belong to this router's model.
+
+Choosing another disk or folder starts a new list. Copies in the old place stay where they are.
+
+### Retention
+
+After each confirmed copy the plugin keeps the newest N and deletes the rest. It deletes only files it lists. A
+symbolic link or a folder in the backup folder is never followed and never deleted. A copy marked `.unconfirmed` (see
+`timeout` below) is deleted only when a newer confirmed copy exists.
+
+## Schedule
+
+The schedule is one cron line with five fields: minute, hour, day of month, month, day of week. The page has quick
+choices (every day, weekly, monthly) that fill the line in, and a **Custom** field. Under the field it shows the line in
+words and the next 5 runs. The default is `30 3 * * *`, every day at 03:30. The schedule is off until you choose a
+disk and turn it on.
+
+- **Going back to a choice.** Each choice gets back what it held when you left it: Weekly its weekday, Monthly its
+  day, Custom its text. So saved "Friday" → Every day → Weekly is Friday again, not Monday, and Save goes off. The
+  time is shared by the quick choices. Custom keeps the cron on screen when it is the saved one; otherwise it
+  gets back the text you typed last or the saved Custom text. Saving, or a saved schedule that changes, drops these
+  memories.
+- **Time zone.** Runs are matched in the router's time. The backend reads the zone rule from `show clock date`
+  (`tz[0].rule`) every hour. If the router gives no usable rule, the schedule runs in UTC and the page says so.
+- **Syntax.** Numbers, `*`, ranges `a-b`, lists, and steps `*/n`, `a-b/n`, `a/n`. Month and weekday names work. 0 and 7
+  are both Sunday. Seconds, `@daily`, `?`, `L`, `W`, `#` and `TZ=` prefixes are refused.
+- **At most once an hour.** The minute field must be one number. `0 * * * *` is allowed. `*/15 * * * *` is not.
+- **Day rule.** As in Vixie cron: when both day of month and day of week are restricted, a day matches if either
+  matches. With a `*` step such as `*/2`, both must match.
+- **`*/N` in the day of month** counts from the 1st of each month, so `*/2` runs on the 31st and again on the 1st.
+- **Daylight saving.** A wall time the clocks skip runs once, shifted by the gap. A wall time they repeat runs once,
+  at the first occurrence.
+- **Never runs.** A line with no run in the next 8 years (for example 30 February) is refused.
+
+### Missed runs and retries
+
+- The backend wakes every minute and compares the router's clock with the next slot.
+- If the plugin or the router was off at a slot, the latest missed slot runs once when it is less than 24 hours old.
+  An older one is skipped and the page shows "A backup planned for … did not run".
+- Slots before the last run or the last save count as done. A schedule looks forward from the moment it is saved.
+- After a start, the first scheduled run waits up to 10 minutes for the disk. After that it runs and fails with
+  `disk-missing` if the disk is still away.
+- A router clock before 2026 counts as not set, and nothing runs until it is set.
+- A failed scheduled run is tried again after 30 minutes, at most 3 times. A retry is dropped when the next scheduled
+  run comes first. A manual run is never retried. Waiting retries are not kept over a restart.
+
+## When something goes wrong
+
+The page shows the code as a sentence. These are the codes of the last run.
+
+| Code                   | What it means                                                  | What to do                                                                                      |
+| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `no-disk`              | No disk is saved in the settings.                              | Choose a disk and press Save.                                                                   |
+| `no-password`          | The router says no security key is set.                        | Set the security key in the card on this page.                                                  |
+| `unsupported-firmware` | The router has no `show system backup status`.                 | This firmware has no full backup. Update it.                                                    |
+| `disk-missing`         | The disk is not connected, not mounted or not known to the router, or the folder vanished during the run. | Plug the disk in and wait for the router to mount it. Press Refresh disks.                      |
+| `disk-unsupported`     | The disk is on flash or a memory file system.                  | Use a disk with a normal file system.                                                           |
+| `no-space`             | Free space is under 1.5 times the newest copy (64 MiB when there is none yet). | Free space on the disk or delete old files.                                           |
+| `copy-failed`          | The router refused `copy`. The router's message is shown.      | Read the message. Check the security key and the disk.                                          |
+| `timeout`              | The router did not answer in time (mndwd waits 60 seconds, the plugin 65). | See the note below.                                                                             |
+| `no-access`            | The router session refused the call, or there is none.         | Grant write access to the plugin and enable the router session in Settings.                     |
+| `bad-copy`             | The router said "copied" but the file is missing or under 1 MiB. The plugin removes it. | Run again. If it repeats, check the disk.                                                       |
+| `io-error`             | The plugin could not read or write files on the disk.          | Check that the disk is healthy and not read-only.                                               |
+| `unsafe-folder`        | The folder is a symbolic link, not a plain folder, or on another file system than the disk. | Remove it from the disk or choose another folder name.                                          |
+| `name-collision`       | A file with the same name exists already. It is left alone.    | Run again. The name holds the start time to the millisecond.                                    |
+| `previous-copy-active` | A file from an earlier run is still growing. The router may still be writing it. | Wait a few minutes and run again. No new copy starts until it stops.                            |
+
+About `timeout`: the router cannot be told to stop, and it may finish the file after the plugin gave up. The plugin
+waits up to 60 seconds for the file to stop growing. A file under 1 MiB is deleted. A larger one is kept with the
+suffix `.unconfirmed` and shown as "The router did not confirm this copy". A file still growing is left, and the next
+run looks at it first.
+
+### The page itself
+
+Next to the title the page shows one status chip, read at a glance on both tabs:
+
+| Chip                      | When                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| **Runs on schedule**      | The schedule is on and nothing below is wrong. Hover or focus the chip: a tooltip gives the time of the next backup (the "Next backup" of the backup card). Off and Error have no tooltip. |
+| **Off**                   | The schedule is off (this includes a fresh install with no disk chosen) and nothing is wrong. |
+| **Error** and a short reason | The first of these that applies: the backend is not available (no write access, not approved, disabled, not answering); this firmware has no full backup; no security key; the disk is not connected; not enough free space on the disk; the last backup failed. |
+
+Nothing is shown while the page loads or while the backend starts. A problem wins over "Off": a missing key or a disk
+that is gone matters for a manual backup too. "The last backup failed" stays until a backup succeeds. A copy the router
+did not confirm is a warning in the backup card, not an error. "Not enough free space" is the run's own rule (free
+space under 1.5 times the newest copy, or 64 MiB before the first one), which the backend reports with the copies, so
+the chip and a refused run agree.
+
+The page has two tabs. It opens on **Copies**; the choice of tab lasts until you leave the page, and the page's own
+refreshes do not change it.
+
+- **Copies:** the run card (what is running, "Last backup: <time>" with the time in green, amber or red for the
+  outcome and, for a failure, the reason under it, the next backup, "Back up now") and the saved copies. The list has a
+  Backup column (the file name, with the date and time it was saved under it in smaller grey text), the size, and
+  Download and Delete. The card shows how long the last backup took, so you can see a slow router
+  approach the 60-second limit; the list has no duration column, because nothing can be done with it. A size such
+  as `12.3 MB` never breaks across lines, a file name stays on one line, and Download and Delete always stand in one
+  row: on a narrow tile the table scrolls sideways instead. The file name, the size, Download and Delete share one
+  baseline; the saved date hangs under the name.
+- **Settings:** the security key at the top (a status, and a button that opens the dialog), then **Storage** (the disk,
+  the folder and the copies to keep), then the schedule with Save. Save is on only while the form differs from the
+  saved values: put a change back and Save turns off again. Spaces and leading zeros do not count as a change (`07`
+  copies is 7; `30  03 * * *` is `30 3 * * *`). A status answer that was asked for before a save does not
+  bring the old settings back into the form. The header and the run button judge the disk only by a read of the copies
+  that succeeded for the chosen disk: after a failed read or a new disk they say nothing about space or presence until
+  the next good read.
+  - Disks are listed as `free / total free`, for example `12.3 GB / 29.8 GB free`. **Refresh disks** is an outlined
+    (secondary) button.
+  - Under **Folder on the disk** the page shows, as you type, "Backups are saved to **<place>**", the place written as
+    the router writes it: `<disk label>:/<folder>/`, or `<disk UUID>:/<folder>/` for a disk without a label (the router
+    mounts such a disk under its UUID). While the folder name is not valid the field shows its own error instead.
+  - The **Schedule (cron)** text field is only for the **Custom** choice. The quick choices fill it in themselves, and
+    the plain-words reading and the next runs under them show what will run.
+
+When something keeps "Back up now" off, the Copies tab shows one notice under the button, with a button that opens
+Settings, where it is fixed:
+
+- **No disk is chosen.** Choose a disk and save.
+- **No security key is set.** Set it in the Security key card. The page reads this from the router itself, so it
+  works when the backend is down.
+- **The disk is not connected.** The list shows what was saved. Download and delete are off. Plug the disk in, or pick
+  another one in Settings.
+- **This firmware has no full backup.** The notice has no button: there is nothing to change.
+
+When the backend is not answering, the page shows why above the tabs and polls again by itself. The Settings tab then
+holds only the security key, which works without the backend:
+
+- **Grant write access and enable the router session in Settings.** The backend is not running because the
+  capability is not granted or the session is off. The link opens mndw's own Settings, not the tab.
+- **The plugin is not approved yet / is disabled.** Approve or enable it in mndw's Settings.
+- **The backup service is starting.** Wait.
+
+## For plugin authors
+
+### Routes
+
+All routes need a session. The page calls them through `ctx.backend.fetch`. The backend also serves
+`/_mndw/ready` for the daemon. Failures are `{"ok": false, "error": {"code", "field"?}}`.
+
+| Route                     | Method | What                                                                      |
+| ------------------------- | ------ | ------------------------------------------------------------------------- |
+| `status`                  | GET    | settings, run state and phase, last run, next run, router zone            |
+| `disks`                   | GET    | USB and NVMe partitions with free space and problems                      |
+| `copies`                  | GET    | copies, newest first, whether the disk is present, and its free space and the space a run needs |
+| `download?name=<file>`    | GET    | streams a listed copy. `Content-Disposition: attachment`, `Range` works.  |
+| `settings`                | POST   | validates and saves the settings                                          |
+| `schedule/preview`        | POST   | checks a cron line, returns its parsed fields, next runs and notes        |
+| `run`                     | POST   | starts a manual run and answers `202` at once, `409` if one is going      |
+| `copies/delete`           | POST   | deletes a listed copy                                                     |
+
+The download is a plain link, `/api/plugins/device-backup-page/download?name=<file>`. A link needs only the session
+cookie, and the browser's download manager takes over. The name must be one the plugin lists, else the answer is 404.
+
+The page never parses cron. It sends the text to `schedule/preview`, so what it shows is what the scheduler runs.
+
+### How it is built
+
+- `manifest.json`: a `page` plugin with a `service` backend (protocol version 1) and the capability above.
+- `src/`: a Svelte 5 page. `model/` holds wire decoding and wording, `services/` the backend client and the security key
+  read and write, `components/` one card per area, `BackupPage.svelte` the two tabs.
+- `backend/`: a standalone Go module, `GOWORK=off`, not in the root `go.work`. It uses
+  `mndw.local/rcisock` (the router session socket), `mndw.local/httpsocket`, and
+  `github.com/netresearch/go-cron` v0.19.0 for cron parsing. Its MIT text is in `licenses/`.
+- Packages under `backend/internal/`:
+
+| Package    | What                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `router`   | RCI reads and the `copy` command. Short reads and `copy` use separate socket connections.  |
+| `disk`     | `show media` plus `/proc/self/mountinfo` to find the mount of each partition               |
+| `folder`   | the only code that touches files on the disk; no symbolic links followed                   |
+| `backup`   | one run, retention, the index of copies                                                    |
+| `schedule` | the cron dialect, the next-run math, the minute scheduler                                  |
+| `zone`     | the router's POSIX time zone rule as a Go time zone, without a zone database               |
+| `naming`   | file names                                                                                 |
+| `store`    | settings, index and run record as JSON files                                               |
+| `service`, `httpapi` | joins the parts; the routes                                                      |
+
+The router's `copy` answers are matched by `code`, not by message: `8586236` copied, `3867624` no such file (the
+folder is gone, so the run looks again and sends `copy` once more), `3867684` unknown disk.
+
+### Test it
+
+```sh
+pnpm --filter @mndw/example-device-backup-page test
+cd plugins/examples/device-backup-page/backend && GOWORK=off go test ./...
+```
+
+The Go handler tests write the answers the page's tests read (`backend/testdata/wire/*.golden.json`), so the two sides
+cannot drift apart. After a change to an answer, run
+`GOWORK=off go test ./internal/httpapi -run TestWireGoldens -update` from `backend/`, then the page tests.
+
+The first Go build needs `github.com/netresearch/go-cron` in the module cache. An offline machine needs one
+`go mod download` in `backend/` first.
+
+Validate the manifest with
+`pnpm --filter @mndw/cli exec mndw validate ../../plugins/examples/device-backup-page`.
+
+### What it costs on the router
+
+- The backend binary for `mipsle` is about 8 MB (built with the plugin build's flags, stripped).
+- Go backends on mips use about 5–6 MB of RAM. This is a figure for Go backends in general, not measured for this one.
+- The cron library adds about 170 KB. Reading the zone from the router's rule adds about 3 KB, where an embedded zone
+  database would add about 415 KB.
+
+## Read next
+
+- [Service backend (Go)](https://eralde.github.io/mndw/guides/service-backend)
+- [Manifest guide](../../../docs/plugin-author/guides/manifest.md)
+- [Frontend lifecycle](../../../docs/plugin-author/guides/frontend-lifecycle.md)
+- [All examples](../README.md)

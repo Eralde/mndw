@@ -1,0 +1,6 @@
+22 1 0:20 / / rw,relatime - ubifs ubi0:rootfs rw
+31 22 8:0 / /tmp/mnt/d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0 rw,noatime shared:5 - ext4 /dev/sda rw
+32 22 8:17 / /tmp/mnt/BACKUPS rw,noatime - ext4 /dev/sdb1 rw
+33 22 8:33 / /tmp/mnt/my\040disk rw,noatime - ext4 /dev/sdc1 rw
+34 22 0:30 / /tmp/mnt/ramdisk rw - tmpfs tmpfs rw
+broken line

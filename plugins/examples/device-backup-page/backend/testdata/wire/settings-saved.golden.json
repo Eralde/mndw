@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "ok": true,
+    "settings": {
+      "cron": "30 3 * * *",
+      "disk": "d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0",
+      "enabled": true,
+      "keepLocal": 7,
+      "subfolder": "mndw-backups"
+    }
+  }
+}

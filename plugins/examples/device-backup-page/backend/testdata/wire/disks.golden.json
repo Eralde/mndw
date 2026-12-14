@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "disks": [
+      {
+        "entware": true,
+        "freeBytes": 4,
+        "fsType": "ext4",
+        "label": "",
+        "manufacturer": "",
+        "product": "",
+        "totalBytes": 9,
+        "usable": true,
+        "uuid": "d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0"
+      }
+    ],
+    "ok": true
+  }
+}

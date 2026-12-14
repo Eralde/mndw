@@ -1,0 +1,34 @@
+{
+  "status": 200,
+  "body": {
+    "last": {
+      "attempt": 3,
+      "code": "copy-failed",
+      "durationMs": 2000,
+      "finishedAt": "2026-12-13T03:30:14Z",
+      "message": "no space left on device",
+      "ok": false,
+      "startedAt": "2026-12-13T03:30:00Z",
+      "trigger": "scheduled"
+    },
+    "missed": "2026-12-12T03:30:00Z",
+    "next": "2026-12-14T03:30:00Z",
+    "now": "2026-12-13T12:00:00Z",
+    "ok": true,
+    "run": {
+      "elapsedSec": 0,
+      "running": false
+    },
+    "settings": {
+      "cron": "30 3 * * *",
+      "disk": "d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0",
+      "enabled": true,
+      "keepLocal": 7,
+      "subfolder": "mndw-backups"
+    },
+    "zone": {
+      "known": false,
+      "name": "UTC"
+    }
+  }
+}

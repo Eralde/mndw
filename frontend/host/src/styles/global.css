@@ -218,11 +218,43 @@ h4 {
     height: var(--mndw-header-height);
   }
 
+  .mndw-header {
+    gap: 0.5rem;
+  }
+
+  /* The left block gives way first, so the right controls and the logout button stay on screen. */
+  .mndw-header__left {
+    flex: 1 1 auto;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .mndw-header__menu-toggle,
+  .mndw-header__brand {
+    flex: 0 0 auto;
+  }
+
   .mndw-header__device {
+    flex: 0 1 auto;
     overflow: hidden;
-    max-width: 35vw;
+    min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .mndw-header__right {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
+
+  /* Logout is an icon here; its accessible name and tooltip come from the button's aria-label and title. */
+  .mndw-header__logout-label {
+    display: none;
+  }
+
+  .mndw-header__logout::part(button) {
+    padding: 0.25rem;
+    line-height: 1; /* type-exception: icon */
   }
 
   .mndw-sidebar {

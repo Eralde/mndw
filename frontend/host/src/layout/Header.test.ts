@@ -507,6 +507,29 @@ describe('Header locale controls', () => {
 });
 
 describe('Header logout', () => {
+  it('names the button by its label on every width and shows the tooltip only where the label is hidden', () => {
+    const viewport = stubMobileViewport(false);
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(createHostServices())});
+    const logoutButton = target.querySelector('.mndw-header__logout');
+
+    try {
+      flushSync();
+      expect(logoutButton?.getAttribute('aria-label')).toBe('Log out');
+      expect(logoutButton?.getAttribute('title')).toBe('');
+
+      viewport.setMobile(true);
+      flushSync();
+      expect(logoutButton?.getAttribute('aria-label')).toBe('Log out');
+      expect(logoutButton?.getAttribute('title')).toBe('Log out');
+    } finally {
+      void unmount(component);
+    }
+  });
+
   it('logs out of the router', async () => {
     const target = document.createElement('div');
 

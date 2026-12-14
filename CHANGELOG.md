@@ -50,6 +50,8 @@ A part with nothing in it is left out.
 - The Ports widget keeps a DSL port visible but dimmed when firmware has no DSL component, and stops querying it.
 - Router events (internet, USB, disks, buttons) reach mndw on routers without curl: the firmware hooks now send
   them with the GNU wget that mndw already installs, and use curl only when that wget is missing.
+- On phones the header shows Log out as an icon, so it is no longer cut off at the screen edge; a long device name
+  is shortened with an ellipsis instead.
 - Device Info and Event Logger no longer grow their dashboard tile to many times its height through a hidden
   screen-reader line; on Windows that growth showed a second, classic scroll bar beside the widget's own. The Event
   Logger also keeps a usable event list when its tile is short: its controls take less height, and its minimum tile

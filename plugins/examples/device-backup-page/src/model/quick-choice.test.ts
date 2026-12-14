@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {fieldsOf, previewOf} from '../test-support/wire';
-import {type QuickChoice, cronOf, formatTime, parseTime, quickPartsOf} from './quick-choice';
+import {type QuickChoice, canBecomeTime, cronOf, formatTime, parseTime, quickPartsOf} from './quick-choice';
 
 describe('the quick choice read back from the parsed fields', () => {
   it.each<[string, QuickChoice]>([
@@ -76,6 +76,14 @@ describe('the time field', () => {
 
   it.each(['', '24:00', '12:60', '1230', '12:5', 'ab:cd', '12:30:00'])('refuses "%s"', (text) => {
     expect(parseTime(text)).toBeNull();
+  });
+
+  it.each(['', '2', '22', '22:', '22:2', '22:25', '4:1', '0:5'])('lets "%s" still become a time', (text) => {
+    expect(canBecomeTime(text)).toBe(true);
+  });
+
+  it.each(['22:222', '25', '24:00', ':3', '12:6', '12:60', 'ab', '1:2:3', '123'])('knows "%s" cannot', (text) => {
+    expect(canBecomeTime(text)).toBe(false);
   });
 
   it('writes the time with two digits', () => {

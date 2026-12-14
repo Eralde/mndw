@@ -20,11 +20,13 @@ interface Props {
   /** The text in the field changed after the preview was asked for. */
   pending: boolean;
   timeInvalid: boolean;
+  /** The time as typed while the user is on the field; null shows the time the schedule holds. */
+  timeDraft: string | null;
   cronProblem: string | null;
   i18n: Translator;
   onEnabled: (enabled: boolean) => void;
   onChoice: (choice: QuickChoice) => void;
-  onTime: (text: string) => void;
+  onTime: (text: string, commit: boolean) => void;
   onWeekday: (weekday: number) => void;
   onDay: (day: number) => void;
   onCron: (text: string) => void;
@@ -40,6 +42,7 @@ let {
   previewFailed,
   pending,
   timeInvalid,
+  timeDraft,
   cronProblem,
   i18n,
   onEnabled,
@@ -110,9 +113,10 @@ const notes = $derived.by((): string[] => {
       >
         <mndw-input
           data-testid="quick-time"
-          value={formatTime(parts.hour, parts.minute)}
+          value={timeDraft ?? formatTime(parts.hour, parts.minute)}
           placeholder="HH:MM"
-          onchange={(event: Event) => onTime((event.currentTarget as MndwInput).value)}
+          oninput={(event: Event) => onTime((event.currentTarget as MndwInput).value, false)}
+          onchange={(event: Event) => onTime((event.currentTarget as MndwInput).value, true)}
         ></mndw-input>
       </mndw-field>
 

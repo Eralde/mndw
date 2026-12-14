@@ -14,7 +14,15 @@ import {formatWallClock} from './model/format';
 import {headerStatus} from './model/header-status';
 import {type Blocker} from './model/run-text';
 import {isValidSubfolder} from './model/subfolder';
-import {DEFAULT_PARTS, type QuickChoice, type QuickParts, cronOf, parseTime, quickPartsOf} from './model/quick-choice';
+import {
+  DEFAULT_PARTS,
+  type QuickChoice,
+  type QuickParts,
+  canBecomeTime,
+  cronOf,
+  parseTime,
+  quickPartsOf,
+} from './model/quick-choice';
 import {type SettingsField, describeSettingsFailure} from './model/settings-errors';
 import {BackupClient} from './services/backup-client';
 import {type BackupPassword, readBackupPassword} from './services/backup-password';
@@ -65,7 +73,10 @@ let customLock = $state(false);
 // What the quick controls wrote last. It stands in for the parser's reading until the reading of that text arrives, so
 // two quick edits in a row build on each other.
 let written = $state<QuickParts | null>(null);
-let timeInvalid = $state(false);
+// The text in the time field while the user is on it, and whether they have left it. It stays as typed (the field is not
+// rewritten from the parts) and is dropped once something else writes the schedule.
+let timeDraft = $state<string | null>(null);
+let timeLeft = $state(false);
 let preview = $state<Preview | null>(null);
 let previewFor = $state<string | null>(null);
 let previewFailed = $state(false);
@@ -111,12 +122,15 @@ const parts = $derived.by((): QuickParts => {
   return preview?.ok === true ? quickPartsOf(preview.fields) : {choice: 'custom', ...DEFAULT_PARTS};
 });
 const choice = $derived.by((): QuickChoice => customLock ? 'custom' : parts.choice);
+// A draft that is not a time yet keeps Save off, whether or not the error shows.
+const timeUnusable = $derived(timeDraft !== null && parseTime(timeDraft) === null);
+const timeInvalid = $derived(timeUnusable && (timeLeft || !canBecomeTime(timeDraft ?? '')));
 const subfolderProblem = $derived(isValidSubfolder(subfolder) ? null : $translator.t('settings.error.bad-subfolder'));
 // Only a checked schedule is sent: while the preview is on its way, or when it failed, the backend would be asked to
 // judge text the page cannot vouch for.
 const previewOk = $derived(!previewPending && !previewFailed && preview?.ok === true);
 const canSave = $derived(
-  dirty && !saving && keepValue !== null && !timeInvalid && subfolderProblem === null && previewOk,
+  dirty && !saving && keepValue !== null && !timeUnusable && subfolderProblem === null && previewOk,
 );
 // The copies of the disk the settings name, as of the last successful read; null when there is no such read.
 const liveCopies = $derived.by((): CopiesAnswer | null => {
@@ -456,7 +470,7 @@ function writeQuick(next: Exclude<QuickChoice, 'custom'>, from: Omit<QuickParts,
 
   cron = cronOf(next, from);
   written = {...from, choice: next};
-  timeInvalid = false;
+  timeDraft = null;
   touched('cron');
   requestPreview(cron, 0);
 }
@@ -465,7 +479,7 @@ function onCron(text: string): void {
   cron = text;
   written = null;
   customLock = true;
-  timeInvalid = false;
+  timeDraft = null;
   touched('cron');
   requestPreview(text, PREVIEW_DEBOUNCE_MS);
 }
@@ -485,7 +499,7 @@ function onChoice(next: QuickChoice): void {
     ) {
       cron = restore;
       written = null;
-      timeInvalid = false;
+      timeDraft = null;
       touched('cron');
       requestPreview(cron, 0);
     }
@@ -497,20 +511,17 @@ function onChoice(next: QuickChoice): void {
   writeQuick(next, {...parts, weekday: held.weekday ?? parts.weekday, day: held.day ?? parts.day});
 }
 
-function onTime(text: string): void {
+// `commit` is the user leaving the field (or Enter); typing alone comes without it. Every valid text writes the schedule
+// at once, so Save follows the field, but the text stays as typed until the field is left.
+function onTime(text: string, commit: boolean): void {
   const time = parseTime(text);
 
-  if (time === null) {
-    timeInvalid = true;
-
-    return;
-  }
-
-  timeInvalid = false;
-
-  if (choice !== 'custom') {
+  if (time !== null && choice !== 'custom') {
     writeQuick(choice, {...parts, ...time});
   }
+
+  timeDraft = commit && time !== null ? null : text;
+  timeLeft = commit;
 }
 
 async function save(): Promise<void> {
@@ -780,6 +791,7 @@ onMount(() => {
               {previewFailed}
               pending={previewPending}
               {timeInvalid}
+              {timeDraft}
               cronProblem={problems.cron ?? null}
               i18n={$translator}
               onEnabled={(value) => {

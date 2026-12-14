@@ -80,6 +80,30 @@ export function formatTime(hour: number, minute: number): string {
   return `${pad(hour)}:${pad(minute)}`;
 }
 
+/**
+ * Whether more typing could still turn the text into a time `parseTime` accepts. `22:2` can, `22:222` and `25` cannot;
+ * the field flags the second kind at once and leaves the first alone until the user leaves it.
+ */
+export function canBecomeTime(text: string): boolean {
+  const match = /^(\d{0,2})(?::(\d{0,2}))?$/.exec(text.trim());
+
+  if (match === null) {
+    return false;
+  }
+
+  const [, hour = '', minute] = match;
+
+  if (hour.length === 2 && Number(hour) > 23) {
+    return false;
+  }
+
+  if (minute === undefined) {
+    return true;
+  }
+
+  return hour !== '' && (minute.length === 0 || Number(minute[0]) <= 5);
+}
+
 /** `H:MM` or `HH:MM` on the 24-hour clock; null for anything else. */
 export function parseTime(text: string): {hour: number; minute: number} | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim());

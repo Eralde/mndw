@@ -3050,4 +3050,81 @@ describe('the schedule after a detour through another choice', () => {
     expect(lastPreview(page)).toBe(`30 3 * * ${shown}`);
     expect(quick(page).value).toBe('weekly');
   });
+
+  describe('typing the time', () => {
+    const timeField = (page: Mounted): MndwInput => page.q('quick-time') as MndwInput;
+    const shownError = (page: Mounted): boolean =>
+      page.q('schedule-card').textContent?.includes('Enter the time as HH:MM') === true;
+
+    it.each(['daily', 'weekly', 'monthly'] as const)(
+      'turns Save on while typing, in %s, and off when undone',
+      async (choice) => {
+        const cron = {daily: '30 3 * * *', weekly: '30 3 * * 5', monthly: '30 3 15 * *'}[choice];
+        const page = open(savedAs(cron));
+
+        await ready(page);
+        await vi.waitFor(() => expect(quick(page).value).toBe(choice));
+        await waitPreview(page);
+        await type(timeField(page), '4:15');
+        await waitPreview(page);
+
+        expect(saveOff(page)).toBe(false);
+        expect(lastPreview(page)).toBe(cron.replace('30 3', '15 4'));
+
+        await type(timeField(page), '03:30');
+        await waitPreview(page);
+
+        expect(saveOff(page)).toBe(true);
+      },
+    );
+
+    it('shows the error for a text that cannot become a time, before the field is left', async () => {
+      const page = open(savedAs('30 3 * * *'));
+
+      await ready(page);
+      await waitPreview(page);
+      await type(timeField(page), '22:222');
+
+      expect(shownError(page)).toBe(true);
+      expect(saveOff(page)).toBe(true);
+
+      await type(timeField(page), '22:25');
+      await waitPreview(page);
+
+      expect(shownError(page)).toBe(false);
+      expect(saveOff(page)).toBe(false);
+    });
+
+    it('keeps Save off and the text as typed on the way to a time, and flags it only once the field is left', async () => {
+      const page = open(savedAs('30 3 * * *'));
+
+      await ready(page);
+      await waitPreview(page);
+      await type(timeField(page), '22:2');
+
+      expect(shownError(page)).toBe(false);
+      expect(saveOff(page)).toBe(true);
+      expect(timeField(page).value).toBe('22:2');
+
+      await type(timeField(page), '22:2', 'change');
+
+      expect(shownError(page)).toBe(true);
+      expect(saveOff(page)).toBe(true);
+    });
+
+    it('does not reformat a valid time while it is typed, only when the field is left', async () => {
+      const page = open(savedAs('30 3 * * *'));
+
+      await ready(page);
+      await waitPreview(page);
+      await type(timeField(page), '4:15');
+      await waitPreview(page);
+
+      expect(timeField(page).value).toBe('4:15');
+
+      await type(timeField(page), '4:15', 'change');
+
+      expect(timeField(page).value).toBe('04:15');
+    });
+  });
 });

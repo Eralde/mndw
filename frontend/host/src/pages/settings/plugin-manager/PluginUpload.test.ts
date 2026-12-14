@@ -615,7 +615,7 @@ describe('PluginUpload', () => {
       void unmount(second.component);
     });
 
-    it('reopens the item for a drop after the user collapsed it without overwriting closed', async () => {
+    it('returns a user-collapsed block opened by a drop to collapsed without writing the stored state', async () => {
       const upload = deferred<UploadResult>();
       const uploadFile = vi.fn().mockReturnValue(upload.promise);
       const {component, target} = mountUpload({uploadFile});
@@ -626,13 +626,46 @@ describe('PluginUpload', () => {
 
       instance.submit(zip());
       flushSync();
-      await uploadUi(target);
 
-      expect((await uploadUi(target)).item.open).toBe(true);
+      const {item} = await uploadUi(target);
+
+      expect(item.open).toBe(true);
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       upload.resolve({status: 'installed', entry});
-      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
+      await vi.waitFor(() => expect(item.open).toBe(false));
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
+
+      void unmount(component);
+    });
+
+    it('returns a user-collapsed block opened by the empty-state action to collapsed with focus on the trigger', async () => {
+      localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+
+      const upload = deferred<UploadResult>();
+      const uploadFile = vi.fn().mockReturnValue(upload.promise);
+      const {component, target} = mountUpload({uploadFile});
+      const instance = component as unknown as {submit: (file: File) => void; reveal: () => Promise<void>};
+      const {item, trigger} = await uploadUi(target);
+      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
+
+      if (!dropzone) {
+        throw new Error('Plugin dropzone was not rendered.');
+      }
+
+      await instance.reveal();
+      expect(
+        document.activeElement === dropzone
+          || dropzone.contains(document.activeElement)
+          || dropzone.shadowRoot?.contains(document.activeElement) === true,
+      ).toBe(true);
+      instance.submit(zip());
+      flushSync();
+      upload.resolve({status: 'installed', entry});
+      await vi.waitFor(() => expect(item.open).toBe(false));
+
+      expect(item.shadowRoot?.activeElement).toBe(trigger);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       void unmount(component);
     });
@@ -675,7 +708,7 @@ describe('PluginUpload', () => {
       void unmount(component);
     });
 
-    it('uploads from the expanded panel and collapses after the install without saving that collapse', async () => {
+    it('keeps an open block open after installing without saving the open state', async () => {
       const onInstalled = vi.fn();
       const onUploaded = vi.fn();
       const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
@@ -683,78 +716,36 @@ describe('PluginUpload', () => {
 
       await drop(target, zip());
 
-      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
+      await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
+
+      const {item} = await uploadUi(target);
+
+      expect(item.open).toBe(true);
       expect(onInstalled).toHaveBeenCalledOnce();
-      expect(onUploaded).toHaveBeenCalledWith('network-tools');
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
     });
 
-    it('moves focus from the panel to the item trigger when an install collapses it', async () => {
-      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
-      const {component, target} = mountUpload({uploadFile});
-      const {item, trigger} = await uploadUi(target);
-      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
-
-      if (!dropzone) {
-        throw new Error('Plugin dropzone was not rendered.');
-      }
-
-      dropzone.focus();
-
-      expect(
-        document.activeElement === dropzone
-          || dropzone.contains(document.activeElement)
-          || dropzone.shadowRoot?.contains(document.activeElement) === true,
-      ).toBe(true);
-
-      await drop(target, zip());
-
-      await vi.waitFor(() => expect(item.open).toBe(false));
-      expect(item.shadowRoot?.activeElement).toBe(trigger);
-
-      void unmount(component);
-    });
-
-    it('leaves focus outside the panel on the install collapse', async () => {
-      const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
-      const {component, target} = mountUpload({uploadFile});
-      const outside = document.createElement('button');
-
-      target.appendChild(outside);
-      outside.focus();
-
-      expect(document.activeElement).toBe(outside);
-
-      await drop(target, zip());
-
-      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
-      expect(document.activeElement).toBe(outside);
-
-      void unmount(component);
-    });
-
-    it('moves focus from the panel to the item trigger when an approval collapses it', async () => {
+    it('keeps an open block open after approving a pending upload without saving the open state', async () => {
+      const onUploaded = vi.fn();
       const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
       const openApproval = vi.fn().mockResolvedValue('approve');
       const {component, target} = mountUpload({
         uploadFile,
         openApproval,
+        onUploaded,
         onApprove: vi.fn().mockResolvedValue(true),
       });
-      const {item, trigger} = await uploadUi(target);
-      const dropzone = target.querySelector<HTMLElement>('mndw-dropzone');
 
-      if (!dropzone) {
-        throw new Error('Plugin dropzone was not rendered.');
-      }
-
-      dropzone.focus();
       await drop(target, zip());
 
-      await vi.waitFor(() => expect(item.open).toBe(false));
-      expect(item.shadowRoot?.activeElement).toBe(trigger);
+      await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
+
+      const {item} = await uploadUi(target);
+
+      expect(item.open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
     });
@@ -824,25 +815,34 @@ describe('PluginUpload', () => {
       void unmount(component);
     });
 
-    it('collapses after an approved pending upload without saving that collapse', async () => {
-      const onUploaded = vi.fn();
-      const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
-      const openApproval = vi.fn().mockResolvedValue('approve');
-      const {component, target} = mountUpload({
-        uploadFile,
-        openApproval,
-        onUploaded,
-        onApprove: vi.fn().mockResolvedValue(true),
-      });
+    it.each([
+      {label: 'denied', decision: 'deny' as const},
+      {label: 'dismissed', decision: undefined},
+    ])(
+      'returns a user-collapsed block opened by a drop to collapsed after the pending upload is $label',
+      async ({decision}) => {
+        const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
+        const openApproval = vi.fn().mockResolvedValue(decision);
+        const {component, target} = mountUpload({
+          uploadFile,
+          openApproval,
+          onDeny: vi.fn().mockResolvedValue(true),
+          onDismiss: vi.fn(),
+        });
+        const instance = component as unknown as {submit: (file: File) => void};
 
-      await drop(target, zip());
+        await toggleUpload(target);
+        instance.submit(zip());
+        flushSync();
 
-      await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
-      await vi.waitFor(() => expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false));
-      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
+        await vi.waitFor(() =>
+          expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(false)
+        );
+        expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
-      void unmount(component);
-    });
+        void unmount(component);
+      },
+    );
 
     it('translates the item title', async () => {
       const {component, target} = mountUpload();
@@ -911,6 +911,22 @@ describe('PluginUpload', () => {
       await vi.waitFor(() =>
         expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Updated “Network Tools” to 1.1.0.'})
       );
+
+      void unmount(component);
+    });
+
+    it('keeps an open block open after approving an update without saving the open state', async () => {
+      const onUploaded = vi.fn();
+      const {component, target} = await dropUpdate('approve', {
+        onApprove: vi.fn().mockResolvedValue(true),
+        onUploaded,
+      });
+
+      await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
+      flushSync();
+
+      expect(target.querySelector<MndwAccordionItem>('mndw-accordion-item')?.open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
     });

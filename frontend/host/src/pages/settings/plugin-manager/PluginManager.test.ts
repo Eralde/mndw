@@ -1005,7 +1005,7 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('collapses the zone after an upload and shows the new plugin even through a filter', async () => {
+    it('keeps the zone open after an upload and shows the new plugin even through a filter', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
 
@@ -1026,7 +1026,8 @@ describe('PluginManager', () => {
       target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
 
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
-      await vi.waitFor(() => expect(uploadItem(target).open).toBe(false));
+      expect(uploadItem(target).open).toBe(true);
+      expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
       expect(input.value).toBe('');
       expect(target.querySelector('[data-plugin="fresh"] .mndw-installed__details')).not.toBeNull();
 

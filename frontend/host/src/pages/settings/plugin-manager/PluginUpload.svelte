@@ -77,7 +77,8 @@ function pluginLabel(entry: PluginListEntry): string {
 
 let status = $state<UploadStatus>('idle');
 // Expanded by default, whatever the number of installed plugins; only an explicit collapse changes that.
-let open = $state(readPluginUploadOpen());
+let rememberedOpen = readPluginUploadOpen();
+let open = $state(rememberedOpen);
 let uploadItem: MndwAccordionItem | undefined = $state();
 let dropzone: MndwDropzone | undefined = $state();
 let error = $state('');
@@ -149,7 +150,7 @@ function markInstalled(entry: PluginListEntry): void {
   );
 
   status = 'success';
-  collapseUpload();
+  restoreUploadOpen();
   onInstalled();
   onUploaded(entry.name);
 }
@@ -192,6 +193,7 @@ async function resolvePending(
 
     if (!approved) {
       status = 'idle';
+      restoreUploadOpen();
 
       return;
     }
@@ -210,7 +212,7 @@ async function resolvePending(
     );
 
     status = 'success';
-    collapseUpload();
+    restoreUploadOpen();
     onUploaded(entry.name);
   } else if (decision === 'deny') {
     await onDeny(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
@@ -220,6 +222,7 @@ async function resolvePending(
     }
 
     status = 'idle';
+    restoreUploadOpen();
   } else {
     if (destroyed) {
       return;
@@ -228,6 +231,7 @@ async function resolvePending(
     onDismiss();
 
     status = 'idle';
+    restoreUploadOpen();
   }
 }
 
@@ -344,7 +348,7 @@ function focusIsInsideUploadPanel(): boolean {
 }
 
 /**
- * The auto-collapse after an install or approval is not the user's choice, so it does not write the stored value.
+ * Returning to a remembered collapse is not a new choice, so it does not write the stored value.
  * Move focus to the trigger first when the panel held it, or it would fall to the page body as the panel hides.
  */
 function collapseUpload(): void {
@@ -357,6 +361,17 @@ function collapseUpload(): void {
   }
 }
 
+/** After an upload flow that may have opened the block, show the user's own open or collapsed state. */
+function restoreUploadOpen(): void {
+  if (rememberedOpen) {
+    open = true;
+
+    return;
+  }
+
+  collapseUpload();
+}
+
 /**
  * The only place that writes the remembered choice: the item reports user toggles with `mndwaccordiontoggle`,
  * which does not fire for the programmatic reveal and collapse below.
@@ -364,6 +379,7 @@ function collapseUpload(): void {
 function onUploadToggle(event: Event): void {
   const next = (event as CustomEvent<MndwAccordionToggleDetail>).detail.open;
 
+  rememberedOpen = next;
   open = next;
   writePluginUploadOpen(next);
 }

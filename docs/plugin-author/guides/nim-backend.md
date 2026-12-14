@@ -590,6 +590,8 @@ logged and ignored so shutdown can continue. Programs that are still running are
 returns, the read-only getter `backend.shutdownReason` still reports the reason; it reports `stop` if the host omits
 the field, sends an unknown value, or the connection ends without a shutdown frame.
 
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+
 ## Errors
 
 - **A call to the host** raises `HostError`; see [Calls to the host](#calls-to-the-host). `canceled` and `closed`

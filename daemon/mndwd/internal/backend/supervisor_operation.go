@@ -66,7 +66,7 @@ func (s *Supervisor) beginLocked(name string, op Operation, want Intent) beginOu
 	}
 
 	run := s.newRunLocked(name, op, want)
-	run.discardRecordOnFailure = createdRecord && op == OpUpdating
+	run.discardRecordOnFailure = createdRecord && (op == OpStarting || op == OpUpdating)
 	record = s.ensureTransitionRecordLocked(name)
 	record.transition.intent = want
 	record.transition.operation = op
@@ -86,7 +86,6 @@ func (s *Supervisor) supersedeLocked(record *pluginRecord, op Operation, want In
 	oldRun.cancel()
 
 	run := s.newRunLocked(oldRun.name, op, want)
-	run.discardRecordOnFailure = false
 	record.transition.intent = want
 	record.transition.operation = op
 	record.transition.priorIntent = priorIntent
@@ -205,6 +204,12 @@ func (s *Supervisor) terminalizeLocked(run *operationRun, intent Intent, err err
 
 	retire := record.retireOnCommit && err == nil
 	discard := run.discardRecordOnFailure && err != nil
+
+	if run.op == OpStarting && record.service != nil {
+		// A failed start with a recorded runtime state must remain visible for retry and diagnostics.
+		discard = false
+	}
+
 	record.retireOnCommit = false
 
 	if retire || discard {

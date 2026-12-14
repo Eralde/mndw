@@ -57,6 +57,7 @@ func writeCatalogGzip(t *testing.T, dir, locale, contents string) {
 	t.Helper()
 
 	path := filepath.Join(dir, "i18n", locale+".json.gz")
+
 	writeGzipFile(t, path, contents)
 }
 
@@ -295,6 +296,74 @@ func TestListEntryCarriesTranslatedNamesInEveryState(t *testing.T) {
 		t.Run(plugin, func(t *testing.T) {
 			assertNames(t, names[plugin], want)
 		})
+	}
+}
+
+func TestStagedUpdateListProjectionCachesNamesSeparatelyWithoutRuntimeState(t *testing.T) {
+	const name = "cached-update"
+	manifestFor := func(version string) string {
+		return strings.TrimSuffix(namesManifest(name, version), "}") +
+			`,"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+	}
+	srv, store, handler, cfg := newLifecycleHarnessWith(t, &goldenRuntime{}, &capabilityTestController{available: true}, func(cfg *Config) {
+		cfg.ActivationGates = unmetWriteActivationGates()
+	})
+	installedAt := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	updateAt := installedAt.Add(time.Hour)
+	oldManifest := manifestFor("1.0.0")
+	newManifest := manifestFor("2.0.0")
+
+	seedGoldenPlugin(t, store, name, state.ApprovalApproved, true, oldManifest, installedAt)
+
+	digest := strings.Repeat("a", 64)
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins[name].PendingUpdate = &state.PendingUpdate{
+			Digest: digest, Version: "2.0.0", Manifest: json.RawMessage(newManifest), UploadedAt: updateAt,
+			Size: 100, Changes: json.RawMessage(`{"needsApproval":true}`), Phase: state.PendingUpdatePhaseStaged,
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed staged update: %v", err)
+	}
+
+	activeDir := filepath.Join(cfg.UserPluginsDir, name)
+	stagedDir := filepath.Join(cfg.StagingDir, updateStageName(name, digest))
+
+	writeCatalog(t, activeDir, "en", `{"manifest.label":"Installed English"}`)
+	writeCatalog(t, activeDir, "ru", `{"manifest.label":"Установленное"}`)
+	writeCatalog(t, stagedDir, "en", `{"manifest.label":"Staged English"}`)
+	writeCatalog(t, stagedDir, "ru", `{"manifest.label":"Новая версия"}`)
+
+	if err := store.SetCapabilityGrant(name, "persistent-rci-session:write", true); err != nil {
+		t.Fatalf("grant installed capability: %v", err)
+	}
+
+	for i := 0; i < 2; i++ {
+		entry, found := findEntry(listPlugins(t, srv, "/api/mgmt/list"), name)
+
+		if !found || entry.PendingUpdate == nil {
+			t.Fatalf("list entry = %+v, found=%t; want staged update", entry, found)
+		}
+
+		if entry.Names["en"].Label != "Installed English" || entry.PendingUpdate.Entry.Names["en"].Label != "Staged English" {
+			t.Fatalf("installed/staged names = %+v / %+v", entry.Names, entry.PendingUpdate.Entry.Names)
+		}
+
+		if entry.PendingUpdate.Entry.Runtime != nil || entry.PendingUpdate.Entry.CapabilityGrants != nil ||
+			len(entry.PendingUpdate.Entry.ActivationBlockers) != 0 || entry.PendingUpdate.Entry.InstalledAt != "" {
+			t.Fatalf("staged projection includes installed runtime state: %+v", entry.PendingUpdate.Entry)
+		}
+
+		if i == 0 {
+			writeCatalog(t, activeDir, "en", `{"manifest.label":"Changed Installed"}`)
+			writeCatalog(t, stagedDir, "en", `{"manifest.label":"Changed Staged"}`)
+		}
+	}
+
+	if handler.plugins.names.size() != 2 {
+		t.Fatalf("name cache size = %d, want separate installed and staged entries", handler.plugins.names.size())
 	}
 }
 

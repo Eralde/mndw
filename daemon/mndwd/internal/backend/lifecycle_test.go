@@ -259,6 +259,22 @@ func TestDropServiceRetiresTheRecord(t *testing.T) {
 	}
 }
 
+func TestFailedFreshStartWithoutServiceDiscardsSupervisorRecord(t *testing.T) {
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	err := runtime.ExecuteLifecycle("unseen", OpStarting, IntentRun,
+		func(context.Context, LifecycleControl) error { return errors.New("start failed before runtime setup") })
+	if err == nil {
+		t.Fatal("start lifecycle succeeded, want the injected failure")
+	}
+
+	snapshot := runtime.supervisor.pluginSnapshot("unseen")
+
+	if snapshot.transitionPresent || snapshot.servicePresent || snapshot.desiredPresent {
+		t.Fatalf("failed fresh start retained supervisor state: %+v", snapshot)
+	}
+}
+
 func TestUpdateWithStopIntentIsAdmittedForDisabledPlugin(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 	called := false

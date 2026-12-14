@@ -92,6 +92,26 @@ version that created the project; while the product is `0.x`, breaking API, mani
 minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated upgrade rule.
 `mndw pack` records the exact SDK and shared dependency versions used to build the plugin in `mndw.lock.json`.
 
+## Updating a plugin
+
+Upload a new ZIP for an installed user plugin through Settings → Plugins. The current version keeps running while the
+update waits for approval. Approving swaps the files and starts the new version. The backend receives shutdown reason
+`upgrade`; keep router objects available across that restart and recreate process-local state when the new version
+starts. A deletion sends `remove` instead.
+
+The daemon asks for approval when backend files or settings change, when the update adds a capability, or when files
+the backend can read change:
+
+- For a Lua backend on both versions with no `exec:` capability on either, only regular files under `backend/` count.
+- For native or shell backends, or either version declaring `exec:`, every regular plugin file counts except
+  `manifest.json` and `mndw.lock.json`.
+- Backend settings include kind, runtime, protocol version, command, arguments, packages, host services, route commands,
+  and every field of a public route. A binary rebuild changes a backend file, so it always asks for approval.
+
+Removing capabilities or dropping the backend does not need approval. Files outside `backend/` do not need approval
+under the Lua-only scope. A running `exec` script is not waited for during the swap; avoid relying on its plugin
+directory path after an update begins.
+
 During approval, the install screen warns if the plugin was built for a newer SDK or a different
 major version of a host-shared dependency. The warning explains the compatibility risk, but installing
 is still allowed. A plugin built against an older SDK minor version installs silently.

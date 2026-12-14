@@ -123,6 +123,29 @@ func (h *pluginsAPI) decodeLifecycleName(w http.ResponseWriter, r *http.Request)
 	return name, true
 }
 
+func (h *pluginsAPI) decodeLifecycleRequest(w http.ResponseWriter, r *http.Request) (nameRequest, bool) {
+	req, apiErr := decodeNameRequest(r)
+
+	if apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return nameRequest{}, false
+	}
+
+	return req, true
+}
+
+func (h *pluginsAPI) lockNameForRequest(w http.ResponseWriter, name string) bool {
+	if h.nameLocks.tryLock(name) {
+		return true
+	}
+
+	httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendMaintenance,
+		"plugin lifecycle operation already in progress"))
+
+	return false
+}
+
 func (h *pluginsAPI) lookupStoredPlugin(name string) (*state.Plugin, *httpx.APIError) {
 	p, ok := h.store.Get(name)
 

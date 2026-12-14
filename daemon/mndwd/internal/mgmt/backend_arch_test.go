@@ -317,3 +317,39 @@ func TestUploadCorruptBackendEntryIsInvalidZip(t *testing.T) {
 
 	assertCode(t, resp, httpx.CodeInvalidZip)
 }
+
+func TestUploadRejectsWrongArchitectureForInstalledUpdate(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, _, cfg := newLifecycleHarnessWith(t, runtime, nil, func(config *Config) {
+		config.Platform = Platform{GOOS: "linux", GOARCH: "arm64"}
+	})
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	runtime.calls = nil
+	manifestJSON := strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
+	response := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json":  manifestJSON,
+		"index.js":       "new",
+		"backend/run.sh": elfHeader(1, 2, 8),
+	}))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("update upload status = %d, want 400", response.StatusCode)
+	}
+
+	assertCode(t, response, httpx.CodeBackendArchMismatch)
+
+	record, _ := store.Get("svc")
+
+	if record.Version != "1.0.0" || record.PendingUpdate != nil || len(runtime.calls) != 0 {
+		t.Fatalf("plugin after wrong-architecture update = %+v, lifecycle calls=%+v", record, runtime.calls)
+	}
+
+	if entries, err := os.ReadDir(cfg.StagingDir); err == nil && len(entries) != 0 {
+		t.Fatalf("staging after wrong-architecture update = %v", entries)
+	}
+}

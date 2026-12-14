@@ -210,13 +210,14 @@ func run(cfg Config) (err error) {
 // components is the fully-wired daemon. Close releases everything assemble
 // started, newest first.
 type components struct {
-	handler   http.Handler
-	reg       *registry.Registry
-	runtime   *backend.Runtime
-	gateway   *backend.Gateway
-	telemetry *telemetry.Capability
-	events    *eventLifecycle
-	cleanup   cleanupStack
+	handler        http.Handler
+	reg            *registry.Registry
+	runtime        *backend.Runtime
+	gateway        *backend.Gateway
+	telemetry      *telemetry.Capability
+	events         *eventLifecycle
+	recoverUpdates func()
+	cleanup        cleanupStack
 }
 
 // start reconciles the backends and starts the event stream, once, after the
@@ -225,6 +226,10 @@ type components struct {
 // service manifests; it never runs opkg retries or executes plugin commands
 // before the listener is available.
 func (c *components) start(ctx context.Context) error {
+	if c.recoverUpdates != nil {
+		c.recoverUpdates()
+	}
+
 	reconcileBackendList(ctx, c.runtime, c.reg)
 
 	return c.events.Start(ctx)
@@ -475,7 +480,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return nil
 	})
 
-	mgmtMux := registerMgmt(mux, core, intake, mgmtServices{
+	mgmtMux, recoverUpdates := registerMgmt(mux, core, intake, mgmtServices{
 		opkg:                 opkgMgr,
 		selfUpdate:           selfUpdateService,
 		service:              serviceMgr,
@@ -494,7 +499,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	registerPalette(mux, mgmtMux, paletteStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
-	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, reg)
+	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
 
 	var routed http.Handler = mux
 
@@ -626,7 +631,7 @@ func rejectWebSocketBody(next http.Handler) http.Handler {
 
 // registerMgmt mounts the session-gated management surface and returns its mux so
 // other session-gated routes (e.g. protected palette) can share the gate.
-func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) *http.ServeMux {
+func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) (*http.ServeMux, func()) {
 	mgmtHandler := mgmt.New(mgmt.Config{
 		StagingDir:                        core.cfg.StagingDir(),
 		UserPluginsDir:                    core.cfg.UserPluginsDir,
@@ -647,14 +652,12 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		EventPublisher:                    services.events,
 	})
 
-	mgmtHandler.RecoverPendingUpdates()
-
 	mgmtMux := http.NewServeMux()
 
 	mgmtHandler.Register(mgmtMux)
 	mux.Handle("/api/mgmt/", core.verifier.Middleware(intake.Middleware(mgmt.BodyLimitForRequest(maxUploadBytes), mgmtMux)))
 
-	return mgmtMux
+	return mgmtMux, mgmtHandler.RecoverPendingUpdates
 }
 
 // registerAccess mounts the consent/diagnostics surface and assembles the

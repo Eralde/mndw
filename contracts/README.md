@@ -103,7 +103,7 @@ least one golden, so a new optional field must be seeded before it can pass.
 `enums.json` is handwritten:
 `source`, `approval`, and `runtimeState` must equal the daemon constants (the Go
 test finds them by parsing `internal/state` and `internal/backend`) and the host
-Zod enums.
+Zod enums. `errorCodes` lists only codes the host maps specially, not every code.
 
 SDK and Go tests check their WebSocket close-code constants against the generated
 copies of `contracts/protocol/backend-websocket-close-codes.json`.

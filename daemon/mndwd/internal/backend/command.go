@@ -18,6 +18,12 @@ func ValidateCommand(pluginDir, relative string) (ValidatedCommand, error) {
 	return validateCommand(pluginDir, relative, commandRules{})
 }
 
+// ValidateCommandForStaging checks command paths and shebangs before an upload is installed. Staged commands are not
+// executable yet, so this skips only the executable-bit requirement.
+func ValidateCommandForStaging(pluginDir, relative string) (ValidatedCommand, error) {
+	return validateCommand(pluginDir, relative, commandRules{allowNonExecutable: true})
+}
+
 // validateBuiltinCommand permits the trusted dev-only builtin root symlink used by `mndw dev`.
 // It keeps command-path symlink rejection unchanged.
 func validateBuiltinCommand(pluginDir, relative string) (ValidatedCommand, error) {
@@ -31,8 +37,9 @@ func validateHostScript(pluginDir, relative string, allowRootSymlink bool) (Vali
 }
 
 type commandRules struct {
-	allowRootSymlink bool
-	script           bool
+	allowRootSymlink   bool
+	allowNonExecutable bool
+	script             bool
 }
 
 func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedCommand, error) {
@@ -103,7 +110,7 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		return ValidatedCommand{Path: filepath.Join(root, relPath)}, nil
 	}
 
-	if info.Mode().Perm()&0o111 == 0 {
+	if !rules.allowNonExecutable && info.Mode().Perm()&0o111 == 0 {
 		return ValidatedCommand{}, fmt.Errorf("command is not executable: %q", relative)
 	}
 

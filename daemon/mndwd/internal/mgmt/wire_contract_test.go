@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/httpx"
 	"mndwd/internal/state"
 )
 
@@ -45,7 +46,9 @@ func (r *goldenRuntime) Status(name string) backend.RuntimeStatus {
 
 const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
-const goldenBetaServiceManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.0.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
+const goldenBetaServiceManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.0.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["events:wan"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
+
+const goldenBetaUpdateManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.1.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/next","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
 const goldenDeltaRCIManifest = `{"manifestVersion":1,"name":"delta-rci","version":"1.0.0","type":"widget","label":"Delta","description":"Demonstrates approved RCI capabilities.","entry":"index.js","size":{"w":4,"h":3},"capabilities":["persistent-rci-session:read","persistent-rci-session:write","events:wan"]}`
 
@@ -198,6 +201,21 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 
+	updateDigest := strings.Repeat("a", 64)
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["beta-service"].PendingUpdate = &state.PendingUpdate{
+			Digest: updateDigest, Version: "2.1.0", Manifest: json.RawMessage(goldenBetaUpdateManifest),
+			UploadedAt: time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC), Size: 2048,
+			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":true,"otherFiles":false,"backendSettings":["command"],"addedCapabilities":["persistent-rci-session:write"],"removedCapabilities":["events:wan"]}`),
+			Phase:   state.PendingUpdatePhaseStaged,
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed pending update: %v", err)
+	}
+
 	for _, pluginDir := range []string{
 		filepath.Join(cfg.UserPluginsDir, "alpha-page"),
 		filepath.Join(cfg.StagingDir, "gamma-exec"),
@@ -209,6 +227,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(pluginDir, "mndw.lock.json"), []byte(`{"lockVersion":1,"sdkVersion":"1.4.0","sharedDependencies":{"rxjs":"7.8.2"}}`), 0o644); err != nil {
 			t.Fatalf("write golden plugin lock: %v", err)
 		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("beta-service", updateDigest)), 0o755); err != nil {
+		t.Fatalf("create staged update directory: %v", err)
 	}
 
 	// alpha-page's names: a nested and a flat catalog, one locale without a description.
@@ -284,8 +306,13 @@ func joinWirePath(prefix, name string) string {
 	return prefix + "." + name
 }
 
-// declareWirePaths records every JSON path t can encode. Map values are "*".
+// declareWirePaths records every JSON path t can encode. Map values are "*". Ancestor tracking limits recursive wire
+// types such as pendingUpdate.entry to one projection.
 func declareWirePaths(t reflect.Type, prefix string, out map[string]bool) {
+	declareWirePathsWithAncestors(t, prefix, out, make(map[reflect.Type]bool))
+}
+
+func declareWirePathsWithAncestors(t reflect.Type, prefix string, out map[string]bool, ancestors map[reflect.Type]bool) {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -294,17 +321,25 @@ func declareWirePaths(t reflect.Type, prefix string, out map[string]bool) {
 		return
 	}
 
+	if ancestors[t] {
+		return
+	}
+
+	ancestors[t] = true
+
+	defer delete(ancestors, t)
+
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array:
-		declareWirePaths(t.Elem(), prefix, out)
+		declareWirePathsWithAncestors(t.Elem(), prefix, out, ancestors)
 	case reflect.Map:
-		declareWirePaths(t.Elem(), prefix+".*", out)
+		declareWirePathsWithAncestors(t.Elem(), prefix+".*", out, ancestors)
 	case reflect.Struct:
 		for i := range t.NumField() {
 			field := t.Field(i)
 
 			if field.Anonymous && field.Tag.Get("json") == "" {
-				declareWirePaths(field.Type, prefix, out)
+				declareWirePathsWithAncestors(field.Type, prefix, out, ancestors)
 
 				continue
 			}
@@ -318,7 +353,7 @@ func declareWirePaths(t reflect.Type, prefix string, out map[string]bool) {
 			path := joinWirePath(prefix, name)
 			out[path] = true
 
-			declareWirePaths(field.Type, path, out)
+			declareWirePathsWithAncestors(field.Type, path, out, ancestors)
 		}
 	}
 }
@@ -510,6 +545,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		RuntimeState                  []string `json:"runtimeState"`
 		ActivationBlockerReason       []string `json:"activationBlockerReason"`
 		ActivationBlockerPrerequisite []string `json:"activationBlockerPrerequisite"`
+		ErrorCodes                    []string `json:"errorCodes"`
 	}
 
 	if err := json.Unmarshal(readWireFixture(t, "enums.json"), &enums); err != nil {
@@ -531,5 +567,9 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		if !slices.Equal(declared, sortedCopy(tc.contract)) {
 			t.Fatalf("%s constants %v differ from contracts/mgmt/fixtures/enums.json %v", tc.typeName, declared, tc.contract)
 		}
+	}
+
+	if !slices.Contains(enums.ErrorCodes, httpx.CodeStorageFull) {
+		t.Fatalf("errorCodes %v do not include %s", enums.ErrorCodes, httpx.CodeStorageFull)
 	}
 }

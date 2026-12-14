@@ -77,6 +77,9 @@ A part with nothing in it is left out.
 - `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for absolutely
   positioned content: such content stays inside the scroller and can no longer grow the dashboard tile. A tooltip or
   menu that must hang outside the area has to be `position: fixed` or use the overlay layer.
+- Uploading a new version of an installed plugin updates it in place. The backend gets the shutdown reason
+  `upgrade`, not `remove`. A changed backend, a new capability or changed backend settings asks the operator to
+  approve again; the old version keeps running until then. `POST /api/mgmt/update` is removed.
 
 ## 0.5.0 — 2026-12-11
 

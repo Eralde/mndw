@@ -23,9 +23,9 @@ var (
 type LifecycleControl interface {
 	StartPlugin(plugin *registry.Plugin) error
 	StopService() error
-	// DropService retires the prior service record on every upload and on an update whose new manifest has no backend.
-	// Updates stop the service first; uploads fail if it still owns a process, slot, or stop. Both call it after
-	// persisting the new manifest.
+	// DropService retires the prior service record on a replacement install or an update whose new manifest has no
+	// backend. Updates stop the service first; a replacement upload of a removal-pending plugin fails while it still
+	// owns a process, slot, or stop. Both call it after persisting the new manifest.
 	DropService() error
 	IsCurrent() bool
 }

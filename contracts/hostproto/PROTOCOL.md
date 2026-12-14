@@ -327,7 +327,7 @@ for a stream it has ended, and owes no `credit` for them. Process `data` and `cl
 | `remove` | The plugin is being deleted. |
 | `disable` | The plugin is being disabled. |
 | `restart` | An explicit restart was requested. A later disable or removal may supersede it before another start. |
-| `upgrade` | The plugin is being updated. |
+| `upgrade` | The plugin is being replaced by another version of itself. The new version starts next; if it fails, the old version starts again. |
 | `stop` | `mndwd` is stopping or preparing platform maintenance; it may keep running afterwards. |
 | `reconcile` | The host is correcting runtime state after a configuration, approval, or activation-gate change. |
 

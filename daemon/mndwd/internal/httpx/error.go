@@ -30,6 +30,7 @@ const (
 	CodeConflict                   = "CONFLICT"
 	CodeMethodNotAllowed           = "METHOD_NOT_ALLOWED"
 	CodeInternal                   = "INTERNAL"
+	CodeStorageFull                = "STORAGE_FULL"
 
 	// Backend route and session-gate errors. NOT_APPROVED / DISABLED /
 	// ROUTE_NOT_FOUND are the codes the SDK backend client maps onto its typed errors

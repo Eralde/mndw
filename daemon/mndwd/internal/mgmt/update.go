@@ -33,83 +33,14 @@ type updateArchive struct {
 }
 
 type updatePlan struct {
-	name         string
-	digest       string
-	previous     *state.Plugin
-	manifest     *manifest.Manifest
-	manifestJSON []byte
-	stagedDir    string
-	activeDir    string
-	backupDir    string
-}
-
-// handleUpdate keeps the backend-update route closed while using the staged swap for frontend-only updates.
-func (h *pluginsAPI) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	data, apiErr := h.readUploadBody(w, r)
-
-	if apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
-
-		return
-	}
-
-	archive, apiErr := parseUpdateArchive(data)
-
-	if apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
-
-		return
-	}
-
-	if archive.manifest.Backend.Kind != manifest.BackendKindNone {
-		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeApprovalRequired,
-			"updates that declare a backend require approval; delete the plugin and upload the new version"))
-
-		return
-	}
-
-	name := archive.manifest.Name
-
-	if !h.nameLocks.tryLock(name) {
-		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendMaintenance,
-			"plugin lifecycle operation already in progress"))
-
-		return
-	}
-
-	defer h.nameLocks.unlock(name)
-
-	plan, apiErr := h.stageUpdate(archive)
-
-	if apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
-
-		return
-	}
-
-	if apiErr := h.applyUpdate(plan); apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
-
-		return
-	}
-
-	updated, exists := h.store.Get(name)
-
-	if !exists {
-		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "updated plugin record disappeared"))
-
-		return
-	}
-
-	updatedManifest, err := manifest.Validate(updated.Manifest)
-	if err != nil {
-		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "updated manifest is invalid"))
-
-		return
-	}
-
-	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(updatedManifest, updated.Source, updated.Approval, updated.Enabled,
-		filepath.Join(h.userPluginsDir, name), updated.InstalledAt))
+	name      string
+	digest    string
+	previous  *state.Plugin
+	pending   *state.PendingUpdate
+	manifest  *manifest.Manifest
+	stagedDir string
+	activeDir string
+	backupDir string
 }
 
 func parseUpdateArchive(data []byte) (updateArchive, *httpx.APIError) {
@@ -172,23 +103,47 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 	if previous.PendingUpdate != nil && previous.PendingUpdate.Digest == digest &&
 		previous.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
 		if _, err := os.Stat(stagedDir); err == nil {
-			return newUpdatePlan(name, digest, previous, archive, stagedDir, activeDir, h.userPluginsDir), nil
+			return h.buildUpdatePlan(name, digest)
 		}
 	}
 
 	if err := os.MkdirAll(h.stagingDir, 0o700); err != nil {
+		if errors.Is(err, syscall.ENOSPC) {
+			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to stage plugin update")
+		}
+
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to create update staging directory")
 	}
 
 	tempDir, err := os.MkdirTemp(h.stagingDir, name+".update-*.tmp")
 	if err != nil {
+		if errors.Is(err, syscall.ENOSPC) {
+			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to unpack plugin update")
+		}
+
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to create update staging directory")
 	}
 
 	defer os.RemoveAll(tempDir)
 
-	if err := extractZip(archive.reader, tempDir); err != nil {
+	if err := h.extractZip(archive.reader, tempDir); err != nil {
+		if errors.Is(err, syscall.ENOSPC) {
+			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to unpack plugin update")
+		}
+
 		return nil, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "failed to extract update archive")
+	}
+
+	if apiErr := validateDeclaredBackendFiles(tempDir, archive.manifest); apiErr != nil {
+		return nil, apiErr
+	}
+
+	if apiErr := validateCommandsAtStaging(tempDir, archive.manifest); apiErr != nil {
+		return nil, apiErr
+	}
+
+	if err := os.Chmod(tempDir, 0o755); err != nil {
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to set staged plugin directory permissions")
 	}
 
 	size, err := directorySize(tempDir)
@@ -196,18 +151,33 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to inspect staged update")
 	}
 
-	if err := os.RemoveAll(stagedDir); err != nil {
-		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to replace staged update")
+	oldManifest, err := manifest.Validate(previous.Manifest)
+	if err != nil {
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "installed plugin manifest is invalid")
+	}
+
+	changes, err := updateChangesFor(activeDir, oldManifest, tempDir, archive.manifest)
+	if err != nil {
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to compare plugin update files").WithDetail(err.Error())
+	}
+
+	changesJSON, err := json.Marshal(changes)
+	if err != nil {
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to encode plugin update changes")
 	}
 
 	if err := moveDirAndSync(tempDir, stagedDir); err != nil {
+		if errors.Is(err, syscall.ENOSPC) {
+			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to stage plugin update")
+		}
+
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to retain staged update")
 	}
 
 	pending := &state.PendingUpdate{
 		Digest: digest, Version: archive.manifest.Version,
 		Manifest:   append(json.RawMessage(nil), archive.manifestJSON...),
-		UploadedAt: time.Now().UTC(), Size: size, Phase: state.PendingUpdatePhaseStaged,
+		UploadedAt: time.Now().UTC(), Size: size, Changes: changesJSON, Phase: state.PendingUpdatePhaseStaged,
 	}
 	previousPendingDigest := ""
 
@@ -246,6 +216,10 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 			return nil, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin changed while update was staged")
 		}
 
+		if errors.Is(err, syscall.ENOSPC) {
+			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to record plugin update")
+		}
+
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record staged update")
 	}
 
@@ -253,9 +227,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 		h.logger.Warn("failed to remove replaced staged updates", "plugin", name, "error", err)
 	}
 
-	previous.PendingUpdate = pending
-
-	return newUpdatePlan(name, digest, previous, archive, stagedDir, activeDir, h.userPluginsDir), nil
+	return h.buildUpdatePlan(name, digest)
 }
 
 var errUpdateRecordChanged = errors.New("plugin changed while update was staged")
@@ -278,16 +250,50 @@ func updateStageName(name, digest string) string {
 	return name + ".update-" + digest
 }
 
-func newUpdatePlan(name, digest string, previous *state.Plugin, archive updateArchive, stagedDir, activeDir, userDir string) *updatePlan {
+func (h *pluginsAPI) buildUpdatePlan(name, digest string) (*updatePlan, *httpx.APIError) {
+	previous, exists := h.store.Get(name)
+
+	if !exists || previous.Source == state.SourceBuiltin || previous.Approval != state.ApprovalApproved || previous.RemovalPending {
+		return nil, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin is no longer available for update")
+	}
+
+	pending := previous.PendingUpdate
+
+	if pending == nil || pending.Digest != digest || pending.Phase != state.PendingUpdatePhaseStaged {
+		return nil, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed")
+	}
+
+	activeDir := filepath.Join(h.userPluginsDir, name)
+	stagedDir := filepath.Join(h.stagingDir, updateStageName(name, digest))
+
+	if _, err := os.Stat(stagedDir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			if clearErr := h.clearPendingUpdate(name, digest, "staged update directory missing"); clearErr != nil {
+				return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to clear missing staged update")
+			}
+
+			return nil, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed")
+		}
+
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to inspect staged update")
+	}
+
+	updatedManifest, err := manifest.Validate(pending.Manifest)
+	if err != nil {
+		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "staged update manifest is invalid")
+	}
+
 	prior := clonePluginRecord(previous)
 	prior.PendingUpdate = nil
-	backupDir := filepath.Join(userDir, name+".previous-"+safeVersion(previous.Version))
+	pendingCopy := *pending
+	pendingCopy.Manifest = append(json.RawMessage(nil), pending.Manifest...)
+	pendingCopy.Changes = append(json.RawMessage(nil), pending.Changes...)
 
 	return &updatePlan{
-		name: name, digest: digest, previous: prior, manifest: archive.manifest,
-		manifestJSON: append([]byte(nil), archive.manifestJSON...), stagedDir: stagedDir,
-		activeDir: activeDir, backupDir: backupDir,
-	}
+		name: name, digest: digest, previous: prior, pending: &pendingCopy, manifest: updatedManifest,
+		stagedDir: stagedDir, activeDir: activeDir,
+		backupDir: filepath.Join(h.userPluginsDir, name+".previous-"+safeVersion(previous.Version)),
+	}, nil
 }
 
 func clonePluginRecord(plugin *state.Plugin) *state.Plugin {
@@ -378,6 +384,18 @@ func safeVersion(version string) string {
 }
 
 func validateCommands(dir string, m *manifest.Manifest) *httpx.APIError {
+	return validateCommandsWith(dir, m, backend.ValidateCommand)
+}
+
+func validateCommandsAtStaging(dir string, m *manifest.Manifest) *httpx.APIError {
+	return validateCommandsWith(dir, m, backend.ValidateCommandForStaging)
+}
+
+func validateCommandsWith(
+	dir string,
+	m *manifest.Manifest,
+	validate func(string, string) (backend.ValidatedCommand, error),
+) *httpx.APIError {
 	if m == nil || m.Backend.Kind == manifest.BackendKindNone {
 		return nil
 	}
@@ -395,7 +413,7 @@ func validateCommands(dir string, m *manifest.Manifest) *httpx.APIError {
 	}
 
 	for _, command := range commands {
-		if _, err := backend.ValidateCommand(dir, command); err != nil {
+		if _, err := validate(dir, command); err != nil {
 			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command failed static validation").WithDetail(command)
 		}
 	}
@@ -403,35 +421,17 @@ func validateCommands(dir string, m *manifest.Manifest) *httpx.APIError {
 	return nil
 }
 
-func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
-	previous, exists := h.store.Get(plan.name)
+func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
+	plan, apiErr := h.buildUpdatePlan(candidate.name, candidate.digest)
 
-	if !exists || previous.Source == state.SourceBuiltin || previous.Approval != state.ApprovalApproved || previous.RemovalPending {
-		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin is no longer available for update")
+	if apiErr != nil {
+		return apiErr
 	}
 
-	pending := previous.PendingUpdate
-
-	if pending == nil || pending.Digest != plan.digest || pending.Phase != state.PendingUpdatePhaseStaged {
-		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed")
-	}
-
-	if _, err := os.Stat(plan.stagedDir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if clearErr := h.clearPendingUpdate(plan.name, plan.digest, "staged update directory missing"); clearErr != nil {
-				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to clear missing staged update")
-			}
-
-			return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed")
-		}
-
-		return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to inspect staged update")
-	}
-
-	m, err := manifest.Validate(pending.Manifest)
-	if err != nil {
-		return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "staged update manifest is invalid")
-	}
+	previous := plan.previous
+	m := plan.manifest
+	pending := plan.pending
+	changes := pendingChanges(pending)
 
 	if m.Backend.Kind != manifest.BackendKindNone {
 		if m.Backend.ProtocolVersion > 0 && !h.runtime.SupportsProtocol(m.Backend.ProtocolVersion) {
@@ -461,8 +461,6 @@ func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
 		return apiErr
 	}
 
-	previous = clonePluginRecord(previous)
-	previous.PendingUpdate = nil
 	intent := backend.IntentRun
 
 	if !previous.Enabled {
@@ -470,7 +468,7 @@ func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
 	}
 
 	var attempted bool
-	err = h.runtime.ExecuteLifecycle(plan.name, backend.OpUpdating, intent,
+	err := h.runtime.ExecuteLifecycle(plan.name, backend.OpUpdating, intent,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			latest, found := h.store.Get(plan.name)
 
@@ -500,10 +498,7 @@ func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
 
 			attempted = true
 
-			pending := *latest.PendingUpdate
-			pending.Phase = state.PendingUpdatePhaseApplying
-
-			return h.executeUpdate(ctx, ctrl, plan, previous, &pending, m)
+			return h.executeUpdate(ctx, ctrl, plan)
 		})
 
 	if err != nil {
@@ -515,12 +510,24 @@ func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
 			}
 		}
 
-		if errors.Is(err, backend.ErrForceStopTerminal) {
+		if attempted && errors.Is(err, backend.ErrForceStopTerminal) {
 			return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
-				"update failed and automatic rollback failed; plugin is stopped — reinstall required").WithDetail(err.Error())
+				"update could not be restored; plugin remains enabled but blocked until the update is repaired").WithDetail(err.Error())
 		}
 
-		return h.lifecycleError(plan.name, "update", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "updated service failed readiness")
+		var restartErr *previousPluginRestartError
+
+		if attempted && errors.As(err, &restartErr) {
+			return httpx.NewError(http.StatusBadGateway, httpx.CodeBackendUnavailable,
+				"update was discarded and the previous version is restored; it is being started. Upload the update again to retry").WithDetail(err.Error())
+		}
+
+		if attempted {
+			return httpx.NewError(http.StatusBadGateway, httpx.CodeBackendUnavailable,
+				"update was discarded. Upload the update again to retry").WithDetail(err.Error())
+		}
+
+		return h.lifecycleError(plan.name, "update", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "update apply failed")
 	}
 
 	if err := h.removePluginFiles(plan.name, plan.backupDir); err != nil {
@@ -530,21 +537,33 @@ func (h *pluginsAPI) applyUpdate(plan *updatePlan) *httpx.APIError {
 	h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
 		return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: plan.name, Version: m.Version})
 	})
+
+	if changes.NeedsApproval {
+		h.events.publish("plugin.approved", func(publisher ManagementEventPublisher) error {
+			return publisher.PublishPluginApproved(contractEvents.PluginApprovedPayload{Name: plan.name, Version: m.Version})
+		})
+	}
+
 	h.reconcileCapability(plan.name, "plugin update")
 
 	return nil
 }
 
-func (h *pluginsAPI) executeUpdate(
-	ctx context.Context,
-	ctrl backend.LifecycleControl,
-	plan *updatePlan,
-	previous *state.Plugin,
-	pending *state.PendingUpdate,
-	m *manifest.Manifest,
-) error {
+type previousPluginRestartError struct {
+	err error
+}
+
+func (e *previousPluginRestartError) Error() string {
+	return "previous plugin restart failed: " + e.err.Error()
+}
+
+func (e *previousPluginRestartError) Unwrap() error { return e.err }
+
+func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleControl, plan *updatePlan) error {
+	previous := plan.previous
+	m := plan.manifest
 	fail := func(cause error) error {
-		restartErr, restoreErr := h.rollbackUpdate(ctrl, plan, previous, pending)
+		restartErr, restoreErr := h.rollbackUpdate(ctrl, plan)
 
 		if restoreErr != nil {
 			h.logger.Error("update rollback failed", "plugin", plan.name, "updateError", cause, "rollbackError", restoreErr)
@@ -557,7 +576,7 @@ func (h *pluginsAPI) executeUpdate(
 		}
 
 		if restartErr != nil {
-			return errors.Join(cause, fmt.Errorf("previous plugin restart failed: %w", restartErr))
+			return errors.Join(cause, &previousPluginRestartError{err: restartErr})
 		}
 
 		return cause
@@ -587,7 +606,7 @@ func (h *pluginsAPI) executeUpdate(
 			return errUpdateRecordChanged
 		}
 
-		record.Manifest = append(json.RawMessage(nil), plan.manifestJSON...)
+		record.Manifest = append(json.RawMessage(nil), plan.pending.Manifest...)
 		record.Version = m.Version
 		record.Label = m.Label
 		record.Type = string(m.Type)
@@ -600,6 +619,10 @@ func (h *pluginsAPI) executeUpdate(
 
 		st.AppendAudit("update", plan.name, "plugin version activated")
 
+		if pendingChanges(plan.pending).NeedsApproval {
+			st.AppendAudit("approve-update", plan.name, "operator approved staged backend changes")
+		}
+
 		return nil
 	}); err != nil {
 		return fail(httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record update"))
@@ -611,6 +634,14 @@ func (h *pluginsAPI) executeUpdate(
 	}
 
 	if err := ctrl.StartPlugin(desired); err != nil {
+		if serviceCapacityError(err) {
+			if err := h.purgeUndeclaredGrants(plan.name, m); err != nil {
+				h.logger.Warn("failed to purge undeclared capability grants after update", "plugin", plan.name, "error", err)
+			}
+
+			return nil
+		}
+
 		return fail(err)
 	}
 
@@ -627,12 +658,10 @@ func (h *pluginsAPI) executeUpdate(
 	return nil
 }
 
-func (h *pluginsAPI) rollbackUpdate(
-	ctrl backend.LifecycleControl,
-	plan *updatePlan,
-	previous *state.Plugin,
-	pending *state.PendingUpdate,
-) (error, error) {
+func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updatePlan) (error, error) {
+	previous := plan.previous
+	pending := plan.pending
+
 	if err := h.store.Mutate(func(st *state.State) error {
 		if st.Plugins[plan.name] == nil {
 			return fmt.Errorf("plugin state disappeared")

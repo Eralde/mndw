@@ -369,6 +369,8 @@ up to 19 seconds at defaults: 15 seconds before KILL, up to two seconds for the 
 one shared two-second wait for pending finalizers. A process whose exact `Wait` remains pending
 keeps its lease and slot until exit. It must not depend on a separate reaper.
 
+Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+
 ## Implement the service
 
 ### Tested Go reference

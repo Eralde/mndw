@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	contractEvents "mndw.local/contracts/events"
@@ -76,6 +77,43 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	name := m.Name
 
+	if !h.lockNameForRequest(w, name) {
+		return
+	}
+
+	defer h.nameLocks.unlock(name)
+
+	previous, hadPrevious := h.store.Get(name)
+
+	if hadPrevious && previous.Source != state.SourceBuiltin && previous.Approval == state.ApprovalApproved && !previous.RemovalPending {
+		if _, apiErr := h.stageUpdate(updateArchive{data: data, reader: zr, manifest: m, manifestJSON: manifestBytes}); apiErr != nil {
+			httpx.WriteError(w, h.logger, apiErr)
+
+			return
+		}
+
+		entries, apiErr := h.buildList()
+
+		if apiErr != nil {
+			httpx.WriteError(w, h.logger, apiErr)
+
+			return
+		}
+
+		for _, entry := range entries {
+			if entry.Name == name {
+				httpx.WriteJSON(w, h.logger, http.StatusAccepted, entry)
+
+				return
+			}
+		}
+
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
+			"updated plugin is missing from the management list"))
+
+		return
+	}
+
 	if apiErr := h.ensureNameFree(name); apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
 
@@ -84,7 +122,6 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	stagingPath := filepath.Join(h.stagingDir, name)
 	activePath := filepath.Join(h.userPluginsDir, name)
-	previous, hadPrevious := h.store.Get(name)
 	intent := backend.IntentRun
 	approval := state.ApprovalApproved
 	enabled := true
@@ -109,9 +146,15 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			_ = h.removeAll(stagingPath)
+			if err := h.removeAll(stagingPath); err != nil {
+				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to clear upload staging directory")
+			}
 
-			if err := extractZip(zr, stagingPath); err != nil {
+			if err := h.extractZip(zr, stagingPath); err != nil {
+				if errors.Is(err, syscall.ENOSPC) {
+					return httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to unpack plugin archive")
+				}
+
 				return httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "failed to extract archive: "+err.Error())
 			}
 
@@ -200,6 +243,12 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
+			if hadPrevious && previous.RemovalPending {
+				if err := h.removeStagedUpdates(name); err != nil {
+					h.logger.Warn("failed to remove staged updates while replacing removed plugin", "plugin", name, "error", err)
+				}
+			}
+
 			_ = h.removeAll(backupPath)
 
 			return nil
@@ -244,11 +293,11 @@ func (h *pluginsAPI) readUploadBody(w http.ResponseWriter, r *http.Request) ([]b
 	return data, nil
 }
 
-// ensureNameFree rejects an upload whose name is already installed/pending or shadows
-// a builtin. For a re-upload, explicit deny/delete is required first — predictable
-// and collision-safe.
+// ensureNameFree rejects first-install records that still await approval and names that shadow a builtin. An
+// approved user plugin is handled by the update staging path before this check.
 func (h *pluginsAPI) ensureNameFree(name string) *httpx.APIError {
-	if record, exists := h.store.Get(name); exists && !record.RemovalPending {
+	if record, exists := h.store.Get(name); exists && !record.RemovalPending &&
+		(record.Source == state.SourceBuiltin || record.Approval != state.ApprovalApproved) {
 		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "a plugin named "+name+" already exists; deny or delete it first")
 	}
 

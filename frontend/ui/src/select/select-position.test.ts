@@ -2,9 +2,9 @@ import {describe, expect, it} from 'vitest';
 import {availablePopoverHeight, selectPresentation} from './select-position.js';
 
 describe('select presentation', () => {
-  it('uses sheet presentation at and below 600px', () => {
-    expect(selectPresentation(601)).toBe('popover');
-    expect(selectPresentation(600)).toBe('sheet');
+  it('uses sheet presentation at and below 720px', () => {
+    expect(selectPresentation(721)).toBe('popover');
+    expect(selectPresentation(720)).toBe('sheet');
   });
 });
 

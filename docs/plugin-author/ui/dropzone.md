@@ -43,7 +43,7 @@ upload them, and it has no file list or progress.
 | `multiple` | Allow several files. Without it only the first dropped or picked file is kept. |
 | `disabled` | No picker, no drop, out of the tab order; the texts and the button dim. |
 | `size` | `l` (default) or `xl`: more padding, a taller box and a larger radius. |
-| `heading`, `hint`, `browse` | The three texts. The caller owns the language; an empty `heading` or `hint` is not shown. |
+| `heading`, `hint`, `browse` | The three texts. The caller owns the language; an empty `heading` or `hint` is not shown. On touch screens the hint is hidden and the zone is smaller; the browse button stays. |
 | `aria-label` | Overrides the accessible name, which is otherwise the heading, the hint and the browse text. An override should contain the visible heading and the browse text, so voice control can say what it sees. |
 
 The attribute is `heading`, not `title`, because `title` on an element is the browser's native tooltip.
@@ -64,7 +64,8 @@ dropzone.addEventListener('change', () => {
 The whole box is one `role="button"` with `tabindex="0"`: a click, Enter or Space opens the file dialog. The visible
 browse button repeats that action for the pointer only; it is inert, so there is one tab stop. While disabled the box
 has `tabindex="-1"` and `aria-disabled="true"`. A drop on a disabled box is ignored, but the browser is still stopped
-from opening the file.
+from opening the file. On touch screens (`hover: none` and `pointer: coarse`) the hint is hidden, the zone is smaller,
+and the accessible name leaves the hidden hint out; the browse button stays.
 
 Hover and drag-over use the accent border and `--mndw-info-bg`; keyboard focus uses `--mndw-focus-ring` for the border
 and the kit's focus outline; disabled uses `--mndw-border` and `--mndw-surface` and dims the pictogram, heading and hint. Parts: `zone`, `input`, `content`,

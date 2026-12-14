@@ -616,11 +616,11 @@ describe('<mndw-select> opening', () => {
     expect(wrapper.style.minWidth).toBe('320px');
   });
 
-  it('opens a full-screen sheet at 600px without popover sizing', async () => {
+  it('opens a full-screen sheet at 720px without popover sizing', async () => {
     const probe = fakeProvider();
 
     setOverlayProvider(probe.provider);
-    setViewport(600, 844);
+    setViewport(720, 844);
 
     const element = await mount();
     const opened = await openPanel(element);
@@ -646,7 +646,7 @@ describe('<mndw-select> opening', () => {
     const probe = fakeProvider();
 
     setOverlayProvider(probe.provider);
-    setViewport(601, 844);
+    setViewport(721, 844);
 
     const opened = await openPanel(await mount());
 
@@ -658,7 +658,7 @@ describe('<mndw-select> opening', () => {
     const probe = fakeProvider();
 
     setOverlayProvider(probe.provider);
-    setViewport(600, 844);
+    setViewport(720, 844);
     await openPanel(await mount('<mndw-select><mndw-option value="a">A</mndw-option></mndw-select>'));
 
     expect(probe.calls[0]?.title).toBe('Select option');

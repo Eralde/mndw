@@ -33,6 +33,9 @@ A part with nothing in it is left out.
 - Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
   data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
   and asks for approval again.
+- On touch screens the upload areas drop the "drag a file here" sentence and take less room; the browse button stays.
+- Dialogs and select lists open as bottom sheets at 720 px and below (it was 600 px), the same width where the rest
+  of the interface switches to its phone layout.
 - Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
   visible while the table scrolls sideways.
 - Settings > Plugins: the Grant button on a plugin that waits for a permission grants it at once instead of opening
@@ -116,6 +119,9 @@ A part with nothing in it is left out.
 - `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above `viewport`.
   `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer reserves a
   header or body cell for it.
+- Overlays (dialogs, drawers, select panels) become bottom sheets at 720 px and below instead of 600 px, the width
+  where the host switches to its phone layout. `<mndw-dropzone>` hides its `hint` on touch screens
+  (`hover: none` and `pointer: coarse`) and leaves it out of its accessible name there.
 
 ## 0.5.0 — 2026-12-11
 

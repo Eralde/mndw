@@ -89,7 +89,7 @@ the select, not when the panel opens, and supports `updateOn: 'blur'`. See the
 Before 0.5 these were `mndwinput`/`mndwchange`; see the
 [upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
-The select opens an anchored popover above `600px` and a full-width bottom sheet at or below that width. Presentation
+The select opens an anchored popover above `720px` and a full-width bottom sheet at or below that width. Presentation
 is chosen when the panel opens; close and reopen after resizing across the breakpoint. Long option lists scroll inside
 the panel. The select owns the panel and restores focus to its trigger after dismissal. In both modes, Tab closes the
 panel and moves focus to the next tabbable control after the trigger (Shift+Tab: the previous one); Escape closes it

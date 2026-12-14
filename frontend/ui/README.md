@@ -7,7 +7,7 @@ Framework-agnostic custom elements for mndw plugins and host pages.
 | Piece | Comes from |
 | --- | --- |
 | Design tokens | `@mndw/sdk/tokens.css` and `@mndw/sdk/tokens`. Palette values are generated from `tooling/palette-core`; components consume the inherited `--mndw-*` custom properties. |
-| Dialogs, sheets, and toasts | The host `OverlayService` from `@mndw/sdk`. `defineMndwUi({overlay})` adapts it for select panels; dialog chrome and toasts stay in the host. |
+| Dialogs, sheets, and toasts | The host `OverlayService` from `@mndw/sdk`. `defineMndwUi({overlay})` adapts it for select panels; at 720 px and below modal and drawer overlays become bottom sheets, including plugin dialogs. Dialog chrome and toasts stay in the host. |
 | Tooltips | `<mndw-tooltip>` in this package. Custom fixed-position bubbles use `computeTooltipCoords()` from the same entry point. |
 | Table adapters | `@mndw/ui-svelte` (`svelteCell`), `@mndw/ui-vue` (`vueCell`), and `@mndw/ui-angular` (`mndwCell`). |
 
@@ -50,7 +50,7 @@ another `slotchange`.
 | [`<mndw-bar-chart>`](https://eralde.github.io/mndw/ui/bar-chart) | Timestamped positional bar chart. |
 | [`<mndw-button>`](https://eralde.github.io/mndw/ui/button) | `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; `type` accepts `button`, `submit`, or `reset`. |
 | [`<mndw-checkbox>`](https://eralde.github.io/mndw/ui/checkbox) | Form-associated checkbox; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
-| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. |
+| [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. On touch screens the drag hint hides and the zone shrinks. |
 | [`<mndw-field>`](https://eralde.github.io/mndw/ui/field) | Light-DOM label, hint, and error wrapper. |
 | [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
 | [`<mndw-icon>`](https://eralde.github.io/mndw/ui/icon) | Renders a Lucide symbol from the shared sprite; host supplies `iconSpriteUrl`. |

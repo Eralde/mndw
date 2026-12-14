@@ -62,6 +62,12 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- `mndw create` starters: the backend button, its call and its test exist only with `--backend`; generated packages
+  are named `mndw-plugin-<name>` and add `dev`, `validate` and `zip` scripts. `mndw validate` builds the styles from
+  source and reports `(styles checked)`, `(no styles)` or `(component styles not checked)` for Angular; a build
+  failure is a normal error with the file, line and column. A misspelled `package.json#mndw` key is an error in
+  `validate`, `pack`, `zip` and `build-backend`. A service backend's binary name comes from its `backend/<name>`
+  command; a wrapper command may name another binary when `mndw.backendAssets` lists it.
 - A service backend's request on the persistent RCI socket may now take up to 60 seconds (raise the client's IO
   timeout to use it); `mndw.rci.request` in Lua, Nim, C and C++ backends keeps its 30-second limit.
 - `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no `timeoutMs` has no

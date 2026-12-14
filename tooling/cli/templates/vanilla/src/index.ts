@@ -29,7 +29,8 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 
   deviceName.className = 'mndw-__MNDW_NAME____device-name';
   device.append(deviceName);
-
+  root.append(device);
+  // __MNDW_BACKEND_ONLY_START__
   const button = document.createElement('mndw-button');
 
   button.className = 'mndw-__MNDW_NAME____button';
@@ -40,13 +41,15 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 
   result.className = 'mndw-__MNDW_NAME____result';
   result.setAttribute('data-testid', 'l10n-result');
-
-  root.append(device, button, result);
+  root.append(button, result);
+  // __MNDW_BACKEND_ONLY_END__
   container.replaceChildren(root);
 
+  // __MNDW_BACKEND_ONLY_START__
   let backendMessage: string | undefined;
   let backendError = false;
   let mounted = true;
+  // __MNDW_BACKEND_ONLY_END__
 
   const render = (): void => {
     if (title !== null) {
@@ -58,6 +61,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     }
 
     deviceName.textContent = ctx.device.info.deviceName;
+    // __MNDW_BACKEND_ONLY_START__
     button.textContent = ctx.i18n.t('l10n.button');
 
     if (backendError) {
@@ -67,8 +71,10 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     } else {
       result.textContent = ctx.i18n.t('l10n.result');
     }
+    // __MNDW_BACKEND_ONLY_END__
   };
 
+  // __MNDW_BACKEND_ONLY_START__
   const load = async (): Promise<void> => {
     try {
       const response = await ctx.backend.call<{message: string}>('hello', {as: 'json'});
@@ -89,13 +95,18 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
   };
 
   button.addEventListener('click', onClick);
+  // __MNDW_BACKEND_ONLY_END__
   const teardown = bindLocale(ctx.i18n, render);
 
   return {
     unmount() {
+      // __MNDW_BACKEND_ONLY_START__
       mounted = false;
+      // __MNDW_BACKEND_ONLY_END__
       teardown();
+      // __MNDW_BACKEND_ONLY_START__
       button.removeEventListener('click', onClick);
+      // __MNDW_BACKEND_ONLY_END__
 
       container.replaceChildren();
     },

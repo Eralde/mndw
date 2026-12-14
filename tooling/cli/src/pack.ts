@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {build, transform} from 'esbuild';
+import {type BuildFailure, type Message, type Metafile, type OutputFile, build, transform} from 'esbuild';
 import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
@@ -147,28 +147,49 @@ async function sanitizeBundleOutput(
 }
 
 /**
- * Builds a vanilla, Svelte, Vue, or Angular plugin into an isolated output directory: bundles its entry to a
- * browser ESM module at `dist/<manifest.entry>` (host-shared deps kept external), writes any emitted
- * CSS to the host-expected `dist/index.css`, stages module workers referenced by plugin or bundled SDK
- * source, re-serializes the validated `manifest.json`, and copies every declared backend command.
- * The build runs entirely in memory and only swaps the output directory into place on
- * success, so a failed build never leaves a partial distribution.
+ * Bundles a plugin entry in memory with the toolchain `pack` uses, including the framework compilers and
+ * Angular AOT. Callers must clean up `angularCompile` when the output is no longer needed.
  */
-export async function packPlugin(pluginDir: string, options: PackOptions = {}): Promise<PackResult> {
+interface CompiledPluginEntry {
+  readonly framework: PluginFramework;
+  readonly manifest: PluginManifestOutput;
+  readonly result: {
+    readonly outputFiles: readonly OutputFile[];
+    readonly metafile: Metafile;
+  };
+  readonly angularCompile?: AngularCompileResult;
+}
+
+function isBuildFailure(error: unknown): error is BuildFailure {
+  return error instanceof Error && Array.isArray((error as {errors?: unknown}).errors);
+}
+
+function describeBuildMessage(message: Message): string {
+  const location = message.location;
+
+  return location === null
+    ? message.text
+    : `${location.file}:${location.line}:${location.column}: ${message.text}`;
+}
+
+/** Turns esbuild's aggregate failure into the one message line per problem an author can act on. */
+function buildFailureError(failure: BuildFailure): CliError {
+  const details = failure.errors.map((message) => `  ${describeBuildMessage(message)}`);
+
+  return new CliError(`Build failed:\n${details.join('\n')}`);
+}
+
+async function compilePluginEntry(
+  pluginDir: string,
+  outDir: string,
+  development: boolean,
+): Promise<CompiledPluginEntry> {
   const resolvedDir = resolvePluginDir(pluginDir);
   const {manifest} = readManifest(pluginDir);
-  const warnings = validatePluginCatalogs(resolvedDir, manifest, {strict: false});
-  const sourceEntry = options.development
+  const sourceEntry = development
     ? resolveDevelopmentSourceEntry(resolvedDir)
     : resolveProductionSourceEntry(resolvedDir);
   const framework = detectFramework(resolvedDir);
-  const outDir = options.outDir === undefined ? join(resolvedDir, 'dist') : resolve(process.cwd(), options.outDir);
-  const defaultOutDir = join(resolvedDir, 'dist');
-
-  if (outDir !== defaultOutDir && pathsOverlap(resolvedDir, outDir)) {
-    throw new CliError(`Output directory overlaps plugin source: ${outDir}`);
-  }
-
   let angularCompile: AngularCompileResult | undefined;
   const entryPoint = framework === 'angular'
     ? (angularCompile = compileAngular(resolvedDir, sourceEntry)).entryPath
@@ -193,7 +214,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       logLevel: 'silent',
       nodePaths: packNodePaths(resolvedDir),
       external: pluginDependencies(framework),
-      define: framework === 'angular' && !options.development ? ANGULAR_PRODUCTION_DEFINES : undefined,
+      define: framework === 'angular' && !development ? ANGULAR_PRODUCTION_DEFINES : undefined,
       plugins: framework === 'svelte'
         ? [
           esbuildSvelte({
@@ -205,12 +226,65 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
         ]
         : framework === 'vue'
         ? [vuePlugin({
-          isProduction: !options.development,
+          isProduction: !development,
           sourceMap: false,
           template: {compilerOptions: {isCustomElement: (tag) => tag.startsWith('mndw-')}},
         })]
         : [],
     });
+
+    return {framework, manifest, result, ...(angularCompile === undefined ? {} : {angularCompile})};
+  } catch (error) {
+    angularCompile?.cleanup();
+
+    throw isBuildFailure(error) ? buildFailureError(error) : error;
+  }
+}
+
+export interface PluginStyles {
+  readonly framework: PluginFramework;
+  readonly css?: string;
+}
+
+/** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
+export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles> {
+  const compiled = await compilePluginEntry(pluginDir, join(resolvePluginDir(pluginDir), 'dist'), false);
+
+  try {
+    const css = compiled.result.outputFiles.find((file) => file.path.endsWith('.css'))?.text ?? '';
+
+    return {
+      framework: compiled.framework,
+      ...(css.trim().length === 0 ? {} : {css}),
+    };
+  } finally {
+    compiled.angularCompile?.cleanup();
+  }
+}
+
+/**
+ * Builds a vanilla, Svelte, Vue, or Angular plugin into an isolated output directory: bundles its entry to a
+ * browser ESM module at `dist/<manifest.entry>` (host-shared deps kept external), writes any emitted
+ * CSS to the host-expected `dist/index.css`, stages module workers referenced by plugin or bundled SDK
+ * source, re-serializes the validated `manifest.json`, and copies every declared backend command.
+ * The build runs entirely in memory and only swaps the output directory into place on
+ * success, so a failed build never leaves a partial distribution.
+ */
+export async function packPlugin(pluginDir: string, options: PackOptions = {}): Promise<PackResult> {
+  const resolvedDir = resolvePluginDir(pluginDir);
+  const {manifest} = readManifest(pluginDir);
+  const warnings = validatePluginCatalogs(resolvedDir, manifest, {strict: false});
+  const outDir = options.outDir === undefined ? join(resolvedDir, 'dist') : resolve(process.cwd(), options.outDir);
+  const defaultOutDir = join(resolvedDir, 'dist');
+
+  if (outDir !== defaultOutDir && pathsOverlap(resolvedDir, outDir)) {
+    throw new CliError(`Output directory overlaps plugin source: ${outDir}`);
+  }
+
+  const compiled = await compilePluginEntry(pluginDir, outDir, options.development === true);
+
+  try {
+    const result = compiled.result;
 
     const jsOutputs = result.outputFiles.filter((file) => file.path.endsWith('.js'));
     const jsOutput = jsOutputs.find((file) => file.path === join(outDir, 'index.js')) ?? jsOutputs[0];
@@ -222,7 +296,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     const cssOutput = result.outputFiles.find((file) => file.path.endsWith('.css'));
 
     // Fail before mutating output if a host-shared dependency leaked into the bundle.
-    const bundledShared = findBundledSharedDependencies(result.metafile, pluginDependencies(framework));
+    const bundledShared = findBundledSharedDependencies(result.metafile, pluginDependencies(compiled.framework));
 
     if (bundledShared.length > 0) {
       throw new CliError(
@@ -230,7 +304,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       );
     }
 
-    const lock = serializeLock(buildLock(manifest, framework, resolvedDir));
+    const lock = serializeLock(buildLock(manifest, compiled.framework, resolvedDir));
 
     const pkg = readPluginPackage(resolvedDir);
     const buildScript = pkg?.mndw?.backendBuildScript;
@@ -286,7 +360,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       workerReferences,
       outDir,
       resolvedDir,
-      framework,
+      compiled.framework,
       !options.development,
     );
     const mainBundle = await sanitizeBundleOutput(
@@ -364,14 +438,14 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
 
     return {
       outDir,
-      framework,
+      framework: compiled.framework,
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
       warnings,
     };
   } finally {
-    angularCompile?.cleanup();
+    compiled.angularCompile?.cleanup();
   }
 }
 

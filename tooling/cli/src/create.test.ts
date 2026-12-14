@@ -310,7 +310,7 @@ describe('planCreate', () => {
   });
 
   it('renders a vue plugin with an App.vue component and env shim', () => {
-    const plan = planCreate(options({name: 'vw', framework: 'vue', type: 'widget'}));
+    const plan = planCreate(options({name: 'vw', framework: 'vue', type: 'widget', backend: 'sh'}));
 
     expect(fileContents(plan, 'src/App.vue')).toContain('translator.t(\'l10n.result\')');
     expect(fileContents(plan, 'src/App.vue')).not.toContain('__MNDW_LABEL__');
@@ -319,7 +319,7 @@ describe('planCreate', () => {
   });
 
   it('renders an angular plugin with app.component.ts and angular compiler options', () => {
-    const plan = planCreate(options({name: 'ng', framework: 'angular', type: 'widget'}));
+    const plan = planCreate(options({name: 'ng', framework: 'angular', type: 'widget', backend: 'sh'}));
     const app = fileContents(plan, 'src/app.component.ts');
 
     expect(app).toContain('translator.t(\'l10n.button\')');
@@ -340,10 +340,10 @@ describe('planCreate', () => {
 
   it.each(
     [
-      {name: 'vanilla', framework: 'vanilla', backend: undefined, path: 'src/index.ts'},
-      {name: 'Svelte', framework: 'svelte', backend: undefined, path: 'src/App.svelte'},
-      {name: 'Vue', framework: 'vue', backend: undefined, path: 'src/App.vue'},
-      {name: 'Angular', framework: 'angular', backend: undefined, path: 'src/app.component.ts'},
+      {name: 'vanilla', framework: 'vanilla', backend: 'sh', path: 'src/index.ts'},
+      {name: 'Svelte', framework: 'svelte', backend: 'sh', path: 'src/App.svelte'},
+      {name: 'Vue', framework: 'vue', backend: 'sh', path: 'src/App.vue'},
+      {name: 'Angular', framework: 'angular', backend: 'sh', path: 'src/app.component.ts'},
       {name: 'Go backend', framework: 'vanilla', backend: 'go', path: 'src/index.ts'},
     ] as const,
   )('generates a minimal $name scaffold with backend action and shared button', ({framework, backend, path}) => {
@@ -358,13 +358,83 @@ describe('planCreate', () => {
     expect(source).not.toContain('Object.assign(');
   });
 
+  it.each(['vanilla', 'svelte', 'vue', 'angular'] as const)(
+    'leaves the %s starter without backend UI unless --backend is given',
+    (framework) => {
+      const sourcePath = framework === 'vanilla'
+        ? 'src/index.ts'
+        : framework === 'svelte'
+        ? 'src/App.svelte'
+        : framework === 'vue'
+        ? 'src/App.vue'
+        : 'src/app.component.ts';
+      const withoutBackend = planCreate(options({name: 'plain', framework, type: 'widget'}));
+      const withBackend = planCreate(options({name: 'plain', framework, type: 'widget', backend: 'sh'}));
+
+      expect(fileContents(withoutBackend, sourcePath)).not.toContain('backend.call');
+      expect(fileContents(withoutBackend, sourcePath)).not.toContain('mndw-button');
+      expect(fileContents(withoutBackend, 'src/l10n.test.ts')).not.toContain('createTestBackend');
+      expect(fileContents(withBackend, sourcePath)).toContain('backend.call');
+      expect(fileContents(withBackend, sourcePath)).toContain('mndw-button');
+      expect(fileContents(withBackend, 'src/l10n.test.ts')).toContain('createTestBackend');
+    },
+  );
+
+  it.each(['vanilla', 'svelte', 'vue', 'angular'] as const)(
+    'names a generated %s plugin package mndw-plugin-<name> with the author scripts',
+    (framework) => {
+      const plan = planCreate(options({name: 'my-widget', framework, type: 'widget'}));
+      const pkg = JSON.parse(fileContents(plan, 'package.json')) as {
+        name: string;
+        scripts: Record<string, string>;
+      };
+
+      expect(pkg.name).toBe('mndw-plugin-my-widget');
+      expect(pkg.scripts).toEqual({
+        dev: 'mndw dev .',
+        validate: 'mndw validate .',
+        zip: 'mndw zip .',
+        test: 'vitest run',
+      });
+
+      if (framework === 'vanilla') {
+        expect(pkg).not.toHaveProperty('dependencies');
+      }
+    },
+  );
+
+  it('leaves no template markers in a generated plugin', () => {
+    for (const framework of ['vanilla', 'svelte', 'vue', 'angular'] as const) {
+      for (const backend of [undefined, 'sh'] as const) {
+        const plan = planCreate(options({name: 'plain', framework, type: 'widget', backend}));
+
+        for (const file of plan.files) {
+          expect(file.contents, `${framework} ${backend ?? 'no backend'} ${file.path}`).not.toContain('__MNDW_');
+        }
+      }
+    }
+  });
+
+  it.each(['vanilla', 'svelte', 'vue', 'angular'] as const)(
+    'imports the %s test helpers once in both variants',
+    (framework) => {
+      for (const backend of [undefined, 'sh'] as const) {
+        const plan = planCreate(options({name: 'imports', framework, type: 'widget', backend}));
+        const test = fileContents(plan, 'src/l10n.test.ts');
+
+        expect(test.match(/from '@mndw\/sdk\/testing'/g)).toHaveLength(1);
+      }
+    },
+  );
+
   it('renders the Angular device name as an input signal', () => {
-    const plan = planCreate(options({name: 'ng', framework: 'angular', type: 'widget'}));
+    const plan = planCreate(options({name: 'ng', framework: 'angular', type: 'widget', backend: 'sh'}));
     const app = fileContents(plan, 'src/app.component.ts');
 
     expect(app).toContain(
       'import {CUSTOM_ELEMENTS_SCHEMA, Component, InjectionToken, inject, input, signal} from \'@angular/core\';',
     );
+    expect(app.match(/from '@angular\/core'/g)).toHaveLength(1);
     expect(app).toContain('public readonly deviceName = input(\'\');');
     expect(app).toContain('<p>Device: {{ deviceName() }}</p>');
     expect(app).not.toMatch(/\bInput\b/);
@@ -742,10 +812,17 @@ describe('planCreate', () => {
     expect(file('i18n/ru.json')).toContain('Ответ сервера');
 
     const pkg = JSON.parse(file('package.json')) as {
+      name?: string;
       mndw?: {backend?: {binaryName?: string; entryPackage?: string; language?: string}};
       scripts?: Record<string, string>;
       devDependencies?: Record<string, string>;
     };
+
+    expect(pkg.name).toBe('mndw-plugin-foo');
+    expect(pkg.scripts?.dev).toBe('mndw dev .');
+    expect(pkg.scripts?.validate).toBe('mndw validate .');
+    expect(pkg.scripts?.zip).toBeDefined();
+    expect(pkg.scripts?.test).toBeDefined();
 
     if (backendName === 'lua') {
       expect(pkg.mndw).toBeUndefined();
@@ -1039,12 +1116,15 @@ describe('createPlugin', () => {
         const packed = await packPlugin(outDir);
 
         expect(packed.framework).toBe(combo.framework);
-        expect(validatePluginCss(outDir, name)).toEqual([]);
-        expect(existsSync(join(outDir, 'dist', 'index.js'))).toBe(true);
+        // Angular inlines component styles into the script bundle, so its pack has no CSS file to check.
+        expect(existsSync(join(outDir, 'dist', 'index.css'))).toBe(combo.framework !== 'angular');
 
         if (combo.framework !== 'angular') {
-          expect(existsSync(join(outDir, 'dist', 'index.css'))).toBe(true);
+          expect(validatePluginCss(outDir, name, readFileSync(join(outDir, 'dist', 'index.css'), 'utf8')))
+            .toEqual([]);
         }
+
+        expect(existsSync(join(outDir, 'dist', 'index.js'))).toBe(true);
 
         // zip
         const zipped = await zipPlugin(outDir);

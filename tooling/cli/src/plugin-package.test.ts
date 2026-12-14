@@ -47,6 +47,27 @@ describe('readPluginPackage', () => {
     });
   });
 
+  it('rejects an unknown mndw key with the key name', () => {
+    const dir = makePlugin(JSON.stringify({mndw: {cssSelectorAllowlistt: ['.vendor-chart']}}));
+
+    expect(() => readPluginPackage(dir)).toThrow(
+      `Plugin package mndw at ${join(dir, 'package.json')} is invalid: unknown key "cssSelectorAllowlistt"`,
+    );
+  });
+
+  it.each([
+    ['cssSelectorAllowlist', '.vendor-chart'],
+    ['backendAssets', 'backend/dns-util'],
+    ['productionEntry', 42],
+    ['backend', 'go'],
+    ['backend', {binaryName: 7}],
+    ['backend', {binaryNmae: 'demod'}],
+  ])('rejects %s with an invalid shape: %j', (key, value) => {
+    const dir = makePlugin(JSON.stringify({mndw: {[key]: value}}));
+
+    expect(() => readPluginPackage(dir)).toThrow(`Plugin package mndw at ${join(dir, 'package.json')} is invalid`);
+  });
+
   it('throws CliError for malformed package.json', () => {
     const dir = makePlugin('{');
 

@@ -1,6 +1,3 @@
-import {existsSync, readFileSync} from 'node:fs';
-import {join} from 'node:path';
-
 import postcss, {type AtRule, type Node, type Rule} from 'postcss';
 
 import {readPluginPackage} from './plugin-package.js';
@@ -167,20 +164,14 @@ export function findUnscopedCssSelectors(
   return violations;
 }
 
-/** Reads the packed CSS and returns validation warnings without making CSS scope an error. */
-export function validatePluginCss(pluginDir: string, pluginName: string): string[] {
-  const cssPath = join(pluginDir, 'dist', 'index.css');
-
-  if (!existsSync(cssPath)) {
+/** Analyzes styles a plugin's sources emit and returns validation warnings without making CSS scope an error. */
+export function validatePluginCss(pluginDir: string, pluginName: string, css: string | undefined): string[] {
+  if (css === undefined || css.trim().length === 0) {
     return [];
   }
 
-  const css = readFileSync(cssPath, 'utf8');
   const packageMetadata = readPluginPackage(pluginDir);
-  const configuredAllowlist = packageMetadata?.mndw?.cssSelectorAllowlist;
-  const allowlist = Array.isArray(configuredAllowlist)
-    ? configuredAllowlist.filter((selector): selector is string => typeof selector === 'string')
-    : [];
+  const allowlist = packageMetadata?.mndw?.cssSelectorAllowlist ?? [];
 
   return findUnscopedCssSelectors(css, pluginName, allowlist)
     .map((selector) => `CSS selector "${selector}" is not scoped under .${pluginName}`);

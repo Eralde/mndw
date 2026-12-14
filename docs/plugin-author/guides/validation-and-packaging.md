@@ -4,7 +4,7 @@ Use three CLI commands for the source-to-upload flow:
 
 | Command | What it does | Default output |
 | --- | --- | --- |
-| `mndw validate <plugin-dir>` | Checks manifest, source entry, locale catalogs, and built CSS selector scope. CSS scope violations are warnings. | No generated output. |
+| `mndw validate <plugin-dir>` | Checks the manifest, source entry, locale catalogs, and the styles built from source. CSS scope violations are warnings. | No generated output. |
 | `mndw pack <plugin-dir>` | Builds the frontend and stages declared runtime files. | `<plugin-dir>/dist/` |
 | `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A compiled backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a plugin with a compiled backend |
 
@@ -46,8 +46,15 @@ The daemon rejects an upload whose backend binary is built for another architect
 
 ### CSS selector warnings
 
-When built `dist/index.css` is present, validation checks its selectors and warns when one is not scoped beneath
-the plugin root class, such as `.status-widget`. Warnings do not make validation fail. Selectors for
+Validation builds the plugin's production entry in memory with the same toolchain as `pack`, so it checks the styles
+the sources emit even before `dist/` exists; a previous `dist/index.css` is never read. The last line says
+`(styles checked)` when the build emitted CSS, `(no styles)` when it emitted none, and
+`(component styles not checked)` for Angular, whose AOT build inlines component styles into the script bundle where
+the CSS check cannot see them. A build that cannot run fails validation with the file, line and column of each
+problem instead of passing without a style check.
+
+Validation checks the built selectors and warns when one is not scoped beneath the plugin root class, such as
+`.status-widget`. Warnings do not make validation fail. Selectors for
 third-party CSS can be allowlisted in `package.json`:
 
 ```json
@@ -60,6 +67,20 @@ third-party CSS can be allowlisted in `package.json`:
 
 Each entry is an exact selector string. Keep the list limited to selectors supplied by dependencies;
 plugin-authored selectors should use the prefix described in [styling and UI](styling-and-ui.md).
+
+### Plugin package metadata
+
+The `mndw` block of a plugin's `package.json` is checked against a schema. An unknown key, such as a misspelled
+`cssSelectorAllowlist`, and a value of the wrong type both fail validation with the key path in the message. The block
+accepts:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `productionEntry` | string | TypeScript source entry whose output replaces `src/index.ts` in `pack`. |
+| `backendBuildScript` | string | Script name that builds a compiled backend. |
+| `backendAssets` | non-empty string list | Extra backend files to stage in `dist/`. |
+| `backend` | object | Compiled backend metadata; see [`mndw build-backend`](/reference/cli#mndw-build-backend). |
+| `cssSelectorAllowlist` | string list | Exact selectors validation may accept outside the plugin scope. |
 
 ZIP entries for backend commands declared in the manifest use mode `0755`, so the device can execute
 them after installation.

@@ -8,14 +8,15 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | `create` | `npx mndw create <name>` scaffolds a widget or page; `--backend` accepts `sh`, `go`, `cpp`, `c`, `lua` or `nim`. | [Project setup](/guides/project-setup) |
 | `dev` | `npx mndw dev <plugin-dir>` runs a plugin with the development host. | [Local development](/guides/local-development) |
 | `test-backend` | `npx mndw test-backend <plugin-dir> --scenario <file> [-- <command>...]` runs a hosted backend under the test host. | [`mndw test-backend`](#mndw-test-backend) |
-| `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, and locale catalogs. | [Validation and packaging](/guides/validation-and-packaging) |
+| `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, locale catalogs, and styles built from source (Angular component styles are not checked). | [Validation and packaging](/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `build-backend` | `npx mndw build-backend [<plugin-dir>]` builds the plugin's backend (Go, Nim, C or C++). | [`mndw build-backend`](#mndw-build-backend) |
 
 `mndw create --backend go`, `--backend cpp`, `--backend c`, `--backend lua` and `--backend nim` require
 `--framework vanilla --type page`. They use the same page as `--backend go`, with a backend written in the selected
-language.
+language. Without `--backend`, the starter has no backend controls. A generated plugin package is named
+`mndw-plugin-<name>` and has `dev`, `validate`, `zip` and `test` scripts.
 
 For example, validate and package the `hello-widget` plugin folder from the plugins project:
 
@@ -45,9 +46,13 @@ The build reads `mndw.backend` in the plugin's `package.json`:
 
 | Field | Meaning |
 | --- | --- |
-| `binaryName` | File name of the built binary, without a directory. |
+| `binaryName` | Optional file name of the built binary, without a directory. For a `service` backend whose command is `backend/<name>`, it defaults to `<name>`; otherwise set it. An explicit value must match that name unless `mndw.backendAssets` lists `backend/<binaryName>`, which allows a wrapper command to start a differently named binary. |
 | `entryPackage` | Relative path under `backend/`: the Go package, the Nim main file, or the C and C++ source directory (`.` for `backend/` itself). |
 | `language` | `"go"` (the default), `"nim"`, `"c"` or `"cpp"`. |
+
+The `mndw` block accepts only the keys listed here and in
+[plugin package metadata](/guides/validation-and-packaging#plugin-package-metadata); a misspelled key or a value of
+the wrong type is an error.
 
 ### C and C++ backends
 

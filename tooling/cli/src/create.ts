@@ -1,6 +1,6 @@
 import {type ChildProcess} from 'node:child_process';
 import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
-import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
+import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import crossSpawn from 'cross-spawn';
 
 import {ManifestValidationError, validateManifest} from '@mndw/sdk-internal';
@@ -34,6 +34,20 @@ const CLI_PACKAGE_JSON = resolve(CLI_PACKAGE_ROOT, 'package.json');
 const BACKEND_STARTERS = ['sh', 'go', 'cpp', 'c', 'lua', 'nim'] as const;
 /** Language templates borrow the Go page's `src/` and `i18n/` instead of shipping their own frontend. */
 const LANGUAGE_TEMPLATE_BACKENDS = ['cpp', 'c', 'lua', 'nim'] as const;
+/** Prefix of a new plugin's package name; the project's own npm scope is not borrowed. */
+const PLUGIN_PACKAGE_PREFIX = 'mndw-plugin-';
+/** Markers around template text that exists only with, or only without, a backend starter. */
+const BACKEND_ONLY_START = '__MNDW_BACKEND_ONLY_START__';
+const BACKEND_ONLY_END = '__MNDW_BACKEND_ONLY_END__';
+const NO_BACKEND_START = '__MNDW_NO_BACKEND_START__';
+const NO_BACKEND_END = '__MNDW_NO_BACKEND_END__';
+/** Scripts every generated plugin gets; backend templates may override individual entries. */
+const BASE_SCRIPTS = {
+  dev: 'mndw dev .',
+  validate: 'mndw validate .',
+  zip: 'mndw zip .',
+  test: 'vitest run',
+} as const;
 
 export type BackendStarter = (typeof BACKEND_STARTERS)[number];
 
@@ -303,9 +317,15 @@ export function readCliMetadata(metadata?: CliPackageMetadata): CliMetadata {
   };
 }
 
-/** Builds the scaffold's `package.json`: everything a plugin needs is build/type-only, so it all
- * lives in `devDependencies` (the packed artifact never ships these). */
-function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown> {
+interface PackageMetadata {
+  readonly scripts?: Record<string, string>;
+  readonly mndw?: Record<string, unknown>;
+  readonly devDependencies?: Record<string, string>;
+}
+
+/** Builds the scaffold's `package.json`: everything a plugin needs is build/type-only, so the
+ * tooling lives in `devDependencies` (the packed artifact never ships these). */
+function buildPackageJson(normalized: NormalizedOptions, metadata: PackageMetadata = {}): Record<string, unknown> {
   const inside = isInsideRepo(normalized.outDir);
   const cli = readCliMetadata();
   const sharedVersions = sharedDependencyVersions();
@@ -323,6 +343,7 @@ function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown
     ...sharedTypeDependencies,
     'happy-dom': cli.happyDomRange,
     'vitest': cli.vitestRange,
+    ...metadata.devDependencies,
   };
 
   const dependencies: Record<string, string> = {};
@@ -346,23 +367,89 @@ function buildPackageJson(normalized: NormalizedOptions): Record<string, unknown
   }
 
   return {
-    name: `@mndw/plugin-${normalized.name}`,
+    name: `${PLUGIN_PACKAGE_PREFIX}${normalized.name}`,
     version: '0.1.0',
     private: true,
     type: 'module',
-    scripts: {test: 'vitest run'},
-    dependencies,
+    scripts: {...BASE_SCRIPTS, ...metadata.scripts},
+    ...(metadata.mndw === undefined ? {} : {mndw: metadata.mndw}),
+    ...(Object.keys(dependencies).length === 0 ? {} : {dependencies}),
     devDependencies,
   };
 }
 
-function renderPlaceholders(contents: string, normalized: NormalizedOptions): string {
-  return contents
+interface TemplateSection {
+  readonly start: string;
+  readonly end: string;
+  /** true → the section exists only with a backend; false → only without one. */
+  readonly withBackend: boolean;
+}
+
+const TEMPLATE_SECTIONS: readonly TemplateSection[] = [
+  {start: BACKEND_ONLY_START, end: BACKEND_ONLY_END, withBackend: true},
+  {start: NO_BACKEND_START, end: NO_BACKEND_END, withBackend: false},
+];
+
+function isMarkerLine(line: string, token: string): boolean {
+  return new RegExp(`^(?://\\s*${token}\\s*|/\\*\\s*${token}\\s*\\*/|<!--\\s*${token}\\s*-->)$`).test(line);
+}
+
+function stripTemplateSections(contents: string, hasBackend: boolean, templatePath: string): string {
+  const kept: string[] = [];
+  let open: TemplateSection | undefined;
+
+  for (const line of contents.split('\n')) {
+    const trimmed = line.trim();
+    const marker = TEMPLATE_SECTIONS.find(
+      (section) => trimmed.includes(section.start) || trimmed.includes(section.end),
+    );
+
+    if (marker === undefined) {
+      if (open === undefined || open.withBackend === hasBackend) {
+        kept.push(line);
+      }
+
+      continue;
+    }
+
+    const token = trimmed.includes(marker.start) ? marker.start : marker.end;
+
+    if (!isMarkerLine(trimmed, token)) {
+      throw new CliError(`Template ${templatePath}: ${token} must be alone in a comment`);
+    }
+
+    if (token === marker.start) {
+      if (open !== undefined) {
+        throw new CliError(`Template ${templatePath}: ${marker.start} starts inside another section`);
+      }
+
+      open = marker;
+      continue;
+    }
+
+    if (open !== marker) {
+      throw new CliError(`Template ${templatePath}: ${marker.end} ends without ${marker.start}`);
+    }
+
+    open = undefined;
+  }
+
+  if (open !== undefined) {
+    throw new CliError(`Template ${templatePath}: ${open.start} is not closed`);
+  }
+
+  return kept.join('\n');
+}
+
+function renderPlaceholders(contents: string, normalized: NormalizedOptions, templatePath: string): string {
+  const replaced = contents
     .replaceAll('__MNDW_LABEL__', normalized.label)
     .replaceAll('__MNDW_DESCRIPTION__', normalized.description)
     .replaceAll('__MNDW_NAME__', normalized.name)
     .replaceAll('__MNDW_ROUTE__', normalized.route)
     .replaceAll('__MNDW_SCHEMA__', schemaReference(normalized.outDir));
+
+  return stripTemplateSections(replaced, normalized.backend !== undefined, templatePath);
 }
 
 /** Collects a template directory's files as plugin-relative POSIX paths. */
@@ -384,36 +471,38 @@ function templateOutputPath(path: string): string {
 
 function renderTemplateDir(framework: PluginFramework, normalized: NormalizedOptions): GeneratedFile[] {
   return walkTemplate(join(TEMPLATES_DIR, framework), '').map(({rel, abs}) => ({
-    path: renderPlaceholders(templateOutputPath(rel), normalized),
-    contents: renderPlaceholders(readFileSync(abs, 'utf8'), normalized),
+    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
+    contents: renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
   }));
 }
 
+function templatePackageMetadata(path: string, normalized: NormalizedOptions): PackageMetadata {
+  const templatePath = relative(TEMPLATES_DIR, path).split(sep)
+    .join('/');
+  const contents = renderPlaceholders(readFileSync(path, 'utf8'), normalized, templatePath);
+
+  return JSON.parse(contents) as PackageMetadata;
+}
+
 function renderGoTemplate(normalized: NormalizedOptions): GeneratedFile[] {
-  const generatedDevDependencies = buildPackageJson(normalized).devDependencies as Record<string, string>;
   const cli = readCliMetadata();
 
-  return walkTemplate(join(TEMPLATES_DIR, 'go'), '').map(({rel, abs}) => {
-    let contents = renderPlaceholders(readFileSync(abs, 'utf8'), normalized);
+  if (cli.tsxRange === undefined) {
+    throw new CliError('CLI package is missing dependency range for tsx');
+  }
 
-    if (rel === 'package.json') {
-      const packageJson = JSON.parse(contents) as {devDependencies: Record<string, string>};
-
-      packageJson.devDependencies['@mndw/cli'] = generatedDevDependencies['@mndw/cli'];
-      packageJson.devDependencies['@mndw/sdk'] = generatedDevDependencies['@mndw/sdk'];
-
-      if (cli.tsxRange === undefined) {
-        throw new CliError('CLI package is missing dependency range for tsx');
-      }
-
-      packageJson.devDependencies.tsx = cli.tsxRange;
-      packageJson.devDependencies.vitest = cli.vitestRange;
-      packageJson.devDependencies['happy-dom'] = cli.happyDomRange;
-      contents = `${JSON.stringify(packageJson, null, 2)}\n`;
-    }
-
-    return {path: renderPlaceholders(templateOutputPath(rel), normalized), contents};
+  const metadata = templatePackageMetadata(join(TEMPLATES_DIR, 'go', 'package.json'), normalized);
+  const packageJson = buildPackageJson(normalized, {
+    ...metadata,
+    devDependencies: {tsx: cli.tsxRange},
   });
+
+  return walkTemplate(join(TEMPLATES_DIR, 'go'), '').map(({rel, abs}) => ({
+    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
+    contents: rel === 'package.json'
+      ? `${JSON.stringify(packageJson, null, 2)}\n`
+      : renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
+  }));
 }
 
 function renderLanguageTemplate(
@@ -424,30 +513,22 @@ function renderLanguageTemplate(
   const frontendFiles = ['src', 'i18n'].flatMap((directory) =>
     walkTemplate(join(TEMPLATES_DIR, 'go', directory), directory)
   );
-  const generatedPackage = buildPackageJson(normalized);
+  const metadata = templatePackageMetadata(join(TEMPLATES_DIR, language, 'package.json'), normalized);
+  const packageJson = buildPackageJson(normalized, metadata);
 
-  return [...languageFiles, ...frontendFiles].map(({rel, abs}) => {
-    let contents = renderPlaceholders(readFileSync(abs, 'utf8'), normalized);
-
-    if (rel === 'package.json') {
-      const templatePackage = JSON.parse(contents) as {
-        mndw: Record<string, unknown>;
-        scripts: Record<string, string>;
-      };
-
-      contents = `${
-        JSON.stringify({...generatedPackage, scripts: templatePackage.scripts, mndw: templatePackage.mndw}, null, 2)
-      }\n`;
-    }
-
-    return {path: renderPlaceholders(templateOutputPath(rel), normalized), contents};
-  });
+  return [...languageFiles, ...frontendFiles].map(({rel, abs}) => ({
+    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
+    contents: rel === 'package.json'
+      ? `${JSON.stringify(packageJson, null, 2)}\n`
+      : renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
+  }));
 }
 
 function renderBackendFile(normalized: NormalizedOptions): GeneratedFile {
   const source = readFileSync(join(TEMPLATES_DIR, 'backend', 'main.sh'), 'utf8');
 
-  return {path: 'backend/main.sh', contents: renderPlaceholders(source, normalized), executable: true};
+  return {path: 'backend/main.sh', contents: renderPlaceholders(source, normalized, 'backend/main.sh'),
+    executable: true};
 }
 
 /**

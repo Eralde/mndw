@@ -71,7 +71,10 @@ export class MndwSegmented extends LitElement {
     }
 
     ::slotted(mndw-segment) {
-      --_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem);
+      --_mndw-control-height: max(
+        calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem),
+        var(--mndw-target-min)
+      );
     }
 
     :host([layout='grid']) ::slotted(mndw-segment) {

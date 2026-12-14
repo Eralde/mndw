@@ -78,8 +78,8 @@ describe('<mndw-segmented> semantics', () => {
     expect(cssText).toContain('--_mndw-control-padding: var(--mndw-space-2)');
     expect(cssText).toContain('min-height: var(--_mndw-control-h)');
     expect(cssText).toContain('padding: 0.125rem');
-    expect(cssText).toContain(
-      '--_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem)',
+    expect(cssText.replace(/\s+/gu, '')).toContain(
+      '--_mndw-control-height:max(calc(var(--_mndw-control-h)-2*var(--mndw-border-w)-2*0.125rem),var(--mndw-target-min))',
     );
 
     Reflect.set(element, 'size', 'compact');
@@ -167,6 +167,29 @@ describe('<mndw-segmented> semantics', () => {
     expect(segments(element)[0].hasAttribute('role')).toBe(false);
     expect(segments(element)[0].hasAttribute('tabindex')).toBe(false);
     expect(tabStops(element)).toEqual([null, '0']);
+  });
+});
+
+describe('<mndw-segmented> touch sizing', () => {
+  it('keeps the mouse segment formula and applies the touch target in row, grid, md, and sm layouts', () => {
+    const cssText = MndwSegmented.styles.cssText;
+    const normalizedCssText = cssText.replace(/\s+/gu, '');
+    const segmentHeight =
+      '--_mndw-control-height:max(calc(var(--_mndw-control-h)-2*var(--mndw-border-w)-2*0.125rem),var(--mndw-target-min))';
+
+    // With --mndw-target-min at 0px, this keeps today's 26 px md and 22 px sm segments on a mouse.
+    // On touch, the same shared rule raises them to the target size; grid has no separate height override.
+    expect(normalizedCssText).toContain(segmentHeight);
+    expect(cssText).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
+    expect(cssText).toContain(':host([layout=\'grid\']) ::slotted(mndw-segment)');
+    expect(normalizedCssText).not.toContain('--_mndw-control-height:var(--_mndw-control-h)');
+
+    const height = (controlHeight: number, targetMin: number): number => {
+      return Math.max(controlHeight - 2 * 1 - 2 * 2, targetMin);
+    };
+
+    expect([height(32, 0), height(28, 0)]).toEqual([26, 22]);
+    expect([height(44, 44), height(40, 44)]).toEqual([44, 44]);
   });
 });
 

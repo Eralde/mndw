@@ -39,7 +39,8 @@ it also participates in forms with `name`, `value`, `required`, and `invalid`.
 accepts `sm` or `md` and defaults to `md`; it shrinks the box and the label gap without changing the font size. The
 checkbox is form-associated through `ElementInternals`; unchecked controls are omitted from `FormData`, while checked
 controls submit `value` (default `on`). Form reset restores authored defaults, and a disabled `<fieldset>` disables
-the checkbox. `required` participates in native form validation.
+the checkbox. `required` participates in native form validation. On coarse pointers, each checkbox row grows to the
+44 px target height, so stacked rows do not rely on overlapping hit areas.
 
 The host carries the checkbox role and focus target, so an external `<label for>` works. Slotted content provides its
 accessible name. A user action that changes checked or indeterminate state fires `input` then `change`; read both

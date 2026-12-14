@@ -46,6 +46,8 @@ A part with nothing in it is left out.
   Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
 - On phones and tablets the header buttons, side menu items, dashboard order controls, toast close and dialog close
   buttons are 44 px; the header bar grows a little to fit them. With a mouse nothing changes.
+- On phones and tablets segmented choices and checkbox and radio rows are 44 px high, and switches, slider thumbs,
+  icon buttons and the expand arrow of lists get a 44 px tap area around them. With a mouse nothing changes.
 
 #### Fixed
 
@@ -99,6 +101,11 @@ A part with nothing in it is left out.
 - Touch sizes: on a touch screen (`pointer: coarse`) `--mndw-control-h` is 2.75rem (`-sm` 2.5rem, `-lg` 3rem) and the
   slider thumb 1.25rem, and the new `--mndw-target-min` is 2.75rem (0 with a mouse) for minimum tap areas. Put
   `data-mndw-density="compact"` on an element to keep the mouse sizes inside it, or `"touch"` to force the touch sizes.
+- Kit controls follow the touch size: `<mndw-segmented>` segments, `<mndw-checkbox>` and `<mndw-radio>` rows grow
+  to `--mndw-target-min`; `<mndw-button>`, `<mndw-switch>`, the `<mndw-slider>` thumb and the `<mndw-accordion-item>`
+  chevron get an invisible tap area of that size (a pseudo-element); with a mouse their sizes do not change. The
+  `.mndw-touch-target` class in `kit.css` gives a plugin's own small control the same tap area; use it only on an
+  element that handles the click itself, and not on stacked small targets whose areas would overlap.
 
 #### Changed
 

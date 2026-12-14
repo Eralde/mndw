@@ -73,6 +73,10 @@ tab stop, or the first enabled segment if none is checked; the host itself stays
 select with wraparound; Home and End jump to the first and last enabled choice. Space and Enter select the focused
 segment, skipping disabled choices.
 
+On touch-sized density, each segment is at least 44 px high and the group's border and padding sit outside it. This
+applies to both row and `layout="grid"` layouts, including `size="sm"`. With a mouse, segment heights retain their
+current control height minus the group's border and padding.
+
 Nothing selected is a valid initial state. `FormData` omits the group, and `required` reports a missing value only
 while no segment matches. Reset restores the authored `value` attribute or clears selection. The group's `label` is
 its accessible name, and changes emit `mndwlabelchange` for a wrapping `<mndw-field>`.

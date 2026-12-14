@@ -46,6 +46,9 @@ Buttons support four visual variants and native button types.
 `submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled` disables the control. The inner native button exposes
 `part="button"`; `aria-label` names it when its slotted content is only an icon.
 
+On coarse pointers, the button part has a 44 px minimum width. Medium buttons follow the 44 px control height. Small
+buttons keep their 40 px visual height and gain an invisible 44 px hit area; fine-pointer sizing stays unchanged.
+
 `danger` is for destructive actions and uses a tinted `--mndw-danger-bg` background with `--mndw-danger` text and
 border. It is not a solid fill; the palette does not define a validated contrast pair for a solid danger background.
 

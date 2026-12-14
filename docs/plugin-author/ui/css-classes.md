@@ -61,6 +61,21 @@ with an element.
 <a class="mndw-link" href="/settings/general">Open settings</a>
 ```
 
+### Touch target
+
+Add `.mndw-touch-target` to one element that already handles activation:
+
+```html demo
+<button class="mndw-touch-target" type="button" aria-label="Refresh">
+  <mndw-icon name="refresh"></mndw-icon>
+</button>
+```
+
+On coarse pointers, the class adds a centered, invisible 44 px hit area with a pseudo-element. It does not change the
+element's layout size. The pseudo-element can overlap neighboring controls, so use the class only where that extra
+area is clear; give stacked controls real row height instead. The helper does not set `touch-action: manipulation`:
+the host uses a responsive viewport, so there is no legacy tap delay to remove and double-tap zoom stays available.
+
 ### Field and table
 
 ```html demo
@@ -89,6 +104,7 @@ with an element.
 - `<mndw-progress>` renders a bar from `value` and `max`, or an indeterminate animated bar without a finite `value`; its `role="progressbar"` and `aria-value*` live on the element. `.mndw-spinner` is decorative and adds no role.
 - `.mndw-empty` styles an empty-state container; consumer markup supplies its heading and status semantics.
 - `.mndw-link` styles a native `<a>` with readable text color, underline, hover, and `:focus-visible` states; the consumer owns `href` and navigation.
+- `.mndw-touch-target` adds an invisible hit area to one existing activation target. The target-size token is zero for fine pointers, so the helper adds no extra area with a mouse. Do not use it for tightly stacked controls.
 - `<mndw-field>` groups a label, control, hint, and error through its `label`, `hint`, and `error` properties. It wires `for`, `aria-describedby`, and `aria-invalid`. Use a UI control such as `<mndw-input>`; the field does not paint a native input's border or background.
 - `.mndw-simple-table` styles native table markup. `.mndw-simple-table--sticky-head` opts into a sticky header, and native `aria-sort` communicates sort state. For sorting, selection, and virtual rows, use [`<mndw-table>`](/ui/table).
 - Native `[hidden]` controls visibility; no state classes are provided.

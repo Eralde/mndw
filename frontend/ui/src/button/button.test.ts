@@ -264,8 +264,8 @@ describe('control size alignment', () => {
     expect(segmentedStyles).toContain('box-sizing: border-box');
     expect(segmentedStyles).toContain('min-height: var(--_mndw-control-h)');
     expect(segmentedStyles).toContain('padding: 0.125rem');
-    expect(segmentedStyles).toContain(
-      '--_mndw-control-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w) - 2 * 0.125rem)',
+    expect(segmentedStyles.replace(/\s+/gu, '')).toContain(
+      '--_mndw-control-height:max(calc(var(--_mndw-control-h)-2*var(--mndw-border-w)-2*0.125rem),var(--mndw-target-min))',
     );
   });
 });

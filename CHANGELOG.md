@@ -44,6 +44,8 @@ A part with nothing in it is left out.
   easier to tap. With a mouse nothing changes.
 - Settings on phones: the tabs scroll sideways instead of widening the page, and the plugin state filter (All,
   Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
+- On phones and tablets the header buttons, side menu items, dashboard order controls, toast close and dialog close
+  buttons are 44 px; the header bar grows a little to fit them. With a mouse nothing changes.
 
 #### Fixed
 

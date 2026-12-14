@@ -225,6 +225,8 @@ onMount(() => {
   justify-content: center;
   width: 2rem;
   height: 2rem;
+  min-width: var(--mndw-target-min);
+  min-height: var(--mndw-target-min);
   margin: calc(-1 * var(--mndw-space-1)) calc(-1 * var(--mndw-space-1)) 0 0;
   padding: 0;
   border: 0;

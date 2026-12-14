@@ -149,6 +149,8 @@ const sizeStyle = $derived.by(() => {
   flex-shrink: 0;
   width: 1.75rem;
   height: 1.75rem;
+  min-width: var(--mndw-target-min);
+  min-height: var(--mndw-target-min);
   border: none;
   border-radius: 0.25rem;
   background: transparent;

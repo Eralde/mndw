@@ -48,6 +48,7 @@ func clonePersistentTelemetry(sample PersistentTelemetry) PersistentTelemetry {
 	clone.CPURRD.Data = cloneRrdTicks(sample.CPURRD.Data)
 	clone.MemoryRRD.Data = cloneRrdTicks(sample.MemoryRRD.Data)
 	clone.WifiUtil = cloneWifiUtil(sample.WifiUtil)
+	clone.WifiUtilMinute = cloneWifiUtil(sample.WifiUtilMinute)
 
 	return clone
 }

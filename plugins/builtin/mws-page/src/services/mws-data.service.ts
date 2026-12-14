@@ -55,6 +55,7 @@ type PollResult =
     bridge: BridgeInterfaceRecord;
     controllerName: string | null;
     controllerTelemetry: ControllerTelemetry | null;
+    enrich?: (roots: MwsNode[]) => MwsNode[];
   }
   | {kind: 'unsupported'; reason: string}
   | {kind: 'error'; error: MwsRequestError};
@@ -289,11 +290,20 @@ export class MwsDataService {
     members: MwsMemberRecord[],
     hosts: DeviceHostRecord[],
     bridge: BridgeInterfaceRecord,
+    enrich?: (roots: MwsNode[]) => MwsNode[],
   ): void {
     this.version = version;
 
     this.applyPoll(
-      {kind: 'ok', members, hosts, bridge, controllerName: this.deviceInfo.deviceName, controllerTelemetry: null},
+      {
+        kind: 'ok',
+        members,
+        hosts,
+        bridge,
+        controllerName: this.deviceInfo.deviceName,
+        controllerTelemetry: null,
+        enrich,
+      },
       false,
     );
   }
@@ -333,6 +343,10 @@ export class MwsDataService {
       isOnline: result.bridge.isOnline,
     };
     let roots = buildMap(result.members, result.hosts, controller, result.controllerTelemetry);
+
+    if (result.enrich !== undefined) {
+      roots = result.enrich(roots);
+    }
 
     if (applyMwsdStatus && this.backend !== null) {
       this.statusService.retainForNodes(roots);

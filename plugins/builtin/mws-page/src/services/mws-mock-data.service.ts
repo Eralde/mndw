@@ -1,5 +1,6 @@
 import {Injectable, inject} from '@angular/core';
 import {createLargeMockSnapshot} from '../mock/large-mock-data';
+import {applyLoadMockNodes} from '../mock/load-mock-data';
 import {MWS_MOCK_OPTIONS} from '../tokens';
 import {MwsDataService} from './mws-data.service';
 
@@ -11,6 +12,12 @@ export class MwsMockDataService extends MwsDataService {
     const snapshot = createLargeMockSnapshot(this.mockOptions.extenders, this.mockOptions.clients);
 
     this.setExtraFeaturesAvailability('unavailable');
-    this.publishSnapshot(snapshot.version, snapshot.members, snapshot.hosts, snapshot.bridge);
+    this.publishSnapshot(
+      snapshot.version,
+      snapshot.members,
+      snapshot.hosts,
+      snapshot.bridge,
+      applyLoadMockNodes,
+    );
   }
 }

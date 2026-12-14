@@ -1,21 +1,31 @@
 import '@angular/compiler';
 import {readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {DestroyRef, inject, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
+import {DestroyRef, inject, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {defineMndwUi} from '@mndw/ui';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {TestBed} from '@angular/core/testing';
 import {createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeMembers} from '../../api/normalize';
+import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
-import {DEFAULT_LAYOUT_CONFIG} from './graph-layout';
-import {EDGE_LABEL_GAP} from './graph-rendering';
+import {DEFAULT_LAYOUT_CONFIG, type GraphLayout} from './graph-layout';
+import {
+  EDGE_LABEL_GAP,
+  NODE_MODEL_Y,
+  NODE_NAME_Y,
+  NODE_STATUS_Y,
+  firstLoadLineY,
+  nodeBodyHeight,
+} from './graph-rendering';
 import {MwsGraphComponent} from './mws-graph.component';
-import {RSSI_THRESHOLDS_KEY, RssiThresholdsStore} from '../../services/rssi-thresholds.store';
-import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
+import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
+import {LoadThresholdsStore} from '../../services/load-thresholds.store';
+import {NodeLoadService} from '../../services/node-load.service';
+import {OVERLAY, SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
@@ -27,6 +37,35 @@ const GRAPH_SVG_STYLES_PATH = ['src/components/mws-graph/mws-graph-svg', 'scss']
 const graphSvgStyles = readFileSync(GRAPH_SVG_STYLES_PATH, 'utf8');
 
 let testI18n = createTestI18n(enCatalog);
+let loadResults = signal<ReadonlyMap<string, NodeLoadResult>>(new Map());
+let overlayOpen: ReturnType<typeof vi.fn>;
+
+const NO_LOAD: NodeLoadResult = {
+  wifi24: {kind: 'no-data'},
+  wifi5: {kind: 'no-data'},
+  worst: {kind: 'no-data'},
+  highlighted: false,
+};
+
+const dataBand = (average: number, secondsAbove = 0): BandLoadResult => ({
+  kind: 'data',
+  average,
+  secondsAbove,
+  coverage: 1,
+});
+
+function loadResult(wifi24: BandLoadResult, wifi5: BandLoadResult): NodeLoadResult {
+  const worst = wifi24.kind === 'data' && wifi5.kind === 'data'
+    ? wifi24.average >= wifi5.average ? wifi24 : wifi5
+    : wifi24.kind === 'data'
+    ? wifi24
+    : wifi5.kind === 'data'
+    ? wifi5
+    : wifi24;
+  const highlighted = [wifi24, wifi5].some((band) => band.kind === 'data' && Math.round(band.average) > 70);
+
+  return {wifi24, wifi5, worst, highlighted};
+}
 
 const ICON_SPRITE_URL = '/assets/test-icons.svg';
 
@@ -68,6 +107,8 @@ describe('MwsGraphComponent', () => {
   beforeEach(async () => {
     TestBed.resetTestingModule();
     testI18n = createTestI18n(enCatalog);
+    loadResults = signal<ReadonlyMap<string, NodeLoadResult>>(new Map());
+    overlayOpen = vi.fn();
     defineMndwUi({iconSpriteUrl: ICON_SPRITE_URL});
     await resolveComponentResources((url: string) => {
       if (url.endsWith('mws-graph.component.scss')) {
@@ -80,6 +121,15 @@ describe('MwsGraphComponent', () => {
       imports: [MwsGraphComponent],
       providers: [
         RssiThresholdsStore,
+        LoadThresholdsStore,
+        {
+          provide: NodeLoadService,
+          useValue: {
+            results: loadResults,
+            forNode: (id: string): NodeLoadResult => loadResults().get(id) ?? NO_LOAD,
+          },
+        },
+        {provide: OVERLAY, useValue: {open: overlayOpen, closeAll: vi.fn()}},
         {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
         {
           provide: TRANSLATOR,
@@ -106,9 +156,11 @@ describe('MwsGraphComponent', () => {
   });
 
   it('renders separate body and selection-ring rectangles for every node', () => {
+    const roots = fixtureRoots();
+    const controllerHasClients = (roots[0]?.clients.length ?? 0) > 0;
     const fixture = TestBed.createComponent(MwsGraphComponent);
 
-    fixture.componentRef.setInput('roots', fixtureRoots());
+    fixture.componentRef.setInput('roots', roots);
     fixture.detectChanges();
 
     const element: HTMLElement = fixture.nativeElement;
@@ -120,7 +172,7 @@ describe('MwsGraphComponent', () => {
       String(DEFAULT_LAYOUT_CONFIG.nodeWidth),
     );
     expect(element.querySelector('rect.node-body')?.getAttribute('height')).toBe(
-      String(DEFAULT_LAYOUT_CONFIG.nodeHeight),
+      String(nodeBodyHeight(controllerHasClients, 0)),
     );
     expect(DEFAULT_LAYOUT_CONFIG.nodeWidth).toBe(180);
     expect([...element.querySelectorAll<SVGRectElement>('rect.selection-ring')]
@@ -128,6 +180,56 @@ describe('MwsGraphComponent', () => {
     expect(graphSvgStyles).not.toMatch(/:focus-visible\s+rect\s*\{/);
     expect(graphSvgStyles).toContain('rect.focus-ring');
     expect(graphSvgStyles).toContain('outline: none');
+  });
+
+  it('sizes the card by the parts present and leaves no gap for absent parts', () => {
+    const roots = fixtureRoots();
+    const controller = roots[0];
+
+    if (controller === undefined) {
+      throw new Error('fixture roots missing controller');
+    }
+
+    controller.fwAvailable = null;
+    controller.mwsdStatus = undefined;
+    controller.persistentSession = undefined;
+
+    const store = TestBed.inject(LoadThresholdsStore);
+    const client = {
+      mac: '02:00:00:00:00:01',
+      name: 'Client',
+      ip: null,
+      uptime: null,
+      lastSeen: null,
+      wired: false,
+      active: true,
+    };
+    const cases = [
+      {name: 'name only', clients: [], showLoad: false, height: nodeBodyHeight(false, 0)},
+      {name: 'name and clients', clients: [client], showLoad: false, height: nodeBodyHeight(true, 0)},
+      {name: 'name and load', clients: [], showLoad: true, height: nodeBodyHeight(false, 2)},
+      {name: 'all three', clients: [client], showLoad: true, height: nodeBodyHeight(true, 2)},
+    ];
+
+    for (const testCase of cases) {
+      controller.clients = testCase.clients;
+      store.setShowLoad(testCase.showLoad);
+      loadResults.set(
+        testCase.showLoad
+          ? new Map([[controller.id, loadResult(dataBand(15), {kind: 'no-data'})]])
+          : new Map(),
+      );
+
+      const fixture = TestBed.createComponent(MwsGraphComponent);
+
+      fixture.componentRef.setInput('roots', roots);
+      fixture.detectChanges();
+
+      const body = nodeElement(fixture, controller.id)?.querySelector<SVGRectElement>('rect.node-body');
+
+      expect(body?.getAttribute('height'), testCase.name).toBe(String(testCase.height));
+      fixture.destroy();
+    }
   });
 
   it('aligns node text to a padded left edge with balanced baselines and readable sizes', () => {
@@ -147,7 +249,11 @@ describe('MwsGraphComponent', () => {
       'start',
     ]);
     expect([name, model, status].map((text) => text?.getAttribute('x'))).toEqual(['-78', '-78', '-78']);
-    expect([name, model, status].map((text) => text?.getAttribute('y'))).toEqual(['-11', '5', '20']);
+    expect([name, model, status].map((text) => text?.getAttribute('y'))).toEqual([
+      String(NODE_NAME_Y),
+      String(NODE_MODEL_Y),
+      String(NODE_STATUS_Y),
+    ]);
 
     const textRule = graphSvgStyles.match(/\n\s{4}text\s*\{([^}]*?)\n\s+&/s)?.[1] ?? '';
     const nameRule = graphSvgStyles.match(/(?:&)?\.name\s*\{([^}]*)\}/s)?.[1] ?? '';
@@ -719,7 +825,7 @@ describe('MwsGraphComponent', () => {
 
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(element.querySelector('.graph-edit-controls')).not.toBeNull();
+    expect(element.querySelector('.graph-view-controls .graph-action-group')).not.toBeNull();
 
     element.querySelector<HTMLElement>('[aria-label="Rearrange"]')?.click();
     expect(toggled).toHaveBeenCalledOnce();
@@ -734,7 +840,7 @@ describe('MwsGraphComponent', () => {
     expect(done).toHaveBeenCalledOnce();
   });
 
-  it('keeps the rearrange control stable while editing', () => {
+  it('keeps the control groups in visual order while editing', () => {
     const fixture = TestBed.createComponent(MwsGraphComponent);
 
     fixture.componentRef.setInput('roots', fixtureRoots());
@@ -745,15 +851,51 @@ describe('MwsGraphComponent', () => {
     const rearrange = element.querySelector<HTMLElement>('[aria-label="Rearrange"]') as
       | (HTMLElement & {disabled?: boolean})
       | null;
-    const editButtons = Array.from(element.querySelectorAll<HTMLElement>('.graph-edit-controls mndw-button'));
+    const gear = element.querySelector<HTMLElement>('[aria-label="Map settings"]');
+    const settingsButtons = Array.from(element.querySelectorAll<HTMLElement>('.graph-settings-controls mndw-button'));
+    const viewButtons = Array.from(element.querySelectorAll<HTMLElement>('.graph-view-controls mndw-button'));
 
     expect(rearrange?.textContent?.trim()).toBe('Rearrange');
     expect(rearrange?.disabled).toBe(true);
-    expect(editButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    expect(rearrange?.closest('.graph-view-controls')).not.toBeNull();
+    expect(rearrange?.closest('.graph-action-group')).not.toBeNull();
+    expect(gear?.closest('.graph-settings-controls')).not.toBeNull();
+    expect(
+      Array.from(element.querySelectorAll('.graph-settings-controls, .graph-view-controls'))
+        .map((group) => group.getAttribute('aria-label')),
+    ).toEqual([null, 'View controls']);
+    expect(settingsButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Map settings']);
+    expect(viewButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Zoom in',
+      'Zoom out',
+      'Fit to content',
       'Auto layout',
       'Done',
       'Rearrange',
     ]);
+    expect(viewButtons.map((button) => button.querySelector('mndw-icon')?.getAttribute('name') ?? null)).toEqual([
+      'plus',
+      'minus',
+      'locate',
+      null,
+      null,
+      'pencil',
+    ]);
+    expect(viewButtons.slice(0, 3).map((button) => button.getAttribute('title'))).toEqual([
+      'Zoom in',
+      'Zoom out',
+      'Fit to content',
+    ]);
+    expect(gear?.textContent?.trim()).toBe('Settings');
+    expect(gear?.getAttribute('title')).toBe('Map settings');
+    expect(gear?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(element.querySelector('.graph-view-controls')?.getAttribute('role')).toBe('group');
+    expect(graphStyles).toMatch(/\.graph-view-controls\s*\{[^}]*flex-wrap:\s*wrap;/s);
+    expect(graphStyles).toMatch(/\.graph-settings-controls\s*\{[^}]*flex-wrap:\s*wrap;/s);
+    expect(graphStyles).toMatch(/\.graph-action-group\s*\{[^}]*margin-inline-start:\s*var\(--mndw-space-2\);/s);
+    expect(graphStyles).toMatch(
+      /\.graph-view-controls \.graph-action,\s*\.graph-settings-controls \.graph-action\s*\{[^}]*&::part\(button\)\s*\{[^}]*font-size:\s*inherit;[^}]*line-height:\s*inherit;/s,
+    );
   });
 
   it('labels each link with the target rate above the top-left card corner', () => {
@@ -771,11 +913,11 @@ describe('MwsGraphComponent', () => {
       const id = label.getAttribute('data-target-id') ?? '';
       const node = element.querySelector<SVGGElement>(`g.node[data-node-id="${id}"]`);
       const transform = node?.getAttribute('transform') ?? '';
-      const [, nodeX = '0', nodeY = '0'] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(transform) ?? [];
+      const [, nodeX = '0', nodeYValue = '0'] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(transform) ?? [];
 
       expect(Number(label.getAttribute('x'))).toBeCloseTo(Number(nodeX) - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2);
       expect(Number(label.getAttribute('y'))).toBeCloseTo(
-        Number(nodeY) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 - EDGE_LABEL_GAP,
+        Number(nodeYValue) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 - EDGE_LABEL_GAP,
       );
       expect(label.getAttribute('aria-hidden')).toBe('true');
     }
@@ -860,12 +1002,16 @@ describe('MwsGraphComponent', () => {
     const element = fixture.nativeElement as HTMLElement;
     const label = element.querySelector<SVGTextElement>(`text.edge-label[data-target-id="${target.id}"]`);
     const node = element.querySelector<SVGGElement>(`g.node[data-node-id="${target.id}"]`);
+    const layout = (fixture.componentInstance as unknown as {layout: GraphLayout}).layout;
+    const positioned = layout.nodes.find((entry) => entry.node.id === target.id);
+    const shift = positioned === undefined ? 0 : layout.rowShifts.get(positioned.rowY) ?? 0;
+    const renderedY = 240 + shift;
 
     expect(label).not.toBeNull();
-    expect(node?.getAttribute('transform')).toBe('translate(360,240)');
+    expect(node?.getAttribute('transform')).toBe(`translate(360,${renderedY})`);
     expect(Number(label?.getAttribute('x'))).toBeCloseTo(360 - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2);
     expect(Number(label?.getAttribute('y'))).toBeCloseTo(
-      240 - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 - EDGE_LABEL_GAP,
+      renderedY - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 - EDGE_LABEL_GAP,
     );
   });
 
@@ -918,135 +1064,496 @@ describe('MwsGraphComponent', () => {
     expect(edge()?.classList.contains('weak')).toBe(true);
   });
 
-  it('validates and saves RSSI thresholds from the map toolbar', async () => {
-    const store = TestBed.inject(RssiThresholdsStore);
-    const storage = TestBed.inject(SHARED_PLUGIN_STORAGE) as FakePluginStorage;
+  it('opens the map settings dialog from the gear', () => {
     const fixture = TestBed.createComponent(MwsGraphComponent);
 
     fixture.componentRef.setInput('roots', fixtureRoots());
     fixture.detectChanges();
 
     const element = fixture.nativeElement as HTMLElement;
-    const toggle = element.querySelector<HTMLElement>('[aria-label="Wireless signal thresholds"]');
-    const panel = (): HTMLElement | null => element.querySelector('.rssi-thresholds-panel');
+    const gear = element.querySelector<HTMLElement>('[aria-label="Map settings"]');
 
-    expect(panel()).toBeNull();
-    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(gear).not.toBeNull();
+    gear?.blur();
+    gear?.click();
 
-    toggle?.click();
-    fixture.detectChanges();
+    expect(document.activeElement).toBe(gear);
+    expect(overlayOpen).toHaveBeenCalledOnce();
 
-    expect(panel()).not.toBeNull();
-    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    const options = overlayOpen.mock.calls[0][0];
 
-    const good = element.querySelector<HTMLElement & {value: string}>('[data-field="rssi-good"]');
-    const fair = element.querySelector<HTMLElement & {value: string}>('[data-field="rssi-fair"]');
-    const goodField = element.querySelector<HTMLElement & {error: string}>('.rssi-thresholds-panel mndw-field');
-
-    expect(good?.value).toBe('-55');
-    expect(fair?.value).toBe('-70');
-
-    if (good !== null) {
-      good.value = '-10';
-      good.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-
-    fixture.detectChanges();
-
-    expect(goodField?.error).toBe('Enter a whole number from −100 to −20.');
-
-    element.querySelector<HTMLElement>('[data-action="apply-rssi-thresholds"]')?.click();
-    await store.flush();
-
-    expect(store.thresholds()).toEqual({good: -55, fair: -70});
-    expect(storage.read(RSSI_THRESHOLDS_KEY)).toBeNull();
-
-    if (good !== null) {
-      good.value = '-50';
-      good.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-
-    if (fair !== null) {
-      fair.value = '-75';
-      fair.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-
-    fixture.detectChanges();
-
-    element.querySelector<HTMLElement>('[data-action="apply-rssi-thresholds"]')?.click();
-    await store.flush();
-    fixture.detectChanges();
-
-    expect(store.thresholds()).toEqual({good: -50, fair: -75});
-    expect(JSON.parse(storage.read(RSSI_THRESHOLDS_KEY) ?? '{}')).toEqual({
-      version: 1,
-      thresholds: {good: -50, fair: -75},
-    });
-    expect(panel()).toBeNull();
+    expect(options.kind).toBe('modal');
+    expect(options.title).toBe('Map settings');
+    expect(options.closeOnEscape).toBe(true);
+    expect(options.closeOnOutsideClick).toBe(true);
+    expect(options.restoreFocus).toBe(true);
   });
 
-  it('closes the RSSI panel with Escape and the toolbar button', () => {
+  it('keeps the graph zoom shortcuts', () => {
     const fixture = TestBed.createComponent(MwsGraphComponent);
 
     fixture.componentRef.setInput('roots', fixtureRoots());
     fixture.detectChanges();
 
     const element = fixture.nativeElement as HTMLElement;
-    const toggle = element.querySelector<HTMLElement>('[aria-label="Wireless signal thresholds"]');
-
-    toggle?.click();
-    fixture.detectChanges();
-    expect(element.querySelector('.rssi-thresholds-panel')).not.toBeNull();
-
-    element.querySelector('[data-field="rssi-good"]')?.dispatchEvent(
-      new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
-    );
-    fixture.detectChanges();
-    expect(element.querySelector('.rssi-thresholds-panel')).toBeNull();
-
-    toggle?.click();
-    fixture.detectChanges();
-    expect(element.querySelector('.rssi-thresholds-panel')).not.toBeNull();
-
-    toggle?.click();
-    fixture.detectChanges();
-    expect(element.querySelector('.rssi-thresholds-panel')).toBeNull();
-  });
-
-  it('lets threshold inputs type keys that are graph shortcuts', () => {
-    const fixture = TestBed.createComponent(MwsGraphComponent);
-
-    fixture.componentRef.setInput('roots', fixtureRoots());
-    fixture.detectChanges();
-
-    const element = fixture.nativeElement as HTMLElement;
-    const toggle = element.querySelector<HTMLElement>('[aria-label="Wireless signal thresholds"]');
-
-    toggle?.click();
-    fixture.detectChanges();
-
-    const input = element.querySelector<HTMLElement>('[data-field="rssi-good"]');
     const svg = element.querySelector('svg');
     const zoomGroup = element.querySelector('svg > g');
     const beforeTransform = zoomGroup?.getAttribute('transform');
     const minus = new KeyboardEvent('keydown', {key: '-', bubbles: true, composed: true, cancelable: true});
-    const zero = new KeyboardEvent('keydown', {key: '0', bubbles: true, composed: true, cancelable: true});
 
-    input?.dispatchEvent(minus);
-    input?.dispatchEvent(zero);
+    svg?.dispatchEvent(minus);
     fixture.detectChanges();
 
-    expect(minus.defaultPrevented).toBe(false);
-    expect(zero.defaultPrevented).toBe(false);
-    expect(zoomGroup?.getAttribute('transform')).toBe(beforeTransform);
-
-    const svgMinus = new KeyboardEvent('keydown', {key: '-', bubbles: true, composed: true, cancelable: true});
-
-    svg?.dispatchEvent(svgMinus);
-    fixture.detectChanges();
-
-    expect(svgMinus.defaultPrevented).toBe(true);
+    expect(minus.defaultPrevented).toBe(true);
     expect(zoomGroup?.getAttribute('transform')).not.toBe(beforeTransform);
+  });
+
+  it('shows load inside the node and keeps signal colors and speed labels on links', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+    const wired = nodes.find((node) => node.backhaul?.ap === null && node.backhaul?.speed === '1000');
+
+    if (wireless === undefined || wired === undefined) {
+      throw new Error('fixture roots missing the wireless and wired extenders');
+    }
+
+    loadResults.set(
+      new Map([
+        [wireless.id, loadResult(dataBand(10), dataBand(72.4))],
+        [wired.id, loadResult(dataBand(15), {kind: 'no-data'})],
+      ]),
+    );
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const wirelessEdge = element.querySelector<SVGPathElement>('path.edge.wireless');
+    const wirelessLabel = element.querySelector<SVGTextElement>(`text.edge-label[data-target-id="${wireless.id}"]`);
+    const wiredLabel = element.querySelector<SVGTextElement>(`text.edge-label[data-target-id="${wired.id}"]`);
+    const wirelessNode = element.querySelector<SVGGElement>(`g.node[data-node-id="${wireless.id}"]`);
+    const wirelessBody = wirelessNode?.querySelector<SVGRectElement>('rect.node-body');
+    const wirelessLoad = wirelessNode?.querySelector<SVGTextElement>('text.load-line');
+
+    expect(wirelessEdge?.classList.contains('wireless')).toBe(true);
+    expect(wirelessEdge?.classList.contains('good')).toBe(true);
+    expect(wirelessLabel?.textContent).toMatch(/Gb\/s/);
+    expect(wiredLabel?.textContent).toBe('1 Gb/s');
+    expect(wirelessNode?.classList.contains('load-high')).toBe(true);
+    expect(wirelessNode?.querySelector('text.status-line')?.textContent).not.toContain('Load');
+    expect(wirelessLoad?.textContent).toBe('72% (5 GHz)');
+    expect(wirelessNode?.querySelector('text.load-heading')?.textContent).toBe('Wi-Fi load');
+    expect(wirelessBody?.getAttribute('height')).toBe(String(nodeBodyHeight(wireless.clients.length > 0, 2)));
+    expect(wirelessLoad?.getAttribute('y'))
+      .toBe(String(firstLoadLineY(wireless.clients.length > 0) + 16));
+    expect(wirelessNode?.querySelector('title.node-name-title')?.textContent).toContain(wireless.name);
+    expect(wirelessNode?.querySelector('title.node-name-title')?.textContent)
+      .toContain('Average share of time the Wi-Fi channel was busy');
+    expect(wirelessNode?.querySelector('title.node-name-title')?.textContent).toContain('3 min');
+    expect(wirelessNode?.querySelector('title.node-name-title')?.textContent).toContain('70%');
+    expect(wirelessNode?.getAttribute('aria-label')).toContain('72% (5 GHz)');
+    expect(wirelessNode?.getAttribute('aria-label')).toContain('Wi-Fi channel busy');
+    expect(wirelessEdge?.querySelector('title')?.textContent).not.toContain('Wi-Fi 5 GHz');
+
+    wirelessNode?.dispatchEvent(new Event('pointerenter', {bubbles: true}));
+    fixture.detectChanges();
+
+    expect(wirelessEdge?.classList.contains('good')).toBe(true);
+    expect(wirelessEdge?.classList.contains('on-path')).toBe(true);
+
+    const wiredNode = element.querySelector<SVGGElement>(`g.node[data-node-id="${wired.id}"]`);
+
+    expect(wiredNode?.classList.contains('load-high')).toBe(false);
+    expect(wiredNode?.querySelector('text.load-line')?.textContent).toBe('15% (2.4 GHz)');
+
+    const controller = element.querySelector<SVGGElement>('g.node.controller');
+
+    expect(controller?.querySelector('text.load-line')?.textContent).toBe('—');
+  });
+
+  it('hides the Wi-Fi load part on an offline node and keeps it on an online neighbour', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+    const wired = nodes.find((node) => node.backhaul?.ap === null && node.backhaul?.speed === '1000');
+
+    if (wireless === undefined || wired === undefined) {
+      throw new Error('fixture roots missing the wireless and wired extenders');
+    }
+
+    wired.isOnline = false;
+    loadResults.set(
+      new Map([
+        [wireless.id, loadResult(dataBand(10), dataBand(72.4))],
+        [wired.id, loadResult(dataBand(10), dataBand(72.4))],
+      ]),
+    );
+    TestBed.inject(LoadThresholdsStore).setShowLoad(true);
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const offline = nodeElement(fixture, wired.id);
+    const online = nodeElement(fixture, wireless.id);
+    const offlineHeading = offline?.querySelector<SVGTextElement>('text.load-heading');
+
+    expect(offline?.classList.contains('load-high')).toBe(false);
+    expect(offlineHeading?.style.display).toBe('none');
+    expect(offlineHeading?.textContent).toBe('');
+    expect(offline?.querySelectorAll('text.load-line')).toHaveLength(0);
+    expect(offline?.querySelector<SVGRectElement>('rect.node-body')?.getAttribute('height'))
+      .toBe(String(nodeBodyHeight(true, 0, offline?.querySelectorAll('svg.node-icon').length ?? 0)));
+    expect(offline?.getAttribute('aria-label')).not.toContain('Wi-Fi load');
+    expect(offline?.getAttribute('aria-label')).not.toContain('72%');
+    expect(offline?.querySelector('title.node-name-title')?.textContent).toBe(wired.name);
+    expect(online?.classList.contains('load-high')).toBe(true);
+    expect(online?.querySelector('text.load-heading')?.textContent).toBe('Wi-Fi load');
+    expect(online?.querySelector('text.load-line')?.textContent).toBe('72% (5 GHz)');
+    expect(online?.getAttribute('aria-label')).toContain('72% (5 GHz)');
+    expect(online?.querySelector('title.node-name-title')?.textContent)
+      .toContain('Average share of time the Wi-Fi channel was busy');
+
+    wired.isOnline = true;
+    fixture.componentRef.setInput('roots', [...roots]);
+    fixture.detectChanges();
+
+    expect(nodeElement(fixture, wired.id)?.querySelector('text.load-line')?.textContent).toBe('72% (5 GHz)');
+  });
+
+  it('starts the link at the bottom of a card with load lines', () => {
+    const roots = fixtureRoots();
+    const controller = roots[0];
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (controller === undefined || wireless === undefined) {
+      throw new Error('fixture roots missing controller or wireless extender');
+    }
+
+    loadResults.set(
+      new Map([
+        [controller.id, loadResult(dataBand(10), dataBand(72.4))],
+        [wireless.id, loadResult(dataBand(10), dataBand(72.4))],
+      ]),
+    );
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const node = element.querySelector<SVGGElement>(`g.node[data-node-id="${controller.id}"]`);
+    const edge = element.querySelector<SVGPathElement>('path.edge.wireless');
+    const transform = node?.getAttribute('transform') ?? '';
+    const [, , nodeYValue = '0'] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(transform) ?? [];
+    const path = edge?.getAttribute('d') ?? '';
+    const [, , startY = '0'] = /^M ([-\d.]+) ([-\d.]+)/.exec(path) ?? [];
+    const height = nodeBodyHeight(controller.clients.length > 0, 2);
+
+    expect(Number(startY)).toBe(Number(nodeYValue) + height - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2);
+  });
+
+  it('fits the view to the full height of a tall bottom card', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    const extra: MwsNode = {
+      ...wireless,
+      id: 'extra-node',
+      mac: 'extra-node',
+      name: 'Extra node',
+      children: [],
+      clients: [],
+      parent: {type: 'wireless', node: wireless},
+    };
+
+    wireless.children = [...wireless.children, {type: 'wireless', node: extra}];
+    extra.dualBand = true;
+    extra.wirelessBands = ['2.4', '5'];
+    loadResults.set(new Map([[extra.id, loadResult(dataBand(10), dataBand(72.4))]]));
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+    store.setBandMode('each');
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    Object.defineProperties(fixture.nativeElement, {
+      clientWidth: {configurable: true, value: 800},
+      clientHeight: {configurable: true, value: 600},
+    });
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const transform = (): string | null =>
+      (fixture.nativeElement as HTMLElement).querySelector('svg > g')?.getAttribute('transform') ?? null;
+    const tall = transform();
+
+    extra.dualBand = false;
+    extra.wirelessBands = ['2.4'];
+    fixture.componentRef.setInput('roots', [...roots]);
+    fixture.detectChanges();
+
+    expect(tall).not.toBeNull();
+    expect(transform()).not.toBe(tall);
+  });
+
+  it('lists each band on its own line and keeps the any-band highlight', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    loadResults.set(
+      new Map([[
+        wireless.id,
+        loadResult({kind: 'too-little', coverage: 0.4}, dataBand(72.4)),
+      ]]),
+    );
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+    store.setBandMode('each');
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const node = nodeElement(fixture, wireless.id);
+    const lines = [...(node?.querySelectorAll<SVGTextElement>('text.load-line') ?? [])]
+      .map((line) => line.textContent);
+
+    expect(lines).toEqual(['2.4 GHz: Too little data', '5 GHz: 72%']);
+    expect(node?.querySelector<SVGRectElement>('rect.node-body')?.getAttribute('height'))
+      .toBe(String(nodeBodyHeight(wireless.clients.length > 0, 3)));
+    expect(node?.querySelector('text.load-heading')?.textContent).toBe('Wi-Fi load');
+    expect(node?.classList.contains('load-high')).toBe(true);
+    expect(node?.getAttribute('aria-label')).toContain('2.4 GHz: Too little data');
+    expect(node?.getAttribute('aria-label')).toContain('5 GHz: 72%');
+  });
+
+  it('draws one band line for a node with one radio', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    wireless.dualBand = false;
+    wireless.wirelessBands = ['5'];
+    loadResults.set(new Map([[wireless.id, loadResult(dataBand(10), dataBand(72.4))]]));
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+    store.setBandMode('each');
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const node = nodeElement(fixture, wireless.id);
+    const lines = [...(node?.querySelectorAll<SVGTextElement>('text.load-line') ?? [])]
+      .map((line) => line.textContent);
+
+    expect(lines).toEqual(['5 GHz: 72%']);
+    expect(node?.querySelector<SVGRectElement>('rect.node-body')?.getAttribute('height'))
+      .toBe(String(nodeBodyHeight(wireless.clients.length > 0, 2)));
+  });
+
+  it('reports too little load data without highlighting the node', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    loadResults.set(
+      new Map([[
+        wireless.id,
+        {
+          wifi24: {kind: 'too-little', coverage: 0.4},
+          wifi5: {kind: 'no-data'},
+          worst: {kind: 'too-little', coverage: 0.4},
+          highlighted: false,
+        },
+      ]]),
+    );
+
+    const store = TestBed.inject(LoadThresholdsStore);
+
+    store.setShowLoad(true);
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const node = nodeElement(fixture, wireless.id);
+
+    expect(node?.classList.contains('load-high')).toBe(false);
+    expect(node?.querySelector('text.load-line')?.textContent).toBe('Too little data');
+    expect(node?.querySelector('title.node-name-title')?.textContent).toContain(wireless.name);
+    expect(node?.querySelector('title.node-name-title')?.textContent)
+      .toContain('Average share of time the Wi-Fi channel was busy');
+  });
+
+  it('lays out again when a card gains load lines', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    const extra: MwsNode = {
+      ...wireless,
+      id: 'extra-node',
+      mac: 'extra-node',
+      name: 'Extra node',
+      children: [],
+      clients: [],
+      dualBand: false,
+      wirelessBands: [],
+      parent: {type: 'wireless', node: wireless},
+    };
+
+    wireless.children = [...wireless.children, {type: 'wireless', node: extra}];
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const before = nodeY(fixture, extra.id);
+
+    loadResults.set(new Map([[wireless.id, loadResult(dataBand(10), dataBand(72.4))]]));
+    TestBed.inject(LoadThresholdsStore).setShowLoad(true);
+    TestBed.inject(LoadThresholdsStore).setBandMode('each');
+    fixture.detectChanges();
+
+    expect(nodeY(fixture, extra.id)).toBeGreaterThan(before);
+  });
+
+  it('does not lay out again when a node gains its first client', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    const extra: MwsNode = {
+      ...wireless,
+      id: 'extra-node',
+      mac: 'extra-node',
+      name: 'Extra node',
+      children: [],
+      clients: [],
+      dualBand: false,
+      wirelessBands: [],
+      parent: {type: 'wireless', node: wireless},
+    };
+
+    wireless.children = [...wireless.children, {type: 'wireless', node: extra}];
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const before = nodeY(fixture, extra.id);
+
+    wireless.clients = [{
+      mac: '02:00:00:00:00:01',
+      name: 'Client',
+      ip: null,
+      uptime: null,
+      lastSeen: null,
+      wired: false,
+      active: true,
+    }];
+    fixture.componentRef.setInput('roots', [...roots]);
+    fixture.detectChanges();
+
+    expect(nodeY(fixture, extra.id)).toBe(before);
+  });
+
+  it('hides each map part and its own fields from the switches', () => {
+    const roots = fixtureRoots();
+    const nodes = roots.flatMap((root) => collectNodes(root));
+    const wireless = nodes.find((node) => node.backhaul?.ap === 'WifiMaster1/Backhaul0');
+    const store = TestBed.inject(LoadThresholdsStore);
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    if (wireless === undefined) {
+      throw new Error('fixture roots missing the wireless extender');
+    }
+
+    loadResults.set(new Map([[wireless.id, loadResult(dataBand(10), dataBand(72.4))]]));
+
+    store.setShowSpeed(false);
+    store.setShowLoad(false);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const edge = (): SVGPathElement | null => element.querySelector('path.edge.wireless');
+    const loadLine = (): SVGTextElement | null =>
+      element.querySelector(`g.node[data-node-id="${wireless.id}"] text.load-line`);
+    const body = (): SVGRectElement | null =>
+      element.querySelector(`g.node[data-node-id="${wireless.id}"] rect.node-body`);
+
+    expect(store.settings().showSpeed).toBe(false);
+    expect(store.settings().showLoad).toBe(false);
+    expect(element.querySelectorAll('text.edge-label')).toHaveLength(0);
+    expect(loadLine()).toBeNull();
+    expect(body()?.getAttribute('height')).toBe(String(nodeBodyHeight(wireless.clients.length > 0, 0)));
+    expect(edge()?.classList.contains('good')).toBe(true);
+    expect(element.querySelector('mndw-segmented')).toBeNull();
+    expect(element.querySelector('g.node.load-high')).toBeNull();
+
+    store.setShowSpeed(true);
+    store.setShowLoad(true);
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('text.edge-label').length).toBeGreaterThan(0);
+    expect(loadLine()?.textContent).toBe('72% (5 GHz)');
+    expect(body()?.getAttribute('height')).toBe(String(nodeBodyHeight(wireless.clients.length > 0, 2)));
+    expect(element.querySelector('g.node.load-high')).not.toBeNull();
   });
 
   it('truncates visible names while retaining one top-level full-name title across rerenders', () => {
@@ -1289,6 +1796,18 @@ describe('mws-graph d3 stylesheet', () => {
   it('keeps d3 node and edge rules out of the encapsulated component sheet', () => {
     expect(graphStyles).not.toMatch(/\.edge\b|rect\.node-body/);
   });
+
+  it('draws the busy border in the critical color and lets selection keep its shadow', () => {
+    expect(graphSvgStyles).toMatch(
+      /&\.load-high rect\.node-body\s*\{[^}]*stroke:\s*var\(--mndw-util-critical\);[^}]*stroke-width:\s*3;/s,
+    );
+    expect(graphSvgStyles).toMatch(
+      /&\.load-high\.on-path rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 4px var\(--mndw-accent\)\);[^}]*\}/s,
+    );
+    expect(graphSvgStyles).toMatch(
+      /&\.load-high\.selected rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 6px var\(--mndw-accent\)\);[^}]*\}/s,
+    );
+  });
 });
 
 function collectNodes(root: MwsNode): MwsNode[] {
@@ -1300,6 +1819,16 @@ function nodeElement(
   id: string,
 ): SVGGElement | null {
   return fixture.nativeElement.querySelector(`g.node[data-node-id="${id}"]`);
+}
+
+function nodeY(
+  fixture: ReturnType<typeof TestBed.createComponent<MwsGraphComponent>>,
+  id: string,
+): number {
+  const transform = nodeElement(fixture, id)?.getAttribute('transform') ?? '';
+  const [, , y = '0'] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(transform) ?? [];
+
+  return Number(y);
 }
 
 function visibleRing(

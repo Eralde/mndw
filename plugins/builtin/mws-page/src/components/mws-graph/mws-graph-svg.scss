@@ -82,6 +82,15 @@
         fill: var(--mndw-text-subtle);
       }
 
+      &.load-line {
+        fill: var(--mndw-text-subtle);
+      }
+
+      &.load-heading {
+        font-weight: var(--mndw-weight-semibold);
+        fill: var(--mndw-text-subtle);
+      }
+
       &.controller-badge {
         font: var(--mndw-type-caption);
         font-weight: var(--mndw-weight-semibold);
@@ -137,6 +146,21 @@
 
     &.offline.selected rect.node-body {
       filter: drop-shadow(0 0 6px var(--mws-offline-color));
+    }
+
+    &.load-high rect.node-body {
+      filter: drop-shadow(0 0 4px var(--mndw-util-critical));
+      stroke: var(--mndw-util-critical);
+      stroke-width: 3;
+    }
+
+    // The selection shadow still marks the selected and on-path nodes; the busy border keeps its color.
+    &.load-high.on-path rect.node-body {
+      filter: drop-shadow(0 0 4px var(--mndw-accent));
+    }
+
+    &.load-high.selected rect.node-body {
+      filter: drop-shadow(0 0 6px var(--mndw-accent));
     }
 
     &:focus {

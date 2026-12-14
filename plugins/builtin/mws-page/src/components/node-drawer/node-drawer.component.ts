@@ -13,9 +13,13 @@ import {
 import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {MndwScrollbarDirective} from '@mndw/ui-angular';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
+import {type BandLoadResult, type LoadSettings, isAboveThreshold} from '../../domain/mws/airtime-load';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
 import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
+import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
+import {NodeLoadService} from '../../services/node-load.service';
+import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeSettingsStore} from '../../services/node-settings.store';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
@@ -36,6 +40,8 @@ export interface UtilizationMetric {
   readonly valueText: string;
   readonly points: readonly MndwChartSample[];
   readonly kind: UtilizationChartKind;
+  readonly note?: string;
+  readonly noteAboveThreshold?: boolean;
 }
 
 interface PowerControlState {
@@ -109,6 +115,8 @@ export class NodeDrawerComponent implements OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly renameApi = inject<MwsRenameApi>(MWS_RENAME_API);
   private readonly data = inject(MwsDataService);
+  private readonly nodeLoad = inject(NodeLoadService);
+  private readonly loadThresholds = inject(LoadThresholdsStore);
   private readonly write = inject(MwsWriteService);
   private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
   protected readonly settingsStore = inject(NodeSettingsStore);
@@ -563,10 +571,10 @@ export class NodeDrawerComponent implements OnDestroy {
       return this.t('drawer.wired');
     }
 
-    const radio = backhaul.ap ?? backhaul.uplink ?? '';
-    const band = radio.startsWith('WifiMaster1/')
+    const radio = backhaulRadio(backhaul);
+    const band = radio === 'WifiMaster1'
       ? this.t('drawer.util-wifi-5')
-      : radio.startsWith('WifiMaster0/')
+      : radio === 'WifiMaster0'
       ? this.t('drawer.util-wifi-24')
       : this.t('drawer.wireless');
 
@@ -575,6 +583,8 @@ export class NodeDrawerComponent implements OnDestroy {
 
   protected utilizationMetrics(node: MwsNode): UtilizationMetric[] {
     const telemetry = node.liveTelemetry;
+    const loadSettings = this.loadThresholds.settings();
+    const load = this.nodeLoad.forNode(node.id);
     const metrics: UtilizationMetric[] = [
       this.metric('cpu', this.t('drawer.util-cpu'), 'bars', this.clampPercent(node.system?.cpuload), telemetry?.cpu),
       this.metric('ram', this.t('drawer.util-ram'), 'bars', this.memoryPercent(node), telemetry?.memory),
@@ -584,6 +594,8 @@ export class NodeDrawerComponent implements OnDestroy {
         'heat',
         this.lastValue(telemetry?.wifi24.values),
         telemetry?.wifi24,
+        this.loadNote(load.wifi24, loadSettings),
+        isAboveThreshold(load.wifi24, loadSettings.threshold),
       ),
     ];
 
@@ -595,6 +607,8 @@ export class NodeDrawerComponent implements OnDestroy {
           'heat',
           this.lastValue(telemetry?.wifi5.values),
           telemetry?.wifi5,
+          this.loadNote(load.wifi5, loadSettings),
+          isAboveThreshold(load.wifi5, loadSettings.threshold),
         ),
       );
     }
@@ -608,6 +622,8 @@ export class NodeDrawerComponent implements OnDestroy {
     kind: UtilizationChartKind,
     percent: number | null,
     series: MwsUtilSeries | undefined,
+    note?: string,
+    noteAboveThreshold = false,
   ): UtilizationMetric {
     return {
       key,
@@ -620,7 +636,30 @@ export class NodeDrawerComponent implements OnDestroy {
 
         return time !== undefined && Number.isFinite(time) ? {time, value} : {value};
       }),
+      ...(note === undefined ? {} : {note, noteAboveThreshold}),
     };
+  }
+
+  private loadNote(result: BandLoadResult, settings: LoadSettings): string | undefined {
+    if (result.kind === 'no-data') {
+      return undefined;
+    }
+
+    if (result.kind === 'too-little') {
+      return this.t('drawer.load-too-little', {coverage: Math.round(result.coverage * 100)});
+    }
+
+    const interval = this.translator.formatDuration(settings.intervalMinutes * 60, {style: 'short', maxUnits: 2});
+    const values = {interval, percent: Math.round(result.average), threshold: settings.threshold};
+
+    if (result.secondsAbove === 0) {
+      return this.t('drawer.load-average-never-above', values);
+    }
+
+    return this.t('drawer.load-average', {
+      ...values,
+      duration: this.translator.formatDuration(result.secondsAbove, {style: 'short', maxUnits: 2}),
+    });
   }
 
   private memoryPercent(node: MwsNode): number | null {

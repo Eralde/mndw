@@ -1,4 +1,5 @@
 import type {Translator} from '@mndw/sdk';
+import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsBackhaul, MwsNode} from '../../domain/mws/mws.types';
 import {DASH, formatRate, formatRssi, formatSpeed} from '../../format';
 
@@ -25,6 +26,25 @@ export function isWirelessBackhaul(backhaul: MwsBackhaul | null): boolean {
 
 export function edgeType(node: MwsNode): 'wired' | 'wireless' {
   return node.backhaul !== null && node.backhaul.ap !== null ? 'wireless' : 'wired';
+}
+
+/** The radio a wireless backhaul runs on; Keenetic names sub-interfaces after their radio. */
+export function backhaulRadio(backhaul: MwsBackhaul | null): 'WifiMaster0' | 'WifiMaster1' | null {
+  const radio = backhaul?.ap ?? backhaul?.uplink ?? null;
+
+  if (radio === null) {
+    return null;
+  }
+
+  if (radio.startsWith('WifiMaster1/')) {
+    return 'WifiMaster1';
+  }
+
+  if (radio.startsWith('WifiMaster0/')) {
+    return 'WifiMaster0';
+  }
+
+  return null;
 }
 
 export function linkQuality(node: MwsNode, thresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS): LinkQuality {
@@ -122,4 +142,42 @@ export function edgeTooltip(
   }
 
   return segments.join(' · ');
+}
+
+function loadValueText(translator: Pick<Translator, 't'>, result: BandLoadResult | undefined): string {
+  if (result === undefined || result.kind === 'no-data') {
+    return DASH;
+  }
+
+  if (result.kind === 'too-little') {
+    return translator.t('graph.load-too-little');
+  }
+
+  return `${Math.round(result.average)}%`;
+}
+
+/** The busier band's line: its value and band in the higher mode. */
+export function higherLoadLine(translator: Pick<Translator, 't'>, load: NodeLoadResult): string {
+  const value = loadValueText(translator, load.worst);
+
+  if (load.worst.kind !== 'data') {
+    return value;
+  }
+
+  const fiveGhzIsBusier = load.wifi5.kind === 'data'
+    && (load.wifi24.kind !== 'data' || load.wifi5.average > load.wifi24.average);
+  const band = translator.t(fiveGhzIsBusier ? 'drawer.band-5' : 'drawer.band-24');
+
+  return translator.t('graph.load-higher-value', {band, value});
+}
+
+/** One per-band load line, labeled with the band name. */
+export function bandLoadLine(
+  translator: Pick<Translator, 't'>,
+  band: 'wifi24' | 'wifi5',
+  result: BandLoadResult | undefined,
+): string {
+  const label = translator.t(band === 'wifi24' ? 'drawer.band-24' : 'drawer.band-5');
+
+  return translator.t('graph.load-band-value', {band: label, value: loadValueText(translator, result)});
 }

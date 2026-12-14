@@ -31,6 +31,8 @@ import {FakePluginStorage} from '../test-support/plugin-storage.fake';
 import {HOST} from '../test-support/mws-data-test-support';
 import {NodeTableColumnsStore} from '../services/node-table-columns.store';
 import {RssiThresholdsStore} from '../services/rssi-thresholds.store';
+import {LoadThresholdsStore} from '../services/load-thresholds.store';
+import {NodeLoadService} from '../services/node-load.service';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
   DEVICE_INFO,
@@ -252,6 +254,15 @@ describe('AppComponent', () => {
         NodePositionStore,
         NodeTableColumnsStore,
         RssiThresholdsStore,
+        LoadThresholdsStore,
+        {
+          provide: NodeLoadService,
+          useValue: {
+            results: signal(new Map()),
+            forNode: () => ({wifi24: {kind: 'no-data'}, wifi5: {kind: 'no-data'}, worst: {kind: 'no-data'},
+              highlighted: false}),
+          },
+        },
         {
           provide: MwsApiService,
           useValue: {

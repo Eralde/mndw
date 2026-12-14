@@ -14,8 +14,16 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Added
+
+- MWS map: Wi-Fi channel load. When turned on in the map settings, each node shows its average channel load over
+  1–60 minutes (the busier band, or each band on its own line) and is highlighted when the load stays above a chosen
+  threshold; the node drawer shows the average and how long the channel was above the threshold.
+
 #### Changed
 
+- MWS map: the map settings moved into one dialog behind a gear button: connection speed on or off, the link color
+  thresholds and the Wi-Fi load options.
 - Plugin service downloads continue while bytes are moving, up to one hour total; a 30-second idle gap ends the
   download.
 - The plugin approval dialog and the expanded details of an installed plugin show the plugin id, so plugins with
@@ -28,6 +36,7 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- MWS map: the Wi-Fi charts no longer show 0% load for the time before a node rebooted.
 - The S.M.A.R.T. example (`smart-page`) finds built-in NVMe disks, such as the one in a Netcraze NC-4210, which
   smartctl reports as the controller `/dev/nvme0`.
 - Settings > Plugins: dragging a plugin archive highlights a single drop target, and the "Plugins run with full

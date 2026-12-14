@@ -13,7 +13,10 @@
   bottom: var(--mndw-space-3);
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--mndw-space-1);
+  justify-content: flex-end;
+  max-width: calc(100% - 2 * var(--mndw-space-3));
 
   mndw-button {
     width: var(--mndw-control-h);
@@ -28,42 +31,32 @@
     }
   }
 
-  .thresholds-button {
-    width: auto;
-    font: var(--mndw-type-caption);
-
-    // The glyph rule above sets a size on every part in this row; the label takes the host's caption instead.
-    &::part(button) {
-      padding: 0 var(--mndw-space-2);
-      font-size: inherit;
-      line-height: inherit;
-    }
+  .graph-action-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mndw-space-1);
+    justify-content: flex-end;
+    align-items: center;
+    margin-inline-start: var(--mndw-space-2);
   }
-
 }
 
-.graph-edit-controls {
+.graph-settings-controls {
   position: absolute;
   top: var(--mndw-space-3);
   right: var(--mndw-space-3);
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--mndw-space-1);
+  justify-content: flex-end;
+  max-width: calc(100% - 2 * var(--mndw-space-3));
 
-  .graph-action {
-    width: auto;
-    min-width: var(--mndw-control-h);
-    font: var(--mndw-type-caption);
-
-    &::part(button) {
-      padding: 0 var(--mndw-space-2);
-    }
-  }
-
-  .rearrange-button {
+  .settings-button {
     display: inline-flex;
     gap: var(--mndw-space-1);
     align-items: center;
+    height: var(--mndw-control-h);
 
     mndw-icon {
       font-size: 0.875rem; /* type-exception: icon */
@@ -72,37 +65,34 @@
   }
 }
 
+.graph-view-controls .graph-action,
+.graph-settings-controls .graph-action {
+  width: auto;
+  min-width: var(--mndw-control-h);
+  font: var(--mndw-type-caption);
+
+  &::part(button) {
+    padding: 0 var(--mndw-space-2);
+    font-size: inherit;
+    line-height: inherit;
+  }
+}
+
+.graph-view-controls .rearrange-button {
+  display: inline-flex;
+  gap: var(--mndw-space-1);
+  align-items: center;
+  width: auto;
+  font: var(--mndw-type-caption);
+
+  mndw-icon {
+    font-size: 0.875rem; /* type-exception: icon */
+    line-height: 1;
+  }
+}
+
 :host.editing .mws-graph:not(:focus-visible) {
   outline: 1px dashed var(--mndw-accent);
-}
-
-.rssi-thresholds-panel {
-  position: absolute;
-  right: var(--mndw-space-3);
-  bottom: calc(var(--mndw-space-3) + var(--mndw-control-h) + var(--mndw-space-2));
-  z-index: 2;
-  display: grid;
-  gap: var(--mndw-space-3);
-  width: min(18rem, calc(100% - 2 * var(--mndw-space-3)));
-  padding: var(--mndw-space-4);
-  border: var(--mndw-border-w) solid var(--mndw-border);
-  border-radius: var(--mndw-radius-md);
-  background: var(--mndw-surface-raised);
-  box-shadow: var(--mndw-shadow-2);
-  color: var(--mndw-text);
-}
-
-.rssi-thresholds-title {
-  margin: 0;
-  color: var(--mndw-text-subtle);
-  font: var(--mndw-type-caption);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.rssi-thresholds-actions {
-  display: flex;
-  gap: var(--mndw-space-2);
-  justify-content: flex-end;
 }
 
 .mws-graph {

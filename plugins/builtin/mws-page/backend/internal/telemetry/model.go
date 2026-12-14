@@ -31,11 +31,12 @@ type WifiUtilSeries struct {
 }
 
 type PersistentTelemetry struct {
-	SampledAt time.Time        `json:"sampledAt"`
-	System    System           `json:"system"`
-	CPURRD    RrdResponse      `json:"cpuRrd"`
-	MemoryRRD RrdResponse      `json:"memoryRrd"`
-	WifiUtil  []WifiUtilSeries `json:"wifiUtil,omitempty"`
+	SampledAt      time.Time        `json:"sampledAt"`
+	System         System           `json:"system"`
+	CPURRD         RrdResponse      `json:"cpuRrd"`
+	MemoryRRD      RrdResponse      `json:"memoryRrd"`
+	WifiUtil       []WifiUtilSeries `json:"wifiUtil,omitempty"`
+	WifiUtilMinute []WifiUtilSeries `json:"wifiUtilMinute,omitempty"`
 }
 
 type NodesResponse struct {

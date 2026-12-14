@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -286,6 +288,11 @@ func TestNodesResponseIncludesPersistentTelemetryWithoutCredentials(t *testing.T
 	service.telemetry.StorePersistent("cid-1", telemetry.PersistentTelemetry{
 		SampledAt: when,
 		System:    telemetry.System{CPULoad: 27},
+		WifiUtilMinute: []telemetry.WifiUtilSeries{{
+			Interface: "WifiMaster0",
+			T:         []float64{60},
+			Load:      []float64{28},
+		}},
 	})
 	service.SetPersistentSource(fakePersistentSource{sessions: []persistent.Session{{Identity: "cid-1", Mac: "aa:bb:cc:dd:ee:ff", Live: true}}})
 
@@ -321,6 +328,18 @@ func TestNodesResponseIncludesPersistentTelemetryWithoutCredentials(t *testing.T
 
 	if !ok || telemetry["system"].(map[string]any)["cpuload"] != float64(27) {
 		t.Fatalf("telemetry = %#v", session["telemetry"])
+	}
+
+	wifiUtilMinute, ok := telemetry["wifiUtilMinute"].([]any)
+
+	if !ok || len(wifiUtilMinute) != 1 {
+		t.Fatalf("wifiUtilMinute = %#v, want WifiMaster0 series", telemetry["wifiUtilMinute"])
+	}
+
+	minuteSeries, ok := wifiUtilMinute[0].(map[string]any)
+
+	if !ok || minuteSeries["interface"] != "WifiMaster0" {
+		t.Fatalf("wifiUtilMinute[0] = %#v, want WifiMaster0 series", wifiUtilMinute[0])
 	}
 }
 
@@ -368,16 +387,10 @@ func TestPersistentTelemetryPollUsesDeviceInfoQueries(t *testing.T) {
 
 func TestPersistentTelemetryPollCollectsWifiUtilization(t *testing.T) {
 	service := New(config.Config{})
+	capture := loadPersistentTelemetryFixture(t, "channel-utilization-long-running.json")
 	requester := &batchPersistentRequester{responses: []persistent.Response{
-		{Status: http.StatusOK, Body: []byte(`[
-			{"show":{"system":{"uptime":42,"cpuload":27,"memtotal":1000,"memory":"610/1024"}}},
-			{"show":{"system":{"rrd":{"cpu":{"data":[{"t":1,"v":27}]}}}}},
-			{"show":{"system":{"rrd":{"memory":{"data":[{"t":1,"v":610}]}}}}}
-		]`)},
-		{Status: http.StatusOK, Body: []byte(`[
-			{"show":{"interface":{"channel-utilization":{"chart":{"data":[{"t":4562,"v":{"load":28}},{"t":4565,"v":{"load":31}}]}}}}},
-			{"show":{"interface":{"channel-utilization":{"chart":{"data":[]}}}}}
-		]`)},
+		{Status: http.StatusOK, Body: marshalFixtureSlice(t, capture[:3])},
+		{Status: http.StatusOK, Body: marshalFixtureSlice(t, capture[3:7])},
 	}}
 
 	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
@@ -391,6 +404,8 @@ func TestPersistentTelemetryPollCollectsWifiUtilization(t *testing.T) {
 	wantWifiQueries := []map[string]any{
 		{"show": map[string]any{"interface": map[string]any{"channel-utilization": map[string]any{"chart": map[string]any{"name": "WifiMaster0", "detail": float64(0)}}}}},
 		{"show": map[string]any{"interface": map[string]any{"channel-utilization": map[string]any{"chart": map[string]any{"name": "WifiMaster1", "detail": float64(0)}}}}},
+		{"show": map[string]any{"interface": map[string]any{"channel-utilization": map[string]any{"chart": map[string]any{"name": "WifiMaster0", "detail": float64(1)}}}}},
+		{"show": map[string]any{"interface": map[string]any{"channel-utilization": map[string]any{"chart": map[string]any{"name": "WifiMaster1", "detail": float64(1)}}}}},
 	}
 
 	var wifiEnvelope []map[string]any
@@ -405,14 +420,96 @@ func TestPersistentTelemetryPollCollectsWifiUtilization(t *testing.T) {
 
 	sample, ok := service.telemetry.Persistent("cid-1", time.Now())
 
-	if !ok || len(sample.WifiUtil) != 1 {
-		t.Fatalf("stored Wi-Fi utilization = %#v, ok = %v", sample.WifiUtil, ok)
+	if !ok || len(sample.WifiUtil) != 2 || len(sample.WifiUtilMinute) != 2 {
+		t.Fatalf("stored Wi-Fi utilization = %#v/%#v, ok = %v", sample.WifiUtil, sample.WifiUtilMinute, ok)
 	}
 
-	if sample.WifiUtil[0].Interface != "WifiMaster0" || !reflect.DeepEqual(sample.WifiUtil[0].T, []float64{4562, 4565}) ||
-		!reflect.DeepEqual(sample.WifiUtil[0].Load, []float64{28, 31}) {
-		t.Fatalf("Wi-Fi series = %#v, want WifiMaster0 t 4562,4565 loads 28,31 with the empty band dropped", sample.WifiUtil[0])
+	wantSeries := []struct {
+		name         string
+		secondsFirst float64
+		secondsLast  float64
+		minutesFirst float64
+		minutesLast  float64
+	}{
+		{name: "WifiMaster0", secondsFirst: 30308, secondsLast: 30497, minutesFirst: 26678, minutesLast: 30458},
+		{name: "WifiMaster1", secondsFirst: 30308, secondsLast: 30497, minutesFirst: 26708, minutesLast: 30488},
 	}
+
+	for index, want := range wantSeries {
+		if sample.WifiUtil[index].Interface != want.name || len(sample.WifiUtil[index].T) != 64 || len(sample.WifiUtil[index].Load) != 64 {
+			t.Fatalf("detail 0 series %d = %#v, want %s with 64 points", index, sample.WifiUtil[index], want.name)
+		}
+
+		seconds := sample.WifiUtil[index]
+
+		if seconds.T[0] != want.secondsFirst || seconds.T[len(seconds.T)-1] != want.secondsLast {
+			t.Fatalf("detail 0 %s T = %v…%v, want %v…%v", want.name, seconds.T[0], seconds.T[len(seconds.T)-1], want.secondsFirst, want.secondsLast)
+		}
+
+		if sample.WifiUtilMinute[index].Interface != want.name || len(sample.WifiUtilMinute[index].T) != 64 || len(sample.WifiUtilMinute[index].Load) != 64 {
+			t.Fatalf("detail 1 series %d = %#v, want %s with 64 points", index, sample.WifiUtilMinute[index], want.name)
+		}
+
+		minutes := sample.WifiUtilMinute[index]
+
+		if minutes.T[0] != want.minutesFirst || minutes.T[len(minutes.T)-1] != want.minutesLast {
+			t.Fatalf("detail 1 %s T = %v…%v, want %v…%v", want.name, minutes.T[0], minutes.T[len(minutes.T)-1], want.minutesFirst, want.minutesLast)
+		}
+	}
+}
+
+func TestPersistentTelemetryPollSkipsMissingChartResponses(t *testing.T) {
+	service := New(config.Config{})
+	capture := loadPersistentTelemetryFixture(t, "channel-utilization-missing-radio.json")
+	// Capture C probes WifiMaster2, so reuse its status response in the missing chart slots.
+	missingRadio := capture[7]
+	wifiResponses := []json.RawMessage{capture[3], missingRadio, capture[5], missingRadio}
+	requester := &batchPersistentRequester{responses: []persistent.Response{
+		{Status: http.StatusOK, Body: marshalFixtureSlice(t, capture[:3])},
+		{Status: http.StatusOK, Body: marshalFixtureSlice(t, wifiResponses)},
+	}}
+
+	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
+		t.Fatal(err)
+	}
+
+	sample, ok := service.telemetry.Persistent("cid-1", time.Now())
+
+	if !ok || len(sample.WifiUtil) != 1 || len(sample.WifiUtilMinute) != 1 {
+		t.Fatalf("stored Wi-Fi utilization = %#v/%#v, ok = %v", sample.WifiUtil, sample.WifiUtilMinute, ok)
+	}
+
+	if sample.WifiUtil[0].Interface != "WifiMaster0" || sample.WifiUtilMinute[0].Interface != "WifiMaster0" {
+		t.Fatalf("stored Wi-Fi series = %#v/%#v, want missing-radio slots omitted", sample.WifiUtil, sample.WifiUtilMinute)
+	}
+}
+
+func loadPersistentTelemetryFixture(t *testing.T, name string) []json.RawMessage {
+	t.Helper()
+
+	fixture, err := os.ReadFile(filepath.Join("..", "telemetry", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var responses []json.RawMessage
+
+	if err := json.Unmarshal(fixture, &responses); err != nil {
+		t.Fatal(err)
+	}
+
+	return responses
+}
+
+func marshalFixtureSlice(t *testing.T, responses []json.RawMessage) []byte {
+	t.Helper()
+
+	body, err := json.Marshal(responses)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return body
 }
 
 func TestPersistentTelemetryPollUsesSingleRequest(t *testing.T) {

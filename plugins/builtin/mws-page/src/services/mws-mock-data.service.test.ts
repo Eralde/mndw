@@ -1,4 +1,6 @@
 import {TestBed} from '@angular/core/testing';
+import {findNodeById} from '../domain/mws/map-builder';
+import {extenderMac} from '../mock/large-mock-data';
 import {countClients, countNodes, fakeBackend, goodApi, makeMockService} from '../test-support/mws-data-test-support';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -28,6 +30,6 @@ describe('MwsMockDataService', () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(service.extraFeaturesAvailability()).toBe('unavailable');
     expect(service.extraFeaturesPresentation()).toBe('unavailable');
-    expect(service.roots().some((node) => node.mwsdStatus !== undefined)).toBe(false);
+    expect(findNodeById(service.roots(), extenderMac(0))?.mwsdStatus?.state).toBe('live');
   });
 });

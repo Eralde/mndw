@@ -165,7 +165,7 @@ func (s *Service) pollPersistentTelemetry(ctx context.Context, target persistent
 		return err
 	}
 
-	sample.WifiUtil = s.pollWifiUtilization(ctx, client)
+	sample.WifiUtil, sample.WifiUtilMinute = s.pollWifiUtilization(ctx, client)
 
 	s.telemetry.StorePersistent(target.Identity, sample)
 
@@ -176,25 +176,29 @@ func (s *Service) pollPersistentTelemetry(ctx context.Context, target persistent
 // the drawer's per-band Wi-Fi utilization on the interface name.
 var wifiUtilInterfaces = []string{"WifiMaster0", "WifiMaster1"}
 
-// pollWifiUtilization fetches channel-utilization for each radio in a single
-// batched request. It is best-effort: a device without a given radio (or an
-// unsupported firmware) simply contributes no series, never failing the poll.
-func (s *Service) pollWifiUtilization(ctx context.Context, client *rci.Client) []telemetry.WifiUtilSeries {
-	queries := make([]rci.Query, len(wifiUtilInterfaces))
+// pollWifiUtilization fetches both channel-utilization detail levels for each
+// radio in one batched request. It is best-effort: a device without a given
+// radio (or an unsupported firmware) simply contributes no series, never
+// failing the poll.
+func (s *Service) pollWifiUtilization(ctx context.Context, client *rci.Client) ([]telemetry.WifiUtilSeries, []telemetry.WifiUtilSeries) {
+	queries := make([]rci.Query, 0, len(wifiUtilInterfaces)*2)
 
-	for index, name := range wifiUtilInterfaces {
-		queries[index] = rci.Query{
-			Path: "show.interface.channel-utilization.chart",
-			Data: map[string]any{"name": name, "detail": 0},
+	for _, detail := range []int{0, 1} {
+		for _, name := range wifiUtilInterfaces {
+			queries = append(queries, rci.Query{
+				Path: "show.interface.channel-utilization.chart",
+				Data: map[string]any{"name": name, "detail": detail},
+			})
 		}
 	}
 
 	responses, err := client.ExecuteMany(ctx, queries...)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 
-	series := make([]telemetry.WifiUtilSeries, 0, len(queries))
+	seconds := make([]telemetry.WifiUtilSeries, 0, len(wifiUtilInterfaces))
+	minutes := make([]telemetry.WifiUtilSeries, 0, len(wifiUtilInterfaces))
 
 	for index, response := range responses {
 		times, load, parseErr := telemetry.ParseWifiUtilization(response)
@@ -203,14 +207,24 @@ func (s *Service) pollWifiUtilization(ctx context.Context, client *rci.Client) [
 			continue
 		}
 
-		series = append(series, telemetry.WifiUtilSeries{Interface: wifiUtilInterfaces[index], T: times, Load: load})
+		series := telemetry.WifiUtilSeries{Interface: wifiUtilInterfaces[index%len(wifiUtilInterfaces)], T: times, Load: load}
+
+		if index < len(wifiUtilInterfaces) {
+			seconds = append(seconds, series)
+		} else {
+			minutes = append(minutes, series)
+		}
 	}
 
-	if len(series) == 0 {
-		return nil
+	if len(seconds) == 0 {
+		seconds = nil
 	}
 
-	return series
+	if len(minutes) == 0 {
+		minutes = nil
+	}
+
+	return seconds, minutes
 }
 
 func (s *Service) recordPersistentTelemetryPhase(identity, phase string, status int, err error) {

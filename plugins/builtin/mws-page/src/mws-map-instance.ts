@@ -13,7 +13,9 @@ import {MwsWriteService} from './services/mws-write.service';
 import {ExtraFeaturesBannerStore} from './services/extra-features-banner.store';
 import {NodePositionStore} from './services/node-position.store';
 import {NodeTableColumnsStore} from './services/node-table-columns.store';
+import {NodeLoadService} from './services/node-load.service';
 import {RssiThresholdsStore} from './services/rssi-thresholds.store';
+import {LoadThresholdsStore} from './services/load-thresholds.store';
 import {
   DEVICE_INFO,
   HOST_NAVIGATION,
@@ -43,6 +45,7 @@ export function createMwsMapInstance(
   let positions: NodePositionStore | null = null;
   let columns: NodeTableColumnsStore | null = null;
   let rssiThresholds: RssiThresholdsStore | null = null;
+  let loadThresholds: LoadThresholdsStore | null = null;
   const themeSubscription = ctx.appearance.theme$.subscribe((theme) => {
     el.dataset.mndwTheme = theme;
   });
@@ -91,6 +94,8 @@ export function createMwsMapInstance(
       NodePositionStore,
       NodeTableColumnsStore,
       RssiThresholdsStore,
+      LoadThresholdsStore,
+      NodeLoadService,
     ],
     configure: ({appRef, injector, component}) => {
       const dataService = injector.get(MwsDataService);
@@ -99,7 +104,9 @@ export function createMwsMapInstance(
       positions = injector.get(NodePositionStore);
       columns = injector.get(NodeTableColumnsStore);
       rssiThresholds = injector.get(RssiThresholdsStore);
+      loadThresholds = injector.get(LoadThresholdsStore);
       void rssiThresholds.load();
+      void loadThresholds.load();
       component.setInput('openNodeDrawer', (nodeId: string, title: string, onClose: () => void) => {
         openNodeDrawer(ctx, appRef, detailsSource, nodeId, title, onClose);
       });
@@ -111,6 +118,7 @@ export function createMwsMapInstance(
       void positions?.flush();
       void columns?.flush();
       void rssiThresholds?.flush();
+      void loadThresholds?.flush();
     },
   });
 }

@@ -2,8 +2,20 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import {describe, expect, it} from 'vitest';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
+import {normalizeMembers} from '../../api/normalize';
+import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsNode} from '../../domain/mws/mws.types';
-import {DEFAULT_RSSI_THRESHOLDS, edgeLinkValue, edgeTooltip, edgeType, linkQuality} from './link-quality';
+import {loadFixture} from '../../fixtures/load';
+import {
+  DEFAULT_RSSI_THRESHOLDS,
+  backhaulRadio,
+  bandLoadLine,
+  edgeLinkValue,
+  edgeTooltip,
+  edgeType,
+  higherLoadLine,
+  linkQuality,
+} from './link-quality';
 
 const en = createTestI18n(enCatalog);
 const ru = createTestI18n(ruCatalog, 'ru');
@@ -27,6 +39,18 @@ function node(backhaul: MwsNode['backhaul']): MwsNode {
     clients: [],
     dualBand: false,
   };
+}
+
+const dataBand = (average: number): BandLoadResult => ({kind: 'data', average, secondsAbove: 0, coverage: 1});
+const noDataBand: BandLoadResult = {kind: 'no-data'};
+const tooLittleBand: BandLoadResult = {kind: 'too-little', coverage: 0.4};
+
+function loadResult(
+  wifi24: BandLoadResult,
+  wifi5: BandLoadResult,
+  worst: BandLoadResult,
+): NodeLoadResult {
+  return {wifi24, wifi5, worst, highlighted: false};
 }
 
 describe('link quality', () => {
@@ -75,6 +99,42 @@ describe('link quality', () => {
     const unreadable = node({ap: 'ap', rssi: null, txrate: null, mode: null} as MwsNode['backhaul']);
 
     expect(edgeTooltip(en, unreadable)).toBe('Wireless');
+  });
+
+  it('derives the backhaul radio from the interface name', () => {
+    expect(backhaulRadio({ap: 'WifiMaster1/Backhaul0', uplink: 'WifiMaster1/WifiStation0'} as MwsNode['backhaul']))
+      .toBe('WifiMaster1');
+    expect(backhaulRadio({ap: null, uplink: 'WifiMaster0/WifiStation0'} as MwsNode['backhaul'])).toBe('WifiMaster0');
+    expect(backhaulRadio({ap: null, uplink: 'GigabitEthernet1', speed: '1000'} as MwsNode['backhaul'])).toBeNull();
+    expect(backhaulRadio({ap: null, uplink: null, speed: '1000'} as MwsNode['backhaul'])).toBeNull();
+    expect(backhaulRadio(null)).toBeNull();
+  });
+
+  it('reads the backhaul radio of a real wireless member record', () => {
+    interface MemberBody {
+      readonly show: {readonly mws: {readonly member: unknown}};
+    }
+
+    const body = loadFixture<readonly MemberBody[]>('show-mws-member-wireless.json');
+    const member = normalizeMembers(body[0]?.show.mws.member)[0];
+
+    expect(backhaulRadio(member?.backhaul ?? null)).toBe('WifiMaster1');
+  });
+
+  it('writes the higher band line with the value and the busier band', () => {
+    expect(higherLoadLine(en, loadResult(dataBand(10), dataBand(72.4), dataBand(72.4))))
+      .toBe('72% (5 GHz)');
+    expect(higherLoadLine(en, loadResult(dataBand(35), noDataBand, dataBand(35)))).toBe('35% (2.4 GHz)');
+    expect(higherLoadLine(en, loadResult(noDataBand, noDataBand, noDataBand))).toBe('—');
+    expect(higherLoadLine(en, loadResult(tooLittleBand, noDataBand, tooLittleBand))).toBe('Too little data');
+  });
+
+  it('labels each band line with its own value or missing-data text', () => {
+    expect(bandLoadLine(en, 'wifi24', dataBand(35))).toBe('2.4 GHz: 35%');
+    expect(bandLoadLine(en, 'wifi5', dataBand(82.4))).toBe('5 GHz: 82%');
+    expect(bandLoadLine(en, 'wifi24', noDataBand)).toBe('2.4 GHz: —');
+    expect(bandLoadLine(en, 'wifi5', tooLittleBand)).toBe('5 GHz: Too little data');
+    expect(bandLoadLine(ru, 'wifi24', dataBand(35))).toBe('2,4 ГГц: 35%');
   });
 
   it('writes link rates and tooltip speeds in the host language', () => {

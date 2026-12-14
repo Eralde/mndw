@@ -146,6 +146,7 @@ const notes = $derived.by((): string[] => {
   <!-- A refusal of the text belongs at its field, so the field also shows then. -->
   {#if choice === 'custom' || cronProblem !== null}
     <mndw-field
+      class="field"
       label={i18n.t('schedule.cron')}
       hint={i18n.t('schedule.cron-help')}
       error={cronProblem ?? ''}
@@ -207,6 +208,11 @@ const notes = $derived.by((): string[] => {
   display: grid;
   gap: var(--mndw-space-3);
   justify-items: start;
+}
+
+/* The page is wide; the cron text stretched across all of it is hard to read. */
+.field {
+  max-width: 40rem;
 }
 
 .cron {

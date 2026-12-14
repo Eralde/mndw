@@ -831,7 +831,7 @@ onMount(() => {
   display: grid;
   gap: var(--mndw-space-4);
   box-sizing: border-box;
-  max-width: 48rem;
+  max-width: 56rem;
   min-width: 0;
   margin: 0 auto;
   padding: var(--mndw-space-4);

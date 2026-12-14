@@ -15,7 +15,16 @@ interface Props {
 }
 
 let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
+
+// A narrow card may break a name only after an underscore: each piece stays whole and <wbr> marks the break.
+const pieces = (name: string): string[] => name.split('_');
 </script>
+
+{#snippet fileName(name: string)}
+  {#each pieces(name) as piece, index (index)}<span class="piece">{
+        piece
+      }{#if index < pieces(name).length - 1}_<wbr />{/if}</span>{/each}
+{/snippet}
 
 <section
   class="mndw-card copies"
@@ -42,7 +51,7 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
   {#if copies.copies.length === 0}
     <p class="hint">{i18n.t('copies.empty')}</p>
   {:else}
-    <!-- A narrow tile scrolls the table sideways: a file name never wraps and Download and Delete never stack. -->
+    <!-- A narrow tile scrolls the table sideways: a file name never wraps and the name and Delete never stack. -->
     <div
       class="table-scroll"
       data-testid="copies-scroll"
@@ -51,7 +60,6 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
         <thead>
           <tr>
             <th scope="col">{i18n.t('copies.time')}</th>
-            <th scope="col">{i18n.t('copies.size')}</th>
             <th scope="col"><span class="visually-hidden">{i18n.t('copies.actions')}</span></th>
           </tr>
         </thead>
@@ -59,41 +67,43 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
           {#each copies.copies as copy (copy.name)}
             <tr data-testid="copy-row">
               <td>
-                <span
-                  class="file"
-                  data-testid="copy-name"
-                >{copy.name}</span>
-                <span
-                  class="saved"
-                  data-testid="copy-saved"
-                >{formatInstant(copy.time, zone, i18n)}</span>
-                {#if copy.unconfirmed}
+                {#if copies.diskPresent}
+                  <a
+                    class="mndw-link file"
+                    data-testid="copy-name"
+                    href={downloadUrl(copy.name)}
+                    download={copy.name}
+                  >{@render fileName(copy.name)}</a>
+                {:else}
                   <span
-                    class="mndw-badge mndw-badge--warning"
-                    data-testid="unconfirmed"
-                  >{i18n.t('copies.unconfirmed')}</span>
+                    class="file off"
+                    data-testid="copy-name"
+                    aria-disabled="true"
+                  >{@render fileName(copy.name)}</span>
                 {/if}
+                <span
+                  class="meta"
+                  data-testid="copy-meta"
+                >
+                  <span data-testid="copy-saved">{formatInstant(copy.time, zone, i18n)}</span>
+                  <span aria-hidden="true">·</span>
+                  <strong
+                    class="size"
+                    data-testid="copy-size"
+                  >{formatSize(copy.size, i18n)}</strong>
+                  {#if copy.unconfirmed}
+                    <span
+                      class="mndw-badge mndw-badge--warning"
+                      data-testid="unconfirmed"
+                    >{i18n.t('copies.unconfirmed')}</span>
+                  {/if}
+                </span>
               </td>
-              <td class="size">{formatSize(copy.size, i18n)}</td>
               <td>
                 <div
                   class="actions"
                   data-testid="copy-actions"
                 >
-                  {#if copies.diskPresent}
-                    <a
-                      class="mndw-link"
-                      data-testid="download"
-                      href={downloadUrl(copy.name)}
-                      download={copy.name}
-                    >{i18n.t('copies.download')}</a>
-                  {:else}
-                    <span
-                      class="off"
-                      data-testid="download-off"
-                      aria-disabled="true"
-                    >{i18n.t('copies.download')}</span>
-                  {/if}
                   <mndw-button
                     variant="danger"
                     size="sm"
@@ -117,6 +127,7 @@ let {copies, zone, deleting, problem, i18n, onDelete}: Props = $props();
 .copies {
   display: grid;
   gap: var(--mndw-space-3);
+  container: copies / inline-size;
 }
 
 h2,
@@ -126,27 +137,33 @@ p {
 
 .file {
   display: block;
+  width: fit-content;
   white-space: nowrap;
 }
 
-.saved {
+.meta {
   display: block;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
+}
+
+.size {
+  font-weight: var(--mndw-weight-semibold);
+  white-space: nowrap;
+}
+
+.piece {
+  white-space: nowrap;
 }
 
 .table-scroll {
   overflow-x: auto;
 }
 
-/* The main text of a row sits on one line: the name, the size, Download and Delete share a baseline, and the saved date
-   hangs below it. The kit centres cells vertically, which would put the buttons between the name and the date. */
+/* The main text of a row sits on one line: the name and Delete share a baseline, and the saved date and size hang below
+   it. The kit centres cells vertically, which would put the button between the name and the date. */
 .table-scroll :is(td, th) {
   vertical-align: baseline;
-}
-
-.size {
-  white-space: nowrap;
 }
 
 .actions {
@@ -160,6 +177,54 @@ p {
 
 .off {
   color: var(--mndw-text-subtle);
+}
+
+/* A card too narrow for the wide row (a long name, the date and Delete need about 43rem) turns each row into a block:
+   the name and Delete on the first line, the date and size under them. The card is the container, not the window,
+   because the page can be a tile. The markup stays the same, so the order for the keyboard and the screen reader is
+   still the name, then Delete. */
+@container copies (max-width: 44rem) {
+  .table-scroll {
+    overflow-x: visible;
+  }
+
+  .table-scroll :is(table, tbody, tr, td) {
+    display: block;
+  }
+
+  .table-scroll thead {
+    display: none;
+  }
+
+  .table-scroll tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--mndw-space-3);
+    align-items: baseline;
+    padding: var(--mndw-space-2) var(--mndw-space-3);
+  }
+
+  /* The name cell dissolves so the name and the date line become cells of the row grid. */
+  .table-scroll td:first-child {
+    display: contents;
+  }
+
+  .table-scroll td:last-child {
+    grid-row: 1;
+    grid-column: 2;
+    padding: 0;
+  }
+
+  .file {
+    grid-row: 1;
+    grid-column: 1;
+    white-space: normal;
+  }
+
+  .meta {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 .hint {

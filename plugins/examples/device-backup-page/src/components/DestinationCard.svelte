@@ -111,6 +111,7 @@ function optionText(candidate: DiskInfo): string {
     </div>
   {:else if disks !== null}
     <mndw-field
+      class="field"
       label={i18n.t('destination.disk')}
       error={diskProblem ?? ''}
     >
@@ -142,6 +143,7 @@ function optionText(candidate: DiskInfo): string {
     {/if}
 
     <mndw-field
+      class="field"
       label={i18n.t('destination.folder')}
       error={subfolderProblem ?? ''}
     >
@@ -207,6 +209,11 @@ strong {
   color: var(--mndw-text);
   font-weight: var(--mndw-weight-semibold);
   overflow-wrap: anywhere;
+}
+
+/* The page is wide; a disk or a folder field stretched across all of it is hard to read. */
+.field {
+  max-width: 40rem;
 }
 
 .keep {

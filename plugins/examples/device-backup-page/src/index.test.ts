@@ -1907,7 +1907,7 @@ describe('the disk and the copies stay current', () => {
     expect(page.q('blocked').dataset.reason).toBe('disk-away');
   });
 
-  it('turns Download and Delete off on an idle poll after the disk is pulled out', async () => {
+  it('turns the file links and Delete off on an idle poll after the disk is pulled out', async () => {
     vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
 
     const page = open();
@@ -1923,7 +1923,9 @@ describe('the disk and the copies stay current', () => {
 
     expect(page.q('blocked').dataset.reason).toBe('disk-away');
 
-    expect(page.host.querySelectorAll('[data-testid="download-off"]').length).toBeGreaterThan(0);
+    for (const name of page.host.querySelectorAll('[data-testid="copy-name"]')) {
+      expect(name.localName).toBe('span');
+    }
   });
 
   it('reloads the copies when the last-run record changed between two polls', async () => {
@@ -1969,7 +1971,7 @@ describe('the disk and the copies stay current', () => {
 describe('the copies', () => {
   const NAME = 'KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z';
 
-  it('lists time and size, with a plain download link and no duration column', async () => {
+  it('lists the file name as the download link, the date and the bold size under it, and no size column', async () => {
     const page = open();
 
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
@@ -1977,41 +1979,34 @@ describe('the copies', () => {
     const rows = page.host.querySelectorAll('[data-testid="copy-row"]');
 
     expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent?.replace(/\s+/g, ' ')).toContain('Dec 12, 2026, 20:23');
-    expect(rows[0]?.textContent).toContain('10\u00a0B');
     expect(rows[0]?.textContent).not.toContain('13s');
-    expect(page.host.querySelectorAll('thead th')).toHaveLength(3);
-    expect(page.host.querySelector('thead th')?.textContent).toBe('Backup');
-    // The file name first, the date and time under it.
-    expect(
-      [...(rows[0]?.querySelector('td')?.children ?? [])].slice(0, 2).map((child) => child.getAttribute('data-testid')),
-    )
-      .toEqual(['copy-name', 'copy-saved']);
+    expect([...page.host.querySelectorAll('thead th')].map((th) => th.textContent?.trim())).toEqual([
+      'Backup',
+      'Actions',
+    ]);
     expect(text(page, 'copy-saved')).toBe('Dec 12, 2026, 20:23');
-    expect(rows[0]?.querySelector('[data-testid="copy-name"]')?.textContent).toBe(NAME);
+    expect(rows[0]?.querySelector('[data-testid="copy-meta"]')?.textContent?.replace(/[ \n]+/g, ' ').trim())
+      .toBe('Dec 12, 2026, 20:23 · 10\u00a0B');
+    expect(rows[0]?.querySelector('[data-testid="copy-size"]')?.localName).toBe('strong');
 
     const link = rows[0]?.querySelector('a');
 
+    expect(link?.getAttribute('data-testid')).toBe('copy-name');
+    expect(link?.textContent).toBe(NAME);
     expect(link?.getAttribute('href')).toBe(`/api/plugins/device-backup-page/download?name=${NAME}`);
     expect(link?.getAttribute('download')).toBe(NAME);
+    expect(rows[0]?.textContent).not.toContain('Download');
   });
 
-  it('keeps the size on one line and Download and Delete in one row, in a table that scrolls when it is too wide', async () => {
+  it('keeps the actions cell to Delete, in a table that scrolls when it is too wide', async () => {
     const page = open();
 
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
 
     for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
-      const size = row.querySelector('td.size')?.textContent ?? '';
-
-      expect(size).toMatch(/^\d+\u00a0B$/);
-
       const actions = row.querySelector('[data-testid="copy-actions"]');
 
-      expect([...(actions?.children ?? [])].map((child) => child.getAttribute('data-testid'))).toEqual([
-        'download',
-        'delete',
-      ]);
+      expect([...(actions?.children ?? [])].map((child) => child.getAttribute('data-testid'))).toEqual(['delete']);
     }
 
     expect(page.q('copies-scroll').querySelector('table')).not.toBeNull();
@@ -2026,10 +2021,11 @@ describe('the copies', () => {
 
     expect(marks).toHaveLength(1);
     expect(marks[0]?.closest('tr')?.textContent).toContain('.unconfirmed');
+    expect(marks[0]?.parentElement?.getAttribute('data-testid')).toBe('copy-meta');
     expect(marks[0]?.textContent).toBe('The router did not confirm this copy');
   });
 
-  it('keeps the list but turns Download and Delete off while the disk is away', async () => {
+  it('keeps the list but turns the file links and Delete off while the disk is away', async () => {
     const page = open((backend) => {
       backend.copies = {...backend.copies, diskPresent: false};
     });
@@ -2037,9 +2033,14 @@ describe('the copies', () => {
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
 
     expect(page.host.querySelectorAll('[data-testid="copy-row"]')).toHaveLength(2);
-    expect(page.has('download')).toBe(false);
-    expect(page.host.querySelectorAll('[data-testid="download-off"]')).toHaveLength(2);
-    expect(page.host.querySelector('[data-testid="download-off"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(page.host.querySelectorAll('a')).toHaveLength(0);
+
+    const names = page.host.querySelectorAll('[data-testid="copy-name"]');
+
+    expect(names).toHaveLength(2);
+    expect(names[0]?.localName).toBe('span');
+    expect(names[0]?.getAttribute('aria-disabled')).toBe('true');
+    expect(names[0]?.textContent).toBe(NAME);
 
     for (const button of page.host.querySelectorAll<HTMLElement & {disabled: boolean}>('[data-testid="delete"]')) {
       expect(button.disabled).toBe(true);
@@ -2364,6 +2365,7 @@ describe('the storage block', () => {
 });
 
 describe('a row of the copies table', () => {
+  const NAME = 'KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z';
   const component = readFileSync('src/components/CopiesCard.svelte', 'utf8');
   const style = component.slice(component.indexOf('<style>'));
   const rule = (selector: string): string => {
@@ -2372,7 +2374,7 @@ describe('a row of the copies table', () => {
     return match?.[1] ?? '';
   };
 
-  it('has the file name, the size and the buttons as the cells of one row, the saved date inside the name cell', async () => {
+  it('has the file name and the button as the two cells of one row, the date and size inside the name cell', async () => {
     const page = open();
 
     await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
@@ -2380,15 +2382,50 @@ describe('a row of the copies table', () => {
     for (const row of page.host.querySelectorAll('[data-testid="copy-row"]')) {
       const cells = [...row.children];
 
-      expect(cells.map((cell) => cell.localName)).toEqual(['td', 'td', 'td']);
+      expect(cells.map((cell) => cell.localName)).toEqual(['td', 'td']);
       expect(cells[0]?.querySelector('[data-testid="copy-name"]')).not.toBeNull();
-      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')).not.toBeNull();
-      expect(cells[1]?.classList.contains('size')).toBe(true);
-      expect(cells[2]?.querySelector('[data-testid="download"]')).not.toBeNull();
-      expect(cells[2]?.querySelector('[data-testid="delete"]')).not.toBeNull();
+      expect(cells[0]?.querySelector('[data-testid="copy-size"]')).not.toBeNull();
+      expect(cells[1]?.querySelector('[data-testid="delete"]')).not.toBeNull();
       // The date is not a second row of the table: it hangs under the name inside the same cell.
-      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')?.parentElement).toBe(cells[0]);
+      expect(cells[0]?.querySelector('[data-testid="copy-meta"]')?.parentElement).toBe(cells[0]);
+      expect(cells[0]?.querySelector('[data-testid="copy-saved"]')?.parentElement?.parentElement).toBe(cells[0]);
     }
+  });
+
+  it('lets a name break only after an underscore, and keeps its full text and the download link', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+    const link = page.host.querySelector('[data-testid="copy-row"] a');
+    const pieces = [...(link?.querySelectorAll('.piece') ?? [])];
+
+    expect(link?.textContent).toBe(NAME);
+    expect(link?.getAttribute('download')).toBe(NAME);
+    expect(pieces.map((piece) => piece.textContent).join('')).toBe(NAME);
+
+    // A <wbr> follows each underscore and nothing else, so a break never lands inside a piece.
+    expect(link?.querySelectorAll('wbr')).toHaveLength(NAME.split('_').length - 1);
+
+    for (const wbr of link?.querySelectorAll('wbr') ?? []) {
+      expect(wbr.previousSibling?.textContent?.endsWith('_')).toBe(true);
+    }
+
+    expect(link?.textContent?.endsWith('_')).toBe(false);
+  });
+
+  it('turns the table into blocks when the card, not the window, is narrow', () => {
+    expect(style).toContain('container: copies / inline-size;');
+
+    const narrow = style.slice(style.indexOf('@container copies (max-width: 44rem)'));
+
+    expect(narrow).toContain('.table-scroll thead {\n    display: none;');
+    expect(narrow).toContain('display: contents;');
+    expect(narrow).toContain('grid-template-columns: minmax(0, 1fr) auto;');
+    expect(narrow).toMatch(/\.file {[^}]*white-space: normal;/);
+    // A piece of a name stays whole outside the media block as well.
+    expect(rule('.piece')).toContain('white-space: nowrap');
+    expect(style).not.toContain('@media');
   });
 
   it('never wraps a file name, and the table scrolls sideways when it does not fit', () => {
@@ -2399,13 +2436,24 @@ describe('a row of the copies table', () => {
     expect(rule('.actions')).toContain('flex-wrap: nowrap');
   });
 
-  it('puts the name, the size, Download and Delete on one baseline, not centred between the name and the date', () => {
+  it('puts the name and Delete on one baseline, not centred between the name and the date', () => {
     expect(rule('.table-scroll :is(td, th)')).toContain('vertical-align: baseline');
     expect(rule('.actions')).toContain('align-items: baseline');
     expect(rule('.actions')).not.toContain('align-items: center');
     // The date hangs below that line, smaller and muted.
-    expect(rule('.saved')).toContain('display: block');
-    expect(rule('.saved')).toContain('var(--mndw-text-muted)');
+    expect(rule('.meta')).toContain('display: block');
+    expect(rule('.meta')).toContain('var(--mndw-text-muted)');
+    expect(rule('.size')).toContain('font-weight: var(--mndw-weight-semibold)');
+  });
+});
+
+describe('the page width', () => {
+  it('is 56rem, and the wide text fields stay at 40rem', () => {
+    expect(readFileSync('src/BackupPage.svelte', 'utf8')).toMatch(/\.page\s*{[^}]*max-width: 56rem;/);
+
+    for (const file of ['DestinationCard', 'ScheduleCard']) {
+      expect(readFileSync(`src/components/${file}.svelte`, 'utf8'), file).toMatch(/\.field\s*{\s*max-width: 40rem;/);
+    }
   });
 });
 

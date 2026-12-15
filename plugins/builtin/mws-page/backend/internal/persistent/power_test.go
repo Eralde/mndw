@@ -81,7 +81,7 @@ func TestUnknownPowerHasDistinctWireValue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if string(encoded) != `{"value":null,"available":true}` {
+	if string(encoded) != `{"available":true}` {
 		t.Fatalf("unknown power JSON = %s", encoded)
 	}
 }

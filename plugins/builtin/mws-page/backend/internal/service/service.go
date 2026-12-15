@@ -11,33 +11,45 @@ import (
 
 	rci "mndw.local/rci"
 	"mws-page/internal/activity"
-	"mws-page/internal/clock"
 	"mws-page/internal/config"
 	"mws-page/internal/persistent"
 	"mws-page/internal/telemetry"
 )
 
 type Service struct {
-	telemetry  *telemetry.Collector
-	activity   *activity.Tracker
-	persistent PersistentSource
-	clock      clock.Clock
+	telemetry *telemetry.Collector
+	activity  *activity.Tracker
+	source    Source
+	clock     persistent.Clock
 }
 
-type PersistentSource interface {
+// Option adjusts a Service at construction.
+type Option func(*Service)
+
+// WithSource replaces the node source New would build from the environment.
+func WithSource(source Source) Option {
+	return func(s *Service) { s.source = source }
+}
+
+// WithClock replaces the wall clock.
+func WithClock(now persistent.Clock) Option {
+	return func(s *Service) { s.clock = now }
+}
+
+type Source interface {
 	Run(context.Context)
 	Snapshot() []persistent.Session
 	Diagnostics() persistent.Diagnostics
 }
 
-type PersistentWriter interface {
-	PersistentSource
+type Writer interface {
+	Source
 	Send(context.Context, string, persistent.Request) (persistent.Response, error)
 	HasTarget(string) bool
 	RefreshPower(context.Context, string)
 }
 
-type persistentTelemetryRecorder interface {
+type telemetryRecorder interface {
 	RecordTelemetryPhase(identity, phase string, status int, err error)
 }
 
@@ -53,49 +65,47 @@ func (e *OperationError) Unwrap() error { return e.err }
 func (e *OperationError) Status() int   { return e.status }
 func (e *OperationError) Code() string  { return e.code }
 
-func New(cfg config.Config) *Service {
+func New(cfg config.Config, options ...Option) *Service {
 	service := &Service{
 		telemetry: telemetry.NewCollector(),
-		clock:     clock.Real(),
+		clock:     persistent.WallClock,
 	}
-	service.activity = activity.New(func() time.Time { return service.clock.Now() })
 
-	if persistentPath := os.Getenv("MNDW_RCI_SESSION_SOCKET"); persistentPath != "" {
-		client := persistent.New(persistent.Config{
-			Path:          persistentPath,
-			PluginID:      os.Getenv("MNDW_PLUGIN_ID"),
-			Pace:          service.activity,
-			IOTimeout:     cfg.IOTimeout,
-			TelemetryPoll: service.pollPersistentTelemetry,
-		})
-		service.persistent = client
+	for _, option := range options {
+		option(service)
+	}
+
+	service.activity = activity.New(service.clock)
+
+	if service.source == nil {
+		if socketPath := os.Getenv("MNDW_RCI_SESSION_SOCKET"); socketPath != "" {
+			service.source = persistent.New(persistent.Config{
+				Path:          socketPath,
+				PluginID:      os.Getenv("MNDW_PLUGIN_ID"),
+				Pace:          service.activity,
+				IOTimeout:     cfg.IOTimeout,
+				TelemetryPoll: service.pollTelemetry,
+			})
+		}
 	}
 
 	return service
 }
 
 func (s *Service) Run(ctx context.Context) {
-	if s.persistent != nil {
-		s.persistent.Run(ctx)
+	if s.source != nil {
+		s.source.Run(ctx)
 	}
 }
 
 // DiagnosticsSnapshot returns local service state without credentials or token material.
 func (s *Service) DiagnosticsSnapshot() map[string]any {
 	return map[string]any{
-		"lastRefreshAt":      s.lastPersistentTargetsAt(),
+		"lastRefreshAt":      s.lastTargetsAt(),
 		"lastNodesRequestAt": s.activity.LastRequestAt(),
-		"persistent":         s.persistentDiagnosticsSnapshot(),
-		"persistentSessions": s.diagnosticsPersistentSessionsSnapshot(),
+		"persistent":         s.sourceDiagnostics(),
+		"persistentSessions": s.diagnosticsSessionsSnapshot(),
 	}
-}
-
-func (s *Service) SetClock(c clock.Clock) {
-	if c == nil {
-		return
-	}
-
-	s.clock = c
 }
 
 func (s *Service) Nodes(_ context.Context) (any, error) {
@@ -104,40 +114,31 @@ func (s *Service) Nodes(_ context.Context) (any, error) {
 	targetCount := 0
 	sessionCount := 0
 
-	if s.persistent != nil {
-		diagnostics := s.persistent.Diagnostics()
+	if s.source != nil {
+		diagnostics := s.source.Diagnostics()
 		targetCount = diagnostics.TargetCount
 		sessionCount = diagnostics.SessionCount
 	}
 
-	return telemetry.NodesResponse{
-		LastRefreshAt:          s.lastPersistentTargetsAt(),
-		PersistentAvailable:    s.persistent != nil,
-		PersistentTargetCount:  targetCount,
-		PersistentSessionCount: sessionCount,
-		PersistentSessions:     s.persistentSessionsSnapshot(),
+	return NodesResponse{
+		LastRefreshAt: s.lastTargetsAt(),
+		Available:     s.source != nil,
+		TargetCount:   targetCount,
+		SessionCount:  sessionCount,
+		Sessions:      s.sessionsSnapshot(),
 	}, nil
 }
 
-func (s *Service) SetPersistentSource(source PersistentSource) {
-	s.persistent = source
-}
-
-func (s *Service) pollPersistentTelemetry(ctx context.Context, target persistent.Target, requester persistent.Requester) error {
+func (s *Service) pollTelemetry(ctx context.Context, target persistent.Target, requester persistent.Requester) error {
 	phases := []string{"system", "cpuRrd", "memoryRrd"}
 	queries := []rci.Query{
 		rci.Q("show.system"),
 		{Path: "show.system.rrd.cpu", Data: map[string]any{"detail": 0, "attribute": "avg"}},
 		{Path: "show.system.rrd.memory", Data: map[string]any{"detail": 0, "attribute": "used"}},
 	}
-	var reply persistent.Response
-	var transportErr error
-	send := rci.TransportFunc(func(requestCtx context.Context, body []byte) (rci.Response, error) {
-		reply, transportErr = requester.Do(requestCtx, persistent.Request{Method: http.MethodPost, Path: "rci/", Body: body})
+	var last persistent.Exchange
 
-		return rci.Response{Status: reply.Status, Body: reply.Body}, transportErr
-	})
-	client, err := rci.New(send)
+	client, err := rci.New(persistent.RCITransport(requester, &last))
 	if err != nil {
 		return err
 	}
@@ -145,7 +146,7 @@ func (s *Service) pollPersistentTelemetry(ctx context.Context, target persistent
 	responses, clientErr := client.ExecuteMany(ctx, queries...)
 
 	for _, phase := range phases {
-		s.recordPersistentTelemetryPhase(target.Identity, phase, reply.Status, transportErr)
+		s.recordTelemetryPhase(target.Identity, phase, last.Status, last.Err)
 	}
 
 	if clientErr != nil {
@@ -158,29 +159,27 @@ func (s *Service) pollPersistentTelemetry(ctx context.Context, target persistent
 		}
 	}
 
-	sample, err := telemetry.ParsePersistentTelemetry(responses[0], responses[1], responses[2], s.clock.Now().UTC())
+	sample, err := telemetry.ParseSample(responses[0], responses[1], responses[2], s.clock().UTC())
 	if err != nil {
-		s.recordPersistentTelemetryPhase(target.Identity, "system", http.StatusOK, err)
+		s.recordTelemetryPhase(target.Identity, "system", http.StatusOK, err)
 
 		return err
 	}
 
 	sample.WifiUtil, sample.WifiUtilMinute = s.pollWifiUtilization(ctx, client)
 
-	s.telemetry.StorePersistent(target.Identity, sample)
+	s.telemetry.Store(target.Identity, sample)
 
 	return nil
 }
-
-// wifiUtilInterfaces maps each polled radio to its band label. The frontend keys
-// the drawer's per-band Wi-Fi utilization on the interface name.
-var wifiUtilInterfaces = []string{"WifiMaster0", "WifiMaster1"}
 
 // pollWifiUtilization fetches both channel-utilization detail levels for each
 // radio in one batched request. It is best-effort: a device without a given
 // radio (or an unsupported firmware) simply contributes no series, never
 // failing the poll.
 func (s *Service) pollWifiUtilization(ctx context.Context, client *rci.Client) ([]telemetry.WifiUtilSeries, []telemetry.WifiUtilSeries) {
+	// The frontend keys the drawer's per-band Wi-Fi utilization on the interface name.
+	wifiUtilInterfaces := persistent.RadioInterfaces()
 	queries := make([]rci.Query, 0, len(wifiUtilInterfaces)*2)
 
 	for _, detail := range []int{0, 1} {
@@ -227,8 +226,8 @@ func (s *Service) pollWifiUtilization(ctx context.Context, client *rci.Client) (
 	return seconds, minutes
 }
 
-func (s *Service) recordPersistentTelemetryPhase(identity, phase string, status int, err error) {
-	recorder, ok := s.persistent.(persistentTelemetryRecorder)
+func (s *Service) recordTelemetryPhase(identity, phase string, status int, err error) {
+	recorder, ok := s.source.(telemetryRecorder)
 
 	if !ok {
 		return
@@ -237,32 +236,38 @@ func (s *Service) recordPersistentTelemetryPhase(identity, phase string, status 
 	recorder.RecordTelemetryPhase(identity, phase, status, err)
 }
 
-func (s *Service) lastPersistentTargetsAt() *time.Time {
-	if s.persistent == nil {
+func (s *Service) lastTargetsAt() *time.Time {
+	if s.source == nil {
 		return nil
 	}
 
-	return s.persistent.Diagnostics().LastTargetsAt
-}
+	lastTargetsAt := s.source.Diagnostics().LastTargetsAt
 
-func (s *Service) persistentSessionsSnapshot() []telemetry.PersistentSession {
-	if s.persistent == nil {
-		return []telemetry.PersistentSession{}
+	if lastTargetsAt.IsZero() {
+		return nil
 	}
 
-	sessions := s.persistent.Snapshot()
-	result := make([]telemetry.PersistentSession, 0, len(sessions))
-	now := s.clock.Now()
+	return &lastTargetsAt
+}
+
+func (s *Service) sessionsSnapshot() []Session {
+	if s.source == nil {
+		return []Session{}
+	}
+
+	sessions := s.source.Snapshot()
+	result := make([]Session, 0, len(sessions))
+	now := s.clock()
 
 	for _, session := range sessions {
-		item := telemetry.PersistentSession{
+		item := Session{
 			Mac:     session.Mac,
 			Live:    session.Live,
-			Power2G: telemetry.PersistentRadioPower{Value: session.Power2G.Value, Available: session.Power2G.Available},
-			Power5G: telemetry.PersistentRadioPower{Value: session.Power5G.Value, Available: session.Power5G.Available},
+			Power2G: session.Power2G,
+			Power5G: session.Power5G,
 		}
 
-		if sessionData, ok := s.telemetry.Persistent(session.Identity, now); ok {
+		if sessionData, ok := s.telemetry.Get(session.Identity, now); ok {
 			item.Telemetry = &sessionData
 		}
 
@@ -272,18 +277,18 @@ func (s *Service) persistentSessionsSnapshot() []telemetry.PersistentSession {
 	return result
 }
 
-func (s *Service) persistentDiagnosticsSnapshot() persistent.Diagnostics {
-	if s.persistent == nil {
+func (s *Service) sourceDiagnostics() persistent.Diagnostics {
+	if s.source == nil {
 		return persistent.Diagnostics{}
 	}
 
-	return s.persistent.Diagnostics()
+	return s.source.Diagnostics()
 }
 
 const diagnosticsMaxRRDTicks = 60
 
-func (s *Service) diagnosticsPersistentSessionsSnapshot() []telemetry.PersistentSession {
-	sessions := s.persistentSessionsSnapshot()
+func (s *Service) diagnosticsSessionsSnapshot() []Session {
+	sessions := s.sessionsSnapshot()
 
 	for index := range sessions {
 		if sessions[index].Telemetry == nil {

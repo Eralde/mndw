@@ -36,7 +36,7 @@ type setPowerParams struct {
 }
 
 func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult, error) {
-	writer, ok := s.persistent.(PersistentWriter)
+	writer, ok := s.source.(Writer)
 
 	if !ok {
 		return WriteResult{}, &OperationError{status: 503, code: "persistent_session_unavailable", message: "persistent RCI session unavailable", err: persistent.ErrNoSession}
@@ -59,8 +59,8 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 		return WriteResult{}, writeBadRequest(err.Error())
 	}
 
-	if params.Interface != "WifiMaster0" && params.Interface != "WifiMaster1" {
-		return WriteResult{}, writeBadRequest("interface must be WifiMaster0 or WifiMaster1")
+	if !persistent.IsRadioInterface(params.Interface) {
+		return WriteResult{}, writeBadRequest("interface must be " + persistent.Radio2G + " or " + persistent.Radio5G)
 	}
 
 	var power int

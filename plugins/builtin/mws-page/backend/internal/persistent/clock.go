@@ -6,4 +6,5 @@ import "time"
 // a controlled clock so timestamp and retention decisions are deterministic.
 type Clock func() time.Time
 
-func wallClockUTC() time.Time { return time.Now().UTC() }
+// WallClock is the production Clock.
+func WallClock() time.Time { return time.Now().UTC() }

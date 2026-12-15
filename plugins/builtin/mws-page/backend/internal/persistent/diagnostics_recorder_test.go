@@ -1,25 +1,20 @@
 package persistent
 
 import (
-	"sync"
 	"testing"
 	"time"
 )
 
 func TestDiagnosticsRecorderConnectAndReconnect(t *testing.T) {
 	fixed := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	d := newDiagnosticsRecorder(&mu, func() time.Time { return fixed }, Diagnostics{})
+	client := New(Config{PluginID: "mws-page", Now: func() time.Time { return fixed }})
 
-	mu.Lock()
-	d.recordConnectionAttemptLocked()
-	d.recordConnectedLocked()
-	d.recordDisconnectedLocked("connection-reset")
-	d.recordConnectedLocked()
+	client.recordConnectionAttempt()
+	client.recordConnected()
+	client.recordDisconnected("connection-reset")
+	client.recordConnected()
 
-	got := d.snapshotLocked()
-
-	mu.Unlock()
+	got := client.Diagnostics()
 
 	if got.ConnectionAttempts != 1 {
 		t.Fatalf("ConnectionAttempts = %d, want 1", got.ConnectionAttempts)
@@ -33,28 +28,28 @@ func TestDiagnosticsRecorderConnectAndReconnect(t *testing.T) {
 		t.Fatal("Connected = false, want true after reconnect")
 	}
 
-	if got.LastConnectedAt == nil || !got.LastConnectedAt.Equal(fixed) {
+	if !got.LastConnectedAt.Equal(fixed) {
 		t.Fatalf("LastConnectedAt = %v, want %v", got.LastConnectedAt, fixed)
 	}
 }
 
 func TestRecordTelemetryPhaseStampsInjectedClock(t *testing.T) {
 	fixed := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	d := newDiagnosticsRecorder(&mu, func() time.Time { return fixed }, Diagnostics{})
+	client := New(Config{PluginID: "mws-page", Now: func() time.Time { return fixed }})
 
-	mu.Lock()
-	d.recordTelemetryPhaseLocked("cid-1", "system", 200, nil)
+	if err := client.updateTargets([]Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}); err != nil {
+		t.Fatal(err)
+	}
 
-	got := d.snapshotLocked()
+	client.RecordTelemetryPhase("cid-1", "system", 200, nil)
 
-	mu.Unlock()
+	got := client.Diagnostics()
 
 	if len(got.Targets) != 1 {
 		t.Fatalf("targets = %d, want 1", len(got.Targets))
 	}
 
-	if at := got.Targets[0].Telemetry.System.LastSuccessAt; at == nil || !at.Equal(fixed) {
+	if at := got.Targets[0].Telemetry.System.LastSuccessAt; !at.Equal(fixed) {
 		t.Fatalf("System.LastSuccessAt = %v, want %v", at, fixed)
 	}
 }

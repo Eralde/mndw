@@ -29,9 +29,7 @@ func (writeBackend) Send(context.Context, string, persistent.Request) (persisten
 }
 
 func TestWriteRouteDecodesAndDelegates(t *testing.T) {
-	backend := service.New(config.Config{})
-
-	backend.SetPersistentSource(writeBackend{})
+	backend := service.New(config.Config{}, service.WithSource(writeBackend{}))
 
 	server := &Server{service: backend}
 	mux := http.NewServeMux()

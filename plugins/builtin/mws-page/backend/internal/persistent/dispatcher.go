@@ -9,7 +9,7 @@ import (
 )
 
 type dispatcher struct {
-	mu        *sync.Mutex
+	mu        sync.Mutex
 	rpc       *rcisock.Client
 	inflight  chan struct{}
 	store     *targetStore
@@ -25,9 +25,8 @@ func (requester sendRequester) Do(ctx context.Context, request Request) (Respons
 	return requester.dispatch.send(ctx, requester.target, request)
 }
 
-func newDispatcher(mu *sync.Mutex, maxInflight int, store *targetStore, ioTimeout time.Duration) *dispatcher {
+func newDispatcher(maxInflight int, store *targetStore, ioTimeout time.Duration) *dispatcher {
 	return &dispatcher{
-		mu:        mu,
 		inflight:  make(chan struct{}, maxInflight),
 		store:     store,
 		ioTimeout: ioTimeout,
@@ -38,12 +37,10 @@ func (p *dispatcher) send(ctx context.Context, nodeID string, request Request) (
 	p.mu.Lock()
 
 	rpc := p.rpc
-	present := p.store.hasLocked(nodeID)
-	targetLock := p.store.lockForLocked(nodeID)
 
 	p.mu.Unlock()
 
-	if !present || rpc == nil || targetLock == nil {
+	if rpc == nil {
 		return Response{}, ErrNoSession
 	}
 
@@ -52,31 +49,26 @@ func (p *dispatcher) send(ctx context.Context, nodeID string, request Request) (
 
 	defer cancel()
 
-	return p.callRPC(callContext, rpc, nodeID, targetLock, request)
+	return p.callRPC(callContext, rpc, nodeID, request)
 }
 
 func (p *dispatcher) call(ctx context.Context, rpc *rcisock.Client, nodeID string, request Request) (Response, error) {
-	targetLock := p.store.lockFor(nodeID)
-
-	if targetLock == nil {
-		return Response{}, ErrNoSession
-	}
-
-	return p.callRPC(ctx, rpc, nodeID, targetLock, request)
+	return p.callRPC(ctx, rpc, nodeID, request)
 }
 
-func (p *dispatcher) callRPC(ctx context.Context, rpc *rcisock.Client, nodeID string, targetLock chan struct{}, request Request) (Response, error) {
+func (p *dispatcher) callRPC(ctx context.Context, rpc *rcisock.Client, nodeID string, request Request) (Response, error) {
 	if err := acquire(ctx, p.inflight); err != nil {
 		return Response{}, err
 	}
 
 	defer release(p.inflight)
 
-	if err := acquireTarget(ctx, targetLock); err != nil {
+	targetLock, err := p.store.acquireLock(ctx, nodeID)
+	if err != nil {
 		return Response{}, err
 	}
 
-	defer releaseTarget(targetLock)
+	defer p.store.releaseLock(nodeID, targetLock)
 
 	frame, err := rpc.Call(ctx, rcisock.RequestFrame{
 		Target: nodeID, Method: request.Method, Path: request.Path, Body: request.Body,
@@ -134,10 +126,6 @@ func acquireTarget(ctx context.Context, lock chan struct{}) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func releaseTarget(lock chan struct{}) {
-	lock <- struct{}{}
 }
 
 type rpcRequester struct {

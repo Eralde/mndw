@@ -1381,7 +1381,7 @@ func TestClientDiagnosticsReportsTelemetryFailure(t *testing.T) {
 
 	diagnostics := client.Diagnostics()
 
-	if diagnostics.TargetCount != 1 || diagnostics.SessionCount != 1 || diagnostics.LastTelemetryAt != nil {
+	if diagnostics.TargetCount != 1 || diagnostics.SessionCount != 1 || !diagnostics.LastTelemetryAt.IsZero() {
 		t.Fatalf("telemetry diagnostics = %#v", diagnostics)
 	}
 
@@ -1482,7 +1482,7 @@ func TestClientDiagnosticsTracksConnectionLifecycle(t *testing.T) {
 
 	diagnostics := client.Diagnostics()
 
-	if diagnostics.ConnectionAttempts == 0 || diagnostics.LastDisconnectedAt == nil || diagnostics.LastDisconnectReason == "" {
+	if diagnostics.ConnectionAttempts == 0 || diagnostics.LastDisconnectedAt.IsZero() || diagnostics.LastDisconnectReason == "" {
 		t.Fatalf("connection lifecycle diagnostics = %#v", diagnostics)
 	}
 }
@@ -1586,13 +1586,15 @@ func TestClientExpiresRetainedSessionAfterConnectionRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client.mu.Lock()
+	client.store.mu.Lock()
 
 	record := client.store.records[target.Identity]
 	record.session.lastSeenAt = time.Now().UTC().Add(-2 * time.Minute)
 	client.store.records[target.Identity] = record
 
-	client.mu.Unlock()
+	client.store.mu.Unlock()
+
+	client.store.expireStaleSessions()
 
 	if sessions := client.Snapshot(); len(sessions) != 0 {
 		t.Fatalf("expired sessions = %#v, want empty", sessions)
@@ -1676,7 +1678,7 @@ func TestClientRunsTelemetryPollThroughAuthenticatedRequester(t *testing.T) {
 
 	diagnostics := client.Diagnostics()
 
-	if !diagnostics.Connected || diagnostics.TargetCount != 1 || diagnostics.SessionCount != 1 || diagnostics.LastTelemetryAt == nil {
+	if !diagnostics.Connected || diagnostics.TargetCount != 1 || diagnostics.SessionCount != 1 || diagnostics.LastTelemetryAt.IsZero() {
 		t.Fatalf("successful telemetry diagnostics = %#v", diagnostics)
 	}
 }
@@ -1781,7 +1783,7 @@ func TestClientPowerReadFailureDoesNotAffectTelemetry(t *testing.T) {
 	waitFor(t, func() bool {
 		diagnostics := client.Diagnostics()
 
-		return diagnostics.LastTelemetryAt != nil && diagnostics.ConnectionAttempts == 1 && diagnostics.LastError == nil
+		return !diagnostics.LastTelemetryAt.IsZero() && diagnostics.ConnectionAttempts == 1 && diagnostics.LastError == nil
 	})
 }
 
@@ -1968,4 +1970,63 @@ func targetDiagnosticMap(t *testing.T, targets []any, identity string) map[strin
 	t.Fatalf("target %q not found in %#v", identity, targets)
 
 	return nil
+}
+
+func TestRunExpiresStaleSessionsWhileDisconnectedWithNoReader(t *testing.T) {
+	var clockMu sync.Mutex
+
+	current := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		clockMu.Lock()
+
+		defer clockMu.Unlock()
+
+		return current
+	}
+	dials := make(chan struct{}, 1)
+	client := New(Config{
+		PluginID:         "mws-page",
+		SessionRetention: time.Minute,
+		RetryDelay:       time.Millisecond,
+		Now:              now,
+		Dial: func(context.Context) (net.Conn, error) {
+			select {
+			case dials <- struct{}{}:
+			default:
+			}
+
+			return nil, errors.New("socket down")
+		},
+	})
+
+	if err := client.updateTargets([]Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	client.applyResult(Target{Identity: "cid-1"}, rcisock.ResponseFrame{Status: 200}, nil)
+
+	clockMu.Lock()
+
+	current = current.Add(2 * time.Minute)
+
+	clockMu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		client.Run(ctx)
+		close(done)
+	}()
+
+	<-dials
+
+	cancel()
+	<-done
+
+	diagnostics := client.Diagnostics()
+
+	if len(diagnostics.Targets) != 1 || diagnostics.Targets[0].SessionReason != "retention-expired" {
+		t.Fatalf("diagnostics after run = %#v, want the stale node expired by the run loop", diagnostics.Targets)
+	}
 }

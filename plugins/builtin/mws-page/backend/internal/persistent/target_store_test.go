@@ -1,22 +1,21 @@
 package persistent
 
 import (
-	"sync"
+	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mndw.local/rcisock"
 )
 
 func newTestStore(now Clock) *targetStore {
-	var mu sync.Mutex
-
-	return newTargetStore(&mu, now, newDiagnosticsRecorder(&mu, now, Diagnostics{}), defaultSessionRetention)
+	return newTargetStore(now, defaultSessionRetention, Diagnostics{})
 }
 
 func rcisockOK() rcisock.ResponseFrame { return rcisock.ResponseFrame{Status: 200} }
 
-func TestTargetStoreKeepsStableLockAcrossRemoveReAdd(t *testing.T) {
+func TestTargetStoreDropsFreeLockWithItsNode(t *testing.T) {
 	fixed := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	store := newTestStore(func() time.Time { return fixed })
 
@@ -24,9 +23,7 @@ func TestTargetStoreKeepsStableLockAcrossRemoveReAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first := store.lockFor("cid-1")
-
-	if first == nil {
+	if store.lockFor("cid-1") == nil {
 		t.Fatal("lockFor(cid-1) = nil, want a per-target lock")
 	}
 
@@ -34,13 +31,104 @@ func TestTargetStoreKeepsStableLockAcrossRemoveReAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.updateTargets([]Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}); err != nil {
-		t.Fatal(err)
+	if store.lockFor("cid-1") != nil {
+		t.Fatal("lockFor after removal != nil, want the lock gone with its node")
 	}
 
-	if store.lockFor("cid-1") != first {
-		t.Fatal("lock object changed across remove/re-add — per-target serialization would break")
+	store.mu.Lock()
+
+	locks := len(store.locks)
+
+	store.mu.Unlock()
+
+	if locks != 0 {
+		t.Fatalf("locks after removal = %d, want 0", locks)
 	}
+}
+
+func TestTargetStoreKeepsHeldLockUntilReleaseAndRefusesDroppedLockToWaiters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixed := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
+		store := newTestStore(func() time.Time { return fixed })
+		targets := []Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}
+		ctx := context.Background()
+
+		if err := store.updateTargets(targets); err != nil {
+			t.Fatal(err)
+		}
+
+		held, err := store.acquireLock(ctx, "cid-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Remove and re-add while held: the same lock keeps excluding.
+		for _, update := range [][]Target{nil, targets} {
+			if err := store.updateTargets(update); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if store.lockFor("cid-1") != held {
+			t.Fatal("lock changed while held across remove/re-add — per-target serialization would break")
+		}
+
+		// A waiter that takes a lock dropped under it must end up on the
+		// node's current lock, or two callers would talk to one node.
+		waitFor := func() chan chan struct{} {
+			result := make(chan chan struct{}, 1)
+
+			go func() {
+				lock, err := store.acquireLock(ctx, "cid-1")
+				if err != nil {
+					t.Error(err)
+				}
+
+				result <- lock
+			}()
+
+			synctest.Wait()
+
+			return result
+		}
+
+		waiting := waitFor()
+
+		if err := store.updateTargets(nil); err != nil {
+			t.Fatal(err)
+		}
+
+		store.releaseLock("cid-1", held)
+
+		if err := store.updateTargets(targets); err != nil {
+			t.Fatal(err)
+		}
+
+		synctest.Wait()
+
+		second := <-waiting
+
+		if second == held || second != store.lockFor("cid-1") {
+			t.Fatal("waiter kept a lock dropped under it")
+		}
+
+		// Same when the whole store is cleared while the lock is held.
+		waiting = waitFor()
+
+		store.clear("connection-reset")
+
+		if err := store.updateTargets(targets); err != nil {
+			t.Fatal(err)
+		}
+
+		store.releaseLock("cid-1", second)
+
+		synctest.Wait()
+
+		if third := <-waiting; third == second || third != store.lockFor("cid-1") {
+			t.Fatal("waiter kept a lock dropped by clear")
+		}
+	})
 }
 
 func TestTargetStoreReenumerationPreservesSessionAndUpdatesMetadata(t *testing.T) {
@@ -67,18 +155,14 @@ func TestTargetStoreReenumerationPreservesSessionAndUpdatesMetadata(t *testing.T
 		t.Fatalf("snapshot after re-enumeration = %#v, want same live session", sessions[0])
 	}
 
-	store.mu.Lock()
-
-	diagnostics := store.diag.snapshotLocked()
-
-	store.mu.Unlock()
+	diagnostics := store.diagnostics()
 
 	if len(diagnostics.Targets) != 1 || diagnostics.Targets[0].Name != "new" {
 		t.Fatalf("target diagnostics after re-enumeration = %#v, want updated name", diagnostics.Targets)
 	}
 }
 
-func TestTargetStoreSnapshotExpiresByInjectedClock(t *testing.T) {
+func TestTargetStoreExpiresByInjectedClock(t *testing.T) {
 	current := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	store := newTestStore(func() time.Time { return current })
 
@@ -93,6 +177,8 @@ func TestTargetStoreSnapshotExpiresByInjectedClock(t *testing.T) {
 	}
 
 	current = current.Add(defaultSessionRetention + time.Second)
+
+	store.expireStaleSessions()
 
 	if got := store.snapshot(); len(got) != 0 {
 		t.Fatalf("snapshot after retention = %d, want 0 (clock-driven expiry)", len(got))

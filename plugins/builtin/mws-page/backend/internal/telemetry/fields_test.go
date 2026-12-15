@@ -10,9 +10,9 @@ import (
 	rci "mndw.local/rci"
 )
 
-func TestParsePersistentTelemetryPreservesSystemAndRrdData(t *testing.T) {
+func TestParseSamplePreservesSystemAndRrdData(t *testing.T) {
 	sampledAt := time.Unix(100, 0).UTC()
-	sample, err := ParsePersistentTelemetry(
+	sample, err := ParseSample(
 		[]byte(`{"uptime":90061,"cpuload":27,"memtotal":1000,"memory":"610/1024"}`),
 		[]byte(`{"data":[{"t":"1","v":27},{"t":2,"v":31}]}`),
 		[]byte(`{"data":[{"t":"1","v":610}]}`),
@@ -39,8 +39,8 @@ func TestParsePersistentTelemetryPreservesSystemAndRrdData(t *testing.T) {
 	}
 }
 
-func TestParsePersistentTelemetryAllowsIndependentRrdFailures(t *testing.T) {
-	sample, err := ParsePersistentTelemetry(
+func TestParseSampleAllowsIndependentRrdFailures(t *testing.T) {
+	sample, err := ParseSample(
 		[]byte(`{"uptime":"42","cpuload":1,"memtotal":100,"memory":"10/100"}`),
 		nil,
 		[]byte(`{"data":[{"t":1,"v":10}]}`),
@@ -59,8 +59,8 @@ func TestParsePersistentTelemetryAllowsIndependentRrdFailures(t *testing.T) {
 	}
 }
 
-func TestParsePersistentTelemetryRejectsMalformedRrdResponse(t *testing.T) {
-	_, err := ParsePersistentTelemetry(
+func TestParseSampleRejectsMalformedRrdResponse(t *testing.T) {
+	_, err := ParseSample(
 		[]byte(`{"uptime":"42","cpuload":1,"memtotal":100,"memory":"10/100"}`),
 		[]byte(`{"data":{"unexpected":true}}`),
 		[]byte(`{"data":[{"t":1,"v":10}]}`),

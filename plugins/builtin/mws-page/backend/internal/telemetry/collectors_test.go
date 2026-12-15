@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-func TestCollectorStoresPersistentTelemetryByIdentity(t *testing.T) {
+func TestCollectorStoresSampleByIdentity(t *testing.T) {
 	collector := NewCollector()
 	when := time.Unix(100, 0).UTC()
-	sample := PersistentTelemetry{
+	sample := Sample{
 		SampledAt: when,
 		System:    System{CPULoad: 27},
 		WifiUtilMinute: []WifiUtilSeries{{
@@ -18,9 +18,9 @@ func TestCollectorStoresPersistentTelemetryByIdentity(t *testing.T) {
 		}},
 	}
 
-	collector.StorePersistent("cid-1", sample)
+	collector.Store("cid-1", sample)
 
-	got, ok := collector.Persistent("cid-1", when.Add(time.Minute))
+	got, ok := collector.Get("cid-1", when.Add(time.Minute))
 
 	if !ok {
 		t.Fatal("persistent telemetry missing")
@@ -32,20 +32,20 @@ func TestCollectorStoresPersistentTelemetryByIdentity(t *testing.T) {
 
 	got.WifiUtilMinute[0].T[0] = 999
 	got.WifiUtilMinute[0].Load[0] = 99
-	again, ok := collector.Persistent("cid-1", when.Add(time.Minute))
+	again, ok := collector.Get("cid-1", when.Add(time.Minute))
 
 	if !ok || again.WifiUtilMinute[0].T[0] != 60 || again.WifiUtilMinute[0].Load[0] != 28 {
 		t.Fatalf("stored minute Wi-Fi utilization changed after mutating a read: %#v", again.WifiUtilMinute)
 	}
 }
 
-func TestCollectorDropsStalePersistentTelemetry(t *testing.T) {
+func TestCollectorDropsStaleSample(t *testing.T) {
 	collector := NewCollector()
 	when := time.Unix(100, 0).UTC()
 
-	collector.StorePersistent("cid-1", PersistentTelemetry{SampledAt: when})
+	collector.Store("cid-1", Sample{SampledAt: when})
 
-	if _, ok := collector.Persistent("cid-1", when.Add(4*time.Minute)); ok {
+	if _, ok := collector.Get("cid-1", when.Add(4*time.Minute)); ok {
 		t.Fatal("stale persistent telemetry returned")
 	}
 }

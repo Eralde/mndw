@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ import (
 const powerReadInterval = time.Minute
 
 type PowerState struct {
-	Value     *int `json:"value"`
+	Value     *int `json:"value,omitempty"`
 	Available bool `json:"available"`
 }
 
@@ -128,14 +127,7 @@ func cloneIntPointer(value *int) *int {
 }
 
 func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, target Target, at time.Time) bool {
-	var reply Response
-	var transportErr error
-	send := rci.TransportFunc(func(requestCtx context.Context, body []byte) (rci.Response, error) {
-		reply, transportErr = requester.Do(requestCtx, Request{Method: http.MethodPost, Path: "rci/", Body: body})
-
-		return rci.Response{Status: reply.Status, Body: reply.Body}, transportErr
-	})
-	client, err := rci.New(send)
+	client, err := rci.New(RCITransport(requester, nil))
 	if err != nil {
 		c.applyPowerFailure(ctx, target, at, err)
 
@@ -143,8 +135,8 @@ func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, ta
 	}
 
 	responses, err := client.ExecuteMany(ctx,
-		rci.Q("show.sc.interface", map[string]any{"name": "WifiMaster0"}),
-		rci.Q("show.sc.interface", map[string]any{"name": "WifiMaster1"}),
+		rci.Q("show.sc.interface", map[string]any{"name": Radio2G}),
+		rci.Q("show.sc.interface", map[string]any{"name": Radio5G}),
 	)
 	if err != nil {
 		c.applyPowerFailure(ctx, target, at, err)
@@ -154,7 +146,7 @@ func (c *Client) pollInterfacePower(ctx context.Context, requester Requester, ta
 
 	var radios [2]*PowerState
 
-	for index, interfaceName := range []string{"WifiMaster0", "WifiMaster1"} {
+	for index, interfaceName := range RadioInterfaces() {
 		if index >= len(responses) || responses[index] == nil {
 			continue
 		}

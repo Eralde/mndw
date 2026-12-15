@@ -32,6 +32,8 @@ export interface Backend {
   previewOf: (cron: string) => Body;
   /** While set, a preview waits for it before it answers; the answer is the one of the moment it was asked. */
   previewGate: Promise<void> | null;
+  /** What the router answers to the probe for the key command; a function can reject. */
+  probe: () => Promise<unknown>;
   /** The password flag the router reports through the browser session; a function can reject. */
   password: () => Promise<unknown>;
   /** What the router answers to the security key; a function can reject, and the default takes the key. */
@@ -54,6 +56,7 @@ export function backendWith(change?: (backend: Backend) => void): Backend {
     deleteCopy: null,
     previewOf: previewBody,
     previewGate: null,
+    probe: () => Promise.resolve({found: true}),
     password: () => Promise.resolve({'password-set': true, 'state': 'idle'}),
     setKey: () => Promise.resolve({}),
     validate: () => Promise.resolve({strength: 'good'}),
@@ -128,6 +131,7 @@ export function mountPage(
     'delete-copy': () => answered(state.deleteCopy ?? {status: 200, body: {ok: true}}),
   }, {status: live});
   const rci = createTestRci({
+    'probe': () => state.probe() as Promise<object>,
     'show.system.backup.status': () => state.password() as Promise<object>,
     'system.backup.password.set': (query) => state.setKey(query.data) as Promise<object>,
     'system.backup.password.validate': (query) => state.validate(query.data) as Promise<object>,

@@ -80,7 +80,7 @@ describe('the backup password', () => {
 
     expect(page.q('password-card').dataset.state).toBe('set');
     expect(text(page, 'password-card')).toContain('Set');
-    expect(page.rci.queries[0]?.path).toBe('show.system.backup.status');
+    expect(page.rci.queries.map((query) => query.path)).toEqual(['probe', 'show.system.backup.status']);
   });
 
   it('says why the key matters when it is not set', async () => {
@@ -106,6 +106,18 @@ describe('the backup password', () => {
     await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('unsupported'));
 
     expect(text(page, 'password-card')).toContain('This firmware has no full backup.');
+  });
+
+  it('says a firmware that does not know the key command has no full backup, without reading the status', async () => {
+    const page = open((backend) => {
+      backend.probe = () => Promise.resolve({found: false});
+    });
+
+    await openTab(page, 'settings');
+
+    await vi.waitFor(() => expect(page.q('password-card').dataset.state).toBe('unsupported'));
+
+    expect(page.rci.queries.map((query) => query.path)).toEqual(['probe']);
   });
 
   it('says so when the router could not be asked', async () => {
@@ -269,6 +281,7 @@ describe('setting the security key', () => {
       {path: 'system.backup.password.set', data: {password: KEY}, extractData: false},
     ]);
     expect(setQueries(page)).toEqual([
+      'probe',
       'show.system.backup.status',
       'system.backup.password.set',
       'show.system.backup.status',
@@ -403,7 +416,7 @@ describe('setting the security key', () => {
     await settled();
 
     expect(page.fixture.overlay.openLayers).toHaveLength(0);
-    expect(setQueries(page)).toEqual(['show.system.backup.status']);
+    expect(setQueries(page)).toEqual(['probe', 'show.system.backup.status']);
     expect(page.q('key-outcome').dataset.outcome).toBe('');
   });
 

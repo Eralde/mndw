@@ -11,8 +11,8 @@ import PasswordCard from './components/PasswordCard.svelte';
 import RunCard from './components/RunCard.svelte';
 import ScheduleCard from './components/ScheduleCard.svelte';
 import type {
+  CloudChecked,
   CloudInput,
-  CloudSaved,
   CloudSettings,
   CopiesAnswer,
   DiskInfo,
@@ -87,6 +87,8 @@ let keepText = $state('');
 let disk = $state('');
 let subfolder = $state('');
 let customLock = $state(false);
+// The schedule switch as it was when the disk was cleared, so choosing a disk again does not leave it off.
+let enabledBeforeClear: boolean | null = null;
 // What the quick controls wrote last. It stands in for the parser's reading until the reading of that text arrives, so
 // two quick edits in a row build on each other.
 let written = $state<QuickParts | null>(null);
@@ -102,8 +104,14 @@ let saving = $state(false);
 let justSaved = $state(false);
 let runProblem = $state<string | null>(null);
 let sendProblem = $state<string | null>(null);
-// Whether the cloud card holds changes that are not saved; leaving Settings for Copies throws them away.
+// Whether the cloud card holds changes that are not saved. They are part of the tab's Save and Cancel, and leaving
+// Settings for Copies throws them away.
 let cloudDirty = $state(false);
+let cloudCard = $state<CloudCard | null>(null);
+// The cloud card is checking, saving or erasing: Save and Cancel wait for it.
+let cloudBusy = $state(false);
+// The last Save kept the other settings but the cloud part was refused (its field says why).
+let cloudNotSaved = $state(false);
 // Set from the moment "Send now" was accepted until the status shows the send; `sendAskedLast` is the time of the last
 // send result then, so a newer one also ends the wait.
 let sendAsked = $state(false);
@@ -138,6 +146,9 @@ const dirty = $derived.by((): boolean => {
 
   return saved !== undefined && !sameAsSaved({enabled, cron, keepText, disk, subfolder}, saved);
 });
+// The whole tab: the settings above and the cloud card.
+const anyDirty = $derived(dirty || cloudDirty);
+const noDisk = $derived(disk === '');
 const previewPending = $derived(previewFor !== cron);
 const parts = $derived.by((): QuickParts => {
   if (previewPending && written !== null) {
@@ -154,9 +165,14 @@ const subfolderProblem = $derived(isValidSubfolder(subfolder) ? null : $translat
 // Only a checked schedule is sent: while the preview is on its way, or when it failed, the backend would be asked to
 // judge text the page cannot vouch for.
 const previewOk = $derived(!previewPending && !previewFailed && preview?.ok === true);
-const canSave = $derived(
-  dirty && !saving && keepValue !== null && !timeUnusable && subfolderProblem === null && previewOk,
-);
+const formOk = $derived(keepValue !== null && !timeUnusable && subfolderProblem === null && previewOk);
+const canSave = $derived(anyDirty && !saving && !cloudBusy && (!dirty || formOk));
+// A change brings "Saved" down again, also one in the cloud card, which has no way to tell the page's `touched`.
+$effect(() => {
+  if (anyDirty) {
+    justSaved = false;
+  }
+});
 // The copies of the disk the settings name, as of the last successful read; null when there is no such read.
 const liveCopies = $derived.by((): CopiesAnswer | null => {
   return copies !== null && !copiesStale && copiesFor === status?.settings.disk ? copies : null;
@@ -177,7 +193,7 @@ const blocker = $derived.by((): Blocker | null => {
   return liveCopies !== null && !liveCopies.diskPresent ? 'disk-away' : null;
 });
 const sendOff = $derived.by((): SendBlocker | null => {
-  return status === null ? null : sendBlocker(status, liveCopies) ?? (sendAsked ? 'cloud-already' : null);
+  return status === null ? null : sendBlocker(status, liveCopies) ?? (sendAsked ? 'cloud-sending' : null);
 });
 const header = $derived.by(() =>
   headerStatus({
@@ -241,6 +257,25 @@ function applyStatus(answer: Status): void {
     && (next.cloud.upload !== null || next.cloud.pending !== null || (next.cloud.last?.at ?? null) !== sendAskedLast)
   ) {
     endSendAsk();
+  }
+
+  const sentAt = (state: Status | null): string | null => state?.cloud.last?.at ?? null;
+  const runEnded = previous !== null && !next.run.running
+    && (wasRunning || lastKey(previous.last) !== lastKey(next.last));
+
+  // A newer result of a run or of a send makes an old refusal of "Send now" stale.
+  if (runEnded || (previous !== null && sentAt(next) !== sentAt(previous))) {
+    sendProblem = null;
+  }
+
+  // A run that made a confirmed copy hands it to the uploader, which names the upload only after it has read the disk.
+  // Until the status does, the copy is on its way: wait for it as after "Send now", not for the next slow poll.
+  if (
+    runEnded && !sendAsked && next.cloud.settings.enabled && next.last?.ok === true && !next.last.unconfirmed
+    && next.last.name !== null && next.cloud.upload === null && next.cloud.pending === null
+    && sentAt(next) === sentAt(previous)
+  ) {
+    startSendAsk();
   }
 
   loop?.setIntervalMs(pollMs(next));
@@ -497,6 +532,24 @@ function requestPreview(text: string, delayMs: number): void {
   }
 }
 
+// No disk means no backups, so clearing the disk turns the schedule off; choosing a disk again gives back the
+// switch as it was.
+function onDisk(uuid: string): void {
+  if (uuid === '' && disk !== '') {
+    enabledBeforeClear = enabled;
+    enabled = false;
+  } else if (uuid !== '' && disk === '' && enabledBeforeClear !== null) {
+    enabled = enabledBeforeClear;
+  }
+
+  if (uuid !== '') {
+    enabledBeforeClear = null;
+  }
+
+  disk = uuid;
+  touched('disk');
+}
+
 function touched(field?: SettingsField): void {
   justSaved = false;
 
@@ -590,31 +643,45 @@ function onTime(text: string, commit: boolean): void {
   timeLeft = commit;
 }
 
+// Saves the settings, then the cloud settings when they changed. The cloud part is saved as it is, without a test
+// ("Check connection" tests); when it is refused the settings stay saved and the cloud card says why.
 async function save(): Promise<void> {
-  if (!canSave || keepValue === null) {
+  if (!canSave) {
     return;
   }
 
   saving = true;
   problems = {};
+  cloudNotSaved = false;
+  justSaved = false;
 
   try {
-    const reply = await client.saveSettings({enabled, cron, keepLocal: keepValue, disk, subfolder}, context.signal);
+    if (dirty && keepValue !== null) {
+      const reply = await client.saveSettings({enabled, cron, keepLocal: keepValue, disk, subfolder}, context.signal);
 
-    if (reply.ok) {
+      if (!reply.ok) {
+        const problem = describeSettingsFailure(reply.failure, $translator);
+
+        problems = {[problem.field]: problem.text};
+
+        return;
+      }
+
       saveEpoch += 1;
       forgetHeld();
       // The saved values are the baseline from now on, before the next status says so.
       status = status === null ? status : {...status, settings: reply.value};
       adopt(reply.value);
-      justSaved = true;
-      await refreshStatus();
-      void loadCopies();
-    } else {
-      const problem = describeSettingsFailure(reply.failure, $translator);
-
-      problems = {[problem.field]: problem.text};
+      enabledBeforeClear = null;
     }
+
+    if (cloudDirty && cloudCard !== null) {
+      cloudNotSaved = (await cloudCard.save()) === 'refused';
+    }
+
+    justSaved = !cloudNotSaved;
+    await refreshStatus();
+    void loadCopies();
   } catch {
     if (!context.signal.aborted) {
       problems = {form: $translator.t('settings.error.unreachable')};
@@ -622,6 +689,27 @@ async function save(): Promise<void> {
   } finally {
     saving = false;
   }
+}
+
+// Puts every field of the tab back to the saved values.
+function cancel(): void {
+  const saved = status?.settings;
+
+  if (saved === undefined) {
+    return;
+  }
+
+  adopt(saved);
+  customLock = false;
+  written = null;
+  timeDraft = null;
+  timeLeft = false;
+  problems = {};
+  justSaved = false;
+  cloudNotSaved = false;
+  enabledBeforeClear = null;
+  forgetHeld();
+  cloudCard?.cancel();
 }
 
 async function runNow(): Promise<void> {
@@ -651,7 +739,14 @@ async function changeTab(event: CustomEvent<{value: string}>): Promise<void> {
   const element = event.currentTarget as MndwTabs;
   const next: Tab = event.detail.value === 'settings' ? 'settings' : 'copies';
 
-  if (next === 'copies' && tab === 'settings' && cloudDirty) {
+  // The running Save would go on behind a tab that was reset; it ends first.
+  if (saving) {
+    element.value = tab;
+
+    return;
+  }
+
+  if (next === 'copies' && tab === 'settings' && anyDirty) {
     const t = $translator.t;
     const leave = await context.overlay.confirm({
       title: t('cloud.leave-title'),
@@ -665,6 +760,8 @@ async function changeTab(event: CustomEvent<{value: string}>): Promise<void> {
 
       return;
     }
+
+    cancel();
   }
 
   cloudDirty = false;
@@ -694,15 +791,13 @@ async function sendNow(): Promise<void> {
 }
 
 // The card shows the answer itself; the page only keeps what it reads from the status in step with it.
-async function saveCloud(input: CloudInput): Promise<Reply<CloudSaved>> {
-  const reply = await client.saveCloud(input, context.signal);
+async function checkCloud(input: CloudInput): Promise<Reply<CloudChecked>> {
+  return await client.checkCloud(input, context.signal);
+}
 
-  if (reply.ok) {
-    await refreshStatus();
-    void loadCopies();
-  }
-
-  return reply;
+async function saveCloud(input: CloudInput): Promise<Reply<CloudSettings>> {
+  // The status is read once, by the Save that called this.
+  return await client.saveCloud(input, context.signal);
 }
 
 async function forgetCloud(): Promise<CloudSettings | 'failed' | null> {
@@ -884,7 +979,6 @@ onMount(() => {
             {runProblem}
             sendBlocker={sendOff}
             {sendProblem}
-            unsaved={dirty}
             i18n={$translator}
             onRun={() => void runNow()}
             onSend={() => void sendNow()}
@@ -915,9 +1009,19 @@ onMount(() => {
           />
 
           {#if availability.kind === 'ready' && status !== null}
+            {#if noDisk}
+              <p
+                class="hint"
+                data-testid="no-disk-note"
+              >
+                {$translator.t('settings.no-disk')}
+              </p>
+            {/if}
+
             <DestinationCard
               {disks}
               {disk}
+              savedDisk={status.settings.disk}
               {subfolder}
               {disksError}
               diskProblem={problems.disk ?? null}
@@ -928,8 +1032,7 @@ onMount(() => {
               : (problems.keepLocal ?? null)}
               i18n={$translator}
               onDisk={(uuid) => {
-                disk = uuid;
-                touched('disk');
+                onDisk(uuid);
               }}
               onSubfolder={(value) => {
                 subfolder = value;
@@ -966,22 +1069,51 @@ onMount(() => {
               {onCron}
             />
 
-            <div class="save">
+            <CloudCard
+              bind:this={cloudCard}
+              settings={status.cloud.settings}
+              i18n={$translator}
+              scheduleOn={enabled}
+              inactive={noDisk}
+              onSave={saveCloud}
+              onCheck={checkCloud}
+              onForget={forgetCloud}
+              locked={saving}
+              bind:dirty={cloudDirty}
+              bind:occupied={cloudBusy}
+            />
+
+            <div
+              class="bar"
+              data-testid="settings-bar"
+            >
               <mndw-button
                 variant="primary"
                 data-testid="save"
                 disabled={!canSave}
                 onclick={() => void save()}
               >{$translator.t('settings.save')}</mndw-button>
+              <mndw-button
+                variant="secondary"
+                data-testid="cancel"
+                disabled={!anyDirty || saving || cloudBusy}
+                onclick={cancel}
+              >{$translator.t('action.cancel')}</mndw-button>
               {#if saving}
                 <span class="hint">{$translator.t('settings.saving')}</span>
-              {:else if justSaved && !dirty}
+              {:else if cloudNotSaved && cloudDirty}
+                <span
+                  class="problem"
+                  role="alert"
+                  data-testid="cloud-not-saved"
+                >{$translator.t('settings.cloud-not-saved')}</span>
+              {:else if justSaved && !anyDirty}
                 <span
                   class="hint"
                   role="status"
                   data-testid="saved"
                 >{$translator.t('settings.saved')}</span>
-              {:else if dirty}
+              {:else if anyDirty}
                 <span class="hint">{$translator.t('settings.unsaved')}</span>
               {/if}
               {#if problems.form !== undefined}
@@ -992,14 +1124,6 @@ onMount(() => {
                 >{problems.form}</span>
               {/if}
             </div>
-
-            <CloudCard
-              settings={status.cloud.settings}
-              i18n={$translator}
-              onSave={saveCloud}
-              onForget={forgetCloud}
-              bind:dirty={cloudDirty}
-            />
           {/if}
         </div>
       {/if}
@@ -1058,11 +1182,33 @@ mndw-tab-panel {
   padding-top: var(--mndw-space-4);
 }
 
-.save {
+/* Stuck to the bottom of the content area, which is the page's scroller, so Save and Cancel stay in reach. It sits
+   last in the panel: at the end of the scroll it rests below the last card and covers nothing. */
+.bar {
+  position: sticky;
+  /* The scroller pads its content by the host's content inset, and a sticky box stops at the content edge; the
+     negative offset brings the bar to the scroller's own edge. */
+  bottom: calc(-1 * var(--mndw-content-inset, 1rem));
   display: flex;
   flex-wrap: wrap;
   gap: var(--mndw-space-3);
   align-items: center;
+  padding: var(--mndw-space-3) var(--mndw-space-4);
+  border: var(--mndw-border-w) solid var(--mndw-border);
+  border-radius: var(--mndw-radius-md);
+  background: var(--mndw-surface-raised);
+  box-shadow: var(--mndw-shadow-2);
+}
+
+/* A field focused with the keyboard must not end under the bar. */
+.panel :global(mndw-input),
+.panel :global(mndw-select),
+.panel :global(mndw-switch),
+.panel :global(mndw-checkbox),
+.panel :global(mndw-radio-group),
+.panel :global(mndw-segmented),
+.panel :global(mndw-button) {
+  scroll-margin-bottom: 6rem;
 }
 
 .hint {

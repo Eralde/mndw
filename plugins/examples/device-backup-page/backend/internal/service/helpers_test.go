@@ -150,6 +150,8 @@ type rig struct {
 	now     time.Time
 	ctx     context.Context
 	stop    context.CancelFunc
+	// opened holds the cloud settings each remote was made for, so a test sees which secret a check used.
+	opened []store.Cloud
 }
 
 // newRig builds a service that has not started: the tests drive it directly.
@@ -196,7 +198,11 @@ func newRigWithRemote(t *testing.T, saved store.Settings, remote cloud.Remote, b
 	}
 
 	if remote != nil {
-		options.NewCloudRemote = func(store.Cloud) (cloud.Remote, error) { return remote, nil }
+		options.NewCloudRemote = func(settings store.Cloud) (cloud.Remote, error) {
+			r.opened = append(r.opened, settings)
+
+			return remote, nil
+		}
 	}
 
 	r.service = New(ctx, options)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,7 +152,6 @@ func TestWireGoldens(t *testing.T) {
 		"settings-bad-subfolder": record(t, a.call("POST", "/settings", settingsJSON(diskUUID, "../x", "30 3 * * *", 7))),
 		"settings-bad-keep":      record(t, a.call("POST", "/settings", settingsJSON(diskUUID, "mndw-backups", "30 3 * * *", 31))),
 		"settings-disk-missing":  record(t, a.call("POST", "/settings", settingsJSON("7080000", "mndw-backups", "30 3 * * *", 7))),
-		"settings-no-disk":       record(t, a.call("POST", "/settings", `{"enabled":true,"cron":"30 3 * * *","keepLocal":7,"disk":"","subfolder":"mndw-backups"}`)),
 		"run-no-disk":            record(t, a.call("POST", "/run", "")),
 		"copies-no-disk":         record(t, a.call("GET", "/copies", "")),
 	}
@@ -175,6 +175,7 @@ func TestWireGoldens(t *testing.T) {
 	a.remote.uploadErr = nil
 	a.remote.deleteErr = &cloud.Error{Code: cloud.CodeForbidden}
 
+	writeGolden(t, "cloud-checked", record(t, a.call("POST", "/cloud/settings", strings.TrimSuffix(cloudSettings, "}")+`,"check":true}`)))
 	writeGolden(t, "cloud-saved", record(t, a.call("POST", "/cloud/settings", cloudSettings)))
 
 	a.remote.deleteErr = nil

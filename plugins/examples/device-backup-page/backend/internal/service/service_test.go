@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,6 +33,40 @@ func saveCloudForTest(t *testing.T, r *rig) {
 
 	if _, _, err := r.service.SaveCloud(r.ctx, input); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestACloudCheckWritesNothingAndUsesTheStoredSecretForTheSameAddress(t *testing.T) {
+	r := newRigWithRemote(t, settingsFor(false, time.Time{}), &fakeCloudRemote{})
+
+	saveCloudForTest(t, r)
+
+	before, state := r.store.Cloud(), r.store.CloudState()
+	opened := len(r.opened)
+	input := enabledCloudInput()
+
+	input.WebDAV.Password = ""
+	input.Folder = "other-folder"
+	input.Check = true
+
+	if _, err := r.service.CheckCloud(r.ctx, input); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(r.opened) != opened+1 || r.opened[opened].WebDAV.Password != "test-password" {
+		t.Fatalf("the check must use the stored secret: %+v", r.opened)
+	}
+
+	if !reflect.DeepEqual(r.store.Cloud(), before) || !reflect.DeepEqual(r.store.CloudState(), state) {
+		t.Fatalf("a check must write nothing: %+v", r.store.Cloud())
+	}
+
+	input.WebDAV.URL = "https://elsewhere.example.test/dav/"
+
+	var refused *cloud.Problem
+
+	if _, err := r.service.CheckCloud(r.ctx, input); !errors.As(err, &refused) || refused.Field != "password" {
+		t.Fatalf("the stored secret must not go to another address: %v", err)
 	}
 }
 
@@ -167,7 +202,6 @@ func TestSaveSettingsRefusesWhatCouldNotRun(t *testing.T) {
 		{"a folder starting with a dot", func(i *SettingsInput) { i.Subfolder = ".x" }, nil, ProblemBadSubfolder, "subfolder"},
 		{"no copies kept", func(i *SettingsInput) { i.KeepLocal = 0 }, nil, ProblemBadKeep, "keepLocal"},
 		{"more than 30 copies", func(i *SettingsInput) { i.KeepLocal = 31 }, nil, ProblemBadKeep, "keepLocal"},
-		{"a schedule without a disk", func(i *SettingsInput) { i.Disk = "" }, nil, ProblemNoDisk, "disk"},
 		{"a disk id that is no uuid", func(i *SettingsInput) { i.Disk = "flash:" }, nil, ProblemBadDisk, "disk"},
 		{"a disk the router does not list", func(i *SettingsInput) { i.Disk = "7080000" }, nil, ProblemDiskMissing, "disk"},
 		{"a disk on flash", func(i *SettingsInput) {}, func(r *rig) { r.disks.setErr(disk.ErrUnsupportedFS) }, ProblemDiskUnusable, "disk"},
@@ -196,6 +230,80 @@ func TestSaveSettingsRefusesWhatCouldNotRun(t *testing.T) {
 				t.Fatalf("a refused save must change nothing: %+v", got)
 			}
 		})
+	}
+}
+
+func TestAnEmptyDiskIsSavedWithTheScheduleOffAndNothingRunsOrIsSent(t *testing.T) {
+	r := newRigWithRemote(t, settingsFor(true, time.Time{}), &fakeCloudRemote{})
+
+	saveCloudForTest(t, r)
+
+	input := inputFor(settingsFor(true, time.Time{}))
+
+	input.Disk = ""
+
+	saved, problem := r.service.SaveSettings(context.Background(), input)
+
+	if problem != nil || saved.Disk != "" || saved.Enabled {
+		t.Fatalf("got %+v, %v", saved, problem)
+	}
+
+	if got := r.store.Settings(); got.Disk != "" || got.Enabled || !r.service.Status().Next.IsZero() {
+		t.Fatalf("the schedule must be off: %+v", got)
+	}
+
+	if err := r.service.StartRun(); !errors.Is(err, ErrNoDisk) {
+		t.Fatalf("a run without a disk got %v", err)
+	}
+
+	var failure *cloud.Error
+
+	if err := r.service.SendNow(); !errors.As(err, &failure) || failure.Code != cloud.CodeNoCopy {
+		t.Fatalf("sending without a disk got %v", err)
+	}
+
+	if got := r.store.Cloud(); !got.Enabled {
+		t.Fatalf("the cloud settings stay saved: %+v", got)
+	}
+}
+
+func TestClearingTheDiskDropsAWaitingCloudRetry(t *testing.T) {
+	remote := &fakeCloudRemote{upload: func(context.Context, string, io.ReadSeeker, int64, func(int64)) error {
+		return &cloud.Error{Code: cloud.CodeUnreachable}
+	}}
+	r := newRigWithRemote(t, settingsFor(false, time.Time{}), remote)
+	name := "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.000Z"
+
+	if err := os.WriteFile(filepath.Join(r.mount, store.DefaultSubfolder, name), []byte("copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.store.SaveIndex([]store.Copy{{Name: name, Size: 4, Time: r.now, Disk: DiskUUID, Folder: store.DefaultSubfolder}}); err != nil {
+		t.Fatal(err)
+	}
+
+	saveCloudForTest(t, r)
+
+	deadline := time.Now().Add(time.Second)
+
+	for r.service.CloudStatus().Upload.RetryAt.IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the failed send did not wait for a retry")
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	input := inputFor(settingsFor(false, time.Time{}))
+
+	input.Disk = ""
+
+	if _, problem := r.service.SaveSettings(context.Background(), input); problem != nil {
+		t.Fatal(problem)
+	}
+
+	if retryAt := r.service.CloudStatus().Upload.RetryAt; !retryAt.IsZero() {
+		t.Fatalf("a retry still waits for %v after the disk was cleared", retryAt)
 	}
 }
 

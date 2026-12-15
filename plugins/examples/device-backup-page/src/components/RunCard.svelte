@@ -15,8 +15,6 @@ interface Props {
   sendBlocker: SendBlocker | null;
   /** What the backend said to a refused "Send now", worded; null when nothing was refused. */
   sendProblem: string | null;
-  /** The form holds changes that are not saved; a run uses the saved settings. */
-  unsaved: boolean;
   i18n: Translator;
   onRun: () => void;
   onSend: () => void;
@@ -24,11 +22,23 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-let {status, blocker, runProblem, sendBlocker, sendProblem, unsaved, i18n, onRun, onSend, onOpenSettings}: Props =
-  $props();
+let {status, blocker, runProblem, sendBlocker, sendProblem, i18n, onRun, onSend, onOpenSettings}: Props = $props();
 
 const last = $derived.by(() => status.last === null ? null : describeLastRun(status.last, i18n));
 const cloud = $derived(describeCloudLine(status.cloud, status.zone, i18n));
+// With the cloud on, say when a copy goes there: a copy is sent after each backup, so without a disk or a schedule
+// only "Back up now" makes one.
+const when = $derived.by((): 'no-disk' | 'schedule-off' | null => {
+  if (!status.cloud.settings.enabled) {
+    return null;
+  }
+
+  if (status.settings.disk === '') {
+    return 'no-disk';
+  }
+
+  return status.settings.enabled ? null : 'schedule-off';
+});
 </script>
 
 <section
@@ -80,8 +90,6 @@ const cloud = $derived(describeCloudLine(status.cloud, status.zone, i18n));
           >{i18n.t('run.open-settings')}</mndw-button>
         {/if}
       </mndw-status-notice>
-    {:else if unsaved}
-      <p class="hint">{i18n.t('run.unsaved')}</p>
     {/if}
   {/if}
 
@@ -140,6 +148,15 @@ const cloud = $derived(describeCloudLine(status.cloud, status.zone, i18n));
       <dt>{i18n.t('cloud.run.title')}</dt>
       <dd data-testid="cloud-line">
         <span data-testid="cloud-summary">{cloud.summary}</span>
+        {#if when !== null}
+          <p
+            class="hint"
+            data-testid="cloud-when"
+            data-reason={when}
+          >
+            {i18n.t(`cloud.note.${when}`)}
+          </p>
+        {/if}
         {#if cloud.outcome !== null}
           <p
             class={['outcome', `outcome--${cloud.outcome.tone}`]}
@@ -169,7 +186,31 @@ const cloud = $derived(describeCloudLine(status.cloud, status.zone, i18n));
             disabled={sendBlocker !== null}
             onclick={onSend}
           >{i18n.t('cloud.send')}</mndw-button>
-          {#if sendBlocker !== null}
+          {#if sendBlocker === 'cloud-sending'}
+            <span
+              class="sending"
+              data-testid="send-blocked"
+              data-reason={sendBlocker}
+            >
+              <!-- The counter stays outside the live region: it changes every 2 s and would be read each time. -->
+              <span
+                class="sending"
+                role="status"
+              >
+                <span
+                  class="mndw-spinner"
+                  aria-hidden="true"
+                ></span>
+                {i18n.t('cloud.code.cloud-sending')}
+              </span>
+              {#if cloud.progress !== null}
+                <span
+                  class="hint"
+                  data-testid="send-progress"
+                >{cloud.progress}</span>
+              {/if}
+            </span>
+          {:else if sendBlocker !== null}
             <span
               class="hint"
               data-testid="send-blocked"
@@ -177,7 +218,7 @@ const cloud = $derived(describeCloudLine(status.cloud, status.zone, i18n));
             >{i18n.t(`cloud.code.${sendBlocker}`)}</span>
           {/if}
         </div>
-        {#if sendProblem !== null}
+        {#if sendProblem !== null && sendBlocker !== 'cloud-sent'}
           <p
             class="problem"
             role="alert"
@@ -226,10 +267,6 @@ dl {
   color: var(--mndw-success);
 }
 
-.outcome--info {
-  color: var(--mndw-text-muted);
-}
-
 .stamp--warning,
 .outcome--warning {
   color: var(--mndw-warning);
@@ -250,6 +287,12 @@ dl {
   gap: var(--mndw-space-2);
   align-items: center;
   margin-top: var(--mndw-space-2);
+}
+
+.sending {
+  display: inline-flex;
+  gap: var(--mndw-space-2);
+  align-items: center;
 }
 
 dt {

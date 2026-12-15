@@ -71,7 +71,7 @@ const notes = $derived.by((): string[] => {
 </script>
 
 <section
-  class="mndw-card schedule"
+  class={['mndw-card', 'schedule', !canEnable && 'inactive']}
   aria-labelledby="schedule-title"
   data-testid="schedule-card"
 >
@@ -88,9 +88,6 @@ const notes = $derived.by((): string[] => {
     disabled={!canEnable}
     onchange={(event: Event) => onEnabled((event.currentTarget as MndwSwitch).checked)}
   >{i18n.t('schedule.switch')}</mndw-switch>
-  {#if !canEnable}
-    <p class="hint">{i18n.t('schedule.needs-disk')}</p>
-  {/if}
 
   <mndw-segmented
     class="choices"
@@ -209,6 +206,11 @@ const notes = $derived.by((): string[] => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-3);
+}
+
+/* With no disk the schedule cannot run; its fields stay as they are, dimmed. */
+.inactive {
+  opacity: 0.55;
 }
 
 .quick {

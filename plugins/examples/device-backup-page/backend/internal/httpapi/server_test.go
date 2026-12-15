@@ -244,6 +244,27 @@ func TestCloudRoutesAndStatusNeverReturnEitherSecret(t *testing.T) {
 	}
 }
 
+func TestACloudCheckAnswersTheProbeAndSavesNothing(t *testing.T) {
+	a := newAPI(t)
+	form := `{"enabled":true,"kind":"webdav","folder":"mndw-backups","keepCloud":7,"noDelete":false,"webdav":{"url":"https://cloud.example.test/dav/","user":"router","password":"check-secret"},"check":true}`
+
+	passed := a.call("POST", "/cloud/settings", form)
+
+	if passed.Code != http.StatusOK || strings.Contains(passed.Body.String(), "settings") {
+		t.Fatalf("a passed check: %d %s", passed.Code, passed.Body)
+	}
+
+	a.remote.uploadErr = &cloud.Error{Code: cloud.CodeAuth, RemoteStatus: 401, Step: "put"}
+
+	if failed := a.call("POST", "/cloud/settings", form); failed.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a failed check: %d %s", failed.Code, failed.Body)
+	}
+
+	if status := a.call("GET", "/status", ""); strings.Contains(status.Body.String(), `"url":"https://cloud.example.test`) {
+		t.Fatalf("a check must save nothing: %s", status.Body)
+	}
+}
+
 func TestSchedulePreviewAnswersFieldsAndErrorsAs200(t *testing.T) {
 	a := newAPI(t)
 

@@ -88,7 +88,8 @@ const pieces = (name: string): string[] => name.split('_');
               <span
                 class="mndw-badge mndw-badge--success"
                 data-testid="in-cloud"
-              >{i18n.t('copies.in-cloud', {time: formatInstant(copy.cloudAt, zone, i18n)})}</span>
+                title={i18n.t('copies.in-cloud-title', {time: formatInstant(copy.cloudAt, zone, i18n)})}
+              >{i18n.t('copies.in-cloud')}</span>
             {/if}
             {#if copy.unconfirmed}
               <span

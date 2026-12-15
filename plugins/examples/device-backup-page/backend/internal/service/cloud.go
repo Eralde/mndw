@@ -46,21 +46,9 @@ func (s *Service) SaveCloud(ctx context.Context, input cloud.Input) (store.Cloud
 	warning := ""
 
 	if !input.Force {
-		remote, err := s.opt.NewCloudRemote(next)
-		if err != nil {
-			return store.Cloud{}, "", err
-		}
+		var err error
 
-		checkCtx, cancel := context.WithTimeout(ctx, cloudCheckTimeout)
-		stop := context.AfterFunc(s.ctx, cancel)
-
-		defer stop()
-
-		defer cancel()
-
-		warning, err = cloud.Check(checkCtx, remote, next.NoDelete, cloud.SettingsHost(next))
-
-		if err != nil {
+		if warning, err = s.probe(ctx, next); err != nil {
 			return store.Cloud{}, "", err
 		}
 	}
@@ -70,6 +58,36 @@ func (s *Service) SaveCloud(ctx context.Context, input cloud.Input) (store.Cloud
 	}
 
 	return next, warning, nil
+}
+
+// CheckCloud runs the remote check for the values in the form and writes nothing. A secret left empty is read from
+// the stored settings under the same rule as a save, so a check cannot send it to another address.
+func (s *Service) CheckCloud(ctx context.Context, input cloud.Input) (string, error) {
+	// No lock: a check writes nothing, so a save or a disconnect must not wait up to 20 s behind it.
+	next, problem := cloud.Validate(input, s.opt.Store.Cloud())
+
+	if problem != nil {
+		return "", problem
+	}
+
+	return s.probe(ctx, next)
+}
+
+// probe checks the destination within the check limit and returns the warning a passed check leaves.
+func (s *Service) probe(ctx context.Context, next store.Cloud) (string, error) {
+	remote, err := s.opt.NewCloudRemote(next)
+	if err != nil {
+		return "", err
+	}
+
+	checkCtx, cancel := context.WithTimeout(ctx, cloudCheckTimeout)
+	stop := context.AfterFunc(s.ctx, cancel)
+
+	defer stop()
+
+	defer cancel()
+
+	return cloud.Check(checkCtx, remote, next.NoDelete, cloud.SettingsHost(next))
 }
 
 // SendNow asks the uploader to send the newest confirmed copy.

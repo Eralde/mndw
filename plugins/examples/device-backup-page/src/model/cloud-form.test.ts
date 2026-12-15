@@ -46,7 +46,7 @@ describe('why Send now is off', () => {
         body.cloud.upload = {name: 'a', bytes: 1, size: 2};
       },
       copies([copy({})]),
-      'cloud-already',
+      'cloud-sending',
     ],
     [
       'a send waits for a retry',
@@ -54,7 +54,24 @@ describe('why Send now is off', () => {
         body.cloud.pending = {retryAt: '2026-12-13T12:20:00Z'};
       },
       copies([copy({})]),
-      'cloud-already',
+      'cloud-retry',
+    ],
+    [
+      'no disk is chosen',
+      (body: Record<string, any>) => {
+        body.settings.disk = '';
+      },
+      null,
+      'cloud-no-copy',
+    ],
+    [
+      'the last run made a copy the list does not hold yet, so the newest one listed says nothing about it',
+      (body: Record<string, any>) => {
+        body.last = {trigger: 'manual', startedAt: '2026-12-14T03:30:00Z', finishedAt: '2026-12-14T03:30:14Z', ok: true,
+          durationMs: 14000, size: 1, name: 'KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-14T03-30-00.000Z'};
+      },
+      copies([copy({name: 'new', time: '2026-12-13T20:00:00Z', cloudAt: '2026-12-13T21:00:00Z'})]),
+      null,
     ],
     ['the disk is away', idle, copies([copy({})], false), 'cloud-disk-away'],
     ['there is no copy', idle, copies([]), 'cloud-no-copy'],
@@ -66,7 +83,7 @@ describe('why Send now is off', () => {
         copy({name: 'new', time: '2026-12-13T20:00:00Z', cloudAt: '2026-12-13T21:00:00Z'}),
         copy({name: 'old', time: '2026-12-12T20:00:00Z'}),
       ]),
-      'cloud-already',
+      'cloud-sent',
     ],
     [
       'an older copy is not in the cloud, but the newest is not either',

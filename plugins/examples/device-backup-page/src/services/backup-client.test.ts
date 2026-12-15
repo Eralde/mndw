@@ -27,9 +27,9 @@ describe('the backend answers as the page reads them', () => {
     'delete-copy': responseOf(errors['delete-not-found']),
     'cloud-settings': (call) =>
       responseOf(
-        (call.options.body as {force: boolean}).force
-          ? golden<Answer>('cloud-saved')
-          : golden<Answer>('cloud-check-failed'),
+        (call.options.body as {check?: boolean}).check === true
+          ? golden<Answer>('cloud-check-failed')
+          : golden<Answer>('cloud-saved'),
       ),
     'cloud-upload': responseOf(errors['cloud-upload-off']),
     'cloud-forget': responseOf(golden<Answer>('cloud-saved')),
@@ -84,16 +84,16 @@ describe('the backend answers as the page reads them', () => {
     expect(copies.ok && copies.value.copies.map((copy) => copy.cloudAt)).toEqual(['2026-12-13T12:10:00Z', null]);
   });
 
-  it('keeps what a failed cloud check says about the server, and the warning of a saved one', async () => {
-    const input = {enabled: true, kind: 'webdav', folder: 'f', keepCloud: 7, noDelete: false, force: false} as const;
+  it('keeps what a failed cloud check says about the server, and what a save stores', async () => {
+    const input = {enabled: true, kind: 'webdav', folder: 'f', keepCloud: 7, noDelete: false} as const;
 
-    expect(await client.saveCloud(input)).toMatchObject({
+    expect(await client.checkCloud(input)).toMatchObject({
       ok: false,
       failure: {status: 422, code: 'cloud-auth', step: 'put', remoteStatus: 401, host: 'cloud.example.test'},
     });
-    expect(await client.saveCloud({...input, force: true})).toMatchObject({
+    expect(await client.saveCloud(input)).toMatchObject({
       ok: true,
-      value: {warning: 'cloud-delete-refused', settings: {noDelete: true, webdav: {passwordSet: true}}},
+      value: {noDelete: true, webdav: {passwordSet: true}},
     });
     expect(await client.sendNow()).toMatchObject({ok: false, failure: {status: 409, code: 'cloud-off'}});
     expect(await client.forgetCloud()).toMatchObject({ok: true, value: {kind: 'webdav'}});

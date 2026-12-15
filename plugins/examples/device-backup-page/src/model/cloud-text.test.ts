@@ -59,9 +59,8 @@ describe('the cloud line of the run card', () => {
     expect(line('status-cloud-s3')?.summary).toBe('Nothing sent yet');
   });
 
-  it('shows the bytes of an upload that goes on', () => {
-    expect(line('status-cloud-uploading')?.outcome).toMatchObject({tone: 'info',
-      text: 'Sending to the cloud: 4.1\u00a0kB of 8.2\u00a0kB'});
+  it('gives the bytes of an upload that goes on as its progress, not as an outcome', () => {
+    expect(line('status-cloud-uploading')).toMatchObject({progress: '4.1\u00a0kB of 8.2\u00a0kB', outcome: null});
   });
 
   it('shows when a retry waits, with the reason of the last failure', () => {

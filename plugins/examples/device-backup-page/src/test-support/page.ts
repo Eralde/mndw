@@ -31,6 +31,8 @@ export interface Backend {
   deleteCopy: Answer | null;
   /** Answers of the cloud routes; null means the save, the send or the erase works. */
   cloudSave: Answer | null;
+  /** The answer of a connection check; null means the check passes. */
+  cloudCheck: Answer | null;
   cloudUpload: Answer | null;
   cloudForget: Answer | null;
   /** While set, a cloud save waits for it before it answers. */
@@ -59,6 +61,7 @@ export function backendWith(change?: (backend: Backend) => void): Backend {
     run: null,
     deleteCopy: null,
     cloudSave: null,
+    cloudCheck: null,
     cloudUpload: null,
     cloudForget: null,
     cloudGate: null,
@@ -130,12 +133,18 @@ export function mountPage(
     'cloud-settings': async (call) => {
       await state.cloudGate;
 
+      const input = call.options.body as Body;
+
+      // A check saves nothing.
+      if (input.check === true) {
+        return answered(state.cloudCheck ?? {status: 200, body: {ok: true}});
+      }
+
       if (state.cloudSave !== null) {
         return answered(state.cloudSave);
       }
 
       // What the backend stores is what the status reports from then on; a secret becomes a "set" flag.
-      const input = call.options.body as Body;
       const before = state.status.cloud.settings as Body;
       const settings: Body = {
         enabled: input.enabled,

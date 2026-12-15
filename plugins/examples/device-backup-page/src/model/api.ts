@@ -101,15 +101,15 @@ export interface CloudState {
   remote: CloudRemote;
 }
 
-/** A saved cloud form: the settings now stored, and the warning of a check that passed with one. */
-export interface CloudSaved {
-  settings: CloudSettings;
+/** A passed check: the warning it left, such as the account not being allowed to delete; nothing was saved. */
+export interface CloudChecked {
   warning: string | null;
 }
 
 /**
  * What the cloud form sends: the block of the chosen kind only. An empty `password` or `secretKey` keeps the stored
- * one, which the backend allows only while the kind and the address are the same.
+ * one, which the backend allows only while the kind and the address are the same. The client adds whether it is a
+ * save (never tested) or a check (nothing saved).
  */
 export interface CloudInput {
   enabled: boolean;
@@ -119,8 +119,6 @@ export interface CloudInput {
   noDelete: boolean;
   webdav?: {url: string; user: string; password: string};
   s3?: {endpoint: string; region: string; bucket: string; accessKey: string; secretKey: string};
-  /** Save although the check failed. */
-  force: boolean;
 }
 
 export interface Status {

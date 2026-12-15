@@ -94,15 +94,5 @@
       },
       "ok": false
     }
-  },
-  "settings-no-disk": {
-    "status": 409,
-    "body": {
-      "error": {
-        "code": "no-disk",
-        "field": "disk"
-      },
-      "ok": false
-    }
   }
 }

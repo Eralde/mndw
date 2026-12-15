@@ -262,6 +262,25 @@ func (api *server) cloudSettings(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
+	if input.Check {
+		warning, err := api.service.CheckCloud(request.Context(), input)
+		if err != nil {
+			writeCloudFailure(writer, err, http.StatusUnprocessableEntity)
+
+			return
+		}
+
+		body := map[string]any{"ok": true}
+
+		if warning != "" {
+			body["warning"] = warning
+		}
+
+		writeJSON(writer, http.StatusOK, body)
+
+		return
+	}
+
 	saved, warning, err := api.service.SaveCloud(request.Context(), input)
 	if err != nil {
 		writeCloudFailure(writer, err, http.StatusUnprocessableEntity)

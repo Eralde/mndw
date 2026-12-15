@@ -117,6 +117,15 @@ func (u *Uploader) RunEnded() {
 	u.mu.Unlock()
 }
 
+// Wake cancels the attempt that goes and drops a waiting retry, then looks at the newest copy again. The service calls
+// it when the disk is cleared, so a send for a disk that is gone does not linger.
+func (u *Uploader) Wake() {
+	u.mu.Lock()
+
+	u.kickLocked()
+	u.mu.Unlock()
+}
+
 // Save cancels cloud work before saving settings and waking the loop.
 func (u *Uploader) Save(next store.Cloud) error {
 	u.mu.Lock()

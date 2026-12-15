@@ -136,28 +136,32 @@ disk and turn it on.
 ## Cloud copy
 
 The plugin can send each new backup to a cloud service, so a copy survives the loss of the disk or the router. It is
-off until you set it up. In the **Settings** tab, the last card, **Copy to the cloud**, holds everything.
+off until you set it up. In the **Settings** tab, the **Cloud storage** card holds everything. Its values are saved with the tab's one **Save**
+(see [The page itself](#the-page-itself)); **Check connection** tests them first if you want.
 
 ### Set it up
 
-1. Choose the storage type.
-   - **WebDAV**: Nextcloud, Koofr, Yandex Disk and many home servers. Give the server address (it starts with
-     `https://`, for example `https://cloud.example.com/remote.php/dav/files/YOUR-LOGIN/`), the login and an app
-     password.
-   - **S3**: Backblaze B2 and other storage that works like Amazon S3. Give the server address (only
-     `https://host`, nothing after it), the region, the bucket, the access key and the secret key.
+1. Choose the storage type. The (?) next to it names services for each (WebDAV: Nextcloud, Koofr, Yandex Disk and
+   many home servers; S3: Backblaze B2 and other storage that works like Amazon S3).
+   - **WebDAV**: give the server address (it starts with `https://`, for example
+     `https://cloud.example.com/remote.php/dav/files/YOUR-LOGIN/`), the login and an app password.
+   - **S3**: give the server address (only `https://host`, nothing after it), the region, the bucket, the access
+     key and the secret key. The (?) next to **Backblaze B2** gives that service's names for the two keys
+     (keyID and applicationKey) and its Lifecycle advice (see [Retention in the cloud](#retention-in-the-cloud)).
 2. Use an app password or a key made for this purpose only, not your main password. If the service lets you limit it
    to one folder or bucket, do.
 3. Pick the folder in the cloud. The default is `mndw-backups`. It is created if it is missing. Use up to 4 levels
    separated by `/`, each up to 64 characters of letters, digits, space, dot, dash and underscore. On S3 the folder is
    the start of each object's name.
 4. Set **Copies to keep in the cloud** (1 to 30, default 7) or tick **Do not delete in the cloud**.
-5. Turn on **Send every new copy to the cloud** and press **Check and save**.
+5. Turn on **Send every new copy to the cloud** and press the tab's **Save**.
 
-**Check and save** makes a real test before it saves: it sends a 16-byte file named `.mndw-check-…`, reads the folder
-and deletes the file, within 20 seconds. If the test fails, the page shows why and offers **Save anyway**; the copies
-then go to the cloud once the problem is gone. If the account may not delete but **Do not delete in the cloud** is on,
-the test passes with a note and the settings are saved.
+**Save** does not test the cloud. **Check connection** (in the card) does, and saves nothing: it tests the values on
+screen by sending a 16-byte file named `.mndw-check-…`, reading the folder and deleting the file, within 20 seconds. If
+the test fails, the card shows why; the settings can still be saved, and the copies then go to the cloud once the
+problem is gone. A password or key left empty (shown as "Set") is checked with the stored one, but only for the same
+address. If the account may not delete but **Do not delete in the cloud** is on, the test passes with a note, and each
+check then leaves its 16-byte `.mndw-check-…` file in the cloud folder; delete them yourself.
 
 Rules the page enforces:
 
@@ -179,8 +183,15 @@ Rules the page enforces:
 - Saving the settings with the cloud on also sends the newest copy at once, if it is not in the cloud yet.
 - **A backup run comes first.** Starting a backup stops a send in progress, so the router's own `copy` is not slowed.
   When the backup ends, the newest copy that is not sent yet goes out. A stopped send does not use up a retry.
+- **With the schedule off, nothing new is sent by itself.** A copy goes out after each successful backup, so with the
+  schedule off only **Back up now** (and **Send now**, or saving the cloud settings, for a copy not yet sent) sends
+  anything. The cloud card and the backup card say so while the cloud is on and the schedule is off. Without a disk
+  there are no copies to send, and the cards say that instead.
 - **Send now** (in the backup card on the Copies tab) sends the newest confirmed copy. It is off while the cloud is
-  off, a backup runs, no disk is connected, no copy exists, or the newest copy is already in the cloud or on its way.
+  off, a backup runs, no disk is connected, no copy exists, or the newest copy is sent or on its way. The reason under
+  it tells the last two apart: "Sending to the cloud…" with a spinner and the bytes sent while an upload goes (or a
+  send was just asked for), "The next try is already planned." while a failed send waits for its retry, and "The
+  newest copy is in the cloud." once it is there. The backend answers `cloud-already` for all three.
 - How a copy gets there:
   - **WebDAV:** the plugin creates the missing folders, sends the file under a temporary name
     (`.mndw-upload-<name>`), checks its size on the server, and renames it to the final name without overwriting.
@@ -204,7 +215,7 @@ delete a copy in the cloud yourself, it drops out of the count.
   the copy's name, so same-model routers in one folder clean up each other's leftovers. The key must be allowed to
   delete them.
 - Sending never deletes a copy on the disk, and the disk's own retention does not touch the cloud.
-- **Backblaze B2:** a bucket keeps old versions of a deleted file. Set the bucket's Lifecycle to "Keep only the last
+- **Backblaze B2** (the (?) next to its name in the S3 form says this): a bucket keeps old versions of a deleted file. Set the bucket's Lifecycle to "Keep only the last
   version", or old copies keep using space. The plugin sends a plain delete and does not remove versions.
 
 ### Retries
@@ -227,9 +238,10 @@ goes out as a fresh first try.
 - In the backup card (Copies tab), the line **In the cloud:** (shown once the cloud is on or something was sent) says
   "N copies, newest …". It counts what this router
   sent to the current destination and still saw in the folder at its last send, at most 64. It is not a listing of the
-  cloud. While a send runs, it shows how many bytes are sent. After a failure it names the step, the server's answer
-  and the next try.
-- The list of copies marks each copy that is in the cloud with the time it was sent.
+  cloud. While a send runs, the line under **Send now** shows a spinner and how many bytes are sent. After a failure it
+  names the step, the server's answer and the next try.
+- The list of copies marks each copy that is in the cloud with the badge **In the cloud**; its tooltip (the `title`)
+  gives the time it was sent.
 - The status chip next to the title becomes a **Warning**, "The last copy did not reach the cloud", when the last
   send failed, no retry is waiting and no error applies (an error of the backup itself shows instead). It goes away
   after the next good send, or when you turn the cloud off.
@@ -261,7 +273,7 @@ Two more are warnings, not failures: the send worked.
 - `cloud-delete-failed`: after the send, an old copy could not be deleted in the cloud, so it stays there; the next
   send tries again. With **Do not delete in the cloud** on, the file in question is a leftover of an interrupted send
   (its name starts with `.mndw-upload-`); delete it yourself if the account may not.
-- `cloud-delete-refused`: **Check and save** found that the account may not delete files, and **Do not delete in the
+- `cloud-delete-refused`: **Check connection** found that the account may not delete files, and **Do not delete in the
   cloud** is on. Copies are still sent, but a leftover of an interrupted send stays until you delete it. Without that
   option the same refusal fails the check as `cloud-forbidden`.
 
@@ -280,7 +292,7 @@ Two more are warnings, not failures: the send worked.
   set. The browser sends it once, in the body of the save request, never in an address. The page clears its field after
   the answer. That request travels as the router login does: plain HTTP in the LAN, unless you open mndw over HTTPS.
 - **A stored password goes only to the address it was typed for.** Changing the storage type, the scheme, host or port
-  of the address (or the S3 bucket) asks for it again, also with **Save anyway**.
+  of the address (or the S3 bucket) asks for it again, also when the settings are saved without a check.
 - **Logs.** The plugin logs the end of each send (copy name, code, the server's HTTP status, the step, how long, the
   server's host name) and what the retention did. It never logs the password, key, login or access key, the full
   address or path (a Nextcloud path holds the user name), a request or response header, or a response body.
@@ -351,17 +363,30 @@ refreshes do not change it.
   Download and Delete. The card shows how long the last backup took, so you can see a slow router
   approach the 60-second limit; the list has no duration column, because nothing can be done with it. A size such
   as `12.3 MB` never breaks across lines, a file name stays on one line, and Download and Delete always stand in one
-  row: on a narrow tile the table scrolls sideways instead. A copy that is in the cloud carries a badge with the time it
-  was sent. The file name, the size, Download and Delete share one
+  row: on a narrow tile the table scrolls sideways instead. A copy that is in the cloud carries the badge **In the cloud**. The file name, the size, Download and Delete share one
   baseline; the saved date hangs under the name.
 - **Settings:** the security key at the top (a status, and a button that opens the dialog), then **Storage** (the disk,
-  the folder and the copies to keep), then the schedule with Save, then the **Copy to the cloud** card with its own
-  buttons ([Cloud copy](#cloud-copy)). Moving to the Copies tab with unsaved cloud changes asks first. Save is on only while the form differs from the
-  saved values: put a change back and Save turns off again. Spaces and leading zeros do not count as a change (`07`
-  copies is 7; `30  03 * * *` is `30 3 * * *`). A status answer that was asked for before a save does not
-  bring the old settings back into the form. The header and the run button judge the disk only by a read of the copies
-  that succeeded for the chosen disk: after a failed read or a new disk they say nothing about space or presence until
-  the next good read.
+  the folder and the copies to keep), the schedule and the **Cloud storage** card ([Cloud copy](#cloud-copy)). One
+  **Save** and one **Cancel** serve the whole tab (storage, copies to keep, schedule and cloud). They stand in a bar
+  stuck to the bottom of the page's scroll area, so they stay in reach; at the end of the scroll the bar rests below
+  the last card. Save sends the settings, then the cloud settings if they changed, without testing the cloud. If the
+  cloud part is refused, the other settings stay saved, the cloud card shows the field that was refused, and the bar
+  says the cloud settings were not saved. Cancel puts every field back to the saved values and clears the cloud
+  password or key you typed. **Set the key** (the router dialog) and **Disconnect the cloud** are separate actions
+  that happen at once. Moving to the Copies tab with unsaved changes asks first, and the changes are dropped when you
+  leave. Save and Cancel are on only while the tab differs from the
+  saved values: put a change back and they turn off again. The bar says "Saving…", "Saved" or "Unsaved changes", and
+  names a form problem. Spaces and leading zeros do not count as a change (`07` copies is 7; `30  03 * * *` is
+  `30 3 * * *`). A status answer that was asked for before a save does not bring the old settings back into the form.
+  The header and the run button judge the disk only by a read of the copies that succeeded for the chosen disk: after
+  a failed read or a new disk they say nothing about space or presence until the next good read.
+  - The disk list starts with **Not selected**. Saving it clears the disk: the schedule is turned off, no backup runs
+    and nothing is sent to the cloud; the copies already on the disk and in the cloud stay, and the cloud settings
+    stay saved. While it is on screen, one line says "Choose a disk to make backups and send them to the cloud." and the
+    folder, the copies to keep, the schedule and the cloud card are dimmed (the cloud values stay editable). Choosing
+    a disk again before you save gives the schedule switch back as it was; once "Not selected" is saved, the schedule
+    stays off until you turn it on. Clearing the disk also drops a send that waits for its retry. The backend accepts
+    an empty disk and saves it with the schedule off; **Back up now** and **Send now** then answer `no-disk` and `cloud-no-copy`.
   - Disks are listed as `free / total free`, for example `12.3 GB / 29.8 GB free`. **Refresh disks** is an outlined
     (secondary) button.
   - Under **Folder on the disk** the page shows, as you type, "Backups are saved to **<place>**", the place written as
@@ -401,11 +426,11 @@ All routes need a session. The page calls them through `ctx.backend.fetch`. The 
 | `disks`                   | GET    |            | USB and NVMe partitions with free space and problems                      |
 | `copies`                  | GET    |            | copies, newest first, whether the disk is present, and its free space and the space a run needs; a copy sent to the cloud has `cloudAt` |
 | `download?name=<file>`    | GET    |            | streams a listed copy. `Content-Disposition: attachment`, `Range` works.  |
-| `settings`                | POST   | 4096       | validates and saves the settings                                          |
+| `settings`                | POST   | 4096       | validates and saves the settings; an empty `disk` is saved with the schedule off |
 | `schedule/preview`        | POST   | 4096       | checks a cron line, returns its parsed fields, next runs and notes        |
 | `run`                     | POST   | 1024       | starts a manual run and answers `202` at once, `409` if one is going      |
 | `copies/delete`           | POST   | 4096       | deletes a listed copy                                                     |
-| `cloud/settings`          | POST   | 4096       | validates, checks (unless `force`) and saves the cloud settings           |
+| `cloud/settings`          | POST   | 4096       | validates, checks (unless `force`) and saves the cloud settings; with `check` only runs the check |
 | `cloud/upload`            | POST   | 1024       | "Send now": answers `202` when a send starts                              |
 | `cloud/forget`            | POST   | 1024       | erases the cloud settings, the stored secret and the send marks           |
 
@@ -414,7 +439,9 @@ Every route has `access: session`. Routes without a limit take no body.
 The cloud routes answer in the same envelope:
 
 - `cloud/settings` takes the cloud fields (`enabled`, `kind`, `folder`, `keepCloud`, `noDelete`, a `webdav` or `s3`
-  block, and `force`). A password or secret key left empty keeps the stored one, but only for the same kind and the
+  block, and `force`). With `"check": true` it runs the same check (16-byte file, folder listing, delete; 20 seconds)
+  and writes nothing: `200 {"ok": true}` (with `"warning"` when the check passed with one), or `422` with the failed
+  step, as a save does. The same rules apply to the fields and to the stored secret. A password or secret key left empty keeps the stored one, but only for the same kind and the
   same scheme, host and port (S3: and bucket). It answers `200 {"ok": true, "settings": …}`, with
   `"warning": "cloud-delete-refused"` when the check passed with that note. A refused field is `400` with its `code`
   and `field` (`bad-cloud-url`, `bad-cloud-user`, `bad-cloud-password`, `bad-cloud-region`, `bad-cloud-bucket`,

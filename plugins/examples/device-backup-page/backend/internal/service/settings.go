@@ -37,7 +37,6 @@ const (
 	ProblemBadKeep      = "bad-keep-local"
 	ProblemBadCron      = "bad-cron"
 	ProblemBadDisk      = "bad-disk"
-	ProblemNoDisk       = "no-disk"
 	ProblemDiskMissing  = "disk-missing"
 	ProblemDiskUnusable = "disk-unsupported"
 	ProblemNoAccess     = "no-access"
@@ -49,14 +48,13 @@ const (
 // SaveSettings checks and stores new settings. The schedule is parsed by the
 // code that runs it, so a saved text is one the scheduler can run. A new disk
 // or folder starts a new index: the copies of the old place stay where they are.
+// An empty disk clears the choice: it is saved with the schedule off, so nothing runs and nothing is sent.
 func (s *Service) SaveSettings(ctx context.Context, input SettingsInput) (store.Settings, *Problem) {
 	switch {
 	case !router.ValidFolder(input.Subfolder):
 		return store.Settings{}, &Problem{Code: ProblemBadSubfolder, Field: "subfolder"}
 	case input.KeepLocal < store.MinKeepLocal || input.KeepLocal > store.MaxKeepLocal:
 		return store.Settings{}, &Problem{Code: ProblemBadKeep, Field: "keepLocal"}
-	case input.Disk == "" && input.Enabled:
-		return store.Settings{}, &Problem{Code: ProblemNoDisk, Field: "disk"}
 	case input.Disk != "" && !router.ValidUUID(input.Disk):
 		return store.Settings{}, &Problem{Code: ProblemBadDisk, Field: "disk"}
 	}
@@ -73,6 +71,10 @@ func (s *Service) SaveSettings(ctx context.Context, input SettingsInput) (store.
 		}
 	}
 
+	if input.Disk == "" {
+		input.Enabled = false
+	}
+
 	previous := s.opt.Store.Settings()
 	settings := store.Settings{
 		Enabled: input.Enabled, Cron: parsed.Text(), KeepLocal: input.KeepLocal, Disk: input.Disk,
@@ -85,6 +87,10 @@ func (s *Service) SaveSettings(ctx context.Context, input SettingsInput) (store.
 
 	if previous.Disk != settings.Disk || previous.Subfolder != settings.Subfolder {
 		_ = s.opt.Store.ClearIndex()
+	}
+
+	if settings.Disk == "" && previous.Disk != "" {
+		s.uploader.Wake()
 	}
 
 	var active *schedule.Schedule

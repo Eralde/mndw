@@ -1,10 +1,10 @@
 import type {
   ApiFailure,
+  CloudChecked,
   CloudKind,
   CloudLast,
   CloudPending,
   CloudS3,
-  CloudSaved,
   CloudSettings,
   CloudState,
   CloudUpload,
@@ -207,10 +207,13 @@ function decodeCloud(value: unknown): CloudState {
   };
 }
 
-export function decodeCloudSaved(value: unknown): CloudSaved {
-  const body = record(value, 'cloud answer');
+/** The settings an answer of the save or the disconnect route carries. */
+export function decodeCloudAnswer(value: unknown): CloudSettings {
+  return decodeCloudSettings(record(value, 'cloud answer').settings);
+}
 
-  return {settings: decodeCloudSettings(body.settings), warning: optionalText(body.warning)};
+export function decodeCloudChecked(value: unknown): CloudChecked {
+  return {warning: optionalText(record(value, 'cloud check answer').warning)};
 }
 
 export function decodeStatus(value: unknown): Status {

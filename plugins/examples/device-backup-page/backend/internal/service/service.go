@@ -306,6 +306,10 @@ func (s *Service) Disks(ctx context.Context) ([]disk.Disk, error) {
 	return s.opt.Disks.List(ctx)
 }
 
+// ProblemNoDisk is the code of a run or a list asked for while no disk is chosen; the settings route does not
+// answer it (an empty disk is a valid choice there).
+const ProblemNoDisk = "no-disk"
+
 // ErrNoDisk means no disk is chosen in the settings.
 var ErrNoDisk = errors.New("service: no disk chosen")
 

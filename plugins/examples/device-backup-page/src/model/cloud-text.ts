@@ -89,12 +89,14 @@ export function copyTimeOfName(name: string): string | null {
   return match === null ? null : `${match[1]}T${match[2]}:${match[3]}:${match[4]}Z`;
 }
 
-export type CloudTone = 'info' | 'warning' | 'error';
+export type CloudTone = 'warning' | 'error';
 
 export interface CloudLine {
   /** What is in the cloud: "7 copies, newest Dec 13, 2026, 03:31". */
   summary: string;
-  /** What the last send did, when it has something to say: progress, a retry or a failure, and why. */
+  /** The bytes of the send that goes on: "4.1 kB of 8.2 kB"; null when none does. */
+  progress: string | null;
+  /** What the last send did, when it has something to say: a retry or a failure, and why. */
   outcome: {tone: CloudTone; text: string; reason: string; detail: string} | null;
   /** A warning the last upload left, such as old copies it could not delete. */
   warning: string | null;
@@ -119,21 +121,15 @@ export function describeCloudLine(cloud: CloudState, zone: Zone, i18n: Translato
   const failure = failedLast(last) ? describeCloudFailure(last, settings.noDelete, i18n) : null;
   let outcome: CloudLine['outcome'] = null;
 
-  if (upload !== null) {
-    outcome = {
-      tone: 'info',
-      text: i18n.t('cloud.run.uploading', {sent: formatSize(upload.bytes, i18n), total: formatSize(upload.size, i18n)}),
-      reason: '',
-      detail: '',
-    };
-  } else if (pending !== null) {
+  // While a send goes on, its progress is the news; the failure of the one before it waits until it ends.
+  if (upload === null && pending !== null) {
     outcome = {
       tone: 'warning',
       text: i18n.t('cloud.run.retry', {time: formatInstant(pending.retryAt, zone, i18n)}),
       reason: failure?.text ?? '',
       detail: failure?.detail ?? '',
     };
-  } else if (failure !== null) {
+  } else if (upload === null && failure !== null) {
     outcome = {tone: 'error', text: i18n.t('cloud.run.failed'), reason: failure.text, detail: failure.detail};
   }
 
@@ -142,5 +138,9 @@ export function describeCloudLine(cloud: CloudState, zone: Zone, i18n: Translato
     : describeCloudFailure({code: remote.warning, remoteStatus: null, step: null, host: null}, settings.noDelete, i18n)
       .text;
 
-  return {summary, outcome, warning};
+  const progress = upload === null
+    ? null
+    : i18n.t('cloud.run.progress', {sent: formatSize(upload.bytes, i18n), total: formatSize(upload.size, i18n)});
+
+  return {summary, progress, outcome, warning};
 }

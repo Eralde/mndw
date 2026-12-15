@@ -1,8 +1,8 @@
 import type {BackendClient} from '@mndw/sdk';
 import type {
   ApiFailure,
+  CloudChecked,
   CloudInput,
-  CloudSaved,
   CloudSettings,
   CopiesAnswer,
   DiskInfo,
@@ -12,7 +12,8 @@ import type {
   Status,
 } from '../model/api';
 import {
-  decodeCloudSaved,
+  decodeCloudAnswer,
+  decodeCloudChecked,
   decodeCopies,
   decodeDisks,
   decodeFailure,
@@ -99,9 +100,18 @@ export class BackupClient {
     return await this.reply('delete-copy', {body: {name}, signal}, () => null);
   }
 
-  /** Checks the destination, then saves it; a failed check is a 422 reply that `force` overrides. */
-  public async saveCloud(input: CloudInput, signal?: AbortSignal): Promise<Reply<CloudSaved>> {
-    return await this.reply('cloud-settings', {body: {...input}, signal}, decodeCloudSaved);
+  /** Saves the destination as it is, without a check (`force`). */
+  public async saveCloud(input: CloudInput, signal?: AbortSignal): Promise<Reply<CloudSettings>> {
+    return await this.reply('cloud-settings', {body: {...input, force: true}, signal}, decodeCloudAnswer);
+  }
+
+  /** Checks the values as they are and saves nothing; a failed check is a 422 reply. */
+  public async checkCloud(input: CloudInput, signal?: AbortSignal): Promise<Reply<CloudChecked>> {
+    return await this.reply(
+      'cloud-settings',
+      {body: {...input, check: true}, signal},
+      decodeCloudChecked,
+    );
   }
 
   /** Sends the newest copy now; the refusals (`busy`, `cloud-off`, …) come back as failures. */
@@ -111,7 +121,7 @@ export class BackupClient {
 
   /** Erases the stored keys and the cloud state; the answer holds the defaults. */
   public async forgetCloud(signal?: AbortSignal): Promise<Reply<CloudSettings>> {
-    return await this.reply('cloud-forget', {signal}, (body) => decodeCloudSaved(body).settings);
+    return await this.reply('cloud-forget', {signal}, decodeCloudAnswer);
   }
 
   private async reply<T>(

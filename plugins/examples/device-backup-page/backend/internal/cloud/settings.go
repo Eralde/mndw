@@ -10,6 +10,7 @@ import (
 
 // Input is the body accepted by the cloud settings route. Force controls
 // whether a failed remote check may be saved; it never bypasses secret binding.
+// Check asks for the remote check alone: nothing is saved.
 type Input struct {
 	Enabled   bool              `json:"enabled"`
 	Kind      string            `json:"kind"`
@@ -19,6 +20,7 @@ type Input struct {
 	WebDAV    store.CloudWebDAV `json:"webdav"`
 	S3        store.CloudS3     `json:"s3"`
 	Force     bool              `json:"force"`
+	Check     bool              `json:"check"`
 }
 
 // Problem describes a rejected settings field without echoing any input.
@@ -56,22 +58,27 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 	switch input.Kind {
 	case "webdav":
 		address, ok := ValidAddress(input.WebDAV.URL, false)
+
 		if !ok {
 			return store.Cloud{}, problem(CodeBadCloudURL, "url")
 		}
+
 		if !validUser(input.WebDAV.User) {
 			return store.Cloud{}, problem(CodeBadCloudUser, "user")
 		}
+
 		if input.WebDAV.Password != "" && !validPassword(input.WebDAV.Password) {
 			return store.Cloud{}, problem(CodeBadCloudPassword, "password")
 		}
 
 		password := input.WebDAV.Password
+
 		if password == "" {
 			if stored.Kind == "webdav" && stored.WebDAV != nil && stored.WebDAV.Password != "" &&
 				sameOrigin(address, stored.WebDAV.URL) {
 				password = stored.WebDAV.Password
 			}
+
 			if password == "" && (input.Enabled || storedHasSecret(stored)) {
 				return store.Cloud{}, problem(CodeBadCloudPassword, "password")
 			}
@@ -81,28 +88,35 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 
 	case "s3":
 		address, ok := validS3Address(input.S3.Endpoint)
+
 		if !ok {
 			return store.Cloud{}, problem(CodeBadCloudURL, "endpoint")
 		}
+
 		if !validRegion(input.S3.Region) {
 			return store.Cloud{}, problem(CodeBadCloudRegion, "region")
 		}
+
 		if !validBucket(input.S3.Bucket) {
 			return store.Cloud{}, problem(CodeBadCloudBucket, "bucket")
 		}
+
 		if !validAccessKey(input.S3.AccessKey) {
 			return store.Cloud{}, problem(CodeBadCloudKey, "accessKey")
 		}
+
 		if input.S3.SecretKey != "" && !validSecretKey(input.S3.SecretKey) {
 			return store.Cloud{}, problem(CodeBadCloudKey, "secretKey")
 		}
 
 		secretKey := input.S3.SecretKey
+
 		if secretKey == "" {
 			if stored.Kind == "s3" && stored.S3 != nil && stored.S3.SecretKey != "" &&
 				stored.S3.Bucket == input.S3.Bucket && sameOrigin(address, stored.S3.Endpoint) {
 				secretKey = stored.S3.SecretKey
 			}
+
 			if secretKey == "" && (input.Enabled || storedHasSecret(stored)) {
 				return store.Cloud{}, problem(CodeBadCloudKey, "secretKey")
 			}
@@ -144,22 +158,27 @@ func ValidAddress(raw string, noPath bool) (string, bool) {
 	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.Hostname() == "" {
 		return "", false
 	}
+
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.Opaque != "" {
 		return "", false
 	}
+
 	if noPath && (parsed.Path != "" || parsed.RawPath != "") {
 		return "", false
 	}
 
 	parsed.Scheme = "https"
+
 	if !noPath && !strings.HasSuffix(parsed.Path, "/") {
 		parsed.Path += "/"
+
 		if parsed.RawPath != "" {
 			parsed.RawPath += "/"
 		}
 	}
 
 	address := parsed.String()
+
 	if len(address) > 512 {
 		return "", false
 	}
@@ -170,14 +189,17 @@ func ValidAddress(raw string, noPath bool) (string, bool) {
 func sameOrigin(left, right string) bool {
 	leftURL, leftErr := url.Parse(left)
 	rightURL, rightErr := url.Parse(right)
+
 	if leftErr != nil || rightErr != nil || leftURL.Hostname() == "" || rightURL.Hostname() == "" {
 		return false
 	}
 
 	leftPort, rightPort := leftURL.Port(), rightURL.Port()
+
 	if leftPort == "" {
 		leftPort = "443"
 	}
+
 	if rightPort == "" {
 		rightPort = "443"
 	}
@@ -227,6 +249,7 @@ func validBucket(value string) bool {
 
 	for index := 0; index < len(value); index++ {
 		char := value[index]
+
 		if !asciiLowerAlphaNum(char) && char != '.' && char != '-' {
 			return false
 		}
@@ -265,6 +288,7 @@ func validSecretKey(value string) bool {
 
 func ValidFolder(value string) bool {
 	parts := strings.Split(value, "/")
+
 	if len(parts) < 1 || len(parts) > 4 {
 		return false
 	}
@@ -276,6 +300,7 @@ func ValidFolder(value string) bool {
 
 		for index := 0; index < len(part); index++ {
 			char := part[index]
+
 			if !asciiAlphaNum(char) && char != ' ' && char != '.' && char != '_' && char != '-' {
 				return false
 			}

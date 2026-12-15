@@ -8,6 +8,8 @@ interface Props {
   disks: DiskInfo[] | null;
   /** The disk chosen in the form: a UUID, or an empty text. */
   disk: string;
+  /** The disk the settings hold now; it stays in the list while it is unplugged, so "Not selected" can be undone. */
+  savedDisk: string;
   subfolder: string;
   /** Why the disk list could not be read: a code of the disks route, or null. */
   disksError: string | null;
@@ -26,6 +28,7 @@ interface Props {
 let {
   disks,
   disk,
+  savedDisk,
   subfolder,
   disksError,
   diskProblem,
@@ -40,9 +43,17 @@ let {
 }: Props = $props();
 
 const chosen = $derived.by((): DiskInfo | null => disks?.find((candidate) => candidate.uuid === disk) ?? null);
-// A saved disk the router no longer lists stays in the picker, so the form does not forget it.
-const missing = $derived(disk !== '' && disks !== null && chosen === null);
-const noDisks = $derived(disks !== null && disks.length === 0 && disk === '' && disksError === null);
+// A disk the router no longer lists stays in the picker, so the form does not forget it, also after "Not selected".
+const missing = $derived.by((): string[] => {
+  const known = (uuid: string): boolean => disks?.some((candidate) => candidate.uuid === uuid) ?? true;
+
+  return [...new Set([disk, savedDisk])].filter((uuid) => uuid !== '' && !known(uuid));
+});
+// With no disk the folder and the copies to keep still hold their values but do nothing; they are shown dimmed.
+const inactive = $derived(disk === '');
+const noDisks = $derived(
+  disks !== null && disks.length === 0 && disk === '' && savedDisk === '' && disksError === null,
+);
 
 // The router names a disk's mount by its label, or by its UUID when it has none; this is how its own file views and the
 // `copy` command write the place, so it is the path a user recognises.
@@ -118,18 +129,18 @@ function optionText(candidate: DiskInfo): string {
       <mndw-select
         data-testid="disk-select"
         value={disk}
-        placeholder={i18n.t('destination.choose')}
         onchange={(event: Event) => onDisk((event.currentTarget as MndwSelect).value)}
       >
+        <mndw-option value="">{i18n.t('destination.not-selected')}</mndw-option>
         {#each disks as candidate (candidate.uuid)}
           <mndw-option
             value={candidate.uuid}
             disabled={!candidate.usable}
           >{optionText(candidate)}</mndw-option>
         {/each}
-        {#if missing}
-          <mndw-option value={disk}>{i18n.t('destination.away', {uuid: disk})}</mndw-option>
-        {/if}
+        {#each missing as uuid (uuid)}
+          <mndw-option value={uuid}>{i18n.t('destination.away', {uuid})}</mndw-option>
+        {/each}
       </mndw-select>
     </mndw-field>
 
@@ -143,7 +154,7 @@ function optionText(candidate: DiskInfo): string {
     {/if}
 
     <mndw-field
-      class="field"
+      class={['field', inactive && 'inactive']}
       label={i18n.t('destination.folder')}
       error={subfolderProblem ?? ''}
     >
@@ -166,6 +177,7 @@ function optionText(candidate: DiskInfo): string {
   {/if}
 
   <mndw-field
+    class={inactive && 'inactive'}
     label={i18n.t('schedule.keep')}
     hint={i18n.t('schedule.keep-hint')}
     error={keepProblem ?? ''}
@@ -219,6 +231,10 @@ strong {
 
 .keep {
   max-width: 8rem;
+}
+
+.inactive {
+  opacity: 0.55;
 }
 
 .hint {

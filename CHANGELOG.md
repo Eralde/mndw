@@ -14,7 +14,14 @@ A part with nothing in it is left out.
 
 ### For users
 
+- MWS page: a mesh node reported without a valid MAC address, identity or IP no longer empties the node list
+  or cuts live data for the other nodes; the node is skipped and noted in the daemon log.
+
 ### For plugin authors
+
+- Events: a subscription gets only live events unless it asks for history with `select$(topics, {replay: n})`,
+  which delivers the newest n retained events of its topics, oldest first, before its live events. Two widgets
+  on one dashboard now see the same past no matter when they mounted.
 
 ## 0.6.0 — 2026-12-15
 

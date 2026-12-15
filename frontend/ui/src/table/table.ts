@@ -4,7 +4,7 @@ import {getMndwUiText} from '../i18n.js';
 import {composedContains, deepActiveElement, focusWithinWithRetry, tabbableElements} from '../focus.js';
 import {LocaleController} from '../locale-controller.js';
 import {type UiLayer, getOverlayProvider} from '../overlay.js';
-import {focusRing, hostTypography, surfaceHover} from '../styles/base.js';
+import {focusRing, hostTypography, surfaceHover, touchTarget} from '../styles/base.js';
 import {CellRegistry} from './table-cells.js';
 import {type FocusChainEntry, resolveFocusedRowKey} from './table-focus.js';
 import {
@@ -129,9 +129,11 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     [part='toolbar'] {
+      box-sizing: border-box;
       display: flex;
       align-items: center;
       gap: var(--mndw-space-2);
+      min-height: var(--mndw-target-min);
       padding-block: var(--mndw-space-1);
       padding-inline: var(--mndw-space-2);
     }
@@ -199,9 +201,29 @@ export class MndwTable<Row = unknown> extends LitElement {
     [part~='header-cell'] {
       text-align: start;
       padding: var(--mndw-space-2);
+      padding-block: max(var(--mndw-space-2), calc((var(--mndw-target-min) - 1.25rem) / 2));
       border-bottom: 1px solid var(--mndw-border);
       color: var(--mndw-text-muted);
       font-weight: var(--mndw-weight-semibold);
+    }
+
+    [part~='header-cell'].sortable-header {
+      padding: 0;
+    }
+
+    [part~='header-cell'][part~='select-cell'] {
+      padding-block: max(0px, calc(var(--mndw-space-2) - var(--mndw-target-min)));
+    }
+
+    .sortable-header > .sort-button {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: var(--mndw-target-min);
+      padding: var(--mndw-space-2);
+    }
+
+    [part='row'][data-row-controls='true'] {
+      height: var(--mndw-target-min);
     }
 
     [part~='cell'] {
@@ -232,6 +254,9 @@ export class MndwTable<Row = unknown> extends LitElement {
       font-size: 1rem;
       line-height: 1;
     }
+
+    ${touchTarget('[part=\'column-menu-trigger\']', 'after')}
+    ${touchTarget('[part=\'expand-toggle\']', 'after')}
 
     [part='expand-toggle']:focus-visible {
       ${focusRing}
@@ -749,7 +774,11 @@ export class MndwTable<Row = unknown> extends LitElement {
   }
 
   private renderHeaderCell(column: Column<Row>, labels: MndwTableLabels): unknown {
-    const align = classAttr([...this.alignClassList(column), ...this.pinClasses(column.id)]);
+    const align = classAttr([
+      ...this.alignClassList(column),
+      ...this.pinClasses(column.id),
+      ...(column.sortable === true ? ['sortable-header'] : []),
+    ]);
     const style = this.columnStyle(column);
 
     if (column.sortable !== true) {
@@ -782,9 +811,11 @@ export class MndwTable<Row = unknown> extends LitElement {
     const key = resolveRowKey(this.rowKey, row);
     const isExpanded = this.expandedSet().has(key);
     const detailSlot = this.cellRegistry?.getSlotId(key, DETAIL_COL_ID);
+    const rowControls = this.hasRowControls() ? 'true' : nothing;
 
     return html`
-      <tr part="row" data-row-key=${key} aria-rowindex=${this.virtual ? this.logicalRowIndex(key, false) : nothing}>
+      <tr part="row" data-row-key=${key} data-row-controls=${rowControls}
+        aria-rowindex=${this.virtual ? this.logicalRowIndex(key, false) : nothing}>
         ${
       this.shouldRenderLeadingToggle()
         ? this.renderExpandCell(row, index, key, labels, MndwTable.PIN_KEYS.expandLead)
@@ -869,6 +900,10 @@ export class MndwTable<Row = unknown> extends LitElement {
         aria-label=${isExpanded ? labels.collapseRow(name) : labels.expandRow(name)}
       ><mndw-icon name=${isExpanded ? 'chevron-down' : 'chevron-right'}></mndw-icon></button>
     </td>`;
+  }
+
+  private hasRowControls(): boolean {
+    return this.selectable || this.expandable || (this.reorderable && this.effectiveSortState === null);
   }
 
   private renderCell(column: Column<Row>, row: Row): unknown {

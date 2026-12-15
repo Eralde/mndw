@@ -51,6 +51,9 @@ A part with nothing in it is left out.
   buttons are 44 px; the header bar grows a little to fit them. With a mouse nothing changes.
 - On phones and tablets segmented choices and checkbox and radio rows are 44 px high, and switches, slider thumbs,
   icon buttons and the expand arrow of lists get a 44 px tap area around them. With a mouse nothing changes.
+- On phones and tablets tables with checkboxes, expandable rows or drag handles get 44 px rows, a sortable column
+  header can be tapped anywhere in its cell, and column menu items and list options are 44 px high. Tables without
+  such controls stay compact. With a mouse nothing changes.
 
 #### Fixed
 
@@ -109,6 +112,10 @@ A part with nothing in it is left out.
   chevron get an invisible tap area of that size (a pseudo-element); with a mouse their sizes do not change. The
   `.mndw-touch-target` class in `kit.css` gives a plugin's own small control the same tap area; use it only on an
   element that handles the click itself, and not on stacked small targets whose areas would overlap.
+- `<mndw-table>` follows the touch size: rows reach `--mndw-target-min` only when they have a checkbox, an expand
+  arrow or a drag handle, sortable header buttons fill their cell, and the column menu gear and expand arrow get a
+  tap area. Column menu items and `<mndw-select>` options in the phone sheet are at least `--mndw-target-min` high.
+  `data-mndw-density` on any ancestor applies to the table too.
 
 #### Changed
 

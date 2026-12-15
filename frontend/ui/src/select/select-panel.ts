@@ -80,6 +80,11 @@ export class MndwSelectPanel extends LitElement {
       cursor: pointer;
     }
 
+    :host([sheet]) .option {
+      box-sizing: border-box;
+      min-height: var(--mndw-target-min);
+    }
+
     .option:not([aria-disabled='true']):hover,
     .option[data-active='true']:not([aria-disabled='true']) {
       ${surfaceHover}

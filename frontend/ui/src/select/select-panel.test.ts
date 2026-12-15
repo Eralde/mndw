@@ -179,6 +179,12 @@ describe('<mndw-select-panel>', () => {
     expect(styles).toContain('var(--mndw-surface-hover)');
   });
 
+  it('uses the minimum target token for mobile sheet options', () => {
+    const styles = String(MndwSelectPanel.styles);
+
+    expect(styles).toMatch(/:host\(\[sheet\]\)\s+\.option\s*\{[^}]*min-height:\s*var\(--mndw-target-min\);/u);
+  });
+
   it('renders a shared check icon only on the selected option', async () => {
     const rendered = items(await mount('wifi'));
 

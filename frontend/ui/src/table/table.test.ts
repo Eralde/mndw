@@ -1848,6 +1848,61 @@ describe('MndwTable column menu', () => {
   });
 });
 
+describe('MndwTable touch sizing', () => {
+  it('marks rows only when a row control is rendered', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').hasAttribute('data-row-controls')).toBe(false);
+
+    el.selectable = true;
+    await el.updateComplete;
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').getAttribute('data-row-controls')).toBe('true');
+
+    el.selectable = false;
+    el.reorderable = true;
+    await el.updateComplete;
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').getAttribute('data-row-controls')).toBe('true');
+
+    el.sort = {columnId: 'name', direction: 'asc'};
+    await el.updateComplete;
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').hasAttribute('data-row-controls')).toBe(false);
+
+    el.expandable = true;
+    await el.updateComplete;
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').getAttribute('data-row-controls')).toBe('true');
+  });
+
+  it('sizes sortable headers and icon targets from the minimum target token', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    const root = shadowOf(el);
+    const sortButton = shadowQuery<HTMLButtonElement>(el, 'button[data-sort-column="name"]');
+    const styleText = Array.isArray(MndwTable.styles)
+      ? MndwTable.styles.map(String).join('\n')
+      : String(MndwTable.styles);
+
+    expect(sortButton.parentElement?.classList.contains('sortable-header')).toBe(true);
+    expect(styleText).toMatch(/\.sortable-header\s*\{[^}]*padding:\s*0;/u);
+    expect(styleText).toMatch(
+      /\.sortable-header\s*>\s*\.sort-button\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*var\(--mndw-target-min\);/u,
+    );
+    expect(styleText).toMatch(/\[part='column-menu-trigger'\]::after/u);
+    expect(styleText).toMatch(/\[part='expand-toggle'\]::after/u);
+    expect(styleText).toContain('width: max(var(--mndw-target-min), 100%);');
+    expect(root.querySelector('[part="row"][data-row-controls="true"]')).toBeNull();
+  });
+});
+
 describe('MndwTable DOM contract', () => {
   it('emits exact part attributes, align classes, and button types', async () => {
     const el = makeTable();

@@ -41,13 +41,18 @@ duplicate keys and duplicate column ids drop offending rows or columns, show the
 and emit `mndwerror` once per changed set of violations. Sorting and selection are controlled: render `sort` and
 `selected`, listen for `mndwsortchange` and `mndwselectionchange`, then write the event values back. The table also
 emits `mndwrowreorder`, `mndwcolumnvisibilitychange`, and `mndwerror`; these events bubble and cross shadow
-boundaries. Selection includes checkboxes and select-all. Row reordering supports drag and keyboard interaction.
+boundaries. Selection includes checkboxes and select-all. Row reordering supports drag and keyboard interaction. On
+coarse pointers, sortable header buttons fill their cells and the header row grows to `--mndw-target-min`. Data rows
+grow to 44 px only when selection, expansion, or a drag handle is present; plain tables keep their density. Set
+`data-mndw-density="touch"` to force larger table controls on fine pointers, or `"compact"` to opt out on coarse
+pointers.
 
 Column visibility is controlled when `hiddenColumns` is defined, including when set to an empty array. Listen for
 `mndwcolumnvisibilitychange` and write its `hidden` list back to `hiddenColumns`. When `hiddenColumns` is `undefined`,
 the built-in menu owns visibility state and emits the same event as a notification. The menu opens portaled
 `<mndw-column-menu>`; set `columnMenu` to `false` to hide its trigger. Since its panel is portaled, style it with the
-global class named by `column-menu-panel-class`, not `::part()` selectors.
+global class named by `column-menu-panel-class`, not `::part()` selectors. On coarse pointers, menu options are at
+least 44 px high.
 
 Expandable rows use `expandable`, `expandOn`, and `expandedRenderer`. Set `toggleCell` to `leading` or `trailing`, or
 `toggleAfterColumn` to place the chevron beside a visible column. Column `width` applies to header and body cells;

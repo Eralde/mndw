@@ -50,9 +50,11 @@ export class MndwColumnMenu extends LitElement {
     }
 
     [part='option'] {
+      box-sizing: border-box;
       display: flex;
       align-items: center;
       gap: var(--mndw-space-2);
+      min-height: var(--mndw-target-min);
       padding: var(--mndw-space-2);
       border: 0;
       border-radius: var(--mndw-radius-sm);

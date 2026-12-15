@@ -93,7 +93,7 @@ The select opens an anchored popover above `720px` and a full-width bottom sheet
 is chosen when the panel opens; close and reopen after resizing across the breakpoint. Long option lists scroll inside
 the panel. The select owns the panel and restores focus to its trigger after dismissal. In both modes, Tab closes the
 panel and moves focus to the next tabbable control after the trigger (Shift+Tab: the previous one); Escape closes it
-and restores focus to the trigger.
+and restores focus to the trigger. On coarse pointers, options in the mobile sheet are at least 44 px high.
 
 `<mndw-option>` provides declarative option data through reflected `value` and `disabled` attributes and supports rich
 label content. Child text, nested markup, and option-attribute changes notify the select so it can refresh its options.

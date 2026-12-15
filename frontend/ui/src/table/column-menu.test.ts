@@ -56,6 +56,12 @@ describe('MndwColumnMenu', () => {
 
     expect(shadowOf(menu).activeElement).toBe(shadowOf(menu).querySelector('button[data-column-id="ip"]'));
   });
+
+  it('uses the minimum target token for menu item height', () => {
+    const styles = String(MndwColumnMenu.styles);
+
+    expect(styles).toMatch(/\[part='option'\]\s*\{[^}]*min-height:\s*var\(--mndw-target-min\);/u);
+  });
 });
 
 describe('MndwColumnMenu interaction', () => {

@@ -92,6 +92,7 @@ test('keeps table controls outside the bounded horizontal scroll owner', async (
       cardScrollWidth: cardElement.scrollWidth,
       documentClientWidth: document.documentElement.clientWidth,
       documentScrollWidth: document.documentElement.scrollWidth,
+      viewportClientWidth: viewportElement.clientWidth,
       tableBorderBoxWidth: tableElement.getBoundingClientRect().width,
       viewportBorderBoxWidth: viewportElement.getBoundingClientRect().width,
       viewportScrollWidth: viewportElement.scrollWidth,
@@ -106,96 +107,310 @@ test('keeps table controls outside the bounded horizontal scroll owner', async (
   expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
 });
 
-test.describe('touch-sized selectable table', () => {
-  test('gives row controls 44px targets and keeps plain data rows dense', async ({page}) => {
-    await page.setViewportSize({width: 600, height: 900});
+interface TouchTableGeometry {
+  targetToken: string;
+  headerHeight: number;
+  unsortableHeaderHeight: number;
+  rowHeight: number;
+  selectCellHeight: number;
+  plainRowHeight: number;
+  sortButtonWidth: number;
+  sortButtonHeight: number;
+  sortCellHeight: number;
+  sortCellWidth: number;
+  sortButtonLeft: number;
+  sortCellLeft: number;
+  sortButtonTop: number;
+  sortCellTop: number;
+  sortCellPadding: string;
+  expandTargetWidth: string;
+  expandTargetHeight: string;
+  menuTargetWidth: string;
+  menuTargetHeight: string;
+  toolbarHeight: number;
+  desktopTargetToken: string;
+  desktopHeaderHeight: number;
+  desktopRowHeight: number;
+  tableBorderBoxWidth: number;
+  viewportBorderBoxWidth: number;
+  boundedTableBorderBoxWidth: number;
+  boundedViewportBorderBoxWidth: number;
+  boundedViewportClientWidth: number;
+}
 
-    const geometry = await page.evaluate(async () => {
-      type Row = {id: string; name: string};
-      type TableElement = HTMLElement & {
-        columns: Array<{id: string; label: string; accessor: (row: Row) => string; sortable?: boolean}>;
-        rows: Row[];
-        rowKey: string;
-        selectable: boolean;
-        expandable: boolean;
-        columnMenu: boolean;
-        updateComplete: Promise<unknown>;
-      };
-      const card = document.createElement('section');
+const mountTouchTableGeometry = async (): Promise<void> => {
+  interface Row {
+    id: string;
+    name: string;
+  }
 
-      card.style.cssText = 'width: 480px; max-width: 100%;';
-      document.body.append(card);
+  interface TableElement extends HTMLElement {
+    columns: Array<{id: string; label: string; accessor: (row: Row) => string; sortable?: boolean}>;
+    rows: Row[];
+    rowKey: string;
+    selectable: boolean;
+    expandable: boolean;
+    columnMenu: boolean;
+    updateComplete: Promise<unknown>;
+  }
 
-      const createTable = async (id: string, controls: boolean): Promise<TableElement> => {
-        const table = document.createElement('mndw-table') as TableElement;
+  const card = document.createElement('section');
 
-        table.id = id;
-        table.setAttribute('data-mndw-density', 'touch');
-        table.columns = [{id: 'name', label: 'Name', accessor: (row) => row.name, sortable: true}];
-        table.rows = [{id: 'row-1', name: 'Router'}, {id: 'row-2', name: 'Extender'}];
-        table.rowKey = 'id';
-        table.selectable = controls;
-        table.expandable = controls;
-        table.columnMenu = controls;
-        card.append(table);
-        await table.updateComplete;
+  card.style.cssText = 'width: 480px; max-width: 100%;';
+  document.body.append(card);
 
-        return table;
-      };
+  const createTable = async (
+    id: string,
+    controls: boolean,
+    density: 'touch' | 'default' = 'touch',
+    sortable: boolean = true,
+  ): Promise<TableElement> => {
+    const table = document.createElement('mndw-table') as unknown as TableElement;
 
-      const touchTable = await createTable('geometry-touch-table', true);
-      const plainTable = await createTable('geometry-plain-table', false);
-      const root = touchTable.shadowRoot;
-      const row = root?.querySelector<HTMLElement>('[part="row"]');
-      const selectCell = row?.querySelector<HTMLElement>('[part~="select-cell"]');
-      const sortButton = root?.querySelector<HTMLElement>('[data-sort-column="name"]');
-      const sortCell = sortButton?.closest<HTMLElement>('th');
-      const headerRow = root?.querySelector<HTMLElement>('[part="header-row"]');
-      const expandToggle = row?.querySelector<HTMLElement>('[part="expand-toggle"]');
-      const menuTrigger = root?.querySelector<HTMLElement>('[part="column-menu-trigger"]');
-      const plainRow = plainTable.shadowRoot?.querySelector<HTMLElement>('[part="row"]');
-      const viewport = root?.querySelector<HTMLElement>('[part="viewport"]');
+    table.id = id;
 
-      if (!row || !selectCell || !sortButton || !sortCell || !headerRow || !expandToggle || !menuTrigger
-        || !plainRow || !viewport) {
-        throw new Error('touch table geometry fixture missing');
-      }
+    if (density === 'touch') {
+      table.setAttribute('data-mndw-density', density);
+    }
 
-      const buttonBox = sortButton.getBoundingClientRect();
-      const cellBox = sortCell.getBoundingClientRect();
+    table.columns = [{id: 'name', label: 'Name', accessor: (row) => row.name, sortable}];
+    table.rows = [{id: 'row-1', name: 'Router'}, {id: 'row-2', name: 'Extender'}];
+    table.rowKey = 'id';
+    table.selectable = controls;
+    table.expandable = controls;
+    table.columnMenu = controls;
+    card.append(table);
+    await table.updateComplete;
 
-      return {
-        targetToken: getComputedStyle(touchTable).getPropertyValue('--mndw-target-min').trim(),
-        headerHeight: headerRow.getBoundingClientRect().height,
-        rowHeight: row.getBoundingClientRect().height,
-        selectCellHeight: selectCell.getBoundingClientRect().height,
-        plainRowHeight: plainRow.getBoundingClientRect().height,
-        sortButtonWidth: buttonBox.width,
-        sortCellWidth: cellBox.width,
-        sortButtonLeft: buttonBox.left,
-        sortCellLeft: cellBox.left,
-        expandTargetWidth: getComputedStyle(expandToggle, '::after').width,
-        expandTargetHeight: getComputedStyle(expandToggle, '::after').height,
-        menuTargetWidth: getComputedStyle(menuTrigger, '::after').width,
-        menuTargetHeight: getComputedStyle(menuTrigger, '::after').height,
-        tableBorderBoxWidth: touchTable.getBoundingClientRect().width,
-        viewportBorderBoxWidth: viewport.getBoundingClientRect().width,
-      };
-    });
+    return table;
+  };
 
-    expect(geometry.targetToken).toBe('2.75rem');
-    expect(geometry.headerHeight).toBeGreaterThanOrEqual(44);
-    expect(geometry.rowHeight).toBeGreaterThanOrEqual(44);
-    expect(geometry.selectCellHeight).toBeGreaterThanOrEqual(44);
-    expect(geometry.plainRowHeight).toBeLessThan(44);
-    expect(geometry.sortButtonWidth).toBeCloseTo(geometry.sortCellWidth, 0);
-    expect(geometry.sortButtonLeft).toBeCloseTo(geometry.sortCellLeft, 0);
-    expect(Number.parseFloat(geometry.expandTargetWidth)).toBeGreaterThanOrEqual(44);
-    expect(Number.parseFloat(geometry.expandTargetHeight)).toBeGreaterThanOrEqual(44);
-    expect(Number.parseFloat(geometry.menuTargetWidth)).toBeGreaterThanOrEqual(44);
-    expect(Number.parseFloat(geometry.menuTargetHeight)).toBeGreaterThanOrEqual(44);
-    expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
+  await createTable('geometry-touch-table', true);
+  await createTable('geometry-plain-table', false, 'touch');
+  await createTable('geometry-unsortable-table', false, 'touch', false);
+  await createTable('geometry-desktop-table', true, 'default');
+};
+
+const readTouchTableGeometry = (): TouchTableGeometry => {
+  const touchTable = document.querySelector<HTMLElement>('#geometry-touch-table');
+  const plainTable = document.querySelector<HTMLElement>('#geometry-plain-table');
+  const unsortableTable = document.querySelector<HTMLElement>('#geometry-unsortable-table');
+  const desktopTable = document.querySelector<HTMLElement>('#geometry-desktop-table');
+  const boundedTable = document.querySelector<HTMLElement>('#geometry-table');
+  const root = touchTable?.shadowRoot;
+  const desktopRoot = desktopTable?.shadowRoot;
+  const boundedViewport = boundedTable?.shadowRoot?.querySelector<HTMLElement>('[part="viewport"]');
+  const viewport = root?.querySelector<HTMLElement>('[part="viewport"]');
+  const headerRow = root?.querySelector<HTMLElement>('[part="header-row"]');
+  const row = root?.querySelector<HTMLElement>('[part="row"]');
+  const selectCell = row?.querySelector<HTMLElement>('[part~="select-cell"]');
+  const sortButton = root?.querySelector<HTMLElement>('[data-sort-column="name"]');
+  const sortCell = sortButton?.closest<HTMLElement>('th');
+  const expandToggle = row?.querySelector<HTMLElement>('[part="expand-toggle"]');
+  const menuTrigger = root?.querySelector<HTMLElement>('[part="column-menu-trigger"]');
+  const toolbar = root?.querySelector<HTMLElement>('[part="toolbar"]');
+  const plainRow = plainTable?.shadowRoot?.querySelector<HTMLElement>('[part="row"]');
+  const unsortableHeaderRow = unsortableTable?.shadowRoot?.querySelector<HTMLElement>('[part="header-row"]');
+  const desktopRow = desktopRoot?.querySelector<HTMLElement>('[part="row"]');
+  const desktopHeaderRow = desktopRoot?.querySelector<HTMLElement>('[part="header-row"]');
+
+  if (
+    !touchTable || !desktopTable || !boundedTable || !boundedViewport || !root || !row || !selectCell || !sortButton
+    || !sortCell || !headerRow
+    || !expandToggle || !menuTrigger || !toolbar || !plainRow || !unsortableHeaderRow || !desktopRow
+    || !desktopHeaderRow || !viewport
+  ) {
+    throw new Error('touch table geometry fixture missing');
+  }
+
+  const buttonBox = sortButton.getBoundingClientRect();
+  const cellBox = sortCell.getBoundingClientRect();
+
+  return {
+    targetToken: getComputedStyle(touchTable)
+      .getPropertyValue('--mndw-target-min')
+      .trim(),
+    headerHeight: headerRow.getBoundingClientRect().height,
+    unsortableHeaderHeight: unsortableHeaderRow.getBoundingClientRect().height,
+    rowHeight: row.getBoundingClientRect().height,
+    selectCellHeight: selectCell.getBoundingClientRect().height,
+    plainRowHeight: plainRow.getBoundingClientRect().height,
+    sortButtonWidth: buttonBox.width,
+    sortButtonHeight: buttonBox.height,
+    sortCellHeight: cellBox.height,
+    sortCellWidth: cellBox.width,
+    sortButtonLeft: buttonBox.left,
+    sortCellLeft: cellBox.left,
+    sortButtonTop: buttonBox.top,
+    sortCellTop: cellBox.top,
+    sortCellPadding: getComputedStyle(sortCell).padding,
+    expandTargetWidth: getComputedStyle(expandToggle, '::after').width,
+    expandTargetHeight: getComputedStyle(expandToggle, '::after').height,
+    menuTargetWidth: getComputedStyle(menuTrigger, '::after').width,
+    menuTargetHeight: getComputedStyle(menuTrigger, '::after').height,
+    toolbarHeight: toolbar.getBoundingClientRect().height,
+    desktopTargetToken: getComputedStyle(desktopTable)
+      .getPropertyValue('--mndw-target-min')
+      .trim(),
+    desktopHeaderHeight: desktopHeaderRow.getBoundingClientRect().height,
+    desktopRowHeight: desktopRow.getBoundingClientRect().height,
+    tableBorderBoxWidth: touchTable.getBoundingClientRect().width,
+    viewportBorderBoxWidth: viewport.getBoundingClientRect().width,
+    boundedTableBorderBoxWidth: boundedTable.getBoundingClientRect().width,
+    boundedViewportBorderBoxWidth: boundedViewport.getBoundingClientRect().width,
+    boundedViewportClientWidth: boundedViewport.clientWidth,
+  };
+};
+
+const expectTouchTableGeometry = (geometry: TouchTableGeometry): void => {
+  expect(geometry.targetToken).toBe('2.75rem');
+  expect(geometry.headerHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.unsortableHeaderHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.rowHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.selectCellHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.plainRowHeight).toBeLessThan(44);
+  expect(geometry.toolbarHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.sortButtonWidth).toBeCloseTo(geometry.sortCellWidth, 0);
+  expect(geometry.sortButtonLeft).toBeCloseTo(geometry.sortCellLeft, 0);
+  expect(geometry.sortCellPadding).toBe('0px');
+  expect(geometry.sortButtonHeight).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(geometry.sortButtonHeight - geometry.sortCellHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.sortButtonTop - geometry.sortCellTop)).toBeLessThanOrEqual(1);
+  expect(Number.parseFloat(geometry.expandTargetWidth)).toBeGreaterThanOrEqual(44);
+  expect(Number.parseFloat(geometry.expandTargetHeight)).toBeGreaterThanOrEqual(44);
+  expect(Number.parseFloat(geometry.menuTargetWidth)).toBeGreaterThanOrEqual(44);
+  expect(Number.parseFloat(geometry.menuTargetHeight)).toBeGreaterThanOrEqual(44);
+  expect(geometry.desktopTargetToken).toBe('0px');
+  expect(Math.round(geometry.desktopHeaderHeight)).toBe(42);
+  expect(Math.round(geometry.desktopRowHeight)).toBe(42);
+  expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
+  expect(geometry.boundedViewportClientWidth).toBeLessThan(geometry.boundedViewportBorderBoxWidth);
+  expect(geometry.boundedTableBorderBoxWidth).toBe(geometry.boundedViewportBorderBoxWidth);
+};
+
+interface AncestorDensityGeometry {
+  targetToken: string;
+  pointerCoarse: boolean;
+  headerHeight: number;
+  rowHeight: number;
+  selectCellHeight: number;
+  sortButtonWidth: number;
+  sortButtonHeight: number;
+  sortCellWidth: number;
+}
+
+const mountAncestorDensityTable = async (density: string): Promise<void> => {
+  if (density !== 'touch' && density !== 'compact') {
+    throw new Error('unsupported ancestor density');
+  }
+
+  interface Row {
+    id: string;
+    name: string;
+  }
+
+  interface TableElement extends HTMLElement {
+    columns: Array<{id: string; label: string; accessor: (row: Row) => string; sortable: boolean}>;
+    rows: Row[];
+    rowKey: string;
+    selectable: boolean;
+    expandable: boolean;
+    columnMenu: boolean;
+    updateComplete: Promise<unknown>;
+  }
+
+  const root = document.createElement('section');
+
+  root.id = 'geometry-density-root';
+  root.setAttribute('data-mndw-density', density);
+  root.style.cssText = 'width: 480px; max-width: 100%;';
+
+  const table = document.createElement('mndw-table') as unknown as TableElement;
+
+  table.id = 'geometry-density-table';
+  table.columns = [{id: 'name', label: 'Name', accessor: (row) => row.name, sortable: true}];
+  table.rows = [{id: 'row-1', name: 'Router'}];
+  table.rowKey = 'id';
+  table.selectable = true;
+  table.expandable = true;
+  table.columnMenu = true;
+  root.append(table);
+  document.body.append(root);
+  await table.updateComplete;
+};
+
+const readAncestorDensityGeometry = (): AncestorDensityGeometry => {
+  const table = document.querySelector<HTMLElement>('#geometry-density-table');
+  const root = table?.shadowRoot;
+  const header = root?.querySelector<HTMLElement>('[part="header-row"]');
+  const row = root?.querySelector<HTMLElement>('[part="row"]');
+  const selectCell = row?.querySelector<HTMLElement>('[part~="select-cell"]');
+  const sortButton = root?.querySelector<HTMLElement>('[data-sort-column="name"]');
+  const sortCell = sortButton?.closest<HTMLElement>('th');
+
+  if (!table || !header || !row || !selectCell || !sortButton || !sortCell) {
+    throw new Error('ancestor density table geometry missing');
+  }
+
+  const targetToken = getComputedStyle(table).getPropertyValue('--mndw-target-min');
+
+  return {
+    targetToken: targetToken.trim(),
+    pointerCoarse: matchMedia('(pointer: coarse)').matches,
+    headerHeight: header.getBoundingClientRect().height,
+    rowHeight: row.getBoundingClientRect().height,
+    selectCellHeight: selectCell.getBoundingClientRect().height,
+    sortButtonWidth: sortButton.getBoundingClientRect().width,
+    sortButtonHeight: sortButton.getBoundingClientRect().height,
+    sortCellWidth: sortCell.getBoundingClientRect().width,
+  };
+};
+
+test('sizes selectable table controls for touch and preserves fine-pointer geometry', async ({page}) => {
+  await page.setViewportSize({width: 600, height: 900});
+  await page.evaluate(mountTouchTableGeometry);
+  expectTouchTableGeometry(await page.evaluate(readTouchTableGeometry));
+});
+
+test('inherits table density from ancestor roots across pointer modes', async ({browser, page}) => {
+  await page.setViewportSize({width: 600, height: 900});
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false);
+  await page.evaluate(mountAncestorDensityTable, 'touch');
+
+  const touchRootGeometry = await page.evaluate(readAncestorDensityGeometry);
+
+  expect(touchRootGeometry.targetToken).toBe('2.75rem');
+  expect(touchRootGeometry.pointerCoarse).toBe(false);
+  expect(touchRootGeometry.headerHeight).toBeGreaterThanOrEqual(44);
+  expect(touchRootGeometry.rowHeight).toBeGreaterThanOrEqual(44);
+  expect(touchRootGeometry.selectCellHeight).toBeGreaterThanOrEqual(44);
+  expect(touchRootGeometry.sortButtonWidth).toBeCloseTo(touchRootGeometry.sortCellWidth, 0);
+  expect(touchRootGeometry.sortButtonHeight).toBeGreaterThanOrEqual(44);
+
+  const context = await browser.newContext({
+    viewport: {width: 600, height: 900},
+    isMobile: true,
+    hasTouch: true,
   });
+
+  try {
+    const touchPage = await context.newPage();
+
+    await touchPage.goto(await page.evaluate(() => location.href));
+    await expect(touchPage.locator('html')).toHaveAttribute('data-ready', 'true');
+    expect(await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await touchPage.evaluate(mountAncestorDensityTable, 'compact');
+
+    const compactRootGeometry = await touchPage.evaluate(readAncestorDensityGeometry);
+
+    expect(compactRootGeometry.targetToken).toBe('0px');
+    expect(compactRootGeometry.pointerCoarse).toBe(true);
+    expect(Math.round(compactRootGeometry.headerHeight)).toBe(42);
+    expect(Math.round(compactRootGeometry.rowHeight)).toBe(42);
+    expect(compactRootGeometry.sortButtonWidth).toBeCloseTo(compactRootGeometry.sortCellWidth, 0);
+  } finally {
+    await context.close();
+  }
 });
 
 test('keeps overflowing tabs inside a narrow container and the selected tab visible', async ({page}) => {

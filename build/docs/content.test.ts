@@ -1,4 +1,4 @@
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
@@ -313,6 +313,38 @@ describe('Task 12 upgrade guide', () => {
   });
 });
 
+describe('upgrade guide navigation', () => {
+  it('chains the upgrade guides oldest to newest with their sidebar labels', () => {
+    const guidesDir = resolve(repoRoot, 'docs/plugin-author/guides');
+    const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
+    const minors = readdirSync(guidesDir)
+      .map((file) => /^upgrading-to-0-(\d+)\.md$/.exec(file)?.[1])
+      .filter((minor): minor is string => minor !== undefined)
+      .map(Number)
+      .sort((left, right) => left - right);
+    const label = (minor: number): string => `Upgrading 0.${minor - 1} → 0.${minor}`;
+    const link = (minor: number): string => `/guides/upgrading-to-0-${minor}`;
+
+    expect(minors.length).toBeGreaterThan(1);
+
+    minors.forEach((minor, index) => {
+      const page = `upgrading-to-0-${minor}.md`;
+      const frontmatter = /^---\n([\s\S]*?)\n---/.exec(readFileSync(resolve(guidesDir, page), 'utf8'))?.[1] ?? '';
+      const oldest = index === 0;
+      const newest = index === minors.length - 1;
+
+      expect(config, `${page} sidebar item`).toContain(`{text: '${label(minor)}', link: '${link(minor)}'}`);
+      expect(minors[index], `${page} follows the previous minor`).toBe(oldest ? minor : minors[index - 1] + 1);
+      expect(frontmatter, `${page} prev`).toContain(
+        oldest ? 'prev: false' : `prev:\n  text: '${label(minor - 1)}'\n  link: ${link(minor - 1)}\n`,
+      );
+      expect(frontmatter, `${page} next`).toContain(
+        newest ? 'next: false' : `next:\n  text: '${label(minor + 1)}'\n  link: ${link(minor + 1)}`,
+      );
+    });
+  });
+});
+
 describe('Task 5 author terminology', () => {
   it('does not call RCI direct', () => {
     const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
@@ -544,7 +576,7 @@ describe('Task 5 plugin reference guides', () => {
     expect(packaging).toContain('npx mndw zip');
     expect(packaging).toContain('0755');
     expect(packaging).toContain('All `@mndw/*` packages share the product version');
-    expect(packaging).toContain('breaking API, manifest, or protocol changes bump the');
+    expect(packaging).toContain('breaking API, manifest, or protocol\nchanges bump the minor version');
     expect(packaging).toContain('/guides/project-setup#package-versioning');
     expect(packaging).toContain('mndw.lock.json');
     expect(packaging).toContain('newer SDK');

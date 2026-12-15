@@ -220,7 +220,7 @@ process.on_exit([](const mndw::Exit &exit) {
 - One line for each of the first eight mistakes in a call (`state`, `argument` or `limit`), and then one line that
   says that the next ones are not written.
 
-See [Errors](/guides/cpp-backend#errors) in the C++ backend guide.
+See [Errors](/guides/cpp-backend#errors) in the C and C++ backend guide.
 
 ## Exec routes
 

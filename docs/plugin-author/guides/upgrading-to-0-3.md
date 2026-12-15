@@ -13,7 +13,7 @@ Version 0.3 groups related `PluginContext` services and changes the plugin local
 plugin source, tests, and framework adapters before publishing. The [package versioning guide](/guides/project-setup#package-versioning)
 explains how 0.x package ranges work.
 
-Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
 ## Update package ranges
 

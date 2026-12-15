@@ -79,11 +79,11 @@ describe('UI component sidebar catalog', () => {
   it('lists the overview and catalog entries in sidebar order', () => {
     const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
     const groupStart = config.indexOf('text: \'UI components\'');
-    const referenceStart = config.indexOf('text: \'Reference\'', groupStart);
-    const group = config.slice(groupStart, referenceStart);
+    const nextGroupStart = config.indexOf('text: \'Backends\'', groupStart);
+    const group = config.slice(groupStart, nextGroupStart);
 
     expect(groupStart).toBeGreaterThanOrEqual(0);
-    expect(referenceStart).toBeGreaterThan(groupStart);
+    expect(nextGroupStart).toBeGreaterThan(groupStart);
     expect(group).toMatch(
       /items: \[\s*\{text: 'Overview', link: '\/ui\/'\},\s*\{text: 'With Svelte, Vue, Angular', link: '\/guides\/ui-components'\},\s*\.\.\.UI_CATALOG_GROUPS\.map\(/u,
     );

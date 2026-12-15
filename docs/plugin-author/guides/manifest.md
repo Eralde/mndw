@@ -114,15 +114,15 @@ A `service` backend's `runtime` says who runs its `command`:
 | `runtime` | The command is | Where it runs |
 | --- | --- | --- |
 | [`native-standalone`](/guides/service-backend) | a program | in its own process |
-| `native-guest` | a native program | in the plugin host |
-| `embedded-lua` | a Lua script | in the plugin host |
+| `native-guest` | a native program | in a host process of its own, which `mndwd` starts |
+| `embedded-lua` | a Lua script | in a host process of its own, which `mndwd` starts |
 
 When `runtime` is absent, it is `native-standalone`. An `exec` backend has no `runtime` field.
 
 A hosted backend (`native-guest` or `embedded-lua`) can get its HTTP and WebSocket routes, timers, processes, storage
 and RCI from the plugin host. Use `embedded-lua` for a [Lua backend](/guides/lua-backend); its command must be a `.lua`
 file, and there is no build step. Use `native-guest` for a [Nim backend](/guides/nim-backend) or a
-[C++ backend](/guides/cpp-backend); the command is a native program built for the router.
+[C and C++ backend](/guides/cpp-backend); the command is a native program built for the router.
 
 ```json
 {

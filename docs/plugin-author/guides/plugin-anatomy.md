@@ -15,7 +15,7 @@ mount with the tile's size in grid units, then on every resize; the mobile layou
 
 A backend is optional. The [backend guide](/guides/backends) compares the kinds and runtimes. A backend exposes
 declared routes through the typed `ctx.backend` client; device management calls use `ctx.device.rci` through the
-host. Read the [shell backend guide](/guides/shell-backend) and [RCI API guide](/guides/rci-api) for those boundaries.
+host; see the [RCI API guide](/guides/rci-api).
 `mndw create` adds backend controls to the starter only with `--backend`; a plugin without one shows its title and
 device name.
 Backend commands must use relative paths under `backend/`, and the daemon does not serve files in that directory as

@@ -11,7 +11,7 @@ Version 0.6 adds larger touch targets, [Nim startup and shutdown hooks](/guides/
 backends, and linked-module licenses in [Go backend archives](/reference/cli#mndw-build-backend). It also changes
 plugin updates and how the table and scroll areas contain their content.
 
-Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
 The breaking changes are:
 

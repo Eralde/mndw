@@ -3,8 +3,9 @@
 A C++ backend is a program that `mndwd` starts on the router and keeps running. It answers your plugin's HTTP routes
 and WebSockets, starts other programs, sets timers and keeps state between requests. You write it against two headers
 that come with `@mndw/cli`: `mndw.hpp` for the plugin API and `mndw_json.hpp` for JSON. The CLI compiles them, together
-with the mndw core, into one static binary for each router type. Backend approval is a trust boundary: an approved
-backend runs with daemon/device privileges. Approve only code you trust.
+with the mndw core, into one static binary for each router type. A C backend uses the same core through a C
+interface; see [C](#c). Backend approval is a trust boundary: an approved backend runs with daemon/device privileges.
+Approve only code you trust.
 
 Every callback follows three rules: copy what you keep, never block, one thread. Read [Three rules](#three-rules)
 before you write code.

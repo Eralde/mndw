@@ -97,8 +97,8 @@ generated and must not be edited by hand.
 
 ## Shared UI elements
 
-Use the [shared UI components](/guides/ui-components) and their [catalog](/ui/) for the controls, charts, and tables
-they provide.
+Use the [UI components](/ui/) for controls, charts, and tables; in Svelte, Vue or Angular, see
+[Use UI components in Svelte, Vue and Angular](/guides/ui-components).
 
 The [Hello widget](https://github.com/Eralde/mndw/tree/master/plugins/examples/hello-widget) is a
 small example of scoped CSS using host tokens.

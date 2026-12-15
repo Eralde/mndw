@@ -21,7 +21,7 @@ see [`<mndw-scroll-area>` scrolls itself](#mndw-scroll-area-scrolls-itself). Pro
 come only from Entware; see [Programs come from Entware](#programs-come-from-entware).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 
-Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
 ## Update package ranges
 

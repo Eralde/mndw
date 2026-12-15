@@ -22,6 +22,13 @@ Uploadable examples, in reading order from simplest to most involved.
    run slots, a contract check script, and a fake `traceroute`.
 10. [traceroute-widget-cpp](./traceroute-widget-cpp/): the same traceroute tile
     with a C++ backend built with Zig.
+11. [traceroute-widget-lua](./traceroute-widget-lua/): the same traceroute tile
+    with a Lua backend that needs no build step.
+12. [traceroute-widget-nim](./traceroute-widget-nim/): the same traceroute tile
+    with a Nim backend built with Zig.
+13. [device-backup-page](./device-backup-page/README.md): a page that saves the
+    router's full backup to a disk on a schedule or on demand, keeps the newest
+    copies, and lets you download them. It has a Go service backend.
 
 ## Vue and Angular
 

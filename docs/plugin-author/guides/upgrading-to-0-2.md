@@ -11,7 +11,7 @@ Version 0.2 is a coordinated breaking release for plugins. Update package ranges
 before publishing. The [package versioning guide](/guides/project-setup#package-versioning) explains why 0.x caret
 ranges do not cross minor versions.
 
-Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
 ## Update package ranges
 

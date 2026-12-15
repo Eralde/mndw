@@ -16,6 +16,9 @@ A part with nothing in it is left out.
 
 - MWS page: a mesh node reported without a valid MAC address, identity or IP no longer empties the node list
   or cuts live data for the other nodes; the node is skipped and noted in the daemon log.
+- Settings > Plugins: deleting a plugin now also deletes its saved data and settings. The confirmation offers a
+  "Keep the plugin's saved data and settings" checkbox, and the dashboard warns when the data could not be fully
+  removed. Reload open dashboard tabs after updating, so they show the checkbox.
 
 ### For plugin authors
 

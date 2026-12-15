@@ -46,7 +46,7 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     disablePlugin: vi.fn().mockResolvedValue(items[0]),
     setPluginCapability: vi.fn().mockResolvedValue(items[0]),
     denyPlugin: vi.fn().mockResolvedValue(undefined),
-    deletePlugin: vi.fn().mockResolvedValue(undefined),
+    deletePlugin: vi.fn().mockResolvedValue({dataKept: false}),
     restartPlugin: vi.fn().mockResolvedValue(undefined),
     getRuntime: vi.fn().mockResolvedValue({
       maxConcurrentExecTotal: 8,
@@ -1091,7 +1091,52 @@ describe('PluginManager', () => {
       flushSync();
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
-      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools']));
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]));
+
+      void unmount(component);
+    });
+
+    it('deletes with the data kept only when the checkbox in the confirmation is checked', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      const keepData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__keep-data');
+
+      if (keepData === null) {
+        throw new Error('keep-data checkbox is missing');
+      }
+
+      expect(keepData.checked).toBe(false);
+      keepData.click();
+      flushSync();
+      expect(keepData.checked).toBe(true);
+
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', true]));
+
+      void unmount(component);
+    });
+
+    it('shows a warning when the daemon deletes the plugin but cannot remove its data', async () => {
+      const client = clientWith([plugin()]);
+
+      client.deletePlugin.mockResolvedValue({dataKept: true});
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-alert--warning')?.textContent).toContain('not all of its saved data')
+      );
 
       void unmount(component);
     });

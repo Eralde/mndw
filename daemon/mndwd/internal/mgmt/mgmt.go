@@ -64,6 +64,11 @@ type PluginRuntime interface {
 	Limits() backend.RuntimeLimitsSnapshot
 	SupportsProtocol(int) bool
 	MissingHost(map[string]int) []backend.MissingService
+	// PluginDataDir returns the plugin's durable data directory, or ok=false when the runtime has
+	// none or the name is not a valid plugin name.
+	PluginDataDir(string) (string, bool)
+	// WaitExecIdle waits, bounded, for the plugin's running exec calls and reports whether none remain.
+	WaitExecIdle(context.Context, string) bool
 }
 
 // SelfUpdateService exposes the update operations used by management handlers.
@@ -590,10 +595,12 @@ func (h *pluginsAPI) entryFromWithOptions(
 	return e
 }
 
-// nameRequest is the shared body of approve/deny/delete.
+// nameRequest is the shared body of approve/deny/delete. KeepData is read by delete only: the
+// operator chooses to keep the plugin's data folder instead of the default, which removes it.
 type nameRequest struct {
-	Name   string `json:"name"`
-	Update string `json:"update,omitempty"`
+	Name     string `json:"name"`
+	Update   string `json:"update,omitempty"`
+	KeepData bool   `json:"keepData,omitempty"`
 }
 
 // decodeName reads and lightly validates the {name} body common to the lifecycle

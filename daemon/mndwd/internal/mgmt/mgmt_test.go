@@ -71,6 +71,10 @@ func (passthroughRuntime) SupportsProtocol(protocol int) bool { return protocol 
 
 func (passthroughRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
 
+func (passthroughRuntime) PluginDataDir(string) (string, bool) { return "", false }
+
+func (passthroughRuntime) WaitExecIdle(context.Context, string) bool { return true }
+
 func TestNewPanicsWithoutRuntime(t *testing.T) {
 	defer func() {
 		if recovered := recover(); recovered != "mgmt: Config.Runtime is required" {
@@ -214,6 +218,8 @@ type lifecycleTestRuntime struct {
 	startHook     func(*registry.Plugin)
 	drops         int
 	blocked       bool
+	dataRoot      string
+	execBusy      bool
 }
 
 type lifecycleTestCall struct {
@@ -314,6 +320,16 @@ func (r *lifecycleTestRuntime) Limits() backend.RuntimeLimitsSnapshot {
 func (*lifecycleTestRuntime) SupportsProtocol(protocol int) bool { return protocol == 1 }
 
 func (*lifecycleTestRuntime) MissingHost(map[string]int) []backend.MissingService { return nil }
+
+func (r *lifecycleTestRuntime) PluginDataDir(name string) (string, bool) {
+	if r.dataRoot == "" {
+		return "", false
+	}
+
+	return filepath.Join(r.dataRoot, name), true
+}
+
+func (r *lifecycleTestRuntime) WaitExecIdle(context.Context, string) bool { return !r.execBusy }
 
 func (c *capabilityTestController) ControllerCapabilityAvailable() bool {
 	return c.available

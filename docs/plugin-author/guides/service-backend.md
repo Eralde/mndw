@@ -149,7 +149,7 @@ The environment is assembled in
 |---------------------------|--------------------------------------------------------------------------------------|
 | `MNDW_PLUGIN_ID`          | Manifest plugin name.                                                                |
 | `MNDW_PLUGIN_DIR`         | Installed plugin directory and process working directory.                            |
-| `MNDW_PLUGIN_DATA_DIR`    | Per-plugin persistent data directory.                                                |
+| `MNDW_PLUGIN_DATA_DIR`    | Per-plugin persistent data directory. Removed on delete unless kept.                 |
 | `MNDW_PLUGIN_RUNTIME_DIR` | Disposable per-plugin runtime directory.                                             |
 | `MNDW_BACKEND_SOCKET`     | Daemon-selected Unix-socket path; required for services.                             |
 | `MNDW_BACKEND_PROTOCOL`   | Manifest `protocolVersion`; readiness must echo it.                                  |

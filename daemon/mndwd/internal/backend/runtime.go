@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -74,6 +75,7 @@ type Runtime struct {
 	now               func() time.Time
 	logger            *slog.Logger
 	runtimeRoot       string
+	pluginDataRoot    string
 	activationGates   *ActivationGateRegistry
 	lifecycleObserver LifecycleObserver
 	hooks             runtimeTestHooks
@@ -153,6 +155,7 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 		now:               supervisor.now,
 		logger:            config.Supervisor.Logger,
 		runtimeRoot:       config.RuntimeRoot,
+		pluginDataRoot:    config.PluginDataRoot,
 		activationGates:   config.ActivationGates,
 		lifecycleObserver: config.OnLifecycle,
 	}
@@ -276,6 +279,17 @@ func (r *Runtime) Status(pluginID string) RuntimeStatus {
 	return r.supervisor.Status(pluginID)
 }
 
+// PluginDataDir returns the durable data directory of pluginID: the configured data root joined with
+// the ID. ok is false when no data root is configured (the data then lives inside the plugin's own
+// directory) or the ID is not a valid plugin name, so callers never remove data they cannot own.
+func (r *Runtime) PluginDataDir(pluginID string) (string, bool) {
+	if r.pluginDataRoot == "" || !validPluginID(pluginID) {
+		return "", false
+	}
+
+	return filepath.Join(r.pluginDataRoot, pluginID), true
+}
+
 func (r *Runtime) Limits() RuntimeLimitsSnapshot {
 	execTotal, _ := r.supervisor.admission.Snapshot()
 	services := r.supervisor.reservedServiceCount()
@@ -346,6 +360,21 @@ func (r *Runtime) TryAcquireExec(pluginID string) (*Reservation, bool) {
 	}
 
 	return r.exec.admission.TryAcquireExec(pluginID)
+}
+
+// WaitExecIdle waits for the exec calls pluginID already runs, so a delete does not race their writes into the
+// plugin's data folder. It gives up after one exec timeout plus the kill grace, the longest a call can run, and
+// reports whether the plugin is idle. The caller holds the plugin's traffic gate, so no new call starts.
+func (r *Runtime) WaitExecIdle(ctx context.Context, pluginID string) bool {
+	if r.exec == nil {
+		return true
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, r.exec.cfg.Timeout+r.exec.cfg.KillGrace)
+
+	defer cancel()
+
+	return r.exec.admission.WaitExecIdle(ctx, pluginID)
 }
 
 func (r *Runtime) ServeExec(ctx context.Context, request ExecRequest, writer http.ResponseWriter, reservation *Reservation) *httpx.APIError {

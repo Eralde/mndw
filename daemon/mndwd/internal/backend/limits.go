@@ -1,6 +1,9 @@
 package backend
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 func DefaultLimits() Limits {
 	return Limits{
@@ -34,6 +37,7 @@ type Admission struct {
 	maxExecPerPlugin  int
 	totalExec         int
 	pluginExec        map[string]int
+	idleWaiters       map[string][]chan struct{}
 }
 
 type Reservation struct {
@@ -52,6 +56,7 @@ func NewAdmission(limits Limits) *Admission {
 		maxConcurrentExec: limits.MaxConcurrentExecTotal,
 		maxExecPerPlugin:  limits.MaxConcurrentExecPerPlugin,
 		pluginExec:        make(map[string]int),
+		idleWaiters:       make(map[string][]chan struct{}),
 	}
 }
 
@@ -89,8 +94,38 @@ func (r *Reservation) Release() {
 
 		if r.admission.pluginExec[r.pluginID] == 0 {
 			delete(r.admission.pluginExec, r.pluginID)
+
+			for _, waiter := range r.admission.idleWaiters[r.pluginID] {
+				close(waiter)
+			}
+
+			delete(r.admission.idleWaiters, r.pluginID)
 		}
 	})
+}
+
+// WaitExecIdle blocks until pluginID holds no exec reservation and reports true, or reports false when ctx ends
+// first. It does not stop new reservations: the caller closes the plugin's traffic gate before waiting.
+func (a *Admission) WaitExecIdle(ctx context.Context, pluginID string) bool {
+	a.mu.Lock()
+
+	if a.pluginExec[pluginID] == 0 {
+		a.mu.Unlock()
+
+		return true
+	}
+
+	waiter := make(chan struct{})
+	a.idleWaiters[pluginID] = append(a.idleWaiters[pluginID], waiter)
+
+	a.mu.Unlock()
+
+	select {
+	case <-waiter:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (a *Admission) Snapshot() (execTotal int, perPlugin map[string]int) {

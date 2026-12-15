@@ -1,6 +1,6 @@
 <script lang="ts">
 import {PERSISTENT_RCI_CAPABILITIES, type PluginCapability, isPersistentRciCapability} from '@mndw/sdk-internal';
-import type {MndwAccordionItem, MndwAccordionToggleDetail, MndwBeforeChangeEvent} from '@mndw/ui';
+import type {MndwAccordionItem, MndwAccordionToggleDetail, MndwBeforeChangeEvent, MndwCheckbox} from '@mndw/ui';
 import {normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
 import {tick} from 'svelte';
 import {appState} from '../../../state/app.svelte.js';
@@ -22,7 +22,7 @@ interface Props {
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string) => void;
+  onDelete: (name: string, keepData: boolean) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -200,6 +200,8 @@ let grantButton: Focusable | undefined = $state();
 let retryClicked = false;
 // Set by this row's Delete, Cancel or Confirm, so a confirmation opened or closed elsewhere never moves focus.
 let confirmClicked = false;
+// The data choice starts fresh on every confirmation: deleting the data is the default.
+let keepData = $state(false);
 // Set by this row's Grant, so only a Grant the operator clicked moves focus.
 let grantRequested = false;
 let grantHadFocus = false;
@@ -211,6 +213,7 @@ function retry(): void {
 
 function requestDelete(): void {
   confirmClicked = true;
+  keepData = false;
   onRequestConfirm(item.name);
 }
 
@@ -222,7 +225,7 @@ function cancelDelete(): void {
 /** A failed delete closes the confirmation but keeps the row: focus then goes back to Delete, as after Cancel. */
 function confirmDelete(): void {
   confirmClicked = true;
-  onDelete(item.name);
+  onDelete(item.name, keepData);
 }
 
 /** A freshly rendered custom element becomes focusable (tabindex) only after its first update. */
@@ -532,6 +535,20 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     {#if canManage && confirming}
       <div class="mndw-installed__confirmation">
         <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
+        <mndw-checkbox
+          class="mndw-installed__keep-data"
+          checked={keepData}
+          disabled={model.busy}
+          onchange={(event: Event) => {
+            const checkbox = event.currentTarget as MndwCheckbox | null;
+
+            if (checkbox !== null) {
+              keepData = checkbox.checked;
+            }
+          }}
+        >
+          {hostT('settings.plugin-manager.keep-data')}
+        </mndw-checkbox>
         <div class="mndw-installed__confirmation-actions">
           <mndw-button
             bind:this={cancelButton}

@@ -570,8 +570,10 @@ test steps it, and it starts at the Unix epoch.
 
 ## Storage
 
-Storage keeps whole documents in the plugin's data folder; they stay there across restarts and updates. It needs
-`"storage": 1` in `hostServices`; without it, every storage call fails with `not_permitted`.
+Storage keeps whole documents in the plugin's data folder; they stay there across restarts and updates (uploading a
+new version over the installed plugin). Deleting the plugin removes the data folder too, unless the operator checks
+**Keep the plugin's saved data and settings** in the delete confirmation. It needs `"storage": 1` in `hostServices`;
+without it, every storage call fails with `not_permitted`.
 
 A document name is 1 to 128 characters: letters, digits, `.`, `_`, `+` and `-`, and it starts with a letter or a digit.
 A document holds at most 1 MiB. See the [settings example](#http-routes) above.

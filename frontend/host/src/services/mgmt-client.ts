@@ -62,7 +62,13 @@ export interface MgmtClient {
   disablePlugin(name: string): Promise<PluginListEntry>;
   setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry>;
   denyPlugin(name: string, update?: string): Promise<void>;
-  deletePlugin(name: string): Promise<void>;
+  /**
+   * `keepData` asks the daemon to keep the plugin's saved data folder; by default (unset) the
+   * daemon deletes it. The result reports whether the data stayed (asked for, or a removal the
+   * daemon could not finish). An answer without `dataKept` comes from a daemon that predates the
+   * data removal and never removes it, so it counts as kept.
+   */
+  deletePlugin(name: string, keepData?: boolean): Promise<{dataKept: boolean}>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
   getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}>;
@@ -215,8 +221,18 @@ export function createMgmtClient(
       await postName(MGMT_DENY_URL, name, 'mutation', update);
     },
 
-    async deletePlugin(name: string): Promise<void> {
-      await postName(MGMT_DELETE_URL, name, 'mutation');
+    async deletePlugin(name: string, keepData = false): Promise<{dataKept: boolean}> {
+      const body = await rest.request(MGMT_DELETE_URL, {
+        method: 'POST',
+        json: keepData ? {name, keepData} : {name},
+        signal: timeout('mutation'),
+      });
+
+      if (!isRecord(body) || body.ok !== true) {
+        throw malformedApiResponse(makeMgmtError);
+      }
+
+      return {dataKept: body.dataKept !== false};
     },
 
     async restartPlugin(name: string): Promise<void> {

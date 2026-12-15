@@ -258,6 +258,8 @@
       "disable": "Disable",
       "restart-backend": "Restart backend",
       "delete-confirmation": "Delete {label}? This cannot be undone.",
+      "keep-data": "Keep the plugin's saved data and settings",
+      "delete-data-kept": "“{label}” was deleted, but not all of its saved data and settings could be removed. Some of them may still be on the device.",
       "cancel": "Cancel",
       "delete-plugin": "Delete plugin",
       "delete": "Delete",

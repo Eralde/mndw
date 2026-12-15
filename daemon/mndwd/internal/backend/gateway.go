@@ -298,6 +298,15 @@ func (g *Gateway) serveExec(writer http.ResponseWriter, request *http.Request, p
 
 	defer reservation.Release()
 
+	// A delete waits for the plugin's reservations after closing its traffic gate. A request that passed the gate
+	// before the close but reserved after the wait ended must not start the command, or it would recreate the
+	// plugin's data folder.
+	if g.pluginTrafficBlocked(plugin.Name) {
+		g.writeMaintenance(writer)
+
+		return
+	}
+
 	if apiErr := g.cfg.BodyIntake.Read(writer, request, httpx.BodyLimit{
 		MaxBytes:     g.bodyLimit(route),
 		Timeout:      g.cfg.BodyReadTimeout,

@@ -243,13 +243,54 @@ describe('mgmt-client', () => {
     await expect(client.setPluginCapability('x', 'persistent-rci-session:write', true)).rejects.toThrow();
   });
 
-  it('denyPlugin and deletePlugin resolve void on {ok:true}', async () => {
+  it('denyPlugin resolves void on {ok:true}', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
     await expect(client.denyPlugin('x')).resolves.toBeUndefined();
-    await expect(client.deletePlugin('x')).resolves.toBeUndefined();
+  });
+
+  it('deletePlugin POSTs {name} by default and reports the data was removed', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: false}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    const result = await client.deletePlugin('x');
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/delete');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'x'});
+    expect(result).toEqual({dataKept: false});
+
+    // An older daemon answers {ok:true} and never removes the data.
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
+
+    expect(await client.deletePlugin('x')).toEqual({dataKept: true});
+  });
+
+  it('deletePlugin sends keepData and reports when the data stayed', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: true}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    const result = await client.deletePlugin('x', true);
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/delete');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'x', keepData: true});
+    expect(result).toEqual({dataKept: true});
+  });
+
+  it('deletePlugin rejects a malformed answer', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: false}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.deletePlugin('x')).rejects.toThrow();
   });
 
   it('throws a typed MgmtError from the daemon envelope', async () => {

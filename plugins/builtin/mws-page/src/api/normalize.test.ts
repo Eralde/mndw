@@ -14,10 +14,21 @@ import {
 
 const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
 const deviceListFixture = loadFixture<{host: RawDeviceHost[]}>('show-device-list.json');
+const macAddressCases = loadFixture<Array<{input: string; want: string | null}>>('mac-addresses.json');
 
 describe('normalizeMac / parentMacFromBridge', () => {
-  it('lowercases and trims MACs', () => {
-    expect(normalizeMac(' 02:7D:4A:91:C3:21 ')).toBe('02:7d:4a:91:c3:21');
+  it.each(macAddressCases)('normalizes $input per the shared MAC table', ({input, want}) => {
+    if (want === null) {
+      expect(() => normalizeMac(input)).toThrow(MwsApiParseError);
+
+      return;
+    }
+
+    expect(normalizeMac(input)).toBe(want);
+  });
+
+  it('rejects the whole table being empty', () => {
+    expect(macAddressCases.length).toBeGreaterThan(0);
   });
 
   it('extracts the MAC suffix from a bridge id', () => {
@@ -133,9 +144,10 @@ describe('normalizeMembers', () => {
     expect(malformedValue.dualBand).toBe(false);
   });
 
-  it('treats a missing cid or mac as a parse failure', () => {
-    expect(() => normalizeMembers([{mac: '02:7d:4a:91:c3:21'}])).toThrow(MwsApiParseError);
-    expect(() => normalizeMembers([{cid: 'x'}])).toThrow(MwsApiParseError);
+  it('skips a member with a missing cid or mac instead of failing the list', () => {
+    expect(normalizeMembers([{mac: '02:7d:4a:91:c3:21'}, {cid: 'kept', mac: 'aa:00:00:00:00:01'}])).toHaveLength(1);
+    expect(normalizeMembers([{cid: 'x'}, {cid: 'kept', mac: 'aa:00:00:00:00:01'}])).toHaveLength(1);
+    expect(normalizeMembers([{cid: 'x', mac: 'not-a-mac'}, {cid: 'kept', mac: 'aa:00:00:00:00:01'}])).toHaveLength(1);
     expect(() => normalizeMembers({not: 'an array'})).toThrow(MwsApiParseError);
   });
 

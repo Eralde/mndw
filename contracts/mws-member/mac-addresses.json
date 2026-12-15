@@ -1,0 +1,20 @@
+[
+  {"input": "aa:bb:cc:dd:ee:ff", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "02:7d:4a:91:c3:10", "want": "02:7d:4a:91:c3:10"},
+  {"input": "AA:BB:CC:DD:EE:FF", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "Aa:Bb:Cc:Dd:Ee:Ff", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "aa-bb-cc-dd-ee-ff", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "AA-BB-CC-DD-EE-FF", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "aabb.ccdd.eeff", "want": "aa:bb:cc:dd:ee:ff"},
+  {"input": "", "want": null},
+  {"input": " aa:bb:cc:dd:ee:ff", "want": null},
+  {"input": "aa:bb:cc:dd:ee:ff ", "want": null},
+  {"input": "11.22.33.44.55.66", "want": null},
+  {"input": "aa.bb.cc.dd.ee.ff", "want": null},
+  {"input": "aa:bb:cc:dd:ee", "want": null},
+  {"input": "aa:bb:cc:dd:ee:gg", "want": null},
+  {"input": "aa:bb:cc:dd:ee:ff:00", "want": null},
+  {"input": "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:10:20:30:40", "want": null},
+  {"input": "not-a-mac", "want": null},
+  {"input": "192.0.2.1", "want": null}
+]

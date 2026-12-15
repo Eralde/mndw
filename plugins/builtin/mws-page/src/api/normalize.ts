@@ -23,16 +23,45 @@ export class MwsApiParseError extends Error {
 }
 
 const MAC_SUFFIX_RE = /((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/;
-const MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+const HEX_PAIR_RE = /^[0-9a-f]{2}$/i;
+const HEX_QUAD_RE = /^[0-9a-f]{4}$/i;
+
+// parseMacAddress applies the shared MAC rule from
+// contracts/mws-member/mac-addresses.json: six bytes, canonical lowercase
+// colon form. It accepts the same forms as net.ParseMAC: colon- or
+// hyphen-separated byte pairs and four-hex-digit dot groups
+// (aabb.ccdd.eeff). It trims nothing, so padded input is invalid.
+function parseMacAddress(value: string): string | null {
+  const colon = value.split(':');
+
+  if (colon.length === 6 && colon.every((part) => HEX_PAIR_RE.test(part))) {
+    return colon.join(':').toLowerCase();
+  }
+
+  const hyphen = value.split('-');
+
+  if (hyphen.length === 6 && hyphen.every((part) => HEX_PAIR_RE.test(part))) {
+    return hyphen.join(':').toLowerCase();
+  }
+
+  const dots = value.split('.');
+
+  if (dots.length === 3 && dots.every((part) => HEX_QUAD_RE.test(part))) {
+    return dots.map((part) => `${part.slice(0, 2)}:${part.slice(2)}`).join(':')
+      .toLowerCase();
+  }
+
+  return null;
+}
 
 export function normalizeMac(value: string): string {
-  const normalized = value.trim().toLowerCase();
+  const address = parseMacAddress(value);
 
-  if (!MAC_RE.test(normalized)) {
+  if (address === null) {
     throw new MwsApiParseError(`invalid MAC: ${value}`);
   }
 
-  return normalized;
+  return address;
 }
 
 export function parentMacFromBridge(bridge: string): string | null {
@@ -132,17 +161,21 @@ export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
     throw new MwsApiParseError('show.mws.member: expected an array');
   }
 
-  return raw.map((entry: RawMwsMember, index) => {
+  const members: MwsMemberRecord[] = [];
+
+  for (const entry of raw as RawMwsMember[]) {
     const cid = toNonEmptyString(entry?.cid);
-    const mac = toNonEmptyString(entry?.mac);
+    const macValue = toNonEmptyString(entry?.mac);
+    // One bad node must not hide the rest of the list: skip it, matching the daemon.
+    const mac = macValue === null ? null : parseMacAddress(macValue);
 
     if (cid === null || mac === null) {
-      throw new MwsApiParseError(`show.mws.member[${index}]: cid and mac are required`);
+      continue;
     }
 
-    return {
+    members.push({
       cid,
-      mac: normalizeMac(mac),
+      mac,
       model: toNonEmptyString(entry.model),
       knownHost: toNonEmptyString(entry['known-host']),
       ip: toNonEmptyString(entry.ip),
@@ -162,8 +195,10 @@ export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
           .map((band) => typeof band === 'string' ? band : toNonEmptyString(band.index))
           .filter((band): band is string => band !== null)
         : [],
-    };
-  });
+    });
+  }
+
+  return members;
 }
 
 export function normalizeDeviceHosts(raw: unknown): DeviceHostRecord[] {

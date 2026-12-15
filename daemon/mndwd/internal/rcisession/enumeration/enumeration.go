@@ -6,15 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
-	mwsmembers "mndw.local/mws-members"
 	rci "mndw.local/rci"
+	"mndwd/internal/mwsmembers"
 	"mndwd/internal/rcisession/model"
 	"mndwd/internal/rcisession/status"
 )
@@ -161,10 +161,21 @@ func (c *Cache) Status() CacheStatus {
 	}
 }
 
-func ParseMembers(data []byte) ([]Member, error) {
-	members, err := mwsmembers.ParseMembers(data)
+// ParseMembers decodes the show.mws.member reply into the daemon member view.
+// A member with an invalid MAC or no identity is skipped and logged once
+// instead of failing the whole listing; the remaining members are served.
+func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	members, skipped, err := mwsmembers.ParseMembers(data)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, skip := range skipped {
+		logger.Warn("controller member skipped", "member", skip.Index, "identity", skip.Identity, "reason", skip.Reason)
 	}
 
 	result := make([]Member, 0, len(members))
@@ -188,13 +199,13 @@ func ParseMembers(data []byte) ([]Member, error) {
 	return result, nil
 }
 
-var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
-
 func validateMembers(members []Member) error {
 	seen := make(map[string]struct{}, len(members))
 
 	for _, member := range members {
-		if member.Identity == "" || !macPattern.MatchString(member.MAC) || (member.IP != "" && net.ParseIP(member.IP) == nil) {
+		mac, macOK := mwsmembers.NormalizeMAC(member.MAC)
+
+		if member.Identity == "" || !macOK || mac != member.MAC || (member.IP != "" && net.ParseIP(member.IP) == nil) {
 			return fmt.Errorf("member identity and MAC are required; IP must be valid when present")
 		}
 
@@ -217,6 +228,7 @@ type HTTPSource struct {
 	CaptureController func() ControllerSnapshot
 	CurrentEpoch      func() uint64
 	MaxResponseBytes  int64
+	Logger            *slog.Logger
 }
 
 func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
@@ -285,7 +297,7 @@ func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
 		data = values[0]
 	}
 
-	return ParseMembers(data)
+	return ParseMembers(data, s.Logger)
 }
 
 func categorize(err error) status.Category {

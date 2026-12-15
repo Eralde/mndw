@@ -122,7 +122,6 @@ daemon/
 internal/             RCI session lifecycle and state
 packages/
   go-httpsocket/      Unix-socket HTTP lifecycle
-  go-mws-members/     mesh-member parsing
   go-rci/             shared RCI client and transport
   go-rcisock/         persistent RCI-session framing and client
 plugins/

@@ -30,7 +30,7 @@ const generatedDirectories = [
   'daemon/mndwd/internal/palette/fixtures/palettes',
   'daemon/contracts-go/fixtures/protocol',
   'frontend/sdk/fixtures/mws-members',
-  'packages/go-mws-members/fixtures',
+  'daemon/mndwd/internal/mwsmembers/fixtures',
   'frontend/host/src/services/fixtures/rci-session/capability',
   'daemon/mndwd/internal/rcisession/testdata/capability',
   'frontend/sdk/fixtures/events',
@@ -92,6 +92,18 @@ const generatedPaths = [
   {
     outputPath: 'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
     sourcePath: 'contracts/protocol/backend-websocket-close-codes.json',
+  },
+  {
+    outputPath: 'daemon/mndwd/internal/mwsmembers/testdata/mac-addresses.json',
+    sourcePath: 'contracts/mws-member/mac-addresses.json',
+  },
+  {
+    outputPath: 'plugins/builtin/mws-page/backend/internal/persistent/testdata/mac-addresses.json',
+    sourcePath: 'contracts/mws-member/mac-addresses.json',
+  },
+  {
+    outputPath: 'plugins/builtin/mws-page/src/fixtures/mac-addresses.json',
+    sourcePath: 'contracts/mws-member/mac-addresses.json',
   },
   {
     outputPath: 'tooling/cli/src/host-services.generated.json',

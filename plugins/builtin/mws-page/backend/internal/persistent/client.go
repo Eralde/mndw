@@ -684,11 +684,15 @@ func (c *Client) wait(ctx context.Context, duration time.Duration) error {
 	}
 }
 
-func normalizeMAC(value string) string {
+// normalizeMAC applies the shared MAC rule from
+// contracts/mws-member/mac-addresses.json: net.ParseMAC, six bytes, canonical
+// lowercase colon form. The daemon applies the same rule, so a target keeps
+// one address on every path.
+func normalizeMAC(value string) (string, bool) {
 	address, err := net.ParseMAC(value)
 	if err != nil || len(address) != 6 {
-		return ""
+		return "", false
 	}
 
-	return address.String()
+	return address.String(), true
 }

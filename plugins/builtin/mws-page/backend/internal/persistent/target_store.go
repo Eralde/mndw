@@ -42,11 +42,13 @@ func (s *targetStore) updateTargets(targets []Target) error {
 			return errors.New("persistent session target has no identity")
 		}
 
-		target.MAC = normalizeMAC(target.MAC)
+		mac, ok := normalizeMAC(target.MAC)
 
-		if target.MAC == "" {
+		if !ok {
 			continue
 		}
+
+		target.MAC = mac
 
 		current[target.Identity] = target
 	}

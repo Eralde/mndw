@@ -134,7 +134,8 @@ and the supervisor treats the exit as a failure and retries the plugin.
 ### Event socket close codes
 
 `/ws/events` is the host's own event stream, not a plugin route. It has its own application close codes, outside
-the 4001-4009 range above. The reason repeats the name.
+the 4001-4009 range above. The reason repeats the name. Its message protocol — the hello frame, `subscribe`, `replay` and
+`history` requests — lives in `contracts/events/README.md`.
 
 | Code | Reason | When |
 | --- | --- | --- |

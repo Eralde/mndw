@@ -1,6 +1,6 @@
-import type {MndwEvent} from '@mndw/sdk';
+import type {EventSelectOptions, MndwEvent} from '@mndw/sdk';
 import {eventSchema} from '@mndw/sdk-internal';
-import {map} from 'rxjs';
+import {type Subscription, map} from 'rxjs';
 import {describe, expect, it, vi} from 'vitest';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 import {FakeWebSocket} from '../testing/fake-web-socket.js';
@@ -17,6 +17,9 @@ const event = (id: string, topic: string) => ({
     ? {mac: '00:11:22:33:44:55', band: '5g', ssid: 'ssid', iface: 'wlan0'}
     : {resolvers: ['1.1.1.1']},
 });
+
+// A ULID-shaped id for tests that deliver many events.
+const eventId = (n: number): string => `01J5KZ${String(n).padStart(20, '0')}`;
 
 const limitedManager = () => {
   const sockets: FakeWebSocket[] = [];
@@ -50,7 +53,7 @@ const limitedManager = () => {
 };
 
 describe('EventStreamManager', () => {
-  it('select$ delivers matching events and unregisters on unsubscribe', () => {
+  it('select$ delivers matching events, fetches no history on a first connection, and unregisters on unsubscribe', () => {
     const sockets: FakeWebSocket[] = [];
     const manager = new EventStreamManager({
       WebSocket: class extends FakeWebSocket {
@@ -70,8 +73,11 @@ describe('EventStreamManager', () => {
     expect(eventSchema.safeParse(event('01J5KZ00000000000000000000', 'net.dns_changed')).success).toBe(true);
     sockets[0]?.open();
 
-    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net']});
-    expect(JSON.parse(sockets[0]?.sent[1] ?? '{}')).toEqual({type: 'replay', after: '', limit: 100});
+    // A fresh connection asks for no history: the only wire message is the subscription.
+    expect(sockets[0]?.sent.map((message) => JSON.parse(message) as unknown)).toEqual([{
+      type: 'subscribe',
+      topics: ['net'],
+    }]);
 
     sockets[0]?.receive({type: 'replay', events: [], hasMore: false});
     sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
@@ -264,8 +270,9 @@ describe('EventStreamManager', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('drains replay pages, deduplicates overlap, and calls resync after buffered live events', () => {
+  it('drains catch-up pages on a reconnect, deduplicates overlap, and calls resync after buffered live events', () => {
     const sockets: FakeWebSocket[] = [];
+    const reconnects: Array<() => void> = [];
     const manager = new EventStreamManager({
       WebSocket: class extends FakeWebSocket {
         constructor() {
@@ -273,6 +280,12 @@ describe('EventStreamManager', () => {
           sockets.push(this);
         }
       } as unknown as typeof WebSocket,
+      setTimeout: ((handler: () => void) => {
+        reconnects.push(handler);
+
+        return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
+      }) as typeof globalThis.setTimeout,
+      clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
     });
     const handler = vi.fn<(event: MndwEvent) => void>();
     const resync = vi.fn();
@@ -281,23 +294,34 @@ describe('EventStreamManager', () => {
     facade.select$('*').subscribe(handler);
     facade.resync$.subscribe(resync);
     sockets[0]?.open();
-    sockets[0]?.receive({type: 'replay', events: [event('01J5KZ00000000000000000000', 'plugin.started')],
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'plugin.started')});
+
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    sockets[0]?.close();
+    reconnects[0]?.();
+    sockets[1]?.open();
+
+    expect(JSON.parse(sockets[1]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['*']});
+    expect(JSON.parse(sockets[1]?.sent[1] ?? '{}')).toEqual({type: 'replay', after: '01J5KZ00000000000000000000'});
+
+    sockets[1]?.receive({type: 'replay', events: [event('01J5KZ00000000000000000001', 'plugin.started')],
       hasMore: true});
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000002', 'plugin.started')});
-    sockets[0]?.receive({type: 'replay', events: [event('01J5KZ00000000000000000001', 'plugin.started')],
+    sockets[1]?.receive({type: 'event', event: event('01J5KZ00000000000000000003', 'plugin.started')});
+    sockets[1]?.receive({type: 'replay', events: [event('01J5KZ00000000000000000002', 'plugin.started')],
       hasMore: false});
 
-    expect(handler).toHaveBeenCalledTimes(3);
+    expect(handler).toHaveBeenCalledTimes(4);
     expect(resync).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(sockets[0]?.sent[2] ?? '{}')).toEqual({
+    expect(JSON.parse(sockets[1]?.sent[2] ?? '{}')).toEqual({
       type: 'replay',
-      after: '01J5KZ00000000000000000000',
-      limit: 100,
+      after: '01J5KZ00000000000000000001',
     });
   });
 
-  it('subscribes immediately during replay and deduplicates replay/live overlap for new topics', () => {
+  it('subscribes immediately during catch-up and deduplicates replay/live overlap for new topics', () => {
     const sockets: FakeWebSocket[] = [];
+    const reconnects: Array<() => void> = [];
     const manager = new EventStreamManager({
       WebSocket: class extends FakeWebSocket {
         constructor() {
@@ -305,6 +329,12 @@ describe('EventStreamManager', () => {
           sockets.push(this);
         }
       } as unknown as typeof WebSocket,
+      setTimeout: ((handler: () => void) => {
+        reconnects.push(handler);
+
+        return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
+      }) as typeof globalThis.setTimeout,
+      clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
     });
     const netHandler = vi.fn<(event: MndwEvent) => void>();
     const pluginHandler = vi.fn<(event: MndwEvent) => void>();
@@ -318,25 +348,29 @@ describe('EventStreamManager', () => {
 
     netFacade.select$('net').subscribe(netHandler);
     sockets[0]?.open();
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.close();
+    reconnects[0]?.();
+    sockets[1]?.open();
 
     pluginFacade.select$('plugin').subscribe(pluginHandler);
 
-    expect(JSON.parse(sockets[0]?.sent[2] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
+    expect(JSON.parse(sockets[1]?.sent[2] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
 
-    const netEvent = event('01J5KZ00000000000000000000', 'net.dns_changed');
-    const pluginEvent = event('01J5KZ00000000000000000001', 'plugin.started');
+    const netEvent = event('01J5KZ00000000000000000001', 'net.dns_changed');
+    const pluginEvent = event('01J5KZ00000000000000000002', 'plugin.started');
 
-    sockets[0]?.receive({type: 'replay', events: [netEvent], hasMore: true});
-    sockets[0]?.receive({type: 'event', event: pluginEvent});
-    sockets[0]?.receive({type: 'replay', events: [pluginEvent], hasMore: false});
+    sockets[1]?.receive({type: 'replay', events: [netEvent], hasMore: true});
+    sockets[1]?.receive({type: 'event', event: pluginEvent});
+    sockets[1]?.receive({type: 'replay', events: [pluginEvent], hasMore: false});
 
-    expect(netHandler).toHaveBeenCalledTimes(1);
+    expect(netHandler).toHaveBeenCalledTimes(2);
     expect(pluginHandler).toHaveBeenCalledTimes(1);
     expect(pluginHandler.mock.calls[0]?.[0]?.id).toBe(pluginEvent.id);
 
-    const nextPluginEvent = event('01J5KZ00000000000000000002', 'plugin.started');
+    const nextPluginEvent = event('01J5KZ00000000000000000003', 'plugin.started');
 
-    sockets[0]?.receive({type: 'event', event: nextPluginEvent});
+    sockets[1]?.receive({type: 'event', event: nextPluginEvent});
 
     expect(pluginHandler).toHaveBeenCalledTimes(2);
     expect(pluginHandler.mock.calls[1]?.[0]?.id).toBe(nextPluginEvent.id);
@@ -363,13 +397,12 @@ describe('EventStreamManager', () => {
 
     expect(sockets[0]?.sent.map((message) => JSON.parse(message) as unknown)).toEqual([
       {type: 'subscribe', topics: ['net', 'plugin']},
-      {type: 'replay', after: '', limit: 100},
     ]);
 
     second?.unsubscribe();
   });
 
-  it('reopens after unsubscribe-to-empty during replay and resumes from last delivered event', () => {
+  it('reopens after unsubscribe-to-empty and resumes catch-up from the last delivered event', () => {
     const sockets: FakeWebSocket[] = [];
     const reconnects: Array<() => void> = [];
     const manager = new EventStreamManager({
@@ -395,13 +428,14 @@ describe('EventStreamManager', () => {
     const deliveredEvent = event('01J5KZ00000000000000000000', 'net.dns_changed');
     const bufferedEvent = event('01J5KZ00000000000000000001', 'net.dns_changed');
 
-    sockets[0]?.receive({type: 'replay', events: [deliveredEvent], hasMore: true});
-    sockets[0]?.receive({type: 'event', event: bufferedEvent});
+    sockets[0]?.receive({type: 'event', event: deliveredEvent});
+
+    expect(handler).toHaveBeenCalledTimes(1);
+
     subscription?.unsubscribe();
 
     expect(sockets[0]?.readyState).toBe(3);
     expect(reconnects).toHaveLength(0);
-    expect(handler).toHaveBeenCalledOnce();
 
     facade.select$('net').subscribe(handler);
 
@@ -410,11 +444,8 @@ describe('EventStreamManager', () => {
     sockets[1]?.open();
 
     expect(JSON.parse(sockets[1]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net']});
-    expect(JSON.parse(sockets[1]?.sent[1] ?? '{}')).toEqual({
-      type: 'replay',
-      after: deliveredEvent.id,
-      limit: 100,
-    });
+
+    expect(JSON.parse(sockets[1]?.sent[1] ?? '{}')).toEqual({type: 'replay', after: deliveredEvent.id});
 
     sockets[1]?.receive({type: 'replay', events: [bufferedEvent], hasMore: false});
 
@@ -450,18 +481,21 @@ describe('EventStreamManager', () => {
 
     netFacade.select$('net').subscribe();
     sockets[0]?.open();
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
     pluginFacade.select$('plugin').subscribe(handler);
-    sockets[0]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'plugin.started')});
 
-    expect(handler).toHaveBeenCalledOnce();
-    expect(JSON.parse(sockets[0]?.sent[2] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
+    expect(JSON.parse(sockets[0]?.sent[1] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
 
     sockets[0]?.close();
     reconnects[0]?.();
     sockets[1]?.open();
 
     expect(JSON.parse(sockets[1]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
+
+    sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
+    sockets[1]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'plugin.started')});
+
+    expect(handler).toHaveBeenCalledOnce();
   });
 
   it('freezes each event before sharing it with subscribers and filtering later events', () => {
@@ -551,6 +585,7 @@ describe('EventStreamManager', () => {
 
   it('preserves live registrations through cursor expiry and isolates subscriber errors', () => {
     const sockets: FakeWebSocket[] = [];
+    const reconnects: Array<() => void> = [];
     const diagnostic = vi.fn();
     const manager = new EventStreamManager({
       diagnostic,
@@ -560,12 +595,20 @@ describe('EventStreamManager', () => {
           sockets.push(this);
         }
       } as unknown as typeof WebSocket,
+      setTimeout: ((handler: () => void) => {
+        reconnects.push(handler);
+
+        return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
+      }) as typeof globalThis.setTimeout,
+      clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
     });
     const subscriberError = vi.fn();
     const healthy = vi.fn<(event: MndwEvent) => void>();
     const resync = vi.fn();
+    const netFacade = manager.createFacade('instance-net', 'net-plugin', ['events:net'], createPluginLifetime());
     const facade = manager.createFacade('instance-1', 'demo', ['events:plugin'], createPluginLifetime());
 
+    netFacade.select$('net').subscribe();
     facade.select$('plugin').pipe(map(() => {
       throw new Error('subscriber pipeline failed');
     }))
@@ -573,13 +616,283 @@ describe('EventStreamManager', () => {
     facade.select$('plugin').subscribe(healthy);
     facade.resync$.subscribe(resync);
     sockets[0]?.open();
-    sockets[0]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'plugin.started')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.close();
+    reconnects[0]?.();
+    sockets[1]?.open();
+    sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
+    sockets[1]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'plugin.started')});
 
     expect(healthy).toHaveBeenCalledTimes(1);
     expect(subscriberError).toHaveBeenCalledOnce();
     expect(resync).toHaveBeenCalledTimes(1);
     expect(diagnostic).toHaveBeenCalled();
+  });
+
+  describe('history', () => {
+    const historyManager = () => {
+      const sockets: FakeWebSocket[] = [];
+      const reconnects: Array<() => void> = [];
+      const manager = new EventStreamManager({
+        WebSocket: class extends FakeWebSocket {
+          constructor() {
+            super();
+            sockets.push(this);
+          }
+        } as unknown as typeof WebSocket,
+        setTimeout: ((handler: () => void) => {
+          reconnects.push(handler);
+
+          return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
+        }) as typeof globalThis.setTimeout,
+        clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
+      });
+      const sent = (index: number): unknown[] =>
+        (sockets[index]?.sent ?? []).map((message) => JSON.parse(message) as unknown);
+      const facade = (name: string, capabilities: readonly string[]) =>
+        manager.createFacade(`instance-${name}`, name, capabilities, createPluginLifetime());
+      const listen = (
+        name: string,
+        capabilities: readonly string[],
+        topics: string,
+        handler: (event: MndwEvent) => void,
+        options?: EventSelectOptions,
+      ): Subscription => {
+        const events$ = facade(name, capabilities).select$(topics, options);
+
+        return events$.subscribe(handler);
+      };
+      const ids = (handler: {mock: {calls: Array<[MndwEvent]>}}): string[] =>
+        handler.mock.calls.map(([received]) => received.id);
+
+      return {manager, sockets, reconnects, sent, facade, listen, ids};
+    };
+
+    it('gives history only to the asking subscription, also across a reconnect', () => {
+      const {sockets, reconnects, sent, listen, ids} = historyManager();
+      const asker = vi.fn<(event: MndwEvent) => void>();
+      const watcher = vi.fn<(event: MndwEvent) => void>();
+
+      listen('asker', ['events:net'], 'net', asker, {replay: 2});
+      listen('watcher', ['events:net'], 'net', watcher);
+      sockets[0]?.open();
+
+      expect(sent(0)).toEqual([
+        {type: 'subscribe', topics: ['net']},
+        {type: 'history', id: 1, topics: ['net'], last: 2},
+      ]);
+
+      // The live event is newer than the history it overtakes; it must stay the catch-up cursor.
+      sockets[0]?.receive({type: 'hello', ringSize: 1024});
+      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.dns_changed')});
+      sockets[0]?.receive({
+        type: 'history',
+        id: 1,
+        events: [event(eventId(0), 'net.dns_changed'), event(eventId(1), 'net.dns_changed')],
+      });
+
+      expect(ids(asker)).toEqual([eventId(0), eventId(1), eventId(2)]);
+      expect(ids(watcher)).toEqual([eventId(2)]);
+
+      // The catch-up cursor is the last live event; history never moved it, so nothing old is replayed.
+      sockets[0]?.close();
+      reconnects[0]?.();
+      sockets[1]?.open();
+
+      expect(sent(1)).toEqual([{type: 'subscribe', topics: ['net']}, {type: 'replay', after: eventId(2)}]);
+
+      sockets[1]?.receive({type: 'replay', events: [], hasMore: false});
+
+      expect(sent(1)).toHaveLength(2);
+      expect(ids(watcher)).toEqual([eventId(2)]);
+    });
+
+    it('delivers history, then the live events it does not repeat, with no hole or duplicate', () => {
+      const {sockets, listen, ids} = historyManager();
+      const handler = vi.fn<(event: MndwEvent) => void>();
+
+      listen('asker', ['events:net'], 'net', handler, {replay: 3});
+      sockets[0]?.open();
+      sockets[0]?.receive({type: 'event', event: event(eventId(3), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(4), 'net.dns_changed')});
+
+      expect(handler).not.toHaveBeenCalled();
+
+      sockets[0]?.receive({
+        type: 'history',
+        id: 1,
+        events: [eventId(1), eventId(2), eventId(3)].map((id) => event(id, 'net.dns_changed')),
+      });
+      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.dns_changed')});
+
+      expect(ids(handler)).toEqual([eventId(1), eventId(2), eventId(3), eventId(4), eventId(5)]);
+    });
+
+    it('answers several requests in flight by their ids', () => {
+      const {sockets, sent, listen, ids} = historyManager();
+      const first = vi.fn<(event: MndwEvent) => void>();
+      const second = vi.fn<(event: MndwEvent) => void>();
+
+      listen('first', ['events:net'], 'net', first, {replay: 1});
+      sockets[0]?.open();
+      listen('second', ['events:net'], 'net', second, {replay: 5});
+
+      // Each request goes out once, when its subscription starts.
+      expect(sent(0).slice(1)).toEqual([
+        {type: 'history', id: 1, topics: ['net'], last: 1},
+        {type: 'history', id: 2, topics: ['net'], last: 5},
+      ]);
+
+      sockets[0]?.receive({
+        type: 'history',
+        id: 2,
+        events: [eventId(0), eventId(1)].map((id) => event(id, 'net.dns_changed')),
+      });
+
+      expect(ids(first)).toEqual([]);
+      expect(ids(second)).toEqual([eventId(0), eventId(1)]);
+
+      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(1), 'net.dns_changed')]});
+
+      expect(ids(first)).toEqual([eventId(1)]);
+    });
+
+    it('ignores the answer of a subscription that left while its request was outstanding', () => {
+      const {sockets, listen, ids} = historyManager();
+      const left = vi.fn<(event: MndwEvent) => void>();
+      const stays = vi.fn<(event: MndwEvent) => void>();
+      const asking = listen('left', ['events:net'], 'net', left, {replay: 1});
+
+      listen('stays', ['events:net'], 'net', stays, {replay: 1});
+      sockets[0]?.open();
+      asking.unsubscribe();
+      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(0), 'net.dns_changed')]});
+      sockets[0]?.receive({type: 'history', id: 2, events: [event(eventId(1), 'net.dns_changed')]});
+
+      expect(left).not.toHaveBeenCalled();
+      expect(ids(stays)).toEqual([eventId(1)]);
+    });
+
+    it('asks for each subscription its own granted topics and delivers nothing outside them', () => {
+      const {sockets, sent, listen, ids} = historyManager();
+      const narrow = vi.fn<(event: MndwEvent) => void>();
+      const wide = vi.fn<(event: MndwEvent) => void>();
+
+      listen('narrow', ['events:net'], '*', narrow, {replay: 5});
+      listen('wide', ['events:*'], '*', wide, {replay: 5});
+      sockets[0]?.open();
+
+      expect(sent(0).slice(1)).toEqual([
+        {type: 'history', id: 1, topics: ['net'], last: 5},
+        {type: 'history', id: 2, topics: ['*'], last: 5},
+      ]);
+
+      // The daemon serves the socket's union filter; a stray topic still never reaches the narrow plugin.
+      const answer = [event(eventId(0), 'net.dns_changed'), event(eventId(1), 'plugin.started')];
+
+      sockets[0]?.receive({type: 'history', id: 1, events: answer});
+      sockets[0]?.receive({type: 'history', id: 2, events: answer});
+
+      expect(ids(narrow)).toEqual([eventId(0)]);
+      expect(ids(wide)).toEqual([eventId(0), eventId(1)]);
+    });
+
+    it('sends an unanswered request again after a reconnect, behind the catch-up', () => {
+      const {sockets, reconnects, sent, listen, ids} = historyManager();
+      const handler = vi.fn<(event: MndwEvent) => void>();
+
+      listen('asker', ['events:net'], 'net', handler, {replay: 2});
+      sockets[0]?.open();
+      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.dns_changed')});
+      sockets[0]?.close();
+      reconnects[0]?.();
+      sockets[1]?.open();
+
+      // The request waits for the catch-up: its events would otherwise repeat what the answer delivers.
+      expect(sent(1)).toEqual([{type: 'subscribe', topics: ['net']}, {type: 'replay', after: eventId(1)}]);
+
+      listen('late', ['events:net'], 'net', () => undefined, {replay: 1});
+
+      expect(sent(1)).toHaveLength(2);
+
+      sockets[1]?.receive({type: 'replay', events: [event(eventId(2), 'net.dns_changed')], hasMore: false});
+
+      expect(sent(1)[2]).toEqual({type: 'history', id: 1, topics: ['net'], last: 2});
+
+      // The answer is shorter than what the subscription already holds: the held older event still comes first.
+      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(2), 'net.dns_changed')]});
+
+      expect(ids(handler)).toEqual([eventId(1), eventId(2)]);
+      expect(sent(1)[3]).toEqual({type: 'history', id: 2, topics: ['net'], last: 1});
+    });
+
+    it('goes live-only when the daemon does not know history or rejects the request', () => {
+      const {sockets, listen, ids} = historyManager();
+      const old = vi.fn<(event: MndwEvent) => void>();
+      const rejected = vi.fn<(event: MndwEvent) => void>();
+      const unsupported = (): void =>
+        sockets[0]?.receive({type: 'error', code: 'INVALID_MESSAGE', message: 'unsupported message type "history"'});
+
+      listen('old', ['events:net'], 'net', old, {replay: 1});
+      sockets[0]?.open();
+      sockets[0]?.receive({type: 'event', event: event(eventId(0), 'net.dns_changed')});
+
+      expect(ids(old)).toEqual([]);
+
+      unsupported();
+
+      expect(ids(old)).toEqual([eventId(0)]);
+
+      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.dns_changed')});
+
+      expect(ids(old)).toEqual([eventId(0), eventId(1)]);
+
+      listen('rejected', ['events:net'], 'net', rejected, {replay: 1});
+      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'error', id: 2, code: 'INVALID_MESSAGE', message: 'history failed'});
+
+      expect(ids(rejected)).toEqual([eventId(2)]);
+    });
+
+    it('stops holding live events when the answer is far too late', () => {
+      const {sockets, listen, ids} = historyManager();
+      const handler = vi.fn<(event: MndwEvent) => void>();
+
+      listen('asker', ['events:net'], 'net', handler, {replay: 1});
+      sockets[0]?.open();
+
+      for (let index = 0; index <= 1_024; index++) {
+        sockets[0]?.receive({type: 'event', event: event(eventId(index), 'net.dns_changed')});
+      }
+
+      expect(ids(handler)).toHaveLength(1_025);
+      expect(ids(handler)[0]).toBe(eventId(0));
+    });
+
+    it('asks for no history on the first connection and lets plugins resync after a reconnect without a cursor', () => {
+      const {sockets, reconnects, facade} = historyManager();
+      const resync = vi.fn();
+      const stream = facade('plugin', ['events:net']);
+
+      stream.select$('net').subscribe();
+      stream.resync$.subscribe(resync);
+      sockets[0]?.open();
+      sockets[0]?.receive({type: 'hello', ringSize: 1024});
+
+      expect(resync).not.toHaveBeenCalled();
+
+      sockets[0]?.close();
+      reconnects[0]?.();
+      sockets[1]?.open();
+
+      // Events published while the tab was away are unrecoverable without a cursor; the plugin refreshes once the
+      // daemon has accepted the subscription.
+      expect(resync).not.toHaveBeenCalled();
+
+      sockets[1]?.receive({type: 'hello', ringSize: 1024});
+
+      expect(resync).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('subscriber limit', () => {
@@ -602,7 +915,7 @@ describe('EventStreamManager', () => {
 
       reconnects[1]?.();
       sockets[2]?.open();
-      sockets[2]?.receive({type: 'replay', events: [], hasMore: false});
+      sockets[2]?.receive({type: 'hello', ringSize: 1024});
 
       expect(manager.isLiveUpdatesUnavailable()).toBe(false);
       expect(states).toEqual([true, false]);

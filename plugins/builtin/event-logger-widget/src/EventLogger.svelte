@@ -119,7 +119,7 @@ onMount(() => {
     })
     .catch(() => undefined);
 
-  const eventSubscription = events.select$('*').subscribe((event) => {
+  const eventSubscription = events.select$('*', {replay: 200}).subscribe((event) => {
     if (!paused) {
       append({ts: event.ts, event});
     }

@@ -95,6 +95,11 @@ func TestEventAssemblyPublishesHookAndInternalEvents(t *testing.T) {
 	writeJSON(map[string]any{"type": "subscribe", "topics": []string{"*"}})
 	writeJSON(map[string]any{"type": "replay", "after": "", "limit": 100})
 
+	// The daemon greets an accepted subscription with its limits before the replay answer.
+	if hello := readMessage(); !strings.Contains(string(hello), `"hello"`) {
+		t.Fatalf("first frame = %s, want the hello frame", hello)
+	}
+
 	var replay struct {
 		Type   string `json:"type"`
 		Events []struct {

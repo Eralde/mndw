@@ -21,8 +21,9 @@ const entries: PluginListEntry[] = [{
 function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(entries)) {
   const events = new Subject<MndwEvent>();
   const resync = new Subject<void>();
+  const select$ = vi.fn(() => events.asObservable());
   const facade: PluginEventFacade = {
-    select$: vi.fn(() => events.asObservable()),
+    select$,
     resync$: resync.asObservable(),
   };
   const createFacade = vi.fn<EventStreamService['createFacade']>(() => facade);
@@ -38,7 +39,7 @@ function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().m
     bundleVersion: '0.5.0',
   });
 
-  return {service, events, resync, listPlugins, syncPlugins, refreshRouter};
+  return {service, events, resync, select$, listPlugins, syncPlugins, refreshRouter};
 }
 
 function pluginInstalled(name: string): MndwEvent {
@@ -319,3 +320,15 @@ registerInFlightRequestTests();
 registerEventFacadeLifecycleTests();
 registerRefreshRequestTests();
 registerResynchronizationTests();
+
+it('asks the event stream for the latest retained daemon.updated', () => {
+  const {service, select$} = createHarness();
+
+  service.start();
+
+  try {
+    expect(select$).toHaveBeenCalledWith('daemon.updated', {replay: 1});
+  } finally {
+    service.stop();
+  }
+});

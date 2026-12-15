@@ -46,7 +46,7 @@ current value on subscribe:
 | `ctx.i18n.locale$` | Current locale and later locales after their plugin catalogs are applied | Yes |
 | `ctx.appearance.palette$` | Current applied palette and later palette changes | Yes |
 | `ctx.pageRoute.childPath$` | Current page child path and later navigation | Yes; pages only |
-| `ctx.events.select$(topics)` | Events matching granted topics | No; errors without a matching event capability |
+| `ctx.events.select$(topics, {replay: n})` | Events matching granted topics; `replay: n` delivers the newest n retained events first | No; errors without a matching event capability |
 | `ctx.events.resync$` | A signal to refresh after an event-stream resync | No; completes without event capabilities |
 | `ticker.tick$` | Periodic ticks after `ticker.start()` | No |
 
@@ -69,15 +69,21 @@ ctx.events.select$('wan').subscribe((event) => {
   console.info(event.topic);
 });
 
+// Ask for retained history explicitly; without it the subscription is live-only.
+ctx.events.select$('wan', {replay: 20}).subscribe((event) => {
+  console.info(event.topic);
+});
+
 // Use ctx.backend.call('status', {as: 'json', signal: ctx.signal}) for decoded responses.
 ```
 
-Each connection, including initial connections and reconnects, first replays retained events after the host cursor, then
-switches to live delivery. The host buffers live events during replay and delivers them afterward, in order; overlapping
-replay/live event IDs are deduplicated. A subscription added while replay runs also receives matching events from the
-remaining replay, so it may see events published before it subscribed. `ctx.events.resync$` emits after replay finishes
-or when retained history no longer covers the gap; refresh plugin state when it emits. Events are deeply frozen; do not
-mutate them.
+A subscription delivers live events only: events published after it starts, nothing older. Pass
+`{replay: n}` to receive the newest n retained events first, oldest first, then the live events. The daemon
+retains a bounded history, so a larger n returns whatever it still holds. Only the asking subscription
+receives history, and no event reaches it twice. After a reconnect the host delivers the events published while
+it was disconnected to every subscription, regardless of `replay`, so an asking subscription may receive more
+than n older events, all in order. `ctx.events.resync$` emits after that catch-up finishes, or when the host could
+not recover the gap; refresh plugin state when it emits. Events are deeply frozen; do not mutate them.
 
 ## Cancellation and resource ownership
 

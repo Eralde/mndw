@@ -128,7 +128,7 @@ interface PluginContextBase {
   readonly navigation: HostNavigation;
   /** Host telemetry client scoped to this plugin context. */
   readonly telemetry: PluginTelemetry;
-  /** Typed event facade; select$ reports missing manifest capabilities on subscription. */
+  /** Typed event facade; select$ reports missing manifest capabilities and takes an optional {replay: n} for history. */
   readonly events: PluginEventFacade;
   /** Browser storage scopes for this plugin. */
   readonly storage: {

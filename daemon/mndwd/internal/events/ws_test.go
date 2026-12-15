@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -32,6 +35,7 @@ func TestWebSocketSubscribeReceivesMatchingEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	readHello(t, connection)
 	waitForSubscriber(t, bus)
 	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
 
@@ -112,6 +116,7 @@ func TestWebSocketReplayPaginatesRetainedSnapshot(t *testing.T) {
 	}
 
 	writeJSON(map[string]any{"type": "subscribe", "topics": []string{"net"}})
+	readHello(t, connection)
 	waitForSubscriber(t, bus)
 	writeJSON(map[string]any{"type": "replay", "after": "", "limit": 1})
 
@@ -180,6 +185,7 @@ func TestWebSocketSubscribeDuringReplayResetsSnapshotAndUpdatesLiveFilter(t *tes
 		defer cancel()
 
 		_, message, readErr := connection.Read(readContext)
+
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
@@ -207,10 +213,12 @@ func TestWebSocketSubscribeDuringReplayResetsSnapshotAndUpdatesLiveFilter(t *tes
 	}
 
 	writeJSON(map[string]any{"type": "subscribe", "topics": []string{"net"}})
+	readHello(t, connection)
 	waitForSubscriber(t, bus)
 	writeJSON(map[string]any{"type": "replay", "after": "", "limit": 1})
 
 	first, hasMore := readReplay()
+
 	if len(first) != 1 || first[0].ID != netEvent.ID || !hasMore {
 		t.Fatalf("first replay = %#v, hasMore=%v", first, hasMore)
 	}
@@ -219,6 +227,7 @@ func TestWebSocketSubscribeDuringReplayResetsSnapshotAndUpdatesLiveFilter(t *tes
 	writeJSON(map[string]any{"type": "replay", "after": first[0].ID, "limit": 1})
 
 	second, hasMore := readReplay()
+
 	if len(second) != 1 || second[0].ID != pluginReplayEvent.ID || !hasMore {
 		t.Fatalf("replay after updated subscribe = %#v, hasMore=%v", second, hasMore)
 	}
@@ -226,11 +235,13 @@ func TestWebSocketSubscribeDuringReplayResetsSnapshotAndUpdatesLiveFilter(t *tes
 	writeJSON(map[string]any{"type": "replay", "after": second[0].ID, "limit": 1})
 
 	third, hasMore := readReplay()
+
 	if len(third) != 1 || third[0].ID != nextNetEvent.ID || hasMore {
 		t.Fatalf("next replay = %#v, hasMore=%v", third, hasMore)
 	}
 
 	livePluginEvent := testEvent("01J5KZ00000000000000000003", "plugin.started")
+
 	bus.Publish(livePluginEvent)
 
 	var liveResponse struct {
@@ -269,6 +280,7 @@ func TestWebSocketInvalidSubscriptionPreservesPreviousFilter(t *testing.T) {
 	}
 
 	write(`{"type":"subscribe","topics":["net"]}`)
+	readHello(t, connection)
 	waitForSubscriber(t, bus)
 	write(`{"type":"subscribe","topics":[""]}`)
 
@@ -299,48 +311,43 @@ func TestWebSocketInvalidSubscriptionPreservesPreviousFilter(t *testing.T) {
 
 func TestWebSocketResubscribeKeepsQueuedEvent(t *testing.T) {
 	bus := NewBus()
-	var (
-		filter       TopicFilter
-		liveEvents   <-chan Event
-		subscription *Subscription
-		snapshot     *replaySnapshot
-	)
+	state := &socketState{bus: bus}
 
 	defer func() {
-		if subscription != nil {
-			subscription.Cancel()
+		if state.subscription != nil {
+			state.subscription.Cancel()
 		}
 	}()
 
 	allTopics := []string{"*"}
 
-	if !handleClientMessage(nil, bus, clientMessage{Type: "subscribe", Topics: &allTopics}, &filter, &liveEvents, &subscription, &snapshot) {
+	if !state.handle(clientMessage{Type: "subscribe", Topics: &allTopics}) {
 		t.Fatal("initial subscribe failed")
 	}
 
-	initialEvents := liveEvents
+	initialEvents := state.liveEvents
 	want := testEvent("01J5KZ00000000000000000021", "wan.connected")
 
 	bus.Publish(want)
 
 	wanTopics := []string{"wan"}
 
-	if !handleClientMessage(nil, bus, clientMessage{Type: "subscribe", Topics: &wanTopics}, &filter, &liveEvents, &subscription, &snapshot) {
+	if !state.handle(clientMessage{Type: "subscribe", Topics: &wanTopics}) {
 		t.Fatal("resubscribe failed")
 	}
 
-	if liveEvents != initialEvents {
+	if state.liveEvents != initialEvents {
 		t.Fatal("resubscribe replaced the channel containing the queued event")
 	}
 
-	got := <-liveEvents
+	got := <-state.liveEvents
 
 	if got.ID != want.ID {
 		t.Fatalf("event ID = %q, want %q", got.ID, want.ID)
 	}
 
 	select {
-	case got := <-liveEvents:
+	case got := <-state.liveEvents:
 		t.Fatalf("duplicate event: %#v", got)
 	default:
 	}
@@ -348,26 +355,21 @@ func TestWebSocketResubscribeKeepsQueuedEvent(t *testing.T) {
 
 func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 	bus := NewBus()
-	var (
-		filter       TopicFilter
-		liveEvents   <-chan Event
-		subscription *Subscription
-		snapshot     *replaySnapshot
-	)
+	state := &socketState{bus: bus}
 
 	defer func() {
-		if subscription != nil {
-			subscription.Cancel()
+		if state.subscription != nil {
+			state.subscription.Cancel()
 		}
 	}()
 
 	allTopics := []string{"*"}
 
-	if !handleClientMessage(nil, bus, clientMessage{Type: "subscribe", Topics: &allTopics}, &filter, &liveEvents, &subscription, &snapshot) {
+	if !state.handle(clientMessage{Type: "subscribe", Topics: &allTopics}) {
 		t.Fatal("initial subscribe failed")
 	}
 
-	initialEvents := liveEvents
+	initialEvents := state.liveEvents
 
 	bus.Publish(testEvent("01J5KZ00000000000000000022", "system.x"))
 
@@ -377,20 +379,20 @@ func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 
 	wanTopics := []string{"wan"}
 
-	if !handleClientMessage(nil, bus, clientMessage{Type: "subscribe", Topics: &wanTopics}, &filter, &liveEvents, &subscription, &snapshot) {
+	if !state.handle(clientMessage{Type: "subscribe", Topics: &wanTopics}) {
 		t.Fatal("resubscribe failed")
 	}
 
-	if liveEvents != initialEvents {
+	if state.liveEvents != initialEvents {
 		t.Fatal("resubscribe replaced the channel containing queued events")
 	}
 
 	var forwarded []Event
 
 	for range 2 {
-		event := <-liveEvents
+		event := <-state.liveEvents
 
-		if !writeLiveEvent(filter, event, func(event Event) bool {
+		if !writeLiveEvent(state.filter, event, func(event Event) bool {
 			forwarded = append(forwarded, event)
 
 			return true
@@ -401,6 +403,192 @@ func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 
 	if len(forwarded) != 1 || forwarded[0].ID != want.ID {
 		t.Fatalf("forwarded events = %#v, want only event %q", forwarded, want.ID)
+	}
+}
+
+// socketFrame is any frame the history tests read; each test looks at the fields it needs.
+type socketFrame struct {
+	Type   string  `json:"type"`
+	ID     *int64  `json:"id"`
+	Code   string  `json:"code"`
+	Event  Event   `json:"event"`
+	Events []Event `json:"events"`
+}
+
+// dialSubscribedTo opens a socket subscribed to topics (a JSON array) and returns it after its hello frame.
+func dialSubscribedTo(t *testing.T, bus *Bus, topics string) *websocket.Conn {
+	t.Helper()
+
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }))
+
+	t.Cleanup(server.Close)
+
+	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = connection.CloseNow() })
+
+	writeFrame(t, connection, `{"type":"subscribe","topics":`+topics+`}`)
+	readHello(t, connection)
+
+	return connection
+}
+
+func writeFrame(t *testing.T, connection *websocket.Conn, frame string) {
+	t.Helper()
+
+	if err := connection.Write(context.Background(), websocket.MessageText, []byte(frame)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFrame(t *testing.T, connection *websocket.Conn) socketFrame {
+	t.Helper()
+
+	_, message, err := readWithin(connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame socketFrame
+
+	if err := json.Unmarshal(message, &frame); err != nil {
+		t.Fatal(err)
+	}
+
+	return frame
+}
+
+func eventIDs(events []Event) []string {
+	ids := []string{}
+
+	for _, event := range events {
+		ids = append(ids, event.ID)
+	}
+
+	return ids
+}
+
+// TestWebSocketHistoryAnswersTheNewestEventsOldestFirst owns what one history request returns: the newest
+// `last` retained events of the asked topics, oldest first, never more than the ring holds and never a topic
+// the socket itself is not subscribed to.
+func TestWebSocketHistoryAnswersTheNewestEventsOldestFirst(t *testing.T) {
+	cases := []struct {
+		name       string
+		subscribed string
+		topics     string
+		last       int
+		want       []string
+	}{
+		{"the newest two, oldest first", `["net"]`, `["net"]`, 2, []string{"e3", "e5"}},
+		{"capped at the ring", `["net"]`, `["net"]`, 100, []string{"e2", "e3", "e5"}},
+		{"only the asked topics", `["*"]`, `["wan"]`, 100, []string{"e4"}},
+		{"never beyond the subscription", `["net"]`, `["*"]`, 100, []string{"e2", "e3", "e5"}},
+		{"nothing outside the subscription", `["net"]`, `["wan"]`, 100, []string{}},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			bus := NewBus()
+			bus.ringCapacity = 4
+
+			for _, event := range [][2]string{{"e1", "net.a"}, {"e2", "net.b"}, {"e3", "net.c"}, {"e4", "wan.d"}, {"e5", "net.e"}} {
+				bus.Publish(testEvent(event[0], event[1]))
+			}
+
+			connection := dialSubscribedTo(t, bus, testCase.subscribed)
+
+			writeFrame(t, connection, fmt.Sprintf(`{"type":"history","id":7,"topics":%s,"last":%d}`, testCase.topics, testCase.last))
+
+			frame := readFrame(t, connection)
+
+			if frame.Type != "history" || frame.ID == nil || *frame.ID != 7 {
+				t.Fatalf("frame = %#v, want the history answer to request 7", frame)
+			}
+
+			if got := eventIDs(frame.Events); !slices.Equal(got, testCase.want) {
+				t.Fatalf("history events = %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}
+
+// TestWebSocketHistoryWritesQueuedLiveEventsFirst owns the order the client relies on to dedup: a live
+// event queued before the snapshot is written before the answer that contains it. The handler drives the
+// socket state itself, so nothing else reads the live channel and the event is certainly still queued when the
+// history request is handled.
+func TestWebSocketHistoryWritesQueuedLiveEventsFirst(t *testing.T) {
+	bus := NewBus()
+	server := newWebSocketTestServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+
+		state := &socketState{connection: connection, bus: bus}
+		topics := []string{"net"}
+		id := int64(1)
+
+		state.handle(clientMessage{Type: "subscribe", Topics: &topics})
+		bus.Publish(testEvent("e1", "net.a"))
+		state.handle(clientMessage{Type: "history", ID: &id, Topics: &topics, Last: 10})
+		<-request.Context().Done()
+		state.subscription.Cancel()
+	}))
+
+	t.Cleanup(server.Close)
+
+	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = connection.CloseNow() })
+
+	if frame := readFrame(t, connection); frame.Type != "event" || frame.Event.ID != "e1" {
+		t.Fatalf("first frame = %#v, want the live event e1", frame)
+	}
+
+	if frame := readFrame(t, connection); frame.Type != "history" || !slices.Equal(eventIDs(frame.Events), []string{"e1"}) {
+		t.Fatalf("second frame = %#v, want the history answer holding e1", frame)
+	}
+}
+
+// TestWebSocketHistoryRejectsBadRequestsWithTheirID owns the failure shape: an error frame that names the
+// request, so the client knows which one failed, and leaves the socket usable.
+func TestWebSocketHistoryRejectsBadRequestsWithTheirID(t *testing.T) {
+	cases := []struct {
+		name    string
+		request string
+		wantID  bool
+	}{
+		{"no id", `{"type":"history","topics":["net"],"last":1}`, false},
+		{"no topics", `{"type":"history","id":3,"last":1}`, true},
+		{"invalid topic", `{"type":"history","id":3,"topics":[""],"last":1}`, true},
+		{"no count", `{"type":"history","id":3,"topics":["net"]}`, true},
+		{"negative count", `{"type":"history","id":3,"topics":["net"],"last":-1}`, true},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			connection := dialSubscribedTo(t, NewBus(), `["net"]`)
+
+			writeFrame(t, connection, testCase.request)
+
+			frame := readFrame(t, connection)
+
+			if frame.Type != "error" || frame.Code != webSocketErrorCode || (frame.ID != nil) != testCase.wantID {
+				t.Fatalf("frame = %#v, want an INVALID_MESSAGE error (with id: %v)", frame, testCase.wantID)
+			}
+
+			writeFrame(t, connection, `{"type":"history","id":4,"topics":["net"],"last":1}`)
+
+			if frame := readFrame(t, connection); frame.Type != "history" {
+				t.Fatalf("frame after the error = %#v, want the socket still answering", frame)
+			}
+		})
 	}
 }
 
@@ -436,6 +624,7 @@ func TestWebSocketClosesWithOwnCodeAtSubscriberLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The close is the first frame: a refused socket never gets a hello.
 	_, _, err = readWithin(connection)
 
 	assertClose(t, err, 4100, "SUBSCRIBER_LIMIT")
@@ -564,6 +753,36 @@ func readWithin(connection *websocket.Conn) (websocket.MessageType, []byte, erro
 	return connection.Read(ctx)
 }
 
+// readHello consumes the hello frame the daemon sends first on every connection and asserts it matches the
+// contract fixture.
+func readHello(t *testing.T, connection *websocket.Conn) {
+	t.Helper()
+
+	_, message, err := readWithin(connection)
+	if err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
+
+	golden, err := os.ReadFile("fixtures/hello.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want, got helloMessage
+
+	if err := json.Unmarshal(golden, &want); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := json.Unmarshal(message, &got); err != nil {
+		t.Fatalf("hello is not JSON: %v", err)
+	}
+
+	if got != want {
+		t.Fatalf("hello = %#v, want the contract fixture %#v", got, want)
+	}
+}
+
 // dialSubscribed opens a socket and returns it once the server has installed its subscription: the replay
 // answer follows the subscribe on the same connection.
 func dialSubscribed(t *testing.T, server *httptest.Server, header http.Header) *websocket.Conn {
@@ -583,6 +802,8 @@ func dialSubscribed(t *testing.T, server *httptest.Server, header http.Header) *
 			t.Fatal(err)
 		}
 	}
+
+	readHello(t, connection)
 
 	if _, reply, err := connection.Read(ctx); err != nil || !strings.Contains(string(reply), `"replay"`) {
 		t.Fatalf("replay answer = %s, error %v", reply, err)

@@ -18,6 +18,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'DeviceInfo',
   'DeviceInfoData',
   'DeviceUsb',
+  'EventSelectOptions',
   'EventSource',
   'EventTopic',
   'HostNavigation',

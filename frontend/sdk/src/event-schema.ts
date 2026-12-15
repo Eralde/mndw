@@ -222,8 +222,18 @@ export type MndwEvent = DeepReadonly<z.infer<typeof eventSchema>>;
 export type EventSource = z.infer<typeof eventSourceSchema>;
 export type EventTopic = MndwEvent['topic'];
 
+export interface EventSelectOptions {
+  /**
+   * How many of the newest retained events to deliver to this subscription before its live events, oldest
+   * first. 0 (the default) means live events only. The daemon retains a bounded history, so a larger count
+   * returns whatever it still holds. After a reconnect the subscription may receive more than n older events,
+   * all in order, because the catch-up gives it everything published since the host's cursor.
+   */
+  readonly replay?: number;
+}
+
 export interface PluginEventFacade {
-  select$(topics: string | readonly string[]): Observable<MndwEvent>;
+  select$(topics: string | readonly string[], options?: EventSelectOptions): Observable<MndwEvent>;
   readonly resync$: Observable<void>;
 }
 

@@ -1,6 +1,6 @@
 /** @module @mndw/sdk */
 export type {MndwPlugin, PluginInstance, PluginResizeSize} from './plugin.js';
-export type {EventSource, EventTopic, MndwEvent, PluginEventFacade} from './event-schema.js';
+export type {EventSelectOptions, EventSource, EventTopic, MndwEvent, PluginEventFacade} from './event-schema.js';
 export {
   EVENT_CAPABILITY_PATTERN,
   EXEC_CAPABILITY_PATTERN,

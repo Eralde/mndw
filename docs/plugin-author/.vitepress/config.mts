@@ -110,6 +110,7 @@ export default defineConfig({
             {text: 'Upgrading to 0.3', link: '/guides/upgrading-to-0-3'},
             {text: 'Upgrading to 0.4', link: '/guides/upgrading-to-0-4'},
             {text: 'Upgrading to 0.5', link: '/guides/upgrading-to-0-5'},
+            {text: 'Upgrading to 0.6', link: '/guides/upgrading-to-0-6'},
           ],
         },
         {

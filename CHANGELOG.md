@@ -14,17 +14,41 @@ A part with nothing in it is left out.
 
 ### For users
 
-#### Added
+### For plugin authors
+
+## 0.6.0 — 2026-12-15
+
+### For users
+
+#### New
 
 - MWS map: Wi-Fi channel load. When turned on in the map settings, each node shows its average channel load over
   1–60 minutes (the busier band, or each band on its own line) and is highlighted when the load stays above a chosen
   threshold; the node drawer shows the average and how long the channel was above the threshold.
+- Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
+  data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
+  and asks for approval again.
 - Device backup example plugin (`plugins/examples/device-backup-page`): the router saves its full backup to a folder on
   a USB disk or a built-in NVMe drive, on a schedule or with "Back up now". The page sets the backup security key, the
   disk, the folder, how many copies to keep and the schedule, and lists the saved copies for download.
+- The IPK and the mndwd npm packages carry the license texts of the Go code their programs include
+  (`/opt/share/doc/mndw/THIRD_PARTY_LICENSES` on the router).
 
 #### Changed
 
+- Phones and tablets: buttons, fields, lists, tabs, segmented choices, checkbox and radio rows and the rows of
+  expandable lists are 44 px high, and the header buttons, side menu items, dashboard order controls and close
+  buttons are 44 px as well (the header bar grows a little to fit them). Switches, slider thumbs, icon buttons and
+  expand arrows get a 44 px tap area around them. Tables with checkboxes, expandable rows or drag handles get 44 px
+  rows, a sortable column header can be tapped anywhere in its cell, and column menu items and list options are
+  44 px high; other tables stay compact. With a mouse nothing changes.
+- Settings on phones: the tabs scroll sideways instead of widening the page, and the plugin state filter (All,
+  Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
+- Dialogs and select lists open as bottom sheets at 720 px and below (it was 600 px), the same width where the rest
+  of the interface switches to its phone layout.
+- On touch screens the upload areas drop the "drag a file here" sentence and take less room; the browse button stays.
+- Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
+  visible while the table scrolls sideways.
 - MWS map: the map settings moved into one dialog behind a gear button: connection speed on or off, the link color
   thresholds and the Wi-Fi load options.
 - Plugin service downloads continue while bytes are moving, up to one hour total; a 30-second idle gap ends the
@@ -33,30 +57,14 @@ A part with nothing in it is left out.
   the same name (such as the traceroute variants) can be told apart.
 - Settings > Plugins warns about a CPU architecture mismatch for any archive whose name ends in `-aarch64.zip`,
   `-mips.zip` or `-mipsel.zip`, not only for a few bundled examples.
-- Settings > Plugins: uploading a newer version of an installed plugin offers to update it. The plugin keeps its
-  data and keeps running until you confirm. If something that needs approval changed, the dialog shows what changed
-  and asks for approval again.
-- On touch screens the upload areas drop the "drag a file here" sentence and take less room; the browse button stays.
-- Dialogs and select lists open as bottom sheets at 720 px and below (it was 600 px), the same width where the rest
-  of the interface switches to its phone layout.
-- Tables: the column settings button sits in a row above the table instead of the last header cell, so it stays
-  visible while the table scrolls sideways.
 - Settings > Plugins: the Grant button on a plugin that waits for a permission grants it at once instead of opening
   the plugin's details.
-- On phones and tablets buttons, fields, lists, tabs and the rows of expandable lists are 44 px high, so they are
-  easier to tap. With a mouse nothing changes.
-- Settings on phones: the tabs scroll sideways instead of widening the page, and the plugin state filter (All,
-  Enabled, Disabled, Needs attention) becomes a 2×2 grid, so the Plugins tab fits the screen.
-- On phones and tablets the header buttons, side menu items, dashboard order controls, toast close and dialog close
-  buttons are 44 px; the header bar grows a little to fit them. With a mouse nothing changes.
-- On phones and tablets segmented choices and checkbox and radio rows are 44 px high, and switches, slider thumbs,
-  icon buttons and the expand arrow of lists get a 44 px tap area around them. With a mouse nothing changes.
-- On phones and tablets tables with checkboxes, expandable rows or drag handles get 44 px rows, a sortable column
-  header can be tapped anywhere in its cell, and column menu items and list options are 44 px high. Tables without
-  such controls stay compact. With a mouse nothing changes.
+- Plugins that send many small live-update messages use less CPU on slow routers.
 
 #### Fixed
 
+- A diagnostics report hides a Bearer or Basic token wherever it appears, also without a secret-looking name before
+  it; a yes/no or empty value under a secret-looking name (such as `"has_token": true`) stays visible.
 - MWS map: the Wi-Fi charts no longer show 0% load for the time before a node rebooted.
 - The S.M.A.R.T. example (`smart-page`) finds built-in NVMe disks, such as the one in a Netcraze NC-4210, which
   smartctl reports as the controller `/dev/nvme0`.
@@ -90,32 +98,72 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
-#### Added
+- **Breaking.** Update `@mndw/sdk` and `@mndw/ui` to `^0.6.0`. A plugin built for 0.5 still loads on a 0.6 host and
+  shows the "Built for another SDK version" badge until you rebuild it. See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#update-package-ranges).
+- **Breaking.** `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above
+  `viewport`. `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer
+  reserves a header or body cell for it. See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#the-table-column-menu-has-a-toolbar).
+  ([48c1678](https://github.com/Eralde/mndw/commit/48c167862c25826eedab597c62783df666bb2296))
+- **Breaking.** `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for
+  absolutely positioned content: such content stays inside the scroller and can no longer grow the dashboard tile.
+  A tooltip or menu that must hang outside the area has to be `position: fixed` or use the overlay layer. See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#scroll-areas-contain-absolute-content).
+  ([4da8bf3](https://github.com/Eralde/mndw/commit/4da8bf38ae4c512e3caff006de78204f96aada70))
+- **Breaking.** Uploading a new version of an installed plugin updates it in place, and `POST /api/mgmt/update` is
+  removed. The backend gets the shutdown reason `upgrade`, not `remove`. A changed backend, a new capability or
+  changed backend settings asks the operator to approve again; the old version keeps running until then. See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#upload-plugin-updates-through-the-normal-flow).
+  ([7657532](https://github.com/Eralde/mndw/commit/7657532e81971814ea83805396997504aa0e5353),
+  [7d36cdc](https://github.com/Eralde/mndw/commit/7d36cdc5cb3992d599e26eee0a2c02668335452a),
+  [073c2fc](https://github.com/Eralde/mndw/commit/073c2fcb6d186a9a58e68dd31452371acecd5951))
+- **Breaking.** Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms,
+  and a plugin can keep at most 64 active timers at once (`after` and `every` together). See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#respect-the-lua-timer-limits).
+  ([d34cbdf](https://github.com/Eralde/mndw/commit/d34cbdfeccdc5c1881455b780f61a09831a89bcc))
+- **Breaking.** `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no
+  `timeoutMs` has no time limit. See
+  [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6#remove-the-nim-process-timeout-constant).
+  ([77b0388](https://github.com/Eralde/mndw/commit/77b0388e0ef628c0f55962695cffc9a4547b15b3))
 
-- Nim backends can run `onReady` after `ready` to start timers or call host services, and `onShutdown` to save state
-  within the host's deadline. Shutdown callbacks receive the reason and budget; the `shutdownReason` getter remains
-  available after `run` returns.
-- Shutdown hooks learn why the plugin stops: `remove`, `disable`, `restart`, `upgrade`, `stop` (mndwd stops or the
-  firmware updates) or `reconcile`. Lua gets it as the argument of the `mndw.on_shutdown` callback, C and C++ in the
-  shutdown event (core ABI 2; C++ callbacks with one argument still work), and Go services read it from the file named
-  by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has router objects can delete them on `remove` and keep them
-  on a restart. A plugin with a backend is still updated by deleting it and uploading the new version, so it gets
-  `remove`.
-- `mndw build-backend` and `mndw zip` put a `THIRD_PARTY_LICENSES` file at the root of every plugin archive with a
-  Go backend: the Go license and the license text of every outside module linked into the binary. A linked module
-  without a license file fails the build, and a plugin that ships its own file of that name is refused.
+#### New
+
 - Touch sizes: on a touch screen (`pointer: coarse`) `--mndw-control-h` is 2.75rem (`-sm` 2.5rem, `-lg` 3rem) and the
-  slider thumb 1.25rem, and the new `--mndw-target-min` is 2.75rem (0 with a mouse) for minimum tap areas. Put
-  `data-mndw-density="compact"` on an element to keep the mouse sizes inside it, or `"touch"` to force the touch sizes.
+  slider thumb 1.25rem, and the new `--mndw-target-min` is 2.75rem (`0px` with a mouse) for minimum tap areas. Put
+  `data-mndw-density="compact"` on an element to keep the mouse sizes inside it, or `"touch"` to force the touch
+  sizes.
+  ([dc736eb](https://github.com/Eralde/mndw/commit/dc736ebb8583659a3d957432945e01f52cd8d57f),
+  [0f1e5e9](https://github.com/Eralde/mndw/commit/0f1e5e9f70e5aec81ee4c1a5bd3e1ab7f3b9f985))
 - Kit controls follow the touch size: `<mndw-segmented>` segments, `<mndw-checkbox>` and `<mndw-radio>` rows grow
   to `--mndw-target-min`; `<mndw-button>`, `<mndw-switch>`, the `<mndw-slider>` thumb and the `<mndw-accordion-item>`
   chevron get an invisible tap area of that size (a pseudo-element); with a mouse their sizes do not change. The
   `.mndw-touch-target` class in `kit.css` gives a plugin's own small control the same tap area; use it only on an
   element that handles the click itself, and not on stacked small targets whose areas would overlap.
+  ([19eb84d](https://github.com/Eralde/mndw/commit/19eb84d4bd038469e598061de39ad5d6f592e011))
 - `<mndw-table>` follows the touch size: rows reach `--mndw-target-min` only when they have a checkbox, an expand
   arrow or a drag handle, sortable header buttons fill their cell, and the column menu gear and expand arrow get a
   tap area. Column menu items and `<mndw-select>` options in the phone sheet are at least `--mndw-target-min` high.
   `data-mndw-density` on any ancestor applies to the table too.
+  ([a2f7ada](https://github.com/Eralde/mndw/commit/a2f7ada6dc6007dd846509782d821a3ad95c9e77))
+- Nim backends can run `onReady` after `ready` to start timers or call host services, and `onShutdown` to save state
+  within the host's deadline. Shutdown callbacks receive the reason and budget; the `shutdownReason` getter remains
+  available after `run` returns.
+  ([77b0388](https://github.com/Eralde/mndw/commit/77b0388e0ef628c0f55962695cffc9a4547b15b3))
+- Shutdown hooks learn why the plugin stops: `remove`, `disable`, `restart`, `upgrade`, `stop` (mndwd stops or the
+  firmware updates) or `reconcile`. Lua gets it as the argument of the `mndw.on_shutdown` callback, C and C++ in the
+  shutdown event (core ABI 2; C++ callbacks with one argument still work), and Go services read it from the file
+  named by `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. A plugin that has router objects can delete them on `remove` and keep
+  them on `upgrade` or a restart.
+  ([807edbd](https://github.com/Eralde/mndw/commit/807edbd3c4ad3186271113b700dd75e525bcef10))
+- `mndw build-backend` and `mndw zip` put a `THIRD_PARTY_LICENSES` file at the root of every plugin archive with a
+  Go backend: the Go license and the license text of every outside module linked into the binary. A linked module
+  without a license file fails the build, and a plugin that ships its own file of that name is refused.
+  ([7a8c8dc](https://github.com/Eralde/mndw/commit/7a8c8dc2d72297bb8f28e864e4e3e7445490439d))
+- The plugin author site has a [Go service backend guide](https://eralde.github.io/mndw/guides/service-backend), draws
+  Mermaid diagrams, and has an [Upgrading to 0.6](https://eralde.github.io/mndw/guides/upgrading-to-0-6) guide.
+  ([1dc59e1](https://github.com/Eralde/mndw/commit/1dc59e19383dae3d3c6d07478ed192c5cb9ca6d4),
+  [d02858b](https://github.com/Eralde/mndw/commit/d02858b4e3c1cb3f4f4464bd7d45e9630c9afeed))
 
 #### Changed
 
@@ -125,27 +173,18 @@ A part with nothing in it is left out.
   failure is a normal error with the file, line and column. A misspelled `package.json#mndw` key is an error in
   `validate`, `pack`, `zip` and `build-backend`. A service backend's binary name comes from its `backend/<name>`
   command; a wrapper command may name another binary when `mndw.backendAssets` lists it.
+  ([64238a1](https://github.com/Eralde/mndw/commit/64238a1874097ba96f999323a6fdac733dd8f4e8))
 - A service backend's request on the persistent RCI socket may now take up to 60 seconds (raise the client's IO
   timeout to use it); `mndw.rci.request` in Lua, Nim, C and C++ backends keeps its 30-second limit.
-- `DefaultProcessTimeoutMs` is removed from the Nim SDK: it was never used, and a process with no `timeoutMs` has no
-  time limit.
-- Lua timers have the same limits as native guests: `mndw.every` needs a period of at least 100 ms, and a
-  plugin can keep at most 64 active timers at once (`after` and `every` together).
-- `<mndw-scroll-area>`, and an element while `attachScrollbar` draws its bar, are a containing block for absolutely
-  positioned content: such content stays inside the scroller and can no longer grow the dashboard tile. A tooltip or
-  menu that must hang outside the area has to be `position: fixed` or use the overlay layer.
-- Uploading a new version of an installed plugin updates it in place. The backend gets the shutdown reason
-  `upgrade`, not `remove`. A changed backend, a new capability or changed backend settings asks the operator to
-  approve again; the old version keeps running until then. `POST /api/mgmt/update` is removed.
+  ([75e516e](https://github.com/Eralde/mndw/commit/75e516e3380c996d17c2bb0cab1705d18defc900))
 - `<mndw-tabs>` scrolls its tab row sideways when the tabs do not fit and keeps the selected tab in view; it no
   longer widens its parent. `<mndw-segmented layout="grid">` fills its container with two equal columns (four
   choices make 2×2), lets labels wrap and never sets its parent's minimum width; `layout="row"` stays the default.
-- `<mndw-table>`: the column settings button moved out of the header into a new `toolbar` part above `viewport`.
-  `column-menu-trigger` keeps its part, ARIA attributes, icon and menu behavior, and the table no longer reserves a
-  header or body cell for it.
+  ([6d25648](https://github.com/Eralde/mndw/commit/6d2564826082dc764d39a66a37baa7f4eb5c2630))
 - Overlays (dialogs, drawers, select panels) become bottom sheets at 720 px and below instead of 600 px, the width
   where the host switches to its phone layout. `<mndw-dropzone>` hides its `hint` on touch screens
   (`hover: none` and `pointer: coarse`) and leaves it out of its accessible name there.
+  ([242ca96](https://github.com/Eralde/mndw/commit/242ca96f19f81c38b186f234661518729e3f10d2))
 
 ## 0.5.0 — 2026-12-11
 

@@ -1,16 +1,16 @@
 package webdav
 
 import (
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"device-backup-page/internal/cloud"
+	"device-backup-page/internal/cloudnet"
 )
 
 func statusError(resp *http.Response, step string, host string) error {
-	defer drainClose(resp.Body)
+	defer cloudnet.DrainClose(resp.Body)
 
 	status := resp.StatusCode
 
@@ -70,13 +70,4 @@ func safeLocationHost(location string) string {
 	}
 
 	return host
-}
-
-func drainClose(body io.ReadCloser) {
-	if body == nil {
-		return
-	}
-
-	_, _ = io.CopyN(io.Discard, body, 4<<10)
-	_ = body.Close()
 }

@@ -74,14 +74,14 @@ func New(options Options) (*Client, error) {
 
 	return &Client{
 		base: base, folder: folder, user: options.User, pass: options.Password, net: netClient,
-		host: safeHost(base), deleteTimeout: deleteTimeout,
+		host: cloudnet.SafeHost(base), deleteTimeout: deleteTimeout,
 	}, nil
 }
 
 // Upload stages the file under a private temporary name, verifies its size,
 // then publishes it with an overwrite-protected MOVE.
 func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, size int64, sent func(int64)) error {
-	if err := validName(name, "put"); err != nil {
+	if err := cloudnet.ValidName(name, "put"); err != nil {
 		return err
 	}
 
@@ -106,12 +106,12 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 		return err
 	}
 
-	if !success(resp.StatusCode) {
+	if !cloudnet.Success(resp.StatusCode) {
 		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusConflict {
 			return statusError(resp, "put", c.host)
 		}
 
-		drainClose(resp.Body)
+		cloudnet.DrainClose(resp.Body)
 
 		if err := firstAttempt.wait(ctx); err != nil {
 			return err
@@ -133,7 +133,7 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 			return err
 		}
 
-		if !success(resp.StatusCode) {
+		if !cloudnet.Success(resp.StatusCode) {
 			putErr := statusError(resp, "put", c.host)
 
 			if mkcolRefusal != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict) {
@@ -144,7 +144,7 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 		}
 	}
 
-	drainClose(resp.Body)
+	cloudnet.DrainClose(resp.Body)
 
 	entry, err := c.statAt(ctx, tempURL, "size", false)
 	if err != nil {
@@ -271,7 +271,7 @@ func (b *putBody) Close() error {
 
 // Stat returns ErrNotFound when name is absent from the configured folder.
 func (c *Client) Stat(ctx context.Context, name string) (cloud.Entry, error) {
-	if err := validName(name, "stat"); err != nil {
+	if err := cloudnet.ValidName(name, "stat"); err != nil {
 		return cloud.Entry{}, err
 	}
 
@@ -307,7 +307,7 @@ func (c *Client) List(ctx context.Context) ([]cloud.Entry, error) {
 
 // Delete removes one file from the configured folder.
 func (c *Client) Delete(ctx context.Context, name string) error {
-	if err := validName(name, "delete"); err != nil {
+	if err := cloudnet.ValidName(name, "delete"); err != nil {
 		return err
 	}
 
@@ -322,16 +322,16 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		drainClose(resp.Body)
+		cloudnet.DrainClose(resp.Body)
 
 		return nil
 	}
 
-	if !success(resp.StatusCode) {
+	if !cloudnet.Success(resp.StatusCode) {
 		return statusError(resp, "delete", c.host)
 	}
 
-	drainClose(resp.Body)
+	cloudnet.DrainClose(resp.Body)
 
 	return nil
 }
@@ -349,17 +349,17 @@ func (c *Client) makeFolders(ctx context.Context) (refusal error, err error) {
 			return refusal, err
 		}
 
-		if !success(resp.StatusCode) {
+		if !cloudnet.Success(resp.StatusCode) {
 			if refusal == nil {
 				refusal = statusError(resp, "mkcol", c.host)
 			} else {
-				drainClose(resp.Body)
+				cloudnet.DrainClose(resp.Body)
 			}
 
 			continue
 		}
 
-		drainClose(resp.Body)
+		cloudnet.DrainClose(resp.Body)
 	}
 
 	return refusal, nil
@@ -377,7 +377,7 @@ func (c *Client) statAt(ctx context.Context, target *url.URL, step string, absen
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		drainClose(resp.Body)
+		cloudnet.DrainClose(resp.Body)
 
 		if absentIsNotFound {
 			return cloud.Entry{}, cloud.ErrNotFound
@@ -414,11 +414,11 @@ func (c *Client) move(ctx context.Context, source *url.URL, destination *url.URL
 		return err
 	}
 
-	if !success(resp.StatusCode) {
+	if !cloudnet.Success(resp.StatusCode) {
 		return statusError(resp, "move", c.host)
 	}
 
-	drainClose(resp.Body)
+	cloudnet.DrainClose(resp.Body)
 
 	return nil
 }
@@ -435,7 +435,7 @@ func (c *Client) cleanupTemp(target *url.URL) {
 
 	resp, err := c.do(req, "delete")
 	if err == nil {
-		drainClose(resp.Body)
+		cloudnet.DrainClose(resp.Body)
 	}
 }
 
@@ -492,20 +492,6 @@ func folderSegments(folder string) ([]string, error) {
 	return strings.Split(folder, "/"), nil
 }
 
-func validName(name string, step string) error {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
-		return &cloud.Error{Code: cloud.CodeServer, Step: step}
-	}
-
-	for _, char := range name {
-		if char < 0x20 || char == 0x7f {
-			return &cloud.Error{Code: cloud.CodeServer, Step: step}
-		}
-	}
-
-	return nil
-}
-
 func newPropfindRequest(ctx context.Context, target *url.URL, depth string, step string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, "PROPFIND", target.String(), strings.NewReader(propfindBody))
 	if err != nil {
@@ -516,27 +502,4 @@ func newPropfindRequest(ctx context.Context, target *url.URL, depth string, step
 	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
 
 	return req, nil
-}
-
-func success(status int) bool {
-	return status >= 200 && status < 300
-}
-
-func safeHost(base *url.URL) string {
-	host := base.Hostname()
-
-	if len(host) > 253 {
-		return ""
-	}
-
-	for _, char := range host {
-		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
-			(char >= '0' && char <= '9') || strings.ContainsRune(".-:[]", char) {
-			continue
-		}
-
-		return ""
-	}
-
-	return host
 }

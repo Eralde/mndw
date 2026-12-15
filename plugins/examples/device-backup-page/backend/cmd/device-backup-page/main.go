@@ -16,11 +16,15 @@ import (
 	"syscall"
 	"time"
 
+	"device-backup-page/internal/cloud"
+	"device-backup-page/internal/cloudnet"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/httpapi"
 	"device-backup-page/internal/router"
+	"device-backup-page/internal/s3"
 	"device-backup-page/internal/service"
 	"device-backup-page/internal/store"
+	"device-backup-page/internal/webdav"
 	"mndw.local/httpsocket"
 )
 
@@ -31,11 +35,10 @@ const (
 	// copyTimeout is mndwd's 60 s limit for one RCI request plus a margin, so the
 	// plugin sees mndwd's answer and not its own cut.
 	copyTimeout = 65 * time.Second
-
-	// stopBudget is how long a stop waits for a run to notice it.
-	stopBudget = 5 * time.Second
+	stopBudget  = 5 * time.Second
 
 	protocolVersion = 1
+	cloudRootsPath  = "/opt/etc/ssl/certs/ca-certificates.crt"
 )
 
 func main() {
@@ -87,15 +90,23 @@ func run(ctx context.Context) error {
 		Opt:       optPath,
 	})
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
 	slog.SetDefault(logger)
 
-	svc := service.New(ctx, service.Options{Router: rt, Disks: disks, Store: storage, Log: logger})
+	serviceCtx, cancelService := context.WithCancel(ctx)
+
+	defer cancelService()
+
+	svc := service.New(serviceCtx, service.Options{
+		Router: rt, Disks: disks, Store: storage, Log: logger, NewCloudRemote: newCloudRemote,
+	})
 
 	svc.Start()
 
 	serveErr := httpsocket.Serve(ctx, socketPath, httpapi.New(svc, pluginID, protocolVersion))
 
-	// The router cannot be told to stop a copy; the next run deletes what it left.
+	cancelService()
+
 	finished := make(chan struct{})
 
 	go func() {
@@ -109,6 +120,30 @@ func run(ctx context.Context) error {
 	}
 
 	return serveErr
+}
+
+func newCloudRemote(settings store.Cloud) (cloud.Remote, error) {
+	options := cloudnet.Options{RootsPath: cloudRootsPath}
+
+	switch settings.Kind {
+	case "webdav":
+		if settings.WebDAV == nil {
+			return nil, &cloud.Error{Code: cloud.CodeBadCloudURL}
+		}
+
+		return webdav.New(webdav.Options{
+			BaseURL: settings.WebDAV.URL, Folder: settings.Folder, User: settings.WebDAV.User,
+			Password: settings.WebDAV.Password, Cloud: options,
+		})
+	case "s3":
+		if settings.S3 == nil {
+			return nil, &cloud.Error{Code: cloud.CodeBadCloudURL}
+		}
+
+		return s3.New(s3.Options{Settings: *settings.S3, Folder: settings.Folder, Cloud: options})
+	default:
+		return nil, &cloud.Error{Code: cloud.CodeBadCloudKind}
+	}
 }
 
 // optPath is /opt with symlinks resolved: Entware lives there, and a disk that

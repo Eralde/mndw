@@ -1,6 +1,18 @@
 {
   "status": 200,
   "body": {
+    "cloud": {
+      "remote": {
+        "count": 0
+      },
+      "settings": {
+        "enabled": false,
+        "folder": "mndw-backups",
+        "keepCloud": 7,
+        "kind": "webdav",
+        "noDelete": false
+      }
+    },
     "last": null,
     "now": "2026-12-13T12:00:00Z",
     "ok": true,

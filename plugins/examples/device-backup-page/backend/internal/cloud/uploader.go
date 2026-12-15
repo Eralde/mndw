@@ -147,6 +147,16 @@ func (u *Uploader) SendNow() error {
 		return &Error{Code: CodeOff}
 	}
 
+	u.mu.Lock()
+
+	paused := u.runActive
+
+	u.mu.Unlock()
+
+	if paused {
+		return &Error{Code: CodeBusy}
+	}
+
 	copy, found, err := u.opt.Newest(u.ctx)
 	if err != nil {
 		return sourceError(err)
@@ -313,9 +323,10 @@ func (u *Uploader) end() {
 }
 
 func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.Cloud, attempt int) *Error {
-	host := settingsHost(settings)
+	host := SettingsHost(settings)
 
 	u.mu.Lock()
+
 	u.attemptName = copy.Name
 	u.bytesSent, u.size = 0, copy.Size
 
@@ -542,6 +553,7 @@ func (u *Uploader) addProgress(ctx context.Context, sent int64) {
 func (u *Uploader) logUpload(name string, cloudErr *Error, duration int64) {
 	fields := append([]any{"name", name}, errorLogFields(cloudErr)...)
 	fields = append(fields, "durationMs", duration)
+
 	u.opt.Log.Info("cloud upload finished", fields...)
 }
 
@@ -646,7 +658,8 @@ func remoteErrorWithHost(err error, host string) *Error {
 	return cloudErr
 }
 
-func settingsHost(settings store.Cloud) string {
+// SettingsHost returns the configured remote host for safe diagnostics.
+func SettingsHost(settings store.Cloud) string {
 	var address string
 
 	switch settings.Kind {

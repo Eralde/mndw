@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"device-backup-page/internal/backup"
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/folder"
 	"device-backup-page/internal/router"
@@ -76,6 +77,9 @@ func (api *server) serve(writer http.ResponseWriter, request *http.Request) {
 		"/schedule/preview": {http.MethodPost, api.preview},
 		"/run":              {http.MethodPost, api.run},
 		"/copies/delete":    {http.MethodPost, api.deleteCopy},
+		"/cloud/settings":   {http.MethodPost, api.cloudSettings},
+		"/cloud/upload":     {http.MethodPost, api.cloudUpload},
+		"/cloud/forget":     {http.MethodPost, api.cloudForget},
 	}
 
 	route, ok := routes[request.URL.Path]
@@ -100,7 +104,8 @@ func (api *server) status(writer http.ResponseWriter, _ *http.Request) {
 	location := state.Zone.Location
 
 	body := statusBody{
-		OK: true, Settings: settingsOf(state.Settings), Zone: zoneBody{Name: state.Zone.Name, Known: state.Zone.Known},
+		OK: true, Settings: settingsOf(state.Settings), Cloud: cloudOf(api.service.CloudStatus()),
+		Zone: zoneBody{Name: state.Zone.Name, Known: state.Zone.Known},
 		Now:  state.Now.UTC().Format(time.RFC3339),
 		Run:  runBody{Running: state.Run.Running, Phase: state.Run.Phase},
 		Last: state.Run.Last,
@@ -147,9 +152,15 @@ func (api *server) copies(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	items := make([]copyBody, len(listing.Copies))
+	cloudSent := api.service.CloudSent()
+	sent := make(map[string]time.Time, len(cloudSent))
+
+	for _, entry := range cloudSent {
+		sent[entry.Name] = entry.At
+	}
 
 	for index, entry := range listing.Copies {
-		items[index] = copyOf(entry)
+		items[index] = copyOf(entry, sent[entry.Name])
 	}
 
 	body := map[string]any{"ok": true, "diskPresent": listing.DiskPresent, "copies": items}
@@ -244,6 +255,50 @@ func (api *server) deleteCopy(writer http.ResponseWriter, request *http.Request)
 	writeJSON(writer, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (api *server) cloudSettings(writer http.ResponseWriter, request *http.Request) {
+	var input cloud.Input
+
+	if !decode(writer, request, &input) {
+		return
+	}
+
+	saved, warning, err := api.service.SaveCloud(request.Context(), input)
+	if err != nil {
+		writeCloudFailure(writer, err, http.StatusUnprocessableEntity)
+
+		return
+	}
+
+	body := map[string]any{"ok": true, "settings": cloudSettingsOf(saved)}
+
+	if warning != "" {
+		body["warning"] = warning
+	}
+
+	writeJSON(writer, http.StatusOK, body)
+}
+
+func (api *server) cloudUpload(writer http.ResponseWriter, _ *http.Request) {
+	if err := api.service.SendNow(); err != nil {
+		writeCloudFailure(writer, err, http.StatusConflict)
+
+		return
+	}
+
+	writeJSON(writer, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+func (api *server) cloudForget(writer http.ResponseWriter, _ *http.Request) {
+	settings, err := api.service.ForgetCloud()
+	if err != nil {
+		writeCloudFailure(writer, err, http.StatusInternalServerError)
+
+		return
+	}
+
+	writeJSON(writer, http.StatusOK, map[string]any{"ok": true, "settings": cloudSettingsOf(settings)})
+}
+
 func decode(writer http.ResponseWriter, request *http.Request, into any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxRequestBytes))
 
@@ -294,6 +349,33 @@ func statusOf(code string) int {
 	}
 
 	return http.StatusInternalServerError
+}
+
+func writeCloudFailure(writer http.ResponseWriter, err error, routeStatus int) {
+	var problem *cloud.Problem
+
+	if errors.As(err, &problem) {
+		writeJSON(writer, http.StatusBadRequest, map[string]any{
+			"ok": false, "error": errorBody{Code: problem.Code, Field: problem.Field},
+		})
+
+		return
+	}
+
+	var cloudErr *cloud.Error
+
+	if errors.As(err, &cloudErr) {
+		writeJSON(writer, routeStatus, map[string]any{
+			"ok": false, "error": errorBody{
+				Code: cloudErr.Code, RemoteStatus: cloudErr.RemoteStatus,
+				Step: cloudErr.Step, Host: cloudErr.Host,
+			},
+		})
+
+		return
+	}
+
+	writeError(writer, service.ProblemIO, "")
 }
 
 func writeError(writer http.ResponseWriter, code, field string) {

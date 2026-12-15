@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"device-backup-page/internal/backup"
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/folder"
 	"device-backup-page/internal/router"
@@ -22,10 +24,11 @@ const (
 
 // fakeRouter is the router: a backup writes a file where the test says.
 type fakeRouter struct {
-	mu     sync.Mutex
-	clock  router.Clock
-	dir    string
-	copies int
+	mu      sync.Mutex
+	clock   router.Clock
+	dir     string
+	copies  int
+	copyErr error
 
 	// clockErrs is how many reads of the clock fail before one works.
 	clockErrs int
@@ -69,8 +72,39 @@ func (f *fakeRouter) Copy(_ context.Context, _, folder, incoming string) error {
 
 	f.mu.Unlock()
 
-	return os.WriteFile(filepath.Join(f.dir, folder, incoming), make([]byte, 2<<20), 0o600)
+	if err := os.WriteFile(filepath.Join(f.dir, folder, incoming), make([]byte, 2<<20), 0o600); err != nil {
+		return err
+	}
+
+	return f.copyErr
 }
+
+type fakeCloudRemote struct {
+	upload func(context.Context, string, io.ReadSeeker, int64, func(int64)) error
+	list   func(context.Context) ([]cloud.Entry, error)
+}
+
+func (f *fakeCloudRemote) Upload(ctx context.Context, name string, body io.ReadSeeker, size int64, sent func(int64)) error {
+	if f.upload != nil {
+		return f.upload(ctx, name, body, size, sent)
+	}
+
+	return nil
+}
+
+func (*fakeCloudRemote) Stat(context.Context, string) (cloud.Entry, error) {
+	return cloud.Entry{}, cloud.ErrNotFound
+}
+
+func (f *fakeCloudRemote) List(ctx context.Context) ([]cloud.Entry, error) {
+	if f.list != nil {
+		return f.list(ctx)
+	}
+
+	return []cloud.Entry{}, nil
+}
+
+func (*fakeCloudRemote) Delete(context.Context, string) error { return nil }
 
 // fakeDisks lists one disk, mounted in the test's temp dir, or none.
 type fakeDisks struct {
@@ -114,10 +148,16 @@ type rig struct {
 	disks   *fakeDisks
 	mount   string
 	now     time.Time
+	ctx     context.Context
+	stop    context.CancelFunc
 }
 
 // newRig builds a service that has not started: the tests drive it directly.
 func newRig(t *testing.T, saved store.Settings) *rig {
+	return newRigWithRemote(t, saved, nil)
+}
+
+func newRigWithRemote(t *testing.T, saved store.Settings, remote cloud.Remote, backupOptions ...backup.Options) *rig {
 	t.Helper()
 
 	storage, err := store.Open(filepath.Join(t.TempDir(), "data"))
@@ -126,7 +166,11 @@ func newRig(t *testing.T, saved store.Settings) *rig {
 	}
 
 	mount := t.TempDir()
-	r := &rig{store: storage, mount: mount, now: time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC)}
+	ctx, stop := context.WithCancel(context.Background())
+	r := &rig{
+		store: storage, mount: mount, now: time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC),
+		ctx: ctx, stop: stop,
+	}
 	r.router = &fakeRouter{dir: mount}
 	r.disks = &fakeDisks{mount: mount}
 
@@ -140,9 +184,26 @@ func newRig(t *testing.T, saved store.Settings) *rig {
 		}
 	}
 
-	r.service = New(context.Background(), Options{
+	runOptions := backup.Options{MinCopyBytes: 1 << 20}
+
+	if len(backupOptions) > 0 {
+		runOptions = backupOptions[0]
+	}
+
+	options := Options{
 		Router: r.router, Disks: r.disks, Store: storage, Now: func() time.Time { return r.now },
-		Backup: backup.Options{MinCopyBytes: 1 << 20},
+		Backup: runOptions,
+	}
+
+	if remote != nil {
+		options.NewCloudRemote = func(store.Cloud) (cloud.Remote, error) { return remote, nil }
+	}
+
+	r.service = New(ctx, options)
+
+	t.Cleanup(func() {
+		stop()
+		r.service.Wait()
 	})
 
 	return r

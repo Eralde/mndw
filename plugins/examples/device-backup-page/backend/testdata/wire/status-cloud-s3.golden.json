@@ -1,0 +1,43 @@
+{
+  "status": 200,
+  "body": {
+    "cloud": {
+      "remote": {
+        "count": 0
+      },
+      "settings": {
+        "enabled": true,
+        "folder": "mndw-backups",
+        "keepCloud": 7,
+        "kind": "s3",
+        "noDelete": false,
+        "s3": {
+          "accessKey": "visible-key",
+          "bucket": "router-backups",
+          "endpoint": "https://s3.example.test",
+          "region": "us-east-1",
+          "secretKeySet": true
+        }
+      }
+    },
+    "last": null,
+    "next": "2026-12-14T03:30:00Z",
+    "now": "2026-12-13T12:00:00Z",
+    "ok": true,
+    "run": {
+      "elapsedSec": 0,
+      "running": false
+    },
+    "settings": {
+      "cron": "30 3 * * *",
+      "disk": "d4d01d6d-bba0-45dd-adcd-16c9ea80c1d0",
+      "enabled": true,
+      "keepLocal": 7,
+      "subfolder": "mndw-backups"
+    },
+    "zone": {
+      "known": false,
+      "name": "UTC"
+    }
+  }
+}

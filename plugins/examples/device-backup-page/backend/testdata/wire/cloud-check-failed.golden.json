@@ -1,0 +1,12 @@
+{
+  "status": 422,
+  "body": {
+    "error": {
+      "code": "cloud-auth",
+      "host": "cloud.example.test",
+      "remoteStatus": 401,
+      "step": "put"
+    },
+    "ok": false
+  }
+}

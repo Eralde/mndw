@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "ok": true,
+    "settings": {
+      "enabled": false,
+      "folder": "mndw-backups",
+      "keepCloud": 7,
+      "kind": "webdav",
+      "noDelete": true,
+      "webdav": {
+        "passwordSet": true,
+        "url": "https://cloud.example.test/dav/",
+        "user": "router"
+      }
+    },
+    "warning": "cloud-delete-refused"
+  }
+}

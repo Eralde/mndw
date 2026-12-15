@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/naming"
+	"device-backup-page/internal/service"
 	"device-backup-page/internal/store"
 )
 
@@ -124,7 +127,9 @@ func record(t *testing.T, recorder *httptest.ResponseRecorder) answer {
 func TestWireGoldens(t *testing.T) {
 	a := newAPI(t)
 
-	writeGolden(t, "status-new", record(t, a.call("GET", "/status", "")))
+	initialStatus := record(t, a.call("GET", "/status", ""))
+
+	writeGolden(t, "status-new", initialStatus)
 
 	previews := map[string]any{}
 
@@ -155,6 +160,25 @@ func TestWireGoldens(t *testing.T) {
 
 	writeGolden(t, "settings-saved", record(t, saved))
 
+	cloudSettings := `{"enabled":false,"kind":"webdav","folder":"mndw-backups","keepCloud":7,"noDelete":true,"webdav":{"url":"https://cloud.example.test/dav/","user":"router","password":"cloud-test-password"}}`
+
+	a.remote.uploadErr = &cloud.Error{Code: cloud.CodeAuth, RemoteStatus: 401, Step: "put"}
+
+	writeGolden(t, "cloud-check-failed", record(t, a.call("POST", "/cloud/settings", cloudSettings)))
+
+	afterFailedCheck := record(t, a.call("GET", "/status", ""))
+
+	if !reflect.DeepEqual(initialStatus.Body["cloud"], afterFailedCheck.Body["cloud"]) {
+		t.Fatalf("failed cloud check changed saved settings: before=%#v after=%#v", initialStatus.Body["cloud"], afterFailedCheck.Body["cloud"])
+	}
+
+	a.remote.uploadErr = nil
+	a.remote.deleteErr = &cloud.Error{Code: cloud.CodeForbidden}
+
+	writeGolden(t, "cloud-saved", record(t, a.call("POST", "/cloud/settings", cloudSettings)))
+
+	a.remote.deleteErr = nil
+
 	name := "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z"
 	unconfirmed := naming.Unconfirmed("KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-11T20-23-06.813Z")
 
@@ -173,7 +197,79 @@ func TestWireGoldens(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	sentAt := time.Date(2026, time.December, 13, 12, 10, 0, 0, time.UTC)
+
+	if err := a.store.UpdateCloudState(func(state *store.CloudState) {
+		state.Sent = []store.CloudSent{{Name: name, At: sentAt}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	settings := a.store.Cloud()
+	settings.Enabled = true
+
+	if err := a.store.SaveCloud(settings); err != nil {
+		t.Fatal(err)
+	}
+
 	writeGolden(t, "copies", record(t, a.call("GET", "/copies", "")))
+	writeGolden(t, "status-cloud-sent", record(t, a.call("GET", "/status", "")))
+
+	if err := a.store.UpdateCloudState(func(state *store.CloudState) {
+		state.Last = &store.CloudLast{
+			Name: name, Code: cloud.CodeServer, RemoteStatus: 502, Step: "put", Host: "cloud.example.test",
+			At: time.Date(2026, time.December, 13, 12, 15, 0, 0, time.UTC),
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGolden(t, "status-cloud-failed", record(t, a.call("GET", "/status", "")))
+
+	baseStatus := record(t, a.call("GET", "/status", ""))
+	copyStatus := func(snapshot service.CloudSnapshot) answer {
+		body := make(map[string]any, len(baseStatus.Body))
+
+		for key, value := range baseStatus.Body {
+			body[key] = value
+		}
+
+		body["cloud"] = cloudOf(snapshot)
+
+		return answer{Status: baseStatus.Status, Body: body}
+	}
+
+	writeGolden(t, "status-cloud-uploading", copyStatus(service.CloudSnapshot{
+		Settings: settings,
+		Upload: cloud.Status{
+			Name: name, BytesSent: 4096, Size: 8192,
+		},
+	}))
+
+	writeGolden(t, "status-cloud-retry", copyStatus(service.CloudSnapshot{
+		Settings: settings,
+		State: store.CloudState{Last: &store.CloudLast{
+			Name: name, OK: false, Code: cloud.CodeDiskAway, Step: "open", Host: "cloud.example.test",
+			At: time.Date(2026, time.December, 13, 12, 15, 0, 0, time.UTC),
+		}},
+		Upload: cloud.Status{RetryAt: time.Date(2026, time.December, 13, 12, 20, 0, 0, time.UTC)},
+	}))
+
+	if err := a.store.SaveCloud(store.Cloud{
+		Enabled: true, Kind: "s3", Folder: "mndw-backups", KeepCloud: 7,
+		S3: &store.CloudS3{
+			Endpoint: "https://s3.example.test", Region: "us-east-1", Bucket: "router-backups",
+			AccessKey: "visible-key", SecretKey: "never-in-wire",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGolden(t, "status-cloud-s3", record(t, a.call("GET", "/status", "")))
+
+	if err := a.store.SaveCloud(store.Cloud{Kind: "webdav", Folder: store.DefaultSubfolder, KeepCloud: store.DefaultKeepCloud}); err != nil {
+		t.Fatal(err)
+	}
 
 	writeRun := func(run store.Run, missed *time.Time) {
 		t.Helper()
@@ -203,6 +299,8 @@ func TestWireGoldens(t *testing.T) {
 	writeGolden(t, "status-failed", record(t, a.call("GET", "/status", "")))
 
 	failures["delete-not-found"] = record(t, a.call("POST", "/copies/delete", `{"name":"nothing"}`))
+	failures["cloud-settings-bad-url"] = record(t, a.call("POST", "/cloud/settings", `{"enabled":true,"kind":"webdav","folder":"mndw-backups","keepCloud":7,"webdav":{"url":"http://bad.example.test/","user":"router","password":"x"}}`))
+	failures["cloud-upload-off"] = record(t, a.call("POST", "/cloud/upload", `{}`))
 
 	writeGolden(t, "errors", failures)
 }

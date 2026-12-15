@@ -94,6 +94,8 @@ type Options struct {
 
 	// OnStart is told when a run starts, so the scheduler counts its slots as done.
 	OnStart func(started time.Time)
+	// OnEnd is told after a non-canceled run is recorded.
+	OnEnd func()
 	// NextSlot returns the next scheduled run after t, zero if there is none. A
 	// retry that would come after it is dropped.
 	NextSlot func(after time.Time) time.Time
@@ -273,6 +275,10 @@ func (r *Runner) run(trigger Trigger, started time.Time) {
 	}
 
 	r.opt.Log.Info("backup run finished", "trigger", trigger.Kind, "ok", record.OK, "code", record.Code, "message", record.Message)
+
+	if r.opt.OnEnd != nil {
+		r.opt.OnEnd()
+	}
 
 	r.idle()
 

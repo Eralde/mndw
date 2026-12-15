@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"device-backup-page/internal/backup"
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/router"
 	"device-backup-page/internal/schedule"
@@ -45,6 +46,8 @@ type Options struct {
 	Disks  Disks
 	Store  *store.Store
 	Log    *slog.Logger
+	// NewCloudRemote builds a client for the saved WebDAV or S3 destination.
+	NewCloudRemote func(store.Cloud) (cloud.Remote, error)
 	// Now is the router's clock (the plugin runs on the router). Default time.Now.
 	Now func() time.Time
 	// Backup holds the run flow's timing; tests shorten it. Its Router, Disks,
@@ -64,8 +67,10 @@ type Service struct {
 	library   *backup.Library
 	runner    *backup.Runner
 	scheduler *schedule.Scheduler
+	uploader  *cloud.Uploader
 
 	mu       sync.Mutex
+	cloudMu  sync.Mutex
 	clock    router.Clock
 	zone     zone.Zone
 	schedule *schedule.Schedule
@@ -92,10 +97,15 @@ func New(ctx context.Context, options Options) *Service {
 
 	service.library = backup.NewLibrary(options.Store, options.Router, options.Log)
 
+	service.uploader = cloud.New(cloud.Options{
+		Context: ctx, Store: options.Store, Open: service.openCloudCopy, Newest: service.newestCloudCopy,
+		NewRemote: options.NewCloudRemote, Now: options.Now, Log: options.Log,
+	})
+
 	runOptions := options.Backup
 	runOptions.Router, runOptions.Disks, runOptions.Store = options.Router, options.Disks, options.Store
 	runOptions.Library, runOptions.Log, runOptions.Now = service.library, options.Log, options.Now
-	runOptions.OnStart, runOptions.NextSlot = service.noteRun, service.nextSlot
+	runOptions.OnStart, runOptions.OnEnd, runOptions.NextSlot = service.noteRun, service.uploader.RunEnded, service.nextSlot
 	service.runner = backup.New(ctx, runOptions)
 
 	var lastRun time.Time
@@ -133,9 +143,10 @@ func (s *Service) Start() {
 	go s.zoneLoop(wait)
 }
 
-// Wait returns when no backup is running.
+// Wait joins the backup runner and uploader after the service context is canceled.
 func (s *Service) Wait() {
 	s.runner.Wait()
+	s.uploader.Wait()
 }
 
 func (s *Service) zoneLoop(wait time.Duration) {
@@ -224,6 +235,7 @@ func (s *Service) currentZone() zone.Zone {
 
 func (s *Service) noteRun(started time.Time) {
 	s.scheduler.NoteRun(started)
+	s.uploader.RunStarted()
 }
 
 func (s *Service) nextSlot(after time.Time) time.Time {

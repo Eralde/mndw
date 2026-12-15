@@ -3,15 +3,155 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"device-backup-page/internal/backup"
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/router"
 	"device-backup-page/internal/schedule"
 	"device-backup-page/internal/store"
 )
+
+func enabledCloudInput() cloud.Input {
+	return cloud.Input{
+		Enabled: true, Kind: "webdav", Folder: "mndw-backups", KeepCloud: 7,
+		WebDAV: store.CloudWebDAV{URL: "https://cloud.example.test/dav/", User: "router", Password: "test-password"},
+	}
+}
+
+func saveCloudForTest(t *testing.T, r *rig) {
+	t.Helper()
+
+	input := enabledCloudInput()
+	input.Force = true
+
+	if _, _, err := r.service.SaveCloud(r.ctx, input); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAConfirmedRunIsAvailableToCloudOnlyAfterItsRunRecordIsSaved(t *testing.T) {
+	uploaded := make(chan string, 1)
+	remote := &fakeCloudRemote{upload: func(_ context.Context, name string, body io.ReadSeeker, _ int64, _ func(int64)) error {
+		if _, err := io.Copy(io.Discard, body); err != nil {
+			return err
+		}
+
+		uploaded <- name
+
+		return nil
+	}}
+	r := newRigWithRemote(t, settingsFor(false, time.Time{}), remote)
+
+	saveCloudForTest(t, r)
+
+	if err := r.service.StartRun(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case name := <-uploaded:
+		last := r.store.State().Last
+
+		if last == nil || !last.OK || last.Name != name {
+			t.Fatalf("cloud upload began before the confirmed run was recorded: last=%+v uploaded=%q", last, name)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("the confirmed copy was not sent")
+	}
+}
+
+func TestAnUnconfirmedRunIsNotSentToCloud(t *testing.T) {
+	remote := &fakeCloudRemote{}
+	after := func(d time.Duration) <-chan time.Time {
+		// Keep the overall watch open, but let each poll observe a stable file.
+		if d == time.Hour {
+			return nil
+		}
+
+		ready := make(chan time.Time)
+
+		close(ready)
+
+		return ready
+	}
+	r := newRigWithRemote(t, settingsFor(false, time.Time{}), remote, backup.Options{
+		MinCopyBytes: 1 << 20, WatchLimit: time.Hour, WatchPoll: time.Millisecond, After: after,
+	})
+	r.router.copyErr = router.ErrUnreachable
+
+	saveCloudForTest(t, r)
+
+	if err := r.service.StartRun(); err != nil {
+		t.Fatal(err)
+	}
+
+	r.service.runner.Wait()
+
+	last := r.store.State().Last
+
+	if last == nil || last.Code != backup.CodeTimeout || !last.Unconfirmed {
+		t.Fatalf("run was not recorded as unconfirmed: %+v", last)
+	}
+
+	var cloudErr *cloud.Error
+
+	if err := r.service.SendNow(); !errors.As(err, &cloudErr) || cloudErr.Code != cloud.CodeNoCopy {
+		t.Fatalf("SendNow after the failed run got %v, want %s", err, cloud.CodeNoCopy)
+	}
+}
+
+func TestStartingARunCancelsAnActiveCloudUpload(t *testing.T) {
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	remote := &fakeCloudRemote{upload: func(ctx context.Context, _ string, _ io.ReadSeeker, _ int64, _ func(int64)) error {
+		started <- struct{}{}
+
+		<-ctx.Done()
+
+		canceled <- struct{}{}
+
+		return ctx.Err()
+	}}
+	r := newRigWithRemote(t, settingsFor(false, time.Time{}), remote)
+	name := "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.000Z"
+
+	if err := os.WriteFile(filepath.Join(r.mount, store.DefaultSubfolder, name), []byte("copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.store.SaveIndex([]store.Copy{{Name: name, Size: 4, Time: r.now, Disk: DiskUUID, Folder: store.DefaultSubfolder}}); err != nil {
+		t.Fatal(err)
+	}
+
+	input := enabledCloudInput()
+	input.Force = true
+
+	if _, _, err := r.service.SaveCloud(r.ctx, input); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("the cloud upload did not start")
+	}
+
+	if err := r.service.StartRun(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-canceled:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("starting a backup did not cancel the cloud upload")
+	}
+}
 
 func TestSaveSettingsRefusesWhatCouldNotRun(t *testing.T) {
 	good := settingsFor(true, time.Time{})
@@ -167,7 +307,7 @@ func TestTheSchedulerStartsABackupAtItsSlot(t *testing.T) {
 	r.now = time.Date(2026, time.December, 14, 3, 30, 10, 0, time.UTC)
 
 	r.service.scheduler.Tick(r.now)
-	r.service.Wait()
+	r.service.runner.Wait()
 
 	last := r.store.State().Last
 
@@ -184,7 +324,7 @@ func TestTheFirstScheduledRunWaitsForTheDisk(t *testing.T) {
 	r.now = time.Date(2026, time.December, 14, 3, 30, 10, 0, time.UTC)
 
 	r.service.scheduler.Tick(r.now)
-	r.service.Wait()
+	r.service.runner.Wait()
 
 	if r.store.State().Last != nil {
 		t.Fatal("the run must wait for the disk to appear after a start")
@@ -193,7 +333,7 @@ func TestTheFirstScheduledRunWaitsForTheDisk(t *testing.T) {
 	r.disks.setErr(nil)
 
 	r.service.scheduler.Tick(r.now.Add(time.Minute))
-	r.service.Wait()
+	r.service.runner.Wait()
 
 	if last := r.store.State().Last; last == nil || !last.OK {
 		t.Fatalf("got %+v", last)
@@ -213,7 +353,7 @@ func TestAManualRunNeedsADiskAndCountsAsTheSlotsBeforeIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.service.Wait()
+	r.service.runner.Wait()
 
 	if last := r.store.State().Last; last == nil || !last.OK || last.Trigger != backup.KindManual {
 		t.Fatalf("got %+v", last)
@@ -225,7 +365,7 @@ func TestCopiesAreListedOnlyWhileTheDiskIsThere(t *testing.T) {
 
 	_ = r.service.StartRun()
 
-	r.service.Wait()
+	r.service.runner.Wait()
 
 	ctx := context.Background()
 

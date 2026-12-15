@@ -19,6 +19,9 @@ A part with nothing in it is left out.
 - MWS map: Wi-Fi channel load. When turned on in the map settings, each node shows its average channel load over
   1–60 minutes (the busier band, or each band on its own line) and is highlighted when the load stays above a chosen
   threshold; the node drawer shows the average and how long the channel was above the threshold.
+- Device backup example plugin (`plugins/examples/device-backup-page`): the router saves its full backup to a folder on
+  a USB disk or a built-in NVMe drive, on a schedule or with "Back up now". The page sets the backup security key, the
+  disk, the folder, how many copies to keep and the schedule, and lists the saved copies for download.
 
 #### Changed
 

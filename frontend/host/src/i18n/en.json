@@ -345,7 +345,8 @@
       "upload-limit-unit": "MiB",
       "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive.",
       "backend-next-attempt": "Next attempt at {time}",
-      "backend-recent-stderr": "Recent error output"
+      "backend-recent-stderr": "Recent error output",
+      "backend-last-exit": "Last exit: {exit}"
     },
     "theme": {
       "label": "Theme",

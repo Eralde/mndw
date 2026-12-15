@@ -345,7 +345,8 @@
       "upload-limit-unit": "МБ",
       "upload-target-mismatch": "Файл {filename} предназначен для {archiveTarget}, но устройство сообщает {deviceTarget}. Выберите подходящий архив.",
       "backend-next-attempt": "Следующая попытка в {time}",
-      "backend-recent-stderr": "Последний вывод ошибок"
+      "backend-recent-stderr": "Последний вывод ошибок",
+      "backend-last-exit": "Последнее завершение: {exit}"
     },
     "theme": {
       "label": "Тема",

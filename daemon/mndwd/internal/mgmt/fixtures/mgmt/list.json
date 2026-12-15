@@ -230,8 +230,8 @@
         "consecutiveFailures": 3,
         "restartCount": 3,
         "nextAttemptAt": "2026-09-01T10:05:00Z",
-        "lastExit": "exit status 1",
-        "lastError": "backend protocol 1 is not supported",
+        "lastExit": "exit status 3",
+        "lastError": "readiness request: Get \"http://mndw/_mndw/ready\": dial unix /opt/tmp/mndw/plugin-runtime/epsilon-backoff/backend.sock: connect: no such file or directory",
         "recentStderr": [
           "unsupported protocol 1",
           "exiting"

@@ -258,17 +258,21 @@ func TestRuleRecordFailure(t *testing.T) {
 	cases := []struct {
 		name      string
 		failures  int
+		lastExit  string
 		err       error
 		wantDelay time.Duration
 		wantRetry bool
 		wantState ServiceState
+		wantError string
 	}{
-		{"the first failure waits one second", 0, boom, time.Second, true, StateBackoff},
-		{"the second waits two", 1, boom, 2 * time.Second, true, StateBackoff},
-		{"the third waits four", 2, boom, 4 * time.Second, true, StateBackoff},
-		{"the fourth waits eight", 3, boom, 8 * time.Second, true, StateBackoff},
-		{"the fifth is past the cutoff and the plugin stays failed", 4, boom, 0, false, StateFailed},
-		{"a failure without an error keeps the last one", 0, nil, time.Second, true, StateBackoff},
+		{"the first failure waits one second", 0, "exit status 1", boom, time.Second, true, StateBackoff, "boom"},
+		{"the second waits two", 1, "exit status 1", boom, 2 * time.Second, true, StateBackoff, "boom"},
+		{"the third waits four", 2, "exit status 1", boom, 4 * time.Second, true, StateBackoff, "boom"},
+		{"the fourth waits eight", 3, "exit status 1", boom, 8 * time.Second, true, StateBackoff, "boom"},
+		{"the fifth is past the cutoff and the plugin stays failed", 4, "exit status 1", boom, 0, false, StateFailed, "boom"},
+		{"a failure without an error clears the old error", 0, "exit status 0", nil, time.Second, true, StateBackoff, ""},
+		{"a start failure keeps its cause out of the exit field", 0, "", boom, time.Second, true, StateBackoff, "boom"},
+		{"an exit error that repeats the wait status is not repeated", 0, "exit status 1", errors.New("exit status 1"), time.Second, true, StateBackoff, ""},
 	}
 
 	for _, tc := range cases {
@@ -276,21 +280,12 @@ func TestRuleRecordFailure(t *testing.T) {
 			current := status(tc.failures)
 			current.LastError = "earlier"
 
-			delay, retry := recordFailure(&current, ruleNow, "exited", tc.err)
+			delay, retry := recordFailure(&current, ruleNow, tc.lastExit, tc.err)
 
 			if delay != tc.wantDelay || retry != tc.wantRetry || current.State != tc.wantState ||
-				current.ConsecutiveFailures != tc.failures+1 || current.LastExit != "exited" {
-				t.Fatalf("delay=%v retry=%v state=%v failures=%d exit=%q", delay, retry, current.State, current.ConsecutiveFailures, current.LastExit)
-			}
-
-			wantError := "earlier"
-
-			if tc.err != nil {
-				wantError = "boom"
-			}
-
-			if current.LastError != wantError {
-				t.Fatalf("last error = %q, want %q", current.LastError, wantError)
+				current.ConsecutiveFailures != tc.failures+1 || current.LastExit != tc.lastExit || current.LastError != tc.wantError {
+				t.Fatalf("delay=%v retry=%v state=%v failures=%d exit=%q error=%q",
+					delay, retry, current.State, current.ConsecutiveFailures, current.LastExit, current.LastError)
 			}
 
 			if retry != (current.NextAttemptAt != nil) || (retry && !current.NextAttemptAt.Equal(ruleNow.Add(delay))) {
@@ -303,7 +298,7 @@ func TestRuleRecordFailure(t *testing.T) {
 // transitionFailureLocked records the failure and, while a retry is allowed, schedules it.
 func TestRuleTransitionFailure(t *testing.T) {
 	fail := func(h *ruleHarness) ([]effect, string) {
-		h.s.transitionFailureLocked(h.s.plugins["beta"], "beta", "start failed", errors.New("boom"))
+		h.s.transitionFailureLocked(h.s.plugins["beta"], "beta", "", errors.New("boom"))
 
 		return nil, ""
 	}

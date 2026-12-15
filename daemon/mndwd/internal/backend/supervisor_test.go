@@ -536,7 +536,7 @@ func TestStaleStartupCannotPublishFailureOrReadiness(t *testing.T) {
 	record := setSupervisorServiceRecordForTest(supervisor, "svc", &serviceRecord{status: RuntimeStatus{State: StateStarting}})
 
 	supervisor.beginLifecycle("svc", OpDeleting, IntentRemove)
-	supervisor.failStart(start.run, "svc", errors.New("late failure"))
+	supervisor.failStart(start.run, "svc", "", errors.New("late failure"))
 	supervisor.markServiceReady(start.run, record)
 
 	if got := supervisor.Status("svc").State; got != StateStarting {
@@ -739,7 +739,7 @@ func TestSupervisorStartFailureRecordsBackoffBeforeForgetStopsService(t *testing
 
 	status := supervisor.Status("invalid-command")
 
-	if status.State != StateBackoff || status.ConsecutiveFailures != 1 || status.LastExit != "start failed" || status.LastError == "" || status.NextAttemptAt == nil {
+	if status.State != StateBackoff || status.ConsecutiveFailures != 1 || status.LastExit != "" || status.LastError == "" || status.NextAttemptAt == nil {
 		t.Fatalf("failed start status = %+v", status)
 	}
 
@@ -872,25 +872,39 @@ func TestTransitionFailureLockedBackoffProgression(t *testing.T) {
 	}
 }
 
-func TestTransitionFailureLockedRecordsExitAndError(t *testing.T) {
+func TestTransitionFailureLockedRecordsStartFailure(t *testing.T) {
 	supervisor := newSupervisor(
 		(SupervisorConfig{Now: func() time.Time { return time.Unix(1_000, 0) }, Logger: backendTestLogger()}).withDefaults(),
 		NewAdmission(Limits{MaxSupervisedServices: 1}),
 	)
-	record := setSupervisorServiceRecordForTest(supervisor, "svc", &serviceRecord{status: RuntimeStatus{State: StateReady, ConsecutiveFailures: 0}})
+	record := setSupervisorServiceRecordForTest(supervisor, "svc", &serviceRecord{status: RuntimeStatus{State: StateReady, ConsecutiveFailures: 0, LastExit: "old exit"}})
 
 	supervisor.mu.Lock()
-	supervisor.transitionFailureLocked(record, "svc", "start failed", errors.New("no binary"))
+	supervisor.transitionFailureLocked(record, "svc", "", errors.New("no binary"))
 	supervisor.mu.Unlock()
 
 	status := supervisor.Status("svc")
 
-	if status.LastExit != "start failed" {
-		t.Fatalf("LastExit = %q", status.LastExit)
+	if status.LastExit != "" {
+		t.Fatalf("LastExit = %q, want empty", status.LastExit)
 	}
 
 	if status.LastError != "no binary" {
 		t.Fatalf("LastError = %q", status.LastError)
+	}
+}
+
+func TestExitStatusTextKeepsNonExitWaitErrorAsCause(t *testing.T) {
+	cause := errors.New("exec: WaitDelay expired before I/O complete")
+
+	status, gotCause := exitStatusText(cause)
+
+	if status != "exit status 0" || !errors.Is(gotCause, cause) {
+		t.Fatalf("exitStatusText(cause) = (%q, %v), want (exit status 0, cause)", status, gotCause)
+	}
+
+	if status, gotCause := exitStatusText(nil); status != "exit status 0" || gotCause != nil {
+		t.Fatalf("exitStatusText(nil) = (%q, %v), want (exit status 0, nil)", status, gotCause)
 	}
 }
 

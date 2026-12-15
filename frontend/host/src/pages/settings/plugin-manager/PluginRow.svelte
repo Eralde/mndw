@@ -578,6 +578,11 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
       {#if stopDetails !== undefined}
         <div class="mndw-installed__stop">
+          {#if stopDetails.exit !== undefined}
+            <p class="mndw-installed__runtime">
+              {hostT('settings.plugin-manager.backend-last-exit', {exit: stopDetails.exit})}
+            </p>
+          {/if}
           {#if stopDetails.error !== undefined}
             <p class="mndw-installed__runtime">
               {hostT('settings.plugin-manager.last-error')}: {stopDetails.error}

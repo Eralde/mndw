@@ -537,6 +537,9 @@ onMount(() => {
                 {#if runtime?.compatible === false}
                   <span>{hostT('settings.plugin-manager.incompatible')}</span>
                 {/if}
+                {#if runtime?.lastExit}
+                  <span>{hostT('settings.plugin-manager.backend-last-exit', {exit: runtime.lastExit})}</span>
+                {/if}
                 {#if runtime?.lastError}
                   <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
                 {/if}

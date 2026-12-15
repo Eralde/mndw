@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"errors"
+	"os/exec"
 	"time"
 )
 
@@ -31,6 +33,7 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 	desiredChanged := plugin != nil && plugin.desired != nil && plugin.desired.Enabled &&
 		!plugin.desired.Equal(record.service.spec)
 	healthy := record.service.status.StartedAt != nil && s.now().Sub(*record.service.status.StartedAt) >= healthyServiceDuration
+	lastExit, cause := exitStatusText(err)
 
 	if healthy {
 		record.service.status.ConsecutiveFailures = 0
@@ -55,7 +58,7 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 		}
 	} else if record.service.status.State != StateStopped {
 		if record.service.pending != nil {
-			_, retry := recordFailure(&record.service.status, s.now(), "exited", err)
+			_, retry := recordFailure(&record.service.status, s.now(), lastExit, cause)
 
 			if retry {
 				s.stopRetryTimerOnlyLocked(record)
@@ -72,7 +75,7 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 				}
 			}
 		} else {
-			s.transitionFailureLocked(record, pluginID, "exited", err)
+			s.transitionFailureLocked(record, pluginID, lastExit, cause)
 		}
 	}
 
@@ -83,14 +86,32 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 	s.runEffects(effects)
 }
 
+// exitStatusText returns the wait status text in the shape of os.ProcessState.String(): a nil wait error is a clean
+// exit (status 0), an exit error carries its status, and any other wait error also follows a clean exit, so it stays
+// as the cause.
+func exitStatusText(err error) (string, error) {
+	if err == nil {
+		return "exit status 0", nil
+	}
+
+	var exitErr *exec.ExitError
+
+	if errors.As(err, &exitErr) {
+		return exitErr.Error(), nil
+	}
+
+	return "exit status 0", err
+}
+
 // recordFailure advances status into backoff or, past the retry cutoff, failed.
 // It is deterministic over status plus the injected now and reports whether
 // the caller should schedule a retry and after what delay.
 func recordFailure(status *RuntimeStatus, now time.Time, lastExit string, err error) (time.Duration, bool) {
 	status.ConsecutiveFailures++
 	status.LastExit = lastExit
+	status.LastError = ""
 
-	if err != nil {
+	if err != nil && err.Error() != lastExit {
 		status.LastError = err.Error()
 	}
 

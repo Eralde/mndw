@@ -317,7 +317,7 @@ func TestRuleMarkServiceReady(t *testing.T) {
 // failStart records a failed start as a failure with a retry, if the run is still the plugin's.
 func TestRuleFailStart(t *testing.T) {
 	fail := func(h *ruleHarness) string {
-		h.s.failStart(h.run["beta"], "beta", errors.New("probe failed"))
+		h.s.failStart(h.run["beta"], "beta", "", errors.New("probe failed"))
 
 		return "failed"
 	}

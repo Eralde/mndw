@@ -300,6 +300,28 @@ describe('PluginManager', () => {
     void unmount(component);
   });
 
+  it('shows the last exit and last error in the diagnostics list', async () => {
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        runtime: {
+          state: 'failed',
+          restartCount: 2,
+          consecutiveFailures: 5,
+          lastExit: 'exit status 3',
+          lastError: 'readiness request: dial failed',
+        },
+      }),
+    ]));
+    const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
+      line.textContent?.replace(/\s+/g, ' ').trim()
+    );
+
+    expect(lines).toContain('Last exit: exit status 3');
+    expect(lines).toContain('Last error: readiness request: dial failed');
+
+    void unmount(component);
+  });
+
   it('keeps the supported protocols line for a plugin that lacks no host service', async () => {
     const {component, target} = await mountManager(clientWith([
       plugin({

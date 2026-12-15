@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -133,9 +131,7 @@ func TestWithTrailingSlashPreservesEscapedPath(t *testing.T) {
 
 func TestUploadStagesChecksSizeAndMoves(t *testing.T) {
 	fake := newWebDAVFake()
-
-	fake.setCollection("/dav/user/one")
-	fake.setCollection("/dav/user/one/two")
+	fake.setCollection("/dav/user")
 
 	server := httptest.NewTLSServer(fake)
 
@@ -163,7 +159,7 @@ func TestUploadStagesChecksSizeAndMoves(t *testing.T) {
 	}
 
 	requests := fake.requestsSnapshot()
-	wantMethods := []string{http.MethodPut, "PROPFIND", "MOVE"}
+	wantMethods := []string{"MKCOL", "MKCOL", "MKCOL", http.MethodPut, "PROPFIND", "MOVE"}
 
 	if len(requests) != len(wantMethods) {
 		t.Fatalf("requests %#v", requests)
@@ -179,250 +175,24 @@ func TestUploadStagesChecksSizeAndMoves(t *testing.T) {
 		}
 	}
 
-	put := requests[0]
+	if requests[0].path != "/dav/user/one/two/" || requests[1].path != "/dav/user/one/" ||
+		requests[2].path != "/dav/user/one/two/" {
+		t.Fatalf("MKCOL paths %#v, want deepest first then all folder levels", requests[:3])
+	}
+
+	put := requests[3]
 
 	if put.contentLength != int64(len(body)) || put.bodyBytes != len(body) {
 		t.Fatalf("PUT length %d, received %d, want %d", put.contentLength, put.bodyBytes, len(body))
 	}
 
-	if requests[1].depth != "0" || requests[2].overwrite != "F" || requests[2].destination == "" || put.expect != "100-continue" {
-		t.Fatalf("size or MOVE headers missing: %#v", requests[1:])
+	if requests[4].depth != "0" || requests[5].overwrite != "F" || requests[5].destination == "" || put.expect != "100-continue" {
+		t.Fatalf("size or MOVE headers missing: %#v", requests[4:])
 	}
 
 	if progress.Load() != int64(len(body)) {
 		t.Fatalf("reported sent %d, want %d", progress.Load(), len(body))
 	}
-}
-
-func TestUploadRewindsBodyAfterRefusedPUT(t *testing.T) {
-	cases := []struct {
-		name          string
-		firstPutRead  int
-		wantBodyBytes int
-	}{
-		{name: "partial body", firstPutRead: 256 << 10, wantBodyBytes: 256 << 10},
-		{name: "whole body", firstPutRead: -1, wantBodyBytes: 8 << 20},
-	}
-
-	body := bytes.Repeat([]byte("x"), 8<<20)
-
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			fake := newWebDAVFake()
-
-			fake.setCollection("/dav/user")
-
-			fake.firstPutRead = test.firstPutRead
-
-			server := httptest.NewTLSServer(fake)
-
-			defer server.Close()
-
-			client := newWebDAVClient(t, server, "one/two")
-			var progress atomic.Int64
-
-			if err := client.Upload(context.Background(), "copy", bytes.NewReader(body), int64(len(body)), func(delta int64) {
-				progress.Add(delta)
-			}); err != nil {
-				t.Fatal(err)
-			}
-
-			stored, ok := fake.file("/dav/user/one/two/copy")
-
-			if !ok || !bytes.Equal(stored, body) {
-				t.Fatalf("stored body matches upload: present %v, length %d, want %d", ok, len(stored), len(body))
-			}
-
-			requests := fake.requestsSnapshot()
-
-			if len(requests) < 4 || requests[0].method != http.MethodPut || requests[0].bodyBytes != test.wantBodyBytes {
-				t.Fatalf("first refused PUT %#v, want %d bytes read", requests, test.wantBodyBytes)
-			}
-
-			if progress.Load() != int64(len(body)) {
-				t.Fatalf("reported sent %d, want %d after retry", progress.Load(), len(body))
-			}
-		})
-	}
-}
-
-func TestUploadTracksTransportReplaysOnClosedReusedConnection(t *testing.T) {
-	var putCalls atomic.Int32
-	var propfindCalls atomic.Int32
-	var closedReusedConnection atomic.Bool
-	storedBody := make(chan []byte, 1)
-	idleServerConnections := make(chan net.Conn, 1)
-	var idleServerConnection net.Conn
-	bodySize := 8 << 20
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case "PROPFIND":
-			if propfindCalls.Add(1) == 1 {
-				w.WriteHeader(http.StatusNotFound)
-
-				return
-			}
-
-			w.Header().Set("Content-Type", "application/xml")
-			w.WriteHeader(207)
-
-			_, _ = fmt.Fprintf(w, `<d:multistatus xmlns:d="DAV:"><d:response><d:href>temp</d:href><d:propstat><d:prop><d:getcontentlength>%d</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`, bodySize)
-		case http.MethodPut:
-			switch putCalls.Add(1) {
-			case 1:
-				_, _ = io.CopyN(io.Discard, r.Body, 256<<10)
-
-				w.WriteHeader(http.StatusConflict)
-			case 2:
-				body, err := io.ReadAll(r.Body)
-				if err != nil {
-					http.Error(w, "bad body", http.StatusBadRequest)
-
-					return
-				}
-
-				storedBody <- body
-
-				w.WriteHeader(http.StatusCreated)
-			default:
-				w.WriteHeader(http.StatusInternalServerError)
-			}
-		case "MKCOL":
-			w.WriteHeader(http.StatusCreated)
-		case "MOVE":
-			w.WriteHeader(http.StatusCreated)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-	server.Config.ConnState = func(conn net.Conn, state http.ConnState) {
-		if state == http.StateIdle {
-			select {
-			case idleServerConnections <- conn:
-			default:
-			}
-		}
-	}
-
-	server.StartTLS()
-
-	defer server.Close()
-
-	roots := x509.NewCertPool()
-
-	roots.AddCert(server.Certificate())
-
-	dialer := &net.Dialer{}
-	dial := func(ctx context.Context, network string, address string) (net.Conn, error) {
-		conn, err := dialer.DialContext(ctx, network, address)
-		if err != nil {
-			return nil, err
-		}
-
-		return &failNextWriteConn{
-			Conn: conn,
-			closePeer: func() {
-				if idleServerConnection != nil {
-					_ = idleServerConnection.Close()
-				}
-			},
-		}, nil
-	}
-	client, err := New(Options{
-		BaseURL: server.URL + "/dav/user/", Folder: "one", User: "router-user", Password: "router-password",
-		Cloud: cloudnet.Options{RootCAs: roots, Dial: dial, IdleTimeout: time.Second}, DeleteTimeout: 40 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := client.Stat(context.Background(), "preflight"); !errors.Is(err, cloud.ErrNotFound) {
-		t.Fatalf("preflight Stat error %v, want not found", err)
-	}
-
-	select {
-	case idleServerConnection = <-idleServerConnections:
-	case <-time.After(time.Second):
-		t.Fatal("Stat connection did not become idle")
-	}
-
-	gotConnections := make(chan httptrace.GotConnInfo, 16)
-	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
-		gotConnections <- info
-
-		if info.Reused && closedReusedConnection.CompareAndSwap(false, true) {
-			tlsConnection, ok := info.Conn.(interface{ NetConn() net.Conn })
-
-			if !ok {
-				t.Errorf("reused connection type %T does not expose its network connection", info.Conn)
-
-				return
-			}
-
-			writeConnection, ok := tlsConnection.NetConn().(*failNextWriteConn)
-
-			if !ok {
-				t.Errorf("reused network connection type %T, want *failNextWriteConn", tlsConnection.NetConn())
-
-				return
-			}
-
-			writeConnection.failNextWrite.Store(true)
-		}
-	}}
-	ctx := httptrace.WithClientTrace(context.Background(), trace)
-	body := bytes.Repeat([]byte("x"), bodySize)
-	var progress atomic.Int64
-
-	if err := client.Upload(ctx, "copy", bytes.NewReader(body), int64(len(body)), func(delta int64) {
-		progress.Add(delta)
-	}); err != nil {
-		t.Fatalf("upload error %v; PUT calls %d, GotConn callbacks %d", err, putCalls.Load(), len(gotConnections))
-	}
-
-	select {
-	case stored := <-storedBody:
-		if !bytes.Equal(stored, body) {
-			t.Fatalf("stored body length %d does not match input length %d", len(stored), len(body))
-		}
-	default:
-		t.Fatal("retry PUT did not store a body")
-	}
-
-	if progress.Load() != int64(len(body)) {
-		t.Fatalf("reported sent %d, want %d after transport and WebDAV retries", progress.Load(), len(body))
-	}
-
-	var connections []httptrace.GotConnInfo
-
-	for len(gotConnections) > 0 {
-		connections = append(connections, <-gotConnections)
-	}
-
-	if len(connections) < 2 || !connections[0].Reused || connections[1].Reused {
-		t.Fatalf("upload connections %#v, want reused connection followed by fresh transport retry", connections)
-	}
-
-	if putCalls.Load() != 2 {
-		t.Fatalf("server PUT calls %d, want transport replay and WebDAV retry", putCalls.Load())
-	}
-}
-
-// failNextWriteConn fails one reused request before it writes request bytes.
-type failNextWriteConn struct {
-	net.Conn
-	failNextWrite atomic.Bool
-	closePeer     func()
-}
-
-func (c *failNextWriteConn) Write(buffer []byte) (int, error) {
-	if c.failNextWrite.CompareAndSwap(true, false) {
-		c.closePeer()
-
-		return 0, errors.New("injected stale connection write")
-	}
-
-	return c.Conn.Write(buffer)
 }
 
 func TestUploadSizeMismatchDoesNotMove(t *testing.T) {
@@ -449,180 +219,70 @@ func TestUploadSizeMismatchDoesNotMove(t *testing.T) {
 
 	requests := fake.requestsSnapshot()
 
-	if len(requests) != 4 || requests[0].method != http.MethodPut || requests[1].method != "MKCOL" ||
-		requests[2].method != http.MethodPut || requests[3].method != "PROPFIND" {
-		t.Fatalf("requests %#v, want PUT, MKCOL, retry PUT, size PROPFIND", requests)
+	if len(requests) != 3 || requests[0].method != "MKCOL" || requests[1].method != http.MethodPut ||
+		requests[2].method != "PROPFIND" {
+		t.Fatalf("requests %#v, want MKCOL, PUT, size PROPFIND", requests)
 	}
 
-	if !strings.HasSuffix(requests[1].path, "/") {
-		t.Fatalf("MKCOL path %q, want trailing slash", requests[1].path)
-	}
-}
-
-func TestUploadReportsMKCOLRefusalWhenRetryFails(t *testing.T) {
-	var putCalls int
-	var mkcolCalls int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPut:
-			putCalls++
-
-			if putCalls == 1 {
-				w.WriteHeader(http.StatusNotFound)
-
-				return
-			}
-
-			w.WriteHeader(http.StatusConflict)
-		case "MKCOL":
-			mkcolCalls++
-
-			w.WriteHeader(http.StatusForbidden)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "one/two")
-	err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
-	var remoteErr *cloud.Error
-
-	if !errors.As(err, &remoteErr) || remoteErr.Code != cloud.CodeForbidden || remoteErr.RemoteStatus != http.StatusForbidden || remoteErr.Step != "mkcol" {
-		t.Fatalf("error %#v, want MKCOL 403", err)
-	}
-
-	if putCalls != 2 || mkcolCalls != 2 {
-		t.Fatalf("PUT calls %d and MKCOL calls %d, want two each", putCalls, mkcolCalls)
+	if !strings.HasSuffix(requests[0].path, "/") {
+		t.Fatalf("MKCOL path %q, want trailing slash", requests[0].path)
 	}
 }
 
-func TestUploadReportsRetryPUTFailureWhenMKCOLRefusedParentExists(t *testing.T) {
-	var putCalls int
-	var mkcolCalls int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPut:
-			putCalls++
+func TestUploadUsesMKCOLRefusalOnlyForMissingFolderFailures(t *testing.T) {
+	cases := []struct {
+		name        string
+		mkcolStatus int
+		putStatus   int
+		wantCode    string
+		wantStatus  int
+		wantStep    string
+	}{
+		{
+			name: "missing folder", mkcolStatus: http.StatusForbidden, putStatus: http.StatusConflict,
+			wantCode: cloud.CodeForbidden, wantStatus: http.StatusForbidden, wantStep: "mkcol",
+		},
+		{
+			name: "other put failure", mkcolStatus: http.StatusForbidden, putStatus: http.StatusInternalServerError,
+			wantCode: cloud.CodeServer, wantStatus: http.StatusInternalServerError, wantStep: "put",
+		},
+		{
+			name: "existing folder", mkcolStatus: http.StatusMethodNotAllowed, putStatus: http.StatusConflict,
+			wantCode: cloud.CodeNotFound, wantStatus: http.StatusConflict, wantStep: "put",
+		},
+	}
 
-			if putCalls == 1 {
-				w.WriteHeader(http.StatusNotFound)
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var methods []string
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				methods = append(methods, r.Method)
 
-				return
+				switch r.Method {
+				case "MKCOL":
+					w.WriteHeader(test.mkcolStatus)
+				case http.MethodPut:
+					w.WriteHeader(test.putStatus)
+				default:
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+
+			defer server.Close()
+
+			client := newWebDAVClient(t, server, "one")
+			err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
+			var remoteErr *cloud.Error
+
+			if !errors.As(err, &remoteErr) || remoteErr.Code != test.wantCode ||
+				remoteErr.RemoteStatus != test.wantStatus || remoteErr.Step != test.wantStep {
+				t.Fatalf("error %#v, want %s status %d at %s", err, test.wantCode, test.wantStatus, test.wantStep)
 			}
 
-			w.WriteHeader(http.StatusInsufficientStorage)
-		case "MKCOL":
-			mkcolCalls++
-
-			if mkcolCalls == 1 {
-				w.WriteHeader(http.StatusMethodNotAllowed)
-
-				return
+			if !reflect.DeepEqual(methods, []string{"MKCOL", http.MethodPut}) {
+				t.Fatalf("methods %#v, want MKCOL then one PUT", methods)
 			}
-
-			w.WriteHeader(http.StatusCreated)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "one/two")
-	err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
-	var remoteErr *cloud.Error
-
-	if !errors.As(err, &remoteErr) || remoteErr.Code != cloud.CodeFull ||
-		remoteErr.RemoteStatus != http.StatusInsufficientStorage || remoteErr.Step != "put" {
-		t.Fatalf("error %#v, want cloud-full status 507 at put", err)
-	}
-
-	if putCalls != 2 || mkcolCalls != 2 {
-		t.Fatalf("PUT calls %d and MKCOL calls %d, want two each", putCalls, mkcolCalls)
-	}
-}
-
-func TestUploadIgnoresMKCOLRefusalWhenRetrySucceeds(t *testing.T) {
-	var methods []string
-	var putCalls int
-	var mkcolCalls int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		methods = append(methods, r.Method)
-
-		switch r.Method {
-		case http.MethodPut:
-			putCalls++
-
-			if putCalls == 1 {
-				w.WriteHeader(http.StatusNotFound)
-
-				return
-			}
-
-			_, _ = io.Copy(io.Discard, r.Body)
-
-			w.WriteHeader(http.StatusCreated)
-		case "MKCOL":
-			mkcolCalls++
-
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		case "PROPFIND":
-			w.WriteHeader(207)
-
-			_, _ = io.WriteString(w, `<d:multistatus xmlns:d="DAV:"><d:response><d:href>copy</d:href><d:propstat><d:prop><d:getcontentlength>4</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`)
-		case "MOVE":
-			w.WriteHeader(http.StatusCreated)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "one/two")
-
-	if err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil); err != nil {
-		t.Fatalf("upload failed after successful retry: %v", err)
-	}
-
-	if putCalls != 2 || mkcolCalls != 2 {
-		t.Fatalf("PUT calls %d and MKCOL calls %d, want two each", putCalls, mkcolCalls)
-	}
-
-	wantMethods := []string{http.MethodPut, "MKCOL", "MKCOL", http.MethodPut, "PROPFIND", "MOVE"}
-
-	if !reflect.DeepEqual(methods, wantMethods) {
-		t.Fatalf("methods %#v, want %#v", methods, wantMethods)
-	}
-}
-
-func TestUploadDoesNotCreateFoldersForOtherPutFailures(t *testing.T) {
-	var putCalls int
-	var mkcolCalls int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
-			putCalls++
-
-			w.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		if r.Method == "MKCOL" {
-			mkcolCalls++
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "one/two")
-	err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
-	if errorCode(err) != cloud.CodeServer || putCalls != 1 || mkcolCalls != 0 {
-		t.Fatalf("error %v, PUT calls %d, MKCOL calls %d; want one server-error PUT and no MKCOL", err, putCalls, mkcolCalls)
+		})
 	}
 }
 
@@ -697,8 +357,9 @@ func TestMovePreconditionFailedReturnsStatus(t *testing.T) {
 
 	requests := fake.requestsSnapshot()
 
-	if len(requests) != 3 || requests[2].method != "MOVE" {
-		t.Fatalf("requests %#v, want PUT, size PROPFIND, MOVE with no follow-up Stat", requests)
+	if len(requests) != 4 || requests[0].method != "MKCOL" || requests[1].method != http.MethodPut ||
+		requests[2].method != "PROPFIND" || requests[3].method != "MOVE" {
+		t.Fatalf("requests %#v, want MKCOL, PUT, size PROPFIND, MOVE with no follow-up Stat", requests)
 	}
 }
 

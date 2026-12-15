@@ -30,8 +30,6 @@ type webDAVFake struct {
 	files        map[string][]byte
 	collections  map[string]bool
 	requests     []webDAVRequest
-	putCalls     int
-	firstPutRead int
 	sizeDelta    int
 	deleteStatus int
 	blockPut     bool
@@ -118,30 +116,9 @@ func (f *webDAVFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		f.mu.Lock()
 
-		f.putCalls++
-		firstPut := f.putCalls == 1
 		parentExists := f.collections[path.Dir(r.URL.Path)]
-		firstPutRead := f.firstPutRead
 
 		if !parentExists {
-			f.mu.Unlock()
-
-			if firstPut && firstPutRead > 0 {
-				read, _ := io.CopyN(io.Discard, r.Body, int64(firstPutRead))
-				request.bodyBytes = int(read)
-			} else if firstPut && firstPutRead < 0 {
-				body, err := io.ReadAll(r.Body)
-				if err != nil {
-					http.Error(w, "bad body", http.StatusBadRequest)
-
-					return
-				}
-
-				request.bodyBytes = len(body)
-			}
-
-			f.mu.Lock()
-
 			f.requests = append(f.requests, request)
 
 			f.mu.Unlock()

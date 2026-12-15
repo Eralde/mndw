@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"device-backup-page/internal/cloud"
@@ -101,47 +99,24 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 		}
 	}()
 
-	resp, firstAttempt, err := c.put(ctx, tempURL, body, size, sent)
+	mkcolRefusal, err := c.makeFolders(ctx)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.put(ctx, tempURL, body, size, sent)
 	if err != nil {
 		return err
 	}
 
 	if !cloudnet.Success(resp.StatusCode) {
-		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusConflict {
-			return statusError(resp, "put", c.host)
+		putErr := statusError(resp, "put", c.host)
+
+		if mkcolRefusal != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict) {
+			return mkcolRefusal
 		}
 
-		cloudnet.DrainClose(resp.Body)
-
-		if err := firstAttempt.wait(ctx); err != nil {
-			return err
-		}
-
-		if sent != nil {
-			if sentBytes := firstAttempt.bytesRead.Load(); sentBytes > 0 {
-				sent(-sentBytes)
-			}
-		}
-
-		mkcolRefusal, err := c.makeFolders(ctx)
-		if err != nil {
-			return err
-		}
-
-		resp, _, err = c.put(ctx, tempURL, body, size, sent)
-		if err != nil {
-			return err
-		}
-
-		if !cloudnet.Success(resp.StatusCode) {
-			putErr := statusError(resp, "put", c.host)
-
-			if mkcolRefusal != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict) {
-				return mkcolRefusal
-			}
-
-			return putErr
-		}
+		return putErr
 	}
 
 	cloudnet.DrainClose(resp.Body)
@@ -168,17 +143,15 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 	return nil
 }
 
-func (c *Client) put(ctx context.Context, target *url.URL, body io.ReadSeeker, size int64, sent func(int64)) (*http.Response, *putAttempt, error) {
+func (c *Client) put(ctx context.Context, target *url.URL, body io.ReadSeeker, size int64, sent func(int64)) (*http.Response, error) {
 	if _, err := body.Seek(0, io.SeekStart); err != nil {
-		return nil, nil, &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
+		return nil, &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
 	}
 
 	requestCtx := cloudnet.WithProgress(ctx, sent)
-	attempt := &putAttempt{}
-	requestBody := attempt.newBody(body)
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPut, target.String(), requestBody)
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPut, target.String(), body)
 	if err != nil {
-		return nil, nil, &cloud.Error{Code: cloud.CodeServer, Step: "put", Host: c.host}
+		return nil, &cloud.Error{Code: cloud.CodeServer, Step: "put", Host: c.host}
 	}
 
 	req.ContentLength = size
@@ -187,86 +160,12 @@ func (c *Client) put(ctx context.Context, target *url.URL, body io.ReadSeeker, s
 			return nil, seekErr
 		}
 
-		return attempt.newBody(body), nil
+		return io.NopCloser(body), nil
 	}
 
 	req.Header.Set("Expect", "100-continue")
 
-	resp, err := c.do(req, "put")
-
-	return resp, attempt, err
-}
-
-// putAttempt tracks the original PUT body and any bodies made by transport retries.
-type putAttempt struct {
-	mu        sync.Mutex
-	latest    *putBody
-	bytesRead atomic.Int64
-}
-
-func (a *putAttempt) newBody(reader io.Reader) *putBody {
-	body := &putBody{reader: reader, attempt: a, done: make(chan struct{})}
-
-	a.mu.Lock()
-
-	a.latest = body
-
-	a.mu.Unlock()
-
-	return body
-}
-
-// wait waits for the latest body because net/http may replace a closed body through GetBody.
-func (a *putAttempt) wait(ctx context.Context) error {
-	for {
-		a.mu.Lock()
-
-		body := a.latest
-
-		a.mu.Unlock()
-
-		if body == nil {
-			return nil
-		}
-
-		select {
-		case <-body.done:
-			a.mu.Lock()
-
-			latest := a.latest
-
-			a.mu.Unlock()
-
-			if latest == body {
-				return nil
-			}
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
-type putBody struct {
-	reader  io.Reader
-	attempt *putAttempt
-	done    chan struct{}
-	once    sync.Once
-}
-
-func (b *putBody) Read(buffer []byte) (int, error) {
-	n, err := b.reader.Read(buffer)
-
-	if n > 0 {
-		b.attempt.bytesRead.Add(int64(n))
-	}
-
-	return n, err
-}
-
-func (b *putBody) Close() error {
-	b.once.Do(func() { close(b.done) })
-
-	return nil
+	return c.do(req, "put")
 }
 
 // Stat returns ErrNotFound when name is absent from the configured folder.
@@ -337,32 +236,53 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 }
 
 func (c *Client) makeFolders(ctx context.Context) (refusal error, err error) {
-	for depth := 1; depth <= len(c.folder); depth++ {
-		folderURL := withTrailingSlash(c.urlForSegments(c.folder[:depth]...))
-		req, err := http.NewRequestWithContext(ctx, "MKCOL", folderURL.String(), nil)
-		if err != nil {
-			return refusal, &cloud.Error{Code: cloud.CodeServer, Step: "mkcol", Host: c.host}
-		}
+	resp, err := c.makeFolder(ctx, len(c.folder))
+	if err != nil {
+		return nil, err
+	}
 
-		resp, err := c.do(req, "mkcol")
+	if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed {
+		cloudnet.DrainClose(resp.Body)
+
+		return nil, nil
+	}
+
+	if resp.StatusCode != http.StatusConflict {
+		return statusError(resp, "mkcol", c.host), nil
+	}
+
+	cloudnet.DrainClose(resp.Body)
+
+	for depth := 1; depth <= len(c.folder); depth++ {
+		resp, err = c.makeFolder(ctx, depth)
 		if err != nil {
 			return refusal, err
 		}
 
-		if !cloudnet.Success(resp.StatusCode) {
-			if refusal == nil {
-				refusal = statusError(resp, "mkcol", c.host)
-			} else {
-				cloudnet.DrainClose(resp.Body)
-			}
+		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed {
+			cloudnet.DrainClose(resp.Body)
 
 			continue
 		}
 
-		cloudnet.DrainClose(resp.Body)
+		if refusal == nil {
+			refusal = statusError(resp, "mkcol", c.host)
+		} else {
+			cloudnet.DrainClose(resp.Body)
+		}
 	}
 
 	return refusal, nil
+}
+
+func (c *Client) makeFolder(ctx context.Context, depth int) (*http.Response, error) {
+	folderURL := withTrailingSlash(c.urlForSegments(c.folder[:depth]...))
+	req, err := http.NewRequestWithContext(ctx, "MKCOL", folderURL.String(), nil)
+	if err != nil {
+		return nil, &cloud.Error{Code: cloud.CodeServer, Step: "mkcol", Host: c.host}
+	}
+
+	return c.do(req, "mkcol")
 }
 
 func (c *Client) statAt(ctx context.Context, target *url.URL, step string, absentIsNotFound bool) (cloud.Entry, error) {

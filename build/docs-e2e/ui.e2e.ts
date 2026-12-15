@@ -166,6 +166,12 @@ async function expectMenuTriggerOffset(menu: Locator, trigger: Locator, expected
   ).toBeLessThanOrEqual(2);
 }
 
+async function expectPopoverPositioned(overlay: Locator): Promise<void> {
+  const positioner = overlay.locator('xpath=ancestor::*[contains(@class,"mndw-overlay-positioner")]');
+
+  await expect(positioner).not.toHaveClass(/mndw-overlay-positioner--unpositioned/u);
+}
+
 async function expectUncheckedIndicatorDiffers(unchecked: Locator, checked: Locator): Promise<void> {
   const uncheckedBackground = await unchecked.locator('[part="indicator"]')
     .evaluate((indicatorElement) => getComputedStyle(indicatorElement).backgroundColor);
@@ -652,6 +658,7 @@ test('desktop select uses anchored popover and updates value', async ({page}) =>
   const panel = page.locator('.mndw-overlay-positioner--popover mndw-select-panel');
 
   await expect(panel).toBeVisible();
+  await expectPopoverPositioned(panel);
 
   const selectBounds = await select.boundingBox();
   const panelBounds = await panel.boundingBox();
@@ -866,6 +873,7 @@ async function exerciseColumnVisibilityMenu(page: Page): Promise<void> {
 
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(3);
+  await expectPopoverPositioned(menu);
 
   const openedMenuTriggerOffset = await menuTriggerOffset(menu, menuTrigger);
 

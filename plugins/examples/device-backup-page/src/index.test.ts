@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {settled} from 'svelte';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {testBackendErrors} from '@mndw/sdk/testing';
-import type {MndwInput, MndwSegmented, MndwSwitch} from '@mndw/ui';
+import type {MndwField, MndwInput, MndwSegmented, MndwSwitch} from '@mndw/ui';
 import {VALIDATE_REPLIES} from './test-support/validate-replies';
 import {type Answer, golden, previewBody, statusBody} from './test-support/wire';
 import {type Backend, type Mounted, backendWith, choose, mountPage, type} from './test-support/page';
@@ -1191,6 +1191,16 @@ describe('the status in the header', () => {
       'Error',
       'The last backup failed',
     ],
+    [
+      'the last copy did not reach the cloud and no retry waits',
+      (backend: Backend) => {
+        backend.status = statusBody('status-cloud-failed');
+      },
+      'warning',
+      'cloud-failed',
+      'Warning',
+      'The last copy did not reach the cloud',
+    ],
   ])('says the right thing when %s', async (_name, change, state, reason, label, why) => {
     const page = open(change);
 
@@ -2072,7 +2082,7 @@ describe('the copies', () => {
     expect(page.host.querySelector('table')).toBeNull();
     expect(text(page, 'copy-saved')).toBe('Dec 12, 2026, 20:23');
     expect(rows[0]?.querySelector('[data-testid="copy-meta"]')?.textContent?.replace(/[ \n]+/g, ' ').trim())
-      .toBe('Dec 12, 2026, 20:23 · 10\u00a0B');
+      .toBe('Dec 12, 2026, 20:23 · 10\u00a0B In the cloud, Dec 13, 2026, 12:10');
     expect(rows[0]?.querySelector('[data-testid="copy-size"]')?.localName).toBe('strong');
 
     const link = rows[0]?.querySelector('a');
@@ -3126,5 +3136,476 @@ describe('the schedule after a detour through another choice', () => {
 
       expect(timeField(page).value).toBe('04:15');
     });
+  });
+});
+
+describe('the cloud', () => {
+  const SECRET = 'hunter2-app-password';
+  const SECRET_KEY = 'wJalrXUtnFEMI-secret-key';
+
+  const status = (name: string, change?: (body: Record<string, any>) => void) => (backend: Backend) => {
+    backend.status = statusBody(name, change);
+  };
+  const cloudSettings = (page: Mounted): Record<string, any> =>
+    page.posted('cloud-settings').at(-1) as Record<string, any>;
+
+  /** Opens Settings and waits for the cloud card. */
+  async function openCloud(change?: (backend: Backend) => void): Promise<Mounted> {
+    const page = open(change);
+
+    await ready(page);
+    await vi.waitFor(() => expect(page.has('cloud-card')).toBe(true));
+
+    return page;
+  }
+
+  async function turnOn(page: Mounted): Promise<void> {
+    (page.q('cloud-switch') as MndwSwitch).checked = true;
+    page.q('cloud-switch').dispatchEvent(new Event('change', {bubbles: true}));
+    await settled();
+  }
+
+  async function fillWebDav(page: Mounted): Promise<void> {
+    await type(page.q('cloud-url'), 'https://cloud.example.test/dav/');
+    // Spaces pasted around a login do not reach the cloud.
+    await type(page.q('cloud-user'), ' router ');
+    await type(page.q('cloud-password'), SECRET);
+  }
+
+  const errorOf = (page: Mounted, testId: string): string => (page.q(testId).parentElement as MndwField).error;
+  const fieldValues = (page: Mounted): string[] =>
+    [...page.host.querySelectorAll<HTMLElement & {value?: string}>('mndw-input')].map((input) => input.value ?? '');
+
+  it('sends the typed form, checks it, and never shows the password again once it is saved', async () => {
+    const page = await openCloud();
+
+    await turnOn(page);
+    await fillWebDav(page);
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+
+    expect(cloudSettings(page)).toEqual({
+      enabled: true,
+      kind: 'webdav',
+      folder: 'mndw-backups',
+      keepCloud: 7,
+      noDelete: false,
+      webdav: {url: 'https://cloud.example.test/dav/', user: 'router', password: SECRET},
+      force: false,
+    });
+    expect(page.has('cloud-password-set')).toBe(true);
+    expect(page.has('cloud-password')).toBe(false);
+    expect(page.host.innerHTML).not.toContain(SECRET);
+    expect(fieldValues(page)).not.toContain(SECRET);
+    expect(text(page, 'cloud-password-set')).toContain('Set');
+
+    // Replacing starts from an empty field: nothing of the old text was kept in the page.
+    page.q('cloud-password-replace').click();
+    await settled();
+
+    expect((page.q('cloud-password') as MndwInput).value).toBe('');
+  });
+
+  it('asks for the password again as soon as the address changes, and keeps it for a change of folder', async () => {
+    const page = await openCloud(status('status-cloud-sent'));
+
+    expect(page.has('cloud-password-set')).toBe(true);
+
+    await type(page.q('cloud-folder'), 'other');
+
+    expect(page.has('cloud-password-set')).toBe(true);
+
+    await type(page.q('cloud-url'), 'https://elsewhere.example.test/dav/');
+
+    expect(page.has('cloud-password-set')).toBe(false);
+    expect(page.q('cloud-password').getAttribute('autocomplete')).toBe('new-password');
+  });
+
+  it('asks again for the secret key when the bucket changes, and shows the access key', async () => {
+    const page = await openCloud(status('status-cloud-s3'));
+
+    expect(fieldValues(page)).toContain('visible-key');
+    expect(page.has('cloud-secret-key-set')).toBe(true);
+
+    await type(page.q('cloud-bucket'), 'another-bucket');
+    await type(page.q('cloud-secret-key'), `${SECRET_KEY} `);
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+
+    expect(cloudSettings(page).s3).toEqual({
+      endpoint: 'https://s3.example.test',
+      region: 'us-east-1',
+      bucket: 'another-bucket',
+      accessKey: 'visible-key',
+      secretKey: SECRET_KEY,
+    });
+    expect(page.host.innerHTML).not.toContain(SECRET_KEY);
+  });
+
+  it('shows a failed check with its words and the server\'s answer, and Save anyway sends force', async () => {
+    const page = await openCloud((backend) => {
+      backend.cloudSave = golden<Answer>('cloud-check-failed');
+    });
+
+    await turnOn(page);
+    await fillWebDav(page);
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-check-failed')).toBe(true));
+
+    expect(text(page, 'cloud-check-failed')).toContain('did not accept the login');
+    expect(text(page, 'cloud-check-failed')).toContain(
+      'Step: sending the file. · The server answered 401. · Server: cloud.example.test.',
+    );
+    expect(page.has('cloud-saved')).toBe(false);
+
+    mountedState().cloudSave = null;
+    page.q('cloud-save-anyway').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+
+    expect(page.posted('cloud-settings').map((body) => (body as {force: boolean}).force)).toEqual([false, true]);
+    expect(page.has('cloud-check-failed')).toBe(false);
+  });
+
+  it('shows a refused field at that field, and the warning of a check that passed with one', async () => {
+    const page = await openCloud((backend) => {
+      backend.cloudSave = golden<Record<string, Answer>>('errors')['cloud-settings-bad-url'] ?? null;
+    });
+
+    await turnOn(page);
+    await fillWebDav(page);
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(errorOf(page, 'cloud-url')).not.toBe(''));
+
+    expect(errorOf(page, 'cloud-url')).toBe('Enter an address that starts with https://.');
+    expect(page.has('cloud-check-failed')).toBe(false);
+
+    mountedState().cloudSave = golden<Answer>('cloud-saved');
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved-warning')).toBe(true));
+
+    expect(text(page, 'cloud-saved-warning')).toContain('a file left by an interrupted send stays in the cloud');
+  });
+
+  it('words a refused S3 address for more than its scheme', async () => {
+    const page = await openCloud((backend) => {
+      status('status-cloud-s3')(backend);
+      backend.cloudSave = {status: 400, body: {ok: false, error: {code: 'bad-cloud-url', field: 'endpoint'}}};
+    });
+
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(errorOf(page, 'cloud-endpoint')).not.toBe(''));
+
+    expect(errorOf(page, 'cloud-endpoint')).toContain('with nothing after it');
+  });
+
+  it('never sends a secret that is typed but hidden behind "Set"', async () => {
+    const page = await openCloud(status('status-cloud-sent'));
+
+    // Replace, type, and go round through the other kind: the badge is back, so the typed text must not go.
+    page.q('cloud-password-replace').click();
+    await settled();
+    await type(page.q('cloud-password'), SECRET);
+    await choose(page.q('cloud-kind'), 's3');
+    await choose(page.q('cloud-kind'), 'webdav');
+
+    expect(page.has('cloud-password-set')).toBe(true);
+
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+
+    expect(cloudSettings(page).webdav.password).toBe('');
+
+    // A password typed for another address does not come back when the address is put back.
+    await type(page.q('cloud-url'), 'https://elsewhere.example.test/dav/');
+    await type(page.q('cloud-password'), SECRET);
+    await type(page.q('cloud-url'), 'https://cloud.example.test/dav/');
+
+    expect(page.has('cloud-password-set')).toBe(true);
+
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.posted('cloud-settings')).toHaveLength(2));
+
+    expect(cloudSettings(page).webdav.password).toBe('');
+  });
+
+  it('asks before Copies replaces a cloud card with unsaved changes, and stays on Settings when declined', async () => {
+    const page = await openCloud(status('status-cloud-sent'));
+
+    await openTab(page, 'copies');
+    await vi.waitFor(() => expect(page.has('run-card')).toBe(true));
+    await openTab(page, 'settings');
+    await vi.waitFor(() => expect(page.has('cloud-card')).toBe(true));
+
+    // Nothing was changed, so nothing is asked.
+    expect(page.fixture.overlay.confirms).toHaveLength(0);
+
+    await type(page.q('cloud-folder'), 'other');
+    await openTab(page, 'copies');
+    await vi.waitFor(() => expect(page.fixture.overlay.confirms).toHaveLength(1));
+
+    expect(page.fixture.overlay.confirms[0]?.options).toMatchObject({
+      message: 'Unsaved changes will be lost. Switch anyway?',
+      cancelLabel: 'Cancel',
+    });
+
+    page.fixture.overlay.confirms[0]?.answer(false);
+    await vi.waitFor(() => expect((page.q('tabs') as HTMLElement & {value: string}).value).toBe('settings'));
+
+    expect(page.has('cloud-card')).toBe(true);
+    expect((page.q('cloud-folder') as MndwInput).value).toBe('other');
+
+    await openTab(page, 'copies');
+    await vi.waitFor(() => expect(page.fixture.overlay.confirms).toHaveLength(2));
+    page.fixture.overlay.confirms[1]?.answer(true);
+    await vi.waitFor(() => expect(page.has('run-card')).toBe(true));
+
+    expect(page.has('cloud-card')).toBe(false);
+  });
+
+  describe('while it works', () => {
+    it('says it checks for a checked save, and holds the form still', async () => {
+      let release = (): void => undefined;
+      const page = await openCloud((backend) => {
+        backend.cloudGate = new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+
+      await turnOn(page);
+      await fillWebDav(page);
+      page.q('cloud-save').click();
+      await vi.waitFor(() => expect(page.has('cloud-working')).toBe(true));
+
+      expect(text(page, 'cloud-working')).toBe('Checking…');
+      expect((page.q('cloud-url') as MndwInput).disabled).toBe(true);
+      expect((page.q('cloud-switch') as MndwSwitch).disabled).toBe(true);
+
+      release();
+      await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+    });
+
+    it('says it saves for a switched-off form and for Save anyway', async () => {
+      let release = (): void => undefined;
+      const page = await openCloud((backend) => {
+        backend.cloudGate = new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+
+      await fillWebDav(page);
+      page.q('cloud-save').click();
+      await vi.waitFor(() => expect(page.has('cloud-working')).toBe(true));
+
+      expect(text(page, 'cloud-working')).toBe('Saving…');
+
+      release();
+      await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+    });
+
+    it('says nothing of a check while the user is asked whether to erase the keys', async () => {
+      const page = await openCloud(status('status-cloud-sent'));
+
+      page.q('cloud-forget').click();
+      await vi.waitFor(() => expect(page.fixture.overlay.confirms).toHaveLength(1));
+
+      expect(page.has('cloud-working')).toBe(false);
+      expect((page.q('cloud-forget') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
+
+      page.fixture.overlay.confirms[0]?.answer(false);
+    });
+  });
+
+  it('saves a switched-off form at once, without a check', async () => {
+    const page = await openCloud();
+
+    await fillWebDav(page);
+    page.q('cloud-save').click();
+    await vi.waitFor(() => expect(page.has('cloud-saved')).toBe(true));
+
+    expect(cloudSettings(page)).toMatchObject({enabled: false, force: true});
+  });
+
+  it('hides the number of copies while old copies are not deleted, and says what that asks of the account', async () => {
+    const page = await openCloud();
+
+    expect(page.has('cloud-keep')).toBe(true);
+    expect(page.has('cloud-note-webdav')).toBe(false);
+
+    (page.q('cloud-no-delete') as HTMLElement & {checked: boolean}).checked = true;
+    page.q('cloud-no-delete').dispatchEvent(new Event('change', {bubbles: true}));
+    await settled();
+
+    expect(page.has('cloud-keep')).toBe(false);
+    expect(text(page, 'cloud-note-webdav')).toContain('rename files');
+  });
+
+  it('tells S3 users about the bucket\'s versions', async () => {
+    const page = await openCloud(status('status-cloud-s3'));
+
+    expect(text(page, 'cloud-note-b2')).toContain('Keep only the last version');
+    expect(page.has('cloud-note-webdav')).toBe(false);
+  });
+
+  it('erases the keys only after the user confirms, and then shows the defaults', async () => {
+    const page = await openCloud(status('status-cloud-sent'));
+
+    page.q('cloud-forget').click();
+    await vi.waitFor(() => expect(page.fixture.overlay.confirms).toHaveLength(1));
+    page.fixture.overlay.confirms[0]?.answer(false);
+    await vi.waitFor(() => expect((page.q('cloud-forget') as HTMLElement & {disabled: boolean}).disabled).toBe(false));
+
+    expect(page.count('cloud-forget')).toBe(0);
+
+    page.q('cloud-forget').click();
+    await vi.waitFor(() => expect(page.fixture.overlay.confirms).toHaveLength(2));
+
+    expect(page.fixture.overlay.confirms[1]?.options).toMatchObject({
+      title: 'Disconnect the cloud?',
+      confirmLabel: 'Disconnect',
+      danger: true,
+    });
+    expect(String(page.fixture.overlay.confirms[1]?.options.message)).toContain('Also cancel this app password');
+
+    page.fixture.overlay.confirms[1]?.answer(true);
+    await vi.waitFor(() => expect(page.count('cloud-forget')).toBe(1));
+    await vi.waitFor(() => expect(page.has('cloud-forget')).toBe(false));
+
+    expect(fieldValues(page)).toContain('mndw-backups');
+  });
+
+  describe('Send now', () => {
+    const sendState = (page: Mounted): {disabled: boolean; reason: string | null} => ({
+      disabled: (page.q('send-now') as HTMLElement & {disabled: boolean}).disabled,
+      reason: page.has('send-blocked') ? page.q('send-blocked').dataset.reason ?? null : null,
+    });
+    const unsent = (backend: Backend): void => {
+      backend.copies = {
+        ...backend.copies,
+        copies: (backend.copies.copies as Array<Record<string, unknown>>).map(({cloudAt: _, ...rest}) => rest),
+      };
+    };
+    const fakeTimers = (): void => {
+      vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
+    };
+
+    it('is off with the backend\'s own sentence while the newest copy is already in the cloud', async () => {
+      const page = open(status('status-cloud-sent'));
+
+      await ready(page, 'copies');
+      await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+      expect(sendState(page)).toEqual({disabled: true, reason: 'cloud-already'});
+      expect(text(page, 'send-blocked')).toBe('The newest copy is already in the cloud or on its way.');
+    });
+
+    it('words a refusal of the backend and sends nothing more', async () => {
+      const page = open((backend) => {
+        status('status-cloud-sent')(backend);
+        unsent(backend);
+        backend.cloudUpload = golden<Record<string, Answer>>('errors')['cloud-upload-off'] ?? null;
+      });
+
+      await ready(page, 'copies');
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(false));
+      page.q('send-now').click();
+      await vi.waitFor(() => expect(page.has('send-problem')).toBe(true));
+
+      expect(text(page, 'send-problem')).toBe('Sending to the cloud is off. Turn it on in Settings.');
+      expect(sendState(page).disabled).toBe(false);
+    });
+
+    it('keeps the button off and polls every 2 s from the accepted request until the status shows the send', async () => {
+      fakeTimers();
+
+      const page = open((backend) => {
+        status('status-cloud-sent')(backend);
+        unsent(backend);
+      });
+
+      await ready(page, 'copies');
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(false));
+      page.q('send-now').click();
+      await vi.waitFor(() => expect(sendState(page)).toEqual({disabled: true, reason: 'cloud-already'}));
+
+      // The backend has not named the upload yet, so this status shows nothing of it.
+      const asked = page.count('status');
+
+      await vi.advanceTimersByTimeAsync(4000);
+
+      expect(page.count('status') - asked).toBeGreaterThanOrEqual(2);
+      expect(sendState(page).disabled).toBe(true);
+    });
+
+    it('lets go of the button after 30 s when the status never shows the send', async () => {
+      fakeTimers();
+
+      const page = open((backend) => {
+        status('status-cloud-sent')(backend);
+        unsent(backend);
+      });
+
+      await ready(page, 'copies');
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(false));
+      page.q('send-now').click();
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(true));
+      await vi.advanceTimersByTimeAsync(29_000);
+
+      expect(sendState(page).disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(sendState(page)).toEqual({disabled: false, reason: null});
+    });
+
+    it('lets go of the button when a newer result of a send shows, even one that failed', async () => {
+      fakeTimers();
+
+      const page = open((backend) => {
+        status('status-cloud-sent')(backend);
+        unsent(backend);
+      });
+
+      await ready(page, 'copies');
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(false));
+      page.q('send-now').click();
+      await vi.waitFor(() => expect(sendState(page).disabled).toBe(true));
+
+      mountedState().status = statusBody('status-cloud-failed');
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.waitFor(() => expect(page.has('cloud-outcome')).toBe(true));
+
+      expect(sendState(page)).toEqual({disabled: false, reason: null});
+    });
+  });
+
+  it('marks a copy that is in the cloud with the time it got there, and no other', async () => {
+    const page = open();
+
+    await vi.waitFor(() => expect(page.has('copies-card')).toBe(true));
+
+    const marks = page.host.querySelectorAll('[data-testid="in-cloud"]');
+
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.textContent).toBe('In the cloud, Dec 13, 2026, 12:10');
+    expect(marks[0]?.closest('li')?.textContent).toContain(
+      `${'KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z'}`,
+    );
+    expect(page.host.querySelectorAll('[data-testid="copy-row"]')[1]?.querySelector('[data-testid="in-cloud"]'))
+      .toBeNull();
+  });
+
+  it('polls every 2 s while a copy goes to the cloud', async () => {
+    vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
+
+    const page = open(status('status-cloud-uploading'));
+
+    await ready(page, 'copies');
+    await vi.waitFor(() => expect(text(page, 'cloud-outcome')).toContain('Sending to the cloud: 4.1 kB of 8.2 kB'));
+
+    const asked = page.count('status');
+
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(page.count('status') - asked).toBeGreaterThanOrEqual(2);
   });
 });

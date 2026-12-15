@@ -1,5 +1,14 @@
 import type {
   ApiFailure,
+  CloudKind,
+  CloudLast,
+  CloudPending,
+  CloudS3,
+  CloudSaved,
+  CloudSettings,
+  CloudState,
+  CloudUpload,
+  CloudWebDav,
   CopiesAnswer,
   CopyInfo,
   CronFields,
@@ -124,12 +133,93 @@ function decodeLast(value: unknown): LastRun | null {
   };
 }
 
+function decodeCloudSettings(value: unknown): CloudSettings {
+  const body = record(value, 'cloud settings');
+  const kind = text(body.kind, 'cloud.kind');
+
+  if (kind !== 'webdav' && kind !== 's3') {
+    throw new DecodeError('cloud.kind');
+  }
+
+  const webdav = isRecord(body.webdav)
+    ? {
+      url: text(body.webdav.url, 'cloud.webdav.url'),
+      user: text(body.webdav.user, 'cloud.webdav.user'),
+      passwordSet: body.webdav.passwordSet === true,
+    } satisfies CloudWebDav
+    : null;
+  const s3 = isRecord(body.s3)
+    ? {
+      endpoint: text(body.s3.endpoint, 'cloud.s3.endpoint'),
+      region: text(body.s3.region, 'cloud.s3.region'),
+      bucket: text(body.s3.bucket, 'cloud.s3.bucket'),
+      accessKey: text(body.s3.accessKey, 'cloud.s3.accessKey'),
+      secretKeySet: body.s3.secretKeySet === true,
+    } satisfies CloudS3
+    : null;
+
+  return {
+    enabled: bool(body.enabled, 'cloud.enabled'),
+    kind: kind as CloudKind,
+    folder: text(body.folder, 'cloud.folder'),
+    keepCloud: num(body.keepCloud, 'cloud.keepCloud'),
+    noDelete: bool(body.noDelete, 'cloud.noDelete'),
+    webdav,
+    s3,
+  };
+}
+
+function decodeCloud(value: unknown): CloudState {
+  const body = record(value, 'cloud');
+  const remote = record(body.remote, 'cloud.remote');
+  const upload: CloudUpload | null = isRecord(body.upload)
+    ? {
+      name: text(body.upload.name, 'cloud.upload.name'),
+      bytes: optionalNum(body.upload.bytes) ?? 0,
+      size: optionalNum(body.upload.size) ?? 0,
+    }
+    : null;
+  const pending: CloudPending | null = isRecord(body.pending)
+    ? {name: optionalText(body.pending.name), retryAt: text(body.pending.retryAt, 'cloud.pending.retryAt')}
+    : null;
+  const last: CloudLast | null = isRecord(body.last)
+    ? {
+      name: text(body.last.name, 'cloud.last.name'),
+      ok: bool(body.last.ok, 'cloud.last.ok'),
+      code: optionalText(body.last.code),
+      remoteStatus: optionalNum(body.last.remoteStatus),
+      step: optionalText(body.last.step),
+      host: optionalText(body.last.host),
+      at: text(body.last.at, 'cloud.last.at'),
+    }
+    : null;
+
+  return {
+    settings: decodeCloudSettings(body.settings),
+    upload,
+    pending,
+    last,
+    remote: {
+      count: optionalNum(remote.count) ?? 0,
+      newest: optionalText(remote.newest),
+      warning: optionalText(remote.warning),
+    },
+  };
+}
+
+export function decodeCloudSaved(value: unknown): CloudSaved {
+  const body = record(value, 'cloud answer');
+
+  return {settings: decodeCloudSettings(body.settings), warning: optionalText(body.warning)};
+}
+
 export function decodeStatus(value: unknown): Status {
   const body = record(value, 'status');
   const zone = record(body.zone, 'status.zone');
 
   return {
     settings: decodeSettings(body.settings),
+    cloud: decodeCloud(body.cloud),
     run: decodeRun(body.run),
     last: decodeLast(body.last),
     missed: optionalText(body.missed),
@@ -167,6 +257,7 @@ export function decodeCopies(value: unknown): CopiesAnswer {
       size: optionalNum(copy.size) ?? 0,
       time: text(copy.time, 'copy.time'),
       unconfirmed: copy.unconfirmed === true,
+      cloudAt: optionalText(copy.cloudAt),
     };
   });
 
@@ -248,5 +339,8 @@ export function decodeFailure(status: number, value: unknown): ApiFailure {
     code: typeof error.code === 'string' ? error.code : 'unknown',
     field: optionalText(error.field),
     schedule,
+    remoteStatus: optionalNum(error.remoteStatus),
+    step: optionalText(error.step),
+    host: optionalText(error.host),
   };
 }

@@ -1,13 +1,20 @@
 import type {BackupPassword} from '../services/backup-password';
 import type {CopiesAnswer, Status} from './api';
+import {cloudFailedForGood} from './cloud-form';
 
 /** Why the header says "Error", in the order the page names them; each has a sentence `status.reason.<reason>`. */
 export const ERROR_REASONS = ['backend', 'unsupported', 'no-key', 'disk-away', 'no-space', 'last-failed'] as const;
 
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 
+/** What the header warns about once no error applies; each has a sentence `status.reason.<reason>`. */
+export const WARNING_REASONS = ['cloud-failed'] as const;
+
+export type WarningReason = (typeof WARNING_REASONS)[number];
+
 export type HeaderStatus =
   | {state: 'on' | 'off'; reason: null}
+  | {state: 'warning'; reason: WarningReason}
   | {state: 'error'; reason: ErrorReason};
 
 /** What the page knows when it names the state: `down` is a backend that does not answer, and why. */
@@ -27,9 +34,10 @@ const isLow = (copies: CopiesAnswer | null): boolean => {
 };
 
 /**
- * The one state the header shows. The first problem found wins, so the reason is the one to fix first; with none,
- * the schedule decides. A run that ended with a copy the router did not confirm is a warning in the run card, not an
- * error here. `null` means there is nothing to say yet (no answer, or the backend is starting).
+ * The one state the header shows. The first problem found wins, so the reason is the one to fix first. A copy that did
+ * not reach the cloud is only a warning: it is named when no error applies, and with neither the schedule decides. A
+ * run that ended with a copy the router did not confirm is a warning in the run card, not here. `null` means there is
+ * nothing to say yet (no answer, or the backend is starting).
  */
 export function headerStatus(input: HeaderInput): HeaderStatus | null {
   if (input.down === 'starting') {
@@ -64,6 +72,10 @@ export function headerStatus(input: HeaderInput): HeaderStatus | null {
 
   if (status.last !== null && !status.last.ok && !status.last.unconfirmed) {
     return {state: 'error', reason: 'last-failed'};
+  }
+
+  if (cloudFailedForGood(status.cloud)) {
+    return {state: 'warning', reason: 'cloud-failed'};
   }
 
   return {state: status.settings.enabled ? 'on' : 'off', reason: null};

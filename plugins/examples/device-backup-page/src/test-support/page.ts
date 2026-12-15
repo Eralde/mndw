@@ -29,6 +29,12 @@ export interface Backend {
   settings: Answer | null;
   run: Answer | null;
   deleteCopy: Answer | null;
+  /** Answers of the cloud routes; null means the save, the send or the erase works. */
+  cloudSave: Answer | null;
+  cloudUpload: Answer | null;
+  cloudForget: Answer | null;
+  /** While set, a cloud save waits for it before it answers. */
+  cloudGate: Promise<void> | null;
   previewOf: (cron: string) => Body;
   /** While set, a preview waits for it before it answers; the answer is the one of the moment it was asked. */
   previewGate: Promise<void> | null;
@@ -52,6 +58,10 @@ export function backendWith(change?: (backend: Backend) => void): Backend {
     settings: null,
     run: null,
     deleteCopy: null,
+    cloudSave: null,
+    cloudUpload: null,
+    cloudForget: null,
+    cloudGate: null,
     previewOf: previewBody,
     previewGate: null,
     password: () => Promise.resolve({'password-set': true, 'state': 'idle'}),
@@ -116,6 +126,54 @@ export function mountPage(
       state.status = {...state.status, settings: call.options.body as Body};
 
       return {ok: true, settings: call.options.body};
+    },
+    'cloud-settings': async (call) => {
+      await state.cloudGate;
+
+      if (state.cloudSave !== null) {
+        return answered(state.cloudSave);
+      }
+
+      // What the backend stores is what the status reports from then on; a secret becomes a "set" flag.
+      const input = call.options.body as Body;
+      const before = state.status.cloud.settings as Body;
+      const settings: Body = {
+        enabled: input.enabled,
+        kind: input.kind,
+        folder: input.folder,
+        keepCloud: input.keepCloud,
+        noDelete: input.noDelete,
+      };
+
+      if (input.webdav !== undefined) {
+        settings.webdav = {
+          url: input.webdav.url,
+          user: input.webdav.user,
+          passwordSet: input.webdav.password !== '' || before.webdav?.passwordSet === true,
+        };
+      } else {
+        settings.s3 = {
+          ...input.s3,
+          secretKey: undefined,
+          secretKeySet: input.s3.secretKey !== '' || before.s3?.secretKeySet === true,
+        };
+      }
+
+      state.status = {...state.status, cloud: {...state.status.cloud, settings}};
+
+      return {ok: true, settings};
+    },
+    'cloud-upload': () => answered(state.cloudUpload ?? {status: 202, body: {ok: true}}),
+    'cloud-forget': () => {
+      if (state.cloudForget !== null) {
+        return answered(state.cloudForget);
+      }
+
+      const settings = {enabled: false, kind: 'webdav', folder: 'mndw-backups', keepCloud: 7, noDelete: false};
+
+      state.status = {...state.status, cloud: {settings, remote: {count: 0}}};
+
+      return {ok: true, settings};
     },
     'schedule-preview': async (call) => {
       const answer = state.previewOf((call.options.body as {cron: string}).cron);

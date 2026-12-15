@@ -1,14 +1,28 @@
 <script lang="ts">
 import {mount, onMount, unmount} from 'svelte';
 import type {PluginContext} from '@mndw/sdk';
+import type {MndwTabs} from '@mndw/ui';
 import {createTranslator} from '@mndw/sdk/svelte';
+import CloudCard from './components/CloudCard.svelte';
 import CopiesCard from './components/CopiesCard.svelte';
 import DestinationCard from './components/DestinationCard.svelte';
 import KeyDialog from './components/KeyDialog.svelte';
 import PasswordCard from './components/PasswordCard.svelte';
 import RunCard from './components/RunCard.svelte';
 import ScheduleCard from './components/ScheduleCard.svelte';
-import type {CopiesAnswer, DiskInfo, Preview, Settings, Status} from './model/api';
+import type {
+  CloudInput,
+  CloudSaved,
+  CloudSettings,
+  CopiesAnswer,
+  DiskInfo,
+  Preview,
+  Reply,
+  Settings,
+  Status,
+} from './model/api';
+import {type SendBlocker, sendBlocker} from './model/cloud-form';
+import {describeCloudFailure} from './model/cloud-text';
 import {normalizeCron, sameAsSaved} from './model/form-state';
 import {formatWallClock} from './model/format';
 import {headerStatus} from './model/header-status';
@@ -31,13 +45,16 @@ type Tab = 'copies' | 'settings';
 type DownReason = 'blocked' | 'starting' | 'disabled' | 'not-approved' | 'unavailable';
 type Availability = {kind: 'loading'} | {kind: 'ready'} | {kind: 'down'; reason: DownReason};
 
-// Faster while a backup runs, so the phase and the end show up. Idle, the poll is also what notices a disk that was
-// pulled out (the copies answer carries its presence, and Download and Delete turn off) and a scheduled run that
+// Faster while a backup runs or a copy goes to the cloud, so the phase, the progress and the end show up. Idle, the
+// poll is also what notices a disk that was pulled out (the copies answer carries its presence, and Download and Delete turn off) and a scheduled run that
 // started and ended between two polls, so it is 15 s: one status read and one copies read, which asks the router once.
 // A backend that does not answer is asked again soon, so the page recovers by itself.
 const RUNNING_POLL_MS = 2000;
 const IDLE_POLL_MS = 15_000;
 const DOWN_POLL_MS = 5000;
+// After "Send now" was accepted the backend names the upload only once it has read the copy from the disk. Until it
+// does, or this long, the page polls fast and keeps the button off.
+const SEND_ASKED_MS = 30_000;
 const PREVIEW_DEBOUNCE_MS = 300;
 const KEEP_MIN = 1;
 const KEEP_MAX = 30;
@@ -84,6 +101,14 @@ let problems = $state<Partial<Record<SettingsField, string>>>({});
 let saving = $state(false);
 let justSaved = $state(false);
 let runProblem = $state<string | null>(null);
+let sendProblem = $state<string | null>(null);
+// Whether the cloud card holds changes that are not saved; leaving Settings for Copies throws them away.
+let cloudDirty = $state(false);
+// Set from the moment "Send now" was accepted until the status shows the send; `sendAskedLast` is the time of the last
+// send result then, so a newer one also ends the wait.
+let sendAsked = $state(false);
+let sendAskedLast: string | null = null;
+let sendAskedTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Counts the saves that went through. A status answer asked for before the latest one carries the settings from before
 // it, so it must not become the saved baseline (which would turn Save on for a form that is just saved).
@@ -151,6 +176,9 @@ const blocker = $derived.by((): Blocker | null => {
 
   return liveCopies !== null && !liveCopies.diskPresent ? 'disk-away' : null;
 });
+const sendOff = $derived.by((): SendBlocker | null => {
+  return status === null ? null : sendBlocker(status, liveCopies) ?? (sendAsked ? 'cloud-already' : null);
+});
 const header = $derived.by(() =>
   headerStatus({
     down: availability.kind === 'down' ? availability.reason : null,
@@ -207,7 +235,15 @@ function applyStatus(answer: Status): void {
 
   status = next;
   availability = {kind: 'ready'};
-  loop?.setIntervalMs(next.run.running ? RUNNING_POLL_MS : IDLE_POLL_MS);
+
+  if (
+    sendAsked
+    && (next.cloud.upload !== null || next.cloud.pending !== null || (next.cloud.last?.at ?? null) !== sendAskedLast)
+  ) {
+    endSendAsk();
+  }
+
+  loop?.setIntervalMs(pollMs(next));
 
   if (recovered) {
     void loadDisks();
@@ -220,6 +256,36 @@ function applyStatus(answer: Status): void {
     void loadPassword();
   } else {
     void loadCopies();
+  }
+}
+
+function pollMs(current: Status): number {
+  return current.run.running || current.cloud.upload !== null || sendAsked ? RUNNING_POLL_MS : IDLE_POLL_MS;
+}
+
+function startSendAsk(): void {
+  sendAsked = true;
+  sendAskedLast = status?.cloud.last?.at ?? null;
+  loop?.setIntervalMs(RUNNING_POLL_MS);
+
+  if (sendAskedTimer !== null) {
+    clearTimeout(sendAskedTimer);
+  }
+
+  sendAskedTimer = setTimeout(endSendAsk, SEND_ASKED_MS);
+}
+
+function endSendAsk(): void {
+  sendAsked = false;
+  sendProblem = null;
+
+  if (sendAskedTimer !== null) {
+    clearTimeout(sendAskedTimer);
+    sendAskedTimer = null;
+  }
+
+  if (status !== null) {
+    loop?.setIntervalMs(pollMs(status));
   }
 }
 
@@ -580,6 +646,95 @@ async function runNow(): Promise<void> {
   await refreshStatus();
 }
 
+// The tabs element has already moved by the time this runs; staying on Settings puts it back.
+async function changeTab(event: CustomEvent<{value: string}>): Promise<void> {
+  const element = event.currentTarget as MndwTabs;
+  const next: Tab = event.detail.value === 'settings' ? 'settings' : 'copies';
+
+  if (next === 'copies' && tab === 'settings' && cloudDirty) {
+    const t = $translator.t;
+    const leave = await context.overlay.confirm({
+      title: t('cloud.leave-title'),
+      message: t('cloud.leave-message'),
+      confirmLabel: t('cloud.leave-confirm'),
+      cancelLabel: t('action.cancel'),
+    });
+
+    if (!leave) {
+      element.value = 'settings';
+
+      return;
+    }
+  }
+
+  cloudDirty = false;
+  tab = next;
+}
+
+async function sendNow(): Promise<void> {
+  sendProblem = null;
+
+  try {
+    const reply = await client.sendNow(context.signal);
+
+    if (reply.ok) {
+      startSendAsk();
+    } else {
+      sendProblem = describeCloudFailure(reply.failure, false, $translator).text;
+    }
+  } catch {
+    if (!context.signal.aborted) {
+      sendProblem = $translator.t('cloud.send.error');
+    }
+
+    return;
+  }
+
+  await refreshStatus();
+}
+
+// The card shows the answer itself; the page only keeps what it reads from the status in step with it.
+async function saveCloud(input: CloudInput): Promise<Reply<CloudSaved>> {
+  const reply = await client.saveCloud(input, context.signal);
+
+  if (reply.ok) {
+    await refreshStatus();
+    void loadCopies();
+  }
+
+  return reply;
+}
+
+async function forgetCloud(): Promise<CloudSettings | 'failed' | null> {
+  const t = $translator.t;
+  const confirmed = await context.overlay.confirm({
+    title: t('cloud.forget-title'),
+    message: t('cloud.forget-message'),
+    confirmLabel: t('cloud.forget-confirm'),
+    cancelLabel: t('action.cancel'),
+    danger: true,
+  });
+
+  if (!confirmed) {
+    return null;
+  }
+
+  try {
+    const reply = await client.forgetCloud(context.signal);
+
+    if (!reply.ok) {
+      return 'failed';
+    }
+
+    await refreshStatus();
+    void loadCopies();
+
+    return reply.value;
+  } catch {
+    return 'failed';
+  }
+}
+
 async function deleteCopy(name: string): Promise<void> {
   const t = $translator.t;
   const confirmed = await context.overlay.confirm({
@@ -645,6 +800,10 @@ onMount(() => {
     }
 
     previewAbort?.abort();
+
+    if (sendAskedTimer !== null) {
+      clearTimeout(sendAskedTimer);
+    }
   };
 });
 </script>
@@ -662,6 +821,7 @@ onMount(() => {
           class={[
             'mndw-badge',
             header.state === 'on' && 'mndw-badge--success',
+            header.state === 'warning' && 'mndw-badge--warning',
             header.state === 'error' && 'mndw-badge--danger',
           ]}
           role="status"
@@ -710,9 +870,7 @@ onMount(() => {
   <mndw-tabs
     data-testid="tabs"
     value={tab}
-    onmndwtabchange={(event: CustomEvent<{value: string}>) => {
-      tab = event.detail.value === 'settings' ? 'settings' : 'copies';
-    }}
+    onmndwtabchange={(event: CustomEvent<{value: string}>) => void changeTab(event)}
   >
     <mndw-tab id="copies">{$translator.t('tab.copies')}</mndw-tab>
     <mndw-tab id="settings">{$translator.t('tab.settings')}</mndw-tab>
@@ -724,9 +882,12 @@ onMount(() => {
             {status}
             {blocker}
             {runProblem}
+            sendBlocker={sendOff}
+            {sendProblem}
             unsaved={dirty}
             i18n={$translator}
             onRun={() => void runNow()}
+            onSend={() => void sendNow()}
             onOpenSettings={() => (tab = 'settings')}
           />
 
@@ -831,6 +992,14 @@ onMount(() => {
                 >{problems.form}</span>
               {/if}
             </div>
+
+            <CloudCard
+              settings={status.cloud.settings}
+              i18n={$translator}
+              onSave={saveCloud}
+              onForget={forgetCloud}
+              bind:dirty={cloudDirty}
+            />
           {/if}
         </div>
       {/if}

@@ -35,8 +35,97 @@ export interface Zone {
   known: boolean;
 }
 
+export type CloudKind = 'webdav' | 's3';
+
+export interface CloudWebDav {
+  url: string;
+  user: string;
+  passwordSet: boolean;
+}
+
+export interface CloudS3 {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKey: string;
+  secretKeySet: boolean;
+}
+
+/** The cloud settings as the backend reports them: a secret is only ever a "set" flag. */
+export interface CloudSettings {
+  enabled: boolean;
+  kind: CloudKind;
+  folder: string;
+  keepCloud: number;
+  noDelete: boolean;
+  /** The block of the chosen kind; null until the cloud is set up. */
+  webdav: CloudWebDav | null;
+  s3: CloudS3 | null;
+}
+
+export interface CloudUpload {
+  name: string;
+  bytes: number;
+  size: number;
+}
+
+/** A copy still owed to the cloud, waiting for a retry. The name is missing when the newest copy could not be found. */
+export interface CloudPending {
+  name: string | null;
+  retryAt: string;
+}
+
+export interface CloudLast {
+  name: string;
+  ok: boolean;
+  code: string | null;
+  remoteStatus: number | null;
+  step: string | null;
+  host: string | null;
+  at: string;
+}
+
+export interface CloudRemote {
+  count: number;
+  /** The name of the newest copy sent to the cloud. */
+  newest: string | null;
+  /** A code of a warning left by the last upload, such as `cloud-delete-failed`. */
+  warning: string | null;
+}
+
+export interface CloudState {
+  settings: CloudSettings;
+  upload: CloudUpload | null;
+  pending: CloudPending | null;
+  last: CloudLast | null;
+  remote: CloudRemote;
+}
+
+/** A saved cloud form: the settings now stored, and the warning of a check that passed with one. */
+export interface CloudSaved {
+  settings: CloudSettings;
+  warning: string | null;
+}
+
+/**
+ * What the cloud form sends: the block of the chosen kind only. An empty `password` or `secretKey` keeps the stored
+ * one, which the backend allows only while the kind and the address are the same.
+ */
+export interface CloudInput {
+  enabled: boolean;
+  kind: CloudKind;
+  folder: string;
+  keepCloud: number;
+  noDelete: boolean;
+  webdav?: {url: string; user: string; password: string};
+  s3?: {endpoint: string; region: string; bucket: string; accessKey: string; secretKey: string};
+  /** Save although the check failed. */
+  force: boolean;
+}
+
 export interface Status {
   settings: Settings;
+  cloud: CloudState;
   run: RunState;
   last: LastRun | null;
   missed: string | null;
@@ -62,6 +151,8 @@ export interface CopyInfo {
   size: number;
   time: string;
   unconfirmed: boolean;
+  /** When the copy reached the cloud; null when it is not there. */
+  cloudAt: string | null;
 }
 
 export interface CopiesAnswer {
@@ -106,6 +197,10 @@ export interface ApiFailure {
   code: string;
   field: string | null;
   schedule: ScheduleError | null;
+  /** What a refused cloud check or upload says about the server; null for every other failure. */
+  remoteStatus: number | null;
+  step: string | null;
+  host: string | null;
 }
 
 export type Reply<T> = {ok: true; value: T} | {ok: false; failure: ApiFailure};

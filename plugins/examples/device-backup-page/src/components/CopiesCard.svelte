@@ -84,6 +84,12 @@ const pieces = (name: string): string[] => name.split('_');
               class="size"
               data-testid="copy-size"
             >{formatSize(copy.size, i18n)}</strong>
+            {#if copy.cloudAt !== null}
+              <span
+                class="mndw-badge mndw-badge--success"
+                data-testid="in-cloud"
+              >{i18n.t('copies.in-cloud', {time: formatInstant(copy.cloudAt, zone, i18n)})}</span>
+            {/if}
             {#if copy.unconfirmed}
               <span
                 class="mndw-badge mndw-badge--warning"

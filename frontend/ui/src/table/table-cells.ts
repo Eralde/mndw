@@ -11,6 +11,7 @@ export interface CellEntry<Row> {
 
 export class CellRegistry<Row> {
   private readonly entries = new Map<string, Map<string, CellEntry<Row>>>();
+  private readonly nodeRowKeys = new WeakMap<Node, string>();
   private readonly host: HTMLElement;
   private nextSlotId = 1;
 
@@ -27,7 +28,7 @@ export class CellRegistry<Row> {
     expandedKeys: ReadonlySet<string> = new Set(),
     expandedRenderer?: () => CellRenderer<Row>,
   ): void {
-    const desiredKeys = new Set<string>();
+    const desired = new Map<string, Set<string>>();
 
     for (const row of rows) {
       this.reconcileRow(
@@ -36,13 +37,24 @@ export class CellRegistry<Row> {
         columns,
         visibleColumnIds,
         readValue,
-        desiredKeys,
+        desired,
         expandedKeys,
         expandedRenderer,
       );
     }
 
-    this.pruneRemoved(desiredKeys);
+    this.pruneRemoved(desired);
+  }
+
+  private markDesired(desired: Map<string, Set<string>>, rowKey: string, colId: string): void {
+    let cols = desired.get(rowKey);
+
+    if (cols === undefined) {
+      cols = new Set<string>();
+      desired.set(rowKey, cols);
+    }
+
+    cols.add(colId);
   }
 
   private reconcileRow(
@@ -51,7 +63,7 @@ export class CellRegistry<Row> {
     columns: Column<Row>[],
     visibleColumnIds: ReadonlySet<string>,
     readValue: (column: Column<Row>, row: Row) => unknown,
-    desiredKeys: Set<string>,
+    desired: Map<string, Set<string>>,
     expandedKeys: ReadonlySet<string>,
     expandedRenderer: (() => CellRenderer<Row>) | undefined,
   ): void {
@@ -67,7 +79,7 @@ export class CellRegistry<Row> {
         continue;
       }
 
-      desiredKeys.add(`${rowKey}\u0000${column.id}`);
+      this.markDesired(desired, rowKey, column.id);
 
       const existing = colMap.get(column.id);
       const context: CellContext<Row> = {
@@ -105,10 +117,11 @@ export class CellRegistry<Row> {
 
       renderer.mount({node, row, value: context.value, colId: column.id});
       colMap.set(column.id, entry);
+      this.nodeRowKeys.set(node, rowKey);
     }
 
     if (expandedRenderer !== undefined && expandedKeys.has(rowKey)) {
-      desiredKeys.add(`${rowKey}\u0000${DETAIL_COL_ID}`);
+      this.markDesired(desired, rowKey, DETAIL_COL_ID);
 
       const existing = colMap.get(DETAIL_COL_ID);
       const context: CellContext<Row> = {
@@ -140,16 +153,20 @@ export class CellRegistry<Row> {
           rowKey,
           colId: DETAIL_COL_ID,
         });
+        this.nodeRowKeys.set(node, rowKey);
       }
     }
   }
 
-  private pruneRemoved(desiredKeys: ReadonlySet<string>): void {
+  private pruneRemoved(desired: ReadonlyMap<string, ReadonlySet<string>>): void {
     for (const [rowKey, colMap] of this.entries) {
+      const desiredCols = desired.get(rowKey);
+
       for (const [colId, entry] of colMap) {
-        if (!desiredKeys.has(`${rowKey}\u0000${colId}`)) {
+        if (!desiredCols?.has(colId)) {
           entry.renderer.destroy();
           entry.node.remove();
+          this.nodeRowKeys.delete(entry.node);
           colMap.delete(colId);
         }
       }
@@ -165,11 +182,11 @@ export class CellRegistry<Row> {
   }
 
   public getRowKeyForNode(node: Node): string | undefined {
-    for (const [rowKey, colMap] of this.entries) {
-      for (const entry of colMap.values()) {
-        if (entry.node === node || entry.node.contains(node)) {
-          return rowKey;
-        }
+    for (let current: Node | null = node; current !== null; current = current.parentNode) {
+      const rowKey = this.nodeRowKeys.get(current);
+
+      if (rowKey !== undefined) {
+        return rowKey;
       }
     }
 
@@ -181,6 +198,7 @@ export class CellRegistry<Row> {
       for (const entry of colMap.values()) {
         entry.renderer.destroy();
         entry.node.remove();
+        this.nodeRowKeys.delete(entry.node);
       }
     }
 

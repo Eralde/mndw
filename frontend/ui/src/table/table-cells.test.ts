@@ -166,7 +166,98 @@ describe('CellRegistry', () => {
     const parkedNode = host.querySelector('[slot]');
 
     expect(parkedNode).not.toBeNull();
+
+    const child = document.createElement('span');
+
+    parkedNode?.appendChild(child);
+
     expect(registry.getRowKeyForNode(parkedNode as Node)).toBe('a');
+    expect(registry.getRowKeyForNode(child)).toBe('a');
     expect(registry.getRowKeyForNode(document.createElement('div'))).toBeUndefined();
+
+    registry.reconcile([{id: 'a', name: 'A'}], keyOf, [column], new Set(), readName);
+
+    expect(registry.getRowKeyForNode(parkedNode as Node)).toBeUndefined();
+    expect(registry.getRowKeyForNode(child)).toBeUndefined();
+
+    registry.reconcile([{id: 'b', name: 'B'}], keyOf, [column], new Set(['name']), readName);
+
+    const drainedNode = host.querySelector('[slot]');
+    const drainedChild = document.createElement('span');
+
+    drainedNode?.appendChild(drainedChild);
+
+    expect(drainedNode).not.toBeNull();
+    expect(registry.getRowKeyForNode(drainedNode as Node)).toBe('b');
+    expect(registry.getRowKeyForNode(drainedChild)).toBe('b');
+
+    registry.drain();
+
+    expect(registry.getRowKeyForNode(drainedNode as Node)).toBeUndefined();
+    expect(registry.getRowKeyForNode(drainedChild)).toBeUndefined();
+  });
+
+  it('keeps entries whose key parts contain NUL distinct when pruning', () => {
+    const first = createSpyRenderer();
+    const second = createSpyRenderer();
+    const columns = [
+      rendererColumn('b\u0000c', () => first),
+      rendererColumn('c', () => second),
+    ];
+    const rows = [{id: 'a', name: 'A'}, {id: 'a\u0000b', name: 'B'}];
+
+    registry.reconcile(rows, keyOf, columns, new Set(['b\u0000c', 'c']), readName);
+
+    const firstSlot = registry.getSlotId('a', 'b\u0000c');
+    const collidingSlot = registry.getSlotId('a\u0000b', 'c');
+
+    expect(firstSlot).toBeDefined();
+    expect(collidingSlot).toBeDefined();
+    expect(firstSlot).not.toBe(collidingSlot);
+
+    registry.reconcile(rows, keyOf, columns, new Set(['b\u0000c']), readName);
+
+    expect(registry.getSlotId('a', 'b\u0000c')).toBe(firstSlot);
+    expect(registry.getSlotId('a\u0000b', 'c')).toBeUndefined();
+    expect(second.destroy).toHaveBeenCalledTimes(2);
+    expect(first.destroy).not.toHaveBeenCalled();
+  });
+
+  it('keeps registration and override order', () => {
+    const events: string[] = [];
+    const renderer = (name: string): CellRenderer<Row> => ({
+      mount: () => {
+        events.push(`${name}:mount`);
+      },
+      update: () => {
+        events.push(`${name}:update`);
+      },
+      destroy: () => {
+        events.push(`${name}:destroy`);
+      },
+    });
+    const rows = [{id: 'a', name: 'A'}];
+    const first = rendererColumn('first', () => renderer('first'));
+    const second = rendererColumn('second', () => renderer('second'));
+    const visible = new Set(['first', 'second']);
+
+    registry.reconcile(rows, keyOf, [first, second], visible, readName);
+
+    const secondSlot = registry.getSlotId('a', 'second');
+
+    expect(events).toEqual(['first:mount', 'second:mount']);
+
+    const override = rendererColumn('first', () => renderer('override'));
+
+    registry.reconcile(rows, keyOf, [override, second], visible, readName);
+
+    expect(events).toEqual([
+      'first:mount',
+      'second:mount',
+      'first:destroy',
+      'override:mount',
+      'second:update',
+    ]);
+    expect(registry.getSlotId('a', 'second')).toBe(secondSlot);
   });
 });

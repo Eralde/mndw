@@ -20,7 +20,7 @@ import (
 )
 
 func TestTransportDisablesProxyAndHTTP2(t *testing.T) {
-	transport, err := Transport(Options{RootCAs: x509.NewCertPool()})
+	transport, err := transport(withDefaults(Options{RootCAs: x509.NewCertPool()}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,13 +29,17 @@ func TestTransportDisablesProxyAndHTTP2(t *testing.T) {
 		t.Fatal("transport must not use a proxy or attempt HTTP/2")
 	}
 
+	if transport.ResponseHeaderTimeout != 0 {
+		t.Fatalf("response header timeout %s, want none", transport.ResponseHeaderTimeout)
+	}
+
 	if transport.TLSClientConfig.MinVersion != tls.VersionTLS12 {
 		t.Fatalf("minimum TLS version %d, want TLS 1.2", transport.TLSClientConfig.MinVersion)
 	}
 }
 
 func TestRootsRejectsMissingAndEmptyBundles(t *testing.T) {
-	if _, err := Roots(t.TempDir() + "/missing.pem"); errorCode(err) != cloud.CodeNoRoots {
+	if _, err := loadRoots(t.TempDir() + "/missing.pem"); errorCode(err) != cloud.CodeNoRoots {
 		t.Fatalf("missing roots error %v", err)
 	}
 
@@ -45,7 +49,7 @@ func TestRootsRejectsMissingAndEmptyBundles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Roots(empty); errorCode(err) != cloud.CodeNoRoots {
+	if _, err := loadRoots(empty); errorCode(err) != cloud.CodeNoRoots {
 		t.Fatalf("empty roots error %v", err)
 	}
 }
@@ -217,31 +221,6 @@ func TestUploadBodyWatchdogMapsStalledBody(t *testing.T) {
 	}
 }
 
-func TestUploadDeadlineMapsTimeout(t *testing.T) {
-	server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-	}))
-
-	defer server.Close()
-
-	client := newTestClient(t, Options{
-		RootCAs: certPool(server), IdleTimeout: time.Second, UploadTimeout: 40 * time.Millisecond,
-	})
-	ctx, cancel := client.UploadContext(context.Background())
-
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.Do(req, "put", "127.0.0.1")
-	if errorCode(err) != cloud.CodeTimeout {
-		t.Fatalf("error %v, want %s", err, cloud.CodeTimeout)
-	}
-}
-
 func TestExpectContinueAvoidsBodyWhenServerRefusesEarly(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInsufficientStorage)
@@ -287,7 +266,7 @@ func newTestClient(t *testing.T, options Options) *Client {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(client.CloseIdleConnections)
+	t.Cleanup(client.http.CloseIdleConnections)
 
 	return client
 }

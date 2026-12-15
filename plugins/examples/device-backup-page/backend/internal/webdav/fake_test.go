@@ -1,59 +1,59 @@
-// Package webdavtest provides a small in-memory WebDAV server for client tests.
-package webdavtest
+package webdav
 
 import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 )
 
-// Request records only request metadata needed by client tests.
-type Request struct {
-	Method        string
-	Path          string
-	Depth         string
-	Destination   string
-	Overwrite     string
-	Authorization string
-	ContentLength int64
-	BodyBytes     int
-	Body          string
-	Expect        string
+// webDAVRequest records only request metadata needed by client tests.
+type webDAVRequest struct {
+	method        string
+	path          string
+	depth         string
+	destination   string
+	overwrite     string
+	authorization string
+	contentLength int64
+	bodyBytes     int
+	body          string
+	expect        string
 }
 
-// Fake is a thread-safe in-memory WebDAV handler.
-type Fake struct {
+// webDAVFake is a thread-safe in-memory WebDAV handler.
+type webDAVFake struct {
 	mu           sync.Mutex
 	files        map[string][]byte
 	collections  map[string]bool
-	requests     []Request
-	MoveStatus   int
-	SizeDelta    int
-	MKCOLStatus  int
-	DeleteStatus int
-	BlockPUT     bool
-	PUTStarted   chan struct{}
-	PUTReleased  chan struct{}
-	ReleasePUT   chan struct{}
+	requests     []webDAVRequest
+	putCalls     int
+	firstPutRead int
+	sizeDelta    int
+	deleteStatus int
+	blockPut     bool
+	putStarted   chan struct{}
+	putReleased  chan struct{}
+	releasePut   chan struct{}
 }
 
-// New creates a fake with the root collection already present.
-func New() *Fake {
-	return &Fake{
+// newWebDAVFake creates a fake with the root collection already present.
+func newWebDAVFake() *webDAVFake {
+	return &webDAVFake{
 		files:       make(map[string][]byte),
 		collections: map[string]bool{"/": true},
 	}
 }
 
 // ServeHTTP implements MKCOL, PUT, PROPFIND, MOVE, and DELETE.
-func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	request := Request{
-		Method: r.Method, Path: r.URL.Path, Depth: r.Header.Get("Depth"),
-		Destination: r.Header.Get("Destination"), Overwrite: r.Header.Get("Overwrite"),
-		Authorization: r.Header.Get("Authorization"), ContentLength: r.ContentLength, Expect: r.Header.Get("Expect"),
+func (f *webDAVFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	request := webDAVRequest{
+		method: r.Method, path: r.URL.Path, depth: r.Header.Get("Depth"),
+		destination: r.Header.Get("Destination"), overwrite: r.Header.Get("Overwrite"),
+		authorization: r.Header.Get("Authorization"), contentLength: r.ContentLength, expect: r.Header.Get("Expect"),
 	}
 
 	switch r.Method {
@@ -61,16 +61,6 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 
 		collectionPath := strings.TrimSuffix(r.URL.Path, "/")
-
-		if f.MKCOLStatus != 0 {
-			f.requests = append(f.requests, request)
-			status := f.MKCOLStatus
-
-			f.mu.Unlock()
-			w.WriteHeader(status)
-
-			return
-		}
 
 		if f.collections[collectionPath] {
 			f.requests = append(f.requests, request)
@@ -81,41 +71,87 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if !f.collections[path.Dir(collectionPath)] {
+			f.requests = append(f.requests, request)
+
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusConflict)
+
+			return
+		}
+
 		f.collections[collectionPath] = true
 		f.requests = append(f.requests, request)
 
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodPut:
-		if f.PUTStarted != nil {
+		if f.putStarted != nil {
 			select {
-			case f.PUTStarted <- struct{}{}:
+			case f.putStarted <- struct{}{}:
 			default:
 			}
 		}
 
-		if f.BlockPUT {
+		if f.blockPut {
 			f.mu.Lock()
 
 			f.requests = append(f.requests, request)
 
 			f.mu.Unlock()
 
-			if f.ReleasePUT != nil {
-				<-f.ReleasePUT
+			if f.releasePut != nil {
+				<-f.releasePut
 			} else {
 				<-r.Context().Done()
 			}
 
-			if f.PUTReleased != nil {
+			if f.putReleased != nil {
 				select {
-				case f.PUTReleased <- struct{}{}:
+				case f.putReleased <- struct{}{}:
 				default:
 				}
 			}
 
 			return
 		}
+
+		f.mu.Lock()
+
+		f.putCalls++
+		firstPut := f.putCalls == 1
+		parentExists := f.collections[path.Dir(r.URL.Path)]
+		firstPutRead := f.firstPutRead
+
+		if !parentExists {
+			f.mu.Unlock()
+
+			if firstPut && firstPutRead > 0 {
+				read, _ := io.CopyN(io.Discard, r.Body, int64(firstPutRead))
+				request.bodyBytes = int(read)
+			} else if firstPut && firstPutRead < 0 {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					http.Error(w, "bad body", http.StatusBadRequest)
+
+					return
+				}
+
+				request.bodyBytes = len(body)
+			}
+
+			f.mu.Lock()
+
+			f.requests = append(f.requests, request)
+
+			f.mu.Unlock()
+
+			w.WriteHeader(http.StatusConflict)
+
+			return
+		}
+
+		f.mu.Unlock()
 
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -124,7 +160,7 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		request.BodyBytes = len(body)
+		request.bodyBytes = len(body)
 
 		f.mu.Lock()
 
@@ -135,7 +171,7 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 	case "PROPFIND":
 		body, _ := io.ReadAll(r.Body)
-		request.Body = string(body)
+		request.body = string(body)
 
 		f.mu.Lock()
 
@@ -158,15 +194,6 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 
 		f.requests = append(f.requests, request)
-
-		if f.MoveStatus != 0 {
-			status := f.MoveStatus
-
-			f.mu.Unlock()
-			w.WriteHeader(status)
-
-			return
-		}
 
 		destination, err := url.Parse(r.Header.Get("Destination"))
 		if err != nil || destination.Path == "" {
@@ -203,8 +230,8 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		f.requests = append(f.requests, request)
 
-		if f.DeleteStatus != 0 {
-			status := f.DeleteStatus
+		if f.deleteStatus != 0 {
+			status := f.deleteStatus
 
 			f.mu.Unlock()
 			w.WriteHeader(status)
@@ -221,8 +248,8 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// SetFile places a file at its decoded URL path.
-func (f *Fake) SetFile(filePath string, body []byte) {
+// setFile places a file at its decoded URL path.
+func (f *webDAVFake) setFile(filePath string, body []byte) {
 	f.mu.Lock()
 
 	defer f.mu.Unlock()
@@ -230,8 +257,8 @@ func (f *Fake) SetFile(filePath string, body []byte) {
 	f.files[filePath] = append([]byte(nil), body...)
 }
 
-// SetCollection marks a decoded URL path as an existing collection.
-func (f *Fake) SetCollection(collectionPath string) {
+// setCollection marks a decoded URL path as an existing collection.
+func (f *webDAVFake) setCollection(collectionPath string) {
 	f.mu.Lock()
 
 	defer f.mu.Unlock()
@@ -239,17 +266,8 @@ func (f *Fake) SetCollection(collectionPath string) {
 	f.collections[collectionPath] = true
 }
 
-// HasCollection reports whether a collection path exists.
-func (f *Fake) HasCollection(collectionPath string) bool {
-	f.mu.Lock()
-
-	defer f.mu.Unlock()
-
-	return f.collections[collectionPath]
-}
-
-// File returns a defensive copy of one file.
-func (f *Fake) File(filePath string) ([]byte, bool) {
+// file returns a defensive copy of one file.
+func (f *webDAVFake) file(filePath string) ([]byte, bool) {
 	f.mu.Lock()
 
 	defer f.mu.Unlock()
@@ -259,16 +277,16 @@ func (f *Fake) File(filePath string) ([]byte, bool) {
 	return append([]byte(nil), body...), ok
 }
 
-// Requests returns a snapshot of recorded request metadata.
-func (f *Fake) Requests() []Request {
+// requestsSnapshot returns a snapshot of recorded request metadata.
+func (f *webDAVFake) requestsSnapshot() []webDAVRequest {
 	f.mu.Lock()
 
 	defer f.mu.Unlock()
 
-	return append([]Request(nil), f.requests...)
+	return append([]webDAVRequest(nil), f.requests...)
 }
 
-func (f *Fake) multistatus(r *http.Request) ([]byte, int) {
+func (f *webDAVFake) multistatus(r *http.Request) ([]byte, int) {
 	requested := strings.TrimSuffix(r.URL.Path, "/")
 
 	if r.Header.Get("Depth") == "0" {
@@ -282,7 +300,7 @@ func (f *Fake) multistatus(r *http.Request) ([]byte, int) {
 			return nil, http.StatusNotFound
 		}
 
-		return xmlResponse(requestURL(r, requested), len(body)+f.SizeDelta, false), 0
+		return xmlResponse(requestURL(r, requested), len(body)+f.sizeDelta, false), 0
 	}
 
 	if !f.collections[requested] {
@@ -294,7 +312,7 @@ func (f *Fake) multistatus(r *http.Request) ([]byte, int) {
 
 	for filePath, body := range f.files {
 		if strings.HasPrefix(filePath, prefix) && !strings.Contains(strings.TrimPrefix(filePath, prefix), "/") {
-			responses = append(responses, xmlResponse(requestURL(r, filePath), len(body)+f.SizeDelta, false))
+			responses = append(responses, xmlResponse(requestURL(r, filePath), len(body)+f.sizeDelta, false))
 		}
 	}
 

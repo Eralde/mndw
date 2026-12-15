@@ -19,19 +19,16 @@ import (
 )
 
 const (
-	DefaultRootsPath             = "/opt/etc/ssl/certs/ca-certificates.crt"
-	DefaultConnectTimeout        = 15 * time.Second
-	DefaultTLSHandshakeTimeout   = 15 * time.Second
-	DefaultResponseHeaderTimeout = 60 * time.Second
-	DefaultIdleTimeout           = 60 * time.Second
-	DefaultUploadTimeout         = 2 * time.Hour
-	DefaultExpectContinueTimeout = time.Second
-	DefaultIdleConnectionTimeout = 90 * time.Second
+	defaultRootsPath             = "/opt/etc/ssl/certs/ca-certificates.crt"
+	defaultConnectTimeout        = 15 * time.Second
+	defaultTLSHandshakeTimeout   = 15 * time.Second
+	defaultIdleTimeout           = 60 * time.Second
+	defaultExpectContinueTimeout = time.Second
+	defaultIdleConnectionTimeout = 90 * time.Second
 )
 
 var (
-	errIdle          = errors.New("cloud request idle")
-	errUploadTimeout = errors.New("cloud upload timeout")
+	errIdle = errors.New("cloud request idle")
 )
 
 // Options controls the transport. RootCAs and Dial are injectable for local
@@ -42,9 +39,7 @@ type Options struct {
 	Dial                  func(context.Context, string, string) (net.Conn, error)
 	ConnectTimeout        time.Duration
 	TLSHandshakeTimeout   time.Duration
-	ResponseHeaderTimeout time.Duration
 	IdleTimeout           time.Duration
-	UploadTimeout         time.Duration
 	ExpectContinueTimeout time.Duration
 }
 
@@ -54,11 +49,11 @@ type Client struct {
 	opts Options
 }
 
-// Roots reads a PEM certificate bundle. A missing, empty, or invalid bundle
+// loadRoots reads a PEM certificate bundle. A missing, empty, or invalid bundle
 // is reported without exposing its path.
-func Roots(path string) (*x509.CertPool, error) {
+func loadRoots(path string) (*x509.CertPool, error) {
 	if path == "" {
-		path = DefaultRootsPath
+		path = defaultRootsPath
 	}
 
 	data, err := os.ReadFile(path)
@@ -75,15 +70,15 @@ func Roots(path string) (*x509.CertPool, error) {
 	return roots, nil
 }
 
-// Transport builds the shared HTTP transport. Proxy is deliberately nil so
+// transport builds the shared HTTP transport. Proxy is deliberately nil so
 // proxy environment variables cannot receive credentials or backup data.
-func Transport(options Options) (*http.Transport, error) {
-	opts := withDefaults(options)
+func transport(options Options) (*http.Transport, error) {
+	opts := options
 	roots := opts.RootCAs
 
 	if roots == nil {
 		var err error
-		roots, err = Roots(opts.RootsPath)
+		roots, err = loadRoots(opts.RootsPath)
 		if err != nil {
 			return nil, err
 		}
@@ -107,11 +102,10 @@ func Transport(options Options) (*http.Transport, error) {
 		},
 		TLSClientConfig:       &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:   opts.TLSHandshakeTimeout,
-		ResponseHeaderTimeout: opts.ResponseHeaderTimeout,
 		ExpectContinueTimeout: opts.ExpectContinueTimeout,
 		ForceAttemptHTTP2:     false,
 		MaxIdleConnsPerHost:   2,
-		IdleConnTimeout:       DefaultIdleConnectionTimeout,
+		IdleConnTimeout:       defaultIdleConnectionTimeout,
 	}, nil
 }
 
@@ -119,7 +113,7 @@ func Transport(options Options) (*http.Transport, error) {
 // for each upload or check so a later root bundle installation is observed.
 func New(options Options) (*Client, error) {
 	opts := withDefaults(options)
-	transport, err := Transport(opts)
+	transport, err := transport(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -133,12 +127,6 @@ func New(options Options) (*Client, error) {
 		},
 		opts: opts,
 	}, nil
-}
-
-// UploadContext applies the whole-upload deadline. Its cause lets Do return a
-// stable code while preserving ordinary caller cancellation.
-func (c *Client) UploadContext(parent context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeoutCause(parent, c.opts.UploadTimeout, errUploadTimeout)
 }
 
 // Do sends req and maps transport failures to safe cloud error codes. step and
@@ -177,53 +165,38 @@ func (c *Client) Do(req *http.Request, step string, host string) (*http.Response
 	return resp, nil
 }
 
-// CloseIdleConnections releases connections retained by this client.
-func (c *Client) CloseIdleConnections() {
-	c.http.CloseIdleConnections()
-}
-
 func withDefaults(options Options) Options {
 	if options.RootsPath == "" {
-		options.RootsPath = DefaultRootsPath
+		options.RootsPath = defaultRootsPath
 	}
 
 	if options.ConnectTimeout <= 0 {
-		options.ConnectTimeout = DefaultConnectTimeout
+		options.ConnectTimeout = defaultConnectTimeout
 	}
 
 	if options.TLSHandshakeTimeout <= 0 {
-		options.TLSHandshakeTimeout = DefaultTLSHandshakeTimeout
-	}
-
-	if options.ResponseHeaderTimeout <= 0 {
-		options.ResponseHeaderTimeout = DefaultResponseHeaderTimeout
+		options.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
 	}
 
 	if options.IdleTimeout <= 0 {
-		options.IdleTimeout = DefaultIdleTimeout
-	}
-
-	if options.UploadTimeout <= 0 {
-		options.UploadTimeout = DefaultUploadTimeout
+		options.IdleTimeout = defaultIdleTimeout
 	}
 
 	if options.ExpectContinueTimeout <= 0 {
-		options.ExpectContinueTimeout = DefaultExpectContinueTimeout
+		options.ExpectContinueTimeout = defaultExpectContinueTimeout
 	}
 
 	return options
 }
 
 type requestState struct {
-	watch   *idleWatchdog
-	cancel  context.CancelCauseFunc
-	cause   func(context.Context) error
-	ctx     context.Context
-	parent  context.Context
-	step    string
-	host    string
-	bodyMu  sync.Mutex
-	bodyErr error
+	watch  *idleWatchdog
+	cancel context.CancelCauseFunc
+	cause  func(context.Context) error
+	ctx    context.Context
+	parent context.Context
+	step   string
+	host   string
 }
 
 func (s *requestState) wrapRequestBody(req *http.Request) {
@@ -238,8 +211,6 @@ func (s *requestState) wrapRequestBody(req *http.Request) {
 		req.GetBody = func() (io.ReadCloser, error) {
 			body, err := getBody()
 			if err != nil {
-				s.setBodyError(err)
-
 				return nil, err
 			}
 
@@ -248,39 +219,9 @@ func (s *requestState) wrapRequestBody(req *http.Request) {
 	}
 }
 
-func (s *requestState) setBodyError(err error) {
-	if err == nil || errors.Is(err, io.EOF) {
-		return
-	}
-
-	s.bodyMu.Lock()
-
-	if s.bodyErr == nil {
-		s.bodyErr = err
-	}
-
-	s.bodyMu.Unlock()
-}
-
-func (s *requestState) getBodyError() error {
-	s.bodyMu.Lock()
-
-	defer s.bodyMu.Unlock()
-
-	return s.bodyErr
-}
-
 func (s *requestState) mapError(err error) error {
-	if bodyErr := s.getBodyError(); bodyErr != nil {
-		return &cloud.Error{Code: cloud.CodeReadFailed, Step: s.step, Host: s.host}
-	}
-
 	if errors.Is(s.cause(s.ctx), errIdle) || errors.Is(err, errIdle) {
 		return &cloud.Error{Code: cloud.CodeStalled, Step: s.step, Host: s.host}
-	}
-
-	if errors.Is(s.cause(s.ctx), errUploadTimeout) {
-		return &cloud.Error{Code: cloud.CodeTimeout, Step: s.step, Host: s.host}
 	}
 
 	if errors.Is(s.parent.Err(), context.Canceled) {
@@ -338,8 +279,6 @@ func (b *requestBody) Read(p []byte) (int, error) {
 			progress(int64(n))
 		}
 	}
-
-	b.state.setBodyError(err)
 
 	return n, err
 }

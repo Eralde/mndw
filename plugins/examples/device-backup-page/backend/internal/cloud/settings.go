@@ -40,7 +40,7 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 		return store.Cloud{}, problem(CodeBadCloudKind, "kind")
 	}
 
-	if !validFolder(input.Folder) {
+	if !ValidFolder(input.Folder) {
 		return store.Cloud{}, problem(CodeBadCloudFolder, "folder")
 	}
 
@@ -55,7 +55,7 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 
 	switch input.Kind {
 	case "webdav":
-		address, ok := validAddress(input.WebDAV.URL, false)
+		address, ok := ValidAddress(input.WebDAV.URL, false)
 		if !ok {
 			return store.Cloud{}, problem(CodeBadCloudURL, "url")
 		}
@@ -80,7 +80,7 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 		result.WebDAV = &store.CloudWebDAV{URL: address, User: input.WebDAV.User, Password: password}
 
 	case "s3":
-		address, ok := validAddress(input.S3.Endpoint, true)
+		address, ok := ValidAddress(input.S3.Endpoint, true)
 		if !ok {
 			return store.Cloud{}, problem(CodeBadCloudURL, "endpoint")
 		}
@@ -125,7 +125,7 @@ func storedHasSecret(cloud store.Cloud) bool {
 	return cloud.WebDAV != nil && cloud.WebDAV.Password != "" || cloud.S3 != nil && cloud.S3.SecretKey != ""
 }
 
-func validAddress(raw string, noPath bool) (string, bool) {
+func ValidAddress(raw string, noPath bool) (string, bool) {
 	if len(raw) == 0 || len(raw) > 512 || strings.Contains(raw, "#") {
 		return "", false
 	}
@@ -253,7 +253,7 @@ func validSecretKey(value string) bool {
 	return true
 }
 
-func validFolder(value string) bool {
+func ValidFolder(value string) bool {
 	parts := strings.Split(value, "/")
 	if len(parts) < 1 || len(parts) > 4 {
 		return false

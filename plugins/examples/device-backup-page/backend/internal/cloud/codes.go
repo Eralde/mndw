@@ -30,7 +30,6 @@ const (
 	CodeBusy             = "busy"
 	CodeDeleteFailed     = "cloud-delete-failed"
 	CodeDeleteRefused    = "cloud-delete-refused"
-	CodeSharedFolder     = "cloud-shared-folder"
 	CodeListTooBig       = "cloud-list-too-big"
 	CodeBadCloudKind     = "bad-cloud-kind"
 	CodeBadCloudURL      = "bad-cloud-url"

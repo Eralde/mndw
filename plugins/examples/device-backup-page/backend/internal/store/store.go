@@ -143,7 +143,6 @@ type CloudRemote struct {
 // CloudState contains upload progress that must survive a restart. It has no
 // retry time: the router's wall clock can change while the process is stopped.
 type CloudState struct {
-	Target string       `json:"target,omitempty"`
 	Sent   []CloudSent  `json:"sent,omitempty"`
 	Owed   *CloudOwed   `json:"owed,omitempty"`
 	Last   *CloudLast   `json:"last,omitempty"`
@@ -193,6 +192,12 @@ func (s *Store) SaveCloud(cloud Cloud) error {
 
 	defer s.mu.Unlock()
 
+	previous := Cloud{Kind: "webdav", Folder: DefaultSubfolder}
+
+	if _, err := s.read("cloud.json", &previous); err != nil {
+		return err
+	}
+
 	switch cloud.Kind {
 	case "webdav":
 		cloud.S3 = nil
@@ -202,7 +207,39 @@ func (s *Store) SaveCloud(cloud Cloud) error {
 		cloud.WebDAV, cloud.S3 = nil, nil
 	}
 
+	if cloudDestination(previous) != cloudDestination(cloud) {
+		if err := os.Remove(filepath.Join(s.dir, "cloud-state.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+
 	return s.write("cloud.json", cloud)
+}
+
+type cloudDestinationKey struct {
+	kind     string
+	folder   string
+	url      string
+	user     string
+	endpoint string
+	bucket   string
+}
+
+func cloudDestination(cloud Cloud) cloudDestinationKey {
+	destination := cloudDestinationKey{kind: cloud.Kind, folder: cloud.Folder}
+
+	switch cloud.Kind {
+	case "webdav":
+		if cloud.WebDAV != nil {
+			destination.url, destination.user = cloud.WebDAV.URL, cloud.WebDAV.User
+		}
+	case "s3":
+		if cloud.S3 != nil {
+			destination.endpoint, destination.bucket = cloud.S3.Endpoint, cloud.S3.Bucket
+		}
+	}
+
+	return destination
 }
 
 // ForgetCloud removes both cloud files and temporary settings writes.

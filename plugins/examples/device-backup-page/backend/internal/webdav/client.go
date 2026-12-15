@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"device-backup-page/internal/cloud"
@@ -43,9 +45,14 @@ type Client struct {
 
 // New validates the destination and builds its shared transport.
 func New(options Options) (*Client, error) {
-	base, err := url.Parse(options.BaseURL)
-	if err != nil || len(options.BaseURL) > 512 || base.Scheme != "https" || base.Host == "" || base.User != nil ||
-		base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || strings.Contains(options.BaseURL, "#") {
+	address, ok := cloud.ValidAddress(options.BaseURL, false)
+
+	if !ok {
+		return nil, &cloud.Error{Code: cloud.CodeBadCloudURL}
+	}
+
+	base, err := url.Parse(address)
+	if err != nil {
 		return nil, &cloud.Error{Code: cloud.CodeBadCloudURL}
 	}
 
@@ -71,11 +78,6 @@ func New(options Options) (*Client, error) {
 	}, nil
 }
 
-// CloseIdleConnections releases transport connections when a client is no longer used.
-func (c *Client) CloseIdleConnections() {
-	c.net.CloseIdleConnections()
-}
-
 // Upload stages the file under a private temporary name, verifies its size,
 // then publishes it with an overwrite-protected MOVE.
 func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, size int64, sent func(int64)) error {
@@ -87,59 +89,64 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
 	}
 
-	uploadCtx, cancel := c.net.UploadContext(ctx)
-
-	defer cancel()
-
 	tempName := tempPrefix + name
 	tempURL := c.fileURL(tempName)
 	finalURL := c.fileURL(name)
 
-	if err := c.makeFolders(uploadCtx); err != nil {
-		return err
-	}
-
 	cleanup := true
 
 	defer func() {
-		if cleanup && (ctx.Err() != nil || errors.Is(uploadCtx.Err(), context.DeadlineExceeded)) {
+		if cleanup && ctx.Err() != nil {
 			c.cleanupTemp(tempURL)
 		}
 	}()
 
-	if _, err := body.Seek(0, io.SeekStart); err != nil {
-		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
-	}
-
-	requestCtx := cloudnet.WithProgress(uploadCtx, sent)
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPut, tempURL.String(), io.NopCloser(body))
-	if err != nil {
-		return &cloud.Error{Code: cloud.CodeServer, Step: "put", Host: c.host}
-	}
-
-	req.ContentLength = size
-	req.GetBody = func() (io.ReadCloser, error) {
-		if _, seekErr := body.Seek(0, io.SeekStart); seekErr != nil {
-			return nil, seekErr
-		}
-
-		return io.NopCloser(body), nil
-	}
-
-	req.Header.Set("Expect", "100-continue")
-
-	resp, err := c.do(req, "put")
+	resp, firstAttempt, err := c.put(ctx, tempURL, body, size, sent)
 	if err != nil {
 		return err
 	}
 
 	if !success(resp.StatusCode) {
-		return statusError(resp, "put", c.host)
+		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusConflict {
+			return statusError(resp, "put", c.host)
+		}
+
+		drainClose(resp.Body)
+
+		if err := firstAttempt.wait(ctx); err != nil {
+			return err
+		}
+
+		if sent != nil {
+			if sentBytes := firstAttempt.bytesRead.Load(); sentBytes > 0 {
+				sent(-sentBytes)
+			}
+		}
+
+		mkcolRefusal, err := c.makeFolders(ctx)
+		if err != nil {
+			return err
+		}
+
+		resp, _, err = c.put(ctx, tempURL, body, size, sent)
+		if err != nil {
+			return err
+		}
+
+		if !success(resp.StatusCode) {
+			putErr := statusError(resp, "put", c.host)
+
+			if mkcolRefusal != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict) {
+				return mkcolRefusal
+			}
+
+			return putErr
+		}
 	}
 
 	drainClose(resp.Body)
 
-	entry, err := c.statAt(uploadCtx, tempURL, "size", false)
+	entry, err := c.statAt(ctx, tempURL, "size", false)
 	if err != nil {
 		if errors.Is(err, cloud.ErrNotFound) {
 			return &cloud.Error{Code: cloud.CodeBadSize, Step: "size", Host: c.host}
@@ -152,36 +159,114 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 		return &cloud.Error{Code: cloud.CodeBadSize, Step: "size", Host: c.host}
 	}
 
-	moved, err := c.move(uploadCtx, tempURL, finalURL)
-	if err != nil {
+	if err := c.move(ctx, tempURL, finalURL); err != nil {
 		return err
 	}
 
-	if moved {
-		cleanup = false
+	cleanup = false
 
-		return nil
+	return nil
+}
+
+func (c *Client) put(ctx context.Context, target *url.URL, body io.ReadSeeker, size int64, sent func(int64)) (*http.Response, *putAttempt, error) {
+	if _, err := body.Seek(0, io.SeekStart); err != nil {
+		return nil, nil, &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
 	}
 
-	entry, err = c.Stat(uploadCtx, name)
-
-	c.cleanupTemp(tempURL)
-
-	if err == nil && entry.Size == size {
-		cleanup = false
-
-		return nil
+	requestCtx := cloudnet.WithProgress(ctx, sent)
+	attempt := &putAttempt{}
+	requestBody := attempt.newBody(body)
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPut, target.String(), requestBody)
+	if err != nil {
+		return nil, nil, &cloud.Error{Code: cloud.CodeServer, Step: "put", Host: c.host}
 	}
 
-	if err == nil {
-		return &cloud.Error{Code: cloud.CodeExists, RemoteStatus: http.StatusPreconditionFailed, Step: "move", Host: c.host}
+	req.ContentLength = size
+	req.GetBody = func() (io.ReadCloser, error) {
+		if _, seekErr := body.Seek(0, io.SeekStart); seekErr != nil {
+			return nil, seekErr
+		}
+
+		return attempt.newBody(body), nil
 	}
 
-	if errors.Is(err, cloud.ErrNotFound) {
-		return &cloud.Error{Code: cloud.CodeServer, RemoteStatus: http.StatusPreconditionFailed, Step: "move", Host: c.host}
+	req.Header.Set("Expect", "100-continue")
+
+	resp, err := c.do(req, "put")
+
+	return resp, attempt, err
+}
+
+// putAttempt tracks the original PUT body and any bodies made by transport retries.
+type putAttempt struct {
+	mu        sync.Mutex
+	latest    *putBody
+	bytesRead atomic.Int64
+}
+
+func (a *putAttempt) newBody(reader io.Reader) *putBody {
+	body := &putBody{reader: reader, attempt: a, done: make(chan struct{})}
+
+	a.mu.Lock()
+
+	a.latest = body
+
+	a.mu.Unlock()
+
+	return body
+}
+
+// wait waits for the latest body because net/http may replace a closed body through GetBody.
+func (a *putAttempt) wait(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+
+		body := a.latest
+
+		a.mu.Unlock()
+
+		if body == nil {
+			return nil
+		}
+
+		select {
+		case <-body.done:
+			a.mu.Lock()
+
+			latest := a.latest
+
+			a.mu.Unlock()
+
+			if latest == body {
+				return nil
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+type putBody struct {
+	reader  io.Reader
+	attempt *putAttempt
+	done    chan struct{}
+	once    sync.Once
+}
+
+func (b *putBody) Read(buffer []byte) (int, error) {
+	n, err := b.reader.Read(buffer)
+
+	if n > 0 {
+		b.attempt.bytesRead.Add(int64(n))
 	}
 
-	return err
+	return n, err
+}
+
+func (b *putBody) Close() error {
+	b.once.Do(func() { close(b.done) })
+
+	return nil
 }
 
 // Stat returns ErrNotFound when name is absent from the configured folder.
@@ -212,12 +297,12 @@ func (c *Client) List(ctx context.Context) ([]cloud.Entry, error) {
 
 	defer resp.Body.Close()
 
-	result, err := decodeMultistatusDetailed(resp.Body, folderURL, true, "list", c.host)
+	rows, err := decodeMultistatus(resp.Body, maxListBytes, "list", c.host)
 	if err != nil {
 		return nil, err
 	}
 
-	return result.entries, nil
+	return listEntries(rows, folderURL, c.host)
 }
 
 // Delete removes one file from the configured folder.
@@ -251,40 +336,33 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
-func (c *Client) makeFolders(ctx context.Context) error {
+func (c *Client) makeFolders(ctx context.Context) (refusal error, err error) {
 	for depth := 1; depth <= len(c.folder); depth++ {
 		folderURL := withTrailingSlash(c.urlForSegments(c.folder[:depth]...))
 		req, err := http.NewRequestWithContext(ctx, "MKCOL", folderURL.String(), nil)
 		if err != nil {
-			return &cloud.Error{Code: cloud.CodeServer, Step: "mkcol", Host: c.host}
+			return refusal, &cloud.Error{Code: cloud.CodeServer, Step: "mkcol", Host: c.host}
 		}
 
 		resp, err := c.do(req, "mkcol")
 		if err != nil {
-			return err
-		}
-
-		if resp.StatusCode == http.StatusMethodNotAllowed {
-			drainClose(resp.Body)
-
-			continue
+			return refusal, err
 		}
 
 		if !success(resp.StatusCode) {
-			mkcolErr := statusError(resp, "mkcol", c.host)
-			exists, probeErr := c.collectionExists(ctx, folderURL)
-
-			if probeErr == nil && exists {
-				continue
+			if refusal == nil {
+				refusal = statusError(resp, "mkcol", c.host)
+			} else {
+				drainClose(resp.Body)
 			}
 
-			return mkcolErr
+			continue
 		}
 
 		drainClose(resp.Body)
 	}
 
-	return nil
+	return refusal, nil
 }
 
 func (c *Client) statAt(ctx context.Context, target *url.URL, step string, absentIsNotFound bool) (cloud.Entry, error) {
@@ -314,54 +392,18 @@ func (c *Client) statAt(ctx context.Context, target *url.URL, step string, absen
 
 	defer resp.Body.Close()
 
-	result, err := decodeMultistatusDetailed(resp.Body, target, false, step, c.host)
+	rows, err := decodeMultistatus(resp.Body, maxStatBytes, step, c.host)
 	if err != nil {
 		return cloud.Entry{}, err
 	}
 
-	if len(result.entries) == 0 {
-		if result.missing || absentIsNotFound {
-			return cloud.Entry{}, cloud.ErrNotFound
-		}
-
-		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeBadSize, Step: step, Host: c.host}
-	}
-
-	return result.entries[0], nil
+	return statEntry(rows, target, step, c.host, absentIsNotFound)
 }
 
-func (c *Client) collectionExists(ctx context.Context, target *url.URL) (bool, error) {
-	req, err := newPropfindRequest(ctx, target, "0", "mkcol")
-	if err != nil {
-		return false, err
-	}
-
-	resp, err := c.do(req, "mkcol")
-	if err != nil {
-		return false, err
-	}
-
-	if resp.StatusCode == http.StatusNotFound {
-		drainClose(resp.Body)
-
-		return false, nil
-	}
-
-	if resp.StatusCode != 207 {
-		return false, statusError(resp, "mkcol", c.host)
-	}
-
-	defer resp.Body.Close()
-
-	result, err := decodeMultistatusDetailed(resp.Body, target, false, "mkcol", c.host)
-
-	return result.collection, err
-}
-
-func (c *Client) move(ctx context.Context, source *url.URL, destination *url.URL) (bool, error) {
+func (c *Client) move(ctx context.Context, source *url.URL, destination *url.URL) error {
 	req, err := http.NewRequestWithContext(ctx, "MOVE", source.String(), nil)
 	if err != nil {
-		return false, &cloud.Error{Code: cloud.CodeServer, Step: "move", Host: c.host}
+		return &cloud.Error{Code: cloud.CodeServer, Step: "move", Host: c.host}
 	}
 
 	req.Header.Set("Destination", destination.String())
@@ -369,22 +411,16 @@ func (c *Client) move(ctx context.Context, source *url.URL, destination *url.URL
 
 	resp, err := c.do(req, "move")
 	if err != nil {
-		return false, err
-	}
-
-	if resp.StatusCode == http.StatusPreconditionFailed {
-		drainClose(resp.Body)
-
-		return false, nil
+		return err
 	}
 
 	if !success(resp.StatusCode) {
-		return false, statusError(resp, "move", c.host)
+		return statusError(resp, "move", c.host)
 	}
 
 	drainClose(resp.Body)
 
-	return true, nil
+	return nil
 }
 
 func (c *Client) cleanupTemp(target *url.URL) {
@@ -449,34 +485,11 @@ func (c *Client) urlForSegments(segments ...string) *url.URL {
 }
 
 func folderSegments(folder string) ([]string, error) {
-	trimmed := strings.Trim(folder, "/")
-
-	if trimmed == "" {
+	if !cloud.ValidFolder(folder) {
 		return nil, &cloud.Error{Code: cloud.CodeBadCloudFolder}
 	}
 
-	segments := strings.Split(trimmed, "/")
-
-	if len(segments) > 4 {
-		return nil, &cloud.Error{Code: cloud.CodeBadCloudFolder}
-	}
-
-	for _, segment := range segments {
-		if segment == "" || segment == "." || segment == ".." || len(segment) > 64 {
-			return nil, &cloud.Error{Code: cloud.CodeBadCloudFolder}
-		}
-
-		for _, char := range segment {
-			if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') ||
-				strings.ContainsRune(" ._-", char) {
-				continue
-			}
-
-			return nil, &cloud.Error{Code: cloud.CodeBadCloudFolder}
-		}
-	}
-
-	return segments, nil
+	return strings.Split(folder, "/"), nil
 }
 
 func validName(name string, step string) error {

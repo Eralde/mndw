@@ -175,6 +175,18 @@ async function expectUncheckedIndicatorDiffers(unchecked: Locator, checked: Loca
   expect(uncheckedBackground).not.toBe(checkedBackground);
 }
 
+async function moveMouseToCenter(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+
+  const bounds = await target.boundingBox();
+
+  if (bounds === null) {
+    throw new Error('Cannot move the mouse over a target without bounds');
+  }
+
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+}
+
 async function expectHoverChange(page: Page, hostSelector: string, part: string, property: string): Promise<void> {
   const target = page.locator(hostSelector).locator(`[part="${part}"]`);
 
@@ -183,7 +195,7 @@ async function expectHoverChange(page: Page, hostSelector: string, part: string,
 
   const before = await computedStyle(target, property);
 
-  await target.hover();
+  await moveMouseToCenter(page, target);
 
   await expect.poll(async () => computedStyle(target, property), `${hostSelector} ${part} hover`).not.toBe(before);
 }
@@ -200,10 +212,8 @@ async function expectDisabledHoverUnchanged(
   await page.waitForTimeout(150);
 
   const before = await computedStyle(target, property);
-  const bounds = await target.boundingBox();
 
-  expect(bounds).not.toBeNull();
-  await page.mouse.move((bounds?.x ?? 0) + (bounds?.width ?? 0) / 2, (bounds?.y ?? 0) + (bounds?.height ?? 0) / 2);
+  await moveMouseToCenter(page, target);
   await page.waitForTimeout(150);
 
   expect(await computedStyle(target, property), `${hostSelector} disabled ${part} hover`).toBe(before);

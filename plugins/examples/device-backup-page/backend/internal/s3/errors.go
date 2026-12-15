@@ -8,17 +8,18 @@ import (
 	"strings"
 
 	"device-backup-page/internal/cloud"
+	"device-backup-page/internal/cloudnet"
 )
 
 const maxS3ErrorBody = 64 << 10
 
-func responseError(resp *http.Response, step string, host string) error {
-	_, err := readResponseError(resp, step, host)
+func responseError(resp *http.Response, step string) error {
+	_, err := readResponseError(resp, step)
 
 	return err
 }
 
-func readResponseError(resp *http.Response, step string, host string) (string, error) {
+func readResponseError(resp *http.Response, step string) (string, error) {
 	code, readErr := readS3ErrorCode(resp.Body)
 	_ = resp.Body.Close()
 	var cloudErr *cloud.Error
@@ -31,7 +32,6 @@ func readResponseError(resp *http.Response, step string, host string) (string, e
 		Code:         codeForError(resp.StatusCode, code),
 		RemoteStatus: resp.StatusCode,
 		Step:         step,
-		Host:         host,
 	}
 }
 
@@ -84,18 +84,5 @@ func codeForError(status int, s3Code string) string {
 		return cloud.CodeFull
 	}
 
-	switch {
-	case status == http.StatusUnauthorized:
-		return cloud.CodeAuth
-	case status == http.StatusForbidden:
-		return cloud.CodeForbidden
-	case status == http.StatusNotFound || status == http.StatusConflict:
-		return cloud.CodeNotFound
-	case status == http.StatusRequestEntityTooLarge || status == http.StatusInsufficientStorage:
-		return cloud.CodeFull
-	case status == http.StatusLocked:
-		return cloud.CodeLocked
-	default:
-		return cloud.CodeServer
-	}
+	return cloudnet.CodeForStatus(status)
 }

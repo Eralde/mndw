@@ -27,8 +27,12 @@ type listObject struct {
 	Size int64  `xml:"Size"`
 }
 
-type commonPrefix struct {
-	Prefix string `xml:"Prefix"`
+type listPageXML struct {
+	XMLName        xml.Name     `xml:"ListBucketResult"`
+	Contents       []listObject `xml:"Contents"`
+	CommonPrefixes []struct{}   `xml:"CommonPrefixes"`
+	Truncated      bool         `xml:"IsTruncated"`
+	Token          string       `xml:"NextContinuationToken"`
 }
 
 // List streams each ListObjectsV2 page and keeps only direct files in the prefix.
@@ -45,9 +49,9 @@ func (c *Client) List(ctx context.Context) ([]cloud.Entry, error) {
 	for {
 		target := c.bucketURL()
 		target.RawQuery = encodeQuery(query)
-		req, err := c.newRequest(ctx, http.MethodGet, target, nil, "")
+		req, err := c.newRequest(ctx, http.MethodGet, target)
 		if err != nil {
-			return nil, &cloud.Error{Code: cloud.CodeServer, Step: "list", Host: c.host}
+			return nil, &cloud.Error{Code: cloud.CodeServer, Step: "list"}
 		}
 
 		resp, err := c.do(req, "list")
@@ -56,15 +60,15 @@ func (c *Client) List(ctx context.Context) ([]cloud.Entry, error) {
 		}
 
 		if !cloudnet.Success(resp.StatusCode) {
-			return nil, responseError(resp, "list", c.host)
+			return nil, responseError(resp, "list")
 		}
 
 		limitedBody := &io.LimitedReader{R: resp.Body, N: maxListPageBytes}
-		page, decodeErr := decodeListPage(limitedBody, prefix, &remaining, resp.StatusCode, c.host)
+		page, decodeErr := decodeListPage(limitedBody, prefix, &remaining, resp.StatusCode)
 		_ = resp.Body.Close()
 
 		if limitedBody.N == 0 {
-			return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: "list", Host: c.host}
+			return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: "list"}
 		}
 
 		if decodeErr != nil {
@@ -78,105 +82,53 @@ func (c *Client) List(ctx context.Context) ([]cloud.Entry, error) {
 		}
 
 		if page.Token == "" {
-			return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: "list", Host: c.host}
+			return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: "list"}
 		}
 
 		query.Set("continuation-token", page.Token)
 	}
 }
 
-func decodeListPage(body io.Reader, prefix string, remaining *int, status int, host string) (listPage, error) {
-	page := listPage{Entries: make([]cloud.Entry, 0)}
-	decoder := xml.NewDecoder(body)
-	rootFound := false
+func decodeListPage(body io.Reader, prefix string, remaining *int, status int) (listPage, error) {
+	var result listPageXML
 
-	for {
-		token, err := decoder.Token()
-		if errors.Is(err, io.EOF) {
-			if !rootFound {
-				return listPage{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: status, Step: "list", Host: host}
-			}
+	if err := xml.NewDecoder(body).Decode(&result); err != nil {
+		var cloudErr *cloud.Error
 
-			return page, nil
+		if errors.As(err, &cloudErr) {
+			return listPage{}, cloudErr
 		}
 
-		if err != nil {
-			return listPage{}, listDecodeError(err, status, host)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return listPage{}, err
 		}
 
-		start, ok := token.(xml.StartElement)
+		return listPage{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: status, Step: "list"}
+	}
+
+	*remaining -= len(result.Contents) + len(result.CommonPrefixes)
+
+	if *remaining < 0 {
+		return listPage{}, &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: status, Step: "list"}
+	}
+
+	page := listPage{Entries: make([]cloud.Entry, 0), Truncated: result.Truncated, Token: result.Token}
+
+	for _, object := range result.Contents {
+		name, ok := directName(object.Key, prefix)
 
 		if !ok {
 			continue
 		}
 
-		if start.Name.Local == "ListBucketResult" {
-			rootFound = true
+		if object.Size < 0 {
+			return listPage{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: status, Step: "list"}
 		}
 
-		switch start.Name.Local {
-		case "Contents":
-			if err := countListEntry(remaining, status, host); err != nil {
-				return listPage{}, err
-			}
-
-			var object listObject
-
-			if err := decoder.DecodeElement(&object, &start); err != nil {
-				return listPage{}, listDecodeError(err, status, host)
-			}
-
-			name, ok := directName(object.Key, prefix)
-
-			if !ok {
-				continue
-			}
-
-			if object.Size < 0 {
-				return listPage{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: status, Step: "list", Host: host}
-			}
-
-			page.Entries = append(page.Entries, cloud.Entry{Name: name, Size: object.Size})
-		case "CommonPrefixes":
-			if err := countListEntry(remaining, status, host); err != nil {
-				return listPage{}, err
-			}
-
-			var prefix commonPrefix
-
-			if err := decoder.DecodeElement(&prefix, &start); err != nil {
-				return listPage{}, listDecodeError(err, status, host)
-			}
-		case "IsTruncated":
-			if err := decoder.DecodeElement(&page.Truncated, &start); err != nil {
-				return listPage{}, listDecodeError(err, status, host)
-			}
-		case "NextContinuationToken":
-			if err := decoder.DecodeElement(&page.Token, &start); err != nil {
-				return listPage{}, listDecodeError(err, status, host)
-			}
-		}
-	}
-}
-
-func listDecodeError(err error, status int, host string) error {
-	var cloudErr *cloud.Error
-
-	if errors.As(err, &cloudErr) {
-		return cloudErr
+		page.Entries = append(page.Entries, cloud.Entry{Name: name, Size: object.Size})
 	}
 
-	return &cloud.Error{Code: cloud.CodeServer, RemoteStatus: status, Step: "list", Host: host}
-}
-
-func countListEntry(remaining *int, status int, host string) error {
-	*remaining = *remaining - 1
-
-	if *remaining < 0 {
-		return &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: status, Step: "list", Host: host}
-	}
-
-	return nil
+	return page, nil
 }
 
 func directName(key string, prefix string) (string, bool) {

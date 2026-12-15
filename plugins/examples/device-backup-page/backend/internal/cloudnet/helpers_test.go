@@ -59,6 +59,32 @@ func TestSharedCloudHelpers(t *testing.T) {
 	})
 }
 
+func TestCodeForStatus(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{name: "unauthorized", status: 401, want: cloud.CodeAuth},
+		{name: "forbidden", status: 403, want: cloud.CodeForbidden},
+		{name: "not found", status: 404, want: cloud.CodeNotFound},
+		{name: "conflict", status: 409, want: cloud.CodeNotFound},
+		{name: "too large", status: 413, want: cloud.CodeFull},
+		{name: "insufficient storage", status: 507, want: cloud.CodeFull},
+		{name: "locked", status: 423, want: cloud.CodeServer},
+		{name: "redirect", status: 302, want: cloud.CodeServer},
+		{name: "other status", status: 418, want: cloud.CodeServer},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := CodeForStatus(test.status); got != test.want {
+				t.Fatalf("CodeForStatus(%d) = %q, want %q", test.status, got, test.want)
+			}
+		})
+	}
+}
+
 type helperBody struct {
 	io.Reader
 	read   int

@@ -32,10 +32,7 @@ type webDAVFake struct {
 	requests     []webDAVRequest
 	sizeDelta    int
 	deleteStatus int
-	blockPut     bool
-	putStarted   chan struct{}
-	putReleased  chan struct{}
-	releasePut   chan struct{}
+	dropPutFile  bool
 }
 
 // newWebDAVFake creates a fake with the root collection already present.
@@ -84,36 +81,6 @@ func (f *webDAVFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodPut:
-		if f.putStarted != nil {
-			select {
-			case f.putStarted <- struct{}{}:
-			default:
-			}
-		}
-
-		if f.blockPut {
-			f.mu.Lock()
-
-			f.requests = append(f.requests, request)
-
-			f.mu.Unlock()
-
-			if f.releasePut != nil {
-				<-f.releasePut
-			} else {
-				<-r.Context().Done()
-			}
-
-			if f.putReleased != nil {
-				select {
-				case f.putReleased <- struct{}{}:
-				default:
-				}
-			}
-
-			return
-		}
-
 		f.mu.Lock()
 
 		parentExists := f.collections[path.Dir(r.URL.Path)]
@@ -141,7 +108,9 @@ func (f *webDAVFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		f.mu.Lock()
 
-		f.files[r.URL.Path] = body
+		if !f.dropPutFile {
+			f.files[r.URL.Path] = body
+		}
 		f.requests = append(f.requests, request)
 
 		f.mu.Unlock()

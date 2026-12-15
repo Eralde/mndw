@@ -37,8 +37,6 @@ type Options struct {
 	RootsPath             string
 	RootCAs               *x509.CertPool
 	Dial                  func(context.Context, string, string) (net.Conn, error)
-	ConnectTimeout        time.Duration
-	TLSHandshakeTimeout   time.Duration
 	IdleTimeout           time.Duration
 	ExpectContinueTimeout time.Duration
 }
@@ -53,7 +51,7 @@ type Client struct {
 // is reported without exposing its path.
 func loadRoots(path string) (*x509.CertPool, error) {
 	if path == "" {
-		path = defaultRootsPath
+		return nil, &cloud.Error{Code: cloud.CodeNoRoots}
 	}
 
 	data, err := os.ReadFile(path)
@@ -94,14 +92,14 @@ func transport(options Options) (*http.Transport, error) {
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network string, address string) (net.Conn, error) {
-			dialCtx, cancel := context.WithTimeout(ctx, opts.ConnectTimeout)
+			dialCtx, cancel := context.WithTimeout(ctx, defaultConnectTimeout)
 
 			defer cancel()
 
 			return dial(dialCtx, network, address)
 		},
 		TLSClientConfig:       &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
-		TLSHandshakeTimeout:   opts.TLSHandshakeTimeout,
+		TLSHandshakeTimeout:   defaultTLSHandshakeTimeout,
 		ExpectContinueTimeout: opts.ExpectContinueTimeout,
 		ForceAttemptHTTP2:     false,
 		MaxIdleConnsPerHost:   2,
@@ -129,9 +127,8 @@ func New(options Options) (*Client, error) {
 	}, nil
 }
 
-// Do sends req and maps transport failures to safe cloud error codes. step and
-// host contain only caller-selected diagnostic metadata.
-func (c *Client) Do(req *http.Request, step string, host string) (*http.Response, error) {
+// Do sends req and maps transport failures to safe cloud error codes.
+func (c *Client) Do(req *http.Request, step string) (*http.Response, error) {
 	parent := req.Context()
 	ctx, cancel := context.WithCancelCause(parent)
 	watch := newIdleWatchdog(c.opts.IdleTimeout, func() {
@@ -140,11 +137,9 @@ func (c *Client) Do(req *http.Request, step string, host string) (*http.Response
 	state := &requestState{
 		watch:  watch,
 		cancel: cancel,
-		cause:  context.Cause,
 		ctx:    ctx,
 		parent: parent,
 		step:   step,
-		host:   host,
 	}
 	clone := req.Clone(ctx)
 
@@ -170,14 +165,6 @@ func withDefaults(options Options) Options {
 		options.RootsPath = defaultRootsPath
 	}
 
-	if options.ConnectTimeout <= 0 {
-		options.ConnectTimeout = defaultConnectTimeout
-	}
-
-	if options.TLSHandshakeTimeout <= 0 {
-		options.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
-	}
-
 	if options.IdleTimeout <= 0 {
 		options.IdleTimeout = defaultIdleTimeout
 	}
@@ -192,11 +179,9 @@ func withDefaults(options Options) Options {
 type requestState struct {
 	watch  *idleWatchdog
 	cancel context.CancelCauseFunc
-	cause  func(context.Context) error
 	ctx    context.Context
 	parent context.Context
 	step   string
-	host   string
 }
 
 func (s *requestState) wrapRequestBody(req *http.Request) {
@@ -220,8 +205,8 @@ func (s *requestState) wrapRequestBody(req *http.Request) {
 }
 
 func (s *requestState) mapError(err error) error {
-	if errors.Is(s.cause(s.ctx), errIdle) || errors.Is(err, errIdle) {
-		return &cloud.Error{Code: cloud.CodeStalled, Step: s.step, Host: s.host}
+	if errors.Is(context.Cause(s.ctx), errIdle) || errors.Is(err, errIdle) {
+		return &cloud.Error{Code: cloud.CodeUnreachable, Step: s.step}
 	}
 
 	if errors.Is(s.parent.Err(), context.Canceled) {
@@ -235,14 +220,14 @@ func (s *requestState) mapError(err error) error {
 	var dnsErr *net.DNSError
 
 	if errors.As(err, &dnsErr) {
-		return &cloud.Error{Code: cloud.CodeDNS, Step: s.step, Host: s.host}
+		return &cloud.Error{Code: cloud.CodeDNS, Step: s.step}
 	}
 
 	if code := tlsErrorCode(err); code != "" {
-		return &cloud.Error{Code: code, Step: s.step, Host: s.host}
+		return &cloud.Error{Code: code, Step: s.step}
 	}
 
-	return &cloud.Error{Code: cloud.CodeUnreachable, Step: s.step, Host: s.host}
+	return &cloud.Error{Code: cloud.CodeUnreachable, Step: s.step}
 }
 
 func tlsErrorCode(err error) string {
@@ -273,25 +258,9 @@ func (b *requestBody) Read(p []byte) (int, error) {
 
 	if n > 0 {
 		b.state.watch.Touch()
-
-		// WithProgress stores the byte delta callback on the request context.
-		if progress, ok := b.state.ctx.Value(progressKey{}).(func(int64)); ok && progress != nil {
-			progress(int64(n))
-		}
 	}
 
 	return n, err
-}
-
-type progressKey struct{}
-
-// WithProgress stores a byte-delta callback in ctx for the next Do call.
-func WithProgress(ctx context.Context, sent func(int64)) context.Context {
-	if sent == nil {
-		return ctx
-	}
-
-	return context.WithValue(ctx, progressKey{}, sent)
 }
 
 type responseBody struct {

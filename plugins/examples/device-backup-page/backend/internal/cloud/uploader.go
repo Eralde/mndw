@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -312,6 +313,8 @@ func (u *Uploader) end() {
 }
 
 func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.Cloud, attempt int) *Error {
+	host := settingsHost(settings)
+
 	u.mu.Lock()
 	u.attemptName = copy.Name
 	u.bytesSent, u.size = 0, copy.Size
@@ -347,23 +350,33 @@ func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.C
 			return u.fail(ctx, copy, started, attempt, &Error{Code: CodeExists, Step: "stat"})
 		}
 	} else if !errors.Is(err, ErrNotFound) {
-		return u.fail(ctx, copy, started, attempt, remoteError(err))
+		return u.fail(ctx, copy, started, attempt, remoteErrorWithHost(err, host))
 	} else {
 		tracked := &trackedReadSeeker{ReadSeeker: file}
 		err = remote.Upload(workCtx, copy.Name, tracked, copy.Size, func(sent int64) {
 			u.addProgress(ctx, sent)
 		})
 
-		if tracked.failed.Load() {
+		trackedFailed := tracked.failed.Load()
+
+		if trackedFailed {
 			err = &Error{Code: CodeReadFailed, Step: "put"}
 		}
 
-		if err != nil && workCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+		timedOut := err != nil && workCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
+
+		if timedOut {
 			err = &Error{Code: CodeTimeout}
 		}
 
 		if err != nil {
-			return u.fail(ctx, copy, started, attempt, remoteError(err))
+			cloudErr := remoteError(err)
+
+			if !trackedFailed && !timedOut {
+				cloudErr = remoteErrorWithHost(err, host)
+			}
+
+			return u.fail(ctx, copy, started, attempt, cloudErr)
 		}
 	}
 
@@ -617,6 +630,44 @@ func remoteError(err error) *Error {
 	return &Error{Code: CodeServer}
 }
 
+func remoteErrorWithHost(err error, host string) *Error {
+	cloudErr := remoteError(err)
+
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return cloudErr
+	}
+
+	var remoteErr *Error
+
+	if errors.As(err, &remoteErr) {
+		return withHost(cloudErr, host)
+	}
+
+	return cloudErr
+}
+
+func settingsHost(settings store.Cloud) string {
+	var address string
+
+	switch settings.Kind {
+	case "webdav":
+		if settings.WebDAV != nil {
+			address = settings.WebDAV.URL
+		}
+	case "s3":
+		if settings.S3 != nil {
+			address = settings.S3.Endpoint
+		}
+	}
+
+	target, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+
+	return SafeHost(target)
+}
+
 func sourceError(err error) *Error {
 	switch {
 	case errors.Is(err, disk.ErrNotMounted):
@@ -630,7 +681,7 @@ func sourceError(err error) *Error {
 
 func retryable(code string) bool {
 	switch code {
-	case CodeClock, CodeLocked, CodeServer, CodeDNS, CodeUnreachable, CodeStalled, CodeTimeout,
+	case CodeClock, CodeServer, CodeDNS, CodeUnreachable, CodeTimeout,
 		CodeBadSize, CodeDiskAway, CodeReadFailed:
 		return true
 	default:

@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,63 +23,38 @@ import (
 	"device-backup-page/internal/naming"
 )
 
-func TestWebDAVStatusCodes(t *testing.T) {
+func TestWebDAVStatusErrors(t *testing.T) {
 	cases := []struct {
+		name   string
 		status int
-		want   string
+		loc    string
+		code   string
+		host   string
 	}{
-		{http.StatusUnauthorized, cloud.CodeAuth},
-		{http.StatusForbidden, cloud.CodeForbidden},
-		{http.StatusNotFound, cloud.CodeNotFound},
-		{http.StatusConflict, cloud.CodeNotFound},
-		{http.StatusRequestEntityTooLarge, cloud.CodeFull},
-		{http.StatusInsufficientStorage, cloud.CodeFull},
-		{http.StatusLocked, cloud.CodeLocked},
-		{http.StatusInternalServerError, cloud.CodeServer},
-		{http.StatusTeapot, cloud.CodeServer},
-		{http.StatusTemporaryRedirect, cloud.CodeMoved},
+		{name: "safe redirect", status: http.StatusTemporaryRedirect, loc: "https://next.example.invalid:8443/path", code: cloud.CodeMoved, host: "next.example.invalid"},
+		{name: "unsafe redirect", status: http.StatusMovedPermanently, loc: "https://bad_host.example.invalid/path", code: cloud.CodeMoved},
+		{name: "other status", status: http.StatusLocked, code: cloud.CodeServer},
 	}
 
 	for _, test := range cases {
-		t.Run(fmt.Sprint(test.status), func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			resp := &http.Response{StatusCode: test.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("private body"))}
 
-			resp.Header.Set("Location", "https://next.example.invalid/path")
+			if test.loc != "" {
+				resp.Header.Set("Location", test.loc)
+			}
 
-			err := statusError(resp, "put", "cloud.example.invalid")
+			err := statusError(resp, "put")
+			var remoteErr *cloud.Error
 
-			if got := errorCode(err); got != test.want {
-				t.Fatalf("code %q, want %q", got, test.want)
+			if !errors.As(err, &remoteErr) || remoteErr.Code != test.code || remoteErr.Host != test.host {
+				t.Fatalf("status error %#v, want code %q host %q", remoteErr, test.code, test.host)
 			}
 
 			if strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "example.invalid") {
 				t.Fatalf("unsafe error text %q", err.Error())
 			}
-
-			if test.status == http.StatusTemporaryRedirect {
-				var remoteErr *cloud.Error
-
-				if !errors.As(err, &remoteErr) || remoteErr.Host != "next.example.invalid" {
-					t.Fatalf("moved host %#v", remoteErr)
-				}
-			}
 		})
-	}
-}
-
-func TestMovedHostIsOmittedWhenLocationIsUnsafe(t *testing.T) {
-	resp := &http.Response{StatusCode: http.StatusMovedPermanently, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}
-
-	resp.Header.Set("Location", "https://bad_host.example.invalid/path")
-
-	var remoteErr *cloud.Error
-
-	if err := statusError(resp, "put", "cloud.example.invalid"); !errors.As(err, &remoteErr) {
-		t.Fatalf("error %v", err)
-	}
-
-	if remoteErr.Host != "" {
-		t.Fatalf("host %q, want empty", remoteErr.Host)
 	}
 }
 
@@ -131,6 +105,7 @@ func TestWithTrailingSlashPreservesEscapedPath(t *testing.T) {
 
 func TestUploadStagesChecksSizeAndMoves(t *testing.T) {
 	fake := newWebDAVFake()
+
 	fake.setCollection("/dav/user")
 
 	server := httptest.NewTLSServer(fake)
@@ -196,36 +171,42 @@ func TestUploadStagesChecksSizeAndMoves(t *testing.T) {
 }
 
 func TestUploadSizeMismatchDoesNotMove(t *testing.T) {
-	fake := newWebDAVFake()
-
-	fake.setCollection("/dav/user")
-
-	fake.sizeDelta = 1
-	server := httptest.NewTLSServer(fake)
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "mndw-backups")
-	err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
-	if errorCode(err) != cloud.CodeBadSize {
-		t.Fatalf("error %v, want %s", err, cloud.CodeBadSize)
+	cases := []struct {
+		name        string
+		sizeDelta   int
+		dropPutFile bool
+	}{
+		{name: "wrong size", sizeDelta: 1},
+		{name: "file missing after PUT", dropPutFile: true},
 	}
 
-	for _, request := range fake.requestsSnapshot() {
-		if request.method == "MOVE" {
-			t.Fatal("MOVE sent after a size mismatch")
-		}
-	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fake := newWebDAVFake()
+			fake.setCollection("/dav/user")
+			fake.sizeDelta = test.sizeDelta
+			fake.dropPutFile = test.dropPutFile
+			server := httptest.NewTLSServer(fake)
 
-	requests := fake.requestsSnapshot()
+			defer server.Close()
 
-	if len(requests) != 3 || requests[0].method != "MKCOL" || requests[1].method != http.MethodPut ||
-		requests[2].method != "PROPFIND" {
-		t.Fatalf("requests %#v, want MKCOL, PUT, size PROPFIND", requests)
-	}
+			client := newWebDAVClient(t, server, "mndw-backups")
+			err := client.Upload(context.Background(), "copy", bytes.NewReader([]byte("data")), 4, nil)
+			if errorCode(err) != cloud.CodeBadSize {
+				t.Fatalf("error %v, want %s", err, cloud.CodeBadSize)
+			}
 
-	if !strings.HasSuffix(requests[0].path, "/") {
-		t.Fatalf("MKCOL path %q, want trailing slash", requests[0].path)
+			requests := fake.requestsSnapshot()
+
+			if len(requests) != 3 || requests[0].method != "MKCOL" || requests[1].method != http.MethodPut ||
+				requests[2].method != "PROPFIND" {
+				t.Fatalf("requests %#v, want MKCOL, PUT, size PROPFIND", requests)
+			}
+
+			if !strings.HasSuffix(requests[0].path, "/") {
+				t.Fatalf("MKCOL path %q, want trailing slash", requests[0].path)
+			}
+		})
 	}
 }
 
@@ -363,75 +344,6 @@ func TestMovePreconditionFailedReturnsStatus(t *testing.T) {
 	}
 }
 
-func TestCanceledUploadDeletesTemporaryFileOnce(t *testing.T) {
-	fake := newWebDAVFake()
-
-	fake.setCollection("/dav/user/mndw-backups")
-
-	fake.blockPut = true
-	fake.putStarted = make(chan struct{}, 1)
-	fake.putReleased = make(chan struct{}, 1)
-	fake.releasePut = make(chan struct{})
-	releasePUT := func() {
-		select {
-		case <-fake.releasePut:
-		default:
-			close(fake.releasePut)
-		}
-	}
-
-	defer releasePUT()
-
-	server := httptest.NewTLSServer(fake)
-
-	defer server.Close()
-
-	client := newWebDAVClient(t, server, "mndw-backups")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-
-	go func() {
-		done <- client.Upload(ctx, "copy", bytes.NewReader([]byte("data")), 4, nil)
-	}()
-
-	select {
-	case <-fake.putStarted:
-	case <-time.After(time.Second):
-		t.Fatal("PUT did not start")
-	}
-
-	cancel()
-
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("upload error %v, want cancellation", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("canceled upload did not finish")
-	}
-
-	releasePUT()
-
-	select {
-	case <-fake.putReleased:
-	case <-time.After(time.Second):
-		t.Fatal("fake PUT did not release")
-	}
-
-	deletes := 0
-
-	for _, request := range fake.requestsSnapshot() {
-		if request.method == http.MethodDelete && request.path == "/dav/user/mndw-backups/"+tempPrefix+"copy" {
-			deletes++
-		}
-	}
-
-	if deletes != 1 {
-		t.Fatalf("temporary DELETE count %d, want one", deletes)
-	}
-}
-
 func TestListUsesDepthAndDirectChildren(t *testing.T) {
 	fake := newWebDAVFake()
 
@@ -520,12 +432,12 @@ func TestMultistatusFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			rows, err := decodeMultistatus(file, maxListBytes, "list", "dav.example.invalid")
+			rows, err := decodeMultistatus(file, maxListBytes, "list")
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			got, err := listEntries(rows, requested, "dav.example.invalid")
+			got, err := listEntries(rows, requested)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -571,12 +483,12 @@ func TestMultistatusFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			rows, err := decodeMultistatus(file, maxListBytes, "list", "dav.example.invalid")
+			rows, err := decodeMultistatus(file, maxListBytes, "list")
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			entries, err := listEntries(rows, requested, "dav.example.invalid")
+			entries, err := listEntries(rows, requested)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -611,7 +523,7 @@ func TestMultistatusStopsAboveEntryLimit(t *testing.T) {
 
 	body.WriteString(`</d:multistatus>`)
 
-	_, err := decodeMultistatus(strings.NewReader(body.String()), maxListBytes, "list", "dav.example.invalid")
+	_, err := decodeMultistatus(strings.NewReader(body.String()), maxListBytes, "list")
 	if errorCode(err) != cloud.CodeListTooBig {
 		t.Fatalf("error %v, want %s", err, cloud.CodeListTooBig)
 	}
@@ -621,7 +533,7 @@ func TestMultistatusStopsAboveByteLimit(t *testing.T) {
 	body := `<d:multistatus xmlns:d="DAV:"><d:response><d:href>` + strings.Repeat("x", 256) +
 		`</d:href><d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop>` +
 		`<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
-	_, err := decodeMultistatus(strings.NewReader(body), 128, "list", "dav.example.invalid")
+	_, err := decodeMultistatus(strings.NewReader(body), 128, "list")
 	if errorCode(err) != cloud.CodeListTooBig {
 		t.Fatalf("error %v, want %s", err, cloud.CodeListTooBig)
 	}
@@ -630,7 +542,7 @@ func TestMultistatusStopsAboveByteLimit(t *testing.T) {
 func TestMultistatusPassesContextErrors(t *testing.T) {
 	for _, want := range []error{context.Canceled, context.DeadlineExceeded} {
 		t.Run(want.Error(), func(t *testing.T) {
-			_, err := decodeMultistatus(readError{err: want}, maxListBytes, "list", "dav.example.invalid")
+			_, err := decodeMultistatus(readError{err: want}, maxListBytes, "list")
 			if !errors.Is(err, want) {
 				t.Fatalf("error %v, want %v", err, want)
 			}
@@ -667,12 +579,12 @@ func TestListingSkipsInvalidEntries(t *testing.T) {
 		`<d:response><d:href>valid-copy</d:href><d:propstat><d:prop><d:getcontentlength>12</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>` +
 		`</d:multistatus>`
 
-	rows, err := decodeMultistatus(strings.NewReader(body), maxListBytes, "list", "dav.example.invalid")
+	rows, err := decodeMultistatus(strings.NewReader(body), maxListBytes, "list")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	entries, err := listEntries(rows, requested, "dav.example.invalid")
+	entries, err := listEntries(rows, requested)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,12 +622,12 @@ func TestListingMatchesPathOnlyAndRequiresFolderResponse(t *testing.T) {
 	}
 
 	validBody := `<d:multistatus xmlns:d="DAV:"><d:response><d:href>http://backend:8080/dav/mndw-backups/</d:href><d:propstat><d:prop><d:getcontentlength>0</d:getcontentlength><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>http://backend:8080/dav/mndw-backups/copy</d:href><d:propstat><d:prop><d:getcontentlength>4</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
-	rows, err := decodeMultistatus(strings.NewReader(validBody), maxListBytes, "list", "dav.example.invalid")
+	rows, err := decodeMultistatus(strings.NewReader(validBody), maxListBytes, "list")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	entries, err := listEntries(rows, requested, "dav.example.invalid")
+	entries, err := listEntries(rows, requested)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,12 +637,12 @@ func TestListingMatchesPathOnlyAndRequiresFolderResponse(t *testing.T) {
 	}
 
 	noRootBody := `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/mndw-backups/copy</d:href><d:propstat><d:prop><d:getcontentlength>4</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
-	rows, err = decodeMultistatus(strings.NewReader(noRootBody), maxListBytes, "list", "dav.example.invalid")
+	rows, err = decodeMultistatus(strings.NewReader(noRootBody), maxListBytes, "list")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = listEntries(rows, requested, "dav.example.invalid")
+	_, err = listEntries(rows, requested)
 	if errorCode(err) != cloud.CodeServer {
 		t.Fatalf("no-folder listing error %v, want %s", err, cloud.CodeServer)
 	}
@@ -743,12 +655,12 @@ func TestDepthZeroKeepsInvalidResourceStrict(t *testing.T) {
 	}
 
 	body := `<d:multistatus xmlns:d="DAV:"><d:response><d:href>http://backend:8080/elsewhere</d:href><d:propstat><d:prop><d:getcontentlength>bad</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
-	rows, err := decodeMultistatus(strings.NewReader(body), maxStatBytes, "stat", "dav.example.invalid")
+	rows, err := decodeMultistatus(strings.NewReader(body), maxStatBytes, "stat")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = statEntry(rows, requested, "stat", "dav.example.invalid", false)
+	_, err = statEntry(rows, requested, "stat")
 	if errorCode(err) != cloud.CodeServer {
 		t.Fatalf("depth-0 invalid size error %v, want %s", err, cloud.CodeServer)
 	}
@@ -814,7 +726,7 @@ func newWebDAVClient(t *testing.T, server *httptest.Server, folder string) *Clie
 
 	client, err := New(Options{
 		BaseURL: server.URL + "/dav/user/", Folder: folder, User: "router-user", Password: "router-password",
-		Cloud: cloudnet.Options{RootCAs: roots, IdleTimeout: time.Second}, DeleteTimeout: 40 * time.Millisecond,
+		Cloud: cloudnet.Options{RootCAs: roots, IdleTimeout: time.Second},
 	})
 	if err != nil {
 		t.Fatal(err)

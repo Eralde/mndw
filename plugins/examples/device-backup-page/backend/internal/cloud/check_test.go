@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const checkHost = "dav.example.test"
+
 func TestCheckUploadsListsAndDeletesSixteenByteProbe(t *testing.T) {
 	remote := newFakeRemote()
 	var logs bytes.Buffer
@@ -41,7 +43,7 @@ func TestCheckUploadsListsAndDeletesSixteenByteProbe(t *testing.T) {
 		return nil
 	}
 
-	warning, err := Check(context.Background(), remote, false)
+	warning, err := Check(context.Background(), remote, false, checkHost)
 	if err != nil || warning != "" {
 		t.Fatalf("check result warning=%q error=%v", warning, err)
 	}
@@ -86,7 +88,7 @@ func TestCheckUploadAndListRefusalsAreErrorsInBothModes(t *testing.T) {
 					}
 				}
 
-				_, err := Check(context.Background(), remote, noDelete)
+				_, err := Check(context.Background(), remote, noDelete, checkHost)
 				wantCode := CodeForbidden
 
 				if stage == "list" {
@@ -115,7 +117,7 @@ func TestCheckDeleteRefusalDependsOnNoDelete(t *testing.T) {
 				return &Error{Code: CodeForbidden, RemoteStatus: 403, Step: "delete"}
 			}
 
-			warning, err := Check(context.Background(), remote, noDelete)
+			warning, err := Check(context.Background(), remote, noDelete, checkHost)
 
 			if noDelete {
 				if err != nil || warning != CodeDeleteRefused {
@@ -134,7 +136,7 @@ func TestCheckDeleteFailureOtherThanForbiddenStillFailsWithNoDelete(t *testing.T
 		return &Error{Code: CodeServer, RemoteStatus: 503, Step: "delete"}
 	}
 
-	warning, err := Check(context.Background(), remote, true)
+	warning, err := Check(context.Background(), remote, true, checkHost)
 	if warning != "" || errorCode(err) != CodeServer {
 		t.Fatalf("check result warning=%q error=%v", warning, err)
 	}
@@ -146,13 +148,18 @@ func TestCheckErrorsAndLogsDoNotExposeCredentials(t *testing.T) {
 	setCheckLogger(t, &logs)
 	remote.listFn = func(context.Context) ([]Entry, error) {
 		return nil, fmt.Errorf("router-user secret-test-value: %w", &Error{
-			Code: CodeServer, RemoteStatus: 502, Step: "list", Host: "dav.example.test",
+			Code: CodeServer, RemoteStatus: 502, Step: "list",
 		})
 	}
 
-	_, err := Check(context.Background(), remote, false)
+	_, err := Check(context.Background(), remote, false, checkHost)
 	if errorCode(err) != CodeServer {
 		t.Fatalf("check error %v, want safe cloud server code", err)
+	}
+	var cloudErr *Error
+
+	if !errors.As(err, &cloudErr) || cloudErr.Host != checkHost {
+		t.Fatalf("check error %#v, want saved host %q", cloudErr, checkHost)
 	}
 
 	if strings.Contains(err.Error(), "secret-test-value") || strings.Contains(err.Error(), "router-user") {
@@ -162,6 +169,10 @@ func TestCheckErrorsAndLogsDoNotExposeCredentials(t *testing.T) {
 	if strings.Contains(logs.String(), "secret-test-value") || strings.Contains(logs.String(), "router-user") {
 		t.Fatalf("check log exposes a credential: %s", logs.String())
 	}
+
+	if !strings.Contains(logs.String(), "host="+checkHost) {
+		t.Fatalf("check log missing host %q: %s", checkHost, logs.String())
+	}
 }
 
 func TestCheckRejectsUnknownErrorsWithoutEchoingText(t *testing.T) {
@@ -170,7 +181,7 @@ func TestCheckRejectsUnknownErrorsWithoutEchoingText(t *testing.T) {
 		return errors.New("router-user secret-test-value")
 	}
 
-	_, err := Check(context.Background(), remote, false)
+	_, err := Check(context.Background(), remote, false, checkHost)
 	if errorCode(err) != CodeServer {
 		t.Fatalf("check error code %q, want safe generic code", errorCode(err))
 	}
@@ -191,7 +202,7 @@ func TestCheckUsesConfiguredDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 
-	_, err := Check(ctx, remote, false)
+	_, err := Check(ctx, remote, false, checkHost)
 	if errorCode(err) != CodeTimeout {
 		t.Fatalf("check error code %q, want %q", errorCode(err), CodeTimeout)
 	}

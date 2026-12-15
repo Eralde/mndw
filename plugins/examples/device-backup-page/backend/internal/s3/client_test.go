@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"device-backup-page/internal/cloud"
@@ -278,26 +279,44 @@ func TestS3ListStopsAtWebDAVEntryLimit(t *testing.T) {
 	}
 }
 
-func TestS3ListRejectsEmptyResponse(t *testing.T) {
-	remaining := maxListEntries
-	_, err := decodeListPage(strings.NewReader(""), "mndw-backups/", &remaining, http.StatusOK, "s3.example.test")
-
-	if errorCode(err) != cloud.CodeServer {
-		t.Fatalf("decode error %v, want %s", err, cloud.CodeServer)
+func TestS3ListPageDecode(t *testing.T) {
+	cases := []struct {
+		name      string
+		body      io.Reader
+		remaining int
+		wantCode  string
+	}{
+		{name: "empty response", remaining: maxListEntries, wantCode: cloud.CodeServer},
+		{name: "wrong root", body: strings.NewReader(`<Error><Code>x</Code></Error>`), remaining: maxListEntries, wantCode: cloud.CodeServer},
+		{
+			name:      "body read error",
+			body:      io.MultiReader(strings.NewReader("<ListBucketResult>"), iotest.ErrReader(&cloud.Error{Code: cloud.CodeUnreachable})),
+			remaining: maxListEntries, wantCode: cloud.CodeUnreachable,
+		},
+		{
+			name: "common prefixes count toward entry limit", body: strings.NewReader(`<ListBucketResult>` +
+				`<CommonPrefixes><Prefix>mndw-backups/one/</Prefix></CommonPrefixes>` +
+				`<CommonPrefixes><Prefix>mndw-backups/two/</Prefix></CommonPrefixes>` +
+				`<Contents><Key>mndw-backups/copy</Key><Size>1</Size></Contents>` +
+				`</ListBucketResult>`), remaining: 2, wantCode: cloud.CodeListTooBig,
+		},
 	}
-}
 
-func TestS3CommonPrefixesCountTowardEntryLimit(t *testing.T) {
-	body := `<ListBucketResult>` +
-		`<CommonPrefixes><Prefix>mndw-backups/one/</Prefix></CommonPrefixes>` +
-		`<CommonPrefixes><Prefix>mndw-backups/two/</Prefix></CommonPrefixes>` +
-		`<Contents><Key>mndw-backups/copy</Key><Size>1</Size></Contents>` +
-		`</ListBucketResult>`
-	remaining := 2
-	_, err := decodeListPage(strings.NewReader(body), "mndw-backups/", &remaining, http.StatusOK, "s3.example.test")
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			remaining := test.remaining
+			body := test.body
 
-	if errorCode(err) != cloud.CodeListTooBig {
-		t.Fatalf("decode error %v, want sub-prefixes counted toward %s", err, cloud.CodeListTooBig)
+			if body == nil {
+				body = strings.NewReader("")
+			}
+
+			_, err := decodeListPage(body, "mndw-backups/", &remaining, http.StatusOK)
+
+			if errorCode(err) != test.wantCode {
+				t.Fatalf("decode error %v, want %s", err, test.wantCode)
+			}
+		})
 	}
 }
 
@@ -340,9 +359,6 @@ func TestS3ErrorCodes(t *testing.T) {
 		{"redirect status wins", http.StatusTemporaryRedirect, "AccessDenied", cloud.CodeRegion},
 		{"object too large", http.StatusBadRequest, "EntityTooLarge", cloud.CodeFull},
 		{"quota", http.StatusInsufficientStorage, "QuotaExceeded", cloud.CodeFull},
-		{"redirect fallback", http.StatusTemporaryRedirect, "OtherError", cloud.CodeRegion},
-		{"locked fallback", http.StatusLocked, "OtherError", cloud.CodeLocked},
-		{"server fallback", http.StatusServiceUnavailable, "OtherError", cloud.CodeServer},
 	}
 
 	for _, test := range cases {
@@ -353,7 +369,7 @@ func TestS3ErrorCodes(t *testing.T) {
 				Body:       io.NopCloser(strings.NewReader(body)),
 			}
 
-			if got := errorCode(responseError(resp, "list", "s3.example.test")); got != test.want {
+			if got := errorCode(responseError(resp, "list")); got != test.want {
 				t.Fatalf("error code %q, want %q", got, test.want)
 			}
 		})
@@ -381,7 +397,7 @@ func TestS3ErrorDoesNotExposeResponseCredentials(t *testing.T) {
 		StatusCode: http.StatusForbidden,
 		Body:       io.NopCloser(strings.NewReader(body)),
 	}
-	err := responseError(resp, "delete", "s3.example.test")
+	err := responseError(resp, "delete")
 
 	if strings.Contains(err.Error(), testSecretKey) || strings.Contains(fmt.Sprintf("%#v", err), testSecretKey) {
 		t.Fatalf("error exposed credential: %v", err)
@@ -391,7 +407,7 @@ func TestS3ErrorDoesNotExposeResponseCredentials(t *testing.T) {
 func TestS3ErrorReaderStopsAt64KiB(t *testing.T) {
 	body := &countingReader{reader: strings.NewReader(`<Error><Code>AccessDenied</Code><Message>` + strings.Repeat("x", maxS3ErrorBody*2) + `</Message></Error>`)}
 	resp := &http.Response{StatusCode: http.StatusForbidden, Body: body}
-	_ = responseError(resp, "delete", "s3.example.test")
+	_ = responseError(resp, "delete")
 
 	if body.read > maxS3ErrorBody {
 		t.Fatalf("read %d error bytes, limit %d", body.read, maxS3ErrorBody)

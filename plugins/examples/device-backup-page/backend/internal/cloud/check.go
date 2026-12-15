@@ -12,7 +12,7 @@ import (
 
 // Check uploads, lists, and deletes a small probe using the supplied remote.
 // It returns a warning when deletion is refused and noDelete is enabled.
-func Check(ctx context.Context, remote Remote, noDelete bool) (warning string, err error) {
+func Check(ctx context.Context, remote Remote, noDelete bool, host string) (warning string, err error) {
 	started := time.Now()
 
 	defer func() {
@@ -40,7 +40,7 @@ func Check(ctx context.Context, remote Remote, noDelete bool) (warning string, e
 	name := ".mndw-check-" + hex.EncodeToString(probe[:])
 
 	if uploadErr := remote.Upload(ctx, name, bytes.NewReader(probe[:]), int64(len(probe)), nil); uploadErr != nil {
-		return "", remoteError(uploadErr)
+		return "", remoteErrorWithHost(uploadErr, host)
 	}
 
 	_, listErr := remote.List(ctx)
@@ -48,7 +48,7 @@ func Check(ctx context.Context, remote Remote, noDelete bool) (warning string, e
 	if listErr != nil {
 		_ = remote.Delete(ctx, name)
 
-		return "", remoteError(listErr)
+		return "", remoteErrorWithHost(listErr, host)
 	}
 
 	deleteErr := remote.Delete(ctx, name)
@@ -58,7 +58,7 @@ func Check(ctx context.Context, remote Remote, noDelete bool) (warning string, e
 			return "", remoteError(ctx.Err())
 		}
 
-		cloudErr := remoteError(deleteErr)
+		cloudErr := remoteErrorWithHost(deleteErr, host)
 
 		if noDelete && cloudErr.Code == CodeForbidden {
 			return CodeDeleteRefused, nil

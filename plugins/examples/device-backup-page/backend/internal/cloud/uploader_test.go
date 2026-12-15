@@ -359,7 +359,7 @@ func TestCanceledRetentionDoesNotRewriteSentState(t *testing.T) {
 func TestRetryDelaysThenStops(t *testing.T) {
 	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
 	h.remote.statFn = func(context.Context, string) (Entry, error) {
-		return Entry{}, &Error{Code: CodeServer, RemoteStatus: 503, Step: "stat", Host: "dav.example.test"}
+		return Entry{}, &Error{Code: CodeServer, RemoteStatus: 503, Step: "stat"}
 	}
 	wantDelays := []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour}
 
@@ -391,8 +391,12 @@ func TestRetryDelaysThenStops(t *testing.T) {
 
 	state := h.store.CloudState()
 
-	if state.Last == nil || state.Last.Code != CodeServer || state.Owed != nil {
+	if state.Last == nil || state.Last.Code != CodeServer || state.Last.Host != "dav.example.test" || state.Owed != nil {
 		t.Fatalf("state after final retry %+v", state)
+	}
+
+	if !strings.Contains(h.logs.output(), "host=dav.example.test") {
+		t.Fatalf("failure log missing destination host: %s", h.logs.output())
 	}
 
 	if len(h.timers.calls) != 0 {

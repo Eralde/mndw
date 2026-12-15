@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -65,7 +66,7 @@ func TestUntrustedCertificateMapsToTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = client.Do(req, "stat", "127.0.0.1")
+	_, err = client.Do(req, "stat")
 	if errorCode(err) != cloud.CodeTLS || strings.Contains(err.Error(), "/private-path") {
 		t.Fatalf("error %v, want safe %s", err, cloud.CodeTLS)
 	}
@@ -106,7 +107,7 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 
 	req.SetBasicAuth("router-user", "router-password")
 
-	resp, err := client.Do(req, "stat", "127.0.0.1")
+	resp, err := client.Do(req, "stat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func TestDNSErrorMapsWithoutExposingDialText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = client.Do(req, "stat", "dav.example.invalid")
+	_, err = client.Do(req, "stat")
 	if errorCode(err) != cloud.CodeDNS || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "dav.example") {
 		t.Fatalf("error %v, want only %s", err, cloud.CodeDNS)
 	}
@@ -149,9 +150,9 @@ func TestIdleWatchdogMapsStalledRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = client.Do(req, "list", "127.0.0.1")
-	if errorCode(err) != cloud.CodeStalled {
-		t.Fatalf("error %v, want %s", err, cloud.CodeStalled)
+	_, err = client.Do(req, "list")
+	if errorCode(err) != cloud.CodeUnreachable {
+		t.Fatalf("error %v, want %s", err, cloud.CodeUnreachable)
 	}
 }
 
@@ -176,7 +177,7 @@ func TestUploadBodyWatchdogAllowsSteadyProgress(t *testing.T) {
 
 	req.ContentLength = bodySize
 
-	resp, err := client.Do(req, "put", "127.0.0.1")
+	resp, err := client.Do(req, "put")
 	if err != nil {
 		t.Fatalf("steady body progress failed: %v", err)
 	}
@@ -215,9 +216,9 @@ func TestUploadBodyWatchdogMapsStalledBody(t *testing.T) {
 
 	req.Header.Set("Expect", "100-continue")
 
-	_, err = client.Do(req, "put", "127.0.0.1")
-	if errorCode(err) != cloud.CodeStalled {
-		t.Fatalf("error %v, want %s", err, cloud.CodeStalled)
+	_, err = client.Do(req, "put")
+	if errorCode(err) != cloud.CodeUnreachable {
+		t.Fatalf("error %v, want %s", err, cloud.CodeUnreachable)
 	}
 }
 
@@ -231,22 +232,19 @@ func TestExpectContinueAvoidsBodyWhenServerRefusesEarly(t *testing.T) {
 	client := newTestClient(t, Options{RootCAs: certPool(server), ExpectContinueTimeout: time.Second})
 	data := bytes.Repeat([]byte("x"), 1<<20)
 	reader := bytes.NewReader(data)
-	ctx := WithProgress(context.Background(), func(int64) { t.Error("server refusal must not read the body") })
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, server.URL+"/copy", io.NopCloser(reader))
+	target, err := url.Parse(server.URL + "/copy")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	req.ContentLength = int64(len(data))
-	req.GetBody = func() (io.ReadCloser, error) {
-		_, seekErr := reader.Seek(0, io.SeekStart)
-
-		return io.NopCloser(reader), seekErr
+	req, err := NewPut(context.Background(), target, reader, int64(len(data)), func(int64) {
+		t.Error("server refusal must not read the body")
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	req.Header.Set("Expect", "100-continue")
-
-	resp, err := client.Do(req, "put", "127.0.0.1")
+	resp, err := client.Do(req, "put")
 	if err != nil {
 		t.Fatal(err)
 	}

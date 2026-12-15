@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
+	"strings"
 )
 
 // ErrNotFound means the requested cloud copy does not exist.
@@ -40,7 +42,38 @@ type Error struct {
 	Host         string `json:"host,omitempty"`
 }
 
+// SafeHost returns a host suitable for diagnostic metadata.
+func SafeHost(target *url.URL) string {
+	host := target.Hostname()
+
+	if len(host) > 253 {
+		return ""
+	}
+
+	for _, char := range host {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || strings.ContainsRune(".-:[]", char) {
+			continue
+		}
+
+		return ""
+	}
+
+	return host
+}
+
 // Error returns the stable code without including request or response data.
 func (e *Error) Error() string {
 	return e.Code
+}
+
+func withHost(err *Error, host string) *Error {
+	if err == nil || err.Host != "" {
+		return err
+	}
+
+	result := *err
+	result.Host = host
+
+	return &result
 }

@@ -37,16 +37,16 @@ type davPropstat struct {
 
 type davRow struct {
 	Href       string
-	Status     string
-	Size       string
+	Status     int
+	Size       int64
 	Collection bool
 }
 
-func decodeMultistatus(reader io.Reader, limit int64, step string, host string) ([]davRow, error) {
+func decodeMultistatus(reader io.Reader, limit int64, step string) ([]davRow, error) {
 	reader = &bodyLimitReader{
 		reader: reader,
 		limit:  limit,
-		err:    &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: 207, Step: step, Host: host},
+		err:    &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: 207, Step: step},
 	}
 	decoder := xml.NewDecoder(reader)
 	rows := make([]davRow, 0)
@@ -59,7 +59,7 @@ func decodeMultistatus(reader io.Reader, limit int64, step string, host string) 
 		}
 
 		if err != nil {
-			return nil, decodeError(err, step, host)
+			return nil, decodeError(err, step)
 		}
 
 		start, ok := token.(xml.StartElement)
@@ -71,13 +71,13 @@ func decodeMultistatus(reader io.Reader, limit int64, step string, host string) 
 		responseCount++
 
 		if responseCount > maxListEntries {
-			return nil, &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: 207, Step: step, Host: host}
+			return nil, &cloud.Error{Code: cloud.CodeListTooBig, RemoteStatus: 207, Step: step}
 		}
 
 		var response davResponse
 
 		if err := decoder.DecodeElement(&response, &start); err != nil {
-			return nil, decodeError(err, step, host)
+			return nil, decodeError(err, step)
 		}
 
 		rows = append(rows, rowFromResponse(response))
@@ -85,15 +85,14 @@ func decodeMultistatus(reader io.Reader, limit int64, step string, host string) 
 }
 
 func rowFromResponse(response davResponse) davRow {
-	row := davRow{Href: response.Href, Status: response.Status}
-	responseStatus := davStatus(response.Status)
+	row := davRow{Href: response.Href, Status: davStatus(response.Status), Size: -1}
 
-	if response.Status != "" && (responseStatus == 0 || responseStatus < 200 || responseStatus >= 300) {
+	if response.Status != "" && (row.Status == 0 || row.Status < 200 || row.Status >= 300) {
 		return row
 	}
 
 	if len(response.Propstat) == 0 {
-		row.Status = ""
+		row.Status = 0
 
 		return row
 	}
@@ -101,7 +100,7 @@ func rowFromResponse(response davResponse) davRow {
 	found := false
 	missing := false
 	bad := false
-	badStatus := ""
+	badStatus := 0
 
 	for _, propstat := range response.Propstat {
 		status := davStatus(propstat.Status)
@@ -115,7 +114,7 @@ func rowFromResponse(response davResponse) davRow {
 		if status < 200 || status >= 300 {
 			if !bad {
 				bad = true
-				badStatus = propstat.Status
+				badStatus = status
 			}
 
 			continue
@@ -123,12 +122,14 @@ func rowFromResponse(response davResponse) davRow {
 
 		found = true
 
-		if row.Status == "" {
-			row.Status = propstat.Status
+		if row.Status == 0 {
+			row.Status = status
 		}
 
 		if propstat.Prop.Length != "" {
-			row.Size = propstat.Prop.Length
+			if size, err := strconv.ParseInt(strings.TrimSpace(propstat.Prop.Length), 10, 64); err == nil {
+				row.Size = size
+			}
 		}
 
 		if len(propstat.Prop.ResourceType.Collection) != 0 {
@@ -140,21 +141,21 @@ func rowFromResponse(response davResponse) davRow {
 		row.Status = badStatus
 	} else if !found {
 		if missing {
-			row.Status = "HTTP/1.1 404 Not Found"
+			row.Status = 404
 		} else {
-			row.Status = ""
+			row.Status = 0
 		}
 	}
 
 	return row
 }
 
-func listEntries(rows []davRow, requested *url.URL, host string) ([]cloud.Entry, error) {
+func listEntries(rows []davRow, requested *url.URL) ([]cloud.Entry, error) {
 	entries := make([]cloud.Entry, 0)
 	folderFound := false
 
 	for _, row := range rows {
-		status := davStatus(row.Status)
+		status := row.Status
 
 		if status < 200 || status >= 300 {
 			continue
@@ -180,12 +181,11 @@ func listEntries(rows []davRow, requested *url.URL, host string) ([]cloud.Entry,
 			continue
 		}
 
-		size, err := strconv.ParseInt(strings.TrimSpace(row.Size), 10, 64)
-		if err != nil || size < 0 {
+		if row.Size < 0 {
 			continue
 		}
 
-		entry := cloud.Entry{Name: name, Size: size}
+		entry := cloud.Entry{Name: name, Size: row.Size}
 
 		if strings.HasPrefix(name, tempPrefix) && len(name) > len(tempPrefix) {
 			entry.Temp = true
@@ -196,51 +196,41 @@ func listEntries(rows []davRow, requested *url.URL, host string) ([]cloud.Entry,
 	}
 
 	if !folderFound {
-		return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: 207, Step: "list", Host: host}
+		return nil, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: 207, Step: "list"}
 	}
 
 	return entries, nil
 }
 
-func statEntry(rows []davRow, target *url.URL, step string, host string, absentIsNotFound bool) (cloud.Entry, error) {
+func statEntry(rows []davRow, target *url.URL, step string) (cloud.Entry, error) {
 	var entry cloud.Entry
 	foundEntry := false
-	missing := false
 
 	for _, row := range rows {
-		status := davStatus(row.Status)
+		status := row.Status
 
 		if status == 404 {
-			missing = true
-
 			continue
 		}
 
 		if status == 0 {
-			return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step, Host: host}
+			return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step}
 		}
 
 		if status < 200 || status >= 300 {
-			return cloud.Entry{}, errorForStatus(status, step, host, "")
+			return cloud.Entry{}, errorForStatus(status, step, "")
 		}
 
 		if row.Collection {
 			continue
 		}
 
-		size, err := strconv.ParseInt(strings.TrimSpace(row.Size), 10, 64)
-		if err != nil || size < 0 {
-			return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step, Host: host}
+		if row.Size < 0 {
+			return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step}
 		}
 
 		if !foundEntry {
-			entry = cloud.Entry{Name: lastSegment(target.Path), Size: size}
-
-			if strings.HasPrefix(entry.Name, tempPrefix) && len(entry.Name) > len(tempPrefix) {
-				entry.Temp = true
-				entry.Copy = strings.TrimPrefix(entry.Name, tempPrefix)
-			}
-
+			entry = cloud.Entry{Name: lastSegment(target.Path), Size: row.Size}
 			foundEntry = true
 		}
 	}
@@ -249,11 +239,7 @@ func statEntry(rows []davRow, target *url.URL, step string, host string, absentI
 		return entry, nil
 	}
 
-	if missing || absentIsNotFound {
-		return cloud.Entry{}, cloud.ErrNotFound
-	}
-
-	return cloud.Entry{}, &cloud.Error{Code: cloud.CodeBadSize, Step: step, Host: host}
+	return cloud.Entry{}, cloud.ErrNotFound
 }
 
 func hrefName(requested *url.URL, resolved *url.URL) (string, bool, bool) {
@@ -331,7 +317,7 @@ func (r *bodyLimitReader) Read(buffer []byte) (int, error) {
 	return n, err
 }
 
-func decodeError(err error, step string, host string) error {
+func decodeError(err error, step string) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -342,5 +328,5 @@ func decodeError(err error, step string, host string) error {
 		return remoteErr
 	}
 
-	return &cloud.Error{Code: cloud.CodeServer, Step: step, Host: host}
+	return &cloud.Error{Code: cloud.CodeServer, Step: step}
 }

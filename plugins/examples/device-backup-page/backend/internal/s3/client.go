@@ -32,7 +32,6 @@ type Client struct {
 	access   string
 	secret   string
 	net      *cloudnet.Client
-	host     string
 }
 
 // New validates the endpoint and prefix, then builds the shared transport.
@@ -65,7 +64,6 @@ func New(options Options) (*Client, error) {
 		access:   options.Settings.AccessKey,
 		secret:   options.Settings.SecretKey,
 		net:      netClient,
-		host:     cloudnet.SafeHost(endpoint),
 	}, nil
 }
 
@@ -81,30 +79,19 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 			return ctx.Err()
 		}
 
-		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
+		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put"}
 	}
 
 	if actualSize != size {
-		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put", Host: c.host}
+		return &cloud.Error{Code: cloud.CodeReadFailed, Step: "put"}
 	}
 
 	target := c.objectURL(name)
-	requestCtx := cloudnet.WithProgress(ctx, sent)
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPut, target.String(), io.NopCloser(body))
+	req, err := cloudnet.NewPut(ctx, target, body, size, sent)
 	if err != nil {
-		return &cloud.Error{Code: cloud.CodeServer, Step: "put", Host: c.host}
+		return err
 	}
 
-	req.ContentLength = size
-	req.GetBody = func() (io.ReadCloser, error) {
-		if _, seekErr := body.Seek(0, io.SeekStart); seekErr != nil {
-			return nil, seekErr
-		}
-
-		return io.NopCloser(body), nil
-	}
-
-	req.Header.Set("Expect", "100-continue")
 	c.sign(req, payloadHash)
 
 	resp, err := c.do(req, "put")
@@ -113,7 +100,7 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 	}
 
 	if !cloudnet.Success(resp.StatusCode) {
-		return responseError(resp, "put", c.host)
+		return responseError(resp, "put")
 	}
 
 	cloudnet.DrainClose(resp.Body)
@@ -121,14 +108,14 @@ func (c *Client) Upload(ctx context.Context, name string, body io.ReadSeeker, si
 	entry, err := c.statAt(ctx, name, "size")
 	if err != nil {
 		if errors.Is(err, cloud.ErrNotFound) {
-			return &cloud.Error{Code: cloud.CodeBadSize, Step: "size", Host: c.host}
+			return &cloud.Error{Code: cloud.CodeBadSize, Step: "size"}
 		}
 
 		return err
 	}
 
 	if entry.Size != size {
-		return &cloud.Error{Code: cloud.CodeBadSize, Step: "size", Host: c.host}
+		return &cloud.Error{Code: cloud.CodeBadSize, Step: "size"}
 	}
 
 	return nil
@@ -175,9 +162,9 @@ func (c *Client) Stat(ctx context.Context, name string) (cloud.Entry, error) {
 }
 
 func (c *Client) statAt(ctx context.Context, name string, step string) (cloud.Entry, error) {
-	req, err := c.newRequest(ctx, http.MethodHead, c.objectURL(name), nil, "")
+	req, err := c.newRequest(ctx, http.MethodHead, c.objectURL(name))
 	if err != nil {
-		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step, Host: c.host}
+		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, Step: step}
 	}
 
 	resp, err := c.do(req, step)
@@ -186,23 +173,19 @@ func (c *Client) statAt(ctx context.Context, name string, step string) (cloud.En
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		s3Code, remoteErr := readResponseError(resp, step, c.host)
+		cloudnet.DrainClose(resp.Body)
 
-		if s3Code == "" || s3Code == "NoSuchKey" {
-			return cloud.Entry{}, cloud.ErrNotFound
-		}
-
-		return cloud.Entry{}, remoteErr
+		return cloud.Entry{}, cloud.ErrNotFound
 	}
 
 	if resp.StatusCode == http.StatusBadRequest {
 		cloudnet.DrainClose(resp.Body)
 
-		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeRegion, RemoteStatus: resp.StatusCode, Step: step, Host: c.host}
+		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeRegion, RemoteStatus: resp.StatusCode, Step: step}
 	}
 
 	if !cloudnet.Success(resp.StatusCode) {
-		return cloud.Entry{}, responseError(resp, step, c.host)
+		return cloud.Entry{}, responseError(resp, step)
 	}
 
 	size := resp.ContentLength
@@ -210,7 +193,7 @@ func (c *Client) statAt(ctx context.Context, name string, step string) (cloud.En
 	cloudnet.DrainClose(resp.Body)
 
 	if size < 0 {
-		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: step, Host: c.host}
+		return cloud.Entry{}, &cloud.Error{Code: cloud.CodeServer, RemoteStatus: resp.StatusCode, Step: step}
 	}
 
 	return cloud.Entry{Name: name, Size: size}, nil
@@ -222,9 +205,9 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 		return err
 	}
 
-	req, err := c.newRequest(ctx, http.MethodDelete, c.objectURL(name), nil, "")
+	req, err := c.newRequest(ctx, http.MethodDelete, c.objectURL(name))
 	if err != nil {
-		return &cloud.Error{Code: cloud.CodeServer, Step: "delete", Host: c.host}
+		return &cloud.Error{Code: cloud.CodeServer, Step: "delete"}
 	}
 
 	resp, err := c.do(req, "delete")
@@ -233,7 +216,7 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		s3Code, remoteErr := readResponseError(resp, "delete", c.host)
+		s3Code, remoteErr := readResponseError(resp, "delete")
 
 		if s3Code == "" || s3Code == "NoSuchKey" {
 			return nil
@@ -243,7 +226,7 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 	}
 
 	if !cloudnet.Success(resp.StatusCode) {
-		return responseError(resp, "delete", c.host)
+		return responseError(resp, "delete")
 	}
 
 	cloudnet.DrainClose(resp.Body)
@@ -251,23 +234,19 @@ func (c *Client) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
-func (c *Client) newRequest(ctx context.Context, method string, target *url.URL, body io.Reader, payloadHash string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
+func (c *Client) newRequest(ctx context.Context, method string, target *url.URL) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
 	if err != nil {
 		return nil, err
 	}
 
-	if payloadHash == "" {
-		payloadHash = emptyPayloadHash
-	}
-
-	c.sign(req, payloadHash)
+	c.sign(req, emptyPayloadHash)
 
 	return req, nil
 }
 
 func (c *Client) do(req *http.Request, step string) (*http.Response, error) {
-	return c.net.Do(req, step, c.host)
+	return c.net.Do(req, step)
 }
 
 func (c *Client) objectURL(name string) *url.URL {

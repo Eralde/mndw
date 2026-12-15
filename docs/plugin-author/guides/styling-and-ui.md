@@ -97,11 +97,8 @@ generated and must not be edited by hand.
 
 ## Shared UI elements
 
-Use `@mndw/ui` components for controls, charts, and tables it provides. Shared components give
-plugins a consistent visual style and accessible interaction behavior. The package is a
-host-provided shared dependency; use the custom elements directly. The host is the only code that
-registers them because `customElements.define` is page-global. See the
-[component guide](/ui/) for the catalog, examples, properties, events, and styling hooks.
+Use the [shared UI components](/guides/ui-components) and their [catalog](/ui/) for the controls, charts, and tables
+they provide.
 
 The [Hello widget](https://github.com/Eralde/mndw/tree/master/plugins/examples/hello-widget) is a
 small example of scoped CSS using host tokens.

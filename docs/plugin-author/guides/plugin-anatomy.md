@@ -13,10 +13,11 @@ requested capabilities, and declares any backend commands. Capabilities do not s
 mount with the tile's size in grid units, then on every resize; the mobile layout does not call it. See the
 [frontend lifecycle guide](/guides/frontend-lifecycle).
 
-A backend is optional. Shell and Go backends expose declared routes through the typed `ctx.backend` client; device
-management calls use `ctx.device.rci` through the host. Read the [shell backend guide](/guides/shell-backend) and
-[RCI API guide](/guides/rci-api) for those boundaries. `mndw create` adds backend controls to the starter only with
-`--backend`; a plugin without one shows its title and device name.
+A backend is optional. The [backend guide](/guides/backends) compares the kinds and runtimes. A backend exposes
+declared routes through the typed `ctx.backend` client; device management calls use `ctx.device.rci` through the
+host. Read the [shell backend guide](/guides/shell-backend) and [RCI API guide](/guides/rci-api) for those boundaries.
+`mndw create` adds backend controls to the starter only with `--backend`; a plugin without one shows its title and
+device name.
 Backend commands must use relative paths under `backend/`, and the daemon does not serve files in that directory as
 browser assets.
 
@@ -86,8 +87,6 @@ hello-widget/
 
 ## Example plugins
 
-Built-in plugins in `plugins/builtin/` include `device-info-widget`, `cpu-temp-widget`, `tx-rx-chart-widget`,
-`terminal-page`, `clock-widget`, `dns-lookup-widget`, `mws-page`, `clients-widget`, `system-log-page`, and
-`ports-widget`.
-Uploadable examples in `plugins/examples/` include `backend-echo`, `demo-page`, `device-traffic-widget`,
-`iperf-widget`, `ping-widget`, `smart-page`, and `traceroute-widget`.
+Built-in plugins live in `plugins/builtin/`, and uploadable examples live in `plugins/examples/`. The
+[example plugins list](https://github.com/Eralde/mndw/blob/master/plugins/examples/README.md) describes the examples
+from the smallest shell widget to Go, Lua, Nim, and C++ backends.

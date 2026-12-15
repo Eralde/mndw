@@ -84,7 +84,9 @@ describe('UI component sidebar catalog', () => {
 
     expect(groupStart).toBeGreaterThanOrEqual(0);
     expect(referenceStart).toBeGreaterThan(groupStart);
-    expect(group).toMatch(/items: \[\s*\{text: 'Overview', link: '\/ui\/'\},\s*\.\.\.UI_CATALOG_GROUPS\.map\(/u);
+    expect(group).toMatch(
+      /items: \[\s*\{text: 'Overview', link: '\/ui\/'\},\s*\{text: 'With Svelte, Vue, Angular', link: '\/guides\/ui-components'\},\s*\.\.\.UI_CATALOG_GROUPS\.map\(/u,
+    );
     expect(group).toContain(
       'items: group.entries.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`}))',
     );

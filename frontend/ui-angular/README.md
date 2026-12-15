@@ -73,7 +73,7 @@ export class MenuComponent {}
 
 ## Read on
 
-See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#angular) and [UI components overview](https://eralde.github.io/mndw/ui/).
+See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#table-cells-angular) and [UI components overview](https://eralde.github.io/mndw/ui/).
 
 ## Forms
 

@@ -38,6 +38,32 @@ function contributorSection(markdown: string): string {
   return markdown.slice(start, nextHeading === null ? undefined : start + nextHeading.index);
 }
 
+function quickStartSection(markdown: string): string {
+  const heading = /^### Quick start\s*$/m.exec(markdown);
+
+  if (heading === null) {
+    return '';
+  }
+
+  const start = heading.index + heading[0].length;
+  const nextHeading = /^#{2,3} /m.exec(markdown.slice(start));
+
+  return markdown.slice(start, nextHeading === null ? undefined : start + nextHeading.index);
+}
+
+function cloneInstructions(markdown: string): string {
+  const quickStart = quickStartSection(markdown);
+  const start = quickStart.indexOf('From the repository root');
+
+  if (start < 0) {
+    return '';
+  }
+
+  const paragraphEnd = quickStart.indexOf('\n\n', start);
+
+  return quickStart.slice(start, paragraphEnd < 0 ? undefined : paragraphEnd);
+}
+
 function assertNpmOnlyCommands(page: string): void {
   const markdown = readFileSync(resolve(repoRoot, page), 'utf8');
   const exempt = contributorSection(markdown);
@@ -206,9 +232,10 @@ describe('Task 3 and 4 author pages', () => {
     expect(windows).toContain('win32/arm64');
   });
 
-  it('explains public local development and isolates clone-only instructions', () => {
+  it('explains public local development and keeps clone-only instructions in the README quick start', () => {
     const markdown = readFileSync(resolve(repoRoot, 'docs/plugin-author/guides/local-development.md'), 'utf8');
-    const clone = contributorSection(markdown);
+    const readme = readFileSync(resolve(repoRoot, 'README.md'), 'utf8');
+    const clone = cloneInstructions(readme);
 
     expect(markdown).toContain('npx mndw dev hello-widget');
     expect(markdown).toContain('--addr <device>');
@@ -217,11 +244,19 @@ describe('Task 3 and 4 author pages', () => {
     expect(markdown).toContain('9090');
     expect(markdown).toContain('Vite');
     expect(markdown).toContain('hot module replacement');
+    expect(markdown).toMatch(
+      /Native dev rebuilds call the\s+CLI builder directly and do not run custom `backendBuildScript` hooks\./,
+    );
+    expect(markdown).not.toContain('## Working in a clone of mndw');
+    expect(markdown).not.toContain('pnpm exec mndw');
+    expect(markdown).not.toContain('workspace:*');
     expect(clone).toContain('pnpm exec mndw');
     expect(clone).toContain('--out plugins/examples/<name>');
     expect(clone).toContain('workspace:*');
     expect(clone).toContain('go run');
-    expect(clone).toContain('https://github.com/Eralde/mndw/blob/master/README.md#quick-start');
+    expect(clone).toContain('packages/mndw-core');
+    expect(clone).toContain('packages/nim-mndw-backend');
+    expect(clone).toContain('daemon/mndwd');
     expect(clone.split('\n').length).toBeLessThanOrEqual(15);
   });
 
@@ -274,7 +309,7 @@ describe('Task 12 upgrade guide', () => {
     const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
 
     expect(existsSync(guide)).toBe(true);
-    expect(config).toContain('{text: \'Upgrading to 0.2\', link: \'/guides/upgrading-to-0-2\'}');
+    expect(config).toContain('{text: \'Upgrading 0.1 → 0.2\', link: \'/guides/upgrading-to-0-2\'}');
   });
 });
 
@@ -287,6 +322,14 @@ describe('Task 5 author terminology', () => {
     for (const content of [...pages, config, guide]) {
       expect(content).not.toMatch(/\bdirect RCI\b/i);
     }
+  });
+
+  it('points the forwarding page to the site and the source folder', () => {
+    const guide = readFileSync(resolve(repoRoot, 'docs/plugin-author-guide.md'), 'utf8');
+
+    expect(guide).toContain('(https://eralde.github.io/mndw/)');
+    expect(guide).toContain('(plugin-author/)');
+    expect(guide).not.toContain('plugin-author/guides/');
   });
 });
 

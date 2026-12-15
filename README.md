@@ -37,7 +37,7 @@ For `--addr`, use an IP, hostname, `host[:port]`, or an HTTP(S) origin. Then run
 an upload archive with `npx mndw zip my-widget`, and upload the ZIP in Settings.
 
 Start with the [plugin author site](https://eralde.github.io/mndw/), including the
-[Hello Widget tutorial](https://eralde.github.io/mndw/tutorials/hello-widget),
+[Hello widget tutorial](https://eralde.github.io/mndw/tutorials/hello-widget),
 [CLI reference](https://eralde.github.io/mndw/reference/cli), and
 [SDK API reference](https://eralde.github.io/mndw/api/sdk).
 
@@ -78,6 +78,11 @@ pnpm dev
 ```
 
 Set `MNDW_HOST_DEVICE=http://192.168.1.1` to proxy browser requests to a reachable router during development.
+
+From the repository root, run `pnpm exec mndw dev plugins/examples/<name>`. Use `--out plugins/examples/<name>` to
+scaffold a plugin there. Workspace dependencies use `workspace:*`. Edits to `packages/mndw-core` or
+`packages/nim-mndw-backend` are not watched; restart `mndw dev` after changing either package. Go backend work uses Go,
+for example `go run ./cmd/mndwd` from `daemon/mndwd`.
 
 ### Architecture
 

@@ -1,4 +1,4 @@
-# C++ backend
+# C and C++ backends
 
 A C++ backend is a program that `mndwd` starts on the router and keeps running. It answers your plugin's HTTP routes
 and WebSockets, starts other programs, sets timers and keeps state between requests. You write it against two headers

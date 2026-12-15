@@ -118,8 +118,9 @@ declare a second name that does not exist on the router, record that name, then 
 
 Vite watches plugin frontend files and refreshes the running page as you edit. The plugin may remount, so its
 in-memory state resets. The CLI watches backend sources and declared command files. It rebuilds Go, Nim, C, and C++
-backends when needed, restarts a service after a successful build, then reloads the host. A failed build does not
-trigger a reload; fix the error and save again.
+backends when needed, restarts a service after a successful build, then reloads the host. Native dev rebuilds call the
+CLI builder directly and do not run custom `backendBuildScript` hooks. A failed build does not trigger a reload; fix
+the error and save again.
 
 ## Troubleshooting
 
@@ -132,11 +133,3 @@ trigger a reload; fix the error and save again.
 | A Go backend does not rebuild | Check the Go error in the terminal, fix it, and save the source again. |
 
 The daemon port defaults to `9090`; set `--port` if another process is using it.
-
-## Working in a clone of mndw
-
-From the repository root, run `pnpm exec mndw dev plugins/examples/<name>`. Use `--out plugins/examples/<name>` to
-scaffold a plugin there. Workspace dependencies use `workspace:*`. Edits to `packages/mndw-core` or
-`packages/nim-mndw-backend` are not watched; restart `mndw dev` after changing either package. Native dev rebuilds call
-the CLI builder directly and do not run custom `backendBuildScript` hooks. Go backend work uses Go, for example
-`go run ./cmd/mndwd` from `daemon/mndwd`. See the [repository quick start](https://github.com/Eralde/mndw/blob/master/README.md#quick-start).

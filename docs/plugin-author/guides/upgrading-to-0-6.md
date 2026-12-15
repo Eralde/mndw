@@ -1,8 +1,17 @@
+---
+prev:
+  text: 'Upgrading 0.4 → 0.5'
+  link: /guides/upgrading-to-0-5
+next: false
+---
+
 # Upgrading to 0.6
 
 Version 0.6 adds larger touch targets, [Nim startup and shutdown hooks](/guides/nim-backend), shutdown reasons for
 backends, and linked-module licenses in [Go backend archives](/reference/cli#mndw-build-backend). It also changes
 plugin updates and how the table and scroll areas contain their content.
+
+Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
 
 The breaking changes are:
 

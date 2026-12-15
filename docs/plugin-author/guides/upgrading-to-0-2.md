@@ -1,8 +1,17 @@
+---
+prev: false
+next:
+  text: 'Upgrading 0.2 → 0.3'
+  link: /guides/upgrading-to-0-3
+---
+
 # Upgrading to 0.2
 
 Version 0.2 is a coordinated breaking release for plugins. Update package ranges and replace removed context APIs
 before publishing. The [package versioning guide](/guides/project-setup#package-versioning) explains why 0.x caret
 ranges do not cross minor versions.
+
+Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
 
 ## Update package ranges
 

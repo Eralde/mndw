@@ -1,3 +1,12 @@
+---
+prev:
+  text: 'Upgrading 0.3 → 0.4'
+  link: /guides/upgrading-to-0-4
+next:
+  text: 'Upgrading 0.5 → 0.6'
+  link: /guides/upgrading-to-0-6
+---
+
 # Upgrading to 0.5
 
 Version 0.5 adds typography roles and removes the old size tokens. It has breaking changes: `--mndw-text-xs`,
@@ -11,6 +20,8 @@ as attributes](#set-aria-haspopup-and-aria-controls-as-attributes). `<mndw-scrol
 see [`<mndw-scroll-area>` scrolls itself](#mndw-scroll-area-scrolls-itself). Programs that a backend runs by a bare name
 come only from Entware; see [Programs come from Entware](#programs-come-from-entware).
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
+
+Upgrade one version at a time and follow the upgrade guides in order; skipping versions is not guaranteed.
 
 ## Update package ranges
 

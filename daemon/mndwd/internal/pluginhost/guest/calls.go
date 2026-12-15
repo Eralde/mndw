@@ -304,12 +304,8 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 	if pending.op == "ws.open" {
 		stream, exists := guest.stream(pending.streamID)
 
-		if !exists || answer.Window != nil && (*answer.Window == 0 || *answer.Window > uint64(core.PluginBudgetBytes)) {
+		if !exists {
 			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "invalid WebSocket response")
-
-			if exists {
-				guest.removeStream(stream)
-			}
 
 			if pending.scope != nil {
 				pending.scope.End()
@@ -320,11 +316,7 @@ func (guest *Guest) finishAnswer(id uint64, fields map[string]json.RawMessage, p
 
 		if err := stream.setWindow(answer.Window); err != nil {
 			guest.host.RefuseSocket(pending.handle, http.StatusServiceUnavailable, "invalid WebSocket response")
-			guest.removeStream(stream)
-
-			if pending.scope != nil {
-				pending.scope.End()
-			}
+			guest.endStream(stream, makeFrame("close", map[string]any{"sid": stream.id, "code": 1006}, nil), true)
 
 			return nil
 		}
@@ -1250,8 +1242,7 @@ func (guest *Guest) cancelPending(id uint64) (pendingCall, bool) {
 		close(pending.finished)
 	}
 
-	guest.ignored[id] = struct{}{}
-
+	guest.rememberIgnoredLocked(id)
 	guest.mu.Unlock()
 
 	if guest.liveness != nil {
@@ -1259,6 +1250,24 @@ func (guest *Guest) cancelPending(id uint64) (pendingCall, bool) {
 	}
 
 	return pending, true
+}
+
+// rememberIgnoredLocked keeps the most recent ignored call IDs in insertion order, evicting the oldest when
+// the set is full. Caller holds guest.mu.
+func (guest *Guest) rememberIgnoredLocked(id uint64) {
+	if _, exists := guest.ignored[id]; exists {
+		return
+	}
+
+	if len(guest.ignoredOrder) == maxIgnoredCalls {
+		delete(guest.ignored, guest.ignoredOrder[0])
+		copy(guest.ignoredOrder, guest.ignoredOrder[1:])
+
+		guest.ignoredOrder = guest.ignoredOrder[:len(guest.ignoredOrder)-1]
+	}
+
+	guest.ignored[id] = struct{}{}
+	guest.ignoredOrder = append(guest.ignoredOrder, id)
 }
 
 func (guest *Guest) addPending(id uint64, pending pendingCall) bool {
@@ -1288,6 +1297,14 @@ func (guest *Guest) wasIgnored(id uint64) bool {
 
 	if _, ok := guest.ignored[id]; ok {
 		delete(guest.ignored, id)
+
+		for index, value := range guest.ignoredOrder {
+			if value == id {
+				guest.ignoredOrder = append(guest.ignoredOrder[:index], guest.ignoredOrder[index+1:]...)
+
+				break
+			}
+		}
 
 		return true
 	}

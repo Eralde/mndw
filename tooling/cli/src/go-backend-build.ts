@@ -55,6 +55,9 @@ export function buildGoBackend(options: BuildGoBackendOptions): BuildGoBackendRe
 
   const result = (options.spawn ?? defaultSpawn)('go', [
     'build',
+    // The build must not depend on whatever git tree happens to enclose the plugin source: a backend
+    // under a stray or unreadable `.git` would otherwise fail with `error obtaining VCS status`.
+    '-buildvcs=false',
     '-ldflags',
     '-s -w',
     '-o',

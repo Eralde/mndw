@@ -25,6 +25,9 @@ A part with nothing in it is left out.
 - Events: a subscription gets only live events unless it asks for history with `select$(topics, {replay: n})`,
   which delivers the newest n retained events of its topics, oldest first, before its live events. Two widgets
   on one dashboard now see the same past no matter when they mounted.
+- `mndw dev`, `mndw build` and `mndw pack` build Go plugin backends with `-buildvcs=false`: a backend no longer
+  fails to build under a stray or unreadable `.git` directory, and a packed binary no longer changes with the
+  commit or a dirty tree. A backend that reads its git revision through `debug.ReadBuildInfo` no longer finds one.
 
 ## 0.6.0 — 2026-12-15
 

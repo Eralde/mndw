@@ -4,10 +4,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 
-import {describe, expect, it, vi} from 'vitest';
+import {type MockInstance, describe, expect, it, vi} from 'vitest';
 
 import {createReloadSentinel, restartService} from './dev-reload.js';
 import {type BackendWatchOptions, watchPluginBackend} from './dev.js';
+import {type WatchHandle} from './watch.js';
 
 function backendFixture(): {root: string; pluginDir: string; backendDir: string} {
   const root = mkdtempSync(join(tmpdir(), 'mndw-backend-integration-'));
@@ -80,6 +81,23 @@ async function fakeDaemon(): Promise<FakeDaemon> {
   };
 }
 
+/** Waits for the restart request, or fails at once with a captured rebuild error instead of the 30 s timeout. */
+async function waitForRestartOrBuildFailure(
+  requests: readonly string[],
+  consoleError: MockInstance,
+): Promise<void> {
+  const messages = (): string[] => consoleError.mock.calls.map((args) => args.map(String).join(' '));
+  const buildFailed = (): boolean => messages().some((message) => message.includes('Backend rebuild failed'));
+
+  await vi.waitFor(() => {
+    expect(requests.includes('/api/mgmt/restart') || buildFailed()).toBe(true);
+  }, {timeout: 30_000, interval: 100});
+
+  if (buildFailed()) {
+    throw new Error(`backend rebuild failed before the restart: ${messages().join(' | ')} (go output above)`);
+  }
+}
+
 describe('backend development watch integration', () => {
   it('rebuilds for a .go file directly in backend/, waits for restart HTTP 200, then writes the sentinel', async () => {
     if (spawnSync('go', ['version'], {stdio: 'ignore'}).status !== 0) {
@@ -88,28 +106,34 @@ describe('backend development watch integration', () => {
       return;
     }
 
-    vi.stubEnv('CHOKIDAR_USEPOLLING', '1');
-
     const fixture = backendFixture();
     const sentinel = createReloadSentinel(fixture.root);
     const restartServiceSpy = vi.fn(restartService);
     const {requests, port, restartHandled, close} = await fakeDaemon();
     const before = readFileSync(sentinel.path, 'utf8');
-    const watcher = watchPluginBackend({
-      manifest: serviceManifest(),
-      pluginSourceDir: fixture.pluginDir,
-      pluginName: 'integration-plugin',
-      daemonUrl: `http://127.0.0.1:${port}`,
-    }, {
-      touchSentinel: () => sentinel.touch(),
-      restartService: restartServiceSpy,
-    });
-
-    const counted: string[] = [];
-
-    watcher.onChange((changedPath) => counted.push(changedPath));
+    let consoleError: MockInstance | undefined;
+    let watcher: WatchHandle | undefined;
 
     try {
+      vi.stubEnv('CHOKIDAR_USEPOLLING', '1');
+
+      // Call-through: a later failure must still print its own message; the helper reads only build failures.
+      consoleError = vi.spyOn(console, 'error');
+
+      watcher = watchPluginBackend({
+        manifest: serviceManifest(),
+        pluginSourceDir: fixture.pluginDir,
+        pluginName: 'integration-plugin',
+        daemonUrl: `http://127.0.0.1:${port}`,
+      }, {
+        touchSentinel: () => sentinel.touch(),
+        restartService: restartServiceSpy,
+      });
+
+      const counted: string[] = [];
+
+      watcher.onChange((changedPath) => counted.push(changedPath));
+
       await new Promise((resolveReady) => setTimeout(resolveReady, 500));
 
       // Not sources: chokidar must skip these folders.
@@ -122,7 +146,8 @@ describe('backend development watch integration', () => {
       writeFileSync(temporarySource, 'package backend\n');
       renameSync(temporarySource, helperPath);
 
-      await vi.waitFor(() => expect(requests).toContain('/api/mgmt/restart'), {timeout: 30_000, interval: 100});
+      await waitForRestartOrBuildFailure(requests, consoleError);
+
       expect(readFileSync(sentinel.path, 'utf8')).toBe(before);
       await restartHandled;
       await vi.waitFor(() => expect(readFileSync(sentinel.path, 'utf8')).toBe('1\n'), {
@@ -133,10 +158,11 @@ describe('backend development watch integration', () => {
       expect(restartServiceSpy).toHaveBeenCalledTimes(1);
       expect(counted).toEqual([helperPath]);
     } finally {
-      await watcher.close();
+      await watcher?.close();
       sentinel.cleanup();
       await close();
       rmSync(fixture.root, {recursive: true, force: true});
+      consoleError?.mockRestore();
       vi.unstubAllEnvs();
     }
   }, 60_000);

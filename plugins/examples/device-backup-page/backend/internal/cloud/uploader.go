@@ -6,20 +6,20 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"device-backup-page/internal/backup"
+	"device-backup-page/internal/disk"
 	"device-backup-page/internal/naming"
-	"device-backup-page/internal/schedule"
 	"device-backup-page/internal/store"
 )
 
-const defaultCloudClockInterval = time.Minute
-
-var (
-	// ErrDiskAway identifies a missing backup disk without exposing a device path.
-	ErrDiskAway = errors.New("cloud backup disk is away")
-	// ErrNoCopy identifies a copy that is no longer available through the service.
-	ErrNoCopy = errors.New("cloud backup copy is unavailable")
+const (
+	firstRetryDelay  = 5 * time.Minute
+	secondRetryDelay = 30 * time.Minute
+	thirdRetryDelay  = 2 * time.Hour
+	maxRetries       = 3
 )
 
 // Options configures an Uploader. Open and Newest use the service's checked
@@ -36,22 +36,15 @@ type Options struct {
 	After func(time.Duration) <-chan time.Time
 	Log   *slog.Logger
 
-	RetryDelays        []time.Duration
-	ClockCheckInterval time.Duration
-	UploadTimeout      time.Duration
-	CheckTimeout       time.Duration
+	UploadTimeout time.Duration
 }
 
 // Status is the uploader snapshot for the page.
 type Status struct {
-	Uploading    bool
-	BytesSent    int64
-	Size         int64
-	RetryWaiting bool
-	RetryAt      time.Time
-	Last         *store.CloudLast
-	RemoteCount  int
-	Warning      string
+	Name      string
+	BytesSent int64
+	Size      int64
+	RetryAt   time.Time
 }
 
 // Uploader sends the newest confirmed local copy not marked as sent.
@@ -65,11 +58,8 @@ type Uploader struct {
 
 	attemptCancel context.CancelFunc
 	attemptName   string
-	running       bool
 	bytesSent     int64
 	size          int64
-	retryName     string
-	retryWaiting  bool
 	retryAt       time.Time
 	runActive     bool
 }
@@ -93,22 +83,8 @@ func New(options Options) *Uploader {
 		options.Log = slog.New(slog.DiscardHandler)
 	}
 
-	if len(options.RetryDelays) == 0 {
-		options.RetryDelays = []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour}
-	} else {
-		options.RetryDelays = append([]time.Duration(nil), options.RetryDelays...)
-	}
-
-	if options.ClockCheckInterval <= 0 {
-		options.ClockCheckInterval = defaultCloudClockInterval
-	}
-
 	if options.UploadTimeout <= 0 {
 		options.UploadTimeout = 2 * time.Hour
-	}
-
-	if options.CheckTimeout <= 0 {
-		options.CheckTimeout = 20 * time.Second
 	}
 
 	uploader := &Uploader{ctx: options.Context, opt: options, wake: make(chan struct{}, 1)}
@@ -140,29 +116,30 @@ func (u *Uploader) RunEnded() {
 	u.mu.Unlock()
 }
 
-// Reconfigure saves settings while no attempt can write state, then wakes the loop.
-func (u *Uploader) Reconfigure(save func() error) error {
+// Save cancels cloud work before saving settings and waking the loop.
+func (u *Uploader) Save(next store.Cloud) error {
 	u.mu.Lock()
 
 	defer u.mu.Unlock()
 
 	u.kickLocked()
 
-	return save()
+	return u.opt.Store.SaveCloud(next)
+}
+
+// Forget cancels cloud work before removing settings and state, then wakes the loop.
+func (u *Uploader) Forget() error {
+	u.mu.Lock()
+
+	defer u.mu.Unlock()
+
+	u.kickLocked()
+
+	return u.opt.Store.ForgetCloud()
 }
 
 // SendNow sends the newest confirmed copy unless it is already sent or active.
 func (u *Uploader) SendNow() error {
-	u.mu.Lock()
-
-	running := u.runActive
-
-	u.mu.Unlock()
-
-	if running {
-		return &Error{Code: CodeBusy}
-	}
-
 	settings := u.opt.Store.Cloud()
 
 	if !settings.Enabled {
@@ -178,7 +155,7 @@ func (u *Uploader) SendNow() error {
 		return &Error{Code: CodeNoCopy}
 	}
 
-	sent := u.opt.Store.CloudState().Sent
+	state := u.opt.Store.CloudState()
 
 	u.mu.Lock()
 
@@ -188,7 +165,9 @@ func (u *Uploader) SendNow() error {
 		return &Error{Code: CodeBusy}
 	}
 
-	if u.attemptName == copy.Name || (u.retryWaiting && u.retryName == copy.Name) || isSent(sent, copy.Name) {
+	waitingForRetry := !u.retryAt.IsZero() && state.Owed != nil && state.Owed.Name == copy.Name
+
+	if u.attemptName == copy.Name || waitingForRetry || isSent(state.Sent, copy.Name) {
 		return &Error{Code: CodeAlready}
 	}
 
@@ -202,30 +181,13 @@ func (u *Uploader) Wait() {
 	u.wg.Wait()
 }
 
-// Status returns current progress and the latest durable result.
+// Status returns only the progress and retry time held in memory.
 func (u *Uploader) Status() Status {
-	state := u.opt.Store.CloudState()
-
 	u.mu.Lock()
 
 	defer u.mu.Unlock()
 
-	status := Status{
-		Uploading: u.running, BytesSent: u.bytesSent, Size: u.size,
-		RetryWaiting: u.retryWaiting, RetryAt: u.retryAt,
-	}
-
-	if state.Last != nil {
-		last := *state.Last
-		status.Last = &last
-	}
-
-	if state.Remote != nil {
-		status.RemoteCount = state.Remote.Count
-		status.Warning = state.Remote.Warning
-	}
-
-	return status
+	return Status{Name: u.attemptName, BytesSent: u.bytesSent, Size: u.size, RetryAt: u.retryAt}
 }
 
 func (u *Uploader) loop() {
@@ -234,7 +196,6 @@ func (u *Uploader) loop() {
 	var timer <-chan time.Time
 	name, attempt := u.resume()
 	start := name != ""
-	reread, clockNoted := false, false
 
 	for {
 		if !start {
@@ -242,14 +203,14 @@ func (u *Uploader) loop() {
 			case <-u.ctx.Done():
 				return
 			case <-u.wake:
-				name, attempt, reread, clockNoted = "", 0, false, false
+				name, attempt = "", 0
 			case <-timer:
 			}
 		}
 
 		start, timer = false, nil
 
-		u.setRetryStatus(false, "", time.Time{})
+		u.setRetryStatus(time.Time{})
 
 		ctx, ok := u.begin()
 
@@ -262,7 +223,7 @@ func (u *Uploader) loop() {
 		if !settings.Enabled {
 			u.end()
 
-			name, attempt, reread, clockNoted = "", 0, false, false
+			name, attempt = "", 0
 
 			continue
 		}
@@ -281,23 +242,7 @@ func (u *Uploader) loop() {
 			continue
 		default:
 			if copy.Name != name {
-				name, attempt, clockNoted = copy.Name, 0, false
-			}
-
-			if !u.clockReady() {
-				if !clockNoted {
-					last := store.CloudLast{Name: copy.Name, Code: CodeClockUnset, At: u.opt.Now()}
-					clockNoted = u.updateState(ctx, func(state *store.CloudState) {
-						state.Owed = &store.CloudOwed{Name: copy.Name, Attempt: attempt}
-						state.Last = &last
-					})
-				}
-
-				u.end()
-
-				timer = u.opt.After(u.opt.ClockCheckInterval)
-
-				continue
+				name, attempt = copy.Name, 0
 			}
 
 			attempt++
@@ -307,16 +252,14 @@ func (u *Uploader) loop() {
 		u.end()
 
 		switch {
-		case result != nil && result.Code == CodeNoCopy && !reread:
-			reread, start = true, true
-		case result != nil && retryable(result.Code) && attempt <= len(u.opt.RetryDelays):
-			delay := u.opt.RetryDelays[attempt-1]
+		case result != nil && retryable(result.Code) && attempt <= maxRetries:
+			delay := retryDelay(attempt)
 
-			u.setRetryStatus(true, name, u.opt.Now().Add(delay))
+			u.setRetryStatus(u.opt.Now().Add(delay))
 
 			timer = u.opt.After(delay)
 		default:
-			name, attempt, reread, clockNoted = "", 0, false, false
+			name, attempt = "", 0
 		}
 	}
 }
@@ -328,7 +271,7 @@ func (u *Uploader) resume() (string, int) {
 		return "", 0
 	}
 
-	if owed.Attempt > len(u.opt.RetryDelays) {
+	if owed.Attempt > maxRetries {
 		// Write directly so startup recovery can clear owed even if the context is already canceled.
 		if err := u.opt.Store.UpdateCloudState(func(state *store.CloudState) { state.Owed = nil }); err != nil {
 			u.opt.Log.Warn("could not clear exhausted cloud upload")
@@ -362,22 +305,16 @@ func (u *Uploader) end() {
 		u.attemptCancel()
 	}
 
-	u.attemptCancel, u.attemptName, u.running = nil, "", false
+	u.attemptCancel, u.attemptName = nil, ""
+	u.bytesSent, u.size = 0, 0
 
 	u.mu.Unlock()
 }
 
 func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.Cloud, attempt int) *Error {
 	u.mu.Lock()
-
-	if ctx.Err() != nil {
-		u.mu.Unlock()
-
-		return nil
-	}
-
 	u.attemptName = copy.Name
-	u.running, u.bytesSent, u.size = true, 0, copy.Size
+	u.bytesSent, u.size = 0, copy.Size
 
 	u.mu.Unlock()
 
@@ -392,36 +329,32 @@ func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.C
 		return nil
 	}
 
-	file, openedCopy, err := u.opt.Open(workCtx, copy.Name)
+	file, _, err := u.opt.Open(workCtx, copy.Name)
 	if err != nil {
 		return u.fail(ctx, copy, started, attempt, sourceError(err))
 	}
 
 	defer file.Close()
 
-	if openedCopy.Name != copy.Name || !validCopy(openedCopy) {
-		return u.fail(ctx, copy, started, attempt, &Error{Code: CodeNoCopy, Step: "open"})
-	}
-
 	remote, err := u.opt.NewRemote(settings)
 	if err != nil {
 		return u.fail(ctx, copy, started, attempt, remoteError(err))
 	}
 
-	entry, err := remote.Stat(workCtx, openedCopy.Name)
+	entry, err := remote.Stat(workCtx, copy.Name)
 	if err == nil {
-		if entry.Size != openedCopy.Size {
+		if entry.Size != copy.Size {
 			return u.fail(ctx, copy, started, attempt, &Error{Code: CodeExists, Step: "stat"})
 		}
 	} else if !errors.Is(err, ErrNotFound) {
 		return u.fail(ctx, copy, started, attempt, remoteError(err))
 	} else {
-		tracked := &trackedReadSeeker{reader: file}
-		err = remote.Upload(workCtx, openedCopy.Name, tracked, openedCopy.Size, func(sent int64) {
+		tracked := &trackedReadSeeker{ReadSeeker: file}
+		err = remote.Upload(workCtx, copy.Name, tracked, copy.Size, func(sent int64) {
 			u.addProgress(ctx, sent)
 		})
 
-		if tracked.readError() != nil {
+		if tracked.failed.Load() {
 			err = &Error{Code: CodeReadFailed, Step: "put"}
 		}
 
@@ -436,10 +369,10 @@ func (u *Uploader) upload(ctx context.Context, copy store.Copy, settings store.C
 
 	finished := u.opt.Now()
 	duration := finished.Sub(started)
-	last := store.CloudLast{Name: copy.Name, OK: true, At: finished, DurationMs: duration.Milliseconds()}
+	last := store.CloudLast{Name: copy.Name, OK: true, At: finished}
 
 	if !u.updateState(ctx, func(state *store.CloudState) {
-		state.Sent = appendSent(state.Sent, store.CloudSent{Name: copy.Name, At: finished, DurationMs: duration.Milliseconds()})
+		state.Sent = appendSent(state.Sent, store.CloudSent{Name: copy.Name, At: finished})
 		state.Owed = nil
 		state.Last = &last
 	}) {
@@ -462,16 +395,9 @@ func (u *Uploader) retain(
 	entries, err := remote.List(operationCtx)
 	if err != nil {
 		cloudErr := remoteError(err)
-		listedAt := u.opt.Now()
 
 		if !u.updateState(stateCtx, func(state *store.CloudState) {
-			remote := store.CloudRemote{Warning: cloudErr.Code, ListedAt: &listedAt}
-
-			if state.Remote != nil {
-				remote.Count, remote.Newest = state.Remote.Count, state.Remote.Newest
-			}
-
-			state.Remote = &remote
+			state.Warning = cloudErr.Code
 		}) {
 			return
 		}
@@ -501,13 +427,10 @@ func (u *Uploader) retain(
 	}
 
 	kept := keptSent(entries, state.Sent, removed)
-	count, newest := sentSummary(kept)
-	listedAt := u.opt.Now()
-	remoteState := &store.CloudRemote{Count: count, Newest: newest, ListedAt: &listedAt, Warning: warning}
 
 	if !u.updateState(stateCtx, func(state *store.CloudState) {
 		state.Sent = kept
-		state.Remote = remoteState
+		state.Warning = warning
 	}) {
 		return
 	}
@@ -516,25 +439,22 @@ func (u *Uploader) retain(
 }
 
 func (u *Uploader) fail(ctx context.Context, copy store.Copy, started time.Time, attempt int, cloudErr *Error) *Error {
-	if ctx.Err() != nil {
-		return nil
-	}
-
 	finished := u.opt.Now()
 	duration := finished.Sub(started).Milliseconds()
 	last := store.CloudLast{
 		Name: copy.Name, Code: cloudErr.Code, RemoteStatus: cloudErr.RemoteStatus,
-		Step: cloudErr.Step, Host: cloudErr.Host, At: finished, DurationMs: duration,
+		Step: cloudErr.Step, Host: cloudErr.Host, At: finished,
 	}
 
-	if !retryable(cloudErr.Code) || attempt > len(u.opt.RetryDelays) {
-		if !u.updateState(ctx, func(state *store.CloudState) {
+	final := !retryable(cloudErr.Code) || attempt > maxRetries
+
+	if !u.updateState(ctx, func(state *store.CloudState) {
+		if final {
 			state.Owed = nil
-			state.Last = &last
-		}) {
-			return nil
 		}
-	} else if !u.updateState(ctx, func(state *store.CloudState) { state.Last = &last }) {
+
+		state.Last = &last
+	}) {
 		return nil
 	}
 
@@ -575,16 +495,12 @@ func (u *Uploader) newestUnsent(ctx context.Context) (store.Copy, bool, error) {
 	return newest, true, nil
 }
 
-func (u *Uploader) clockReady() bool {
-	return !u.opt.Now().Before(schedule.PlausibleAfter)
-}
-
 func (u *Uploader) kickLocked() {
 	if u.attemptCancel != nil {
 		u.attemptCancel()
 	}
 
-	u.retryWaiting, u.retryAt, u.retryName = false, time.Time{}, ""
+	u.retryAt = time.Time{}
 
 	select {
 	case u.wake <- struct{}{}:
@@ -592,10 +508,10 @@ func (u *Uploader) kickLocked() {
 	}
 }
 
-func (u *Uploader) setRetryStatus(waiting bool, name string, retryAt time.Time) {
+func (u *Uploader) setRetryStatus(retryAt time.Time) {
 	u.mu.Lock()
 
-	u.retryWaiting, u.retryName, u.retryAt = waiting, name, retryAt
+	u.retryAt = retryAt
 
 	u.mu.Unlock()
 }
@@ -611,20 +527,32 @@ func (u *Uploader) addProgress(ctx context.Context, sent int64) {
 }
 
 func (u *Uploader) logUpload(name string, cloudErr *Error, duration int64) {
+	fields := append([]any{"name", name}, errorLogFields(cloudErr)...)
+	fields = append(fields, "durationMs", duration)
+	u.opt.Log.Info("cloud upload finished", fields...)
+}
+
+func errorLogFields(cloudErr *Error) []any {
 	code, status, step, host := "", 0, "", ""
 
 	if cloudErr != nil {
 		code, status, step, host = cloudErr.Code, cloudErr.RemoteStatus, cloudErr.Step, cloudErr.Host
 	}
 
-	u.opt.Log.Info("cloud upload finished",
-		"name", name,
-		"code", code,
-		"remoteStatus", status,
-		"step", step,
-		"durationMs", duration,
-		"host", host,
-	)
+	return []any{"code", code, "remoteStatus", status, "step", step, "host", host}
+}
+
+func retryDelay(attempt int) time.Duration {
+	switch attempt {
+	case 1:
+		return firstRetryDelay
+	case 2:
+		return secondRetryDelay
+	case 3:
+		return thirdRetryDelay
+	default:
+		return 0
+	}
 }
 
 func appendSent(sent []store.CloudSent, next store.CloudSent) []store.CloudSent {
@@ -691,9 +619,9 @@ func remoteError(err error) *Error {
 
 func sourceError(err error) *Error {
 	switch {
-	case errors.Is(err, ErrDiskAway):
+	case errors.Is(err, disk.ErrNotMounted):
 		return &Error{Code: CodeDiskAway, Step: "open"}
-	case errors.Is(err, ErrNoCopy):
+	case errors.Is(err, backup.ErrNoCopy):
 		return &Error{Code: CodeNoCopy, Step: "open"}
 	default:
 		return &Error{Code: CodeReadFailed, Step: "open"}
@@ -711,43 +639,24 @@ func retryable(code string) bool {
 }
 
 type trackedReadSeeker struct {
-	mu     sync.Mutex
-	reader io.ReadSeeker
-	err    error
+	io.ReadSeeker
+	failed atomic.Bool
 }
 
 func (r *trackedReadSeeker) Read(buffer []byte) (int, error) {
-	n, err := r.reader.Read(buffer)
+	n, err := r.ReadSeeker.Read(buffer)
 	if err != nil && !errors.Is(err, io.EOF) {
-		r.rememberError(err)
+		r.failed.Store(true)
 	}
 
 	return n, err
 }
 
 func (r *trackedReadSeeker) Seek(offset int64, whence int) (int64, error) {
-	n, err := r.reader.Seek(offset, whence)
+	n, err := r.ReadSeeker.Seek(offset, whence)
 	if err != nil {
-		r.rememberError(err)
+		r.failed.Store(true)
 	}
 
 	return n, err
-}
-
-func (r *trackedReadSeeker) rememberError(err error) {
-	r.mu.Lock()
-
-	if r.err == nil {
-		r.err = err
-	}
-
-	r.mu.Unlock()
-}
-
-func (r *trackedReadSeeker) readError() error {
-	r.mu.Lock()
-
-	defer r.mu.Unlock()
-
-	return r.err
 }

@@ -6,46 +6,30 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"io"
-
-	"device-backup-page/internal/store"
+	"log/slog"
+	"time"
 )
 
-// Check uploads, lists, and deletes a small probe using the supplied settings.
+// Check uploads, lists, and deletes a small probe using the supplied remote.
 // It returns a warning when deletion is refused and noDelete is enabled.
-func (u *Uploader) Check(ctx context.Context, settings store.Cloud) (warning string, err error) {
-	started := u.opt.Now()
-	checkCtx, cancel := context.WithTimeout(ctx, u.opt.CheckTimeout)
-
-	defer cancel()
+func Check(ctx context.Context, remote Remote, noDelete bool) (warning string, err error) {
+	started := time.Now()
 
 	defer func() {
-		var code string
-		var status int
-		var step, host string
+		var cloudErr *Error
 
 		if err != nil {
-			cloudErr := remoteError(err)
-			code, status, step, host = cloudErr.Code, cloudErr.RemoteStatus, cloudErr.Step, cloudErr.Host
+			cloudErr = remoteError(err)
 		}
 
 		if warning != "" && err == nil {
-			code = warning
+			cloudErr = &Error{Code: warning}
 		}
 
-		u.opt.Log.Info("cloud check finished",
-			"code", code,
-			"remoteStatus", status,
-			"step", step,
-			"host", host,
-			"durationMs", u.opt.Now().Sub(started).Milliseconds(),
-		)
+		fields := errorLogFields(cloudErr)
+		fields = append(fields, "durationMs", time.Since(started).Milliseconds())
+		slog.Default().Info("cloud check finished", fields...)
 	}()
-
-	remote, remoteErr := u.opt.NewRemote(settings)
-
-	if remoteErr != nil {
-		return "", remoteError(remoteErr)
-	}
 
 	probe, probeErr := randomProbe()
 
@@ -55,28 +39,28 @@ func (u *Uploader) Check(ctx context.Context, settings store.Cloud) (warning str
 
 	name := ".mndw-check-" + hex.EncodeToString(probe[:])
 
-	if uploadErr := remote.Upload(checkCtx, name, bytes.NewReader(probe[:]), int64(len(probe)), nil); uploadErr != nil {
+	if uploadErr := remote.Upload(ctx, name, bytes.NewReader(probe[:]), int64(len(probe)), nil); uploadErr != nil {
 		return "", remoteError(uploadErr)
 	}
 
-	_, listErr := remote.List(checkCtx)
+	_, listErr := remote.List(ctx)
 
 	if listErr != nil {
-		_ = remote.Delete(checkCtx, name)
+		_ = remote.Delete(ctx, name)
 
 		return "", remoteError(listErr)
 	}
 
-	deleteErr := remote.Delete(checkCtx, name)
+	deleteErr := remote.Delete(ctx, name)
 
 	if deleteErr != nil {
-		if checkCtx.Err() != nil {
-			return "", remoteError(checkCtx.Err())
+		if ctx.Err() != nil {
+			return "", remoteError(ctx.Err())
 		}
 
 		cloudErr := remoteError(deleteErr)
 
-		if settings.NoDelete && cloudErr.Code == CodeForbidden {
+		if noDelete && cloudErr.Code == CodeForbidden {
 			return CodeDeleteRefused, nil
 		}
 

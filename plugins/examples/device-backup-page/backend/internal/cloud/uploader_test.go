@@ -1,19 +1,18 @@
 package cloud
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"device-backup-page/internal/schedule"
+	"device-backup-page/internal/backup"
+	"device-backup-page/internal/disk"
 	"device-backup-page/internal/store"
 )
 
@@ -65,6 +64,9 @@ func TestRunEndSendsOnlyNewestConfirmedCopyNotInSent(t *testing.T) {
 			}
 
 			h.stop(t)
+			if got := h.u.Status(); got != (Status{}) {
+				t.Fatalf("status after attempt end %+v, want zero status", got)
+			}
 
 			opened := h.openedNames()
 
@@ -87,140 +89,7 @@ func TestRunEndSendsOnlyNewestConfirmedCopyNotInSent(t *testing.T) {
 	}
 }
 
-func TestCloudNoCopyRereadsNewestOnceThenStops(t *testing.T) {
-	var newestCalls atomic.Int32
-	var newest store.Copy
-	h := newCloudHarnessWithOwed(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil, func(h *cloudHarness) {
-		newest = h.copies[h.newest]
-		h.openErr = ErrNoCopy
-		h.newestFn = func(context.Context) (store.Copy, bool, error) {
-			newestCalls.Add(1)
-
-			return newest, true, nil
-		}
-	})
-
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-	awaitUploadLog(t, h)
-	h.stop(t)
-
-	opened := h.openedNames()
-
-	if len(opened) != 2 || opened[0] != newest.Name || opened[1] != newest.Name {
-		t.Fatalf("opened copies %v, want newest twice and no older copy", opened)
-	}
-
-	if got := newestCalls.Load(); got != 2 {
-		t.Fatalf("Newest calls %d, want one read for each no-copy attempt", got)
-	}
-
-	if state := h.store.CloudState(); state.Last == nil || state.Last.Code != CodeNoCopy || state.Owed != nil {
-		t.Fatalf("no-copy result %+v", state.Last)
-	}
-}
-
-func TestOpenNameMismatchRereadsNewest(t *testing.T) {
-	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	var newest store.Copy
-	var newestCalls atomic.Int32
-	mismatch := makeTestCopy(now.Add(time.Minute), "KN-3811")
-	h := newCloudHarnessWithOwed(t, now, nil, func(h *cloudHarness) {
-		newest = h.copies[h.newest]
-		h.newestFn = func(context.Context) (store.Copy, bool, error) {
-			newestCalls.Add(1)
-
-			return newest, true, nil
-		}
-		h.openFn = func(context.Context, string) (io.ReadSeekCloser, store.Copy, error) {
-			return readSeekCloser{Reader: bytes.NewReader([]byte("mismatch"))}, mismatch, nil
-		}
-	})
-
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-	awaitUploadLog(t, h)
-	h.stop(t)
-
-	if opened := h.openedNames(); len(opened) != 2 || opened[0] != newest.Name || opened[1] != newest.Name {
-		t.Fatalf("opened copies %v, want the selected copy reread once", opened)
-	}
-
-	if got := newestCalls.Load(); got != 2 {
-		t.Fatalf("Newest calls %d, want initial read and one reread", got)
-	}
-
-	if state := h.store.CloudState(); state.Last == nil || state.Last.Code != CodeNoCopy || state.Last.Step != "open" || state.Owed != nil {
-		t.Fatalf("mismatched Open result %+v", state)
-	}
-}
-
-func TestNewestFailureCountsAsAttemptAndRetries(t *testing.T) {
-	var calls atomic.Int32
-	var copy store.Copy
-	h := newCloudHarnessWithOwed(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil, func(h *cloudHarness) {
-		copy = h.copies[h.newest]
-		h.newestFn = func(context.Context) (store.Copy, bool, error) {
-			if calls.Add(1) == 1 {
-				return store.Copy{}, false, ErrDiskAway
-			}
-
-			return copy, true, nil
-		}
-	})
-
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-
-	timer := h.timers.next(t)
-
-	if timer.delay != 5*time.Minute {
-		t.Fatalf("newest failure retry delay %v, want five minutes", timer.delay)
-	}
-
-	if state := h.store.CloudState(); state.Last == nil || state.Last.Code != CodeDiskAway {
-		t.Fatalf("newest failure state %+v", state.Last)
-	}
-
-	timer.ch <- h.clock.Now().Add(timer.delay)
-
-	awaitUploadLog(t, h)
-	h.stop(t)
-
-	if got := calls.Load(); got != 2 {
-		t.Fatalf("Newest calls %d, want failed read and one retry", got)
-	}
-
-	if state := h.store.CloudState(); state.Last == nil || !state.Last.OK || state.Last.Name != copy.Name {
-		t.Fatalf("retry result %+v", state.Last)
-	}
-}
-
-func TestNewestGenericErrorIsLocalReadFailure(t *testing.T) {
-	h := newCloudHarnessWithOwed(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil, func(h *cloudHarness) {
-		h.newestFn = func(context.Context) (store.Copy, bool, error) {
-			return store.Copy{}, false, errors.New("private router path")
-		}
-	})
-
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-
-	timer := h.timers.next(t)
-	state := h.store.CloudState()
-
-	h.stop(t)
-
-	if timer.delay != 5*time.Minute {
-		t.Fatalf("local Newest retry delay %v, want five minutes", timer.delay)
-	}
-
-	if state.Last == nil || state.Last.Code != CodeReadFailed || state.Last.Step != "open" || state.Last.Name != "" {
-		t.Fatalf("local Newest failure state %+v, want unnamed cloud-read-failed at open", state.Last)
-	}
-}
-
-func TestReconfigureCancelsAttemptBeforeUsingSavedSettings(t *testing.T) {
+func TestSaveCancelsAttemptBeforeUsingSavedSettings(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var newestCalls atomic.Int32
 	folders := make(chan string, 2)
@@ -245,12 +114,9 @@ func TestReconfigureCancelsAttemptBeforeUsingSavedSettings(t *testing.T) {
 	h.u.RunEnded()
 	awaitSignal(t, entered)
 
-	if err := h.u.Reconfigure(func() error {
-		settings := h.store.Cloud()
-		settings.Folder = "new-backups"
-
-		return h.store.SaveCloud(settings)
-	}); err != nil {
+	settings := h.store.Cloud()
+	settings.Folder = "new-backups"
+	if err := h.u.Save(settings); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,6 +136,47 @@ func TestReconfigureCancelsAttemptBeforeUsingSavedSettings(t *testing.T) {
 	if state := h.store.CloudState(); state.Last == nil || !state.Last.OK || state.Last.Name != copy.Name {
 		t.Fatalf("reconfigured upload state %+v", state.Last)
 	}
+}
+
+func TestForgetCancelsRunningAttempt(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	releaseAttempt := func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}
+	t.Cleanup(releaseAttempt)
+
+	canceled := make(chan error, 1)
+	var calls atomic.Int32
+	h := newCloudHarnessWithOwed(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil, func(h *cloudHarness) {
+		copy := h.copies[h.newest]
+		h.newestFn = func(ctx context.Context) (store.Copy, bool, error) {
+			if calls.Add(1) == 1 {
+				close(entered)
+				<-release
+				canceled <- ctx.Err()
+			}
+
+			return copy, true, nil
+		}
+	})
+
+	h.u.RunEnded()
+	awaitSignal(t, entered)
+
+	if err := h.u.Forget(); err != nil {
+		t.Fatal(err)
+	}
+
+	releaseAttempt()
+	if err := <-canceled; !errors.Is(err, context.Canceled) {
+		t.Fatalf("running attempt context error %v, want context.Canceled", err)
+	}
+
+	h.stop(t)
 }
 
 func TestNewCopyCancelsUploadAndWins(t *testing.T) {
@@ -473,7 +380,7 @@ func TestRetryDelaysThenStops(t *testing.T) {
 
 		status := h.u.Status()
 
-		if !status.RetryWaiting || !status.RetryAt.Equal(h.clock.Now().Add(timer.delay)) {
+		if !status.RetryAt.Equal(h.clock.Now().Add(timer.delay)) {
 			t.Fatalf("retry status %+v", status)
 		}
 
@@ -583,18 +490,44 @@ func TestSentMarksFollowUploadOrderAcrossClockJump(t *testing.T) {
 		t.Fatalf("sent marks %v, want upload order [%q %q]", state.Sent, future.Name, current.Name)
 	}
 
-	if state.Remote == nil || state.Remote.Newest != current.Name {
-		t.Fatalf("remote summary %+v, want latest upload %q", state.Remote, current.Name)
+	if _, newest := SentSummary(state.Sent); newest != current.Name {
+		t.Fatalf("sent summary newest %q, want latest upload %q", newest, current.Name)
+	}
+}
+
+func TestListingFailureKeepsNewestInSentSummary(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	h := newCloudHarness(t, now)
+	current := h.copies[h.newest]
+	prior := makeTestCopy(now.Add(-time.Hour), "KN-3811")
+	if err := h.store.UpdateCloudState(func(state *store.CloudState) {
+		state.Sent = []store.CloudSent{{Name: prior.Name, At: prior.Time}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.remote.listFn = func(context.Context) ([]Entry, error) {
+		return nil, &Error{Code: CodeAuth, Step: "list"}
+	}
+
+	h.u.RunEnded()
+	awaitUploadLog(t, h)
+	awaitRetentionLog(t, h)
+	h.stop(t)
+
+	state := h.store.CloudState()
+	count, newest := SentSummary(state.Sent)
+	if count != 2 || newest != current.Name || state.Warning != CodeAuth {
+		t.Fatalf("failed listing state %+v, summary=(%d, %q)", state, count, newest)
 	}
 }
 
 func TestRestartResumesFromCrashCounter(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	copy := makeTestCopy(now, "KN-3811")
-	h := newCloudHarnessWithOwed(t, now, &store.CloudOwed{Name: copy.Name, Attempt: 2}, func(h *cloudHarness) {
+	h := newCloudHarnessWithOwed(t, now, &store.CloudOwed{Name: copy.Name, Attempt: 3}, func(h *cloudHarness) {
 		h.remote.statFn = func(context.Context, string) (Entry, error) {
-			if owed := h.store.CloudState().Owed; owed == nil || owed.Attempt != 3 {
-				t.Errorf("resumed attempt state %+v, want attempt 3", owed)
+			if owed := h.store.CloudState().Owed; owed == nil || owed.Attempt != 4 {
+				t.Errorf("resumed attempt state %+v, want attempt 4", owed)
 			}
 
 			return Entry{}, ErrNotFound
@@ -629,59 +562,6 @@ func TestRestartLimitClearsOwedAtAttemptFour(t *testing.T) {
 	if state.Last != nil || len(state.Sent) != 0 {
 		t.Fatalf("restart limit changed upload state: %+v", state)
 	}
-}
-
-func TestClockWaitDoesNotUseAnAttempt(t *testing.T) {
-	copyTime := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
-	copy := makeTestCopy(copyTime, "KN-3811")
-	h := newCloudHarnessWithOwed(t, copyTime, &store.CloudOwed{Name: copy.Name, Attempt: 2}, func(h *cloudHarness) {
-		h.remote.statFn = func(context.Context, string) (Entry, error) {
-			if owed := h.store.CloudState().Owed; owed == nil || owed.Attempt != 3 {
-				t.Errorf("clock resume state %+v, want attempt 3", owed)
-			}
-
-			return Entry{}, ErrNotFound
-		}
-	})
-	timer := h.timers.next(t)
-
-	if timer.delay != time.Minute {
-		t.Fatalf("clock wait %v, want one minute", timer.delay)
-	}
-
-	state := h.store.CloudState()
-
-	if state.Owed == nil || state.Owed.Attempt != 2 || state.Last == nil || state.Last.Code != CodeClockUnset {
-		t.Fatalf("clock wait state %+v", state)
-	}
-
-	if calls := h.remote.callSnapshot(); len(calls) != 0 {
-		t.Fatalf("remote called before clock was set: %v", calls)
-	}
-
-	statePath := filepath.Join(h.storeDir, "cloud-state.json")
-	before, err := os.Stat(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	timer.ch <- h.clock.Now()
-	nextTimer := h.timers.next(t)
-	after, err := os.Stat(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !os.SameFile(before, after) {
-		t.Fatal("clock wait rewrote state for the same copy")
-	}
-
-	h.clock.Set(schedule.PlausibleAfter.Add(time.Second))
-
-	nextTimer.ch <- h.clock.Now()
-
-	awaitUploadLog(t, h)
-	h.stop(t)
 }
 
 func TestSendNowRefusals(t *testing.T) {
@@ -754,6 +634,10 @@ func TestSendNowDoesNotRestartActiveUpload(t *testing.T) {
 
 	h.u.RunEnded()
 	awaitSignal(t, entered)
+	status := h.u.Status()
+	if status.Name != h.copies[h.newest].Name || status.Size != h.copies[h.newest].Size || !status.RetryAt.IsZero() {
+		t.Fatalf("active upload status %+v", status)
+	}
 
 	if err := h.u.SendNow(); errorCode(err) != CodeAlready {
 		t.Fatalf("active SendNow error %v, want %q", err, CodeAlready)
@@ -832,79 +716,133 @@ func TestStatPrecedesUploadAndRejectsDifferentSize(t *testing.T) {
 	}
 }
 
-func TestUnknownRemoteErrorNeverStoresOrLogsText(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-	h.remote.statFn = func(context.Context, string) (Entry, error) {
-		return Entry{}, errors.New("router-user secret-test-value")
+func TestFailureMappingAndRetry(t *testing.T) {
+	cases := []struct {
+		name          string
+		setup         func(*testing.T, *cloudHarness)
+		code          string
+		step          string
+		final         bool
+		retrySucceeds bool
+	}{
+		{
+			name: "disk not mounted while finding newest",
+			setup: func(t *testing.T, h *cloudHarness) {
+				var calls atomic.Int32
+				copy := h.copies[h.newest]
+				h.newestFn = func(context.Context) (store.Copy, bool, error) {
+					if calls.Add(1) == 1 {
+						return store.Copy{}, false, disk.ErrNotMounted
+					}
+
+					return copy, true, nil
+				}
+			},
+			code: CodeDiskAway, step: "open", retrySucceeds: true,
+		},
+		{
+			name: "copy gone from the index ends the attempt",
+			setup: func(_ *testing.T, h *cloudHarness) {
+				h.setOpenError(fmt.Errorf("index: %w", backup.ErrNoCopy))
+			},
+			code: CodeNoCopy, step: "open", final: true,
+		},
+		{
+			name: "unknown local listing error",
+			setup: func(_ *testing.T, h *cloudHarness) {
+				h.newestFn = func(context.Context) (store.Copy, bool, error) {
+					return store.Copy{}, false, errors.New("private router path")
+				}
+			},
+			code: CodeReadFailed, step: "open",
+		},
+		{
+			name: "unknown remote error",
+			setup: func(_ *testing.T, h *cloudHarness) {
+				h.remote.statFn = func(context.Context, string) (Entry, error) {
+					return Entry{}, errors.New("router-user secret-test-value")
+				}
+			},
+			code: CodeServer,
+		},
+		{
+			name: "local open error",
+			setup: func(_ *testing.T, h *cloudHarness) {
+				h.setOpenError(errors.New("router-user secret-test-value"))
+			},
+			code: CodeReadFailed, step: "open",
+		},
+		{
+			name: "mid-read error overrides remote error",
+			setup: func(t *testing.T, h *cloudHarness) {
+				copy := h.copies[h.newest]
+				h.openFn = func(context.Context, string) (io.ReadSeekCloser, store.Copy, error) {
+					return &midReadFailure{}, copy, nil
+				}
+				h.remote.uploadFn = func(_ context.Context, _ string, body io.ReadSeeker, _ int64, _ func(int64)) error {
+					if _, err := body.Seek(0, io.SeekStart); err != nil {
+						return err
+					}
+
+					_, _ = io.Copy(io.Discard, body)
+
+					return &Error{Code: CodeAuth, Step: "put"}
+				}
+			},
+			code: CodeReadFailed, step: "put",
+		},
 	}
 
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-	h.stop(t)
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
+			test.setup(t, h)
+			h.u.RunEnded()
+			awaitUploadLog(t, h)
+			if test.final {
+				h.stop(t)
+				state := h.store.CloudState()
+				if state.Last == nil || state.Last.Code != test.code || state.Last.Step != test.step ||
+					state.Owed != nil || !h.u.Status().RetryAt.IsZero() {
+					t.Fatalf("final failure state %+v and status %+v", state, h.u.Status())
+				}
 
-	state := h.store.CloudState()
-
-	if state.Last == nil || state.Last.Code != CodeServer || state.Last.Step != "" || state.Last.Host != "" {
-		t.Fatalf("stored failure %+v", state.Last)
-	}
-
-	encoded, err := json.Marshal(state.Last)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, value := range []string{"router-user", "secret-test-value"} {
-		if strings.Contains(h.logs.output(), value) || strings.Contains(string(encoded), value) {
-			t.Fatalf("credential %q appeared in logs or stored error: logs=%s error=%s", value, h.logs.output(), encoded)
-		}
-	}
-}
-
-func TestReadFailureUsesSafeCodeAndRetry(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-
-	h.setOpenError(errors.New("router-user secret-test-value"))
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
-
-	timer := h.timers.next(t)
-
-	state := h.store.CloudState()
-
-	if timer.delay != 5*time.Minute || state.Last == nil || state.Last.Code != CodeReadFailed || state.Last.Step != "open" {
-		t.Fatalf("read failure timer %v, state %+v", timer.delay, h.store.CloudState())
-	}
-}
-
-func TestMidReadFailureOverridesRemoteError(t *testing.T) {
-	var copy store.Copy
-	h := newCloudHarnessWithOwed(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), nil, func(h *cloudHarness) {
-		copy = h.copies[h.newest]
-		h.openFn = func(context.Context, string) (io.ReadSeekCloser, store.Copy, error) {
-			return &midReadFailure{}, copy, nil
-		}
-		h.remote.uploadFn = func(_ context.Context, _ string, body io.ReadSeeker, _ int64, _ func(int64)) error {
-			if _, err := body.Seek(0, io.SeekStart); err != nil {
-				return err
+				return
 			}
 
-			_, _ = io.Copy(io.Discard, body)
+			timer := h.timers.next(t)
+			state := h.store.CloudState()
+			if timer.delay != firstRetryDelay || state.Last == nil || state.Last.Code != test.code ||
+				state.Last.Step != test.step {
+				t.Fatalf("failure timer %v and state %+v, want code %q step %q", timer.delay, state.Last, test.code, test.step)
+			}
 
-			return &Error{Code: CodeAuth, Step: "put"}
-		}
-	})
+			encoded, err := json.Marshal(state.Last)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	h.u.RunEnded()
-	awaitUploadLog(t, h)
+			for _, value := range []string{"router-user", "secret-test-value", "private router path"} {
+				if strings.Contains(h.logs.output(), value) || strings.Contains(string(encoded), value) {
+					t.Fatalf("private text %q appeared in logs or stored error", value)
+				}
+			}
 
-	timer := h.timers.next(t)
+			if test.retrySucceeds {
+				timer.ch <- h.clock.Now().Add(timer.delay)
+				awaitUploadLog(t, h)
+				if !h.u.Status().RetryAt.IsZero() {
+					t.Fatalf("retry time %v, want cleared after successful retry", h.u.Status().RetryAt)
+				}
 
-	if timer.delay != 5*time.Minute {
-		t.Fatalf("mid-read retry delay %v, want five minutes", timer.delay)
-	}
+				state = h.store.CloudState()
+				if state.Last == nil || !state.Last.OK {
+					t.Fatalf("retry did not complete successfully: %+v", state.Last)
+				}
+			}
 
-	if state := h.store.CloudState(); state.Last == nil || state.Last.Code != CodeReadFailed {
-		t.Fatalf("mid-read failure stored remote error: %+v", state.Last)
+			h.stop(t)
+		})
 	}
 }
 
@@ -978,7 +916,8 @@ func TestRetentionPrunesDeletedAndVanishedMarks(t *testing.T) {
 
 	state := h.store.CloudState()
 
-	if len(state.Sent) != 1 || state.Sent[0].Name != current.Name || state.Remote == nil || state.Remote.Count != 1 {
+	count, newest := SentSummary(state.Sent)
+	if len(state.Sent) != 1 || state.Sent[0].Name != current.Name || count != 1 || newest != current.Name {
 		t.Fatalf("retention state %+v", state)
 	}
 
@@ -1011,8 +950,8 @@ func TestRetentionDeleteFailureWarns(t *testing.T) {
 	awaitRetentionLog(t, h)
 	h.stop(t)
 
-	if remote := h.store.CloudState().Remote; remote == nil || remote.Warning != CodeDeleteFailed {
-		t.Fatalf("remote state %+v, want cloud-delete-failed", remote)
+	if warning := h.store.CloudState().Warning; warning != CodeDeleteFailed {
+		t.Fatalf("retention warning %q, want %q", warning, CodeDeleteFailed)
 	}
 }
 
@@ -1084,7 +1023,7 @@ func awaitUploaderStopped(t *testing.T, h *cloudHarness) {
 
 	defer ticker.Stop()
 
-	for h.u.Status().Uploading {
+	for h.u.Status().Name != "" {
 		select {
 		case <-ticker.C:
 		case <-deadline.C:

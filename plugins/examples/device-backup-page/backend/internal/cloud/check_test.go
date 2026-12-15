@@ -14,12 +14,12 @@ import (
 )
 
 func TestCheckUploadsListsAndDeletesSixteenByteProbe(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
+	remote := newFakeRemote()
 	var logs bytes.Buffer
-	h.u.opt.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	setCheckLogger(t, &logs)
 	var gotBody []byte
 	var gotName string
-	h.remote.uploadFn = func(_ context.Context, name string, body io.ReadSeeker, size int64, _ func(int64)) error {
+	remote.uploadFn = func(_ context.Context, name string, body io.ReadSeeker, size int64, _ func(int64)) error {
 		content, err := io.ReadAll(body)
 		gotBody = append([]byte(nil), content...)
 		gotName = name
@@ -32,16 +32,16 @@ func TestCheckUploadsListsAndDeletesSixteenByteProbe(t *testing.T) {
 			return &Error{Code: CodeBadSize}
 		}
 
-		h.remote.mu.Lock()
+		remote.mu.Lock()
 
-		h.remote.entries[name] = Entry{Name: name, Size: size}
+		remote.entries[name] = Entry{Name: name, Size: size}
 
-		h.remote.mu.Unlock()
+		remote.mu.Unlock()
 
 		return nil
 	}
 
-	warning, err := h.u.Check(context.Background(), h.store.Cloud())
+	warning, err := Check(context.Background(), remote, false)
 	if err != nil || warning != "" {
 		t.Fatalf("check result warning=%q error=%v", warning, err)
 	}
@@ -57,7 +57,7 @@ func TestCheckUploadsListsAndDeletesSixteenByteProbe(t *testing.T) {
 
 	wantCalls := []string{"upload:" + gotName, "list", "delete:" + gotName}
 
-	if got := h.remote.callSnapshot(); !equalStrings(got, wantCalls) {
+	if got := remote.callSnapshot(); !equalStrings(got, wantCalls) {
 		t.Fatalf("check calls %v, want %v", got, wantCalls)
 	}
 
@@ -74,25 +74,19 @@ func TestCheckUploadAndListRefusalsAreErrorsInBothModes(t *testing.T) {
 	for _, noDelete := range []bool{false, true} {
 		for _, stage := range []string{"upload", "list"} {
 			t.Run(fmt.Sprintf("noDelete=%v/%s", noDelete, stage), func(t *testing.T) {
-				h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-				settings := h.store.Cloud()
-				settings.NoDelete = noDelete
-
-				if err := h.store.SaveCloud(settings); err != nil {
-					t.Fatal(err)
-				}
+				remote := newFakeRemote()
 
 				if stage == "upload" {
-					h.remote.uploadFn = func(context.Context, string, io.ReadSeeker, int64, func(int64)) error {
+					remote.uploadFn = func(context.Context, string, io.ReadSeeker, int64, func(int64)) error {
 						return &Error{Code: CodeForbidden, RemoteStatus: 403, Step: "put"}
 					}
 				} else {
-					h.remote.listFn = func(context.Context) ([]Entry, error) {
+					remote.listFn = func(context.Context) ([]Entry, error) {
 						return nil, &Error{Code: CodeAuth, RemoteStatus: 401, Step: "list"}
 					}
 				}
 
-				_, err := h.u.Check(context.Background(), settings)
+				_, err := Check(context.Background(), remote, noDelete)
 				wantCode := CodeForbidden
 
 				if stage == "list" {
@@ -102,6 +96,12 @@ func TestCheckUploadAndListRefusalsAreErrorsInBothModes(t *testing.T) {
 				if errorCode(err) != wantCode {
 					t.Fatalf("check error %v, want %q", err, wantCode)
 				}
+				if stage == "list" {
+					calls := remote.callSnapshot()
+					if len(calls) == 0 || !strings.HasPrefix(calls[len(calls)-1], "delete:") {
+						t.Fatalf("list failure calls %v, want cleanup Delete after List", calls)
+					}
+				}
 			})
 		}
 	}
@@ -110,14 +110,12 @@ func TestCheckUploadAndListRefusalsAreErrorsInBothModes(t *testing.T) {
 func TestCheckDeleteRefusalDependsOnNoDelete(t *testing.T) {
 	for _, noDelete := range []bool{false, true} {
 		t.Run(fmt.Sprintf("noDelete=%v", noDelete), func(t *testing.T) {
-			h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-			settings := h.store.Cloud()
-			settings.NoDelete = noDelete
-			h.remote.deleteFn = func(context.Context, string) error {
+			remote := newFakeRemote()
+			remote.deleteFn = func(context.Context, string) error {
 				return &Error{Code: CodeForbidden, RemoteStatus: 403, Step: "delete"}
 			}
 
-			warning, err := h.u.Check(context.Background(), settings)
+			warning, err := Check(context.Background(), remote, noDelete)
 
 			if noDelete {
 				if err != nil || warning != CodeDeleteRefused {
@@ -131,30 +129,28 @@ func TestCheckDeleteRefusalDependsOnNoDelete(t *testing.T) {
 }
 
 func TestCheckDeleteFailureOtherThanForbiddenStillFailsWithNoDelete(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-	settings := h.store.Cloud()
-	settings.NoDelete = true
-	h.remote.deleteFn = func(context.Context, string) error {
+	remote := newFakeRemote()
+	remote.deleteFn = func(context.Context, string) error {
 		return &Error{Code: CodeServer, RemoteStatus: 503, Step: "delete"}
 	}
 
-	warning, err := h.u.Check(context.Background(), settings)
+	warning, err := Check(context.Background(), remote, true)
 	if warning != "" || errorCode(err) != CodeServer {
 		t.Fatalf("check result warning=%q error=%v", warning, err)
 	}
 }
 
 func TestCheckErrorsAndLogsDoNotExposeCredentials(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
+	remote := newFakeRemote()
 	var logs bytes.Buffer
-	h.u.opt.Log = slog.New(slog.NewTextHandler(&logs, nil))
-	h.remote.listFn = func(context.Context) ([]Entry, error) {
+	setCheckLogger(t, &logs)
+	remote.listFn = func(context.Context) ([]Entry, error) {
 		return nil, fmt.Errorf("router-user secret-test-value: %w", &Error{
 			Code: CodeServer, RemoteStatus: 502, Step: "list", Host: "dav.example.test",
 		})
 	}
 
-	_, err := h.u.Check(context.Background(), h.store.Cloud())
+	_, err := Check(context.Background(), remote, false)
 	if errorCode(err) != CodeServer {
 		t.Fatalf("check error %v, want safe cloud server code", err)
 	}
@@ -169,12 +165,12 @@ func TestCheckErrorsAndLogsDoNotExposeCredentials(t *testing.T) {
 }
 
 func TestCheckRejectsUnknownErrorsWithoutEchoingText(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-	h.remote.uploadFn = func(context.Context, string, io.ReadSeeker, int64, func(int64)) error {
+	remote := newFakeRemote()
+	remote.uploadFn = func(context.Context, string, io.ReadSeeker, int64, func(int64)) error {
 		return errors.New("router-user secret-test-value")
 	}
 
-	_, err := h.u.Check(context.Background(), h.store.Cloud())
+	_, err := Check(context.Background(), remote, false)
 	if errorCode(err) != CodeServer {
 		t.Fatalf("check error code %q, want safe generic code", errorCode(err))
 	}
@@ -185,18 +181,28 @@ func TestCheckRejectsUnknownErrorsWithoutEchoingText(t *testing.T) {
 }
 
 func TestCheckUsesConfiguredDeadline(t *testing.T) {
-	h := newCloudHarness(t, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-	h.u.opt.CheckTimeout = 10 * time.Millisecond
-	h.remote.uploadFn = func(ctx context.Context, _ string, _ io.ReadSeeker, _ int64, _ func(int64)) error {
+	remote := newFakeRemote()
+	remote.uploadFn = func(ctx context.Context, _ string, _ io.ReadSeeker, _ int64, _ func(int64)) error {
 		<-ctx.Done()
 
 		return ctx.Err()
 	}
 
-	_, err := h.u.Check(context.Background(), h.store.Cloud())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	_, err := Check(ctx, remote, false)
 	if errorCode(err) != CodeTimeout {
 		t.Fatalf("check error code %q, want %q", errorCode(err), CodeTimeout)
 	}
+}
+
+func setCheckLogger(t *testing.T, output *bytes.Buffer) {
+	t.Helper()
+
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 }
 
 func equalStrings(left, right []string) bool {

@@ -87,6 +87,7 @@ func run(ctx context.Context) error {
 		Opt:       optPath,
 	})
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
 
 	svc := service.New(ctx, service.Options{Router: rt, Disks: disks, Store: storage, Log: logger})
 

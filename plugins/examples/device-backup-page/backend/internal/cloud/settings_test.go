@@ -57,6 +57,10 @@ func TestValidateRefusesEachInvalidField(t *testing.T) {
 	}{
 		{name: "kind", kind: "webdav", field: "kind", value: "ftp", code: CodeBadCloudKind},
 		{name: "WebDAV URL", kind: "webdav", field: "url", value: "http://cloud.example.com/dav", code: CodeBadCloudURL},
+		{name: "S3 HTTP endpoint", kind: "s3", field: "endpoint", value: "http://s3.example.com", code: CodeBadCloudURL},
+		{name: "S3 endpoint user info", kind: "s3", field: "endpoint", value: "https://user@s3.example.com", code: CodeBadCloudURL},
+		{name: "S3 endpoint query", kind: "s3", field: "endpoint", value: "https://s3.example.com?region=eu", code: CodeBadCloudURL},
+		{name: "S3 endpoint fragment", kind: "s3", field: "endpoint", value: "https://s3.example.com#bucket", code: CodeBadCloudURL},
 		{name: "S3 endpoint path", kind: "s3", field: "endpoint", value: "https://s3.example.com/bucket", code: CodeBadCloudURL},
 		{name: "user", kind: "webdav", field: "user", value: "router:admin", code: CodeBadCloudUser},
 		{name: "password control", kind: "webdav", field: "password", value: "bad\nsecret", code: CodeBadCloudPassword},
@@ -234,5 +238,33 @@ func TestValidateNormalizesWebDAVAddressAndStoresOnlySelectedBlock(t *testing.T)
 	}
 	if got.WebDAV == nil || got.WebDAV.URL != "https://Cloud.Example.com/dav/" || got.S3 != nil {
 		t.Fatal("WebDAV address was not normalized or inactive S3 settings were kept")
+	}
+}
+
+func TestValidateNormalizesS3Endpoint(t *testing.T) {
+	tests := []struct {
+		name     string
+		endpoint string
+	}{
+		{name: "bare host", endpoint: "s3.eu-central-003.backblazeb2.com"},
+		{name: "one trailing slash", endpoint: "https://s3.eu-central-003.backblazeb2.com/"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			input := validS3Input()
+			input.S3.Endpoint = test.endpoint
+
+			got, problem := Validate(input, store.Cloud{})
+			if problem != nil {
+				t.Fatalf("unexpected problem: %+v", problem)
+			}
+			if got.S3 == nil {
+				t.Fatal("validated settings have no S3 block")
+			}
+			if got.S3.Endpoint != "https://s3.eu-central-003.backblazeb2.com" {
+				t.Fatalf("stored S3 endpoint %q, want normalized HTTPS host", got.S3.Endpoint)
+			}
+		})
 	}
 }

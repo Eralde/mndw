@@ -51,6 +51,13 @@ func TestRetainDeletesOnlySentCopiesAndKeepsNewest(t *testing.T) {
 			sent:    []store.CloudSent{{Name: name(0, "KN-3811")}, {Name: current}}, keep: 1, noDel: true,
 		},
 		{
+			name: "noDelete still removes old temporary files for this model",
+			entries: []Entry{{Name: name(0, "KN-3811")}, {Name: current},
+				{Name: ".mndw-upload-old", Temp: true, Copy: name(time.Hour, "KN-3811")}},
+			sent: []store.CloudSent{{Name: name(0, "KN-3811")}, {Name: current}},
+			keep: 1, noDel: true, want: []string{".mndw-upload-old"},
+		},
+		{
 			name: "P2 six-day shared-folder scenario leaves foreign copies",
 			entries: []Entry{{Name: name(-6*24*time.Hour, "KN-3811")},
 				{Name: name(-5*24*time.Hour, "KN-3811")}, {Name: name(-4*24*time.Hour, "KN-3811")},

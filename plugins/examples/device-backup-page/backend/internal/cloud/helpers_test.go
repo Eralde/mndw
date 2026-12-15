@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"device-backup-page/internal/backup"
 	"device-backup-page/internal/naming"
 	"device-backup-page/internal/store"
 )
@@ -342,7 +343,7 @@ func newCloudHarnessWithOwed(t *testing.T, now time.Time, owed *store.CloudOwed,
 			}
 
 			if !found {
-				return nil, store.Copy{}, ErrNoCopy
+				return nil, store.Copy{}, backup.ErrNoCopy
 			}
 
 			return readSeekCloser{Reader: bytes.NewReader(content)}, copy, nil
@@ -374,9 +375,7 @@ func newCloudHarnessWithOwed(t *testing.T, now time.Time, owed *store.CloudOwed,
 
 			return h.remote, nil
 		},
-		Now: h.clock.Now, After: h.timers.After, Log: slog.New(h.logs),
-		RetryDelays:        []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour},
-		ClockCheckInterval: time.Minute, UploadTimeout: h.uploadTimeout,
+		Now: h.clock.Now, After: h.timers.After, Log: slog.New(h.logs), UploadTimeout: h.uploadTimeout,
 	})
 
 	t.Cleanup(func() { h.stop(t) })

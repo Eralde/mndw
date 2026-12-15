@@ -100,16 +100,14 @@ type Cloud struct {
 	Folder    string       `json:"folder"`
 	KeepCloud int          `json:"keepCloud"`
 	NoDelete  bool         `json:"noDelete"`
-	SavedAt   time.Time    `json:"savedAt"`
 	WebDAV    *CloudWebDAV `json:"webdav,omitempty"`
 	S3        *CloudS3     `json:"s3,omitempty"`
 }
 
 // CloudSent is a local copy confirmed at the current cloud destination.
 type CloudSent struct {
-	Name       string    `json:"name"`
-	At         time.Time `json:"at"`
-	DurationMs int64     `json:"durationMs"`
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
 }
 
 // CloudOwed is a copy that must be sent after restart. Retry timing is held in
@@ -129,24 +127,15 @@ type CloudLast struct {
 	Step         string    `json:"step,omitempty"`
 	Host         string    `json:"host,omitempty"`
 	At           time.Time `json:"at"`
-	DurationMs   int64     `json:"durationMs,omitempty"`
-}
-
-// CloudRemote is the latest folder listing summary and its warning, if any.
-type CloudRemote struct {
-	Count    int        `json:"count"`
-	Newest   string     `json:"newest,omitempty"`
-	ListedAt *time.Time `json:"listedAt,omitempty"`
-	Warning  string     `json:"warning,omitempty"`
 }
 
 // CloudState contains upload progress that must survive a restart. It has no
 // retry time: the router's wall clock can change while the process is stopped.
 type CloudState struct {
-	Sent   []CloudSent  `json:"sent,omitempty"`
-	Owed   *CloudOwed   `json:"owed,omitempty"`
-	Last   *CloudLast   `json:"last,omitempty"`
-	Remote *CloudRemote `json:"remote,omitempty"`
+	Sent    []CloudSent `json:"sent,omitempty"`
+	Owed    *CloudOwed  `json:"owed,omitempty"`
+	Last    *CloudLast  `json:"last,omitempty"`
+	Warning string      `json:"warning,omitempty"`
 }
 
 // Store reads and writes the files. Calls are safe from several goroutines.

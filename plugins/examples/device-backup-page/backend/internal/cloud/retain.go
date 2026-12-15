@@ -9,10 +9,6 @@ import (
 
 // Retain deletes old copies only when this router marked them as sent.
 func Retain(entries []Entry, sentCopy store.Copy, sent []store.CloudSent, keep int, noDelete bool) []string {
-	if noDelete {
-		return nil
-	}
-
 	sentNames := make(map[string]bool, len(sent))
 
 	for _, entry := range sent {
@@ -36,6 +32,10 @@ func Retain(entries []Entry, sentCopy store.Copy, sent []store.CloudSent, keep i
 		}
 
 		if !sentNames[entry.Name] {
+			continue
+		}
+
+		if noDelete {
 			continue
 		}
 
@@ -90,7 +90,8 @@ func keptSent(entries []Entry, sent []store.CloudSent, removed map[string]bool) 
 	return kept
 }
 
-func sentSummary(sent []store.CloudSent) (int, string) {
+// SentSummary derives the remote count and newest name from this router's sent marks.
+func SentSummary(sent []store.CloudSent) (int, string) {
 	if len(sent) == 0 {
 		return 0, ""
 	}

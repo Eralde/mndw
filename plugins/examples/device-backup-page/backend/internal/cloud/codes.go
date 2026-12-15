@@ -24,7 +24,6 @@ const (
 	CodeDiskAway         = "cloud-disk-away"
 	CodeReadFailed       = "cloud-read-failed"
 	CodeNoCopy           = "cloud-no-copy"
-	CodeClockUnset       = "cloud-clock-unset"
 	CodeOff              = "cloud-off"
 	CodeAlready          = "cloud-already"
 	CodeBusy             = "busy"

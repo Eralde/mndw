@@ -50,7 +50,7 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 
 	result := store.Cloud{
 		Enabled: input.Enabled, Kind: input.Kind, Folder: input.Folder, KeepCloud: input.KeepCloud,
-		NoDelete: input.NoDelete, SavedAt: stored.SavedAt,
+		NoDelete: input.NoDelete,
 	}
 
 	switch input.Kind {
@@ -80,7 +80,7 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 		result.WebDAV = &store.CloudWebDAV{URL: address, User: input.WebDAV.User, Password: password}
 
 	case "s3":
-		address, ok := ValidAddress(input.S3.Endpoint, true)
+		address, ok := validS3Address(input.S3.Endpoint)
 		if !ok {
 			return store.Cloud{}, problem(CodeBadCloudURL, "endpoint")
 		}
@@ -115,6 +115,16 @@ func Validate(input Input, stored store.Cloud) (store.Cloud, *Problem) {
 	}
 
 	return result, nil
+}
+
+func validS3Address(raw string) (string, bool) {
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+
+	raw = strings.TrimSuffix(raw, "/")
+
+	return ValidAddress(raw, true)
 }
 
 func problem(code, field string) *Problem {

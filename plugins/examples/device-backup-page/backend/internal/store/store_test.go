@@ -106,7 +106,7 @@ func TestCloudFileIsPrivateAndStoresOnlyItsSelectedKind(t *testing.T) {
 
 	for _, key := range []string{
 		`"enabled":true`, `"kind":"s3"`, `"folder":"mndw-backups"`, `"keepCloud":7`, `"noDelete":true`,
-		`"savedAt"`, `"endpoint"`, `"region"`, `"bucket"`, `"accessKey"`, `"secretKey"`,
+		`"endpoint"`, `"region"`, `"bucket"`, `"accessKey"`, `"secretKey"`,
 	} {
 		if !strings.Contains(string(data), key) {
 			t.Errorf("cloud.json is missing %s", key)
@@ -146,15 +146,13 @@ func TestCloudWebDAVBlockRoundTrips(t *testing.T) {
 func TestCloudStateKeepsOwedAttemptWithoutRetryTime(t *testing.T) {
 	store, dir := open(t)
 	want := CloudState{
-		Sent: []CloudSent{{Name: "copy", At: time.Unix(1_800_000_000, 0).UTC(), DurationMs: 1200}},
+		Sent: []CloudSent{{Name: "copy", At: time.Unix(1_800_000_000, 0).UTC()}},
 		Owed: &CloudOwed{Name: "next-copy", Attempt: 2},
 		Last: &CloudLast{
 			Name: "next-copy", OK: false, Code: "cloud-server", RemoteStatus: 502, Step: "put",
-			Host: "cloud.example.com", At: time.Unix(1_800_000_100, 0).UTC(), DurationMs: 1200,
+			Host: "cloud.example.com", At: time.Unix(1_800_000_100, 0).UTC(),
 		},
-		Remote: &CloudRemote{
-			Count: 7, Newest: "copy", ListedAt: timePtr(time.Unix(1_800_000_200, 0).UTC()), Warning: "cloud-delete-failed",
-		},
+		Warning: "cloud-delete-failed",
 	}
 
 	if err := store.UpdateCloudState(func(state *CloudState) { *state = want }); err != nil {
@@ -164,21 +162,18 @@ func TestCloudStateKeepsOwedAttemptWithoutRetryTime(t *testing.T) {
 	got := store.CloudState()
 
 	if got.Owed == nil || *got.Owed != *want.Owed || len(got.Sent) != 1 ||
-		got.Sent[0].Name != want.Sent[0].Name || !got.Sent[0].At.Equal(want.Sent[0].At) ||
-		got.Sent[0].DurationMs != want.Sent[0].DurationMs {
+		got.Sent[0].Name != want.Sent[0].Name || !got.Sent[0].At.Equal(want.Sent[0].At) {
 		t.Fatal("cloud state did not round trip")
 	}
 
 	if got.Last == nil || got.Last.Name != want.Last.Name || got.Last.OK != want.Last.OK ||
 		got.Last.Code != want.Last.Code || got.Last.RemoteStatus != want.Last.RemoteStatus ||
-		got.Last.Step != want.Last.Step || got.Last.Host != want.Last.Host || !got.Last.At.Equal(want.Last.At) ||
-		got.Last.DurationMs != want.Last.DurationMs {
+		got.Last.Step != want.Last.Step || got.Last.Host != want.Last.Host || !got.Last.At.Equal(want.Last.At) {
 		t.Fatal("last cloud result did not round trip")
 	}
 
-	if got.Remote == nil || got.Remote.Count != want.Remote.Count || got.Remote.Newest != want.Remote.Newest ||
-		got.Remote.ListedAt == nil || !got.Remote.ListedAt.Equal(*want.Remote.ListedAt) || got.Remote.Warning != want.Remote.Warning {
-		t.Fatal("cloud listing summary did not round trip")
+	if got.Warning != want.Warning {
+		t.Fatalf("warning %q, want %q", got.Warning, want.Warning)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, "cloud-state.json"))
@@ -186,18 +181,38 @@ func TestCloudStateKeepsOwedAttemptWithoutRetryTime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if strings.Contains(string(data), "retryAt") {
-		t.Fatalf("retry time must not be persisted: %s", data)
-	}
-
-	for _, key := range []string{`"sent"`, `"owed"`, `"attempt":2`, `"last"`, `"remoteStatus":502`, `"remote"`, `"count":7`, `"warning"`} {
+	for _, key := range []string{`"sent"`, `"owed"`, `"attempt":2`, `"last"`, `"remoteStatus":502`, `"warning"`} {
 		if !strings.Contains(string(data), key) {
 			t.Errorf("cloud-state.json is missing %s", key)
 		}
 	}
+}
 
-	if strings.Contains(string(data), `"target"`) {
-		t.Fatalf("cloud-state.json contains destination identity: %s", data)
+func TestCloudFilesLoadLegacyUnusedFields(t *testing.T) {
+	storage, dir := open(t)
+	cloudJSON := `{"enabled":true,"kind":"webdav","folder":"mndw-backups","keepCloud":7,` +
+		`"savedAt":"2026-12-15T12:00:00Z","webdav":{"url":"https://dav.example.com/",` +
+		`"user":"router","password":"secret"}}`
+	if err := os.WriteFile(filepath.Join(dir, "cloud.json"), []byte(cloudJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := storage.Cloud(); !got.Enabled || got.WebDAV == nil || got.WebDAV.User != "router" {
+		t.Fatalf("legacy cloud settings did not load: %+v", got)
+	}
+
+	stateJSON := `{"sent":[{"name":"copy","at":"2026-12-15T12:00:00Z"}],` +
+		`"owed":{"name":"next-copy","attempt":2},` +
+		`"last":{"name":"next-copy","ok":false,"code":"cloud-server",` +
+		`"at":"2026-12-15T12:01:00Z"},"remote":{"count":7,"newest":"copy"}}`
+	if err := os.WriteFile(filepath.Join(dir, "cloud-state.json"), []byte(stateJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state := storage.CloudState()
+	if len(state.Sent) != 1 || state.Sent[0].Name != "copy" || state.Owed == nil || state.Owed.Attempt != 2 ||
+		state.Last == nil || state.Last.Name != "next-copy" || state.Last.Code != "cloud-server" {
+		t.Fatalf("legacy cloud state did not load: %+v", state)
 	}
 }
 
@@ -283,7 +298,7 @@ func TestSaveCloudClearsStateWhenDestinationChanges(t *testing.T) {
 			got := storage.CloudState()
 
 			if test.clear {
-				if got.Owed != nil || len(got.Sent) != 0 || got.Last != nil || got.Remote != nil {
+				if got.Owed != nil || len(got.Sent) != 0 || got.Last != nil || got.Warning != "" {
 					t.Fatalf("state after destination change %+v", got)
 				}
 
@@ -304,10 +319,6 @@ func TestSaveCloudClearsStateWhenDestinationChanges(t *testing.T) {
 			}
 		})
 	}
-}
-
-func timePtr(value time.Time) *time.Time {
-	return &value
 }
 
 func TestOpenRemovesCloudTemporarySettingsFiles(t *testing.T) {
@@ -397,7 +408,7 @@ func TestADamagedFileReadsAsAbsent(t *testing.T) {
 		t.Fatal("cloud did not return disabled defaults")
 	}
 
-	if state := store.CloudState(); state.Owed != nil || state.Last != nil || state.Remote != nil || len(state.Sent) != 0 {
+	if state := store.CloudState(); state.Owed != nil || state.Last != nil || state.Warning != "" || len(state.Sent) != 0 {
 		t.Fatalf("cloud state %+v, want empty state", state)
 	}
 }

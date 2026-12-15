@@ -443,7 +443,7 @@ func TestStartupReconcileRefusesToEnableARemovalPendingPlugin(t *testing.T) {
 		t.Fatalf("assemble: %v", err)
 	}
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	// run() starts the components this way before it serves.
 	if err := c.start(context.Background()); err != nil {

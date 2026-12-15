@@ -5,11 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/events"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/telemetry/system"
 )
@@ -579,6 +582,102 @@ func TestDaemonBackendShutdownTimeoutDefault(t *testing.T) {
 	if got, want := daemonBackendShutdownTimeout(cfg), 20*time.Second; got != want {
 		t.Fatalf("default backend shutdown timeout = %s, want 20s (15s + 2×2s + 1s)", got)
 	}
+}
+
+// TestShutdownStagesFitTheSharedDeadline pins every shutdown stage's own limit under the daemon-wide budget,
+// the sequential sums the stages actually consume in order, and the budget under the init script's wait (read
+// from S70mndwd) with at least a 5-second margin.
+func TestShutdownStagesFitTheSharedDeadline(t *testing.T) {
+	cfg := (Config{}).withDefaults()
+	initWait := readInitScriptWait(t)
+
+	stages := []struct {
+		name  string
+		limit time.Duration
+	}{
+		{"http drain", defaultHTTPDrainTimeout},
+		{"event log poller stop", events.LogStopTimeout},
+		{"telemetry close", telemetryShutdownTimeout},
+		{"backend shutdown", daemonBackendShutdownTimeout(cfg)},
+	}
+
+	for _, stage := range stages {
+		if stage.limit >= defaultShutdownBudget {
+			t.Errorf("%s limit = %s, want under the shared shutdown budget %s", stage.name, stage.limit, defaultShutdownBudget)
+		}
+	}
+
+	// The stages that run before the backend finishes its graceful stop must fit in the budget on their own
+	// path: drain + poller + the backend's TERM grace + its reap after KILL.
+	beforeBackend := defaultHTTPDrainTimeout + events.LogStopTimeout + cfg.ServiceStopTimeout + cfg.FinalReapTimeout
+
+	if beforeBackend > defaultShutdownBudget {
+		t.Errorf("drain + poller + backend grace + reap = %s, want at most the shutdown budget %s", beforeBackend, defaultShutdownBudget)
+	}
+
+	// On the fast-drain path the poller, the telemetry close at its own cap and the full backend budget must
+	// also fit.
+	afterPoller := events.LogStopTimeout + telemetryShutdownTimeout + daemonBackendShutdownTimeout(cfg)
+
+	if afterPoller > defaultShutdownBudget {
+		t.Errorf("poller + telemetry + backend = %s, want at most the shutdown budget %s", afterPoller, defaultShutdownBudget)
+	}
+
+	if margin := initWait - defaultShutdownBudget; margin < 5*time.Second {
+		t.Fatalf("shutdown budget %s leaves only %s before the init script's SIGKILL, want at least 5s", defaultShutdownBudget, margin)
+	}
+}
+
+// readInitScriptWait reads the seconds the init script waits after TERM before SIGKILL from S70mndwd, so a
+// change to the script fails this test instead of silently diverging.
+func readInitScriptWait(t *testing.T) time.Duration {
+	t.Helper()
+
+	_, sourceFile, _, ok := runtime.Caller(0)
+
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+
+	initScript := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../../..", "build/packaging/init/S70mndwd"))
+	content, err := os.ReadFile(initScript)
+
+	if err != nil {
+		t.Fatalf("read init script: %v", err)
+	}
+
+	for _, line := range strings.Split(string(content), "\n") {
+		const prefix = `wait_for_exit "$pid" `
+
+		index := strings.Index(line, prefix)
+
+		if index < 0 {
+			continue
+		}
+
+		rest := strings.TrimSpace(line[index+len(prefix):])
+		end := 0
+
+		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+			end++
+		}
+
+		if end == 0 {
+			continue
+		}
+
+		seconds, parseErr := strconv.Atoi(rest[:end])
+
+		if parseErr != nil {
+			t.Fatalf("parse init script wait %q: %v", line, parseErr)
+		}
+
+		return time.Duration(seconds) * time.Second
+	}
+
+	t.Fatal(`init script has no wait_for_exit "$pid" <seconds> line`)
+
+	return 0
 }
 
 func TestWithDefaultsDevKeyDirSitsBesideDataDir(t *testing.T) {

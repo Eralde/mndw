@@ -229,7 +229,7 @@ func TestBuildComponentsRegistersClosersInConstructionOrder(t *testing.T) {
 
 	c, err := buildComponents(fixture.cfg, fixture.store, fixture.paletteStore, fixture.verifier, fixture.logger, context.Background())
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	if err != nil {
 		t.Fatalf("buildComponents: %v", err)
@@ -279,24 +279,24 @@ func TestAssembleStartupFailureUnwindsSession(t *testing.T) {
 	built, buildErr := buildComponents(control.cfg, control.store, control.paletteStore, control.verifier, control.logger, context.Background())
 
 	if buildErr == nil {
-		_ = built.Close()
+		_ = built.Close(context.Background())
 
 		t.Fatal("buildComponents accepted a device URL without a host")
 	}
 
 	if !socketExists(control.socketPath) {
-		_ = built.Close()
+		_ = built.Close(context.Background())
 
 		t.Fatalf("session did not bind %s during build; the failure-path check below would prove nothing", control.socketPath)
 	}
 
-	_ = built.Close()
+	_ = built.Close(context.Background())
 
 	fixture := newCleanupFixture(t, "http://")
 	c, err := assemble(fixture.cfg, fixture.store, fixture.paletteStore, fixture.verifier, fixture.logger, context.Background())
 
 	if err == nil {
-		_ = c.Close()
+		_ = c.Close(context.Background())
 
 		t.Fatal("assemble accepted a device URL without a host")
 	}
@@ -325,7 +325,7 @@ func TestAssembleReportsEveryStartupError(t *testing.T) {
 	c, err := assemble(fixture.cfg, fixture.store, fixture.paletteStore, fixture.verifier, fixture.logger, context.Background())
 	if err == nil {
 		if c != nil {
-			_ = c.Close()
+			_ = c.Close(context.Background())
 		}
 
 		t.Fatal("assemble accepted startup errors")

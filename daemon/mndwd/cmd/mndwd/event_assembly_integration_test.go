@@ -43,7 +43,7 @@ func TestEventAssemblyPublishesHookAndInternalEvents(t *testing.T) {
 		t.Fatalf("assemble: %v", err)
 	}
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	if err := c.events.Start(context.Background()); err != nil {
 		t.Fatal(err)

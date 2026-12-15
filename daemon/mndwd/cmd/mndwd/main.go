@@ -142,8 +142,24 @@ func run(cfg Config) (err error) {
 		return err
 	}
 
+	// On the signal path serveWithDrain closes the components itself under the shared deadline it starts at
+	// TERM. A serve failure or a startup failure before the signal has no init-script kill pressure, so the
+	// deferred close runs those stages with their own full limits.
+	closed := false
+
 	defer func() {
-		if closeErr := c.Close(); closeErr != nil {
+		if closed {
+			return
+		}
+
+		// No signal was involved, so every close path follows the same rule: the daemon-wide budget.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownBudget)
+
+		closeErr := c.Close(shutdownCtx)
+
+		cancel()
+
+		if closeErr != nil {
 			logger.Error("shutdown failed", "error", closeErr)
 
 			if err == nil {
@@ -202,9 +218,15 @@ func run(cfg Config) (err error) {
 		srv.Addr = cfg.Listen
 	}
 
-	return serveWithDrain(ctx, srv, listener, logger, func() {
+	err = serveWithDrain(ctx, srv, listener, logger, func() {
 		c.events.Stop("shutdown")
-	}, defaultHTTPDrainTimeout)
+	}, defaultHTTPDrainTimeout, func(shutdownCtx context.Context) error {
+		closed = true
+
+		return c.Close(shutdownCtx)
+	})
+
+	return err
 }
 
 // components is the fully-wired daemon. Close releases everything assemble
@@ -236,20 +258,46 @@ func (c *components) start(ctx context.Context) error {
 }
 
 // Close stops events, telemetry, the persistent RCI session, and the backend
-// runtime, in that order. Only the runtime's shutdown error is returned; the
-// others are logged by their closers.
-func (c *components) Close() error {
-	return c.cleanup.closeAll()
+// runtime, in that order, each bounded by ctx (on a signal shutdown that is
+// the daemon-wide deadline started at TERM). Only the runtime's shutdown error
+// is returned; the others are logged by their closers.
+func (c *components) Close(ctx context.Context) error {
+	return c.cleanup.closeAll(ctx)
 }
 
-// closeTelemetry stops the telemetry pipeline. Failures are logged, not
+// telemetryCloseDeadline returns the deadline of the telemetry close: its own cap, or the shared shutdown
+// deadline minus the backend's reserve, whichever comes first. The reserve guarantees the backend stage keeps
+// its graceful-stop window even when the telemetry close is stuck.
+func telemetryCloseDeadline(now, sharedDeadline time.Time, ownCap, backendReserve time.Duration) time.Time {
+	own := now.Add(ownCap)
+	reserved := sharedDeadline.Add(-backendReserve)
+
+	if reserved.Before(own) {
+		return reserved
+	}
+
+	return own
+}
+
+// telemetryCloseContext bounds the telemetry close by telemetryCloseDeadline when the shared context carries
+// the daemon-wide deadline, and by the close's own cap otherwise.
+func telemetryCloseContext(shutdownCtx context.Context, backendReserve time.Duration) (context.Context, context.CancelFunc) {
+	if deadline, ok := shutdownCtx.Deadline(); ok {
+		return context.WithDeadline(shutdownCtx, telemetryCloseDeadline(time.Now(), deadline, telemetryShutdownTimeout, backendReserve))
+	}
+
+	return context.WithTimeout(shutdownCtx, telemetryShutdownTimeout)
+}
+
+// closeTelemetry stops the telemetry pipeline within the shared shutdown
+// deadline, shortened to keep the backend's reserve. Failures are logged, not
 // returned, so a stuck flush never changes the daemon's exit status.
-func closeTelemetry(capability *telemetry.Capability, logger *slog.Logger) {
+func closeTelemetry(capability *telemetry.Capability, logger *slog.Logger, shutdownCtx context.Context, backendReserve time.Duration) {
 	if capability == nil {
 		return
 	}
 
-	closeCtx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
+	closeCtx, cancel := telemetryCloseContext(shutdownCtx, backendReserve)
 
 	defer cancel()
 
@@ -297,7 +345,7 @@ type accessAssembly struct {
 func assemble(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	c, err := buildComponents(cfg, store, paletteStore, verifier, logger, lifetime)
 	if err != nil {
-		if closeErr := c.Close(); closeErr != nil {
+		if closeErr := c.Close(context.Background()); closeErr != nil {
 			logger.Error("cleanup after failed startup", "error", closeErr)
 		}
 
@@ -430,8 +478,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	var cleanup cleanupStack
 
-	cleanup.push("backend runtime", func() error {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), daemonBackendShutdownTimeout(cfg))
+	cleanup.push("backend runtime", func(ctx context.Context) error {
+		shutdownCtx, cancel := context.WithTimeout(ctx, daemonBackendShutdownTimeout(cfg))
 
 		defer cancel()
 
@@ -472,13 +520,13 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		eventRCIClient, eventClientErr = newControllerRCIClient(access.session.service.Do)
 	}
 
-	cleanup.push("persistent RCI session", func() error {
+	cleanup.push("persistent RCI session", func(context.Context) error {
 		access.session.close()
 
 		return nil
 	})
-	cleanup.push("telemetry", func() error {
-		closeTelemetry(access.telemetry.capability, logger)
+	cleanup.push("telemetry", func(ctx context.Context) error {
+		closeTelemetry(access.telemetry.capability, logger, ctx, daemonBackendShutdownTimeout(cfg))
 
 		return nil
 	})
@@ -525,7 +573,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		startedAt:          time.Now(),
 	}
 
-	cleanup.push("events", func() error {
+	cleanup.push("events", func(context.Context) error {
 		eventLife.Close()
 
 		return nil
@@ -749,7 +797,20 @@ func diagnosticsPlugins(reg *registry.Registry, runtime *backend.Runtime) []diag
 	return plugins
 }
 
-func serveWithDrain(ctx context.Context, srv *http.Server, listener net.Listener, logger *slog.Logger, onShutdown func(), drainTimeout time.Duration) error {
+// serveWithDrain serves until the lifetime context ends, then drains HTTP and runs the remaining shutdown
+// stages through closeComponents. On the signal path it starts the one daemon-wide shutdown deadline, uses it
+// to bound the drain, and hands the same deadline to closeComponents, so every later stage takes what is left
+// of the budget instead of its own full limit. A serve failure returns without closing; the caller closes with
+// the ordinary per-stage limits.
+func serveWithDrain(
+	ctx context.Context,
+	srv *http.Server,
+	listener net.Listener,
+	logger *slog.Logger,
+	onShutdown func(),
+	drainTimeout time.Duration,
+	closeComponents func(context.Context) error,
+) error {
 	if drainTimeout <= 0 {
 		drainTimeout = defaultHTTPDrainTimeout
 	}
@@ -782,14 +843,20 @@ func serveWithDrain(ctx context.Context, srv *http.Server, listener net.Listener
 	case <-ctx.Done():
 		logger.Info("shutdown signal received, draining")
 
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownBudget)
+
+		defer cancel()
+
 		if onShutdown != nil {
 			onShutdown()
 		}
 
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		drainCtx, drainCancel := context.WithTimeout(shutdownCtx, drainTimeout)
 
-		defer cancel()
+		defer drainCancel()
 
-		return srv.Shutdown(shutdownCtx)
+		drainErr := srv.Shutdown(drainCtx)
+
+		return errors.Join(drainErr, closeComponents(shutdownCtx))
 	}
 }

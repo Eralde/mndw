@@ -34,6 +34,11 @@ const (
 	DefaultRCIProxyOperationTimeout = 60 * time.Second
 )
 
+// defaultShutdownBudget is the one deadline for the whole shutdown, started when TERM arrives and shared by
+// every shutdown stage. The init script (build/packaging/init/S70mndwd) sends SIGKILL 60 seconds after TERM,
+// so this must stay below that with margin.
+const defaultShutdownBudget = 55 * time.Second
+
 // Config is the daemon's fully-resolved runtime configuration, including package
 // manager, authentication, exec/service runtime, and storage settings.
 type Config struct {

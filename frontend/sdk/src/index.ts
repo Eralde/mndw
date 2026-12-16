@@ -16,6 +16,9 @@ export type {RciBackgroundProcess, RciQuery} from '@rci-tools/core';
 export type {
   HostNavigation,
   HostTarget,
+  LeaveCheck,
+  LeaveGuard,
+  PageNavigation,
   PagePluginContext,
   PageRoute,
   PageRouteErrorCode,

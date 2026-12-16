@@ -210,7 +210,7 @@ export function mountPage(
 
   const context = settingsHref === undefined
     ? fixture.context
-    : {...fixture.context, navigation: {href: () => settingsHref, navigate: () => true}};
+    : {...fixture.context, navigation: {...fixture.context.navigation, href: () => settingsHref}};
   const instance = createInstance(host, context);
 
   return {

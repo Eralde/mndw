@@ -10,6 +10,7 @@ import type {PluginTelemetry} from './telemetry-client.js';
 import type {PluginEventFacade} from './event-schema.js';
 import type {PluginTimers} from './timers.js';
 import type {PluginToasts} from './toast.js';
+import type {MaybeAsync} from './maybe-async.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 export interface PageRoute {
@@ -34,6 +35,46 @@ export type HostTarget =
 export interface HostNavigation {
   href(target: HostTarget): string | undefined;
   navigate(target: HostTarget): boolean;
+}
+
+/** What the host passes to `canLeave` for one leave attempt. */
+export interface LeaveCheck {
+  /**
+   * Aborted when the host drops this check: the user started another leave, the page was removed, or the session
+   * ended. Close your own dialog and stop work for this check; the host ignores a late answer.
+   */
+  readonly signal: AbortSignal;
+}
+
+/** Registered with {@link PageNavigation.guard}. Give at least one of the two functions. */
+export interface LeaveGuard {
+  /**
+   * Asked when the user tries to leave inside mndw: a menu item, a link, `navigation.navigate`, the browser's back
+   * and forward buttons, or logout. `true` leaves; `false`, an Observable that completes without a value, or any
+   * other value stays. Return a value, a Promise or an Observable, so the page may show its own dialog and save
+   * before it answers. There is no timeout. An error shows the host's own "Leave / Stay" dialog.
+   *
+   * Not asked when the target is the same plugin page (its own child paths, query or hash).
+   */
+  canLeave?(check: LeaveCheck): MaybeAsync<boolean>;
+  /**
+   * Asked only when the browser tab closes or reloads, never for a leave inside mndw. Synchronous and free of side
+   * effects: the browser shows its own prompt when any guard answers `false`. A throw counts as `true`.
+   */
+  canUnload?(): boolean;
+}
+
+/** Navigation of a page plugin: the host helpers plus the leave guard. Widgets get {@link HostNavigation} only. */
+export interface PageNavigation extends HostNavigation {
+  /**
+   * Registers a leave guard and returns a function that removes it. The host removes it too when the context ends.
+   * Guards are asked in registration order, one at a time, until one does not answer `true`. Throws a `TypeError`
+   * when the guard has neither `canLeave` nor `canUnload`.
+   *
+   * `navigate()` returning `true` means the host accepted the request, not that the page has changed: a guard may
+   * still keep the user on the page.
+   */
+  guard(guard: LeaveGuard): () => void;
 }
 
 export class PageRouteError extends Error {
@@ -193,6 +234,8 @@ export interface WidgetPluginContext extends PluginContextBase {
 export interface PagePluginContext extends PluginContextBase {
   /** Discriminator for a page plugin context. */
   readonly kind: 'page';
+  /** Host navigation helpers, with the leave guard that only pages have. */
+  readonly navigation: PageNavigation;
   /** Navigate within the plugin's page route. */
   readonly pageRoute: PageRoute;
   /** Page plugins do not receive a dashboard tile title setter. */

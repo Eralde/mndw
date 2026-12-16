@@ -344,4 +344,87 @@ describe('createTestPluginContext', () => {
     expect(fixture.context.navigation.navigate(target)).toBe(true);
     expect(fixture.navigationCalls).toEqual([target]);
   });
+
+  it('offers navigation.guard on page contexts only', () => {
+    const page = createTestPluginContext({kind: 'page'});
+    const widget = createTestPluginContext();
+
+    expect('guard' in page.context.navigation).toBe(true);
+    expect('guard' in widget.context.navigation).toBe(false);
+  });
+
+  it('removes a guard when it is unregistered', async () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const unregister = fixture.context.navigation.guard({canLeave: () => false, canUnload: () => false});
+
+    await expect(fixture.requestLeave()).resolves.toBe(false);
+    expect(fixture.requestUnload()).toBe(false);
+
+    unregister();
+
+    await expect(fixture.requestLeave()).resolves.toBe(true);
+    expect(fixture.requestUnload()).toBe(true);
+  });
+
+  it('refuses a guard with neither canLeave nor canUnload', () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+
+    expect(() => fixture.context.navigation.guard({})).toThrow(TypeError);
+  });
+
+  it('plays the user leaving: guards run in order, and an error rejects with the plugin error', async () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const failure = new Error('failed');
+    const calls: string[] = [];
+
+    fixture.context.navigation.guard({canLeave: () => (calls.push('first'), true)});
+    fixture.context.navigation.guard({canLeave: () => Promise.reject(failure)});
+    fixture.context.navigation.guard({canLeave: () => (calls.push('third'), true)});
+
+    await expect(fixture.requestLeave()).rejects.toBe(failure);
+    expect(calls).toEqual(['first']);
+  });
+
+  it('aborts the signal of a pending check when another leave starts', async () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const signals: AbortSignal[] = [];
+
+    fixture.context.navigation.guard({
+      canLeave: (check) => {
+        signals.push(check.signal);
+
+        return signals.length === 1 ? new Subject<boolean>() : true;
+      },
+    });
+
+    const first = fixture.requestLeave();
+    const second = fixture.requestLeave();
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(true);
+  });
+
+  it('drops the guards and aborts a pending check on unmount', async () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    let signal: AbortSignal | undefined;
+
+    fixture.context.navigation.guard({
+      canLeave: (check) => {
+        signal = check.signal;
+
+        return new Subject<boolean>();
+      },
+      canUnload: () => false,
+    });
+
+    const pending = fixture.requestLeave();
+
+    fixture.unmount();
+
+    expect(signal?.aborted).toBe(true);
+    await expect(pending).resolves.toBe(false);
+    expect(fixture.requestUnload()).toBe(true);
+  });
 });

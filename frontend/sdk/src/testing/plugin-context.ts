@@ -4,12 +4,15 @@ import type {
   DeviceInfo,
   HostNavigation,
   HostTarget,
+  LeaveGuard,
+  PageNavigation,
   PagePluginContext,
   PageRoute,
   PluginContext,
   WidgetPluginContext,
 } from '../context.js';
 import type {MndwEvent, PluginEventFacade} from '../event-schema.js';
+import {askCanLeave, askCanUnload, assertLeaveGuard} from '../leave-guard.js';
 import type {PluginI18n} from '../i18n.js';
 import type {DurationFormatOptions} from '../translator.js';
 import {MNDW_TOKENS, type MndwThemeName} from '../tokens.js';
@@ -70,6 +73,16 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly toastCalls: TestPluginToastCall[];
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
+  /**
+   * Plays "the user tries to leave": asks the guards registered with `navigation.guard` the way the host does, in
+   * registration order, until one does not answer `true`. Resolves `true` when the user would leave and `false` when
+   * the page keeps them, including when a newer call or `unmount()` dropped this check. A second call while one is
+   * pending aborts the first one's `signal`. An error from `canLeave` rejects with it; the host would show its own
+   * "Leave / Stay" dialog there.
+   */
+  requestLeave(): Promise<boolean>;
+  /** Plays "the tab closes": `true` means it closes without the browser's prompt, `false` means the prompt shows. */
+  requestUnload(): boolean;
   setTheme(theme: MndwThemeName): void;
   setLocale(locale: string): void;
   setPalette(palette: PaletteTokenMap): void;
@@ -272,6 +285,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const toastCalls: TestPluginToastCall[] = [];
   const overlay = createTestOverlay(options.overlay);
   const abortController = new AbortController();
+  const leaveGuards: LeaveGuard[] = [];
+  let pendingLeave: AbortController | undefined;
   let unmounted = false;
   const createTicker = (): Ticker => {
     const subject = new Subject<TickerTick>();
@@ -373,6 +388,27 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       return true;
     },
   };
+  const pageNavigation: PageNavigation = {
+    ...navigation,
+    guard: (guard): () => void => {
+      assertLeaveGuard(guard);
+
+      // Every registration is its own entry, so one unregister call removes exactly its own.
+      const entry = {...guard};
+
+      if (!unmounted) {
+        leaveGuards.push(entry);
+      }
+
+      return (): void => {
+        const index = leaveGuards.indexOf(entry);
+
+        if (index !== -1) {
+          leaveGuards.splice(index, 1);
+        }
+      };
+    },
+  };
   const base = Object.assign(Object.create(null) as Record<string, unknown>, {
     signal: abortController.signal,
     navigation,
@@ -397,6 +433,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
     context = Object.assign(base, {
       kind: 'page' as const,
+      navigation: pageNavigation,
       pageRoute: {...route, childPath$: route.childPath$.pipe(takeUntil(ended.asObservable()))},
     }) as unknown as PagePluginContext;
   } else {
@@ -414,6 +451,29 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     tileTitles,
     toastCalls,
     overlay,
+    requestLeave: async (): Promise<boolean> => {
+      pendingLeave?.abort();
+
+      const check = new AbortController();
+
+      pendingLeave = check;
+
+      try {
+        const answer = await askCanLeave(leaveGuards, check.signal);
+
+        if (typeof answer === 'object') {
+          throw answer.error;
+        }
+
+        return answer === 'leave';
+      } finally {
+        if (pendingLeave === check) {
+          pendingLeave = undefined;
+        }
+      }
+    },
+    requestUnload: (): boolean =>
+      askCanUnload(leaveGuards, (error) => console.error('[mndw] canUnload threw; treated as true:', error)),
     setTheme: (next): void => theme.next(next),
     setLocale: (next): void => {
       if (options.i18n === undefined) {
@@ -438,6 +498,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
       unmounted = true;
       abortController.abort();
+      pendingLeave?.abort();
+      leaveGuards.length = 0;
       overlay.dispose();
 
       for (const ticker of [...tickers]) {

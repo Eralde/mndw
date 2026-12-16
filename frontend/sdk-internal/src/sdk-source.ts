@@ -9,6 +9,8 @@ export {createPluginRci, PLUGIN_RCI_MANAGER_METHODS} from '../../sdk/src/rci.js'
 export type {PluginRciManagerMethod} from '../../sdk/src/rci.js';
 export {resolveMaybeAsync} from '../../sdk/src/maybe-async.js';
 export type {MaybeAsyncOutcome} from '../../sdk/src/maybe-async.js';
+export {askCanLeave, askCanUnload, assertLeaveGuard} from '../../sdk/src/leave-guard.js';
+export type {LeaveAnswer} from '../../sdk/src/leave-guard.js';
 export {createBackendClient} from '../../sdk/src/backend-client.js';
 export type {BackendClientDeps, BackendDescriptor, BackendRouteDescriptor} from '../../sdk/src/backend-client.js';
 export {createTelemetryClient} from '../../sdk/src/telemetry-client.js';

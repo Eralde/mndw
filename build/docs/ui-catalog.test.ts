@@ -107,6 +107,7 @@ describe('UI component sidebar catalog', () => {
       'dropzone',
       'field',
       'heat-strip',
+      'help',
       'icon',
       'input',
       'line-chart',

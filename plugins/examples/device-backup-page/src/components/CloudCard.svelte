@@ -4,7 +4,6 @@ import type {MndwCheckbox, MndwInput, MndwRadioGroup, MndwSwitch} from '@mndw/ui
 import type {ApiFailure, CloudChecked, CloudInput, CloudKind, CloudSettings, Reply} from '../model/api';
 import {CLOUD_KEEP_MAX, CLOUD_KEEP_MIN, secretIsKept} from '../model/cloud-form';
 import {CLOUD_CODES, describeCloudFailure} from '../model/cloud-text';
-import HelpTip from './HelpTip.svelte';
 
 // The fields a refusal can name; anything else is shown for the form as a whole.
 const FIELDS = [
@@ -316,11 +315,11 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
       <mndw-radio value="webdav">{i18n.t('cloud.kind.webdav')}</mndw-radio>
       <mndw-radio value="s3">{i18n.t('cloud.kind.s3')}</mndw-radio>
     </mndw-radio-group>
-    <HelpTip
-      testId="cloud-kind-help"
+    <mndw-help
+      data-testid="cloud-kind-help"
       label={i18n.t('cloud.help.kind-label')}
       text={i18n.t('cloud.help.kind')}
-    />
+    ></mndw-help>
   </div>
 
   {#if kind === 'webdav'}
@@ -586,11 +585,11 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
 
 <!-- Backblaze B2 names its keys differently; the note sits with the field that is asked for the odd name. -->
 {#snippet b2Tip()}
-  <HelpTip
-    testId="cloud-b2-help"
+  <mndw-help
+    data-testid="cloud-b2-help"
     label={i18n.t('cloud.help.b2-label')}
     text={i18n.t('cloud.help.b2-text')}
-  />
+  ></mndw-help>
 {/snippet}
 
 <style>

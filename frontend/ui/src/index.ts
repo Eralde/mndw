@@ -9,6 +9,7 @@ import {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
 import {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
 import {MNDW_FIELD_TAG, MndwField} from './field/field.js';
+import {MNDW_HELP_TAG, MndwHelp} from './help/help.js';
 import {MNDW_ICON_TAG, MndwIcon} from './icon/icon.js';
 import {setIconSpriteUrl} from './icon/sprite-config.js';
 import {MNDW_INPUT_TAG, MndwInput} from './input/input.js';
@@ -76,6 +77,7 @@ export {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
 export type {MndwDropzoneSize} from './dropzone/dropzone.js';
 export {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from './field/field.js';
 export type {MndwLabelSource} from './field/field.js';
+export {MNDW_HELP_TAG, MndwHelp} from './help/help.js';
 export {MNDW_ICON_NAMES} from './icon/generated/names.js';
 export {MNDW_ICON_TAG, MndwIcon, mndwIconHref} from './icon/icon.js';
 export {subscribeIconSpriteUrl as subscribeMndwIconSprite} from './icon/sprite-config.js';
@@ -199,6 +201,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_CHECKBOX_TAG, MndwCheckbox],
   [MNDW_DROPZONE_TAG, MndwDropzone],
   [MNDW_FIELD_TAG, MndwField],
+  [MNDW_HELP_TAG, MndwHelp],
   [MNDW_ICON_TAG, MndwIcon],
   [MNDW_INPUT_TAG, MndwInput],
   [MNDW_LINE_CHART_TAG, MndwLineChart],

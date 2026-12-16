@@ -3585,20 +3585,21 @@ describe('the cloud', () => {
 
   it('puts the storage types and the Backblaze B2 names behind a (?) that opens on focus', async () => {
     const page = await openCloud(status('status-cloud-s3'));
-    const tip = (testId: string): string => (page.q(`${testId}-tip`) as HTMLElement & {text: string}).text;
+    const tip = (testId: string): string => (page.q(testId) as HTMLElement & {text: string}).text;
 
     expect(tip('cloud-kind-help')).toBe(
       'WebDAV: Nextcloud, Koofr, Yandex Disk and many home servers. S3: Backblaze B2 and other storage that works like Amazon S3.',
     );
-    expect(page.q('cloud-kind-help').getAttribute('aria-label')).toBe('About the storage types');
-    expect(page.q('cloud-kind-help').parentElement).toBe(page.q('cloud-kind-help-tip'));
+    expect(page.q('cloud-kind-help').shadowRoot?.querySelector('mndw-button')?.getAttribute('aria-label')).toBe(
+      'About the storage types',
+    );
     expect(tip('cloud-b2-help')).toContain('keyID');
     expect(tip('cloud-b2-help')).toContain('applicationKey');
     expect(tip('cloud-b2-help')).not.toContain('Lifecycle');
     expect(page.host.querySelectorAll('[data-testid="cloud-b2-help"]')).toHaveLength(1);
 
     // The note sits beside the Secret key label in one row, not inside the input, whether the key is stored or typed.
-    const tipRow = (): Element | null => page.q('cloud-b2-help-tip').parentElement;
+    const tipRow = (): Element | null => page.q('cloud-b2-help').parentElement;
 
     expect(tipRow()?.classList.contains('label-row')).toBe(true);
     expect(page.q('cloud-secret-key-set').contains(tipRow())).toBe(true);
@@ -3611,7 +3612,7 @@ describe('the cloud', () => {
     expect(tipRow()?.classList.contains('label-row')).toBe(true);
     expect(label?.textContent).toBe('Secret key');
     expect(label?.htmlFor).toBe(page.q('cloud-secret-key').id);
-    expect(page.q('cloud-secret-key').contains(page.q('cloud-b2-help-tip'))).toBe(false);
+    expect(page.q('cloud-secret-key').contains(page.q('cloud-b2-help'))).toBe(false);
     expect(text(page, 'cloud-card')).not.toContain('Using Backblaze B2?');
 
     await choose(page.q('cloud-kind'), 'webdav');

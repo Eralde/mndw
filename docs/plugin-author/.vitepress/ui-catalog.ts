@@ -82,6 +82,13 @@ export const UI_COMPONENT_PAGES: readonly UiCatalogEntry[] = [
     tags: ['mndw-heat-strip'],
   },
   {
+    slug: 'help',
+    title: '<mndw-help>',
+    sidebarTitle: '&lt;mndw-help&gt;',
+    summary: 'Round outlined "?" button that shows its text in a tooltip on hover and focus; label names the button.',
+    tags: ['mndw-help'],
+  },
+  {
     slug: 'icon',
     title: '<mndw-icon>',
     sidebarTitle: '&lt;mndw-icon&gt;',

@@ -53,6 +53,7 @@ another `slotchange`.
 | [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. On touch screens the drag hint hides and the zone shrinks. |
 | [`<mndw-field>`](https://eralde.github.io/mndw/ui/field) | Light-DOM label, hint, and error wrapper. |
 | [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
+| [`<mndw-help>`](https://eralde.github.io/mndw/ui/help) | Small round "?" button that shows its text in a tooltip on hover and focus. |
 | [`<mndw-icon>`](https://eralde.github.io/mndw/ui/icon) | Renders a Lucide symbol from the shared sprite; host supplies `iconSpriteUrl`. |
 | [`<mndw-input>`](https://eralde.github.io/mndw/ui/input) | Native input with delegated focus; fires native `input` and `change`. |
 | [`<mndw-line-chart>`](https://eralde.github.io/mndw/ui/line-chart) | Timestamped multi-series line and area chart. |

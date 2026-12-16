@@ -49,6 +49,14 @@ export const invalidField: CSSResult = css`
   }
 `;
 
+/**
+ * Placeholder color for text-entry controls. `--mndw-text-subtle` is a high-contrast palette token (about 10:1), so
+ * typed text and placeholder looked alike; mixing it toward the raised field surface keeps placeholders above the
+ * 4.5:1 text minimum in both themes without a new palette token.
+ */
+export const placeholderColor: CSSResult =
+  css`color-mix(in srgb, var(--mndw-text-subtle) 70%, var(--mndw-surface-raised))`;
+
 /** Shared hover treatment for bordered fields. */
 export const fieldHover: CSSResult = css`
   border-color: var(--mndw-text-subtle);

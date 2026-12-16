@@ -26,6 +26,8 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- UI kit: placeholders in `mndw-input`, `mndw-textarea` and `mndw-select` are paler, `.mndw-spinner` has a
+  thicker ring, and the plain `.mndw-badge` has a border so it no longer blends into the card.
 - Events: a subscription gets only live events unless it asks for history with `select$(topics, {replay: n})`,
   which delivers the newest n retained events of its topics, oldest first, before its live events. Two widgets
   on one dashboard now see the same past no matter when they mounted.

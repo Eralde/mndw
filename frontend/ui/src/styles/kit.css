@@ -67,7 +67,8 @@
 .mndw-badge {
   display: inline-flex;
   align-items: center;
-  padding: var(--mndw-space-1) var(--mndw-space-2);
+  padding: calc(var(--mndw-space-1) - var(--mndw-border-w)) calc(var(--mndw-space-2) - var(--mndw-border-w));
+  border: var(--mndw-border-w) solid var(--mndw-border);
   border-radius: var(--mndw-radius-sm);
   background: var(--mndw-surface-raised);
   color: var(--mndw-text);
@@ -76,21 +77,25 @@
 }
 
 .mndw-badge--danger {
+  border-color: transparent;
   background: var(--mndw-danger-bg);
   color: var(--mndw-danger);
 }
 
 .mndw-badge--success {
+  border-color: transparent;
   background: var(--mndw-success-bg);
   color: var(--mndw-success);
 }
 
 .mndw-badge--warning {
+  border-color: transparent;
   background: var(--mndw-warning-bg);
   color: var(--mndw-warning);
 }
 
 .mndw-badge--info {
+  border-color: transparent;
   background: var(--mndw-info-bg);
   color: var(--mndw-info);
 }
@@ -121,9 +126,10 @@
 
 .mndw-spinner {
   display: inline-block;
+  box-sizing: border-box;
   width: var(--mndw-space-4);
   height: var(--mndw-space-4);
-  border: var(--mndw-border-w) solid var(--mndw-border);
+  border: calc(var(--mndw-border-w) * 2) solid var(--mndw-border);
   border-top-color: var(--mndw-accent);
   border-radius: 50%;
   animation: mndw-spin var(--mndw-spinner-period, 900ms) linear infinite;

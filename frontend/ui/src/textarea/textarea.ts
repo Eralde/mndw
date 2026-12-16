@@ -8,6 +8,7 @@ import {
   focusRing,
   hostTypography,
   invalidField,
+  placeholderColor,
   scrollbarFallback,
 } from '../styles/base.js';
 
@@ -93,7 +94,7 @@ export class MndwTextarea extends LitElement {
     }
 
     textarea::placeholder {
-      color: var(--mndw-text-subtle);
+      color: ${placeholderColor};
     }
 
     /* A <textarea> cannot host the drawn bar of <mndw-scroll-area>, so it takes the shared CSS fallback. */

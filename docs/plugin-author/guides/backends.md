@@ -23,11 +23,15 @@ readiness, routing, limits, restart, and shutdown; the program owns its routes a
 
 A `service` backend declares its runtime. An `exec` backend has no `runtime` field.
 
+<div class="runtime-table">
+
 | `runtime` | The command is | Where it runs | Used by |
 | --- | --- | --- | --- |
 | `native-standalone` | A program that serves HTTP on a Unix socket that `mndwd` gives it | Its own process | Go, or any program that serves HTTP/1.1 on the socket |
 | `native-guest` | A native program that speaks to the plugin host | A host process of its own, which `mndwd` starts | Nim, C and C++ backends |
 | `embedded-lua` | A Lua script | A host process of its own, which `mndwd` starts | Lua backend |
+
+</div>
 
 When `runtime` is left out, it is `native-standalone`. A hosted backend (`native-guest` or `embedded-lua`) can get
 its HTTP and WebSocket routes, timers, processes, storage and RCI from the plugin host. The

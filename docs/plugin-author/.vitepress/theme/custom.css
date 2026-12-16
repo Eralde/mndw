@@ -61,9 +61,10 @@
   overflow-wrap: anywhere;
 }
 
-/* The role and token names of the typography scale stay whole. VitePress tables scroll sideways, so a narrow
-   screen scrolls the table instead of breaking a name. */
-.vp-doc .type-scale :is(th, td):nth-child(-n + 2) code {
+/* The role and token names of the typography scale and the runtime names of the backends guide stay whole.
+   VitePress tables scroll sideways, so a narrow screen scrolls the table instead of breaking a name. */
+.vp-doc .type-scale :is(th, td):nth-child(-n + 2) code,
+.vp-doc .runtime-table :is(th, td):first-child code {
   white-space: nowrap;
   overflow-wrap: normal;
 }

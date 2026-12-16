@@ -5,17 +5,14 @@ interface Props {
   /** The button's name for a screen reader: what the help is about. */
   label: string;
   testId: string;
-  /** The named slot of the element that holds the (?), for one that offers a suffix. */
-  inSlot?: string;
 }
 
-let {text, label, testId, inSlot}: Props = $props();
+let {text, label, testId}: Props = $props();
 </script>
 
 <mndw-tooltip
   {text}
   placement="bottom"
-  {...inSlot === undefined ? {} : {slot: inSlot}}
   data-testid={`${testId}-tip`}
 >
   <mndw-button

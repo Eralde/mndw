@@ -283,7 +283,7 @@
   "cloud.code.cloud-sending": "Sending to the cloud…",
   "cloud.code.cloud-sent": "The newest copy is in the cloud.",
   "cloud.code.cloud-retry": "The next try is already planned.",
-  "cloud.code.busy": "A backup is running. The new copy is sent when it ends.",
+  "cloud.code.busy": "A backup is being created. The new copy is sent to the cloud when it is ready.",
   "cloud.code.cloud-delete-failed": "Old copies could not be deleted in the cloud. They stay there, and the next send tries again.",
   "cloud.code.cloud-delete-failed-temp": "A file left by an interrupted send could not be deleted in the cloud. If the account is not allowed to delete files, delete that file yourself: its name starts with .mndw-upload-",
   "cloud.code.cloud-delete-refused": "The account is not allowed to delete files. Copies are still sent, but a file left by an interrupted send stays in the cloud until you delete it yourself.",

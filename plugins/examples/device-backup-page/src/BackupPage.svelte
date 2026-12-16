@@ -1233,6 +1233,16 @@ mndw-tab-panel {
   box-shadow: var(--mndw-shadow-2);
 }
 
+/* One rhythm for every card: a little room under the heading, and around a switch that turns a feature on. The heading
+   is the first child of each card. */
+.page :global(.mndw-card > :first-child) {
+  margin-bottom: var(--mndw-space-1);
+}
+
+.page :global(.mndw-card > mndw-switch) {
+  margin-block: var(--mndw-space-1);
+}
+
 /* A field focused with the keyboard must not end under the bar. */
 .panel :global(mndw-input),
 .panel :global(mndw-select),

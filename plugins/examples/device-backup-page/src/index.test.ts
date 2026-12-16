@@ -1418,6 +1418,8 @@ describe('the destination', () => {
     }
 
     expect(page.q('keep').parentElement?.classList.contains('inactive')).toBe(true);
+    // Dimming must not rebuild the field's class list: the kit's `mndw-field` class puts the label above the input.
+    expect(page.q('keep').parentElement?.classList.contains('mndw-field')).toBe(true);
     // The cloud values stay in the form and stay editable; the "Back up now" note would send the user nowhere.
     expect((page.q('cloud-url') as MndwInput).value).toBe('https://cloud.example.test/dav/');
     expect((page.q('cloud-url') as MndwInput).disabled).toBe(false);
@@ -3581,15 +3583,22 @@ describe('the cloud', () => {
     expect(tip('cloud-b2-help')).toContain('applicationKey');
     expect(tip('cloud-b2-help')).not.toContain('Lifecycle');
     expect(page.host.querySelectorAll('[data-testid="cloud-b2-help"]')).toHaveLength(1);
-    // The note belongs to the Secret key field (in the input's suffix), and there is no row of its own for it.
-    // Beside the label while the stored key shows as "Set", and in the input's suffix once a new key is typed.
-    expect(page.q('cloud-b2-help-tip').parentElement).toBe(page.q('cloud-secret-key-set'));
+
+    // The note sits beside the Secret key label in one row, not inside the input, whether the key is stored or typed.
+    const tipRow = (): Element | null => page.q('cloud-b2-help-tip').parentElement;
+
+    expect(tipRow()?.classList.contains('label-row')).toBe(true);
+    expect(page.q('cloud-secret-key-set').contains(tipRow())).toBe(true);
 
     page.q('cloud-secret-key-replace').click();
     await settled();
 
-    expect(page.q('cloud-b2-help-tip').parentElement).toBe(page.q('cloud-secret-key'));
-    expect(page.q('cloud-b2-help-tip').slot).toBe('suffix');
+    const label = tipRow()?.querySelector('label');
+
+    expect(tipRow()?.classList.contains('label-row')).toBe(true);
+    expect(label?.textContent).toBe('Secret key');
+    expect(label?.htmlFor).toBe(page.q('cloud-secret-key').id);
+    expect(page.q('cloud-secret-key').contains(page.q('cloud-b2-help-tip'))).toBe(false);
     expect(text(page, 'cloud-card')).not.toContain('Using Backblaze B2?');
 
     await choose(page.q('cloud-kind'), 'webdav');

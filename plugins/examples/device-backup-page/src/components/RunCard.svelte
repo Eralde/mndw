@@ -166,7 +166,7 @@ const when = $derived.by((): 'no-disk' | 'schedule-off' | null => {
             {cloud.outcome.text}
             {cloud.outcome.reason}
             {#if cloud.outcome.detail !== ''}
-              <span class="hint">{cloud.outcome.detail}</span>
+              <span class="detail">{cloud.outcome.detail}</span>
             {/if}
           </p>
         {/if}
@@ -311,6 +311,12 @@ p {
 .hint {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
+}
+
+/* The failure text above it is body size; the details differ in color only, so the block reads as one text. */
+.detail {
+  display: block;
+  color: var(--mndw-text-muted);
 }
 
 .problem {

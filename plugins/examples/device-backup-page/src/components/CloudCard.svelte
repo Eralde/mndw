@@ -532,10 +532,12 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
       class="secret"
       data-testid={`${testId}-set`}
     >
-      <span class="label">{label}</span>
-      {#if b2Help}
-        {@render b2Tip()}
-      {/if}
+      <span class="label-row">
+        <span class="label">{label}</span>
+        {#if b2Help}
+          {@render b2Tip()}
+        {/if}
+      </span>
       <span class="mndw-badge mndw-badge--success">{i18n.t('cloud.secret-set')}</span>
       <mndw-button
         size="sm"
@@ -548,38 +550,46 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
       >{i18n.t('cloud.secret-replace')}</mndw-button>
     </div>
   {:else}
-    <mndw-field
-      class="field"
-      {label}
-      {hint}
-      error={problems[field] ?? ''}
-    >
-      <mndw-input
-        data-testid={testId}
-        type="password"
-        autocomplete="new-password"
-        {value}
-        disabled={busy}
-        oninput={(event: Event) => {
-          set(valueOf(event));
-          touched(field);
-        }}
+    <div class="field secret-field">
+      <!-- The field draws no room beside its label for a control, so with the (?) the label is ours: a real label
+           for the input, with the (?) next to it and not inside it, so the input is named by the label text alone. -->
+      {#if b2Help}
+        <div class="label-row">
+          <label
+            class="label"
+            for={`${testId}-input`}
+          >{label}</label>
+          {@render b2Tip()}
+        </div>
+      {/if}
+      <mndw-field
+        label={b2Help ? '' : label}
+        {hint}
+        error={problems[field] ?? ''}
       >
-        {#if b2Help}
-          {@render b2Tip('suffix')}
-        {/if}
-      </mndw-input>
-    </mndw-field>
+        <mndw-input
+          id={`${testId}-input`}
+          data-testid={testId}
+          type="password"
+          autocomplete="new-password"
+          {value}
+          disabled={busy}
+          oninput={(event: Event) => {
+            set(valueOf(event));
+            touched(field);
+          }}
+        ></mndw-input>
+      </mndw-field>
+    </div>
   {/if}
 {/snippet}
 
 <!-- Backblaze B2 names its keys differently; the note sits with the field that is asked for the odd name. -->
-{#snippet b2Tip(inSlot?: string)}
+{#snippet b2Tip()}
   <HelpTip
     testId="cloud-b2-help"
     label={i18n.t('cloud.help.b2-label')}
     text={i18n.t('cloud.help.b2-text')}
-    {inSlot}
   />
 {/snippet}
 
@@ -610,7 +620,21 @@ p {
   align-items: center;
 }
 
+.secret-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-1);
+}
+
+/* The label and its (?) stay together when the row wraps. */
+.label-row {
+  display: inline-flex;
+  gap: var(--mndw-space-1);
+  align-items: center;
+}
+
 .label {
+  color: var(--mndw-text);
   font-weight: var(--mndw-weight-semibold);
 }
 

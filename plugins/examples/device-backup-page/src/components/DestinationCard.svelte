@@ -148,8 +148,11 @@ function optionText(candidate: DiskInfo): string {
       </p>
     {/if}
 
+    <!-- The dimming is a class directive on the fields: a `class` attribute rebuilt on a change would drop the
+         `mndw-field` class the kit adds, and the label and the input would fall onto one line. -->
     <mndw-field
-      class={['field', inactive && 'inactive']}
+      class="field"
+      class:inactive
       label={i18n.t('destination.folder')}
       error={subfolderProblem ?? ''}
     >
@@ -174,7 +177,7 @@ function optionText(candidate: DiskInfo): string {
   {/if}
 
   <mndw-field
-    class={inactive && 'inactive'}
+    class:inactive
     label={i18n.t('schedule.keep')}
     hint={i18n.t('schedule.keep-hint')}
     error={keepProblem ?? ''}

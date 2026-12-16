@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, readFileSync, readdirSync} from 'node:fs';
+import {existsSync, mkdirSync} from 'node:fs';
 import {relative, resolve, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import crossSpawn from 'cross-spawn';
@@ -19,6 +19,8 @@ import {
   watchAndBuild,
 } from '../../tooling/cli/src/watch.js';
 import {type LoadedManifest, readManifest} from '../../tooling/cli/src/manifest.js';
+import {readPluginPackage} from '../../tooling/cli/src/plugin-package.js';
+import {type BackendWatchPolicy, createBackendWatchPolicy} from '../../tooling/cli/src/watch-policy.js';
 
 const DAEMON_URL = 'http://127.0.0.1:9090';
 
@@ -74,10 +76,6 @@ interface BuiltinBuildResult {
   readonly plugins: readonly {readonly name: string; readonly backendChanged: boolean}[];
 }
 
-function isAtOrBelow(path: string, target: string): boolean {
-  return path === target || path.startsWith(`${target}${sep}`);
-}
-
 /**
  * What to watch for the builtin plugins: `src/`, the manifest, `package.json` and, for a plugin with a backend, the
  * whole `backend/` folder, so a source file created after start is seen too. chokidar 5 takes no globs, so `accept`
@@ -91,44 +89,16 @@ function buildWatchPaths(
   loadManifest: (pluginDir: string) => LoadedManifest,
 ): {paths: string[]; accept: (changedPath: string) => boolean} {
   const paths: string[] = [];
-  const ignores: string[] = [];
-  const backends: {readonly dir: string; readonly commands: ReadonlySet<string>}[] = [];
+  const backendPolicies: BackendWatchPolicy[] = [];
 
   for (const name of pluginNames) {
     const pluginDir = resolve(sourceRoot, name);
     const backendDir = resolve(pluginDir, 'backend');
 
     paths.push(resolve(pluginDir, 'src'), resolve(pluginDir, 'manifest.json'), resolve(pluginDir, 'package.json'));
-    ignores.push(
-      resolve(backendDir, 'go.sum'),
-      resolve(backendDir, '.cache'),
-      resolve(backendDir, '.gocache'),
-    );
-
-    try {
-      for (const entry of readdirSync(resolve(backendDir, 'cmd'), {withFileTypes: true})) {
-        if (entry.isDirectory()) {
-          ignores.push(resolve(backendDir, entry.name));
-        }
-      }
-    } catch {
-      // Frontend-only and shell-only plugins may not have a Go command directory.
-    }
 
     const {manifest} = loadManifest(pluginDir);
     const backend = manifest.backend;
-
-    let hasBackendBuildHook = false;
-
-    try {
-      const packageContents = JSON.parse(readFileSync(resolve(pluginDir, 'package.json'), 'utf8')) as {
-        readonly mndw?: {readonly backendBuildScript?: unknown};
-      };
-
-      hasBackendBuildHook = typeof packageContents.mndw?.backendBuildScript === 'string';
-    } catch {
-      // The initial pack validates package metadata; path discovery stays usable for test seams.
-    }
 
     if (backend === undefined) {
       continue;
@@ -138,33 +108,26 @@ function buildWatchPaths(
       (backend.kind === 'service' ? [backend.command] : backend.routes.map((route) => route.command))
         .map((command) => resolve(pluginDir, command)),
     );
+    const packageMetadata = readPluginPackage(pluginDir);
+    const hasBackendBuildScript = packageMetadata?.mndw?.backendBuildScript !== undefined;
+    const policy = createBackendWatchPolicy({
+      backendDir,
+      commands: [...commands],
+      runtime: backend.kind === 'service' ? backend.runtime : undefined,
+      language: packageMetadata?.mndw?.backend?.language,
+      backendBinaryName: hasBackendBuildScript ? packageMetadata?.mndw?.backend?.binaryName : undefined,
+    });
 
-    if (hasBackendBuildHook) {
-      ignores.push(...commands);
-    }
-
-    // A command declared outside backend/ is not below the watched folder; watch the file itself.
-    paths.push(backendDir, ...[...commands].filter((command) => !isAtOrBelow(command, backendDir)));
-    backends.push({dir: backendDir, commands});
+    paths.push(...policy.paths);
+    backendPolicies.push(policy);
   }
 
   return {
     paths: [...new Set(paths)],
     accept: (changedPath) => {
-      const path = resolve(changedPath);
+      const owner = backendPolicies.find((policy) => policy.ownsPath(changedPath));
 
-      if (ignores.some((ignored) => isAtOrBelow(path, ignored))) {
-        return false;
-      }
-
-      const owner = backends.find((candidate) => isAtOrBelow(path, candidate.dir));
-
-      if (owner === undefined) {
-        return true;
-      }
-
-      return path.endsWith('.go') || path === resolve(owner.dir, 'go.mod') || owner.commands.has(path)
-        || relative(owner.dir, path).includes(sep);
+      return owner === undefined || owner.accepts(changedPath);
     },
   };
 }

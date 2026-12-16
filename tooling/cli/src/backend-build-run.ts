@@ -6,11 +6,9 @@ import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
 import {type NimBuildSpawn, buildNimBackend} from './nim-backend-build.js';
-import {readPluginPackage} from './plugin-package.js';
+import {type BackendLanguage, readPluginPackage} from './plugin-package.js';
 import {type LicenseSources} from './third-party-licenses.js';
 import {type BuildSpawn} from './zig-toolchain.js';
-
-export type BackendLanguage = 'go' | 'nim' | 'c' | 'cpp';
 
 export interface BackendBuildArgs {
   readonly target?: string;

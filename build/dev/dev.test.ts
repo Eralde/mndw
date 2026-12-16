@@ -195,13 +195,15 @@ describe('builtin plugin watch', () => {
       return {onChange: () => undefined, close: () => Promise.resolve()};
     };
 
-    mkdirSync(join(backendDir, 'cmd', 'tool'), {recursive: true});
-    mkdirSync(join(pluginDir, 'src'));
+    mkdirSync(join(pluginDir, 'src'), {recursive: true});
     writeFileSync(join(pluginDir, 'src', 'index.ts'), 'export {};\n');
-    writeFileSync(join(backendDir, 'cmd', 'tool', 'main.go'), 'package main\n');
     writeFileSync(
       join(pluginDir, 'package.json'),
-      JSON.stringify({name: '@mndw/svc', version: '1.0.0', mndw: {backendBuildScript: 'build-backend'}}),
+      JSON.stringify({
+        name: '@mndw/svc',
+        version: '1.0.0',
+        mndw: {backendBuildScript: 'build-backend', backend: {binaryName: 'server'}},
+      }),
     );
     writeFileSync(
       join(pluginDir, 'manifest.json'),
@@ -230,15 +232,8 @@ describe('builtin plugin watch', () => {
 
       expect(paths).toContain(backendDir);
       expect(paths.filter((path) => path.includes('*'))).toEqual([]);
-      expect(accept?.(join(backendDir, 'cmd', 'tool', 'main.go'))).toBe(true);
-      expect(accept?.(join(backendDir, 'handler.go'))).toBe(true);
       expect(accept?.(join(backendDir, 'go.mod'))).toBe(true);
-      expect(accept?.(join(pluginDir, 'src', 'index.ts'))).toBe(true);
       expect(accept?.(join(backendDir, 'server'))).toBe(false);
-      expect(accept?.(join(backendDir, 'tool'))).toBe(false);
-      expect(accept?.(join(backendDir, 'go.sum'))).toBe(false);
-      expect(accept?.(join(backendDir, '.gocache', 'ab', 'cd-d'))).toBe(false);
-      expect(accept?.(join(backendDir, 'notes.txt'))).toBe(false);
     } finally {
       rmSync(root, {recursive: true, force: true});
     }

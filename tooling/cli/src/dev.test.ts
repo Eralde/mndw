@@ -1,4 +1,4 @@
-import {mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
@@ -300,7 +300,7 @@ function successfulBuild(): GoBuildResult {
 }
 
 describe('watchPluginBackend', () => {
-  it('watches the backend folder and counts sources, never the Go build output', () => {
+  it('uses the shared backend watch policy', () => {
     const pluginSourceDir = mkdtempSync(join(tmpdir(), 'mndw-watch-plugin-'));
     const commandDir = join(pluginSourceDir, 'backend', 'cmd', 'service');
     const watch = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())} satisfies WatchHandle;
@@ -325,93 +325,11 @@ describe('watchPluginBackend', () => {
         restartService: vi.fn(() => Promise.resolve(true)),
       });
 
-      const counts = (path: string): boolean | undefined => watchOptions?.accept?.(join(pluginSourceDir, path));
-
       expect(watchOptions?.paths).toEqual([join(pluginSourceDir, 'backend')]);
-      expect({
-        topLevelGo: counts('backend/helper.go'),
-        commandGo: counts('backend/cmd/service/main.go'),
-        subfolderFile: counts('backend/templates/page.html'),
-        builtBinary: counts('backend/service'),
-        goSum: counts('backend/go.sum'),
-        topLevelOther: counts('backend/README.md'),
-        outsideBackend: counts('src/main.go'),
-      }).toEqual({
-        topLevelGo: true,
-        commandGo: true,
-        subfolderFile: true,
-        builtBinary: false,
-        goSum: false,
-        topLevelOther: false,
-        outsideBackend: false,
-      });
-    } finally {
-      rmSync(pluginSourceDir, {recursive: true, force: true});
-    }
-  });
-
-  it('ignores a native command output without a cmd folder and watches native source and config files', () => {
-    const pluginSourceDir = mkdtempSync(join(tmpdir(), 'mndw-watch-native-plugin-'));
-    const backendDir = join(pluginSourceDir, 'backend');
-    const watch = {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())} satisfies WatchHandle;
-    let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
-
-    mkdirSync(backendDir, {recursive: true});
-
-    try {
-      watchPluginBackend({
-        manifest: backendManifest('sample-page', 'service'),
-        pluginSourceDir,
-        pluginName: 'sample-page',
-        daemonUrl: 'http://127.0.0.1:9090',
-        backendLanguage: 'nim',
-      }, {
-        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-          watchOptions = options;
-
-          return watch;
-        },
-        buildBackend: vi.fn(() => successfulBuild()),
-        touchSentinel: vi.fn(),
-        restartService: vi.fn(() => Promise.resolve(true)),
-      });
-
-      const counts = (path: string): boolean | undefined => watchOptions?.accept?.(join(pluginSourceDir, path));
-
-      expect(readdirSync(backendDir)).not.toContain('cmd');
-      expect({
-        nim: counts('backend/main.nim'),
-        nimScript: counts('backend/config.nims'),
-        config: counts('backend/nim.cfg'),
-        c: counts('backend/main.c'),
-        cpp: counts('backend/main.cpp'),
-        header: counts('backend/main.h'),
-        headerPlusPlus: counts('backend/main.hh'),
-        headerXx: counts('backend/main.hxx'),
-        inline: counts('backend/main.inl'),
-        inlinePlusPlus: counts('backend/main.ipp'),
-        unsupportedCc: counts('backend/main.cc'),
-        nestedUnsupportedCc: counts('backend/src/main.cc'),
-        nestedModule: counts('backend/src/module.nim'),
-        nestedText: counts('backend/src/README.md'),
-        commandOutput: counts('backend/service'),
-      }).toEqual({
-        nim: true,
-        nimScript: true,
-        config: true,
-        c: true,
-        cpp: true,
-        header: true,
-        headerPlusPlus: true,
-        headerXx: true,
-        inline: true,
-        inlinePlusPlus: true,
-        unsupportedCc: false,
-        nestedUnsupportedCc: false,
-        nestedModule: true,
-        nestedText: false,
-        commandOutput: false,
-      });
+      expect([
+        watchOptions?.accept?.(join(pluginSourceDir, 'backend/go.mod')),
+        watchOptions?.accept?.(join(pluginSourceDir, 'backend/service')),
+      ]).toEqual([true, false]);
     } finally {
       rmSync(pluginSourceDir, {recursive: true, force: true});
     }
@@ -519,29 +437,6 @@ describe('watchPluginBackend', () => {
 
     expect(restartService).not.toHaveBeenCalled();
     expect(touchSentinel).toHaveBeenCalledTimes(1);
-  });
-
-  it('counts every .lua file under backend/ for a Lua backend, and nothing else', () => {
-    const manifest = backendManifest('sample-page', 'service');
-    let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
-
-    watchPluginBackend({
-      manifest: {...manifest, backend: {...manifest.backend, runtime: 'embedded-lua', command: 'backend/main.lua'}},
-      pluginSourceDir: '/plugin',
-      pluginName: 'sample-page',
-      daemonUrl: 'http://127.0.0.1:9090',
-    } as BackendWatchOptions, {
-      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-        watchOptions = options;
-
-        return {onChange: vi.fn(), close: vi.fn(() => Promise.resolve())};
-      },
-    });
-
-    expect(watchOptions?.paths).toEqual(['/plugin/backend']);
-    expect(['/plugin/backend/rules.lua', '/plugin/backend/lib/format.lua', '/plugin/backend/notes.txt'].map((path) => {
-      return watchOptions?.accept?.(path);
-    })).toEqual([true, true, false]);
   });
 
   it('does not restart or signal after a build failure', async () => {
@@ -855,7 +750,6 @@ describe('runDev', () => {
       };
 
       expect(runBackendBuildCommand).toHaveBeenNthCalledWith(1, expectedBuild);
-      expect(watchOptions?.accept?.(join(pluginDir, 'backend', 'main.nim'))).toBe(true);
       await expect(watchOptions?.build([join(pluginDir, 'backend', 'main.nim')])).resolves.toEqual({
         success: true,
         skipped: false,

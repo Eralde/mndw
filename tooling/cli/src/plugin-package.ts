@@ -5,6 +5,8 @@ import {type ZodIssue, z} from 'zod';
 
 import {CliError} from './errors.js';
 
+export type BackendLanguage = 'go' | 'nim' | 'c' | 'cpp';
+
 export interface PluginPackage {
   readonly name?: string;
   readonly scripts?: Record<string, string>;
@@ -13,7 +15,7 @@ export interface PluginPackage {
     readonly backendBuildScript?: string;
     readonly backendAssets?: readonly string[];
     readonly backend?: {
-      readonly language?: 'go' | 'nim' | 'c' | 'cpp';
+      readonly language?: BackendLanguage;
       readonly binaryName?: string;
       readonly entryPackage?: string;
     };

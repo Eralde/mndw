@@ -1,17 +1,8 @@
 import chokidar from 'chokidar';
+import {isInIgnoredFolder} from './watch-policy.js';
 
 const DEFAULT_DEBOUNCE_MS = 150;
 const ON_RESULT_TIMEOUT_MS = 10_000;
-/** Folders never watched, wherever they are below a watched path: dependencies, build output, caches, dev data. */
-const IGNORED_FOLDERS: ReadonlySet<string> = new Set([
-  'node_modules',
-  'dist',
-  '.git',
-  '.dev-data',
-  '.cache',
-  '.gocache',
-  'go-build',
-]);
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 
@@ -81,29 +72,6 @@ function createChokidarWatcher(paths: readonly string[], options: WatchCreateOpt
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
-}
-
-function toSlashes(path: string): string {
-  return path.replaceAll('\\', '/').replace(/\/+$/, '');
-}
-
-/**
- * Whether `path` lies in an ignored folder below one of the watched roots. Only the part below the root is checked,
- * so a plugin kept under a folder such as `~/.cache` is still watched.
- */
-export function isInIgnoredFolder(roots: readonly string[], path: string): boolean {
-  const target = toSlashes(path);
-
-  return roots.some((root) => {
-    const base = toSlashes(root);
-
-    if (!target.startsWith(`${base}/`)) {
-      return false;
-    }
-
-    return target.slice(base.length + 1).split('/')
-      .some((segment) => IGNORED_FOLDERS.has(segment));
-  });
 }
 
 /** Watches source paths and serializes debounced builds plus their result side effects. */

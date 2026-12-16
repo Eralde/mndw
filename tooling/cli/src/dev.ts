@@ -1,6 +1,6 @@
 import {existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crossSpawn from 'cross-spawn';
 import {CliError} from './errors.js';
@@ -13,14 +13,15 @@ import {cliPackageRoot} from './cli-package-root.js';
 import {normalizeDeviceAddress} from './device-address.js';
 import {detectFramework} from './framework.js';
 import {type LoadedManifest, readManifest} from './manifest.js';
+import {type BackendLanguage, readPluginPackage} from './plugin-package.js';
 import {resolvePluginDir} from './paths.js';
 import {startPluginDevServer} from './dev-server/start.js';
 import {
-  type BackendLanguage,
   readBackendBuildLanguage,
   runBuildBackendCommand as defaultRunBackendBuildCommand,
 } from './backend-build-run.js';
 import {type BuildOutcome, type WatchBuildOptions, type WatchHandle, watchAndBuild} from './watch.js';
+import {createBackendWatchPolicy, isNativeBackendLanguage} from './watch-policy.js';
 
 export interface DevOptions {
   /** Path to a prebuilt `mndwd` binary; required outside a source checkout. */
@@ -199,35 +200,8 @@ export interface BackendWatchDeps {
   readonly fetch?: typeof fetch;
 }
 
-const NATIVE_BACKEND_SOURCE_EXTENSIONS = [
-  '.nim',
-  '.nims',
-  '.cfg',
-  '.c',
-  '.cpp',
-  '.h',
-  '.hh',
-  '.hxx',
-  '.hpp',
-  '.inl',
-  '.ipp',
-] as const;
-
-function isNativeBackendLanguage(
-  language: BackendLanguage | undefined,
-): language is 'nim' | 'c' | 'cpp' {
-  return language === 'nim' || language === 'c' || language === 'cpp';
-}
-
-function isLuaBackend(manifest: LoadedManifest['manifest']): boolean {
-  return manifest.backend?.kind === 'service' && manifest.backend.runtime === 'embedded-lua';
-}
-
 /**
- * What to watch for one backend: its `backend/` folder, where every command lives. chokidar 5 takes no globs, so
- * `accept` picks the files that count: for Lua the `.lua` files (the script and its modules are the whole backend);
- * otherwise source files, the declared command files and every file in a subfolder, but never build outputs or
- * `go.sum`.
+ * What to watch for one backend. The shared policy keeps CLI and repository dev filtering consistent.
  */
 function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (changedPath: string) => boolean} {
   const backend = options.manifest.backend;
@@ -237,53 +211,21 @@ function backendWatch(options: BackendWatchOptions): {paths: string[]; accept: (
   }
 
   const backendDir = join(options.pluginSourceDir, 'backend');
-
-  if (isLuaBackend(options.manifest)) {
-    return {paths: [backendDir], accept: (changedPath) => changedPath.endsWith('.lua')};
-  }
-
-  const outputs = new Set([join(backendDir, 'go.sum')]);
-
-  try {
-    for (const entry of readdirSync(join(backendDir, 'cmd'), {withFileTypes: true})) {
-      if (entry.isDirectory()) {
-        outputs.add(join(backendDir, entry.name));
-      }
-    }
-  } catch {
-    // Shell-only plugins may not have a Go command directory.
-  }
-
   const commands = new Set(
     (backend.kind === 'service' ? [backend.command] : backend.routes.map((route) => route.command))
       .map((command) => resolve(options.pluginSourceDir, command)),
   );
+  const packageMetadata = readPluginPackage(options.pluginSourceDir);
+  const hasBackendBuildScript = packageMetadata?.mndw?.backendBuildScript !== undefined;
+  const policy = createBackendWatchPolicy({
+    backendDir,
+    commands: [...commands],
+    runtime: backend.kind === 'service' ? backend.runtime : undefined,
+    language: options.backendLanguage,
+    backendBinaryName: hasBackendBuildScript ? packageMetadata?.mndw?.backend?.binaryName : undefined,
+  });
 
-  const nativeBackend = isNativeBackendLanguage(options.backendLanguage);
-
-  if (nativeBackend) {
-    for (const command of commands) {
-      outputs.add(command);
-    }
-  }
-
-  return {
-    paths: [backendDir],
-    accept: (changedPath) => {
-      const path = resolve(changedPath);
-      const inBackend = relative(backendDir, path);
-
-      if (outputs.has(path) || inBackend.startsWith('..') || isAbsolute(inBackend)) {
-        return false;
-      }
-
-      if (nativeBackend) {
-        return NATIVE_BACKEND_SOURCE_EXTENSIONS.some((extension) => path.endsWith(extension));
-      }
-
-      return path.endsWith('.go') || commands.has(path) || inBackend.includes(sep);
-    },
-  };
+  return {paths: policy.paths, accept: (changedPath) => policy.accepts(changedPath)};
 }
 
 function closedWatchHandle(): WatchHandle {

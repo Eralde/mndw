@@ -21,11 +21,13 @@ import (
 )
 
 var (
-	ErrBadRequest                = errors.New("bad proxy request")
-	ErrWriteNotPermitted         = errors.New("write not permitted")
-	ErrNoSession                 = errors.New("no session for target")
-	ErrUnsupported               = errors.New("target unsupported")
-	ErrTargetUnreachable         = errors.New("target unreachable")
+	ErrBadRequest        = errors.New("bad proxy request")
+	ErrWriteNotPermitted = errors.New("write not permitted")
+	ErrNoSession         = errors.New("no session for target")
+	ErrUnsupported       = errors.New("target unsupported")
+	ErrTargetUnreachable = errors.New("target unreachable")
+	// ErrDeviceFactsNotKnown is returned while device facts may still identify an MWS controller.
+	ErrDeviceFactsNotKnown       = fmt.Errorf("%w: device mode not known yet", ErrTargetUnreachable)
 	ErrResolverUnavailable       = errors.New("resolver unavailable")
 	ErrRedirectRejected          = errors.New("redirect rejected")
 	ErrTLSVerificationFailed     = errors.New("tls verification failed")

@@ -313,7 +313,7 @@ func logRequestError(logger *slog.Logger, message, plugin string, err error, att
 	code := protocolErrorCode(err)
 	level := slog.LevelWarn
 
-	if code == "no-session-for-target" || code == "unsupported-firmware" {
+	if code == "no-session-for-target" || code == "unsupported-firmware" || errors.Is(err, proxy.ErrDeviceFactsNotKnown) {
 		level = slog.LevelDebug
 	}
 

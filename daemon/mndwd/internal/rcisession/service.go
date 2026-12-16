@@ -494,9 +494,8 @@ func (s *Service) LearnDeviceFactsWithCookie(ctx context.Context, cookie string)
 	}
 }
 
-// ErrDeviceFactsNotKnown is the Targets error while the device may still turn out to be an MWS controller. It wraps
-// proxy.ErrTargetUnreachable, so a plugin gets target-unreachable and retries, as when the controller does not answer.
-var ErrDeviceFactsNotKnown = fmt.Errorf("%w: device mode not known yet", proxy.ErrTargetUnreachable)
+// ErrDeviceFactsNotKnown is the Targets error while device facts are undecided.
+var ErrDeviceFactsNotKnown = proxy.ErrDeviceFactsNotKnown
 
 // Targets lists the extenders plugins may address. A device that cannot be an MWS controller has none, and is never
 // asked: show mws member is a controller-only command. While that is not known yet, Targets answers

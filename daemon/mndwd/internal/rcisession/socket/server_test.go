@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"mndw.local/rcisock"
+	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/proxy"
 )
 
@@ -340,6 +341,7 @@ func TestProtocolErrorCodeNamesEachProxyError(t *testing.T) {
 		{fmt.Errorf("%w: %w", proxy.ErrSessionInvalid, errors.New("controller session invalid")), "session-invalid"},
 		{proxy.ErrTargetUnreachable, "target-unreachable"},
 		{fmt.Errorf("%w: outbound request failed", proxy.ErrTargetUnreachable), "target-unreachable"},
+		{fmt.Errorf("%w: enumeration failed", enumeration.ErrTargetUnreachable), "target-unreachable"},
 		{errors.Join(proxy.ErrTargetUnreachable, errors.New("detail")), "target-unreachable"},
 		{proxy.ErrRedirectRejected, "redirect-rejected"},
 		{proxy.ErrResolverUnavailable, "resolver-unavailable"},
@@ -358,9 +360,9 @@ func TestProtocolErrorCodeNamesEachProxyError(t *testing.T) {
 	}
 }
 
-// logFailedRequest sends one request that the handler fails with requestError
+// logFailedRequest sends one operation that the handler fails with requestError
 // and returns what the connection logged.
-func logFailedRequest(t *testing.T, requestError error) string {
+func logFailedRequest(t *testing.T, operation string, requestError error) string {
 	t.Helper()
 
 	var logs bytes.Buffer
@@ -371,7 +373,20 @@ func logFailedRequest(t *testing.T, requestError error) string {
 
 	defer server.Close()
 
-	handler := &fakeHandler{requestError: requestError}
+	handler := &fakeHandler{}
+	frame := map[string]any{"id": 1}
+
+	if operation == "targets" {
+		handler.targetsError = requestError
+		frame["op"] = "targets"
+	} else {
+		handler.requestError = requestError
+		frame["target"] = "node-1"
+		frame["method"] = "POST"
+		frame["path"] = "rci/"
+		frame["body"] = `{"authentication":{"token":{"generate":{"value":"DO_NOT_LOG"}}}}`
+	}
+
 	done := make(chan error, 1)
 
 	go func() {
@@ -383,13 +398,7 @@ func logFailedRequest(t *testing.T, requestError error) string {
 	var hello map[string]any
 
 	readJSON(t, client, &hello)
-	writeJSON(t, client, map[string]any{
-		"id":     1,
-		"target": "node-1",
-		"method": "POST",
-		"path":   "rci/",
-		"body":   `{"authentication":{"token":{"generate":{"value":"DO_NOT_LOG"}}}}`,
-	})
+	writeJSON(t, client, frame)
 
 	var response map[string]any
 
@@ -401,7 +410,7 @@ func logFailedRequest(t *testing.T, requestError error) string {
 }
 
 func TestConnectionLogsRequestFailureWithoutRequestBody(t *testing.T) {
-	output := logFailedRequest(t, proxy.ErrTargetUnreachable)
+	output := logFailedRequest(t, "request", proxy.ErrTargetUnreachable)
 
 	if !strings.Contains(output, "persistent RCI request failed") || !strings.Contains(output, "target=node-1") || !strings.Contains(output, "path=rci/") {
 		t.Fatalf("request log = %s", output)
@@ -424,10 +433,28 @@ func TestConnectionLogsCauseOfUnnamedFailures(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		output := logFailedRequest(t, tc.err)
+		output := logFailedRequest(t, "request", tc.err)
 
 		if !strings.Contains(output, "code="+tc.wantCode) || !strings.Contains(output, tc.wantCause) {
 			t.Errorf("request log for %q = %s", tc.wantCode, output)
+		}
+	}
+}
+
+func TestConnectionLogsUnknownDeviceFactsAtDebug(t *testing.T) {
+	cases := []struct {
+		err       error
+		wantLevel string
+	}{
+		{proxy.ErrDeviceFactsNotKnown, "level=DEBUG"},
+		{proxy.ErrTargetUnreachable, "level=WARN"},
+	}
+
+	for _, tc := range cases {
+		output := logFailedRequest(t, "targets", tc.err)
+
+		if !strings.Contains(output, tc.wantLevel) || !strings.Contains(output, "code=target-unreachable") {
+			t.Errorf("targets log for %v = %s", tc.err, output)
 		}
 	}
 }

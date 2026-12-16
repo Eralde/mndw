@@ -16,12 +16,14 @@ import (
 	rci "mndw.local/rci"
 	"mndwd/internal/mwsmembers"
 	"mndwd/internal/rcisession/model"
+	"mndwd/internal/rcisession/proxy"
 	"mndwd/internal/rcisession/status"
 )
 
 const DefaultCacheTTL = 30 * time.Second
 
-var ErrTargetUnreachable = errors.New("target unreachable")
+// ErrTargetUnreachable is the shared sentinel the socket maps to target-unreachable.
+var ErrTargetUnreachable = proxy.ErrTargetUnreachable
 
 type Member struct {
 	Identity             string

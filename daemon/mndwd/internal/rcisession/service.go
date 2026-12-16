@@ -51,6 +51,7 @@ type AuthModeSource interface {
 type Enumerator interface {
 	List(context.Context) ([]enumeration.Member, error)
 	Invalidate()
+	Status() enumeration.CacheStatus
 }
 
 type ServiceConfig struct {
@@ -408,7 +409,11 @@ func (s *Service) Capability() (model.StoreState, model.Document) {
 	return state, document
 }
 
-func (s *Service) Resolve(_ context.Context, identity string) (proxy.Destination, error) {
+func (s *Service) Resolve(ctx context.Context, identity string) (proxy.Destination, error) {
+	if err := ctx.Err(); err != nil {
+		return proxy.Destination{}, err
+	}
+
 	if identity != "controller" {
 		manager := s.SessionManager()
 

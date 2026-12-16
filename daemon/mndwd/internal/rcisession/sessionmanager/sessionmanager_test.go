@@ -116,6 +116,10 @@ func TestManagerEpochAndGenerationFenceStaleResults(t *testing.T) {
 		t.Fatalf("heartbeat targets = %#v", targets)
 	}
 
+	if targets[0].BaseURL != "https://node.keenetic.io" {
+		t.Fatalf("heartbeat target base URL = %q, want %q", targets[0].BaseURL, "https://node.keenetic.io")
+	}
+
 	manager.Discard("node")
 	manager.CommitHeartbeat("node", targets[0].Generation, heartbeat.Result{Status: http.StatusOK})
 

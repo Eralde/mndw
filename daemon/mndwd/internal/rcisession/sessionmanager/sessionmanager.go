@@ -286,9 +286,10 @@ func (m *Manager) LiveHeartbeatTargets() []heartbeat.Target {
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())
-		ctx = heartbeat.WithBaseURL(ctx, current.baseURL)
 		current.heartbeatCancel = cancel
-		targets = append(targets, heartbeat.Target{Identity: identity, Client: current.client, Generation: current.generation, Context: ctx})
+		targets = append(targets, heartbeat.Target{
+			Identity: identity, BaseURL: current.baseURL, Client: current.client, Generation: current.generation, Context: ctx,
+		})
 	}
 
 	slices.SortFunc(targets, func(left, right heartbeat.Target) int { return cmp.Compare(left.Identity, right.Identity) })

@@ -21,6 +21,8 @@ func (e failingEnumerator) List(context.Context) ([]enumeration.Member, error) {
 
 func (failingEnumerator) Invalidate() {}
 
+func (failingEnumerator) Status() enumeration.CacheStatus { return enumeration.CacheStatus{} }
+
 func reconcileWithEnumerationError(t *testing.T, build func(epoch uint64) error) model.Support {
 	t.Helper()
 

@@ -36,6 +36,17 @@ func TestServiceResolveUsesManagerClassification(t *testing.T) {
 	}
 }
 
+func TestServiceResolveReturnsCanceledContext(t *testing.T) {
+	service := newTestService(t, ServiceConfig{Store: &testServiceStore{}})
+	ctx, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if _, err := service.Resolve(ctx, "unknown"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Resolve() error = %v, want context.Canceled", err)
+	}
+}
+
 func TestServiceResolveControllerCapturesEpoch(t *testing.T) {
 	store := &testServiceStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}}
 	service := newTestService(t, ServiceConfig{Store: store})

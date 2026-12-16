@@ -12,7 +12,6 @@ import (
 
 	"mndwd/internal/devicemode"
 	"mndwd/internal/httpx"
-	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/model"
 	"mndwd/internal/rcisession/sessionmanager"
 )
@@ -146,19 +145,15 @@ func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if enumerator, ok := h.service.enumerator.(interface {
-		Status() enumeration.CacheStatus
-	}); ok {
-		cacheStatus := enumerator.Status()
-		report["stale"] = cacheStatus.Stale
+	cacheStatus := h.service.enumerator.Status()
+	report["stale"] = cacheStatus.Stale
 
-		if cacheStatus.LastError != "" {
-			report["lastEnumerationError"] = cacheStatus.LastError
-		}
+	if cacheStatus.LastError != "" {
+		report["lastEnumerationError"] = cacheStatus.LastError
+	}
 
-		if cacheStatus.LastErrorAt != nil {
-			report["lastEnumerationErrorAt"] = cacheStatus.LastErrorAt
-		}
+	if cacheStatus.LastErrorAt != nil {
+		report["lastEnumerationErrorAt"] = cacheStatus.LastErrorAt
 	}
 
 	writeJSON(w, h.logger, http.StatusOK, report)

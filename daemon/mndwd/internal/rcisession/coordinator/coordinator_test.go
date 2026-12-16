@@ -709,6 +709,8 @@ func (e *activationEnumerator) List(context.Context) ([]enumeration.Member, erro
 
 func (e *activationEnumerator) Invalidate() {}
 
+func (e *activationEnumerator) Status() enumeration.CacheStatus { return enumeration.CacheStatus{} }
+
 func serviceCapabilityManifest(name string) []byte {
 	return []byte(`{"manifestVersion":1,"name":"` + name + `","version":"1.0.0","type":"page","label":"` + name + `","entry":"index.js","route":"/` + name + `","capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`)
 }

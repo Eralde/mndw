@@ -286,3 +286,4 @@ type serviceTestEnumerator struct{}
 
 func (serviceTestEnumerator) List(context.Context) ([]enumeration.Member, error) { return nil, nil }
 func (serviceTestEnumerator) Invalidate()                                        {}
+func (serviceTestEnumerator) Status() enumeration.CacheStatus                    { return enumeration.CacheStatus{} }

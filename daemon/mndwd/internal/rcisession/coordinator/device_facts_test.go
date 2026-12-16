@@ -36,6 +36,8 @@ func (e *countingListEnumerator) List(context.Context) ([]enumeration.Member, er
 
 func (e *countingListEnumerator) Invalidate() {}
 
+func (e *countingListEnumerator) Status() enumeration.CacheStatus { return enumeration.CacheStatus{} }
+
 func (e *countingListEnumerator) count() int {
 	e.mu.Lock()
 

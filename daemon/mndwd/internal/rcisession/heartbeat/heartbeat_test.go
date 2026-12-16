@@ -14,11 +14,11 @@ func TestContractTypesCompile(t *testing.T) {
 	var result Result
 	var target Target
 
-	if result.Status != 0 || target.Client != nil || target.Context != nil {
+	if result.Status != 0 || target.BaseURL != "" || target.Client != nil || target.Context != nil {
 		t.Fatal("zero contract values changed")
 	}
 
-	target.Context = context.Background()
+	target.BaseURL = "https://node.keenetic.io"
 	target.Client = &http.Client{}
 }
 
@@ -63,6 +63,10 @@ func TestRunBoundedLimitsConcurrentProbes(t *testing.T) {
 	var active atomic.Int32
 	var maximum atomic.Int32
 	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host != "node.keenetic.io" {
+			t.Errorf("request host = %q", request.URL.Host)
+		}
+
 		current := active.Add(1)
 
 		for {
@@ -81,7 +85,10 @@ func TestRunBoundedLimitsConcurrentProbes(t *testing.T) {
 	targets := make([]Target, 8)
 
 	for index := range targets {
-		targets[index] = Target{Identity: string(rune('a' + index)), Client: client, Context: WithBaseURL(context.Background(), "https://node.keenetic.io")}
+		targets[index] = Target{
+			Identity: string(rune('a' + index)), BaseURL: "https://node.keenetic.io", Client: client,
+			Context: context.Background(),
+		}
 	}
 
 	var completed atomic.Int32

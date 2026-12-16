@@ -24,23 +24,10 @@ type Result struct {
 
 type Target struct {
 	Identity   string
+	BaseURL    string
 	Client     *http.Client
 	Generation uint64
 	Context    context.Context
-}
-
-type baseURLContextKey struct{}
-
-func WithBaseURL(ctx context.Context, baseURL string) context.Context {
-	return context.WithValue(ctx, baseURLContextKey{}, baseURL)
-}
-
-func baseURL(ctx context.Context) string {
-	if value, ok := ctx.Value(baseURLContextKey{}).(string); ok {
-		return value
-	}
-
-	return ""
 }
 
 type Probe struct {
@@ -125,7 +112,7 @@ func RunBounded(ctx context.Context, targets []Target, workers int, probe Probe,
 
 			for target := range jobs {
 				if target.Context == nil {
-					target.Context = context.Background()
+					target.Context = ctx
 				}
 
 				select {
@@ -138,7 +125,7 @@ func RunBounded(ctx context.Context, targets []Target, workers int, probe Probe,
 
 				requestContext, cancel := context.WithCancel(ctx)
 				stop := context.AfterFunc(target.Context, cancel)
-				result := probe.Run(requestContext, target.Client, baseURL(target.Context))
+				result := probe.Run(requestContext, target.Client, target.BaseURL)
 
 				stop()
 				cancel()

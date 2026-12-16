@@ -5,12 +5,13 @@ package deviceinfo
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"mndwd/internal/httpx"
 )
 
 const (
@@ -94,14 +95,14 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, cookie string) (Snapshot, error
 		return Snapshot{}, err
 	}
 
-	data, err := io.ReadAll(io.LimitReader(response.Body, f.maxBytes+1))
+	data, overLimit, err := httpx.ReadLimited(response.Body, f.maxBytes)
 	if err != nil {
 		f.logFailure("read ndmConstants", err)
 
 		return Snapshot{}, fmt.Errorf("read ndmConstants: %w", err)
 	}
 
-	if int64(len(data)) > f.maxBytes {
+	if overLimit {
 		err := fmt.Errorf("ndmConstants response exceeds %d bytes", f.maxBytes)
 
 		f.logFailure("read ndmConstants", err)

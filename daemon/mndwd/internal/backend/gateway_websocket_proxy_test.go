@@ -916,7 +916,7 @@ func TestGatewayWebSocketBackendDropMidMessageDoesNotCompleteTruncatedMessage(t 
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			first := bytes.Repeat([]byte("a"), test.firstSize)
-			// Keep the truncation off a read-chunk boundary (8 KiB + 1), where coder/websocket reports plain io.EOF.
+			// Keep the cut off an 8 KiB read boundary; a cut exactly between frames can complete a prefix, an accepted limitation.
 			partial := bytes.Repeat([]byte("b"), test.partialSize)
 			backend, backendWrite := newTruncatedWebSocketBackendForProxyTest(t, first, partial)
 			browser := startWebSocketProxyWithUpstreamForTest(t, backend, 1<<20)

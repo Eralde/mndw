@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"time"
+
+	"mndwd/internal/httpx"
 )
 
 const readinessBodyLimit = 64 << 10
@@ -22,11 +22,7 @@ func ProbeReadiness(ctx context.Context, socketPath, pluginID string, protocolVe
 
 	defer cancel()
 
-	dialer := &net.Dialer{}
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialer.DialContext(ctx, "unix", socketPath)
-	}}
-	client := &http.Client{Transport: transport, Timeout: timeout}
+	client, transport := newUnixSocketHTTPClient(socketPath, timeout, nil)
 
 	defer transport.CloseIdleConnections()
 
@@ -47,12 +43,12 @@ func ProbeReadiness(ctx context.Context, socketPath, pluginID string, protocolVe
 			return false, fmt.Errorf("readiness status %d", response.StatusCode)
 		}
 
-		body, err := io.ReadAll(io.LimitReader(response.Body, readinessBodyLimit+1))
+		body, overLimit, err := httpx.ReadLimited(response.Body, readinessBodyLimit)
 		if err != nil {
 			return false, fmt.Errorf("readiness body: %w", err)
 		}
 
-		if len(body) > readinessBodyLimit {
+		if overLimit {
 			return false, fmt.Errorf("readiness response exceeds limit")
 		}
 

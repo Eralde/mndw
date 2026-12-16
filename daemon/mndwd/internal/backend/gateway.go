@@ -548,10 +548,7 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
-	}}
-	client := &http.Client{Transport: transport, Timeout: g.cfg.ServiceHTTPTimeout}
+	client, transport := newUnixSocketHTTPClient(socketPath, g.cfg.ServiceHTTPTimeout, nil)
 
 	defer transport.CloseIdleConnections()
 
@@ -984,6 +981,7 @@ func proxyWebSocketWithBrowserConn(
 
 	go copyWebSocket(client, upstream)
 
+	// A backend drop between frames can surface as EOF and complete the forwarded prefix.
 	go copyWebSocket(upstream, client)
 
 	result := <-results

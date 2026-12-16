@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,10 +47,7 @@ func proxyServiceHTTP(
 	socketPath, pluginID, routeID, routePath string,
 	headerTimeout, idleTimeout, maxDuration time.Duration,
 ) error {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
-	}}
-	client := &http.Client{Transport: transport, CheckRedirect: httpx.NoRedirect}
+	client, transport := newUnixSocketHTTPClient(socketPath, 0, httpx.NoRedirect)
 
 	defer transport.CloseIdleConnections()
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -41,10 +40,7 @@ func (s *Supervisor) LiveDiagnostics(ctx context.Context, pluginID string) ([]by
 
 	defer cancel()
 
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
-	}}
-	client := &http.Client{Transport: transport, CheckRedirect: httpx.NoRedirect}
+	client, transport := newUnixSocketHTTPClient(socketPath, 0, httpx.NoRedirect)
 
 	defer transport.CloseIdleConnections()
 
@@ -75,12 +71,12 @@ func (s *Supervisor) LiveDiagnostics(ctx context.Context, pluginID string) ([]by
 		return nil, fmt.Errorf("response exceeds %d bytes", maxBytes)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	body, overLimit, err := httpx.ReadLimited(response.Body, maxBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
-	if int64(len(body)) > maxBytes {
+	if overLimit {
 		return nil, fmt.Errorf("response exceeds %d bytes", maxBytes)
 	}
 

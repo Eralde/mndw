@@ -39,7 +39,7 @@ func TestJSONManagementEndpointsRejectOversizedBodies(t *testing.T) {
 		"/api/mgmt/self-update/revert",
 	}
 	body := `{}` + strings.Repeat(" ", int(httpx.MaxJSONBodyBytes))
-	intake := httpx.NewBodyIntake(16).Middleware(BodyLimitForRequest(10<<20), mux)
+	intake := httpx.NewBodyIntake(16).Middleware(discardLogger(), BodyLimitForRequest(10<<20), mux)
 
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -67,7 +67,7 @@ func TestUploadBodyLimitUsesUploadEnvelopeThroughIntake(t *testing.T) {
 
 	handler.Register(mux)
 
-	intake := httpx.NewBodyIntake(16).Middleware(BodyLimitForRequest(10<<20), mux)
+	intake := httpx.NewBodyIntake(16).Middleware(discardLogger(), BodyLimitForRequest(10<<20), mux)
 	request := httptest.NewRequest(http.MethodPost, "/api/mgmt/upload", strings.NewReader(strings.Repeat("x", (10<<20)+1)))
 	response := httptest.NewRecorder()
 

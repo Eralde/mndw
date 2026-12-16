@@ -123,19 +123,22 @@ type envelope struct {
 	Error protocol.StructuredError `json:"error"`
 }
 
-// WriteError serializes err as the standard envelope with its status code. A nil
-// logger is tolerated. 5xx codes are logged at error level, everything else at debug.
+// WriteError serializes err as the standard envelope with its status code. The
+// logger is required; a nil logger panics instead of silently dropping the log
+// line. 5xx codes are logged at error level, everything else at debug.
 func WriteError(w http.ResponseWriter, logger *slog.Logger, err *APIError) {
-	if logger != nil {
-		level := slog.LevelDebug
-
-		if err.Status >= http.StatusInternalServerError {
-			level = slog.LevelError
-		}
-
-		logger.Log(context.Background(), level, "request error",
-			"status", err.Status, "code", err.Code, "message", err.Message)
+	if logger == nil {
+		panic("httpx: WriteError requires a non-nil logger")
 	}
+
+	level := slog.LevelDebug
+
+	if err.Status >= http.StatusInternalServerError {
+		level = slog.LevelError
+	}
+
+	logger.Log(context.Background(), level, "request error",
+		"status", err.Status, "code", err.Code, "message", err.Message)
 
 	w.Header().Set(HeaderErrorMarker, "1")
 	w.Header().Set("Content-Type", "application/json")
@@ -144,13 +147,18 @@ func WriteError(w http.ResponseWriter, logger *slog.Logger, err *APIError) {
 	_ = json.NewEncoder(w).Encode(envelope{Error: err.StructuredError})
 }
 
-// WriteJSON writes a 2xx JSON body. Encoding failures are logged, not surfaced —
-// headers are already committed by then.
+// WriteJSON writes a 2xx JSON body. The logger is required; a nil logger panics
+// instead of silently dropping the encode-failure log line. Encoding failures
+// are logged, not surfaced — headers are already committed by then.
 func WriteJSON(w http.ResponseWriter, logger *slog.Logger, status int, body any) {
+	if logger == nil {
+		panic("httpx: WriteJSON requires a non-nil logger")
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 
-	if err := json.NewEncoder(w).Encode(body); err != nil && logger != nil {
+	if err := json.NewEncoder(w).Encode(body); err != nil {
 		logger.Error("failed to encode response body", "error", err)
 	}
 }

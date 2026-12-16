@@ -131,7 +131,7 @@ func TestDeviceProxyForwardsBufferedBodyWithContentLength(t *testing.T) {
 
 	mux := http.NewServeMux()
 
-	registerDeviceProxyRoutes(mux, proxy, httpx.NewBodyIntake(1), httpx.JSONBodyTimeout)
+	registerDeviceProxyRoutes(slog.New(slog.DiscardHandler), mux, proxy, httpx.NewBodyIntake(1), httpx.JSONBodyTimeout)
 
 	frontDoor := httptest.NewServer(mux)
 
@@ -209,7 +209,7 @@ func TestDeviceProxyRejectsOversizedBodiesByPrefix(t *testing.T) {
 		t.Run(test.path, func(t *testing.T) {
 			mux := http.NewServeMux()
 
-			registerDeviceProxyRoutes(mux, proxy, httpx.NewBodyIntake(1), httpx.JSONBodyTimeout)
+			registerDeviceProxyRoutes(slog.New(slog.DiscardHandler), mux, proxy, httpx.NewBodyIntake(1), httpx.JSONBodyTimeout)
 
 			request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(strings.Repeat("x", test.maxBytes+1)))
 			response := httptest.NewRecorder()
@@ -255,7 +255,7 @@ func TestDeviceProxyTimesOutSlowBodyAndClosesConnection(t *testing.T) {
 
 	proxyIntake := httpx.NewBodyIntake(1)
 
-	registerDeviceProxyRoutes(mux, proxy, proxyIntake, timeout)
+	registerDeviceProxyRoutes(slog.New(slog.DiscardHandler), mux, proxy, proxyIntake, timeout)
 
 	server := httptest.NewServer(httpx.ArmBodyDeadline(frontend.TraversalGuard(mux), httpx.JSONBodyTimeout))
 
@@ -315,7 +315,7 @@ func TestDeviceProxyIntakeHasIndependentSlots(t *testing.T) {
 	mux := http.NewServeMux()
 	proxyIntake := httpx.NewBodyIntake(1)
 
-	registerDeviceProxyRoutes(mux, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), proxyIntake, time.Second)
+	registerDeviceProxyRoutes(slog.New(slog.DiscardHandler), mux, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), proxyIntake, time.Second)
 
 	managementIntake := httpx.NewBodyIntake(1)
 	blockedBody := &stalledProxyBody{started: make(chan struct{}), release: make(chan struct{})}
@@ -390,7 +390,7 @@ func closeServerWithin(t *testing.T, server *httptest.Server) {
 
 func TestRejectWebSocketBodyBeforeUpgrade(t *testing.T) {
 	called := false
-	handler := rejectWebSocketBody(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := rejectWebSocketBody(slog.New(slog.DiscardHandler), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		called = true
 	}))
 	request := httptest.NewRequest(http.MethodGet, "/ws/events", strings.NewReader("body"))

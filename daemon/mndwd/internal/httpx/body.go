@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -124,11 +125,12 @@ func (i *BodyIntake) Read(w http.ResponseWriter, r *http.Request, limit BodyLimi
 	return nil
 }
 
-// Middleware reads each request body with the bound selected by limitFor.
-func (i *BodyIntake) Middleware(limitFor func(*http.Request) BodyLimit, next http.Handler) http.Handler {
+// Middleware reads each request body with the bound selected by limitFor and
+// writes rejections through logger.
+func (i *BodyIntake) Middleware(logger *slog.Logger, limitFor func(*http.Request) BodyLimit, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if apiErr := i.Read(w, r, limitFor(r)); apiErr != nil {
-			WriteError(w, nil, apiErr)
+			WriteError(w, logger, apiErr)
 
 			return
 		}

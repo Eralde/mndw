@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +20,7 @@ func TestWriteErrorMarksDaemonErrorResponses(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 
-			WriteError(response, nil, NewError(test.status, test.code, "failure"))
+			WriteError(response, slog.New(slog.DiscardHandler), NewError(test.status, test.code, "failure"))
 
 			if response.Code != test.status {
 				t.Fatalf("status = %d, want %d", response.Code, test.status)
@@ -44,4 +45,24 @@ func TestWriteErrorMarksDaemonErrorResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWriteErrorRequiresLogger(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WriteError accepted a nil logger")
+		}
+	}()
+
+	WriteError(httptest.NewRecorder(), nil, NewError(http.StatusInternalServerError, CodeInternal, "failure"))
+}
+
+func TestWriteJSONRequiresLogger(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WriteJSON accepted a nil logger")
+		}
+	}()
+
+	WriteJSON(httptest.NewRecorder(), nil, http.StatusOK, map[string]any{"ok": true})
 }

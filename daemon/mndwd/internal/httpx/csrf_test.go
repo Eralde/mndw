@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,7 +25,7 @@ func TestRequireCSRFWritesForbiddenWhenMissing(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 
-	if RequireCSRF(w, nil, r) {
+	if RequireCSRF(w, slog.New(slog.DiscardHandler), r) {
 		t.Fatal("RequireCSRF = true when header missing")
 	}
 
@@ -39,7 +40,7 @@ func TestRequireCSRFPassesWhenPresent(t *testing.T) {
 
 	r.Header.Set("X-Mndw-Csrf", "1")
 
-	if !RequireCSRF(w, nil, r) {
+	if !RequireCSRF(w, slog.New(slog.DiscardHandler), r) {
 		t.Fatal("RequireCSRF = false when header present")
 	}
 

@@ -512,11 +512,11 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return httpx.BodyLimit{MaxBytes: events.MaxEventPayloadBytes * 4, Timeout: httpx.JSONBodyTimeout, TooLargeCode: httpx.CodeBodyTooLarge}
 	}
 
-	mux.Handle("POST /_internal/hook", intake.Middleware(hookLimit, events.NewHookHandler(ingestPublisher, normalizer)))
+	mux.Handle("POST /_internal/hook", intake.Middleware(logger, hookLimit, events.NewHookHandler(ingestPublisher, normalizer)))
 
 	eventSessions := events.NewSessions()
 
-	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin, events.WithSessions(eventSessions, authz.SessionKey), events.WithSessionCheck(events.SessionCheckInterval, func(request *http.Request) bool { return verifier.Verdict(request) == authz.VerdictRefused })))))
+	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(logger, events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin, events.WithSessions(eventSessions, authz.SessionKey), events.WithSessionCheck(events.SessionCheckInterval, func(request *http.Request) bool { return verifier.Verdict(request) == authz.VerdictRefused })))))
 
 	access := registerAccess(mux, core, intake)
 	var eventRCIClient *rci.Client
@@ -624,7 +624,7 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 
 	proxyIntake := httpx.NewBodyIntake(httpx.DefaultBodyIntakeLimit)
 
-	registerDeviceProxyRoutes(mux, endSessionOnLogout(proxy, verifier, eventSessions), proxyIntake, httpx.JSONBodyTimeout)
+	registerDeviceProxyRoutes(logger, mux, endSessionOnLogout(proxy, verifier, eventSessions), proxyIntake, httpx.JSONBodyTimeout)
 
 	apiReserved := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		http.NotFound(writer, request)
@@ -649,8 +649,8 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 	return nil
 }
 
-func registerDeviceProxyRoutes(mux *http.ServeMux, proxy http.Handler, intake *httpx.BodyIntake, timeout time.Duration) {
-	proxyHandler := intake.Middleware(func(request *http.Request) httpx.BodyLimit {
+func registerDeviceProxyRoutes(logger *slog.Logger, mux *http.ServeMux, proxy http.Handler, intake *httpx.BodyIntake, timeout time.Duration) {
+	proxyHandler := intake.Middleware(logger, func(request *http.Request) httpx.BodyLimit {
 		return deviceProxyBodyLimit(request, timeout)
 	}, proxy)
 
@@ -674,11 +674,11 @@ func deviceProxyBodyLimit(request *http.Request, timeout time.Duration) httpx.Bo
 	return httpx.BodyLimit{MaxBytes: maxBytes, Timeout: timeout, TooLargeCode: httpx.CodeBodyTooLarge}
 }
 
-func rejectWebSocketBody(next http.Handler) http.Handler {
+func rejectWebSocketBody(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.ContentLength != 0 {
 			writer.Header().Set("Connection", "close")
-			httpx.WriteError(writer, nil, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "websocket requests must not have a body"))
+			httpx.WriteError(writer, logger, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "websocket requests must not have a body"))
 
 			return
 		}
@@ -713,7 +713,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 	mgmtMux := http.NewServeMux()
 
 	mgmtHandler.Register(mgmtMux)
-	mux.Handle("/api/mgmt/", core.verifier.Middleware(intake.Middleware(mgmt.BodyLimitForRequest(maxUploadBytes), mgmtMux)))
+	mux.Handle("/api/mgmt/", core.verifier.Middleware(intake.Middleware(core.logger, mgmt.BodyLimitForRequest(maxUploadBytes), mgmtMux)))
 
 	return mgmtMux, mgmtHandler.RecoverPendingUpdates
 }
@@ -738,7 +738,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 		return httpx.BodyLimit{MaxBytes: httpx.MaxJSONBodyBytes, Timeout: httpx.JSONBodyTimeout, TooLargeCode: httpx.CodeBodyTooLarge}
 	}
 
-	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(accessLimit, accessMux)))
+	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(core.logger, accessLimit, accessMux)))
 
 	return accessAssembly{session: session, telemetry: telemetry}
 }

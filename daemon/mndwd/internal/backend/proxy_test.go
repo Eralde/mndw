@@ -690,6 +690,10 @@ func proxyTestGateway(t *testing.T, socketPath string, logger *slog.Logger) http
 func proxyTestGatewayWithConfig(t *testing.T, socketPath string, logger *slog.Logger, cfg GatewayConfig) http.Handler {
 	t.Helper()
 
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 
 	setSupervisorServiceRecordForTest(runtime.supervisor, "demo", &serviceRecord{

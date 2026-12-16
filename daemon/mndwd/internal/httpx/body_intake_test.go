@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func TestBodyIntakeClearsDeadlineBeforeHandlerForKnownAndChunkedBodies(t *testin
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			intake := NewBodyIntake(1)
-			handler := intake.Middleware(func(*http.Request) BodyLimit {
+			handler := intake.Middleware(slog.New(slog.DiscardHandler), func(*http.Request) BodyLimit {
 				return BodyLimit{MaxBytes: 16, Timeout: timeout, TooLargeCode: CodeBodyTooLarge}
 			}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				if request.URL.Path == "/second" {
@@ -99,7 +100,7 @@ func TestBodyIntakeClearsDeadlineBeforeHandlerForKnownAndChunkedBodies(t *testin
 func TestBodyIntakeTimesOutSlowBodyAndClosesConnection(t *testing.T) {
 	const timeout = 100 * time.Millisecond
 	intake := NewBodyIntake(1)
-	handler := intake.Middleware(func(*http.Request) BodyLimit {
+	handler := intake.Middleware(slog.New(slog.DiscardHandler), func(*http.Request) BodyLimit {
 		return BodyLimit{MaxBytes: 16, Timeout: timeout, TooLargeCode: CodeBodyTooLarge}
 	}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("handler ran before body intake finished")

@@ -532,16 +532,44 @@ describe('Header logout', () => {
 
   it('logs out of the router', async () => {
     const target = document.createElement('div');
+    const services = createHostServices();
+    const requestLogout = vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(true);
 
     document.body.appendChild(target);
 
-    const component = mount(Header, {target, context: createHostServicesContext(createHostServices())});
+    logout.mockClear();
+    events.length = 0;
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
 
     target.querySelector('.mndw-header__logout')?.dispatchEvent(new Event('click', {bubbles: true}));
     await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
 
+    expect(requestLogout).toHaveBeenCalledTimes(1);
     expect(events).toEqual(['logout-start']);
     void unmount(component);
+  });
+
+  it('does not log out when a page guard asks the user to stay', async () => {
+    const target = document.createElement('div');
+    const services = createHostServices();
+    const requestLogout = vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(false);
+
+    document.body.appendChild(target);
+    logout.mockClear();
+    events.length = 0;
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      target.querySelector('.mndw-header__logout')?.dispatchEvent(new Event('click', {bubbles: true}));
+      await vi.waitFor(() => expect(requestLogout).toHaveBeenCalledTimes(1));
+
+      expect(logout).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+    } finally {
+      await unmount(component);
+    }
   });
 });
 

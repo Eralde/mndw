@@ -372,6 +372,12 @@
     "message": "A plugin was updated. Reload the page to use the new version.",
     "reload": "Reload"
   },
+  "leave": {
+    "error-title": "Leave this page?",
+    "error-message": "The page could not check for unsaved changes. Leave anyway?",
+    "leave": "Leave",
+    "stay": "Stay"
+  },
   "common": {
     "cancel": "Cancel",
     "confirm": "Confirm",

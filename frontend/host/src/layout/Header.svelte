@@ -57,6 +57,10 @@ function handleLocaleChange(event: Event): void {
 }
 
 async function handleLogout(): Promise<void> {
+  if (!await services.leaveGuards.requestLogout()) {
+    return;
+  }
+
   try {
     await new Promise<void>((resolve) => {
       services.rci.logout()

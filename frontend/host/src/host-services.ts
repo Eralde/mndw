@@ -40,6 +40,10 @@ import {getPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
 import {dismissPluginReloadHint, showPluginReloadHint} from './runtime/plugin-reload-hint.js';
 import {HOST_VERSION} from './services/host-version.js';
 import {ToastStore} from './services/toast/toast.svelte.js';
+import {type LeaveGuardService, createLeaveGuardService} from './services/leave-guard/leave-guard.service.js';
+import {createLeaveHooks} from './router/leave-hooks.js';
+import {confirmHost} from './services/overlay/host-overlay.js';
+import {hostT} from './services/host-i18n.svelte.js';
 
 export interface HostEnv {
   fetch?: typeof globalThis.fetch;
@@ -57,6 +61,7 @@ export interface HostServices {
   locale: LocaleService;
   registry: PluginRegistry;
   router: AppRouterService;
+  leaveGuards: LeaveGuardService;
   opkgClient: OpkgClient;
   serviceClient: ServiceClient;
   selfUpdateClient: SelfUpdateClient;
@@ -76,6 +81,43 @@ export interface HostServices {
   toast: ToastStore;
 }
 
+function createRouterWithLeaveGuards(hostOverlay: OverlayService): {
+  router: AppRouterService;
+  leaveGuards: LeaveGuardService;
+} {
+  const routerRef: {current?: AppRouterService} = {};
+  const leaveGuards = createLeaveGuardService({
+    hasRoute: (owner) => routerRef.current?.current?.pluginPages.baseRouteOf(owner) !== undefined,
+    confirmOnError: (signal) =>
+      confirmHost(hostOverlay, {
+        title: hostT('leave.error-title'),
+        message: hostT('leave.error-message'),
+        confirmLabel: hostT('leave.leave'),
+        cancelLabel: hostT('leave.stay'),
+        danger: true,
+        signal,
+      }),
+    logError: (error) => console.error('[mndw] Plugin leave guard failed:', error),
+  });
+  const leaveHooks = createLeaveHooks({
+    request: (target, proceed) => leaveGuards.request(target, proceed),
+    getPageTable: () =>
+      routerRef.current?.current?.pluginPages ?? {
+        baseRouteOf: () => undefined,
+        pluginNameOf: () => undefined,
+      },
+    takeRawLink: (pathname) => leaveGuards.takeRawLink(pathname),
+    takeTraversal: () => leaveGuards.takeTraversal(),
+    navigate: (pathname, options) => routerRef.current?.current?.navigate(pathname as `/${string}`, options),
+    logError: (error) => console.error('[mndw] Router navigation failed:', error),
+  });
+  const router = createAppRouterService({leaveHooks});
+
+  routerRef.current = router;
+
+  return {router, leaveGuards};
+}
+
 export function createHostServices(env: HostEnv = {}): HostServices {
   const fetchImpl = env.fetch ?? globalThis.fetch;
   const sessionExpiry = createSessionExpiry();
@@ -91,10 +133,11 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   });
   const registry = createPluginRegistry({catalog});
   const eventStream = createEventStreamService();
-  const router = createAppRouterService();
   const overlayRuntime = createOverlayRuntime();
   const uiOverlay = createUiOverlayService(overlayRuntime);
   const hostOverlay = createPluginOverlayService('@host', '@host', overlayRuntime).service;
+  const {router, leaveGuards} = createRouterWithLeaveGuards(hostOverlay);
+
   const toast = new ToastStore();
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
@@ -115,6 +158,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     locale,
     registry,
     router,
+    leaveGuards,
     opkgClient: createOpkgClient(fetchImpl, restOptions),
     serviceClient: createServiceClient(fetchImpl, restOptions),
     selfUpdateClient: createSelfUpdateClient(fetchImpl, restOptions),

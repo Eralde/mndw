@@ -1,7 +1,7 @@
 import {isReservedPageRoute} from '@mndw/sdk-internal';
 import {untrack} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
-import {type RouteComponent, createRouter} from 'sv-router';
+import {type Hooks, type RouteComponent, createRouter} from 'sv-router';
 import DashboardPage from '../dashboard/DashboardPage.svelte';
 import AppShell from '../layout/AppShell.svelte';
 import NotFoundPage from '../pages/NotFoundPage.svelte';
@@ -193,7 +193,7 @@ function repairMalformedPagePath(router: AppRouter): void {
  * Creates graph-owned router state. Must be called after the registry is populated.
  * Malformed page wildcard paths are repaired before Router's initial navigation can decode them.
  */
-export function createAppRouterService(): AppRouterService {
+export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRouterService {
   let currentRouter: AppRouter | undefined;
   // Reactive so PagePluginHost re-derives its route match when a refresh swaps the table: the registry
   // changes before the table does, and a swap that keeps the URL changes nothing else the host reads.
@@ -204,7 +204,10 @@ export function createAppRouterService(): AppRouterService {
     const {routes: pluginRoutes, pageTable} = buildPluginRoutes(registry);
     const hostRoutes = buildHostRouteTable(pluginRoutes);
     const branch = {layout: AppShell, ...hostRoutes} as Record<string, RouteComponent>;
-    const routeTree = {[HOST_PATHS.dashboard]: branch};
+    const routeTree = {
+      [HOST_PATHS.dashboard]: branch,
+      ...(deps.leaveHooks === undefined ? {} : {hooks: deps.leaveHooks}),
+    };
     const router = createRouter(routeTree);
 
     pageTableCell.set('current', pageTable);

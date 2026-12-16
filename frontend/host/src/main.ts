@@ -56,6 +56,7 @@ function mountApp(): void {
     throw new Error('Missing #app mount target');
   }
 
+  services.leaveGuards.install(window);
   mount(App, {target, props: {services}});
 }
 

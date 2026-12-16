@@ -49,6 +49,7 @@ const coordinator = new PageMountCoordinator({
       hostInfo,
       deviceInfo,
       pageRoute: controller.pageRoute,
+      leaveGuards: services.leaveGuards,
       catalogCell: plugin.catalog,
       services: pluginContextServices,
     });

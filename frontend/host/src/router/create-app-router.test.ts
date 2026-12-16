@@ -3,6 +3,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('../runtime/plugin-registry.js', () => ({}));
 
+import type {HooksContext} from 'sv-router';
 import type {LoadedPage, LoadedPlugin} from '../runtime/plugin-registry.js';
 import type {PageListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
@@ -12,11 +13,14 @@ import NotFoundPage from '../pages/NotFoundPage.svelte';
 import PagePluginHost from '../pages/PagePluginHost.svelte';
 import SettingsPage from '../pages/settings/SettingsPage.svelte';
 import {
+  type AppRouter,
   buildHostRouteTable,
   buildPluginRoutes as buildPluginRoutesForRegistry,
   createAppRouterService,
   resolvePageRoute,
 } from './create-app-router.js';
+import {createLeaveHooks} from './leave-hooks.js';
+import {createLeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
 
 const pluginRegistry = {
   getPages: vi.fn((): LoadedPage[] => []),
@@ -64,6 +68,34 @@ function widget(name: string): LoadedPlugin {
   };
 
   return {entry, module: {createInstance: vi.fn()}};
+}
+
+function createGuardedRouter(getPages: () => LoadedPage[] = () => [page('draft-page', 'Draft', '/draft')]): {
+  router: AppRouter;
+  routerService: ReturnType<typeof createAppRouterService>;
+  leaveGuards: ReturnType<typeof createLeaveGuardService>;
+  leaveHooks: ReturnType<typeof createLeaveHooks>;
+} {
+  const routerRef: {current?: AppRouter} = {};
+  const leaveGuards = createLeaveGuardService({
+    hasRoute: (owner) => routerRef.current?.pluginPages.baseRouteOf(owner) !== undefined,
+    confirmOnError: () => Promise.resolve(false),
+    logError: vi.fn(),
+  });
+  const leaveHooks = createLeaveHooks({
+    request: (target, proceed) => leaveGuards.request(target, proceed),
+    getPageTable: () => routerRef.current?.pluginPages ?? {baseRouteOf: () => undefined, pluginNameOf: () => undefined},
+    takeRawLink: (pathname) => leaveGuards.takeRawLink(pathname),
+    takeTraversal: () => leaveGuards.takeTraversal(),
+    navigate: (pathname, options) => routerRef.current?.navigate(pathname as `/${string}`, options),
+    logError: vi.fn(),
+  });
+  const routerService = createAppRouterService({leaveHooks});
+  const router = routerService.create({getPages});
+
+  routerRef.current = router;
+
+  return {router, routerService, leaveGuards, leaveHooks};
 }
 
 describe('buildPluginRoutes', () => {
@@ -297,6 +329,134 @@ describe('createAppRouter', () => {
 
     await router.navigate('/');
     expect(router.route.pathname).toBe('/');
+  });
+
+  it('keeps leave hooks after refresh and lets a removed page route pass', async () => {
+    let pages = [page('draft-page', 'Draft', '/draft')];
+    const injectedRegistry = {getPages: vi.fn(() => pages)};
+    const {router, routerService, leaveGuards} = createGuardedRouter(() => pages);
+
+    const canLeave = vi.fn(() => false);
+
+    leaveGuards.register('draft-page', Symbol('draft-page'), {canLeave});
+
+    await router.navigate('/draft');
+    await router.navigate('/settings');
+
+    expect(router.route.pathname).toBe('/draft');
+    expect(window.location.pathname).toBe('/draft');
+    expect(canLeave).toHaveBeenCalledTimes(1);
+
+    routerService.refresh(injectedRegistry);
+    await router.navigate('/settings');
+
+    expect(router.route.pathname).toBe('/draft');
+    expect(canLeave).toHaveBeenCalledTimes(2);
+
+    pages = [];
+    routerService.refresh(injectedRegistry);
+    await vi.waitFor(() => {
+      expect(readNotFoundReason(router?.route.state)?.key).toBe('not-found.plugin-unavailable');
+    });
+
+    expect(canLeave).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses one normalized replay pass for a clicked link, then asks on a later click', async () => {
+    const {router, leaveGuards} = createGuardedRouter();
+    const canLeave = vi.fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const removeListeners = leaveGuards.install(window);
+    const anchor = document.createElement('a');
+
+    anchor.href = '/settings?node=007#details';
+    document.body.appendChild(anchor);
+    await router.navigate('/draft');
+    leaveGuards.register('draft-page', Symbol('draft-page'), {canLeave});
+
+    try {
+      anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      await router.navigate('/settings', {search: '?node=007', hash: '#details'});
+
+      await vi.waitFor(() => {
+        expect(window.location.pathname).toBe('/settings');
+      });
+
+      expect(window.location.search).toBe('?node=007');
+      expect(window.location.hash).toBe('#details');
+      expect(canLeave).toHaveBeenCalledTimes(1);
+
+      anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      await router.navigate('/settings', {search: '?node=007', hash: '#details'});
+
+      await vi.waitFor(() => {
+        expect(canLeave).toHaveBeenCalledTimes(2);
+      });
+
+      expect(window.location.search).toBe('?node=007');
+      expect(window.location.hash).toBe('#details');
+    } finally {
+      removeListeners();
+      anchor.remove();
+    }
+  });
+
+  it('keeps object search values raw through a held replay', async () => {
+    const {router, leaveGuards} = createGuardedRouter();
+    const canLeave = vi.fn(() => true);
+
+    await router.navigate('/draft');
+    leaveGuards.register('draft-page', Symbol('draft-page'), {canLeave});
+    await router.navigate('/settings', {search: {id: '007'}});
+
+    await vi.waitFor(() => {
+      expect(window.location.search).toBe('?id=007');
+    });
+
+    expect(canLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Back traverse a dirty page without holding or adding a history entry', async () => {
+    const {router, leaveGuards, leaveHooks} = createGuardedRouter();
+    const canLeave = vi.fn(() => false);
+
+    await router.navigate('/settings', {search: '?tab=x'});
+    await router.navigate('/draft');
+    leaveGuards.register('draft-page', Symbol('draft-page'), {canLeave});
+
+    const removeListeners = leaveGuards.install(window);
+    let hookError: unknown;
+    const handlePopState = (): void => {
+      try {
+        void leaveHooks.beforeLoad?.({
+          pathname: window.location.pathname,
+          search: Object.fromEntries(new URLSearchParams(window.location.search)),
+          hash: window.location.hash,
+          meta: {},
+        } as HooksContext);
+      } catch (error) {
+        hookError = error;
+      }
+    };
+    const historyLength = window.history.length;
+
+    window.addEventListener('popstate', handlePopState);
+
+    try {
+      window.history.back();
+
+      await vi.waitFor(() => {
+        expect(window.location.pathname).toBe('/settings');
+      });
+
+      expect(hookError).toBeUndefined();
+      expect(canLeave).not.toHaveBeenCalled();
+      expect(window.history.length).toBe(historyLength);
+    } finally {
+      window.removeEventListener('popstate', handlePopState);
+      removeListeners();
+    }
   });
 
   it('preserves raw child spelling at the router boundary', async () => {

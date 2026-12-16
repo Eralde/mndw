@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   MNDW_TOKENS,
+  type PageNavigation,
   PageRouteError,
   type PaletteTokenMap,
   type TelemetryClient,
@@ -19,6 +20,7 @@ import type {PluginNavigationRouter} from './plugin-navigation.js';
 import {EventStreamManager} from '../services/event-stream.service.js';
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {createHostServices} from '../host-services.js';
+import {createLeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
 import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import type {PageListEntry, PluginBackendDescriptor, WidgetListEntry} from './plugin-types.js';
 
@@ -92,6 +94,7 @@ type IsRequired<T, K extends keyof T> = T extends Required<Pick<T, K>> ? true : 
 function createPluginContext(options: TestPluginContextOptions): ReturnType<typeof createPluginContextImpl> {
   return createPluginContextImpl({
     ...options,
+    leaveGuards: Object.hasOwn(options, 'leaveGuards') ? options.leaveGuards : hostServices.leaveGuards,
     services: {...pluginContextServices, ...options.services},
   });
 }
@@ -376,6 +379,32 @@ describe('createPluginContext', () => {
     expect(widgetContext.kind).toBe('widget');
   });
 
+  it('adds page guard registration only to page navigation and disposes its scope', () => {
+    const leaveGuards = createLeaveGuardService({
+      hasRoute: () => true,
+      confirmOnError: () => Promise.resolve(false),
+      logError: vi.fn(),
+    });
+    const guard = {canLeave: vi.fn(() => true)};
+    const pageHandle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo,
+      pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}, leaveGuards});
+    const widgetHandle = createPluginContext({entry: widgetEntry(), instanceId: 'demo:2', hostInfo, deviceInfo,
+      leaveGuards});
+    const pageNavigation = pageHandle.context.navigation as PageNavigation;
+
+    expect('guard' in pageNavigation).toBe(true);
+    expect('guard' in widgetHandle.context.navigation).toBe(false);
+
+    const removeGuard = pageNavigation.guard(guard);
+
+    removeGuard();
+    pageHandle.dispose();
+    widgetHandle.dispose();
+
+    expect(leaveGuards.request({key: 'push:/settings', plugin: null}, vi.fn())).toBe('pass');
+    expect(guard.canLeave).not.toHaveBeenCalled();
+  });
+
   it('wires host navigation for this plugin and disables navigation after disposal', () => {
     const handle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo,
       pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
@@ -421,6 +450,15 @@ describe('createPluginContext', () => {
   it('rejects page contexts without a host-created route', () => {
     expect(() => createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo})).toThrow(
       'Page plugin "demo" requires a page route',
+    );
+  });
+
+  it('rejects page contexts without leave guard service', () => {
+    expect(() =>
+      createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo,
+        pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}, leaveGuards: undefined})
+    ).toThrow(
+      'Page plugin "demo" requires leave guards',
     );
   });
 });

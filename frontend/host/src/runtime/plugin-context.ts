@@ -1,6 +1,7 @@
 import {
   type BackendClient,
   type DeviceInfoData,
+  type LeaveGuard,
   type PageRoute,
   type PluginContext,
   type PluginToastOptions,
@@ -11,6 +12,7 @@ import {createPluginTimers} from '@mndw/sdk/internal/timers';
 import {
   type BackendDescriptor,
   PLUGIN_RCI_MANAGER_METHODS,
+  assertLeaveGuard,
   createBackendClient,
   createPluginRci,
 } from '@mndw/sdk-internal';
@@ -25,6 +27,7 @@ import {createPluginOverlayService} from '../services/overlay/overlay-manager.sv
 import type {ToastStore} from '../services/toast/toast.svelte.js';
 import {ScopedPluginStorage} from '../services/storage.service.js';
 import type {HostServices} from '../host-services.js';
+import type {LeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
 import type {PluginListEntry} from './plugin-types.js';
 import {createServiceFacade} from './service-facade.js';
 import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
@@ -244,12 +247,13 @@ export interface CreatePluginContextOptions {
   deviceInfo: DeviceInfoData;
   setTileTitle?: (title: string) => void;
   pageRoute?: PageRoute;
+  leaveGuards?: LeaveGuardService;
   catalogCell?: PluginCatalogCell;
   services: PluginContextServices;
 }
 
 export function createPluginContext(options: CreatePluginContextOptions): PluginContextHandle {
-  const {entry, instanceId, deviceInfo, setTileTitle, pageRoute, catalogCell, services} = options;
+  const {entry, instanceId, deviceInfo, setTileTitle, pageRoute, leaveGuards, catalogCell, services} = options;
   const getHostLocale = (): string => services.locale.getLocale();
   const subscribeHostLocaleValue = (callback: (locale: string) => void): () => void =>
     services.locale.subscribeLocale(callback);
@@ -259,6 +263,10 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
   if (entry.type === 'page' && pageRoute === undefined) {
     throw new Error(`Page plugin "${entry.name}" requires a page route`);
+  }
+
+  if (entry.type === 'page' && leaveGuards === undefined) {
+    throw new Error(`Page plugin "${entry.name}" requires leave guards`);
   }
 
   const lifetime = createPluginLifetime();
@@ -295,6 +303,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     services.overlayRuntime,
   );
   const eventFacadeId = createEventFacadeId();
+  const leaveScope = Symbol(`leave:${entry.name}:${instanceId}`);
   const events = eventStream.createFacade(eventFacadeId, entry.name, entry.capabilities ?? [], lifetime);
   let disposed = false;
   const pluginToasts = createPluginToastFacade(
@@ -312,6 +321,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     }
 
     disposed = true;
+    leaveGuards?.disposeScope(leaveScope);
     abortController.abort();
     lifetime.end();
 
@@ -327,7 +337,20 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         throw new Error(`Page plugin "${entry.name}" requires a page route`);
       }
 
-      return {kind: 'page' as const, pageRoute};
+      const pageNavigation = Object.freeze({
+        ...navigation,
+        guard: (guard: LeaveGuard): () => void => {
+          assertLeaveGuard(guard);
+
+          if (disposed || leaveGuards === undefined) {
+            return () => {};
+          }
+
+          return leaveGuards.register(entry.name, leaveScope, guard);
+        },
+      });
+
+      return {kind: 'page' as const, pageRoute, navigation: pageNavigation};
     })()
     : {kind: 'widget' as const, setTileTitle: setTileTitle ?? (() => {})};
   const context = {

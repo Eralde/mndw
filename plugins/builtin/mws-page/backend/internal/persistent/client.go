@@ -1,3 +1,6 @@
+// Package persistent drives the mws-page backend's persistent RCI session: it
+// keeps the session alive, collects target diagnostics, and tracks radio
+// power state for the page API.
 package persistent
 
 import (

@@ -1,3 +1,6 @@
+// Package manifest holds the raw wire structs the shared manifest validator
+// decodes into. Pointer fields tell a present zero value (refused) from an
+// absent field (the host default).
 package manifest
 
 type BackendKind string

@@ -1,3 +1,6 @@
+// Package httpsocket serves a net/http handler over a Unix socket with a
+// bounded graceful shutdown. mndwd's plugin host and Go plugin backends share
+// it so sockets are created and cleaned up the same way everywhere.
 package httpsocket
 
 import (

@@ -247,7 +247,6 @@ func TestWireGoldenFixtures(t *testing.T) {
 
 	for _, tc := range []struct{ path, fixture string }{
 		{"/api/mgmt/list", "list.json"},
-		{"/api/mgmt/pending", "pending.json"},
 	} {
 		resp, err := http.Get(srv.URL + tc.path)
 		if err != nil {
@@ -419,7 +418,7 @@ func TestWireGoldensCoverEveryListEntryField(t *testing.T) {
 
 	declareWirePaths(entryType, "", declared)
 
-	for _, name := range []string{"list.json", "pending.json"} {
+	for _, name := range []string{"list.json"} {
 		var body struct {
 			Plugins []any `json:"plugins"`
 		}

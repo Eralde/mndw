@@ -8,7 +8,7 @@ const readFixture = (name: string): unknown => {
 };
 
 describe('management wire contract', () => {
-  it.each(['list.json', 'pending.json'])('decodes %s losslessly', (name) => {
+  it.each(['list.json'])('decodes %s losslessly', (name) => {
     const fixture = readFixture(name) as {plugins: unknown[]};
 
     // Zod strips unknown keys, so equality proves every daemon field is modelled.

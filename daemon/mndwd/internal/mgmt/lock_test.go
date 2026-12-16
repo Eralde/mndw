@@ -122,8 +122,8 @@ func TestListEntryCarriesLock(t *testing.T) {
 		}
 	}
 
-	pending := listPlugins(t, srv, "/api/mgmt/pending")
-	locked, ok := findEntry(pending, "locked-service")
+	entries := listPlugins(t, srv, "/api/mgmt/list")
+	locked, ok := findEntry(entries, "locked-service")
 
 	if !ok {
 		t.Fatal("locked pending plugin missing from list")
@@ -133,7 +133,7 @@ func TestListEntryCarriesLock(t *testing.T) {
 		t.Fatalf("pending lock = %+v, want SDK 2.0.0", locked.Lock)
 	}
 
-	plain, ok := findEntry(pending, "plain-service")
+	plain, ok := findEntry(entries, "plain-service")
 
 	if !ok {
 		t.Fatal("plugin without lock missing from list")

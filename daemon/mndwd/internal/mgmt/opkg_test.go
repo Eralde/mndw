@@ -64,6 +64,7 @@ func TestRemovedManagementRoutesReturnNotFound(t *testing.T) {
 	}).Register(mux)
 
 	for _, path := range []string{
+		"/api/mgmt/pending",
 		"/api/mgmt/opkg/list-installed",
 		"/api/mgmt/opkg/list-available",
 	} {

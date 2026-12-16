@@ -1,5 +1,5 @@
 // Package mgmt implements the /api/mgmt/* management API:
-// upload, approve/deny, enable/disable, delete, the merged list/pending views,
+// upload, approve/deny, enable/disable, delete, the list view,
 // and the /api/mgmt/opkg/* package-manager endpoints.
 //
 // The whole surface is session-gated by the authz middleware wired in cmd/mndwd.
@@ -315,7 +315,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 func (h *pluginsAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/mgmt/upload", h.handleUpload)
 	mux.HandleFunc("GET /api/mgmt/list", h.handleList)
-	mux.HandleFunc("GET /api/mgmt/pending", h.handlePending)
 	mux.HandleFunc("POST /api/mgmt/approve", h.handleApprove)
 	mux.HandleFunc("POST /api/mgmt/deny", h.handleDeny)
 	mux.HandleFunc("POST /api/mgmt/enable", h.handleEnable)
@@ -342,7 +341,7 @@ type ActivationBlocker struct {
 	Prerequisite backend.BlockerPrerequisite `json:"prerequisite,omitempty"`
 }
 
-// ListEntry is one plugin as surfaced by list/pending. It merges manifest display
+// ListEntry is one plugin as surfaced by the list. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor. Names holds the
 // manifest label and description translated into each declared locale whose catalog
 // has them, so the host shows a plugin that does not run without a catalog request.
@@ -387,25 +386,6 @@ func (h *pluginsAPI) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"plugins": entries})
-}
-
-func (h *pluginsAPI) handlePending(w http.ResponseWriter, _ *http.Request) {
-	entries, err := h.buildList()
-	if err != nil {
-		httpx.WriteError(w, h.logger, err)
-
-		return
-	}
-
-	pending := make([]ListEntry, 0)
-
-	for _, e := range entries {
-		if e.Approval == state.ApprovalPending || e.PendingUpdate != nil {
-			pending = append(pending, e)
-		}
-	}
-
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"plugins": pending})
 }
 
 // buildList merges uploaded plugins (from state) with builtin plugins (scanned from

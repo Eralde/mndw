@@ -101,7 +101,7 @@ manifest-schema compatibility wrapper.
 
 `contracts/mgmt/fixtures` is golden evidence for the management list-entry wire
 shape. The Go handler test (`internal/mgmt/wire_contract_test.go`) seeds fixed
-state and requires `GET /api/mgmt/list`, `GET /api/mgmt/pending`, and
+state and requires `GET /api/mgmt/list` and
 `POST /api/mgmt/capability` to match the golden evidence. The host test
 (`frontend/host/src/runtime/mgmt-wire-contract.test.ts`) requires each golden to
 decode losslessly; that is the cross-language gate. A Go reflection test

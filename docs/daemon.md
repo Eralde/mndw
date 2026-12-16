@@ -35,7 +35,7 @@ POST /api/mgmt/upload
   → manifest validation and static command checks
   → backend architecture check (BACKEND_ARCH_MISMATCH)
   → staging/<name>/ (non-executable)
-  → pending capability summary
+  → staged, awaiting approval
 
 POST /api/mgmt/approve
   → explicit package installation
@@ -53,12 +53,13 @@ covers first installs and updates. It does not compare MIPS `e_flags`, so a hard
 build with `GOMIPS=softfloat`.
 
 Uploading a ZIP for an installed, approved user plugin stages an in-place update and leaves its current version
-running. The update appears in `/api/mgmt/pending`; approve or deny with the staged digest. `/api/mgmt/update` is
-removed. A changed backend, backend setting, new capability, or file readable by the backend requires approval.
+running. The update appears in `/api/mgmt/list` as the plugin's `pendingUpdate` projection; approve or deny with the
+staged digest. `/api/mgmt/update` is removed. A changed backend, backend setting, new capability, or file readable by
+the backend requires approval.
 
 Service activation is owned by the backend runtime; startup reconciles approved
 and enabled services without background package-install retries. `upload`, `approve`, `deny`, `enable`, `disable`,
-`delete`, `restart`, `list`, and `pending` complete management.
+`delete`, `restart`, and `list` complete management.
 
 ### Plugin file layout
 

@@ -676,6 +676,20 @@ func findEntry(entries []ListEntry, name string) (ListEntry, bool) {
 	return ListEntry{}, false
 }
 
+func pendingEntries(t *testing.T, srv *httptest.Server) []ListEntry {
+	t.Helper()
+
+	out := make([]ListEntry, 0)
+
+	for _, entry := range listPlugins(t, srv, "/api/mgmt/list") {
+		if entry.Approval == state.ApprovalPending || entry.PendingUpdate != nil {
+			out = append(out, entry)
+		}
+	}
+
+	return out
+}
+
 const noBackendManifest = `{
   "manifestVersion": 1, "name": "hello", "version": "1.0.0",
   "type": "widget", "label": "Hello", "entry": "index.js",
@@ -754,7 +768,7 @@ func TestUploadBackendPendingThenApprove(t *testing.T) {
 	}
 
 	// Shows up as pending with its declared capabilities.
-	pending := listPlugins(t, srv, "/api/mgmt/pending")
+	pending := pendingEntries(t, srv)
 	e, ok := findEntry(pending, "svc")
 
 	if !ok {
@@ -797,7 +811,7 @@ func TestUploadBackendPendingThenApprove(t *testing.T) {
 	}
 
 	// Nothing left in pending.
-	if p := listPlugins(t, srv, "/api/mgmt/pending"); len(p) != 0 {
+	if p := pendingEntries(t, srv); len(p) != 0 {
 		t.Errorf("expected empty pending after approve, got %d", len(p))
 	}
 }
@@ -1083,7 +1097,7 @@ func TestBuiltinUploadConflicts(t *testing.T) {
 	assertCode(t, resp, "CONFLICT")
 }
 
-func TestPendingListsApprovedPluginWithStagedUpdate(t *testing.T) {
+func TestListProjectsStagedUpdateForApprovedPlugin(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
@@ -1092,12 +1106,12 @@ func TestPendingListsApprovedPluginWithStagedUpdate(t *testing.T) {
 
 	staged := uploadStagedUpdate(t, srv, strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1), "new")
 
-	entries := listPlugins(t, srv, "/api/mgmt/pending")
+	entries := listPlugins(t, srv, "/api/mgmt/list")
 	entry, found := findEntry(entries, "svc")
 
 	if !found || entry.Approval != state.ApprovalApproved || entry.PendingUpdate == nil ||
 		entry.PendingUpdate.Digest != staged.PendingUpdate.Digest || entry.PendingUpdate.Version != "2.0.0" {
-		t.Fatalf("pending list entry = %+v, found=%t; want approved plugin with staged update", entry, found)
+		t.Fatalf("list entry = %+v, found=%t; want approved plugin with staged update", entry, found)
 	}
 }
 
@@ -1122,12 +1136,6 @@ func TestRemovalPendingPluginDoesNotProjectStagedUpdate(t *testing.T) {
 
 	if !found || entry.PendingUpdate != nil {
 		t.Fatalf("list entry = %+v, found=%t; want installed plugin without staged update projection", entry, found)
-	}
-
-	pending := listPlugins(t, srv, "/api/mgmt/pending")
-
-	if entry, found := findEntry(pending, "svc"); found {
-		t.Fatalf("pending entry = %+v; removal-pending plugin must not be offered for update", entry)
 	}
 }
 

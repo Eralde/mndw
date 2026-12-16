@@ -232,6 +232,10 @@ For a WebSocket route such as `path: "terminal"`:
 The gateway may split a message into several frames (currently those over 8 KiB). Backend WebSocket readers must
 reassemble fragments as required by RFC 6455.
 
+If the plugin's connection breaks exactly between two frames of one message, the browser can receive the first part
+as a complete message, followed at once by a close with code `1011`. Treat a message that fails to parse just before
+a `1011` close as part of that close.
+
 If maintenance or an update closes an existing browser socket, the gateway uses close code `1012` and
 reason `mndw updating`. Show an explicit reconnect action; do not silently recreate a session.
 Origin and route proxy behavior are implemented in

@@ -14,7 +14,31 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Changed
+
+- Lua and native (Nim, C, C++) plugin backends use less CPU on slow routers: on a mips router a busy Lua backend
+  went from about 47% to 38% of one core, a Nim one from 72% to 61%. The new daemon setting `host-gomaxprocs`
+  (`MNDW_HOST_GOMAXPROCS`, default 2) controls it; 0 leaves Go's own choice.
+
+#### Fixed
+
+- When a plugin is updated, other open dashboard tabs show a "Reload" notice instead of quietly running the old
+  version.
+- Deleting a plugin without keeping its data now also clears its widget settings in this browser, and a tab that
+  still has the plugin open can no longer write them back. Other browsers keep their own copy.
+
 ### For plugin authors
+
+#### Changed
+
+- `context.storage.shared` and `context.storage.instance` are cleared in the browser where the plugin is deleted,
+  unless the operator keeps the plugin's data; updates keep them. A context still open in another tab stops writing
+  once that tab learns of the delete.
+
+#### Fixed
+
+- `<mndw-field>` keeps its layout when a framework (Svelte `class=`, Vue `:class`, Angular `[class]`) replaces its
+  `class` attribute.
 
 ## 0.6.1 — 2026-12-16
 

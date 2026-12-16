@@ -171,6 +171,38 @@ static void storage_calls(void) {
   quiet();
 }
 
+static void shutdown_calls(void) {
+  uint64_t id = 0;
+  frames = fixture_frames("shutdown-calls");
+  host(0);
+  (void)expect_event(MNDW_EV_HELLO);
+  CHECK(mndw_core_ready(test_core) == MNDW_OK);
+  guest(1);
+
+  host(2);
+  const mndw_event shutdown = expect_event(MNDW_EV_SHUTDOWN);
+  CHECK(shutdown.deadline_ms == 5000 && str_is(shutdown.shutdown_reason, "stop") && wire_header(shutdown, 2));
+
+  CHECK(mndw_core_storage_put(test_core, MNDW_LIT("state"), MNDW_LIT("document"), 0, &id) == MNDW_OK && id == 1);
+  guest(3);
+  host(4);
+  (void)expect_result(1, MNDW_OK);
+
+  CHECK(mndw_core_timer_set(test_core, 1, 1000, 1000, 0, &id) == MNDW_OK && id == 2);
+  guest(5);
+  host(6);
+  host(7);
+  (void)expect_result(2, MNDW_OK);
+  const mndw_event timer = expect_event(MNDW_EV_TIMER);
+  CHECK(timer.id == 1 && timer.at_ms == 1000 && wire_header(timer, 7));
+
+  CHECK(mndw_core_timer_cancel(test_core, 1, 0, &id) == MNDW_OK && id == 3);
+  guest(8);
+  host(9);
+  CHECK(expect_result(3, MNDW_OK).timer_canceled == 1);
+  quiet();
+}
+
 static void rci_calls(void) {
   uint64_t id = 0;
   greet();
@@ -428,6 +460,7 @@ static const struct {
     {"process-stream", process_stream},
     {"rci-calls", rci_calls},
     {"route-limits", route_limits},
+    {"shutdown-calls", shutdown_calls},
     {"storage-calls", storage_calls},
     {"unsupported-operation", unsupported_operation},
     {"websocket-credits", websocket_credits},

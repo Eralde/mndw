@@ -61,6 +61,35 @@ proc fixtureFrames(name, direction: string): seq[Frame] =
     if item["from"].getStr == direction:
       result.add decodeFrame(fixtureWire(item))
 
+proc gatedFixtureHostReader(
+  recorder: RecordingWriter,
+  name: string,
+  hostOpen: Future[Option[Frame]],
+): FrameReader =
+  let fixtureDir = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
+  let transcript = parseJson(readFile(fixtureDir / (name & ".json")))
+  let hostFrames = fixtureFrames(name, "host")
+  var guestFrames = 0
+  var guestFramesBefore: seq[int]
+  for item in transcript["frames"]:
+    if item["from"].getStr == "guest":
+      inc guestFrames
+    else:
+      guestFramesBefore.add(guestFrames)
+
+  var index = 0
+  result = proc(): Future[Option[Frame]] {.async.} =
+    if index >= hostFrames.len:
+      return await hostOpen
+
+    let next = (frame: hostFrames[index], guestFramesBefore: guestFramesBefore[index])
+    inc index
+    while recorder.frames.len < next.guestFramesBefore:
+      let changed = recorder.changed
+      doAssert not changed.isNil
+      await changed
+    return some(next.frame)
+
 proc fixtureWires(name, direction: string): seq[string] =
   let fixtureDir = getEnv("MNDW_FIXTURE_DIR", "contracts/hostproto/fixtures")
   let transcript = parseJson(readFile(fixtureDir / (name & ".json")))
@@ -2047,55 +2076,42 @@ suite "host protocol calls":
     check not readyPending.finished
     readyPending.complete()
 
-  test "shutdown hook gets the host budget and reason and can save state":
+  test "shutdown hook saves state and uses a timer, as the shutdown-calls transcript shows":
     let recorder = RecordingWriter()
-    let handshakeHost = fixtureFrames("handshake", "host")
-    let storageAnswer = fixtureFrames("storage-calls", "host")[0]
-    let callSent = newFuture[void]("shutdown storage call sent")
     let hostOpen = newFuture[Option[Frame]]("host kept open after shutdown save")
-    var readIndex = 0
-    let reader: FrameReader = proc(): Future[Option[Frame]] {.async.} =
-      case readIndex
-      of 0:
-        inc readIndex
-        return some(handshakeHost[0])
-      of 1:
-        inc readIndex
-        return some(handshakeHost[1])
-      of 2:
-        await callSent
-        inc readIndex
-        return some(storageAnswer)
-      else:
-        return await hostOpen
-    let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
-      if frame.header["t"].getStr == "call" and frame.header["op"].getStr == "storage.put" and
-          not callSent.finished:
-        callSent.complete()
-      await recordingWriter(recorder)(frame)
-    let backend = newBackend(reader, writer)
+    let reader = gatedFixtureHostReader(recorder, "shutdown-calls", hostOpen)
+    let backend = newBackend(reader, recordingWriter(recorder))
     var shutdownDeadlineMs = 0'i64
     var shutdownReason = ""
     var saved = false
+    var timerFired = false
+    let timerCompleted = newFuture[void]("shutdown timer fired")
+    var timer: Timer
     backend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
       shutdownDeadlineMs = deadlineMs
       shutdownReason = reason
       await service.storage().put("state", "document")
       saved = true
+      timer = service.every(1000, proc() =
+        timerFired = true
+        timer.cancel()
+        if not timerCompleted.finished:
+          timerCompleted.complete()
+      )
+      await timer.ready
+      await timerCompleted
     )
 
     waitFor backend.handshake()
     let read = backend.readLoop()
     check waitFor withTimeout(read, TestTimeoutMs * 10)
 
-    let expectedGuest = fixtureWires("storage-calls", "guest")
     check shutdownDeadlineMs == 5000
     check shutdownReason == "stop"
     check saved
-    check recorder.frames.len == 2
-    if recorder.frames.len == 2:
-      check encodeFrame(recorder.frames[0]) == fixtureWires("handshake", "guest")[0]
-      check encodeFrame(recorder.frames[1]) == expectedGuest[0]
+    check timerFired
+    check not hostOpen.finished
+    checkGuestFixtures(recorder, "shutdown-calls")
     hostOpen.complete(none(Frame))
 
   test "shutdown hook is bounded by the host deadline":

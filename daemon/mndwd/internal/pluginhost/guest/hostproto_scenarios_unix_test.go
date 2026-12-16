@@ -65,19 +65,32 @@ func getState(r *replay) {
 
 func programLine(text string) runner.ScenarioOutput { return runner.ScenarioOutput{Stdout: text} }
 
+func cancelRunAfterServing(r *replay) {
+	if err := r.waitServing(); err != nil {
+		r.t.Fatal(err)
+	}
+
+	r.cancelRun()
+}
+
 // replayScenarios is what surrounds each transcript. A transcript without an entry fails the replay, unless
 // its file says why the Go host cannot produce it.
 var replayScenarios = map[string]replayScenario{
 	"handshake": {
 		routes: stateRoute("GET"),
 		// The routes are registered while the adapter loads; ending the run earlier would race that.
-		after: map[int]func(*replay){1: func(r *replay) {
-			if err := r.waitServing(); err != nil {
-				r.t.Fatal(err)
-			}
-
-			r.cancelRun()
-		}},
+		after: map[int]func(*replay){1: cancelRunAfterServing},
+	},
+	"shutdown-calls": {
+		routes: stateRoute("GET"), storage: true, fakeClock: true,
+		after: map[int]func(*replay){
+			1: cancelRunAfterServing,
+			6: func(r *replay) {
+				if err := r.clock.Step(time.Second); err != nil {
+					r.t.Fatal(err)
+				}
+			},
+		},
 	},
 	"host-timers": {
 		routes: stateRoute("GET"), fakeClock: true,

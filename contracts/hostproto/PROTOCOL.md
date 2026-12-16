@@ -347,7 +347,7 @@ matter; a guest that exits before `shutdown` has failed.
 
 | Case | Fixture |
 | --- | --- |
-| Handshake and shutdown | [handshake.json](fixtures/handshake.json) |
+| Handshake and shutdown | [handshake.json](fixtures/handshake.json), [shutdown-calls.json](fixtures/shutdown-calls.json) |
 | HTTP request and answer | [http-call.json](fixtures/http-call.json) |
 | WebSocket accept and route limits | [route-limits.json](fixtures/route-limits.json), [websocket-route-direction.json](fixtures/websocket-route-direction.json) |
 | WebSocket frames, close, and returned credit | [websocket-credits.json](fixtures/websocket-credits.json), [credit-per-message.json](fixtures/credit-per-message.json) |

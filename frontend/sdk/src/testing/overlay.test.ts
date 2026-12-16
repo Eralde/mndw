@@ -173,6 +173,33 @@ describe('createTestOverlay', () => {
     expect(overlay.confirms[0]?.settled).toBe(true);
   });
 
+  it('settles a pending confirm with false when its signal aborts', async () => {
+    const overlay = createTestOverlay();
+    const controller = new AbortController();
+    const result = overlay.confirm({title: 'Delete?', signal: controller.signal});
+
+    expect(overlay.confirms[0]?.settled).toBe(false);
+
+    controller.abort();
+
+    await expect(result).resolves.toBe(false);
+    expect(overlay.confirms[0]?.settled).toBe(true);
+  });
+
+  it('settles a confirm with false at once when its signal is already aborted', async () => {
+    const overlay = createTestOverlay();
+    const controller = new AbortController();
+
+    controller.abort();
+
+    const result = overlay.confirm({title: 'Delete?', signal: controller.signal});
+
+    expect(overlay.confirms[0]?.settled).toBe(true);
+
+    await expect(result).resolves.toBe(false);
+    expect(overlay.confirms).toHaveLength(1);
+  });
+
   it('answers confirm from the preset and still records the call', async () => {
     const confirm = vi.fn(() => Promise.resolve(false));
     const overlay = createTestOverlay({confirm});

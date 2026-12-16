@@ -112,6 +112,8 @@ export interface OverlayConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** Aborting closes the dialog; the answer is `false`. */
+  signal?: AbortSignal;
 }
 
 export interface OverlaySession<Result = unknown> extends OverlayLayer<Result> {

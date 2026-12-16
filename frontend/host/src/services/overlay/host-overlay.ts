@@ -63,6 +63,10 @@ export async function confirmHost(
   hostService: OverlayService,
   options: OverlayConfirmOptions,
 ): Promise<boolean> {
+  if (options.signal?.aborted) {
+    return false;
+  }
+
   const session = openHostModal<boolean, {
     close: (confirmed: boolean) => void;
     confirmLabel?: string;
@@ -80,6 +84,19 @@ export async function confirmHost(
       danger: options.danger ?? false,
     },
   });
+
+  const signal = options.signal;
+
+  if (signal !== undefined) {
+    const closeOnAbort = (): void => {
+      session.close(false, 'api');
+    };
+
+    signal.addEventListener('abort', closeOnAbort, {once: true});
+
+    // The dialog settled on its own; the signal no longer needs the listener.
+    void session.closed.then(() => signal.removeEventListener('abort', closeOnAbort));
+  }
 
   const event = await session.closed;
 

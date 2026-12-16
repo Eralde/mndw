@@ -108,7 +108,7 @@ describe('confirmHost accessibility and result', () => {
 });
 
 describe('confirmHost dismissal paths', () => {
-  it('resolves false for Cancel, Escape, outside click, closeAll, unmount, and navigation', async () => {
+  it('resolves false for Cancel, Escape, outside click, closeAll, unmount, navigation, and abort', async () => {
     const root = document.createElement('div');
 
     document.body.appendChild(root);
@@ -153,9 +153,29 @@ describe('confirmHost dismissal paths', () => {
     navigate('host-navigation');
     await expect(navigationAnswer).resolves.toBe(false);
 
+    const {service: abortingOverlay} = createPluginOverlayService('abort', 'abort:1', runtime);
+    const abortController = new AbortController();
+    const abortAnswer = abortingOverlay.confirm({title: 'Abort?', signal: abortController.signal});
+
+    flushSync();
+    abortController.abort();
+    await expect(abortAnswer).resolves.toBe(false);
+
     expect(() => pluginOverlay.confirm({title: 'Disposed?'})).toThrow(/is disposed/);
     await unmount(host);
     root.remove();
+  });
+
+  it('opens nothing and resolves false when the signal is already aborted', async () => {
+    const {service: pluginOverlay} = createPluginOverlayService('demo', 'demo:1', runtime);
+    const abortController = new AbortController();
+
+    abortController.abort();
+
+    const answer = pluginOverlay.confirm({title: 'Too late?', signal: abortController.signal});
+
+    await expect(answer).resolves.toBe(false);
+    expect(runtime.store.layers).toEqual([]);
   });
 });
 

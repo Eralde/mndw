@@ -34,7 +34,9 @@ export interface TestOverlayLayer<Result = unknown> extends OverlaySession<Resul
 
 /**
  * One `overlay.confirm()` call. Without a preset answer it stays pending until the test calls `answer()`, or until
- * `closeAll()` or `dispose()` settles it with `false`. `answer()` after it settled does nothing.
+ * the `signal` aborts, or `closeAll()` or `dispose()` settles it with `false`. `answer()` after it settled does
+ * nothing. An already-aborted signal settles the answer with `false` at once; the call is still recorded and the
+ * preset still runs, although the host would show no dialog.
  */
 export interface TestOverlayConfirm {
   readonly options: OverlayConfirmOptions;
@@ -304,6 +306,26 @@ export function createTestOverlay(options: TestOverlayOptions = {}): TestOverlay
     };
 
     confirms.push(entry);
+
+    // Like the host: aborting the signal closes the dialog and settles the answer with `false`.
+    if (confirmOptions.signal !== undefined) {
+      const signal = confirmOptions.signal;
+      const closeOnAbort = (): void => {
+        entry.answer(false);
+      };
+      const release = (): void => {
+        signal.removeEventListener('abort', closeOnAbort);
+      };
+
+      signal.addEventListener('abort', closeOnAbort, {once: true});
+
+      // Settled by any path (answered or rejected), the confirm is over and the signal no longer needs the listener.
+      void answered.then(release, release);
+
+      if (signal.aborted) {
+        entry.answer(false);
+      }
+    }
 
     if (options.confirm !== undefined) {
       const preset = options.confirm;

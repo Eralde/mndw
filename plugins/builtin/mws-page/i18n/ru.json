@@ -302,6 +302,14 @@
     "auto-update-title": "Автоматическое обновление",
     "auto-update-description": "KeeneticOS обновляется автоматически на всех узлах Wi-Fi-системы.",
     "schedule": "Расписание",
+    "schedule-preview": {
+      "action": {
+        "start": "Запуск",
+        "stop": "Остановка"
+      },
+      "every-day": "ежедневно",
+      "entry": "{action} в {time} ({days})"
+    },
     "always-on": "Всегда включено",
     "save-success": "Настройки сохранены.",
     "save-failed": "Не удалось сохранить настройки."

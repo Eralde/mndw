@@ -302,6 +302,14 @@
     "auto-update-title": "Automatic updates",
     "auto-update-description": "KeeneticOS updates automatically on all nodes in the Wi-Fi System.",
     "schedule": "Schedule",
+    "schedule-preview": {
+      "action": {
+        "start": "Start",
+        "stop": "Stop"
+      },
+      "every-day": "every day",
+      "entry": "{action} at {time} ({days})"
+    },
     "always-on": "Always on",
     "save-success": "Settings saved.",
     "save-failed": "Failed to save settings."

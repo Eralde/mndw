@@ -127,7 +127,7 @@ describe('SettingsTabComponent', () => {
       'mndw-field[data-field="schedule-field"]',
     );
 
-    expect(scheduleField.hint).toContain('start 01:00');
+    expect(scheduleField.hint).toBe('Start at 01:00 (every day), Stop at 05:00 (every day)');
     expect(scheduleField.textContent).toContain('Schedule');
   });
 

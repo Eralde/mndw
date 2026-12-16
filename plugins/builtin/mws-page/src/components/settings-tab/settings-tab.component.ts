@@ -13,6 +13,7 @@ import {firstValueFrom} from 'rxjs';
 import {MwsApiService, type ScheduleDefinition, type SystemSettings} from '../../api/mws-api.service';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {TRANSLATOR} from '../../tokens';
+import {formatSchedulePreview} from './schedule-preview';
 
 type SettingField = 'backhaul' | 'auto-ap-shutdown' | 'auto-update' | 'auto-update-schedule';
 
@@ -67,9 +68,7 @@ export class SettingsTabComponent implements OnChanges, OnInit {
   }
 
   protected schedulePreview(schedule: ScheduleDefinition | null): string {
-    return schedule === null
-      ? ''
-      : schedule.action.map((action) => `${action.action} ${action.hour}:${action.min} (${action.dow})`).join(', ');
+    return formatSchedulePreview(this.translator, schedule);
   }
 
   protected selectedSchedule(): ScheduleDefinition | null {

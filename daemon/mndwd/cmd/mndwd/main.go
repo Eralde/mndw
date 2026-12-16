@@ -405,6 +405,7 @@ func daemonBackendRuntimeConfig(
 		PluginDataRoot:  filepath.Join(cfg.DataDir, "plugin-data"),
 		ActivationGates: activationGates,
 		HostExecutable:  hostExecutable,
+		HostGOMAXPROCS:  cfg.HostGOMAXPROCS,
 		// A soft memory limit for measurements; unset by default and in no user document.
 		HostMemoryLimit: getenv("MNDWD_HOST_GOMEMLIMIT"),
 		Limits: backend.Limits{

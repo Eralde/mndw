@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"testing"
 
@@ -44,5 +45,29 @@ func TestPluginChildrenKeepTheDaemonPathOnlyWithDev(t *testing.T) {
 
 	if got := runtimeConfigFor(t, Config{Dev: false}, environment).ChildPath; got != "" {
 		t.Errorf("without --dev: ChildPath = %q, want none, so the backend default (Entware only) holds", got)
+	}
+}
+
+func TestPluginHostGOMAXPROCSComesFromSettings(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		args   []string
+		lookup func(string) (string, bool)
+		want   int
+	}{
+		{"default", nil, environment(), 2},
+		{"variable", nil, environment("MNDW_HOST_GOMAXPROCS", "5"), 5},
+		{"zero disables setting", nil, environment("MNDW_HOST_GOMAXPROCS", "0"), 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, _, err := resolveConfig(test.args, test.lookup, io.Discard)
+			if err != nil {
+				t.Fatalf("resolveConfig() error = %v", err)
+			}
+
+			if got := runtimeConfigFor(t, cfg, nil).HostGOMAXPROCS; got != test.want {
+				t.Errorf("host GOMAXPROCS = %d, want %d", got, test.want)
+			}
+		})
 	}
 }

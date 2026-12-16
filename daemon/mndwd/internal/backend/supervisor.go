@@ -91,6 +91,8 @@ type SupervisorConfig struct {
 	HostExecutable string
 	// HostMemoryLimit is the value of GOMEMLIMIT for a host process. Empty sets none.
 	HostMemoryLimit string
+	// HostGOMAXPROCS is the value of GOMAXPROCS for a host process. Zero sets none.
+	HostGOMAXPROCS int
 	// DevExecSSH is the value of MNDW_DEV_EXEC_SSH for a host process. Empty sets none.
 	DevExecSSH string
 	// ChildPath is the PATH of a service or host process. Empty means defaultChildPath, Entware's directories.

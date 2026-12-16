@@ -85,6 +85,43 @@ func TestFlagBeatsVariableBeatsOldNameBeatsDefault(t *testing.T) {
 	}
 }
 
+func TestHostGOMAXPROCSSetting(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		args   []string
+		lookup func(string) (string, bool)
+		want   int
+	}{
+		{"default", nil, environment(), 2},
+		{"variable", nil, environment("MNDW_HOST_GOMAXPROCS", "5"), 5},
+		{"flag wins", []string{"--host-gomaxprocs", "7"}, environment("MNDW_HOST_GOMAXPROCS", "5"), 7},
+		{"zero disables setting", nil, environment("MNDW_HOST_GOMAXPROCS", "0"), 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rows := settings(&Config{}, new(bool))
+			var hostGOMAXPROCS *int
+
+			for _, row := range rows {
+				if row.name == "host-gomaxprocs" {
+					hostGOMAXPROCS = row.target.(*int)
+				}
+			}
+
+			if hostGOMAXPROCS == nil {
+				t.Fatal("settings table has no host-gomaxprocs row")
+			}
+
+			if _, err := parseSettings(rows, test.args, test.lookup, io.Discard); err != nil {
+				t.Fatalf("parseSettings() error = %v", err)
+			}
+
+			if *hostGOMAXPROCS != test.want {
+				t.Errorf("host-gomaxprocs = %d, want %d", *hostGOMAXPROCS, test.want)
+			}
+		})
+	}
+}
+
 func TestInvalidValuesNameTheirSource(t *testing.T) {
 	for _, test := range []struct {
 		args   []string
@@ -94,6 +131,7 @@ func TestInvalidValuesNameTheirSource(t *testing.T) {
 		{[]string{"--max-output-bytes", "0"}, environment(), "--max-output-bytes must be positive"},
 		{[]string{"--max-output-bytes", "big"}, environment(), "flag -max-output-bytes"},
 		{nil, environment("MNDWD_MAX_SUPERVISED_SERVICES", "-1"), "MNDWD_MAX_SUPERVISED_SERVICES must be positive"},
+		{nil, environment("MNDW_HOST_GOMAXPROCS", "-1"), "MNDW_HOST_GOMAXPROCS must be zero or positive"},
 		{nil, environment("MNDW_MAX_REQUEST_BYTES", "big"), `invalid value "big" for MNDW_MAX_REQUEST_BYTES`},
 		{nil, environment("MNDW_CONTROLLER_URL", "http://192.0.2.1"), "MNDW_CONTROLLER_URL is available only in --dev mode"},
 	} {

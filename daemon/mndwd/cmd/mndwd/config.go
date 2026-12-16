@@ -83,6 +83,8 @@ type Config struct {
 	MaxConcurrentExecTotal     int
 	MaxConcurrentExecPerPlugin int
 	MaxSupervisedServices      int
+	// HostGOMAXPROCS is zero to leave Go's default; the settings table supplies the daemon default of 2.
+	HostGOMAXPROCS int
 
 	// Persistent RCI session limits.
 	RCIProxyOperationTimeout time.Duration

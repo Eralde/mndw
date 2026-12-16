@@ -315,30 +315,54 @@ func hostSpecWithoutRuntime(t *testing.T) ServiceSpec {
 	return spec
 }
 
-func TestHostMemoryLimitReachesOnlyHostProcesses(t *testing.T) {
-	// The limit travels the way the daemon sends it: RuntimeConfig, then the supervisor's config.
-	limited := (RuntimeConfig{HostMemoryLimit: "64MiB"}).withDefaults().Supervisor
+func TestHostSettingsReachOnlyHostProcesses(t *testing.T) {
+	// These settings travel the way the daemon sends them: RuntimeConfig, then the supervisor's config.
+	configured := (RuntimeConfig{HostMemoryLimit: "64MiB", HostGOMAXPROCS: 5}).withDefaults().Supervisor
 
 	for _, host := range []ServiceSpec{
 		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),
 		hostSpec(t, "native-guest", "backend/guest", 0o755),
 	} {
-		if got := launchAndDump(t, limited, host).env["GOMEMLIMIT"]; got != "64MiB" {
+		dump := launchAndDump(t, configured, host)
+
+		if got := dump.env["GOMEMLIMIT"]; got != "64MiB" {
 			t.Errorf("%s host: GOMEMLIMIT = %q, want 64MiB", host.Runtime, got)
+		}
+
+		if got := dump.env["GOMAXPROCS"]; got != "5" {
+			t.Errorf("%s host: GOMAXPROCS = %q, want 5", host.Runtime, got)
 		}
 	}
 
-	if got, present := launchAndDump(t, limited, hostSpecWithoutRuntime(t)).env["GOMEMLIMIT"]; present {
+	plain := launchAndDump(t, configured, hostSpecWithoutRuntime(t)).env
+
+	if got, present := plain["GOMEMLIMIT"]; present {
 		t.Errorf("a service that is its own process got GOMEMLIMIT=%q", got)
 	}
 
-	if got, present := launchAndDump(t, SupervisorConfig{}, hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)).env["GOMEMLIMIT"]; present {
+	if got, present := plain["GOMAXPROCS"]; present {
+		t.Errorf("a service that is its own process got GOMAXPROCS=%q", got)
+	}
+
+	unconfigured := launchAndDump(t, SupervisorConfig{}, hostSpec(t, "embedded-lua", "backend/main.lua", 0o644)).env
+
+	if got, present := unconfigured["GOMEMLIMIT"]; present {
 		t.Errorf("a host got GOMEMLIMIT=%q without a configured limit", got)
 	}
 
+	if got, present := unconfigured["GOMAXPROCS"]; present {
+		t.Errorf("a host got GOMAXPROCS=%q without a configured value", got)
+	}
+
 	// The exec runner builds its environment from the same function and never sets the field.
-	if env := BuildChildEnvironment(EnvironmentSpec{PluginID: "x"}); strings.Contains(strings.Join(env, "\n"), "GOMEMLIMIT") {
-		t.Errorf("an exec environment names GOMEMLIMIT: %v", env)
+	execEnv := strings.Join(BuildChildEnvironment(EnvironmentSpec{PluginID: "x", HostGOMAXPROCS: 5}), "\n")
+
+	if strings.Contains(execEnv, "GOMEMLIMIT") {
+		t.Errorf("an exec environment names GOMEMLIMIT: %s", execEnv)
+	}
+
+	if strings.Contains(execEnv, "GOMAXPROCS") {
+		t.Errorf("an exec environment names GOMAXPROCS: %s", execEnv)
 	}
 }
 

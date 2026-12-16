@@ -23,13 +23,21 @@ type setting struct {
 	target any
 	usage  string
 	// aliases are older environment variable names that still work. The derived name wins over them.
-	aliases []string
+	aliases     []string
+	zeroAllowed bool
 }
 
 func set[T string | int | int64 | bool](target *T, name string, value T, usage string, aliases ...string) setting {
 	*target = value
 
 	return setting{name: name, target: target, usage: usage, aliases: aliases}
+}
+
+func setNonNegative[T int | int64](target *T, name string, value T, usage string) setting {
+	row := set(target, name, value, usage)
+	row.zeroAllowed = true
+
+	return row
 }
 
 // variables lists the environment names that set the row, the derived one first. A switch has none.
@@ -72,13 +80,14 @@ func settings(cfg *Config, showVersion *bool) []setting {
 		set(&cfg.MaxConcurrentExecTotal, "max-concurrent-exec-total", limits.MaxConcurrentExecTotal, "global max concurrent exec requests", "MNDWD_MAX_CONCURRENT_EXEC_TOTAL"),
 		set(&cfg.MaxConcurrentExecPerPlugin, "max-concurrent-exec-per-plugin", limits.MaxConcurrentExecPerPlugin, "per-plugin max concurrent exec requests", "MNDWD_MAX_CONCURRENT_EXEC_PER_PLUGIN"),
 		set(&cfg.MaxSupervisedServices, "max-supervised-services", limits.MaxSupervisedServices, "global max supervised services", "MNDWD_MAX_SUPERVISED_SERVICES"),
+		setNonNegative(&cfg.HostGOMAXPROCS, "host-gomaxprocs", 2, "Go parallelism for plugin host processes; 0 uses Go's default"),
 		set(showVersion, "version", false, "print version and exit"),
 	}
 }
 
 // parseSettings fills the rows' targets. A flag wins, then the setting's variable, then its older names, then the
-// default; an empty variable counts as unset. Numbers must be positive. For every setting the operator gave, the
-// returned map holds the name they used: "--flag" or the variable.
+// default; an empty variable counts as unset. Numbers must be positive, except rows that explicitly allow zero. For
+// every setting the operator gave, the returned map holds the name they used: "--flag" or the variable.
 func parseSettings(rows []setting, args []string, lookup func(string) (string, bool), out io.Writer) (map[string]string, error) {
 	flags := flag.NewFlagSet("mndwd", flag.ContinueOnError)
 
@@ -135,13 +144,19 @@ func parseSettings(rows []setting, args []string, lookup func(string) (string, b
 
 		switch target := row.target.(type) {
 		case *int:
-			positive = *target > 0
+			positive = *target > 0 || (row.zeroAllowed && *target == 0)
 		case *int64:
-			positive = *target > 0
+			positive = *target > 0 || (row.zeroAllowed && *target == 0)
 		}
 
 		if !positive {
-			return nil, fmt.Errorf("%s must be positive", from[row.name])
+			requirement := "must be positive"
+
+			if row.zeroAllowed {
+				requirement = "must be zero or positive"
+			}
+
+			return nil, fmt.Errorf("%s %s", from[row.name], requirement)
 		}
 	}
 

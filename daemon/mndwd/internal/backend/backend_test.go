@@ -208,6 +208,43 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 	}
 }
 
+func TestHostGOMAXPROCSEnvironment(t *testing.T) {
+	value := func(env []string) string {
+		for _, item := range env {
+			if strings.HasPrefix(item, "GOMAXPROCS=") {
+				return item
+			}
+		}
+
+		return ""
+	}
+
+	for _, test := range []struct {
+		name  string
+		value int
+		want  string
+	}{
+		{"default", 2, "GOMAXPROCS=2"},
+		{"configured", 5, "GOMAXPROCS=5"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			env := BuildChildEnvironment(EnvironmentSpec{HostDeclarations: "{}", HostGOMAXPROCS: test.value})
+
+			if got := value(env); got != test.want {
+				t.Errorf("host environment %v does not contain %q", env, test.want)
+			}
+		})
+	}
+
+	if env := BuildChildEnvironment(EnvironmentSpec{HostDeclarations: "{}", HostGOMAXPROCS: 0}); value(env) != "" {
+		t.Errorf("host environment set GOMAXPROCS for zero: %v", env)
+	}
+
+	if env := BuildChildEnvironment(EnvironmentSpec{HostGOMAXPROCS: 2}); value(env) != "" {
+		t.Errorf("non-host environment got GOMAXPROCS: %v", env)
+	}
+}
+
 func TestPersistentRCISocketPathIsDeclarationGated(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "runtime")
 	declared, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"declared","version":"1.0.0","type":"widget","label":"Declared","entry":"index.js","size":{"w":2,"h":2},"capabilities":["persistent-rci-session:read"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`))

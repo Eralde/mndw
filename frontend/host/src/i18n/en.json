@@ -345,6 +345,7 @@
       "empty-zip": "The ZIP file is empty.",
       "zip-too-large": "The ZIP file exceeds the {limit} upload limit.",
       "upload-limit-unit": "MiB",
+      "upload-limit-unknown": "configured",
       "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive.",
       "backend-next-attempt": "Next attempt at {time}",
       "backend-recent-stderr": "Recent error output",

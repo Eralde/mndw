@@ -35,7 +35,7 @@ import (
 // opkgTimeout bounds an opkg operation (install can pull over a slow link). Operations
 // run on a background-derived context so a client disconnect never aborts a partial
 // package install.
-const opkgTimeout = 3 * time.Minute
+const opkgTimeout = backend.DefaultOpkgTimeout
 const serviceStatusTimeout = 3 * time.Second
 const serviceActionTimeout = 30 * time.Second
 const uploadBodyTimeout = 120 * time.Second

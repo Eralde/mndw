@@ -19,6 +19,10 @@ A part with nothing in it is left out.
 - Settings > Plugins: deleting a plugin now also deletes its saved data and settings. The confirmation offers a
   "Keep the plugin's saved data and settings" checkbox, and the dashboard warns when the data could not be fully
   removed. Reload open dashboard tabs after updating, so they show the checkbox.
+- mndwd: settings can also be given as environment variables named `MNDW_` plus the flag name (for example
+  `MNDW_MAX_SUPERVISED_SERVICES`); a flag wins, and the old `MNDWD_MAX_*` and `MNDW_HOST_DEVICE` names keep working. On
+  the device the init script still passes the capacity flags from `MNDWD_MAX_*` in `mndw.conf`. The web host takes the
+  upload size limit and the install wait from the daemon.
 
 ### For plugin authors
 

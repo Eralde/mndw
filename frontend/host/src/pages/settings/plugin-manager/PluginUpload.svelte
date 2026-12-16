@@ -2,10 +2,9 @@
 import type {MndwAccordionItem, MndwAccordionToggleDetail, MndwDropzone} from '@mndw/ui';
 import {onDestroy, tick} from 'svelte';
 
-import {MAX_UPLOAD_BYTES} from '../../../constants.js';
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
-import {getUploadLimitLabel} from '../../../services/upload-limit.js';
+import {getUploadLimitBytes, getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
@@ -100,7 +99,10 @@ function validate(file: File): string | undefined {
     return hostT('settings.plugin-manager.empty-zip');
   }
 
-  if (file.size > MAX_UPLOAD_BYTES) {
+  // Until the daemon has reported its limit there is nothing to check against; the daemon still answers 413.
+  const limit = getUploadLimitBytes();
+
+  if (limit !== undefined && file.size > limit) {
     return hostT('settings.plugin-manager.zip-too-large', {
       limit: getUploadLimitLabel(hostT),
     });

@@ -55,6 +55,8 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
       currentExec: 0,
       reservedServices: 0,
       supportedServiceProtocols: [1],
+      maxUploadBytes: 10 * 1024 * 1024,
+      opkgTimeoutMs: 180_000,
     }),
     getDeviceHardware: vi.fn().mockResolvedValue({
       switchports: {list: [], layout: [], hasPortStats: false},

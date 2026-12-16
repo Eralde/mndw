@@ -3,7 +3,7 @@ import {type MndwAccordionItem, type MndwDropzone, defineMndwUi} from '@mndw/ui'
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type ComponentProps, flushSync, mount, unmount} from 'svelte';
 
-import {MAX_UPLOAD_BYTES} from '../../../constants.js';
+import {forgetDaemonLimits, rememberDaemonLimits} from '../../../services/daemon-limits.js';
 import type {UploadResult} from '../../../services/mgmt-client.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import PluginUpload from './PluginUpload.svelte';
@@ -127,6 +127,7 @@ describe('PluginUpload', () => {
   });
 
   afterEach(() => {
+    forgetDaemonLimits();
     toast.clear();
     localStorage.clear();
     document.body.innerHTML = '';
@@ -246,10 +247,14 @@ describe('PluginUpload', () => {
     void unmount(component);
   });
 
-  it('shows the localized upload limit from the shared byte cap', async () => {
+  it('shows the localized upload limit the daemon reported', async () => {
+    const limit = 2 * 1024 * 1024;
+
+    rememberDaemonLimits({maxUploadBytes: limit, opkgTimeoutMs: 180_000});
+
     const uploadFile = vi.fn();
     const {component, target} = mountUpload({uploadFile});
-    const file = new File([new Uint8Array(MAX_UPLOAD_BYTES + 1)], 'plugin.zip', {type: 'application/zip'});
+    const file = new File([new Uint8Array(limit + 1)], 'plugin.zip', {type: 'application/zip'});
 
     try {
       await setLocale('en');
@@ -257,14 +262,14 @@ describe('PluginUpload', () => {
 
       expect(uploadFile).not.toHaveBeenCalled();
       expect(target.querySelector('.mndw-alert--danger')?.textContent).toBe(
-        'The ZIP file exceeds the 10 MiB upload limit.',
+        'The ZIP file exceeds the 2 MiB upload limit.',
       );
 
       await setLocale('ru');
       await drop(target, file);
 
       expect(target.querySelector('.mndw-alert--danger')?.textContent).toBe(
-        'Размер ZIP-файла превышает лимит загрузки 10 МБ.',
+        'Размер ZIP-файла превышает лимит загрузки 2 МБ.',
       );
     } finally {
       await unmount(component);

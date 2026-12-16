@@ -312,8 +312,8 @@ func TestParseDefaultsDiagnosticsLogFile(t *testing.T) {
 		t.Fatalf("diagnostics log file = %q, want production default", cfg.DiagnosticsLogFile)
 	}
 
-	if cfg.DiagnosticsCrashLogFile != defaultDiagnosticsCrashLogFile {
-		t.Fatalf("diagnostics crash log file = %q, want flag default %q", cfg.DiagnosticsCrashLogFile, defaultDiagnosticsCrashLogFile)
+	if cfg.DiagnosticsCrashLogFile != "/opt/var/log/mndwd.crash.log" {
+		t.Fatalf("diagnostics crash log file = %q, want flag default", cfg.DiagnosticsCrashLogFile)
 	}
 }
 
@@ -529,13 +529,13 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 		want string
 	}{
 		{"UserPluginsDir", cfg.UserPluginsDir, "/data/mndw/user-plugins"},
-		{"PluginRuntimeRoot", cfg.PluginRuntimeRoot, defaultPluginRuntimeRoot},
-		{"SelfUpdateStateDir", cfg.SelfUpdateStateDir, defaultSelfUpdateStateDir},
-		{"SelfUpdateHelper", cfg.SelfUpdateHelper, defaultSelfUpdateHelper},
-		{"DiagnosticsLogFile", cfg.DiagnosticsLogFile, defaultDiagnosticsLogFile},
-		{"RRDDir", cfg.RRDDir, defaultRRDDir},
+		{"PluginRuntimeRoot", cfg.PluginRuntimeRoot, "/opt/tmp/mndw/plugin-runtime"},
+		{"SelfUpdateStateDir", cfg.SelfUpdateStateDir, "/opt/var/mndw"},
+		{"SelfUpdateHelper", cfg.SelfUpdateHelper, "/opt/share/www/mndw/bin/mndw-self-update.sh"},
+		{"DiagnosticsLogFile", cfg.DiagnosticsLogFile, "/tmp/mndwd.log"},
+		{"RRDDir", cfg.RRDDir, "/opt/var/lib/mndw/rrd"},
 		{"RCISessionStateDir", cfg.RCISessionStateDir, "/data/mndw"},
-		{"RCISessionKeyDir", cfg.RCISessionKeyDir, defaultRCISessionKeyDir},
+		{"RCISessionKeyDir", cfg.RCISessionKeyDir, "/opt/var/lib/mndw-secrets"},
 		{"ControllerURL", cfg.ControllerURL, rcisession.DefaultControllerURL},
 		{"Service", cfg.Service, "stub"},
 	} {
@@ -726,5 +726,42 @@ func TestWithDefaultsIsIdempotent(t *testing.T) {
 
 	if twice := once.withDefaults(); !reflect.DeepEqual(twice, once) {
 		t.Fatalf("second withDefaults changed config:\n got %#v\nwant %#v", twice, once)
+	}
+}
+
+func environment(pairs ...string) func(string) (string, bool) {
+	values := map[string]string{}
+
+	for index := 0; index+1 < len(pairs); index += 2 {
+		values[pairs[index]] = pairs[index+1]
+	}
+
+	return func(name string) (string, bool) {
+		value, ok := values[name]
+
+		return value, ok
+	}
+}
+
+func TestResolveConfigControllerNames(t *testing.T) {
+	const flagURL = "http://192.0.2.1:79"
+
+	cfg, _, err := resolveConfig([]string{"--dev", "--data-dir", "/tmp/d"}, environment("MNDW_CONTROLLER_URL", flagURL), nil)
+	if err != nil || cfg.ControllerURL != flagURL {
+		t.Errorf("dev with MNDW_CONTROLLER_URL: %q, %v, want %q", cfg.ControllerURL, err, flagURL)
+	}
+
+	if _, _, err := resolveConfig(nil, environment("MNDW_CONTROLLER_URL", flagURL), nil); err == nil {
+		t.Error("MNDW_CONTROLLER_URL was accepted outside --dev")
+	}
+
+	cfg, _, err = resolveConfig(nil, environment("MNDW_HOST_DEVICE", "http://192.168.1.1"), nil)
+	if err != nil || cfg.ControllerURL != rcisession.DefaultControllerURL {
+		t.Errorf("production with MNDW_HOST_DEVICE: %q, %v, want it ignored", cfg.ControllerURL, err)
+	}
+
+	cfg, _, err = resolveConfig([]string{"--dev", "--data-dir", "/tmp/d"}, environment("MNDW_CONTROLLER_URL", flagURL, "MNDW_HOST_DEVICE", "http://192.168.1.1"), nil)
+	if err != nil || cfg.ControllerURL != flagURL {
+		t.Errorf("dev with both variables: %q, %v, want the derived name to win", cfg.ControllerURL, err)
 	}
 }

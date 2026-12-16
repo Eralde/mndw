@@ -146,8 +146,8 @@ off until you set it up. In the **Settings** tab, the **Cloud storage** card hol
    - **WebDAV**: give the server address (it starts with `https://`, for example
      `https://cloud.example.com/remote.php/dav/files/YOUR-LOGIN/`), the login and an app password.
    - **S3**: give the server address (only `https://host`, nothing after it), the region, the bucket, the access
-     key and the secret key. The (?) next to **Backblaze B2** gives that service's names for the two keys
-     (keyID and applicationKey) and its Lifecycle advice (see [Retention in the cloud](#retention-in-the-cloud)).
+     key and the secret key. The (?) in the **Secret key** field gives Backblaze B2's names for the two keys
+     (keyID and applicationKey). For B2's Lifecycle advice see [Retention in the cloud](#retention-in-the-cloud).
 2. Use an app password or a key made for this purpose only, not your main password. If the service lets you limit it
    to one folder or bucket, do.
 3. Pick the folder in the cloud. The default is `mndw-backups`. It is created if it is missing. Use up to 4 levels
@@ -215,7 +215,7 @@ delete a copy in the cloud yourself, it drops out of the count.
   the copy's name, so same-model routers in one folder clean up each other's leftovers. The key must be allowed to
   delete them.
 - Sending never deletes a copy on the disk, and the disk's own retention does not touch the cloud.
-- **Backblaze B2** (the (?) next to its name in the S3 form says this): a bucket keeps old versions of a deleted file. Set the bucket's Lifecycle to "Keep only the last
+- **Backblaze B2**: a bucket keeps old versions of a deleted file. Set the bucket's Lifecycle to "Keep only the last
   version", or old copies keep using space. The plugin sends a plain delete and does not remove versions.
 
 ### Retries
@@ -365,17 +365,19 @@ refreshes do not change it.
   as `12.3 MB` never breaks across lines, a file name stays on one line, and Download and Delete always stand in one
   row: on a narrow tile the table scrolls sideways instead. A copy that is in the cloud carries the badge **In the cloud**. The file name, the size, Download and Delete share one
   baseline; the saved date hangs under the name.
-- **Settings:** the security key at the top (a status, and a button that opens the dialog), then **Storage** (the disk,
+- **Settings:** the security key at the top (its title with a "Set" or "Not set" badge, and a button that opens the dialog), then **Storage** (the disk,
   the folder and the copies to keep), the schedule and the **Cloud storage** card ([Cloud copy](#cloud-copy)). One
   **Save** and one **Cancel** serve the whole tab (storage, copies to keep, schedule and cloud). They stand in a bar
   stuck to the bottom of the page's scroll area, so they stay in reach; at the end of the scroll the bar rests below
-  the last card. Save sends the settings, then the cloud settings if they changed, without testing the cloud. If the
+  the last card. The bar is there only while the tab has something to save: it appears on the first change and goes
+  when the changes are put back, after Cancel, or about 3 seconds after "Saved". It stays while a Save runs and while
+  it names a problem. Save sends the settings, then the cloud settings if they changed, without testing the cloud. If the
   cloud part is refused, the other settings stay saved, the cloud card shows the field that was refused, and the bar
   says the cloud settings were not saved. Cancel puts every field back to the saved values and clears the cloud
   password or key you typed. **Set the key** (the router dialog) and **Disconnect the cloud** are separate actions
   that happen at once. Moving to the Copies tab with unsaved changes asks first, and the changes are dropped when you
   leave. Save and Cancel are on only while the tab differs from the
-  saved values: put a change back and they turn off again. The bar says "Saving…", "Saved" or "Unsaved changes", and
+  saved values (and not while the cloud card checks). The bar says "Saving…", "Saved" or "Unsaved changes", and
   names a form problem. Spaces and leading zeros do not count as a change (`07` copies is 7; `30  03 * * *` is
   `30 3 * * *`). A status answer that was asked for before a save does not bring the old settings back into the form.
   The header and the run button judge the disk only by a read of the copies that succeeded for the chosen disk: after
@@ -388,7 +390,7 @@ refreshes do not change it.
     stays off until you turn it on. Clearing the disk also drops a send that waits for its retry. The backend accepts
     an empty disk and saves it with the schedule off; **Back up now** and **Send now** then answer `no-disk` and `cloud-no-copy`.
   - Disks are listed as `free / total free`, for example `12.3 GB / 29.8 GB free`. **Refresh disks** is an outlined
-    (secondary) button.
+    (secondary) button on the same row as the disk list (under it on a narrow card).
   - Under **Folder on the disk** the page shows, as you type, "Backups are saved to **<place>**", the place written as
     the router writes it: `<disk label>:/<folder>/`, or `<disk UUID>:/<folder>/` for a disk without a label (the router
     mounts such a disk under its UUID). While the folder name is not valid the field shows its own error instead.

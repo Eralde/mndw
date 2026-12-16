@@ -37,14 +37,28 @@ async function change(): Promise<void> {
     data-testid="password-card"
     data-state={password}
   >
-    <!-- The button sits beside the title and drops under it only when the card has no room for both. -->
+    <!-- The title and its status stay together; the button sits beside them and drops under only when the card has
+         no room for both. -->
     <div class="heading">
-      <h2
-        id="password-title"
-        class="mndw-type-heading-3"
-      >
-        {i18n.t('password.title')}
-      </h2>
+      <div class="title">
+        <h2
+          id="password-title"
+          class="mndw-type-heading-3"
+        >
+          {i18n.t('password.title')}
+        </h2>
+        {#if password === 'set'}
+          <span
+            class="mndw-badge mndw-badge--success"
+            data-testid="key-badge"
+          >{i18n.t('password.set')}</span>
+        {:else if password === 'not-set'}
+          <span
+            class="mndw-badge mndw-badge--warning"
+            data-testid="key-badge"
+          >{i18n.t('password.not-set')}</span>
+        {/if}
+      </div>
       {#if password === 'set' || password === 'not-set'}
         <mndw-button
           variant={password === 'set' ? 'secondary' : 'primary'}
@@ -55,18 +69,11 @@ async function change(): Promise<void> {
         >{i18n.t(password === 'set' ? 'password.change' : 'password.save')}</mndw-button>
       {/if}
     </div>
-    {#if password === 'set'}
-      <p>
-        <span class="mndw-badge mndw-badge--success">{i18n.t('password.set')}</span>
-      </p>
-    {:else if password === 'not-set'}
-      <p>
-        <span class="mndw-badge mndw-badge--warning">{i18n.t('password.not-set')}</span>
-      </p>
+    {#if password === 'not-set'}
       <p>{i18n.t('password.how-to')}</p>
     {:else if password === 'unsupported'}
       <p>{i18n.t('password.unsupported')}</p>
-    {:else}
+    {:else if password !== 'set'}
       <p>{i18n.t('password.unknown')}</p>
     {/if}
 
@@ -97,6 +104,13 @@ async function change(): Promise<void> {
   flex-wrap: wrap;
   gap: var(--mndw-space-2);
   justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
   align-items: center;
 }
 

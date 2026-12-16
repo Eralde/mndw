@@ -66,6 +66,13 @@ async function ready(page: Mounted, tab: 'copies' | 'settings' = 'settings'): Pr
   await settled();
 }
 
+/** Save is off, or the bar that holds it is not on the page: a clean tab has no bar. */
+const saveOff = (page: Mounted): boolean => {
+  const save = page.host.querySelector<HTMLElement & {disabled: boolean}>('[data-testid="save"]');
+
+  return save === null || save.disabled;
+};
+
 const text = (page: Mounted, testId: string): string => (page.q(testId).textContent ?? '').replace(/\s+/g, ' ').trim();
 
 describe('the backup password', () => {
@@ -80,6 +87,10 @@ describe('the backup password', () => {
 
     expect(page.q('password-card').dataset.state).toBe('set');
     expect(text(page, 'password-card')).toContain('Set');
+    // The badge stands in the heading row, with the title, and the button is the row's other end.
+    expect(page.q('key-badge').textContent).toBe('Set');
+    expect(page.q('key-badge').parentElement).toBe(page.q('password-card').querySelector('h2')?.parentElement);
+    expect(page.q('key-badge').parentElement?.parentElement).toBe(page.q('key-open').parentElement);
     expect(page.rci.queries[0]?.path).toBe('show.system.backup.status');
   });
 
@@ -94,6 +105,8 @@ describe('the backup password', () => {
 
     expect(text(page, 'password-card')).toContain('Security key');
     expect(text(page, 'password-card')).toContain('only when a security key is set');
+    expect(page.q('key-badge').textContent).toBe('Not set');
+    expect(page.q('key-badge').parentElement).toBe(page.q('password-card').querySelector('h2')?.parentElement);
   });
 
   it('says a firmware without the endpoint has no full backup', async () => {
@@ -991,7 +1004,7 @@ describe('the tabs', () => {
     expect(selected(page)).toBe('copies');
     expect(page.has('run-now')).toBe(true);
 
-    for (const settingsOnly of ['destination-card', 'schedule-card', 'save', 'password-card']) {
+    for (const settingsOnly of ['destination-card', 'schedule-card', 'cloud-card', 'password-card']) {
       expect(page.has(settingsOnly), settingsOnly).toBe(false);
     }
   });
@@ -1003,7 +1016,7 @@ describe('the tabs', () => {
 
     expect(selected(page)).toBe('settings');
 
-    for (const settingsOnly of ['destination-card', 'schedule-card', 'save', 'password-card']) {
+    for (const settingsOnly of ['destination-card', 'schedule-card', 'cloud-card', 'password-card']) {
       expect(page.has(settingsOnly), settingsOnly).toBe(true);
     }
 
@@ -1459,6 +1472,15 @@ describe('the destination card details', () => {
     expect((page.q('refresh-disks') as HTMLElement & {variant: string}).variant).toBe('secondary');
   });
 
+  it('puts Refresh disks on the row of the disk list, inside its field', async () => {
+    const page = open();
+
+    await ready(page);
+
+    expect(page.q('refresh-disks').parentElement).toBe(page.q('disk-select').parentElement);
+    expect(page.q('refresh-disks').parentElement?.localName).toBe('mndw-field');
+  });
+
   it('shows the full place the copies go to, as the user types the folder', async () => {
     const page = open((backend) => {
       backend.disks = {ok: true, disks: [
@@ -1596,7 +1618,7 @@ describe('the schedule card', () => {
 
     expect(page.q('schedule-card').textContent).toContain('Enter the time as HH:MM');
     expect(lastPreview(page)).toBe('30 3 * * *');
-    expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
+    expect(saveOff(page)).toBe(true);
   });
 
   it('keeps Custom when the user picks it, even for a text that fits a quick choice', async () => {
@@ -1653,7 +1675,7 @@ describe('the schedule card', () => {
 
     expect(text(page, 'preview-error')).toBe(sentence);
     expect(page.has('next-runs')).toBe(false);
-    expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
+    expect(saveOff(page)).toBe(true);
   });
 
   it('says so when the schedule could not be checked at all', async () => {
@@ -1713,7 +1735,7 @@ describe('saving', () => {
 
     await ready(page);
 
-    expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
+    expect(saveOff(page)).toBe(true);
 
     await type(page.q('subfolder'), 'other');
 
@@ -1733,7 +1755,7 @@ describe('saving', () => {
     await type(page.q('keep'), value);
 
     expect(page.q('destination-card').textContent).toContain(sentence);
-    expect((page.q('save') as HTMLElement & {disabled: boolean}).disabled).toBe(true);
+    expect(saveOff(page)).toBe(true);
   });
 
   it.each(['1', '30'])('accepts %s copies', async (value) => {
@@ -2316,7 +2338,6 @@ describe('the next-backup tooltip on "Runs on schedule"', () => {
 
 describe('Save follows the saved values', () => {
   const NAME = 'd4d01d6d-bba0-45dd-adcd-16c9ea80c1d0';
-  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
   const switchTo = async (page: Mounted, checked: boolean): Promise<void> => {
     (page.q('schedule-switch') as MndwSwitch).checked = checked;
     page.q('schedule-switch').dispatchEvent(new Event('change', {bubbles: true}));
@@ -2389,7 +2410,7 @@ describe('Save follows the saved values', () => {
 
     await undo(page);
     await vi.waitFor(() => expect(saveOff(page)).toBe(true));
-    expect(page.q('save').parentElement?.textContent).not.toContain('Unsaved changes');
+    expect(page.has('settings-bar')).toBe(false);
     expect(page.has('saved')).toBe(false);
   });
 
@@ -2760,8 +2781,6 @@ describe('what the header and the run button trust', () => {
 });
 
 describe('a status answer that was asked for before a save', () => {
-  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
-
   // The held answer travels through fetch and a JSON read: it lands a few ticks after the gate opens.
   const landed = async (): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -2855,7 +2874,6 @@ describe('a status answer that was asked for before a save', () => {
 
 describe('the schedule after a detour through another choice', () => {
   const quick = (page: Mounted): MndwSegmented => page.q('quick-choice') as MndwSegmented;
-  const saveOff = (page: Mounted): boolean => (page.q('save') as HTMLElement & {disabled: boolean}).disabled;
   const lastPreview = (page: Mounted): string | undefined => {
     const bodies = page.posted('schedule-preview') as Array<{cron: string}>;
 
@@ -3561,8 +3579,18 @@ describe('the cloud', () => {
     expect(page.q('cloud-kind-help').parentElement).toBe(page.q('cloud-kind-help-tip'));
     expect(tip('cloud-b2-help')).toContain('keyID');
     expect(tip('cloud-b2-help')).toContain('applicationKey');
-    expect(tip('cloud-b2-help')).toContain('Keep only the last version');
+    expect(tip('cloud-b2-help')).not.toContain('Lifecycle');
     expect(page.host.querySelectorAll('[data-testid="cloud-b2-help"]')).toHaveLength(1);
+    // The note belongs to the Secret key field (in the input's suffix), and there is no row of its own for it.
+    // Beside the label while the stored key shows as "Set", and in the input's suffix once a new key is typed.
+    expect(page.q('cloud-b2-help-tip').parentElement).toBe(page.q('cloud-secret-key-set'));
+
+    page.q('cloud-secret-key-replace').click();
+    await settled();
+
+    expect(page.q('cloud-b2-help-tip').parentElement).toBe(page.q('cloud-secret-key'));
+    expect(page.q('cloud-b2-help-tip').slot).toBe('suffix');
+    expect(text(page, 'cloud-card')).not.toContain('Using Backblaze B2?');
 
     await choose(page.q('cloud-kind'), 'webdav');
 
@@ -3596,11 +3624,10 @@ describe('the cloud', () => {
     const page = await openCloud(status('status-cloud-sent'));
     const off = (testId: string): boolean => (page.q(testId) as HTMLElement & {disabled: boolean}).disabled;
 
-    expect(off('save')).toBe(true);
-    expect(off('cancel')).toBe(true);
-    expect(page.q('settings-bar').parentElement?.lastElementChild).toBe(page.q('settings-bar'));
+    expect(page.has('settings-bar')).toBe(false);
 
     await type(page.q('keep'), '9');
+    expect(page.q('settings-bar').parentElement?.lastElementChild).toBe(page.q('settings-bar'));
     await type(page.q('cloud-folder'), 'other');
     page.q('cloud-password-replace').click();
     await settled();
@@ -3616,8 +3643,7 @@ describe('the cloud', () => {
     expect((page.q('cloud-folder') as MndwInput).value).toBe('mndw-backups');
     expect(page.has('cloud-password-set')).toBe(true);
     expect(page.host.innerHTML).not.toContain(SECRET);
-    expect(off('save')).toBe(true);
-    expect(off('cancel')).toBe(true);
+    expect(page.has('settings-bar')).toBe(false);
     expect(page.count('settings') + page.count('cloud-settings')).toBe(0);
   });
 
@@ -3886,5 +3912,224 @@ describe('the cloud', () => {
     await vi.advanceTimersByTimeAsync(6000);
 
     expect(page.count('status') - asked).toBeGreaterThanOrEqual(2);
+  });
+
+  describe('the Save and Cancel bar', () => {
+    const barShown = (page: Mounted): boolean => page.has('settings-bar');
+    const shown = (page: Mounted, testId: string): string | boolean => {
+      const control = page.q(testId) as HTMLElement & {value?: string; checked?: boolean};
+
+      return control.checked ?? control.value ?? '';
+    };
+    const flip = async (page: Mounted, testId: string): Promise<void> => {
+      const control = page.q(testId) as HTMLElement & {checked: boolean};
+
+      control.checked = !control.checked;
+      control.dispatchEvent(new Event('change', {bubbles: true}));
+      await settled();
+    };
+
+    it('has no bar on a clean tab, shows it on the first edit of a setting or of a cloud field, and Cancel removes it at once', async () => {
+      const page = await openCloud(status('status-cloud-sent'));
+
+      expect(barShown(page)).toBe(false);
+
+      await type(page.q('subfolder'), 'other');
+
+      expect(barShown(page)).toBe(true);
+
+      page.q('cancel').click();
+      await settled();
+
+      expect(barShown(page)).toBe(false);
+
+      await type(page.q('cloud-folder'), 'elsewhere');
+
+      expect(barShown(page)).toBe(true);
+
+      page.q('cancel').click();
+      await settled();
+
+      expect(barShown(page)).toBe(false);
+    });
+
+    it('holds the bar while a Save runs, shows "Saved" for 3 s and then takes it away, and keeps it for a new edit', async () => {
+      vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+
+      let release = (): void => undefined;
+      const page = await openCloud((backend) => {
+        backend.cloudGate = new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+
+      await turnOn(page);
+      await fillWebDav(page);
+      page.q('save').click();
+      await vi.waitFor(() => expect(page.q('settings-bar').textContent).toContain('Saving…'));
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(barShown(page)).toBe(true);
+
+      release();
+      await vi.waitFor(() => expect(page.has('saved')).toBe(true));
+      // `waitFor` moved the fake clock by a few milliseconds, so the check stays clear of the exact 3 s.
+      await vi.advanceTimersByTimeAsync(2800);
+
+      expect(barShown(page)).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(400);
+
+      expect(barShown(page)).toBe(false);
+
+      // A new edit while "Saved" is on brings "Unsaved changes", and the old timer must not take the bar away.
+      await type(page.q('cloud-folder'), 'again');
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(page.q('settings-bar').textContent).toContain('Unsaved changes');
+    });
+
+    it('keeps the bar with the sentence about the cloud settings that were not saved', async () => {
+      const page = await openCloud((backend) => {
+        backend.cloudSave = golden<Record<string, Answer>>('errors')['cloud-settings-bad-url'] ?? null;
+      });
+
+      await turnOn(page);
+      await fillWebDav(page);
+      await saveTab(page, 'cloud-not-saved');
+
+      expect(barShown(page)).toBe(true);
+    });
+
+    it('keeps the bar away while the cloud card checks and nothing is changed', async () => {
+      let release = (): void => undefined;
+      const page = await openCloud((backend) => {
+        status('status-cloud-sent')(backend);
+        backend.cloudGate = new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+
+      page.q('cloud-check').click();
+      await vi.waitFor(() => expect(page.has('cloud-working')).toBe(true));
+
+      expect(barShown(page)).toBe(false);
+
+      release();
+      await vi.waitFor(() => expect(page.has('cloud-check-ok')).toBe(true));
+
+      expect(barShown(page)).toBe(false);
+    });
+
+    it.each([
+      ['a WebDAV cloud', 'status-cloud-sent', true],
+      ['a WebDAV cloud that deletes old copies', 'status-cloud-sent', false],
+      ['an S3 cloud', 'status-cloud-s3', true],
+      ['an S3 cloud that deletes old copies', 'status-cloud-s3', false],
+    ])(
+      'saves "Not selected" for the disk next to the stored secret of %s without running the cloud step',
+      async (_name, fixture, noDelete) => {
+        const page = await openCloud(status(fixture, (body) => {
+          body.cloud.settings.noDelete = noDelete;
+        }));
+
+        expect(page.has('cloud-password-set') || page.has('cloud-secret-key-set')).toBe(true);
+
+        await choose(page.q('disk-select'), '');
+        await saveTab(page);
+
+        expect(page.has('cloud-not-saved')).toBe(false);
+        expect(page.posted('cloud-settings')).toHaveLength(0);
+        expect(page.posted('settings').at(-1)).toMatchObject({disk: ''});
+        expect((page.q('disk-select') as HTMLElement & {value: string}).value).toBe('');
+      },
+    );
+
+    it('saves "Not selected" right after the same session saved a cloud with a typed secret', async () => {
+      const page = await openCloud();
+
+      await turnOn(page);
+      await fillWebDav(page);
+      await saveTab(page);
+      await vi.waitFor(() => expect(page.has('cloud-password-set')).toBe(true));
+
+      await choose(page.q('disk-select'), '');
+      await saveTab(page);
+
+      expect(page.has('cloud-not-saved')).toBe(false);
+      expect(page.posted('cloud-settings')).toHaveLength(1);
+      expect(page.posted('settings').at(-1)).toMatchObject({disk: ''});
+    });
+
+    it('shows the saved value in every control of the tab after Cancel, for the settings and for a WebDAV cloud', async () => {
+      const page = await openCloud(status('status-cloud-sent'));
+      const ids = [
+        'schedule-switch',
+        'disk-select',
+        'subfolder',
+        'keep',
+        'quick-choice',
+        'quick-time',
+        'cloud-switch',
+        'cloud-kind',
+        'cloud-url',
+        'cloud-user',
+        'cloud-folder',
+        'cloud-no-delete',
+      ];
+      const before = Object.fromEntries(ids.map((id) => [id, shown(page, id)]));
+
+      await flip(page, 'schedule-switch');
+      await choose(page.q('disk-select'), '');
+      await type(page.q('subfolder'), 'other');
+      await type(page.q('keep'), '9');
+      await choose(page.q('quick-choice'), 'weekly');
+      await type(page.q('quick-time'), '04:15');
+      await flip(page, 'cloud-switch');
+      await type(page.q('cloud-url'), 'https://other.example.test/dav/');
+      await type(page.q('cloud-user'), 'someone');
+      await type(page.q('cloud-folder'), 'elsewhere');
+      await flip(page, 'cloud-no-delete');
+
+      expect(Object.fromEntries(ids.map((id) => [id, shown(page, id)]))).not.toEqual(before);
+
+      page.q('cancel').click();
+      await settled();
+
+      expect(Object.fromEntries(ids.map((id) => [id, shown(page, id)]))).toEqual(before);
+    });
+
+    it('shows the saved value in every S3 control after Cancel, and the kind that was saved', async () => {
+      const page = await openCloud(status('status-cloud-s3'));
+      const ids = [
+        'cloud-kind',
+        'cloud-endpoint',
+        'cloud-region',
+        'cloud-bucket',
+        'cloud-access-key',
+        'cloud-folder',
+        'cloud-keep',
+      ];
+      const before = Object.fromEntries(ids.map((id) => [id, shown(page, id)]));
+
+      await type(page.q('cloud-endpoint'), 'https://other.example.test');
+      await type(page.q('cloud-region'), 'xx-other-1');
+      await type(page.q('cloud-bucket'), 'other-bucket');
+      await type(page.q('cloud-access-key'), 'OTHERKEY');
+      await type(page.q('cloud-folder'), 'elsewhere');
+      await type(page.q('cloud-keep'), '5');
+
+      page.q('cancel').click();
+      await settled();
+
+      expect(Object.fromEntries(ids.map((id) => [id, shown(page, id)]))).toEqual(before);
+
+      await choose(page.q('cloud-kind'), 'webdav');
+      page.q('cancel').click();
+      await settled();
+
+      expect(shown(page, 'cloud-kind')).toBe('s3');
+      expect(page.has('cloud-endpoint')).toBe(true);
+    });
   });
 });

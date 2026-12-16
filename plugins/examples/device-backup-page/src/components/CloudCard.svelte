@@ -362,17 +362,17 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
     {@render text('cloud-access-key', i18n.t('cloud.s3.access-key'), accessKey, 'accessKey', (value) => {
       accessKey = value;
     })}
-    {@render secret('cloud-secret-key', i18n.t('cloud.s3.secret-key'), secretKey, 'secretKey', (value) => {
-      secretKey = value;
-    })}
-    <div class="b2">
-      <span class="hint">{i18n.t('cloud.help.b2')}</span>
-      <HelpTip
-        testId="cloud-b2-help"
-        label={i18n.t('cloud.help.b2-label')}
-        text={i18n.t('cloud.help.b2-text')}
-      />
-    </div>
+    {@render secret(
+      'cloud-secret-key',
+      i18n.t('cloud.s3.secret-key'),
+      secretKey,
+      'secretKey',
+      (value) => {
+        secretKey = value;
+      },
+      '',
+      true,
+    )}
   {/if}
 
   {@render text('cloud-folder', i18n.t('cloud.folder'), folder, 'folder', (value) => {
@@ -525,6 +525,7 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
   field: Field,
   set: (value: string) => void,
   hint = '',
+  b2Help = false,
 )}
   {#if showSecretSet}
     <div
@@ -532,6 +533,9 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
       data-testid={`${testId}-set`}
     >
       <span class="label">{label}</span>
+      {#if b2Help}
+        {@render b2Tip()}
+      {/if}
       <span class="mndw-badge mndw-badge--success">{i18n.t('cloud.secret-set')}</span>
       <mndw-button
         size="sm"
@@ -560,9 +564,23 @@ const valueOf = (event: Event): string => (event.currentTarget as MndwInput).val
           set(valueOf(event));
           touched(field);
         }}
-      ></mndw-input>
+      >
+        {#if b2Help}
+          {@render b2Tip('suffix')}
+        {/if}
+      </mndw-input>
     </mndw-field>
   {/if}
+{/snippet}
+
+<!-- Backblaze B2 names its keys differently; the note sits with the field that is asked for the odd name. -->
+{#snippet b2Tip(inSlot?: string)}
+  <HelpTip
+    testId="cloud-b2-help"
+    label={i18n.t('cloud.help.b2-label')}
+    text={i18n.t('cloud.help.b2-text')}
+    {inSlot}
+  />
 {/snippet}
 
 <style>
@@ -596,12 +614,11 @@ p {
   font-weight: var(--mndw-weight-semibold);
 }
 
-.kind,
-.b2 {
+.kind {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mndw-space-2);
-  align-items: end;
+  align-items: center;
 }
 
 /* With no disk nothing is sent; the values stay editable and are shown dimmed. */

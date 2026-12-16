@@ -89,20 +89,12 @@ function optionText(candidate: DiskInfo): string {
   aria-labelledby="destination-title"
   data-testid="destination-card"
 >
-  <div class="heading">
-    <h2
-      id="destination-title"
-      class="mndw-type-heading-3"
-    >
-      {i18n.t('destination.title')}
-    </h2>
-    <mndw-button
-      variant="secondary"
-      size="sm"
-      data-testid="refresh-disks"
-      onclick={onRefresh}
-    >{i18n.t('destination.refresh')}</mndw-button>
-  </div>
+  <h2
+    id="destination-title"
+    class="mndw-type-heading-3"
+  >
+    {i18n.t('destination.title')}
+  </h2>
 
   {#if disksError !== null}
     <mndw-status-notice
@@ -120,9 +112,11 @@ function optionText(candidate: DiskInfo): string {
       <strong>{i18n.t('destination.none.title')}</strong>
       <span>{i18n.t('destination.none.hint')}</span>
     </div>
+    <div class="alone">{@render refresh()}</div>
   {:else if disks !== null}
+    <!-- The button is the field's second child, so it sits on the select's row and the label stays above both. -->
     <mndw-field
-      class="field"
+      class="field pick"
       label={i18n.t('destination.disk')}
       error={diskProblem ?? ''}
     >
@@ -142,6 +136,7 @@ function optionText(candidate: DiskInfo): string {
           <mndw-option value={uuid}>{i18n.t('destination.away', {uuid})}</mndw-option>
         {/each}
       </mndw-select>
+      {@render refresh()}
     </mndw-field>
 
     {#if chosen?.entware === true}
@@ -174,6 +169,8 @@ function optionText(candidate: DiskInfo): string {
         <strong data-testid="folder-path-text">{folderPath}</strong>
       </p>
     {/if}
+  {:else}
+    <div class="alone">{@render refresh()}</div>
   {/if}
 
   <mndw-field
@@ -194,6 +191,15 @@ function optionText(candidate: DiskInfo): string {
   </mndw-field>
 </section>
 
+{#snippet refresh()}
+  <mndw-button
+    variant="secondary"
+    size="sm"
+    data-testid="refresh-disks"
+    onclick={onRefresh}
+  >{i18n.t('destination.refresh')}</mndw-button>
+{/snippet}
+
 <style>
 .destination {
   display: grid;
@@ -201,11 +207,27 @@ function optionText(candidate: DiskInfo): string {
   gap: var(--mndw-space-3);
 }
 
-.heading {
-  display: flex;
-  gap: var(--mndw-space-2);
-  justify-content: space-between;
+/* The select and the button share a row, as the kit does for a switch; the label, the hint and the error take a row
+   of their own. The select shrinks first and the button drops under it on a narrow card. */
+.pick {
+  flex-flow: row wrap;
+  gap: var(--mndw-space-1) var(--mndw-space-2);
   align-items: center;
+}
+
+.pick > :global(.mndw-field__label),
+.pick > :global(.mndw-field__hint),
+.pick > :global(.mndw-field__error) {
+  flex: 0 0 100%;
+}
+
+.pick > :global(mndw-select) {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.alone {
+  display: flex;
 }
 
 h2,

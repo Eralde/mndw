@@ -51,6 +51,8 @@ type Availability = {kind: 'loading'} | {kind: 'ready'} | {kind: 'down'; reason:
 // A backend that does not answer is asked again soon, so the page recovers by itself.
 const RUNNING_POLL_MS = 2000;
 const IDLE_POLL_MS = 15_000;
+// How long "Saved" stays on the bar after a Save.
+const SAVED_SHOWN_MS = 3000;
 const DOWN_POLL_MS = 5000;
 // After "Send now" was accepted the backend names the upload only once it has read the copy from the disk. Until it
 // does, or this long, the page polls fast and keeps the button off.
@@ -132,6 +134,9 @@ const held: {weekday: number | null; day: number | null; custom: string | null} 
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let previewAbort: AbortController | null = null;
 let previewSeq = 0;
+// The previews that answered, by schedule text. Cancel puts the saved schedule's one back at once: waiting for a new
+// answer would leave the choice showing the schedule that was typed until the router replies.
+const previewCache: Partial<Record<string, Preview>> = {};
 let loop: {setIntervalMs: (ms: number) => void} | null = null;
 
 const keepValue = $derived.by((): number | null => {
@@ -173,6 +178,22 @@ $effect(() => {
     justSaved = false;
   }
 });
+// "Saved" stays on the bar for a moment and then the bar goes. The cleanup also runs on a new edit (which clears
+// `justSaved`) and when the page unmounts, so no timer outlives its reason.
+$effect(() => {
+  if (!justSaved) {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    justSaved = false;
+  }, SAVED_SHOWN_MS);
+
+  return () => clearTimeout(timer);
+});
+// The bar is there while there is something to save or to read; a clean tab has no bar. "The cloud settings were not
+// saved" needs no term of its own: a refused cloud part leaves the cloud form dirty.
+const barShown = $derived(anyDirty || saving || justSaved || problems.form !== undefined);
 // The copies of the disk the settings name, as of the last successful read; null when there is no such read.
 const liveCopies = $derived.by((): CopiesAnswer | null => {
   return copies !== null && !copiesStale && copiesFor === status?.settings.disk ? copies : null;
@@ -513,6 +534,7 @@ function requestPreview(text: string, delayMs: number): void {
       const answer = await client.preview(text, abort.signal);
 
       if (seq === previewSeq) {
+        previewCache[text] = answer;
         preview = answer;
         previewFor = text;
         previewFailed = false;
@@ -700,6 +722,15 @@ function cancel(): void {
   }
 
   adopt(saved);
+
+  const known = previewCache[saved.cron];
+
+  if (known !== undefined) {
+    preview = known;
+    previewFor = saved.cron;
+    previewFailed = false;
+  }
+
   customLock = false;
   written = null;
   timeDraft = null;
@@ -1083,47 +1114,49 @@ onMount(() => {
               bind:occupied={cloudBusy}
             />
 
-            <div
-              class="bar"
-              data-testid="settings-bar"
-            >
-              <mndw-button
-                variant="primary"
-                data-testid="save"
-                disabled={!canSave}
-                onclick={() => void save()}
-              >{$translator.t('settings.save')}</mndw-button>
-              <mndw-button
-                variant="secondary"
-                data-testid="cancel"
-                disabled={!anyDirty || saving || cloudBusy}
-                onclick={cancel}
-              >{$translator.t('action.cancel')}</mndw-button>
-              {#if saving}
-                <span class="hint">{$translator.t('settings.saving')}</span>
-              {:else if cloudNotSaved && cloudDirty}
-                <span
-                  class="problem"
-                  role="alert"
-                  data-testid="cloud-not-saved"
-                >{$translator.t('settings.cloud-not-saved')}</span>
-              {:else if justSaved && !anyDirty}
-                <span
-                  class="hint"
-                  role="status"
-                  data-testid="saved"
-                >{$translator.t('settings.saved')}</span>
-              {:else if anyDirty}
-                <span class="hint">{$translator.t('settings.unsaved')}</span>
-              {/if}
-              {#if problems.form !== undefined}
-                <span
-                  class="problem"
-                  role="alert"
-                  data-testid="form-problem"
-                >{problems.form}</span>
-              {/if}
-            </div>
+            {#if barShown}
+              <div
+                class="bar"
+                data-testid="settings-bar"
+              >
+                <mndw-button
+                  variant="primary"
+                  data-testid="save"
+                  disabled={!canSave}
+                  onclick={() => void save()}
+                >{$translator.t('settings.save')}</mndw-button>
+                <mndw-button
+                  variant="secondary"
+                  data-testid="cancel"
+                  disabled={!anyDirty || saving || cloudBusy}
+                  onclick={cancel}
+                >{$translator.t('action.cancel')}</mndw-button>
+                {#if saving}
+                  <span class="hint">{$translator.t('settings.saving')}</span>
+                {:else if cloudNotSaved && cloudDirty}
+                  <span
+                    class="problem"
+                    role="alert"
+                    data-testid="cloud-not-saved"
+                  >{$translator.t('settings.cloud-not-saved')}</span>
+                {:else if justSaved && !anyDirty}
+                  <span
+                    class="hint"
+                    role="status"
+                    data-testid="saved"
+                  >{$translator.t('settings.saved')}</span>
+                {:else if anyDirty}
+                  <span class="hint">{$translator.t('settings.unsaved')}</span>
+                {/if}
+                {#if problems.form !== undefined}
+                  <span
+                    class="problem"
+                    role="alert"
+                    data-testid="form-problem"
+                  >{problems.form}</span>
+                {/if}
+              </div>
+            {/if}
           {/if}
         </div>
       {/if}

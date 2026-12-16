@@ -181,14 +181,16 @@
   text-align: center;
 }
 
-/* Internal: <mndw-field> adds this class to itself and to its label, hint, and error children. Use the element;
-   these names are not a styling API. */
+/* Host layout uses the tag so framework class updates cannot remove it; class selectors preserve existing CSS.
+   The class names remain internal and are not a styling API; use the element. */
+mndw-field,
 .mndw-field {
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-1);
 }
 
+mndw-field:has(> mndw-switch),
 .mndw-field:has(> mndw-switch) {
   display: flex;
   flex-flow: row wrap;
@@ -196,6 +198,8 @@
   align-items: center;
 }
 
+mndw-field:has(> mndw-switch) > .mndw-field__hint,
+mndw-field:has(> mndw-switch) > .mndw-field__error,
 .mndw-field:has(> mndw-switch) > .mndw-field__hint,
 .mndw-field:has(> mndw-switch) > .mndw-field__error {
   flex: 0 0 100%;

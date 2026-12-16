@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFile} from 'node:fs/promises';
+import {resolve as resolvePath} from 'node:path';
 import {describe, expect, it, vi} from 'vitest';
 import {
   MNDW_FIELD_TAG,
@@ -154,6 +156,28 @@ describe('<mndw-field> rendering', () => {
     const element = await mount('<mndw-field><input /></mndw-field>');
 
     expect(labelNode(element).hidden).toBe(true);
+  });
+});
+
+describe('<mndw-field> host styling', () => {
+  it('keeps its layout after the host class attribute is replaced', async () => {
+    const css = await readFile(resolvePath(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const style = document.createElement('style');
+
+    style.textContent = css;
+    document.head.append(style);
+
+    try {
+      const element = await mount('<mndw-field label="Host"><input id="host" /></mndw-field>');
+
+      element.setAttribute('class', 'inactive');
+
+      expect(element.className).toBe('inactive');
+      expect(getComputedStyle(element).display).toBe('flex');
+      expect(getComputedStyle(element).flexDirection).toBe('column');
+    } finally {
+      style.remove();
+    }
   });
 });
 

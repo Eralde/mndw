@@ -148,8 +148,6 @@ function optionText(candidate: DiskInfo): string {
       </p>
     {/if}
 
-    <!-- The dimming is a class directive on the fields: a `class` attribute rebuilt on a change would drop the
-         `mndw-field` class the kit adds, and the label and the input would fall onto one line. -->
     <mndw-field
       class="field"
       class:inactive

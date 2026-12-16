@@ -233,15 +233,17 @@ describe('kit.css class contract', () => {
 
   it('lays switch fields out as a compact wrapping flex row while keeping messages below', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const switchLayout =
+      css.match(/mndw-field:has\(> mndw-switch\),\s*\.mndw-field:has\(> mndw-switch\)\s*\{([^}]*)\}/u)?.[1] ?? '';
+    const switchMessages = css.match(
+      /mndw-field:has\(> mndw-switch\) > \.mndw-field__hint,\s*mndw-field:has\(> mndw-switch\) > \.mndw-field__error,\s*\.mndw-field:has\(> mndw-switch\) > \.mndw-field__hint,\s*\.mndw-field:has\(> mndw-switch\) > \.mndw-field__error\s*\{([^}]*)\}/u,
+    )?.[1] ?? '';
 
-    expect(css).toContain('.mndw-field:has(> mndw-switch)');
-    expect(css).toMatch(/\.mndw-field:has\(> mndw-switch\)[\s\S]*display:\s*flex/u);
-    expect(css).toMatch(/\.mndw-field:has\(> mndw-switch\)[\s\S]*flex-flow:\s*row\s+wrap/u);
-    expect(css).toMatch(/\.mndw-field:has\(> mndw-switch\)[\s\S]*gap:\s*var\(--mndw-space-2\)/u);
-    expect(css).not.toMatch(/\.mndw-field:has\(> mndw-switch\)[\s\S]*space-between/u);
-    expect(css).toMatch(
-      /\.mndw-field:has\(> mndw-switch\) > \.mndw-field__hint,[\s\S]*\.mndw-field__error[\s\S]*flex:\s*0\s+0\s+100%/u,
-    );
+    expect(switchLayout).toMatch(/display:\s*flex/u);
+    expect(switchLayout).toMatch(/flex-flow:\s*row\s+wrap/u);
+    expect(switchLayout).toMatch(/gap:\s*var\(--mndw-space-2\)/u);
+    expect(switchLayout).not.toMatch(/space-between/u);
+    expect(switchMessages).toMatch(/flex:\s*0\s+0\s+100%/u);
   });
 
   it('uses a dedicated loop period and reduced-motion handling for the spinner', async () => {

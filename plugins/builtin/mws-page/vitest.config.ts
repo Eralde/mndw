@@ -63,7 +63,9 @@ function isCompilerOutputPath(path: string): boolean {
 }
 
 export default defineConfig({
-  test: {environment: 'happy-dom', setupFiles: ['./vitest.setup.ts']},
+  // Test files share their worker's module cache. The setup file rebuilds the Angular platform for every file, and the
+  // two files that stub the SDK load their module graph fresh (see open-node-drawer.test.ts).
+  test: {environment: 'happy-dom', setupFiles: ['./vitest.setup.ts'], pool: 'forks', isolate: false},
   plugins: [{
     name: 'mndw-angular-aot-test-compiler',
     enforce: 'pre',

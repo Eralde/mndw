@@ -1,12 +1,30 @@
 import type {OverlayLayer, OverlayOpenOptions, OverlayService} from '@mndw/sdk';
 import {Subject} from 'rxjs';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {MapSettingsDialogComponent} from './components/map-settings-dialog/map-settings-dialog.component';
-import {openMapSettingsDialog} from './open-map-settings-dialog';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
-const mountComponentInOverlay = vi.hoisted(() => vi.fn());
+const mountComponentInOverlay = vi.fn();
 
-vi.mock('@mndw/sdk/angular', () => ({mountComponentInOverlay}));
+let openMapSettingsDialog: typeof import('./open-map-settings-dialog').openMapSettingsDialog;
+let MapSettingsDialogComponent:
+  typeof import('./components/map-settings-dialog/map-settings-dialog.component').MapSettingsDialogComponent;
+
+// Without per-file isolation the module cache outlives this file. A static import would reuse the module another
+// file already loaded against the real SDK, and a hoisted mock would leave a stubbed copy for the files after this
+// one. So the module graph is loaded fresh under the mock and dropped again afterwards.
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock('@mndw/sdk/angular', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
+    mountComponentInOverlay,
+  }));
+  ({openMapSettingsDialog} = await import('./open-map-settings-dialog'));
+  ({MapSettingsDialogComponent} = await import('./components/map-settings-dialog/map-settings-dialog.component'));
+});
+
+afterAll(() => {
+  vi.doUnmock('@mndw/sdk/angular');
+  vi.resetModules();
+});
 
 describe('openMapSettingsDialog', () => {
   beforeEach(() => mountComponentInOverlay.mockReset());

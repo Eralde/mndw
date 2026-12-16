@@ -1,14 +1,31 @@
 import type {OverlayLayer, OverlayOpenOptions, PluginContext} from '@mndw/sdk';
 import {Subject} from 'rxjs';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {NodeDrawerComponent} from './components/node-drawer/node-drawer.component';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsNode} from './domain/mws/mws.types';
 import type {NodeDetailsSource} from './node-details-source';
-import {openNodeDrawer} from './open-node-drawer';
 
-const mountComponentInOverlay = vi.hoisted(() => vi.fn());
+const mountComponentInOverlay = vi.fn();
 
-vi.mock('@mndw/sdk/angular', () => ({mountComponentInOverlay}));
+let openNodeDrawer: typeof import('./open-node-drawer').openNodeDrawer;
+let NodeDrawerComponent: typeof import('./components/node-drawer/node-drawer.component').NodeDrawerComponent;
+
+// Without per-file isolation the module cache outlives this file. A static import would reuse the module another
+// file already loaded against the real SDK, and a hoisted mock would leave a stubbed copy for the files after this
+// one. So the module graph is loaded fresh under the mock and dropped again afterwards.
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock('@mndw/sdk/angular', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
+    mountComponentInOverlay,
+  }));
+  ({openNodeDrawer} = await import('./open-node-drawer'));
+  ({NodeDrawerComponent} = await import('./components/node-drawer/node-drawer.component'));
+});
+
+afterAll(() => {
+  vi.doUnmock('@mndw/sdk/angular');
+  vi.resetModules();
+});
 
 const makeNode = (name: string): MwsNode => ({
   id: 'node-1',

@@ -396,7 +396,7 @@ func waitForProcessExitContext(ctx context.Context, done <-chan struct{}, timeou
 	default:
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := contextErrorAtDeadline(ctx); err != nil {
 		return false, err
 	}
 
@@ -418,7 +418,7 @@ func waitForProcessExitContext(ctx context.Context, done <-chan struct{}, timeou
 		default:
 		}
 
-		return false, ctx.Err()
+		return false, contextErrorAtDeadline(ctx)
 	case <-timer.C:
 		select {
 		case <-done:
@@ -426,12 +426,24 @@ func waitForProcessExitContext(ctx context.Context, done <-chan struct{}, timeou
 		default:
 		}
 
-		if err := ctx.Err(); err != nil {
+		if err := contextErrorAtDeadline(ctx); err != nil {
 			return false, err
 		}
 
 		return false, nil
 	}
+}
+
+func contextErrorAtDeadline(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+
+	return nil
 }
 
 func waitForProcessReap(ctx context.Context, done <-chan struct{}, timeout time.Duration) (bool, error) {

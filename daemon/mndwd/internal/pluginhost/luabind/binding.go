@@ -241,15 +241,15 @@ func (binding *Binding) validateDeclaredRoutes() error {
 }
 
 func formatLoadError(err error) error {
-	apiError, ok := err.(*lua.ApiError)
+	var apiError *lua.ApiError
 
-	if !ok {
+	if !errors.As(err, &apiError) {
 		return oneLineLoadError(err)
 	}
 
-	parseError, ok := apiError.Cause.(*parse.Error)
+	var parseError *parse.Error
 
-	if !ok {
+	if !errors.As(apiError.Cause, &parseError) {
 		return oneLineLoadError(err)
 	}
 

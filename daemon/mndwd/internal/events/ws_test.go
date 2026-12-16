@@ -311,7 +311,7 @@ func TestWebSocketInvalidSubscriptionPreservesPreviousFilter(t *testing.T) {
 
 func TestWebSocketResubscribeKeepsQueuedEvent(t *testing.T) {
 	bus := NewBus()
-	state := &socketState{bus: bus}
+	state := &socketState{ctx: context.Background(), bus: bus}
 
 	defer func() {
 		if state.subscription != nil {
@@ -355,7 +355,7 @@ func TestWebSocketResubscribeKeepsQueuedEvent(t *testing.T) {
 
 func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 	bus := NewBus()
-	state := &socketState{bus: bus}
+	state := &socketState{ctx: context.Background(), bus: bus}
 
 	defer func() {
 		if state.subscription != nil {
@@ -527,7 +527,7 @@ func TestWebSocketHistoryWritesQueuedLiveEventsFirst(t *testing.T) {
 			return
 		}
 
-		state := &socketState{connection: connection, bus: bus}
+		state := &socketState{ctx: request.Context(), connection: connection, bus: bus}
 		topics := []string{"net"}
 		id := int64(1)
 

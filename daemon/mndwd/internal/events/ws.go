@@ -296,7 +296,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 		}
 	}()
 
-	state := &socketState{connection: connection, bus: bus}
+	state := &socketState{ctx: parent, connection: connection, bus: bus}
 	connectionOK := true
 
 	defer func() {
@@ -327,7 +327,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 			var incoming clientMessage
 
 			if err := json.Unmarshal(message, &incoming); err != nil {
-				connectionOK = writeWebSocketError(connection, webSocketErrorCode, "message must be valid JSON")
+				connectionOK = writeWebSocketError(parent, connection, webSocketErrorCode, "message must be valid JSON")
 
 				continue
 			}
@@ -339,6 +339,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 
 // socketState is what one event socket holds between client messages.
 type socketState struct {
+	ctx          context.Context
 	connection   *websocket.Conn
 	bus          *Bus
 	filter       TopicFilter
@@ -354,12 +355,12 @@ func (s *socketState) handle(incoming clientMessage) bool {
 	switch incoming.Type {
 	case "subscribe":
 		if incoming.Topics == nil {
-			return writeWebSocketError(connection, webSocketErrorCode, "missing 'topics' field in subscribe")
+			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, "missing 'topics' field in subscribe")
 		}
 
 		parsed, err := ParseTopicFilter(*incoming.Topics)
 		if err != nil {
-			return writeWebSocketError(connection, webSocketErrorCode, err.Error())
+			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, err.Error())
 		}
 
 		if parsed.Empty() {
@@ -383,7 +384,7 @@ func (s *socketState) handle(incoming clientMessage) bool {
 			}
 
 			if err != nil {
-				return writeWebSocketError(connection, webSocketErrorCode, err.Error())
+				return writeWebSocketError(s.ctx, connection, webSocketErrorCode, err.Error())
 			}
 
 			s.liveEvents = s.subscription.Events()
@@ -405,11 +406,11 @@ func (s *socketState) handle(incoming clientMessage) bool {
 
 		return true
 	case "replay":
-		return handleReplay(connection, s.bus, incoming, s.filter, &s.snapshot)
+		return handleReplay(s.ctx, connection, s.bus, incoming, s.filter, &s.snapshot)
 	case "history":
 		return s.handleHistory(incoming)
 	default:
-		return writeWebSocketError(connection, webSocketErrorCode, fmt.Sprintf("unsupported message type %q", incoming.Type))
+		return writeWebSocketError(s.ctx, connection, webSocketErrorCode, fmt.Sprintf("unsupported message type %q", incoming.Type))
 	}
 }
 
@@ -422,12 +423,12 @@ func (s *socketState) greet() bool {
 
 	s.helloSent = true
 
-	return writeWebSocketMessage(s.connection, helloMessage{Type: "hello", RingSize: EventRingCapacity})
+	return writeWebSocketMessage(s.ctx, s.connection, helloMessage{Type: "hello", RingSize: EventRingCapacity})
 }
 
 func (s *socketState) writeLive(event Event) bool {
 	return writeLiveEvent(s.filter, event, func(event Event) bool {
-		return writeWebSocketMessage(s.connection, eventMessage{Type: "event", Event: event})
+		return writeWebSocketMessage(s.ctx, s.connection, eventMessage{Type: "event", Event: event})
 	})
 }
 
@@ -436,11 +437,11 @@ func (s *socketState) writeLive(event Event) bool {
 // through history than through live delivery.
 func (s *socketState) handleHistory(incoming clientMessage) bool {
 	if incoming.ID == nil {
-		return writeWebSocketError(s.connection, webSocketErrorCode, "missing 'id' field in history")
+		return writeWebSocketError(s.ctx, s.connection, webSocketErrorCode, "missing 'id' field in history")
 	}
 
 	fail := func(message string) bool {
-		return writeWebSocketErrorFor(s.connection, incoming.ID, webSocketErrorCode, message)
+		return writeWebSocketErrorFor(s.ctx, s.connection, incoming.ID, webSocketErrorCode, message)
 	}
 
 	if incoming.Topics == nil {
@@ -479,7 +480,7 @@ func (s *socketState) handleHistory(incoming clientMessage) bool {
 		events = events[int64(len(events))-incoming.Last:]
 	}
 
-	return writeWebSocketMessage(s.connection, historyMessage{Type: "history", ID: *incoming.ID, Events: events})
+	return writeWebSocketMessage(s.ctx, s.connection, historyMessage{Type: "history", ID: *incoming.ID, Events: events})
 }
 
 // drainLive writes the live events already queued for this socket. It reports false when the socket is done.
@@ -508,9 +509,9 @@ func writeLiveEvent(filter TopicFilter, event Event, write func(Event) bool) boo
 	return write(event)
 }
 
-func handleReplay(connection *websocket.Conn, bus *Bus, incoming clientMessage, filter TopicFilter, snapshot **replaySnapshot) bool {
+func handleReplay(ctx context.Context, connection *websocket.Conn, bus *Bus, incoming clientMessage, filter TopicFilter, snapshot **replaySnapshot) bool {
 	if incoming.Limit < 0 {
-		return writeWebSocketError(connection, webSocketErrorCode, "replay limit must not be negative")
+		return writeWebSocketError(ctx, connection, webSocketErrorCode, "replay limit must not be negative")
 	}
 
 	limit := incoming.Limit
@@ -532,10 +533,10 @@ func handleReplay(connection *websocket.Conn, bus *Bus, incoming clientMessage, 
 		events, err = bus.Snapshot(incoming.After, filter)
 		if err != nil {
 			if errors.Is(err, ErrCursorExpired) {
-				return writeWebSocketError(connection, webSocketCursorExpired, "replay cursor is no longer retained")
+				return writeWebSocketError(ctx, connection, webSocketCursorExpired, "replay cursor is no longer retained")
 			}
 
-			return writeWebSocketError(connection, webSocketErrorCode, err.Error())
+			return writeWebSocketError(ctx, connection, webSocketErrorCode, err.Error())
 		}
 
 		*snapshot = &replaySnapshot{events: events}
@@ -544,20 +545,20 @@ func handleReplay(connection *websocket.Conn, bus *Bus, incoming clientMessage, 
 	if len(events) == 0 {
 		*snapshot = nil
 
-		return writeWebSocketMessage(connection, replayMessage{Type: "replay", Events: []Event{}, HasMore: false})
+		return writeWebSocketMessage(ctx, connection, replayMessage{Type: "replay", Events: []Event{}, HasMore: false})
 	}
 
 	if len(events) > limit {
 		batch := append([]Event(nil), events[:limit]...)
 		(*snapshot).lastReturned = batch[len(batch)-1].ID
 
-		return writeWebSocketMessage(connection, replayMessage{Type: "replay", Events: batch, HasMore: true})
+		return writeWebSocketMessage(ctx, connection, replayMessage{Type: "replay", Events: batch, HasMore: true})
 	}
 
 	batch := append([]Event(nil), events...)
 	*snapshot = nil
 
-	return writeWebSocketMessage(connection, replayMessage{Type: "replay", Events: batch, HasMore: false})
+	return writeWebSocketMessage(ctx, connection, replayMessage{Type: "replay", Events: batch, HasMore: false})
 }
 
 func eventsAfterCursor(events []Event, after string) []Event {
@@ -570,22 +571,22 @@ func eventsAfterCursor(events []Event, after string) []Event {
 	return nil
 }
 
-func writeWebSocketError(connection *websocket.Conn, code, message string) bool {
-	return writeWebSocketErrorFor(connection, nil, code, message)
+func writeWebSocketError(ctx context.Context, connection *websocket.Conn, code, message string) bool {
+	return writeWebSocketErrorFor(ctx, connection, nil, code, message)
 }
 
 // writeWebSocketErrorFor answers a request that carried an id, so the client can tell which one failed.
-func writeWebSocketErrorFor(connection *websocket.Conn, id *int64, code, message string) bool {
-	return writeWebSocketMessage(connection, errorMessage{Type: "error", ID: id, Code: code, Message: message})
+func writeWebSocketErrorFor(ctx context.Context, connection *websocket.Conn, id *int64, code, message string) bool {
+	return writeWebSocketMessage(ctx, connection, errorMessage{Type: "error", ID: id, Code: code, Message: message})
 }
 
-func writeWebSocketMessage(connection *websocket.Conn, message any) bool {
+func writeWebSocketMessage(parent context.Context, connection *websocket.Conn, message any) bool {
 	payload, err := json.Marshal(message)
 	if err != nil {
 		return false
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), WebSocketWriteTimeout)
+	ctx, cancel := context.WithTimeout(parent, WebSocketWriteTimeout)
 
 	defer cancel()
 

@@ -50,7 +50,9 @@ func (h *pluginsAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	m, err := manifest.Validate(manifestBytes)
 	if err != nil {
-		if _, unsupported := err.(*manifest.UnsupportedVersionError); unsupported {
+		var unsupported *manifest.UnsupportedVersionError
+
+		if errors.As(err, &unsupported) {
 			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusBadRequest, httpx.CodeUnsupportedManifestVersion, "manifest version is not supported"))
 
 			return

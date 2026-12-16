@@ -56,7 +56,9 @@ func parseUpdateArchive(data []byte) (updateArchive, *httpx.APIError) {
 
 	m, err := manifest.Validate(manifestBytes)
 	if err != nil {
-		if _, unsupported := err.(*manifest.UnsupportedVersionError); unsupported {
+		var unsupported *manifest.UnsupportedVersionError
+
+		if errors.As(err, &unsupported) {
 			return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeUnsupportedManifestVersion, "manifest version is not supported")
 		}
 

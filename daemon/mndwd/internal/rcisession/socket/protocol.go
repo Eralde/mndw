@@ -185,7 +185,7 @@ func serveConnection(ctx context.Context, connection net.Conn, config Config, ha
 
 				targets, err := handler.Targets(connectionContext)
 				if err != nil {
-					logRequestError(config.Logger, "persistent RCI target enumeration failed", config.PluginID, err)
+					logRequestError(connectionContext, config.Logger, "persistent RCI target enumeration failed", config.PluginID, err)
 
 					_ = writeError(write, frame.ID, err)
 
@@ -226,7 +226,7 @@ func serveConnection(ctx context.Context, connection net.Conn, config Config, ha
 				Target: frame.Target, Method: frame.Method, Path: frame.Path, Body: frame.Body, AllowWrite: grants.CanWrite,
 			})
 			if err != nil {
-				logRequestError(config.Logger, "persistent RCI request failed", config.PluginID, err, "target", frame.Target, "method", frame.Method, "path", frame.Path)
+				logRequestError(connectionContext, config.Logger, "persistent RCI request failed", config.PluginID, err, "target", frame.Target, "method", frame.Method, "path", frame.Path)
 
 				_ = writeError(write, frame.ID, err)
 
@@ -309,7 +309,7 @@ func protocolErrorCode(err error) string {
 // fix for internal-error (many causes), tls-verification-failed (trust, expiry
 // or host name) or target-unreachable (DNS, refused, no route, timeout), so the
 // cause is logged for those. The cause of the others adds nothing to the word.
-func logRequestError(logger *slog.Logger, message, plugin string, err error, attributes ...any) {
+func logRequestError(ctx context.Context, logger *slog.Logger, message, plugin string, err error, attributes ...any) {
 	code := protocolErrorCode(err)
 	level := slog.LevelWarn
 
@@ -323,5 +323,5 @@ func logRequestError(logger *slog.Logger, message, plugin string, err error, att
 		args = append(args, "error", err)
 	}
 
-	logger.Log(context.Background(), level, message, args...)
+	logger.Log(ctx, level, message, args...)
 }

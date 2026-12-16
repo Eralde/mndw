@@ -16,16 +16,23 @@ import (
 	"mndwd/internal/telemetry/system"
 )
 
-// Values an operator cannot set. Settable defaults are in the settings table.
+// Device paths and limits. The packaging scripts repeat the paths, and build/packaging/device-layout.test.ts reads
+// these constants to keep both sides in step, so each path lives here once and the settings table refers to it.
 const (
-	// maxUploadBytes caps an upload request body at 10 MB.
-	maxUploadBytes                  = 10 << 20
+	defaultDataDir                  = "/opt/var/lib/mndw"
+	defaultBuiltinPluginsDir        = "/opt/share/www/mndw/plugins"
+	defaultPluginRuntimeRoot        = "/opt/tmp/mndw/plugin-runtime"
+	defaultDiagnosticsCrashLogFile  = "/opt/var/log/mndwd.crash.log"
+	defaultRRDDir                   = "/opt/var/lib/mndw/rrd"
 	defaultDiagnosticsLogFile       = "/tmp/mndwd.log"
 	defaultRCISessionKeyDir         = "/opt/var/lib/mndw-secrets"
 	defaultSelfUpdateStateDir       = "/opt/var/mndw"
 	defaultSelfUpdateHelper         = "/opt/share/www/mndw/bin/mndw-self-update.sh"
 	defaultRCIProxyOperationTimeout = 60 * time.Second
 )
+
+// maxUploadBytes caps an upload request body at 10 MB. An operator cannot change it.
+const maxUploadBytes = 10 << 20
 
 const (
 	defaultHTTPIdleTimeout  = 120 * time.Second

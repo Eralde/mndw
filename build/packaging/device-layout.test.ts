@@ -8,7 +8,6 @@ type Source =
   | {readonly kind: 'shell'; readonly file: string; readonly variable: string}
   | {readonly kind: 'shellPattern'; readonly file: string; readonly pattern: RegExp}
   | {readonly kind: 'goConstant'; readonly file: string; readonly name: string}
-  | {readonly kind: 'goFlag'; readonly file: string; readonly flag: string}
   | {readonly kind: 'goPattern'; readonly file: string; readonly pattern: RegExp; readonly label: string};
 
 interface DevicePathCase {
@@ -110,14 +109,6 @@ const goConstant = (relativePath: string, name: string): string => {
   return match?.[1] ?? missing(`${relativePath}: ${name} constant is missing`);
 };
 
-const goFlag = (relativePath: string, flag: string): string => {
-  const match = new RegExp(`StringVar\\(&cfg\\.\\w+,\\s*"${escapeRegExp(flag)}",\\s*"([^"]*)"`).exec(
-    read(relativePath),
-  );
-
-  return match?.[1] ?? missing(`${relativePath}: --${flag} default is missing`);
-};
-
 const patternValue = (relativePath: string, pattern: RegExp, label: string): string => {
   const match = pattern.exec(read(relativePath));
 
@@ -139,8 +130,6 @@ const valueOf = (source: Source): string => {
       return shellPatternValue(source.file, source.pattern);
     case 'goConstant':
       return goConstant(source.file, source.name);
-    case 'goFlag':
-      return goFlag(source.file, source.flag);
     case 'goPattern':
       return patternValue(source.file, source.pattern, source.label);
   }
@@ -156,9 +145,6 @@ const shellPattern = (file: string, pattern: RegExp): Source => {
 };
 const goConst = (file: string, name: string): Source => {
   return {kind: 'goConstant', file, name};
-};
-const goFlagDefault = (file: string, flag: string): Source => {
-  return {kind: 'goFlag', file, flag};
 };
 const go = (file: string, pattern: RegExp, label: string): Source => {
   return {kind: 'goPattern', file, pattern, label};
@@ -185,32 +171,32 @@ const cases: readonly DevicePathCase[] = [
   {
     name: 'data directory',
     shell: shell(initScript, 'DATA_DIR'),
-    go: goFlagDefault(daemonConfig, 'data-dir'),
+    go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
     name: 'data directory in cleanup',
     shell: shell(cleanupScript, 'DATA_DIR'),
-    go: goFlagDefault(daemonConfig, 'data-dir'),
+    go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
     name: 'data directory in preinst',
     shell: shell(preinst, 'DATA_DIR'),
-    go: goFlagDefault(daemonConfig, 'data-dir'),
+    go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
     name: 'data directory in postinst',
     shell: shell(postinst, 'DATA_DIR'),
-    go: goFlagDefault(daemonConfig, 'data-dir'),
+    go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
     name: 'data directory in postrm',
     shell: shell(postrm, 'DATA_DIR'),
-    go: goFlagDefault(daemonConfig, 'data-dir'),
+    go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
     name: 'builtin plugins directory',
     shell: shellPattern(initScript, /--builtin-plugins-dir\s+"([^"]+)"/),
-    go: goFlagDefault(daemonConfig, 'builtin-plugins-dir'),
+    go: goConst(daemonConfig, 'defaultBuiltinPluginsDir'),
   },
   {
     name: 'secrets directory',

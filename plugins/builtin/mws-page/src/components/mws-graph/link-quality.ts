@@ -25,7 +25,7 @@ export function isWirelessBackhaul(backhaul: MwsBackhaul | null): boolean {
 }
 
 export function edgeType(node: MwsNode): 'wired' | 'wireless' {
-  return node.backhaul !== null && node.backhaul.ap !== null ? 'wireless' : 'wired';
+  return isWirelessBackhaul(node.backhaul) ? 'wireless' : 'wired';
 }
 
 /** The radio a wireless backhaul runs on; Keenetic names sub-interfaces after their radio. */

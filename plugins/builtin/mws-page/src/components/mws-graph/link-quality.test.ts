@@ -96,9 +96,21 @@ describe('link quality', () => {
     expect(edgeTooltip(en, wireless)).toBe('Wireless · −35 dBm · 1.2 Gb/s · 11ax');
     expect(edgeTooltip(en, wired)).toBe('Wired · 1 Gb/s · full duplex');
 
-    const unreadable = node({ap: 'ap', rssi: null, txrate: null, mode: null} as MwsNode['backhaul']);
+    const unreadable = node(
+      {ap: 'ap', rssi: null, txrate: null, mode: null, security: 'wpa3-psk'} as MwsNode['backhaul'],
+    );
 
     expect(edgeTooltip(en, unreadable)).toBe('Wireless');
+  });
+
+  it('uses wireless telemetry for a backhaul without an AP interface', () => {
+    const backhaul = {ap: null, rssi: -55, txrate: 900, mode: '11ax', speed: '100'} as MwsNode['backhaul'];
+    const wirelessNode = node(backhaul);
+
+    expect(edgeLinkValue(en, wirelessNode)).toBe('900 Mb/s');
+    expect(edgeType(wirelessNode)).toBe('wireless');
+    expect(linkQuality(wirelessNode)).toBe('good');
+    expect(edgeTooltip(en, wirelessNode)).toBe('Wireless · −55 dBm · 900 Mb/s · 11ax');
   });
 
   it('derives the backhaul radio from the interface name', () => {

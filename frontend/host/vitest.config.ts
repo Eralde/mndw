@@ -38,6 +38,8 @@ export default defineConfig({
     // Packed plugins live outside host's package root, so their external shared imports need
     // explicit workspace aliases when consumed by Vitest.
     alias: {
+      // The bare @mndw/ui alias below also matches subpath imports, so map the testing entry explicitly.
+      '@mndw/ui/testing': resolve(hostNodeModules, '@mndw/ui/src/testing/index.ts'),
       '@angular/common': resolve(hostNodeModules, '@angular/common'),
       '@angular/compiler': resolve(hostNodeModules, '@angular/compiler'),
       '@angular/core/rxjs-interop': resolve(hostNodeModules, '@angular/core/fesm2022/rxjs-interop.mjs'),

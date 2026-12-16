@@ -1006,6 +1006,92 @@ test('table sorting, visibility menu, and sort affordance stay stable at desktop
   await capture(page, 'table-1280-light.png');
 });
 
+async function expectRowNearViewportCenter(row: Locator, viewport: Locator, id: string): Promise<void> {
+  await expect.poll(async () => {
+    const [rowBounds, viewportBounds] = await Promise.all([row.boundingBox(), viewport.boundingBox()]);
+
+    if (rowBounds === null || viewportBounds === null) {
+      return false;
+    }
+
+    const rowMiddle = rowBounds.y + rowBounds.height / 2;
+    const viewportMiddle = viewportBounds.y + viewportBounds.height / 2;
+
+    return rowBounds.y >= viewportBounds.y
+      && rowBounds.y + rowBounds.height <= viewportBounds.y + viewportBounds.height
+      && Math.abs(rowMiddle - viewportMiddle) <= viewportBounds.height / 4;
+  }, {message: `${id} is inside the viewport near its center`}).toBe(true);
+}
+
+test('virtual table keeps its rendered rows far below the total and jumps to a row', async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  await page.goto('ui/table');
+  await assertPreviews(page, 'ui/table');
+
+  const table = page.locator('.ui-demo__preview mndw-table[data-demo="virtual"]');
+  const preview = table.locator('xpath=ancestor::div[contains(@class,"ui-demo__preview")]');
+  const viewport = table.locator('[part="viewport"]');
+  const dataRows = table.locator('tbody tr:not([part="virtual-spacer"])');
+  const counter = preview.locator('[data-virtual-counter]');
+  const renderedLimit = 100;
+  // An exact cell match: `hasText` would also match event-10, event-100, and so on.
+  const rowFor = (id: string): Locator => dataRows.filter({has: page.getByText(id, {exact: true})});
+
+  const expectCounterMatchesDom = async (): Promise<void> => {
+    await expect.poll(async () => {
+      const count = await dataRows.count();
+
+      return (await counter.textContent())?.trim() === `Rendered rows: ${count} of 5,000`;
+    }).toBe(true);
+  };
+
+  const expectRowCentered = (id: string): Promise<void> => expectRowNearViewportCenter(rowFor(id), viewport, id);
+
+  await expect(rowFor('event-1')).toHaveCount(1);
+
+  const initialRows = await dataRows.count();
+
+  expect(initialRows).toBeGreaterThan(0);
+  expect(initialRows).toBeLessThan(renderedLimit);
+  await expect(table).toHaveJSProperty('virtual', true);
+  await expectCounterMatchesDom();
+
+  // The viewport is bounded by the demo's `::part(viewport)` rule, so the rows scroll inside it.
+  const viewportHeight = (await viewport.boundingBox())?.height ?? 0;
+
+  expect(viewportHeight).toBeGreaterThan(0);
+  expect(viewportHeight).toBeLessThan(500);
+
+  await viewport.evaluate((element) => {
+    element.scrollTop = element.scrollHeight / 2;
+  });
+  await expect(rowFor('event-1')).toHaveCount(0);
+  await expect.poll(() => dataRows.count()).toBeLessThan(renderedLimit);
+  await expect.poll(() => dataRows.count()).toBeGreaterThan(0);
+  await expectCounterMatchesDom();
+
+  await page.getByRole('button', {name: 'Jump to row'}).click();
+  await expect(rowFor('event-2500')).toHaveCount(1);
+  await expectRowCentered('event-2500');
+  expect(await dataRows.count()).toBeLessThan(renderedLimit);
+  await expectCounterMatchesDom();
+
+  await preview.scrollIntoViewIfNeeded();
+  await capture(page, 'table-virtualization-1280-light.png');
+  await selectTheme(page, 'dark');
+  await expectRowCentered('event-2500');
+
+  await preview.locator('mndw-input input').fill('4000');
+  await page.getByRole('button', {name: 'Jump to row'}).click();
+  await expect(rowFor('event-4000')).toHaveCount(1);
+  await expectRowCentered('event-4000');
+  await expect(rowFor('event-2500')).toHaveCount(0);
+  expect(await dataRows.count()).toBeLessThan(renderedLimit);
+  await expectCounterMatchesDom();
+  await preview.scrollIntoViewIfNeeded();
+  await capture(page, 'table-virtualization-1280-dark.png');
+});
+
 test('table column menu follows menu button keyboard behavior', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 900});
   await page.goto('ui/table');

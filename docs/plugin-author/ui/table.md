@@ -5,7 +5,7 @@ The table lists six connected clients. Its viewport owns horizontal scrolling on
 ## Examples
 
 <script setup lang="ts">
-import {mountSorting, mountVisibility} from '../.vitepress/theme/ui-demos/table.js';
+import {mountSorting, mountVirtualization, mountVisibility} from '../.vitepress/theme/ui-demos/table.js';
 </script>
 
 ### Sorting
@@ -21,6 +21,47 @@ The gear button in the toolbar above the table opens the column menu and stays v
 sideways; IP address, MAC address, and Traffic (MB) can be hidden, while Name stays visible.
 
 <UiScriptDemo :mount="mountVisibility" />
+
+### Virtualization
+
+This table holds 5,000 log events, but it keeps only the rows near the viewport in the page; the counter below it shows
+how many. Scroll the table, or type a row number and select Jump to row: the table scrolls that row to the center.
+
+<UiScriptDemo :mount="mountVirtualization" />
+
+Only these lines are specific to virtualization. The height limit is the one requirement. The viewport is inside the
+table's shadow root, so a `height` on `<mndw-table>` does not reach it; limit it with `::part(viewport)`.
+
+```css
+mndw-table::part(viewport) {
+  max-height: 20rem;
+}
+```
+
+```ts
+import {type Column, type MndwTable} from '@mndw/ui';
+
+interface EventRow {
+  id: string;
+  time: string;
+  message: string;
+}
+
+declare const columns: Column<EventRow>[];
+declare const rows: EventRow[];
+
+const table = document.createElement('mndw-table') as MndwTable<EventRow>;
+
+table.rowKey = 'id';
+table.columns = columns;
+table.rows = rows;
+table.virtual = true;
+table.estimatedRowHeight = 41; // optional: the expected row height in pixels
+table.overscan = 400; // optional: pixels rendered beyond each edge of the viewport
+container.append(table);
+
+table.scrollToRow('event-2500', {align: 'center'});
+```
 
 <<< ../.vitepress/theme/ui-demos/table.ts
 
@@ -80,18 +121,25 @@ component instance.
 
 #### Dynamic virtualization
 
-Set `virtual`, `estimatedRowHeight` (default `49`), and pixel `overscan` (default `400`) to render a bounded contiguous
-window. The table keeps validation, sorting, selection, expansion, and `scrollToRow()` lookup over all rows.
-`estimatedRowHeight` is a pre-measurement estimate; after four valid summary measurements, their running mean replaces
-it for the current width epoch. `overscan={0}` is valid; invalid tuning uses defaults without creating row errors.
-Attributes are `estimated-row-height` and `overscan`.
+Set `virtual` to render only the rows near the viewport. Sorting, selection, expansion, and `scrollToRow()` still work
+over all rows. Two optional settings tune it: `estimatedRowHeight` (attribute `estimated-row-height`, default `49`)
+is the row height in pixels the table assumes until it has measured real rows, and `overscan` (default `400`) is how
+many pixels of rows it renders beyond each edge of the viewport. After four measured rows, the average measured height
+replaces the estimate. `overscan={0}` is valid; an invalid value falls back to the default without a row error.
 
-Virtual mode needs a bounded viewport for bounded DOM work. It uses positive-height native spacer rows, direct `<tr>`
-measurement, `ResizeObserver`, and keyed anchor correction. The viewport owns scrolling and enforces
-`overflow-anchor: none`, instant internal movement, and `scrollbar-gutter: stable`. Renderers outside the live window
-are destroyed and mounted again when rows return. The table keys renderers by row key and column, so it does not reuse
-one cell node for another row; data that must survive while a row is offscreen belongs in consumer state.
-`scrollToRow(key, {align})` supports `start`, `center`, `end`, or `nearest` (default), returns `false` for an absent
-valid key, and corrects deep estimated targets after measurement.
+The one requirement is a bounded viewport height. Without it the viewport grows to fit every row, and virtualization
+saves nothing. Limit the viewport with `mndw-table::part(viewport) { max-height: ... }`; a height on the element itself
+does not reach the viewport. The viewport owns scrolling and sets `overflow-anchor: none`, instant internal movement,
+and `scrollbar-gutter: stable`. Rows above and below the window are replaced by spacer rows, and the table measures
+each rendered `<tr>` with a `ResizeObserver` and corrects the scroll position, so rows of different heights do not
+make the content jump.
+
+Cell renderers outside the window are destroyed and mounted again when their rows return. The table keys renderers by
+row key and column, so one cell node is never reused for another row. State that must survive while a row is
+offscreen belongs in your own code, not in the cell.
+
+`scrollToRow(key, {align})` takes `start`, `center`, `end`, or `nearest` (default). It returns `false` when no row has
+that key. For a row far from the window it scrolls to an estimate first, then corrects after measuring.
+
 `virtual && reorderable` falls back to full rendering with `data-mndw-virtual-inactive="reorderable"`; missing
 `ResizeObserver` reports `resize-observer-unavailable`. Both fallbacks keep logical table behavior.

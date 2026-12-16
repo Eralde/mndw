@@ -81,8 +81,8 @@ Set `MNDW_HOST_DEVICE=http://192.168.1.1` to proxy browser requests to a reachab
 
 From the repository root, run `pnpm exec mndw dev plugins/examples/<name>` to work on an example plugin in this
 repository. Create a new one with `pnpm exec mndw create <name> --out plugins/examples/<name>`; its `@mndw/*`
-dependencies use `workspace:*`. `mndw dev` does not watch `packages/mndw-core` or `packages/nim-mndw-backend`: restart
-it after changing either. To run the daemon itself, use `go run ./cmd/mndwd` from `daemon/mndwd`.
+dependencies use `workspace:*`. The dev server does not watch `packages/mndw-core` or `packages/nim-mndw-backend`:
+restart it after changing either. To run the daemon itself, use `go run ./cmd/mndwd` from `daemon/mndwd`.
 
 ### Architecture
 

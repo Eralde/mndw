@@ -66,8 +66,6 @@ type Client struct {
 	now    Clock
 	pace   Pace
 
-	mu       sync.Mutex
-	diag     *diagnosticsRecorder
 	store    *targetStore
 	dispatch *dispatcher
 }
@@ -87,7 +85,7 @@ func (state sessionState) visible() bool {
 
 func New(config Config) *Client {
 	if config.Now == nil {
-		config.Now = wallClockUTC
+		config.Now = WallClock
 	}
 
 	if config.PollInterval <= 0 {
@@ -119,17 +117,15 @@ func New(config Config) *Client {
 		now:    config.Now,
 		pace:   config.Pace,
 	}
-	client.diag = newDiagnosticsRecorder(&client.mu, config.Now, Diagnostics{
+	client.store = newTargetStore(config.Now, config.SessionRetention, Diagnostics{
 		Configured:           config.Path != "",
 		PluginIDPresent:      config.PluginID != "",
 		TelemetryPollEnabled: config.TelemetryPoll != nil,
 		SocketPath:           config.Path,
-		PollInterval:         config.PollInterval.String(),
 		IOTimeout:            config.IOTimeout.String(),
 		SessionRetention:     config.SessionRetention.String(),
 	})
-	client.store = newTargetStore(&client.mu, config.Now, client.diag, config.SessionRetention)
-	client.dispatch = newDispatcher(&client.mu, config.MaxInflight, client.store, config.IOTimeout)
+	client.dispatch = newDispatcher(config.MaxInflight, client.store, config.IOTimeout)
 
 	return client
 }
@@ -151,11 +147,7 @@ func (c *Client) Send(ctx context.Context, nodeID string, request Request) (Resp
 }
 
 func (c *Client) Diagnostics() Diagnostics {
-	c.mu.Lock()
-
-	diagnostics := c.diag.snapshotLocked()
-
-	c.mu.Unlock()
+	diagnostics := c.store.diagnostics()
 
 	diagnostics.PollInterval = c.pace.Interval().String()
 
@@ -177,6 +169,8 @@ func (c *Client) Run(ctx context.Context) {
 
 			return
 		}
+
+		c.store.expireStaleSessions()
 
 		if err := c.runConnection(ctx); err != nil && ctx.Err() == nil {
 			c.wait(ctx, c.config.RetryDelay)
@@ -355,7 +349,7 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 			}
 		}
 
-		tick := time.Now()
+		slotWait := newSlotWait(time.Now(), delay)
 		timer := time.NewTimer(delay)
 		waiting := true
 
@@ -378,9 +372,7 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 			case <-timer.C:
 				waiting = false
 			case <-c.pace.Wake():
-				elapsed := time.Since(tick)
-
-				timer.Reset(rescheduledWait(delay-elapsed, elapsed, slotFor(c.pace.Interval(), len(round))))
+				timer.Reset(slotWait.reschedule(time.Now(), slotFor(c.pace.Interval(), len(round))))
 			}
 		}
 	}
@@ -394,13 +386,15 @@ func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Tar
 	}
 
 	if err != nil {
-		c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
+		// A node removed under the poll is not a probe failure.
+		if !errors.Is(err, ErrNoSession) {
+			c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
+		}
 	} else if response.Status != 200 {
 		c.recordTargetError(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, nil)
 	}
 
 	c.applyResult(target, rcisock.ResponseFrame{Status: response.Status, Body: response.Body}, err)
-	c.recordSessionCount()
 
 	if isConnectionFailure(err) {
 		return err
@@ -495,96 +489,44 @@ func (c *Client) markDisconnected(reason string) {
 }
 
 func (c *Client) recordConnectionAttempt() {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordConnectionAttemptLocked()
+	c.store.record((*diagnosticsRecorder).connectionAttempt)
 }
 
 func (c *Client) recordConnected() {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordConnectedLocked()
+	c.store.record((*diagnosticsRecorder).connected)
 }
 
 func (c *Client) recordDisconnected(reason string) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordDisconnectedLocked(reason)
+	c.store.record(func(events *diagnosticsRecorder) { events.disconnected(reason) })
 }
 
 func (c *Client) recordTargets() {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	targetCount, sessionCount := c.store.countsLocked()
-
-	c.diag.recordTargetsLocked(targetCount, sessionCount)
-}
-
-func (c *Client) recordSessionCount() {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	_, sessionCount := c.store.countsLocked()
-
-	c.diag.recordSessionCountLocked(sessionCount)
+	c.store.record((*diagnosticsRecorder).enumerated)
 }
 
 func (c *Client) recordTelemetrySuccess() {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordTelemetrySuccessLocked()
+	c.store.record((*diagnosticsRecorder).telemetrySuccess)
 }
 
 func (c *Client) recordTargetTelemetrySuccess(target Target) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordTargetTelemetrySuccessLocked(target.Identity)
+	c.store.record(func(events *diagnosticsRecorder) { events.targetTelemetrySuccess(target.Identity) })
 }
 
 func (c *Client) recordTargetTelemetryError(target Target, diagnostic DiagnosticError) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordTargetTelemetryErrorLocked(target.Identity, diagnostic)
+	c.store.record(func(events *diagnosticsRecorder) { events.targetTelemetryError(target.Identity, diagnostic) })
 }
 
 // RecordTelemetryPhase records one persistent telemetry request without exposing response bodies or transport errors.
 func (c *Client) RecordTelemetryPhase(identity, phase string, status int, err error) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordTelemetryPhaseLocked(identity, phase, status, err)
+	c.store.record(func(events *diagnosticsRecorder) { events.telemetryPhase(identity, phase, status, err) })
 }
 
 func (c *Client) recordTargetError(target Target, response rcisock.ResponseFrame, err error) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordTargetErrorLocked(target.Identity, response.Status, err)
+	c.store.record(func(events *diagnosticsRecorder) { events.targetError(target.Identity, response.Status, err) })
 }
 
 func (c *Client) recordError(diagnostic DiagnosticError) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	c.diag.recordErrorLocked(diagnostic)
+	c.store.record(func(events *diagnosticsRecorder) { events.lastError(diagnostic) })
 }
 
 type diagnosticMessages struct {
@@ -610,7 +552,7 @@ func newTelemetryDiagnosticMessages(phase string) diagnosticMessages {
 	}
 }
 
-func persistentDiagnosticError(
+func newDiagnosticError(
 	identity string,
 	status int,
 	err error,
@@ -658,19 +600,6 @@ func persistentDiagnosticError(
 	return diagnostic
 }
 
-func telemetryPhase(diagnostics *TelemetryDiagnostics, phase string) *TelemetryPhaseDiagnostics {
-	switch phase {
-	case "system":
-		return &diagnostics.System
-	case "cpuRrd":
-		return &diagnostics.CPURRD
-	case "memoryRrd":
-		return &diagnostics.MemoryRRD
-	default:
-		return nil
-	}
-}
-
 func (c *Client) wait(ctx context.Context, duration time.Duration) error {
 	timer := time.NewTimer(duration)
 
@@ -684,11 +613,15 @@ func (c *Client) wait(ctx context.Context, duration time.Duration) error {
 	}
 }
 
-func normalizeMAC(value string) string {
+// normalizeMAC applies the shared MAC rule from
+// contracts/mws-member/mac-addresses.json: net.ParseMAC, six bytes, canonical
+// lowercase colon form. The daemon applies the same rule, so a target keeps
+// one address on every path.
+func normalizeMAC(value string) (string, bool) {
 	address, err := net.ParseMAC(value)
 	if err != nil || len(address) != 6 {
-		return ""
+		return "", false
 	}
 
-	return address.String()
+	return address.String(), true
 }

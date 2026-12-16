@@ -220,7 +220,7 @@ func (liveness *liveness) sendPing(id uint64) {
 
 	guest.mu.Lock()
 
-	guest.ignored[id] = struct{}{}
+	guest.rememberIgnoredLocked(id)
 
 	guest.mu.Unlock()
 

@@ -86,6 +86,26 @@ func (h *pluginsAPI) removePluginFiles(name, path string) error {
 	}
 }
 
+// removePluginData removes the plugin's durable data folder, plugin-data/<name> itself, never what a symlinked
+// entry points at: os.RemoveAll unlinks a symlink instead of following it, and the runtime hands out a path only
+// for a valid plugin name. It first waits for the plugin's running exec calls, which can still write there; if
+// they outlast their own timeout the data stays and the error says why.
+func (h *pluginsAPI) removePluginData(ctx context.Context, name string) error {
+	dir, ok := h.runtime.PluginDataDir(name)
+
+	if !ok {
+		// No data root is configured: the data lives inside the plugin directory, which the delete
+		// has already removed.
+		return nil
+	}
+
+	if !h.runtime.WaitExecIdle(ctx, name) {
+		return errors.New("plugin exec calls are still running")
+	}
+
+	return h.removePluginFiles(name, dir)
+}
+
 func (h *pluginsAPI) removePluginBackups(name string) {
 	entries, err := os.ReadDir(h.userPluginsDir)
 	if err != nil {

@@ -1,10 +1,8 @@
 # Shell backend
 
 Use an `exec` backend for short, request-scoped work: one declared command handles one HTTP request
-and exits. Use a `service` backend for a long-running process, retained in-memory state, or WebSocket
-connections; read the [service backend guide](./service-backend.md)
-for that protocol. Backend approval is a trust boundary: approved commands run with daemon/device
-privileges. Approve only code you trust.
+and exits. For long-running processes, retained in-memory state, WebSockets, and other languages, see
+[Choose a backend](/guides/backends).
 
 On Windows, run backend development commands from WSL. See the [Windows setup guide](/guides/windows)
 before continuing.

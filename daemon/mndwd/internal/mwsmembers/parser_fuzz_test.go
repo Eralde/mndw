@@ -2,6 +2,7 @@ package mwsmembers
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,7 +44,7 @@ func FuzzParseMembers(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		members, err := ParseMembers(data)
+		members, _, err := ParseMembers(data)
 		if err != nil {
 			if members != nil {
 				t.Fatalf("ParseMembers returned members with error: %#v, %v", members, err)
@@ -67,12 +68,18 @@ func FuzzParseMembers(f *testing.F) {
 
 			seen[identity] = struct{}{}
 
-			if member.MAC != NormalizeMAC(member.MAC) {
-				t.Fatalf("member MAC %q is not normalized", member.MAC)
+			mac, ok := NormalizeMAC(member.MAC)
+
+			if !ok || mac != member.MAC {
+				t.Fatalf("member MAC %q is not canonical", member.MAC)
 			}
 
 			if member.Online != (member.IP != "") {
 				t.Fatalf("member online = %t for IP %q", member.Online, member.IP)
+			}
+
+			if member.IP != "" && net.ParseIP(member.IP) == nil {
+				t.Fatalf("member IP %q is not valid", member.IP)
 			}
 		}
 	})

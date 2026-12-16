@@ -1,4 +1,4 @@
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
@@ -36,6 +36,32 @@ function contributorSection(markdown: string): string {
   const nextHeading = /^## /m.exec(markdown.slice(start));
 
   return markdown.slice(start, nextHeading === null ? undefined : start + nextHeading.index);
+}
+
+function quickStartSection(markdown: string): string {
+  const heading = /^### Quick start\s*$/m.exec(markdown);
+
+  if (heading === null) {
+    return '';
+  }
+
+  const start = heading.index + heading[0].length;
+  const nextHeading = /^#{2,3} /m.exec(markdown.slice(start));
+
+  return markdown.slice(start, nextHeading === null ? undefined : start + nextHeading.index);
+}
+
+function cloneInstructions(markdown: string): string {
+  const quickStart = quickStartSection(markdown);
+  const start = quickStart.indexOf('From the repository root');
+
+  if (start < 0) {
+    return '';
+  }
+
+  const paragraphEnd = quickStart.indexOf('\n\n', start);
+
+  return quickStart.slice(start, paragraphEnd < 0 ? undefined : paragraphEnd);
 }
 
 function assertNpmOnlyCommands(page: string): void {
@@ -206,9 +232,10 @@ describe('Task 3 and 4 author pages', () => {
     expect(windows).toContain('win32/arm64');
   });
 
-  it('explains public local development and isolates clone-only instructions', () => {
+  it('explains public local development and keeps clone-only instructions in the README quick start', () => {
     const markdown = readFileSync(resolve(repoRoot, 'docs/plugin-author/guides/local-development.md'), 'utf8');
-    const clone = contributorSection(markdown);
+    const readme = readFileSync(resolve(repoRoot, 'README.md'), 'utf8');
+    const clone = cloneInstructions(readme);
 
     expect(markdown).toContain('npx mndw dev hello-widget');
     expect(markdown).toContain('--addr <device>');
@@ -217,11 +244,19 @@ describe('Task 3 and 4 author pages', () => {
     expect(markdown).toContain('9090');
     expect(markdown).toContain('Vite');
     expect(markdown).toContain('hot module replacement');
+    expect(markdown).toMatch(
+      /Native dev rebuilds call the\s+CLI builder directly and do not run custom `backendBuildScript` hooks\./,
+    );
+    expect(markdown).not.toContain('## Working in a clone of mndw');
+    expect(markdown).not.toContain('pnpm exec mndw');
+    expect(markdown).not.toContain('workspace:*');
     expect(clone).toContain('pnpm exec mndw');
     expect(clone).toContain('--out plugins/examples/<name>');
     expect(clone).toContain('workspace:*');
     expect(clone).toContain('go run');
-    expect(clone).toContain('https://github.com/Eralde/mndw/blob/master/README.md#quick-start');
+    expect(clone).toContain('packages/mndw-core');
+    expect(clone).toContain('packages/nim-mndw-backend');
+    expect(clone).toContain('daemon/mndwd');
     expect(clone.split('\n').length).toBeLessThanOrEqual(15);
   });
 
@@ -274,7 +309,39 @@ describe('Task 12 upgrade guide', () => {
     const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
 
     expect(existsSync(guide)).toBe(true);
-    expect(config).toContain('{text: \'Upgrading to 0.2\', link: \'/guides/upgrading-to-0-2\'}');
+    expect(config).toContain('{text: \'Upgrading 0.1 → 0.2\', link: \'/guides/upgrading-to-0-2\'}');
+  });
+});
+
+describe('upgrade guide navigation', () => {
+  it('chains the upgrade guides oldest to newest with their sidebar labels', () => {
+    const guidesDir = resolve(repoRoot, 'docs/plugin-author/guides');
+    const config = readFileSync(resolve(repoRoot, 'docs/plugin-author/.vitepress/config.mts'), 'utf8');
+    const minors = readdirSync(guidesDir)
+      .map((file) => /^upgrading-to-0-(\d+)\.md$/.exec(file)?.[1])
+      .filter((minor): minor is string => minor !== undefined)
+      .map(Number)
+      .sort((left, right) => left - right);
+    const label = (minor: number): string => `Upgrading 0.${minor - 1} → 0.${minor}`;
+    const link = (minor: number): string => `/guides/upgrading-to-0-${minor}`;
+
+    expect(minors.length).toBeGreaterThan(1);
+
+    minors.forEach((minor, index) => {
+      const page = `upgrading-to-0-${minor}.md`;
+      const frontmatter = /^---\n([\s\S]*?)\n---/.exec(readFileSync(resolve(guidesDir, page), 'utf8'))?.[1] ?? '';
+      const oldest = index === 0;
+      const newest = index === minors.length - 1;
+
+      expect(config, `${page} sidebar item`).toContain(`{text: '${label(minor)}', link: '${link(minor)}'}`);
+      expect(minors[index], `${page} follows the previous minor`).toBe(oldest ? minor : minors[index - 1] + 1);
+      expect(frontmatter, `${page} prev`).toContain(
+        oldest ? 'prev: false' : `prev:\n  text: '${label(minor - 1)}'\n  link: ${link(minor - 1)}\n`,
+      );
+      expect(frontmatter, `${page} next`).toContain(
+        newest ? 'next: false' : `next:\n  text: '${label(minor + 1)}'\n  link: ${link(minor + 1)}`,
+      );
+    });
   });
 });
 
@@ -287,6 +354,14 @@ describe('Task 5 author terminology', () => {
     for (const content of [...pages, config, guide]) {
       expect(content).not.toMatch(/\bdirect RCI\b/i);
     }
+  });
+
+  it('points the forwarding page to the site and the source folder', () => {
+    const guide = readFileSync(resolve(repoRoot, 'docs/plugin-author-guide.md'), 'utf8');
+
+    expect(guide).toContain('(https://eralde.github.io/mndw/)');
+    expect(guide).toContain('(plugin-author/)');
+    expect(guide).not.toContain('plugin-author/guides/');
   });
 });
 
@@ -501,7 +576,7 @@ describe('Task 5 plugin reference guides', () => {
     expect(packaging).toContain('npx mndw zip');
     expect(packaging).toContain('0755');
     expect(packaging).toContain('All `@mndw/*` packages share the product version');
-    expect(packaging).toContain('breaking API, manifest, or protocol changes bump the');
+    expect(packaging).toContain('breaking API, manifest, or protocol\nchanges bump the minor version');
     expect(packaging).toContain('/guides/project-setup#package-versioning');
     expect(packaging).toContain('mndw.lock.json');
     expect(packaging).toContain('newer SDK');

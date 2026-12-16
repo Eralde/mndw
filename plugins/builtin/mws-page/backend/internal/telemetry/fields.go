@@ -7,24 +7,24 @@ import (
 	"time"
 )
 
-func ParsePersistentTelemetry(systemData, cpuData, memoryData []byte, sampledAt time.Time) (PersistentTelemetry, error) {
+func ParseSample(systemData, cpuData, memoryData []byte, sampledAt time.Time) (Sample, error) {
 	var system System
 
 	if err := json.Unmarshal(systemData, &system); err != nil {
-		return PersistentTelemetry{}, fmt.Errorf("decode system telemetry: %w", err)
+		return Sample{}, fmt.Errorf("decode system telemetry: %w", err)
 	}
 
 	cpu, err := parseRrdResponse(cpuData)
 	if err != nil {
-		return PersistentTelemetry{}, fmt.Errorf("decode CPU RRD response: %w", err)
+		return Sample{}, fmt.Errorf("decode CPU RRD response: %w", err)
 	}
 
 	memory, err := parseRrdResponse(memoryData)
 	if err != nil {
-		return PersistentTelemetry{}, fmt.Errorf("decode memory RRD response: %w", err)
+		return Sample{}, fmt.Errorf("decode memory RRD response: %w", err)
 	}
 
-	return PersistentTelemetry{SampledAt: sampledAt, System: system, CPURRD: cpu, MemoryRRD: memory}, nil
+	return Sample{SampledAt: sampledAt, System: system, CPURRD: cpu, MemoryRRD: memory}, nil
 }
 
 // ParseWifiUtilization extracts the per-sample timestamp (device seconds) and

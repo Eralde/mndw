@@ -140,9 +140,7 @@ func TestNodesResponseUsesPersistentEnvelopeWithoutSource(t *testing.T) {
 
 func TestNodesRecordsLastRequest(t *testing.T) {
 	when := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.FixedZone("test", 2*60*60))
-	service := New(config.Config{})
-
-	service.SetClock(testClock{now: when})
+	service := New(config.Config{}, WithClock(testClock{now: when}.Now))
 
 	lastRequestAt, ok := service.DiagnosticsSnapshot()["lastNodesRequestAt"].(*time.Time)
 
@@ -163,12 +161,10 @@ func TestNodesRecordsLastRequest(t *testing.T) {
 
 func TestNodesResponseUsesPersistentEnvelopeWithSource(t *testing.T) {
 	when := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.UTC)
-	service := New(config.Config{})
-
-	service.SetPersistentSource(fakePersistentSource{
+	service := New(config.Config{}, WithSource(fakePersistentSource{
 		sessions:    []persistent.Session{{Mac: "aa:bb:cc:dd:ee:ff", Live: true}},
-		diagnostics: persistent.Diagnostics{LastTargetsAt: &when, TargetCount: 2, SessionCount: 1},
-	})
+		diagnostics: persistent.Diagnostics{LastTargetsAt: when, TargetCount: 2, SessionCount: 1},
+	}))
 
 	response, err := service.Nodes(context.Background())
 	if err != nil {
@@ -208,9 +204,7 @@ func TestNodesResponseUsesPersistentEnvelopeWithSource(t *testing.T) {
 }
 
 func TestNodesResponseIncludesPersistentSessionsWithoutCredentials(t *testing.T) {
-	service := New(config.Config{})
-
-	service.SetPersistentSource(fakePersistentSource{sessions: []persistent.Session{{Mac: "aa:bb:cc:dd:ee:ff", Live: true}, {Mac: "11:22:33:44:55:66", Live: false}}})
+	service := New(config.Config{}, WithSource(fakePersistentSource{sessions: []persistent.Session{{Mac: "aa:bb:cc:dd:ee:ff", Live: true}, {Mac: "11:22:33:44:55:66", Live: false}}}))
 
 	response, err := service.Nodes(context.Background())
 	if err != nil {
@@ -241,14 +235,12 @@ func TestNodesResponseIncludesPersistentSessionsWithoutCredentials(t *testing.T)
 
 func TestNodesResponseIncludesPersistentRadioPower(t *testing.T) {
 	value := 75
-	service := New(config.Config{})
-
-	service.SetPersistentSource(fakePersistentSource{sessions: []persistent.Session{{
+	service := New(config.Config{}, WithSource(fakePersistentSource{sessions: []persistent.Session{{
 		Mac:     "aa:bb:cc:dd:ee:ff",
 		Live:    true,
 		Power2G: persistent.PowerState{Value: &value, Available: true},
 		Power5G: persistent.PowerState{Value: &value, Available: false},
-	}}})
+	}}}))
 
 	response, err := service.Nodes(context.Background())
 	if err != nil {
@@ -281,11 +273,11 @@ func TestNodesResponseIncludesPersistentRadioPower(t *testing.T) {
 }
 
 func TestNodesResponseIncludesPersistentTelemetryWithoutCredentials(t *testing.T) {
-	service := New(config.Config{})
 	when := time.Unix(100, 0).UTC()
 
-	service.SetClock(testClock{now: when})
-	service.telemetry.StorePersistent("cid-1", telemetry.PersistentTelemetry{
+	service := New(config.Config{}, WithSource(fakePersistentSource{sessions: []persistent.Session{{Identity: "cid-1", Mac: "aa:bb:cc:dd:ee:ff", Live: true}}}), WithClock(testClock{now: when}.Now))
+
+	service.telemetry.Store("cid-1", telemetry.Sample{
 		SampledAt: when,
 		System:    telemetry.System{CPULoad: 27},
 		WifiUtilMinute: []telemetry.WifiUtilSeries{{
@@ -294,7 +286,6 @@ func TestNodesResponseIncludesPersistentTelemetryWithoutCredentials(t *testing.T
 			Load:      []float64{28},
 		}},
 	})
-	service.SetPersistentSource(fakePersistentSource{sessions: []persistent.Session{{Identity: "cid-1", Mac: "aa:bb:cc:dd:ee:ff", Live: true}}})
 
 	response, err := service.Nodes(context.Background())
 	if err != nil {
@@ -351,7 +342,7 @@ func TestPersistentTelemetryPollUsesDeviceInfoQueries(t *testing.T) {
 		{"show":{"system":{"rrd":{"memory":{"data":[{"t":1,"v":610}]}}}}}
 	]`)}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
 		t.Fatal(err)
 	}
 
@@ -380,7 +371,7 @@ func TestPersistentTelemetryPollUsesDeviceInfoQueries(t *testing.T) {
 		t.Fatalf("batched query = %#v, want system/cpu/memory queries", envelope)
 	}
 
-	if sample, ok := service.telemetry.Persistent("cid-1", time.Now()); !ok || sample.System.CPULoad != 27 || len(sample.CPURRD.Data) != 1 || len(sample.MemoryRRD.Data) != 1 {
+	if sample, ok := service.telemetry.Get("cid-1", time.Now()); !ok || sample.System.CPULoad != 27 || len(sample.CPURRD.Data) != 1 || len(sample.MemoryRRD.Data) != 1 {
 		t.Fatalf("stored sample = %#v, ok = %v", sample, ok)
 	}
 }
@@ -393,7 +384,7 @@ func TestPersistentTelemetryPollCollectsWifiUtilization(t *testing.T) {
 		{Status: http.StatusOK, Body: marshalFixtureSlice(t, capture[3:7])},
 	}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
 		t.Fatal(err)
 	}
 
@@ -418,7 +409,7 @@ func TestPersistentTelemetryPollCollectsWifiUtilization(t *testing.T) {
 		t.Fatalf("wifi batched query = %#v, want per-band channel-utilization queries", wifiEnvelope)
 	}
 
-	sample, ok := service.telemetry.Persistent("cid-1", time.Now())
+	sample, ok := service.telemetry.Get("cid-1", time.Now())
 
 	if !ok || len(sample.WifiUtil) != 2 || len(sample.WifiUtilMinute) != 2 {
 		t.Fatalf("stored Wi-Fi utilization = %#v/%#v, ok = %v", sample.WifiUtil, sample.WifiUtilMinute, ok)
@@ -469,11 +460,11 @@ func TestPersistentTelemetryPollSkipsMissingChartResponses(t *testing.T) {
 		{Status: http.StatusOK, Body: marshalFixtureSlice(t, wifiResponses)},
 	}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
 		t.Fatal(err)
 	}
 
-	sample, ok := service.telemetry.Persistent("cid-1", time.Now())
+	sample, ok := service.telemetry.Get("cid-1", time.Now())
 
 	if !ok || len(sample.WifiUtil) != 1 || len(sample.WifiUtilMinute) != 1 {
 		t.Fatalf("stored Wi-Fi utilization = %#v/%#v, ok = %v", sample.WifiUtil, sample.WifiUtilMinute, ok)
@@ -516,7 +507,7 @@ func TestPersistentTelemetryPollUsesSingleRequest(t *testing.T) {
 	service := New(config.Config{})
 	requester := &batchPersistentRequester{response: persistent.Response{Status: http.StatusServiceUnavailable}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
 		t.Fatal("poll error = nil, want request failure")
 	}
 
@@ -527,17 +518,15 @@ func TestPersistentTelemetryPollUsesSingleRequest(t *testing.T) {
 
 func TestPersistentTelemetryDiagnosticsTrackEachPhase(t *testing.T) {
 	client := persistent.New(persistent.Config{PluginID: "mws-page"})
-	service := New(config.Config{})
-
-	service.SetPersistentSource(client)
+	service := New(config.Config{}, WithSource(client))
 
 	requester := &batchPersistentRequester{response: persistent.Response{Status: http.StatusServiceUnavailable}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
 		t.Fatal("poll error = nil, want partial telemetry failure")
 	}
 
-	if _, ok := service.telemetry.Persistent("cid-1", time.Now()); ok {
+	if _, ok := service.telemetry.Get("cid-1", time.Now()); ok {
 		t.Fatal("partial telemetry was stored")
 	}
 
@@ -549,16 +538,14 @@ func TestPersistentTelemetryDiagnosticsTrackEachPhase(t *testing.T) {
 
 	phase := diagnostics.Targets[0].Telemetry
 
-	if phase.CPURRD.LastError == nil || phase.CPURRD.LastAttemptAt == nil || phase.MemoryRRD.LastError == nil || phase.MemoryRRD.LastAttemptAt == nil {
+	if phase.CPURRD.LastError == nil || phase.CPURRD.LastAttemptAt.IsZero() || phase.MemoryRRD.LastError == nil || phase.MemoryRRD.LastAttemptAt.IsZero() {
 		t.Fatalf("telemetry phase diagnostics = %#v", phase)
 	}
 }
 
 func TestPersistentTelemetryParseFailureRecordsFourPhases(t *testing.T) {
 	recorder := &recordingPersistentSource{}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(recorder)
+	service := New(config.Config{}, WithSource(recorder))
 
 	requester := &batchPersistentRequester{response: persistent.Response{Status: http.StatusOK, Body: []byte(`[
 		{"show":{"system":{"uptime":42,"cpuload":27,"memtotal":1000,"memory":"610/1024"}}},
@@ -566,7 +553,7 @@ func TestPersistentTelemetryParseFailureRecordsFourPhases(t *testing.T) {
 		{"show":{"system":{"rrd":{"memory":{"data":[]}}}}}
 	]`)}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err == nil {
 		t.Fatal("poll error = nil, want parse failure")
 	}
 
@@ -591,7 +578,7 @@ func TestPersistentTelemetryDeadlineErrorIsPreserved(t *testing.T) {
 	service := New(config.Config{})
 	requester := &batchPersistentRequester{err: context.DeadlineExceeded}
 
-	err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
+	err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("poll error = %v, want context.DeadlineExceeded", err)
 	}
@@ -599,9 +586,7 @@ func TestPersistentTelemetryDeadlineErrorIsPreserved(t *testing.T) {
 
 func TestPersistentTelemetryAbsentPathUsesEmptyPhase(t *testing.T) {
 	recorder := &recordingPersistentSource{}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(recorder)
+	service := New(config.Config{}, WithSource(recorder))
 
 	requester := &batchPersistentRequester{response: persistent.Response{Status: http.StatusOK, Body: []byte(`[
 		{"show":{"system":{"uptime":42,"cpuload":27,"memtotal":1000,"memory":"610/1024"}}},
@@ -609,7 +594,7 @@ func TestPersistentTelemetryAbsentPathUsesEmptyPhase(t *testing.T) {
 		{"show":{"system":{"rrd":{"memory":{"data":[]}}}}}
 	]`)}}
 
-	err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
+	err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
 	if err == nil || err.Error() != "persistent cpuRrd telemetry response empty" {
 		t.Fatalf("poll error = %v, want cpuRrd empty error", err)
 	}
@@ -629,13 +614,11 @@ func TestPersistentTelemetryEmptyAndMalformedBodiesAreInvalidResponses(t *testin
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			recorder := &recordingPersistentSource{}
-			service := New(config.Config{})
-
-			service.SetPersistentSource(recorder)
+			service := New(config.Config{}, WithSource(recorder))
 
 			requester := &batchPersistentRequester{response: persistent.Response{Status: http.StatusOK, Body: test.body}}
 
-			err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
+			err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester)
 			if !errors.Is(err, rci.ErrInvalidResponse) {
 				t.Fatalf("poll error = %v, want rci.ErrInvalidResponse", err)
 			}
@@ -655,11 +638,11 @@ func TestPersistentTelemetryPreservesLargeMemtotal(t *testing.T) {
 		{"show":{"system":{"rrd":{"memory":{"data":[]}}}}}
 	]`)}}
 
-	if err := service.pollPersistentTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
+	if err := service.pollTelemetry(context.Background(), persistent.Target{Identity: "cid-1"}, requester); err != nil {
 		t.Fatal(err)
 	}
 
-	sample, ok := service.telemetry.Persistent("cid-1", time.Now())
+	sample, ok := service.telemetry.Get("cid-1", time.Now())
 
 	if !ok || sample.System.MemTotal != 9007199254740993 {
 		t.Fatalf("sample = %#v, ok = %v, want exact memtotal", sample, ok)
@@ -692,30 +675,32 @@ func TestDiagnosticsSnapshotIncludesPersistentConfiguration(t *testing.T) {
 		t.Fatalf("persistent configuration = %#v", state)
 	}
 
-	for _, field := range []string{"lastTargetsAt", "lastTelemetryAt", "lastError"} {
-		if value, present := state[field]; !present || value != nil {
-			t.Fatalf("persistent %s = %#v, present = %v; want null", field, value, present)
+	for _, field := range []string{"lastTargetsAt", "lastTelemetryAt"} {
+		if value, present := state[field]; present {
+			t.Fatalf("persistent %s = %#v, want it omitted while unset", field, value)
 		}
+	}
+
+	if value, present := state["lastError"]; !present || value != nil {
+		t.Fatalf("persistent lastError = %#v, present = %v; want null", value, present)
 	}
 
 	if _, err := service.Nodes(context.Background()); err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 
-	if got := service.persistentDiagnosticsSnapshot().PollInterval; got != "5s" {
+	if got := service.sourceDiagnostics().PollInterval; got != "5s" {
 		t.Fatalf("pollInterval after Nodes = %q, want 5s", got)
 	}
 }
 
 func TestDiagnosticsSnapshotIncludesLocalStateAndBoundsRrdData(t *testing.T) {
-	service := New(config.Config{})
 	when := time.Date(2026, time.August, 4, 15, 30, 0, 0, time.UTC)
 
-	service.SetClock(testClock{now: when})
-	service.SetPersistentSource(fakePersistentSource{
+	service := New(config.Config{}, WithSource(fakePersistentSource{
 		sessions:    []persistent.Session{{Identity: "cid-1", Mac: "aa:bb:cc:dd:ee:ff", Live: true}},
-		diagnostics: persistent.Diagnostics{LastTargetsAt: &when},
-	})
+		diagnostics: persistent.Diagnostics{LastTargetsAt: when},
+	}), WithClock(testClock{now: when}.Now))
 
 	ticks := make([]telemetry.RrdTick, 75)
 
@@ -723,7 +708,7 @@ func TestDiagnosticsSnapshotIncludesLocalStateAndBoundsRrdData(t *testing.T) {
 		ticks[index] = telemetry.RrdTick{T: json.RawMessage("1"), V: float64(index)}
 	}
 
-	service.telemetry.StorePersistent("cid-1", telemetry.PersistentTelemetry{
+	service.telemetry.Store("cid-1", telemetry.Sample{
 		SampledAt: when,
 		CPURRD:    telemetry.RrdResponse{Data: ticks},
 		MemoryRRD: telemetry.RrdResponse{Data: ticks},
@@ -777,19 +762,18 @@ func TestDiagnosticsSnapshotIncludesLocalStateAndBoundsRrdData(t *testing.T) {
 }
 
 func TestDiagnosticsSnapshotIncludesPersistentClientState(t *testing.T) {
-	service := New(config.Config{})
 	when := time.Date(2026, time.August, 5, 6, 20, 0, 0, time.UTC)
 
-	service.SetPersistentSource(fakePersistentSource{diagnostics: persistent.Diagnostics{
+	service := New(config.Config{}, WithSource(fakePersistentSource{diagnostics: persistent.Diagnostics{
 		Configured:      true,
 		PluginIDPresent: true,
 		SocketPath:      "/run/mws-page/rci-session.sock",
 		Connected:       true,
 		TargetCount:     1,
 		SessionCount:    1,
-		LastTargetsAt:   &when,
-		LastTelemetryAt: &when,
-	}})
+		LastTargetsAt:   when,
+		LastTelemetryAt: when,
+	}}))
 
 	snapshot := service.DiagnosticsSnapshot()
 	encoded, err := json.Marshal(snapshot)

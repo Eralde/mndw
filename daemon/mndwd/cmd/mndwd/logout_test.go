@@ -52,15 +52,17 @@ func TestDeviceLogoutClosesTheEventSocketsOfThatSession(t *testing.T) {
 
 	defer connection.CloseNow()
 
-	// The replay answer follows the subscribe, so the subscription is in place once it arrives.
+	// The hello and the replay answer follow the subscribe, so the subscription is in place once they arrive.
 	for _, message := range []string{`{"type":"subscribe","topics":["net"]}`, `{"type":"replay","after":"","limit":1}`} {
 		if err := connection.Write(ctx, websocket.MessageText, []byte(message)); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if _, _, err := connection.Read(ctx); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if _, _, err := connection.Read(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	send := func(method, cookie string) {

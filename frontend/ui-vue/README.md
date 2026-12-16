@@ -39,4 +39,4 @@ import {vMndwScrollbar} from '@mndw/ui-vue';
 
 ## Read on
 
-See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#vue) and [UI components overview](https://eralde.github.io/mndw/ui/).
+See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#table-cells-vue) and [UI components overview](https://eralde.github.io/mndw/ui/).

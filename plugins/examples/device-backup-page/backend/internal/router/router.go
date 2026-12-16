@@ -43,9 +43,20 @@ type Clock struct {
 	Rule     string
 }
 
-// BackupStatus reads `show system backup status`. A firmware without it gives
-// ErrUnsupported.
+// keyCommandProbe asks the router whether it has `system backup password set`,
+// the command that makes a full backup possible.
+const keyCommandProbe = `{"probe":"system backup password set"}`
+
+// BackupStatus asks first whether the firmware has the command that sets the
+// backup password, then reads `show system backup status`. A firmware without
+// the command gives ErrUnsupported and its status is not read. A probe that
+// fails or answers something else decides nothing: the status read does, as it
+// did before the probe.
 func (r *Router) BackupStatus(ctx context.Context) (BackupStatus, error) {
+	if found, known := r.hasKeyCommand(ctx); known && !found {
+		return BackupStatus{}, fmt.Errorf("%w: system backup password set", ErrUnsupported)
+	}
+
 	body, err := r.get(ctx, "show/system/backup/status")
 	if err != nil {
 		return BackupStatus{}, err
@@ -116,6 +127,26 @@ func (r *Router) Clock(ctx context.Context) (Clock, error) {
 	}
 
 	return Clock{Locality: answer.TZ[0].Locality, Rule: answer.TZ[0].Rule}, nil
+}
+
+// hasKeyCommand reports the probe's answer; known is false when there is none.
+func (r *Router) hasKeyCommand(ctx context.Context) (found, known bool) {
+	response, err := r.short.Do(ctx, http.MethodPost, "rci/", []byte(keyCommandProbe))
+	if err != nil || response.Status != http.StatusOK {
+		return false, false
+	}
+
+	var answer struct {
+		Probe struct {
+			Found *bool `json:"found"`
+		} `json:"probe"`
+	}
+
+	if json.Unmarshal(response.Body, &answer) != nil || answer.Probe.Found == nil {
+		return false, false
+	}
+
+	return *answer.Probe.Found, true
 }
 
 func (r *Router) get(ctx context.Context, path string) ([]byte, error) {

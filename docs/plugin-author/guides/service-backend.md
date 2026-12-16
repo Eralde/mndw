@@ -4,27 +4,8 @@ A service backend is your own program that `mndwd` starts and keeps running on t
 answers the plugin's HTTP routes and WebSockets over a private Unix socket, and can keep state, poll or hold a device
 session.
 
-## Choose a backend
-
-> Decision guidance — this section helps choose an execution model; it is not
-> part of the service wire contract.
-
-Choose `service` when a plugin needs resident state, polling, a device session, or WebSockets.
-Choose [`exec`](./shell-backend.md)
-when each HTTP request is independent and should start a fresh process. The exec response path is
-CGI-like; see
-[`cgi.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/cgi.go) for its implementation.
-
-`native-standalone` runs the program in its own process; it is the default runtime and the one this page describes.
-Use `embedded-lua` for a [Lua script](./lua-backend.md) that runs in the plugin host, and `native-guest` for a
-[Nim](./nim-backend.md) or [C++](./cpp-backend.md) program that runs there. The manifest's
-[Runtime and host services](./manifest.md#runtime-and-host-services) section lists the runtime values.
-
-The rest of this page defines the `service` contract.
-
-`mndwd` owns process startup, authorization, readiness, routing, limits, restart, and shutdown. Your
-process owns application routes and domain state. Approval is a privileged code-execution boundary:
-approved service code runs with daemon/device privileges.
+For the backend kinds, runtimes, and choice between languages, see [Choose a backend](/guides/backends). The rest
+of this page defines the `service` contract.
 
 ## Declare the service in `manifest.json`
 
@@ -168,7 +149,7 @@ The environment is assembled in
 |---------------------------|--------------------------------------------------------------------------------------|
 | `MNDW_PLUGIN_ID`          | Manifest plugin name.                                                                |
 | `MNDW_PLUGIN_DIR`         | Installed plugin directory and process working directory.                            |
-| `MNDW_PLUGIN_DATA_DIR`    | Per-plugin persistent data directory.                                                |
+| `MNDW_PLUGIN_DATA_DIR`    | Per-plugin persistent data directory. Removed on delete unless kept.                 |
 | `MNDW_PLUGIN_RUNTIME_DIR` | Disposable per-plugin runtime directory.                                             |
 | `MNDW_BACKEND_SOCKET`     | Daemon-selected Unix-socket path; required for services.                             |
 | `MNDW_BACKEND_PROTOCOL`   | Manifest `protocolVersion`; readiness must echo it.                                  |

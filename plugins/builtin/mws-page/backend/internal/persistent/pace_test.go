@@ -195,6 +195,20 @@ func TestRescheduledWait(t *testing.T) {
 	}
 }
 
+func TestSlotWaitSecondWakeCannotExtendTheDeadline(t *testing.T) {
+	start := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	wait := newSlotWait(start, 10*time.Second)
+
+	if got := wait.reschedule(start.Add(time.Second), 4*time.Second); got != 3*time.Second {
+		t.Fatalf("first wake wait = %s, want 3s", got)
+	}
+
+	// The pace slowed down again before the cut timer fired.
+	if got := wait.reschedule(start.Add(2*time.Second), 10*time.Second); got != 2*time.Second {
+		t.Fatalf("second wake wait = %s, want 2s, the time left on the first wake's deadline", got)
+	}
+}
+
 func testName(count int, interval time.Duration) string {
 	return strconv.Itoa(count) + "-nodes-" + interval.String()
 }

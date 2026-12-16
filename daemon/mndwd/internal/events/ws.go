@@ -128,6 +128,22 @@ type clientMessage struct {
 	Topics *[]string `json:"topics"`
 	After  string    `json:"after"`
 	Limit  int       `json:"limit"`
+	ID     *int64    `json:"id"`
+	Last   int64     `json:"last"`
+}
+
+// helloMessage is the first frame a client sees on an accepted socket: the daemon sends it once, right after
+// the first subscribe it kept. A refused socket gets the close code and no hello, so a client may take the hello
+// as proof the daemon holds its subscription. The exact shape is pinned by fixtures/hello.golden.json.
+type helloMessage struct {
+	Type     string `json:"type"`
+	RingSize int    `json:"ringSize"`
+}
+
+type historyMessage struct {
+	Type   string  `json:"type"`
+	ID     int64   `json:"id"`
+	Events []Event `json:"events"`
 }
 
 type eventMessage struct {
@@ -143,6 +159,7 @@ type replayMessage struct {
 
 type errorMessage struct {
 	Type    string `json:"type"`
+	ID      *int64 `json:"id,omitempty"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
@@ -279,17 +296,12 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 		}
 	}()
 
-	var (
-		filter       TopicFilter
-		liveEvents   <-chan Event
-		subscription *Subscription
-		snapshot     *replaySnapshot
-		connectionOK = true
-	)
+	state := &socketState{connection: connection, bus: bus}
+	connectionOK := true
 
 	defer func() {
-		if subscription != nil {
-			subscription.Cancel()
+		if state.subscription != nil {
+			state.subscription.Cancel()
 		}
 	}()
 
@@ -305,14 +317,12 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 			_ = connection.Close(CloseSessionEnded, CloseReasonSessionEnded)
 
 			return
-		case event, ok := <-liveEvents:
+		case event, ok := <-state.liveEvents:
 			if !ok {
 				return
 			}
 
-			connectionOK = writeLiveEvent(filter, event, func(event Event) bool {
-				return writeWebSocketMessage(connection, eventMessage{Type: "event", Event: event})
-			})
+			connectionOK = state.writeLive(event)
 		case message := <-messages:
 			var incoming clientMessage
 
@@ -322,12 +332,25 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 				continue
 			}
 
-			connectionOK = handleClientMessage(connection, bus, incoming, &filter, &liveEvents, &subscription, &snapshot)
+			connectionOK = state.handle(incoming) && state.greet()
 		}
 	}
 }
 
-func handleClientMessage(connection *websocket.Conn, bus *Bus, incoming clientMessage, filter *TopicFilter, liveEvents *<-chan Event, subscription **Subscription, snapshot **replaySnapshot) bool {
+// socketState is what one event socket holds between client messages.
+type socketState struct {
+	connection   *websocket.Conn
+	bus          *Bus
+	filter       TopicFilter
+	liveEvents   <-chan Event
+	subscription *Subscription
+	snapshot     *replaySnapshot
+	helloSent    bool
+}
+
+func (s *socketState) handle(incoming clientMessage) bool {
+	connection := s.connection
+
 	switch incoming.Type {
 	case "subscribe":
 		if incoming.Topics == nil {
@@ -340,19 +363,19 @@ func handleClientMessage(connection *websocket.Conn, bus *Bus, incoming clientMe
 		}
 
 		if parsed.Empty() {
-			if *subscription != nil {
-				(*subscription).Cancel()
+			if s.subscription != nil {
+				s.subscription.Cancel()
 
-				*subscription = nil
+				s.subscription = nil
 			}
 
-			*liveEvents = nil
-		} else if *subscription != nil {
-			(*subscription).SetFilter(parsed)
+			s.liveEvents = nil
+		} else if s.subscription != nil {
+			s.subscription.SetFilter(parsed)
 
-			*liveEvents = (*subscription).Events()
+			s.liveEvents = s.subscription.Events()
 		} else {
-			*subscription, err = bus.SubscribeHandle(parsed)
+			s.subscription, err = s.bus.SubscribeHandle(parsed)
 			if errors.Is(err, ErrSubscriberLimit) {
 				_ = connection.Close(CloseSubscriberLimit, CloseReasonSubscriberLimit)
 
@@ -363,28 +386,117 @@ func handleClientMessage(connection *websocket.Conn, bus *Bus, incoming clientMe
 				return writeWebSocketError(connection, webSocketErrorCode, err.Error())
 			}
 
-			*liveEvents = (*subscription).Events()
+			s.liveEvents = s.subscription.Events()
 		}
 
-		*filter = parsed
-		*snapshot = nil
+		s.filter = parsed
+		s.snapshot = nil
 
 		return true
 	case "unsubscribe":
-		if *subscription != nil {
-			(*subscription).Cancel()
+		if s.subscription != nil {
+			s.subscription.Cancel()
 		}
 
-		*subscription = nil
-		*liveEvents = nil
-		*filter = TopicFilter{}
-		*snapshot = nil
+		s.subscription = nil
+		s.liveEvents = nil
+		s.filter = TopicFilter{}
+		s.snapshot = nil
 
 		return true
 	case "replay":
-		return handleReplay(connection, bus, incoming, *filter, snapshot)
+		return handleReplay(connection, s.bus, incoming, s.filter, &s.snapshot)
+	case "history":
+		return s.handleHistory(incoming)
 	default:
 		return writeWebSocketError(connection, webSocketErrorCode, fmt.Sprintf("unsupported message type %q", incoming.Type))
+	}
+}
+
+// greet sends the hello frame once the socket holds a subscription, so it is the first frame of an accepted
+// socket and never reaches one the daemon refused.
+func (s *socketState) greet() bool {
+	if s.subscription == nil || s.helloSent {
+		return true
+	}
+
+	s.helloSent = true
+
+	return writeWebSocketMessage(s.connection, helloMessage{Type: "hello", RingSize: EventRingCapacity})
+}
+
+func (s *socketState) writeLive(event Event) bool {
+	return writeLiveEvent(s.filter, event, func(event Event) bool {
+		return writeWebSocketMessage(s.connection, eventMessage{Type: "event", Event: event})
+	})
+}
+
+// handleHistory answers one history request with the newest incoming.Last retained events of the requested
+// topics, oldest first. It serves only topics the socket itself subscribes to, so a client never reads more
+// through history than through live delivery.
+func (s *socketState) handleHistory(incoming clientMessage) bool {
+	if incoming.ID == nil {
+		return writeWebSocketError(s.connection, webSocketErrorCode, "missing 'id' field in history")
+	}
+
+	fail := func(message string) bool {
+		return writeWebSocketErrorFor(s.connection, incoming.ID, webSocketErrorCode, message)
+	}
+
+	if incoming.Topics == nil {
+		return fail("missing 'topics' field in history")
+	}
+
+	requested, err := ParseTopicFilter(*incoming.Topics)
+	if err != nil {
+		return fail(err.Error())
+	}
+
+	if incoming.Last < 1 {
+		return fail("history 'last' must be positive")
+	}
+
+	retained, err := s.bus.Snapshot("", requested)
+	if err != nil {
+		return fail(err.Error())
+	}
+
+	// Live events queued before the snapshot go out first: the client holds them while the request is
+	// outstanding and drops the ones the answer repeats, so nothing is delivered twice or lost.
+	if !s.drainLive() {
+		return false
+	}
+
+	events := make([]Event, 0, min(int64(len(retained)), incoming.Last))
+
+	for _, event := range retained {
+		if s.filter.Matches(string(event.Topic)) {
+			events = append(events, event)
+		}
+	}
+
+	if int64(len(events)) > incoming.Last {
+		events = events[int64(len(events))-incoming.Last:]
+	}
+
+	return writeWebSocketMessage(s.connection, historyMessage{Type: "history", ID: *incoming.ID, Events: events})
+}
+
+// drainLive writes the live events already queued for this socket. It reports false when the socket is done.
+func (s *socketState) drainLive() bool {
+	for {
+		select {
+		case event, ok := <-s.liveEvents:
+			if !ok {
+				return false
+			}
+
+			if !s.writeLive(event) {
+				return false
+			}
+		default:
+			return true
+		}
 	}
 }
 
@@ -459,7 +571,12 @@ func eventsAfterCursor(events []Event, after string) []Event {
 }
 
 func writeWebSocketError(connection *websocket.Conn, code, message string) bool {
-	return writeWebSocketMessage(connection, errorMessage{Type: "error", Code: code, Message: message})
+	return writeWebSocketErrorFor(connection, nil, code, message)
+}
+
+// writeWebSocketErrorFor answers a request that carried an id, so the client can tell which one failed.
+func writeWebSocketErrorFor(connection *websocket.Conn, id *int64, code, message string) bool {
+	return writeWebSocketMessage(connection, errorMessage{Type: "error", ID: id, Code: code, Message: message})
 }
 
 func writeWebSocketMessage(connection *websocket.Conn, message any) bool {

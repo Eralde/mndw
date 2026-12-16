@@ -47,7 +47,15 @@ describe('defaultBuildGoBackend', () => {
     expect(result).toEqual({success: true, skipped: false});
     expect(runBuild).toHaveBeenCalledWith(
       'go',
-      ['build', '-ldflags', '-s -w', '-o', resolve(pluginDir, 'backend', 'dns-util'), './cmd/dns-util'],
+      [
+        'build',
+        '-buildvcs=false',
+        '-ldflags',
+        '-s -w',
+        '-o',
+        resolve(pluginDir, 'backend', 'dns-util'),
+        './cmd/dns-util',
+      ],
       expect.objectContaining({cwd: resolve(pluginDir, 'backend')}),
     );
     expect(runBuild.mock.calls[0]?.[2]).toEqual(expect.objectContaining({

@@ -56,7 +56,7 @@ const fixtureMappings: readonly FixtureMapping[] = [
   },
   {
     source: 'contracts/mws-member/fixtures',
-    destinations: ['frontend/sdk/fixtures/mws-members', 'packages/go-mws-members/fixtures'],
+    destinations: ['frontend/sdk/fixtures/mws-members', 'daemon/mndwd/internal/mwsmembers/fixtures'],
   },
   {
     source: 'contracts/rci-session/fixtures/capability',
@@ -107,6 +107,12 @@ const cliNimBackendServicesPath = 'tooling/cli/src/nim-sdk-services.generated.js
 const backendWebSocketCloseCodeDestinations = [
   'daemon/contracts-go/fixtures/protocol/backend-websocket-close-codes.json',
   'frontend/sdk/fixtures/protocol/backend-websocket-close-codes.json',
+] as const;
+
+const mwsMacAddressCaseDestinations = [
+  'daemon/mndwd/internal/mwsmembers/testdata/mac-addresses.json',
+  'plugins/builtin/mws-page/backend/internal/persistent/testdata/mac-addresses.json',
+  'plugins/builtin/mws-page/src/fixtures/mac-addresses.json',
 ] as const;
 
 function listFiles(root: string): string[] {
@@ -613,6 +619,17 @@ export function generateContracts(options: GenerateContractsOptions): void {
 
     mkdirSync(dirname(outputPath), {recursive: true});
     copyFileSync(join(repoRoot, backendWebSocketCloseCodesPath), outputPath);
+  }
+
+  // The daemon and the mws-page backend apply the same MAC rule; both test it
+  // against a copy of this single shared table.
+  const mwsMacAddressCasesPath = join(repoRoot, 'contracts/mws-member/mac-addresses.json');
+
+  for (const destination of mwsMacAddressCaseDestinations) {
+    const outputPath = join(outputRoot, destination);
+
+    mkdirSync(dirname(outputPath), {recursive: true});
+    copyFileSync(mwsMacAddressCasesPath, outputPath);
   }
 
   // Go owns the service table (pluginhost/services); the CLI reads this copy to warn about unknown services.

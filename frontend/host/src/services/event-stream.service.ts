@@ -1,4 +1,4 @@
-import type {MndwEvent, PluginEventFacade} from '@mndw/sdk';
+import type {EventSelectOptions, MndwEvent, PluginEventFacade} from '@mndw/sdk';
 import {eventSchema} from '@mndw/sdk-internal';
 import {Observable, takeUntil} from 'rxjs';
 import type {PluginLifetime} from '../runtime/plugin-lifetime.js';
@@ -6,7 +6,6 @@ import type {PluginLifetime} from '../runtime/plugin-lifetime.js';
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 5_000;
 const RECONNECT_JITTER = 0.2;
-const REPLAY_PAGE_SIZE = 100;
 const LIVE_BUFFER_LIMIT = 1_024;
 const DEDUP_LIMIT = 2_048;
 // A tab refused at the subscriber limit waits for another tab to leave, which takes far longer than a dropped
@@ -23,8 +22,26 @@ interface Registration {
   readonly id: string;
   readonly pluginName: string;
   readonly grants: readonly string[];
-  readonly subscriptions: Map<number, {filters: readonly string[]; handler: EventHandler}>;
+  readonly subscriptions: Map<number, Subscription>;
   readonly resyncHandlers: Map<number, () => void>;
+}
+
+// A subscription's request for retained events, outstanding until the daemon answers it.
+interface HistoryRequest {
+  readonly id: number;
+  // How many of the newest retained events the plugin asked for.
+  readonly last: number;
+  // Whether the request is on the current socket; a new socket sends it again.
+  sent: boolean;
+  // Live events held while the request is outstanding, so history reaches the subscriber first.
+  readonly buffer: MndwEvent[];
+}
+
+interface Subscription {
+  readonly filters: readonly string[];
+  readonly handler: EventHandler;
+  readonly pluginName: string;
+  history: HistoryRequest | undefined;
 }
 
 interface SocketMessage {
@@ -34,6 +51,7 @@ interface SocketMessage {
   readonly hasMore?: unknown;
   readonly code?: unknown;
   readonly message?: unknown;
+  readonly id?: unknown;
 }
 
 export interface EventStreamEnvironment {
@@ -193,6 +211,11 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
   private catchingUp = false;
   private replaying = false;
   private closing = false;
+  private nextHistoryId = 1;
+  // A socket has been open before, so a new one has to recover what was published in between.
+  private hadConnection = false;
+  // The reconnect has no cursor to catch up from, so plugins resync once the daemon accepts the subscription.
+  private resyncOnHello = false;
 
   constructor(environment: EventStreamEnvironment = {}) {
     this.socketFactory = environment.WebSocket ?? (typeof WebSocket === 'undefined' ? undefined : WebSocket);
@@ -220,7 +243,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     });
 
     return {
-      select$: (topics) => this.selectEvents(instanceId, topics, lifetime),
+      select$: (topics, options) => this.selectEvents(instanceId, topics, options, lifetime),
       resync$: new Observable<void>((subscriber) => {
         const registration = this.registrations.get(instanceId);
 
@@ -274,6 +297,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
   private selectEvents(
     instanceId: string,
     topics: string | readonly string[],
+    options: EventSelectOptions | undefined,
     lifetime: PluginLifetime,
   ): Observable<MndwEvent> {
     return new Observable<MndwEvent>((subscriber) => {
@@ -304,9 +328,16 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
       }
 
       const id = this.nextHandlerId++;
+      const last = Math.min(Math.floor(options?.replay ?? 0), Number.MAX_SAFE_INTEGER);
 
-      registration.subscriptions.set(id, {filters, handler: (event) => subscriber.next(event)});
+      registration.subscriptions.set(id, {
+        filters,
+        handler: (event) => subscriber.next(event),
+        pluginName: registration.pluginName,
+        history: last > 0 ? {id: this.nextHistoryId++, last, sent: false, buffer: []} : undefined,
+      });
       this.updateWireSubscription();
+      this.sendHistoryRequests();
 
       return () => {
         if (registration.subscriptions.delete(id)) {
@@ -372,10 +403,18 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
     this.lastSentWireFilters = undefined;
     this.sendSubscribe();
-    this.catchingUp = true;
+    // The first connection starts live: history comes only from subscriptions that ask for it.
+    this.catchingUp = this.lastSeenId !== '';
     this.replaying = false;
     this.replayCursor = this.lastSeenId;
-    this.requestReplay(this.lastSeenId);
+    this.resyncOnHello = this.hadConnection && !this.catchingUp;
+    this.hadConnection = true;
+
+    if (this.catchingUp) {
+      this.requestReplay(this.lastSeenId);
+    } else {
+      this.sendHistoryRequests();
+    }
   }
 
   private handleClose(socket: WebSocket, event: CloseEvent): void {
@@ -385,6 +424,14 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
     this.socket = undefined;
     this.lastSentWireFilters = undefined;
+    this.resyncOnHello = false;
+
+    // An unanswered request goes out again on the next socket and keeps its buffer.
+    for (const subscription of this.subscriptions()) {
+      if (subscription.history !== undefined) {
+        subscription.history.sent = false;
+      }
+    }
 
     if (event.code === EVENT_SOCKET_CLOSE_SUBSCRIBER_LIMIT) {
       this.setUnavailable(true);
@@ -412,16 +459,24 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
     const message = asObject(decoded) as SocketMessage | undefined;
 
-    // The daemon answered after the subscribe, so it kept the subscription: any earlier refusal is over.
+    // The daemon answered after the subscribe, so it kept the subscription: any earlier refusal is over. The
+    // daemon sends its hello only for a subscription it kept, so a refused socket never gets here.
     if (typeof message?.type === 'string') {
       this.reconnectAttempt = 0;
       this.setUnavailable(false);
     }
 
-    if (message?.type === 'event') {
+    if (message?.type === 'hello') {
+      if (this.resyncOnHello) {
+        this.resyncOnHello = false;
+        this.emitResync();
+      }
+    } else if (message?.type === 'event') {
       this.handleIncomingEvent(message.event);
     } else if (message?.type === 'replay') {
       this.handleReplay(message);
+    } else if (message?.type === 'history') {
+      this.handleHistory(message);
     } else if (message?.type === 'error') {
       this.handleServerError(message);
     }
@@ -483,6 +538,11 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
       this.deliver(event);
     }
 
+    this.emitResync();
+    this.sendHistoryRequests();
+  }
+
+  private emitResync(): void {
     for (const registration of this.registrations.values()) {
       for (const handler of registration.resyncHandlers.values()) {
         try {
@@ -506,18 +566,24 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
       }
 
       this.diagnostic('event stream replay cursor expired');
-
-      for (const registration of this.registrations.values()) {
-        for (const handler of registration.resyncHandlers.values()) {
-          try {
-            handler();
-          } catch (error) {
-            this.diagnostic(`event resync handler failed for ${registration.pluginName}`, error);
-          }
-        }
-      }
+      this.emitResync();
+      this.sendHistoryRequests();
 
       return;
+    }
+
+    // A daemon that predates history answers its request with "unsupported message type": those
+    // subscriptions are live-only, as before.
+    if (typeof message.message === 'string' && message.message.includes('unsupported message type "history"')) {
+      for (const subscription of this.subscriptions()) {
+        this.abandonHistory(subscription);
+      }
+    } else if (typeof message.id === 'number') {
+      const failed = this.subscriptions().find((subscription) => subscription.history?.id === message.id);
+
+      if (failed !== undefined) {
+        this.abandonHistory(failed);
+      }
     }
 
     const detail = typeof message.message === 'string'
@@ -555,12 +621,105 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
           continue;
         }
 
-        try {
-          subscription.handler(event);
-        } catch (error) {
-          this.diagnostic(`event handler failed for ${registration.pluginName}`, error);
-        }
+        this.deliverTo(subscription, event);
       }
+    }
+  }
+
+  private deliverTo(subscription: Subscription, event: MndwEvent): void {
+    const history = subscription.history;
+
+    if (history === undefined) {
+      this.runHandler(subscription, event);
+
+      return;
+    }
+
+    if (history.buffer.length >= LIVE_BUFFER_LIMIT) {
+      // The answer is taking too long; deliver live from here on instead of holding events without bound. This
+      // loses nothing only while the limit is at least the daemon's ring size: the buffer then holds the newest
+      // retained events, so no answer could add one. Do not lower the limit below the ring.
+      this.abandonHistory(subscription);
+      this.runHandler(subscription, event);
+
+      return;
+    }
+
+    history.buffer.push(event);
+  }
+
+  private runHandler(subscription: Subscription, event: MndwEvent): void {
+    try {
+      subscription.handler(event);
+    } catch (error) {
+      this.diagnostic(`event handler failed for ${subscription.pluginName}`, error);
+    }
+  }
+
+  private subscriptions(): Subscription[] {
+    return [...this.registrations.values()].flatMap((registration) => [...registration.subscriptions.values()]);
+  }
+
+  // Sends every request the current socket has not seen. Catch-up goes first: its events would otherwise repeat
+  // what the answer already delivered.
+  private sendHistoryRequests(): void {
+    if (this.catchingUp || this.socket?.readyState !== 1) {
+      return;
+    }
+
+    for (const subscription of this.subscriptions()) {
+      const history = subscription.history;
+
+      if (history !== undefined && !history.sent) {
+        history.sent = true;
+        this.send({type: 'history', id: history.id, topics: subscription.filters, last: history.last});
+      }
+    }
+  }
+
+  // History goes to the asking subscription only: the shared cursor and delivered ids stay as live events set
+  // them, so a subscription that did not ask never sees it. Every retained event the socket saw reached the
+  // buffer before the answer, in bus order, so an answered event the buffer does not hold is older than all of
+  // them: those first, then the whole buffer, is the ordered union with no hole and no duplicate.
+  private handleHistory(message: SocketMessage): void {
+    const subscription = this.subscriptions().find((candidate) => candidate.history?.id === message.id);
+    const history = subscription?.history;
+
+    if (subscription === undefined || history === undefined || !Array.isArray(message.events)) {
+      return;
+    }
+
+    subscription.history = undefined;
+
+    const held = new Set(history.buffer.map((event) => event.id));
+
+    for (const raw of message.events) {
+      const parsed = eventSchema.safeParse(raw);
+
+      if (
+        !parsed.success || held.has(parsed.data.id)
+        || !subscription.filters.some((filter) => matchesFilter(filter, parsed.data.topic))
+      ) {
+        continue;
+      }
+
+      deepFreezeEvent(parsed.data);
+      this.runHandler(subscription, parsed.data);
+    }
+
+    for (const event of history.buffer) {
+      this.runHandler(subscription, event);
+    }
+  }
+
+  // The subscription goes on live-only; what it held reaches it now.
+  private abandonHistory(subscription: Subscription): void {
+    const history = subscription.history;
+
+    subscription.history = undefined;
+
+    for (const event of history?.buffer ?? []) {
+      this.runHandler(subscription, event);
     }
   }
 
@@ -602,7 +761,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     }
 
     this.replaying = true;
-    this.send({type: 'replay', after, limit: REPLAY_PAGE_SIZE});
+    this.send({type: 'replay', after});
   }
 
   private send(message: Record<string, unknown>): void {

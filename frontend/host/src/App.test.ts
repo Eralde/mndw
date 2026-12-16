@@ -100,7 +100,9 @@ function renderForHostEvents(useFakeTimers = false): {
   }
 
   socket.open();
-  socket.receive({type: 'replay', events: [], hasMore: false});
+  // The host asks for the latest retained daemon.updated; live events wait for that answer.
+  socket.receive({type: 'hello', ringSize: 1024});
+  socket.receive({type: 'history', id: 1, events: []});
 
   return {socket, sockets, listPlugins};
 }
@@ -170,7 +172,7 @@ describe('live updates banner', () => {
 
     vi.advanceTimersByTime(60_000);
     sockets[1]?.open();
-    sockets[1]?.receive({type: 'replay', events: [], hasMore: false});
+    sockets[1]?.receive({type: 'hello', ringSize: 1024});
     flushSync();
     expect(target.querySelector('.mndw-live-updates-unavailable')).toBeNull();
   });

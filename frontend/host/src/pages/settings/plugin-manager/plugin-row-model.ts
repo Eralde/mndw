@@ -117,6 +117,7 @@ export function deriveRowStatus(
 
 /** What the expanded row says about why a backend stopped; every field is absent when the daemon gave nothing. */
 export interface BackendStopDetails {
+  exit?: string;
   error?: string;
   /** Only in `backoff`: when the supervisor starts the backend again. */
   nextAttemptAt?: Date;
@@ -139,6 +140,12 @@ export function backendStopDetails(item: PluginListEntry, shownError?: string): 
   }
 
   const details: BackendStopDetails = {};
+  const exit = runtime.lastExit?.trim();
+
+  if (exit) {
+    details.exit = exit;
+  }
+
   const error = runtime.lastError?.trim();
 
   if (error && error !== shownError?.trim()) {

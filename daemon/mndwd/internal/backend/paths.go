@@ -17,12 +17,19 @@ type RuntimePaths struct {
 	ServiceLease       string
 }
 
+// validPluginID reports whether pluginID is usable as one path element under a root: never a
+// separator, dot, or dot-dot, so joining it cannot leave the root.
+func validPluginID(pluginID string) bool {
+	return pluginID != "" && pluginID != "." && pluginID != ".." &&
+		filepath.Base(pluginID) == pluginID && !strings.ContainsAny(pluginID, `/\\`)
+}
+
 func NewRuntimePaths(root, pluginID string) (RuntimePaths, error) {
 	if root == "" {
 		return RuntimePaths{}, fmt.Errorf("runtime root is required")
 	}
 
-	if pluginID == "" || pluginID == "." || pluginID == ".." || filepath.Base(pluginID) != pluginID || strings.ContainsAny(pluginID, `/\\`) {
+	if !validPluginID(pluginID) {
 		return RuntimePaths{}, fmt.Errorf("invalid plugin ID %q", pluginID)
 	}
 

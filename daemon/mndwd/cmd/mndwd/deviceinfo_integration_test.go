@@ -37,7 +37,7 @@ func deviceInfoAssembly(t *testing.T, cfg Config, verifier *authz.Verifier) *com
 		t.Fatalf("assemble: %v", err)
 	}
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	return c
 }

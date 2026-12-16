@@ -1,4 +1,4 @@
-# Shared UI components
+# Use UI components in Svelte, Vue and Angular
 
 `@mndw/ui` provides framework-independent custom elements for common controls, charts, and tables.
 Use its components for controls it provides, so plugins share a consistent visual style and
@@ -200,7 +200,7 @@ events do not cross a shadow root; `input` events do.
 Each framework wrapper adapts a framework component into a table cell renderer. These examples follow
 the Svelte and Vue scaffold tests and the Angular template path.
 
-### Svelte
+### Svelte {#table-cells-svelte}
 
 ```svelte
 <script lang="ts">
@@ -222,7 +222,7 @@ const nameColumn = column<TableRow>()({
 </script>
 ```
 
-### Vue
+### Vue {#table-cells-vue}
 
 ```vue
 <script setup lang="ts">
@@ -244,7 +244,7 @@ const nameColumn = column<TableRow>()({
 </script>
 ```
 
-### Angular
+### Angular {#table-cells-angular}
 
 Import `MndwTableDirective` and `MndwCellDirective` in the standalone component, then declare a cell
 template by column ID:

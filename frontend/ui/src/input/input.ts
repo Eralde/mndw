@@ -12,6 +12,7 @@ import {
   focusRing,
   hostTypography,
   invalidField,
+  placeholderColor,
   textHover,
 } from '../styles/base.js';
 
@@ -94,7 +95,7 @@ export class MndwInput extends LitElement {
     }
 
     input::placeholder {
-      color: var(--mndw-text-subtle);
+      color: ${placeholderColor};
     }
 
     [part='prefix'],

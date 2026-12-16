@@ -1,6 +1,7 @@
 package persistent
 
 import (
+	"context"
 	"errors"
 	"sort"
 	"sync"
@@ -14,24 +15,34 @@ type targetRecord struct {
 	session *sessionState
 }
 
+// targetStore owns the node records, the per-node locks and the diagnostics
+// event recorder behind one private mutex.
 type targetStore struct {
-	mu        *sync.Mutex
+	mu        sync.Mutex
 	now       Clock
-	diag      *diagnosticsRecorder
+	events    *diagnosticsRecorder
 	retention time.Duration
 	records   map[string]targetRecord
 	locks     map[string]chan struct{}
 }
 
-func newTargetStore(mu *sync.Mutex, now Clock, diag *diagnosticsRecorder, retention time.Duration) *targetStore {
+func newTargetStore(now Clock, retention time.Duration, base Diagnostics) *targetStore {
 	return &targetStore{
-		mu:        mu,
 		now:       now,
-		diag:      diag,
+		events:    newDiagnosticsRecorder(now, base),
 		retention: retention,
 		records:   make(map[string]targetRecord),
 		locks:     make(map[string]chan struct{}),
 	}
+}
+
+// record runs fn on the event recorder under the store mutex.
+func (s *targetStore) record(fn func(*diagnosticsRecorder)) {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	fn(s.events)
 }
 
 func (s *targetStore) updateTargets(targets []Target) error {
@@ -42,11 +53,13 @@ func (s *targetStore) updateTargets(targets []Target) error {
 			return errors.New("persistent session target has no identity")
 		}
 
-		target.MAC = normalizeMAC(target.MAC)
+		mac, ok := normalizeMAC(target.MAC)
 
-		if target.MAC == "" {
+		if !ok {
 			continue
 		}
+
+		target.MAC = mac
 
 		current[target.Identity] = target
 	}
@@ -59,10 +72,11 @@ func (s *targetStore) updateTargets(targets []Target) error {
 
 	var added, removed []string
 
-	for identity := range s.records {
+	for identity, record := range s.records {
 		if _, ok := current[identity]; !ok {
 			delete(s.records, identity)
-			s.diag.markTargetGoneLocked(identity, "target-removed", now)
+			s.events.gone(identity, "target-removed", record, now)
+			s.dropLockIfFree(identity)
 
 			removed = append(removed, identity)
 		}
@@ -74,55 +88,32 @@ func (s *targetStore) updateTargets(targets []Target) error {
 			s.locks[identity] <- struct{}{}
 		}
 
-		diagnostic, known := s.diag.targets[identity]
-		wasPresent := known && diagnostic.Present
-
-		if !known {
-			diagnostic = TargetDiagnostics{Identity: identity, FirstSeenAt: timePointer(now)}
-		}
-
-		diagnostic.Identity = identity
-		diagnostic.Name = target.Name
-		diagnostic.MAC = target.MAC
-		diagnostic.Present = true
-		diagnostic.LastSeenAt = timePointer(now)
-		diagnostic.RemovedAt = nil
+		wasPresent := s.events.seen(identity, now)
 
 		if !wasPresent {
 			added = append(added, identity)
-			diagnostic.SessionReason = "target-added"
-			diagnostic.LastSessionChangeAt = timePointer(now)
 		}
 
 		record, ok := s.records[identity]
 
 		if !ok || record.session == nil {
 			record.session = &sessionState{}
-			diagnostic.SessionPresent = true
-			diagnostic.Live = false
-			diagnostic.Misses = 0
 
 			if wasPresent {
-				diagnostic.SessionReason = "session-created"
-				diagnostic.LastSessionChangeAt = timePointer(now)
+				s.events.sessionChanged(identity, "session-created", now)
 			}
 		}
 
 		record.target = target
 		record.session.lastSeenAt = now
-		diagnostic.SessionPresent = true
-		diagnostic.Misses = record.session.misses
-		diagnostic.Live = record.session.live
 		s.records[identity] = record
-		diagTarget := diagnostic
-		s.diag.targets[identity] = diagTarget
 	}
 
 	if len(added) > 0 || len(removed) > 0 {
-		s.diag.recordTargetChangeLocked("enumeration", added, removed, now)
+		s.events.targetChange("enumeration", added, removed, now)
 	}
 
-	s.diag.pruneLocked()
+	s.events.prune()
 
 	return nil
 }
@@ -139,57 +130,37 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 	}
 
 	state := record.session
-	diagnostic := s.diag.targets[target.Identity]
 	now := s.now()
-	diagnostic.LastProbeAt = timePointer(now)
-
-	if response.Status != 0 {
-		status := response.Status
-		diagnostic.LastProbeStatus = &status
-	} else {
-		diagnostic.LastProbeStatus = nil
-	}
 
 	if err == nil && response.Status == 200 {
 		state.misses = 0
 		state.live = true
-		diagnostic.LastProbeError = nil
-		diagnostic.SessionPresent = true
-		diagnostic.Live = true
-		diagnostic.Misses = 0
-		diagnostic.SessionReason = "probe-success"
-		diagnostic.LastSessionChangeAt = timePointer(now)
-		s.diag.targets[target.Identity] = diagnostic
+
+		s.events.probed(target.Identity, now, response.Status, nil)
+		s.events.sessionChanged(target.Identity, "probe-success", now)
 
 		return
 	}
 
-	diagnostic.LastProbeError = persistentDiagnosticError(
+	s.events.probed(
 		target.Identity,
-		response.Status,
-		err,
 		now,
-		targetDiagnosticMessages,
+		response.Status,
+		newDiagnosticError(target.Identity, response.Status, err, now, targetDiagnosticMessages),
 	)
+
 	var remote *rcisock.RemoteError
 
 	if errors.As(err, &remote) && (remote.Code == "no-session-for-target" || remote.Code == "unsupported-firmware" || remote.Code == "not-permitted") {
 		record.session = nil
 		s.records[target.Identity] = record
 
-		diagnostic.SessionPresent = false
-		diagnostic.Live = false
-		diagnostic.Misses = 0
-		diagnostic.SessionReason = "evicted:" + remote.Code
-		diagnostic.LastSessionChangeAt = timePointer(now)
-		s.diag.targets[target.Identity] = diagnostic
+		s.events.sessionChanged(target.Identity, "evicted:"+remote.Code, now)
 
 		return
 	}
 
 	if errors.As(err, &remote) && !isMissCode(remote.Code) {
-		s.diag.targets[target.Identity] = diagnostic
-
 		return
 	}
 
@@ -199,12 +170,7 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 		state.live = false
 	}
 
-	diagnostic.SessionPresent = true
-	diagnostic.Live = state.live
-	diagnostic.Misses = state.misses
-	diagnostic.SessionReason = "probe-miss"
-	diagnostic.LastSessionChangeAt = timePointer(now)
-	s.diag.targets[target.Identity] = diagnostic
+	s.events.sessionChanged(target.Identity, "probe-miss", now)
 }
 
 // isMissCode lists the socket words that count as a failed probe of a live
@@ -219,38 +185,23 @@ func isMissCode(code string) bool {
 	return false
 }
 
+// snapshot is a pure read: the visible sessions, ordered by MAC.
 func (s *targetStore) snapshot() []Session {
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
 
-	s.expireStaleSessionsLocked(s.now())
-
 	result := make([]Session, 0, len(s.records))
 
 	for _, record := range s.records {
-		if record.session == nil || !record.session.visible() || !record.session.live {
+		if record.session == nil || !record.session.visible() {
 			continue
 		}
 
 		result = append(result, Session{
 			Identity: record.target.Identity,
 			Mac:      record.target.MAC,
-			Live:     true,
-			Power2G:  record.session.power2G,
-			Power5G:  record.session.power5G,
-		})
-	}
-
-	for _, record := range s.records {
-		if record.session == nil || !record.session.visible() || record.session.live {
-			continue
-		}
-
-		result = append(result, Session{
-			Identity: record.target.Identity,
-			Mac:      record.target.MAC,
-			Live:     false,
+			Live:     record.session.live,
 			Power2G:  record.session.power2G,
 			Power5G:  record.session.power5G,
 		})
@@ -266,25 +217,75 @@ func (s *targetStore) has(identity string) bool {
 
 	defer s.mu.Unlock()
 
-	return s.hasLocked(identity)
-}
-
-func (s *targetStore) hasLocked(identity string) bool {
 	_, ok := s.records[identity]
 
 	return ok
 }
 
+// lockFor returns the node's lock, or nil when the node is not in the store.
 func (s *targetStore) lockFor(identity string) chan struct{} {
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
 
-	return s.lockForLocked(identity)
+	if _, ok := s.records[identity]; !ok {
+		return nil
+	}
+
+	return s.locks[identity]
 }
 
-func (s *targetStore) lockForLocked(identity string) chan struct{} {
-	return s.locks[identity]
+// acquireLock takes the node's lock token. A waiter can get the token of a
+// lock that was dropped meanwhile; that lock no longer excludes anyone, so the
+// token goes back and the wait starts again on the node's current lock.
+func (s *targetStore) acquireLock(ctx context.Context, identity string) (chan struct{}, error) {
+	for {
+		lock := s.lockFor(identity)
+
+		if lock == nil {
+			return nil, ErrNoSession
+		}
+
+		if err := acquireTarget(ctx, lock); err != nil {
+			return nil, err
+		}
+
+		if s.isCurrentLock(identity, lock) {
+			return lock, nil
+		}
+
+		lock <- struct{}{}
+	}
+}
+
+func (s *targetStore) isCurrentLock(identity string, lock chan struct{}) bool {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	return s.locks[identity] == lock
+}
+
+// releaseLock hands the lock token back. A lock whose node left the store
+// while it was held is dropped here, so the lock map never outlives its nodes.
+func (s *targetStore) releaseLock(identity string, lock chan struct{}) {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	lock <- struct{}{}
+
+	if _, present := s.records[identity]; !present && s.locks[identity] == lock {
+		delete(s.locks, identity)
+	}
+}
+
+// dropLockIfFree removes the node's lock when nobody holds it; a held lock is
+// removed by releaseLock. The caller holds the mutex.
+func (s *targetStore) dropLockIfFree(identity string) {
+	if lock, ok := s.locks[identity]; ok && len(lock) == 1 {
+		delete(s.locks, identity)
+	}
 }
 
 func (s *targetStore) identities() []Target {
@@ -320,20 +321,8 @@ func (s *targetStore) markDisconnected(reason string) {
 			state.misses = 2
 		}
 
-		diagnostic := s.diag.targets[identity]
-		diagnostic.Present = true
-		diagnostic.SessionPresent = true
-		diagnostic.Live = false
-		diagnostic.Misses = state.misses
-		diagnostic.SessionReason = reason
-		diagnostic.RemovedAt = nil
-		diagnostic.LastSessionChangeAt = timePointer(now)
-		s.diag.targets[identity] = diagnostic
+		s.events.sessionChanged(identity, reason, now)
 	}
-
-	targetCount, sessionCount := s.countsLocked()
-
-	s.diag.setCountsLocked(targetCount, sessionCount)
 }
 
 func (s *targetStore) clear(reason string) {
@@ -345,49 +334,89 @@ func (s *targetStore) clear(reason string) {
 
 	removed := make([]string, 0, len(s.records))
 
-	for identity := range s.records {
-		s.diag.markTargetGoneLocked(identity, reason, now)
+	for identity, record := range s.records {
+		s.events.gone(identity, reason, record, now)
 
 		removed = append(removed, identity)
 	}
 
 	if len(removed) > 0 {
-		s.diag.recordTargetChangeLocked(reason, nil, removed, now)
+		s.events.targetChange(reason, nil, removed, now)
 	}
 
 	s.records = make(map[string]targetRecord)
 	s.locks = make(map[string]chan struct{})
 
-	s.diag.setCountsLocked(0, 0)
-	s.diag.pruneLocked()
+	s.events.prune()
 }
 
-func (s *targetStore) expireStaleSessionsLocked(now time.Time) {
+// expireStaleSessions drops nodes not listed for longer than the retention. The
+// run loop calls it, so nodes expire while the socket is down and nobody reads.
+func (s *targetStore) expireStaleSessions() {
+	now := s.now()
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
 	for identity, record := range s.records {
 		if record.session == nil || record.session.lastSeenAt.IsZero() || now.Sub(record.session.lastSeenAt) <= s.retention {
 			continue
 		}
 
 		delete(s.records, identity)
-		s.diag.markTargetGoneLocked(identity, "retention-expired", now)
+		s.events.gone(identity, "retention-expired", record, now)
+		s.dropLockIfFree(identity)
 	}
 
-	targetCount, sessionCount := s.countsLocked()
-
-	s.diag.setCountsLocked(targetCount, sessionCount)
-	s.diag.pruneLocked()
+	s.events.prune()
 }
 
-func (s *targetStore) countsLocked() (targetCount, sessionCount int) {
-	for _, record := range s.records {
-		targetCount++
+// diagnostics builds the wire snapshot in one pass: counts and per-node
+// liveness come from the records, event times and errors from the recorder.
+func (s *targetStore) diagnostics() Diagnostics {
+	s.mu.Lock()
 
+	defer s.mu.Unlock()
+
+	diagnostics := s.events.global
+
+	diagnostics.TargetCount = len(s.records)
+	diagnostics.Targets = make([]TargetDiagnostics, 0, len(s.events.targets))
+
+	for identity, events := range s.events.targets {
+		diagnostic := events.diagnostics(identity)
+
+		if record, ok := s.records[identity]; ok {
+			diagnostic.Name = record.target.Name
+			diagnostic.MAC = record.target.MAC
+			diagnostic.Present = true
+			diagnostic.Misses = 0
+
+			if record.session != nil {
+				diagnostic.SessionPresent = true
+				diagnostic.Live = record.session.live
+				diagnostic.Misses = record.session.misses
+			}
+		} else if events.present() {
+			diagnostic.Present = true
+			diagnostic.SessionPresent = true
+		}
+
+		diagnostics.Targets = append(diagnostics.Targets, diagnostic)
+	}
+
+	for _, record := range s.records {
 		if record.session != nil && record.session.visible() {
-			sessionCount++
+			diagnostics.SessionCount++
 		}
 	}
 
-	return targetCount, sessionCount
+	sort.Slice(diagnostics.Targets, func(i, j int) bool {
+		return diagnostics.Targets[i].Identity < diagnostics.Targets[j].Identity
+	})
+
+	return diagnostics
 }
 
 func (s *targetStore) powerDue(identity string, at time.Time, every time.Duration) bool {

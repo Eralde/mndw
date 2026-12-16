@@ -464,6 +464,42 @@ func TestLateWSOpenAnswerWithoutCloseEventClosesStream(t *testing.T) {
 	}, 50*time.Millisecond, "answered ws.open received a cancel")
 }
 
+func TestRefusedWSOpenWindowClosesStreamWith1006(t *testing.T) {
+	harness := startStreamHarness(t, nil, nil)
+	tests := []struct {
+		name   string
+		window uint64
+	}{
+		{name: "zero", window: 0},
+		{name: "above budget", window: uint64(core.PluginBudgetBytes) + 1},
+	}
+
+	for index, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			callID := uint64(7001 + index)
+			streamID := uint64(8001 + index)
+			scope := core.NewScope()
+			stream := newGuestStream(streamID, streamWebSocket, 0, scope, "lines", nil)
+
+			harness.guest.addStream(stream)
+
+			if !harness.guest.addPending(callID, pendingCall{op: "ws.open", scope: scope, streamID: streamID}) {
+				t.Fatal("could not register pending ws.open")
+			}
+
+			fields := map[string]json.RawMessage{"window": json.RawMessage(strconv.FormatUint(test.window, 10))}
+
+			if err := harness.guest.finishAnswer(callID, fields, nil, nil); err != nil {
+				t.Fatalf("finish refused ws.open answer: %v", err)
+			}
+
+			waitGuestEvent(t, harness.events, func(event map[string]any) bool {
+				return eventString(event, "type") == "close" && eventInt(event, "sid") == int64(streamID) && eventInt(event, "code") == 1006
+			}, time.Second)
+		})
+	}
+}
+
 func TestAcceptedLateWSOpenClosesAfterBrowserTimeout(t *testing.T) {
 	harness := startStreamHarness(t, map[string]any{
 		"acceptTimeoutMs": 100, "delayWsOpenMs": 300,
@@ -626,6 +662,7 @@ func TestGuestWebSocketBurstWithFastReader(t *testing.T) {
 
 			go func() {
 				close(readerStarted)
+
 				readResult <- readBurstMessages(connection, test.messageCount, test.messageBytes)
 			}()
 

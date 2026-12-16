@@ -164,6 +164,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 			MaxResponseBytes:  cfg.MaxResponseBytes,
 			CaptureController: service.CaptureController,
 			CurrentEpoch:      service.ControllerEpoch,
+			Logger:            cfg.Logger,
 		}, cfg.EnumerationTTL, now)
 	}
 

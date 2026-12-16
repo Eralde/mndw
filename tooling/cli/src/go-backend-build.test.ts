@@ -43,7 +43,7 @@ describe('buildGoBackend', () => {
 
       expect(result).toEqual({binaryPath: '/repo/foo/backend/food'});
       expect(calls[0]).toMatchObject({
-        args: ['build', '-ldflags', '-s -w', '-o', '/repo/foo/backend/food', './cmd/food'],
+        args: ['build', '-buildvcs=false', '-ldflags', '-s -w', '-o', '/repo/foo/backend/food', './cmd/food'],
         cwd: '/repo/foo/backend',
       });
       expect(calls[0]?.env).toMatchObject({GOWORK: 'off', CGO_ENABLED: '0', GOCACHE: '/cache/go'});

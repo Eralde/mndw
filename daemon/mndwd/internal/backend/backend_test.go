@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,56 @@ func TestRuntimePathsRejectInvalidPluginIDs(t *testing.T) {
 		if _, err := NewRuntimePaths(t.TempDir(), pluginID); err == nil {
 			t.Errorf("NewRuntimePaths(%q) succeeded", pluginID)
 		}
+	}
+}
+
+func TestPluginDataDir(t *testing.T) {
+	root := t.TempDir()
+
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir(), PluginDataRoot: root})
+
+	if dir, ok := runtime.PluginDataDir("demo"); !ok || dir != filepath.Join(root, "demo") {
+		t.Fatalf("PluginDataDir(demo) = %q, %t", dir, ok)
+	}
+
+	withoutRoot := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
+
+	if dir, ok := withoutRoot.PluginDataDir("demo"); ok {
+		t.Errorf("PluginDataDir without a data root = %q, accepted", dir)
+	}
+}
+
+// A delete waits for the plugin's running exec calls: a held reservation keeps the wait from succeeding, and its
+// release ends it; another plugin's reservation does not matter.
+func TestAdmissionWaitExecIdle(t *testing.T) {
+	admission := NewAdmission(DefaultLimits())
+
+	other, _ := admission.TryAcquireExec("other")
+
+	defer other.Release()
+
+	held, _ := admission.TryAcquireExec("demo")
+
+	expired, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if admission.WaitExecIdle(expired, "demo") {
+		t.Fatal("WaitExecIdle succeeded while an exec reservation was held")
+	}
+
+	result := make(chan bool, 1)
+
+	go func() { result <- admission.WaitExecIdle(context.Background(), "demo") }()
+
+	held.Release()
+
+	if !<-result {
+		t.Fatal("WaitExecIdle failed after the reservation was released")
+	}
+
+	if !admission.WaitExecIdle(expired, "demo") {
+		t.Fatal("WaitExecIdle on an idle plugin must succeed at once")
 	}
 }
 

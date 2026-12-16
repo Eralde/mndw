@@ -5,11 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/events"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/telemetry/system"
 )
@@ -309,8 +312,8 @@ func TestParseDefaultsDiagnosticsLogFile(t *testing.T) {
 		t.Fatalf("diagnostics log file = %q, want production default", cfg.DiagnosticsLogFile)
 	}
 
-	if cfg.DiagnosticsCrashLogFile != defaultDiagnosticsCrashLogFile {
-		t.Fatalf("diagnostics crash log file = %q, want flag default %q", cfg.DiagnosticsCrashLogFile, defaultDiagnosticsCrashLogFile)
+	if cfg.DiagnosticsCrashLogFile != "/opt/var/log/mndwd.crash.log" {
+		t.Fatalf("diagnostics crash log file = %q, want flag default", cfg.DiagnosticsCrashLogFile)
 	}
 }
 
@@ -526,13 +529,13 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 		want string
 	}{
 		{"UserPluginsDir", cfg.UserPluginsDir, "/data/mndw/user-plugins"},
-		{"PluginRuntimeRoot", cfg.PluginRuntimeRoot, defaultPluginRuntimeRoot},
-		{"SelfUpdateStateDir", cfg.SelfUpdateStateDir, defaultSelfUpdateStateDir},
-		{"SelfUpdateHelper", cfg.SelfUpdateHelper, defaultSelfUpdateHelper},
-		{"DiagnosticsLogFile", cfg.DiagnosticsLogFile, defaultDiagnosticsLogFile},
-		{"RRDDir", cfg.RRDDir, defaultRRDDir},
+		{"PluginRuntimeRoot", cfg.PluginRuntimeRoot, "/opt/tmp/mndw/plugin-runtime"},
+		{"SelfUpdateStateDir", cfg.SelfUpdateStateDir, "/opt/var/mndw"},
+		{"SelfUpdateHelper", cfg.SelfUpdateHelper, "/opt/share/www/mndw/bin/mndw-self-update.sh"},
+		{"DiagnosticsLogFile", cfg.DiagnosticsLogFile, "/tmp/mndwd.log"},
+		{"RRDDir", cfg.RRDDir, "/opt/var/lib/mndw/rrd"},
 		{"RCISessionStateDir", cfg.RCISessionStateDir, "/data/mndw"},
-		{"RCISessionKeyDir", cfg.RCISessionKeyDir, defaultRCISessionKeyDir},
+		{"RCISessionKeyDir", cfg.RCISessionKeyDir, "/opt/var/lib/mndw-secrets"},
 		{"ControllerURL", cfg.ControllerURL, rcisession.DefaultControllerURL},
 		{"Service", cfg.Service, "stub"},
 	} {
@@ -581,6 +584,102 @@ func TestDaemonBackendShutdownTimeoutDefault(t *testing.T) {
 	}
 }
 
+// TestShutdownStagesFitTheSharedDeadline pins every shutdown stage's own limit under the daemon-wide budget,
+// the sequential sums the stages actually consume in order, and the budget under the init script's wait (read
+// from S70mndwd) with at least a 5-second margin.
+func TestShutdownStagesFitTheSharedDeadline(t *testing.T) {
+	cfg := (Config{}).withDefaults()
+	initWait := readInitScriptWait(t)
+
+	stages := []struct {
+		name  string
+		limit time.Duration
+	}{
+		{"http drain", defaultHTTPDrainTimeout},
+		{"event log poller stop", events.LogStopTimeout},
+		{"telemetry close", telemetryShutdownTimeout},
+		{"backend shutdown", daemonBackendShutdownTimeout(cfg)},
+	}
+
+	for _, stage := range stages {
+		if stage.limit >= defaultShutdownBudget {
+			t.Errorf("%s limit = %s, want under the shared shutdown budget %s", stage.name, stage.limit, defaultShutdownBudget)
+		}
+	}
+
+	// The stages that run before the backend finishes its graceful stop must fit in the budget on their own
+	// path: drain + poller + the backend's TERM grace + its reap after KILL.
+	beforeBackend := defaultHTTPDrainTimeout + events.LogStopTimeout + cfg.ServiceStopTimeout + cfg.FinalReapTimeout
+
+	if beforeBackend > defaultShutdownBudget {
+		t.Errorf("drain + poller + backend grace + reap = %s, want at most the shutdown budget %s", beforeBackend, defaultShutdownBudget)
+	}
+
+	// On the fast-drain path the poller, the telemetry close at its own cap and the full backend budget must
+	// also fit.
+	afterPoller := events.LogStopTimeout + telemetryShutdownTimeout + daemonBackendShutdownTimeout(cfg)
+
+	if afterPoller > defaultShutdownBudget {
+		t.Errorf("poller + telemetry + backend = %s, want at most the shutdown budget %s", afterPoller, defaultShutdownBudget)
+	}
+
+	if margin := initWait - defaultShutdownBudget; margin < 5*time.Second {
+		t.Fatalf("shutdown budget %s leaves only %s before the init script's SIGKILL, want at least 5s", defaultShutdownBudget, margin)
+	}
+}
+
+// readInitScriptWait reads the seconds the init script waits after TERM before SIGKILL from S70mndwd, so a
+// change to the script fails this test instead of silently diverging.
+func readInitScriptWait(t *testing.T) time.Duration {
+	t.Helper()
+
+	_, sourceFile, _, ok := runtime.Caller(0)
+
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+
+	initScript := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../../..", "build/packaging/init/S70mndwd"))
+	content, err := os.ReadFile(initScript)
+
+	if err != nil {
+		t.Fatalf("read init script: %v", err)
+	}
+
+	for _, line := range strings.Split(string(content), "\n") {
+		const prefix = `wait_for_exit "$pid" `
+
+		index := strings.Index(line, prefix)
+
+		if index < 0 {
+			continue
+		}
+
+		rest := strings.TrimSpace(line[index+len(prefix):])
+		end := 0
+
+		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+			end++
+		}
+
+		if end == 0 {
+			continue
+		}
+
+		seconds, parseErr := strconv.Atoi(rest[:end])
+
+		if parseErr != nil {
+			t.Fatalf("parse init script wait %q: %v", line, parseErr)
+		}
+
+		return time.Duration(seconds) * time.Second
+	}
+
+	t.Fatal(`init script has no wait_for_exit "$pid" <seconds> line`)
+
+	return 0
+}
+
 func TestWithDefaultsDevKeyDirSitsBesideDataDir(t *testing.T) {
 	cfg := Config{DataDir: "/tmp/mndw-dev-data", Dev: true}.withDefaults()
 
@@ -627,5 +726,42 @@ func TestWithDefaultsIsIdempotent(t *testing.T) {
 
 	if twice := once.withDefaults(); !reflect.DeepEqual(twice, once) {
 		t.Fatalf("second withDefaults changed config:\n got %#v\nwant %#v", twice, once)
+	}
+}
+
+func environment(pairs ...string) func(string) (string, bool) {
+	values := map[string]string{}
+
+	for index := 0; index+1 < len(pairs); index += 2 {
+		values[pairs[index]] = pairs[index+1]
+	}
+
+	return func(name string) (string, bool) {
+		value, ok := values[name]
+
+		return value, ok
+	}
+}
+
+func TestResolveConfigControllerNames(t *testing.T) {
+	const flagURL = "http://192.0.2.1:79"
+
+	cfg, _, err := resolveConfig([]string{"--dev", "--data-dir", "/tmp/d"}, environment("MNDW_CONTROLLER_URL", flagURL), nil)
+	if err != nil || cfg.ControllerURL != flagURL {
+		t.Errorf("dev with MNDW_CONTROLLER_URL: %q, %v, want %q", cfg.ControllerURL, err, flagURL)
+	}
+
+	if _, _, err := resolveConfig(nil, environment("MNDW_CONTROLLER_URL", flagURL), nil); err == nil {
+		t.Error("MNDW_CONTROLLER_URL was accepted outside --dev")
+	}
+
+	cfg, _, err = resolveConfig(nil, environment("MNDW_HOST_DEVICE", "http://192.168.1.1"), nil)
+	if err != nil || cfg.ControllerURL != rcisession.DefaultControllerURL {
+		t.Errorf("production with MNDW_HOST_DEVICE: %q, %v, want it ignored", cfg.ControllerURL, err)
+	}
+
+	cfg, _, err = resolveConfig([]string{"--dev", "--data-dir", "/tmp/d"}, environment("MNDW_CONTROLLER_URL", flagURL, "MNDW_HOST_DEVICE", "http://192.168.1.1"), nil)
+	if err != nil || cfg.ControllerURL != flagURL {
+		t.Errorf("dev with both variables: %q, %v, want the derived name to win", cfg.ControllerURL, err)
 	}
 }

@@ -87,10 +87,10 @@ them after installation.
 
 ## Versions and compatibility
 
-All `@mndw/*` packages share the product version. Scaffolded plugin dependencies use a caret range based on the CLI
-version that created the project; while the product is `0.x`, breaking API, manifest, or protocol changes bump the
-minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated upgrade rule.
-`mndw pack` records the exact SDK and shared dependency versions used to build the plugin in `mndw.lock.json`.
+All `@mndw/*` packages share the product version; while the product is `0.x`, breaking API, manifest, or protocol
+changes bump the minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated
+upgrade rule. `mndw pack` records the exact SDK and shared dependency versions used to build the plugin in
+`mndw.lock.json`.
 
 ## Updating a plugin
 

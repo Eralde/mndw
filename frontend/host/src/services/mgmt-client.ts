@@ -9,6 +9,7 @@ import {
   MGMT_DEVICE_HARDWARE_URL,
   MGMT_DISABLE_URL,
   MGMT_ENABLE_URL,
+  MGMT_INSTALL_MARGIN_MS,
   MGMT_INSTALL_TIMEOUT_MS,
   MGMT_LIST_URL,
   MGMT_MUTATION_TIMEOUT_MS,
@@ -21,6 +22,7 @@ import {
 import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
+import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import {isNonEmptyString, isRecord} from './json.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
@@ -40,6 +42,10 @@ export interface RuntimeLimits {
   currentExec: number;
   reservedServices: number;
   supportedServiceProtocols: number[];
+  /** Largest plugin ZIP the daemon accepts, in bytes. Absent from a daemon that predates it. */
+  maxUploadBytes?: number;
+  /** How long the daemon lets one opkg operation run, in milliseconds. Absent from a daemon that predates it. */
+  opkgTimeoutMs?: number;
 }
 
 export class MgmtError extends HostApiError {
@@ -62,7 +68,13 @@ export interface MgmtClient {
   disablePlugin(name: string): Promise<PluginListEntry>;
   setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry>;
   denyPlugin(name: string, update?: string): Promise<void>;
-  deletePlugin(name: string): Promise<void>;
+  /**
+   * `keepData` asks the daemon to keep the plugin's saved data folder; by default (unset) the
+   * daemon deletes it. The result reports whether the data stayed (asked for, or a removal the
+   * daemon could not finish). An answer without `dataKept` comes from a daemon that predates the
+   * data removal and never removes it, so it counts as kept.
+   */
+  deletePlugin(name: string, keepData?: boolean): Promise<{dataKept: boolean}>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
   getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}>;
@@ -82,13 +94,20 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return API_TIMEOUT_MS;
     case 'mutation':
       return MGMT_MUTATION_TIMEOUT_MS;
-    case 'install':
-      return MGMT_INSTALL_TIMEOUT_MS;
+    case 'install': {
+      const known = getDaemonLimits();
+
+      return known === undefined ? MGMT_INSTALL_TIMEOUT_MS : known.opkgTimeoutMs + MGMT_INSTALL_MARGIN_MS;
+    }
   }
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isAbsentOrPositiveInteger(value: unknown): value is number | undefined {
+  return value === undefined || (isNonNegativeInteger(value) && value > 0);
 }
 
 function validateRuntimeLimits(value: unknown): RuntimeLimits {
@@ -101,6 +120,8 @@ function validateRuntimeLimits(value: unknown): RuntimeLimits {
     || !isNonNegativeInteger(value.reservedServices)
     || !Array.isArray(value.supportedServiceProtocols)
     || !value.supportedServiceProtocols.every(isNonNegativeInteger)
+    || !isAbsentOrPositiveInteger(value.maxUploadBytes)
+    || !isAbsentOrPositiveInteger(value.opkgTimeoutMs)
   ) {
     throw malformedApiResponse(makeMgmtError);
   }
@@ -112,6 +133,8 @@ function validateRuntimeLimits(value: unknown): RuntimeLimits {
     currentExec: value.currentExec,
     reservedServices: value.reservedServices,
     supportedServiceProtocols: value.supportedServiceProtocols,
+    ...(value.maxUploadBytes === undefined ? {} : {maxUploadBytes: value.maxUploadBytes}),
+    ...(value.opkgTimeoutMs === undefined ? {} : {opkgTimeoutMs: value.opkgTimeoutMs}),
   };
 }
 
@@ -215,8 +238,18 @@ export function createMgmtClient(
       await postName(MGMT_DENY_URL, name, 'mutation', update);
     },
 
-    async deletePlugin(name: string): Promise<void> {
-      await postName(MGMT_DELETE_URL, name, 'mutation');
+    async deletePlugin(name: string, keepData = false): Promise<{dataKept: boolean}> {
+      const body = await rest.request(MGMT_DELETE_URL, {
+        method: 'POST',
+        json: keepData ? {name, keepData} : {name},
+        signal: timeout('mutation'),
+      });
+
+      if (!isRecord(body) || body.ok !== true) {
+        throw malformedApiResponse(makeMgmtError);
+      }
+
+      return {dataKept: body.dataKept !== false};
     },
 
     async restartPlugin(name: string): Promise<void> {
@@ -225,8 +258,14 @@ export function createMgmtClient(
 
     async getRuntime(): Promise<RuntimeLimits> {
       const body = await rest.request(MGMT_RUNTIME_URL, {method: 'GET', signal: timeout('read')});
+      const limits = validateRuntimeLimits(body);
 
-      return validateRuntimeLimits(body);
+      // A daemon that predates the two fields leaves the host on its own fallbacks; the capacity card still works.
+      if (limits.maxUploadBytes !== undefined && limits.opkgTimeoutMs !== undefined) {
+        rememberDaemonLimits({maxUploadBytes: limits.maxUploadBytes, opkgTimeoutMs: limits.opkgTimeoutMs});
+      }
+
+      return limits;
     },
 
     async getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}> {

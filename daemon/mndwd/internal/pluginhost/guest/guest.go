@@ -24,8 +24,12 @@ import (
 )
 
 const (
-	protocolVersion                = 1
-	maxCalls                       = 16
+	protocolVersion = 1
+	maxCalls        = 16
+	// maxIgnoredCalls bounds the canceled calls (and ignored pings) whose IDs the host remembers for one late
+	// answer. Keeping only the last 256 still-unanswered IDs, each removed when answered, matches the C++ guest
+	// core's canceled-call set and keeps memory bounded for a guest that never answers.
+	maxIgnoredCalls                = 256
 	maxCallPayload                 = 1 << 20
 	maxProcessLine                 = 1 << 20
 	maxSocketRead                  = 64 << 10
@@ -89,6 +93,7 @@ type Guest struct {
 	failure      func(error)
 	pending      map[uint64]pendingCall
 	ignored      map[uint64]struct{}
+	ignoredOrder []uint64
 	budget       *core.Budget
 	nextCallID   atomic.Uint64
 	nextStreamID atomic.Uint64

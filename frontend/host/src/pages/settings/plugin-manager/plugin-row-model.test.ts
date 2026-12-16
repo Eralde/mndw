@@ -179,9 +179,14 @@ describe('backendStopDetails', () => {
     })).toEqual({error: stopped.error, stderr: stopped.stderr});
   });
 
-  it('never shows lastExit: the daemon only sends "exited" or "start failed" there, the cause is the error', () => {
-    expect(details('failed', {lastExit: stopped.exit})).toBeUndefined();
-    expect(details('failed', {lastExit: stopped.exit, lastError: stopped.error})).toEqual({error: stopped.error});
+  it('shows the real exit status when set and omits it when empty', () => {
+    expect(details('failed', {lastExit: stopped.exit})).toEqual({exit: stopped.exit});
+    expect(details('failed', {lastExit: ` ${stopped.exit} `, lastError: stopped.error})).toEqual({
+      exit: stopped.exit,
+      error: stopped.error,
+    });
+    expect(details('failed', {lastExit: ''})).toBeUndefined();
+    expect(details('failed', {lastExit: '  '})).toBeUndefined();
   });
 
   it('adds the next attempt in backoff only', () => {
@@ -201,8 +206,10 @@ describe('backendStopDetails', () => {
   });
 
   it('leaves out empty, blank and unparsable fields', () => {
-    expect(details('failed', {lastError: ' ', recentStderr: [], nextAttemptAt: 'soon'})).toBeUndefined();
-    expect(details('backoff', {lastError: stopped.error, nextAttemptAt: 'soon'})).toEqual({error: stopped.error});
+    expect(details('failed', {lastExit: ' ', lastError: ' ', recentStderr: [], nextAttemptAt: 'soon'})).toBeUndefined();
+    expect(details('backoff', {lastExit: ' ', lastError: stopped.error, nextAttemptAt: 'soon'})).toEqual({
+      error: stopped.error,
+    });
   });
 
   it('keeps the last words of an enabled backend that stopped', () => {

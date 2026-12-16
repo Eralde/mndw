@@ -99,7 +99,7 @@ function mountInstalledPluginList(props: Partial<{
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string) => void;
+  onDelete: (name: string, keepData: boolean) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -323,7 +323,7 @@ describe('InstalledPluginList', () => {
     expect(cancel?.variant).toBe('secondary');
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__confirm')?.click();
-    expect(onDelete).toHaveBeenCalledWith('network-tools');
+    expect(onDelete).toHaveBeenCalledWith('network-tools', false);
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__cancel')?.click();
     expect(onCancelConfirm).toHaveBeenCalledOnce();
@@ -2126,6 +2126,13 @@ describe('InstalledPluginList', () => {
           'failed',
           1,
         ],
+        [
+          'failed with a last exit',
+          {...service, runtime: runtimeOf('failed', {lastExit: 'exit status 1'})},
+          'Failed',
+          'failed',
+          1,
+        ],
         ['stopped service', {...service, runtime: runtimeOf('stopped')}, 'Backend stopped', 'warning', 1],
       ] as const,
     )('%s: one label beside the dot, the dot tone and the attention flag agree', (
@@ -2913,7 +2920,7 @@ describe('InstalledPluginList', () => {
 
       const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
 
-      expect(text).not.toContain('Last exit');
+      expect(text).toContain('Last exit: exit status 1');
       expect(text).not.toContain('Last error');
       expect(rowFor(target, 'network-tools')?.textContent).toContain('Error: bind failed');
       expect(text).not.toContain('Next attempt');
@@ -2931,14 +2938,21 @@ describe('InstalledPluginList', () => {
     });
 
     it.each([
-      {locale: 'en', time: '2:05:09 PM', error: 'Last error: no port', next: 'Next attempt at'},
+      {
+        locale: 'en',
+        time: '2:05:09 PM',
+        exit: 'Last exit: exit status 2',
+        error: 'Last error: no port',
+        next: 'Next attempt at',
+      },
       {
         locale: 'ru',
         time: '14:05:09',
+        exit: 'Последнее завершение: exit status 2',
         error: 'Последняя ошибка: no port',
         next: 'Следующая попытка в',
       },
-    ])('formats the next attempt in $locale', async ({locale, time, error, next}) => {
+    ])('formats the next attempt in $locale', async ({locale, time, exit, error, next}) => {
       await setLocale(locale);
 
       const {component, target} = mountInstalledPluginList({
@@ -2963,7 +2977,7 @@ describe('InstalledPluginList', () => {
         const text = rowFor(target, 'network-tools')?.querySelector('.mndw-installed__details')?.textContent ?? '';
 
         expect(text).toContain(`${next} ${time}`);
-        expect(text).not.toContain('exit status 2');
+        expect(text).toContain(exit);
         expect(text).toContain(error);
       } finally {
         await unmount(component);
@@ -2980,6 +2994,7 @@ describe('InstalledPluginList', () => {
             runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0, lastExit: 'old', recentStderr: ['x']},
           } as Partial<PluginListEntry>),
           plugin({name: 'bare', ...failed()}),
+          plugin({name: 'empty-exit', ...failed({lastExit: ''})}),
         ],
       });
 

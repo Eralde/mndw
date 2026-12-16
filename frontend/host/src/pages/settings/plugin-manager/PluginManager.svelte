@@ -50,6 +50,7 @@ let loading = $state(true);
 let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
+let deleteDataNotice = $state('');
 let reloadPrompt = $state(false);
 let areaDragging = $state(false);
 let uploader: {
@@ -400,6 +401,24 @@ function keepNotice(name: string): void {
   rowStates.delete(name);
 }
 
+// The daemon deletes the plugin even when its data folder cannot be removed; the 200 answer then
+// says the data stayed. The row is gone by then, so the warning lives at page level.
+async function remove(name: string, keepData: boolean): Promise<boolean> {
+  let dataKept = false;
+  deleteDataNotice = '';
+  const label = plugins.find((plugin) => plugin.name === name)?.label ?? name;
+  const succeeded = await mutate(name, {kind: 'delete'}, async () => {
+    const result = await client.deletePlugin(name, keepData);
+    dataKept = result.dataKept;
+  });
+
+  if (succeeded && dataKept && !keepData) {
+    deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});
+  }
+
+  return succeeded;
+}
+
 onMount(() => {
   void load();
   void loadRuntime();
@@ -494,6 +513,21 @@ onMount(() => {
         </div>
       {/if}
 
+      {#if deleteDataNotice !== ''}
+        <div
+          class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
+          role="alert"
+        >
+          <span>{deleteDataNotice}</span>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (deleteDataNotice = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
+      {/if}
+
       <mndw-accordion class="mndw-plugin-diagnostics">
         <mndw-accordion-item heading-level={3}>
           <span slot="title">{hostT('settings.plugin-manager.diagnostics')}</span>
@@ -536,6 +570,9 @@ onMount(() => {
                 {/if}
                 {#if runtime?.compatible === false}
                   <span>{hostT('settings.plugin-manager.incompatible')}</span>
+                {/if}
+                {#if runtime?.lastExit}
+                  <span>{hostT('settings.plugin-manager.backend-last-exit', {exit: runtime.lastExit})}</span>
                 {/if}
                 {#if runtime?.lastError}
                   <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
@@ -601,7 +638,7 @@ onMount(() => {
         mutate(name, {kind: 'capability', capability, enabled}, () =>
           client.setPluginCapability(name, capability, enabled))}
         onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
-        onDelete={(name) => mutate(name, {kind: 'delete'}, () => client.deletePlugin(name))}
+        onDelete={remove}
         onRequestConfirm={(name) => (confirmingName = name)}
         onCancelConfirm={() => (confirmingName = null)}
         onRequestUpload={() => void uploader?.reveal()}

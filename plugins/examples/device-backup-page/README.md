@@ -62,9 +62,10 @@ What it does not do:
 | `persistent-rci-session:write` | `copy` writes a file, so the router session must allow writes. A write grant includes read. |
 
 With this capability the backend sends only these router commands: `show media`, `show clock date`,
-`show system backup status`, `show version`, `show system mode`, and `copy` from `flash:/backup`. Nothing from a
-request goes into `copy` as free text. The disk UUID, the folder and the temporary name are checked against fixed
-patterns first.
+`show system backup status`, `show version`, `show system mode`, and `copy` from `flash:/backup`, plus a probe that
+asks whether the firmware knows `system backup password set` (the page sends the same probe; a firmware that does not
+know the command has no full backup). Nothing from a request goes into `copy` as free text. The disk UUID, the folder
+and the temporary name are checked against fixed patterns first.
 
 mndwd must also be new enough: it needs the 60 second limit for router calls and the download that is cut only when
 no data moves. With older builds a backup is cut at 30 seconds and a large download can stop early.
@@ -319,7 +320,7 @@ The page shows the code as a sentence. These are the codes of the last run.
 | ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `no-disk`              | No disk is saved in the settings.                              | Choose a disk and press Save.                                                                   |
 | `no-password`          | The router says no security key is set.                        | Set the security key in the card on this page.                                                  |
-| `unsupported-firmware` | The router has no `show system backup status`.                 | This firmware has no full backup. Update it.                                                    |
+| `unsupported-firmware` | The router does not know `system backup password set` (probe). | This firmware has no full backup. Update it.                                                    |
 | `disk-missing`         | The disk is not connected, not mounted or not known to the router, or the folder vanished during the run. | Plug the disk in and wait for the router to mount it. Press Refresh disks.                      |
 | `disk-unsupported`     | The disk is on flash or a memory file system.                  | Use a disk with a normal file system.                                                           |
 | `no-space`             | Free space is under 1.5 times the newest copy (64 MiB when there is none yet). | Free space on the disk or delete old files.                                           |

@@ -43,7 +43,7 @@ with `ok` and the same ID. No log message; guest stdout and stderr go to the plu
 | --- | --- |
 | Unknown message type; a first frame other than `ready`; guest sends `hello`, `ready`, or `shutdown` after readiness | Connection ends. |
 | `call`, `ok`, `err`, or `cancel` has ID 0 | Connection ends. |
-| `ok` or `err` answers an unknown ID, except one answer to a ping or one late answer after cancellation; a second such answer or duplicate ID among in-flight service or capture calls | Connection ends. |
+| `ok` or `err` answers an unknown ID, except one answer to one of the last 256 ping or canceled call IDs (each removed after one answer); a second such answer, a late answer to an older canceled call, or duplicate ID among in-flight service or capture calls | Connection ends. |
 | `data`, `close`, or `credit` names a never-issued `sid`; `data` or `close` names an active process stream; `data` arrives before WebSocket acceptance | Connection ends. |
 | Invalid `data.kind`, guest close code or reason, zero credit, or credit above the outstanding bytes | Connection ends. |
 
@@ -96,8 +96,8 @@ of zero or above 4 MiB is refused with 503. If the browser leaves or the 5-secon
 the guest receives `cancel` for the call and `close` for its `sid`; the close carries the browser's code when available,
 otherwise 1006. If acceptance fails after `ok`, the guest also receives `close` 1006. Sending `data` before the host
 accepts that stream is a protocol error. The guest may send `data` as soon as it has sent its `ok`; the host takes a
-valid `ok` as acceptance. An `ok` whose `window` the host refuses ends the stream without a `close` to the guest; the
-guest's later `data` and `close` for that `sid` are dropped.
+valid `ok` as acceptance. When the host refuses an `ok`'s `window`, the browser gets 503 and the guest gets `close`
+1006; the guest's later `data` and `close` for that `sid` are dropped.
 
 A GET to `/_mndw/diagnostics` sends one `diagnostics` call; its JSON becomes the response's `plugin` field. The guest
 answers with `ok` and JSON payload (up to 64 KiB). Empty `ok`, `err`, invalid JSON, or no answer within 2 seconds
@@ -169,9 +169,11 @@ and a guest reads only the `code`.
 
 Cancellation is a request; a receiver may still finish. When the host cancels a call, the guest need not answer it; if
 it does, it answers once, with its result or `canceled` / `request canceled`. The host frees that call's slot when it
-sends the `cancel`, and it drops one late answer. A guest-sent `cancel` applies only to asynchronous service and
-capture calls; an unknown ID is ignored. The host answers every guest call once, also after the guest's `cancel` (with
-its result or `canceled`), so a guest call stays pending until that answer.
+sends the `cancel`, and it drops one late answer. To keep that bounded, the host remembers only the last 256 canceled
+call IDs (and ping IDs); a late answer to an older canceled call is an unknown ID and ends the connection. A guest-sent
+`cancel` applies only to asynchronous service and capture calls; an unknown ID is ignored. The host answers every guest
+call once, also after the guest's `cancel` (with its result or `canceled`), so a guest call stays pending until that
+answer.
 
 ### Timers
 
@@ -253,7 +255,7 @@ the stream can queue anything, so a process that prints or ends at once still gi
 | Direction / code | Meaning |
 | --- | --- |
 | Host to guest, WebSocket | `close` has only `sid` and `code`, never `reason`. It carries the browser's close code or a host code below. The guest sends nothing back. |
-| Host to guest, 1006 | No close code was available, or acceptance failed after `ok`. |
+| Host to guest, 1006 | No close code was available, acceptance failed after `ok`, or the host refused `ok.window`. |
 | Host to guest, 1009 | Browser message exceeded the route limit. |
 | Host to guest, 1012 | Never a host code: at shutdown the browser gets 1012 and the guest gets `shutdown`, not a `close` ([limits and lifetime](#limits-and-lifetime)). |
 | Host to guest, 1013 | Budget or queue limit was exceeded; only that WebSocket closes. |

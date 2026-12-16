@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -257,10 +258,82 @@ func TestReads(t *testing.T) {
 	}
 
 	for _, request := range short.sent {
+		if request.body == probeBody {
+			continue
+		}
+
 		if request.method != http.MethodGet || request.body != "" {
 			t.Fatalf("a read must be a plain GET, got %+v", request)
 		}
 	}
+}
+
+const probeBody = `{"probe":"system backup password set"}`
+
+func TestBackupStatusAsksFirstWhetherTheFirmwareHasTheKeyCommand(t *testing.T) {
+	statusAnswer := ok(`{"state":"IDLE","password-set":true}`)
+
+	t.Run("a firmware without the command is unsupported and its status is not read", func(t *testing.T) {
+		short := &fakeRequester{answers: map[string]Response{
+			"rci/":                          ok(`{"probe":{"found":false}}`),
+			"rci/show/system/backup/status": statusAnswer,
+		}}
+
+		if _, err := New(short, nil).BackupStatus(context.Background()); !errors.Is(err, ErrUnsupported) {
+			t.Fatalf("got %v, want ErrUnsupported", err)
+		}
+
+		if want := []request{{http.MethodPost, "rci/", probeBody}}; !reflect.DeepEqual(short.sent, want) {
+			t.Fatalf("sent %+v, want only the probe", short.sent)
+		}
+	})
+
+	t.Run("a firmware with the command goes on to the status", func(t *testing.T) {
+		short := &fakeRequester{answers: map[string]Response{
+			"rci/":                          ok(`{"probe":{"found":true}}`),
+			"rci/show/system/backup/status": statusAnswer,
+		}}
+
+		status, err := New(short, nil).BackupStatus(context.Background())
+
+		if err != nil || !status.PasswordSet {
+			t.Fatalf("got %+v, %v", status, err)
+		}
+
+		if len(short.sent) != 2 || short.sent[0] != (request{http.MethodPost, "rci/", probeBody}) {
+			t.Fatalf("sent %+v, want the probe and then the status", short.sent)
+		}
+	})
+
+	t.Run("a probe that fails or says nothing leaves the decision to the status", func(t *testing.T) {
+		for name, answer := range map[string]Response{
+			"not found":           {Status: http.StatusNotFound},
+			"a server error":      {Status: http.StatusInternalServerError, Body: []byte(`{"probe":{"found":false}}`)},
+			"not json":            ok(`not json`),
+			"no probe answer":     ok(`{}`),
+			"no found flag":       ok(`{"probe":{}}`),
+			"found is not a flag": ok(`{"probe":{"found":"no"}}`),
+		} {
+			t.Run(name, func(t *testing.T) {
+				short := &fakeRequester{answers: map[string]Response{
+					"rci/":                          answer,
+					"rci/show/system/backup/status": statusAnswer,
+				}}
+
+				if status, err := New(short, nil).BackupStatus(context.Background()); err != nil || !status.PasswordSet {
+					t.Fatalf("got %+v, %v, want the status to decide", status, err)
+				}
+			})
+		}
+	})
+
+	t.Run("a probe that cannot be sent keeps the error of the status read", func(t *testing.T) {
+		short := &fakeRequester{err: ErrUnreachable}
+
+		if _, err := New(short, nil).BackupStatus(context.Background()); !errors.Is(err, ErrUnreachable) {
+			t.Fatalf("got %v, want ErrUnreachable", err)
+		}
+	})
 }
 
 func TestReadsOfOlderFirmware(t *testing.T) {

@@ -18,3 +18,7 @@ const (
 	DefaultFinalReapTimeout               = 2 * time.Second
 	DefaultMaxRequestBytes          int64 = 1 << 20
 )
+
+// DefaultOpkgTimeout bounds one opkg operation of the management API (an install can pull over a slow link). The
+// management response reports it so the host can wait slightly longer than the daemon does.
+const DefaultOpkgTimeout = 3 * time.Minute

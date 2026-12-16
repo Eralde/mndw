@@ -120,7 +120,8 @@ function subscribeToHostRuntimeEvents(
     }
   });
   facade.resync$.subscribe(requestPluginRefresh);
-  facade.select$('daemon.updated').subscribe((event: MndwEvent) => {
+  // Ask for the latest retained daemon.updated so a reload still notices an update that happened earlier.
+  facade.select$('daemon.updated', {replay: 1}).subscribe((event: MndwEvent) => {
     if (event.topic === 'daemon.updated') {
       setDaemonVersionMismatch(event.payload.version !== bundleVersion);
     }

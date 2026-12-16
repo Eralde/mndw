@@ -595,8 +595,9 @@ A line of output above 64 KiB is dropped and counted in the exit's `dropped`; `m
 
 ## Storage
 
-Storage keeps documents in the plugin's data folder across restarts and updates. It needs `"storage": 1` in
-`hostServices`.
+Storage keeps documents in the plugin's data folder across restarts and updates (uploading a new version over the
+installed plugin). Deleting the plugin removes the data folder too, unless the operator checks **Keep the plugin's
+saved data and settings** in the delete confirmation. It needs `"storage": 1` in `hostServices`.
 
 ```lua
 -- In a handler or another task: storage calls wait.

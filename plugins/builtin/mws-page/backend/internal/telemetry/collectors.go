@@ -8,41 +8,41 @@ import (
 )
 
 type Collector struct {
-	mu                sync.Mutex
-	persistentSamples map[string]PersistentTelemetry
-	interval          time.Duration
+	mu       sync.Mutex
+	samples  map[string]Sample
+	interval time.Duration
 }
 
 func NewCollector() *Collector {
 	return &Collector{
-		persistentSamples: make(map[string]PersistentTelemetry),
-		interval:          time.Minute,
+		samples:  make(map[string]Sample),
+		interval: time.Minute,
 	}
 }
 
-func (c *Collector) StorePersistent(id string, sample PersistentTelemetry) {
+func (c *Collector) Store(id string, sample Sample) {
 	c.mu.Lock()
 
 	defer c.mu.Unlock()
 
-	c.persistentSamples[id] = clonePersistentTelemetry(sample)
+	c.samples[id] = cloneSample(sample)
 }
 
-func (c *Collector) Persistent(id string, now time.Time) (PersistentTelemetry, bool) {
+func (c *Collector) Get(id string, now time.Time) (Sample, bool) {
 	c.mu.Lock()
 
 	defer c.mu.Unlock()
 
-	sample, ok := c.persistentSamples[id]
+	sample, ok := c.samples[id]
 
 	if !ok || now.Sub(sample.SampledAt) > 3*c.interval {
-		return PersistentTelemetry{}, false
+		return Sample{}, false
 	}
 
-	return clonePersistentTelemetry(sample), true
+	return cloneSample(sample), true
 }
 
-func clonePersistentTelemetry(sample PersistentTelemetry) PersistentTelemetry {
+func cloneSample(sample Sample) Sample {
 	clone := sample
 	clone.System.Uptime = append([]byte(nil), sample.System.Uptime...)
 	clone.CPURRD.Data = cloneRrdTicks(sample.CPURRD.Data)

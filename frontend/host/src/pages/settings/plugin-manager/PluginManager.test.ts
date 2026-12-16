@@ -46,7 +46,7 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     disablePlugin: vi.fn().mockResolvedValue(items[0]),
     setPluginCapability: vi.fn().mockResolvedValue(items[0]),
     denyPlugin: vi.fn().mockResolvedValue(undefined),
-    deletePlugin: vi.fn().mockResolvedValue(undefined),
+    deletePlugin: vi.fn().mockResolvedValue({dataKept: false}),
     restartPlugin: vi.fn().mockResolvedValue(undefined),
     getRuntime: vi.fn().mockResolvedValue({
       maxConcurrentExecTotal: 8,
@@ -55,6 +55,8 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
       currentExec: 0,
       reservedServices: 0,
       supportedServiceProtocols: [1],
+      maxUploadBytes: 10 * 1024 * 1024,
+      opkgTimeoutMs: 180_000,
     }),
     getDeviceHardware: vi.fn().mockResolvedValue({
       switchports: {list: [], layout: [], hasPortStats: false},
@@ -296,6 +298,28 @@ describe('PluginManager', () => {
     const item = target.querySelector('.mndw-plugin-diagnostics__item');
 
     expect(item?.textContent).toContain('core: requires version 2, this mndw has 1');
+
+    void unmount(component);
+  });
+
+  it('shows the last exit and last error in the diagnostics list', async () => {
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        runtime: {
+          state: 'failed',
+          restartCount: 2,
+          consecutiveFailures: 5,
+          lastExit: 'exit status 3',
+          lastError: 'readiness request: dial failed',
+        },
+      }),
+    ]));
+    const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
+      line.textContent?.replace(/\s+/g, ' ').trim()
+    );
+
+    expect(lines).toContain('Last exit: exit status 3');
+    expect(lines).toContain('Last error: readiness request: dial failed');
 
     void unmount(component);
   });
@@ -1069,7 +1093,52 @@ describe('PluginManager', () => {
       flushSync();
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
-      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools']));
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]));
+
+      void unmount(component);
+    });
+
+    it('deletes with the data kept only when the checkbox in the confirmation is checked', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      const keepData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__keep-data');
+
+      if (keepData === null) {
+        throw new Error('keep-data checkbox is missing');
+      }
+
+      expect(keepData.checked).toBe(false);
+      keepData.click();
+      flushSync();
+      expect(keepData.checked).toBe(true);
+
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', true]));
+
+      void unmount(component);
+    });
+
+    it('shows a warning when the daemon deletes the plugin but cannot remove its data', async () => {
+      const client = clientWith([plugin()]);
+
+      client.deletePlugin.mockResolvedValue({dataKept: true});
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-alert--warning')?.textContent).toContain('not all of its saved data')
+      );
 
       void unmount(component);
     });

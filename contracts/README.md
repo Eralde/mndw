@@ -36,7 +36,11 @@ contracts/protocol/backend-websocket-close-codes.json
 
 contracts/mws-member/fixtures
   → frontend/sdk/fixtures/mws-members
-  → packages/go-mws-members/fixtures
+  → daemon/mndwd/internal/mwsmembers/fixtures
+
+contracts/mws-member/mac-addresses.json
+  → daemon/mndwd/internal/mwsmembers/testdata
+  → plugins/builtin/mws-page/backend/internal/persistent/testdata
 
 The Zod member schema in `frontend/sdk-internal/src/mws-member-schema.ts` owns member
 input shape and eligibility precedence. The Go sessionmanager snapshot plus
@@ -78,7 +82,10 @@ second router configuration.
 
 Manifest validation remains Zod-owned at runtime. JSON Schema is an
 editor/tooling output. Go and TypeScript tests consume generated copies of
-fixtures; neither binding mounts or imports files from another module.
+fixtures; neither binding mounts or imports files from another module. The
+MAC address table (`contracts/mws-member/mac-addresses.json`) pins one address
+rule for the daemon and the mws-page backend: both run the same table in
+their tests.
 
 Every `version` in `shared-dependencies.ts` must equal the exact version of the
 package the host bundles. `frontend/host/scripts/bundle-shared.ts` checks this

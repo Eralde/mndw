@@ -241,6 +241,7 @@ describe('runBuildBackendCommand', () => {
     expect(calls[0]?.cwd).toBe(join(dir, 'backend'));
     expect(calls[0]?.args).toEqual([
       'build',
+      '-buildvcs=false',
       '-ldflags',
       '-s -w',
       '-o',
@@ -271,6 +272,7 @@ describe('runBuildBackendCommand', () => {
 
     expect(calls[0]?.args).toEqual([
       'build',
+      '-buildvcs=false',
       '-ldflags',
       '-s -w',
       '-o',

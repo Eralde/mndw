@@ -123,7 +123,7 @@ describe('MwsApiService', () => {
   it('renames an extender with the normalized known.host payload', async () => {
     const {service, queue} = serviceWith(() => of({status: [{status: 'ok'}]}));
 
-    await expect(firstValueFrom(service.renameNode(' 02:7D:4A:91:C3:21 ', false, '  New Extender '))).resolves
+    await expect(firstValueFrom(service.renameNode('02:7D:4A:91:C3:21', false, '  New Extender '))).resolves
       .toBeUndefined();
 
     expect(queue).toHaveBeenCalledWith({

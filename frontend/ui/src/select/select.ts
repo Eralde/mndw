@@ -17,6 +17,7 @@ import {
   focusRing,
   hostTypography,
   invalidField,
+  placeholderColor,
 } from '../styles/base.js';
 import {MNDW_OPTION_CHANGE_EVENT} from './option.js';
 import {type OptionModel, readOptions} from './option-model.js';
@@ -103,7 +104,7 @@ export class MndwSelect extends LitElement {
     }
 
     .value.placeholder {
-      color: var(--mndw-text-subtle);
+      color: ${placeholderColor};
     }
 
     .indicator {

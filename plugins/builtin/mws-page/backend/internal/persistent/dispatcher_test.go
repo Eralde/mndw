@@ -3,17 +3,14 @@ package persistent
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 )
 
 func newTestDispatcher(maxInflight int, ioTimeout time.Duration) (*dispatcher, *targetStore) {
-	var mu sync.Mutex
-	now := func() time.Time { return time.Unix(0, 0).UTC() }
-	store := newTargetStore(&mu, now, newDiagnosticsRecorder(&mu, now, Diagnostics{}), defaultSessionRetention)
+	store := newTestStore(func() time.Time { return time.Unix(0, 0).UTC() })
 
-	return newDispatcher(&mu, maxInflight, store, ioTimeout), store
+	return newDispatcher(maxInflight, store, ioTimeout), store
 }
 
 func TestDispatcherSendRejectsUnknownTargetWithoutRPC(t *testing.T) {

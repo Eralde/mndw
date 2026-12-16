@@ -37,4 +37,4 @@ const renderer = svelteCell<Row, string>()(NameCell);
 
 ## Read on
 
-See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#svelte) and [UI components overview](https://eralde.github.io/mndw/ui/).
+See the [table adapter guide](https://eralde.github.io/mndw/guides/ui-components#table-cells-svelte) and [UI components overview](https://eralde.github.io/mndw/ui/).

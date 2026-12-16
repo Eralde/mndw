@@ -1,8 +1,19 @@
+---
+prev:
+  text: 'Upgrading 0.2 → 0.3'
+  link: /guides/upgrading-to-0-3
+next:
+  text: 'Upgrading 0.4 → 0.5'
+  link: /guides/upgrading-to-0-5
+---
+
 # Upgrading to 0.4
 
 Version 0.4 adds `ctx.toast`, `ctx.overlay.confirm`, switchport flags, and new `@mndw/ui` elements. It has no breaking
 changes. The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges
 work.
+
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
 ## Update package ranges
 

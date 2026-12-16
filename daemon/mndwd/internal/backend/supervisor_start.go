@@ -238,7 +238,7 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 
 	validated, err := s.prepareStart(paths, spec)
 	if err != nil {
-		s.failStart(run, spec.PluginID, err)
+		s.failStart(run, spec.PluginID, "", err)
 
 		return err
 	}
@@ -261,7 +261,7 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 	if err != nil {
 		s.finishFailedLaunch(spec.PluginID, record, launch)
 
-		s.failStart(run, spec.PluginID, err)
+		s.failStart(run, spec.PluginID, "", err)
 
 		return err
 	}
@@ -295,10 +295,20 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 	}
 
 	if err := s.probeServiceReadiness(run.ctx, paths, spec); err != nil {
+		// A process that already exited keeps its own wait status; one still alive at the timeout is stopped by
+		// cleanup, and that signal is not how the backend ended.
+		lastExit := ""
+
+		select {
+		case <-process.exit.done:
+			lastExit, _ = exitStatusText(process.exit.err)
+		default:
+		}
+
 		// Readiness can fail because run.ctx was canceled, so cleanup needs its own bounded stop window.
 		s.cleanupFailedStart(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
 
-		s.failStart(run, spec.PluginID, err)
+		s.failStart(run, spec.PluginID, lastExit, err)
 
 		return err
 	}
@@ -494,7 +504,7 @@ func (s *Supervisor) markServiceReady(run *operationRun, record *pluginRecord) b
 	return true
 }
 
-func (s *Supervisor) failStart(run *operationRun, pluginID string, err error) {
+func (s *Supervisor) failStart(run *operationRun, pluginID, lastExit string, err error) {
 	s.mu.Lock()
 
 	defer s.unlock()
@@ -505,5 +515,5 @@ func (s *Supervisor) failStart(run *operationRun, pluginID string, err error) {
 		return
 	}
 
-	s.transitionFailureLocked(record, pluginID, "start failed", err)
+	s.transitionFailureLocked(record, pluginID, lastExit, err)
 }

@@ -419,13 +419,16 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDelete removes an installed (or still-pending) user plugin and its files.
-// Builtins cannot be deleted.
+// Builtins cannot be deleted. The plugin's data folder is removed too unless the request says
+// keepData; a failure to remove the data does not fail the delete, the answer reports it instead.
 func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
-	name, ok := h.decodeLifecycleName(w, r)
+	req, ok := h.decodeLifecycleRequest(w, r)
 
 	if !ok {
 		return
 	}
+
+	name := req.Name
 
 	if h.isBuiltin(name) {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "builtin plugins cannot be deleted"))
@@ -438,6 +441,8 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer h.nameLocks.unlock(name)
+
+	dataKept := false
 
 	err := h.runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
@@ -477,6 +482,14 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				h.removePluginBackups(name)
 			}
 
+			if !req.KeepData {
+				if err := h.removePluginData(ctx, name); err != nil {
+					dataKept = true
+
+					h.logger.Warn("failed to remove plugin data folder", "plugin", name, "error", err)
+				}
+			}
+
 			if apiErr := h.dropRecord(name, "delete", "plugin removed by operator; capability grants purged"); apiErr != nil {
 				return apiErr
 			}
@@ -495,7 +508,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("plugin deleted", "plugin", name)
 	h.reconcileCapability(name, "plugin delete")
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"ok": true})
+	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"ok": true, "dataKept": dataKept || req.KeepData})
 }
 
 func (h *pluginsAPI) markRemovalPending(name string) *httpx.APIError {

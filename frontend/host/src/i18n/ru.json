@@ -258,6 +258,8 @@
       "disable": "Отключить",
       "restart-backend": "Перезапустить серверную часть",
       "delete-confirmation": "Удалить {label}? Это действие нельзя отменить.",
+      "keep-data": "Оставить сохранённые данные и настройки плагина",
+      "delete-data-kept": "Плагин «{label}» удалён, но его сохранённые данные и настройки удалось удалить не полностью. Часть из них может остаться на устройстве.",
       "cancel": "Отмена",
       "delete-plugin": "Удалить плагин",
       "delete": "Удалить",
@@ -343,9 +345,11 @@
       "empty-zip": "ZIP-файл пуст.",
       "zip-too-large": "Размер ZIP-файла превышает лимит загрузки {limit}.",
       "upload-limit-unit": "МБ",
+      "upload-limit-unknown": "устройства",
       "upload-target-mismatch": "Файл {filename} предназначен для {archiveTarget}, но устройство сообщает {deviceTarget}. Выберите подходящий архив.",
       "backend-next-attempt": "Следующая попытка в {time}",
-      "backend-recent-stderr": "Последний вывод ошибок"
+      "backend-recent-stderr": "Последний вывод ошибок",
+      "backend-last-exit": "Последнее завершение: {exit}"
     },
     "theme": {
       "label": "Тема",

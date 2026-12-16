@@ -1,10 +1,12 @@
 package enumeration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,8 +15,8 @@ import (
 	"time"
 )
 
-func TestParseMembersRequiresIdentityAndMACAndAllowsOfflineMembers(t *testing.T) {
-	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"AA-BB-CC-DD-EE-FF","ip":"192.168.1.2","known-host":"A","fqdn":"node-1.keenetic.io"}]`))
+func TestParseMembersSkipsInvalidIPAndAllowsOfflineMembers(t *testing.T) {
+	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"AA-BB-CC-DD-EE-FF","ip":"192.168.1.2","known-host":"A","fqdn":"node-1.keenetic.io"}]`), enumerationTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,17 +25,12 @@ func TestParseMembersRequiresIdentityAndMACAndAllowsOfflineMembers(t *testing.T)
 		t.Fatalf("members = %#v", members)
 	}
 
-	for _, input := range []string{
-		`[{"cid":"node-1","mac":"","ip":"192.168.1.2"}]`,
-		`[{"cid":"","mac":"","ip":"192.168.1.2"}]`,
-		`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:ff","ip":"not-an-ip"}]`,
-	} {
-		if _, err := ParseMembers([]byte(input)); err == nil {
-			t.Fatalf("ParseMembers(%s) succeeded, want validation error", input)
-		}
+	invalidIP, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:ff","ip":"not-an-ip"}]`), enumerationTestLogger())
+	if err != nil || len(invalidIP) != 0 {
+		t.Fatalf("ParseMembers(invalid IP) = %#v, %v; want no members and no error", invalidIP, err)
 	}
 
-	offline, err := ParseMembers([]byte(`[{"cid":"node-2","mac":"AA-BB-CC-DD-EE-11","ip":"","fqdn":"offline.keenetic.io"}]`))
+	offline, err := ParseMembers([]byte(`[{"cid":"node-2","mac":"AA-BB-CC-DD-EE-11","ip":"","fqdn":"offline.keenetic.io"}]`), enumerationTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +41,7 @@ func TestParseMembersRequiresIdentityAndMACAndAllowsOfflineMembers(t *testing.T)
 }
 
 func TestParseMembersMapsEligibilityFields(t *testing.T) {
-	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:ff","ip":"192.0.2.1","fqdn":"node-1.keenetic.io","fqdn-certificate-valid":true,"capabilities":{"auth-token":true,"security-level":{"level":"admin"}}}]`))
+	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:ff","ip":"192.0.2.1","fqdn":"node-1.keenetic.io","fqdn-certificate-valid":true,"capabilities":{"auth-token":true,"security-level":{"level":"admin"}}}]`), enumerationTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +52,7 @@ func TestParseMembersMapsEligibilityFields(t *testing.T) {
 }
 
 func TestParseMembersMapsSharedIncompleteFixture(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "packages", "go-mws-members", "fixtures", "incomplete.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "mwsmembers", "fixtures", "incomplete.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +64,7 @@ func TestParseMembersMapsSharedIncompleteFixture(t *testing.T) {
 	}
 
 	data = append([]byte{'['}, append(data, ']')...)
-	members, err := ParseMembers(data)
+	members, err := ParseMembers(data, enumerationTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +77,40 @@ func TestParseMembersMapsSharedIncompleteFixture(t *testing.T) {
 func TestParseMembersRejectsDuplicateIdentity(t *testing.T) {
 	data := []byte(`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:01","ip":"192.168.1.2"},{"cid":"node-1","mac":"aa:bb:cc:dd:ee:02","ip":"192.168.1.3"}]`)
 
-	if _, err := ParseMembers(data); err == nil {
+	if _, err := ParseMembers(data, enumerationTestLogger()); err == nil {
 		t.Fatal("ParseMembers accepted duplicate identity")
+	}
+}
+
+func TestParseMembersSkipsInvalidMembersAndLogsEachOnce(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+
+	members, err := ParseMembers([]byte(`[
+		{"cid":"node-1","mac":"AA-BB-CC-DD-EE-FF","ip":"192.0.2.1"},
+		{"cid":"node-2","mac":"not-a-mac","ip":"192.0.2.2"},
+		{"mac":"","ip":"192.0.2.3"},
+		{"cid":"node-4","mac":"aa:bb:cc:dd:ee:44","ip":"192.0.2.4"}
+	]`), logger)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(members) != 2 {
+		t.Fatalf("members = %#v, want two kept members", members)
+	}
+
+	logs := output.String()
+
+	if got := strings.Count(logs, "controller member skipped"); got != 2 {
+		t.Fatalf("skip log lines = %d, want 2\n%s", got, logs)
+	}
+
+	for _, fragment := range []string{"member=1", "identity=node-2", "member=2", "member has no valid MAC", "member has no CID and no valid MAC"} {
+		if !strings.Contains(logs, fragment) {
+			t.Fatalf("skip log misses %q:\n%s", fragment, logs)
+		}
 	}
 }
 
@@ -372,4 +401,8 @@ func (r *enumerationRoundTripper) RoundTrip(request *http.Request) (*http.Respon
 	r.requestBody, _ = io.ReadAll(request.Body)
 
 	return r.response, nil
+}
+
+func enumerationTestLogger() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
 }

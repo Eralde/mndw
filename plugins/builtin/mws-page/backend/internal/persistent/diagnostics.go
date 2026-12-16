@@ -13,15 +13,15 @@ type Diagnostics struct {
 	Connected            bool                `json:"connected"`
 	ConnectionAttempts   int                 `json:"connectionAttempts"`
 	ReconnectCount       int                 `json:"reconnectCount"`
-	LastConnectedAt      *time.Time          `json:"lastConnectedAt"`
-	LastDisconnectedAt   *time.Time          `json:"lastDisconnectedAt"`
+	LastConnectedAt      time.Time           `json:"lastConnectedAt,omitzero"`
+	LastDisconnectedAt   time.Time           `json:"lastDisconnectedAt,omitzero"`
 	LastDisconnectReason string              `json:"lastDisconnectReason,omitempty"`
 	TargetCount          int                 `json:"targetCount"`
 	TargetEnumerations   int                 `json:"targetEnumerations"`
 	SessionCount         int                 `json:"sessionCount"`
-	LastTargetsAt        *time.Time          `json:"lastTargetsAt"`
+	LastTargetsAt        time.Time           `json:"lastTargetsAt,omitzero"`
 	LastTargetChange     *TargetChange       `json:"lastTargetChange"`
-	LastTelemetryAt      *time.Time          `json:"lastTelemetryAt"`
+	LastTelemetryAt      time.Time           `json:"lastTelemetryAt,omitzero"`
 	LastError            *DiagnosticError    `json:"lastError"`
 	Targets              []TargetDiagnostics `json:"targets"`
 }
@@ -42,16 +42,16 @@ type TargetDiagnostics struct {
 	Live                bool                 `json:"live"`
 	Misses              int                  `json:"misses"`
 	SessionReason       string               `json:"sessionReason,omitempty"`
-	FirstSeenAt         *time.Time           `json:"firstSeenAt"`
-	LastSeenAt          *time.Time           `json:"lastSeenAt"`
-	RemovedAt           *time.Time           `json:"removedAt"`
-	LastProbeAt         *time.Time           `json:"lastProbeAt"`
+	FirstSeenAt         time.Time            `json:"firstSeenAt,omitzero"`
+	LastSeenAt          time.Time            `json:"lastSeenAt,omitzero"`
+	RemovedAt           time.Time            `json:"removedAt,omitzero"`
+	LastProbeAt         time.Time            `json:"lastProbeAt,omitzero"`
 	LastProbeStatus     *int                 `json:"lastProbeStatus"`
 	LastProbeError      *DiagnosticError     `json:"lastProbeError"`
-	LastTelemetryAt     *time.Time           `json:"lastTelemetryAt"`
+	LastTelemetryAt     time.Time            `json:"lastTelemetryAt,omitzero"`
 	LastTelemetryError  *DiagnosticError     `json:"lastTelemetryError"`
 	Telemetry           TelemetryDiagnostics `json:"telemetry"`
-	LastSessionChangeAt *time.Time           `json:"lastSessionChangeAt"`
+	LastSessionChangeAt time.Time            `json:"lastSessionChangeAt,omitzero"`
 }
 
 type TelemetryDiagnostics struct {
@@ -61,8 +61,8 @@ type TelemetryDiagnostics struct {
 }
 
 type TelemetryPhaseDiagnostics struct {
-	LastAttemptAt *time.Time       `json:"lastAttemptAt"`
-	LastSuccessAt *time.Time       `json:"lastSuccessAt"`
+	LastAttemptAt time.Time        `json:"lastAttemptAt,omitzero"`
+	LastSuccessAt time.Time        `json:"lastSuccessAt,omitzero"`
 	LastError     *DiagnosticError `json:"lastError"`
 }
 

@@ -46,9 +46,7 @@ func TestWriteSetPowerBuildsExactSetAndSaveBatch(t *testing.T) {
 			"1":{"system":{"configuration":{"save":{"status":[{"status":"message","code":"8912996","ident":"Core::System::StartupConfig","message":"saving"}]}}}}
 		}`)},
 	}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(source)
+	service := New(config.Config{}, WithSource(source))
 
 	result, err := service.Write(context.Background(), WriteRequest{
 		Operation: `wifi.set-power`,
@@ -76,9 +74,7 @@ func TestWriteSetPowerBuildsExactSetAndSaveBatch(t *testing.T) {
 
 func TestWriteSetPowerDefaultsPersistAndRejectsInvalidInput(t *testing.T) {
 	source := &writeSource{target: true, response: persistent.Response{Status: 200, Body: []byte(`[{"interface":{"power":{"status":[{"status":"message"}]}}},{"system":{"configuration":{"save":{"status":[{"status":"message"}]}}}}]`)}}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(source)
+	service := New(config.Config{}, WithSource(source))
 
 	result, err := service.Write(context.Background(), WriteRequest{
 		Operation: `wifi.set-power`,
@@ -111,9 +107,7 @@ func TestWriteSetPowerDefaultsPersistAndRejectsInvalidInput(t *testing.T) {
 func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 	t.Run(`unknown target`, func(t *testing.T) {
 		source := &writeSource{}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -121,9 +115,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 	})
 	t.Run(`no session`, func(t *testing.T) {
 		source := &writeSource{target: true, err: persistent.ErrNoSession}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -131,9 +123,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 	})
 	t.Run(`write rejected by remote code`, func(t *testing.T) {
 		source := &writeSource{target: true, err: &rcisock.RemoteError{Code: `write-not-permitted`}}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -141,9 +131,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 	})
 	t.Run(`write permission phrase without remote code`, func(t *testing.T) {
 		source := &writeSource{target: true, err: errors.New(`write not permitted`)}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -154,9 +142,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 			target: true,
 			err:    fmt.Errorf(`write not permitted: %w`, &rcisock.RemoteError{Code: `busy`}),
 		}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -164,9 +150,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 	})
 	t.Run(`non-200`, func(t *testing.T) {
 		source := &writeSource{target: true, response: persistent.Response{Status: 503, Body: []byte(`busy`)}}
-		service := New(config.Config{})
-
-		service.SetPersistentSource(source)
+		service := New(config.Config{}, WithSource(source))
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
@@ -182,9 +166,7 @@ func TestWriteRefreshesPowerAfterSuccess(t *testing.T) {
 			Body:   []byte(`[{"interface":{"power":{"status":[{"status":"message"}]}}}]`),
 		},
 	}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(source)
+	service := New(config.Config{}, WithSource(source))
 
 	if _, err := service.Write(context.Background(), validWriteRequest()); err != nil {
 		t.Fatal(err)
@@ -211,9 +193,7 @@ func TestWriteSkipsPowerRefreshOnFailure(t *testing.T) {
 				response: persistent.Response{Status: test.status},
 				err:      test.err,
 			}
-			service := New(config.Config{})
-
-			service.SetPersistentSource(source)
+			service := New(config.Config{}, WithSource(source))
 
 			_, err := service.Write(context.Background(), validWriteRequest())
 			var operationErr *OperationError
@@ -234,9 +214,7 @@ func TestWriteRefreshesPowerBeforeUnwrapStatusFailure(t *testing.T) {
 		target:   true,
 		response: persistent.Response{Status: 200, Body: []byte(`{}`)},
 	}
-	service := New(config.Config{})
-
-	service.SetPersistentSource(source)
+	service := New(config.Config{}, WithSource(source))
 
 	_, err := service.Write(context.Background(), validWriteRequest())
 	var operationErr *OperationError
@@ -263,9 +241,7 @@ func TestWriteMapsResponseStepCountMismatchToInvalidResponse(t *testing.T) {
 				target:   true,
 				response: persistent.Response{Status: 200, Body: []byte(test.body)},
 			}
-			service := New(config.Config{})
-
-			service.SetPersistentSource(source)
+			service := New(config.Config{}, WithSource(source))
 
 			_, err := service.Write(context.Background(), validWriteRequest())
 

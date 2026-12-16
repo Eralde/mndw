@@ -203,6 +203,26 @@ it('keeps filter separate from a wrapping toolbar actions group', async () => {
 });
 
 // Renders 501 events; it took up to 2.6 s on a loaded CI runner, above half the 5 s default, so allow 15 s.
+it('asks the event stream for retained history explicitly', async () => {
+  const fixture = createTestPluginContext({events: true});
+  const selectSpy = vi.spyOn(fixture.context.events, 'select$');
+  const target = document.createElement('div');
+  const app = mount(EventLogger, {
+    target,
+    props: {events: fixture.context.events, i18n: createTestI18n(messages), storage: fixture.context.storage.instance},
+  });
+
+  try {
+    flushSync();
+
+    expect(selectSpy).toHaveBeenCalledWith('*', {replay: 200});
+  } finally {
+    await unmount(app);
+    fixture.unmount();
+    target.remove();
+  }
+});
+
 it('bounds capture oldest first, freezes while paused, clears locally, filters and cleans up', async () => {
   const fixture = createTestPluginContext({events: true});
   const target = document.createElement('div');

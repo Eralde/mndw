@@ -258,6 +258,8 @@
       "disable": "Disable",
       "restart-backend": "Restart backend",
       "delete-confirmation": "Delete {label}? This cannot be undone.",
+      "keep-data": "Keep the plugin's saved data and settings",
+      "delete-data-kept": "“{label}” was deleted, but not all of its saved data and settings could be removed. Some of them may still be on the device.",
       "cancel": "Cancel",
       "delete-plugin": "Delete plugin",
       "delete": "Delete",
@@ -343,9 +345,11 @@
       "empty-zip": "The ZIP file is empty.",
       "zip-too-large": "The ZIP file exceeds the {limit} upload limit.",
       "upload-limit-unit": "MiB",
+      "upload-limit-unknown": "configured",
       "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive.",
       "backend-next-attempt": "Next attempt at {time}",
-      "backend-recent-stderr": "Recent error output"
+      "backend-recent-stderr": "Recent error output",
+      "backend-last-exit": "Last exit: {exit}"
     },
     "theme": {
       "label": "Theme",

@@ -13,9 +13,11 @@ export const PAGE_PLUGIN_LOADING_DELAY_MS = 300;
 export const PAGE_PLUGIN_SLOW_TIMEOUT_MS = 10_000;
 
 export const MGMT_MUTATION_TIMEOUT_MS = 60000;
+/** Install wait before the daemon has reported its opkg timeout: that timeout (180 s) plus the margin. */
 export const MGMT_INSTALL_TIMEOUT_MS = 240000;
+/** How much longer than the daemon's opkg timeout an install request waits, so the daemon's answer arrives first. */
+export const MGMT_INSTALL_MARGIN_MS = 60000;
 export const MGMT_LIST_TIMEOUT_MS = 15_000;
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 /**
  * UI-session host info handed to a plugin context when neither an explicit

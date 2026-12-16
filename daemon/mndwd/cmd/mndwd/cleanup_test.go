@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -14,14 +15,14 @@ func TestCleanupStackRunsNewestFirst(t *testing.T) {
 	for _, name := range []string{"runtime", "session", "telemetry", "events"} {
 		name := name
 
-		stack.push(name, func() error {
+		stack.push(name, func(context.Context) error {
 			order = append(order, name)
 
 			return nil
 		})
 	}
 
-	if err := stack.closeAll(); err != nil {
+	if err := stack.closeAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -36,13 +37,13 @@ func TestCleanupStackRunsEveryCloserAndJoinsErrors(t *testing.T) {
 	ran := 0
 	var stack cleanupStack
 
-	stack.push("first", func() error { ran++; return errFirst })
+	stack.push("first", func(context.Context) error { ran++; return errFirst })
 
-	stack.push("middle", func() error { ran++; return nil })
+	stack.push("middle", func(context.Context) error { ran++; return nil })
 
-	stack.push("last", func() error { ran++; return errLast })
+	stack.push("last", func(context.Context) error { ran++; return errLast })
 
-	err := stack.closeAll()
+	err := stack.closeAll(context.Background())
 
 	if ran != 3 {
 		t.Fatalf("closers run = %d, want 3", ran)
@@ -61,10 +62,10 @@ func TestCleanupStackSecondCloseIsNoop(t *testing.T) {
 	calls := 0
 	var stack cleanupStack
 
-	stack.push("once", func() error { calls++; return nil })
+	stack.push("once", func(context.Context) error { calls++; return nil })
 
-	_ = stack.closeAll()
-	_ = stack.closeAll()
+	_ = stack.closeAll(context.Background())
+	_ = stack.closeAll(context.Background())
 
 	if calls != 1 {
 		t.Fatalf("closer ran %d times, want 1", calls)
@@ -74,7 +75,7 @@ func TestCleanupStackSecondCloseIsNoop(t *testing.T) {
 func TestCleanupStackEmptyIsNil(t *testing.T) {
 	var stack cleanupStack
 
-	if err := stack.closeAll(); err != nil {
+	if err := stack.closeAll(context.Background()); err != nil {
 		t.Fatalf("empty closeAll = %v, want nil", err)
 	}
 }

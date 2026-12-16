@@ -581,8 +581,6 @@ importers:
 
   packages/go-httpsocket: {}
 
-  packages/go-mws-members: {}
-
   packages/go-rci: {}
 
   packages/go-rcisock: {}

@@ -30,32 +30,11 @@ type WifiUtilSeries struct {
 	Load      []float64 `json:"load"`
 }
 
-type PersistentTelemetry struct {
+type Sample struct {
 	SampledAt      time.Time        `json:"sampledAt"`
 	System         System           `json:"system"`
 	CPURRD         RrdResponse      `json:"cpuRrd"`
 	MemoryRRD      RrdResponse      `json:"memoryRrd"`
 	WifiUtil       []WifiUtilSeries `json:"wifiUtil,omitempty"`
 	WifiUtilMinute []WifiUtilSeries `json:"wifiUtilMinute,omitempty"`
-}
-
-type NodesResponse struct {
-	LastRefreshAt          *time.Time          `json:"lastRefreshAt"`
-	PersistentAvailable    bool                `json:"persistentAvailable"`
-	PersistentTargetCount  int                 `json:"persistentTargetCount"`
-	PersistentSessionCount int                 `json:"persistentSessionCount"`
-	PersistentSessions     []PersistentSession `json:"persistentSessions"`
-}
-
-type PersistentSession struct {
-	Mac       string               `json:"mac"`
-	Live      bool                 `json:"live"`
-	Power2G   PersistentRadioPower `json:"power2g"`
-	Power5G   PersistentRadioPower `json:"power5g"`
-	Telemetry *PersistentTelemetry `json:"telemetry,omitempty"`
-}
-
-type PersistentRadioPower struct {
-	Value     *int `json:"value,omitempty"`
-	Available bool `json:"available"`
 }

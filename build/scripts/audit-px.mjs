@@ -309,6 +309,62 @@ const isZeroVarFallback = (source, index, occurrence) =>
   && /var\(\s*--[-\w]+\s*,\s*$/u.test(source.slice(source.lastIndexOf('\n', index - 1) + 1, index))
   && /^\s*\)/u.test(source.slice(index + occurrence.length));
 
+const isZeroLengthFunctionArgument = (source, index, occurrence) => {
+  if (!/^(?:0+(?:\.0+)?|\.0+)px$/u.test(occurrence)) {
+    return false;
+  }
+
+  const functions = [...source.slice(0, index).matchAll(/\b(?:max|min|clamp)\s*\(/gu)].reverse();
+  for (const match of functions) {
+    const open = match.index + match[0].lastIndexOf('(');
+    let depth = 0;
+    let argumentStart = open + 1;
+    let closed = false;
+
+    for (let cursor = open + 1; cursor < index; cursor += 1) {
+      if (source[cursor] === '(') {
+        depth += 1;
+      } else if (source[cursor] === ')') {
+        if (depth === 0) {
+          closed = true;
+          break;
+        }
+        depth -= 1;
+      } else if (source[cursor] === ',' && depth === 0) {
+        argumentStart = cursor + 1;
+      }
+    }
+
+    if (closed || depth !== 0 || source.slice(argumentStart, index).trim() !== '') {
+      continue;
+    }
+    if (/^\s*(?:,|\))/u.test(source.slice(index + occurrence.length))) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const isZeroLengthTokenValue = (declaration, property, occurrence) => {
+  if (!/^(?:0+(?:\.0+)?|\.0+)px$/u.test(occurrence)) {
+    return false;
+  }
+
+  const escapedOccurrence = occurrence.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  if (property.startsWith('--')) {
+    return new RegExp(`^\\s*--[-\\w]+\\s*:\\s*${escapedOccurrence}\\s*$`, 'u').test(declaration);
+  }
+
+  return property === 'targetmin'
+    && new RegExp(`^\\s*targetMin\\s*:\\s*(['"])${escapedOccurrence}\\1\\s*,?\\s*$`, 'u').test(declaration);
+};
+
+// A zero keeps its unit because unitless zero makes mixed-unit max()/min()/clamp() and calc() expressions invalid.
+const isZeroLengthException = (source, index, occurrence, declaration, property) =>
+  isZeroLengthFunctionArgument(source, index, occurrence)
+  || isZeroLengthTokenValue(declaration, property, occurrence);
+
 export const classify = (file, source, index, occurrence) => {
   const {declaration, property} = declarationAt(source, index);
   const line = lineAt(source, index);
@@ -331,6 +387,9 @@ export const classify = (file, source, index, occurrence) => {
     return null;
   }
   if (isZeroVarFallback(source, index, occurrence)) {
+    return null;
+  }
+  if (isZeroLengthException(source, index, occurrence, declaration, property)) {
     return null;
   }
   if (isVisuallyHidden(source, index, declaration)) {

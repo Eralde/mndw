@@ -5,6 +5,7 @@ import type {PluginCapability} from '@mndw/sdk-internal';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {withPendingUpdate} from '../testing/plugin-update.js';
 import {translateHostMessage} from './locale.service.svelte.js';
+import {forgetDaemonLimits, getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import {getUploadLimitLabel} from './upload-limit.js';
 import {
   MgmtError,
@@ -86,6 +87,7 @@ let fetchImpl: Mock<typeof globalThis.fetch>;
 beforeEach(() => {
   fetchImpl = vi.fn<typeof globalThis.fetch>();
   locale = 'en';
+  forgetDaemonLimits();
 });
 
 describe('mgmt-client', () => {
@@ -108,6 +110,8 @@ describe('mgmt-client', () => {
       currentExec: 1,
       reservedServices: 1,
       supportedServiceProtocols: [1, 2],
+      maxUploadBytes: 5 * 1024 * 1024,
+      opkgTimeoutMs: 90_000,
     };
 
     fetchImpl.mockResolvedValue(jsonResponse(200, runtime));
@@ -126,12 +130,73 @@ describe('mgmt-client', () => {
       currentExec: 1,
       reservedServices: 1,
       supportedServiceProtocols: [1, '2'],
+      maxUploadBytes: 1,
+      opkgTimeoutMs: 1,
+    },
+    {
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 2,
+      maxSupervisedServices: 4,
+      currentExec: 1,
+      reservedServices: 1,
+      supportedServiceProtocols: [1],
+      maxUploadBytes: 0,
     },
   ])('rejects malformed getRuntime response %j', async (runtime) => {
     fetchImpl.mockResolvedValue(jsonResponse(200, runtime));
 
     await expect(createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch).getRuntime()).rejects
       .toMatchObject({name: 'MgmtError', code: 'UNKNOWN', message: 'Malformed response'});
+  });
+
+  it('still returns the capacity of a daemon that does not report the upload limit and opkg timeout', async () => {
+    const runtime = {
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 2,
+      maxSupervisedServices: 4,
+      currentExec: 1,
+      reservedServices: 1,
+      supportedServiceProtocols: [1],
+    };
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, runtime));
+
+    await expect(createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch).getRuntime()).resolves.toEqual(
+      runtime,
+    );
+    expect(getDaemonLimits()).toBeUndefined();
+  });
+
+  it('waits for an install as long as the daemon lets opkg run, plus a margin, once it knows', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    try {
+      fetchImpl.mockResolvedValue(jsonResponse(200, entry('p')));
+
+      const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+      await client.approvePlugin('p');
+
+      expect(timeout).toHaveBeenLastCalledWith(240_000);
+
+      fetchImpl.mockResolvedValueOnce(jsonResponse(200, {
+        maxConcurrentExecTotal: 8,
+        maxConcurrentExecPerPlugin: 2,
+        maxSupervisedServices: 4,
+        currentExec: 0,
+        reservedServices: 0,
+        supportedServiceProtocols: [1],
+        maxUploadBytes: 5 * 1024 * 1024,
+        opkgTimeoutMs: 90_000,
+      }));
+      await client.getRuntime();
+      fetchImpl.mockResolvedValue(jsonResponse(200, entry('p')));
+      await client.approvePlugin('p');
+
+      expect(timeout).toHaveBeenLastCalledWith(150_000);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('rejects malformed list responses instead of returning a cast payload', async () => {
@@ -243,13 +308,54 @@ describe('mgmt-client', () => {
     await expect(client.setPluginCapability('x', 'persistent-rci-session:write', true)).rejects.toThrow();
   });
 
-  it('denyPlugin and deletePlugin resolve void on {ok:true}', async () => {
+  it('denyPlugin resolves void on {ok:true}', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
     await expect(client.denyPlugin('x')).resolves.toBeUndefined();
-    await expect(client.deletePlugin('x')).resolves.toBeUndefined();
+  });
+
+  it('deletePlugin POSTs {name} by default and reports the data was removed', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: false}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    const result = await client.deletePlugin('x');
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/delete');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'x'});
+    expect(result).toEqual({dataKept: false});
+
+    // An older daemon answers {ok:true} and never removes the data.
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
+
+    expect(await client.deletePlugin('x')).toEqual({dataKept: true});
+  });
+
+  it('deletePlugin sends keepData and reports when the data stayed', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: true}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    const result = await client.deletePlugin('x', true);
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/delete');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'x', keepData: true});
+    expect(result).toEqual({dataKept: true});
+  });
+
+  it('deletePlugin rejects a malformed answer', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: false}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.deletePlugin('x')).rejects.toThrow();
   });
 
   it('throws a typed MgmtError from the daemon envelope', async () => {
@@ -334,7 +440,15 @@ describe('mgmt-client', () => {
     expect(second.switchports.layout).not.toBe(first.switchports.layout);
   });
 
+  it('names no number for a too-large upload before the daemon has reported its limit', () => {
+    expect(friendlyMessage(new MgmtError('x', 'UPLOAD_TOO_LARGE'))).toBe(
+      'The plugin exceeds the configured upload limit.',
+    );
+  });
+
   it('messageForError maps known codes and includes MANIFEST_INVALID detail', () => {
+    rememberDaemonLimits({maxUploadBytes: 10 * 1024 * 1024, opkgTimeoutMs: 180_000});
+
     try {
       locale = 'en';
       expect(friendlyMessage(new MgmtError('x', 'UPLOAD_TOO_LARGE'))).toBe(

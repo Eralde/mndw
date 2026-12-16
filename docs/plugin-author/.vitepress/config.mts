@@ -73,50 +73,46 @@ export default defineConfig({
       '/api/': [{text: '← Documentation', link: '/'}, ...apiSidebar],
       '/': [
         {
-          text: 'Overview',
+          text: 'Start',
           items: [
             {text: 'What is mndw', link: '/'},
             {text: 'Install on the router', link: '/install'},
           ],
         },
         {
-          text: 'Plugins: getting started',
+          text: 'First plugin',
           items: [
             {text: 'Project setup', link: '/guides/project-setup'},
             {text: 'Windows', link: '/guides/windows'},
-            {text: 'Hello Widget', link: '/tutorials/hello-widget'},
+            {text: 'Hello widget', link: '/tutorials/hello-widget'},
             {text: 'Device name (RCI)', link: '/tutorials/rci-device-name-widget'},
           ],
         },
         {
-          text: 'Guides',
+          text: 'Plugin basics',
           items: [
             {text: 'Plugin anatomy', link: '/guides/plugin-anatomy'},
             {text: 'Manifest', link: '/guides/manifest'},
-            {text: 'Frontend lifecycle', link: '/guides/frontend-lifecycle'},
-            {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
-            {text: 'Styling and UI', link: '/guides/styling-and-ui'},
-            {text: 'Shared UI components', link: '/guides/ui-components'},
-            {text: 'Service backend (Go)', link: '/guides/service-backend'},
-            {text: 'Shell backend', link: '/guides/shell-backend'},
-            {text: 'C++ backend', link: '/guides/cpp-backend'},
-            {text: 'Lua backend', link: '/guides/lua-backend'},
-            {text: 'Nim backend', link: '/guides/nim-backend'},
-            {text: 'Backend logs', link: '/guides/backend-logs'},
-            {text: 'RCI API', link: '/guides/rci-api'},
             {text: 'Local development', link: '/guides/local-development'},
             {text: 'Validation and packaging', link: '/guides/validation-and-packaging'},
-            {text: 'Upgrading to 0.2', link: '/guides/upgrading-to-0-2'},
-            {text: 'Upgrading to 0.3', link: '/guides/upgrading-to-0-3'},
-            {text: 'Upgrading to 0.4', link: '/guides/upgrading-to-0-4'},
-            {text: 'Upgrading to 0.5', link: '/guides/upgrading-to-0-5'},
+          ],
+        },
+        {
+          text: 'Frontend',
+          collapsed: false,
+          items: [
+            {text: 'Frontend lifecycle', link: '/guides/frontend-lifecycle'},
+            {text: 'Styling and UI', link: '/guides/styling-and-ui'},
+            {text: 'RCI API', link: '/guides/rci-api'},
+            {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
           ],
         },
         {
           text: 'UI components',
-          collapsed: false,
+          collapsed: true,
           items: [
             {text: 'Overview', link: '/ui/'},
+            {text: 'With Svelte, Vue, Angular', link: '/guides/ui-components'},
             ...UI_CATALOG_GROUPS.map((group) => ({
               text: group.title,
               items: group.entries.map((entry) => ({text: entry.sidebarTitle, link: `/ui/${entry.slug}`})),
@@ -124,11 +120,35 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Backends',
+          collapsed: false,
+          items: [
+            {text: 'Choose a backend', link: '/guides/backends'},
+            {text: 'Shell backend', link: '/guides/shell-backend'},
+            {text: 'Lua backend', link: '/guides/lua-backend'},
+            {text: 'Lua host API', link: '/reference/host-api'},
+            {text: 'Go service backend', link: '/guides/service-backend'},
+            {text: 'Nim backend', link: '/guides/nim-backend'},
+            {text: 'C and C++ backend', link: '/guides/cpp-backend'},
+            {text: 'Backend logs', link: '/guides/backend-logs'},
+          ],
+        },
+        {
           text: 'Reference',
           items: [
             {text: 'CLI commands', link: '/reference/cli'},
-            {text: 'Host API', link: '/reference/host-api'},
             {text: 'SDK API', link: '/api/'},
+          ],
+        },
+        {
+          text: 'Upgrading',
+          collapsed: true,
+          items: [
+            {text: 'Upgrading 0.5 → 0.6', link: '/guides/upgrading-to-0-6'},
+            {text: 'Upgrading 0.4 → 0.5', link: '/guides/upgrading-to-0-5'},
+            {text: 'Upgrading 0.3 → 0.4', link: '/guides/upgrading-to-0-4'},
+            {text: 'Upgrading 0.2 → 0.3', link: '/guides/upgrading-to-0-3'},
+            {text: 'Upgrading 0.1 → 0.2', link: '/guides/upgrading-to-0-2'},
           ],
         },
       ],

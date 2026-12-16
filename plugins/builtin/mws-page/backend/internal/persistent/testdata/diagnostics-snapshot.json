@@ -1,0 +1,366 @@
+{
+  "afterDisconnect": {
+    "configured": true,
+    "pluginIdPresent": true,
+    "telemetryPollEnabled": true,
+    "socketPath": "/run/mws-page/rci-session.sock",
+    "pollInterval": "30s",
+    "ioTimeout": "3s",
+    "sessionRetention": "2m0s",
+    "connected": false,
+    "connectionAttempts": 1,
+    "reconnectCount": 0,
+    "lastConnectedAt": "2026-11-28T12:00:00Z",
+    "lastDisconnectedAt": "2026-11-28T12:00:25Z",
+    "lastDisconnectReason": "connection-reset",
+    "targetCount": 3,
+    "targetEnumerations": 2,
+    "sessionCount": 3,
+    "lastTargetsAt": "2026-11-28T12:00:15Z",
+    "lastTargetChange": {
+      "at": "2026-11-28T12:00:15Z",
+      "reason": "enumeration",
+      "removed": [
+        "cid-2"
+      ]
+    },
+    "lastTelemetryAt": "2026-11-28T12:00:05Z",
+    "lastError": {
+      "phase": "connection",
+      "code": "socket-closed",
+      "message": "persistent session socket closed",
+      "at": "2026-11-28T12:00:05Z"
+    },
+    "targets": [
+      {
+        "identity": "cid-1",
+        "name": "Extender A",
+        "mac": "aa:bb:cc:dd:ee:ff",
+        "present": true,
+        "sessionPresent": true,
+        "live": false,
+        "misses": 2,
+        "sessionReason": "connection-reset",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:15Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": 200,
+        "lastProbeError": null,
+        "lastTelemetryAt": "2026-11-28T12:00:05Z",
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastAttemptAt": "2026-11-28T12:00:05Z",
+            "lastSuccessAt": "2026-11-28T12:00:05Z",
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastAttemptAt": "2026-11-28T12:00:05Z",
+            "lastError": {
+              "phase": "telemetry:cpuRrd",
+              "identity": "cid-1",
+              "code": "request-failed",
+              "message": "telemetry request failed",
+              "status": 503,
+              "at": "2026-11-28T12:00:05Z"
+            }
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:25Z"
+      },
+      {
+        "identity": "cid-2",
+        "name": "Extender B",
+        "mac": "11:22:33:44:55:66",
+        "present": false,
+        "sessionPresent": false,
+        "live": false,
+        "misses": 0,
+        "sessionReason": "target-removed",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:00Z",
+        "removedAt": "2026-11-28T12:00:15Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-2",
+          "code": "no-session-for-target",
+          "message": "no-session-for-target",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:15Z"
+      },
+      {
+        "identity": "cid-3",
+        "name": "Extender C",
+        "mac": "33:33:33:33:33:33",
+        "present": true,
+        "sessionPresent": true,
+        "live": false,
+        "misses": 2,
+        "sessionReason": "connection-reset",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:15Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-3",
+          "code": "target-unreachable",
+          "message": "target-unreachable",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": {
+          "phase": "telemetry",
+          "code": "telemetry-failed",
+          "message": "telemetry polling failed",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:25Z"
+      },
+      {
+        "identity": "cid-4",
+        "name": "Extender D",
+        "mac": "44:44:44:44:44:44",
+        "present": true,
+        "sessionPresent": true,
+        "live": false,
+        "misses": 2,
+        "sessionReason": "connection-reset",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:15Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-4",
+          "code": "target-unreachable",
+          "message": "target-unreachable",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:25Z"
+      }
+    ]
+  },
+  "afterProbes": {
+    "configured": true,
+    "pluginIdPresent": true,
+    "telemetryPollEnabled": true,
+    "socketPath": "/run/mws-page/rci-session.sock",
+    "pollInterval": "30s",
+    "ioTimeout": "3s",
+    "sessionRetention": "2m0s",
+    "connected": true,
+    "connectionAttempts": 1,
+    "reconnectCount": 0,
+    "lastConnectedAt": "2026-11-28T12:00:00Z",
+    "targetCount": 4,
+    "targetEnumerations": 1,
+    "sessionCount": 2,
+    "lastTargetsAt": "2026-11-28T12:00:00Z",
+    "lastTargetChange": {
+      "at": "2026-11-28T12:00:00Z",
+      "reason": "enumeration",
+      "added": [
+        "cid-1",
+        "cid-2",
+        "cid-3",
+        "cid-4"
+      ]
+    },
+    "lastTelemetryAt": "2026-11-28T12:00:05Z",
+    "lastError": {
+      "phase": "connection",
+      "code": "socket-closed",
+      "message": "persistent session socket closed",
+      "at": "2026-11-28T12:00:05Z"
+    },
+    "targets": [
+      {
+        "identity": "cid-1",
+        "name": "Extender A",
+        "mac": "aa:bb:cc:dd:ee:ff",
+        "present": true,
+        "sessionPresent": true,
+        "live": true,
+        "misses": 0,
+        "sessionReason": "probe-success",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:00Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": 200,
+        "lastProbeError": null,
+        "lastTelemetryAt": "2026-11-28T12:00:05Z",
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastAttemptAt": "2026-11-28T12:00:05Z",
+            "lastSuccessAt": "2026-11-28T12:00:05Z",
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastAttemptAt": "2026-11-28T12:00:05Z",
+            "lastError": {
+              "phase": "telemetry:cpuRrd",
+              "identity": "cid-1",
+              "code": "request-failed",
+              "message": "telemetry request failed",
+              "status": 503,
+              "at": "2026-11-28T12:00:05Z"
+            }
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:05Z"
+      },
+      {
+        "identity": "cid-2",
+        "name": "Extender B",
+        "mac": "11:22:33:44:55:66",
+        "present": true,
+        "sessionPresent": false,
+        "live": false,
+        "misses": 0,
+        "sessionReason": "evicted:no-session-for-target",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:00Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-2",
+          "code": "no-session-for-target",
+          "message": "no-session-for-target",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:05Z"
+      },
+      {
+        "identity": "cid-3",
+        "name": "Extender C",
+        "mac": "33:33:33:33:33:33",
+        "present": true,
+        "sessionPresent": true,
+        "live": false,
+        "misses": 2,
+        "sessionReason": "probe-miss",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:00Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-3",
+          "code": "target-unreachable",
+          "message": "target-unreachable",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": {
+          "phase": "telemetry",
+          "code": "telemetry-failed",
+          "message": "telemetry polling failed",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:05Z"
+      },
+      {
+        "identity": "cid-4",
+        "name": "Extender D",
+        "mac": "44:44:44:44:44:44",
+        "present": true,
+        "sessionPresent": true,
+        "live": false,
+        "misses": 1,
+        "sessionReason": "probe-miss",
+        "firstSeenAt": "2026-11-28T12:00:00Z",
+        "lastSeenAt": "2026-11-28T12:00:00Z",
+        "lastProbeAt": "2026-11-28T12:00:05Z",
+        "lastProbeStatus": null,
+        "lastProbeError": {
+          "phase": "target-probe",
+          "identity": "cid-4",
+          "code": "target-unreachable",
+          "message": "target-unreachable",
+          "at": "2026-11-28T12:00:05Z"
+        },
+        "lastTelemetryError": null,
+        "telemetry": {
+          "system": {
+            "lastError": null
+          },
+          "cpuRrd": {
+            "lastError": null
+          },
+          "memoryRrd": {
+            "lastError": null
+          }
+        },
+        "lastSessionChangeAt": "2026-11-28T12:00:05Z"
+      }
+    ]
+  }
+}

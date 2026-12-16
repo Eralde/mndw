@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,23 +16,26 @@ import (
 	"mndwd/internal/telemetry/system"
 )
 
-// maxUploadBytes caps an upload request body at 10 MB.
-const maxUploadBytes = 10 << 20
-
-const defaultDiagnosticsLogFile = "/tmp/mndwd.log"
-const defaultDiagnosticsCrashLogFile = "/opt/var/log/mndwd.crash.log"
-const defaultPluginRuntimeRoot = "/opt/tmp/mndw/plugin-runtime"
-const pluginRuntimeRootEnv = "MNDW_PLUGIN_RUNTIME_ROOT"
-const defaultSelfUpdateStateDir = "/opt/var/mndw"
-const defaultSelfUpdateHelper = "/opt/share/www/mndw/bin/mndw-self-update.sh"
-const defaultRRDDir = "/opt/var/lib/mndw/rrd"
-const defaultRCISessionKeyDir = "/opt/var/lib/mndw-secrets"
+// Values an operator cannot set. Settable defaults are in the settings table.
+const (
+	// maxUploadBytes caps an upload request body at 10 MB.
+	maxUploadBytes                  = 10 << 20
+	defaultDiagnosticsLogFile       = "/tmp/mndwd.log"
+	defaultRCISessionKeyDir         = "/opt/var/lib/mndw-secrets"
+	defaultSelfUpdateStateDir       = "/opt/var/mndw"
+	defaultSelfUpdateHelper         = "/opt/share/www/mndw/bin/mndw-self-update.sh"
+	defaultRCIProxyOperationTimeout = 60 * time.Second
+)
 
 const (
-	defaultHTTPIdleTimeout          = 120 * time.Second
-	defaultHTTPDrainTimeout         = 35 * time.Second
-	DefaultRCIProxyOperationTimeout = 60 * time.Second
+	defaultHTTPIdleTimeout  = 120 * time.Second
+	defaultHTTPDrainTimeout = 35 * time.Second
 )
+
+// defaultShutdownBudget is the one deadline for the whole shutdown, started when TERM arrives and shared by
+// every shutdown stage. The init script (build/packaging/init/S70mndwd) sends SIGKILL 60 seconds after TERM,
+// so this must stay below that with margin.
+const defaultShutdownBudget = 55 * time.Second
 
 // Config is the daemon's fully-resolved runtime configuration, including package
 // manager, authentication, exec/service runtime, and storage settings.
@@ -98,157 +101,65 @@ func (c Config) RCISessionKeyFile() string {
 	return filepath.Join(c.RCISessionKeyDir, "rci-session.key")
 }
 
-// withDefaults fills unset configuration fields without reading environment
-// variables. Environment and --dev policy stay in parseFlags.
+// fill gives an unset (zero or negative) field its default.
+func fill[T cmp.Ordered](field *T, value T) {
+	var zero T
+
+	if *field <= zero {
+		*field = value
+	}
+}
+
+// withDefaults fills unset configuration fields without reading environment variables: the table's defaults for
+// settings, constants for the values an operator cannot set, and the defaults that depend on other settings.
+// Environment and --dev policy stay in resolveConfig.
 func (c Config) withDefaults() Config {
-	if c.TelemetryMaxUnsynced <= 0 {
-		c.TelemetryMaxUnsynced = system.DefaultSyncEvery
+	var table Config
+
+	settings(&table, new(bool))
+
+	fill(&c.MaxRequestBytes, table.MaxRequestBytes)
+	fill(&c.MaxOutputBytes, table.MaxOutputBytes)
+	fill(&c.MaxConcurrentExecTotal, table.MaxConcurrentExecTotal)
+	fill(&c.MaxConcurrentExecPerPlugin, table.MaxConcurrentExecPerPlugin)
+	fill(&c.MaxSupervisedServices, table.MaxSupervisedServices)
+	fill(&c.PluginRuntimeRoot, table.PluginRuntimeRoot)
+	fill(&c.RRDDir, table.RRDDir)
+	fill(&c.ControllerURL, table.ControllerURL)
+
+	fill(&c.TelemetryMaxUnsynced, system.DefaultSyncEvery)
+	fill(&c.ExecTimeout, backend.DefaultExecTimeout)
+	fill(&c.ServiceHTTPTimeout, backend.DefaultServiceHTTPTimeout)
+	fill(&c.ServiceStopTimeout, backend.DefaultDaemonServiceStopTimeout)
+	fill(&c.FinalReapTimeout, backend.DefaultFinalReapTimeout)
+	fill(&c.RCIProxyOperationTimeout, defaultRCIProxyOperationTimeout)
+	fill(&c.RCIProxyMaxResponseBytes, rcisession.DefaultMaxResponseBytes)
+	fill(&c.SelfUpdateStateDir, defaultSelfUpdateStateDir)
+	fill(&c.SelfUpdateHelper, defaultSelfUpdateHelper)
+
+	fill(&c.UserPluginsDir, filepath.Join(c.DataDir, "user-plugins"))
+	fill(&c.DiagnosticsLogFile, cmp.Or(c.LogFile, defaultDiagnosticsLogFile))
+	fill(&c.RCISessionStateDir, c.DataDir)
+	fill(&c.Service, c.Opkg)
+
+	if c.Dev {
+		fill(&c.RCISessionKeyDir, filepath.Join(filepath.Dir(c.DataDir), "rci-session-secrets"))
 	}
 
-	if c.ExecTimeout <= 0 {
-		c.ExecTimeout = backend.DefaultExecTimeout
-	}
-
-	if c.ServiceHTTPTimeout <= 0 {
-		c.ServiceHTTPTimeout = backend.DefaultServiceHTTPTimeout
-	}
-
-	if c.ServiceStopTimeout <= 0 {
-		c.ServiceStopTimeout = backend.DefaultDaemonServiceStopTimeout
-	}
-
-	if c.FinalReapTimeout <= 0 {
-		c.FinalReapTimeout = backend.DefaultFinalReapTimeout
-	}
-
-	if c.MaxRequestBytes <= 0 {
-		c.MaxRequestBytes = backend.DefaultMaxRequestBytes
-	}
-
-	if c.MaxOutputBytes <= 0 {
-		c.MaxOutputBytes = backend.DefaultMaxOutputBytes
-	}
-
-	limits := backend.DefaultLimits()
-
-	if c.MaxConcurrentExecTotal <= 0 {
-		c.MaxConcurrentExecTotal = limits.MaxConcurrentExecTotal
-	}
-
-	if c.MaxConcurrentExecPerPlugin <= 0 {
-		c.MaxConcurrentExecPerPlugin = limits.MaxConcurrentExecPerPlugin
-	}
-
-	if c.MaxSupervisedServices <= 0 {
-		c.MaxSupervisedServices = limits.MaxSupervisedServices
-	}
-
-	if c.RCIProxyMaxResponseBytes <= 0 {
-		c.RCIProxyMaxResponseBytes = rcisession.DefaultMaxResponseBytes
-	}
-
-	if c.UserPluginsDir == "" {
-		c.UserPluginsDir = filepath.Join(c.DataDir, "user-plugins")
-	}
-
-	if c.PluginRuntimeRoot == "" {
-		c.PluginRuntimeRoot = defaultPluginRuntimeRoot
-	}
-
-	if c.SelfUpdateStateDir == "" {
-		c.SelfUpdateStateDir = defaultSelfUpdateStateDir
-	}
-
-	if c.SelfUpdateHelper == "" {
-		c.SelfUpdateHelper = defaultSelfUpdateHelper
-	}
-
-	if c.DiagnosticsLogFile == "" {
-		c.DiagnosticsLogFile = c.LogFile
-
-		if c.DiagnosticsLogFile == "" {
-			c.DiagnosticsLogFile = defaultDiagnosticsLogFile
-		}
-	}
-
-	if c.RRDDir == "" {
-		c.RRDDir = defaultRRDDir
-	}
-
-	if c.RCISessionStateDir == "" {
-		c.RCISessionStateDir = c.DataDir
-	}
-
-	if c.RCISessionKeyDir == "" {
-		if c.Dev {
-			c.RCISessionKeyDir = filepath.Join(filepath.Dir(c.DataDir), "rci-session-secrets")
-		} else {
-			c.RCISessionKeyDir = defaultRCISessionKeyDir
-		}
-	}
-
-	if c.ControllerURL == "" {
-		c.ControllerURL = rcisession.DefaultControllerURL
-	}
-
-	if c.RCIProxyOperationTimeout == 0 {
-		c.RCIProxyOperationTimeout = DefaultRCIProxyOperationTimeout
-	}
-
-	if c.Service == "" {
-		c.Service = c.Opkg
-	}
+	fill(&c.RCISessionKeyDir, defaultRCISessionKeyDir)
 
 	return c
 }
 
-// parseFlags parses argv into a Config. It returns showVersion=true when --version
-// was passed so main can print and exit before doing any work.
+// parseFlags resolves the settings table from argv and the environment into a Config. It returns showVersion=true
+// when --version was passed so main can print and exit before doing any work.
 func parseFlags(args []string) (cfg Config, showVersion bool, err error) {
-	fs := flag.NewFlagSet("mndwd", flag.ContinueOnError)
+	return resolveConfig(args, os.LookupEnv, os.Stderr)
+}
 
-	fs.StringVar(&cfg.Listen, "listen", "127.0.0.1:9090", "address to listen on")
-	fs.StringVar(&cfg.FrontendDir, "frontend-dir", "", "SPA document root; when set, front-door mode is on")
-	fs.StringVar(&cfg.FrontendListen, "frontend-listen", "0.0.0.0", "front-door bind address (all interfaces for LAN parity)")
-	fs.StringVar(&cfg.DataDir, "data-dir", "/opt/var/lib/mndw", "directory for state.json and staging")
-	fs.StringVar(&cfg.RCISessionStateDir, "rci-session-state-dir", "", "directory for encrypted persistent RCI session ciphertext")
-	fs.StringVar(&cfg.RCISessionKeyDir, "rci-session-key-dir", "", "secure directory for the persistent RCI session key")
-	fs.StringVar(&cfg.PluginRuntimeRoot, "plugin-runtime-root", "", "root directory for per-plugin runtime state")
-	fs.StringVar(&cfg.BuiltinPluginsDir, "builtin-plugins-dir", "/opt/share/www/mndw/plugins", "directory of builtin plugins")
-
-	userPluginsDirDefault := os.Getenv("MNDW_USER_PLUGINS_DIR")
-
-	fs.StringVar(&cfg.UserPluginsDir, "user-plugins-dir", userPluginsDirDefault, "directory of approved user plugins")
-
-	const defaultDeviceURL = "http://127.0.0.1:80"
-
-	fs.StringVar(&cfg.DeviceURL, "device-url", defaultDeviceURL, "network device base URL for session auth and device proxying")
-	fs.StringVar(&cfg.ControllerURL, "controller-url", "", "controller base URL for persistent RCI requests")
-	fs.StringVar(&cfg.LogFile, "log-file", "", "write logs to a bounded rotating file instead of stdout")
-	fs.StringVar(&cfg.DiagnosticsLogFile, "diagnostics-log-file", "", "read-only log path for diagnostics; defaults to --log-file or /tmp/mndwd.log")
-	fs.StringVar(&cfg.DiagnosticsCrashLogFile, "diagnostics-crash-log-file", defaultDiagnosticsCrashLogFile, "read-only stdout/stderr crash log path for diagnostics")
-	fs.BoolVar(&cfg.Dev, "dev", false, "dev mode: bypass session auth; logged loudly")
-	fs.BoolVar(&cfg.PrintPluginPackages, "print-plugin-packages", false, "print approved user-plugin opkg dependencies and exit")
-	fs.StringVar(&cfg.Opkg, "opkg", "exec", "opkg mode: exec|stub")
-	fs.StringVar(&cfg.Service, "service", "", "service mode: exec|stub; defaults to --opkg")
-	fs.StringVar(&cfg.LogLevel, "log-level", "info", "log level: debug|info|warn|error")
-	fs.StringVar(&cfg.RRDDir, "rrd-dir", defaultRRDDir, "private durable telemetry directory")
-
-	limits := backend.DefaultLimits()
-
-	fs.Int64Var(&cfg.MaxRequestBytes, "max-request-bytes", backend.DefaultMaxRequestBytes, "max backend request body size in bytes")
-	fs.Int64Var(&cfg.MaxOutputBytes, "max-output-bytes", backend.DefaultMaxOutputBytes, "max backend exec response size in bytes")
-
-	fs.IntVar(&cfg.MaxConcurrentExecTotal, "max-concurrent-exec-total", limits.MaxConcurrentExecTotal, "global max concurrent exec requests")
-	fs.IntVar(&cfg.MaxConcurrentExecPerPlugin, "max-concurrent-exec-per-plugin", limits.MaxConcurrentExecPerPlugin, "per-plugin max concurrent exec requests")
-	fs.IntVar(&cfg.MaxSupervisedServices, "max-supervised-services", limits.MaxSupervisedServices, "global max supervised services")
-	fs.BoolVar(&showVersion, "version", false, "print version and exit")
-
-	if err = fs.Parse(args); err != nil {
-		return cfg, false, err
-	}
-
-	if err := validateBackendConfig(cfg); err != nil {
+func resolveConfig(args []string, lookup func(string) (string, bool), out io.Writer) (cfg Config, showVersion bool, err error) {
+	from, err := parseSettings(settings(&cfg, &showVersion), args, lookup, out)
+	if err != nil {
 		return cfg, false, err
 	}
 
@@ -256,20 +167,16 @@ func parseFlags(args []string) (cfg Config, showVersion bool, err error) {
 		return cfg, true, nil
 	}
 
-	controllerURLOverride := flagWasSet(fs, "controller-url")
+	// Production always talks to the loopback controller. It ignores MNDW_HOST_DEVICE, the name the dev server
+	// uses, and refuses every other way of naming a controller.
+	if controllerFrom := from["controller-url"]; !cfg.Dev {
+		if controllerFrom != "" && controllerFrom != hostDeviceEnv {
+			return cfg, false, fmt.Errorf("%s is available only in --dev mode", controllerFrom)
+		}
 
-	if cfg.PluginRuntimeRoot == "" {
-		cfg.PluginRuntimeRoot = os.Getenv(pluginRuntimeRootEnv)
-	}
-
-	if !cfg.Dev && controllerURLOverride {
-		return cfg, false, fmt.Errorf("--controller-url is available only in --dev mode")
-	}
-
-	if !cfg.Dev {
 		cfg.ControllerURL = rcisession.DefaultControllerURL
-	} else if !controllerURLOverride && strings.TrimSpace(os.Getenv("MNDW_HOST_DEVICE")) != "" {
-		cfg.ControllerURL = strings.TrimSpace(os.Getenv("MNDW_HOST_DEVICE"))
+	} else if controllerFrom == hostDeviceEnv {
+		cfg.ControllerURL = strings.TrimSpace(cfg.ControllerURL)
 	}
 
 	cfg = cfg.withDefaults()
@@ -305,78 +212,11 @@ func parseFlags(args []string) (cfg Config, showVersion bool, err error) {
 		return cfg, false, fmt.Errorf("--log-level must be debug|info|warn|error, got %q", cfg.LogLevel)
 	}
 
-	for _, item := range []struct {
-		flagName string
-		envName  string
-		target   *int
-	}{
-		{flagName: "max-concurrent-exec-total", envName: "MNDWD_MAX_CONCURRENT_EXEC_TOTAL", target: &cfg.MaxConcurrentExecTotal},
-		{flagName: "max-concurrent-exec-per-plugin", envName: "MNDWD_MAX_CONCURRENT_EXEC_PER_PLUGIN", target: &cfg.MaxConcurrentExecPerPlugin},
-		{flagName: "max-supervised-services", envName: "MNDWD_MAX_SUPERVISED_SERVICES", target: &cfg.MaxSupervisedServices},
-	} {
-		if flagWasSet(fs, item.flagName) {
-			continue
-		}
-
-		value, present := os.LookupEnv(item.envName)
-
-		if !present || value == "" {
-			continue
-		}
-
-		parsed, parseErr := strconv.Atoi(value)
-
-		if parseErr != nil || parsed <= 0 {
-			return cfg, false, fmt.Errorf("%s must be a positive integer", item.envName)
-		}
-
-		*item.target = parsed
-	}
-
 	return cfg, false, nil
 }
 
 // FrontDoorMode reports whether the daemon serves the browser-facing front door.
 func (c Config) FrontDoorMode() bool { return strings.TrimSpace(c.FrontendDir) != "" }
-
-func flagWasSet(flags *flag.FlagSet, name string) bool {
-	set := false
-
-	flags.Visit(func(item *flag.Flag) {
-		if item.Name == name {
-			set = true
-		}
-	})
-
-	return set
-}
-
-func validateBackendConfig(cfg Config) error {
-	if cfg.MaxRequestBytes <= 0 {
-		return fmt.Errorf("--max-request-bytes must be positive")
-	}
-
-	if cfg.MaxOutputBytes <= 0 {
-		return fmt.Errorf("--max-output-bytes must be positive")
-	}
-
-	positive := []struct {
-		name  string
-		value int
-	}{
-		{"max-concurrent-exec-total", cfg.MaxConcurrentExecTotal},
-		{"max-concurrent-exec-per-plugin", cfg.MaxConcurrentExecPerPlugin},
-		{"max-supervised-services", cfg.MaxSupervisedServices},
-	}
-
-	for _, item := range positive {
-		if item.value <= 0 {
-			return fmt.Errorf("--%s must be positive", item.name)
-		}
-	}
-
-	return nil
-}
 
 func isLoopbackControllerURL(raw string) bool {
 	parsed, err := rcisession.ValidateControllerURLShape(raw)

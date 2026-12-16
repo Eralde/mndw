@@ -28,15 +28,13 @@ func (source integrationPersistentSource) Diagnostics() persistent.Diagnostics {
 
 func TestPersistentNodesResponseContract(t *testing.T) {
 	lastTargetsAt := time.Date(2026, time.August, 12, 10, 0, 0, 0, time.UTC)
-	backend := service.New(config.Config{})
-
-	backend.SetPersistentSource(integrationPersistentSource{
+	backend := service.New(config.Config{}, service.WithSource(integrationPersistentSource{
 		sessions: []persistent.Session{
 			{Mac: "aa:bb:cc:dd:ee:ff", Live: true},
 			{Mac: "11:22:33:44:55:66", Live: false},
 		},
-		diagnostics: persistent.Diagnostics{LastTargetsAt: &lastTargetsAt, TargetCount: 2, SessionCount: 1},
-	})
+		diagnostics: persistent.Diagnostics{LastTargetsAt: lastTargetsAt, TargetCount: 2, SessionCount: 1},
+	}))
 
 	result, err := backend.Nodes(context.Background())
 	if err != nil {

@@ -63,6 +63,13 @@ describe('auditPx', () => {
     ['padding: var(--gap, 4px)', false],
     ['padding: var(--gap, 0px 4px)', false],
     ['padding: calc(var(--gap, 0px) + 0px)', false],
+    ['padding-block: max(0px, calc(1rem - 2rem))', true],
+    ['width: min(0.0px, 2rem)', true],
+    ['width: clamp(0px, 1rem, 2rem)', true],
+    ['width: max(2px, 2rem)', false],
+    ['--mndw-target-min: 0px', true],
+    ['--mndw-target-min: 0px 2px', false],
+    ['targetMin: \'0px\',', true],
     ['margin: 0px', false],
     ['style.padding = `${padding}px`', false],
   ])('classifies %s as %s', async (source, allowed) => {

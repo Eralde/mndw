@@ -110,7 +110,7 @@ func TestFrontDoorAssembly(t *testing.T) {
 		t.Fatalf("assemble: %v", err)
 	}
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	server := newFrontDoorIPv4Server(c.handler)
 
@@ -253,7 +253,7 @@ func TestFrontDoorUserPluginAssetsRequireSession(t *testing.T) {
 		t.Fatalf("assemble: %v", err)
 	}
 
-	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
 
 	server := newFrontDoorIPv4Server(c.handler)
 

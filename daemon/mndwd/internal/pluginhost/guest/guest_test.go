@@ -805,6 +805,71 @@ func TestUnknownOpGetsUnsupported(t *testing.T) {
 	}
 }
 
+func TestIgnoredCanceledCallIDsStayBounded(t *testing.T) {
+	t.Run("bounds forgotten calls", func(t *testing.T) {
+		guest := New(Config{})
+		const canceled = maxIgnoredCalls * 3
+
+		for id := uint64(1); id <= canceled; id++ {
+			if !guest.addPending(id, pendingCall{}) {
+				t.Fatalf("add pending call %d", id)
+			}
+
+			if _, ok := guest.cancelPending(id); !ok {
+				t.Fatalf("cancel pending call %d", id)
+			}
+		}
+
+		guest.mu.Lock()
+
+		ignored := len(guest.ignored)
+
+		guest.mu.Unlock()
+
+		if ignored != maxIgnoredCalls {
+			t.Fatalf("ignored call IDs = %d, want %d", ignored, maxIgnoredCalls)
+		}
+
+		if err := guest.finishAnswer(canceled, map[string]json.RawMessage{}, nil, nil); err != nil {
+			t.Fatalf("late answer to recent canceled call = %v, want dropped", err)
+		}
+
+		if err := guest.finishAnswer(1, map[string]json.RawMessage{}, nil, nil); err == nil {
+			t.Fatal("late answer to evicted canceled call was accepted")
+		}
+	})
+
+	t.Run("answered calls free their slot", func(t *testing.T) {
+		guest := New(Config{})
+
+		if !guest.addPending(1, pendingCall{}) {
+			t.Fatal("add pending call 1")
+		}
+
+		if _, ok := guest.cancelPending(1); !ok {
+			t.Fatal("cancel pending call 1")
+		}
+
+		for id := uint64(2); id <= maxIgnoredCalls+1; id++ {
+			if !guest.addPending(id, pendingCall{}) {
+				t.Fatalf("add pending call %d", id)
+			}
+
+			if _, ok := guest.cancelPending(id); !ok {
+				t.Fatalf("cancel pending call %d", id)
+			}
+
+			if err := guest.finishAnswer(id, map[string]json.RawMessage{}, nil, nil); err != nil {
+				t.Fatalf("late answer to canceled call %d = %v, want dropped", id, err)
+			}
+		}
+
+		if err := guest.finishAnswer(1, map[string]json.RawMessage{}, nil, nil); err != nil {
+			t.Fatalf("late answer to first canceled call = %v, want dropped", err)
+		}
+	})
+}
+
 func TestCancelNeverPassesItsCall(t *testing.T) {
 	connection := &blockedConn{started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
 	writer := newLaneWriter(connection)

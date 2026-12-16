@@ -97,10 +97,6 @@ func (m *StorageMonitor) Check() {
 }
 
 func (m *StorageMonitor) Run(ctx context.Context) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	m.Check()
 
 	ticker := m.ticker(StorageCheckInterval)

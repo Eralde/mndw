@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
@@ -40,6 +42,20 @@ type failedUpdateInstall struct {
 }
 
 func (m failedUpdateInstall) Install(context.Context, []string) error { return m.err }
+
+type blockingUpdateInstall struct {
+	opkg.Manager
+	started chan context.Context
+	release chan struct{}
+}
+
+func (m blockingUpdateInstall) Install(ctx context.Context, _ []string) error {
+	m.started <- ctx
+
+	<-m.release
+
+	return nil
+}
 
 type failRollbackStateStore struct {
 	StateStore
@@ -229,6 +245,78 @@ func TestUpdatePreflightRunsBeforeStopAndKeepsPendingUpdate(t *testing.T) {
 				t.Fatalf("active plugin after preflight refusal = %q, %v; want old", contents, err)
 			}
 		})
+	}
+}
+
+func TestUpdateDependencyInstallSurvivesRequestCancellation(t *testing.T) {
+	root, cancelRoot := context.WithCancel(context.Background())
+
+	defer cancelRoot()
+
+	install := blockingUpdateInstall{started: make(chan context.Context, 1), release: make(chan struct{})}
+
+	t.Cleanup(func() {
+		select {
+		case <-install.release:
+		default:
+			close(install.release)
+		}
+	})
+
+	runtime := &lifecycleTestRuntime{}
+	srv, _, handler, _ := newLifecycleHarnessWith(t, runtime, nil, func(cfg *Config) {
+		cfg.ServiceActionRoot = root
+		cfg.OpkgManager = install
+	})
+
+	installApprovedService(t, srv)
+
+	staged := uploadStagedUpdate(t, srv, serviceUpdateManifest(t, "2.0.0", 1, []string{"curl"}, nil), "new")
+
+	body, err := json.Marshal(map[string]string{"name": "svc", "update": staged.PendingUpdate.Digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requestCtx, cancelRequest := context.WithCancel(context.Background())
+
+	defer cancelRequest()
+
+	request := httptest.NewRequest(http.MethodPost, "/api/mgmt/approve", strings.NewReader(string(body))).WithContext(requestCtx)
+	response := httptest.NewRecorder()
+	done := make(chan struct{})
+
+	go func() {
+		handler.plugins.handleApprove(response, request)
+		close(done)
+	}()
+
+	var installCtx context.Context
+
+	select {
+	case installCtx = <-install.started:
+	case <-time.After(time.Second):
+		t.Fatal("update did not start dependency installation")
+	}
+
+	cancelRequest()
+
+	select {
+	case <-installCtx.Done():
+		t.Fatalf("dependency context canceled with request: %v", installCtx.Err())
+	default:
+	}
+
+	close(install.release)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("update handler did not finish")
+	}
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("approve status = %d, want 200: %s", response.Code, response.Body.String())
 	}
 }
 

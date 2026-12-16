@@ -300,10 +300,6 @@ func (p *LogPoller) backfillGap(ctx context.Context, records map[string]RawLogRe
 }
 
 func (p *LogPoller) Run(ctx context.Context) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	defer func() {
 		if !p.processLive || p.source == nil {
 			return

@@ -103,7 +103,8 @@ type Config struct {
 	ActivationGates *backend.ActivationGateRegistry
 	// DeviceFacts learns, with the operator's cookie, whether the device can be an MWS controller before the list
 	// reports device-condition blockers; nil skips it.
-	DeviceFacts          DeviceFactsLearner
+	DeviceFacts DeviceFactsLearner
+	// ServiceActionRoot is the daemon lifetime: canceled only at shutdown, never a request context.
 	ServiceActionRoot    context.Context
 	ServiceActionTimeout time.Duration
 	SelfUpdate           SelfUpdateService

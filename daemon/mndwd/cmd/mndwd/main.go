@@ -322,7 +322,8 @@ type daemonCore struct {
 	deviceFacts *devicemode.Store
 	verifier    *authz.Verifier
 	logger      *slog.Logger
-	lifetime    context.Context
+	// lifetime is the daemon lifetime: canceled only at shutdown, never a request context.
+	lifetime context.Context
 }
 
 // mgmtServices are the management-only collaborators registerMgmt needs on top

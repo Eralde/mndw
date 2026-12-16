@@ -169,13 +169,10 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 }
 
 // ReconcileCurrent retries if a lifecycle run other than reconcile removal terminalizes before the list is applied.
+// A nil context or list skips reconciliation.
 func (r *Runtime) ReconcileCurrent(ctx context.Context, list func() []*registry.Plugin) {
 	if list == nil {
 		return
-	}
-
-	if ctx == nil {
-		ctx = context.Background()
 	}
 
 	for ctx.Err() == nil {

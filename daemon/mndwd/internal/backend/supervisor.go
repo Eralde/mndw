@@ -84,7 +84,8 @@ type SupervisorConfig struct {
 	FinalReapTimeout          time.Duration
 	Logger                    *slog.Logger
 	Now                       func() time.Time
-	LifetimeCtx               context.Context
+	// LifetimeCtx is the daemon lifetime: canceled only at shutdown, never a request context.
+	LifetimeCtx context.Context
 	// HostExecutable is the program that runs `backend host` for a plugin with a runtime. There is no default:
 	// the daemon's main sets it, and a launch that needs a host fails while it is empty. A test binary that
 	// defaulted to itself would start itself as a host.

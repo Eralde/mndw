@@ -26,7 +26,7 @@ func (s *Supervisor) StopAll(ctx context.Context) error {
 
 func (s *Supervisor) stopAll(ctx context.Context, reason core.ShutdownReason) error {
 	if ctx == nil {
-		ctx = context.Background()
+		return errors.New("backend: stop context is required")
 	}
 
 	s.mu.Lock()
@@ -238,10 +238,6 @@ func (s *Supervisor) stopProcessWithReapWait(
 	waitForReap processReapWait,
 	reason core.ShutdownReason,
 ) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	for {
 		s.mu.Lock()
 

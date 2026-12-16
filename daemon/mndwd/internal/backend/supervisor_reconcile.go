@@ -41,10 +41,6 @@ func (s *Supervisor) reconcileAtEpoch(ctx context.Context, specs []ServiceSpec, 
 }
 
 func (s *Supervisor) reconcile(ctx context.Context, specs []ServiceSpec, epoch *uint64) (reconcilePlan, bool) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	if ctx.Err() != nil {
 		return reconcilePlan{}, true
 	}

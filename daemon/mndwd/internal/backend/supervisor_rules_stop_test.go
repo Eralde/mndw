@@ -805,3 +805,11 @@ func TestRuleStopProcPairs(t *testing.T) {
 		},
 	})
 }
+
+func TestStopAllReportsMissingContext(t *testing.T) {
+	var missing context.Context
+
+	if err := NewSupervisor(SupervisorConfig{}).StopAll(missing); err == nil {
+		t.Fatal("StopAll(missing context) error = nil, want required-context error")
+	}
+}

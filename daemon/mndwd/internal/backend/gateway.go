@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -23,8 +25,9 @@ import (
 
 const (
 	// This caps one message only. Messages stream, so it does not bound daemon memory. 32 MiB matches terminal-page.
-	websocketProxyReadLimit  = 32 << 20
-	websocketProxyBufferSize = 8 << 10
+	websocketProxyReadLimit                = 32 << 20
+	websocketProxyBufferSize               = 8 << 10
+	websocketUpstreamWriteWatchdogInterval = 5 * time.Second
 	// A backend that closes a connection mid-message also makes the write toward it fail. This bounds how long the
 	// proxy waits for the backend's own close before it falls back to 1011.
 	websocketUpstreamCloseGrace = 250 * time.Millisecond
@@ -459,6 +462,25 @@ func (g *Gateway) serveService(writer http.ResponseWriter, request *http.Request
 	}
 }
 
+// Keep the hijacked socket so the watchdog can check browser liveness during a blocked WebSocket read.
+type webSocketCaptureResponseWriter struct {
+	http.ResponseWriter
+	connection net.Conn
+}
+
+func (writer *webSocketCaptureResponseWriter) Unwrap() http.ResponseWriter {
+	return writer.ResponseWriter
+}
+
+func (writer *webSocketCaptureResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	connection, buffered, err := http.NewResponseController(writer.ResponseWriter).Hijack()
+	if err == nil {
+		writer.connection = connection
+	}
+
+	return connection, buffered, err
+}
+
 func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Request) {
 	writer = httpx.NewNoCORSResponseWriter(writer)
 
@@ -575,7 +597,8 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		acceptOptions.Subprotocols = []string{protocol}
 	}
 
-	clientConn, err := websocket.Accept(writer, request, acceptOptions)
+	captureWriter := &webSocketCaptureResponseWriter{ResponseWriter: writer}
+	clientConn, err := websocket.Accept(captureWriter, request, acceptOptions)
 	if err != nil {
 		return
 	}
@@ -592,7 +615,8 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 
 	clientConn.SetReadLimit(browserMessageLimit(plugin.Manifest.Backend, route))
 	upstream.SetReadLimit(websocketProxyReadLimit)
-	proxyWebSocket(request.Context(), clientConn, upstream)
+	proxyWebSocketWithBrowserConn(request.Context(), clientConn, upstream, captureWriter.connection,
+		g.logger, plugin.Name, route.ID, nil)
 }
 
 // backendStateError centralizes the state order shared by HTTP and WebSocket
@@ -747,10 +771,64 @@ func dropBackendPing(context.Context, []byte) bool {
 	return false
 }
 
-func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
+func proxyWebSocketWithBrowserConn(
+	ctx context.Context,
+	client, upstream *websocket.Conn,
+	browserConn net.Conn,
+	logger *slog.Logger,
+	pluginID, routeID string,
+	ticks <-chan time.Time,
+) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	watchdogTicks := ticks
+	var ticker *time.Ticker
+
+	if watchdogTicks == nil {
+		ticker = time.NewTicker(websocketUpstreamWriteWatchdogInterval)
+		watchdogTicks = ticker.C
+
+		defer ticker.Stop()
+	}
+
 	proxyContext, cancel := context.WithCancel(ctx)
 
 	defer cancel()
+
+	// Odd means a write is in progress; unchanged odd means stalled. A live browser may be applying backpressure.
+	var upstreamWriteCounter atomic.Uint32
+	watchdogDone := make(chan struct{})
+
+	go func() {
+		defer close(watchdogDone)
+
+		var previousCounter uint32
+
+		for {
+			select {
+			case <-proxyContext.Done():
+				return
+			case _, ok := <-watchdogTicks:
+				if !ok {
+					return
+				}
+
+				counter := upstreamWriteCounter.Load()
+
+				if counter == previousCounter && counter%2 == 1 && browserSocketGone(browserConn) {
+					logger.Warn("upstream write stalled, browser gone", "plugin", pluginID, "route", routeID)
+
+					_ = upstream.CloseNow()
+
+					return
+				}
+
+				previousCounter = counter
+			}
+		}
+	}()
 
 	type copyResult struct {
 		source      *websocket.Conn
@@ -761,6 +839,18 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 
 	results := make(chan copyResult, 2)
 	copyWebSocket := func(source, destination *websocket.Conn) {
+		writeUpstream := func(write func() error) error {
+			if destination != upstream {
+				return write()
+			}
+
+			upstreamWriteCounter.Add(1)
+
+			defer upstreamWriteCounter.Add(1)
+
+			return write()
+		}
+
 		buffer := make([]byte, websocketProxyBufferSize+1)
 
 		for {
@@ -793,7 +883,9 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 			}
 
 			if messageComplete && readBytes <= websocketProxyBufferSize {
-				if err := destination.Write(proxyContext, typ, buffer[:readBytes]); err != nil {
+				if err := writeUpstream(func() error {
+					return destination.Write(proxyContext, typ, buffer[:readBytes])
+				}); err != nil {
 					results <- copyResult{source: source, destination: destination, err: err}
 
 					return
@@ -810,7 +902,13 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 			}
 
 			if readBytes > 0 {
-				writtenBytes, writeErr := writer.Write(buffer[:readBytes])
+				var writtenBytes int
+				writeErr := writeUpstream(func() error {
+					var err error
+					writtenBytes, err = writer.Write(buffer[:readBytes])
+
+					return err
+				})
 
 				if writeErr != nil {
 					results <- copyResult{source: source, destination: destination, err: writeErr}
@@ -835,7 +933,13 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 				readBytes, readErr := reader.Read(buffer)
 
 				if readBytes > 0 {
-					writtenBytes, writeErr := writer.Write(buffer[:readBytes])
+					var writtenBytes int
+					writeErr := writeUpstream(func() error {
+						var err error
+						writtenBytes, err = writer.Write(buffer[:readBytes])
+
+						return err
+					})
 
 					if writeErr != nil {
 						results <- copyResult{source: source, destination: destination, err: writeErr}
@@ -868,7 +972,9 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 				return
 			}
 
-			if err := writer.Close(); err != nil {
+			if err := writeUpstream(func() error {
+				return writer.Close()
+			}); err != nil {
 				results <- copyResult{source: source, destination: destination, err: err}
 
 				return
@@ -923,6 +1029,7 @@ func proxyWebSocket(ctx context.Context, client, upstream *websocket.Conn) {
 	}
 
 	cancel()
+	<-watchdogDone
 
 	_ = client.CloseNow()
 	_ = upstream.CloseNow()

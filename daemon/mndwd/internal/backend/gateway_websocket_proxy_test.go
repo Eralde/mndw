@@ -24,17 +24,23 @@ import (
 	"mndwd/internal/manifest"
 )
 
-func newWebSocketPairForProxyTest(t *testing.T) (*websocket.Conn, *websocket.Conn) {
+func newWebSocketPairForProxyTest(t *testing.T) (*websocket.Conn, *websocket.Conn, net.Conn) {
 	t.Helper()
 
-	accepted := make(chan *websocket.Conn, 1)
+	type acceptedWebSocket struct {
+		connection *websocket.Conn
+		browser    net.Conn
+	}
+
+	accepted := make(chan acceptedWebSocket, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		connection, err := websocket.Accept(writer, request, nil)
+		captureWriter := &webSocketCaptureResponseWriter{ResponseWriter: writer}
+		connection, err := websocket.Accept(captureWriter, request, nil)
 		if err != nil {
 			return
 		}
 
-		accepted <- connection
+		accepted <- acceptedWebSocket{connection: connection, browser: captureWriter.connection}
 	}))
 
 	t.Cleanup(server.Close)
@@ -49,20 +55,21 @@ func newWebSocketPairForProxyTest(t *testing.T) (*websocket.Conn, *websocket.Con
 	}
 
 	select {
-	case connection := <-accepted:
+	case acceptedPair := <-accepted:
 		t.Cleanup(func() {
-			_ = connection.CloseNow()
+			_ = acceptedPair.connection.CloseNow()
+			_ = acceptedPair.browser.Close()
 			_ = peer.CloseNow()
 		})
 
-		return connection, peer
+		return acceptedPair.connection, peer, acceptedPair.browser
 	case <-ctx.Done():
 		_ = peer.CloseNow()
 
 		t.Fatal("websocket test server did not accept peer")
 	}
 
-	return nil, nil
+	return nil, nil, nil
 }
 
 type capturedWebSocketFrame struct {
@@ -162,6 +169,70 @@ type webSocketFrameCaptureConn struct {
 	capture      *webSocketFrameCapture
 }
 
+type blockedWebSocketWriteConn struct {
+	net.Conn
+	handshakeDone atomic.Bool
+	handshakeMu   sync.Mutex
+	handshakeTail []byte
+	blocked       chan struct{}
+	release       chan struct{}
+	closed        chan struct{}
+	blockedOnce   sync.Once
+	closeOnce     sync.Once
+	releaseOnce   sync.Once
+}
+
+func (connection *blockedWebSocketWriteConn) Read(buffer []byte) (int, error) {
+	readBytes, err := connection.Conn.Read(buffer)
+
+	if readBytes > 0 && !connection.handshakeDone.Load() {
+		connection.handshakeMu.Lock()
+
+		handshake := append(connection.handshakeTail, buffer[:readBytes]...)
+
+		if bytes.Contains(handshake, []byte("\r\n\r\n")) {
+			connection.handshakeDone.Store(true)
+		} else if len(handshake) > 3 {
+			connection.handshakeTail = bytes.Clone(handshake[len(handshake)-3:])
+		}
+
+		connection.handshakeMu.Unlock()
+	}
+
+	return readBytes, err
+}
+
+func (connection *blockedWebSocketWriteConn) Write(buffer []byte) (int, error) {
+	if connection.handshakeDone.Load() {
+		connection.blockedOnce.Do(func() {
+			close(connection.blocked)
+		})
+
+		select {
+		case <-connection.release:
+			return connection.Conn.Write(buffer)
+		case <-connection.closed:
+			return 0, net.ErrClosed
+		}
+	}
+
+	return connection.Conn.Write(buffer)
+}
+
+func (connection *blockedWebSocketWriteConn) Release() {
+	connection.releaseOnce.Do(func() {
+		close(connection.release)
+	})
+}
+
+func (connection *blockedWebSocketWriteConn) Close() error {
+	connection.closeOnce.Do(func() {
+		close(connection.closed)
+	})
+
+	return connection.Conn.Close()
+}
+
 func (connection *webSocketFrameCaptureConn) Read(buffer []byte) (int, error) {
 	readBytes, err := connection.Conn.Read(buffer)
 
@@ -194,17 +265,23 @@ func (connection *webSocketFrameCaptureConn) Write(buffer []byte) (int, error) {
 func newFrameCaptureWebSocketPairForProxyTest(
 	t *testing.T,
 	captureReads bool,
-) (*websocket.Conn, *websocket.Conn, *webSocketFrameCapture) {
+) (*websocket.Conn, *websocket.Conn, *webSocketFrameCapture, net.Conn) {
 	t.Helper()
 
-	accepted := make(chan *websocket.Conn, 1)
+	type acceptedWebSocket struct {
+		connection *websocket.Conn
+		browser    net.Conn
+	}
+
+	accepted := make(chan acceptedWebSocket, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		connection, err := websocket.Accept(writer, request, nil)
+		captureWriter := &webSocketCaptureResponseWriter{ResponseWriter: writer}
+		connection, err := websocket.Accept(captureWriter, request, nil)
 		if err != nil {
 			return
 		}
 
-		accepted <- connection
+		accepted <- acceptedWebSocket{connection: connection, browser: captureWriter.connection}
 	}))
 
 	t.Cleanup(server.Close)
@@ -235,17 +312,96 @@ func newFrameCaptureWebSocketPairForProxyTest(
 	}
 
 	select {
+	case acceptedPair := <-accepted:
+		t.Cleanup(func() {
+			_ = acceptedPair.connection.CloseNow()
+			_ = acceptedPair.browser.Close()
+			_ = peer.CloseNow()
+		})
+
+		return acceptedPair.connection, peer, capture, acceptedPair.browser
+	case <-ctx.Done():
+		_ = peer.CloseNow()
+
+		t.Fatal("frame-counting websocket test server did not accept peer")
+	}
+
+	return nil, nil, nil, nil
+}
+
+func newBlockedWriteWebSocketPairForProxyTest(
+	t *testing.T,
+) (*websocket.Conn, *websocket.Conn, *blockedWebSocketWriteConn) {
+	t.Helper()
+
+	accepted := make(chan *websocket.Conn, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+
+		accepted <- connection
+	}))
+
+	t.Cleanup(server.Close)
+
+	blockedConnections := make(chan *blockedWebSocketWriteConn, 1)
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			connection, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+
+			blocked := &blockedWebSocketWriteConn{
+				Conn:    connection,
+				blocked: make(chan struct{}),
+				release: make(chan struct{}),
+				closed:  make(chan struct{}),
+			}
+			blockedConnections <- blocked
+
+			return blocked, nil
+		},
+	}
+
+	t.Cleanup(transport.CloseIdleConnections)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	peer, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatalf("dial blocked-write websocket test peer: %v", err)
+	}
+
+	select {
 	case connection := <-accepted:
+		var blocked *blockedWebSocketWriteConn
+
+		select {
+		case blocked = <-blockedConnections:
+		case <-ctx.Done():
+			_ = connection.CloseNow()
+			_ = peer.CloseNow()
+
+			t.Fatal("websocket test transport did not connect")
+		}
+
 		t.Cleanup(func() {
 			_ = connection.CloseNow()
 			_ = peer.CloseNow()
 		})
 
-		return connection, peer, capture
+		return connection, peer, blocked
 	case <-ctx.Done():
 		_ = peer.CloseNow()
 
-		t.Fatal("frame-counting websocket test server did not accept peer")
+		t.Fatal("websocket test server did not accept peer")
 	}
 
 	return nil, nil, nil
@@ -254,7 +410,7 @@ func newFrameCaptureWebSocketPairForProxyTest(
 func startWebSocketProxyForTest(t *testing.T, readLimit int64) (*websocket.Conn, *websocket.Conn) {
 	t.Helper()
 
-	backend, upstreamProxy := newWebSocketPairForProxyTest(t)
+	backend, upstreamProxy, _ := newWebSocketPairForProxyTest(t)
 	browser := startWebSocketProxyWithUpstreamForTest(t, upstreamProxy, readLimit)
 
 	backend.SetReadLimit(readLimit * 2)
@@ -265,7 +421,18 @@ func startWebSocketProxyForTest(t *testing.T, readLimit int64) (*websocket.Conn,
 func startWebSocketProxyWithUpstreamForTest(t *testing.T, upstream *websocket.Conn, readLimit int64) *websocket.Conn {
 	t.Helper()
 
-	clientProxy, browser := newWebSocketPairForProxyTest(t)
+	return startWebSocketProxyWithUpstreamAndWatchdogTicksForTest(t, upstream, readLimit, nil)
+}
+
+func startWebSocketProxyWithUpstreamAndWatchdogTicksForTest(
+	t *testing.T,
+	upstream *websocket.Conn,
+	readLimit int64,
+	ticks <-chan time.Time,
+) *websocket.Conn {
+	t.Helper()
+
+	clientProxy, browser, browserConn := newWebSocketPairForProxyTest(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
@@ -274,7 +441,7 @@ func startWebSocketProxyWithUpstreamForTest(t *testing.T, upstream *websocket.Co
 	upstream.SetReadLimit(readLimit)
 
 	go func() {
-		proxyWebSocket(ctx, clientProxy, upstream)
+		proxyWebSocketWithBrowserConn(ctx, clientProxy, upstream, browserConn, nil, "test-plugin", "test-route", ticks)
 		close(done)
 	}()
 
@@ -294,13 +461,23 @@ func startWebSocketProxyWithUpstreamForTest(t *testing.T, upstream *websocket.Co
 	return browser
 }
 
+func sendWebSocketWatchdogTick(t *testing.T, ticks chan<- time.Time) {
+	t.Helper()
+
+	select {
+	case ticks <- time.Now():
+	case <-time.After(time.Second):
+		t.Fatal("websocket watchdog did not receive a tick")
+	}
+}
+
 func startWebSocketProxyWithFrameCaptureForTest(
 	t *testing.T,
 ) (*websocket.Conn, *websocket.Conn, *webSocketFrameCapture, *webSocketFrameCapture) {
 	t.Helper()
 
-	backend, upstreamProxy, upstreamCapture := newFrameCaptureWebSocketPairForProxyTest(t, false)
-	clientProxy, browser, browserCapture := newFrameCaptureWebSocketPairForProxyTest(t, true)
+	backend, upstreamProxy, upstreamCapture, _ := newFrameCaptureWebSocketPairForProxyTest(t, false)
+	clientProxy, browser, browserCapture, browserConn := newFrameCaptureWebSocketPairForProxyTest(t, true)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
@@ -310,7 +487,7 @@ func startWebSocketProxyWithFrameCaptureForTest(
 	backend.SetReadLimit(websocketProxyReadLimit * 2)
 
 	go func() {
-		proxyWebSocket(ctx, clientProxy, upstreamProxy)
+		proxyWebSocketWithBrowserConn(ctx, clientProxy, upstreamProxy, browserConn, nil, "test-plugin", "test-route", nil)
 		close(done)
 	}()
 
@@ -330,6 +507,93 @@ func startWebSocketProxyWithFrameCaptureForTest(
 	})
 
 	return browser, backend, upstreamCapture, browserCapture
+}
+
+func TestGatewayWebSocketClosesBlockedUpstreamWriteAfterBrowserLeaves(t *testing.T) {
+	backend, upstreamProxy, blocked := newBlockedWriteWebSocketPairForProxyTest(t)
+	ticks := make(chan time.Time)
+	browser := startWebSocketProxyWithUpstreamAndWatchdogTicksForTest(t, upstreamProxy, 1024, ticks)
+	writeContext, cancelWrite := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancelWrite()
+
+	if err := browser.Write(writeContext, websocket.MessageBinary, []byte("browser message")); err != nil {
+		t.Fatalf("write browser message: %v", err)
+	}
+
+	select {
+	case <-blocked.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("proxy did not block while writing to upstream")
+	}
+
+	if err := browser.CloseNow(); err != nil {
+		t.Fatalf("close browser: %v", err)
+	}
+
+	backendRead := make(chan error, 1)
+
+	go func() {
+		_, _, err := backend.Read(context.Background())
+		backendRead <- err
+	}()
+
+	sendWebSocketWatchdogTick(t, ticks)
+	sendWebSocketWatchdogTick(t, ticks)
+
+	select {
+	case err := <-backendRead:
+		if err == nil {
+			t.Fatal("backend read succeeded after the browser left")
+		}
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("upstream hop stayed open after the browser left during a blocked write")
+	}
+}
+
+func TestGatewayWebSocketKeepsBrowserOpenWhileUpstreamWriteIsBlocked(t *testing.T) {
+	backend, upstreamProxy, blocked := newBlockedWriteWebSocketPairForProxyTest(t)
+	ticks := make(chan time.Time)
+	browser := startWebSocketProxyWithUpstreamAndWatchdogTicksForTest(t, upstreamProxy, 1024, ticks)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+
+	defer cancel()
+
+	if err := browser.Write(ctx, websocket.MessageText, []byte("browser message")); err != nil {
+		t.Fatalf("write browser message: %v", err)
+	}
+
+	select {
+	case <-blocked.blocked:
+	case <-ctx.Done():
+		t.Fatal("proxy did not block while writing to upstream")
+	}
+
+	for range 4 {
+		sendWebSocketWatchdogTick(t, ticks)
+	}
+
+	select {
+	case <-blocked.closed:
+		t.Fatal("upstream write was closed while browser remained connected")
+	default:
+	}
+
+	blocked.Release()
+
+	_, message, err := backend.Read(ctx)
+	if err != nil || string(message) != "browser message" {
+		t.Fatalf("backend read = %q, %v; want browser message", message, err)
+	}
+
+	if err := backend.Write(ctx, websocket.MessageText, []byte("plugin reply")); err != nil {
+		t.Fatalf("plugin reply: %v", err)
+	}
+
+	_, message, err = browser.Read(ctx)
+	if err != nil || string(message) != "plugin reply" {
+		t.Fatalf("browser read = %q, %v; want plugin reply", message, err)
+	}
 }
 
 func TestGatewayWebSocketFrameCountsForSmallAndLargeMessages(t *testing.T) {

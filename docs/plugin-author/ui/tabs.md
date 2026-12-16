@@ -45,6 +45,41 @@ The container owns an internal tab list, active value, and the child elements' A
 </div>
 ```
 
+### Many tabs
+
+When the tabs do not fit, the row scrolls and the cut edge fades out. This demo is only 20rem wide, so the right fade
+and the `›` button show at once. Click `›`, use the mouse wheel over the row, or focus a tab and press the arrow keys;
+after the first scroll the `‹` button and the left fade appear too.
+
+```html demo
+<mndw-tabs style="width: 20rem" value="overview">
+  <mndw-tab id="overview">Overview</mndw-tab>
+  <mndw-tab id="wifi">Wi-Fi</mndw-tab>
+  <mndw-tab id="lan">LAN</mndw-tab>
+  <mndw-tab id="wan">WAN</mndw-tab>
+  <mndw-tab id="dhcp">DHCP</mndw-tab>
+  <mndw-tab id="dns">DNS</mndw-tab>
+  <mndw-tab id="routing">Routing</mndw-tab>
+  <mndw-tab id="firewall">Firewall</mndw-tab>
+  <mndw-tab id="vpn">VPN</mndw-tab>
+  <mndw-tab id="usb">USB</mndw-tab>
+  <mndw-tab id="logs">Logs</mndw-tab>
+  <mndw-tab id="system">System</mndw-tab>
+  <mndw-tab-panel for="overview">Model, firmware, and uptime.</mndw-tab-panel>
+  <mndw-tab-panel for="wifi">Networks, channels, and guests.</mndw-tab-panel>
+  <mndw-tab-panel for="lan">Local addresses and ports.</mndw-tab-panel>
+  <mndw-tab-panel for="wan">Provider connection and failover.</mndw-tab-panel>
+  <mndw-tab-panel for="dhcp">Address pool and static leases.</mndw-tab-panel>
+  <mndw-tab-panel for="dns">Resolvers and local names.</mndw-tab-panel>
+  <mndw-tab-panel for="routing">Static routes and metrics.</mndw-tab-panel>
+  <mndw-tab-panel for="firewall">Rules and port forwarding.</mndw-tab-panel>
+  <mndw-tab-panel for="vpn">Tunnels and peers.</mndw-tab-panel>
+  <mndw-tab-panel for="usb">Attached drives and printers.</mndw-tab-panel>
+  <mndw-tab-panel for="logs">Recent system messages.</mndw-tab-panel>
+  <mndw-tab-panel for="system">Time zone, backups, and reboot.</mndw-tab-panel>
+</mndw-tabs>
+```
+
 ## Reference
 
 `<mndw-tabs>` carries `value`, the active tab's `id`, `size`, and parts `tablist`, `scroll-start` and `scroll-end`.

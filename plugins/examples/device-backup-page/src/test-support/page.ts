@@ -235,6 +235,8 @@ export function mountPage(
     has: (testId) => host.querySelector(`[data-testid="${testId}"]`) !== null,
     unmount: async () => {
       await instance.unmount();
+      // Closes what the page left open in the overlay: its layers sit in document.body, outside `host`.
+      fixture.unmount();
       host.remove();
     },
   };

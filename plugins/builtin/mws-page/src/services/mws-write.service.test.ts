@@ -2,7 +2,7 @@ import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PluginRciManager} from '@mndw/sdk';
-import {createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {MWSD_BACKEND, RCI_MANAGER} from '../tokens';
 import {fakeBackend} from '../test-support/fake-backend';
@@ -12,11 +12,13 @@ import {type MwsWriteResult, MwsWriteService} from './mws-write.service';
 describe('MwsWriteService', () => {
   let queue: ReturnType<typeof vi.fn>;
   let rci: PluginRciManager;
+  let pluginContext: TestPluginContext | undefined;
 
   beforeEach(() => {
     TestBed.resetTestingModule();
     queue = vi.fn();
-    rci = createTestPluginContext({device: {rci: {queue: queue as never}}}).context.device.rci;
+    pluginContext = createTestPluginContext({device: {rci: {queue: queue as never}}});
+    rci = pluginContext.context.device.rci;
     TestBed.configureTestingModule({providers: [
       {provide: RCI_MANAGER, useValue: rci},
     ]});
@@ -24,6 +26,8 @@ describe('MwsWriteService', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    pluginContext?.unmount();
+    pluginContext = undefined;
   });
 
   it('calls the declared write route with typed set-power parameters', async () => {

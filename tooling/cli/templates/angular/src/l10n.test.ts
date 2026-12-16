@@ -23,8 +23,8 @@ describe('generated Angular locale reactivity', () => {
     const ru = {l10n: {title: 'Заголовок', button: 'Запустить', result: 'Русский результат', error: 'Ошибка'}};
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
-    const context = createTestPluginContext({i18n, kind: 'page'}).context;
-    const instance = await createInstance(root, context);
+    const pageFixture = createTestPluginContext({i18n, kind: 'page'});
+    const instance = await createInstance(root, pageFixture.context);
     await stabilize();
     const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
@@ -47,6 +47,7 @@ describe('generated Angular locale reactivity', () => {
     expect(result?.textContent?.trim()).toBe(ru.l10n.result);
     // __MNDW_BACKEND_ONLY_END__
     instance.unmount();
+    pageFixture.unmount();
   });
 
   it('sets a translated host title for widgets without drawing an internal heading', async () => {

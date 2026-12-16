@@ -1,11 +1,19 @@
 import type {RciQuery} from '@mndw/sdk';
 import {flushSync} from 'svelte';
 import {of} from 'rxjs';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {createInstance} from './index.js';
 import {createContainer, createI18n} from './test-helpers.js';
+
+const fixtures: Array<{unmount(): void}> = [];
+
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+});
 
 describe('RCI device-description widget plugin entry', () => {
   it('passes the context RCI manager and feedback services to the component', async () => {
@@ -32,6 +40,9 @@ describe('RCI device-description widget plugin entry', () => {
       i18n: createI18n(),
       overlay: {confirm},
     });
+
+    fixtures.push(fixture);
+
     const container = createContainer();
     const instance = createInstance(container, fixture.context);
 
@@ -77,6 +88,9 @@ describe('RCI device-description widget plugin entry', () => {
     const queue = vi.fn((_query: RciQuery) => of({description: 'Original'}));
     const i18n = createTestI18n({title: 'Device description EN'});
     const fixture = createTestPluginContext({kind: 'widget', i18n, device: {rci: {queue}}});
+
+    fixtures.push(fixture);
+
     const container = createContainer();
     const instance = createInstance(container, fixture.context);
 

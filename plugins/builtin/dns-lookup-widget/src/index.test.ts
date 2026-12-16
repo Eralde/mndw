@@ -2,10 +2,18 @@
 import {type BackendClient, type PluginContext} from '@mndw/sdk';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import type {MndwButton, MndwInput} from '@mndw/ui';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 import {createInstance} from './index.js';
+
+const fixtures: Array<{unmount(): void}> = [];
+
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+});
 
 function fakeContext(
   overrides?: Partial<BackendClient>,
@@ -13,11 +21,15 @@ function fakeContext(
 ): PluginContext {
   const call = vi.fn().mockResolvedValue({method: 'GET'});
 
-  return createTestPluginContext({
+  const fixture = createTestPluginContext({
     backend: {call, socket: vi.fn(), ...overrides} as BackendClient,
     i18n: options.i18n ?? createTestI18n(enCatalog),
     instanceId: options.instanceId ?? 'test-id',
-  }).context;
+  });
+
+  fixtures.push(fixture);
+
+  return fixture.context;
 }
 
 function queryElement<T extends Element>(container: Element, selector: string): T {
@@ -237,9 +249,10 @@ describe('createInstance', () => {
 
   it('shows a generic failure when the manifest declares no backend', async () => {
     const container = document.createElement('div');
-    const ctx = createTestPluginContext({i18n: createTestI18n(enCatalog)}).context;
+    const fixture = createTestPluginContext({i18n: createTestI18n(enCatalog)});
 
-    createInstance(container, ctx);
+    fixtures.push(fixture);
+    createInstance(container, fixture.context);
 
     const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 

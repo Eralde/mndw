@@ -18,6 +18,8 @@ import {fakeBackend} from './test-support/fake-backend';
 import {FakePluginStorage} from './test-support/plugin-storage.fake';
 import enCatalog from '../i18n/en.json';
 
+const fixtures: Array<{unmount(): void}> = [];
+
 function fakeContext(backend: BackendClient | null = null): {
   ctx: PluginContext;
   closeAll: ReturnType<typeof vi.fn>;
@@ -33,6 +35,9 @@ function fakeContext(backend: BackendClient | null = null): {
     instanceId: 'test',
     device: {rci: {queue}},
   });
+
+  fixtures.push(fixture);
+
   const ctx = Object.create(null) as Record<string, unknown>;
 
   const descriptors = Object.getOwnPropertyDescriptors(fixture.context);
@@ -103,6 +108,10 @@ describe('createInstance', () => {
   afterEach(() => {
     window.history.replaceState({}, '', '/');
     vi.useRealTimers();
+
+    for (const fixture of fixtures.splice(0)) {
+      fixture.unmount();
+    }
   });
 
   it('resolves after Angular bootstrap and leaves the mount empty after unmount', async () => {

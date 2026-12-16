@@ -15,6 +15,7 @@ interface FakeRci {
 }
 
 const mounted: Array<ReturnType<typeof mount>> = [];
+const fixtures: TestPluginContext[] = [];
 
 function fakeRci(handler: Queue): FakeRci {
   const queue = vi.fn<Queue>(handler);
@@ -27,6 +28,9 @@ function mountApp(
   fixture: TestPluginContext = createTestPluginContext({overlay: {confirm: () => Promise.resolve(false)}}),
 ): HTMLElement {
   const container = createContainer();
+
+  fixtures.push(fixture);
+
   const ctx: PluginContext = {
     ...fixture.context,
     device: {...fixture.context.device, rci},
@@ -76,6 +80,10 @@ afterEach(async () => {
   }
 
   document.body.replaceChildren();
+
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
 });
 
 describe('RCI device-description widget', () => {

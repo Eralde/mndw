@@ -6,11 +6,16 @@ import enCatalog from '../i18n/en.json';
 
 let host: HTMLElement;
 let instance: PluginInstance | null = null;
+const fixtures: Array<{unmount(): void}> = [];
 
 afterEach(() => {
   instance?.unmount();
   instance = null;
   host?.remove();
+
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
 });
 
 function withOverrides(context: PluginContext, overrides: Partial<PluginContext>): PluginContext {
@@ -45,6 +50,9 @@ function createDemoContext(
     instanceId: 'demo-1',
     i18n: options.i18n ?? createTestI18n(enCatalog),
   });
+
+  fixtures.push(fixture);
+
   const ctx = withOverrides(fixture.context, {
     device: {...fixture.context.device,
       info: {...fixture.context.device.info, deviceName: 'Router', vendor: 'Keenetic'}},

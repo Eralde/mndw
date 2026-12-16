@@ -2,7 +2,7 @@ import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {type WritableSignal, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {type TestI18n, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
@@ -108,6 +108,7 @@ describe('NodeDrawerComponent', () => {
   let forNode: (id: string) => NodeLoadResult;
   let loadSettings: WritableSignal<LoadSettings>;
   let testI18n: TestI18n;
+  let pluginContext: TestPluginContext | undefined;
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
@@ -134,6 +135,9 @@ describe('NodeDrawerComponent', () => {
     forNode = vi.fn((_id: string) => nodeLoadResult);
     loadSettings = signal({threshold: 70, intervalMinutes: 3});
     testI18n = createTestI18n(enCatalog);
+    pluginContext = createTestPluginContext({
+      device: {rci: {queue: settingsQueue as never}},
+    });
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-drawer.component.html')) {
         return Promise.resolve(drawerTemplate);
@@ -154,9 +158,7 @@ describe('NodeDrawerComponent', () => {
         {provide: NodeLoadService, useValue: {forNode}},
         {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
         {provide: MwsWriteService, useValue: {setPower, setName}},
-        {provide: RCI_MANAGER, useValue: createTestPluginContext({
-          device: {rci: {queue: settingsQueue as never}},
-        }).context.device.rci},
+        {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();
@@ -164,6 +166,8 @@ describe('NodeDrawerComponent', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    pluginContext?.unmount();
+    pluginContext = undefined;
   });
 
   it('renders identity, a compact wireless backhaul row, and clients for an extender', () => {

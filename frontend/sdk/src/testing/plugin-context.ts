@@ -77,6 +77,10 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   tick(timestamp?: number): void;
   emitEvent(event: MndwEvent): void;
   resync(): void;
+  /**
+   * Releases the fixture: closes overlay layers and removes their DOM from `document.body`, stops the tickers and
+   * aborts `context.signal`. Call it after each test; a fixture left mounted keeps its overlay DOM alive.
+   */
   unmount(): void;
 }
 

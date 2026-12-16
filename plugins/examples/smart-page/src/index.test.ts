@@ -9,11 +9,16 @@ import {createInstance} from './index';
 
 let host: HTMLElement;
 let instance: PluginInstance | null = null;
+const fixtures: Array<{unmount(): void}> = [];
 
 afterEach(async () => {
   await instance?.unmount();
   instance = null;
   host?.remove();
+
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
 });
 
 describe('createInstance', () => {
@@ -33,6 +38,9 @@ describe('createInstance', () => {
       });
     });
     const fixture = createTestPluginContext({kind: 'page', i18n: createTestI18n(enCatalog)});
+
+    fixtures.push(fixture);
+
     const context = {
       ...fixture.context,
       device: {
@@ -95,6 +103,9 @@ describe('createInstance', () => {
       kind: 'page',
       i18n: createTestI18n({...enCatalog, 'discovery-not-run': 'Discovery has not run yet.'}),
     });
+
+    fixtures.push(fixture);
+
     const context = {
       ...fixture.context,
       backend,
@@ -135,6 +146,9 @@ describe('createInstance', () => {
       discover: new Response(JSON.stringify({schemaVersion: 1, error: {code: errorCode}}), {status: 409}),
     });
     const fixture = createTestPluginContext({kind: 'page', i18n: createTestI18n(enCatalog)});
+
+    fixtures.push(fixture);
+
     const context = {...fixture.context, backend};
 
     host = document.createElement('div');
@@ -171,6 +185,9 @@ describe('createInstance', () => {
     ): Promise<void> {
       const backend = createTestBackend({snapshot: new Response(JSON.stringify(snapshot), {status: 200}), ...routes});
       const fixture = createTestPluginContext({kind: 'page', i18n: createTestI18n(enCatalog)});
+
+      fixtures.push(fixture);
+
       const context = {
         ...fixture.context,
         backend,

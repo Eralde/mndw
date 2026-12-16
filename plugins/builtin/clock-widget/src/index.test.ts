@@ -33,6 +33,7 @@ describe('createInstance', () => {
 
     instance.unmount();
     fixture.tick(2000);
+    fixture.unmount();
 
     expect(host.innerHTML).toBe('');
   });
@@ -47,6 +48,7 @@ describe('createInstance', () => {
     expect(time?.getAttribute('style')).toContain('font-size: clamp(var(--mndw-type-body-size), 13cqw,');
     expect(time?.getAttribute('style')).toContain('var(--mndw-type-metric-size))');
     instance.unmount();
+    fixture.unmount();
   });
 
   it('updates the visible clock and accessible label after a locale switch', () => {
@@ -67,5 +69,6 @@ describe('createInstance', () => {
     expect(time?.getAttribute('aria-label')).toBe('Часы RU');
     expect(setTileTitle).toHaveBeenLastCalledWith('Часы RU');
     instance.unmount();
+    fixture.unmount();
   });
 });

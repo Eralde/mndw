@@ -486,6 +486,33 @@ subscription.unsubscribe();
 void values;
 ```
 
+Call `fixture.unmount()` after every test that creates a fixture, for example in `afterEach`. The fixture owns state
+that outlives the test body: overlay layers it mounted into `document.body`, tickers and refresh loops, and the
+`ctx.signal` your code listens to. `unmount()` removes the layers, stops the tickers and aborts the signal. A fixture
+left mounted keeps its overlay DOM, so the document grows with every test, which slows a suite and can exhaust memory.
+Calling `unmount()` twice is safe.
+
+```ts
+import {type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
+import {afterEach} from 'vitest';
+
+const fixtures: TestPluginContext[] = [];
+
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+});
+
+export function createFixture(): TestPluginContext {
+  const fixture = createTestPluginContext();
+
+  fixtures.push(fixture);
+
+  return fixture;
+}
+```
+
 ## Toasts
 
 Use `ctx.toast` for brief feedback after an operation, such as a successful save or a failed connection. Keep persistent,

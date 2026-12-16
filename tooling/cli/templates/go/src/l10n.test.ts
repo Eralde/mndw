@@ -2,9 +2,17 @@
 
 import type {BackendClient, PluginContext} from '@mndw/sdk';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createInstance} from './index.js';
+
+const fixtures: Array<{unmount(): void}> = [];
+
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+});
 
 const contextFor = (
   i18n: ReturnType<typeof createTestI18n>,
@@ -13,6 +21,8 @@ const contextFor = (
   setTileTitle = vi.fn(),
 ): PluginContext => {
   const fixture = createTestPluginContext({i18n, backend: backend as BackendClient | undefined, kind});
+
+  fixtures.push(fixture);
 
   return {
     ...fixture.context,

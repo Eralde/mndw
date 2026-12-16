@@ -8,12 +8,25 @@ import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 // __MNDW_NO_BACKEND_END__
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import App from './App.vue';
 import {createInstance} from './index.js';
 
-const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext =>
-  createTestPluginContext({i18n, kind: 'page'}).context;
+const fixtures: Array<{unmount(): void}> = [];
+
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) {
+    fixture.unmount();
+  }
+});
+
+const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext => {
+  const fixture = createTestPluginContext({i18n, kind: 'page'});
+
+  fixtures.push(fixture);
+
+  return fixture.context;
+};
 
 describe('generated Vue locale reactivity', () => {
   it('updates the visible title without remounting', async () => {

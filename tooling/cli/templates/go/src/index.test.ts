@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createInstance} from './index.js';
-import {makeStubContext} from './test-helpers.js';
+import {makeStubContext, unmountStubContexts} from './test-helpers.js';
+
+afterEach(unmountStubContexts);
 
 describe('generated frontend', () => {
   it('calls hello and renders the typed message after a button click', async () => {

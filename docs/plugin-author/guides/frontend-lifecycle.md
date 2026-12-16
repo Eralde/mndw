@@ -443,7 +443,13 @@ export function describeLink(t: Translator, speedMbps: number, uptimeSeconds: nu
 }
 ```
 
-Use `wifi.encryption.disabled`, `wifi.band.2`, and `error.integer-only` as keys. Framework helpers keep child
+Use `wifi.encryption.disabled`, `wifi.band.2`, and `error.integer-only` as keys.
+
+Two keys belong to mndw: `manifest.label` and `manifest.description` give the plugin's name and description in
+each language, and mndw reads them for the plugin list, the approval dialog and the dashboard. Name every other key
+yourself and group the keys by meaning, such as `action.*`, `status.*` and `error.*`.
+
+Framework helpers keep child
 components in sync: Svelte uses `createTranslator` from `@mndw/sdk/svelte`, Vue uses `useTranslator` from
 `@mndw/sdk/vue`, and Angular uses `createTranslatorSignals` from `@mndw/sdk/angular` with `DestroyRef`. Angular roots
 can provide one translator with `provideTranslator(ctx.i18n)` and child components inject `TRANSLATOR`. Vanilla code

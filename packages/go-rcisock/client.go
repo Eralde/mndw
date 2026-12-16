@@ -2,6 +2,7 @@ package rcisock
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -12,6 +13,11 @@ import (
 const (
 	defaultIOTimeout     = 5 * time.Second
 	defaultMaxFrameBytes = 8 << 20
+)
+
+var (
+	errHandshakeContextRequired = errors.New("handshake context is required")
+	errCallContextRequired      = errors.New("call context is required")
 )
 
 type ClientOption func(*Client)
@@ -85,9 +91,10 @@ func NewClient(conn net.Conn, options ...ClientOption) *Client {
 	return client
 }
 
+// Handshake negotiates protocol capabilities using a non-nil operation context.
 func (c *Client) Handshake(ctx context.Context, hello ClientHello) error {
 	if ctx == nil {
-		ctx = context.Background()
+		return errHandshakeContextRequired
 	}
 
 	c.handshakeMu.Lock()
@@ -171,9 +178,10 @@ func (c *Client) Handshake(ctx context.Context, hello ClientHello) error {
 	return nil
 }
 
+// Call sends one request using a non-nil operation context.
 func (c *Client) Call(ctx context.Context, frame RequestFrame) (ResponseFrame, error) {
 	if ctx == nil {
-		ctx = context.Background()
+		return ResponseFrame{}, errCallContextRequired
 	}
 
 	requestContext, cancel := context.WithTimeout(ctx, c.ioTimeout)

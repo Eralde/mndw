@@ -25,6 +25,19 @@ func TestOptionNormalizationUsesResolvedIOTimeout(t *testing.T) {
 	}
 }
 
+func TestHandshakeAndCallRequireContext(t *testing.T) {
+	client := NewClient(&recordingConn{})
+	var missing context.Context
+
+	if err := client.Handshake(missing, ClientHello{}); !errors.Is(err, errHandshakeContextRequired) {
+		t.Fatalf("Handshake(missing context) error = %v, want required-context error", err)
+	}
+
+	if _, err := client.Call(missing, RequestFrame{}); !errors.Is(err, errCallContextRequired) {
+		t.Fatalf("Call(missing context) error = %v, want required-context error", err)
+	}
+}
+
 func TestCloseIsIdempotentAndReturnsFirstCloseError(t *testing.T) {
 	closeErr := errors.New("close failed")
 	connection := &recordingConn{closeErr: closeErr}

@@ -16,7 +16,6 @@ const FIELD_OF_CODE: Readonly<Record<string, SettingsField>> = {
   'bad-keep-local': 'keepLocal',
   'bad-cron': 'cron',
   'bad-disk': 'disk',
-  'no-disk': 'disk',
   'disk-missing': 'disk',
   'disk-unsupported': 'disk',
   'unsafe-folder': 'subfolder',

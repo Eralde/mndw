@@ -25,11 +25,11 @@ const (
 	maxSlotsPerLimit = 100
 )
 
-// plausibleAfter is a date before the first release. A clock earlier than this
+// PlausibleAfter is a date before the first release. A clock earlier than this
 // has not been set (a router boots with the date of 1970 until NTP answers): the
 // scheduler does nothing at such a time and takes no times from it, so the jump
 // to the real date is not read as a long wait that left slots to run or report.
-var plausibleAfter = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+var PlausibleAfter = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // Clock is the wall clock and the wait for the next tick.
 type Clock interface {
@@ -193,7 +193,7 @@ func (s *Scheduler) Tick(now time.Time) {
 }
 
 func plausible(t time.Time) bool {
-	return !t.Before(plausibleAfter)
+	return !t.Before(PlausibleAfter)
 }
 
 func (s *Scheduler) countTick() {

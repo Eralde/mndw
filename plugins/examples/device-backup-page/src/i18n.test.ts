@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {enCatalog, goConstants, ruCatalog} from './test-support/catalogs';
-import {ERROR_REASONS} from './model/header-status';
+import {CLOUD_CODES, CLOUD_STEPS} from './model/cloud-text';
+import {ERROR_REASONS, WARNING_REASONS} from './model/header-status';
 import {RUN_CODES} from './model/run-text';
 import {SETTINGS_ERROR_CODES} from './model/settings-errors';
 
@@ -42,8 +43,15 @@ describe('the catalogs', () => {
   });
 
   it('call the password the security key, as the router\'s own interface does', () => {
-    expect(Object.values(en).filter((text) => /password/i.test(text))).toEqual([]);
-    expect(Object.values(ru).filter((text) => /парол/i.test(text))).toEqual([]);
+    // The cloud card has its own passwords: the one of the cloud service, which is not the router's key.
+    const router = (catalog: Record<string, string>): string[] => {
+      return Object.entries(catalog)
+        .filter(([key]) => !key.startsWith('cloud.'))
+        .map(([, text]) => text);
+    };
+
+    expect(router(en).filter((text) => /password/i.test(text))).toEqual([]);
+    expect(router(ru).filter((text) => /парол/i.test(text))).toEqual([]);
     expect(en['password.title']).toBe('Security key');
     expect(ru['password.title']).toBe('Ключ безопасности');
   });
@@ -65,12 +73,24 @@ describe('the catalogs', () => {
   });
 
   it('word every state and error reason of the header', () => {
-    for (const key of ['on', 'off', 'error']) {
+    for (const key of ['on', 'off', 'warning', 'error']) {
       expect(en[`status.${key}`], key).toBeDefined();
     }
 
-    for (const reason of ERROR_REASONS) {
+    for (const reason of [...ERROR_REASONS, ...WARNING_REASONS]) {
       expect(en[`status.reason.${reason}`], reason).toBeDefined();
+    }
+  });
+
+  it('name every code of the cloud and every step of an upload', () => {
+    expect([...CLOUD_CODES].sort()).toEqual(goConstants('cloud/codes.go', 'Code').sort());
+
+    for (const code of [...CLOUD_CODES, 'cloud-delete-failed-temp', 'bad-cloud-url-s3', 'unknown']) {
+      expect(en[`cloud.code.${code}`], code).toBeDefined();
+    }
+
+    for (const step of CLOUD_STEPS) {
+      expect(en[`cloud.step.${step}`], step).toBeDefined();
     }
   });
 

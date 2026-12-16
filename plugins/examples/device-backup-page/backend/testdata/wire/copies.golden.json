@@ -3,6 +3,7 @@
   "body": {
     "copies": [
       {
+        "cloudAt": "2026-12-13T12:10:00Z",
         "durationMs": 13000,
         "name": "KN-3811_nightly_6.00.A.0.0-0_router_backup_2026-12-12T20-23-06.813Z",
         "size": 10,

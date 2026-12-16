@@ -1,4 +1,23 @@
 {
+  "cloud-settings-bad-url": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "bad-cloud-url",
+        "field": "url"
+      },
+      "ok": false
+    }
+  },
+  "cloud-upload-off": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "cloud-off"
+      },
+      "ok": false
+    }
+  },
   "copies-no-disk": {
     "status": 409,
     "body": {
@@ -71,16 +90,6 @@
     "body": {
       "error": {
         "code": "disk-missing",
-        "field": "disk"
-      },
-      "ok": false
-    }
-  },
-  "settings-no-disk": {
-    "status": 409,
-    "body": {
-      "error": {
-        "code": "no-disk",
         "field": "disk"
       },
       "ok": false

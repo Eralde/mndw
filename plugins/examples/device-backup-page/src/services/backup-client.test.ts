@@ -25,6 +25,14 @@ describe('the backend answers as the page reads them', () => {
     'schedule-preview': (call) => ({...previewBody((call.options.body as {cron: string}).cron)}),
     'run': responseOf(errors['run-no-disk']),
     'delete-copy': responseOf(errors['delete-not-found']),
+    'cloud-settings': (call) =>
+      responseOf(
+        (call.options.body as {check?: boolean}).check === true
+          ? golden<Answer>('cloud-check-failed')
+          : golden<Answer>('cloud-saved'),
+      ),
+    'cloud-upload': responseOf(errors['cloud-upload-off']),
+    'cloud-forget': responseOf(golden<Answer>('cloud-saved')),
   });
   const client = new BackupClient(backend);
 
@@ -60,6 +68,35 @@ describe('the backend answers as the page reads them', () => {
   it('gives a text the parser refuses as an answer, not an error', async () => {
     expect(await client.preview('0 25 * * *')).toMatchObject({ok: false, error: {code: 'out-of-range'}});
     expect(await client.preview('0 4 * * 1')).toMatchObject({ok: true, fields: {dow: [1]}});
+  });
+
+  it('reads the cloud state of the status and the cloud mark of a copy', async () => {
+    const refused = new BackupClient(createTestBackend({
+      status: responseOf(golden<Answer>('status-cloud-failed')),
+      copies: responseOf(golden<Answer>('copies')),
+    }));
+    const status = await refused.status();
+    const copies = await refused.copies();
+
+    expect(status.cloud.settings).toMatchObject({kind: 'webdav', noDelete: true, webdav: {passwordSet: true}});
+    expect(status.cloud.last).toMatchObject({ok: false, code: 'cloud-server', remoteStatus: 502, step: 'put'});
+    expect(status.cloud.remote).toMatchObject({count: 1});
+    expect(copies.ok && copies.value.copies.map((copy) => copy.cloudAt)).toEqual(['2026-12-13T12:10:00Z', null]);
+  });
+
+  it('keeps what a failed cloud check says about the server, and what a save stores', async () => {
+    const input = {enabled: true, kind: 'webdav', folder: 'f', keepCloud: 7, noDelete: false} as const;
+
+    expect(await client.checkCloud(input)).toMatchObject({
+      ok: false,
+      failure: {status: 422, code: 'cloud-auth', step: 'put', remoteStatus: 401, host: 'cloud.example.test'},
+    });
+    expect(await client.saveCloud(input)).toMatchObject({
+      ok: true,
+      value: {noDelete: true, webdav: {passwordSet: true}},
+    });
+    expect(await client.sendNow()).toMatchObject({ok: false, failure: {status: 409, code: 'cloud-off'}});
+    expect(await client.forgetCloud()).toMatchObject({ok: true, value: {kind: 'webdav'}});
   });
 
   it('rejects when the status route is refused', async () => {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,8 +19,11 @@ const (
 	DefaultCron      = "30 3 * * *"
 	DefaultKeepLocal = 7
 	DefaultSubfolder = "mndw-backups"
+	DefaultKeepCloud = 7
 	MinKeepLocal     = 1
 	MaxKeepLocal     = 30
+	MinKeepCloud     = 1
+	MaxKeepCloud     = 30
 )
 
 // Settings are what the page edits. SavedAt is set by every save: a schedule
@@ -71,6 +75,69 @@ type State struct {
 	Missed *time.Time `json:"missed,omitempty"`
 }
 
+// CloudWebDAV holds the WebDAV destination and its login. Password is kept
+// only in cloud.json and is never part of a page response.
+type CloudWebDAV struct {
+	URL      string `json:"url"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// CloudS3 holds an S3-compatible destination and its keys. SecretKey is kept
+// only in cloud.json and is never part of a page response.
+type CloudS3 struct {
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	AccessKey string `json:"accessKey"`
+	SecretKey string `json:"secretKey"`
+}
+
+// Cloud is the saved destination. Only the block selected by Kind is stored.
+type Cloud struct {
+	Enabled   bool         `json:"enabled"`
+	Kind      string       `json:"kind"`
+	Folder    string       `json:"folder"`
+	KeepCloud int          `json:"keepCloud"`
+	NoDelete  bool         `json:"noDelete"`
+	WebDAV    *CloudWebDAV `json:"webdav,omitempty"`
+	S3        *CloudS3     `json:"s3,omitempty"`
+}
+
+// CloudSent is a local copy confirmed at the current cloud destination.
+type CloudSent struct {
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
+}
+
+// CloudOwed is a copy that must be sent after restart. Retry timing is held in
+// memory; only the attempt number is durable.
+type CloudOwed struct {
+	Name    string `json:"name"`
+	Attempt int    `json:"attempt"`
+}
+
+// CloudLast is the last upload result. It contains diagnostic metadata only,
+// never a URL, login, key, or response text.
+type CloudLast struct {
+	Name         string    `json:"name"`
+	OK           bool      `json:"ok"`
+	Code         string    `json:"code,omitempty"`
+	RemoteStatus int       `json:"remoteStatus,omitempty"`
+	Step         string    `json:"step,omitempty"`
+	Host         string    `json:"host,omitempty"`
+	At           time.Time `json:"at"`
+}
+
+// CloudState contains upload progress that must survive a restart. It has no
+// retry time: the router's wall clock can change while the process is stopped.
+type CloudState struct {
+	Sent    []CloudSent `json:"sent,omitempty"`
+	Owed    *CloudOwed  `json:"owed,omitempty"`
+	Last    *CloudLast  `json:"last,omitempty"`
+	Warning string      `json:"warning,omitempty"`
+}
+
 // Store reads and writes the files. Calls are safe from several goroutines.
 type Store struct {
 	dir string
@@ -83,7 +150,138 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
+	if err := removeCloudTemps(dir); err != nil {
+		return nil, err
+	}
+
 	return &Store{dir: dir}, nil
+}
+
+// Cloud returns the saved destination, or disabled defaults when its file is
+// missing or damaged.
+func (s *Store) Cloud() Cloud {
+	cloud := Cloud{Kind: "webdav", Folder: DefaultSubfolder, KeepCloud: DefaultKeepCloud}
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	loaded := cloud
+
+	if found, _ := s.read("cloud.json", &loaded); found {
+		cloud = loaded
+	}
+
+	return cloud
+}
+
+// SaveCloud replaces cloud.json and drops the inactive kind's secret.
+func (s *Store) SaveCloud(cloud Cloud) error {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	previous := Cloud{Kind: "webdav", Folder: DefaultSubfolder}
+
+	if _, err := s.read("cloud.json", &previous); err != nil {
+		return err
+	}
+
+	switch cloud.Kind {
+	case "webdav":
+		cloud.S3 = nil
+	case "s3":
+		cloud.WebDAV = nil
+	default:
+		cloud.WebDAV, cloud.S3 = nil, nil
+	}
+
+	if cloudDestination(previous) != cloudDestination(cloud) {
+		if err := os.Remove(filepath.Join(s.dir, "cloud-state.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+
+	return s.write("cloud.json", cloud)
+}
+
+type cloudDestinationKey struct {
+	kind     string
+	folder   string
+	url      string
+	user     string
+	endpoint string
+	bucket   string
+}
+
+func cloudDestination(cloud Cloud) cloudDestinationKey {
+	destination := cloudDestinationKey{kind: cloud.Kind, folder: cloud.Folder}
+
+	switch cloud.Kind {
+	case "webdav":
+		if cloud.WebDAV != nil {
+			destination.url, destination.user = cloud.WebDAV.URL, cloud.WebDAV.User
+		}
+	case "s3":
+		if cloud.S3 != nil {
+			destination.endpoint, destination.bucket = cloud.S3.Endpoint, cloud.S3.Bucket
+		}
+	}
+
+	return destination
+}
+
+// ForgetCloud removes both cloud files and temporary settings writes.
+func (s *Store) ForgetCloud() error {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	var result error
+
+	for _, name := range []string{"cloud.json", "cloud-state.json"} {
+		err := os.Remove(filepath.Join(s.dir, name))
+
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, err)
+		}
+	}
+
+	return errors.Join(result, removeCloudTemps(s.dir))
+}
+
+// CloudState returns the durable upload state, or an empty state when its file
+// is missing or damaged.
+func (s *Store) CloudState() CloudState {
+	var state CloudState
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	if found, _ := s.read("cloud-state.json", &state); !found {
+		return CloudState{}
+	}
+
+	return state
+}
+
+// UpdateCloudState changes the cloud state under one lock so concurrent upload
+// and retention updates cannot undo each other.
+func (s *Store) UpdateCloudState(change func(*CloudState)) error {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	var state CloudState
+
+	if found, _ := s.read("cloud-state.json", &state); !found {
+		state = CloudState{}
+	}
+
+	change(&state)
+
+	return s.write("cloud-state.json", state)
 }
 
 // Settings returns the saved settings, or the defaults.
@@ -244,4 +442,28 @@ func (s *Store) write(name string, value any) error {
 	}
 
 	return nil
+}
+
+// removeCloudTemps drops settings files left between the temporary write and
+// rename. These files contain credentials just like cloud.json.
+func removeCloudTemps(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+
+	var result error
+
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "cloud.json.tmp-") {
+			continue
+		}
+
+		err := os.Remove(filepath.Join(dir, entry.Name()))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, err)
+		}
+	}
+
+	return result
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"device-backup-page/internal/backup"
+	"device-backup-page/internal/cloud"
 	"device-backup-page/internal/disk"
 	"device-backup-page/internal/folder"
 	"device-backup-page/internal/naming"
@@ -56,12 +57,30 @@ func (f fakeDisks) List(context.Context) ([]disk.Disk, error) {
 	return []disk.Disk{{UUID: diskUUID, Mount: f.mount, Dev: devOf(f.mount), FSType: "ext4", Usable: true, Entware: true, TotalBytes: 9, FreeBytes: 4}}, nil
 }
 
+type fakeCloudRemote struct {
+	uploadErr error
+	deleteErr error
+}
+
+func (f *fakeCloudRemote) Upload(_ context.Context, _ string, _ io.ReadSeeker, _ int64, _ func(int64)) error {
+	return f.uploadErr
+}
+
+func (*fakeCloudRemote) Stat(context.Context, string) (cloud.Entry, error) {
+	return cloud.Entry{}, cloud.ErrNotFound
+}
+
+func (*fakeCloudRemote) List(context.Context) ([]cloud.Entry, error) { return []cloud.Entry{}, nil }
+
+func (f *fakeCloudRemote) Delete(context.Context, string) error { return f.deleteErr }
+
 type api struct {
 	handler http.Handler
 	store   *store.Store
 	dir     string
 	release chan struct{}
 	once    sync.Once
+	remote  *fakeCloudRemote
 }
 
 // unblock lets a run that waits in the fake router go on.
@@ -84,17 +103,22 @@ func newAPI(t *testing.T) *api {
 		t.Fatal(err)
 	}
 
-	svc := service.New(context.Background(), service.Options{
+	ctx, stop := context.WithCancel(context.Background())
+	remote := &fakeCloudRemote{}
+	svc := service.New(ctx, service.Options{
 		Router: fakeRouter{release: a.release}, Disks: fakeDisks{mount: mount}, Store: storage,
-		Now:    func() time.Time { return time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC) },
-		Backup: backup.Options{MinCopyBytes: 1},
+		Now:            func() time.Time { return time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC) },
+		NewCloudRemote: func(store.Cloud) (cloud.Remote, error) { return remote, nil },
+		Backup:         backup.Options{MinCopyBytes: 1},
 	})
 
 	a.handler = New(svc, "device-backup-page", 1)
+	a.remote = remote
 
 	// A run still going would write into the temp dir while it is removed.
 	t.Cleanup(func() {
 		a.unblock()
+		stop()
 		svc.Wait()
 	})
 
@@ -148,6 +172,9 @@ func TestRoutesAnswerOnlyTheirOwnMethod(t *testing.T) {
 		{"POST", "/status", 405},
 		{"GET", "/run", 405},
 		{"GET", "/settings", 405},
+		{"GET", "/cloud/settings", 405},
+		{"GET", "/cloud/upload", 405},
+		{"GET", "/cloud/forget", 405},
 		{"GET", "/nope", 404},
 		{"GET", "/copies/some-name", 404},
 	}
@@ -162,6 +189,79 @@ func TestRoutesAnswerOnlyTheirOwnMethod(t *testing.T) {
 
 	if ready["pluginId"] != "device-backup-page" || ready["protocolVersion"] != float64(1) {
 		t.Fatalf("got %v", ready)
+	}
+}
+
+func TestCloudRoutesAndStatusNeverReturnEitherSecret(t *testing.T) {
+	a := newAPI(t)
+	webDAV := `{"enabled":true,"kind":"webdav","folder":"mndw-backups","keepCloud":7,"noDelete":false,"webdav":{"url":"https://cloud.example.test/dav/","user":"router","password":"webdav-secret"},"force":true}`
+
+	webDAVSaved := a.call("POST", "/cloud/settings", webDAV)
+
+	if webDAVSaved.Code != http.StatusOK {
+		t.Fatalf("save WebDAV: %d %s", webDAVSaved.Code, webDAVSaved.Body)
+	}
+
+	a.remote.uploadErr = &cloud.Error{Code: cloud.CodeAuth, RemoteStatus: 401, Step: "put"}
+	webDAVFailed := a.call("POST", "/cloud/settings", strings.Replace(webDAV, `,"force":true`, "", 1))
+	a.remote.uploadErr = nil
+
+	answers := []*httptest.ResponseRecorder{
+		webDAVSaved,
+		webDAVFailed,
+		a.call("GET", "/status", ""),
+		a.call("POST", "/cloud/upload", `{}`),
+		a.call("POST", "/cloud/forget", `{}`),
+		a.call("GET", "/status", ""),
+	}
+
+	for _, answer := range answers {
+		if strings.Contains(answer.Body.String(), "webdav-secret") {
+			t.Errorf("WebDAV secret in response: %s", answer.Body)
+		}
+	}
+
+	s3 := `{"enabled":true,"kind":"s3","folder":"mndw-backups","keepCloud":7,"noDelete":false,"s3":{"endpoint":"s3.example.test","region":"us-east-1","bucket":"router-backups","accessKey":"visible-access-key","secretKey":"s3-secret"},"force":true}`
+	s3Saved := a.call("POST", "/cloud/settings", s3)
+
+	if s3Saved.Code != http.StatusOK {
+		t.Fatalf("save S3: %d %s", s3Saved.Code, s3Saved.Body)
+	}
+
+	answers = []*httptest.ResponseRecorder{
+		s3Saved, a.call("POST", "/cloud/upload", `{}`), a.call("GET", "/status", ""),
+		a.call("POST", "/cloud/forget", `{}`), a.call("GET", "/status", ""),
+	}
+
+	for _, answer := range answers {
+		if strings.Contains(answer.Body.String(), "s3-secret") {
+			t.Errorf("S3 secret in response: %s", answer.Body)
+		}
+	}
+
+	if !strings.Contains(s3Saved.Body.String(), "visible-access-key") {
+		t.Fatalf("access key should be shown: %s", s3Saved.Body)
+	}
+}
+
+func TestACloudCheckAnswersTheProbeAndSavesNothing(t *testing.T) {
+	a := newAPI(t)
+	form := `{"enabled":true,"kind":"webdav","folder":"mndw-backups","keepCloud":7,"noDelete":false,"webdav":{"url":"https://cloud.example.test/dav/","user":"router","password":"check-secret"},"check":true}`
+
+	passed := a.call("POST", "/cloud/settings", form)
+
+	if passed.Code != http.StatusOK || strings.Contains(passed.Body.String(), "settings") {
+		t.Fatalf("a passed check: %d %s", passed.Code, passed.Body)
+	}
+
+	a.remote.uploadErr = &cloud.Error{Code: cloud.CodeAuth, RemoteStatus: 401, Step: "put"}
+
+	if failed := a.call("POST", "/cloud/settings", form); failed.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a failed check: %d %s", failed.Code, failed.Body)
+	}
+
+	if status := a.call("GET", "/status", ""); strings.Contains(status.Body.String(), `"url":"https://cloud.example.test`) {
+		t.Fatalf("a check must save nothing: %s", status.Body)
 	}
 }
 

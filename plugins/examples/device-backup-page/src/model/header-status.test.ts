@@ -12,6 +12,14 @@ const status = (change?: (body: Record<string, any>) => void): Status => {
   return decodeStatus(body);
 };
 
+const cloudStatus = (name: string, change?: (body: Record<string, any>) => void): Status => {
+  const body = structuredClone(golden<{body: Record<string, any>}>(name).body);
+
+  change?.(body);
+
+  return decodeStatus(body);
+};
+
 const copies = (change?: Partial<CopiesAnswer>): CopiesAnswer => ({
   diskPresent: true,
   copies: [],
@@ -71,6 +79,28 @@ describe('the state the header names', () => {
       }],
       ['a full disk', {copies: copies({freeBytes: 0, neededBytes: 50})}, {state: 'error', reason: 'no-space'}],
       ['a list that is not read yet', {copies: null}, {state: 'on', reason: null}],
+      ['a send to the cloud that failed with no retry waiting', {status: cloudStatus('status-cloud-failed')}, {
+        state: 'warning',
+        reason: 'cloud-failed',
+      }],
+      ['a send to the cloud that failed with a retry waiting', {status: cloudStatus('status-cloud-retry')}, {
+        state: 'on',
+        reason: null,
+      }],
+      ['a failed send while the cloud is switched off', {
+        status: cloudStatus('status-cloud-failed', (body) => {
+          body.cloud.settings.enabled = false;
+        }),
+      }, {state: 'on', reason: null}],
+      ['a failed send while another one is going', {
+        status: cloudStatus('status-cloud-failed', (body) => {
+          body.cloud.upload = {name: body.cloud.last.name, bytes: 1, size: 2};
+        }),
+      }, {state: 'on', reason: null}],
+      ['a failed send and a disk that is away: the error wins', {
+        status: cloudStatus('status-cloud-failed'),
+        copies: copies({diskPresent: false, freeBytes: null, neededBytes: null}),
+      }, {state: 'error', reason: 'disk-away'}],
     ] as const,
   )('%s', (_name, change, expected) => {
     expect(headerStatus(input(change as Partial<HeaderInput>))).toEqual(expected);

@@ -1,0 +1,40 @@
+// Package cloud owns cloud destination settings and the shared upload contract.
+package cloud
+
+// Upload, check, state, and settings codes are part of the plugin's wire
+// contract. Keep their values stable for the page and stored cloud state.
+const (
+	CodeAuth             = "cloud-auth"
+	CodeForbidden        = "cloud-forbidden"
+	CodeNotFound         = "cloud-not-found"
+	CodeFull             = "cloud-full"
+	CodeRegion           = "cloud-region"
+	CodeMoved            = "cloud-moved"
+	CodeTLS              = "cloud-tls"
+	CodeNoRoots          = "cloud-no-roots"
+	CodeExists           = "cloud-exists"
+	CodeClock            = "cloud-clock"
+	CodeServer           = "cloud-server"
+	CodeDNS              = "cloud-dns"
+	CodeUnreachable      = "cloud-unreachable"
+	CodeTimeout          = "cloud-timeout"
+	CodeBadSize          = "cloud-bad-size"
+	CodeDiskAway         = "cloud-disk-away"
+	CodeReadFailed       = "cloud-read-failed"
+	CodeNoCopy           = "cloud-no-copy"
+	CodeOff              = "cloud-off"
+	CodeAlready          = "cloud-already"
+	CodeBusy             = "busy"
+	CodeDeleteFailed     = "cloud-delete-failed"
+	CodeDeleteRefused    = "cloud-delete-refused"
+	CodeListTooBig       = "cloud-list-too-big"
+	CodeBadCloudKind     = "bad-cloud-kind"
+	CodeBadCloudURL      = "bad-cloud-url"
+	CodeBadCloudUser     = "bad-cloud-user"
+	CodeBadCloudPassword = "bad-cloud-password"
+	CodeBadCloudRegion   = "bad-cloud-region"
+	CodeBadCloudBucket   = "bad-cloud-bucket"
+	CodeBadCloudKey      = "bad-cloud-key"
+	CodeBadCloudFolder   = "bad-cloud-folder"
+	CodeBadKeepCloud     = "bad-keep-cloud"
+)

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "page",
   "label": "Backup",
-  "description": "Save the router's full backup to a disk on a schedule. Sends the router's copy command to write the backup file.",
+  "description": "Save the router's full backup to a disk on a schedule and send confirmed copies to WebDAV or S3.",
   "route": "/backup",
   "entry": "index.js",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
@@ -13,6 +13,7 @@
     "kind": "service",
     "protocolVersion": 1,
     "command": "backend/device-backup-page",
+    "packages": ["ca-bundle"],
     "routes": [
       {"id": "status", "transport": "http", "method": "GET", "path": "status", "access": "session"},
       {"id": "disks", "transport": "http", "method": "GET", "path": "disks", "access": "session"},
@@ -21,7 +22,10 @@
       {"id": "settings", "transport": "http", "method": "POST", "path": "settings", "access": "session", "maxBodyBytes": 4096},
       {"id": "schedule-preview", "transport": "http", "method": "POST", "path": "schedule/preview", "access": "session", "maxBodyBytes": 4096},
       {"id": "run", "transport": "http", "method": "POST", "path": "run", "access": "session", "maxBodyBytes": 1024},
-      {"id": "delete-copy", "transport": "http", "method": "POST", "path": "copies/delete", "access": "session", "maxBodyBytes": 4096}
+      {"id": "delete-copy", "transport": "http", "method": "POST", "path": "copies/delete", "access": "session", "maxBodyBytes": 4096},
+      {"id": "cloud-settings", "transport": "http", "method": "POST", "path": "cloud/settings", "access": "session", "maxBodyBytes": 4096},
+      {"id": "cloud-upload", "transport": "http", "method": "POST", "path": "cloud/upload", "access": "session", "maxBodyBytes": 1024},
+      {"id": "cloud-forget", "transport": "http", "method": "POST", "path": "cloud/forget", "access": "session", "maxBodyBytes": 1024}
     ]
   }
 }

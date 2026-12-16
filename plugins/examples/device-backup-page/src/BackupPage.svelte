@@ -1,12 +1,13 @@
 <script lang="ts">
 import {mount, onMount, unmount} from 'svelte';
-import type {PluginContext} from '@mndw/sdk';
+import type {LeaveCheck, PagePluginContext} from '@mndw/sdk';
 import type {MndwTabs} from '@mndw/ui';
 import {createTranslator} from '@mndw/sdk/svelte';
 import CloudCard from './components/CloudCard.svelte';
 import CopiesCard from './components/CopiesCard.svelte';
 import DestinationCard from './components/DestinationCard.svelte';
 import KeyDialog from './components/KeyDialog.svelte';
+import LeaveDialog from './components/LeaveDialog.svelte';
 import PasswordCard from './components/PasswordCard.svelte';
 import RunCard from './components/RunCard.svelte';
 import ScheduleCard from './components/ScheduleCard.svelte';
@@ -61,7 +62,7 @@ const PREVIEW_DEBOUNCE_MS = 300;
 const KEEP_MIN = 1;
 const KEEP_MAX = 30;
 
-let {context}: {context: PluginContext} = $props();
+let {context}: {context: PagePluginContext} = $props();
 // svelte-ignore state_referenced_locally
 const translator = createTranslator(context.i18n);
 // svelte-ignore state_referenced_locally
@@ -103,6 +104,8 @@ let previewFor = $state<string | null>(null);
 let previewFailed = $state(false);
 let problems = $state<Partial<Record<SettingsField, string>>>({});
 let saving = $state(false);
+// The promise of the Save currently running, if any: "Save and leave" waits for it instead of starting a second one.
+let pendingSave: Promise<void> | null = null;
 let justSaved = $state(false);
 let runProblem = $state<string | null>(null);
 let sendProblem = $state<string | null>(null);
@@ -672,6 +675,13 @@ async function save(): Promise<void> {
     return;
   }
 
+  const run = runSave();
+
+  pendingSave = run;
+  await run;
+}
+
+async function runSave(): Promise<void> {
   saving = true;
   problems = {};
   cloudNotSaved = false;
@@ -741,6 +751,67 @@ function cancel(): void {
   enabledBeforeClear = null;
   forgetHeld();
   cloudCard?.cancel();
+}
+
+// The leave guard's question. A clean, idle tab leaves at once; otherwise the page opens its own three-way dialog.
+// "Save and leave" saves and answers with whether the save left the form clean; an invalid form saves nothing, so the
+// answer is false. "Leave" leaves. "Stay", Escape and any other close stay.
+async function askToLeave(check: LeaveCheck): Promise<boolean> {
+  if (!anyDirty && !saving) {
+    return true;
+  }
+
+  // The check was dropped before the dialog could open: stay without showing it.
+  if (check.signal.aborted) {
+    return false;
+  }
+
+  const session = context.overlay.open<'save' | 'leave' | 'stay'>({
+    kind: 'modal',
+    title: $translator.t('leave.title'),
+    mount: (target, own) => {
+      const app = mount(LeaveDialog, {
+        target,
+        props: {
+          translator,
+          onAnswer: (answer) => own.close(answer, 'action'),
+        },
+      });
+
+      own.setCleanup(() => unmount(app));
+    },
+  });
+  // The host dropped this check (a newer leave attempt, or the page is being removed): the dialog answers nobody
+  // anymore, so it closes as a stay.
+  const closeAsStay = (): void => {
+    session.close(undefined, 'api');
+  };
+
+  check.signal.addEventListener('abort', closeAsStay, {once: true});
+
+  const closed = await session.closed;
+
+  check.signal.removeEventListener('abort', closeAsStay);
+
+  if (closed.result === 'leave') {
+    return true;
+  }
+
+  if (closed.result !== 'save') {
+    return false;
+  }
+
+  const running = pendingSave;
+
+  if (saving && running !== null) {
+    // A Save is already running: wait for it and then judge the form, instead of doing nothing visible while the
+    // user stays.
+    await running;
+  } else {
+    await save();
+  }
+
+  return !anyDirty;
 }
 
 async function runNow(): Promise<void> {
@@ -897,6 +968,12 @@ async function deleteCopy(name: string): Promise<void> {
 }
 
 onMount(() => {
+  // The host asks the guard before the user leaves the page (menu, links, back/forward, logout) and reads it when
+  // the tab closes; it removes the guard itself when the page ends.
+  const removeGuard = context.navigation.guard({
+    canLeave: askToLeave,
+    canUnload: (): boolean => !anyDirty && !saving,
+  });
   const refresh = context.timers.createRefreshLoop<Status>({
     load: askStatus,
     intervalMs: IDLE_POLL_MS,
@@ -917,6 +994,7 @@ onMount(() => {
   void loadPassword();
 
   return () => {
+    removeGuard();
     document.removeEventListener('visibilitychange', onVisible);
     refresh.stop();
     loop = null;

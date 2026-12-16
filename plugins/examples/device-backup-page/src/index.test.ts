@@ -4156,3 +4156,215 @@ describe('the cloud', () => {
     });
   });
 });
+
+describe('leaving the page', () => {
+  const dialog = (page: Mounted): HTMLElement => {
+    const layer = page.fixture.overlay.openLayers[0];
+
+    if (layer === undefined) {
+      throw new Error('no dialog is open');
+    }
+
+    return layer.contentElement;
+  };
+
+  const inDialog = (page: Mounted, testId: string): HTMLElement => {
+    const found = dialog(page).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+
+    if (found === null) {
+      throw new Error(`no element with data-testid="${testId}" in the dialog`);
+    }
+
+    return found;
+  };
+
+  const dialogText = (page: Mounted): string => (dialog(page).textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  /** Makes a change, asks to leave, and waits for the dialog; the returned promise is the guard's answer. */
+  const askLeave = async (page: Mounted): Promise<{answer: Promise<boolean>}> => {
+    const answer = page.fixture.requestLeave();
+
+    await vi.waitFor(() => expect(page.fixture.overlay.openLayers).toHaveLength(1));
+    await vi.waitFor(() => expect(dialog(page).querySelector('[data-testid="leave-save"]')).not.toBeNull());
+
+    return {answer};
+  };
+
+  it('leaves a clean page without a dialog, and lets the tab close without a prompt', async () => {
+    const page = open();
+
+    await ready(page);
+
+    await expect(page.fixture.requestLeave()).resolves.toBe(true);
+
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
+    expect(page.fixture.requestUnload()).toBe(true);
+  });
+
+  it('offers the three answers, and stays on the page with the changes when the user chooses Stay', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+
+    expect(page.fixture.overlay.openLayers[0]?.options.title).toBe('Unsaved changes');
+    expect(dialogText(page)).toContain('Save and leave');
+    expect(dialogText(page)).toContain('Leave');
+    expect(dialogText(page)).toContain('Stay');
+    expect(dialog(page).querySelectorAll('mndw-button')).toHaveLength(3);
+
+    inDialog(page, 'leave-stay').click();
+
+    await expect(answer).resolves.toBe(false);
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
+    expect((page.q('subfolder') as MndwInput).value).toBe('nightly');
+  });
+
+  it('leaves without saving when the user chooses Leave', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+
+    inDialog(page, 'leave-leave').click();
+
+    await expect(answer).resolves.toBe(true);
+    expect(page.count('settings')).toBe(0);
+  });
+
+  it('saves once and leaves when the user chooses Save and leave', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+
+    inDialog(page, 'leave-save').click();
+
+    await expect(answer).resolves.toBe(true);
+    expect(page.count('settings')).toBe(1);
+    expect(page.posted('settings')[0]).toMatchObject({subfolder: 'nightly'});
+  });
+
+  it('stays when Save and leave cannot save an invalid form, and saves nothing', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('keep'), '99');
+
+    const {answer} = await askLeave(page);
+
+    inDialog(page, 'leave-save').click();
+
+    await expect(answer).resolves.toBe(false);
+    expect(page.count('settings')).toBe(0);
+  });
+
+  it('stays with the changes when Save and leave is refused by the router', async () => {
+    const page = open((backend) => {
+      backend.settings = {status: 503, body: {ok: false, error: {code: 'no-access'}}};
+    });
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+
+    inDialog(page, 'leave-save').click();
+
+    await expect(answer).resolves.toBe(false);
+    expect(page.count('settings')).toBe(1);
+    expect((page.q('subfolder') as MndwInput).value).toBe('nightly');
+  });
+
+  it('waits for a save that is already running when the user chooses Save and leave, and then leaves', async () => {
+    let release = (): void => undefined;
+    const page = open((backend) => {
+      backend.cloudGate = new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+
+    await ready(page);
+
+    (page.q('cloud-switch') as MndwSwitch).checked = true;
+    page.q('cloud-switch').dispatchEvent(new Event('change', {bubbles: true}));
+    await settled();
+    await type(page.q('cloud-url'), 'https://cloud.example.test/dav/');
+    await type(page.q('cloud-user'), 'router');
+    await type(page.q('cloud-password'), 'secret');
+
+    page.q('save').click();
+    await vi.waitFor(() => expect(page.q('settings-bar').textContent).toContain('Saving…'));
+
+    const {answer} = await askLeave(page);
+
+    inDialog(page, 'leave-save').click();
+    await settled();
+
+    let answered = false;
+
+    void answer.then(() => {
+      answered = true;
+    });
+    await settled();
+
+    // The answer waits for the save that is already running; it does not start a second one.
+    expect(answered).toBe(false);
+    expect(page.count('cloud-settings')).toBe(1);
+
+    release();
+
+    await expect(answer).resolves.toBe(true);
+    expect(page.count('cloud-settings')).toBe(1);
+  });
+
+  it('stays on the page when the dialog is dismissed with Escape', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+
+    page.fixture.overlay.openLayers[0]?.cancel();
+
+    await expect(answer).resolves.toBe(false);
+    expect(page.fixture.overlay.openLayers).toHaveLength(0);
+  });
+
+  it('closes the dialog when a newer leave attempt drops the check, and asks again', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    const {answer} = await askLeave(page);
+    const firstDialog = page.fixture.overlay.openLayers[0];
+
+    const second = page.fixture.requestLeave();
+
+    await vi.waitFor(() => expect(page.fixture.overlay.openLayers).toHaveLength(1));
+
+    expect(page.fixture.overlay.openLayers).not.toContain(firstDialog);
+    await expect(answer).resolves.toBe(false);
+
+    inDialog(page, 'leave-stay').click();
+
+    await expect(second).resolves.toBe(false);
+  });
+
+  it('asks the browser before the tab closes while changes are unsaved', async () => {
+    const page = open();
+
+    await ready(page);
+    await type(page.q('subfolder'), 'nightly');
+
+    expect(page.fixture.requestUnload()).toBe(false);
+  });
+});

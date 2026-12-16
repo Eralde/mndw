@@ -7,6 +7,8 @@ export * from '../../sdk/src/capability-schema.js';
 export * from '../../sdk/src/palette.js';
 export {createPluginRci, PLUGIN_RCI_MANAGER_METHODS} from '../../sdk/src/rci.js';
 export type {PluginRciManagerMethod} from '../../sdk/src/rci.js';
+export {resolveMaybeAsync} from '../../sdk/src/maybe-async.js';
+export type {MaybeAsyncOutcome} from '../../sdk/src/maybe-async.js';
 export {createBackendClient} from '../../sdk/src/backend-client.js';
 export type {BackendClientDeps, BackendDescriptor, BackendRouteDescriptor} from '../../sdk/src/backend-client.js';
 export {createTelemetryClient} from '../../sdk/src/telemetry-client.js';

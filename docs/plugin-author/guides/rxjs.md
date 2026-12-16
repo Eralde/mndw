@@ -6,7 +6,8 @@ values, or report an error. A subscription receives those notifications and owns
 A Promise represents one eventual result and starts its work when it is created. An Observable can represent a
 continuing stream such as theme changes, and many RxJS Observables start their work when you subscribe. Use `await`
 for one-off asynchronous results; subscribe when a plugin should react to later values. See the
-[RxJS overview](https://rxjs.dev/guide/overview).
+[RxJS overview](https://rxjs.dev/guide/overview) and [Async shapes in the plugin context](/guides/ctx-async) for which
+shape each context member has.
 
 ## Subscribe to values and errors
 

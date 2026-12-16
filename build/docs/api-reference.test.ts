@@ -28,6 +28,8 @@ const internalNames = [
   'PluginRciManagerMethod',
   'PLUGIN_RCI_MANAGER_METHODS',
   'createPluginRci',
+  'resolveMaybeAsync',
+  'MaybeAsyncOutcome',
   'eventCapabilitySchema',
   'persistentRciCapabilitySchema',
   'pluginCapabilitySchema',

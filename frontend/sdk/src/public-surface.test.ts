@@ -26,6 +26,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'HistoryStatus',
   'KnownTelemetryUnit',
   'LoadState',
+  'MaybeAsync',
   'MndwEvent',
   'MndwPlugin',
   'MndwThemeName',

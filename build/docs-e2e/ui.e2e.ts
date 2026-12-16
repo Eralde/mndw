@@ -225,22 +225,36 @@ async function expectDisabledHoverUnchanged(
   expect(await computedStyle(target, property), `${hostSelector} disabled ${part} hover`).toBe(before);
 }
 
-async function focusWithTab(page: Page, target: Locator): Promise<void> {
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
+// Starts the keyboard walk right before the target, so the test does not depend on how many focusable links
+// (sidebar, navigation) precede it on the page. A few Tab presses still have to reach the target on their own.
+async function focusWithTab(page: Page, target: Locator, name: string): Promise<void> {
+  await target.evaluate((element) => {
+    const anchor = document.createElement('span');
+
+    anchor.id = 'focus-with-tab-anchor';
+    anchor.tabIndex = -1;
+    anchor.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+    element.before(anchor);
+    anchor.focus();
   });
 
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    await page.keyboard.press('Tab');
+  const anchor = page.locator('#focus-with-tab-anchor');
 
-    if (await target.evaluate((element) => element.matches(':focus') || document.activeElement === element)) {
-      return;
+  await expect(anchor).toBeFocused();
+
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await page.keyboard.press('Tab');
+
+      if (await target.evaluate((element) => element.matches(':focus') || document.activeElement === element)) {
+        return;
+      }
     }
-  }
 
-  throw new Error('Could not focus checkbox with keyboard Tab');
+    throw new Error(`Could not focus ${name} with keyboard Tab`);
+  } finally {
+    await anchor.evaluate((element) => element.remove());
+  }
 }
 
 async function addKeyboardFixture(page: Page, markup: string): Promise<void> {
@@ -1327,7 +1341,7 @@ test('plain and UI-demo code blocks focus with a wrapper outline in both themes'
 
     const plainCode = page.locator('.vp-doc div[class*="language-"] pre').first();
 
-    await focusWithTab(page, plainCode);
+    await focusWithTab(page, plainCode, 'the plain code block');
     await expect(plainCode).toBeFocused();
     await expect.poll(() => computedStyle(plainCode.locator('xpath=..'), 'outline-style')).toBe('solid');
     await capture(page, `code-focus-plain-1280-${theme}.png`);
@@ -1337,7 +1351,7 @@ test('plain and UI-demo code blocks focus with a wrapper outline in both themes'
 
     const demoCode = page.locator('.ui-demo > div[class*="language-"] pre').first();
 
-    await focusWithTab(page, demoCode);
+    await focusWithTab(page, demoCode, 'the demo code block');
     await expect(demoCode).toBeFocused();
     await expect.poll(() => computedStyle(demoCode.locator('xpath=..'), 'outline-style')).toBe('solid');
     await capture(page, `code-focus-ui-demo-1280-${theme}.png`);
@@ -1350,7 +1364,7 @@ test('checkbox keyboard focus ring stays on its box', async ({page}) => {
 
   const checkbox = page.locator('.ui-demo__preview mndw-checkbox:not([disabled])').first();
 
-  await focusWithTab(page, checkbox);
+  await focusWithTab(page, checkbox, 'the checkbox');
   await expect(checkbox).toBeFocused();
 
   const outlineStyles = await checkbox.evaluate((element) => {
@@ -1657,12 +1671,12 @@ test('captures checkbox focus, switch hover, and selected segment hover in both 
   const checkbox = page.locator('.ui-demo__preview mndw-checkbox:not([disabled])').first();
 
   await selectTheme(page, 'light');
-  await focusWithTab(page, checkbox);
+  await focusWithTab(page, checkbox, 'the checkbox');
   await expect(checkbox).toBeFocused();
   await checkbox.hover();
   await capture(page, 'checkbox-focus-hover-1280-light.png');
   await selectTheme(page, 'dark');
-  await focusWithTab(page, checkbox);
+  await focusWithTab(page, checkbox, 'the checkbox');
   await expect(checkbox).toBeFocused();
   await checkbox.hover();
   await capture(page, 'checkbox-focus-hover-1280-dark.png');

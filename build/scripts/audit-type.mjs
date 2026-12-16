@@ -1,7 +1,8 @@
 import {readFileSync} from 'node:fs';
 import {extname, relative, resolve} from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 
+import {isMainModule} from '../lib/is-main-module.mjs';
 import {collectFiles, isExcluded, lineNumberAt, stripComments} from './audit-px.mjs';
 
 // Roots and reported paths are relative to the repository, not to the directory the audit is started from: the
@@ -462,7 +463,7 @@ export const auditType = ({roots = DEFAULT_ROOTS, base = REPO_ROOT} = {}) => {
   return {violations};
 };
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const result = auditType();
 
   for (const violation of result.violations) {

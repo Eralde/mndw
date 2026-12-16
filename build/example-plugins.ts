@@ -1,7 +1,6 @@
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 
 import {type PackedPluginArtifact, parsePackedPluginArtifact} from '@mndw/cli/packed-plugin-artifact';
 import {type BackendBuildResult, buildBackend} from '../tooling/cli/src/backend-build.js';
@@ -14,6 +13,7 @@ import {
   checkZigToolchain as defaultCheckZigToolchain,
 } from '../tooling/cli/src/zig-toolchain.js';
 import {zipDirectory} from '../tooling/cli/src/zip.js';
+import {isMainModule} from './lib/is-main-module.mjs';
 import {PRODUCT_TARGETS, type ProductTarget} from './targets.js';
 import {verifyElfBytes} from './packaging/build-ipk.js';
 
@@ -344,7 +344,7 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   Promise.resolve()
     .then(() => buildExamplePlugins(requiredToolchainsFromArgs(process.argv.slice(2))))
     .then((names) => {

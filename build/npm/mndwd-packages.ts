@@ -4,6 +4,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {MNDWD_PLATFORMS, type MndwdPlatform} from '../../tooling/cli/src/mndwd-platforms.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 import {
   type LicenseSources,
   THIRD_PARTY_LICENSES_FILE,
@@ -201,7 +202,7 @@ async function main(): Promise<void> {
   await buildMndwdPackages({version, packagesDir: join(repositoryRoot, 'build/npm/mndwd'), write: true});
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

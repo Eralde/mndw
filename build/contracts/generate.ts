@@ -1,7 +1,6 @@
 import {copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {dirname, join, relative, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 
 import {
   BACKEND_ACCESSES,
@@ -19,6 +18,7 @@ import {
 import {PALETTE_CONTRAST_PAIRS, PALETTE_CSS_VARIABLES, buildPalette} from '../../tooling/palette-core/src/index.js';
 import {renderCss, renderTs} from '../../build/palette/scripts/gen-tokens.js';
 import {SCALE} from '../../build/palette/src/scale.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 import {generateSharedDependencyContracts} from './generate-shared-deps.js';
 
 export interface GenerateContractsOptions {
@@ -645,7 +645,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
   copyFileSync(join(repoRoot, nimBackendServicesPath), cliNimBackendServicesOutput);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const repoRoot = resolve(import.meta.dirname, '../..');
 
   generateContracts({repoRoot});

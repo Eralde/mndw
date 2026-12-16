@@ -1,9 +1,9 @@
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {availableParallelism, tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import spawn from 'cross-spawn';
 import {promoteDirectory} from '../tooling/cli/src/promote-directory.js';
+import {isMainModule} from './lib/is-main-module.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 const sourceRoot = join(repoRoot, 'plugins/builtin');
@@ -238,7 +238,7 @@ async function main(): Promise<void> {
   process.stdout.write(`\nPacked ${plugins.length} built-in plugins: ${plugins.join(', ')}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   main()
     .catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : error);

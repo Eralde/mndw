@@ -1,6 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
+
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
@@ -13,6 +14,7 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/dev/dev.integration.test.ts',
   'build/dev/dev.test.ts',
   'build/example-plugins.test.ts',
+  'build/lib/is-main-module.test.ts',
   'build/mndw-core-fixtures.test.ts',
   'build/plugin-backends.test.ts',
   'build/packaging/build-ipk.test.ts',
@@ -86,6 +88,6 @@ function runBuildTests(): void {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   runBuildTests();
 }

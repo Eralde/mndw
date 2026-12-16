@@ -1,8 +1,8 @@
 import {readFileSync} from 'node:fs';
-import {pathToFileURL} from 'node:url';
-import {resolve} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {extract} from 'tar-stream';
+
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 interface TarMember {
   readonly name: string;
@@ -165,7 +165,7 @@ export async function main(
   }
 }
 
-if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   void main(process.argv.slice(2)).then((status) => {
     process.exitCode = status;
   });

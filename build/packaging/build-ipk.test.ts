@@ -1081,9 +1081,9 @@ describe('parseArgs', () => {
 
 describe('isMainModule', () => {
   it('recognizes a platform-native script path as the module URL', () => {
-    const scriptPath = path.resolve('build/packaging/build-ipk.ts');
+    const scriptPath = path.resolve(import.meta.dirname, 'build-ipk.ts');
 
     expect(isMainModule(pathToFileURL(scriptPath).href, scriptPath)).toBe(true);
-    expect(isMainModule(pathToFileURL(path.resolve('build/index.ts')).href, scriptPath)).toBe(false);
+    expect(isMainModule(pathToFileURL(path.resolve(import.meta.dirname, '../index.ts')).href, scriptPath)).toBe(false);
   });
 });

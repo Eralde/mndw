@@ -1,11 +1,12 @@
 import {createReadStream} from 'node:fs';
 import {builtinModules, isBuiltin} from 'node:module';
-import {posix, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {posix} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {createGunzip} from 'node:zlib';
 import {extract} from 'tar-stream';
 import ts from 'typescript';
+
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 export interface TarballProblem {
   kind:
@@ -259,12 +260,6 @@ export const checkTarball = async (tgzPath: string): Promise<TarballProblem[]> =
   return problems;
 };
 
-const isMainModule = (url: string): boolean => {
-  const entryPath = process.argv[1];
-
-  return entryPath !== undefined && pathToFileURL(resolve(entryPath)).href === url;
-};
-
 const run = async (arguments_: string[]): Promise<void> => {
   if (arguments_.length === 0) {
     console.error('Usage: node --import tsx build/npm/check-tarball.ts <tgz>...');
@@ -295,6 +290,6 @@ const run = async (arguments_: string[]): Promise<void> => {
   }
 };
 
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   void run(process.argv.slice(2));
 }

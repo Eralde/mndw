@@ -1,6 +1,7 @@
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
+
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const SUMMARY_FILE = 'pnpm-exec-summary.json';
@@ -57,6 +58,6 @@ const runReport = (): void => {
   }
 };
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   runReport();
 }

@@ -2,6 +2,7 @@ import {writeFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {type PaletteTokenMap, buildPalette, paletteToCss} from '@mndw/palette-core';
+import {isMainModule} from '../../lib/is-main-module.mjs';
 import {SCALE, type TokenScale, type TypeRole, type TypeStyle} from '../src/scale.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -150,7 +151,7 @@ export type MndwThemeName = keyof typeof MNDW_TOKENS;
 `;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   writeFileSync(resolve(sdkSrc, 'tokens.css'), renderCss());
   writeFileSync(resolve(sdkSrc, 'tokens.ts'), renderTs());
   console.log('[gen-tokens] wrote tokens.css and tokens.ts to frontend/sdk/src/');

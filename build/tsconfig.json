@@ -15,6 +15,7 @@
     "contracts/**/*.ts",
     "artifacts/**/*.ts",
     "ci/**/*.ts",
+    "lib/**/*.ts",
     "index.ts",
     "index.test.ts",
     "builtin-plugins.ts",

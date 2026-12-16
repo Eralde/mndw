@@ -1,6 +1,5 @@
 import {existsSync, mkdirSync} from 'node:fs';
 import {relative, resolve, sep} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import crossSpawn from 'cross-spawn';
 
 import {
@@ -21,6 +20,7 @@ import {
 import {type LoadedManifest, readManifest} from '../../tooling/cli/src/manifest.js';
 import {readPluginPackage} from '../../tooling/cli/src/plugin-package.js';
 import {type BackendWatchPolicy, createBackendWatchPolicy} from '../../tooling/cli/src/watch-policy.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 const DAEMON_URL = 'http://127.0.0.1:9090';
 
@@ -350,7 +350,7 @@ export async function runDev(deps: DevDeps = {}): Promise<void> {
   }, deps.session);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   void runDev().catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;

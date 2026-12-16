@@ -1,6 +1,5 @@
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 
 import {
   SHARED_DEPENDENCIES,
@@ -9,6 +8,7 @@ import {
   sharedImportMap,
   versionedBundleUrl,
 } from '@mndw/sdk-internal/shared-dependencies';
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 const BUNDLE_STEM_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 const VERSION_PATTERN = '^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$';
@@ -183,7 +183,7 @@ export function generateSharedDependencyContracts(repoRoot: string, outputRoot: 
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const repoRoot = resolve(import.meta.dirname, '../..');
 
   generateSharedDependencyContracts(repoRoot);

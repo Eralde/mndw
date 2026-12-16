@@ -2,11 +2,12 @@ import {spawn, spawnSync} from 'node:child_process';
 import {mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:net';
 import ts from 'typescript';
 import {MNDWD_PLATFORMS, mndwdPlatformFor} from '../../tooling/cli/src/mndwd-platforms.js';
 import {containsUncompiledSvelteRuneCall} from '../../tooling/cli/src/dev-server/svelte-rune-check.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 import {PRODUCT_TARGETS} from '../targets.js';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn';
@@ -1004,13 +1005,7 @@ export async function runFreshProjectSmoke(options: {
   }
 }
 
-const isMainModule = (url: string): boolean => {
-  const entry = process.argv[1];
-
-  return entry !== undefined && pathToFileURL(resolve(entry)).href === url;
-};
-
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
   void runFreshProjectSmoke({repositoryRoot, ...parseArgs(process.argv.slice(2))}).catch((error: unknown) => {

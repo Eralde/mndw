@@ -2,8 +2,9 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {mkdir, rm} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {checkTarball} from './check-tarball.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 
 interface PublishedPackageSource {
   readonly name: string;
@@ -148,13 +149,7 @@ export async function packAll(options: {
   return plan;
 }
 
-const isMainModule = (url: string): boolean => {
-  const entry = process.argv[1];
-
-  return entry !== undefined && pathToFileURL(resolve(entry)).href === url;
-};
-
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
   void packAll({repositoryRoot}).then((plan) => {

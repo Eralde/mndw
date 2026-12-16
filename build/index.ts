@@ -1,6 +1,5 @@
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {join, relative, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 
 import {
   type ArtifactDescriptor,
@@ -11,6 +10,7 @@ import {
 } from './artifacts/descriptor.js';
 import {type PackedPluginArtifact, parsePackedPluginArtifact} from '@mndw/cli/packed-plugin-artifact';
 import {buildDaemonTarget} from '../daemon/mndwd/scripts/build-target.js';
+import {isMainModule} from './lib/is-main-module.mjs';
 import {buildPluginBackends} from './plugin-backends.js';
 import {PRODUCT_TARGETS, type ProductTarget, isProductTarget} from './targets.js';
 
@@ -244,6 +244,6 @@ export function main(args: readonly string[] = process.argv.slice(2)): void {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   main();
 }

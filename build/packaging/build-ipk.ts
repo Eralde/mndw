@@ -4,7 +4,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import {pipeline} from 'node:stream/promises';
-import {pathToFileURL} from 'node:url';
 import {pack as tarPack} from 'tar-stream';
 import crossSpawn from 'cross-spawn';
 import {hasShebang, toLf, toLfBuffer} from '../../tooling/cli/src/line-endings.js';
@@ -15,6 +14,7 @@ import {
 } from '../../tooling/cli/src/third-party-licenses.js';
 import {PRODUCT_TARGETS, PRODUCT_TARGET_CONFIG, type ProductTarget, isProductTarget} from '../targets.js';
 import {discoverBuiltinPlugins} from '../builtin-plugins.js';
+import {isMainModule} from '../lib/is-main-module.mjs';
 import {type PrecompressResult, precompressWebRoot} from './precompress.js';
 import {buildProductTargetWithDefaults} from '../index.js';
 import type {ArtifactDescriptor, SharedArtifacts} from '../artifacts/descriptor.js';
@@ -866,9 +866,7 @@ export async function main(args: string[]): Promise<void> {
   }
 }
 
-export function isMainModule(moduleUrl: string, scriptPath: string | undefined): boolean {
-  return scriptPath !== undefined && moduleUrl === pathToFileURL(path.resolve(scriptPath)).href;
-}
+export {isMainModule};
 
 if (isMainModule(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((error: unknown) => {

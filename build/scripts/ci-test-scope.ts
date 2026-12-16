@@ -3,6 +3,8 @@ import {spawnSync} from 'node:child_process';
 import {dirname, relative, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import {isMainModule} from '../lib/is-main-module.mjs';
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export type TestScope = 'full' | 'affected';
@@ -110,6 +112,6 @@ const runCiTestScope = (): void => {
   }
 };
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   runCiTestScope();
 }

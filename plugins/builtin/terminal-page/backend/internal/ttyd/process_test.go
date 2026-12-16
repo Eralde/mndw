@@ -47,6 +47,68 @@ func TestProcessStartReportsMissingBinaryFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestProcessStartReturnsCanceledContext(t *testing.T) {
+	process := newTestProcess(t, "sleep 30\n", ConsoleNDMC, filepath.Join(shortSocketDir(t), "ttyd-ndmc.sock"))
+	ctx, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if err := process.Start(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Start() error = %v, want context.Canceled", err)
+	}
+
+	if process.Running() {
+		t.Fatal("Process.Start launched ttyd with a canceled context")
+	}
+}
+
+func TestProcessStopReturnsWhenItsContextExpires(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ttyd")
+
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntrap '' TERM\necho ready >&2\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	signal := &lineSignal{wrote: make(chan struct{}, 1)}
+	process := New(func(name string) string {
+		if name == "MNDW_TTYD_BIN" {
+			return bin
+		}
+
+		return ""
+	}, ConsoleNDMC, filepath.Join(shortSocketDir(t), ConsoleNDMC.SocketName()))
+
+	process.forwardTo(NewForwarder(signal, time.Now))
+
+	if err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	readyDeadline := time.After(time.Second)
+
+	for !strings.Contains(signal.String(), "ready") {
+		select {
+		case <-signal.wrote:
+		case <-readyDeadline:
+			t.Fatalf("process output = %q, want readiness line", signal.String())
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+
+	defer cancel()
+
+	started := time.Now()
+	err := process.Stop(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Stop() error = %v, want context deadline", err)
+	}
+
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Stop() took %s, want it to return within the 50ms context deadline", elapsed)
+	}
+}
+
 func TestProcessListensOnUnixSocketAndStopsOwnedGroup(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")

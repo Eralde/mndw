@@ -22,7 +22,11 @@ import (
 )
 
 const (
-	ttydReadyTimeout = 5 * time.Second
+	ttydReadyTimeout              = 5 * time.Second
+	terminalConsoleCount          = 2
+	terminalHTTPShutdownAllowance = 2 * time.Second
+	// Run returns when Serve sees Shutdown start, so this bounds the HTTP shutdown attempt but not a completed drain.
+	terminalShutdownTimeout = terminalConsoleCount*ttyd.ProcessStopTimeout + terminalHTTPShutdownAllowance
 	// ttyd reassembles fragmented messages without a size cap, so this
 	// per-message limit is the only guard in front of it.
 	websocketMessageLimit   = 32 << 20
@@ -68,6 +72,10 @@ func New(getenv func(string) string) (*Server, error) {
 }
 
 func (server *Server) Run(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("terminal server context is required")
+	}
+
 	if err := os.MkdirAll(filepath.Dir(server.socket), 0o700); err != nil {
 		return err
 	}
@@ -87,8 +95,12 @@ func (server *Server) Run(ctx context.Context) error {
 	go func() {
 		<-ctx.Done()
 
-		_ = server.manager.Shutdown(context.Background())
-		_ = web.Shutdown(context.Background())
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalShutdownTimeout)
+
+		defer cancel()
+
+		_ = server.manager.Shutdown(shutdownCtx)
+		_ = web.Shutdown(shutdownCtx)
 	}()
 
 	err = web.Serve(listener)

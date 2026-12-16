@@ -18,6 +18,15 @@ import (
 // services.EntwarePath; a test there checks that this value starts with it.
 const shellPath = "/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+const (
+	processCommandWaitDelay = time.Second
+	processStopGrace        = 2 * time.Second
+	processKillWait         = processCommandWaitDelay + 100*time.Millisecond
+	processStopTimeout      = processStopGrace + processKillWait
+	// ProcessStopTimeout is the maximum time Process.Stop waits for one process.
+	ProcessStopTimeout = processStopTimeout
+)
+
 // Console identifies one independent ttyd server. Each console owns its own
 // process, socket and terminal command; starting one never stops another.
 type Console string
@@ -75,12 +84,24 @@ func New(getenv func(string) string, console Console, socketPath string) *Proces
 // forwardTo sets where ttyd's output lines go besides the tail buffer. Call it before Start.
 func (process *Process) forwardTo(forwarder *Forwarder) { process.forwarder = forwarder }
 
-func (process *Process) Start(_ context.Context) error {
+func (process *Process) Start(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("ttyd start context is required")
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	process.mu.Lock()
 
 	defer process.mu.Unlock()
 
 	process.clearExitedLocked()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	if process.command != nil && process.command.Process != nil {
 		return nil
@@ -112,7 +133,7 @@ func (process *Process) Start(_ context.Context) error {
 	configure(command)
 
 	command.Env = withPath(os.Environ(), shellPath)
-	command.WaitDelay = time.Second
+	command.WaitDelay = processCommandWaitDelay
 	stderrTail := newTailBuffer(stderrTailLines, stderrTailBytes)
 	stdout, stderr := newOutputStream(stderrTail, process.forwarder), newOutputStream(stderrTail, process.forwarder)
 	command.Stdout = stdout
@@ -194,7 +215,11 @@ func (process *Process) Stopped() bool {
 	return process.stopped
 }
 
-func (process *Process) Stop(_ context.Context) error {
+func (process *Process) Stop(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("ttyd stop context is required")
+	}
+
 	process.mu.Lock()
 
 	defer process.mu.Unlock()
@@ -204,7 +229,11 @@ func (process *Process) Stop(_ context.Context) error {
 	var err error
 
 	if process.command != nil && process.command.Process != nil {
-		err = stopCommand(process.command, process.done, 2*time.Second)
+		stopCtx, cancel := context.WithTimeout(ctx, ProcessStopTimeout)
+
+		err = stopCommand(stopCtx, process.command, process.done, processStopGrace)
+
+		cancel()
 	}
 
 	process.command = nil
@@ -252,7 +281,7 @@ func (process *Process) clearExitedLocked() {
 	}
 }
 
-func stopCommand(command *exec.Cmd, done <-chan error, grace time.Duration) error {
+func stopCommand(ctx context.Context, command *exec.Cmd, done <-chan error, grace time.Duration) error {
 	if command.Process == nil {
 		return nil
 	}
@@ -267,9 +296,16 @@ func stopCommand(command *exec.Cmd, done <-chan error, grace time.Duration) erro
 	case err := <-done:
 		return stoppedProcessError(command, err)
 	case <-timer.C:
-		_ = kill(command.Process)
+	case <-ctx.Done():
+	}
 
-		return stoppedProcessError(command, <-done)
+	_ = kill(command.Process)
+
+	select {
+	case err := <-done:
+		return stoppedProcessError(command, err)
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

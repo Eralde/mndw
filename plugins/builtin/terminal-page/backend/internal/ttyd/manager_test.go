@@ -366,6 +366,28 @@ func TestManagerShutdownStopsAllConsoles(t *testing.T) {
 	}
 }
 
+func TestManagerShutdownReturnsWhenAnExistingStopStalls(t *testing.T) {
+	manager := NewManager(func(string) string { return "" }, shortSocketDir(t))
+	manager.consoles[ConsoleNDMC] = &consoleState{
+		process:  New(func(string) string { return "" }, ConsoleNDMC, manager.SocketPath(ConsoleNDMC)),
+		stopping: make(chan struct{}),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+
+	defer cancel()
+
+	started := time.Now()
+	err := manager.Shutdown(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown() error = %v, want context deadline", err)
+	}
+
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Shutdown() took %s, want it to return within the 50ms context deadline", elapsed)
+	}
+}
+
 func TestManagerSocketPathsMatchConsoles(t *testing.T) {
 	dir := t.TempDir()
 	manager := NewManager(func(string) string { return "" }, dir)

@@ -135,6 +135,10 @@ func (manager *Manager) SocketPath(console Console) string {
 // other consoles are never stopped. A start waits for an in-flight stop of the
 // same console, so a stale timer can never tear down a new process.
 func (manager *Manager) Start(ctx context.Context, console Console) error {
+	if ctx == nil {
+		return errors.New("ttyd start context is required")
+	}
+
 	for {
 		manager.mu.Lock()
 
@@ -355,6 +359,10 @@ func (manager *Manager) Connections(console Console) int {
 // Shutdown stops every timer and every ttyd process. No console can be
 // restarted afterwards.
 func (manager *Manager) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("ttyd shutdown context is required")
+	}
+
 	manager.mu.Lock()
 
 	manager.closed = true
@@ -387,7 +395,11 @@ func (manager *Manager) Shutdown(ctx context.Context) error {
 	}
 
 	for _, done := range stopping {
-		<-done
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return errors.Join(firstErr, ctx.Err())
+		}
 	}
 
 	return firstErr

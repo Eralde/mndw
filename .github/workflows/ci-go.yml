@@ -12,8 +12,11 @@ on:
       - '**/testdata/**'
       - 'contracts/**'
       - 'build/go-each-module.sh'
+      - 'build/go-each-module-lint.sh'
       - 'build/go-cross-vet.sh'
       - 'build/packaging/**'
+      - '.golangci.yml'
+      - 'package.json'
       - '.github/workflows/ci-go.yml'
   workflow_dispatch:
 
@@ -32,6 +35,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -43,6 +48,15 @@ jobs:
         run: sh build/go-each-module.sh
         env:
           GOFLAGS: -short
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          install-only: true
+
+      - name: Lint new Go findings
+        run: sh build/go-each-module-lint.sh
 
       - name: Vet mndwd
         run: go vet ./...

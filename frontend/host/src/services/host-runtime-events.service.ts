@@ -1,15 +1,19 @@
 import type {MndwEvent, PluginEventFacade} from '@mndw/sdk';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
+import {awaitsDeviceFacts} from '../runtime/device-condition.js';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 import {assetRevision} from '../runtime/plugin-stylesheets.js';
 import type {EventStreamService} from './event-stream.service.js';
 
 const PLUGIN_REFRESH_THROTTLE_MS = 1000;
+// The daemon's 30 s retry cooldown starts when a read ends, up to 10 s after the list GET that started it.
+const DEVICE_FACTS_FOLLOW_UP_DELAYS_MS = [5000, 40000];
 const HOST_RUNTIME_EVENTS_FACADE_ID = 'host-runtime-events';
 
 export interface HostRuntimeEventsDependencies {
   eventStream: EventStreamService;
   listPlugins(): Promise<PluginListEntry[]>;
+  currentPlugins(): readonly PluginListEntry[] | null;
   syncPlugins(entries: PluginListEntry[]): Promise<boolean>;
   refreshRouter(): void;
   /** Tells the operator that a newer plugin build is installed and the page has to be reloaded to use it. */
@@ -34,7 +38,14 @@ export interface HostRuntimeEventsService {
 
 interface PluginRefreshCoordinator {
   request: () => void;
+  start: () => void;
   stop: () => void;
+}
+
+interface DeviceFactsFollowUpCoordinator {
+  observe(entries: readonly PluginListEntry[]): void;
+  start(requestPluginRefresh: () => void): void;
+  stop(): void;
 }
 
 interface ReloadHintState {
@@ -53,6 +64,7 @@ async function refreshPlugins(
   getLifetime: () => ReturnType<typeof createPluginLifetime> | undefined,
   dependencies: HostRuntimeEventsDependencies,
   reloadHint: ReloadHintState,
+  onPluginList: (entries: PluginListEntry[]) => void,
 ): Promise<void> {
   try {
     const entries = await dependencies.listPlugins();
@@ -60,6 +72,8 @@ async function refreshPlugins(
     if (getLifetime() !== owner) {
       return;
     }
+
+    onPluginList(entries);
 
     const reloadRequired = await dependencies.syncPlugins(entries);
 
@@ -81,6 +95,58 @@ async function refreshPlugins(
   }
 }
 
+function createDeviceFactsFollowUpCoordinator(
+  dependencies: HostRuntimeEventsDependencies,
+): DeviceFactsFollowUpCoordinator {
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let delayIndex = 0;
+  let requestPluginRefresh: (() => void) | undefined;
+
+  const clearDeviceFactsFollowUp = (): void => {
+    if (timer !== undefined) {
+      globalThis.clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const scheduleDeviceFactsFollowUp = (): void => {
+    if (timer !== undefined || delayIndex >= DEVICE_FACTS_FOLLOW_UP_DELAYS_MS.length) {
+      return;
+    }
+
+    const delay = DEVICE_FACTS_FOLLOW_UP_DELAYS_MS[delayIndex];
+
+    delayIndex += 1;
+
+    timer = globalThis.setTimeout(() => {
+      timer = undefined;
+      requestPluginRefresh?.();
+    }, delay);
+  };
+
+  const observe = (entries: readonly PluginListEntry[]): void => {
+    if (awaitsDeviceFacts(entries)) {
+      scheduleDeviceFactsFollowUp();
+    } else {
+      clearDeviceFactsFollowUp();
+    }
+  };
+
+  return {
+    observe,
+    start: (refresh: () => void): void => {
+      requestPluginRefresh = refresh;
+      delayIndex = 0;
+      observe(dependencies.currentPlugins() ?? []);
+    },
+    stop: (): void => {
+      clearDeviceFactsFollowUp();
+      delayIndex = 0;
+      requestPluginRefresh = undefined;
+    },
+  };
+}
+
 function createPluginRefreshCoordinator(
   getLifetime: () => ReturnType<typeof createPluginLifetime> | undefined,
   dependencies: HostRuntimeEventsDependencies,
@@ -89,6 +155,7 @@ function createPluginRefreshCoordinator(
   let refreshCooldown: ReturnType<typeof globalThis.setTimeout> | undefined;
   let inFlightLifetime: ReturnType<typeof createPluginLifetime> | undefined;
   let refreshPending = false;
+  const deviceFactsFollowUp = createDeviceFactsFollowUpCoordinator(dependencies);
 
   const flushPluginRefresh = (): void => {
     const owner = getLifetime();
@@ -109,7 +176,9 @@ function createPluginRefreshCoordinator(
       flushPluginRefresh();
     }, PLUGIN_REFRESH_THROTTLE_MS);
 
-    void refreshPlugins(owner, getLifetime, dependencies, reloadHint).finally(() => {
+    void refreshPlugins(owner, getLifetime, dependencies, reloadHint, (entries) => {
+      deviceFactsFollowUp.observe(entries);
+    }).finally(() => {
       if (inFlightLifetime !== owner) {
         return;
       }
@@ -130,6 +199,7 @@ function createPluginRefreshCoordinator(
 
   const stop = (): void => {
     refreshPending = false;
+    deviceFactsFollowUp.stop();
 
     if (refreshCooldown !== undefined) {
       globalThis.clearTimeout(refreshCooldown);
@@ -137,7 +207,11 @@ function createPluginRefreshCoordinator(
     }
   };
 
-  return {request: requestPluginRefresh, stop};
+  return {
+    request: requestPluginRefresh,
+    start: (): void => deviceFactsFollowUp.start(requestPluginRefresh),
+    stop,
+  };
 }
 
 function subscribeToHostRuntimeEvents(
@@ -187,6 +261,7 @@ export function createHostRuntimeEventsService(
     }
 
     lifetime = createPluginLifetime();
+    pluginRefresh.start();
 
     const facade = dependencies.eventStream.createFacade(
       HOST_RUNTIME_EVENTS_FACADE_ID,
@@ -216,22 +291,15 @@ export function createHostRuntimeEventsService(
     dependencies.eventStream.disposeFacade(HOST_RUNTIME_EVENTS_FACADE_ID);
   };
 
-  return {
-    start,
-    stop,
-    refreshPlugins: pluginRefresh.request,
-    markReloadPrompted: (promptedEntries): void => {
-      reloadHint.promptedBuilds = installedBuilds(promptedEntries);
-      dependencies.dismissReloadHint();
-    },
-    hasDaemonVersionMismatch: (): boolean => daemonVersionMismatch,
-    subscribe: (listener): () => void => {
-      listeners.add(listener);
-      listener(daemonVersionMismatch);
+  return {start, stop, refreshPlugins: pluginRefresh.request, markReloadPrompted: (promptedEntries): void => {
+    reloadHint.promptedBuilds = installedBuilds(promptedEntries);
+    dependencies.dismissReloadHint();
+  }, hasDaemonVersionMismatch: (): boolean => daemonVersionMismatch, subscribe: (listener): () => void => {
+    listeners.add(listener);
+    listener(daemonVersionMismatch);
 
-      return (): void => {
-        listeners.delete(listener);
-      };
-    },
-  };
+    return (): void => {
+      listeners.delete(listener);
+    };
+  }};
 }

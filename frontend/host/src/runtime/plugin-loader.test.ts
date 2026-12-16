@@ -824,6 +824,18 @@ describe('loadPlugins', () => {
 
     expect(pluginRegistry.getAll().map((p) => p.entry.name)).toEqual(['on']);
     expect(getPluginLoadState('waiting')).toMatchObject({runnable: false, status: 'not-runnable'});
+
+    await syncPlugins([page('mws', '/mws'), page('waiting', '/waiting', unavailable), widget('on')]);
+
+    expect(
+      pluginRegistry.getAll().map((p) => p.entry.name)
+        .sort(),
+    ).toEqual(['mws', 'on']);
+
+    const routes = buildPluginRoutes(pluginRegistry);
+
+    expect(Object.keys(routes.routes)).toContain('/mws');
+    expect(routes.pageTable.pluginNameOf('/mws')).toBe('mws');
   });
 
   it('dedupes duplicate names and page routes', async () => {

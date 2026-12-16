@@ -14,6 +14,15 @@ export const deviceConditionBlockers = (entry: PluginListEntry): PluginActivatio
   return (entry.activationBlockers ?? []).filter(isDeviceConditionBlocker);
 };
 
+/** Whether the daemon may still learn facts that decide whether the plugin can run. */
+export const awaitsDeviceFacts = (entries: readonly PluginListEntry[]): boolean => {
+  return entries.some((entry) =>
+    (entry.activationBlockers ?? []).some((blocker) => {
+      return blocker.reason === 'prerequisite-unavailable' && blocker.prerequisite === 'device-mode';
+    })
+  );
+};
+
 /**
  * Whether the host loads the plugin: enabled, approved, and runnable on this device. A plugin the device cannot run
  * (for example the MWS page on an extender) is not loaded, so it sends no request the device cannot answer.

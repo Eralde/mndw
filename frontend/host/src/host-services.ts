@@ -36,6 +36,7 @@ import {type AppRouterService, createAppRouterService} from './router/create-app
 import {type SessionExpiry, createSessionExpiry} from './services/session-expiry.js';
 import type {RestClientOptions} from './services/rest.js';
 import {syncPlugins} from './runtime/plugin-loader.js';
+import {getPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
 import {dismissPluginReloadHint, showPluginReloadHint} from './runtime/plugin-reload-hint.js';
 import {HOST_VERSION} from './services/host-version.js';
 import {ToastStore} from './services/toast/toast.svelte.js';
@@ -98,6 +99,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
     listPlugins: () => mgmtClient.listPlugins(),
+    currentPlugins: getPluginListSnapshot,
     syncPlugins,
     refreshRouter: () => router.refresh(registry),
     showReloadHint: () => showPluginReloadHint(toast),

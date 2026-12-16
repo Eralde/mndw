@@ -1,6 +1,7 @@
 import type {MndwEvent, PluginEventFacade} from '@mndw/sdk';
 import {Subject} from 'rxjs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {awaitsDeviceFacts} from '../runtime/device-condition.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import type {EventStreamService} from './event-stream.service.js';
 import {createHostRuntimeEventsService} from './host-runtime-events.service.js';
@@ -18,7 +19,32 @@ const entries: PluginListEntry[] = [{
   size: {w: 4, h: 3},
 }];
 
-function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(entries)) {
+const deviceModeBlockedEntries: PluginListEntry[] = [{
+  name: 'mws-page',
+  version: '1.0.0',
+  label: 'MWS page',
+  entry: 'index.js',
+  source: 'builtin',
+  approval: 'approved',
+  enabled: true,
+  backend: {routes: {}},
+  type: 'page',
+  route: '/mws',
+  activationBlockers: [{
+    capability: 'mws-controller',
+    reason: 'prerequisite-unavailable',
+    prerequisite: 'device-mode',
+  }],
+}];
+
+const runnableMwsEntries: PluginListEntry[] = deviceModeBlockedEntries.map((entry) => {
+  return {...entry, activationBlockers: undefined};
+});
+
+function createHarness(
+  listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(entries),
+  currentPlugins: () => readonly PluginListEntry[] | null = () => null,
+) {
   const events = new Subject<MndwEvent>();
   const resync = new Subject<void>();
   const select$ = vi.fn(() => events.asObservable());
@@ -36,6 +62,7 @@ function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().m
   const service = createHostRuntimeEventsService({
     eventStream,
     listPlugins,
+    currentPlugins,
     syncPlugins,
     refreshRouter,
     showReloadHint,
@@ -49,6 +76,7 @@ function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().m
     resync,
     select$,
     listPlugins,
+    currentPlugins,
     syncPlugins,
     refreshRouter,
     showReloadHint,
@@ -210,7 +238,8 @@ function registerEventFacadeLifecycleTests(): void {
     it('discards a pending trailing refresh when its event facade stops', async () => {
       vi.useFakeTimers();
 
-      const {service, events, listPlugins} = createHarness();
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(deviceModeBlockedEntries);
+      const {service, events} = createHarness(listPlugins, () => deviceModeBlockedEntries);
 
       service.start();
 
@@ -222,9 +251,14 @@ function registerEventFacadeLifecycleTests(): void {
 
         service.stop();
         service.start();
-        await vi.advanceTimersByTimeAsync(500);
+        await vi.advanceTimersByTimeAsync(4500);
 
         expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(500);
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
       } finally {
         service.stop();
       }
@@ -271,6 +305,74 @@ function registerRefreshRequestTests(): void {
 
         expect(listPlugins).toHaveBeenCalledTimes(1);
         expect(syncPlugins).toHaveBeenCalledWith(entries);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+function registerDeviceFactsFollowUpTests(): void {
+  describe('device facts follow-ups', () => {
+    it('does not retry final device conditions or missing grants', () => {
+      const finalBlockers: PluginListEntry[] = deviceModeBlockedEntries.map((entry): PluginListEntry => {
+        return {
+          ...entry,
+          activationBlockers: [
+            {capability: 'mws-controller', reason: 'prerequisite-unavailable', prerequisite: 'router-mode'},
+            {capability: 'mws-controller', reason: 'prerequisite-unavailable', prerequisite: 'mws-component'},
+            {capability: 'persistent-rci-session:read', reason: 'not-granted', prerequisite: 'device-mode'},
+          ],
+        };
+      });
+
+      expect(awaitsDeviceFacts(finalBlockers)).toBe(false);
+    });
+
+    it('reloads the plugin list after the device mode becomes known', async () => {
+      vi.useFakeTimers();
+
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(runnableMwsEntries);
+      const {service, syncPlugins} = createHarness(listPlugins, () => deviceModeBlockedEntries);
+
+      service.start();
+
+      try {
+        await vi.advanceTimersByTimeAsync(5000);
+        await settlePromises();
+
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+        expect(syncPlugins).toHaveBeenCalledWith(runnableMwsEntries);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('makes exactly two bounded follow-up requests and stops when the lifetime ends', async () => {
+      vi.useFakeTimers();
+
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockResolvedValue(deviceModeBlockedEntries);
+      const {service} = createHarness(listPlugins, () => deviceModeBlockedEntries);
+
+      service.start();
+
+      try {
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(listPlugins).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+        await settlePromises();
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(39999);
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await settlePromises();
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+
+        await vi.advanceTimersByTimeAsync(3 * 60_000);
+        expect(listPlugins).toHaveBeenCalledTimes(2);
       } finally {
         service.stop();
       }
@@ -440,6 +542,7 @@ registerCooldownTests();
 registerInFlightRequestTests();
 registerEventFacadeLifecycleTests();
 registerRefreshRequestTests();
+registerDeviceFactsFollowUpTests();
 registerResynchronizationTests();
 registerReloadHintTests();
 registerUpdatingTabReloadHintTests();

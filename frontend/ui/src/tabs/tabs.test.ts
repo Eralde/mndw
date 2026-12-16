@@ -219,6 +219,235 @@ describe('<mndw-tabs> horizontal overflow', () => {
   });
 });
 
+describe('<mndw-tabs> selected tab and the cut edges', () => {
+  it('keeps the selected tab clear of the fade and button that cover a cut edge', async () => {
+    const element = await mount(THREE_TABS);
+    const tablist = element.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+
+    if (!tablist) {
+      throw new Error('missing tablist');
+    }
+
+    Object.defineProperty(tablist, 'clientLeft', {configurable: true, value: 0});
+    Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 100});
+    tablist.getBoundingClientRect = () => horizontalRect(0, 100);
+
+    const realComputedStyle = getComputedStyle;
+
+    vi.stubGlobal('getComputedStyle', (target: Element) => {
+      return target === tablist ? {scrollPaddingLeft: '20px'} : realComputedStyle(target);
+    });
+
+    [...element.querySelectorAll<MndwTab>(MNDW_TAB_TAG)].forEach((tab, index) => {
+      tab.getBoundingClientRect = () => {
+        const left = index * 90 - tablist.scrollLeft;
+
+        return horizontalRect(left, left + 80);
+      };
+    });
+
+    tabOf(element, 'network').click();
+    await settle(element, 2);
+
+    // Flush with the right edge would be 70; the 20px inset on that side moves it further.
+    expect(tablist.scrollLeft).toBe(90);
+
+    vi.unstubAllGlobals();
+  });
+});
+
+interface Geometry {
+  clientWidth: number;
+  scrollWidth: number;
+}
+
+async function mountWithGeometry(geometry: Geometry): Promise<{element: MndwTabs; tablist: HTMLElement}> {
+  const element = await mount(THREE_TABS);
+  const tablist = element.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+
+  if (!tablist) {
+    throw new Error('missing tablist');
+  }
+
+  Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: geometry.clientWidth});
+  Object.defineProperty(tablist, 'scrollWidth', {configurable: true, value: geometry.scrollWidth});
+  tablist.dispatchEvent(new Event('scroll'));
+
+  return {element, tablist};
+}
+
+function navButton(element: MndwTabs, side: 'start' | 'end'): HTMLButtonElement {
+  const button = element.shadowRoot?.querySelector<HTMLButtonElement>(`[part='scroll-${side}']`);
+
+  if (!button) {
+    throw new Error(`missing ${side} button`);
+  }
+
+  return button;
+}
+
+function wheel(tablist: HTMLElement, init: WheelEventInit, ctrlKey = false): WheelEvent {
+  const event = new WheelEvent('wheel', {bubbles: true, cancelable: true, composed: true, ...init});
+
+  // happy-dom's WheelEvent drops the modifier keys of its init, so the pinch-zoom flag is set by hand.
+  Object.defineProperty(event, 'ctrlKey', {value: ctrlKey});
+  tablist.dispatchEvent(event);
+
+  return event;
+}
+
+describe('<mndw-tabs> overflow affordances', () => {
+  it('shows no fade and no button while every tab fits', async () => {
+    const {element, tablist} = await mountWithGeometry({clientWidth: 300, scrollWidth: 300});
+
+    expect(tablist.hasAttribute('data-fade-start')).toBe(false);
+    expect(tablist.hasAttribute('data-fade-end')).toBe(false);
+    expect(navButton(element, 'start').hidden).toBe(true);
+    expect(navButton(element, 'end').hidden).toBe(true);
+  });
+
+  it('fades and shows a button only on the side that still has hidden tabs', async () => {
+    const {element, tablist} = await mountWithGeometry({clientWidth: 100, scrollWidth: 300});
+    const start = navButton(element, 'start');
+    const end = navButton(element, 'end');
+
+    expect([tablist.hasAttribute('data-fade-start'), start.hidden]).toEqual([false, true]);
+    expect([tablist.hasAttribute('data-fade-end'), end.hidden]).toEqual([true, false]);
+
+    tablist.scrollLeft = 100;
+    tablist.dispatchEvent(new Event('scroll'));
+
+    expect([tablist.hasAttribute('data-fade-start'), start.hidden]).toEqual([true, false]);
+    expect([tablist.hasAttribute('data-fade-end'), end.hidden]).toEqual([true, false]);
+
+    tablist.scrollLeft = 200;
+    tablist.dispatchEvent(new Event('scroll'));
+
+    expect([tablist.hasAttribute('data-fade-start'), start.hidden]).toEqual([true, false]);
+    expect([tablist.hasAttribute('data-fade-end'), end.hidden]).toEqual([false, true]);
+  });
+
+  it('keeps the buttons out of the Tab order and the accessibility tree', async () => {
+    const {element} = await mountWithGeometry({clientWidth: 100, scrollWidth: 300});
+
+    for (const side of ['start', 'end'] as const) {
+      expect(navButton(element, side).getAttribute('tabindex')).toBe('-1');
+      expect(navButton(element, side).getAttribute('aria-hidden')).toBe('true');
+    }
+
+    const mouseDown = new MouseEvent('mousedown', {bubbles: true, cancelable: true});
+
+    navButton(element, 'end').dispatchEvent(mouseDown);
+
+    expect(mouseDown.defaultPrevented).toBe(true);
+  });
+
+  it('scrolls the row by most of its width from a button, smoothly unless motion is reduced', async () => {
+    const {element, tablist} = await mountWithGeometry({clientWidth: 100, scrollWidth: 300});
+    const scrollBy = vi.fn();
+
+    tablist.scrollBy = scrollBy;
+    navButton(element, 'end').click();
+
+    expect(scrollBy).toHaveBeenLastCalledWith({left: 80, behavior: 'smooth'});
+
+    vi.stubGlobal('matchMedia', () => ({matches: true}));
+    navButton(element, 'start').hidden = false;
+    navButton(element, 'start').click();
+
+    expect(scrollBy).toHaveBeenLastCalledWith({left: -80, behavior: 'auto'});
+
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('<mndw-tabs> wheel and resize', () => {
+  it('scrolls the row sideways on a vertical wheel while it can move that way', async () => {
+    const {tablist} = await mountWithGeometry({clientWidth: 100, scrollWidth: 300});
+
+    const down = wheel(tablist, {deltaY: 60});
+
+    expect(down.defaultPrevented).toBe(true);
+    expect(tablist.scrollLeft).toBe(60);
+
+    const lines = wheel(tablist, {deltaY: 1, deltaMode: 1});
+
+    expect(lines.defaultPrevented).toBe(true);
+    expect(tablist.scrollLeft).toBe(76);
+
+    const up = wheel(tablist, {deltaY: -16});
+
+    expect(up.defaultPrevented).toBe(true);
+    expect(tablist.scrollLeft).toBe(60);
+  });
+
+  it('lets the page scroll at either end, when the row fits, and for horizontal or zoom wheels', async () => {
+    const {tablist} = await mountWithGeometry({clientWidth: 100, scrollWidth: 300});
+
+    expect(wheel(tablist, {deltaY: -30}).defaultPrevented).toBe(false);
+    expect(wheel(tablist, {deltaX: 40, deltaY: 10}).defaultPrevented).toBe(false);
+    expect(wheel(tablist, {deltaY: 30}, true).defaultPrevented).toBe(false);
+    expect(tablist.scrollLeft).toBe(0);
+
+    tablist.scrollLeft = 200;
+
+    expect(wheel(tablist, {deltaY: 30}).defaultPrevented).toBe(false);
+    expect(tablist.scrollLeft).toBe(200);
+
+    const fitting = await mountWithGeometry({clientWidth: 300, scrollWidth: 300});
+
+    expect(wheel(fitting.tablist, {deltaY: 30}).defaultPrevented).toBe(false);
+  });
+});
+
+describe('<mndw-tabs> overflow tracking', () => {
+  it('updates when the row is resized and when a tab is added', async () => {
+    let notify: ResizeObserverCallback | undefined;
+
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notify = callback;
+        }
+
+        public observe(): void {}
+
+        public unobserve(): void {}
+
+        public disconnect(): void {}
+      },
+    );
+
+    const {element, tablist} = await mountWithGeometry({clientWidth: 300, scrollWidth: 300});
+
+    expect(navButton(element, 'end').hidden).toBe(true);
+
+    Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 100});
+    notify?.([], {} as ResizeObserver);
+
+    expect(navButton(element, 'end').hidden).toBe(false);
+
+    Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 300});
+    notify?.([], {} as ResizeObserver);
+
+    expect(navButton(element, 'end').hidden).toBe(true);
+
+    Object.defineProperty(tablist, 'scrollWidth', {configurable: true, value: 500});
+
+    const extra = document.createElement(MNDW_TAB_TAG);
+
+    extra.id = 'extra';
+    extra.textContent = 'Extra';
+    element.insertBefore(extra, element.querySelector(MNDW_TAB_PANEL_TAG));
+    await settle(element, 2);
+
+    expect(navButton(element, 'end').hidden).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('<mndw-tabs> relationships', () => {
   it('wires reciprocal aria-controls and aria-labelledby', async () => {
     const element = await mount(THREE_TABS);

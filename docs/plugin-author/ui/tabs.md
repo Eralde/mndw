@@ -47,11 +47,20 @@ The container owns an internal tab list, active value, and the child elements' A
 
 ## Reference
 
-`<mndw-tabs>` carries `value`, the active tab's `id`, `size`, and part `tablist`. `size` accepts `sm` or `md` and
-defaults to `md`; it applies to every tab in the set, and a `size` on a single `<mndw-tab>` is not supported. The
-group has no role of its own; the role is on an internal wrapper around the tabs. Tabs are view state, not form data.
-When tabs do not fit, the tab list scrolls horizontally on its own with its scrollbar hidden. The selected tab stays
-in view after the first render and whenever selection changes, without scrolling the page vertically.
+`<mndw-tabs>` carries `value`, the active tab's `id`, `size`, and parts `tablist`, `scroll-start` and `scroll-end`.
+`size` accepts `sm` or `md` and defaults to `md`; it applies to every tab in the set, and a `size` on a single
+`<mndw-tab>` is not supported. The group has no role of its own; the role is on an internal wrapper around the tabs.
+Tabs are view state, not form data. When tabs do not fit, the tab list scrolls horizontally on its own with its
+scrollbar hidden. The selected tab stays in view after the first render and whenever selection changes, without
+scrolling the page vertically, and clear of the edge fades and buttons described below.
+
+Hidden tabs are signaled on the side where the row is cut: that edge fades out and a `‹` or `›` button appears over
+it. Each side shows only while tabs are hidden there, so a row that fits shows neither, and the button at an end
+disappears once that end is reached. A button scrolls the row by most of its visible width, smoothly unless the user
+prefers reduced motion. The buttons are for pointer users: they are skipped by the Tab key and hidden from assistive
+technology, because every tab stays reachable by the arrow keys. They are the `scroll-start` and `scroll-end` parts.
+A vertical mouse wheel over the row scrolls it sideways while it can scroll that way and otherwise scrolls the page;
+horizontal gestures and pinch zoom are left alone. The layout follows resizes and added or removed tabs.
 
 `<mndw-tab>` carries a required `id` and `disabled`, with part `tab`. `<mndw-tab-panel>` carries `for`, pointing at
 the tab id, receives a generated `mndw-tab-panel-N` id if none is supplied, and exposes part `panel`. The panel

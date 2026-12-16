@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
-import {type MndwControlSize, controlSize, hostTypography} from '../styles/base.js';
+import {type MndwControlSize, controlSize, hostTypography, textHover} from '../styles/base.js';
 import {MNDW_TAB_PANEL_TAG, type MndwTabPanel} from './tab-panel.js';
 import {MNDW_TAB_TAG, type MndwTab} from './tab.js';
 
@@ -21,6 +21,15 @@ const OBSERVED_ATTRIBUTES = ['id', 'for', 'disabled'];
 
 const FORWARD_KEYS = ['ArrowRight'];
 const BACKWARD_KEYS = ['ArrowLeft'];
+
+/** Sub-pixel scroll positions must not leave a button showing for an edge that is already reached. */
+const EDGE_TOLERANCE = 1;
+
+/** A scroll button moves the row by less than its width, so the tab at the cut stays in sight as an anchor. */
+const PAGE_RATIO = 0.8;
+
+/** Pixels per line for a wheel that reports lines rather than pixels. */
+const WHEEL_LINE_PX = 16;
 
 interface Pairing {
   tabs: MndwTab[];
@@ -50,6 +59,19 @@ export class MndwTabs extends LitElement {
 
     ${controlSize}
 
+    .frame {
+      /*
+       * The row is fully hidden under a scroll button (its width) and fades in over the fade width beyond it,
+       * so no label shows through the chevron. A selected tab is kept clear of both.
+       */
+      --_mndw-tabs-nav: max(var(--mndw-target-min), 2rem);
+      --_mndw-tabs-fade: 1.25rem;
+      --_mndw-tabs-cut: calc(var(--_mndw-tabs-nav) + var(--_mndw-tabs-fade));
+
+      position: relative;
+      min-width: 0;
+    }
+
     [part='tablist'] {
       display: flex;
       gap: var(--mndw-space-1);
@@ -58,11 +80,65 @@ export class MndwTabs extends LitElement {
       overflow-x: auto;
       overflow-y: hidden;
       border-bottom: var(--mndw-border-w) solid var(--mndw-border);
+      scroll-padding-inline: var(--_mndw-tabs-cut);
       scrollbar-width: none;
     }
 
     [part='tablist']::-webkit-scrollbar {
       display: none;
+    }
+
+    /* The mask is set only where the row is cut, so a row that fits is never masked. */
+    [part='tablist'][data-fade-start] {
+      mask-image: linear-gradient(to right, transparent var(--_mndw-tabs-nav), #000 var(--_mndw-tabs-cut));
+    }
+
+    [part='tablist'][data-fade-end] {
+      mask-image: linear-gradient(to left, transparent var(--_mndw-tabs-nav), #000 var(--_mndw-tabs-cut));
+    }
+
+    [part='tablist'][data-fade-start][data-fade-end] {
+      mask-image: linear-gradient(
+        to right,
+        transparent var(--_mndw-tabs-nav),
+        #000 var(--_mndw-tabs-cut),
+        #000 calc(100% - var(--_mndw-tabs-cut)),
+        transparent calc(100% - var(--_mndw-tabs-nav))
+      );
+    }
+
+    .nav {
+      position: absolute;
+      top: 0;
+      bottom: var(--mndw-border-w);
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      width: var(--_mndw-tabs-nav);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--mndw-text-muted);
+      cursor: pointer;
+      font: inherit;
+    }
+
+    .nav[hidden] {
+      display: none;
+    }
+
+    .nav:hover {
+      ${textHover}
+    }
+
+    .nav-start {
+      left: 0;
+    }
+
+    .nav-end {
+      right: 0;
     }
   `;
 
@@ -70,6 +146,8 @@ export class MndwTabs extends LitElement {
   declare public size: MndwControlSize;
 
   private readonly observer: MutationObserver;
+  private resizeObserver: ResizeObserver | null = null;
+  private readonly observedGeometry = new Set<Element>();
   private ownedTabs: MndwTab[] = [];
   private ownedPanels: MndwTabPanel[] = [];
   private readonly warnedPanels = new WeakSet<MndwTabPanel>();
@@ -98,15 +176,48 @@ export class MndwTabs extends LitElement {
   public override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.observer.disconnect();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.observedGeometry.clear();
     this.release(this.ownedTabs, this.ownedPanels);
     this.ownedTabs = [];
     this.ownedPanels = [];
   }
 
   protected override render(): TemplateResult {
+    // The buttons are a pointer affordance and stay out of the accessibility tree: the tabs they reveal are all
+    // in the DOM and reachable by arrow keys and the screen reader's own navigation, so labeled buttons would
+    // only announce a duplicate way to do the same. `tabindex="-1"` keeps them out of the Tab order; a press on
+    // one must not take the focus off the selected tab, or the arrow keys would stop working.
     return html`
-      <div part="tablist" role="tablist" aria-orientation="horizontal">
-        <slot name="tab"></slot>
+      <div class="frame" @wheel=${this.onWheel}>
+        <button
+          type="button"
+          class="nav nav-start"
+          part="scroll-start"
+          tabindex="-1"
+          aria-hidden="true"
+          hidden
+          @mousedown=${this.keepFocus}
+          @click=${this.scrollBackward}
+        >
+          <mndw-icon name="chevron-left"></mndw-icon>
+        </button>
+        <div part="tablist" role="tablist" aria-orientation="horizontal" @scroll=${this.updateOverflow}>
+          <slot name="tab"></slot>
+        </div>
+        <button
+          type="button"
+          class="nav nav-end"
+          part="scroll-end"
+          tabindex="-1"
+          aria-hidden="true"
+          hidden
+          @mousedown=${this.keepFocus}
+          @click=${this.scrollForward}
+        >
+          <mndw-icon name="chevron-right"></mndw-icon>
+        </button>
       </div>
       <slot></slot>
     `;
@@ -145,12 +256,14 @@ export class MndwTabs extends LitElement {
     );
     this.syncTabs(pairing, active);
     this.syncPanels(pairing, active);
+    this.observeGeometry(pairing.tabs);
     void Promise.allSettled(pairing.tabs.map((tab) => tab.updateComplete)).then(() => {
       if (!this.isConnected) {
         return;
       }
 
       this.scrollTabIntoView(this.resolveActive(this.tabChildren()));
+      this.updateOverflow();
     });
     this.ownedTabs = pairing.tabs;
     this.ownedPanels = pairing.panels;
@@ -259,21 +372,132 @@ export class MndwTabs extends LitElement {
     }
   }
 
-  private scrollTabIntoView(tab: MndwTab | null): void {
-    if (!tab) {
+  private tablistElement(): HTMLElement | null {
+    return this.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']') ?? null;
+  }
+
+  /**
+   * The row's own width changes with the viewport and its content width with the tabs' labels, so both the row
+   * and every tab are watched; a tab added or removed is caught by the group update that follows the mutation.
+   */
+  private observeGeometry(tabs: readonly MndwTab[]): void {
+    const tablist = this.tablistElement();
+
+    if (!tablist || typeof ResizeObserver !== 'function') {
       return;
     }
 
-    const tablist = this.shadowRoot?.querySelector<HTMLElement>('[part=\'tablist\']');
+    this.resizeObserver ??= new ResizeObserver(this.updateOverflow);
+
+    const wanted = new Set<Element>([tablist, ...tabs]);
+
+    for (const element of this.observedGeometry) {
+      if (!wanted.has(element)) {
+        this.resizeObserver.unobserve(element);
+        this.observedGeometry.delete(element);
+      }
+    }
+
+    for (const element of wanted) {
+      if (!this.observedGeometry.has(element)) {
+        this.resizeObserver.observe(element);
+        this.observedGeometry.add(element);
+      }
+    }
+  }
+
+  /**
+   * Writes the edge state straight onto the shadow elements instead of into reactive state: a re-render
+   * would run `updated`, which scrolls the selected tab back into view and would undo every manual scroll.
+   */
+  private readonly updateOverflow = (): void => {
+    const tablist = this.tablistElement();
+    const start = this.shadowRoot?.querySelector<HTMLElement>('.nav-start');
+    const end = this.shadowRoot?.querySelector<HTMLElement>('.nav-end');
+
+    if (!tablist || !start || !end) {
+      return;
+    }
+
+    const cutAtStart = tablist.scrollLeft > EDGE_TOLERANCE;
+    const cutAtEnd = tablist.scrollWidth - tablist.clientWidth - tablist.scrollLeft > EDGE_TOLERANCE;
+
+    tablist.toggleAttribute('data-fade-start', cutAtStart);
+    tablist.toggleAttribute('data-fade-end', cutAtEnd);
+    start.hidden = !cutAtStart;
+    end.hidden = !cutAtEnd;
+  };
+
+  private readonly keepFocus = (event: Event): void => {
+    event.preventDefault();
+  };
+
+  private readonly scrollBackward = (): void => {
+    this.scrollByPage(-1);
+  };
+
+  private readonly scrollForward = (): void => {
+    this.scrollByPage(1);
+  };
+
+  private scrollByPage(direction: -1 | 1): void {
+    const tablist = this.tablistElement();
 
     if (!tablist) {
       return;
     }
 
+    const left = direction * Math.round(tablist.clientWidth * PAGE_RATIO);
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    tablist.scrollBy({left, behavior: reduced ? 'auto' : 'smooth'});
+    this.updateOverflow();
+  }
+
+  /**
+   * A vertical wheel moves the row sideways while it can move that way, and otherwise is left alone so the page
+   * scrolls: the row is never a scroll trap. Horizontal and zoom gestures keep their native behavior.
+   */
+  private readonly onWheel = (event: WheelEvent): void => {
+    const tablist = this.tablistElement();
+
+    if (!tablist || event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) {
+      return;
+    }
+
+    const room = tablist.scrollWidth - tablist.clientWidth;
+    const goingForward = event.deltaY > 0;
+    const blocked = goingForward ? room - tablist.scrollLeft <= EDGE_TOLERANCE : tablist.scrollLeft <= EDGE_TOLERANCE;
+
+    if (room <= EDGE_TOLERANCE || blocked) {
+      return;
+    }
+
+    const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? tablist.clientWidth : 1;
+
+    event.preventDefault();
+    tablist.scrollLeft += event.deltaY * unit;
+    this.updateOverflow();
+  };
+
+  private scrollTabIntoView(tab: MndwTab | null): void {
+    if (!tab) {
+      return;
+    }
+
+    const tablist = this.tablistElement();
+
+    if (!tablist) {
+      return;
+    }
+
+    // Keep the tab clear of the fade and the scroll button that sit over each cut edge. At the first or last tab
+    // the browser clamps the scroll to the real end, where no fade is shown.
+    const inset = Number.parseFloat(getComputedStyle(tablist).scrollPaddingLeft) || 0;
     const listRect = tablist.getBoundingClientRect();
     const tabRect = tab.getBoundingClientRect();
-    const visibleLeft = listRect.left + tablist.clientLeft;
-    const visibleRight = visibleLeft + tablist.clientWidth;
+    const visibleLeft = listRect.left + tablist.clientLeft + inset;
+    const visibleRight = listRect.left + tablist.clientLeft + tablist.clientWidth - inset;
 
     // Adjust only horizontal scroll; calling scrollIntoView can move the page vertically.
     if (tabRect.left < visibleLeft) {

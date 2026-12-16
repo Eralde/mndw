@@ -14,26 +14,72 @@ A part with nothing in it is left out.
 
 ### For users
 
-- MWS page: a mesh node reported without a valid MAC address, identity or IP no longer empties the node list
-  or cuts live data for the other nodes; the node is skipped and noted in the daemon log.
-- Settings > Plugins: deleting a plugin now also deletes its saved data and settings. The confirmation offers a
-  "Keep the plugin's saved data and settings" checkbox, and the dashboard warns when the data could not be fully
-  removed. Reload open dashboard tabs after updating, so they show the checkbox.
+### For plugin authors
+
+## 0.6.1 — 2026-12-16
+
+### For users
+
+#### New
+
+- Device backup example plugin (`plugins/examples/device-backup-page`): each confirmed backup can also go to a WebDAV
+  folder (Nextcloud, Koofr, Yandex Disk, a home server) or an S3 bucket (Backblaze B2 and other S3 storage), and the
+  newest copies are kept there. The page has a "Cloud storage" card with "Check connection", shows a send in
+  progress, the next try and an "In the cloud" mark on the copies, and the Settings tab has one Save and Cancel bar
+  that appears only when something changed. The plugin now installs the `ca-bundle` package. Its README explains where
+  the cloud password is kept and how to remove it.
 - mndwd: settings can also be given as environment variables named `MNDW_` plus the flag name (for example
   `MNDW_MAX_SUPERVISED_SERVICES`); a flag wins, and the old `MNDWD_MAX_*` and `MNDW_HOST_DEVICE` names keep working. On
   the device the init script still passes the capacity flags from `MNDWD_MAX_*` in `mndw.conf`. The web host takes the
   upload size limit and the install wait from the daemon.
 
+#### Changed
+
+- Settings > Plugins: deleting a plugin now also deletes its saved data and settings. The confirmation offers a
+  "Keep the plugin's saved data and settings" checkbox, and the dashboard warns when the data could not be fully
+  removed. Reload open dashboard tabs after updating, so they show the checkbox.
+- Fields show their placeholder text paler, so an empty field no longer looks filled; plain status badges such as
+  "Off" have a border, and the loading spinner is easier to see.
+
+#### Fixed
+
+- MWS page: a mesh node reported without a valid MAC address, identity or IP no longer empties the node list
+  or cuts live data for the other nodes; the node is skipped and noted in the daemon log.
+- Stopping or restarting mndw finishes within the init script's 60 seconds, so mndwd stops the plugin backends itself
+  instead of being killed first.
+- Settings > Plugins and the diagnostics list show how a plugin backend really ended (its exit status or signal).
+- Device backup example: the page checks with `probe` whether the firmware has the full backup command, so a firmware
+  without it says so instead of failing.
+
 ### For plugin authors
 
-- UI kit: placeholders in `mndw-input`, `mndw-textarea` and `mndw-select` are paler, `.mndw-spinner` has a
-  thicker ring, and the plain `.mndw-badge` has a border so it no longer blends into the card.
+#### Changed
+
 - Events: a subscription gets only live events unless it asks for history with `select$(topics, {replay: n})`,
   which delivers the newest n retained events of its topics, oldest first, before its live events. Two widgets
-  on one dashboard now see the same past no matter when they mounted.
+  on one dashboard now see the same past no matter when they mounted. A widget that relied on getting the stored
+  history without asking must now pass `replay`.
+  ([0888ac9](https://github.com/Eralde/mndw/commit/0888ac927d4efb2053ce259e37940e3efb3a2178))
 - `mndw dev`, `mndw build` and `mndw pack` build Go plugin backends with `-buildvcs=false`: a backend no longer
   fails to build under a stray or unreadable `.git` directory, and a packed binary no longer changes with the
   commit or a dirty tree. A backend that reads its git revision through `debug.ReadBuildInfo` no longer finds one.
+  ([b7f028a](https://github.com/Eralde/mndw/commit/b7f028a71409ba144504b1000266ffb4fcf4aded))
+- UI kit: placeholders in `mndw-input`, `mndw-textarea` and `mndw-select` are paler, `.mndw-spinner` has a
+  thicker ring, and the plain `.mndw-badge` has a border so it no longer blends into the card.
+  ([96f5ba8](https://github.com/Eralde/mndw/commit/96f5ba8d722ae62baa1765f182ab66c237f60bfc))
+- A deleted plugin's data folder is removed with it unless the operator keeps it, so do not rely on old data being
+  there after a reinstall. ([aa81871](https://github.com/Eralde/mndw/commit/aa81871d8cbde9577d96682d8abf2f906d3c2b5d))
+
+#### Fixed
+
+- The host keeps at most 256 canceled call ids that still wait for a late answer, so a backend that never answers
+  canceled calls no longer makes host memory grow; when the host refuses a WebSocket the backend accepted, the
+  backend now gets a close with code 1006. ([6f68c97](https://github.com/Eralde/mndw/commit/6f68c978836356849d786556511aa33384ca967e))
+- `<mndw-table>`: a row key or column id with a NUL character no longer leaves removed cells mounted.
+  ([347cf25](https://github.com/Eralde/mndw/commit/347cf2558e2c0add9617859a4a46d52dbc042a52))
+- The plugin author site has a reader-ordered sidebar, a "Choose a backend" page, a corrected backend guide and the
+  full examples list. ([350e5d5](https://github.com/Eralde/mndw/commit/350e5d50c8c7b27741c5628fb53d3b4fd6355a73),
+  [6f52809](https://github.com/Eralde/mndw/commit/6f528093118f493650ea4e9200848b64a5981d02))
 
 ## 0.6.0 — 2026-12-15
 

@@ -31,15 +31,29 @@ function createHarness(listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().m
   const eventStream: EventStreamService = {createFacade, disposeFacade};
   const syncPlugins = vi.fn<(plugins: PluginListEntry[]) => Promise<boolean>>().mockResolvedValue(false);
   const refreshRouter = vi.fn();
+  const showReloadHint = vi.fn();
+  const dismissReloadHint = vi.fn();
   const service = createHostRuntimeEventsService({
     eventStream,
     listPlugins,
     syncPlugins,
     refreshRouter,
+    showReloadHint,
+    dismissReloadHint,
     bundleVersion: '0.5.0',
   });
 
-  return {service, events, resync, select$, listPlugins, syncPlugins, refreshRouter};
+  return {
+    service,
+    events,
+    resync,
+    select$,
+    listPlugins,
+    syncPlugins,
+    refreshRouter,
+    showReloadHint,
+    dismissReloadHint,
+  };
 }
 
 function pluginInstalled(name: string): MndwEvent {
@@ -315,11 +329,120 @@ function registerResynchronizationTests(): void {
   });
 }
 
+function registerReloadHintTests(): void {
+  describe('reload hint', () => {
+    it('hints once in a tab that did not update the plugin, however many events repeat the need', async () => {
+      vi.useFakeTimers();
+
+      const {service, events, syncPlugins, showReloadHint} = createHarness();
+
+      syncPlugins.mockResolvedValue(true);
+      service.start();
+
+      try {
+        events.next(pluginInstalled('fresh-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
+        events.next(pluginInstalled('fresh-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(syncPlugins).toHaveBeenCalledTimes(2);
+        expect(showReloadHint).toHaveBeenCalledTimes(1);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('hints again when a different build is installed afterwards', async () => {
+      vi.useFakeTimers();
+
+      const newer = entries.map((entry) => ({...entry, version: '1.1.0'}));
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
+        .mockResolvedValueOnce(entries)
+        .mockResolvedValueOnce(newer);
+      const {service, events, syncPlugins, showReloadHint} = createHarness(listPlugins);
+
+      syncPlugins.mockResolvedValue(true);
+      service.start();
+
+      try {
+        events.next(pluginInstalled('fresh-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
+        events.next(pluginInstalled('fresh-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(showReloadHint).toHaveBeenCalledTimes(2);
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('stays quiet when no reload is needed', async () => {
+      const {service, events, showReloadHint} = createHarness();
+
+      service.start();
+
+      try {
+        events.next(pluginInstalled('fresh-widget'));
+        await settlePromises();
+
+        expect(showReloadHint).not.toHaveBeenCalled();
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
+function registerUpdatingTabReloadHintTests(): void {
+  describe('reload hint in the tab that did the update', () => {
+    it('stays quiet, because that tab has its own prompt', async () => {
+      const {service, events, syncPlugins, showReloadHint, dismissReloadHint} = createHarness();
+
+      syncPlugins.mockResolvedValue(true);
+      service.start();
+
+      try {
+        service.markReloadPrompted(entries);
+        expect(dismissReloadHint).toHaveBeenCalledTimes(1);
+
+        events.next(pluginInstalled('fresh-widget'));
+        await settlePromises();
+
+        expect(syncPlugins).toHaveBeenCalledTimes(1);
+        expect(showReloadHint).not.toHaveBeenCalled();
+      } finally {
+        service.stop();
+      }
+    });
+
+    it('withdraws the hint when the own prompt of the updating tab arrives after the event', async () => {
+      const {service, events, syncPlugins, showReloadHint, dismissReloadHint} = createHarness();
+
+      syncPlugins.mockResolvedValue(true);
+      service.start();
+
+      try {
+        events.next(pluginInstalled('fresh-widget'));
+        await settlePromises();
+        expect(showReloadHint).toHaveBeenCalledTimes(1);
+
+        service.markReloadPrompted(entries);
+
+        expect(dismissReloadHint).toHaveBeenCalledTimes(1);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
 registerCooldownTests();
 registerInFlightRequestTests();
 registerEventFacadeLifecycleTests();
 registerRefreshRequestTests();
 registerResynchronizationTests();
+registerReloadHintTests();
+registerUpdatingTabReloadHintTests();
 
 it('asks the event stream for the latest retained daemon.updated', () => {
   const {service, select$} = createHarness();

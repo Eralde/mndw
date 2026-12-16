@@ -8,12 +8,21 @@ import {flushSync, mount, unmount} from 'svelte';
 import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
+import {PLUGIN_STORAGE_PREFIX} from '../../../constants.js';
 import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
+import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import PluginManager from './PluginManager.svelte';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
+
+// The real loader keeps working; only a test that needs the "reload required" answer overrides it for one call.
+vi.mock('../../../runtime/plugin-loader.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../runtime/plugin-loader.js')>();
+
+  return {...actual, syncPlugins: vi.fn(actual.syncPlugins)};
+});
 
 const {services, context, setLocale} = createTestLocaleController();
 const toast = services.toast;
@@ -741,12 +750,22 @@ describe('PluginManager', () => {
     it('lists the plugin as waiting for the update and decides it by digest', async () => {
       const client = clientWith([staged()]);
       const {component, target} = await mountManager(client);
+      const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
+      const initialListCalls = client.listPlugins.mock.calls.length;
+
+      localStorage.setItem(`${storagePrefix}shared:settings`, 'keep');
+      localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'keep');
+      client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
 
       expect(target.querySelector('.mndw-pending')?.textContent).toContain('1.0.0 → 1.1.0');
       expect(target.querySelector('.mndw-installed__update-badge')?.textContent).toContain('Update to 1.1.0 waiting');
 
       target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
       await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls.length).toBeGreaterThan(initialListCalls));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-pending')).toBeNull());
+      expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBe('keep');
+      expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBe('keep');
 
       void unmount(component);
     });
@@ -840,6 +859,30 @@ describe('PluginManager', () => {
       );
 
       void unmount(component);
+    });
+
+    it('tells the host the reload was prompted here so no second hint follows', async () => {
+      const name = 'plugin-manager-prompted-update';
+      const loaded = plugin({name, version: '1.0.0'});
+      const markReloadPrompted = vi.spyOn(services.runtimeEvents, 'markReloadPrompted');
+
+      vi.mocked(syncPlugins).mockResolvedValueOnce(true);
+
+      try {
+        const client = clientWith([withPendingUpdate(loaded)]);
+        const {component, target} = await mountManager(client);
+        const updated = [plugin({name, version: '1.1.0'})];
+
+        client.listPlugins.mockResolvedValue(updated);
+
+        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        await vi.waitFor(() => expect(markReloadPrompted).toHaveBeenCalledWith(updated));
+        expect(target.querySelector('.mndw-reload')).not.toBeNull();
+
+        void unmount(component);
+      } finally {
+        markReloadPrompted.mockRestore();
+      }
     });
 
     it('offers a reload once the applied version differs from the one loaded in this tab', async () => {
@@ -1075,6 +1118,10 @@ describe('PluginManager', () => {
     it('deletes through the button of the expanded row only after the confirmation, keeping focus on it', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
+      const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
+
+      localStorage.setItem(`${storagePrefix}shared:settings`, 'remove');
+      localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'remove');
 
       await expandRows(target);
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
@@ -1094,6 +1141,8 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]));
+      await vi.waitFor(() => expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull());
+      expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
 
       void unmount(component);
     });
@@ -1101,6 +1150,11 @@ describe('PluginManager', () => {
     it('deletes with the data kept only when the checkbox in the confirmation is checked', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
+      const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
+
+      localStorage.setItem(`${storagePrefix}shared:settings`, 'keep');
+      localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'keep');
+      client.listPlugins.mockResolvedValue([]);
 
       await expandRows(target);
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
@@ -1120,16 +1174,24 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', true]));
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
+      expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBe('keep');
+      expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBe('keep');
 
       void unmount(component);
     });
 
     it('shows a warning when the daemon deletes the plugin but cannot remove its data', async () => {
       const client = clientWith([plugin()]);
+      const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
       client.deletePlugin.mockResolvedValue({dataKept: true});
 
       const {component, target} = await mountManager(client);
+
+      localStorage.setItem(`${storagePrefix}shared:settings`, 'remove');
+      localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'remove');
+      client.listPlugins.mockResolvedValue([]);
 
       await expandRows(target);
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
@@ -1139,6 +1201,32 @@ describe('PluginManager', () => {
       await vi.waitFor(() =>
         expect(target.querySelector('.mndw-alert--warning')?.textContent).toContain('not all of its saved data')
       );
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
+      expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
+      expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('clears browser storage when an ambiguous delete reconciles to gone', async () => {
+      const client = clientWith([plugin()]);
+      const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
+      const {component, target} = await mountManager(client);
+
+      localStorage.setItem(`${storagePrefix}shared:settings`, 'remove');
+      localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'remove');
+      client.deletePlugin.mockRejectedValue(new TypeError('fetch failed'));
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
+      expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]);
+      expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
+      expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
 
       void unmount(component);
     });

@@ -22,7 +22,9 @@ import {
   setPluginLoadListOutcome,
 } from './plugin-load-state.svelte.js';
 import {appState, beginAuthRun, resetToLogin} from '../state/app.svelte.js';
+import {PLUGIN_STORAGE_PREFIX} from '../constants.js';
 import {createPluginCatalogService, getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
+import {ScopedPluginStorage} from '../services/storage.service.js';
 import {ToastStore} from '../services/toast/toast.svelte.js';
 import {buildPluginRoutes} from '../router/create-app-router.js';
 import {getPagePluginCandidates} from './page-plugin-candidates.js';
@@ -1131,6 +1133,39 @@ describe('syncPlugins', () => {
     expect(pluginRegistry.get('versioned')).toBe(oldPlugin);
     expect(getPluginLoadState('versioned')).toMatchObject({runnable: true, status: 'loaded'});
     expect(h.importModule).toHaveBeenCalledTimes(importsBeforeSync);
+  });
+});
+
+describe('syncPlugins storage invalidation', () => {
+  it('invalidates a removed plugin before an old context saves from unmount', async () => {
+    const name = 'cross-tab-removed-plugin';
+    const h = harness([widget(name)]);
+    const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:shared:`;
+    const staleStorage = new ScopedPluginStorage(storagePrefix, name);
+    const unmount = async (): Promise<void> => staleStorage.set('state', 'restored');
+
+    await loadPlugins(h);
+    await staleStorage.set('state', 'saved');
+    expect(localStorage.getItem(`${storagePrefix}state`)).toBe('saved');
+
+    localStorage.removeItem(`${storagePrefix}state`);
+    await syncPlugins([]);
+    await unmount();
+
+    expect(localStorage.getItem(`${storagePrefix}state`)).toBeNull();
+  });
+
+  it('keeps an unmount save when a plugin is only disabled', async () => {
+    const name = 'disabled-plugin-storage';
+    const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:shared:`;
+    const staleStorage = new ScopedPluginStorage(storagePrefix, name);
+
+    await loadPlugins(harness([widget(name)]));
+    await syncPlugins([widget(name, {enabled: false})]);
+    await staleStorage.set('state', 'saved');
+
+    expect(localStorage.getItem(`${storagePrefix}state`)).toBe('saved');
+    localStorage.removeItem(`${storagePrefix}state`);
   });
 });
 

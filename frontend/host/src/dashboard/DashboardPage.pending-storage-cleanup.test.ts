@@ -275,7 +275,7 @@ const finalizedPendingMountCannotWriteIntoRestoredStorage = async (): Promise<vo
   flushSync();
   expect(localStorage.getItem(INITIALIZER_STORAGE_KEY)).toBeNull();
 
-  const restoredStorage = new ScopedPluginStorage(STORAGE_PREFIX);
+  const restoredStorage = new ScopedPluginStorage(STORAGE_PREFIX, PLUGIN_NAME);
 
   await restoredStorage.set('settings', 'restored');
   pendingMount?.resolve(instance);

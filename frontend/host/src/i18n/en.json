@@ -368,6 +368,10 @@
     "failed": "Plugins failed to load: {names}",
     "loaded": "Plugins loaded"
   },
+  "plugin-reload-hint": {
+    "message": "A plugin was updated. Reload the page to use the new version.",
+    "reload": "Reload"
+  },
   "common": {
     "cancel": "Cancel",
     "confirm": "Confirm",

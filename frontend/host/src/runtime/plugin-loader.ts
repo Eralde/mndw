@@ -2,6 +2,7 @@ import type {MndwPlugin} from '@mndw/sdk';
 import {MGMT_LIST_TIMEOUT_MS, MGMT_LIST_URL, PLUGIN_SOURCE_PATHS} from '../constants.js';
 import {appState, getAuthRunGeneration, getAuthRunSignal} from '../state/app.svelte.js';
 import {pristineFetch} from '../services/pristine-fetch.js';
+import {invalidatePluginStorage} from '../services/storage.service.js';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
 import {checkPluginVersions, readPluginLock} from './plugin-lock.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
@@ -342,6 +343,27 @@ export async function retryPluginLoad(name: string): Promise<boolean> {
   return retry;
 }
 
+function dropPluginFromRun(
+  name: string,
+  run: ActiveLoaderRun,
+  nextEntries: Map<string, PluginListEntry>,
+  listedNames: Set<string>,
+): void {
+  if (nextEntries.has(name)) {
+    return;
+  }
+
+  // Disabled plugins remain listed so their unmount can save data for later re-enabling.
+  if (!listedNames.has(name)) {
+    invalidatePluginStorage(name);
+  }
+
+  run.pluginTokens.set(name, (run.pluginTokens.get(name) ?? 0) + 1);
+  run.entries.delete(name);
+  run.deps.registry.remove(name);
+  setPluginVersionWarnings(name, []);
+}
+
 /** Reconciles a fresh daemon list against the live registry without restarting the host. */
 export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> {
   const run = activeLoaderRun;
@@ -353,20 +375,14 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
   const previousStates = {...getPluginLoadStates()};
   const runnable = dedupe(entries.filter(isRunnableEntry));
   const nextEntries = new Map(runnable.map((entry) => [entry.name, entry]));
+  const listedNames = new Set(entries.map((entry) => entry.name));
   let reloadRequired = false;
 
   applyPluginListSnapshot(entries, true);
   setPluginLoadListOutcome('ok');
 
   for (const name of run.entries.keys()) {
-    if (nextEntries.has(name)) {
-      continue;
-    }
-
-    run.pluginTokens.set(name, (run.pluginTokens.get(name) ?? 0) + 1);
-    run.entries.delete(name);
-    run.deps.registry.remove(name);
-    setPluginVersionWarnings(name, []);
+    dropPluginFromRun(name, run, nextEntries, listedNames);
   }
 
   const loads: Promise<boolean>[] = [];

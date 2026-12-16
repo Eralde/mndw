@@ -1,6 +1,7 @@
 import type {MndwEvent, PluginEventFacade} from '@mndw/sdk';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
+import {assetRevision} from '../runtime/plugin-stylesheets.js';
 import type {EventStreamService} from './event-stream.service.js';
 
 const PLUGIN_REFRESH_THROTTLE_MS = 1000;
@@ -11,6 +12,9 @@ export interface HostRuntimeEventsDependencies {
   listPlugins(): Promise<PluginListEntry[]>;
   syncPlugins(entries: PluginListEntry[]): Promise<boolean>;
   refreshRouter(): void;
+  /** Tells the operator that a newer plugin build is installed and the page has to be reloaded to use it. */
+  showReloadHint(): void;
+  dismissReloadHint(): void;
   bundleVersion: string;
 }
 
@@ -19,6 +23,11 @@ export interface HostRuntimeEventsService {
   stop(): void;
   /** Reloads the plugin list as a `plugin.*` event does, for news that arrives some other way; no-op until started. */
   refreshPlugins(): void;
+  /**
+   * The tab that changed the plugins shows its own reload prompt for `entries`, so the host-wide hint stays away
+   * for that list and is withdrawn if an event beat the prompt to it.
+   */
+  markReloadPrompted(entries: PluginListEntry[]): void;
   hasDaemonVersionMismatch(): boolean;
   subscribe(listener: (hasMismatch: boolean) => void): () => void;
 }
@@ -28,10 +37,22 @@ interface PluginRefreshCoordinator {
   stop: () => void;
 }
 
+interface ReloadHintState {
+  /** The installed builds a reload prompt or hint was already shown for; the same builds never prompt twice. */
+  promptedBuilds: string | undefined;
+}
+
+function installedBuilds(entries: PluginListEntry[]): string {
+  const builds = entries.map((entry) => `${entry.name}@${assetRevision(entry)}`);
+
+  return builds.sort().join('\n');
+}
+
 async function refreshPlugins(
   owner: ReturnType<typeof createPluginLifetime>,
   getLifetime: () => ReturnType<typeof createPluginLifetime> | undefined,
   dependencies: HostRuntimeEventsDependencies,
+  reloadHint: ReloadHintState,
 ): Promise<void> {
   try {
     const entries = await dependencies.listPlugins();
@@ -40,10 +61,20 @@ async function refreshPlugins(
       return;
     }
 
-    await dependencies.syncPlugins(entries);
+    const reloadRequired = await dependencies.syncPlugins(entries);
 
-    if (getLifetime() === owner) {
-      dependencies.refreshRouter();
+    if (getLifetime() !== owner) {
+      return;
+    }
+
+    dependencies.refreshRouter();
+
+    // The loaded bundle keeps its old build until a reload, so every later event reports the same need again.
+    const builds = installedBuilds(entries);
+
+    if (reloadRequired && reloadHint.promptedBuilds !== builds) {
+      reloadHint.promptedBuilds = builds;
+      dependencies.showReloadHint();
     }
   } catch (error) {
     console.warn('[mndw] Failed to refresh plugins after an event:', error);
@@ -53,6 +84,7 @@ async function refreshPlugins(
 function createPluginRefreshCoordinator(
   getLifetime: () => ReturnType<typeof createPluginLifetime> | undefined,
   dependencies: HostRuntimeEventsDependencies,
+  reloadHint: ReloadHintState,
 ): PluginRefreshCoordinator {
   let refreshCooldown: ReturnType<typeof globalThis.setTimeout> | undefined;
   let inFlightLifetime: ReturnType<typeof createPluginLifetime> | undefined;
@@ -77,7 +109,7 @@ function createPluginRefreshCoordinator(
       flushPluginRefresh();
     }, PLUGIN_REFRESH_THROTTLE_MS);
 
-    void refreshPlugins(owner, getLifetime, dependencies).finally(() => {
+    void refreshPlugins(owner, getLifetime, dependencies, reloadHint).finally(() => {
       if (inFlightLifetime !== owner) {
         return;
       }
@@ -134,7 +166,8 @@ export function createHostRuntimeEventsService(
   let lifetime: ReturnType<typeof createPluginLifetime> | undefined;
   let daemonVersionMismatch = false;
   const listeners = new Set<(hasMismatch: boolean) => void>();
-  const pluginRefresh = createPluginRefreshCoordinator(() => lifetime, dependencies);
+  const reloadHint: ReloadHintState = {promptedBuilds: undefined};
+  const pluginRefresh = createPluginRefreshCoordinator(() => lifetime, dependencies, reloadHint);
 
   const setDaemonVersionMismatch = (hasMismatch: boolean): void => {
     if (daemonVersionMismatch === hasMismatch) {
@@ -176,7 +209,9 @@ export function createHostRuntimeEventsService(
 
     lifetime.end();
     lifetime = undefined;
+    reloadHint.promptedBuilds = undefined;
     pluginRefresh.stop();
+    dependencies.dismissReloadHint();
 
     dependencies.eventStream.disposeFacade(HOST_RUNTIME_EVENTS_FACADE_ID);
   };
@@ -185,6 +220,10 @@ export function createHostRuntimeEventsService(
     start,
     stop,
     refreshPlugins: pluginRefresh.request,
+    markReloadPrompted: (promptedEntries): void => {
+      reloadHint.promptedBuilds = installedBuilds(promptedEntries);
+      dependencies.dismissReloadHint();
+    },
     hasDaemonVersionMismatch: (): boolean => daemonVersionMismatch,
     subscribe: (listener): () => void => {
       listeners.add(listener);

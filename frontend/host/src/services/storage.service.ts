@@ -2,6 +2,55 @@ import type {PluginStorage} from '@mndw/sdk';
 import {PLUGIN_STORAGE_PREFIX} from '../constants.js';
 
 const instanceStorageRevisions = new Map<string, symbol>();
+const pluginStorageRevisions = new Map<string, symbol>();
+const PLUGIN_STORAGE_CHANNEL_NAME = 'mndw:plugin-storage';
+
+function pluginStoragePrefix(pluginName: string): string {
+  return `${PLUGIN_STORAGE_PREFIX}:${pluginName}:`;
+}
+
+function currentPluginRevision(pluginName: string): symbol {
+  const existing = pluginStorageRevisions.get(pluginName);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const revision = Symbol();
+
+  pluginStorageRevisions.set(pluginName, revision);
+
+  return revision;
+}
+
+export function invalidatePluginStorage(pluginName: string): void {
+  pluginStorageRevisions.set(pluginName, Symbol());
+}
+
+function createPluginStorageChannel(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel === 'undefined') {
+    return undefined;
+  }
+
+  try {
+    const channel = new BroadcastChannel(PLUGIN_STORAGE_CHANNEL_NAME);
+
+    channel.addEventListener('message', (event: MessageEvent<unknown>) => {
+      const message = event.data as {type?: unknown; pluginName?: unknown} | null;
+
+      if (message?.type === 'invalidate' && typeof message.pluginName === 'string') {
+        invalidatePluginStorage(message.pluginName);
+      }
+    });
+    (channel as BroadcastChannel & {unref?: () => void}).unref?.();
+
+    return channel;
+  } catch {
+    return undefined;
+  }
+}
+
+const pluginStorageChannel = createPluginStorageChannel();
 
 function isInstanceStoragePrefix(prefix: string): boolean {
   return prefix.includes(':instance:');
@@ -37,10 +86,14 @@ function clearPrefix(prefix: string): void {
 
 export class ScopedPluginStorage implements PluginStorage {
   private readonly prefix: string;
+  private readonly pluginName: string;
+  private readonly pluginRevision: symbol;
   private readonly instanceRevision: symbol | null;
 
-  constructor(prefix: string) {
+  constructor(prefix: string, pluginName: string) {
     this.prefix = prefix;
+    this.pluginName = pluginName;
+    this.pluginRevision = currentPluginRevision(pluginName);
     this.instanceRevision = isInstanceStoragePrefix(prefix)
       ? claimRevision(prefix)
       : null;
@@ -81,9 +134,18 @@ export class ScopedPluginStorage implements PluginStorage {
   }
 
   private canWrite(): boolean {
-    return this.instanceRevision === null
-      || currentRevision(this.prefix) === this.instanceRevision;
+    return currentPluginRevision(this.pluginName) === this.pluginRevision
+      && (this.instanceRevision === null || currentRevision(this.prefix) === this.instanceRevision);
   }
+}
+
+export function clearPluginStorage(pluginName: string): void {
+  const prefix = pluginStoragePrefix(pluginName);
+
+  invalidatePluginStorage(pluginName);
+  // The widget counter is plugin-scoped metadata, so it is removed with plugin data.
+  clearPrefix(prefix);
+  pluginStorageChannel?.postMessage({type: 'invalidate', pluginName});
 }
 
 export function clearInstanceStorage(pluginName: string, instanceId: string): void {

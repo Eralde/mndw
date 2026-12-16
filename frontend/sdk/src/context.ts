@@ -133,12 +133,16 @@ interface PluginContextBase {
   /** Browser storage scopes for this plugin. */
   readonly storage: {
     /**
-     * Browser storage scoped to this plugin context; each widget instance has its own scope. The host clears widget data
-     * when its dashboard tile is removed or its plugin no longer appears as a widget. Leaving the dashboard or a
-     * plugin page preserves it.
+     * Browser storage scoped to this plugin context; each widget instance has its own scope. Removing the dashboard
+     * tile clears this instance's data; leaving the dashboard or a plugin page preserves it. Deleting the plugin
+     * clears its data in this browser unless the operator keeps the plugin's data; updates preserve it. Other
+     * browsers keep their own copy.
      */
     readonly instance: PluginStorage;
-    /** Browser storage shared by all plugin instances; it survives disablement and removal. */
+    /**
+     * Browser storage shared by all plugin instances. It survives disablement and updates. Deleting the plugin clears
+     * it in this browser unless the operator keeps the plugin's data. Other browsers keep their own copy.
+     */
     readonly shared: PluginStorage;
   };
   /** Device information and router command interface for this plugin. */

@@ -8,6 +8,7 @@ import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {getHostServices} from '../../../host-services-context.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
+import {clearPluginStorage} from '../../../services/storage.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
   type MgmtClient,
@@ -157,6 +158,11 @@ async function refresh(): Promise<boolean> {
       const sync = syncPlugins(listed);
       services.router.refresh(services.registry);
       reloadRequired = await sync;
+
+      if (reloadRequired) {
+        services.runtimeEvents.markReloadPrompted(listed);
+      }
+
       reloadPrompt = reloadPrompt || reloadRequired
         || hasRuntimeVersionMismatch(listed);
       services.router.refresh(services.registry);
@@ -405,12 +411,25 @@ function keepNotice(name: string): void {
 // says the data stayed. The row is gone by then, so the warning lives at page level.
 async function remove(name: string, keepData: boolean): Promise<boolean> {
   let dataKept = false;
+  let browserStorageCleared = false;
   deleteDataNotice = '';
   const label = plugins.find((plugin) => plugin.name === name)?.label ?? name;
+  const clearStorageIfRemoved = (): void => {
+    if (!keepData && !browserStorageCleared) {
+      clearPluginStorage(name);
+      browserStorageCleared = true;
+    }
+  };
   const succeeded = await mutate(name, {kind: 'delete'}, async () => {
     const result = await client.deletePlugin(name, keepData);
     dataKept = result.dataKept;
+    clearStorageIfRemoved();
   });
+
+  // An ambiguous request can throw inside mutate and still reconcile to a deleted plugin.
+  if (succeeded) {
+    clearStorageIfRemoved();
+  }
 
   if (succeeded && dataKept && !keepData) {
     deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});

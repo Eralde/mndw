@@ -341,8 +341,11 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         shared: PluginContext['storage']['shared'];
       },
       {
-        instance: new ScopedPluginStorage(`${PLUGIN_STORAGE_PREFIX}:${entry.name}:instance:${instanceId}:`),
-        shared: new ScopedPluginStorage(`${PLUGIN_STORAGE_PREFIX}:${entry.name}:shared:`),
+        instance: new ScopedPluginStorage(
+          `${PLUGIN_STORAGE_PREFIX}:${entry.name}:instance:${instanceId}:`,
+          entry.name,
+        ),
+        shared: new ScopedPluginStorage(`${PLUGIN_STORAGE_PREFIX}:${entry.name}:shared:`, entry.name),
       },
     )),
     device: Object.freeze(Object.assign(

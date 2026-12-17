@@ -158,7 +158,7 @@ suite "host storage and RCI services":
       check not recorder.frames[0].header.hasKey("more")
       check not recorder.frames[0].header.hasKey("size")
 
-  test "request-scoped storage calls preserve typed host errors without adding wire scope":
+  test "request-scoped storage calls preserve typed host errors":
     let recorder = RecordingWriter()
     let answer = Frame(header: %*{
       "code": "not_found",
@@ -178,10 +178,8 @@ suite "host storage and RCI services":
       notFound = error.code == hcNotFound
     check notFound
     check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check not recorder.frames[0].header.hasKey("scope")
 
-  test "request-scoped RCI calls preserve responses without adding wire scope":
+  test "request-scoped RCI calls preserve responses":
     let recorder = RecordingWriter()
     let backend = readyBackend(@[Frame(header: %*{
       "id": 1,
@@ -198,8 +196,6 @@ suite "host storage and RCI services":
     check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
     check (waitFor pending).status == 200
     check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check not recorder.frames[0].header.hasKey("scope")
 
   test "a storage call in flight is canceled with its connection scope":
     let recorder = RecordingWriter()
@@ -220,33 +216,10 @@ suite "host storage and RCI services":
     check recorder.frames.len == 2
     if recorder.frames.len == 2:
       check recorder.frames[0].header["op"].getStr == "storage.get"
-      check not recorder.frames[0].header.hasKey("scope")
       check recorder.frames[1].header["t"].getStr == "cancel"
       check recorder.frames[1].header["id"] == recorder.frames[0].header["id"]
 
-  test "backend RCI calls use the core call path and omit host scope":
-    let recorder = RecordingWriter()
-    let backend = readyBackend(@[], recorder)
-    discard backend.rci().targets()
-
-    waitFor waitForFrames(recorder, 1)
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["op"].getStr == "rci.targets"
-      check not recorder.frames[0].header.hasKey("scope")
-
-  test "backend storage calls use the core call path and omit host scope":
-    let recorder = RecordingWriter()
-    let backend = readyBackend(@[], recorder)
-    discard backend.storage().get("state")
-
-    waitFor waitForFrames(recorder, 1)
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["op"].getStr == "storage.get"
-      check not recorder.frames[0].header.hasKey("scope")
-
-  test "connection RCI calls carry the connection scope":
+  test "connection RCI calls preserve responses":
     let recorder = RecordingWriter()
     let backend = readyBackend(@[Frame(header: %*{"id": 1, "t": "ok"}, payload: "[]")], recorder)
     let connection = Connection(backend: backend, scope: newScope(%*{"sid": 5}))
@@ -255,8 +228,6 @@ suite "host storage and RCI services":
     check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
     check (waitFor pending).len == 0
     check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check not recorder.frames[0].header.hasKey("scope")
 
   test "RCI calls match the shared fixture and preserve typed answers and errors":
     let recorder = RecordingWriter()

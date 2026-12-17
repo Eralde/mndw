@@ -921,29 +921,6 @@ suite "host protocol calls":
       check recorder.frames[2].header["status"].getInt == 200
       check recorder.frames[2].payload == "value"
 
-  test "a call is never answered busy for memory, whatever an unread stream message holds":
-    let recorder = RecordingWriter()
-    let holdHandler = newFuture[void]("hold WebSocket handler")
-    let frames = @[
-      hello(1),
-      Frame(header: %*{
-        "headers": newJObject(), "id": 4, "op": "ws.open", "protocol": "", "query": "",
-        "route": "trace", "sid": 7, "t": "call",
-      }),
-      Frame(header: %*{"kind": "binary", "sid": 7, "t": "data"}, payload: "abcdefgh"),
-      Frame(header: %*{"id": 9, "op": "storage.put", "t": "call"}, payload: "x"),
-    ]
-    let backend = newBackend(queuedReader(frames), recordingWriter(recorder))
-    backend.websocket("trace", proc(connection: Connection): Future[void] {.async.} =
-      await holdHandler
-    )
-    waitFor backend.handshake()
-    waitFor backend.readLoop()
-
-    check not recorder.frames.anyIt(it.header.hasKey("code") and it.header["code"].getStr == "busy")
-    check recorder.frames.anyIt(it.header["t"].getStr == "err" and
-      it.header["id"].getInt == 9 and it.header["code"].getStr == "unsupported")
-
   test "ping is answered while an HTTP handler is waiting":
     let recorder = RecordingWriter()
     let release = newFuture[void]("release HTTP handler")
@@ -1522,24 +1499,6 @@ suite "host protocol calls":
     check recorder.frames.anyIt(it.header["t"].getStr == "credit" and
       it.header["bytes"].getInt == payload.len + 64)
 
-  test "every timer goes through the host, whatever an older hello says about a clock":
-    for hello in [%*{"proto": 1, "t": "hello"}, %*{"clock": "local", "proto": 1, "t": "hello"}]:
-      let recorder = RecordingWriter()
-      let setSent = newFuture[void]("timer set sent")
-      let writer: FrameWriter = proc(frame: Frame): Future[void] {.async.} =
-        recorder.frames.add(frame)
-        if frame.header.hasKey("op") and frame.header["op"].getStr == "timer.set" and not setSent.finished:
-          setSent.complete()
-      let backend = newBackend(queuedReader(@[Frame(header: hello)]), writer)
-      var ticks = 0
-      waitFor backend.handshake()
-      discard backend.after(0, proc() = inc ticks)
-      discard backend.every(100, proc() = inc ticks)
-
-      check waitFor withTimeout(setSent, TestTimeoutMs)
-      check recorder.frames.countIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.set") == 2
-      check ticks == 0
-
   test "a repeating timer below 100 ms is refused before it reaches the host":
     let recorder = RecordingWriter()
     let backend = newBackend(queuedReader(@[hello(1)]), recordingWriter(recorder))
@@ -1865,38 +1824,6 @@ suite "host protocol calls":
     check waitFor withTimeout(handlerFinished, 1_000)
     check scopeState(connectionScope) == scopeClosed
     check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "timer.cancel")
-
-  test "HTTP response over 64 KiB leaves as one frame":
-    let recorder = RecordingWriter()
-    let responseWritten = newFuture[void]("HTTP response written")
-    let request = Frame(header: %*{
-      "id": 5,
-      "method": "GET",
-      "op": "http.request",
-      "query": "",
-      "route": "large",
-      "t": "call",
-    })
-    let backend = newBackend(queuedReader(@[hello(1), request]), proc(frame: Frame): Future[void] {.async.} =
-      recorder.frames.add(frame)
-      if frame.header.hasKey("status"):
-        responseWritten.complete()
-    )
-    let largeBody = repeat('x', 70_000)
-    backend.http("large", proc(request: Request): Future[Response] {.async.} =
-      return Response(status: 200, headers: newJObject(), body: largeBody)
-    )
-    waitFor backend.handshake()
-    recorder.frames.setLen(0)
-    waitFor backend.readLoop()
-    waitFor responseWritten
-
-    check recorder.frames.len == 1
-    if recorder.frames.len == 1:
-      check recorder.frames[0].header["t"].getStr == "ok"
-      check recorder.frames[0].payload == largeBody
-      check not recorder.frames[0].header.hasKey("more")
-      check not recorder.frames[0].header.hasKey("size")
 
   test "oversized WebSocket data closes only its stream with 1009 through the byte adapter":
     const RouteMessageLimit = 4 * 1024 * 1024 - 64

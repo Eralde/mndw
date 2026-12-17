@@ -5,6 +5,8 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
+import {normalizeMembers} from '../../api/normalize';
+import {loadFixture} from '../../fixtures/load';
 import {type NodeEditState, NodeSettingsStore} from '../../services/node-settings.store';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
@@ -93,6 +95,7 @@ describe('NodeSettingsComponent', () => {
   function render(
     state: NodeEditState = initialState,
     segments: readonly {id: string; label: string}[] = [{id: 'Bridge0', label: 'LAN'}],
+    target: MwsNode = node(),
   ): ReturnType<typeof TestBed.createComponent<NodeSettingsComponent>> {
     const store = TestBed.inject(NodeSettingsStore);
 
@@ -100,7 +103,7 @@ describe('NodeSettingsComponent', () => {
 
     const fixture = TestBed.createComponent(NodeSettingsComponent);
 
-    fixture.componentRef.setInput('node', node());
+    fixture.componentRef.setInput('node', target);
     fixture.detectChanges();
 
     return fixture;
@@ -276,5 +279,70 @@ describe('NodeSettingsComponent', () => {
     expect(reconcileRequested).toHaveBeenCalledOnce();
     expect(TestBed.inject(NodeSettingsStore).reconciliation()).toBe('loading');
     expect(fixture.componentInstance.saveDisabled()).toBe(true);
+  });
+
+  describe('port pictures', () => {
+    const sampleNode = (memberIndex: number): MwsNode => {
+      const sample = normalizeMembers(loadFixture<{member: unknown[]}>('show-mws-member-port-appearances.json').member);
+
+      return {...node(), ports: sample[memberIndex].ports};
+    };
+    const pictures = (fixture: ReturnType<typeof render>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('mndw-switchport[data-port-picture]'),
+    ];
+
+    it('draws one picture per port with its label, link state, and no active half', () => {
+      const fixture = render(initialState, undefined, sampleNode(0));
+      const drawn = pictures(fixture);
+
+      expect(drawn).toHaveLength(9);
+      expect(fixture.nativeElement.querySelectorAll('[data-port-row]')).toHaveLength(9);
+      expect(drawn.map((picture) => picture.getAttribute('label'))).toEqual(
+        ['0', '1', '2', '4', '5', '6', '7', 'SFP', '8'],
+      );
+      expect(drawn.map((picture) => picture.hasAttribute('link'))).toEqual(
+        [true, true, false, true, true, true, false, true, true],
+      );
+      expect(drawn.some((picture) => picture.hasAttribute('active'))).toBe(false);
+    });
+
+    const selectLabels = (fixture: ReturnType<typeof render>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('[data-port-row] mndw-select')].map(
+        (select: HTMLElement & {label: string}) => select.label,
+      );
+
+    it('names each role select after its port and shows no separate port name', () => {
+      const fixture = render(initialState, undefined, sampleNode(0));
+
+      expect(selectLabels(fixture).slice(5, 8)).toEqual(['Port 6', 'Port 7', 'Port SFP']);
+      expect([...fixture.nativeElement.querySelectorAll('[data-port-row]')].map((row) => row.getAttribute('label')))
+        .toEqual(Array(9).fill(null));
+    });
+
+    it('names the role select in Russian', () => {
+      testI18n.setLocale('ru', ruCatalog);
+
+      expect(selectLabels(render(initialState, undefined, sampleNode(0)))[5]).toBe('Порт 6');
+    });
+
+    it('draws combo, SFP, and unknown appearances as the parser says', () => {
+      const drawn = pictures(render(initialState, undefined, sampleNode(0)));
+      const attributes = (picture: HTMLElement): string[] =>
+        ['type', 'color', 'combo'].map((name) => picture.getAttribute(name) ?? '');
+
+      expect(attributes(drawn[3])).toEqual(['ethernet', 'gray', 'none']);
+      expect(attributes(drawn[5])).toEqual(['ethernet', 'blue', 'ethernet-sfp']);
+      expect(attributes(drawn[6])).toEqual(['ethernet', 'orange', 'ethernet-sfp']);
+      expect(attributes(drawn[7])).toEqual(['sfp', 'gray', 'none']);
+      expect(attributes(drawn[8])).toEqual(['ethernet', 'gray', 'none']);
+    });
+
+    it('sizes the picture column for a combo only when the extender has one', () => {
+      const column = (fixture: ReturnType<typeof render>): string | null =>
+        fixture.nativeElement.querySelector('fieldset')?.getAttribute('data-picture-column') ?? null;
+
+      expect(column(render(initialState, undefined, sampleNode(0)))).toBe('combo');
+      expect(column(render(initialState, undefined, sampleNode(1)))).toBe('single');
+    });
   });
 });

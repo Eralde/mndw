@@ -4,22 +4,57 @@
 }
 
 fieldset {
+  /*
+   * The picture is drawn at 56x52 art units (116x52 for a combo). At 3.25rem (52px) one art unit is one pixel, so the
+   * 12-unit number inside a socket is 12px, as large as the body text.
+   */
+  --port-picture-height: 3.25rem;
+  --port-picture-width: calc(var(--port-picture-height) * 56 / 52);
+
   display: grid;
-  gap: 0.35rem;
+  gap: 0.75rem;
   padding: 0;
   border: 0;
 }
 
-mndw-field.port-row {
-  display: grid;
-  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
-  gap: 0.35rem 0.75rem;
-  align-items: center;
+/* The heading reads like the labels of the fields above it: mndw-field draws its label in the text color, semibold. */
+legend {
+  margin-block-end: var(--mndw-space-1);
+  padding: 0;
+  color: var(--mndw-text);
+  font-weight: var(--mndw-weight-semibold);
 }
 
-mndw-field.port-row > .error,
-mndw-field.port-row > [data-action='retry-field'] {
-  grid-column: 1 / -1;
+/* One column width for the whole list, so labels and selects start at the same x whatever the sockets are. */
+fieldset[data-picture-column='combo'] {
+  --port-picture-width: calc(var(--port-picture-height) * 116 / 52);
+}
+
+.port-line {
+  display: grid;
+  grid-template-columns: var(--port-picture-width) minmax(0, 1fr);
+  gap: 0.75rem;
+
+  /* The error and Retry rows of the field below grow the line; the picture stays level with the first row. */
+  align-items: start;
+}
+
+mndw-switchport.port-picture {
+  justify-self: start;
+
+  /* A control taller than the picture (touch sizes) centers the picture on its row. */
+  margin-block: max(0rem, calc((var(--mndw-control-h) - var(--port-picture-height)) / 2));
+
+  /* The element's height is 3.5em. */
+  font-size: calc(var(--port-picture-height) / 3.5); /* type-exception: icon */
+}
+
+mndw-field.port-row {
+  display: grid;
+  grid-template-rows: minmax(var(--port-picture-height), auto);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  align-items: center;
 }
 
 .error {

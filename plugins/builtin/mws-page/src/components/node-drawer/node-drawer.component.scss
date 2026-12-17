@@ -34,7 +34,7 @@
     gap: 0.5rem;
     align-items: center;
 
-    & + dl.identity-details {
+    & + .identity-details {
       margin-top: 0.25rem;
     }
 
@@ -69,7 +69,15 @@
     }
 
     .open-web-panel {
-      margin-inline-start: auto;
+      margin: 0 0 0 auto;
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+
+      &[aria-disabled='true'] {
+        cursor: progress;
+      }
     }
   }
 
@@ -98,41 +106,44 @@
     color: var(--mndw-danger);
   }
 
-  dl {
+  // Two lists side by side from 480px: each one is a grid of its own, so its labels form a column as wide as its longest
+  // label and its values start at the same x. Below 480px both lists dissolve into one grid, so the labels of the whole
+  // block share one column.
+  .identity-details {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.25rem 0.75rem;
-    margin: 0;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.5rem 0.75rem;
+
+    // `.detail-column` outranks the plain `dl` rule below, so the order of the two does not matter.
+    @media (min-width: 480px) {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 0 1rem;
+
+      .detail-column {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 0.5rem 0.75rem;
+        align-content: start;
+      }
+    }
+
+    dl {
+      display: contents;
+      margin: 0;
+    }
+
+    .detail-pair {
+      display: contents;
+    }
 
     dt {
       color: var(--mndw-text-subtle);
+      white-space: nowrap;
     }
 
     dd {
       margin: 0;
-    }
-  }
-
-  dl.identity-details {
-    grid-template-columns: 1fr;
-    gap: 0.5rem;
-
-    @media (min-width: 480px) {
-      grid-template-columns: 1fr 1fr;
-      gap: 0.5rem 1rem;
-    }
-
-    .detail-pair {
-      display: flex;
-      gap: 0.5rem;
-
-      dt {
-        white-space: nowrap;
-      }
-
-      dd {
-        color: var(--mndw-text);
-      }
+      color: var(--mndw-text);
     }
   }
 
@@ -228,8 +239,35 @@
     flex-direction: column;
     gap: 0.5rem;
 
+    // The port block above ends without a margin of its own.
+    margin-top: 1.5rem;
+
     h4 {
       margin-bottom: 0;
+    }
+  }
+
+  // One row per band: the band label, then the slider. The fields share the list's two columns through subgrid, so the
+  // labels form one column as wide as the longest and the sliders start at the same x. A field's hint is its third
+  // child and goes under the slider. The label, hint and error are created by the field, outside this component's
+  // style scope, hence ng-deep.
+  .power-list {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+
+    mndw-field {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-column: 1 / -1;
+      gap: 0.125rem 0.75rem;
+      align-items: center;
+    }
+
+    // stylelint-disable-next-line selector-pseudo-element-no-unknown
+    ::ng-deep mndw-field > :nth-child(n + 3) {
+      grid-column: 2;
     }
   }
 

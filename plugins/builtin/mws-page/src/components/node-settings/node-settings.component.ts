@@ -1,6 +1,13 @@
-import {CUSTOM_ELEMENTS_SCHEMA, Component, inject, input, output} from '@angular/core';
+import {CUSTOM_ELEMENTS_SCHEMA, Component, computed, inject, input, output} from '@angular/core';
 import type {MndwCheckbox, MndwInput, MndwSelect} from '@mndw/ui';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import {
+  type PortPicture,
+  type PortPictureColumn,
+  parsePortAppearance,
+  portPictureColumn,
+} from '../../domain/mws/port-appearance';
+import type {MwsMemberPort} from '../../api/rci.types';
 import type {MwsPortRole} from '../../api/mws-rci-write';
 import {PRIMARY_SEGMENT_ID} from '../../api/node-edit-state';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
@@ -67,6 +74,7 @@ export class NodeSettingsComponent {
   public readonly node = input<MwsNode | null>(null);
   public readonly retryRequested = output<void>();
   public readonly reconcileRequested = output<void>();
+  protected readonly pictureColumn = computed<PortPictureColumn>(() => portPictureColumn(this.node()?.ports ?? []));
 
   protected saving = false;
   protected saveSuccess = false;
@@ -96,6 +104,10 @@ export class NodeSettingsComponent {
     }
 
     return options;
+  }
+
+  protected picture(port: MwsMemberPort): PortPicture {
+    return parsePortAppearance(port.appearance);
   }
 
   protected portRole(port: number): string {

@@ -72,30 +72,43 @@
     </mndw-field>
 
     @if (node()?.ports?.length) {
-      <fieldset>
+      <fieldset [attr.data-picture-column]="pictureColumn()">
         <legend>{{ t('edit-dialog.port-assignments') }}</legend>
         @for (port of node()?.ports ?? []; track port.index) {
-          <mndw-field class="port-row" [label]="port.label" data-port-row>
-            <mndw-select
-              [attr.data-port]="port.index"
-              [value]="portRole(port.index)"
-              [disabled]="saving || store.segmentsState() !== 'ready' || store.reconciliation() !== 'idle'"
-              (change)="onPortChange(port.index, $event)"
-            >
-              <mndw-option value="disabled">{{ t('edit-dialog.port-role-disabled') }}</mndw-option>
-              @for (segment of segmentOptions(); track segment.id) {
-                <mndw-option
-                  [value]="portOptionValue(segment.id)"
-                >{{ segment.label }}</mndw-option>
+          <div class="port-line">
+            @let pic = picture(port);
+            <mndw-switchport
+              class="port-picture"
+              data-port-picture
+              [attr.type]="pic.type"
+              [attr.color]="pic.color"
+              [attr.combo]="pic.combo"
+              [attr.label]="port.label"
+              [attr.link]="port.link === 'up' ? '' : null"
+            ></mndw-switchport>
+            <mndw-field class="port-row" data-port-row>
+              <mndw-select
+                [label]="t('edit-dialog.port-name', {label: port.label})"
+                [attr.data-port]="port.index"
+                [value]="portRole(port.index)"
+                [disabled]="saving || store.segmentsState() !== 'ready' || store.reconciliation() !== 'idle'"
+                (change)="onPortChange(port.index, $event)"
+              >
+                <mndw-option value="disabled">{{ t('edit-dialog.port-role-disabled') }}</mndw-option>
+                @for (segment of segmentOptions(); track segment.id) {
+                  <mndw-option
+                    [value]="portOptionValue(segment.id)"
+                  >{{ segment.label }}</mndw-option>
+                }
+              </mndw-select>
+              @if (fieldError('port-' + port.index); as error) {
+                <span class="error" [attr.data-field-error]="'port-' + port.index" role="alert">{{ error }}</span>
+                <button type="button" data-action="retry-field" [attr.data-field]="'port-' + port.index" [disabled]="saving" (click)="retryField('port-' + port.index)">
+                  {{ t('edit-dialog.retry') }}
+                </button>
               }
-            </mndw-select>
-            @if (fieldError('port-' + port.index); as error) {
-              <span class="error" [attr.data-field-error]="'port-' + port.index" role="alert">{{ error }}</span>
-              <button type="button" data-action="retry-field" [attr.data-field]="'port-' + port.index" [disabled]="saving" (click)="retryField('port-' + port.index)">
-                {{ t('edit-dialog.retry') }}
-              </button>
-            }
-          </mndw-field>
+            </mndw-field>
+          </div>
         }
       </fieldset>
     }

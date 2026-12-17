@@ -1,4 +1,10 @@
-import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from '../api/rci.types';
+import type {
+  BridgeInterfaceRecord,
+  DeviceHostRecord,
+  MwsMemberPort,
+  MwsMemberRecord,
+  ShowVersionRecord,
+} from '../api/rci.types';
 
 export interface LargeMockSnapshot {
   members: MwsMemberRecord[];
@@ -10,6 +16,51 @@ export interface LargeMockSnapshot {
 const CONTROLLER_MAC = '02:7d:4a:91:c3:10';
 const MODELS = ['Buddy 6 (KN-3411)', 'Atlas SE (KN-4310)', 'Hopper (KN-3811)'];
 const OFFLINE_EVERY = 6;
+
+const port = (
+  index: number,
+  label: string,
+  appearance: string,
+  link: 'up' | 'down' | null,
+  speed: string | null = null,
+  duplex: string | null = speed === null ? null : 'full',
+): MwsMemberPort => ({
+  index,
+  label,
+  appearance,
+  link,
+  speed,
+  duplex,
+});
+
+/** Appearance values as the device sends them: combo ports, an SFP cage, a color the picture lacks and `default`. */
+const COMBO_PORTS: readonly MwsMemberPort[] = [
+  port(0, '0', 'blue-rj45', 'up', '1000'),
+  port(1, '1', 'gray-rj45', 'up', '100', 'half'),
+  port(2, '2', 'gray-rj45', 'down'),
+  port(3, '4', 'yellow-rj45', 'up', '1000'),
+  port(4, '5', 'orange-rj45', 'up', '2500'),
+  port(5, '6', 'blue-rj45/sfp', 'up', '1000'),
+  port(6, '7', 'orange-rj45/sfp', 'down'),
+  port(7, 'SFP', 'sfp', 'up', '10000'),
+  port(8, '8', 'default', 'up', '10'),
+];
+
+const PLAIN_PORTS: readonly MwsMemberPort[] = [
+  port(0, '0', 'blue-rj45', null),
+  port(1, '1', 'gray-rj45', null),
+  port(2, '2', 'gray-rj45', null),
+];
+
+/** Extenders that carry ports, so the drawer's port list can be seen with and without a combo port. */
+export const MOCK_COMBO_PORTS_INDEX = 1;
+export const MOCK_PLAIN_PORTS_INDEX = 2;
+
+function portsFor(index: number): MwsMemberPort[] {
+  const ports = index === MOCK_COMBO_PORTS_INDEX ? COMBO_PORTS : index === MOCK_PLAIN_PORTS_INDEX ? PLAIN_PORTS : [];
+
+  return ports.map((entry) => ({...entry}));
+}
 
 export function extenderMac(index: number): string {
   return `02:7d:4a:91:c4:${(0x20 + index).toString(16).padStart(2, '0')}`;
@@ -109,7 +160,7 @@ function createMember(index: number): MwsMemberRecord {
     hwId: MODELS[index % MODELS.length],
     mode: 'extender',
     region: 'EU',
-    ports: [],
+    ports: portsFor(index),
     fwUpdateAvailable: !offline && index % 4 === 0,
     fwUpdateSandboxes: [],
     wirelessBands: isWireless ? ['2.4', '5'] : ['2.4'],

@@ -51,53 +51,58 @@
             <span class="role-badge">{{ t('drawer.controller') }}</span>
           }
           @if (canOpenWebPanel(n)) {
-            <mndw-button
-              variant="ghost"
+            <button
+              type="button"
+              class="mndw-link open-web-panel"
               data-action="open-web-panel"
-              class="open-web-panel"
-              [disabled]="webPanelPending"
+              [attr.aria-disabled]="webPanelPending ? 'true' : null"
+              [attr.aria-busy]="webPanelPending ? 'true' : null"
               (click)="openWebPanel(n)"
-            >{{ webPanelPending ? t('drawer.loading-url') : t('drawer.open-web-panel') }}</mndw-button>
+            >{{ webPanelPending ? t('drawer.loading-url') : t('drawer.open-web-panel') }}</button>
           }
           @if (webPanelError) {
             <p class="rename-error" role="alert">{{ webPanelError }}</p>
           }
         </div>
       }
-      <dl class="identity-details">
-        <div class="detail-pair">
-          <dt>{{ t('drawer.model') }}</dt><dd>{{ dash(n.model) }}</dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.mac') }}</dt><dd>{{ n.mac }}</dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.ip') }}</dt><dd>{{ dash(n.ip) }}</dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.firmware') }}</dt>
-          <dd>
-            {{ dash(n.fw) }}
-            @if (n.fw && n.fwAvailable && n.fw !== n.fwAvailable) {
-              <span class="update-hint">{{ t('drawer.update-available', {version: n.fwAvailable}) }}</span>
-            }
-          </dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.uptime') }}</dt><dd>{{ uptime(n.system?.uptime) }}</dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.cpu-load') }}</dt><dd>{{ cpuLoad(n.system?.cpuload) }}</dd>
-        </div>
-        <div class="detail-pair">
-          <dt>{{ t('drawer.memory') }}</dt><dd>{{ memory(n) }}</dd>
-        </div>
-        @if (!n.isController) {
+      <div class="identity-details">
+        <dl class="detail-column">
           <div class="detail-pair">
-            <dt>{{ t('drawer.backhaul') }}</dt><dd>{{ backhaulSummary(n) }}</dd>
+            <dt>{{ t('drawer.model') }}</dt><dd>{{ dash(n.model) }}</dd>
           </div>
-        }
-      </dl>
+          <div class="detail-pair">
+            <dt>{{ t('drawer.mac') }}</dt><dd>{{ n.mac }}</dd>
+          </div>
+          <div class="detail-pair">
+            <dt>{{ t('drawer.ip') }}</dt><dd>{{ dash(n.ip) }}</dd>
+          </div>
+          <div class="detail-pair">
+            <dt>{{ t('drawer.firmware') }}</dt>
+            <dd>
+              {{ dash(n.fw) }}
+              @if (n.fw && n.fwAvailable && n.fw !== n.fwAvailable) {
+                <span class="update-hint">{{ t('drawer.update-available', {version: n.fwAvailable}) }}</span>
+              }
+            </dd>
+          </div>
+        </dl>
+        <dl class="detail-column">
+          <div class="detail-pair">
+            <dt>{{ t('drawer.uptime') }}</dt><dd>{{ uptime(n.system?.uptime) }}</dd>
+          </div>
+          <div class="detail-pair">
+            <dt>{{ t('drawer.cpu-load') }}</dt><dd>{{ cpuLoad(n.system?.cpuload) }}</dd>
+          </div>
+          <div class="detail-pair">
+            <dt>{{ t('drawer.memory') }}</dt><dd>{{ memory(n) }}</dd>
+          </div>
+          @if (!n.isController) {
+            <div class="detail-pair">
+              <dt>{{ t('drawer.backhaul') }}</dt><dd>{{ backhaulSummary(n) }}</dd>
+            </div>
+          }
+        </dl>
+      </div>
     </section>
 
     <div class="drawer-scroll" mndwScrollbar>
@@ -169,32 +174,34 @@
             />
             <section class="wifi-power">
               <h4>{{ t('drawer.wifi-power') }}</h4>
-              <mndw-field [label]="t('drawer.band-24')" [hint]="powerDisabledHint(n, 'WifiMaster0')">
-                <mndw-slider
-                  data-radio="WifiMaster0"
-                  min="0"
-                  max="100"
-                  step="1"
-                  [value]="powerValue(n, 'WifiMaster0')"
-                  [valueFormatter]="wifi24PowerFormatter"
-                  [disabled]="powerDisabled(n, 'WifiMaster0')"
-                  (change)="onPowerChange(n, 'WifiMaster0', $event)"
-                ></mndw-slider>
-              </mndw-field>
-              @if (n.dualBand) {
-                <mndw-field [label]="t('drawer.band-5')" [hint]="powerDisabledHint(n, 'WifiMaster1')">
+              <div class="power-list">
+                <mndw-field [label]="t('drawer.band-24')" [hint]="powerDisabledHint(n, 'WifiMaster0')">
                   <mndw-slider
-                    data-radio="WifiMaster1"
+                    data-radio="WifiMaster0"
                     min="0"
                     max="100"
                     step="1"
-                    [value]="powerValue(n, 'WifiMaster1')"
-                    [valueFormatter]="wifi5PowerFormatter"
-                    [disabled]="powerDisabled(n, 'WifiMaster1')"
-                    (change)="onPowerChange(n, 'WifiMaster1', $event)"
+                    [value]="powerValue(n, 'WifiMaster0')"
+                    [valueFormatter]="wifi24PowerFormatter"
+                    [disabled]="powerDisabled(n, 'WifiMaster0')"
+                    (change)="onPowerChange(n, 'WifiMaster0', $event)"
                   ></mndw-slider>
                 </mndw-field>
-              }
+                @if (n.dualBand) {
+                  <mndw-field [label]="t('drawer.band-5')" [hint]="powerDisabledHint(n, 'WifiMaster1')">
+                    <mndw-slider
+                      data-radio="WifiMaster1"
+                      min="0"
+                      max="100"
+                      step="1"
+                      [value]="powerValue(n, 'WifiMaster1')"
+                      [valueFormatter]="wifi5PowerFormatter"
+                      [disabled]="powerDisabled(n, 'WifiMaster1')"
+                      (change)="onPowerChange(n, 'WifiMaster1', $event)"
+                    ></mndw-slider>
+                  </mndw-field>
+                }
+              </div>
               @if (powerErrorMessage(); as errorMessage) {
                 <p class="power-error" role="alert">{{ errorMessage }}</p>
               }

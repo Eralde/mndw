@@ -196,14 +196,26 @@ describe('NodeDrawerComponent', () => {
     fixture.componentRef.setInput('node', node);
     fixture.detectChanges();
 
-    const dl = fixture.nativeElement.querySelector('dl.identity-details');
+    const columns = fixture.nativeElement.querySelectorAll('.identity-details > dl.detail-column');
+    const names = (column: Element): string[] =>
+      [...column.querySelectorAll('.detail-pair dt')].map((dt) => dt.textContent?.trim() ?? '');
 
-    if (dl === null) {
-      throw new Error('expected identity details list');
-    }
+    expect(columns).toHaveLength(2);
+    expect(names(columns[0])).toEqual(['Model', 'MAC', 'IP', 'Firmware']);
+    expect(names(columns[1])).toEqual(['Uptime', 'CPU load', 'Memory', 'Connected via']);
+  });
 
-    expect(dl.querySelectorAll('.detail-pair')).toHaveLength(8);
-    expect(dl.querySelector('.detail-pair:last-child dt')?.textContent).toContain('Backhaul');
+  it('keeps the controller details in the same two columns, without Connected via', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), CONTROLLER.mac));
+    fixture.detectChanges();
+
+    const columns = fixture.nativeElement.querySelectorAll('.identity-details > dl.detail-column');
+
+    expect(columns[0].querySelectorAll('.detail-pair')).toHaveLength(4);
+    expect([...columns[1].querySelectorAll('dt')].map((dt) => dt.textContent?.trim()))
+      .toEqual(['Uptime', 'CPU load', 'Memory']);
   });
 
   it('renders the node name, icon-only Rename action, and controller badge in order', () => {
@@ -234,7 +246,7 @@ describe('NodeDrawerComponent', () => {
     expect(drawerStyles).toMatch(/\.identity-heading\s*\{[^}]*gap:\s*0\.5rem;/s);
     expect(drawerStyles).not.toMatch(/margin-inline-start:\s*calc\(0px\s*-\s*var\(--mndw-space-3\)\)/);
     expect(drawerStyles).toMatch(
-      /&\s*\+\s*dl\.identity-details\s*\{[^}]*margin-top:\s*0\.25rem;/s,
+      /&\s*\+\s*\.identity-details\s*\{[^}]*margin-top:\s*0\.25rem;/s,
     );
   });
 
@@ -244,7 +256,12 @@ describe('NodeDrawerComponent', () => {
 
     fixture.componentRef.setInput('node', extender);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-action="open-web-panel"]')).not.toBeNull();
+
+    const link = fixture.nativeElement.querySelector('[data-action="open-web-panel"]') as HTMLElement | null;
+
+    expect(link?.tagName).toBe('BUTTON');
+    expect(link?.classList.contains('mndw-link')).toBe(true);
+    expect(link?.textContent?.trim()).toBe('Device web interface');
 
     const popup = {
       closed: false,
@@ -547,15 +564,29 @@ describe('NodeDrawerComponent', () => {
     expect(fixture.nativeElement.querySelector('mndw-tab-panel[for="settings"] .wifi-power')).not.toBeNull();
   });
 
+  it('lists the TX-power bands in one list, each field holding its slider', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    const fields = [...fixture.nativeElement.querySelectorAll('.wifi-power > .power-list > mndw-field')];
+
+    expect(fields.map((field) => field.querySelector('mndw-slider')?.getAttribute('data-radio'))).toEqual([
+      'WifiMaster0',
+      'WifiMaster1',
+    ]);
+  });
+
   it('renders the wired label as one identity detail for the wired extender', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
     fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:32'));
     fixture.detectChanges();
 
-    const backhaul = fixture.nativeElement.querySelector('.identity-details .detail-pair:last-child');
+    const backhaul = fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child');
 
-    expect(backhaul?.querySelector('dt')?.textContent).toContain('Backhaul');
+    expect(backhaul?.querySelector('dt')?.textContent).toContain('Connected via');
     expect(backhaul?.querySelector('dd')?.textContent).toContain('Wired');
   });
 
@@ -603,8 +634,10 @@ describe('NodeDrawerComponent', () => {
 
     expect(badge?.textContent).toContain('Controller');
     expect(fixture.nativeElement.querySelector('.backhaul')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.identity-details .detail-pair:last-child dt')?.textContent)
-      .not.toContain('Backhaul');
+    expect(
+      fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child dt')?.textContent,
+    )
+      .not.toContain('Connected via');
   });
 
   it('shows a telemetry empty state for the controller when it has no telemetry', () => {
@@ -639,7 +672,9 @@ describe('NodeDrawerComponent', () => {
     fixture.componentRef.setInput('node', findNodeById(offlineOnly, 'aa:00:00:00:00:01'));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.identity-details .detail-pair:last-child dd')?.textContent)
+    expect(
+      fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child dd')?.textContent,
+    )
       .toContain('Offline — no backhaul reported.');
   });
 
@@ -875,8 +910,10 @@ describe('NodeDrawerComponent', () => {
     fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.identity-details .detail-pair:last-child dt')?.textContent)
-      .toContain('Backhaul');
+    expect(
+      fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child dt')?.textContent,
+    )
+      .toContain('Connected via');
     expect(fixture.nativeElement.querySelector('.role-badge')).toBeNull();
   });
 

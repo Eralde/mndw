@@ -13,7 +13,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
       ${heading}
       <p class="mndw-__MNDW_NAME____device">Device: <span class="mndw-__MNDW_NAME____device-name"></span></p>
       <mndw-button class="mndw-__MNDW_NAME____button" variant="primary" type="button"></mndw-button>
-      <p class="mndw-__MNDW_NAME____result" data-testid="l10n-result"></p>
+      <p class="mndw-__MNDW_NAME____result" data-testid="backend-result"></p>
     </${rootTag}>
   `;
 
@@ -27,11 +27,11 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 
   const render = (): void => {
     if (title !== null) {
-      title.textContent = ctx.i18n.t('l10n.title');
+      title.textContent = ctx.i18n.t('plugin.title');
     }
 
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('l10n.title'));
+      ctx.setTileTitle(ctx.i18n.t('plugin.title'));
     }
 
     if (device !== null) {
@@ -39,7 +39,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     }
 
     if (button !== null) {
-      button.textContent = ctx.i18n.t('l10n.button');
+      button.textContent = ctx.i18n.t('action.call-backend');
     }
 
     if (result === null) {
@@ -47,11 +47,11 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     }
 
     if (backendError) {
-      result.textContent = ctx.i18n.t('l10n.error');
+      result.textContent = ctx.i18n.t('error.backend-unavailable');
     } else if (backendMessage !== undefined) {
-      result.textContent = `${ctx.i18n.t('l10n.result')}: ${backendMessage}`;
+      result.textContent = `${ctx.i18n.t('status.backend-response')}: ${backendMessage}`;
     } else {
-      result.textContent = ctx.i18n.t('l10n.result');
+      result.textContent = ctx.i18n.t('status.backend-response');
     }
   };
 

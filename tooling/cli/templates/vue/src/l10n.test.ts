@@ -3,7 +3,7 @@
 import {createApp, nextTick} from 'vue';
 import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
-import {createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 // __MNDW_BACKEND_ONLY_END__
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -13,12 +13,34 @@ import App from './App.vue';
 import {createInstance} from './index.js';
 
 const fixtures: Array<{unmount(): void}> = [];
+// __MNDW_BACKEND_ONLY_START__
+const backends: TestBackend[] = [];
+// __MNDW_BACKEND_ONLY_END__
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) {
     fixture.unmount();
   }
+  // __MNDW_BACKEND_ONLY_START__
+
+  for (const backend of backends.splice(0)) {
+    backend.assertNoUnexpected();
+  }
+  // __MNDW_BACKEND_ONLY_END__
 });
+
+const en = {
+  plugin: {title: 'Plugin title'},
+  action: {'call-backend': 'Run English'},
+  status: {'backend-response': 'English result'},
+  error: {'backend-unavailable': 'Error'},
+};
+const ru = {
+  plugin: {title: 'Заголовок'},
+  action: {'call-backend': 'Запустить'},
+  status: {'backend-response': 'Русский результат'},
+  error: {'backend-unavailable': 'Ошибка'},
+};
 
 const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext => {
   const fixture = createTestPluginContext({i18n, kind: 'page'});
@@ -30,8 +52,6 @@ const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext => {
 
 describe('generated Vue locale reactivity', () => {
   it('updates the visible title without remounting', async () => {
-    const en = {l10n: {title: 'Plugin title', button: 'Run English', result: 'English result', error: 'Error'}};
-    const ru = {l10n: {title: 'Заголовок', button: 'Запустить', result: 'Русский результат', error: 'Ошибка'}};
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const app = createApp(App, {ctx: contextFor(i18n)});
@@ -42,26 +62,24 @@ describe('generated Vue locale reactivity', () => {
     const result = root.querySelector('.result');
     // __MNDW_BACKEND_ONLY_END__
 
-    expect(title?.textContent).toBe(en.l10n.title);
+    expect(title?.textContent).toBe(en.plugin.title);
     expect(root.firstElementChild?.getAttribute('aria-labelledby')).toBe(title?.id);
     // __MNDW_BACKEND_ONLY_START__
-    expect(button?.textContent).toContain(en.l10n.button);
-    expect(result?.textContent).toBe(en.l10n.result);
+    expect(button?.textContent).toContain(en.action['call-backend']);
+    expect(result?.textContent).toBe(en.status['backend-response']);
     // __MNDW_BACKEND_ONLY_END__
     i18n.setLocale('ru', ru);
     await nextTick();
 
-    expect(title?.textContent).toBe(ru.l10n.title);
+    expect(title?.textContent).toBe(ru.plugin.title);
     // __MNDW_BACKEND_ONLY_START__
-    expect(button?.textContent).toContain(ru.l10n.button);
-    expect(result?.textContent).toBe(ru.l10n.result);
+    expect(button?.textContent).toContain(ru.action['call-backend']);
+    expect(result?.textContent).toBe(ru.status['backend-response']);
     // __MNDW_BACKEND_ONLY_END__
     app.unmount();
   });
 
   it('sets a translated host title for widgets without drawing an internal heading', () => {
-    const en = {l10n: {title: 'Plugin title', button: 'Run', result: 'Result', error: 'Error'}};
-    const ru = {l10n: {title: 'Заголовок', button: 'Запустить', result: 'Результат', error: 'Ошибка'}};
     const i18n = createTestI18n(en, 'en');
     const setTileTitle = vi.fn();
     const fixture = createTestPluginContext({i18n});
@@ -69,12 +87,12 @@ describe('generated Vue locale reactivity', () => {
     const root = document.createElement('div');
     const instance = createInstance(root, context);
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(en.l10n.title);
+    expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
     expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ru.l10n.title);
+    expect(setTileTitle).toHaveBeenLastCalledWith(ru.plugin.title);
     instance.unmount();
     fixture.unmount();
   });
@@ -82,10 +100,10 @@ describe('generated Vue locale reactivity', () => {
 
   it('calls the backend when the shared button is clicked', async () => {
     const backend = createTestBackend({hello: {message: 'hello'}});
-    const i18n = createTestI18n({
-      l10n: {title: 'Plugin title', button: 'Run', result: 'Backend response', error: 'Unavailable'},
-    });
+    const i18n = createTestI18n(en, 'en');
     const fixture = createTestPluginContext({i18n, backend});
+
+    backends.push(backend);
     const root = document.createElement('div');
     const app = createApp(App, {ctx: fixture.context});
     app.mount(root);
@@ -94,7 +112,7 @@ describe('generated Vue locale reactivity', () => {
 
     await vi.waitFor(() => {
       expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
-      expect(root.querySelector('.result')?.textContent).toBe('Backend response: hello');
+      expect(root.querySelector('.result')?.textContent).toBe('English result: hello');
     });
 
     app.unmount();

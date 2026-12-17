@@ -28,7 +28,7 @@ const load = async (): Promise<void> => {
   aria-labelledby={ctx.kind === 'page' ? 'plugin-title' : undefined}
 >
   {#if ctx.kind === 'page'}
-    <h1 id="plugin-title">{$translator.t('l10n.title')}</h1>
+    <h1 id="plugin-title">{$translator.t('plugin.title')}</h1>
   {/if}
   <p class="device">Device: {ctx.device.info.deviceName}</p>
   <!-- __MNDW_BACKEND_ONLY_START__ -->
@@ -37,7 +37,7 @@ const load = async (): Promise<void> => {
     type="button"
     onclick={() => void load()}
   >
-    {$translator.t('l10n.button')}
+    {$translator.t('action.call-backend')}
   </mndw-button>
   <p
     class="result"
@@ -45,11 +45,11 @@ const load = async (): Promise<void> => {
     aria-live="polite"
   >
     {#if backendError}
-      {$translator.t('l10n.error')}
+      {$translator.t('error.backend-unavailable')}
     {:else if backendMessage !== undefined}
-      {$translator.t('l10n.result')}: {backendMessage}
+      {$translator.t('status.backend-response')}: {backendMessage}
     {:else}
-      {$translator.t('l10n.result')}
+      {$translator.t('status.backend-response')}
     {/if}
   </p>
   <!-- __MNDW_BACKEND_ONLY_END__ -->

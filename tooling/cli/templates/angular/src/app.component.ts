@@ -17,20 +17,20 @@ export const PLUGIN_CONTEXT = new InjectionToken<PluginContext>('PLUGIN_CONTEXT'
     <section class="__MNDW_NAME__" [attr.aria-labelledby]="isPage ? 'plugin-title' : null"
       style="padding:var(--mndw-space-4);font-family:var(--mndw-font-sans);color:var(--mndw-text);background:var(--mndw-surface)">
       @if (isPage) {
-        <h1 id="plugin-title">{{ translator.t('l10n.title') }}</h1>
+        <h1 id="plugin-title">{{ translator.t('plugin.title') }}</h1>
       }
       <p>Device: {{ deviceName() }}</p>
       <!-- __MNDW_BACKEND_ONLY_START__ -->
       <mndw-button variant="primary" type="button" (click)="load()">
-        {{ translator.t('l10n.button') }}
+        {{ translator.t('action.call-backend') }}
       </mndw-button>
-      <p data-testid="l10n-result" role="status" aria-live="polite">
+      <p data-testid="backend-result" role="status" aria-live="polite">
         @if (backendError()) {
-          {{ translator.t('l10n.error') }}
+          {{ translator.t('error.backend-unavailable') }}
         } @else if (backendMessage() !== undefined) {
-          {{ translator.t('l10n.result') }}: {{ backendMessage() }}
+          {{ translator.t('status.backend-response') }}: {{ backendMessage() }}
         } @else {
-          {{ translator.t('l10n.result') }}
+          {{ translator.t('status.backend-response') }}
         }
       </p>
       <!-- __MNDW_BACKEND_ONLY_END__ -->

@@ -24,18 +24,18 @@ const load = async (): Promise<void> => {
 
 <template>
   <section class="__MNDW_NAME__" :aria-labelledby="ctx.kind === 'page' ? 'plugin-title' : undefined">
-    <h1 v-if="ctx.kind === 'page'" id="plugin-title">{{ translator.t('l10n.title') }}</h1>
+    <h1 v-if="ctx.kind === 'page'" id="plugin-title">{{ translator.t('plugin.title') }}</h1>
     <p class="device">Device: {{ ctx.device.info.deviceName }}</p>
     <!-- __MNDW_BACKEND_ONLY_START__ -->
     <mndw-button variant="primary" type="button" @click="void load()">
-      {{ translator.t('l10n.button') }}
+      {{ translator.t('action.call-backend') }}
     </mndw-button>
     <p class="result" :role="backendError ? 'alert' : 'status'" aria-live="polite">
-      <template v-if="backendError">{{ translator.t('l10n.error') }}</template>
+      <template v-if="backendError">{{ translator.t('error.backend-unavailable') }}</template>
       <template v-else-if="backendMessage !== undefined">
-        {{ translator.t('l10n.result') }}: {{ backendMessage }}
+        {{ translator.t('status.backend-response') }}: {{ backendMessage }}
       </template>
-      <template v-else>{{ translator.t('l10n.result') }}</template>
+      <template v-else>{{ translator.t('status.backend-response') }}</template>
     </p>
     <!-- __MNDW_BACKEND_ONLY_END__ -->
   </section>

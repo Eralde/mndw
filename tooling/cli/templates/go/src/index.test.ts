@@ -18,7 +18,9 @@ describe('generated frontend', () => {
 
     await vi.waitFor(() => {
       expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
-      expect(container.querySelector('[data-testid="l10n-result"]')?.textContent).toBe('l10n.result: hello');
+      expect(container.querySelector('[data-testid="backend-result"]')?.textContent).toBe(
+        'status.backend-response: hello',
+      );
     });
 
     instance.unmount();
@@ -32,7 +34,7 @@ describe('generated frontend', () => {
     container.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
     await vi.waitFor(() => {
-      expect(container.querySelector('[data-testid="l10n-result"]')?.textContent).toBe('l10n.error');
+      expect(container.querySelector('[data-testid="backend-result"]')?.textContent).toBe('error.backend-unavailable');
     });
 
     instance.unmount();
@@ -42,10 +44,10 @@ describe('generated frontend', () => {
     const container = document.createElement('div');
     const instance = createInstance(container, makeStubContext({backend: undefined}));
 
-    expect(container.querySelector('[data-testid="l10n-result"]')?.textContent).toBe('l10n.result');
+    expect(container.querySelector('[data-testid="backend-result"]')?.textContent).toBe('status.backend-response');
     container.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     await vi.waitFor(() => {
-      expect(container.querySelector('[data-testid="l10n-result"]')?.textContent).toBe('l10n.error');
+      expect(container.querySelector('[data-testid="backend-result"]')?.textContent).toBe('error.backend-unavailable');
     });
     instance.unmount();
   });

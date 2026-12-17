@@ -43,6 +43,10 @@ A part with nothing in it is left out.
   once that tab learns of the delete.
 - The Go starter's tests (`mndw create --backend go`) answer the backend with `createTestBackend()` from
   `@mndw/sdk/testing` instead of hand-made partial backend fakes, and check that no call went unanswered.
+- `mndw create` starters name their translation keys by meaning (`plugin.title`, `action.*`, `status.*`,
+  `error.*`) and keep only `manifest.label` and `manifest.description` from mndw, without the `l10n.` wrapper.
+  Every starter's tests check that no backend call went unanswered, and the CLI's own tests type-check the
+  starters as generated.
 
 #### Fixed
 

@@ -312,7 +312,7 @@ describe('planCreate', () => {
   it('renders a vue plugin with an App.vue component and env shim', () => {
     const plan = planCreate(options({name: 'vw', framework: 'vue', type: 'widget', backend: 'sh'}));
 
-    expect(fileContents(plan, 'src/App.vue')).toContain('translator.t(\'l10n.result\')');
+    expect(fileContents(plan, 'src/App.vue')).toContain('translator.t(\'status.backend-response\')');
     expect(fileContents(plan, 'src/App.vue')).not.toContain('__MNDW_LABEL__');
     expect(fileContents(plan, 'src/index.ts')).toContain('App.vue');
     expect(fileContents(plan, 'src/env.d.ts')).toContain('declare module \'*.vue\'');
@@ -322,8 +322,8 @@ describe('planCreate', () => {
     const plan = planCreate(options({name: 'ng', framework: 'angular', type: 'widget', backend: 'sh'}));
     const app = fileContents(plan, 'src/app.component.ts');
 
-    expect(app).toContain('translator.t(\'l10n.button\')');
-    expect(app).toContain('translator.t(\'l10n.result\')');
+    expect(app).toContain('translator.t(\'action.call-backend\')');
+    expect(app).toContain('translator.t(\'status.backend-response\')');
     expect(app).toContain('padding:var(--mndw-space-4)');
     expect(app).not.toContain('padding:16px');
     expect(fileContents(plan, 'src/index.ts')).toContain('createAngularPluginInstance');
@@ -350,7 +350,7 @@ describe('planCreate', () => {
     const plan = planCreate(options({name: 'minimal-plugin', framework, backend, type: 'widget'}));
     const source = fileContents(plan, path);
 
-    expect(source).toContain('l10n.title');
+    expect(source).toContain('plugin.title');
     expect(source).toMatch(/backend\.call<\{message: string\}>\('hello',\s*\{\s*as: 'json',?\s*\}\)/);
     expect(source).toContain('mndw-button');
     expect(source).not.toContain('mndw-table');
@@ -580,6 +580,12 @@ describe('planCreate', () => {
       expect(keys.length).toBeGreaterThan(0);
 
       for (const [locale, catalog] of catalogs) {
+        // The starter keeps mndw's two manifest keys and names the rest by meaning, without a wrapper group.
+        expect(catalog, `${framework} ${locale}`).toMatchObject({
+          manifest: {label: expect.any(String), description: expect.any(String)},
+        });
+        expect(catalog, `${framework} ${locale}`).not.toHaveProperty('l10n');
+
         for (const key of keys) {
           const message = key.split('.').reduce<unknown>((value, segment) => {
             if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -809,6 +815,7 @@ describe('planCreate', () => {
     expect(file('src/index.ts')).toContain('ctx.backend.call<{message: string}>(\'hello\', {as: \'json\'})');
     expect(file(source)).toContain(marker);
     expect(file('i18n/en.json')).toContain('Backend response');
+    expect(JSON.parse(file('i18n/en.json'))).not.toHaveProperty('l10n');
     expect(file('i18n/ru.json')).toContain('Ответ сервера');
 
     const pkg = JSON.parse(file('package.json')) as {

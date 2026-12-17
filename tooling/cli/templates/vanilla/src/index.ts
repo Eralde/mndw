@@ -40,7 +40,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
   const result = document.createElement('p');
 
   result.className = 'mndw-__MNDW_NAME____result';
-  result.setAttribute('data-testid', 'l10n-result');
+  result.setAttribute('data-testid', 'backend-result');
   root.append(button, result);
   // __MNDW_BACKEND_ONLY_END__
   container.replaceChildren(root);
@@ -53,23 +53,23 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 
   const render = (): void => {
     if (title !== null) {
-      title.textContent = ctx.i18n.t('l10n.title');
+      title.textContent = ctx.i18n.t('plugin.title');
     }
 
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('l10n.title'));
+      ctx.setTileTitle(ctx.i18n.t('plugin.title'));
     }
 
     deviceName.textContent = ctx.device.info.deviceName;
     // __MNDW_BACKEND_ONLY_START__
-    button.textContent = ctx.i18n.t('l10n.button');
+    button.textContent = ctx.i18n.t('action.call-backend');
 
     if (backendError) {
-      result.textContent = ctx.i18n.t('l10n.error');
+      result.textContent = ctx.i18n.t('error.backend-unavailable');
     } else if (backendMessage !== undefined) {
-      result.textContent = `${ctx.i18n.t('l10n.result')}: ${backendMessage}`;
+      result.textContent = `${ctx.i18n.t('status.backend-response')}: ${backendMessage}`;
     } else {
-      result.textContent = ctx.i18n.t('l10n.result');
+      result.textContent = ctx.i18n.t('status.backend-response');
     }
     // __MNDW_BACKEND_ONLY_END__
   };

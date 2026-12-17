@@ -3,10 +3,16 @@
     "label": "__MNDW_LABEL__",
     "description": "Настройте описание этого плагина."
   },
-  "l10n": {
-    "title": "Начало работы с плагином",
-    "button": "Вызвать сервер",
-    "result": "Ответ сервера",
-    "error": "Сервер недоступен"
+  "plugin": {
+    "title": "Начало работы с плагином"
+  },
+  "action": {
+    "call-backend": "Вызвать сервер"
+  },
+  "status": {
+    "backend-response": "Ответ сервера"
+  },
+  "error": {
+    "backend-unavailable": "Сервер недоступен"
   }
 }

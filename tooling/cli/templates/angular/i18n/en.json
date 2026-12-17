@@ -3,10 +3,16 @@
     "label": "__MNDW_LABEL__",
     "description": "__MNDW_DESCRIPTION__"
   },
-  "l10n": {
-    "title": "Plugin starter",
-    "button": "Call backend",
-    "result": "Backend response",
-    "error": "Backend unavailable"
+  "plugin": {
+    "title": "Plugin starter"
+  },
+  "action": {
+    "call-backend": "Call backend"
+  },
+  "status": {
+    "backend-response": "Backend response"
+  },
+  "error": {
+    "backend-unavailable": "Backend unavailable"
   }
 }

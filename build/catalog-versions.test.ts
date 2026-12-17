@@ -34,19 +34,19 @@ const workspacePackageJsonPaths = (): string[] => {
 };
 
 it('pins @rci-tools/core once, in the catalog', () => {
-  expect(workspaceCatalogVersion()).toBe('0.6.1');
+  expect(workspaceCatalogVersion()).toBe('0.7.0');
 });
 
 it('stamps the catalog version into shared dependencies', () => {
   const dependency = SHARED_DEPENDENCIES.find((entry) => entry.specifiers.includes('@rci-tools/core'));
 
-  expect(dependency?.version).toBe('0.6.1');
+  expect(dependency?.version).toBe('0.7.0');
 });
 
 it('declares the published peer range', () => {
   const sdk = readJson<{peerDependencies?: Record<string, string>}>(join(repoRoot, 'frontend/sdk/package.json'));
 
-  expect(sdk.peerDependencies?.['@rci-tools/core']).toBe('^0.6.0');
+  expect(sdk.peerDependencies?.['@rci-tools/core']).toBe('^0.7.0');
 });
 
 it('uses no literal @rci-tools/core version outside the catalog', () => {

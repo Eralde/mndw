@@ -18,8 +18,8 @@ export type PluginRciQueryOptions = QueueOptions & {signal?: AbortSignal};
 
 export interface PluginRciQuery {
   /**
-   * Queue an RCI request and resolve with its first result. Aborting stops waiting; a queued request is still sent to
-   * the router, and a write is not rolled back. Use `execute()` to bypass the queue.
+   * Queue an RCI request and resolve with its first result. Aborting before the request is sent cancels it; after it is
+   * sent, aborting stops waiting but does not roll back a write. Use `execute()` to bypass the queue.
    */
   <T extends object = never, Q extends RciQuery = RciQuery, R = [T] extends [never] ? RciResponseOf<Q> : T>(
     query: Q,

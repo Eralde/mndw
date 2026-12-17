@@ -121,7 +121,7 @@
     "zod": "^4.4.3"
   },
   "peerDependencies": {
-    "@rci-tools/core": "^0.6.0",
+    "@rci-tools/core": "^0.7.0",
     "rxjs": ">=7.0.0",
     "@angular/core": ">=21.0.0",
     "@angular/platform-browser": ">=21.0.0",

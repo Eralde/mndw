@@ -471,7 +471,7 @@ describe('Task 4 Observable contract docs', () => {
     expect(rxjs).toContain('Observable');
     expect(rxjs).toContain('Promise');
     expect(rxjs).toContain('ctx.device.rci.query(');
-    expect(rxjs).toContain('still sent to the router');
+    expect(rxjs).toContain('Aborting before the request is sent cancels it.');
     expect(rxjs).toContain('queue()');
     expect(rxjs).toContain('subscription.unsubscribe()');
 
@@ -489,7 +489,7 @@ describe('Task 4 Observable contract docs', () => {
     const rci = readFileSync(resolve(repoRoot, 'docs/plugin-author/guides/rci-api.md'), 'utf8');
 
     expect(rci).toContain('query(query, options?)');
-    expect(rci).toContain('still sent to the router');
+    expect(rci).toContain('If the signal aborts before the request is sent, the queued request is cancelled.');
     expect(rci).toContain('status: "error"');
     expect(rci).toContain('execute');
     expect(rci).toContain('queue');

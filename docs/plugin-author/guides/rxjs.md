@@ -66,8 +66,9 @@ export async function readVersion(signal?: AbortSignal): Promise<void> {
 }
 ```
 
-Aborting stops waiting for the result. The queued request is still sent to the router, and a write is not rolled back.
-Keep using `queue()` when composing RCI Observables with operators or when a caller needs the Observable itself.
+Aborting before the request is sent cancels it. After it is sent, aborting stops waiting for the result but does not roll
+back a write. `execute()` bypasses the queue. Keep using `queue()` when composing RCI Observables with operators or when a
+caller needs the Observable itself.
 
 ## Save button: choose the operator for the user's intent
 
@@ -75,8 +76,8 @@ Check the RCI response for an embedded `status: "error"` before starting the con
 an HTTP request while the device reports an RCI error; the [RCI guide](/guides/rci-api) explains that distinction.
 
 Do not put `switchMap` directly on a Save-click stream around a device write. A later click would unsubscribe from the
-earlier write Observable. Unsubscribing can stop listening or abort a request that has not completed, but it cannot
-undo a write the device has already accepted. Instead, guard the click stream with `exhaustMap` or `concatMap`, then
+earlier write Observable. If the write has not been sent yet, that cancels it; after it is sent, unsubscription stops listening
+but cannot undo a write the device has accepted. Instead, guard the click stream with `exhaustMap` or `concatMap`, then
 put the read-after-write `switchMap` inside that guarded save. Catch errors inside the save so one failure does not end
 the click stream:
 

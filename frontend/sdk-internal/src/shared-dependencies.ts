@@ -49,7 +49,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
   {
     specifiers: ['@rci-tools/core'],
     bundle: 'rci-tools-core',
-    version: '0.6.1',
+    version: '0.7.0',
     entryPoint: '@rci-tools/core',
     external: ['rxjs', 'hash-wasm'],
     framework: 'base',

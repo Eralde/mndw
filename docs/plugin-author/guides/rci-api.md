@@ -41,8 +41,8 @@ export async function readVersion(signal?: AbortSignal): Promise<void> {
 ```
 
 `query(query, options?)` queues the request and resolves with its first result. Its options extend the queue options with
-an optional `AbortSignal`. Aborting stops waiting and unsubscribes from the result, but a request already queued is
-still sent to the router; aborting a write does not roll it back. Use `execute()` to bypass the queue.
+an optional `AbortSignal`. If the signal aborts before the request is sent, the queued request is cancelled. Once sent,
+aborting stops waiting for the result but does not roll back a write. Use `execute()` to bypass the queue.
 
 ## Write deliberately and check the response
 
@@ -58,7 +58,7 @@ The plugin-facing manager exposes `execute`, `queue`, `initBackgroundProcess`, a
 
 | Method | Use it for |
 | --- | --- |
-| `query(query, options?)` | A one-shot request that should join the batch queue and resolve as a Promise. Pass `{signal}` to stop waiting when its caller is cancelled. |
+| `query(query, options?)` | A one-shot request that should join the batch queue and resolve as a Promise. Pass `{signal}` to cancel it before it is sent or stop waiting afterward. |
 | `execute(query)` | A request that should run directly when its Observable is subscribed, without entering the manager's batch queue. Accepts one query or an array. |
 | `queue(query)` | Regular requests that can join the manager's batch queue. Calls are batched with other queued work; accepts one query or an array. |
 | `initBackgroundProcess(query)` | Creating a background-process handle that the caller starts with `.start()` or attaches to a running process with `.attachToRunning()`. Observe its `data$`, `result$`, `state$`, and `done$` streams. |

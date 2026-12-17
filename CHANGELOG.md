@@ -31,6 +31,11 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- **Breaking.** The host provides `@rci-tools/core` 0.7.0 and `@mndw/sdk` requires `^0.7.0`. Update your
+  `@rci-tools/core` dependency to `^0.7.0` and rebuild. Plugins built against 0.6.1 show "Built for @rci-tools/core
+  0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
+  so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
+  roll back a write.
 - `context.storage.shared` and `context.storage.instance` are cleared in the browser where the plugin is deleted,
   unless the operator keeps the plugin's data; updates keep them. A context still open in another tab stops writing
   once that tab learns of the delete.

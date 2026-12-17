@@ -65,6 +65,7 @@ interface CatalogRuntime {
   readonly catalogCells: Set<PluginCatalogCell>;
   activeGeneration: CatalogGeneration | undefined;
   nextGenerationToken: number;
+  lastCommittedGenerationToken: number;
   readonly fetchCatalog: (url: string) => Promise<PluginCatalog>;
   readonly now: () => number;
   readonly setTimeout: typeof globalThis.setTimeout;
@@ -77,6 +78,7 @@ function createRuntime(deps: PluginCatalogDeps = {}): CatalogRuntime {
     catalogCells: new Set<PluginCatalogCell>(),
     activeGeneration: undefined,
     nextGenerationToken: 0,
+    lastCommittedGenerationToken: 0,
     fetchCatalog: deps.fetchCatalog ?? fetchCatalogFromNetwork,
     now: deps.now ?? Date.now,
     setTimeout: deps.setTimeout ?? globalThis.setTimeout.bind(globalThis),
@@ -409,6 +411,27 @@ class Generation implements CatalogGeneration {
     }
 
     this.runtime.activeGeneration = undefined;
+    this.runtime.lastCommittedGenerationToken = this.token;
+    this.loadCellsThatMissedGeneration();
+  }
+
+  /**
+   * A cell created after the generation settled or passed its deadline was refused, so it still shows the previous
+   * locale. It loads the committed one now, unless a newer generation has committed since.
+   */
+  private loadCellsThatMissedGeneration(): void {
+    for (const cell of this.runtime.catalogCells) {
+      if (this.resolvedStates.has(cell) || untrack(() => cell.readCurrentState().hostLocale) === this.targetLocale) {
+        continue;
+      }
+
+      void loadState(this.runtime, cell.source, this.targetLocale, this.runtime.now() + CATALOG_TIMEOUT_MS)
+        .then((state) => {
+          if (this.runtime.lastCommittedGenerationToken === this.token && this.runtime.catalogCells.has(cell)) {
+            cell.commit(state);
+          }
+        });
+    }
   }
 }
 

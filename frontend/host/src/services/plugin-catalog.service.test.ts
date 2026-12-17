@@ -517,6 +517,36 @@ describe('plugin catalog generation', () => {
     expect(callbacks).toEqual(['first', 'late']);
   });
 
+  it.each(['has settled', 'is past its deadline'])(
+    'gives a cell created after the generation %s the committed locale',
+    async (window) => {
+      let clock = 0;
+
+      catalogService = createPluginCatalogService({
+        now: () => clock,
+        fetchCatalog: (url) => Promise.resolve({title: url.includes('/ru.json') ? 'Привет' : 'Hello'}),
+      });
+
+      const generation = catalogService.preparePluginCatalogGeneration('ru');
+
+      if (window === 'has settled') {
+        await generation.promise;
+      } else {
+        clock = generation.deadline;
+      }
+
+      const late = catalogService.createPluginCatalogCell(source, 'en');
+
+      await catalogService.loadInitialPluginCatalog(late, 'en');
+      await generation.promise;
+      catalogService.commitPluginCatalogGeneration(generation, () => {});
+
+      await vi.waitFor(() => {
+        expect(late.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
+      }, {timeout: 200});
+    },
+  );
+
   it('enforces one shared bounded deadline', async () => {
     vi.useFakeTimers();
     catalogService = createPluginCatalogService({fetchCatalog: () => new Promise(() => {})});

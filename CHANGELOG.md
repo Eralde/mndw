@@ -26,6 +26,8 @@ A part with nothing in it is left out.
   version.
 - Deleting a plugin without keeping its data now also clears its widget settings in this browser, and a tab that
   still has the plugin open can no longer write them back. Other browsers keep their own copy.
+- A plugin that loaded while the interface language was changing now switches to the new language too, instead of
+  keeping its old name and texts until the next switch.
 
 ### For plugin authors
 

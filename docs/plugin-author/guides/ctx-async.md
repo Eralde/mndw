@@ -30,6 +30,7 @@ where one position accepts more than one shape.
 | `ctx.pageRoute.childPath$` | Observable, current value on subscribe | yes, completes |
 | `ctx.pageRoute.navigate()` | `Promise<void>` | rejects after the context ends |
 | `ctx.navigation.href()`, `navigate()` | synchronous value (`string \| undefined`, `boolean`) | no-op afterwards |
+| `ctx.navigation.guard()` (pages only) | synchronous; returns a function that removes the guard | removed |
 | `ctx.telemetry.gathering$`; `ctx.events.select$()`, `resync$` | Observable | yes, completes |
 | `ctx.telemetry.fetchProjected()` | Promise, optional `{signal}` | no: pass a signal |
 | `ctx.storage.instance` and `shared`: `get`, `set`, `delete`, `keys` | Promise | no |
@@ -54,6 +55,9 @@ When the host calls a function of yours and needs an answer, the answer is a `Ma
 | something with a `then` method | waits for it; a rejection is an error |
 | something with a `subscribe` method | takes the first value as the answer, then unsubscribes; an error is an error; completing without a value means "no answer" |
 | nothing, because the function throws | treats it as an error |
+
+Leave guards are the first such function: `canLeave` of `ctx.navigation.guard()` returns a `MaybeAsync<boolean>`. See
+[Asking before the user leaves a page](/guides/leaving-a-page).
 
 When the host drops the question, for example because the user chose another destination, it aborts the `signal` it
 gave you, unsubscribes from your Observable and ignores a later answer. A cold pipe is torn down without any code of

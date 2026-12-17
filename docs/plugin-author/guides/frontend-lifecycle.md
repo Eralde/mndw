@@ -166,6 +166,11 @@ function openSettings(event: MouseEvent): void {
 </template>
 ```
 
+A page plugin that holds unsaved work can ask before the user leaves it, through a menu item, a link, `navigate()`, the
+back button, logout, or closing the tab. Register `ctx.navigation.guard({canLeave, canUnload})`. `navigate()` returning
+`true` then means the host accepted the request, not that the page has changed. See
+[Asking before the user leaves a page](/guides/leaving-a-page).
+
 `ctx.telemetry.fetchProjected(range)` returns a Promise for projected telemetry data, not a stream. It
 accepts an `AbortSignal` when the request should be cancelled during teardown.
 Each projected series carries a `unit` string. Known units are `percent` and `celsius`; future or
@@ -568,9 +573,10 @@ Direct Angular mounting remains supported when these helpers do not fit. See the
 [Angular SDK API](/api/sdk/angular) and [overlay API](/api/sdk).
 
 Use `ctx.overlay.confirm()` for a host-owned confirmation dialog. Pass a required `title` and optional `message`,
-`confirmLabel`, `cancelLabel`, and `danger`. Omitted labels use the host catalog's localized Confirm and Cancel
-labels. The promise resolves `true` only after confirmation; Cancel, Escape, outside click, plugin unmount, host
-navigation, and `closeAll()` resolve `false`.
+`confirmLabel`, `cancelLabel`, `danger`, and `signal`. Omitted labels use the host catalog's localized Confirm and
+Cancel labels. The promise resolves `true` only after confirmation; Cancel, Escape, outside click, plugin unmount, host
+navigation, `closeAll()`, and the `signal` aborting resolve `false`. Aborting the signal closes the dialog; a signal
+that is already aborted opens nothing and resolves `false`.
 
 ```ts
 declare const deleteItem: () => Promise<void>;

@@ -40,13 +40,13 @@ rewrites the attributes it owns on every render: setting one of those yourself h
 `<mndw-checkbox>`, `<mndw-switch>`, `<mndw-slider>`, `<mndw-radio-group>`, `<mndw-segmented>`, `<mndw-progress>`,
 and `<mndw-tabs>` (on its tabs and panels).
 
-**Forwarded.** The focusable control is inside the shadow root: `<mndw-button>`, `<mndw-input>`, `<mndw-textarea>`
-and `<mndw-dropzone>`. An id reference cannot cross the shadow boundary, so the element reads the attributes below
-from the host and writes them on the inner control, on every render and when the host attribute changes or goes. Ids
-are looked up in the host's own tree. A referenced element added later is picked up, and edits to its text are
-followed. Attributes not listed for an element are not forwarded.
+**Forwarded.** The focusable control is inside the shadow root: `<mndw-button>`, `<mndw-input>`, `<mndw-textarea>`,
+`<mndw-select>` and `<mndw-dropzone>`. An id reference cannot cross the shadow boundary, so the element reads the
+attributes below from the host and writes them on the inner control, on every render and when the host attribute
+changes or goes. Ids are looked up in the host's own tree. A referenced element added later is picked up, and edits to
+its text are followed. Attributes not listed for an element are not forwarded.
 
-| Attribute | How it reaches the inner control | Button | Input, textarea | Dropzone |
+| Attribute | How it reaches the inner control | Button | Input, textarea, select | Dropzone |
 | --- | --- | --- | --- | --- |
 | `aria-label` | Copied | yes | yes | name override, see [dropzone](/ui/dropzone) |
 | `aria-labelledby` | Resolved to the elements, or to text in `aria-label` | yes | yes (text) | no |
@@ -60,8 +60,8 @@ Element resolution uses `ariaLabelledByElements`, `ariaDescribedByElements` and 
 browser has them, so a button keeps its own content as its name unless you name it. Elsewhere the text of the
 referenced elements (shadow content included, the element itself left out) is written to the inner control instead;
 for `aria-controls` the id list is copied as the attribute, which may not reach assistive technology in a browser
-without element reflection. `<mndw-input>` and `<mndw-textarea>` always use text, and also fold in an associated
-`<label>`. A copied attribute with an empty value is removed.
+without element reflection. `<mndw-input>`, `<mndw-textarea>` and `<mndw-select>` always use text, and also fold in
+an associated `<label>`. A copied attribute with an empty value is removed.
 
 ## Two-way binding
 

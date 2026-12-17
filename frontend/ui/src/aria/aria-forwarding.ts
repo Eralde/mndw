@@ -57,7 +57,9 @@ export interface AriaForwardingOptions {
    * author names it. `text` always resolves to text: the inner `aria-label` and `aria-description` carry it.
    */
   idrefs?: 'elements' | 'text';
-  /** Where the name comes from when the author set neither `aria-labelledby` nor `aria-label`. */
+  /** The element's own name property, used when the author set neither `aria-labelledby` nor `aria-label`. */
+  ownName?: () => string;
+  /** Where the name comes from when the author set none of the above and `ownName` is empty. */
   labels?: () => readonly Element[];
   /** Without `aria-description` support, fold the description into the forwarded `aria-label`. */
   foldDescription?: boolean;
@@ -223,6 +225,12 @@ export class AriaForwardingController {
 
     if (this.forwarded.has('aria-label') && this.host.hasAttribute('aria-label')) {
       return normalizeText(this.host.getAttribute('aria-label'));
+    }
+
+    const ownName = normalizeText(this.options.ownName?.());
+
+    if (ownName !== '') {
+      return ownName;
     }
 
     const labels = this.options.labels?.() ?? [];

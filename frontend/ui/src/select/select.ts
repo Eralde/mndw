@@ -1,6 +1,7 @@
-import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html, nothing} from 'lit';
+import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {composedContains, deepActiveElement, tabbableElements} from '../focus.js';
+import {AriaForwardingController} from '../aria/aria-forwarding.js';
 import {AriaKeyManager, type KeyManagerList} from '../aria/key-manager.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
@@ -146,6 +147,27 @@ export class MndwSelect extends LitElement {
       this.requestUpdate();
     },
   });
+  /**
+   * The trigger is what assistive technology reports, so author ARIA on the host has to reach it. `aria-haspopup`,
+   * `aria-expanded` and `aria-invalid` are the select's own and stay template bindings. Name order: an authored
+   * `aria-labelledby`, an authored `aria-label`, the `label` property, then an associated `<label>`.
+   */
+  private readonly aria = new AriaForwardingController(this, {
+    forward: [
+      'aria-label',
+      'aria-labelledby',
+      'aria-description',
+      'aria-describedby',
+      'aria-keyshortcuts',
+      'aria-roledescription',
+      'aria-busy',
+    ],
+    idrefs: 'text',
+    foldDescription: true,
+    ownName: () => this.label,
+    labels: () => this.formState.labels,
+    watch: ['aria-invalid'],
+  });
   private readonly popoverTracker = new SelectPopoverTracker({
     isActive: () => this.presentation === 'popover' && this.layer !== null,
     isConnected: () => this.layer?.contentElement.isConnected === true,
@@ -182,11 +204,13 @@ export class MndwSelect extends LitElement {
     super.connectedCallback();
     this.formState.captureInitialAttributes(['value']);
     this.addEventListener(MNDW_OPTION_CHANGE_EVENT, this.onOptionChange);
+    this.aria.connect();
   }
 
   public override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener(MNDW_OPTION_CHANGE_EVENT, this.onOptionChange);
+    this.aria.disconnect();
     this.closePanel(false);
   }
 
@@ -215,7 +239,6 @@ export class MndwSelect extends LitElement {
       <button
         type="button"
         part="trigger"
-        aria-label=${this.triggerLabel() ?? nothing}
         aria-haspopup="listbox"
         aria-expanded=${String(this.open)}
         aria-invalid=${String(invalid)}
@@ -235,6 +258,7 @@ export class MndwSelect extends LitElement {
 
     if (trigger !== null) {
       trigger.disabled = this.formState.effectiveDisabled;
+      this.aria.sync(trigger);
     }
 
     if (this.formState.effectiveDisabled && this.open) {
@@ -272,7 +296,7 @@ export class MndwSelect extends LitElement {
 
   private applyLocale(): void {
     this.placeholderState.setGenerated(getMndwUiText('select.placeholder'));
-    this.layer?.setTitle?.(this.label || getMndwUiText('select.overlay.title'));
+    this.layer?.setTitle?.(this.panelName() || getMndwUiText('select.overlay.title'));
   }
 
   private readonly onSlotChange = (): void => {
@@ -428,7 +452,7 @@ export class MndwSelect extends LitElement {
     const layer = getOverlayProvider().open({
       anchor: this,
       presentation,
-      title: this.label || getMndwUiText('select.overlay.title'),
+      title: this.panelName() || getMndwUiText('select.overlay.title'),
       className: this.panelClass || undefined,
     });
 
@@ -442,7 +466,7 @@ export class MndwSelect extends LitElement {
 
     panel.options = this.options();
     panel.value = this.value;
-    panel.label = this.label;
+    panel.label = this.panelName();
     panel.sheet = presentation === 'sheet';
     panel.addEventListener('mndwpanelselect', this.onPanelSelect);
     panel.addEventListener('mndwpaneldismiss', this.onPanelDismiss);
@@ -680,28 +704,21 @@ export class MndwSelect extends LitElement {
     return this.renderRoot.querySelector<HTMLButtonElement>('[part="trigger"]');
   }
 
-  private triggerLabel(): string | undefined {
+  /** The name the panel carries: the `label` property, else an authored `aria-label`. */
+  private panelName(): string {
     const label = this.label.trim();
 
-    if (label !== '') {
-      return label;
-    }
-
-    const associatedLabel = this.formState.labels
-      .map((item) => {
-        const clone = item.cloneNode(true) as HTMLLabelElement;
-
-        clone.querySelectorAll('[aria-hidden="true"], [hidden]').forEach((element) => element.remove());
-
-        return clone.textContent?.trim() ?? '';
-      })
-      .filter((text) => text !== '')
-      .join(' ');
-
-    return associatedLabel === '' ? undefined : associatedLabel;
+    return label === '' ? this.getAttribute('aria-label')?.trim() ?? '' : label;
   }
 
   private isInvalid(selected: OptionModel | undefined): boolean {
+    // A host `aria-invalid` (`<mndw-field error>` sets it) wins, as on the text controls.
+    const announced = this.getAttribute('aria-invalid');
+
+    if (announced !== null) {
+      return announced !== 'false';
+    }
+
     return this.invalid || (this.required && !selected);
   }
 

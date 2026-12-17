@@ -46,6 +46,9 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- `<mndw-select>` passes the author's `aria-labelledby`, `aria-label`, `aria-describedby` and the other ARIA
+  attributes of its table to its trigger, so a screen reader announces the hint and the error of a `<mndw-field>`
+  around a select. An authored `aria-label` now names the select instead of its `label` property.
 - `<mndw-field>` keeps its layout when a framework (Svelte `class=`, Vue `:class`, Angular `[class]`) replaces its
   `class` attribute.
 

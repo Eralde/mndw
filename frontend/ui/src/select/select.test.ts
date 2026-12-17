@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_OPTION_TAG, MndwOption} from './option.js';
+import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
 import {MNDW_SELECT_PANEL_TAG, MndwSelectPanel} from './select-panel.js';
 import {MNDW_SELECT_TAG, MndwSelect} from './select.js';
@@ -14,6 +15,7 @@ defineComponents(
   [MNDW_SELECT_PANEL_TAG, MndwSelectPanel],
   [MNDW_SELECT_TAG, MndwSelect],
   [MNDW_ICON_TAG, MndwIcon],
+  [MNDW_FIELD_TAG, MndwField],
 );
 
 afterEach(() => {
@@ -292,6 +294,92 @@ describe('<mndw-select> trigger', () => {
     await element.updateComplete;
 
     expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('<mndw-select> forwards author ARIA to the trigger', () => {
+  it.each([
+    ['aria-keyshortcuts', 'Alt+N'],
+    ['aria-roledescription', 'network picker'],
+    ['aria-busy', 'true'],
+    ['aria-description', 'Shown in the list'],
+  ])('%s reaches the trigger and leaves with the host attribute', async (name, value) => {
+    const element = await mount(`<mndw-select label="Interface" ${name}="${value}"></mndw-select>`);
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute(name)).toBe(value));
+
+    element.removeAttribute(name);
+
+    await vi.waitFor(() => expect(trigger(element).hasAttribute(name)).toBe(false));
+  });
+
+  it('describes the trigger by aria-describedby, also for a target added later', async () => {
+    const element = await mount('<mndw-select label="Interface" aria-describedby="late-select-hint"></mndw-select>');
+
+    await element.updateComplete;
+
+    expect(trigger(element).hasAttribute('aria-description')).toBe(false);
+
+    document.body.insertAdjacentHTML('beforeend', '<span id="late-select-hint">Added later</span>');
+
+    try {
+      await vi.waitFor(() => expect(trigger(element).getAttribute('aria-description')).toBe('Added later'));
+    } finally {
+      document.getElementById('late-select-hint')?.remove();
+    }
+  });
+
+  it('carries the hint and the error of a surrounding field as the description of the trigger', async () => {
+    const element = await mount(
+      '<mndw-field hint="Pick one" error="Required"><mndw-select label="Interface"></mndw-select></mndw-field>',
+    );
+
+    await vi.waitFor(() => {
+      expect(trigger(element).getAttribute('aria-description')).toBe('Pick one Required');
+    });
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('<mndw-select> trigger name and owned ARIA', () => {
+  it('names the trigger by aria-labelledby, before aria-label and the label property', async () => {
+    const element = await mount(
+      '<span id="select-name">Uplink</span><mndw-select label="Interface" aria-label="Link" aria-labelledby="select-name"></mndw-select>',
+    );
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute('aria-label')).toBe('Uplink'));
+  });
+
+  it('names the trigger by an authored aria-label before the label property', async () => {
+    const element = await mount('<mndw-select label="Interface" aria-label="Link"></mndw-select>');
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute('aria-label')).toBe('Link'));
+
+    element.removeAttribute('aria-label');
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute('aria-label')).toBe('Interface'));
+  });
+
+  it('keeps aria-haspopup and aria-expanded as the select states, whatever the host says', async () => {
+    const element = await mount(
+      '<mndw-select label="Interface" aria-haspopup="menu" aria-expanded="true"></mndw-select>',
+    );
+
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger(element).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('follows a host aria-invalid over the invalid property', async () => {
+    const element = await mount('<mndw-select label="Interface" aria-invalid="true"></mndw-select>');
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute('aria-invalid')).toBe('true'));
+
+    element.setAttribute('aria-invalid', 'false');
+    element.invalid = true;
+
+    await vi.waitFor(() => expect(trigger(element).getAttribute('aria-invalid')).toBe('false'));
   });
 });
 

@@ -57,14 +57,15 @@ string from `.value`.
 
 ## ARIA
 
-ARIA lives on the inner trigger button, and the host does not forward author `aria-*` to it. See
-[ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+ARIA is forwarded to the inner trigger button. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
 
 | Attribute | Behavior |
 | --- | --- |
-| `label` property, then an associated `<label>` | Name the trigger. |
-| `aria-haspopup`, `aria-expanded`, `aria-invalid` | Owned: `aria-invalid` follows `invalid` and `required`. |
-| Other `aria-*` on the host, such as `aria-describedby` | Not forwarded to the trigger. |
+| `aria-labelledby`, `aria-label`, `label` property | Name the trigger, in that order, before an associated `<label>`. An authored `aria-labelledby` or `aria-label` replaces the `label` property as the name; the open panel's title and listbox name also fall back to an authored `aria-label`. |
+| `aria-describedby`, `aria-description` | Describe the trigger; the referenced text is resolved and followed. A `<mndw-field>` hint or error around the select arrives this way. |
+| `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |
+| `aria-invalid` | Wins over the `invalid` property and `required`; `<mndw-field error>` sets it. |
+| `aria-haspopup`, `aria-expanded` | Owned: the trigger always reports `listbox` and the open state; a host value is ignored. |
 
 ## Reference
 

@@ -57,6 +57,8 @@ interface SocketOptions {
 /**
  * Decorative port art for Ethernet, SFP, DSL, and combo ports. It only draws: the caller wraps it
  * in a button and owns the accessible name, so the host is hidden from assistive technology.
+ * In a combo the other half of a valid `active` medium is dimmed; without one both halves are drawn at full strength
+ * and the link LED sits over the whole combo.
  */
 export class MndwSwitchport extends LitElement {
   public static readonly properties: PropertyDeclarations = {
@@ -252,7 +254,12 @@ export class MndwSwitchport extends LitElement {
       : ['sfp', 'ethernet'];
     const active = this.resolvedActive;
     const activeIndex = active === '' ? -1 : order.indexOf(active);
-    const ledX = activeIndex === 0 ? SOCKET_WIDTH / 2 : COMBO_GAP + SOCKET_WIDTH + SOCKET_WIDTH / 2;
+    // Without an active half there is no half to point at: the LED sits over the whole combo.
+    const ledX = activeIndex < 0
+      ? COMBO_WIDTH / 2
+      : activeIndex === 0
+      ? SOCKET_WIDTH / 2
+      : COMBO_GAP + SOCKET_WIDTH + SOCKET_WIDTH / 2;
     const globe = this.portRole === 'inet' ? this.renderGlobe(COMBO_WIDTH - 8, ART_HEIGHT - 7) : nothing;
 
     return svg`
@@ -266,11 +273,11 @@ export class MndwSwitchport extends LitElement {
         height="45"
         rx="5"
       ></rect>
-      ${activeIndex < 0 ? nothing : this.renderLed(ledX, this.link)}
+      ${this.renderLed(ledX, this.link)}
       ${
       order.map((kind, index) =>
         this.renderSocket(kind, index === 0 ? 0 : SOCKET_WIDTH + COMBO_GAP, {
-          dim: active !== kind,
+          dim: active !== '' && active !== kind,
           label: kind === 'ethernet' ? this.label : '',
         })
       )

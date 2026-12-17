@@ -215,14 +215,17 @@ describe('<mndw-switchport> combos', () => {
     expect(part(element, 'led')?.getAttribute('data-on')).toBe('true');
   });
 
-  it.each(['', 'dsl'])('dims both sockets without a valid active medium ("%s")', async (active) => {
+  it.each(['', 'dsl'])('draws both sockets at full strength without a valid active medium ("%s")', async (active) => {
     const element = await mount(
       `<mndw-switchport combo="ethernet-sfp" active="${active}" link></mndw-switchport>`,
       MNDW_SWITCHPORT_TAG,
     );
 
-    expect(element.shadowRoot?.querySelectorAll('[part="socket"][data-dim]')).toHaveLength(2);
-    expect(part(element, 'led')).toBeNull();
+    expect(element.shadowRoot?.querySelectorAll('[part="socket"]')).toHaveLength(2);
+    expect(element.shadowRoot?.querySelectorAll('[part="socket"][data-dim]')).toHaveLength(0);
+    // 55 is the left edge of a 6-wide LED centered on the 116-wide combo.
+    expect(part(element, 'led')?.getAttribute('x')).toBe('55');
+    expect(part(element, 'led')?.getAttribute('data-on')).toBe('true');
   });
 
   it('ignores active outside a combo', async () => {

@@ -56,13 +56,13 @@ Properties are reflected as attributes.
 | `reversed` | boolean | `false` | The socket rotates 180°; the LED and label stay upright. |
 | `combo` | `none`, `ethernet-sfp`, or `sfp-ethernet` | `none` | Two sockets in one dashed frame, in this order. |
 | `active` | `ethernet`, `sfp`, or empty | `''` | The combo's active medium; ignored when `combo` is `none`. |
-| `link` | boolean | `false` | The LED is on. In a combo it sits over the active socket. |
+| `link` | boolean | `false` | The LED is on. In a combo it sits over the active socket, or over the whole combo when `active` is empty. |
 | `port-role` | string | `''` | `inet` draws the globe badge. The property is `portRole`. |
 | `selected` | boolean | `false` | Draws a selected outline. |
 | `disabled` | boolean | `false` | Dims the art. |
 
 A combo draws both sockets, makes the active medium solid, dims the other, and keeps one label inside the Ethernet
-socket. Without a valid `active` medium both sockets are dimmed and there is no LED, even while `link` is set. An
+socket. Without a valid `active` medium both sockets are solid and the LED sits over the whole combo. An
 unknown `type` falls back to `ethernet` and an unknown `combo` falls back to `none`.
 
 The art has no ARIA role, tab stop, or events, and the host sets `aria-hidden="true"` on connect. The caller owns

@@ -417,7 +417,7 @@ describe('createAppRouter', () => {
     expect(canLeave).toHaveBeenCalledTimes(1);
   });
 
-  it('lets Back traverse a dirty page without holding or adding a history entry', async () => {
+  it('restores Back while a dirty page check stays and does not add a history entry', async () => {
     const {router, leaveGuards, leaveHooks} = createGuardedRouter();
     const canLeave = vi.fn(() => false);
 
@@ -447,11 +447,12 @@ describe('createAppRouter', () => {
       window.history.back();
 
       await vi.waitFor(() => {
-        expect(window.location.pathname).toBe('/settings');
+        expect(window.location.pathname).toBe('/draft');
       });
 
-      expect(hookError).toBeUndefined();
-      expect(canLeave).not.toHaveBeenCalled();
+      expect(hookError).toBeInstanceOf(Error);
+      expect(() => leaveHooks.onError?.(hookError, {} as HooksContext)).not.toThrow();
+      expect(canLeave).toHaveBeenCalledTimes(1);
       expect(window.history.length).toBe(historyLength);
     } finally {
       window.removeEventListener('popstate', handlePopState);
@@ -604,7 +605,9 @@ describe('createAppRouter', () => {
   });
 
   it('repairs malformed page paths before initial router navigation', () => {
-    window.history.replaceState(null, '', '/mws/%GG?mode=large#node-7');
+    const state = {mndwHistory: {segment: 'test-segment', position: 4}};
+
+    window.history.replaceState(state, '', '/mws/%GG?mode=large#node-7');
     vi.mocked(pluginRegistry).getPages.mockReturnValue([page('mws-page', 'MWS', '/mws')]);
 
     createAppRouterService().create(pluginRegistry);
@@ -612,6 +615,7 @@ describe('createAppRouter', () => {
     expect(window.location.pathname).toBe('/mws');
     expect(window.location.search).toBe('?mode=large');
     expect(window.location.hash).toBe('#node-7');
+    expect(window.history.state).toEqual(state);
   });
 
   it('keeps router state isolated between service graphs', async () => {

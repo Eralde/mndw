@@ -56,6 +56,7 @@ function mountApp(): void {
     throw new Error('Missing #app mount target');
   }
 
+  // Register before Router's popstate listener; window listeners follow registration order.
   services.leaveGuards.install(window);
   mount(App, {target, props: {services}});
 }

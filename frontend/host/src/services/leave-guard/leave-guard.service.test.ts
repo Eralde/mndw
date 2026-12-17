@@ -182,6 +182,97 @@ describe('LeaveGuardService request', () => {
     expect(canLeave).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {name: 'a request to another page', kind: 'navigation' as const},
+    {name: 'logout', kind: 'logout' as const},
+  ])('aborts a pending check after its guards unregister when $name passes without a guard', async ({kind}) => {
+    let answer: ((value: boolean) => void) | undefined;
+    let signal: AbortSignal | undefined;
+    const canLeave = vi.fn((check: {signal: AbortSignal}) => {
+      signal = check.signal;
+
+      return new Promise<boolean>((resolve) => {
+        answer = resolve;
+      });
+    });
+    const proceed = vi.fn();
+    const service = createLeaveGuardService({
+      hasRoute: () => true,
+      confirmOnError: () => Promise.resolve(false),
+      logError: vi.fn(),
+    });
+    const unregister = service.register('draft-page', Symbol('page'), {canLeave});
+
+    service.request({key: 'history:segment:1', plugin: null}, proceed);
+    unregister();
+
+    if (kind === 'logout') {
+      await expect(service.requestLogout()).resolves.toBe(true);
+    } else {
+      expect(service.request({key: 'push:/other', plugin: null}, vi.fn())).toBe('pass');
+    }
+
+    answer?.(true);
+    await Promise.resolve();
+
+    expect(signal?.aborted).toBe(true);
+    expect(proceed).not.toHaveBeenCalled();
+  });
+
+  it('keeps a traversal pass through a no-check navigation to one of its guard owners', async () => {
+    let answer: ((value: boolean) => void) | undefined;
+    const canLeave = vi.fn(() =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      })
+    );
+    const service = createLeaveGuardService({
+      hasRoute: () => true,
+      confirmOnError: () => Promise.resolve(false),
+      logError: vi.fn(),
+    });
+    const proceed = vi.fn();
+
+    service.register('draft-page', Symbol('page'), {canLeave});
+    expect(service.request({key: 'history:segment:1', plugin: null, historyTraversal: true}, proceed)).toBe('held');
+    answer?.(true);
+    await vi.waitFor(() => expect(proceed).toHaveBeenCalledTimes(1));
+
+    expect(service.request({key: 'push:/draft?tab=details', plugin: 'draft-page'}, vi.fn())).toBe('pass');
+    expect(service.request({key: 'history:segment:1', plugin: null, historyTraversal: true}, vi.fn())).toBe('pass');
+    expect(canLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a traversal pass when the next traversal targets a different entry', async () => {
+    const answers: Array<(value: boolean) => void> = [];
+    const canLeave = vi.fn(() =>
+      new Promise<boolean>((resolve) => {
+        answers.push(resolve);
+      })
+    );
+    const service = createLeaveGuardService({
+      hasRoute: () => true,
+      confirmOnError: () => Promise.resolve(false),
+      logError: vi.fn(),
+    });
+    const firstProceed = vi.fn();
+
+    service.register('draft-page', Symbol('page'), {canLeave});
+
+    expect(service.request({key: 'history:segment:1', plugin: null, historyTraversal: true}, firstProceed)).toBe(
+      'held',
+    );
+    answers[0]?.(true);
+    await vi.waitFor(() => expect(firstProceed).toHaveBeenCalledTimes(1));
+
+    expect(
+      service.request({key: 'history:segment:0', plugin: 'draft-page', historyTraversal: true}, vi.fn()),
+    ).toBe('pass');
+    expect(service.request({key: 'history:segment:1', plugin: null, historyTraversal: true}, vi.fn())).toBe('held');
+
+    answers[1]?.(false);
+  });
+
   it('aborts a pending check when its scope is disposed', async () => {
     let answer: ((value: boolean) => void) | undefined;
     let signal: AbortSignal | undefined;
@@ -298,11 +389,38 @@ describe('LeaveGuardService request', () => {
     document.body.appendChild(anchor);
     anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
-    expect(service.takeRawLink('/settings')).toEqual({
+    expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: '#details'})).toEqual({
       pathname: '/settings',
       search: '?node=007',
       hash: '#details',
     });
+
+    removeListener();
+    anchor.remove();
+  });
+
+  it('leaves a captured click record until normalized search and hash match', () => {
+    const service = createLeaveGuardService({
+      hasRoute: () => true,
+      confirmOnError: () => Promise.resolve(false),
+      logError: vi.fn(),
+    });
+    const removeListener = service.install(window);
+    const anchor = document.createElement('a');
+
+    anchor.href = '/settings?node=007#details';
+    document.body.appendChild(anchor);
+    anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    expect(service.takeRawLink({pathname: '/other', normalizedSearch: '?node=7', hash: '#details'})).toBeUndefined();
+    expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=8', hash: '#details'})).toBeUndefined();
+    expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: '#wrong'})).toBeUndefined();
+    expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: '#details'})).toEqual({
+      pathname: '/settings',
+      search: '?node=007',
+      hash: '#details',
+    });
+    expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: '#details'})).toBeUndefined();
 
     removeListener();
     anchor.remove();
@@ -326,12 +444,14 @@ describe('LeaveGuardService request', () => {
       anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
       await Promise.resolve();
 
-      expect(service.takeRawLink('/settings')?.search).toBe('?node=007');
+      expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: ''})?.search).toBe(
+        '?node=007',
+      );
 
       anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
       vi.runOnlyPendingTimers();
 
-      expect(service.takeRawLink('/settings')).toBeUndefined();
+      expect(service.takeRawLink({pathname: '/settings', normalizedSearch: '?node=7', hash: ''})).toBeUndefined();
 
       window.dispatchEvent(new PopStateEvent('popstate'));
       await Promise.resolve();

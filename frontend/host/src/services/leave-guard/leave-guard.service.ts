@@ -1,15 +1,23 @@
 import type {LeaveGuard} from '@mndw/sdk';
 import {askCanLeave, askCanUnload} from '@mndw/sdk-internal';
+import {serializeSearch} from 'sv-router';
 import {installUnloadPrompt} from './unload.js';
 
 export interface LeaveTarget {
   readonly key: string;
   readonly plugin: string | null;
+  readonly historyTraversal?: boolean;
 }
 
 export interface CapturedLink {
   readonly pathname: string;
   readonly search: string;
+  readonly hash: string;
+}
+
+export interface CapturedLinkTarget {
+  readonly pathname: string;
+  readonly normalizedSearch: string;
   readonly hash: string;
 }
 
@@ -26,7 +34,7 @@ export interface LeaveGuardService {
   requestLogout(): Promise<boolean>;
   mayUnload(): boolean;
   install(target: Window & typeof globalThis): () => void;
-  takeRawLink(pathname: string): CapturedLink | undefined;
+  takeRawLink(target: CapturedLinkTarget): CapturedLink | undefined;
   takeTraversal(): boolean;
 }
 
@@ -48,6 +56,11 @@ interface PendingCheck {
   settled: boolean;
 }
 
+interface ReplayPass {
+  readonly key: string;
+  readonly owners: readonly string[];
+}
+
 interface StartResult {
   readonly status: 'pass' | 'held';
   readonly result: Promise<boolean>;
@@ -55,6 +68,33 @@ interface StartResult {
 
 function sameRegistrations(left: readonly Registration[], right: readonly Registration[]): boolean {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+// Match sv-router's private search parser when comparing a captured link with the route context.
+function parseSearchValue(value: string): string | number | boolean {
+  if (value === '') {
+    return '';
+  }
+
+  if (value === 'true') {
+    return true;
+  }
+
+  if (value === 'false') {
+    return false;
+  }
+
+  const number = Number(value);
+
+  return Number.isNaN(number) ? value : number;
+}
+
+function normalizeCapturedSearch(search: string): string {
+  const values = Object.fromEntries(
+    Array.from(new URLSearchParams(search), ([key, value]) => [key, parseSearchValue(value)]),
+  );
+
+  return serializeSearch(values) ?? '';
 }
 
 type BrowserWindow = Window & typeof globalThis;
@@ -101,7 +141,7 @@ function isHeldRouteLink(
 
 export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuardService {
   const registrations: Registration[] = [];
-  let replayPass: string | undefined;
+  let replayPass: ReplayPass | undefined;
   let generation = 0;
   let pending: PendingCheck | undefined;
   let installedWindow: BrowserWindow | undefined;
@@ -181,7 +221,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
     }
 
     if (mayLeave && check.replay) {
-      replayPass = check.key;
+      replayPass = {key: check.key, owners: check.guards.map((entry) => entry.owner)};
     }
 
     settle(check, mayLeave);
@@ -195,15 +235,14 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
     target: LeaveTarget,
     proceed: (() => void) | undefined,
     replay: boolean,
-    passThrough: boolean,
   ): StartResult => {
     const guards = resolveRegistrations(target.plugin);
 
-    if (passThrough) {
-      return {status: 'pass', result: Promise.resolve(true)};
-    }
-
     if (guards.length === 0) {
+      if (pending !== undefined && !pending.guards.some((entry) => entry.owner === target.plugin)) {
+        abortPending();
+      }
+
       return {status: 'pass', result: Promise.resolve(true)};
     }
 
@@ -327,14 +366,27 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
       }
     },
     request(target, proceed) {
-      const passThrough = replayPass === target.key;
+      if (target.historyTraversal && replayPass !== undefined && replayPass.key !== target.key) {
+        replayPass = undefined;
+      }
 
-      replayPass = undefined;
+      if (replayPass?.key === target.key) {
+        replayPass = undefined;
 
-      return start(target, proceed, true, passThrough).status;
+        return 'pass';
+      }
+
+      const preservesReplayPass = replayPass?.owners.includes(target.plugin ?? '') === true;
+      const result = start(target, proceed, true).status;
+
+      if (result === 'held' || !preservesReplayPass) {
+        replayPass = undefined;
+      }
+
+      return result;
     },
     requestLogout() {
-      return start({key: 'logout', plugin: null}, undefined, false, false).result;
+      return start({key: 'logout', plugin: null}, undefined, false).result;
     },
     mayUnload,
     install(target) {
@@ -386,8 +438,16 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
         removeUnloadPrompt = undefined;
       };
     },
-    takeRawLink(pathname) {
+    takeRawLink(target) {
       const link = capturedLink;
+
+      if (link?.pathname !== target.pathname) {
+        return undefined;
+      }
+
+      if (normalizeCapturedSearch(link.search) !== target.normalizedSearch || link.hash !== target.hash) {
+        return undefined;
+      }
 
       capturedLink = undefined;
 
@@ -396,7 +456,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
         clickClearTimer = undefined;
       }
 
-      return link?.pathname === pathname ? link : undefined;
+      return link;
     },
     takeTraversal() {
       const result = traversing;

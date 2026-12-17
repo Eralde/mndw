@@ -106,7 +106,7 @@ function createRouterWithLeaveGuards(hostOverlay: OverlayService): {
         baseRouteOf: () => undefined,
         pluginNameOf: () => undefined,
       },
-    takeRawLink: (pathname) => leaveGuards.takeRawLink(pathname),
+    takeRawLink: (target) => leaveGuards.takeRawLink(target),
     takeTraversal: () => leaveGuards.takeTraversal(),
     navigate: (pathname, options) => routerRef.current?.current?.navigate(pathname as `/${string}`, options),
     logError: (error) => console.error('[mndw] Router navigation failed:', error),

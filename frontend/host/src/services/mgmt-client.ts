@@ -23,6 +23,7 @@ import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.j
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
+import type {UserFacingDaemonErrorCode} from './daemon-error-code.generated.js';
 import {isNonEmptyString, isRecord} from './json.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 
@@ -341,23 +342,59 @@ export function createMgmtClient(
   };
 }
 
-const MESSAGE_KEYS: Record<string, string> = {
-  INVALID_ZIP: 'errors.invalid-zip',
-  MANIFEST_MISSING: 'errors.manifest-missing',
-  UNSUPPORTED_MANIFEST_VERSION: 'errors.unsupported-manifest-version',
-  CONFLICT: 'errors.conflict',
-  UPLOAD_TOO_LARGE: 'errors.upload-too-large',
-  OPKG_FAILED: 'errors.opkg-failed',
-  DAEMON_FAILED: 'errors.daemon-failed',
-  UNAUTHORIZED: 'errors.unauthorized',
-  SERVICE_CAPACITY_EXCEEDED: 'errors.service-capacity',
+export const MESSAGE_KEYS: Record<UserFacingDaemonErrorCode, string> = {
+  ACTION_FAILED: 'errors.action-failed',
+  ACTION_TIMEOUT: 'errors.action-timeout',
+  BACKEND_ARCH_MISMATCH: 'errors.backend-arch-mismatch-no-detail',
+  BACKEND_BLOCKED: 'errors.backend-blocked',
+  BACKEND_BODY_TOO_LARGE: 'errors.backend-body-too-large',
   BACKEND_BUSY: 'errors.backend-busy',
-  BACKEND_UNAVAILABLE: 'errors.backend-unavailable',
   BACKEND_INCOMPATIBLE: 'errors.backend-incompatible',
   BACKEND_MAINTENANCE: 'errors.backend-maintenance',
+  BACKEND_OUTPUT_TOO_LARGE: 'errors.backend-output-too-large',
+  BACKEND_STARTING: 'errors.backend-starting',
+  BACKEND_UNAVAILABLE: 'errors.backend-unavailable',
+  BAD_GATEWAY: 'errors.bad-gateway',
+  BAD_REQUEST: 'errors.bad-request',
+  BODY_TOO_LARGE: 'errors.body-too-large',
+  CONFLICT: 'errors.conflict',
   CONTROLLER_SESSION_UNAVAILABLE: 'errors.controller-session-unavailable',
+  CSRF_REQUIRED: 'errors.csrf-required',
+  DEPENDENCY_CONFLICT: 'errors.dependency-conflict',
+  DISABLED: 'errors.disabled',
+  INTERNAL: 'errors.internal',
+  INVALID_PACKAGE_NAME: 'errors.invalid-package-name',
+  INVALID_SERVICE_NAME: 'errors.invalid-service-name',
+  INVALID_ZIP: 'errors.invalid-zip',
+  MANIFEST_INVALID: 'errors.invalid-manifest',
+  MANIFEST_MISSING: 'errors.manifest-missing',
+  NOT_APPROVED: 'errors.not-approved',
+  NOT_FOUND: 'errors.not-found',
+  OPKG_BUSY: 'errors.opkg-busy',
+  OPKG_FAILED: 'errors.opkg-failed',
+  OPKG_UNAVAILABLE: 'errors.opkg-unavailable',
+  PROTECTED_PACKAGE: 'errors.protected-package',
+  PROTECTED_SERVICE: 'errors.protected-service',
+  RCI_AUTH_MODE_MISMATCH: 'errors.rci-auth-mode-mismatch',
+  RCI_DEVICE_UNREACHABLE: 'errors.rci-device-unreachable',
+  RCI_FIRMWARE_UNSUPPORTED: 'errors.rci-firmware-unsupported',
   RCI_SOCKET_START_FAILED: 'errors.rci-socket-start-failed',
+  RCI_TOKEN_INVALID: 'errors.rci-token-invalid',
+  REQUEST_TIMEOUT: 'errors.request-timeout',
+  ROUTE_NOT_FOUND: 'errors.route-not-found',
+  SCRIPT_FAILED: 'errors.script-failed',
+  SCRIPT_TIMEOUT: 'errors.script-timeout',
+  SELF_UPDATE_FAILED: 'errors.self-update-failed',
+  SELF_UPDATE_NOT_AVAILABLE: 'errors.self-update-not-available',
+  SELF_UPDATE_ROLLBACK_UNAVAILABLE: 'errors.self-update-rollback-unavailable',
+  SERVICE_CAPACITY_EXCEEDED: 'errors.service-capacity',
+  SERVICE_UNAVAILABLE: 'errors.service-unavailable',
+  SERVER_BUSY: 'errors.server-busy',
   STORAGE_FULL: 'errors.storage-full',
+  UNAUTHORIZED: 'errors.unauthorized',
+  UNKNOWN: 'errors.unknown',
+  UNSUPPORTED_MANIFEST_VERSION: 'errors.unsupported-manifest-version',
+  UPLOAD_TOO_LARGE: 'errors.upload-too-large',
 };
 
 export function messageForError(
@@ -383,10 +420,11 @@ export function messageForError(
         : hostT('errors.backend-arch-mismatch-no-detail');
     }
 
-    const message = MESSAGE_KEYS[error.code] === undefined
+    const messageKey = MESSAGE_KEYS[error.code as UserFacingDaemonErrorCode];
+    const message = messageKey === undefined
       ? error.message
       : hostT(
-        MESSAGE_KEYS[error.code],
+        messageKey,
         error.code === 'UPLOAD_TOO_LARGE'
           ? {limit: getUploadLimitLabel()}
           : undefined,

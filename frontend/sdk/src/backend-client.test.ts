@@ -683,7 +683,7 @@ describe('createBackendClient.call', () => {
   });
 
   it('uses BackendErrorCode for the complete public code union', () => {
-    const codes: BackendErrorCode[] = [
+    const codes = [
       'UNKNOWN_ID',
       'BACKEND_NOT_DECLARED',
       'NOT_APPROVED',
@@ -710,8 +710,9 @@ describe('createBackendClient.call', () => {
       'UNAUTHORIZED',
       'HTTP_ERROR',
       'INVALID_RESPONSE',
-    ];
+    ] as const satisfies readonly BackendErrorCode[];
 
+    expectTypeOf<BackendErrorCode>().toEqualTypeOf<(typeof codes)[number]>();
     expect(codes).toHaveLength(26);
   });
 });

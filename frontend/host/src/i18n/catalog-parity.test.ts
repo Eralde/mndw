@@ -1,4 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import {MESSAGE_KEYS} from '../services/mgmt-client.js';
+import {USER_FACING_DAEMON_ERROR_CODES} from '../services/daemon-error-code.generated.js';
 import enCatalog from './en.json';
 import ruCatalog from './ru.json';
 
@@ -69,6 +71,18 @@ describe('host i18n catalog parity', () => {
         [...placeholdersOf(readMessage(ruCatalog as Catalog, key))].sort(),
         `ru:${key}`,
       ).toEqual([...placeholdersOf(readMessage(enCatalog as Catalog, key))].sort());
+    }
+  });
+
+  it('translates every daemon error code that can reach the user', () => {
+    expect(Object.keys(MESSAGE_KEYS).sort()).toEqual([...USER_FACING_DAEMON_ERROR_CODES].sort());
+    expect(MESSAGE_KEYS).not.toHaveProperty('DAEMON_FAILED');
+
+    for (const code of USER_FACING_DAEMON_ERROR_CODES) {
+      const key = MESSAGE_KEYS[code];
+
+      expect(readMessage(enCatalog as Catalog, key), `en:${code}`).not.toBe('');
+      expect(readMessage(ruCatalog as Catalog, key), `ru:${code}`).not.toBe('');
     }
   });
 });

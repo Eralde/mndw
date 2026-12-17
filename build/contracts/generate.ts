@@ -32,6 +32,17 @@ interface FixtureMapping {
   readonly include?: (relativePath: string) => boolean;
 }
 
+interface DaemonErrorCodeEntry {
+  readonly code: string;
+  readonly description: string;
+  readonly userFacing: boolean;
+}
+
+interface DaemonErrorCodeContract {
+  readonly schemaVersion: 1;
+  readonly errorCodes: readonly DaemonErrorCodeEntry[];
+}
+
 const fixtureMappings: readonly FixtureMapping[] = [
   {
     source: 'contracts/manifest/fixtures',
@@ -99,6 +110,10 @@ const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const generatedGoBackendValuesPath = 'daemon/contracts-go/manifest/backend_values_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
+const daemonErrorCodeSourcePath = 'daemon/mndwd/internal/httpx/error.go';
+const daemonErrorCodeContractPath = 'contracts/protocol/error-codes.json';
+const generatedSdkErrorCodesPath = 'frontend/sdk/src/daemon-error-code.generated.ts';
+const generatedHostErrorCodesPath = 'frontend/host/src/services/daemon-error-code.generated.ts';
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
 const hostServicesPath = 'contracts/hostproto/host-services.json';
 const cliHostServicesPath = 'tooling/cli/src/host-services.generated.json';
@@ -119,6 +134,10 @@ function listFiles(root: string): string[] {
   const files: string[] = [];
 
   for (const entry of readdirSync(root).sort()) {
+    if (entry === '.nocommit') {
+      continue;
+    }
+
     const absolutePath = join(root, entry);
 
     if (statSync(absolutePath).isDirectory()) {
@@ -131,6 +150,140 @@ function listFiles(root: string): string[] {
   }
 
   return files;
+}
+
+function parseDaemonErrorCodeConstants(source: string): Array<{name: string; code: string; description: string}> {
+  const entries: Array<{name: string; code: string; description: string}> = [];
+  const comments: string[] = [];
+  let inBlock = false;
+
+  for (const line of source.split(/\r?\n/)) {
+    const trimmed = line.trim();
+
+    if (!inBlock) {
+      inBlock = trimmed === 'const (';
+      continue;
+    }
+
+    if (trimmed === ')') {
+      break;
+    }
+
+    if (trimmed === '') {
+      comments.length = 0;
+      continue;
+    }
+
+    if (trimmed.startsWith('//')) {
+      comments.push(trimmed.slice(2).trim());
+      continue;
+    }
+
+    const match = trimmed.match(/^(Code[A-Za-z0-9_]+)\s*=\s*"([A-Z][A-Z0-9_]*)"$/);
+
+    if (match === null) {
+      if (/^Code[A-Za-z0-9_]+\s*=/.test(trimmed)) {
+        throw new Error(`Unsupported daemon error-code declaration: ${trimmed}`);
+      }
+
+      comments.length = 0;
+      continue;
+    }
+
+    if (comments.length === 0) {
+      throw new Error(`${match[1]} must have a Go comment describing its error code`);
+    }
+
+    entries.push({
+      name: match[1],
+      code: match[2],
+      description: comments.join(' ').replace(new RegExp(`^${match[1]}\\s+`), ''),
+    });
+    comments.length = 0;
+  }
+
+  if (!inBlock || entries.length === 0) {
+    throw new Error('Daemon error-code source must contain a non-empty const block');
+  }
+
+  const names = new Set<string>();
+  const codes = new Set<string>();
+
+  for (const entry of entries) {
+    if (names.has(entry.name) || codes.has(entry.code)) {
+      throw new Error(`Duplicate daemon error code: ${entry.name}=${entry.code}`);
+    }
+
+    names.add(entry.name);
+    codes.add(entry.code);
+  }
+
+  return entries;
+}
+
+function renderErrorCodeType(name: string, codes: readonly string[]): string {
+  return `export type ${name} =\n${codes.map((code) => `  | '${code}'`).join('\n')};`;
+}
+
+function renderSdkDaemonErrorCodes(contract: DaemonErrorCodeContract): string {
+  const codes = contract.errorCodes.map((entry) => entry.code);
+
+  return [
+    '// Generated from contracts/protocol/error-codes.json. Do not edit by hand.',
+    renderErrorCodeType('DaemonErrorCode', codes),
+  ].join('\n\n') + '\n';
+}
+
+function renderHostDaemonErrorCodes(contract: DaemonErrorCodeContract): string {
+  const codes = contract.errorCodes.map((entry) => entry.code);
+  const userFacingCodes = contract.errorCodes.filter((entry) => entry.userFacing).map((entry) => entry.code);
+  const values = `export const USER_FACING_DAEMON_ERROR_CODES = [\n${
+    userFacingCodes.map((code) => `  '${code}',`).join('\n')
+  }\n] as const;`;
+
+  return [
+    '// Generated from contracts/protocol/error-codes.json. Do not edit by hand.',
+    renderErrorCodeType('DaemonErrorCode', codes),
+    values,
+    renderErrorCodeType('UserFacingDaemonErrorCode', userFacingCodes),
+  ].join('\n\n') + '\n';
+}
+
+function generateDaemonErrorCodeContracts(options: GenerateContractsOptions): void {
+  const repoRoot = resolve(options.repoRoot);
+  const outputRoot = resolve(options.outputRoot ?? repoRoot);
+  const sourcePath = join(repoRoot, daemonErrorCodeSourcePath);
+  const source = readFileSync(sourcePath, 'utf8');
+  const constants = parseDaemonErrorCodeConstants(source);
+  const daemonRoot = join(repoRoot, 'daemon/mndwd');
+  const daemonSources = listFiles(daemonRoot)
+    .filter((file) => file.endsWith('.go') && !file.endsWith('_test.go') && file !== 'internal/httpx/error.go')
+    .map((file) => readFileSync(join(daemonRoot, file), 'utf8'));
+  const contract: DaemonErrorCodeContract = {
+    schemaVersion: 1,
+    errorCodes: constants.map((entry) => {
+      const codeNamePattern = new RegExp(`\\b${entry.name}\\b`);
+
+      return {
+        code: entry.code,
+        description: entry.description,
+        userFacing: daemonSources.some((daemonSource) => codeNamePattern.test(daemonSource)),
+      };
+    }),
+  };
+  const contractPath = join(outputRoot, daemonErrorCodeContractPath);
+  const sdkOutputPath = join(outputRoot, generatedSdkErrorCodesPath);
+  const hostOutputPath = join(outputRoot, generatedHostErrorCodesPath);
+
+  mkdirSync(dirname(contractPath), {recursive: true});
+  mkdirSync(dirname(sdkOutputPath), {recursive: true});
+  mkdirSync(dirname(hostOutputPath), {recursive: true});
+  writeFileSync(contractPath, `${JSON.stringify(contract, null, 2)}\n`);
+
+  const generatedContract = JSON.parse(readFileSync(contractPath, 'utf8')) as DaemonErrorCodeContract;
+
+  writeFileSync(sdkOutputPath, renderSdkDaemonErrorCodes(generatedContract));
+  writeFileSync(hostOutputPath, renderHostDaemonErrorCodes(generatedContract));
 }
 
 function copyDirectory(
@@ -599,6 +752,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
 
   generateManifestSchema({repoRoot, outputRoot});
   generateEventContracts({repoRoot, outputRoot});
+  generateDaemonErrorCodeContracts({repoRoot, outputRoot});
   generateGoCapabilities({repoRoot, outputRoot});
   generateGoBackendValues({repoRoot, outputRoot});
   generateMwsMemberSchema({repoRoot, outputRoot});

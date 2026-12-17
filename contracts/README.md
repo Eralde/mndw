@@ -27,6 +27,11 @@ frontend/sdk-internal/src/shared-dependencies.ts
   → contracts/protocol/shared-deps.json
   → contracts/protocol/*.golden.json
 
+daemon/mndwd/internal/httpx/error.go (`Code*` constants and doc comments)
+  → contracts/protocol/error-codes.json
+  → frontend/sdk/src/daemon-error-code.generated.ts
+  → frontend/host/src/services/daemon-error-code.generated.ts
+
 contracts/protocol/*.golden.json
   → daemon/contracts-go/fixtures/protocol
 
@@ -79,6 +84,10 @@ contracts/mgmt/fixtures
 contracts/routing.md records runtime route ownership; it is descriptive, not a
 second router configuration.
 ```
+
+The error-code generator marks `userFacing` when a `Code*` identifier appears
+in non-test Go source under `daemon/mndwd`. The host catalog-parity test checks
+that every such code has a message key and non-empty English and Russian copy.
 
 Manifest validation remains Zod-owned at runtime. JSON Schema is an
 editor/tooling output. Go and TypeScript tests consume generated copies of

@@ -2,7 +2,7 @@
 import {onDestroy, onMount} from 'svelte';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PaletteContrastWarning} from '@mndw/sdk-internal/palette';
-import {messageForError} from '../../../services/mgmt-client.js';
+import {MgmtError, messageForError} from '../../../services/mgmt-client.js';
 import PaletteExport from './PaletteExport.svelte';
 import PaletteImport from './PaletteImport.svelte';
 import PalettePreview from './PalettePreview.svelte';
@@ -21,6 +21,7 @@ type State =
 
 const PALETTE_COMMIT_TOAST_KEY = 'settings.palette.commit';
 const PALETTE_RESET_TOAST_KEY = 'settings.palette.reset';
+const CONTEXTUAL_DAEMON_ERROR_CODES = new Set(['BAD_REQUEST', 'INTERNAL', 'UNKNOWN', 'NOT_FOUND']);
 
 let paletteState = $state<State>('loading');
 const hostServices = getHostServices();
@@ -49,13 +50,17 @@ let exportDisabled = $derived(paletteState !== 'idle');
 let resetDisabled = $derived(paletteState !== 'idle');
 
 /**
- * Localizes palette operation failures. `messageForError` already maps known
- * error kinds (timeouts, mapped MgmtError codes) to catalog keys; anything it
- * passes through verbatim is arbitrary exception text, which must not reach the
- * UI. Those details stay in the console under a localized message that names
- * the failed operation.
+ * Localizes palette operation failures. Generic daemon errors lose the
+ * operation-specific context, so log their details and show the palette
+ * fallback. Arbitrary exception text also stays in the console.
  */
 function paletteErrorMessage(error: unknown, fallbackKey: string): string {
+  if (error instanceof MgmtError && CONTEXTUAL_DAEMON_ERROR_CODES.has(error.code)) {
+    console.error('[mndw] Palette operation failed:', error);
+
+    return hostT(fallbackKey);
+  }
+
   const message = messageForError(
     error,
     hostT,

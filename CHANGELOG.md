@@ -46,6 +46,8 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- Every error mndw can report now has its own English and Russian text. Before, many errors showed mndw's
+  internal English message, also in the Russian interface.
 - `<mndw-slider>` keeps a value set to its maximum at the maximum. With a fine step and a minimum far from
   zero (for example -273.15 with step 0.001) it could snap one step below.
 - `<mndw-select>` passes the author's `aria-labelledby`, `aria-label`, `aria-describedby` and the other ARIA

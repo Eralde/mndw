@@ -4,6 +4,7 @@ import {type MndwDropzone, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import type {PaletteService} from '../../../services/palette.service.js';
+import {MgmtError} from '../../../services/mgmt-client.js';
 
 const refreshPalette = vi.fn<() => Promise<void>>();
 const previewOverride = vi.fn<(palette: PaletteTokenMap) => void>();
@@ -219,6 +220,23 @@ describe('PaletteManager', () => {
     expect(target.textContent).not.toContain('device offline');
     expect(button(hostT('settings.palette.confirm'))).toBeTruthy();
     expect(discardPreview).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('uses contextual copy and logs generic daemon errors on commit', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new MgmtError('daemon save failed', 'INTERNAL');
+
+    commitOverride.mockRejectedValue(failure);
+    render();
+    await waitForIdle();
+    await chooseFile(JSON.stringify(valid));
+
+    button(hostT('settings.palette.confirm')).click();
+    await vi.waitFor(() => expect(target.textContent).toContain(hostT('settings.palette.operation-failed')));
+
+    expect(consoleError).toHaveBeenCalledWith('[mndw] Palette operation failed:', failure);
+    expect(target.textContent).not.toContain('daemon save failed');
     consoleError.mockRestore();
   });
 

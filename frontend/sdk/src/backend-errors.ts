@@ -1,4 +1,5 @@
 import type {PersistentRciCapability} from './capabilities.js';
+import type {DaemonErrorCode} from './daemon-error-code.generated.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 // Plugin-facing values of the backend client. Kept free of Zod so a plugin bundle that imports an error class
@@ -36,20 +37,19 @@ export const BackendSocketCloseCode = Object.freeze(
 // Typed errors
 // ------------------------------------
 
-export type BackendErrorCode =
-  | 'UNKNOWN_ID'
-  | 'BACKEND_NOT_DECLARED'
-  | 'NOT_APPROVED'
+type CheckedDaemonErrorCode<T extends DaemonErrorCode> = T;
+
+/** Daemon errors the backend client recognizes and can expose to plugins. */
+export type DaemonBackendErrorCode = CheckedDaemonErrorCode<
   | 'DISABLED'
-  | 'TRANSPORT_MISMATCH'
+  | 'NOT_APPROVED'
+  | 'ROUTE_NOT_FOUND'
   | 'BACKEND_STARTING'
   | 'BACKEND_UNAVAILABLE'
   | 'BACKEND_INCOMPATIBLE'
   | 'BACKEND_MAINTENANCE'
   | 'BACKEND_BLOCKED'
   | 'BAD_GATEWAY'
-  | 'STATUS_QUERY_FAILED'
-  | 'ROUTE_NOT_FOUND'
   | 'BAD_REQUEST'
   | 'INTERNAL'
   | 'SERVER_BUSY'
@@ -61,6 +61,14 @@ export type BackendErrorCode =
   | 'BACKEND_OUTPUT_TOO_LARGE'
   | 'CSRF_REQUIRED'
   | 'UNAUTHORIZED'
+>;
+
+export type BackendErrorCode =
+  | DaemonBackendErrorCode
+  | 'UNKNOWN_ID'
+  | 'BACKEND_NOT_DECLARED'
+  | 'TRANSPORT_MISMATCH'
+  | 'STATUS_QUERY_FAILED'
   | 'HTTP_ERROR'
   | 'INVALID_RESPONSE';
 

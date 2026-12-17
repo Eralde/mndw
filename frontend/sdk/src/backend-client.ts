@@ -16,6 +16,7 @@ import {
   BackendTransportMismatch,
   BackendUnavailable,
   BackendUnknownId,
+  type DaemonBackendErrorCode,
 } from './backend-errors.js';
 import {persistentRciCapabilitySchema} from './capability-schema.js';
 
@@ -263,7 +264,7 @@ const ERROR_BY_CODE: Record<string, ErrorFactory> = {
   BACKEND_OUTPUT_TOO_LARGE: genericErrorFactory('BACKEND_OUTPUT_TOO_LARGE', 'Backend output is too large'),
   CSRF_REQUIRED: genericErrorFactory('CSRF_REQUIRED', 'Backend request requires CSRF protection'),
   UNAUTHORIZED: genericErrorFactory('UNAUTHORIZED', 'Backend request is unauthorized'),
-};
+} satisfies Record<DaemonBackendErrorCode, ErrorFactory>;
 
 const DAEMON_ERROR_HEADER = 'X-Mndw-Error';
 const UNKNOWN_DAEMON_ERROR_CODE: BackendErrorCode = 'INTERNAL';

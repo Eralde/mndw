@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "errorCodes": [
+    {
+      "code": "UPLOAD_TOO_LARGE",
+      "description": "reports that an uploaded archive exceeds the configured limit.",
+      "userFacing": true
+    },
+    {
+      "code": "INVALID_ZIP",
+      "description": "reports that an uploaded archive is not a valid ZIP file.",
+      "userFacing": true
+    },
+    {
+      "code": "MANIFEST_INVALID",
+      "description": "reports that a plugin manifest failed validation.",
+      "userFacing": true
+    },
+    {
+      "code": "MANIFEST_MISSING",
+      "description": "reports that an archive does not contain a root manifest.",
+      "userFacing": true
+    },
+    {
+      "code": "UNSUPPORTED_MANIFEST_VERSION",
+      "description": "reports that a manifest version is unsupported.",
+      "userFacing": true
+    },
+    {
+      "code": "BAD_REQUEST",
+      "description": "reports that a request is malformed or invalid.",
+      "userFacing": true
+    },
+    {
+      "code": "NOT_FOUND",
+      "description": "reports that a requested resource does not exist.",
+      "userFacing": true
+    },
+    {
+      "code": "CONFLICT",
+      "description": "reports that a request conflicts with current state.",
+      "userFacing": true
+    },
+    {
+      "code": "METHOD_NOT_ALLOWED",
+      "description": "is reserved for requests using an unsupported HTTP method.",
+      "userFacing": false
+    },
+    {
+      "code": "INTERNAL",
+      "description": "reports an unexpected daemon failure while handling a request.",
+      "userFacing": true
+    },
+    {
+      "code": "STORAGE_FULL",
+      "description": "reports that the device does not have enough free storage.",
+      "userFacing": true
+    },
+    {
+      "code": "ROUTE_NOT_FOUND",
+      "description": "reports that a declared backend route does not exist.",
+      "userFacing": true
+    },
+    {
+      "code": "NOT_APPROVED",
+      "description": "reports that a plugin requires operator approval.",
+      "userFacing": true
+    },
+    {
+      "code": "APPROVAL_REQUIRED",
+      "description": "is reserved for operations gated by explicit approval.",
+      "userFacing": false
+    },
+    {
+      "code": "DISABLED",
+      "description": "reports that a plugin or backend is disabled.",
+      "userFacing": true
+    },
+    {
+      "code": "SCRIPT_FAILED",
+      "description": "reports that an exec backend command failed.",
+      "userFacing": true
+    },
+    {
+      "code": "SCRIPT_TIMEOUT",
+      "description": "reports that an exec backend command exceeded its deadline.",
+      "userFacing": true
+    },
+    {
+      "code": "BODY_TOO_LARGE",
+      "description": "reports that an incoming request body exceeds the allowed size.",
+      "userFacing": true
+    },
+    {
+      "code": "REQUEST_TIMEOUT",
+      "description": "reports that a backend request exceeded its deadline.",
+      "userFacing": true
+    },
+    {
+      "code": "SERVER_BUSY",
+      "description": "reports that daemon request intake is temporarily busy.",
+      "userFacing": true
+    },
+    {
+      "code": "TOO_MANY_REQUESTS",
+      "description": "is reserved for rate-limited requests.",
+      "userFacing": false
+    },
+    {
+      "code": "BACKEND_BUSY",
+      "description": "reports that a backend cannot accept another request yet.",
+      "userFacing": true
+    },
+    {
+      "code": "SERVICE_CAPACITY_EXCEEDED",
+      "description": "reports that no supervised service capacity is available.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_BODY_TOO_LARGE",
+      "description": "reports that a request body exceeds the backend limit.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_OUTPUT_TOO_LARGE",
+      "description": "reports that backend output exceeds the response limit.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_UNAVAILABLE",
+      "description": "reports that a backend is not available to serve requests.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_STARTING",
+      "description": "reports that a backend has not finished starting.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_MAINTENANCE",
+      "description": "reports that a backend is temporarily stopped for maintenance.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_BLOCKED",
+      "description": "reports that a backend is blocked by unmet requirements.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_INCOMPATIBLE",
+      "description": "reports that a backend protocol version is unsupported.",
+      "userFacing": true
+    },
+    {
+      "code": "BACKEND_ARCH_MISMATCH",
+      "description": "reports that a backend binary targets another device architecture.",
+      "userFacing": true
+    },
+    {
+      "code": "CSRF_REQUIRED",
+      "description": "reports that a state-changing request lacks CSRF protection.",
+      "userFacing": true
+    },
+    {
+      "code": "UNAUTHORIZED",
+      "description": "reports that the request has no valid authenticated session.",
+      "userFacing": true
+    },
+    {
+      "code": "BAD_GATEWAY",
+      "description": "reports that a backend returned an invalid response.",
+      "userFacing": true
+    },
+    {
+      "code": "OPKG_FAILED",
+      "description": "reports that package manager installation failed.",
+      "userFacing": true
+    },
+    {
+      "code": "OPKG_BUSY",
+      "description": "reports that the package manager is already running another operation.",
+      "userFacing": true
+    },
+    {
+      "code": "OPKG_UNAVAILABLE",
+      "description": "reports that the package manager cannot be used.",
+      "userFacing": true
+    },
+    {
+      "code": "SELF_UPDATE_NOT_AVAILABLE",
+      "description": "reports that no daemon update can be installed.",
+      "userFacing": true
+    },
+    {
+      "code": "SELF_UPDATE_ROLLBACK_UNAVAILABLE",
+      "description": "reports that the previous daemon version cannot be restored.",
+      "userFacing": true
+    },
+    {
+      "code": "SELF_UPDATE_FAILED",
+      "description": "reports that installing the daemon update failed.",
+      "userFacing": true
+    },
+    {
+      "code": "INVALID_PACKAGE_NAME",
+      "description": "reports that a package name is invalid.",
+      "userFacing": true
+    },
+    {
+      "code": "PROTECTED_PACKAGE",
+      "description": "reports that a protected system package cannot be changed.",
+      "userFacing": true
+    },
+    {
+      "code": "DEPENDENCY_CONFLICT",
+      "description": "reports that a requested package conflicts with dependencies.",
+      "userFacing": true
+    },
+    {
+      "code": "INVALID_SERVICE_NAME",
+      "description": "reports that a service name is invalid.",
+      "userFacing": true
+    },
+    {
+      "code": "PROTECTED_SERVICE",
+      "description": "reports that a protected system service cannot be changed.",
+      "userFacing": true
+    },
+    {
+      "code": "SERVICE_UNAVAILABLE",
+      "description": "reports that a requested system service is unavailable.",
+      "userFacing": true
+    },
+    {
+      "code": "ACTION_FAILED",
+      "description": "reports that a requested system action failed.",
+      "userFacing": true
+    },
+    {
+      "code": "ACTION_TIMEOUT",
+      "description": "reports that a requested system action exceeded its deadline.",
+      "userFacing": true
+    },
+    {
+      "code": "UNKNOWN",
+      "description": "reports that an error could not be classified.",
+      "userFacing": true
+    },
+    {
+      "code": "DAEMON_FAILED",
+      "description": "is a legacy code that the daemon does not currently emit.",
+      "userFacing": false
+    },
+    {
+      "code": "RCI_TOKEN_INVALID",
+      "description": "reports that the router access token is invalid.",
+      "userFacing": true
+    },
+    {
+      "code": "RCI_FIRMWARE_UNSUPPORTED",
+      "description": "reports that the router firmware lacks required support.",
+      "userFacing": true
+    },
+    {
+      "code": "RCI_DEVICE_UNREACHABLE",
+      "description": "reports that the router could not be reached.",
+      "userFacing": true
+    },
+    {
+      "code": "RCI_AUTH_MODE_MISMATCH",
+      "description": "reports that configured and detected router auth modes differ.",
+      "userFacing": true
+    },
+    {
+      "code": "CONTROLLER_SESSION_UNAVAILABLE",
+      "description": "reports that no controller token session is available.",
+      "userFacing": true
+    },
+    {
+      "code": "RCI_SOCKET_START_FAILED",
+      "description": "reports that the router access socket could not be started.",
+      "userFacing": true
+    }
+  ]
+}

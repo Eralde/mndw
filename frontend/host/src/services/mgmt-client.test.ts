@@ -383,7 +383,7 @@ describe('mgmt-client', () => {
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
     await expect(client.listPlugins()).rejects.toSatisfy(
-      (error: unknown) => friendlyMessage(error) === 'Something went wrong.',
+      (error: unknown) => friendlyMessage(error) === 'An unexpected error occurred.',
     );
   });
 

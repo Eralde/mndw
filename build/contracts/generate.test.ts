@@ -60,6 +60,7 @@ const listFiles = (root: string, current = ''): string[] => {
 const generatedPaths = [
   'contracts/manifest/manifest.schema.json',
   'contracts/protocol/shared-deps.json',
+  'contracts/protocol/error-codes.json',
   ...Object.keys(createProtocolDocuments()).map((file) => join('contracts/protocol', file)),
   'contracts/tokens.json',
   'frontend/sdk/manifest.schema.json',
@@ -73,6 +74,8 @@ const generatedPaths = [
   'daemon/contracts-go/events/events.go',
   'daemon/contracts-go/manifest/capabilities_generated.go',
   'daemon/contracts-go/manifest/backend_values_generated.go',
+  'frontend/sdk/src/daemon-error-code.generated.ts',
+  'frontend/host/src/services/daemon-error-code.generated.ts',
   ...generatedDirectories.flatMap((directory) =>
     listFiles(join(repoRoot, directory)).map((file) => join(directory, file))
   ),

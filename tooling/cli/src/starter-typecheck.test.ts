@@ -1,12 +1,14 @@
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join, relative, resolve, sep} from 'node:path';
-import {parse as parseSvelte} from 'svelte/compiler';
-import {parse as parseVue} from 'vue/compiler-sfc';
 import {describe, expect, it} from 'vitest';
 
 import {type CreateOptions, createPlugin, planCreate} from './create.js';
 import {runProcess} from './test-process.js';
 
+// Generates each starter into a temp directory and type-checks it the way its author's editor would, markup included:
+// `svelte-check` for Svelte, `vue-tsc` for Vue, `ngc` for Angular (inline templates) and `tsc` for the rest. A wrong
+// `translator.t(...)` argument or a misspelled `ctx.` field in a template fails the test. The type-check test takes
+// about 20 s for the 8 starters on a 2-worker run.
 const CLI_ROOT = resolve(import.meta.dirname, '..');
 const TEMPLATES_DIR = join(CLI_ROOT, 'templates');
 // The full suites run in .github/workflows/ci-weekly.yml.
@@ -27,32 +29,6 @@ const STARTERS: readonly Starter[] = [
 
 const label = ({framework, type, backend}: Starter): string => `${framework} ${type} ${backend ?? 'no backend'}`;
 
-// Neither `svelte-check` nor `vue-tsc` is a CLI dependency, so only the script block of each Svelte and Vue component
-// is type-checked, as a plain module. The markup is not type-checked; create.test.ts compiles the Svelte markup, which
-// catches syntax errors only.
-const SVELTE_SHIM = `declare module '*.svelte' {
-  import type {Component} from 'svelte';
-  import type {PluginContext} from '@mndw/sdk';
-
-  const component: Component<{ctx: PluginContext}>;
-
-  export default component;
-}
-`;
-
-const scriptBlock = (framework: 'svelte' | 'vue', source: string): string => {
-  if (framework === 'svelte') {
-    // The estree `Program` type is not resolvable from here, but a modern AST node always carries its offsets.
-    const content = parseSvelte(source, {modern: true}).instance?.content as unknown as
-      | {start: number; end: number}
-      | undefined;
-
-    return content === undefined ? '' : source.slice(content.start, content.end);
-  }
-
-  return parseVue(source).descriptor.scriptSetup?.content ?? '';
-};
-
 const tsconfig = (): string =>
   JSON.stringify({
     compilerOptions: {
@@ -64,28 +40,30 @@ const tsconfig = (): string =>
       isolatedModules: true,
       noEmit: true,
     },
-    include: ['src/**/*.ts'],
+    include: ['src/**/*.ts', 'src/**/*.vue'],
   });
 
 const prepare = (starter: Starter, directory: string): void => {
   createPlugin({name: 'type-check', outDir: directory, ...starter});
 
-  if (starter.framework === 'svelte') {
-    writeFileSync(join(directory, 'src', 'shim.d.ts'), SVELTE_SHIM);
-    writeFileSync(
-      join(directory, 'src', 'App.script.ts'),
-      scriptBlock('svelte', readFileSync(join(directory, 'src', 'App.svelte'), 'utf8')),
-    );
-  } else if (starter.framework === 'vue') {
-    writeFileSync(
-      join(directory, 'src', 'App.script.ts'),
-      scriptBlock('vue', readFileSync(join(directory, 'src', 'App.vue'), 'utf8')),
-    );
-  }
-
   // The Svelte and Angular starters ship their own tsconfig; the others get one like the Svelte starter's.
   if (starter.framework !== 'svelte' && starter.framework !== 'angular') {
     writeFileSync(join(directory, 'tsconfig.json'), tsconfig());
+  }
+};
+
+// Each checker sees the whole component, markup included: ngc checks the inline Angular templates against the
+// component class, svelte-check the Svelte markup and vue-tsc the Vue template. The other starters are plain TS.
+const checker = ({framework}: Starter): {command: string; args: string[]} => {
+  switch (framework) {
+    case 'angular':
+      return {command: 'ngc', args: ['-p', 'tsconfig.json', '--noEmit']};
+    case 'svelte':
+      return {command: 'svelte-check', args: ['--tsconfig', 'tsconfig.json', '--fail-on-warnings']};
+    case 'vue':
+      return {command: 'vue-tsc', args: ['-p', 'tsconfig.json', '--noEmit']};
+    default:
+      return {command: 'tsc', args: ['-p', 'tsconfig.json', '--noEmit']};
   }
 };
 
@@ -112,15 +90,8 @@ describe('starter templates', () => {
 
         prepare(starter, directory);
 
-        // ngc also checks the inline Angular templates against the component class.
-        const compiler = starter.framework === 'angular' ? 'ngc' : 'tsc';
-        const result = await runProcess(join(CLI_ROOT, 'node_modules', '.bin', compiler), [
-          '-p',
-          'tsconfig.json',
-          '--noEmit',
-        ], {
-          cwd: directory,
-        });
+        const {command, args} = checker(starter);
+        const result = await runProcess(join(CLI_ROOT, 'node_modules', '.bin', command), args, {cwd: directory});
 
         if (result.status !== 0) {
           failures.push(`${label(starter)}\n${result.stdout}${result.stderr}`);

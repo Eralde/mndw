@@ -55,7 +55,9 @@
     "@mndw/angular-compiler": "workspace:*",
     "@mndw/sdk-internal": "workspace:*",
     "happy-dom": "20.11.1",
-    "vitest": "3.2.7"
+    "svelte-check": "^4.7.2",
+    "vitest": "3.2.7",
+    "vue-tsc": "^3.4.0"
   },
   "dependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",

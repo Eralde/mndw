@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import {createTestBackend, testBackendErrors} from '@mndw/sdk/testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createInstance} from './index.js';
@@ -9,14 +10,14 @@ afterEach(unmountStubContexts);
 
 describe('generated frontend', () => {
   it('calls hello and renders the typed message after a button click', async () => {
-    const call = vi.fn().mockResolvedValue({message: 'hello'});
+    const backend = createTestBackend({hello: {message: 'hello'}});
     const container = document.createElement('div');
-    const instance = createInstance(container, makeStubContext({backend: {call}}));
+    const instance = createInstance(container, makeStubContext({backend}));
 
     container.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
     await vi.waitFor(() => {
-      expect(call).toHaveBeenCalledWith('hello', {as: 'json'});
+      expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
       expect(container.querySelector('[data-testid="l10n-result"]')?.textContent).toBe('l10n.result: hello');
     });
 
@@ -24,9 +25,9 @@ describe('generated frontend', () => {
   });
 
   it('renders a localized error when the backend request fails', async () => {
-    const call = vi.fn().mockRejectedValue(new Error('unavailable'));
+    const backend = createTestBackend({hello: testBackendErrors.unavailable('hello')});
     const container = document.createElement('div');
-    const instance = createInstance(container, makeStubContext({backend: {call}}));
+    const instance = createInstance(container, makeStubContext({backend}));
 
     container.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 

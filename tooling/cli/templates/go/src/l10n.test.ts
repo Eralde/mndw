@@ -1,26 +1,35 @@
 // @vitest-environment happy-dom
 
-import type {BackendClient, PluginContext} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {PluginContext} from '@mndw/sdk';
+import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {createInstance} from './index.js';
 
 const fixtures: Array<{unmount(): void}> = [];
+const backends: TestBackend[] = [];
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) {
     fixture.unmount();
   }
+
+  for (const backend of backends.splice(0)) {
+    backend.assertNoUnexpected();
+  }
 });
 
 const contextFor = (
   i18n: ReturnType<typeof createTestI18n>,
-  backend?: Partial<BackendClient>,
+  backend?: TestBackend,
   kind: 'widget' | 'page' = 'page',
   setTileTitle = vi.fn(),
 ): PluginContext => {
-  const fixture = createTestPluginContext({i18n, backend: backend as BackendClient | undefined, kind});
+  if (backend !== undefined) {
+    backends.push(backend);
+  }
+
+  const fixture = createTestPluginContext({i18n, backend, kind});
 
   fixtures.push(fixture);
 
@@ -74,9 +83,9 @@ describe('generated Go locale reactivity', () => {
     const en = {l10n: {title: 'Plugin title', button: 'Run English', result: 'English result', error: 'Error'}};
     const ru = {l10n: {title: 'Заголовок', button: 'Запустить', result: 'Русский result', error: 'Ошибка'}};
     const i18n = createTestI18n(en, 'en');
-    const call = vi.fn().mockResolvedValue({message: 'hello'});
+    const backend = createTestBackend({hello: {message: 'hello'}});
     const root = document.createElement('div');
-    const instance = createInstance(root, contextFor(i18n, {call}));
+    const instance = createInstance(root, contextFor(i18n, backend));
     const result = root.querySelector('[data-testid="l10n-result"]');
 
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));

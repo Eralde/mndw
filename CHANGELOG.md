@@ -41,6 +41,8 @@ A part with nothing in it is left out.
 - `context.storage.shared` and `context.storage.instance` are cleared in the browser where the plugin is deleted,
   unless the operator keeps the plugin's data; updates keep them. A context still open in another tab stops writing
   once that tab learns of the delete.
+- The Go starter's tests (`mndw create --backend go`) answer the backend with `createTestBackend()` from
+  `@mndw/sdk/testing` instead of hand-made partial backend fakes, and check that no call went unanswered.
 
 #### Fixed
 

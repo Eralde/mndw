@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import {type BackendClient, type PluginContext} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {PluginContext} from '@mndw/sdk';
+import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import type {MndwButton, MndwInput} from '@mndw/ui';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import enCatalog from '../i18n/en.json';
@@ -8,21 +8,26 @@ import ruCatalog from '../i18n/ru.json';
 import {createInstance} from './index.js';
 
 const fixtures: Array<{unmount(): void}> = [];
+const backends: TestBackend[] = [];
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) {
     fixture.unmount();
   }
+
+  for (const backend of backends.splice(0)) {
+    backend.assertNoUnexpected();
+  }
 });
 
 function fakeContext(
-  overrides?: Partial<BackendClient>,
+  backend: TestBackend = createTestBackend({lookup: {method: 'GET'}}),
   options: {i18n?: ReturnType<typeof createTestI18n>; instanceId?: string} = {},
 ): PluginContext {
-  const call = vi.fn().mockResolvedValue({method: 'GET'});
+  backends.push(backend);
 
   const fixture = createTestPluginContext({
-    backend: {call, socket: vi.fn(), ...overrides} as BackendClient,
+    backend,
     i18n: options.i18n ?? createTestI18n(enCatalog),
     instanceId: options.instanceId ?? 'test-id',
   });
@@ -124,8 +129,8 @@ describe('createInstance', () => {
 
   it('shows loading state when lookup is clicked', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-    const backend = ctx.backend;
+    const backend = createTestBackend({lookup: {method: 'GET'}});
+    const ctx = fakeContext(backend);
 
     createInstance(container, ctx);
 
@@ -144,16 +149,16 @@ describe('createInstance', () => {
     );
 
     await vi.waitFor(() => {
-      const backendCall = Reflect.get(backend, 'call');
-
-      expect(backendCall).toHaveBeenCalledWith('lookup', {as: 'json', query: {hostname: 'example.com'}});
+      expect(backend.calls).toEqual([
+        {kind: 'call', id: 'lookup', options: {as: 'json', query: {hostname: 'example.com'}}},
+      ]);
     });
   });
 
   it('submits through the native form once', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-    const backend = ctx.backend;
+    const backend = createTestBackend({lookup: {method: 'GET'}});
+    const ctx = fakeContext(backend);
 
     createInstance(container, ctx);
 
@@ -164,9 +169,7 @@ describe('createInstance', () => {
     form.dispatchEvent(new SubmitEvent('submit', {bubbles: true, cancelable: true}));
 
     await vi.waitFor(() => {
-      const backendCall = Reflect.get(backend, 'call');
-
-      expect(backendCall).toHaveBeenCalledTimes(1);
+      expect(backend.callsOf('call')).toHaveLength(1);
     });
   });
 
@@ -183,13 +186,13 @@ describe('createInstance', () => {
 
   it('maps backend failures to localized generic copy without exposing details', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-
-    ctx.backend.call = vi.fn().mockResolvedValue({
-      success: false,
-      error: 'LOOKUP_FAILED',
-      message: 'lookup nope.invalid on 127.0.0.1:53: i/o timeout',
-    });
+    const ctx = fakeContext(createTestBackend({
+      lookup: {
+        success: false,
+        error: 'LOOKUP_FAILED',
+        message: 'lookup nope.invalid on 127.0.0.1:53: i/o timeout',
+      },
+    }));
 
     createInstance(container, ctx);
 
@@ -209,13 +212,13 @@ describe('createInstance', () => {
 
   it('maps unknown backend codes to the same localized generic copy', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-
-    ctx.backend.call = vi.fn().mockResolvedValue({
-      success: false,
-      error: 'UNKNOWN_CODE',
-      message: 'internal resolver details',
-    });
+    const ctx = fakeContext(createTestBackend({
+      lookup: {
+        success: false,
+        error: 'UNKNOWN_CODE',
+        message: 'internal resolver details',
+      },
+    }));
 
     createInstance(container, ctx);
 
@@ -267,15 +270,14 @@ describe('createInstance', () => {
 
   it('shows result on successful lookup', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-    const backend = ctx.backend;
-
-    backend.call = vi.fn().mockResolvedValue({
-      success: true,
-      hostname: 'localhost',
-      addresses: ['127.0.0.1', '::1'],
-      durationMs: 1.5,
-    });
+    const ctx = fakeContext(createTestBackend({
+      lookup: {
+        success: true,
+        hostname: 'localhost',
+        addresses: ['127.0.0.1', '::1'],
+        durationMs: 1.5,
+      },
+    }));
 
     createInstance(container, ctx);
 
@@ -296,15 +298,14 @@ describe('createInstance', () => {
 
   it('shows not-found for NXDOMAIN response', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-    const backend = ctx.backend;
-
-    backend.call = vi.fn().mockResolvedValue({
-      success: false,
-      error: 'NXDOMAIN',
-      message: 'hostname not found',
-      hostname: 'nope.invalid',
-    });
+    const ctx = fakeContext(createTestBackend({
+      lookup: {
+        success: false,
+        error: 'NXDOMAIN',
+        message: 'hostname not found',
+        hostname: 'nope.invalid',
+      },
+    }));
 
     createInstance(container, ctx);
 
@@ -324,9 +325,9 @@ describe('createInstance', () => {
     ['INVALID_HOSTNAME', 'not a valid hostname'],
   ])('shows specific copy for the %s backend code', async (error, copy) => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-
-    ctx.backend.call = vi.fn().mockResolvedValue({success: false, error, message: 'details'});
+    const ctx = fakeContext(createTestBackend({
+      lookup: {success: false, error, message: 'details'},
+    }));
 
     createInstance(container, ctx);
 
@@ -343,15 +344,15 @@ describe('createInstance', () => {
 
   it('sends an internationalized name as punycode and shows it as typed', async () => {
     const container = document.createElement('div');
-    const ctx = fakeContext();
-    const call = vi.fn().mockResolvedValue({
-      success: true,
-      hostname: 'xn--bcher-kva.example',
-      addresses: ['192.0.2.1'],
-      durationMs: 2,
+    const backend = createTestBackend({
+      lookup: {
+        success: true,
+        hostname: 'xn--bcher-kva.example',
+        addresses: ['192.0.2.1'],
+        durationMs: 2,
+      },
     });
-
-    ctx.backend.call = call;
+    const ctx = fakeContext(backend);
 
     createInstance(container, ctx);
 
@@ -364,7 +365,9 @@ describe('createInstance', () => {
       expect(container.textContent).toContain('192.0.2.1');
     });
 
-    expect(call).toHaveBeenCalledWith('lookup', {as: 'json', query: {hostname: 'xn--bcher-kva.example'}});
+    expect(backend.calls).toEqual([
+      {kind: 'call', id: 'lookup', options: {as: 'json', query: {hostname: 'xn--bcher-kva.example'}}},
+    ]);
     expect(container.textContent).toContain('bücher.example');
     expect(container.textContent).not.toContain('xn--');
   });

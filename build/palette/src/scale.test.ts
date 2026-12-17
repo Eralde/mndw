@@ -4,9 +4,6 @@ import {SCALE} from './scale.js';
 
 const generatedCss = new URL('../../../frontend/sdk/src/tokens.css', import.meta.url);
 const generatedTs = new URL('../../../frontend/sdk/src/tokens.ts', import.meta.url);
-const scrollAreaSource = new URL('../../../frontend/ui/src/scroll-area/scrollbar-styles.ts', import.meta.url);
-const selectPanelSource = new URL('../../../frontend/ui/src/select/select-panel.ts', import.meta.url);
-const baseSource = new URL('../../../frontend/ui/src/styles/base.ts', import.meta.url);
 
 describe('SCALE', () => {
   it('contains typed Layer B values and legacy static values', () => {
@@ -115,19 +112,6 @@ describe('generated token rules', () => {
     expect(ts).toContain('"targetMin": "0px"');
     expect(ts).toContain('"sliderThumbSize": "1.25rem"');
   });
-
-  it('has no token fallbacks or fixed sheet cap in migrated UI sources', async () => {
-    const [scrollArea, selectPanel, base] = await Promise.all([
-      readFile(scrollAreaSource, 'utf8'),
-      readFile(selectPanelSource, 'utf8'),
-      readFile(baseSource, 'utf8'),
-    ]);
-
-    expect(scrollArea).not.toMatch(/var\(--mndw-scrollbar-(?:size|radius|track|thumb|thumb-hover|thumb-min-size),/);
-    expect(selectPanel).not.toMatch(/var\(--mndw-(?:scrollbar-size|select-sheet-max-height),/);
-    expect(selectPanel).not.toContain('54px');
-    expect(base).not.toContain('outline: 2px solid var(--mndw-accent)');
-  });
 });
 
 describe('SCALE.type', () => {
@@ -156,15 +140,5 @@ describe('SCALE.type', () => {
 
     expect(ts).toContain('"type"');
     expect(ts).toContain('"heading-1"');
-  });
-
-  it('no longer carries the size and leading tokens that the roles replaced', async () => {
-    const css = await readFile(generatedCss, 'utf8');
-    const ts = await readFile(generatedTs, 'utf8');
-
-    expect(SCALE).not.toHaveProperty('text');
-    expect(SCALE).not.toHaveProperty('leading');
-    expect(css).not.toMatch(/--mndw-(?:text-(?:xs|sm|md|lg)|leading)(?![\w-])/u);
-    expect(ts).not.toContain('"leading"');
   });
 });

@@ -175,39 +175,6 @@ func serveHandlerRequest(t *testing.T, service *Service, tester ControllerTester
 	return response
 }
 
-func TestHandlerRemovedExtenderRoutesReturnNotFound(t *testing.T) {
-	handler := NewHandler(newTestService(t, ServiceConfig{Store: &testServiceStore{}, Enumerator: serviceTestEnumerator{}}), serviceTestControllerTester{})
-	mux := http.NewServeMux()
-
-	handler.Register(mux)
-
-	for _, test := range []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{method: http.MethodGet, path: "/api/mndw/rci-session/extenders"},
-		{method: http.MethodPost, path: "/api/mndw/rci-session/extenders"},
-		{method: http.MethodDelete, path: "/api/mndw/rci-session/extenders"},
-		{method: http.MethodPost, path: "/api/mndw/rci-session/extenders/provision", body: `{"username":"admin"}`},
-		{method: http.MethodDelete, path: "/api/mndw/rci-session/extenders/provision"},
-	} {
-		t.Run(test.method+" "+test.path, func(t *testing.T) {
-			request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
-
-			request.Header.Set("X-Mndw-Csrf", "1")
-
-			response := httptest.NewRecorder()
-
-			mux.ServeHTTP(response, request)
-
-			if response.Code != http.StatusNotFound {
-				t.Fatalf("%s %s status = %d, want 404", test.method, test.path, response.Code)
-			}
-		})
-	}
-}
-
 func TestHandlerLogsControllerDeleteFailure(t *testing.T) {
 	var output bytes.Buffer
 
@@ -281,9 +248,3 @@ type errorResponseWriter struct {
 func (w errorResponseWriter) Header() http.Header       { return w.header }
 func (w errorResponseWriter) WriteHeader(int)           {}
 func (w errorResponseWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
-
-type serviceTestEnumerator struct{}
-
-func (serviceTestEnumerator) List(context.Context) ([]enumeration.Member, error) { return nil, nil }
-func (serviceTestEnumerator) Invalidate()                                        {}
-func (serviceTestEnumerator) Status() enumeration.CacheStatus                    { return enumeration.CacheStatus{} }

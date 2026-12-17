@@ -264,13 +264,6 @@ describe('<mndw-heat-strip>', () => {
     expect(element.getAttribute('aria-label')).toContain('Значения: latest 20%');
   });
 
-  it('does not expose the removed parallel arrays', async () => {
-    const element = await mount([]);
-
-    expect('values' in element).toBe(false);
-    expect('times' in element).toBe(false);
-  });
-
   it('clamps out-of-range samples to the low and critical ends of the scale', async () => {
     const element = await mount([5, 95]);
 

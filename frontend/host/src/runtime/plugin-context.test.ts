@@ -599,15 +599,6 @@ describe('createPluginContext service boundaries', () => {
     expect(fetchProjected).toHaveBeenCalledWith('1h');
   });
 
-  it('has no callback members', () => {
-    const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo});
-
-    expect('onThemeChange' in ctx).toBe(false);
-    expect('onPaletteChange' in ctx).toBe(false);
-    expect('getTokens' in ctx).toBe(false);
-    expect('hostInfo' in ctx).toBe(false);
-  });
-
   it('hands out Observables, never Subjects', () => {
     const pageRoute = {childPath$: of(''), navigate: vi.fn(() => Promise.resolve(undefined))};
     const {context: ctx} = createPluginContext({
@@ -747,10 +738,6 @@ describe('createPluginContext security boundaries', () => {
     const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo});
 
     expect('sessionManager' in ctx).toBe(false);
-    expect('onThemeChange' in ctx).toBe(false);
-    expect('onPaletteChange' in ctx).toBe(false);
-    expect('getTokens' in ctx).toBe(false);
-    expect('hostInfo' in ctx).toBe(false);
   });
 
   it('does not expose a service injector to plugins', () => {

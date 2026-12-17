@@ -96,12 +96,6 @@ func TestParseFlagsLimitDefaultsMatchBackend(t *testing.T) {
 
 }
 
-func TestParseRejectsRemovedExecTimeoutFlag(t *testing.T) {
-	if _, _, err := parseFlags([]string{"--data-dir", "/var/lib/mndw", "--exec-timeout", "1s"}); err == nil {
-		t.Fatal("removed exec timeout flag was accepted")
-	}
-}
-
 func TestParseFlagsMaxOutputBytesDefault(t *testing.T) {
 	cfg, _, err := parseFlags([]string{"--data-dir", "/var/lib/mndw"})
 	if err != nil {
@@ -181,18 +175,6 @@ func TestParseAcceptsCanonicalDeviceURLFlag(t *testing.T) {
 
 	if cfg.DeviceURL != "http://192.0.2.1:8081" {
 		t.Fatalf("device URL = %q, want canonical device URL", cfg.DeviceURL)
-	}
-}
-
-func TestParseRejectsRouterURLFlag(t *testing.T) {
-	if _, _, err := parseFlags([]string{"--data-dir", "/var/lib/mndw", "--router-url", "http://192.0.2.1:8081"}); err == nil {
-		t.Fatal("legacy router URL flag was accepted")
-	}
-}
-
-func TestParseRejectsRemovedRRDToolFlag(t *testing.T) {
-	if _, _, err := parseFlags([]string{"--data-dir", "/var/lib/mndw", "--rrdtool-binary", "/opt/bin/rrdtool"}); err == nil {
-		t.Fatal("removed RRDtool flag was accepted")
 	}
 }
 

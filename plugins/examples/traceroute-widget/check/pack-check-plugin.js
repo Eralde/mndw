@@ -1,6 +1,6 @@
 import {readFileSync, writeFileSync} from 'node:fs';
-import {pathToFileURL} from 'node:url';
 
+import {isMainModule} from '../../../../build/lib/is-main-module.mjs';
 import {addFakeToArchive} from './lib/check-archive.js';
 
 const USAGE = 'usage: node check/pack-check-plugin.js --zip <in.zip> --out <out.zip>';
@@ -46,6 +46,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   process.exitCode = main(process.argv.slice(2));
 }

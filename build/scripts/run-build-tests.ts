@@ -18,6 +18,7 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/mndw-core-fixtures.test.ts',
   'build/plugin-backends.test.ts',
   'build/packaging/build-ipk.test.ts',
+  'build/packaging/run-busybox-tests.test.ts',
   'build/packaging/verify-ipk-eol.test.ts',
   'build/packaging/build-daemon-target.test.ts',
   'build/packaging/cleanup-script.test.ts',

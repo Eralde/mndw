@@ -2,7 +2,8 @@
 // `@mndw/cli`). The host wrappers of `check.js --backend` use it when no `mndwd` is on PATH.
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+
+import {isMainModule} from '../../../../../build/lib/is-main-module.mjs';
 
 export function packagedMndwd(platform = process.platform, arch = process.arch, requireFrom = import.meta.url) {
   const own = createRequire(requireFrom);
@@ -14,7 +15,7 @@ export function packagedMndwd(platform = process.platform, arch = process.arch, 
   return path.join(path.dirname(manifest), 'bin', platform === 'win32' ? 'mndwd.exe' : 'mndwd');
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   try {
     process.stdout.write(`${packagedMndwd()}\n`);
   } catch (error) {

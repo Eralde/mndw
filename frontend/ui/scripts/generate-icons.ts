@@ -1,6 +1,7 @@
 import {mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isMainModule} from '../../../build/lib/is-main-module.mjs';
 import {type IconSource, buildIconAssets} from './icon-sprite';
 
 export interface IconCliOptions {
@@ -214,9 +215,6 @@ function readOutput(path: string): string | null {
   }
 }
 
-const invokedDirectly = process.argv[1] !== undefined
-  && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (invokedDirectly) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   process.exit(main(process.argv.slice(2)));
 }

@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {pathToFileURL} from 'node:url';
 
+import {isMainModule} from '../../../../../build/lib/is-main-module.mjs';
 import {runBench} from '../lib/bench-run.js';
 import {createMndwdTransport, login} from '../lib/transport.js';
 
@@ -237,6 +237,6 @@ const main = async (argv) => {
   }
 };
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   process.exit(await main(process.argv.slice(2)));
 }

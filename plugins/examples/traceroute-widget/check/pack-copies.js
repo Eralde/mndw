@@ -1,7 +1,7 @@
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
 
+import {isMainModule} from '../../../../build/lib/is-main-module.mjs';
 import {packCopies, readArchive, readPluginDirectory} from './lib/pack-copies.js';
 
 const USAGE = [
@@ -68,6 +68,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   process.exitCode = main(process.argv.slice(2));
 }

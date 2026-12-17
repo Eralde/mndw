@@ -19,23 +19,71 @@ if [ ! -d "$repo_root" ]; then
 fi
 repo_root=$(CDPATH= cd -- "$repo_root" && pwd -P)
 
-workspace_file="$repo_root/go.work"
-if [ ! -f "$workspace_file" ]; then
-	printf 'Go module inventory error: missing %s\n' "$workspace_file" >&2
+# --list-plugin-backends reuses plugin discovery without go.work parsing so it
+# works in the BusyBox CI image, which has Go but no Node.
+run_mode=test
+case "${1:-}" in
+	'')
+		;;
+	--list-plugin-backends)
+		run_mode=list-plugin-backends
+		;;
+	*)
+		printf 'unknown argument: %s\n' "${1}" >&2
+		exit 2
+		;;
+esac
+if [ "$#" -gt 1 ]; then
+	printf 'unexpected argument: %s\n' "$2" >&2
 	exit 2
 fi
 
-if ! command -v node >/dev/null 2>&1; then
-	printf '%s\n' 'Go module inventory error: node is required to parse go.work' >&2
-	exit 2
-fi
+inventory_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-modules.XXXXXX")
+workspace_paths_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-workspace.XXXXXX")
+failures_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-failures.XXXXXX")
+normalized_inventory="$inventory_file.normalized"
+cleanup() {
+	rm -f "$inventory_file" "$workspace_paths_file" "$failures_file" "$normalized_inventory"
+}
+trap cleanup EXIT HUP INT TERM
+: > "$inventory_file"
+: > "$workspace_paths_file"
+: > "$failures_file"
 
-if ! workspace_json=$(cd "$repo_root" && GOWORK="$workspace_file" go work edit -json); then
-	printf 'Go module inventory error: cannot read %s\n' "$workspace_file" >&2
-	exit 2
-fi
+scan_module_roots() {
+	for scan_root in "$@"; do
+		if [ ! -d "$repo_root/$scan_root" ]; then
+			continue
+		fi
+		if ! find "$repo_root/$scan_root" \
+			\( -name .nocommit -o -name .git -o -name node_modules -o -name .cache -o -name dist \) -prune \
+			-o -type f -name go.mod -print >> "$inventory_file"; then
+			printf 'Go module inventory error: failed scanning %s\n' "$repo_root/$scan_root" >&2
+			exit 2
+		fi
+	done
+}
 
-if ! workspace_entries=$(printf '%s\n' "$workspace_json" | node -e '
+if [ "$run_mode" = list-plugin-backends ]; then
+	scan_module_roots plugins/builtin plugins/examples
+else
+	workspace_file="$repo_root/go.work"
+	if [ ! -f "$workspace_file" ]; then
+		printf 'Go module inventory error: missing %s\n' "$workspace_file" >&2
+		exit 2
+	fi
+
+	if ! command -v node >/dev/null 2>&1; then
+		printf '%s\n' 'Go module inventory error: node is required to parse go.work' >&2
+		exit 2
+	fi
+
+	if ! workspace_json=$(cd "$repo_root" && GOWORK="$workspace_file" go work edit -json); then
+		printf 'Go module inventory error: cannot read %s\n' "$workspace_file" >&2
+		exit 2
+	fi
+
+	if ! workspace_entries=$(printf '%s\n' "$workspace_json" | node -e '
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => { input += chunk; });
@@ -60,49 +108,28 @@ process.stdin.on("end", () => {
   }
 });
 '); then
-	printf 'Go module inventory error: invalid or empty %s\n' "$workspace_file" >&2
-	exit 2
-fi
-
-inventory_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-modules.XXXXXX")
-workspace_paths_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-workspace.XXXXXX")
-failures_file=$(mktemp "${TMPDIR:-/tmp}/mndw-go-failures.XXXXXX")
-normalized_inventory="$inventory_file.normalized"
-cleanup() {
-	rm -f "$inventory_file" "$workspace_paths_file" "$failures_file" "$normalized_inventory"
-}
-trap cleanup EXIT HUP INT TERM
-: > "$inventory_file"
-: > "$workspace_paths_file"
-: > "$failures_file"
-
-while IFS= read -r disk_path; do
-	case "$disk_path" in
-		/*) module_dir=$disk_path ;;
-		*) module_dir="$repo_root/$disk_path" ;;
-	esac
-	if [ ! -d "$module_dir" ] || [ ! -f "$module_dir/go.mod" ]; then
-		printf 'Go module inventory error: go.work module is missing: %s\n' "$module_dir" >&2
+		printf 'Go module inventory error: invalid or empty %s\n' "$workspace_file" >&2
 		exit 2
 	fi
-	module_dir=$(CDPATH= cd -- "$module_dir" && pwd -P)
-	printf '%s\n' "$module_dir" >> "$workspace_paths_file"
-	printf '%s\n' "$module_dir" >> "$inventory_file"
-done <<EOF
+
+	while IFS= read -r disk_path; do
+		case "$disk_path" in
+			/*) module_dir=$disk_path ;;
+			*) module_dir="$repo_root/$disk_path" ;;
+		esac
+		if [ ! -d "$module_dir" ] || [ ! -f "$module_dir/go.mod" ]; then
+			printf 'Go module inventory error: go.work module is missing: %s\n' "$module_dir" >&2
+			exit 2
+		fi
+		module_dir=$(CDPATH= cd -- "$module_dir" && pwd -P)
+		printf '%s\n' "$module_dir" >> "$workspace_paths_file"
+		printf '%s\n' "$module_dir" >> "$inventory_file"
+	done <<EOF
 $workspace_entries
 EOF
 
-for scan_root in daemon packages tooling/go-blanklr plugins/builtin plugins/examples; do
-	if [ ! -d "$repo_root/$scan_root" ]; then
-		continue
-	fi
-	if ! find "$repo_root/$scan_root" \
-		\( -name .nocommit -o -name .git -o -name node_modules -o -name .cache -o -name dist \) -prune \
-		-o -type f -name go.mod -print >> "$inventory_file"; then
-		printf 'Go module inventory error: failed scanning %s\n' "$repo_root/$scan_root" >&2
-		exit 2
-	fi
-done
+	scan_module_roots daemon packages tooling/go-blanklr plugins/builtin plugins/examples
+fi
 
 : > "$normalized_inventory"
 while IFS= read -r module_path; do
@@ -121,6 +148,11 @@ sort -u "$workspace_paths_file" -o "$workspace_paths_file"
 if [ ! -s "$inventory_file" ]; then
 	printf 'Go module inventory error: no modules found under %s\n' "$repo_root" >&2
 	exit 2
+fi
+
+if [ "$run_mode" = list-plugin-backends ]; then
+	cat "$inventory_file"
+	exit 0
 fi
 
 cache_dir="$repo_root/.cache/go-build"

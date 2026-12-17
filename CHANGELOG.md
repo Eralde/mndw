@@ -46,6 +46,8 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- `<mndw-slider>` keeps a value set to its maximum at the maximum. With a fine step and a minimum far from
+  zero (for example -273.15 with step 0.001) it could snap one step below.
 - `<mndw-select>` passes the author's `aria-labelledby`, `aria-label`, `aria-describedby` and the other ARIA
   attributes of its table to its trigger, so a screen reader announces the hint and the error of a `<mndw-field>`
   around a select. An authored `aria-label` now names the select instead of its `label` property.

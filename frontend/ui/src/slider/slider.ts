@@ -309,14 +309,14 @@ export class MndwSlider extends LitElement {
     // reported as `rangeUnderflow` rather than silently reordered.
     let bounded = snapped;
 
-    if (snapped > this.max) {
-      const lastStep = Math.floor(roundStepCount((this.max - this.min) / this.step));
-      const lastValue = this.min + lastStep * this.step;
-
-      // A `max` just below a grid value must not round up to that value.
-      bounded = Number.parseFloat(lastValue.toPrecision(STEP_PRECISION)) > this.max
-        ? this.min + (lastStep - 1) * this.step
-        : lastValue;
+    // Decide the overshoot in value space: a divided `(max - min) / step` count loses precision
+    // at a far `min` and drops an on-grid `max` one step. Both the raw grid value and its
+    // rounding must pass `max`, and the step below `upper` must too, so an off-grid `max` stays
+    // at or below it and a `max` just below a grid value still steps down.
+    if (snapped > this.max && Number.parseFloat(snapped.toPrecision(STEP_PRECISION)) > this.max) {
+      bounded = snapped === upper && Number.parseFloat(lower.toPrecision(STEP_PRECISION)) <= this.max
+        ? lower
+        : this.min + (lowerStep - 1) * this.step;
     }
 
     return Number.parseFloat(bounded.toPrecision(STEP_PRECISION));

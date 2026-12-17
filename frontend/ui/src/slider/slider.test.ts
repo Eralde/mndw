@@ -292,6 +292,31 @@ describe('<mndw-slider> value normalization', () => {
     }
   });
 
+  it('keeps a value set to an on-grid max at max', async () => {
+    const mins = [0, 10, 273.15, 1000, 100000, -10, -1, -273.15, -100000, 0.5, 1, 1e6, 1234567, 1e7, -1e7, 1e8, 1e9];
+    const steps = [0.1, 0.01, 0.0001, 1, 2, 0.25, 0.3, 0.05, 0.001, 5, 0.000001];
+    const counts = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 100, 1005, 2999];
+
+    for (const min of mins) {
+      for (const step of steps) {
+        const element = await mount(
+          `<mndw-slider min="${min}" max="${min}" step="${step}"></mndw-slider>`,
+          MNDW_SLIDER_TAG,
+        );
+
+        for (const count of counts) {
+          const max = Number.parseFloat((min + count * step).toPrecision(12));
+
+          element.max = max;
+          element.value = max;
+          await element.updateComplete;
+
+          expect(element.value, `min ${min}, step ${step}, count ${count}`).toBe(max);
+        }
+      }
+    }
+  });
+
   it('rounds a half step bound from a decimal attribute up', async () => {
     const element = await mount(
       '<mndw-slider min="10" max="11" step="0.0001" value="10.00005"></mndw-slider>',
@@ -348,6 +373,24 @@ describe('<mndw-slider> value normalization', () => {
     const element = await mount('<mndw-slider min="0" max="10" step="3" value="10"></mndw-slider>', MNDW_SLIDER_TAG);
 
     expect(element.value).toBe(9);
+  });
+
+  it('snaps an off-grid max that rounds up down to the grid value below it', async () => {
+    const cases: [min: number, step: number, max: number, expected: number][] = [
+      [0, 3, 8, 6],
+      [1e6, 0.000001, 1000000.0000055, 1000000],
+      [1e9, 0.001, 1000000000.0065, 1000000000],
+      [-1e7, 0.000001, -9999999.9999935, -10000000],
+    ];
+
+    for (const [min, step, max, expected] of cases) {
+      const element = await mount(
+        `<mndw-slider min="${min}" max="${max}" step="${step}" value="${max}"></mndw-slider>`,
+        MNDW_SLIDER_TAG,
+      );
+
+      expect(element.value, `min ${min}, step ${step}, max ${max}`).toBe(expected);
+    }
   });
 
   it('follows a constraint that moves past the current value', async () => {

@@ -43,6 +43,9 @@ A part with nothing in it is left out.
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
   so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
   roll back a write.
+- `@mndw/ui` loads in plain Node ESM: its locale catalogs ship as JavaScript instead of JSON imports, so a plugin
+  outside the mndw repository can test components that use `@mndw/ui` with Vitest without
+  `server.deps.inline: ['@mndw/ui']`.
 - `mndw create --backend go`, `c`, `cpp`, `lua` and `nim` work with every framework and with widgets as well as
   pages; before, they needed `--framework vanilla --type page`. A vanilla page with one of these backends now uses the
   vanilla starter: its tests are `src/l10n.test.ts` instead of `src/index.test.ts` and `src/test-helpers.ts`, and its

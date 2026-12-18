@@ -236,4 +236,8 @@ describe('icon CLI', () => {
       fixture.cleanup();
     }
   });
+
+  it('checks the translator JSON catalogs with the default build generator', () => {
+    expect(main(['--check'])).toBe(0);
+  });
 });

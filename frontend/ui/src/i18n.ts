@@ -1,5 +1,4 @@
-import enCatalog from './i18n/en.json';
-import ruCatalog from './i18n/ru.json';
+import {enCatalog, ruCatalog} from './i18n/catalogs.js';
 
 type CatalogNode = string | CatalogRecord;
 // Recursive catalog shape cannot use Record alias without triggering circular type expansion in Angular.

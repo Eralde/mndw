@@ -1,5 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import enCatalog from './i18n/en.json';
+import enSourceCatalog from './i18n/en.json';
+import ruSourceCatalog from './i18n/ru.json';
+import {enCatalog, ruCatalog} from './i18n/catalogs.js';
 import {getMndwUiText, setMndwUiLocale, subscribeMndwUiLocale} from './i18n.js';
 
 afterEach(() => {
@@ -7,7 +9,10 @@ afterEach(() => {
 });
 
 describe('mndw UI locale store', () => {
-  it('stores catalog messages in nested sections', () => {
+  it('keeps generated catalogs in sync with the translator JSON sources', () => {
+    expect(enCatalog).toEqual(enSourceCatalog);
+    expect(ruCatalog).toEqual(ruSourceCatalog);
+
     const catalog = enCatalog as unknown as {select?: {placeholder?: string}};
 
     expect(catalog.select?.placeholder).toBe('Select…');

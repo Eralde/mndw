@@ -3,6 +3,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isMainModule} from '../../../build/lib/is-main-module.mjs';
 import {type IconSource, buildIconAssets} from './icon-sprite';
+import {runLocaleCatalogGeneration} from './locale-catalog';
 
 export interface IconCliOptions {
   sourceDir: string;
@@ -101,10 +102,35 @@ export function formatDiagnostics(result: IconGenerationResult): string[] {
   return diagnostics;
 }
 
+function defaultPaths(): {sourceDir: string; outputDir: string; localeSourceDir: string; localeOutputFile: string} {
+  const scriptsDir = dirname(fileURLToPath(import.meta.url));
+  const uiDir = join(scriptsDir, '..');
+
+  return {
+    sourceDir: join(scriptsDir, '..', 'icons', 'lucide'),
+    outputDir: join(uiDir, 'src', 'icon', 'generated'),
+    localeSourceDir: join(uiDir, 'src', 'i18n'),
+    localeOutputFile: join(uiDir, 'src', 'i18n', 'catalogs.ts'),
+  };
+}
+
 export function main(argv: readonly string[]): number {
   const options = parseOptions(argv);
   const result = runIconGeneration(options);
+  const defaults = defaultPaths();
+  const isDefaultRun = options.sourceDir === defaults.sourceDir && options.outputDir === defaults.outputDir;
+  const localeResult = isDefaultRun && result.missing.length === 0 && result.extra.length === 0
+    ? runLocaleCatalogGeneration({
+      sourceDir: defaults.localeSourceDir,
+      outputFile: defaults.localeOutputFile,
+      check: options.check,
+    })
+    : undefined;
   const diagnostics = formatDiagnostics(result);
+
+  if (localeResult?.status === 'stale') {
+    diagnostics.push('Stale generated files: catalogs.ts');
+  }
 
   if (diagnostics.length > 0) {
     for (const diagnostic of diagnostics) {
@@ -114,8 +140,14 @@ export function main(argv: readonly string[]): number {
     return 1;
   }
 
-  if (result.written.length > 0) {
-    console.log(`Generated: ${result.written.join(', ')}`);
+  const written = [...result.written];
+
+  if (localeResult?.written) {
+    written.push('catalogs.ts');
+  }
+
+  if (written.length > 0) {
+    console.log(`Generated: ${written.join(', ')}`);
   }
 
   return 0;
@@ -160,15 +192,6 @@ function parseOptions(argv: readonly string[]): IconCliOptions {
     sourceDir: sourceDir ?? defaults.sourceDir,
     outputDir: outputDir ?? defaults.outputDir,
     check,
-  };
-}
-
-function defaultPaths(): {sourceDir: string; outputDir: string} {
-  const scriptsDir = dirname(fileURLToPath(import.meta.url));
-
-  return {
-    sourceDir: join(scriptsDir, '..', 'icons', 'lucide'),
-    outputDir: join(scriptsDir, '..', 'src', 'icon', 'generated'),
   };
 }
 

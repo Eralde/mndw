@@ -1,0 +1,21 @@
+{
+  "name": "@mndw/test-backend-go-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "binaryName": "backend-go-smoke",
+      "entryPackage": "."
+    }
+  },
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-host": "pnpm run build-backend && node ../../../tooling/host-check/check.js --backend backend/backend-go-smoke --plugin-id backend-go-smoke"
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "@mndw/host-check": "workspace:*"
+  }
+}

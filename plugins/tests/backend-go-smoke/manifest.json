@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-go-smoke",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "Go Backend Smoke",
+  "description": "Exercises a Go service on its daemon-provided Unix socket.",
+  "route": "/backend-go-smoke",
+  "entry": "index.js",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-standalone",
+    "command": "backend/backend-go-smoke",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"},
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096}
+    ]
+  }
+}

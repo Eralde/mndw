@@ -1,0 +1,16 @@
+{
+  "name": "@mndw/host-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "@rci-tools/core": "catalog:",
+    "fflate": "^0.8.2",
+    "vitest": "^3.2.7",
+    "ws": "8.21.1"
+  }
+}

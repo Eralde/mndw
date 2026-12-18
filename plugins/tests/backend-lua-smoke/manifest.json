@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-lua-smoke",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "Lua Backend Smoke",
+  "description": "Exercises the embedded Lua backend through the real mndwd host.",
+  "route": "/backend-lua-smoke",
+  "entry": "index.js",
+  "capabilities": ["exec:./lines.sh"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"process": 1},
+    "command": "backend/main.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"},
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096}
+    ]
+  }
+}

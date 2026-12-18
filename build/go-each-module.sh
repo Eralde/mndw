@@ -65,7 +65,7 @@ scan_module_roots() {
 }
 
 if [ "$run_mode" = list-plugin-backends ]; then
-	scan_module_roots plugins/builtin plugins/examples
+	scan_module_roots plugins/builtin plugins/examples plugins/tests
 else
 	workspace_file="$repo_root/go.work"
 	if [ ! -f "$workspace_file" ]; then
@@ -128,7 +128,7 @@ process.stdin.on("end", () => {
 $workspace_entries
 EOF
 
-	scan_module_roots daemon packages tooling/go-blanklr plugins/builtin plugins/examples
+	scan_module_roots daemon packages tooling/go-blanklr plugins/builtin plugins/examples plugins/tests
 fi
 
 : > "$normalized_inventory"

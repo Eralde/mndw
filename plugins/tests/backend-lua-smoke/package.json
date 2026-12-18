@@ -1,0 +1,12 @@
+{
+  "name": "@mndw/test-backend-lua-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check-host": "node ../../../tooling/host-check/check.js --backend ../../../tooling/host-check/host-lua.sh --plugin-id backend-lua-smoke"
+  },
+  "devDependencies": {
+    "@mndw/host-check": "workspace:*"
+  }
+}

@@ -1325,6 +1325,21 @@ importers:
         specifier: 8.21.1
         version: 8.21.1
 
+  plugins/tests/backend-go-smoke:
+    devDependencies:
+      '@mndw/cli':
+        specifier: workspace:*
+        version: link:../../../tooling/cli
+      '@mndw/host-check':
+        specifier: workspace:*
+        version: link:../../../tooling/host-check
+
+  plugins/tests/backend-lua-smoke:
+    devDependencies:
+      '@mndw/host-check':
+        specifier: workspace:*
+        version: link:../../../tooling/host-check
+
   tooling/cli:
     dependencies:
       '@angular/common':
@@ -1470,6 +1485,24 @@ importers:
       '@mndw/mndwd-win32-x64':
         specifier: workspace:*
         version: link:../../build/npm/mndwd/mndwd-win32-x64
+
+  tooling/host-check:
+    devDependencies:
+      '@mndw/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@rci-tools/core':
+        specifier: 'catalog:'
+        version: 0.7.0
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(supports-color@10.2.2)(tsx@4.23.1)(yaml@2.9.0)
+      ws:
+        specifier: 8.21.1
+        version: 8.21.1
 
   tooling/palette-core:
     dependencies:

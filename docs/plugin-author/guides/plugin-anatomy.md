@@ -88,5 +88,7 @@ hello-widget/
 ## Example plugins
 
 Built-in plugins live in `plugins/builtin/`, and uploadable examples live in `plugins/examples/`. The
-[example plugins list](https://github.com/Eralde/mndw/blob/master/plugins/examples/README.md) describes the examples
-from the smallest shell widget to Go, Lua, Nim, and C++ backends.
+[mndw-examples repository](https://github.com/Eralde/mndw-examples) contains the uploadable `ping-widget`,
+`device-traffic-widget`, `iperf-widget`, and `smart-page` examples. The
+[in-repo example list](https://github.com/Eralde/mndw/blob/master/plugins/examples/README.md) describes the remaining
+examples; backend host tests live under `plugins/tests/`.

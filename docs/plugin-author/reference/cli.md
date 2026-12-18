@@ -91,12 +91,13 @@ not the full backend build time:
 | --- | --- | ---: | ---: | ---: |
 | C template | off | 2.81 s | 1.32 s | 2.44 s |
 | C template | on | 2.83 s | 2.45 s | 2.42 s |
-| C++ traceroute | off | 2.90 s | 2.68 s | 2.73 s |
-| C++ traceroute | on | 4.58 s | 4.17 s | 4.67 s |
-| Nim traceroute | off | 0.06 s | 0.05 s | 0.06 s |
-| Nim traceroute | on | 4.81 s | 4.16 s | 4.19 s |
+| C++ backend (0.5.0 measurement) | off | 2.90 s | 2.68 s | 2.73 s |
+| C++ backend (0.5.0 measurement) | on | 4.58 s | 4.17 s | 4.67 s |
+| Nim backend (0.5.0 measurement) | off | 0.06 s | 0.05 s | 0.06 s |
+| Nim backend (0.5.0 measurement) | on | 4.81 s | 4.16 s | 4.19 s |
 
 Nim's times cover the final `zig cc` link only; Nim regeneration and C compilation are outside that measurement.
+The C++ and Nim rows were measured on 0.5.0 example backends.
 
 ### Nim backend flags
 

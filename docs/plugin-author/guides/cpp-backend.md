@@ -12,8 +12,7 @@ before you write code.
 
 On Windows, build and test C++ backends from WSL. See the [Windows setup guide](/guides/windows) before continuing.
 
-The full example is the [traceroute widget in C++](https://github.com/Eralde/mndw/tree/master/plugins/examples/traceroute-widget-cpp).
-Parts of it are quoted below.
+The [C++ smoke plugin](https://github.com/Eralde/mndw/tree/master/plugins/tests/backend-cpp-smoke) is quoted below.
 
 ## What you need
 
@@ -277,75 +276,235 @@ for the plugin to be ready.
 
 ## WebSockets and per-socket state
 
-`plugin.websocket("trace", fn)` accepts every WebSocket on the route and gives `fn` the new `mndw::Socket`. The
-example's `main.cpp` passes it on:
+`plugin.websocket("stream", fn)` accepts each WebSocket on this route. The callback receives a `mndw::Socket`:
 
 ```cpp
-plugin.websocket("trace", [&service](mndw::Socket socket) { traceroute::serve_trace(service, std::move(socket)); });
+plugin.websocket("stream", [&service](mndw::Socket socket) { serve_stream(service, std::move(socket)); });
 ```
 
-The rest of the socket's life is in `trace_session.cpp`, quoted here whole. The entry point, `serve_trace`, is at the
-end of the file.
+The [C++ backend smoke plugin](https://github.com/Eralde/mndw/tree/master/plugins/tests/backend-cpp-smoke)
+keeps its HTTP state and WebSocket lifecycle in `main.cpp`. The six checked parts below are the whole file, in order.
+The smoke plugin's folder has no `lines.sh`: host checks keep it in
+[`tooling/host-check/lines.sh`][host-lines], and the [archive packer][host-packer] adds it to `backend/`.
 
-### The state of one socket
+[host-lines]: https://github.com/Eralde/mndw/blob/master/tooling/host-check/lines.sh
+[host-packer]: https://github.com/Eralde/mndw/blob/master/tooling/host-check/pack-check-plugin.js
 
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
+### Session and argument setup
+
+`Service` holds process and run state; each `Session` owns one socket, its child process, and its timer. The same
+part parses the optional program path and timeout from host arguments.
+
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
 ```cpp
-#include "trace_session.hpp"
-
+#include "mndw.hpp"
 #include "mndw_json.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <chrono>
 #include <cstdio>
-#include <memory>
+#include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
-namespace traceroute {
 namespace {
+
+using Clock = std::chrono::steady_clock;
+constexpr uint64_t default_run_timeout_ms = 90'000;
+constexpr uint64_t max_run_timeout_seconds = 9'223'372'037;
+constexpr size_t max_mode_bytes = 32;
+
+struct Service {
+  std::string program = "./lines.sh";
+  uint64_t run_timeout_ms = default_run_timeout_ms;
+  int active_runs = 0;
+  int total_runs = 0;
+  std::string last = "null";
+  Clock::time_point started = Clock::now();
+};
 
 struct Session {
   mndw::Socket socket;
   bool running = false;
   bool stopping = false;
-  std::string host;
-  std::vector<Hop> hops;
-  Service::Clock::time_point started{};
+  std::string mode;
+  std::vector<std::string> lines;
+  Clock::time_point started{};
   mndw::Process process;
   mndw::Timer ticker;
 };
+
+int64_t elapsed_ms(Clock::time_point since) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - since).count();
+}
+
+bool valid_mode(std::string_view mode) {
+  if (mode.empty() || mode.size() > max_mode_bytes || mode.front() == '-') { return false; }
+  for (const unsigned char character : mode) {
+    if ((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-') {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+bool parse_arguments(const std::vector<std::string> &arguments, std::string_view plugin_dir, Service &service,
+                     std::string &error) {
+  for (size_t index = 0; index < arguments.size(); ++index) {
+    const std::string &argument = arguments[index];
+    const std::string_view view(argument);
+    const size_t equals = argument.find('=');
+    const std::string_view name = view.substr(0, equals);
+    std::string_view value;
+
+    if (equals != std::string::npos) {
+      value = view.substr(equals + 1);
+    } else if (name == "--program" || name == "--run-timeout") {
+      if (++index >= arguments.size()) {
+        error = std::string(name) + " requires a value";
+        return false;
+      }
+      value = arguments[index];
+    }
+
+    if (name == "--program") {
+      if (value.empty()) {
+        error = "--program requires a non-empty path";
+        return false;
+      }
+      service.program.assign(value);
+      if (value.find('/') != std::string_view::npos && value.front() != '/' && !plugin_dir.empty()) {
+        service.program = std::string(plugin_dir) + "/" + service.program;
+      }
+    } else if (name == "--run-timeout") {
+      uint64_t seconds = 0;
+      if (value.empty() ||
+          !std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) {
+        error = "--run-timeout requires whole seconds above zero";
+        return false;
+      }
+      const auto [end, parse_error] = std::from_chars(value.data(), value.data() + value.size(), seconds);
+      if (parse_error != std::errc{} || end != value.data() + value.size() || seconds == 0 ||
+          seconds >= max_run_timeout_seconds) {
+        error = "--run-timeout requires whole seconds above zero";
+        return false;
+      }
+      service.run_timeout_ms = seconds * 1000;
+    } else {
+      error = "unknown argument: " + argument;
+      return false;
+    }
+  }
+  return true;
+}
 ```
 
-A `Session` holds what one socket needs: the socket, the current run, the traceroute process and a timer.
-`serve_trace` keeps it in a `std::shared_ptr`, not on the stack. The open handler returns at once, and the session
-must live as long as the socket can get a message or the process can print a line. The handles `mndw::Socket`,
-`mndw::Process` and `mndw::Timer` are cheap to copy; a copy names the same socket, process or timer.
+### Process errors and memory
 
-### Sending
+`rss_kb()` reads `VmRSS` from `/proc/self/status` for `GET /state`. `failure_message` limits stderr text and repairs
+invalid UTF-8 before it can be sent to a browser. It cuts between whole characters and replaces bad bytes with U+FFFD:
+the host does not validate text messages, and a browser closes the socket on invalid UTF-8. Apply the same rule to text
+from any program.
 
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
 ```cpp
-int64_t elapsed_ms(Service::Clock::time_point since) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(Service::Clock::now() - since).count();
-}
+std::optional<int64_t> rss_kb() {
+  FILE *status = std::fopen("/proc/self/status", "r");
+  if (status == nullptr) { return std::nullopt; }
 
-void report_status(const char *action, mndw::Status status) {
-  const mndw::Code code = static_cast<mndw::Code>(status.code());
-
-  if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
-    std::fprintf(stderr, "%s: %s\n", action, status.name());
+  char line[256];
+  std::optional<int64_t> result;
+  while (std::fgets(line, sizeof(line), status) != nullptr) {
+    if (std::strncmp(line, "VmRSS:", 6) != 0) { continue; }
+    long long value = 0;
+    if (std::sscanf(line + 6, "%lld", &value) == 1 && value >= 0) { result = static_cast<int64_t>(value); }
+    break;
   }
+  std::fclose(status);
+  return result;
 }
 
+size_t utf8_width(std::string_view text, size_t offset) {
+  const auto byte = [&](size_t index) { return static_cast<unsigned char>(text[index]); };
+  const unsigned char first = byte(offset);
+  const size_t remaining = text.size() - offset;
+  if (first < 0x80) { return 1; }
+  if (first >= 0xc2 && first <= 0xdf && remaining >= 2 && (byte(offset + 1) & 0xc0) == 0x80) { return 2; }
+  if (first >= 0xe0 && first <= 0xef && remaining >= 3 && (byte(offset + 1) & 0xc0) == 0x80 &&
+      (byte(offset + 2) & 0xc0) == 0x80 && (first != 0xe0 || byte(offset + 1) >= 0xa0) &&
+      (first != 0xed || byte(offset + 1) < 0xa0)) {
+    return 3;
+  }
+  if (first >= 0xf0 && first <= 0xf4 && remaining >= 4 && (byte(offset + 1) & 0xc0) == 0x80 &&
+      (byte(offset + 2) & 0xc0) == 0x80 && (byte(offset + 3) & 0xc0) == 0x80 &&
+      (first != 0xf0 || byte(offset + 1) >= 0x90) && (first != 0xf4 || byte(offset + 1) <= 0x8f)) {
+    return 4;
+  }
+  return 0;
+}
+
+std::string failure_message(std::string_view stderr_tail, int64_t signal, int64_t exit_code) {
+  std::string_view last_line;
+  size_t start = 0;
+  while (start <= stderr_tail.size()) {
+    const size_t end = stderr_tail.find('\n', start);
+    std::string_view line = stderr_tail.substr(start, end == std::string_view::npos ? end : end - start);
+    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front())) != 0) {
+      line.remove_prefix(1);
+    }
+    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())) != 0) {
+      line.remove_suffix(1);
+    }
+    if (!line.empty()) { last_line = line; }
+    if (end == std::string_view::npos) { break; }
+    start = end + 1;
+  }
+  if (!last_line.empty()) {
+    std::string message;
+    for (size_t offset = 0; offset < last_line.size();) {
+      const size_t width = utf8_width(last_line, offset);
+      const std::string_view replacement = "\xef\xbf\xbd";
+      const size_t count = width == 0 ? replacement.size() : width;
+      if (message.size() + count > 200) { break; }
+      if (width == 0) {
+        message.append(replacement);
+        ++offset;
+      } else {
+        message.append(last_line.substr(offset, width));
+        offset += width;
+      }
+    }
+    if (!message.empty()) { return message; }
+  }
+  if (signal > 0) { return "exit code " + std::to_string(128 + signal); }
+  return "exit code " + std::to_string(exit_code);
+}
+```
+
+### JSON messages and run state
+
+The helpers encode messages, ignore expected socket-close races, and release a run slot only once.
+
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
+```cpp
 void send_json(mndw::Socket &socket, mndw::json::Object value) {
   const std::string text = value.text();
-
   if (text.empty()) {
     std::fprintf(stderr, "could not encode a WebSocket message\n");
     return;
   }
-
-  report_status("send WebSocket message", socket.send_text(text));
+  const mndw::Status status = socket.send_text(text);
+  const mndw::Code code = static_cast<mndw::Code>(status.code());
+  if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
+    std::fprintf(stderr, "send WebSocket message: %s\n", status.name());
+  }
 }
 
 void send_error(mndw::Socket &socket, std::string_view code, std::string_view message) {
@@ -354,33 +513,39 @@ void send_error(mndw::Socket &socket, std::string_view code, std::string_view me
   send_json(socket, std::move(value));
 }
 
-void release_slot(Service &service) { --service.active_runs; }
+void release_slot(Service &service, Session &session) {
+  if (session.running) {
+    session.running = false;
+    session.stopping = false;
+    --service.active_runs;
+  }
+}
+
+mndw::json::Array line_values(const Session &session) {
+  mndw::json::Array values;
+  for (size_t index = 0; index < session.lines.size(); ++index) {
+    mndw::json::Object line;
+    line.set("n", index + 1).set("text", session.lines[index]);
+    values.add(std::move(line));
+  }
+  return values;
+}
 ```
 
-Every send returns a `Status`. `closed` and `canceled` mean that the socket or the request ended while the plugin was
-still working. That is a race, not a mistake, and `report_status` ignores those two. Any other code is a mistake in
-the plugin, so it goes to standard error.
+When a child exits, `finish_run` cancels its timer, records the last result, sends `done`, and releases its process.
 
-### The end of a run
-
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
 ```cpp
 void finish_run(Service &service, const std::shared_ptr<Session> &session, const mndw::Exit &exit) {
   const bool was_stopping = session->stopping;
   session->ticker.cancel();
-  release_slot(service);
-  session->running = false;
-  session->stopping = false;
-
+  const int64_t duration = !was_stopping && exit.reason() == mndw::Exit::Reason::timeout
+                               ? static_cast<int64_t>(service.run_timeout_ms)
+                               : elapsed_ms(session->started);
   std::string_view status = "stopped";
-  int64_t duration = elapsed_ms(session->started);
   std::string message;
-
-  // A stop that races a natural exit or the deadline still reports stopped.
   if (!was_stopping && exit.reason() == mndw::Exit::Reason::timeout) {
     status = "timeout";
-    // The test host's clock does not advance the guest's monotonic clock; report the process deadline.
-    duration = static_cast<int64_t>(service.run_timeout_ms);
   } else if (!was_stopping && exit.reason() == mndw::Exit::Reason::exit) {
     if (exit.exit_code() == 0) {
       status = "completed";
@@ -391,184 +556,208 @@ void finish_run(Service &service, const std::shared_ptr<Session> &session, const
   }
 
   mndw::json::Object state;
-  state.set("host", session->host)
+  state.set("mode", session->mode)
       .set("status", status)
       .set("durationMs", duration)
-      .set("hops", hops_json(session->hops));
+      .set("lines", line_values(*session));
   if (!message.empty()) { state.set("message", message); }
-  const std::string state_json = state.text();
-
-  if (state_json.empty()) {
-    std::fprintf(stderr, "could not encode last run state\n");
-  } else {
-    service.last = state_json;
-  }
+  service.last = state.text();
 
   mndw::json::Object done;
-  done.set("type", "done").set("status", status).set("hops", session->hops.size()).set("durationMs", duration);
+  done.set("type", "done").set("status", status).set("lines", session->lines.size()).set("durationMs", duration);
   if (!message.empty()) { done.set("message", message); }
+  release_slot(service, *session);
   send_json(session->socket, std::move(done));
   session->process = {};
 }
-```
 
-`finish_run` is the process's `on_exit`. `exit.reason()` says why the process ended: `exit` (it exited on its own),
-`timeout` (its `timeout_ms` ran out), `canceled` (its scope ended, here the socket), or `ended` (the connection to the
-host ended). `exit.stderr_tail()` holds the last 4 KiB of its standard error.
-
-`failure_message` (in `trace_logic.cpp`) puts that text into the `done` message. It keeps the text valid UTF-8: it
-cuts only between whole characters and replaces bad bytes with U+FFFD. Do the same with any text from a program. The
-host does not check the text messages a plugin sends, and the browser closes the connection on a text message that
-is not valid UTF-8.
-
-### Starting the process
-
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
-```cpp
 void send_start_failure(Session &session, mndw::Code code) {
   if (code == mndw::Code::canceled || code == mndw::Code::closed) { return; }
-
   if (code == mndw::Code::busy || code == mndw::Code::limit) {
-    send_error(session.socket, "BUSY", "Two traceroute runs are already active");
+    send_error(session.socket, "BUSY", "A run is already active");
   } else {
-    send_error(session.socket, "MISSING_TOOL", "The traceroute program cannot be started");
+    send_error(session.socket, "MISSING_TOOL", "The line program was not found");
   }
 }
 ```
 
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
+`exit.reason()` is `exit` (the program ended), `timeout` (its deadline elapsed), `canceled` (its scope ended), or
+`ended` (the host connection ended). `exit.stderr_tail()` holds the last 4 KiB of stderr. `finish_run` treats
+`canceled` and `ended` as stopped, and reports timeout duration using the configured deadline.
+
+### WebSocket process lifecycle
+
+`serve_stream` validates start and stop messages, starts the line program in the socket scope, streams each line,
+and stops the child when the socket closes. The process callback also starts a one-second timer.
+
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
 ```cpp
-void begin_run(Service &service, const std::shared_ptr<Session> &session, const TraceRequest &request) {
-  session->host = request.host;
-  session->hops.clear();
-  session->running = true;
-  session->stopping = false;
-  ++service.active_runs;
-
-  mndw::ProcessSpec spec;
-  spec.path = service.program;
-  spec.args = {"-n", "-q", "2", "-w", "1", "-m", std::to_string(request.max_hops), request.host};
-  spec.stdout_mode = mndw::ProcessSpec::Stdout::lines;
-  spec.timeout_ms = service.run_timeout_ms;
-  spec.max_line_bytes = 64 * 1024;
-  spec.max_stderr_bytes = 4096;
-  const int max_hops = request.max_hops;
-
-  const mndw::Status status =
-      session->socket.start(spec, [&service, session, max_hops](const mndw::Result &result, mndw::Process process) {
-        if (!result.ok()) {
-          session->running = false;
-          session->stopping = false;
-          release_slot(service);
-          send_start_failure(*session, result.code());
-          return;
-        }
-
-        session->process = process;
-        session->started = Service::Clock::now();
-        ++service.total_runs;
-        session->process.on_output([session](std::string_view line) {
-          if (session->stopping) { return; }
-
-          const auto hop = parse_line(line);
-          if (!hop.has_value()) { return; }
-
-          session->hops.push_back(*hop);
-          send_json(session->socket, hop_event_json(*hop));
-        });
-        session->process.on_exit([&service, session](const mndw::Exit &exit) { finish_run(service, session, exit); });
-
-        mndw::json::Object started;
-        started.set("type", "started").set("host", session->host).set("maxHops", max_hops);
-        send_json(session->socket, std::move(started));
-
-        session->ticker = session->socket.every(1000, [session]() {
-          mndw::json::Object tick;
-          tick.set("type", "tick").set("elapsedMs", elapsed_ms(session->started));
-          send_json(session->socket, std::move(tick));
-        });
-
-        if (session->stopping) { report_status("stop process", session->process.stop(0)); }
-      });
-
-  if (!status.ok()) {
-    session->running = false;
-    session->stopping = false;
-    release_slot(service);
-    send_start_failure(*session, static_cast<mndw::Code>(status.code()));
-  }
+mndw::json::Doc read_message(const mndw::Message &message) {
+  return message.is_text() ? mndw::json::Doc::parse(message.data()) : mndw::json::Doc{};
 }
-```
 
-`session->socket.start(...)` starts the program in the socket's scope: when the socket closes, the host stops the
-program. The start callback runs exactly once. On success it gets the `mndw::Process`; on failure the `Process` is
-empty and `result.code()` says why. When `start` itself returns a bad `Status`, the callback never runs, so the code
-after the call undoes the same state as the failure branch.
-
-`on_output` and `on_exit` are set inside the start callback, because only a started process has them.
-`session->socket.every(1000, ...)` sends a tick every second; the first tick comes one second after the start. The
-timer belongs to the socket and is canceled when the socket closes.
-
-If a `stop` message came while the process was starting, `stopping` is already set, and the start callback stops the
-process at once.
-
-### Messages from the browser
-
-<!-- docs-check: file plugins/examples/traceroute-widget-cpp/backend/src/trace_session.cpp -->
-```cpp
-}  // namespace
-
-void serve_trace(Service &service, mndw::Socket socket) {
+void serve_stream(Service &service, mndw::Socket socket) {
   auto session = std::make_shared<Session>();
   session->socket = std::move(socket);
-
+  session->socket.on_close([&service, session](const mndw::Closed &) {
+    if (session->running) {
+      session->stopping = true;
+      const mndw::Status status = session->process.stop(0);
+      const mndw::Code code = static_cast<mndw::Code>(status.code());
+      if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
+        std::fprintf(stderr, "stop process after WebSocket close: %s\n", status.name());
+      }
+    }
+  });
   session->socket.on_message([&service, session](const mndw::Message &message) {
-    const TraceRequest request = read_request(message.is_text(), message.data());
-
-    if (request.kind == TraceRequest::Kind::invalid) {
+    const mndw::json::Doc document = read_message(message);
+    if (!document.ok() || !document.root().is_object()) {
       send_error(session->socket, "INVALID_INPUT", "Invalid message");
       return;
     }
-
-    if (request.kind == TraceRequest::Kind::stop) {
+    const mndw::json::Value root = document.root();
+    const std::optional<std::string_view> type = root["type"].string();
+    if (!type.has_value()) {
+      send_error(session->socket, "INVALID_INPUT", "Invalid message");
+      return;
+    }
+    if (*type == "stop") {
       if (session->running) {
         session->stopping = true;
-        report_status("stop process", session->process.stop(0));
+        const mndw::Status status = session->process.stop(0);
+        const mndw::Code code = static_cast<mndw::Code>(status.code());
+        if (!status.ok() && code != mndw::Code::closed && code != mndw::Code::canceled) {
+          std::fprintf(stderr, "stop process: %s\n", status.name());
+        }
       }
       return;
     }
-
-    if (session->running) {
-      send_error(session->socket, "BUSY", "This connection already has a running trace");
+    const std::optional<std::string_view> mode = root["mode"].string();
+    if (*type != "start" || !mode.has_value() || !valid_mode(*mode)) {
+      send_error(session->socket, "INVALID_INPUT", "Invalid message");
+      return;
+    }
+    if (session->running || service.active_runs >= 2) {
+      send_error(session->socket, "BUSY", "A run is already active");
       return;
     }
 
-    if (service.active_runs >= 2) {
-      send_error(session->socket, "BUSY", "Two traceroute runs are already active");
-      return;
+    session->mode.assign(*mode);
+    session->lines.clear();
+    session->running = true;
+    session->stopping = false;
+    ++service.active_runs;
+    mndw::ProcessSpec spec;
+    spec.path = service.program;
+    spec.args = {session->mode};
+    spec.stdout_mode = mndw::ProcessSpec::Stdout::lines;
+    spec.timeout_ms = service.run_timeout_ms;
+    spec.max_line_bytes = 4096;
+    spec.window = 4096;
+    spec.max_stderr_bytes = 4096;
+    const mndw::Status status =
+        session->socket.start(spec, [&service, session](const mndw::Result &result, mndw::Process process) {
+          if (!result.ok()) {
+            release_slot(service, *session);
+            send_start_failure(*session, result.code());
+            return;
+          }
+          session->process = process;
+          session->started = Clock::now();
+          ++service.total_runs;
+          session->process.on_output([session](std::string_view line) {
+            if (session->stopping) { return; }
+            session->lines.emplace_back(line);
+            mndw::json::Object value;
+            value.set("type", "line").set("n", session->lines.size()).set("text", line);
+            send_json(session->socket, std::move(value));
+          });
+          session->process.on_exit([&service, session](const mndw::Exit &exit) { finish_run(service, session, exit); });
+          mndw::json::Object started;
+          started.set("type", "started").set("mode", session->mode);
+          send_json(session->socket, std::move(started));
+          session->ticker = session->socket.every(1000, [session]() {
+            mndw::json::Object tick;
+            tick.set("type", "tick").set("elapsedMs", elapsed_ms(session->started));
+            send_json(session->socket, std::move(tick));
+          });
+          if (session->stopping) { (void)session->process.stop(0); }
+        });
+    if (!status.ok()) {
+      release_slot(service, *session);
+      send_start_failure(*session, static_cast<mndw::Code>(status.code()));
     }
-
-    begin_run(service, session, request);
   });
 }
-
-}  // namespace traceroute
 ```
 
-Set `on_message` (and `on_close`, if you need it) in the open handler. A message that comes while no `on_message` is
-set is dropped. `message.data()` is a view: `read_request` copies the host name into a `std::string`.
+`session->socket.start()` runs the program in the socket's scope. Its callback runs once: success supplies the
+`Process`, while failure supplies an empty handle and `result.code()`. If `start()` itself returns a bad `Status`, the
+callback never runs, so the code after the call releases the slot and reports the failure. `start()` returns
+immediately, and its result arrives later through the callback. Until then, the host can handle other messages and
+sockets, so the active-run count must already include this run. `session->running` prevents another start on this
+socket. `on_output` and `on_exit` are registered inside the callback because only a started process has them.
+
+`session->socket.every(1000, ...)` sends its first tick after one second and is canceled when the socket closes. The
+last `if (session->stopping)` handles a stop message that arrived while the process was starting.
+
+### HTTP and WebSocket routes
+
+`main` validates host arguments, registers `GET /state` and `/stream`, and runs the plugin.
+
+<!-- docs-check: file plugins/tests/backend-cpp-smoke/backend/src/main.cpp -->
+```cpp
+}  // namespace
+
+int main() {
+  Service service;
+  mndw::Plugin plugin;
+  plugin.on_hello([&service](const mndw::Hello &hello) {
+    std::string error;
+    if (!parse_arguments(hello.args(), hello.plugin_dir(), service, error)) {
+      std::fprintf(stderr, "%s\n", error.c_str());
+      return false;
+    }
+    return true;
+  });
+  plugin.http("state", [&service](mndw::Request &request) {
+    mndw::json::Object body;
+    body.set("uptimeSeconds", std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - service.started).count())
+        .set("activeRuns", service.active_runs)
+        .set("totalRuns", service.total_runs);
+    const auto rss = rss_kb();
+    if (rss.has_value()) {
+      body.set("rssKb", *rss);
+    } else {
+      body.set("rssKb", nullptr);
+    }
+    body.set_raw("last", service.last);
+    const std::string text = body.text();
+    const mndw::Status status =
+        request.respond(200, {{"cache-control", "no-store"}, {"content-type", "application/json"}}, text);
+    if (!status.ok()) { std::fprintf(stderr, "GET /state: %s\n", status.name()); }
+  });
+  plugin.websocket("stream", [&service](mndw::Socket socket) { serve_stream(service, std::move(socket)); });
+  return plugin.run();
+}
+```
 
 ### Why the session is freed
 
-The callbacks hold the `shared_ptr<Session>`, and the session holds the handles that hold the callbacks. This cycle is
-on purpose: it keeps the session alive while any callback can still run. Each part of it ends by itself:
+The open handler returns after registering callbacks, so `Session` must live while the socket or process can still
+call back. The callbacks and `on_close` capture its `shared_ptr`; the session holds handles to the same socket,
+process, and timer. Those handles are cheap to copy: each copy refers to the same underlying resource. This cycle is
+on purpose, and each part of it ends by itself:
 
-- when the socket closes, the plugin drops its `on_message` and cancels its timers;
+- when the socket closes, `on_close` runs and the plugin drops `on_message` and `on_close`, and cancels its timers;
 - when the process ends, the plugin runs `on_exit` once and then drops `on_output` and `on_exit`;
 - the start callback is dropped after it ran.
 
 When the last callback is gone, the last `shared_ptr` goes with it, and the session is freed. The process is in the
 socket's scope, so a closed socket also ends the process, and with it the last part of the cycle.
+
+The host already stops a socket-scoped process with TERM and then KILL after two seconds. This smoke plugin's `on_close`
+calls `process.stop(0)` to stop it immediately instead of waiting through that grace period.
 
 ### Closing
 
@@ -682,12 +871,12 @@ standard output comes back for `start`:
 The plugin may start only the programs that its manifest grants with an `exec:` capability:
 
 ```json
-{"capabilities": ["exec:traceroute"]}
+{"capabilities": ["exec:./lines.sh"]}
 ```
 
-A bare name (`traceroute`) is a system program. `./tool` is a file in the plugin's `backend/` folder. `*` allows any
-program outside the plugin. A program that is not granted fails with `not_permitted`. Process calls also need
-`"process": 1` in `hostServices`.
+The smoke plugin grants its local `backend/lines.sh` runner. A bare name such as `traceroute` is a system program;
+`./tool` is another file in the plugin's `backend/` folder. `*` allows any program outside the plugin. A program that
+is not granted fails with `not_permitted`. Process calls also need `"process": 1` in `hostServices`.
 
 A bare name is an Entware program, from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` or `/opt/usr/bin`; install a missing
 one with opkg. Firmware programs are not used, even where the firmware has one of the same name; for a firmware-only
@@ -790,7 +979,7 @@ A C++ backend is one static binary. These are the sizes of two of them:
 | Binary | aarch64 | mips | mipsel |
 | --- | --- | --- | --- |
 | The template above | 293,256 B | 389,004 B | 388,572 B |
-| The traceroute example | 348,792 B | 461,308 B | 461,532 B |
+| The C++ backend smoke plugin | 343,952 B | 455,900 B | 456,076 B |
 
 Release builds through `mndw build-backend` and `mndw zip` use LTO. MIPS and MIPSel builds discard the `.pdr`
 procedure-descriptor section in every mode.
@@ -810,8 +999,8 @@ Zig has no AddressSanitizer. To check your code for memory errors, build a secon
 - for every file, the two include paths and the three defines from `compile_flags.txt`.
 
 Write that binary to `backend/demo`, where the manifest's `command` points, and run `npx mndw test-backend` without
-`build-backend` first, so that the test runs the sanitizer build. The example's
-[`check/sanitize.sh`](https://github.com/Eralde/mndw/blob/master/plugins/examples/traceroute-widget-cpp/check/sanitize.sh)
+`build-backend` first, so that the test runs the sanitizer build. The smoke plugin's
+[`check/sanitize.sh`](https://github.com/Eralde/mndw/blob/master/plugins/tests/backend-cpp-smoke/check/sanitize.sh)
 is a worked example; it uses the paths of the mndw repository.
 
 ## Your own loop

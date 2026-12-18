@@ -40,8 +40,8 @@ may have a different version. With `--ssh`, the local backend runs those program
 your computer:
 
 ```sh
-npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1
-npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1:2222
+npx mndw dev my-plugin --addr 192.168.1.1 --ssh root@192.168.1.1
+npx mndw dev my-plugin --addr 192.168.1.1 --ssh root@192.168.1.1:2222
 ```
 
 What runs where:
@@ -94,7 +94,7 @@ With `--ssh`, `--record <program>` also saves every run of that program as a sce
 replay the file without a router:
 
 ```sh
-npx mndw dev traceroute-widget --addr 192.168.1.1 --ssh root@192.168.1.1 --record traceroute
+npx mndw dev my-plugin --addr 192.168.1.1 --ssh root@192.168.1.1 --record traceroute
 ```
 
 Use the plugin to start the program. Each run goes to `test/scenarios/traceroute-1.json`, `traceroute-2.json` and so

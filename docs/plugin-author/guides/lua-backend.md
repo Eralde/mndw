@@ -8,8 +8,14 @@ approval is a trust boundary: an approved backend runs with daemon/device privil
 On Windows, run backend development commands from WSL. See the [Windows setup guide](/guides/windows) before
 continuing.
 
-The full example is the [traceroute widget in Lua](https://github.com/Eralde/mndw/tree/master/plugins/examples/traceroute-widget-lua).
-Its backend is quoted below. Every function a script can call is in the [host API reference](/reference/host-api).
+The [Lua smoke plugin](https://github.com/Eralde/mndw/tree/master/plugins/tests/backend-lua-smoke) is quoted below.
+Every function a script can call is in the [host API reference](/reference/host-api).
+
+The smoke plugin's folder has no `lines.sh`: host checks keep it in
+[`tooling/host-check/lines.sh`][host-lines], and the [archive packer][host-packer] adds it to `backend/`.
+
+[host-lines]: https://github.com/Eralde/mndw/blob/master/tooling/host-check/lines.sh
+[host-packer]: https://github.com/Eralde/mndw/blob/master/tooling/host-check/pack-check-plugin.js
 
 ## What you need
 
@@ -105,26 +111,26 @@ The template's manifest declares a `service` backend with the `embedded-lua` run
   `not_permitted`.
 - `args` (optional) is a list of strings that the script reads as `mndw.args`.
 
-The traceroute example starts a program, so it lists `process` and grants the program with an `exec:` capability:
+The Lua smoke backend starts a plugin-local program, so it lists `process` and grants it with an `exec:` capability:
 
 ```json
 {
-  "capabilities": ["exec:traceroute"],
+  "capabilities": ["exec:./lines.sh"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "embedded-lua",
     "hostServices": {"process": 1},
-    "command": "backend/traceroute.lua",
+    "command": "backend/main.lua",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},
-      {"id": "trace", "transport": "websocket", "path": "trace", "maxMessageBytes": 4096}
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096}
     ]
   }
 }
 ```
 
-The page calls a route by its `id`: `ctx.backend.call('state')` for HTTP, `ctx.backend.socket('trace')` for a
+The page calls a route by its `id`: `ctx.backend.call('state')` for HTTP, `ctx.backend.socket('stream')` for a
 WebSocket.
 
 ### Route limits
@@ -186,32 +192,29 @@ Three rules come with it:
 
 The [reference](/reference/host-api#tasks) lists every waiting call and the scope rules in full.
 
-## The traceroute example
+## The Lua smoke backend
 
-The example's backend runs `traceroute`, reads its output line by line and sends each hop over a WebSocket. Here is
-`backend/traceroute.lua`, whole, in parts.
+The [Lua backend smoke plugin](https://github.com/Eralde/mndw/tree/master/plugins/tests/backend-lua-smoke)
+is a compact host-test guest. It serves `GET /state` and a `/stream` WebSocket, starts `backend/lines.sh`,
+streams its output, and records the last run. These checked excerpts make up `backend/main.lua` in order.
 
-### Setup
+### Setup and arguments
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+The script imports the host API and sets limits for active runs and mode names.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
--- The traceroute backend in Lua: runs `traceroute`, parses its output line by line and streams the hops over a
--- WebSocket. The host owns the cleanup: a run belongs to its connection, so closing the socket stops the program,
--- and the run's timeout is the process's own.
+-- A small process runner for the shared host checks. The program emits one line for each line of stdout.
 local mndw = require("mndw")
 local json = mndw.json
-local rules = require("rules")
 
 local MAX_RUNS = 2
+local MAX_MODE_BYTES = 32
 ```
 
-`require("rules")` loads `backend/rules.lua`, the file next to the script. It holds the parts that do not talk to the
-host: the line parser, the host name check and the check of a message from the page. Keep such code in its own module;
-it is plain Lua and easy to test.
+`--program` and `--run-timeout` configure the child process. Relative paths resolve inside the plugin folder.
 
-### Arguments
-
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
 local function fail_argument(message)
   error(message, 0)
@@ -227,10 +230,8 @@ local function whole_seconds(value, name)
   return seconds
 end
 
--- `--traceroute <path>` and `--run-timeout <seconds>`, each also as `--name=value`. A relative program path is
--- resolved against the plugin directory.
 local function parse_arguments(arguments)
-  local program = "traceroute"
+  local program = "backend/lines.sh"
   local timeout = 90
   local index = 1
 
@@ -241,15 +242,15 @@ local function parse_arguments(arguments)
     if name == nil then
       name = argument
 
-      if name == "--traceroute" or name == "--run-timeout" then
+      if name == "--program" or name == "--run-timeout" then
         index = index + 1
         value = arguments[index]
       end
     end
 
-    if name == "--traceroute" then
+    if name == "--program" then
       if value == nil or value == "" then
-        fail_argument("--traceroute requires a non-empty path")
+        fail_argument("--program requires a non-empty path")
       end
 
       program = value
@@ -270,27 +271,56 @@ local function parse_arguments(arguments)
 end
 ```
 
-`mndw.args` holds the manifest's `backend.args`. An error at the top level, such as a bad argument here, stops the
-plugin at start; the error is the last line of its log.
+`mndw.args` contains the manifest's `backend.args`. A bad value raises at the top level, stops the plugin during
+startup, and appears as the last line of its log.
 
-### State
+`read_request` accepts only text JSON with a valid `start` mode or a `stop` message.
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
-local program, run_timeout = parse_arguments(mndw.args)
+local function valid_mode(mode)
+  if type(mode) ~= "string" or #mode < 1 or #mode > MAX_MODE_BYTES or mode:sub(1, 1) == "-" then
+    return false
+  end
+
+  return mode:find("^[a-z0-9][a-z0-9%-]*$") ~= nil
+end
+
+local function read_request(kind, data)
+  if kind ~= "text" then
+    return nil
+  end
+
+  local ok, message = pcall(json.decode, data)
+
+  if not ok or type(message) ~= "table" or message == json.null then
+    return nil
+  end
+
+  if message.type == "stop" then
+    return {type = "stop"}
+  end
+
+  if message.type ~= "start" or not valid_mode(message.mode) then
+    return nil
+  end
+
+  return {type = "start", mode = message.mode}
+end
+```
+
+### State and completion
+
+Top-level values keep run counts and the last result between requests. The send helpers encode WebSocket messages.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
+```lua
+local program, run_timeout = parse_arguments(mndw.args or {})
 local started_at = mndw.now()
 local active_runs = 0
 local total_runs = 0
 local last = json.null
-```
 
-Plain local variables keep state between requests: the script stays loaded while the plugin runs. `json.null` is
-JSON's `null`; Lua's `nil` cannot be kept in a table.
-
-### Sending
-
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
-```lua
 local function send(ws, value)
   ws:send(json.encode(value))
 end
@@ -304,14 +334,14 @@ local function elapsed_ms(run)
 end
 ```
 
-`ws:send` returns `false` when the socket has closed meanwhile. That is a race, not a mistake, so the example ignores
-it. `mndw.now()` counts seconds since the plugin started, with a fraction.
+`finish` maps the process exit to a status and bounds its error message to valid UTF-8.
 
-### The end of a run
+`json.null` is JSON `null`; Lua's `nil` cannot be kept as a table value. `mndw.now()` counts seconds since the plugin
+started, including a fractional part. `ws:send()` returns `false` if the socket closed meanwhile. `send` ignores that
+result because socket closure can race with a message.
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
--- The last non-empty line of stderr, 200 bytes at most, or the exit code.
 local function failure_message(exit)
   local message = nil
 
@@ -325,7 +355,6 @@ local function failure_message(exit)
 
   if message ~= nil then
     local stop = math.min(#message, 200)
-    -- A continuation byte at the cut means the preceding code point is incomplete.
     while stop < #message and message:byte(stop + 1) >= 128 and message:byte(stop + 1) < 192 do
       stop = stop - 1
     end
@@ -338,14 +367,13 @@ local function failure_message(exit)
 
   return "exit code " .. tostring(exit.code or 1)
 end
-```
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
-```lua
--- The host reports why the program ended: `exit`, `timeout` or `canceled` (a stop, or the connection is gone). A
--- connection that is gone can leave no exit table at all.
 local function finish(run, exit)
-  local result = {host = run.host, durationMs = elapsed_ms(run), hops = run.hops}
+  local result = {
+    mode = run.mode,
+    durationMs = elapsed_ms(run),
+    lines = run.output,
+  }
 
   if exit == nil or exit.reason == "canceled" then
     result.status = "stopped"
@@ -362,13 +390,17 @@ local function finish(run, exit)
 end
 ```
 
-`proc:wait()` gives the exit as a table: `reason`, `code` or `signal`, `stderr` (its last 4 KiB) and `dropped`.
-`failure_message` cuts the text only between whole UTF-8 characters. Do the same with any text from a program: the
-host does not check the text messages a plugin sends, and the browser closes the socket on one that is not valid UTF-8.
+`proc:wait()` returns an exit table with `reason` (`exit`, `timeout`, or `canceled`), `code` or `signal`,
+the last 4 KiB of `stderr`, and `dropped` output lines. It can return `nil` when the host connection is gone, which
+`finish` treats as stopped. The message is cut only between whole UTF-8 characters: the host does not validate text
+messages, and a browser closes the socket on invalid UTF-8. Apply the same rule to text that comes from any program.
 
-### Following the program
+### Processes and timers
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+`follow` runs as a separate task, reads child output, sends one line per event, and emits a periodic tick. When
+the child ends, it waits for the exit, cancels the timer, releases the run slot, and updates `last`.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
 local function follow(ws, run)
   local ticker = mndw.every(1, function()
@@ -384,19 +416,18 @@ local function follow(ws, run)
       break
     end
 
-    -- Lines printed after a stop stay out of the result (the host drops them as well).
-    local hop = not run.stopping and rules.parse_line(line) or nil
-
-    if hop ~= nil then
-      run.hops[#run.hops + 1] = hop
-      send(ws, {type = "hop", ttl = hop.ttl, probes = hop.probes})
+    if not run.stopping then
+      run.lines = run.lines + 1
+      local result = {n = run.lines, text = line}
+      run.output[#run.output + 1] = result
+      send(ws, {type = "line", n = result.n, text = result.text})
     end
   end
 
   local exit = run.proc:wait()
 
   if ticker ~= nil then
-    ticker:cancel() -- nil: the connection was gone before this follower began
+    ticker:cancel()
   end
 
   run.finished = true
@@ -406,28 +437,40 @@ local function follow(ws, run)
   send(ws, {
     type = "done",
     status = last.status,
-    hops = #run.hops,
+    lines = #run.output,
     durationMs = last.durationMs,
     message = last.message,
   })
 end
 ```
 
-`follow` runs as its own task, so the WebSocket handler can go on reading the page's messages while this task reads
-the program's output.
+`run.proc:read_line()` returns `nil` when output ends or the process is stopped. `mndw.spawn(follow, ws, run)` gives
+the follower its own task, so the WebSocket handler can keep reading page messages while output arrives.
 
-- `mndw.every(1, fn)` calls `fn` every second as a new task; the first call comes one second from now. It returns a
-  timer, or `nil` when the task's scope has already ended. The period is at least 0.1 seconds (100 ms), and a plugin
-  can have at most 64 active timers, one-shot and repeating together; a call above that returns
-  `nil, "limit", message`.
-- `run.proc:read_line()` waits for the next line and returns `nil` when the output ends or the program was stopped.
-- `run.proc:wait()` waits for the end and returns the exit table.
+`mndw.every(1, fn)` first calls `fn` one second later. It returns `nil` if the task scope has already ended, which is
+why the follower checks `ticker` before canceling it. Periods must be at least 0.1 seconds; each plugin can hold at
+most 64 active timers. A call above that limit returns `nil, "limit", message`.
 
-### The routes
+### HTTP state route
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+`GET /state` returns uptime, active and total run counts, memory use, and the last completed run.
+`last_copy` includes only the public result fields in the response.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
 mndw.http("GET", "/state", function()
+  local last_copy = last
+
+  if last ~= json.null then
+    last_copy = {
+      mode = last.mode,
+      status = last.status,
+      durationMs = last.durationMs,
+      lines = last.lines,
+      message = last.message or nil,
+    }
+  end
+
   return {
     status = 200,
     headers = {["Cache-Control"] = "no-store"},
@@ -436,25 +479,30 @@ mndw.http("GET", "/state", function()
       activeRuns = active_runs,
       totalRuns = total_runs,
       rssKb = mndw.rss_kb() or json.null,
-      last = last,
+      last = last_copy,
     },
   }
 end)
 ```
 
-<!-- docs-check: file plugins/examples/traceroute-widget-lua/backend/traceroute.lua -->
+### WebSocket and process lifecycle
+
+The `/stream` handler validates messages, stops the current child, rejects a second active run, reserves a slot,
+and starts the process.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
 ```lua
-mndw.websocket("/trace", {}, function(ws)
+mndw.websocket("/stream", {}, function(ws)
   local run = nil
 
   while true do
     local data, kind = ws:receive()
 
     if data == nil then
-      break -- the host stops the run with the connection
+      break
     end
 
-    local request = rules.read_request(kind == "text" and json.decode(data) or nil)
+    local request = read_request(kind, data)
 
     if request == nil then
       fail(ws, "INVALID_INPUT", "Invalid message")
@@ -466,27 +514,40 @@ mndw.websocket("/trace", {}, function(ws)
     elseif (run ~= nil and not run.finished) or active_runs >= MAX_RUNS then
       fail(ws, "BUSY", "A run is already active")
     else
-      -- The slot is taken before the start, so the count stays right if the start suspends this task.
       active_runs = active_runs + 1
-
       local proc, code = mndw.process.start({
         path = program,
-        args = {"-n", "-q", "2", "-w", "1", "-m", tostring(request.maxHops), request.host},
+        args = {request.mode},
         timeout = run_timeout,
       })
 
       if proc == nil then
         active_runs = active_runs - 1
+```
 
+`ws:receive()` returns `nil` when the page closes the socket. When the handler returns, the host closes it with code
+1000. `mndw.process.start()` puts the program in this socket's scope: closing the socket stops it, ends
+`read_line()`, and makes `wait()` report `canceled` when it returns an exit table.
+
+`active_runs` increments before `process.start()` because the start can suspend this task; another socket may start
+while it waits. A `limit` failure means the host's 16-program plugin cap is full. `closed` and `canceled` mean the
+socket ended during start; other start failures report `MISSING_TOOL`. `run.proc:stop(0)` stops the child with zero
+grace, rather than waiting for the host's two-second TERM grace period.
+
+A successful start records state, sends `started`, and spawns `follow`; failed starts release the slot and report a
+missing tool or busy limit.
+
+<!-- docs-check: file plugins/tests/backend-lua-smoke/backend/main.lua -->
+```lua
         if code == "limit" then
-          fail(ws, "BUSY", "A run is already active") -- the plugin's process cap is reached
-        elseif code ~= "canceled" and code ~= "closed" then -- canceled: the connection is gone
-          fail(ws, "MISSING_TOOL", "The traceroute program was not found")
+          fail(ws, "BUSY", "A run is already active")
+        elseif code ~= "canceled" and code ~= "closed" then
+          fail(ws, "MISSING_TOOL", "The line program was not found")
         end
       else
         total_runs = total_runs + 1
-        run = {proc = proc, host = request.host, started = mndw.now(), hops = json.array({})}
-        send(ws, {type = "started", host = request.host, maxHops = request.maxHops})
+        run = {proc = proc, mode = request.mode, started = mndw.now(), lines = 0, output = json.array({})}
+        send(ws, {type = "started", mode = request.mode})
         mndw.spawn(follow, ws, run)
       end
     end
@@ -494,15 +555,8 @@ mndw.websocket("/trace", {}, function(ws)
 end)
 ```
 
-- The handler reads messages with `ws:receive()` until it returns `nil`: the page closed the socket. When the handler
-  returns, the host closes the socket with 1000.
-- `mndw.process.start` starts the program in the socket's scope. When the page closes the socket, the host stops the
-  program, `read_line` in `follow` returns `nil`, and `wait` reports `canceled`.
-- A failed start returns `nil` and an error code. `limit` means the plugin's 16 programs are running; `closed` means
-  the socket or the plugin ended meanwhile. The example also checks `canceled`, which does no harm.
-- `run.proc:stop(0)` kills the program at once. `stop()` without a number sends TERM and KILL 2 seconds later.
-- `json.array({})` makes `hops` a list, so an empty one is sent as `[]`, not `{}`.
-- `mndw.spawn(follow, ws, run)` starts `follow(ws, run)` as a new task in the same scope.
+`json.array({})` keeps an empty line list encoded as `[]`, rather than `{}`. The host stops the process when the
+socket scope ends, and the final run state remains available from `GET /state`.
 
 ## HTTP
 
@@ -740,11 +794,10 @@ Use the plugin; each run of `traceroute` is saved as `test/scenarios/traceroute-
 on. Rename them to describe the case, such as `normal.json` or `unreachable.json`. See
 [record a run as a test scenario](/guides/local-development#record-a-run-as-a-test-scenario).
 
-The traceroute example keeps four scenarios in `test/scenarios/` and one test file per case in `test/backend/`. Its
-`test/backend/run.js` runs `mndw test-backend` once for each pair:
+Keep scenario files under `test/scenarios/` and run one test per case from `test/backend/`. For example:
 
 ```sh
-npx mndw test-backend . --scenario test/scenarios/normal.json -- node --test test/backend/normal.scenario.js
+npx mndw test-backend . --scenario test/scenarios/normal.json -- node --test test/backend/normal.test.js
 ```
 
 The test talks to the host through the Unix socket in `MNDW_TEST_BACKEND_SOCKET`, and moves the fake clock with

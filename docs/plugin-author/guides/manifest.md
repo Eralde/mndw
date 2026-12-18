@@ -131,7 +131,7 @@ file, and there is no build step. Use `native-guest` for a [Nim backend](/guides
     "protocolVersion": 1,
     "runtime": "embedded-lua",
     "hostServices": {"process": 1},
-    "command": "backend/traceroute.lua",
+    "command": "backend/main.lua",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"}
     ]

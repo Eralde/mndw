@@ -28,6 +28,9 @@ A part with nothing in it is left out.
   still has the plugin open can no longer write them back. Other browsers keep their own copy.
 - A plugin that loaded while the interface language was changing now switches to the new language too, instead of
   keeping its old name and texts until the next switch.
+- Removing mndw with `opkg remove` now also drops the opkg download cache line that mndw before 0.5.0 added to
+  `/opt/etc/opkg/mndw-feed.conf`, and the `/opt/var/mndw/opkg-cache` folder. Before, that line stayed and opkg kept
+  every downloaded package there.
 
 ### For plugin authors
 

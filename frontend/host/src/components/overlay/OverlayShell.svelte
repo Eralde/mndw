@@ -1,4 +1,5 @@
 <script lang="ts">
+import {scrollbar} from '@mndw/ui-svelte';
 import type {OverlayLayerView} from '../../services/overlay/overlay-manager.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {appState} from '../../state/app.svelte.js';
@@ -88,6 +89,7 @@ const sizeStyle = $derived.by(() => {
   <div
     class="mndw-overlay-dialog__body"
     use:appendContent={layer.contentElement}
+    {@attach scrollbar({overscroll: 'contain'})}
   >
   </div>
 </div>

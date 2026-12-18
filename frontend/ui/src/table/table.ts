@@ -4,6 +4,7 @@ import {getMndwUiText} from '../i18n.js';
 import {composedContains, deepActiveElement, focusWithinWithRetry, tabbableElements} from '../focus.js';
 import {LocaleController} from '../locale-controller.js';
 import {type UiLayer, getOverlayProvider} from '../overlay.js';
+import {ScrollbarController} from '../scroll-area/scrollbar-controller.js';
 import {focusRing, hostTypography, surfaceHover, touchTarget} from '../styles/base.js';
 import {CellRegistry} from './table-cells.js';
 import {type FocusChainEntry, resolveFocusedRowKey} from './table-focus.js';
@@ -148,36 +149,13 @@ export class MndwTable<Row = unknown> extends LitElement {
       min-height: 0;
       overflow-anchor: none;
       scroll-behavior: auto !important;
-      scrollbar-gutter: stable;
-      /* Keep native table scrolling visually aligned with <mndw-scroll-area>'s custom scrollbar. */
-      scrollbar-width: thin;
-      scrollbar-color: var(--mndw-scrollbar-thumb) var(--mndw-scrollbar-track);
-    }
-
-    [part='viewport']::-webkit-scrollbar {
-      width: var(--mndw-scrollbar-size);
-      height: var(--mndw-scrollbar-size);
-    }
-
-    [part='viewport']::-webkit-scrollbar-track {
-      background: var(--mndw-scrollbar-track);
-    }
-
-    [part='viewport']::-webkit-scrollbar-thumb {
-      border: var(--mndw-focus-w) solid var(--mndw-scrollbar-track);
-      border-radius: var(--mndw-scrollbar-radius);
-      background: var(--mndw-scrollbar-thumb);
-    }
-
-    [part='viewport']::-webkit-scrollbar-thumb:hover {
-      background: var(--mndw-scrollbar-thumb-hover);
-    }
-
-    [part='viewport']::-webkit-scrollbar-corner {
-      background: var(--mndw-scrollbar-track);
+      /* The shared bar overlays the content: keep its width free of cells, as the native gutter did. */
+      padding-inline-end: var(--mndw-scrollbar-gutter, 0px);
     }
 
     [part='table'] {
+      /* The sticky cells' z-index stays inside the table, below the shared bar. */
+      isolation: isolate;
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
@@ -429,6 +407,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   private expectedProgrammaticScrollTop: number | undefined;
   private cellRegistry: CellRegistry<Row> | null = null;
   private readonly localeController = new LocaleController(this);
+  private readonly scrollbarController = new ScrollbarController(this, () => this.viewportElement());
   private menuLayer: UiLayer | null = null;
   private cancelMenuFocusRetry: (() => void) | null = null;
   private menuTrigger: HTMLElement | null = null;
@@ -1957,7 +1936,6 @@ export class MndwTable<Row = unknown> extends LitElement {
       presentation: 'popover',
       className: this.columnMenuPanelClass || undefined,
       trapFocus: false,
-      restoreFocus: false,
     });
 
     const menu = document.createElement(MNDW_COLUMN_MENU_TAG);

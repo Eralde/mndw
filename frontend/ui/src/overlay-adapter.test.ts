@@ -94,14 +94,12 @@ describe('adaptOverlayService', () => {
     expect(markReady).toHaveBeenCalledTimes(1);
   });
 
-  it('forwards trapFocus and restoreFocus when supplied', () => {
+  it('forwards trapFocus when supplied', () => {
     const {service, calls} = fakeService();
 
-    adaptOverlayService(service).open({anchor: document.createElement('button'), trapFocus: false,
-      restoreFocus: false});
+    adaptOverlayService(service).open({anchor: document.createElement('button'), trapFocus: false});
 
     expect(calls[0].trapFocus).toBe(false);
-    expect(calls[0].restoreFocus).toBe(false);
   });
 
   it('omits trapFocus and restoreFocus when not supplied', () => {
@@ -110,7 +108,7 @@ describe('adaptOverlayService', () => {
     adaptOverlayService(service).open({anchor: document.createElement('button')});
 
     expect(calls[0].trapFocus).toBeUndefined();
-    expect(calls[0].restoreFocus).toBeUndefined();
+    expect(calls[0]).not.toHaveProperty('restoreFocus');
   });
 
   it('repositions by re-supplying the anchor through update()', () => {
@@ -151,6 +149,29 @@ describe('adaptOverlayService', () => {
     expect(layer.contentElement.style.minHeight).toBe('0');
 
     layer.reposition();
+
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('retitles a sheet session through update()', () => {
+    const {service, update} = fakeService();
+    const layer = adaptOverlayService(service).open({
+      anchor: document.createElement('button'),
+      presentation: 'sheet',
+      title: 'Interface',
+    });
+
+    layer.setTitle('Интерфейс');
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({title: 'Интерфейс'});
+  });
+
+  it('ignores setTitle on a popover layer', () => {
+    const {service, update} = fakeService();
+    const layer = adaptOverlayService(service).open({anchor: document.createElement('button')});
+
+    layer.setTitle('Ignored');
 
     expect(update).not.toHaveBeenCalled();
   });

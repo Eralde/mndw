@@ -85,4 +85,23 @@ describe('OverlayShell', () => {
     layer.close();
     await layer.closed;
   });
+
+  it('draws the scrollbar on the body and leaves the plugin mount target a plain element', async () => {
+    const host = mountHost();
+    const layer = openModal(host.runtime, false);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const body = host.root.querySelector<HTMLElement>('.mndw-overlay-dialog__body');
+    const target = body?.firstElementChild as HTMLElement | null;
+
+    expect(body?.shadowRoot).not.toBeNull();
+    expect(target?.textContent).toBe('Overlay body');
+    expect(target?.shadowRoot).toBeNull();
+    expect(() => target?.attachShadow({mode: 'open'})).not.toThrow();
+
+    layer.close();
+    await layer.closed;
+  });
 });

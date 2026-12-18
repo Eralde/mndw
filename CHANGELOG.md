@@ -16,6 +16,8 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- Tables (the Mesh Wi-Fi system tables, the clients widget, the package manager) and the body of dialogs now show
+  the same thin scrollbar as the rest of the dashboard. Touch screens keep the system scrollbar.
 - Lua and native (Nim, C, C++) plugin backends use less CPU on slow routers: on a mips router a busy Lua backend
   went from about 47% to 38% of one core, a Nim one from 72% to 61%. The new daemon setting `host-gomaxprocs`
   (`MNDW_HOST_GOMAXPROCS`, default 2) controls it; 0 leaves Go's own choice.
@@ -36,16 +38,17 @@ A part with nothing in it is left out.
 
 #### Changed
 
-- The `ping-widget`, `device-traffic-widget`, `iperf-widget` and `smart-page` examples moved to their own repository,
-  [mndw-examples](https://github.com/Eralde/mndw-examples). Their router archives are on its
-  [release page](https://github.com/Eralde/mndw-examples/releases/tag/mndw-0.6), one release per mndw minor version.
-  The Lua, C++ and Nim backend guides now walk through the small test plugins in `plugins/tests` instead of
-  traceroute.
 - **Breaking.** The host provides `@rci-tools/core` 0.7.0 and `@mndw/sdk` requires `^0.7.0`. Update your
   `@rci-tools/core` dependency to `^0.7.0` and rebuild. Plugins built against 0.6.1 show "Built for @rci-tools/core
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
   so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
   roll back a write.
+- `<mndw-table>` draws the shared thin scrollbar in its `viewport` part. The vertical gutter is now
+  `padding-inline-end` set from `--mndw-scrollbar-gutter`, not `scrollbar-gutter: stable`; styles that set
+  `::-webkit-scrollbar` or `scrollbar-gutter` on `::part(viewport)` no longer apply.
+- `@mndw/ui`: the exported types `UiLayer` and `UiLayerOptions` changed. `UiLayer.setTitle` is now required, and
+  `UiLayerOptions.restoreFocus` is removed (no overlay provider used it). No public function installs a provider, so
+  plugins are not affected unless they build these objects themselves.
 - `context.storage.shared` and `context.storage.instance` are cleared in the browser where the plugin is deleted,
   unless the operator keeps the plugin's data; updates keep them. A context still open in another tab stops writing
   once that tab learns of the delete.

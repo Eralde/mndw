@@ -100,8 +100,9 @@ the attribute. Without `size` — or with an unknown value — the host stays `1
 `label`, and `size` reflect to attributes.
 
 The host configures the shared sprite URL with `iconSpriteUrl`. Without it, icons render empty SVGs and make no
-requests. Standalone use must provide a URL explicitly; `defineMndwUi()` without arguments remains valid and preserves
-a previously configured URL.
+requests. Tests and previews without the host must provide a URL explicitly (using `@mndw/ui` on a page without the
+host is not supported for now); `defineMndwUi()` without arguments remains valid and preserves a previously configured
+URL.
 
 Names come from the generated icon catalog and depend on the host build. A plugin must not assume a newer name exists
 on an older host. Plugins use raw string names in templates; the SDK does not re-export the catalog. To add an icon,

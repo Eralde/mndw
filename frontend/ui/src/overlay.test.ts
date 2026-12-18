@@ -231,6 +231,75 @@ describe('fallback provider', () => {
     expect(survivor.contentElement.isConnected).toBe(false);
   });
 
+  it('is idempotent on repeated close of a sheet', async () => {
+    const layer = openFallback(anchor(), {presentation: 'sheet'});
+    const root = document.querySelector('.mndw-ui-sheet-root');
+
+    layer.close();
+    expect(() => layer.close()).not.toThrow();
+    await expect(layer.closed).resolves.toBe('api');
+    expect(root?.isConnected).toBe(false);
+  });
+
+  it('keeps the first close reason when a sheet closes twice', async () => {
+    const layer = openFallback(anchor(), {presentation: 'sheet'});
+
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+    layer.close();
+
+    await expect(layer.closed).resolves.toBe('escape');
+  });
+
+  it('keeps the first close reason when a popover closes twice', async () => {
+    const layer = openFallback();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+    layer.close();
+
+    await expect(layer.closed).resolves.toBe('escape');
+  });
+
+  it('marks the sheet as a modal dialog named by its title', () => {
+    openFallback(anchor(), {presentation: 'sheet', title: 'Interface'});
+
+    const surface = document.querySelector('.mndw-ui-sheet');
+
+    expect(surface?.getAttribute('role')).toBe('dialog');
+    expect(surface?.getAttribute('aria-modal')).toBe('true');
+    expect(surface?.getAttribute('aria-label')).toBe('Interface');
+  });
+
+  it('does not mark a sheet as modal when it does not trap focus', () => {
+    openFallback(anchor(), {presentation: 'sheet', trapFocus: false});
+
+    const surface = document.querySelector('.mndw-ui-sheet');
+
+    expect(surface?.getAttribute('role')).toBe('dialog');
+    expect(surface?.hasAttribute('aria-modal')).toBe(false);
+  });
+
+  it('names a sheet without a title by the localized default', () => {
+    setMndwUiLocale('ru');
+    openFallback(anchor(), {presentation: 'sheet'});
+
+    expect(document.querySelector('.mndw-ui-sheet')?.getAttribute('aria-label')).toBe('Выберите вариант');
+  });
+
+  it('keeps the accessible name in step with setTitle', () => {
+    const layer = openFallback(anchor(), {presentation: 'sheet', title: 'Interface'});
+
+    layer.setTitle('Port');
+
+    expect(document.querySelector('.mndw-ui-sheet')?.getAttribute('aria-label')).toBe('Port');
+    expect(document.querySelector('.mndw-ui-sheet__header span')?.textContent).toBe('Port');
+  });
+
+  it('ignores setTitle on a popover', () => {
+    const layer = openFallback();
+
+    expect(() => layer.setTitle('Ignored')).not.toThrow();
+  });
+
   it('opens a visible sheet with title and close chrome', () => {
     const layer = openFallback(anchor(), {presentation: 'sheet', title: 'Interface'});
 
@@ -302,7 +371,7 @@ describe('fallback provider', () => {
     layer.close();
   });
 
-  it('traps a fallback popover only when asked', async () => {
+  it('ignores trapFocus in a fallback popover', async () => {
     const outside = document.createElement('button');
 
     document.body.appendChild(outside);
@@ -312,7 +381,7 @@ describe('fallback provider', () => {
     layer.contentElement.appendChild(document.createElement('button'));
     await nextFrame();
     outside.focus();
-    expect(layer.contentElement.contains(deepActiveElement())).toBe(true);
+    expect(deepActiveElement()).toBe(outside);
     layer.close();
   });
 
@@ -324,7 +393,7 @@ describe('fallback provider', () => {
     expect(document.querySelector('.mndw-ui-sheet__header span')?.textContent).toBe('Выберите вариант');
     expect(document.querySelector('[aria-label="Закрыть"]')).not.toBeNull();
 
-    layer.setTitle?.('Custom title');
+    layer.setTitle('Custom title');
     expect(document.querySelector('.mndw-ui-sheet__header span')?.textContent).toBe('Custom title');
   });
 

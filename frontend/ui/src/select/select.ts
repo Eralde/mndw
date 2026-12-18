@@ -296,7 +296,7 @@ export class MndwSelect extends LitElement {
 
   private applyLocale(): void {
     this.placeholderState.setGenerated(getMndwUiText('select.placeholder'));
-    this.layer?.setTitle?.(this.panelName() || getMndwUiText('select.overlay.title'));
+    this.layer?.setTitle(this.panelName() || getMndwUiText('select.overlay.title'));
   }
 
   private readonly onSlotChange = (): void => {

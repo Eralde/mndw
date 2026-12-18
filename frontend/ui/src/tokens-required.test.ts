@@ -9,6 +9,12 @@ const KIT_LOCAL_PERIOD_FALLBACKS = new Map([
   ['--mndw-spinner-period', ', 900ms'],
 ]);
 
+// Declared by the shared scrollbar core on the element it draws on, not by tokens.css; a caller reserves the bar's width
+// with it and falls back to zero where no bar is drawn.
+const CORE_VARIABLE_FALLBACKS = new Map([
+  ['--mndw-scrollbar-gutter', ', 0px'],
+]);
+
 interface SourceFile {
   path: string;
   url: URL;
@@ -53,8 +59,11 @@ describe('TOKENS_REQUIRED', () => {
         references.set(token, locations);
 
         const kitLocalFallback = KIT_LOCAL_PERIOD_FALLBACKS.get(token);
+        const coreFallback = CORE_VARIABLE_FALLBACKS.get(token);
 
-        if (kitLocalFallback === undefined) {
+        if (coreFallback !== undefined) {
+          expect(details, `${token} fallback`).toBe(coreFallback);
+        } else if (kitLocalFallback === undefined) {
           expect(details, `${token} in ${file.path}`).not.toContain(',');
         } else {
           expect(file.path.endsWith('/styles/kit.css'), `${token} is local to kit.css`).toBe(true);
@@ -65,7 +74,7 @@ describe('TOKENS_REQUIRED', () => {
 
     const required = new Set<string>(TOKENS_REQUIRED);
     const undeclared = [...references.keys()].filter((token) =>
-      !required.has(token) && !KIT_LOCAL_PERIOD_FALLBACKS.has(token)
+      !required.has(token) && !KIT_LOCAL_PERIOD_FALLBACKS.has(token) && !CORE_VARIABLE_FALLBACKS.has(token)
     );
 
     expect(undeclared).toEqual([]);

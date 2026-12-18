@@ -129,10 +129,10 @@ replaces the estimate. `overscan={0}` is valid; an invalid value falls back to t
 
 The one requirement is a bounded viewport height. Without it the viewport grows to fit every row, and virtualization
 saves nothing. Limit the viewport with `mndw-table::part(viewport) { max-height: ... }`; a height on the element itself
-does not reach the viewport. The viewport owns scrolling and sets `overflow-anchor: none`, instant internal movement,
-and `scrollbar-gutter: stable`. Rows above and below the window are replaced by spacer rows, and the table measures
-each rendered `<tr>` with a `ResizeObserver` and corrects the scroll position, so rows of different heights do not
-make the content jump.
+does not reach the viewport. The viewport owns scrolling, sets `overflow-anchor: none` and instant internal movement,
+and draws the shared scrollbar (the browser's own bar on touch screens and in forced colors). Rows above and below the
+window are replaced by spacer rows, and the table measures each rendered `<tr>` with a `ResizeObserver` and corrects the
+scroll position, so rows of different heights do not make the content jump.
 
 Cell renderers outside the window are destroyed and mounted again when their rows return. The table keys renderers by
 row key and column, so one cell node is never reused for another row. State that must survive while a row is

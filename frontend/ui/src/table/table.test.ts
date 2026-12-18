@@ -16,6 +16,7 @@ import {column} from './table-builder.js';
 import {MNDW_COLUMN_MENU_TAG, MndwColumnMenu} from './column-menu.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
 import {MNDW_TABLE_TAG, MndwTable} from './table.js';
+import {isScrollbarActive} from '../scroll-area/scrollbar-core.js';
 import {createFakeTableGeometryProvider} from './table-test-geometry.js';
 import {
   MNDW_ROW_EXPAND_EVENT,
@@ -1484,6 +1485,35 @@ describe('MndwTable lifecycle', () => {
 
     expect(renderer.destroy).toHaveBeenCalledTimes(1);
   });
+
+  it('draws the shared scrollbar on the viewport while it exists', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    const viewport = shadowQuery<HTMLElement>(el, '[part="viewport"]');
+
+    expect(isScrollbarActive(viewport)).toBe(true);
+    expect(viewport.querySelector('table')).not.toBeNull();
+
+    el.rows = [];
+    el.emptyLabel = 'Nothing here';
+    await el.updateComplete;
+
+    expect(isScrollbarActive(viewport)).toBe(false);
+
+    el.rows = rows;
+    await el.updateComplete;
+
+    expect(isScrollbarActive(shadowQuery<HTMLElement>(el, '[part="viewport"]'))).toBe(true);
+
+    el.remove();
+
+    expect(isScrollbarActive(viewport)).toBe(false);
+  });
 });
 
 describe('MndwTable column menu', () => {
@@ -1498,6 +1528,7 @@ describe('MndwTable column menu', () => {
       closed: new Promise(() => {}),
       close: vi.fn(),
       reposition: vi.fn(),
+      setTitle: vi.fn(),
     };
     const provider: UiOverlayProvider = {
       open(options: UiLayerOptions): UiLayer {
@@ -1528,7 +1559,7 @@ describe('MndwTable column menu', () => {
 
     expect(openCalls).toHaveLength(1);
     expect(openCalls[0].trapFocus).toBe(false);
-    expect(openCalls[0].restoreFocus).toBe(false);
+    expect(openCalls[0]).not.toHaveProperty('restoreFocus');
     expect(openCalls[0].className).toBe('demo-panel');
   });
 
@@ -1564,6 +1595,7 @@ describe('MndwTable column menu', () => {
             contentElement.remove();
           }),
           reposition: vi.fn(),
+          setTitle: vi.fn(),
         };
 
         layers.push(layer);
@@ -1820,6 +1852,7 @@ describe('MndwTable column menu', () => {
           closed,
           close: vi.fn(() => settle('escape')),
           reposition: vi.fn(),
+          setTitle: vi.fn(),
         };
       },
     };

@@ -53,15 +53,38 @@ test('scrolls instantly to deep rows while preserving logical accessibility tota
   await expect(viewport.locator('[part="row"]').first()).toBeAttached();
 });
 
-test('reserves scrollbar width and keeps sticky header visible during vertical scroll', async ({page}) => {
+test('reserves the scrollbar gutter and keeps sticky header visible during vertical scroll', async ({page}) => {
   const table = page.locator('#geometry-table');
   const viewport = table.locator('[part="viewport"]');
   const header = table.locator('[part="header-row"]');
   const width = await viewport.evaluate((element) => element.clientWidth);
-  const gutter = await viewport.evaluate((element) => getComputedStyle(element).scrollbarGutter);
+  const reservation = await viewport.evaluate((element) => {
+    const probe = document.createElement('div');
 
-  expect(gutter).toContain('stable');
+    probe.style.width = 'var(--mndw-scrollbar-gutter)';
+
+    element.append(probe);
+
+    const gutter = probe.getBoundingClientRect().width;
+
+    probe.remove();
+    element.scrollLeft = element.scrollWidth;
+
+    const tableRight = element.querySelector('[part="table"]')?.getBoundingClientRect().right ?? Number.NaN;
+
+    return {
+      gutter,
+      paddingInlineEnd: Number.parseFloat(getComputedStyle(element).paddingInlineEnd),
+      clearance: element.getBoundingClientRect().right - tableRight,
+    };
+  });
+
+  expect(reservation.gutter).toBeGreaterThan(0);
+  expect(reservation.paddingInlineEnd).toBeCloseTo(reservation.gutter, 1);
+  // Scrolled fully to the end, the table stops short of the bar instead of running under it.
+  expect(reservation.clearance).toBeGreaterThanOrEqual(reservation.gutter - 1);
   await viewport.evaluate((element) => {
+    element.scrollLeft = 0;
     element.scrollTop = 500;
   });
   await expect.poll(async () => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
@@ -135,7 +158,8 @@ interface TouchTableGeometry {
   viewportBorderBoxWidth: number;
   boundedTableBorderBoxWidth: number;
   boundedViewportBorderBoxWidth: number;
-  boundedViewportClientWidth: number;
+  boundedViewportPaddingInlineEnd: number;
+  boundedViewportGutter: number;
 }
 
 const mountTouchTableGeometry = async (): Promise<void> => {
@@ -225,6 +249,16 @@ const readTouchTableGeometry = (): TouchTableGeometry => {
 
   const buttonBox = sortButton.getBoundingClientRect();
   const cellBox = sortCell.getBoundingClientRect();
+  // The core declares the gutter on the viewport; a child sized by it shows the width in pixels.
+  const gutterProbe = document.createElement('div');
+
+  gutterProbe.style.width = 'var(--mndw-scrollbar-gutter)';
+
+  boundedViewport.append(gutterProbe);
+
+  const boundedViewportGutter = gutterProbe.getBoundingClientRect().width;
+
+  gutterProbe.remove();
 
   return {
     targetToken: getComputedStyle(touchTable)
@@ -258,7 +292,8 @@ const readTouchTableGeometry = (): TouchTableGeometry => {
     viewportBorderBoxWidth: viewport.getBoundingClientRect().width,
     boundedTableBorderBoxWidth: boundedTable.getBoundingClientRect().width,
     boundedViewportBorderBoxWidth: boundedViewport.getBoundingClientRect().width,
-    boundedViewportClientWidth: boundedViewport.clientWidth,
+    boundedViewportPaddingInlineEnd: Number.parseFloat(getComputedStyle(boundedViewport).paddingInlineEnd),
+    boundedViewportGutter,
   };
 };
 
@@ -284,7 +319,8 @@ const expectTouchTableGeometry = (geometry: TouchTableGeometry): void => {
   expect(Math.round(geometry.desktopHeaderHeight)).toBe(42);
   expect(Math.round(geometry.desktopRowHeight)).toBe(42);
   expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
-  expect(geometry.boundedViewportClientWidth).toBeLessThan(geometry.boundedViewportBorderBoxWidth);
+  expect(geometry.boundedViewportGutter).toBeGreaterThan(0);
+  expect(geometry.boundedViewportPaddingInlineEnd).toBeCloseTo(geometry.boundedViewportGutter, 1);
   expect(geometry.boundedTableBorderBoxWidth).toBe(geometry.boundedViewportBorderBoxWidth);
 };
 

@@ -1,8 +1,9 @@
 # Device kit: toy backend plugins on a router
 
-This runbook runs `backend-lua-smoke` and `backend-go-smoke` through mndwd on the two test routers. It covers the
-contract check, cold start, stop, process cleanup, memory for 1, 3, and 8 copies, the Lua host's low-memory-limit run,
-and the cost of the host hop. The Lua backend runs in a host; the Go backend runs as a service on its Unix socket.
+This runbook runs `backend-lua-smoke`, `backend-go-smoke`, `backend-c-smoke`, `backend-nim-smoke`, and
+`backend-cpp-smoke` through mndwd on the two test routers. It covers the contract check, cold start, stop, process
+cleanup, memory for 1, 3, and 8 copies, the Lua host's low-memory-limit run, and the cost of the host hop. Lua runs
+inside a host, Go runs as a service on its Unix socket, and C, Nim, and C++ run as native guests inside a host.
 
 | File | Runs on | What |
 | --- | --- | --- |
@@ -19,10 +20,11 @@ router has neither. They read and signal router processes over SSH, with `procs.
 bare `sh` is the firmware shell, which does not accept `-s`. Every command here that runs a script on the router
 uses `/opt/bin/sh`.
 
-**How the plugin processes appear on the router.** BusyBox `ps` shows a Lua host with a command such as
-`/opt/sbin/mndwd backend host --lua <script>`; its `comm` is `host`. `pidof mndwd` finds the daemon and each Lua
-host. The Go service is a daemon child without a host, and appears as `backend-go-smoke`. Both variants start a
-`lines.sh` child during a run.
+**How the plugin processes appear on the router.** BusyBox `ps` shows a Lua host with `--lua <script>` or a native
+host with `--guest <path>`; its `comm` is `host`. `pidof mndwd` finds the daemon and each host.
+The Go service is a daemon child without a host, and appears as `backend-go-smoke`. Native guests appear below their
+host as `backend-c-smoke`, `backend-nim-smoke`, or `backend-cpp-smoke`. Every variant starts a `lines.sh` child
+during a run.
 
 ## Setup
 
@@ -50,7 +52,7 @@ procs() { ssh $R /opt/bin/sh -s -- "$@" < $K/device/procs.sh; }
 `backend/lines.sh`, which the contract checks and process-cleanup cases need.
 
 ```sh
-for P in backend-lua-smoke backend-go-smoke; do
+for P in backend-lua-smoke backend-go-smoke backend-c-smoke backend-nim-smoke backend-cpp-smoke; do
   pnpm --filter @mndw/cli exec mndw zip "../../plugins/tests/$P" --target "$A"
   node $K/pack-check-plugin.js --zip "plugins/tests/$P/$P-$A.zip" --out "out/host-check-$A/$P-check.zip"
 done
@@ -69,12 +71,13 @@ ssh $R 'test -e /opt/etc/mndw.conf.host-check || cp /opt/etc/mndw.conf /opt/etc/
   echo MNDWD_MAX_SUPERVISED_SERVICES=12 >> /opt/etc/mndw.conf &&
   /opt/etc/init.d/S70mndwd restart'
 mg services-off --save .cache/host-check/services-$R.txt
-for P in backend-lua-smoke backend-go-smoke; do
+for P in backend-lua-smoke backend-go-smoke backend-c-smoke backend-nim-smoke backend-cpp-smoke; do
   mg install out/host-check-$A/$P-check.zip --replace
 done
 mg list
-mg wait backend-lua-smoke ready
-mg wait backend-go-smoke ready
+for P in backend-lua-smoke backend-go-smoke backend-c-smoke backend-nim-smoke backend-cpp-smoke; do
+  mg wait "$P" ready
+done
 ```
 
 ## Four rules for every run
@@ -94,6 +97,9 @@ Set `P` to the plugin under test and `G` to the process name for `measure.sh` (e
 ```sh
 P=backend-lua-smoke G=                         # Lua
 P=backend-go-smoke G=backend-go-smoke           # Go service
+P=backend-c-smoke G=backend-c-smoke             # C native guest
+P=backend-nim-smoke G=backend-nim-smoke         # Nim native guest
+P=backend-cpp-smoke G=backend-cpp-smoke         # C++ native guest
 ```
 
 ### Contract check through mndwd
@@ -147,7 +153,7 @@ prints evidence before and after.
 | --- | --- | --- |
 | `disconnect` | Kills the client while `hang` runs, leaving the socket without a close frame | The run's processes are gone within 3 s, the host/service remains, `activeRuns` is 0, and a new `slow` run completes |
 | `guest` | Kills a native guest during a run; skipped for Lua and Go | The guest and run processes are gone within 5 s, the plugin is ready again, and `slow` completes |
-| `host` | Kills the Lua host or Go service during a run | The plugin processes are gone within 5 s, mndwd starts a replacement, and `slow` completes |
+| `host` | Kills a Lua/native host or Go service during a run | The plugin processes are gone within 5 s, mndwd starts a replacement, and `slow` completes |
 
 `--case disconnect|guest|host` runs one case. A failed case prints leftover pids and the command that removes them.
 
@@ -171,7 +177,7 @@ load() {          # load <plugin ids...>: run checks concurrently and sample pro
   wait
 }
 
-others=$(for n in backend-lua-smoke backend-go-smoke; do [ $n = $P ] || echo $n; done)
+others=$(for n in backend-lua-smoke backend-go-smoke backend-c-smoke backend-nim-smoke backend-cpp-smoke; do [ $n = $P ] || echo $n; done)
 for n in $others $P; do mg disable $n; done
 ssh $R /opt/etc/init.d/S70mndwd restart; sleep 60; measure idle0
 mg enable $P; mg wait $P ready; sleep 60; measure idle1
@@ -225,11 +231,11 @@ development machine that fell more than one interval behind the requested rate, 
 window includes WebSocket connect and SSH sampling, so both CPU shares read a few percent low. The p95 is measured
 on the development machine and includes the LAN; use a wired connection with the dashboard closed.
 
-## Step 8 only: Nim and strace
+## Native variants and strace
 
-`backend-nim-smoke` and its `host-nim.sh` run are added in step 8. After that variant exists, build and pack it with
-the same two commands from **Build the archives**. On KN-2410 only (KN-3811 has no `strace`), trace its guest and
-host while the checks run for 30 seconds:
+Step 8 adds `backend-c-smoke`, `backend-nim-smoke`, and `backend-cpp-smoke`, plus `host-c.sh`, `host-nim.sh`, and
+`host-cpp.sh`. The archive loop above builds and packs all three with the same commands as Lua and Go. On KN-2410 only
+(KN-3811 has no `strace`), trace the Nim guest and host while its checks run for 30 seconds:
 
 ```sh
 P=backend-nim-smoke
@@ -252,5 +258,5 @@ mg list
 ## What to send back
 
 Per router, send the contract-check summaries, cold-start time, stop result, `negative-*.log`, `measure-*.log` with
-each load's wall time, `gomem-*` lines from the MIPS run, and `hop-*.log`. After step 8, include the KN-2410
-`strace-*.txt` files too.
+each load's wall time, `gomem-*` lines from the MIPS run, and `hop-*.log`. Include the KN-2410 Nim `strace-*.txt`
+files too.

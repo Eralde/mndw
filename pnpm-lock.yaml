@@ -1321,9 +1321,21 @@ importers:
       '@mndw/cli':
         specifier: workspace:*
         version: link:../../../tooling/cli
+      '@mndw/host-check':
+        specifier: workspace:*
+        version: link:../../../tooling/host-check
       ws:
         specifier: 8.21.1
         version: 8.21.1
+
+  plugins/tests/backend-cpp-smoke:
+    devDependencies:
+      '@mndw/cli':
+        specifier: workspace:*
+        version: link:../../../tooling/cli
+      '@mndw/host-check':
+        specifier: workspace:*
+        version: link:../../../tooling/host-check
 
   plugins/tests/backend-go-smoke:
     devDependencies:
@@ -1336,6 +1348,15 @@ importers:
 
   plugins/tests/backend-lua-smoke:
     devDependencies:
+      '@mndw/host-check':
+        specifier: workspace:*
+        version: link:../../../tooling/host-check
+
+  plugins/tests/backend-nim-smoke:
+    devDependencies:
+      '@mndw/cli':
+        specifier: workspace:*
+        version: link:../../../tooling/cli
       '@mndw/host-check':
         specifier: workspace:*
         version: link:../../../tooling/host-check

@@ -1,0 +1,23 @@
+{
+  "name": "@mndw/test-backend-cpp-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-host": "pnpm run build-backend && node ../../../tooling/host-check/check.js --backend ../../../tooling/host-check/host-cpp.sh --plugin-id backend-cpp-smoke",
+    "sanitize": "sh check/sanitize.sh"
+  },
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "language": "cpp",
+      "binaryName": "backend-cpp-smoke",
+      "entryPackage": "src"
+    }
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "@mndw/host-check": "workspace:*"
+  }
+}

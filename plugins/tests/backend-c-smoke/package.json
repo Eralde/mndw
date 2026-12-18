@@ -13,10 +13,12 @@
   },
   "scripts": {
     "build-backend": "mndw build-backend",
-    "check-backend": "pnpm run build-backend && mndw test-backend . --scenario check/scenario.json -- node check/check.js"
+    "check-backend": "pnpm run build-backend && mndw test-backend . --scenario check/scenario.json -- node check/check.js",
+    "check-host": "pnpm run build-backend && node ../../../tooling/host-check/check.js --backend ../../../tooling/host-check/host-c.sh --plugin-id backend-c-smoke"
   },
   "devDependencies": {
     "@mndw/cli": "workspace:*",
+    "@mndw/host-check": "workspace:*",
     "ws": "8.21.1"
   }
 }

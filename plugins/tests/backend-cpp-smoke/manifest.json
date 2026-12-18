@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-cpp-smoke",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "C++ Backend Smoke",
+  "description": "Exercises the C++ native guest through the real mndwd host.",
+  "route": "/backend-cpp-smoke",
+  "entry": "index.js",
+  "capabilities": ["exec:./lines.sh"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "hostServices": {"process": 1},
+    "command": "backend/backend-cpp-smoke",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"},
+      {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096}
+    ]
+  }
+}

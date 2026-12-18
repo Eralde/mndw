@@ -1,0 +1,22 @@
+{
+  "name": "@mndw/test-backend-nim-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build-backend": "mndw build-backend",
+    "check-host": "pnpm run build-backend && node ../../../tooling/host-check/check.js --backend ../../../tooling/host-check/host-nim.sh --plugin-id backend-nim-smoke"
+  },
+  "mndw": {
+    "backendBuildScript": "build-backend",
+    "backend": {
+      "language": "nim",
+      "binaryName": "backend-nim-smoke",
+      "entryPackage": "main.nim"
+    }
+  },
+  "devDependencies": {
+    "@mndw/cli": "workspace:*",
+    "@mndw/host-check": "workspace:*"
+  }
+}

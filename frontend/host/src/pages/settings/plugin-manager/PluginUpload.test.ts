@@ -299,11 +299,11 @@ describe('PluginUpload', () => {
     }
   });
 
-  it('rejects a known ping archive when its target mismatches device architecture', async () => {
+  it('rejects an archive with a target suffix that mismatches device architecture', async () => {
     const uploadFile = vi.fn();
     const {component, target} = mountUpload({uploadFile, architecture: 'mips'});
 
-    await drop(target, new File(['plugin'], 'ping-widget-mipsel.zip', {type: 'application/zip'}));
+    await drop(target, new File(['plugin'], 'sample-plugin-mipsel.zip', {type: 'application/zip'}));
 
     expect(uploadFile).not.toHaveBeenCalled();
     expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('mipsel');

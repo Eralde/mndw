@@ -36,6 +36,11 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- The `ping-widget`, `device-traffic-widget`, `iperf-widget` and `smart-page` examples moved to their own repository,
+  [mndw-examples](https://github.com/Eralde/mndw-examples). Their router archives are on its
+  [release page](https://github.com/Eralde/mndw-examples/releases/tag/mndw-0.6), one release per mndw minor version.
+  The Lua, C++ and Nim backend guides now walk through the small test plugins in `plugins/tests` instead of
+  traceroute.
 - **Breaking.** The host provides `@rci-tools/core` 0.7.0 and `@mndw/sdk` requires `^0.7.0`. Update your
   `@rci-tools/core` dependency to `^0.7.0` and rebuild. Plugins built against 0.6.1 show "Built for @rci-tools/core
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,

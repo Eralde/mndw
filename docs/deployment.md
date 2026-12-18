@@ -124,13 +124,17 @@ surfaces use `aarch64-3.10`, `mips-3.4`, and `mipsel-3.4` respectively.
 `--all` builds the supported set. The package feed contains one entry per
 architecture.
 
-Uploadable example archives are produced separately with
+Examples still maintained in this repository are packaged separately with
 `pnpm build-example-plugins`: one archive for every direct example directory
 with a manifest. Backend examples produce one target-labelled archive per
-target; no-backend examples produce one archive. The UI can reject a known
-target archive when `show.version.arch` identifies a different target; unknown
-or renamed archives retain normal upload behavior. Backend uploads require
-approval before activation; no-backend examples install directly.
+target; no-backend examples produce one archive. The `ping-widget`,
+`device-traffic-widget`, `iperf-widget`, and `smart-page` examples live in the
+[mndw-examples repository](https://github.com/Eralde/mndw-examples); their
+archives are on its [release page](https://github.com/Eralde/mndw-examples/releases). The UI can
+reject an archive whose filename ends in a target suffix when
+`show.version.arch` identifies a different target; other filenames retain
+normal upload behavior. Backend uploads require approval before activation;
+no-backend examples install directly.
 
 Publishing an IPK/feed entry does not provision a device architecture. The
 configured opkg architecture list and Entware feed must include the matching

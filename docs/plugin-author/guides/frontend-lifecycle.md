@@ -314,7 +314,7 @@ export function openSettings(ctx: PluginContext): void {
 The host owns focus, dismissal, backdrop, and accessibility. A dialog closes by calling
 `layer.close(result, 'action')` from a component callback; await `session.closed` if the caller
 needs the result. The
-[device-traffic example](https://github.com/Eralde/mndw/blob/master/plugins/examples/device-traffic-widget/src/open-settings-dialog.ts)
+[device-traffic example](https://github.com/Eralde/mndw-examples/blob/master/plugins/device-traffic-widget/src/open-settings-dialog.ts)
 closes its Svelte dialog with `layer.close`; the built-in
 [device-info widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/services/open-settings-dialog.ts)
 mounts a Vue component the same way. Angular keeps `mountComponentInOverlay`, described under

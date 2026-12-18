@@ -319,12 +319,12 @@ describe('createProgram', () => {
   });
 
   test('build-backend resolves an optional plugin directory from cwd', async () => {
-    const execution = execute(['build-backend', '../plugins/examples/ping-widget']);
+    const execution = execute(['build-backend', '../plugins/examples/hello-widget']);
 
     await execution.run;
 
     expect(buildBackendSpy).toHaveBeenCalledWith({
-      pluginDir: resolve(process.cwd(), '../plugins/examples/ping-widget'),
+      pluginDir: resolve(process.cwd(), '../plugins/examples/hello-widget'),
       args: [],
     });
   });

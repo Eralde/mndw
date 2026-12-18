@@ -129,29 +129,29 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
     en: 'Firmware update available: 4.2.1',
   },
   {
-    event: {...BASE, topic: 'plugin.installed', source: 'internal', payload: {name: 'ping-widget', version: '1.0.0'}},
-    en: 'Plugin installed: ping-widget 1.0.0',
+    event: {...BASE, topic: 'plugin.installed', source: 'internal', payload: {name: 'sample-widget', version: '1.0.0'}},
+    en: 'Plugin installed: sample-widget 1.0.0',
   },
   {
-    event: {...BASE, topic: 'plugin.removed', source: 'internal', payload: {name: 'ping-widget'}},
-    en: 'Plugin removed: ping-widget',
+    event: {...BASE, topic: 'plugin.removed', source: 'internal', payload: {name: 'sample-widget'}},
+    en: 'Plugin removed: sample-widget',
   },
   {
-    event: {...BASE, topic: 'plugin.approved', source: 'internal', payload: {name: 'ping-widget', version: '1.0.0'}},
-    en: 'Plugin approved: ping-widget 1.0.0',
+    event: {...BASE, topic: 'plugin.approved', source: 'internal', payload: {name: 'sample-widget', version: '1.0.0'}},
+    en: 'Plugin approved: sample-widget 1.0.0',
   },
   {
-    event: {...BASE, topic: 'plugin.started', source: 'internal', payload: {name: 'ping-widget'}},
-    en: 'Plugin started: ping-widget',
+    event: {...BASE, topic: 'plugin.started', source: 'internal', payload: {name: 'sample-widget'}},
+    en: 'Plugin started: sample-widget',
   },
   {
     event: {
       ...BASE,
       topic: 'plugin.stopped',
       source: 'internal',
-      payload: {name: 'ping-widget', reason: 'crash'},
+      payload: {name: 'sample-widget', reason: 'crash'},
     },
-    en: 'Plugin stopped: ping-widget (crash)',
+    en: 'Plugin stopped: sample-widget (crash)',
   },
   {
     event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3', uptime_ms: 0}},

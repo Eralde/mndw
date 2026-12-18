@@ -386,8 +386,8 @@ log.Fatal(server.Serve(listener))
 
 Production code should remove an old socket only when it has established that the path is its own
 stale runtime evidence, restrict socket permissions, bound request bodies at endpoint boundaries,
-and shut down on `SIGTERM`. The built-in
-[`ping-widget` service](https://github.com/Eralde/mndw/blob/master/plugins/examples/ping-widget/backend/internal/httpapi/server.go)
+and shut down on `SIGTERM`. The
+[`ping-widget` service in mndw-examples](https://github.com/Eralde/mndw-examples/blob/master/plugins/ping-widget/backend/internal/httpapi/server.go)
 shows JSON HTTP routes; the
 [`terminal-page` service](https://github.com/Eralde/mndw/blob/master/plugins/builtin/terminal-page/backend/internal/server/server.go)
 shows HTTP plus WebSocket proxying.

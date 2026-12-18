@@ -1200,8 +1200,7 @@ describe.skipIf(skipSlowTests)('packExamplePlugins', () => {
 
   it('builds every example plugin into one output destination', () => {
     expect(names).toEqual(exampleNames().filter((name) => !skipped.includes(name)));
-
-    expect(names).toContain('device-traffic-widget');
+    expect(names).toContain('hello-widget');
 
     for (const name of names) {
       expect(existsSync(join(outDir, name, 'index.js'))).toBe(true);

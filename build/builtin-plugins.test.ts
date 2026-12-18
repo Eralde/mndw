@@ -57,11 +57,11 @@ function argsText(step: CommandStep): string {
 }
 
 describe('built-in plugin discovery', () => {
-  it('does not discover moved uploadable examples', () => {
+  it('does not discover sandbox examples', () => {
     const names = discoverBuiltinPlugins();
 
-    expect(names).not.toContain('ping-widget');
-    expect(names).not.toContain('device-traffic-widget');
+    expect(names).not.toContain('hello-widget');
+    expect(names).not.toContain('demo-page');
     expect(names.length).toBeGreaterThan(0);
   });
 });

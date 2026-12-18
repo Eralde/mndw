@@ -119,9 +119,12 @@ ordinary `pnpm build-builtin-plugins` command continues to pack configured
 production entries. The existing `MNDW_HOST_DEVICE` value continues to select
 the real network device for RCI/auth calls.
 
-Uploadable repository examples live under `plugins/examples`. Build their
-archives with `pnpm build-example-plugins`; this produces
-one archive for every direct example directory with a manifest. Examples with
+Uploadable examples still maintained in this repository live under
+`plugins/examples`. Build their archives with `pnpm build-example-plugins`;
+this produces one archive for every direct example directory with a manifest.
+The `ping-widget`, `device-traffic-widget`, `iperf-widget`, and `smart-page`
+examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-examples); their archives are on its
+[release page](https://github.com/Eralde/mndw-examples/releases). Examples with
 `mndw.backendBuildScript` and `mndw.backend` produce one target-labelled archive for each of
 `aarch64`, `mips`, and `mipsel`; examples without a backend produce one archive.
 Backend archives contain target-specific binaries and follow upload → approval

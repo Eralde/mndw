@@ -1,6 +1,19 @@
 # Example plugins
 
-Uploadable examples, in reading order from simplest to most involved.
+Uploadable examples still maintained in this repository, in reading order
+from simplest to most involved. The `ping-widget`, `device-traffic-widget`,
+`iperf-widget`, and `smart-page` examples live in
+[mndw-examples](https://github.com/Eralde/mndw-examples); their archives are
+on its [release page](https://github.com/Eralde/mndw-examples/releases).
+
+- [ping-widget](https://github.com/Eralde/mndw-examples/tree/master/plugins/ping-widget): a Go service backend,
+  polling, persisted ping samples, and host management actions.
+- [device-traffic-widget](https://github.com/Eralde/mndw-examples/tree/master/plugins/device-traffic-widget): RCI
+  traffic charts, refresh loops, instance storage, and modal settings.
+- [iperf-widget](https://github.com/Eralde/mndw-examples/tree/master/plugins/iperf-widget): a WebSocket speed test,
+  a Go service wrapping `iperf3`, responsive layouts, and history.
+- [smart-page](https://github.com/Eralde/mndw-examples/tree/master/plugins/smart-page): S.M.A.R.T. disk discovery;
+  it needs Entware `smartmontools` on the router.
 
 1. [hello-widget](./hello-widget/README.md): the smallest widget. Svelte, a
    shell `exec` backend, typed `ctx.backend.call`, and `BackendError` states.
@@ -10,23 +23,15 @@ Uploadable examples, in reading order from simplest to most involved.
    reflector. Raw `ctx.backend.fetch`, GET and POST, and custom headers.
 4. [rci-device-name-widget](./rci-device-name-widget/README.md): direct RCI
    reads and validated writes, read-after-write, overlay confirm, and toast.
-5. [ping-widget](./ping-widget/README.md): a Go service backend, polling,
-   persisted ping samples, and add, rename, and remove host actions.
-6. [device-traffic-widget](./device-traffic-widget/README.md): RCI traffic
-   charts, refresh loops, instance storage, and modal settings.
-7. [iperf-widget](./iperf-widget/README.md): a WebSocket speed test, a Go
-   service wrapping `iperf3`, responsive layouts, and history.
-8. [smart-page](./smart-page/README.md): a page for S.M.A.R.T. disk discovery;
-   it needs Entware `smartmontools` on the router.
-9. [traceroute-widget](./traceroute-widget/README.md): streaming hop results,
+5. [traceroute-widget](./traceroute-widget/README.md): streaming hop results,
    run slots, a contract check script, and a fake `traceroute`.
-10. [traceroute-widget-cpp](./traceroute-widget-cpp/): the same traceroute tile
+6. [traceroute-widget-cpp](./traceroute-widget-cpp/): the same traceroute tile
     with a C++ backend built with Zig.
-11. [traceroute-widget-lua](./traceroute-widget-lua/): the same traceroute tile
+7. [traceroute-widget-lua](./traceroute-widget-lua/): the same traceroute tile
     with a Lua backend that needs no build step.
-12. [traceroute-widget-nim](./traceroute-widget-nim/): the same traceroute tile
+8. [traceroute-widget-nim](./traceroute-widget-nim/): the same traceroute tile
     with a Nim backend built with Zig.
-13. [device-backup-page](./device-backup-page/README.md): a page that saves the
+9. [device-backup-page](./device-backup-page/README.md): a page that saves the
     router's full backup to a disk on a schedule or on demand, keeps the newest
     copies, and lets you download them. It has a Go service backend.
 

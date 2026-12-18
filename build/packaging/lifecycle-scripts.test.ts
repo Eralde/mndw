@@ -147,7 +147,7 @@ describe('preinst legacy migration', () => {
   it('moves legacy user plugins into the durable root before upgrade', () => {
     const root = makeRoot();
     const legacyRoot = path.join(root, 'share', 'www', 'mndw', 'user-plugins');
-    const pluginDir = path.join(legacyRoot, 'device-traffic-widget');
+    const pluginDir = path.join(legacyRoot, 'sample-plugin');
 
     fs.mkdirSync(pluginDir, {recursive: true});
     fs.writeFileSync(path.join(pluginDir, 'index.js'), 'export const version = 1;');
@@ -157,7 +157,7 @@ describe('preinst legacy migration', () => {
     const durableRoot = path.join(root, 'var', 'lib', 'mndw', 'user-plugins');
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(fs.readFileSync(path.join(durableRoot, 'device-traffic-widget', 'index.js'), 'utf8'))
+    expect(fs.readFileSync(path.join(durableRoot, 'sample-plugin', 'index.js'), 'utf8'))
       .toBe('export const version = 1;');
     expect(fs.existsSync(legacyRoot)).toBe(false);
     expect(fs.statSync(durableRoot).mode % 0o1000).toBe(0o755);
@@ -166,7 +166,7 @@ describe('preinst legacy migration', () => {
   it('keeps the legacy root when a stray file prevents best-effort teardown', () => {
     const root = makeRoot();
     const legacyRoot = path.join(root, 'share', 'www', 'mndw', 'user-plugins');
-    const pluginDir = path.join(legacyRoot, 'device-traffic-widget');
+    const pluginDir = path.join(legacyRoot, 'sample-plugin');
 
     fs.mkdirSync(pluginDir, {recursive: true});
     fs.writeFileSync(path.join(pluginDir, 'index.js'), 'plugin');
@@ -175,7 +175,7 @@ describe('preinst legacy migration', () => {
     const result = runScript('preinst', ['upgrade'], root);
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(fs.existsSync(path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin'))).toBe(true);
     expect(fs.existsSync(legacyRoot)).toBe(true);
     expect(fs.readFileSync(path.join(legacyRoot, 'stray-file'), 'utf8')).toBe('keep');
   });
@@ -183,7 +183,7 @@ describe('preinst legacy migration', () => {
   it('is idempotent when the legacy root has already been migrated', () => {
     const root = makeRoot();
     const legacyRoot = path.join(root, 'share', 'www', 'mndw', 'user-plugins');
-    const pluginDir = path.join(legacyRoot, 'device-traffic-widget');
+    const pluginDir = path.join(legacyRoot, 'sample-plugin');
 
     fs.mkdirSync(pluginDir, {recursive: true});
     fs.writeFileSync(path.join(pluginDir, 'index.js'), 'plugin');
@@ -195,7 +195,7 @@ describe('preinst legacy migration', () => {
     expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
     expect(
       fs.readFileSync(
-        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js'),
+        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin', 'index.js'),
         'utf8',
       ),
     )
@@ -210,7 +210,7 @@ describe('preinst legacy migration', () => {
       'www',
       'mndw',
       'user-plugins',
-      'device-traffic-widget.previous-1.0.0',
+      'sample-plugin.previous-1.0.0',
       'index.js',
     );
 
@@ -220,7 +220,7 @@ describe('preinst legacy migration', () => {
     expect(runScript('preinst', ['upgrade'], root).status).toBe(0);
     expect(
       fs.readFileSync(
-        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget.previous-1.0.0', 'index.js'),
+        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin.previous-1.0.0', 'index.js'),
         'utf8',
       ),
     )
@@ -229,8 +229,8 @@ describe('preinst legacy migration', () => {
 
   it('aborts without changing either copy on a legacy/durable collision', () => {
     const root = makeRoot();
-    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js');
-    const durablePlugin = path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js');
+    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'sample-plugin', 'index.js');
+    const durablePlugin = path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin', 'index.js');
 
     fs.mkdirSync(path.dirname(legacyPlugin), {recursive: true});
     fs.mkdirSync(path.dirname(durablePlugin), {recursive: true});
@@ -901,7 +901,7 @@ describe('final removal', () => {
 
   it('migrates legacy user plugins before removing the app root', () => {
     const root = makeRoot();
-    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js');
+    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'sample-plugin', 'index.js');
     const daemonMarker = path.join(root, 'daemon-marker');
     const lighttpdMarker = path.join(root, 'lighttpd-marker');
 
@@ -915,7 +915,7 @@ describe('final removal', () => {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(
       fs.readFileSync(
-        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js'),
+        path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin', 'index.js'),
         'utf8',
       ),
     )
@@ -927,8 +927,8 @@ describe('final removal', () => {
 
   it('aborts removal without changing either copy on a legacy/durable collision', () => {
     const root = makeRoot();
-    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js');
-    const durablePlugin = path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'device-traffic-widget', 'index.js');
+    const legacyPlugin = path.join(root, 'share', 'www', 'mndw', 'user-plugins', 'sample-plugin', 'index.js');
+    const durablePlugin = path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'sample-plugin', 'index.js');
 
     fs.mkdirSync(path.dirname(legacyPlugin), {recursive: true});
     fs.mkdirSync(path.dirname(durablePlugin), {recursive: true});

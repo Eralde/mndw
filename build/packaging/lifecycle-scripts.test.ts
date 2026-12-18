@@ -943,6 +943,97 @@ describe('final removal', () => {
     expect(fs.readFileSync(durablePlugin, 'utf8')).toBe('durable');
   });
 
+  describe('opkg cache left by mndw before 0.5.0', () => {
+    const cacheLine = 'option cache /opt/var/mndw/opkg-cache\n';
+    const setup = (root: string) => ({
+      feedConfig: path.join(root, 'etc', 'opkg', 'mndw-feed.conf'),
+      opkgConfig: path.join(root, 'etc', 'opkg.conf'),
+      cacheFile: path.join(root, 'var', 'mndw', 'opkg-cache', 'a.ipk'),
+    });
+    const writeCache = (cacheFile: string): void => {
+      fs.mkdirSync(path.dirname(cacheFile), {recursive: true});
+      fs.writeFileSync(cacheFile, 'package');
+    };
+
+    it('drops the cache line from the feed config and deletes the folder', () => {
+      const root = makeRoot();
+      const {feedConfig, cacheFile} = setup(root);
+
+      fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+      fs.writeFileSync(feedConfig, `src/gz mndw X\n# note\n${cacheLine}option cache /mnt/my\n`);
+      writeCache(cacheFile);
+
+      const result = runScript('postrm', ['remove'], root);
+
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\n# note\noption cache /mnt/my\n');
+      expect(fs.existsSync(path.dirname(cacheFile))).toBe(false);
+    });
+
+    it('leaves a feed config without the cache line byte for byte unchanged', () => {
+      const root = makeRoot();
+      const {feedConfig, cacheFile} = setup(root);
+      const oldTime = new Date('2000-01-01T00:00:00.000Z');
+
+      fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+      fs.writeFileSync(feedConfig, 'src/gz mndw X\nuser edit');
+      fs.utimesSync(feedConfig, oldTime, oldTime);
+      writeCache(cacheFile);
+
+      const oldMtime = fs.statSync(feedConfig).mtimeMs;
+      const result = runScript('postrm', ['remove'], root);
+
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\nuser edit');
+      expect(fs.statSync(feedConfig).mtimeMs).toBe(oldMtime);
+      expect(fs.existsSync(path.dirname(cacheFile))).toBe(false);
+    });
+
+    it('keeps the folder and warns while opkg.conf still names it', () => {
+      const root = makeRoot();
+      const {feedConfig, opkgConfig, cacheFile} = setup(root);
+
+      fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+      fs.writeFileSync(feedConfig, `src/gz mndw X\n${cacheLine}`);
+      fs.writeFileSync(opkgConfig, cacheLine);
+      writeCache(cacheFile);
+
+      const result = runScript('postrm', ['remove'], root);
+
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\n');
+      expect(fs.readFileSync(opkgConfig, 'utf8')).toBe(cacheLine);
+      expect(fs.readFileSync(cacheFile, 'utf8')).toBe('package');
+      expect(result.stderr).toContain(opkgConfig);
+    });
+
+    it('removes the folder when there is no feed config', () => {
+      const root = makeRoot();
+      const {feedConfig, cacheFile} = setup(root);
+
+      writeCache(cacheFile);
+
+      const result = runScript('postrm', ['remove'], root);
+
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(fs.existsSync(feedConfig)).toBe(false);
+      expect(fs.existsSync(path.dirname(cacheFile))).toBe(false);
+    });
+
+    it('leaves the line and the folder alone on upgrade', () => {
+      const root = makeRoot();
+      const {feedConfig, cacheFile} = setup(root);
+
+      fs.mkdirSync(path.dirname(feedConfig), {recursive: true});
+      fs.writeFileSync(feedConfig, `src/gz mndw X\n${cacheLine}`);
+      writeCache(cacheFile);
+
+      expect(runScript('postrm', ['upgrade'], root).status).toBe(0);
+      expect(fs.readFileSync(feedConfig, 'utf8')).toBe(`src/gz mndw X\n${cacheLine}`);
+      expect(fs.existsSync(cacheFile)).toBe(true);
+    });
+  });
+
   it('preserves durable user-plugin and staging data on purge', () => {
     const root = makeRoot();
     const durableFile = path.join(root, 'var', 'lib', 'mndw', 'user-plugins', 'existing', 'index.js');

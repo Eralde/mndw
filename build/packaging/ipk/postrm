@@ -16,6 +16,9 @@ MNDW_USER_PLUGINS_DIR=${MNDW_USER_PLUGINS_DIR:-$DATA_DIR/user-plugins}
 MNDW_LEGACY_USER_PLUGIN_ROOT=$MNDW_ROOT/share/www/mndw/user-plugins
 APP_ROOT="$MNDW_ROOT/share/www/mndw"
 MNDWD_INIT=${MNDW_MNDWD_INIT:-$MNDW_ROOT/etc/init.d/S70mndwd}
+MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
+MNDW_FEED_CONF=${MNDW_FEED_CONF:-$MNDW_ROOT/etc/opkg/mndw-feed.conf}
+MNDW_OPKG_CONF=${MNDW_OPKG_CONF:-$MNDW_ROOT/etc/opkg.conf}
 
 migrate_legacy_user_plugins() {
   [ -d "$MNDW_LEGACY_USER_PLUGIN_ROOT" ] || return 0
@@ -41,6 +44,51 @@ migrate_legacy_user_plugins() {
   return 0
 }
 
+# Same cleanup as postinst. The feed config stays after removal (a reinstall
+# uses it), so a cache line left by mndw before 0.5.0 would keep filling the
+# folder. The scripts are separate files in the package, so the functions are
+# copied, not shared.
+drop_cache_option() {
+  MNDW_CACHE_OPTION='option cache /opt/var/mndw/opkg-cache'
+  MNDW_FEED_TMP=$MNDW_FEED_CONF.tmp
+
+  if [ -f "$MNDW_FEED_CONF" ] && grep -qxF "$MNDW_CACHE_OPTION" "$MNDW_FEED_CONF"; then
+    rm -f "$MNDW_FEED_TMP" || return 0
+
+    if grep -vxF "$MNDW_CACHE_OPTION" "$MNDW_FEED_CONF" > "$MNDW_FEED_TMP"; then
+      MNDW_GREP_STATUS=0
+    else
+      MNDW_GREP_STATUS=$?
+    fi
+
+    if [ "$MNDW_GREP_STATUS" -le 1 ]; then
+      if ! mv "$MNDW_FEED_TMP" "$MNDW_FEED_CONF"; then
+        rm -f "$MNDW_FEED_TMP"
+      fi
+    else
+      rm -f "$MNDW_FEED_TMP"
+    fi
+  fi
+}
+
+drop_legacy_cache() {
+  MNDW_CACHE_PATH=/opt/var/mndw/opkg-cache
+  MNDW_CACHE_CONFIG_FOUND=0
+  MNDW_FEED_CONF_DIR=$(dirname "$MNDW_FEED_CONF")
+
+  for MNDW_OPKG_CONFIG in "$MNDW_OPKG_CONF" "$MNDW_FEED_CONF_DIR"/*.conf; do
+    [ -f "$MNDW_OPKG_CONFIG" ] || continue
+    if grep -lF "$MNDW_CACHE_PATH" "$MNDW_OPKG_CONFIG" >/dev/null 2>&1; then
+      echo "[mndw] $MNDW_OPKG_CONFIG still sets the opkg cache to $MNDW_CACHE_PATH; remove that line by hand" >&2
+      MNDW_CACHE_CONFIG_FOUND=1
+    fi
+  done
+
+  if [ "$MNDW_CACHE_CONFIG_FOUND" -eq 0 ]; then
+    rm -rf "$MNDW_STATE_DIR/opkg-cache"
+  fi
+}
+
 if [ -x "$MNDWD_INIT" ]; then
   sh "$MNDWD_INIT" stop || true
 fi
@@ -55,6 +103,9 @@ rm -f "$MNDW_ROOT/var/run/mndwd.pid"
 if [ -d "$APP_ROOT" ]; then
   rm -rf "$APP_ROOT"
 fi
+
+drop_cache_option
+drop_legacy_cache
 
 # /opt/var/lib/mndw/ data dir, /opt/var/lib/mndw-secrets/ key dir, and the
 # /opt/var/log/mndwd.crash.log crash trace are preserved for reinstall. The

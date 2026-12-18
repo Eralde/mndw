@@ -43,6 +43,18 @@ A part with nothing in it is left out.
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
   so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
   roll back a write.
+- `mndw create --backend go`, `c`, `cpp`, `lua` and `nim` work with every framework and with widgets as well as
+  pages; before, they needed `--framework vanilla --type page`. A vanilla page with one of these backends now uses the
+  vanilla starter: its tests are `src/l10n.test.ts` instead of `src/index.test.ts` and `src/test-helpers.ts`, and its
+  Russian texts are the framework starters' ("Вызвать сервер", "Сервер недоступен"). Every starter with a backend has
+  a test for a failed backend call.
+- Starters list the same dependencies (the Go starter no longer has `tsx`; C, C++, Lua and Nim now list `rxjs` and
+  `@rci-tools/core`), and starters without a backend no longer ship the backend texts in their catalogs.
+- The `ping-widget`, `device-traffic-widget`, `iperf-widget` and `smart-page` examples moved to their own repository,
+  [mndw-examples](https://github.com/Eralde/mndw-examples). Their router archives are on its
+  [release page](https://github.com/Eralde/mndw-examples/releases/tag/mndw-0.6), one release per mndw minor version.
+  The Lua, C++ and Nim backend guides now walk through the small test plugins in `plugins/tests` instead of
+  traceroute.
 - `<mndw-table>` draws the shared thin scrollbar in its `viewport` part. The vertical gutter is now
   `padding-inline-end` set from `--mndw-scrollbar-gutter`, not `scrollbar-gutter: stable`; styles that set
   `::-webkit-scrollbar` or `scrollbar-gutter` on `::part(viewport)` no longer apply.

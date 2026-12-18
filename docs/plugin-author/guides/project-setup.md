@@ -42,12 +42,12 @@ npx mndw create hello-widget
 ```
 
 Pass `--framework vanilla|svelte|vue|angular` or `--type widget|page` to choose directly. Add `--backend sh` for a shell
-backend. A [Go backend](/guides/service-backend) requires a vanilla page and Go installed. Add `--backend cpp` or
-`--backend c` for a C++ or C backend (vanilla page only; see [C and C++ backend](/guides/cpp-backend)). Add
-`--no-install` to create the files without installing their dependencies. Otherwise, the CLI installs them with the
-package manager that invoked it. With pnpm 11 or later, the plugin folder also gets a `pnpm-workspace.yaml` that lets
-pnpm run the install scripts of `esbuild` and `@parcel/watcher`; a plugin inside a pnpm workspace that lists it uses
-that workspace's file instead.
+backend. A [Go backend](/guides/service-backend) requires Go installed. Add `--backend cpp` or `--backend c` for a C++
+or C backend (see [C and C++ backend](/guides/cpp-backend)). Any `--backend` combines with any `--framework` and
+`--type`. Add `--no-install` to create the files without installing their dependencies. Otherwise, the CLI installs them
+with the package manager that invoked it. With pnpm 11 or later, the plugin folder also gets a `pnpm-workspace.yaml`
+that lets pnpm run the install scripts of `esbuild` and `@parcel/watcher`; a plugin inside a pnpm workspace that lists
+it uses that workspace's file instead.
 
 The starter shows backend controls only when you pass `--backend`; without a backend it renders the plugin title and
 device name, and its test does not mention the backend client. The generated `package.json` is named

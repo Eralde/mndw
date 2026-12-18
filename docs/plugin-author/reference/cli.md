@@ -13,10 +13,10 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `build-backend` | `npx mndw build-backend [<plugin-dir>]` builds the plugin's backend (Go, Nim, C or C++). | [`mndw build-backend`](#mndw-build-backend) |
 
-`mndw create --backend go`, `--backend cpp`, `--backend c`, `--backend lua` and `--backend nim` require
-`--framework vanilla --type page`. They use the same page as `--backend go`, with a backend written in the selected
-language. Without `--backend`, the starter has no backend controls. A generated plugin package is named
-`mndw-plugin-<name>` and has `dev`, `validate`, `zip` and `test` scripts.
+Every `--backend` works with every `--framework` and both `--type` values: the frontend comes from the framework's
+starter, and the backend files and manifest entry from the backend. Without `--backend`, the starter has no backend
+controls. A generated plugin package is named `mndw-plugin-<name>` and has `dev`, `validate`, `zip` and `test`
+scripts.
 
 For example, validate and package the `hello-widget` plugin folder from the plugins project:
 

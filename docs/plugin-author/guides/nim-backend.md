@@ -61,7 +61,7 @@ template uses none of them, so its list is empty. See [Calls to the host](#calls
 
 ## Create, build, test
 
-A Nim backend comes with a vanilla page. From the plugins project:
+A Nim backend works with any framework; this guide uses a vanilla page. From the plugins project:
 
 ```sh
 npx mndw create demo --type page --framework vanilla --backend nim
@@ -85,10 +85,8 @@ demo/
   package.json
   src/
     index.css
-    index.test.ts
     index.ts
     l10n.test.ts
-    test-helpers.ts
 ```
 
 Build the backend for your machine and test it:

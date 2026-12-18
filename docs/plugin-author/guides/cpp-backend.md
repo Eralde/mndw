@@ -63,7 +63,7 @@ defines the build uses. The build itself does not read it.
 
 ## Create, build, test
 
-A C++ backend comes with a vanilla page. From the plugins project:
+A C++ backend works with any framework; this guide uses a vanilla page. From the plugins project:
 
 ```sh
 npx mndw create demo --type page --framework vanilla --backend cpp
@@ -89,10 +89,8 @@ demo/
   package.json
   src/
     index.css
-    index.test.ts
     index.ts
     l10n.test.ts
-    test-helpers.ts
 ```
 
 Build the backend for your machine and test it:

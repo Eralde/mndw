@@ -4,7 +4,13 @@
 import '@angular/compiler';
 import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
-import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type TestBackend,
+  createTestBackend,
+  createTestI18n,
+  createTestPluginContext,
+  testBackendErrors,
+} from '@mndw/sdk/testing';
 // __MNDW_BACKEND_ONLY_END__
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -54,8 +60,11 @@ describe('generated Angular locale reactivity', () => {
     const pageFixture = createTestPluginContext({i18n, kind: 'page'});
 
     fixtures.push(pageFixture);
+
     const instance = await createInstance(root, pageFixture.context);
+
     await stabilize();
+
     const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
@@ -89,6 +98,7 @@ describe('generated Angular locale reactivity', () => {
     const context = {...fixture.context, setTileTitle} as PluginContext;
     const root = document.createElement('div');
     const instance = await createInstance(root, context);
+
     await stabilize();
 
     expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
@@ -109,8 +119,10 @@ describe('generated Angular locale reactivity', () => {
 
     backends.push(backend);
     fixtures.push(fixture);
+
     const root = document.createElement('div');
     const instance = await createInstance(root, fixture.context);
+
     await stabilize();
 
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
@@ -118,6 +130,30 @@ describe('generated Angular locale reactivity', () => {
     await vi.waitFor(() => {
       expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
       expect(root.querySelector('[data-testid="backend-result"]')?.textContent?.trim()).toBe('English result: hello');
+    });
+
+    instance.unmount();
+  });
+
+  it('shows the localized error when the backend call fails', async () => {
+    const backend = createTestBackend({hello: testBackendErrors.unavailable('hello')});
+    const i18n = createTestI18n(en, 'en');
+    const fixture = createTestPluginContext({i18n, backend});
+
+    backends.push(backend);
+    fixtures.push(fixture);
+
+    const root = document.createElement('div');
+    const instance = await createInstance(root, fixture.context);
+
+    await stabilize();
+
+    root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="backend-result"]')?.textContent?.trim()).toBe(
+        en.error['backend-unavailable'],
+      );
     });
 
     instance.unmount();

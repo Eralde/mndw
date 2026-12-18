@@ -1,6 +1,6 @@
 import {type ChildProcess} from 'node:child_process';
 import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
-import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
 import crossSpawn from 'cross-spawn';
 
 import {ManifestValidationError, validateManifest} from '@mndw/sdk-internal';
@@ -26,14 +26,14 @@ const CLI_PACKAGE_ROOT = cliPackageRoot();
 const REPO_ROOT = resolve(CLI_PACKAGE_ROOT, '..', '..');
 /** On-disk manifest schema, referenced by in-repo scaffolds for editor validation. */
 const SDK_SCHEMA_PATH = resolve(REPO_ROOT, 'frontend', 'sdk', 'manifest.schema.json');
-/** Renderable template roots, one per framework plus the shared backend starter. */
+/** Renderable template roots: one per framework and per backend starter, plus the shared `i18n` catalogs. */
 const TEMPLATES_DIR = resolve(CLI_PACKAGE_ROOT, 'templates');
 /** This CLI's own manifest, the single source of generated dependency version ranges. */
 const CLI_PACKAGE_JSON = resolve(CLI_PACKAGE_ROOT, 'package.json');
-/** Starter names accepted by `--backend`; every one but `sh` scaffolds a service page. */
+/** Starter names accepted by `--backend`; each one adds backend files to any framework's frontend. */
 const BACKEND_STARTERS = ['sh', 'go', 'cpp', 'c', 'lua', 'nim'] as const;
-/** Language templates borrow the Go page's `src/` and `i18n/` instead of shipping their own frontend. */
-const LANGUAGE_TEMPLATE_BACKENDS = ['cpp', 'c', 'lua', 'nim'] as const;
+/** Locales of the starter catalogs, `templates/i18n/<locale>.json`. */
+const I18N_LOCALES = ['en', 'ru'] as const;
 /** Prefix of a new plugin's package name; the project's own npm scope is not borrowed. */
 const PLUGIN_PACKAGE_PREFIX = 'mndw-plugin-';
 /** Markers around template text that exists only with, or only without, a backend starter. */
@@ -51,16 +51,8 @@ const BASE_SCRIPTS = {
 
 export type BackendStarter = (typeof BACKEND_STARTERS)[number];
 
-type LanguageTemplateBackend = (typeof LANGUAGE_TEMPLATE_BACKENDS)[number];
-
 function isBackendStarter(value: string): value is BackendStarter {
   return (BACKEND_STARTERS as readonly string[]).includes(value);
-}
-
-function isLanguageTemplateBackend(
-  backend: BackendStarter | undefined,
-): backend is LanguageTemplateBackend {
-  return backend !== undefined && (LANGUAGE_TEMPLATE_BACKENDS as readonly string[]).includes(backend);
 }
 
 export interface CreateOptions {
@@ -150,9 +142,37 @@ function schemaReference(outDir: string): string {
   return relativePath.split(/[/\\]/).join('/');
 }
 
+/** The one route every backend starter answers; the frontend calls it as `hello`. */
+const HELLO_ROUTE = {id: 'hello', transport: 'http', method: 'GET', path: 'hello'} as const;
+
+/** A service backend block; key order follows the starters' documented manifests. */
+function serviceBackend(
+  command: string,
+  extra: {readonly runtime?: string; readonly hostServices?: Record<string, never>} = {},
+): Record<string, unknown> {
+  return {
+    kind: 'service',
+    protocolVersion: 1,
+    ...(extra.runtime === undefined ? {} : {runtime: extra.runtime}),
+    ...(extra.hostServices === undefined ? {} : {hostServices: extra.hostServices}),
+    command,
+    routes: [{...HELLO_ROUTE}],
+  };
+}
+
+/** The manifest `backend` block of each starter, from the plugin name. */
+const BACKEND_MANIFESTS: Record<BackendStarter, (name: string) => Record<string, unknown>> = {
+  sh: () => ({kind: 'exec', routes: [{...HELLO_ROUTE, command: 'backend/main.sh'}]}),
+  go: (name) => serviceBackend(`backend/${name}d`),
+  c: (name) => serviceBackend(`backend/${name}`, {runtime: 'native-guest'}),
+  cpp: (name) => serviceBackend(`backend/${name}`, {runtime: 'native-guest'}),
+  nim: (name) => serviceBackend(`backend/${name}`, {runtime: 'native-guest', hostServices: {}}),
+  lua: () => serviceBackend('backend/main.lua', {runtime: 'embedded-lua', hostServices: {}}),
+};
+
 /**
  * Builds the manifest object for a scaffold: grid-unit `size` for widgets,
- * `/<name>` route for pages, and fixed exec/service routes for the supported backend starters.
+ * `/<name>` route for pages, the catalogs, and the fixed hello route of the chosen backend starter.
  */
 export function buildManifest(options: CreateOptions): Record<string, unknown> {
   const normalized = normalize(options);
@@ -174,25 +194,13 @@ export function buildManifest(options: CreateOptions): Record<string, unknown> {
     manifest.route = normalized.route;
   }
 
-  if (normalized.backend !== 'go') {
-    manifest.i18n = {
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-    };
-  }
+  manifest.i18n = {
+    defaultLocale: 'en',
+    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+  };
 
-  if (normalized.backend === 'go') {
-    manifest.backend = {
-      kind: 'service',
-      protocolVersion: 1,
-      command: `backend/${normalized.name}d`,
-      routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
-    };
-  } else if (normalized.backend === 'sh') {
-    manifest.backend = {
-      kind: 'exec',
-      routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', command: 'backend/main.sh'}],
-    };
+  if (normalized.backend !== undefined) {
+    manifest.backend = BACKEND_MANIFESTS[normalized.backend](normalized.name);
   }
 
   return manifest;
@@ -208,7 +216,6 @@ interface CliMetadata {
   readonly vueVitePluginRange: string;
   readonly angular: Record<string, string>;
   readonly viteRange: string;
-  readonly tsxRange: string | undefined;
   readonly vitestRange: string;
   readonly happyDomRange: string;
 }
@@ -292,7 +299,6 @@ export function readCliMetadata(metadata?: CliPackageMetadata): CliMetadata {
       packageRange('@mndw/ui-angular', dependencies, devDependencies),
     ),
   };
-  const tsxVersion = dependencies.tsx ?? devDependencies.tsx;
 
   return {
     version: parsed.version ?? '0.0.0',
@@ -311,7 +317,6 @@ export function readCliMetadata(metadata?: CliPackageMetadata): CliMetadata {
       'typescript': packageRange('typescript', dependencies, devDependencies),
     },
     viteRange: packageRange('vite', dependencies, devDependencies),
-    tsxRange: tsxVersion,
     vitestRange: caretRange('vitest', packageRange('vitest', dependencies, devDependencies)),
     happyDomRange: caretRange('happy-dom', packageRange('happy-dom', dependencies, devDependencies)),
   };
@@ -320,7 +325,6 @@ export function readCliMetadata(metadata?: CliPackageMetadata): CliMetadata {
 interface PackageMetadata {
   readonly scripts?: Record<string, string>;
   readonly mndw?: Record<string, unknown>;
-  readonly devDependencies?: Record<string, string>;
 }
 
 /** Builds the scaffold's `package.json`: everything a plugin needs is build/type-only, so the
@@ -330,20 +334,14 @@ function buildPackageJson(normalized: NormalizedOptions, metadata: PackageMetada
   const cli = readCliMetadata();
   const sharedVersions = sharedDependencyVersions();
   const sdkRange = inside ? 'workspace:*' : `^${resolveSdkVersion()}`;
-  const sharedTypeDependencies: Record<string, string> = isLanguageTemplateBackend(normalized.backend)
-    ? {}
-    : {
-      '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),
-      'rxjs': caretRange('rxjs', sharedVersions.rxjs),
-    };
 
   const devDependencies: Record<string, string> = {
     '@mndw/sdk': sdkRange,
     '@mndw/cli': inside ? 'workspace:*' : `^${cli.version}`,
-    ...sharedTypeDependencies,
+    '@rci-tools/core': caretRange('@rci-tools/core', sharedVersions['@rci-tools/core']),
+    'rxjs': caretRange('rxjs', sharedVersions.rxjs),
     'happy-dom': cli.happyDomRange,
     'vitest': cli.vitestRange,
-    ...metadata.devDependencies,
   };
 
   const dependencies: Record<string, string> = {};
@@ -469,87 +467,96 @@ function templateOutputPath(path: string): string {
     .join('/');
 }
 
-function renderTemplateDir(framework: PluginFramework, normalized: NormalizedOptions): GeneratedFile[] {
-  return walkTemplate(join(TEMPLATES_DIR, framework), '').map(({rel, abs}) => ({
-    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
-    contents: renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
-  }));
+/** Renders one template folder (a framework or a backend starter); `skip` names files the caller generates itself. */
+function renderTemplateDir(
+  folder: string,
+  normalized: NormalizedOptions,
+  skip: readonly string[] = [],
+): GeneratedFile[] {
+  return walkTemplate(join(TEMPLATES_DIR, folder), '')
+    .filter(({rel}) => !skip.includes(rel))
+    .map(({rel, abs}) => ({
+      path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
+      contents: renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
+    }));
 }
 
-function templatePackageMetadata(path: string, normalized: NormalizedOptions): PackageMetadata {
-  const templatePath = relative(TEMPLATES_DIR, path).split(sep)
-    .join('/');
-  const contents = renderPlaceholders(readFileSync(path, 'utf8'), normalized, templatePath);
+/**
+ * The catalogs every starter shares, written as `i18n/<locale>.json`. The backend texts live in a file of their own
+ * and join the catalog only with a backend, so a plugin never ships texts that no code uses.
+ */
+function renderCatalogs(normalized: NormalizedOptions): GeneratedFile[] {
+  return I18N_LOCALES.map((locale) => {
+    const parts = [`${locale}.json`, ...(normalized.backend === undefined ? [] : [`backend.${locale}.json`])];
+    const catalog: Record<string, unknown> = {};
+
+    for (const part of parts) {
+      const text = readFileSync(join(TEMPLATES_DIR, 'i18n', part), 'utf8');
+
+      Object.assign(
+        catalog,
+        JSON.parse(renderPlaceholders(text, normalized, `i18n/${part}`)) as Record<string, unknown>,
+      );
+    }
+
+    return {path: `i18n/${locale}.json`, contents: `${JSON.stringify(catalog, null, 2)}\n`};
+  });
+}
+
+/** A backend starter's `package.json` holds only its scripts and `mndw` block; the rest is generated. */
+function backendPackageMetadata(normalized: NormalizedOptions): PackageMetadata {
+  const backend = normalized.backend;
+  const path = backend === undefined ? undefined : join(TEMPLATES_DIR, backend, 'package.json');
+
+  if (backend === undefined || path === undefined || !existsSync(path)) {
+    return {};
+  }
+
+  const contents = renderPlaceholders(readFileSync(path, 'utf8'), normalized, `${backend}/package.json`);
 
   return JSON.parse(contents) as PackageMetadata;
 }
 
-function renderGoTemplate(normalized: NormalizedOptions): GeneratedFile[] {
-  const cli = readCliMetadata();
-
-  if (cli.tsxRange === undefined) {
-    throw new CliError('CLI package is missing dependency range for tsx');
+/** Commands of `exec` routes: the files a backend starter ships that must run directly. */
+function executableCommands(backend: Record<string, unknown> | undefined): readonly string[] {
+  if (backend?.kind !== 'exec') {
+    return [];
   }
 
-  const metadata = templatePackageMetadata(join(TEMPLATES_DIR, 'go', 'package.json'), normalized);
-  const packageJson = buildPackageJson(normalized, {
-    ...metadata,
-    devDependencies: {tsx: cli.tsxRange},
-  });
-
-  return walkTemplate(join(TEMPLATES_DIR, 'go'), '').map(({rel, abs}) => ({
-    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
-    contents: rel === 'package.json'
-      ? `${JSON.stringify(packageJson, null, 2)}\n`
-      : renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
-  }));
-}
-
-function renderLanguageTemplate(
-  language: LanguageTemplateBackend,
-  normalized: NormalizedOptions,
-): GeneratedFile[] {
-  const languageFiles = walkTemplate(join(TEMPLATES_DIR, language), '');
-  const frontendFiles = ['src', 'i18n'].flatMap((directory) =>
-    walkTemplate(join(TEMPLATES_DIR, 'go', directory), directory)
-  );
-  const metadata = templatePackageMetadata(join(TEMPLATES_DIR, language, 'package.json'), normalized);
-  const packageJson = buildPackageJson(normalized, metadata);
-
-  return [...languageFiles, ...frontendFiles].map(({rel, abs}) => ({
-    path: renderPlaceholders(templateOutputPath(rel), normalized, rel),
-    contents: rel === 'package.json'
-      ? `${JSON.stringify(packageJson, null, 2)}\n`
-      : renderPlaceholders(readFileSync(abs, 'utf8'), normalized, rel),
-  }));
-}
-
-function renderBackendFile(normalized: NormalizedOptions): GeneratedFile {
-  const source = readFileSync(join(TEMPLATES_DIR, 'backend', 'main.sh'), 'utf8');
-
-  return {path: 'backend/main.sh', contents: renderPlaceholders(source, normalized, 'backend/main.sh'),
-    executable: true};
+  return (backend.routes as readonly {readonly command: string}[]).map((route) => route.command);
 }
 
 /**
- * Produces the full in-memory file plan for a new plugin — manifest, package, framework source, and an
- * optional backend starter — without touching the filesystem, so it is fully testable in isolation.
+ * Produces the full in-memory file plan for a new plugin — manifest, package, the framework's frontend and the
+ * backend starter's files — without touching the filesystem, so it is fully testable in isolation. Three layers
+ * fill the plan and no file may come from two of them.
  */
 export function planCreate(options: CreateOptions): CreatePlan {
   const normalized = normalize(options);
+  const manifest = buildManifest(options);
+  const executable = new Set(executableCommands(manifest.backend as Record<string, unknown> | undefined));
 
-  const files: GeneratedFile[] = normalized.backend === 'go'
-    ? renderGoTemplate(normalized)
-    : isLanguageTemplateBackend(normalized.backend)
-    ? renderLanguageTemplate(normalized.backend, normalized)
-    : [
-      {path: 'manifest.json', contents: `${JSON.stringify(buildManifest(options), null, 2)}\n`},
-      {path: 'package.json', contents: `${JSON.stringify(buildPackageJson(normalized), null, 2)}\n`},
-      ...renderTemplateDir(normalized.framework, normalized),
-    ];
+  const generated: GeneratedFile[] = [
+    {path: 'manifest.json', contents: `${JSON.stringify(manifest, null, 2)}\n`},
+    {
+      path: 'package.json',
+      contents: `${JSON.stringify(buildPackageJson(normalized, backendPackageMetadata(normalized)), null, 2)}\n`,
+    },
+  ];
+  const files: GeneratedFile[] = [
+    ...generated,
+    ...renderCatalogs(normalized),
+    ...renderTemplateDir(normalized.framework, normalized),
+    ...(normalized.backend === undefined ? [] : renderTemplateDir(normalized.backend, normalized, ['package.json'])),
+  ].map((file) => executable.has(file.path) ? {...file, executable: true} : file);
+  const paths = new Set<string>();
 
-  if (normalized.backend === 'sh') {
-    files.push(renderBackendFile(normalized));
+  for (const file of files) {
+    if (paths.has(file.path)) {
+      throw new CliError(`Templates give ${file.path} twice`);
+    }
+
+    paths.add(file.path);
   }
 
   return {
@@ -588,12 +595,6 @@ function assertSupportedOptions(options: CreateOptions): void {
     throw new CliError(
       `Invalid --backend "${String(options.backend)}": expected "sh", "go", "cpp", "c", "lua" or "nim"`,
     );
-  }
-
-  if (options.backend !== undefined && options.backend !== 'sh') {
-    if (framework !== 'vanilla' || type !== 'page') {
-      throw new CliError(`--backend ${options.backend} requires --framework vanilla and --type page`);
-    }
   }
 }
 

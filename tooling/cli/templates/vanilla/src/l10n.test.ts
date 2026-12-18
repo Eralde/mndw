@@ -2,7 +2,13 @@
 
 import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
-import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type TestBackend,
+  createTestBackend,
+  createTestI18n,
+  createTestPluginContext,
+  testBackendErrors,
+} from '@mndw/sdk/testing';
 // __MNDW_BACKEND_ONLY_END__
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -115,6 +121,24 @@ describe('generated vanilla locale reactivity', () => {
     await vi.waitFor(() => {
       expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
       expect(root.querySelector('[data-testid="backend-result"]')?.textContent).toBe('English result: hello');
+    });
+
+    instance.unmount();
+  });
+
+  it('shows the localized error when the backend call fails', async () => {
+    const backend = createTestBackend({hello: testBackendErrors.unavailable('hello')});
+    const i18n = createTestI18n(en, 'en');
+    const fixture = createTestPluginContext({i18n, backend});
+    const root = document.createElement('div');
+    const instance = createInstance(root, fixture.context);
+
+    backends.push(backend);
+    fixtures.push(fixture);
+    root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-testid="backend-result"]')?.textContent).toBe(en.error['backend-unavailable']);
     });
 
     instance.unmount();

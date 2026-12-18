@@ -3,7 +3,13 @@
 import {createApp, nextTick} from 'vue';
 import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
-import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type TestBackend,
+  createTestBackend,
+  createTestI18n,
+  createTestPluginContext,
+  testBackendErrors,
+} from '@mndw/sdk/testing';
 // __MNDW_BACKEND_ONLY_END__
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -55,7 +61,9 @@ describe('generated Vue locale reactivity', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const app = createApp(App, {ctx: contextFor(i18n)});
+
     app.mount(root);
+
     const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
@@ -104,8 +112,10 @@ describe('generated Vue locale reactivity', () => {
     const fixture = createTestPluginContext({i18n, backend});
 
     backends.push(backend);
+
     const root = document.createElement('div');
     const app = createApp(App, {ctx: fixture.context});
+
     app.mount(root);
 
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
@@ -113,6 +123,28 @@ describe('generated Vue locale reactivity', () => {
     await vi.waitFor(() => {
       expect(backend.calls).toEqual([{kind: 'call', id: 'hello', options: {as: 'json'}}]);
       expect(root.querySelector('.result')?.textContent).toBe('English result: hello');
+    });
+
+    app.unmount();
+    fixture.unmount();
+  });
+
+  it('shows the localized error when the backend call fails', async () => {
+    const backend = createTestBackend({hello: testBackendErrors.unavailable('hello')});
+    const i18n = createTestI18n(en, 'en');
+    const fixture = createTestPluginContext({i18n, backend});
+
+    backends.push(backend);
+
+    const root = document.createElement('div');
+    const app = createApp(App, {ctx: fixture.context});
+
+    app.mount(root);
+
+    root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('.result')?.textContent).toBe(en.error['backend-unavailable']);
     });
 
     app.unmount();

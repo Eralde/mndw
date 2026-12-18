@@ -25,7 +25,7 @@ The smoke plugin's folder has no `lines.sh`: host checks keep it in
 
 ## Create, test, ship
 
-A Lua backend comes with a vanilla page. From the plugins project:
+A Lua backend works with any framework; this guide uses a vanilla page. From the plugins project:
 
 ```sh
 npx mndw create demo --type page --framework vanilla --backend lua
@@ -49,10 +49,8 @@ demo/
   package.json
   src/
     index.css
-    index.test.ts
     index.ts
     l10n.test.ts
-    test-helpers.ts
 ```
 
 Test the backend:

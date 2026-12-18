@@ -344,7 +344,6 @@ describe('planCreate', () => {
       {name: 'Svelte', framework: 'svelte', backend: 'sh', path: 'src/App.svelte'},
       {name: 'Vue', framework: 'vue', backend: 'sh', path: 'src/App.vue'},
       {name: 'Angular', framework: 'angular', backend: 'sh', path: 'src/app.component.ts'},
-      {name: 'Go backend', framework: 'vanilla', backend: 'go', path: 'src/index.ts'},
     ] as const,
   )('generates a minimal $name scaffold with backend action and shared button', ({framework, backend, path}) => {
     const plan = planCreate(options({name: 'minimal-plugin', framework, backend, type: 'widget'}));
@@ -445,20 +444,23 @@ describe('planCreate', () => {
     const vitest = join(REPO_ROOT, 'tooling', 'cli', 'node_modules', '.bin', 'vitest');
 
     try {
-      for (const framework of ['svelte', 'vue', 'angular'] as const) {
-        const generatedDir = join(root, framework);
+      // The generated tests of the backend section (button, successful and failed call) run too.
+      for (const backend of [undefined, 'sh'] as const) {
+        for (const framework of ['vanilla', 'svelte', 'vue', 'angular'] as const) {
+          const generatedDir = join(root, `${framework}-${backend ?? 'none'}`);
 
-        createPlugin({name: `warning-${framework}`, outDir: generatedDir, framework, type: 'widget'});
+          createPlugin({name: `warning-${framework}`, outDir: generatedDir, framework, type: 'widget', backend});
 
-        const result = await runProcess(vitest, ['run', 'src/l10n.test.ts'], {cwd: generatedDir});
-        const output = `${result.stdout}\n${result.stderr}`;
+          const result = await runProcess(vitest, ['run', 'src/l10n.test.ts'], {cwd: generatedDir});
+          const output = `${result.stdout}\n${result.stderr}`;
 
-        expect(result.status, output).toBe(0);
-        expect(output).not.toContain('state_referenced_locally');
-        expect(output).not.toContain('NG0303');
+          expect(result.status, output).toBe(0);
+          expect(output).not.toContain('state_referenced_locally');
+          expect(output).not.toContain('NG0303');
 
-        if (framework === 'svelte') {
-          expect(output).not.toMatch(/a11y_(click_events_have_key_events|no_static_element_interactions)/);
+          if (framework === 'svelte') {
+            expect(output).not.toMatch(/a11y_(click_events_have_key_events|no_static_element_interactions)/);
+          }
         }
       }
     } finally {
@@ -528,78 +530,79 @@ describe('planCreate', () => {
     }
   });
 
+  const leafKeys = (value: unknown, prefix = ''): string[] =>
+    typeof value === 'object' && value !== null
+      ? Object.entries(value).flatMap(([key, child]) => leafKeys(child, prefix === '' ? key : `${prefix}.${key}`))
+      : [prefix];
+
   it.each(['svelte', 'vue', 'angular', 'vanilla'] as const)(
     'generates matching English and Russian catalogs for %s',
     (framework) => {
-      const plan = planCreate(options({name: `${framework}-plugin`, framework, type: 'widget'}));
-      const files = new Map(plan.files.map((file) => [file.path, file]));
-      const rawManifest = JSON.parse(files.get('manifest.json')?.contents ?? '{}') as {
-        i18n?: {defaultLocale: string; locales: Record<string, string>};
-      };
+      for (const backend of [undefined, 'sh'] as const) {
+        const label = `${framework} ${backend ?? 'no backend'}`;
+        const plan = planCreate(options({name: `${framework}-plugin`, framework, type: 'widget', backend}));
+        const files = new Map(plan.files.map((file) => [file.path, file]));
+        const rawManifest = JSON.parse(files.get('manifest.json')?.contents ?? '{}') as {
+          i18n?: {defaultLocale: string; locales: Record<string, string>};
+        };
 
-      expect(rawManifest.i18n).toEqual({
-        defaultLocale: 'en',
-        locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-      });
+        expect(rawManifest.i18n).toEqual({
+          defaultLocale: 'en',
+          locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+        });
 
-      const i18n = rawManifest.i18n;
+        const i18n = rawManifest.i18n;
 
-      if (i18n === undefined) {
-        return;
-      }
-
-      const manifest = validateManifest(rawManifest);
-      const pluginDir = join(outDir, framework);
-      const catalogs = new Map<string, Record<string, unknown>>();
-
-      for (const [locale, catalogPath] of Object.entries(i18n.locales)) {
-        const file = files.get(catalogPath);
-
-        expect(file, `${framework} plan is missing ${catalogPath}`).toBeDefined();
-
-        if (file === undefined) {
+        if (i18n === undefined) {
           continue;
         }
 
-        const destination = join(pluginDir, catalogPath);
+        const manifest = validateManifest(rawManifest);
+        const pluginDir = join(outDir, framework, backend ?? 'none');
+        const catalogs = new Map<string, Record<string, unknown>>();
 
-        mkdirSync(dirname(destination), {recursive: true});
-        writeFileSync(destination, file.contents);
-        catalogs.set(locale, JSON.parse(file.contents) as Record<string, unknown>);
-      }
+        for (const [locale, catalogPath] of Object.entries(i18n.locales)) {
+          const file = files.get(catalogPath);
 
-      const source = plan.files
-        .filter((file) =>
-          file.path.startsWith('src/') && /\.(?:ts|tsx|js|vue|svelte)$/.test(file.path)
-          && !file.path.includes('.test.')
-        )
-        .map((file) => file.contents)
-        .join('\n');
-      const keys = [...source.matchAll(/\bt\(\s*'([^']+)'/g)].map((match) => match[1] ?? '');
+          expect(file, `${label} plan is missing ${catalogPath}`).toBeDefined();
 
-      expect(keys.length).toBeGreaterThan(0);
+          if (file === undefined) {
+            continue;
+          }
 
-      for (const [locale, catalog] of catalogs) {
-        // The starter keeps mndw's two manifest keys and names the rest by meaning, without a wrapper group.
-        expect(catalog, `${framework} ${locale}`).toMatchObject({
-          manifest: {label: expect.any(String), description: expect.any(String)},
-        });
-        expect(catalog, `${framework} ${locale}`).not.toHaveProperty('l10n');
+          const destination = join(pluginDir, catalogPath);
 
-        for (const key of keys) {
-          const message = key.split('.').reduce<unknown>((value, segment) => {
-            if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-              return undefined;
-            }
-
-            return (value as Record<string, unknown>)[segment];
-          }, catalog);
-
-          expect(message, `${framework} ${locale} is missing ${key}`).toBeTypeOf('string');
+          mkdirSync(dirname(destination), {recursive: true});
+          writeFileSync(destination, file.contents);
+          catalogs.set(locale, JSON.parse(file.contents) as Record<string, unknown>);
         }
-      }
 
-      expect(validatePluginCatalogs(pluginDir, manifest, {strict: false})).toEqual([]);
+        const source = plan.files
+          .filter((file) =>
+            file.path.startsWith('src/') && /\.(?:ts|tsx|js|vue|svelte)$/.test(file.path)
+            && !file.path.includes('.test.')
+          )
+          .map((file) => file.contents)
+          .join('\n');
+        const keys = [...source.matchAll(/\bt\(\s*'([^']+)'/g)].map((match) => match[1] ?? '');
+
+        expect(keys.length).toBeGreaterThan(0);
+
+        for (const [locale, catalog] of catalogs) {
+          // The starter keeps mndw's two manifest keys and names the rest by meaning, without a wrapper group.
+          expect(catalog, `${label} ${locale}`).toMatchObject({
+            manifest: {label: expect.any(String), description: expect.any(String)},
+          });
+          expect(catalog, `${label} ${locale}`).not.toHaveProperty('l10n');
+
+          // Every key the code uses exists, and no other text ships (mndw reads the manifest keys itself).
+          const catalogKeys = leafKeys(catalog).filter((key) => !key.startsWith('manifest.'));
+
+          expect(catalogKeys.sort(), `${label} ${locale} keys`).toEqual([...new Set(keys)].sort());
+        }
+
+        expect(validatePluginCatalogs(pluginDir, manifest, {strict: false})).toEqual([]);
+      }
     },
   );
 
@@ -636,228 +639,187 @@ describe('planCreate', () => {
     expect(plan.files.some((entry) => entry.path.startsWith('backend/'))).toBe(false);
   });
 
-  it.each(
-    [
-      {
-        backend: 'go',
-        binaryName: 'food',
-        checkBackend: undefined,
-        command: 'backend/food',
-        entryPackage: './cmd/food',
-        language: undefined,
-        marker: 'GET /hello',
-        runtime: undefined,
-        source: 'backend/internal/httpapi/server.go',
-        files: [
-          '.gitignore',
-          'backend/cmd/food/main.go',
-          'backend/go.mod',
-          'backend/integration_test.go',
-          'backend/internal/httpapi/server.go',
-          'backend/internal/httpapi/server_test.go',
-          'i18n/en.json',
-          'i18n/ru.json',
-          'manifest.json',
-          'package.json',
-          'src/index.css',
-          'src/index.test.ts',
-          'src/index.ts',
-          'src/l10n.test.ts',
-          'src/test-helpers.ts',
-        ],
-      },
-      {
-        backend: 'cpp',
-        binaryName: 'foo',
-        checkBackend:
-          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
-        command: 'backend/foo',
-        entryPackage: 'src',
-        language: 'cpp',
-        marker: 'mndw::json::Object',
-        runtime: 'native-guest',
-        source: 'backend/src/main.cpp',
-        files: [
-          '.gitignore',
-          'backend/src/main.cpp',
-          'check/hello.js',
-          'check/scenario.json',
-          'compile_flags.txt',
-          'i18n/en.json',
-          'i18n/ru.json',
-          'manifest.json',
-          'package.json',
-          'src/index.css',
-          'src/index.test.ts',
-          'src/index.ts',
-          'src/l10n.test.ts',
-          'src/test-helpers.ts',
-        ],
-      },
-      {
-        backend: 'c',
-        binaryName: 'foo',
-        checkBackend:
-          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
-        command: 'backend/foo',
-        entryPackage: 'src',
-        language: 'c',
-        marker: 'mndw_core_http_respond',
-        runtime: 'native-guest',
-        source: 'backend/src/main.c',
-        files: [
-          '.gitignore',
-          'backend/src/main.c',
-          'check/hello.js',
-          'check/scenario.json',
-          'compile_flags.txt',
-          'i18n/en.json',
-          'i18n/ru.json',
-          'manifest.json',
-          'package.json',
-          'src/index.css',
-          'src/index.test.ts',
-          'src/index.ts',
-          'src/l10n.test.ts',
-          'src/test-helpers.ts',
-        ],
-      },
-      {
-        backend: 'lua',
-        binaryName: undefined,
-        checkBackend: 'mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
-        command: 'backend/main.lua',
-        entryPackage: undefined,
-        language: undefined,
-        marker: 'mndw.http',
-        runtime: 'embedded-lua',
-        source: 'backend/main.lua',
-        files: [
-          '.gitignore',
-          'backend/main.lua',
-          'check/hello.js',
-          'check/scenario.json',
-          'i18n/en.json',
-          'i18n/ru.json',
-          'manifest.json',
-          'package.json',
-          'src/index.css',
-          'src/index.test.ts',
-          'src/index.ts',
-          'src/l10n.test.ts',
-          'src/test-helpers.ts',
-        ],
-      },
-      {
-        backend: 'nim',
-        binaryName: 'foo',
-        checkBackend:
-          'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
-        command: 'backend/foo',
-        entryPackage: 'main.nim',
-        language: 'nim',
-        marker: 'newBackend',
-        runtime: 'native-guest',
-        source: 'backend/main.nim',
-        files: [
-          '.gitignore',
-          'backend/main.nim',
-          'check/hello.js',
-          'check/scenario.json',
-          'i18n/en.json',
-          'i18n/ru.json',
-          'manifest.json',
-          'package.json',
-          'src/index.css',
-          'src/index.test.ts',
-          'src/index.ts',
-          'src/l10n.test.ts',
-          'src/test-helpers.ts',
-        ],
-      },
-    ] as const,
-  )('renders a complete $backend page scaffold with aligned backend consumers', ({
-    backend: backendName,
-    binaryName,
-    checkBackend,
-    command,
-    entryPackage,
-    language,
-    marker,
-    runtime,
-    source,
-    files,
-  }) => {
-    const plan = planCreate({
-      name: 'foo',
-      backend: backendName,
-      framework: 'vanilla',
-      type: 'page',
-      outDir: join(tmpdir(), 'mndw-create-template-fixture'),
-    });
-    const file = (path: string): string => fileContents(plan, path);
-    const rawManifest = JSON.parse(file('manifest.json')) as Record<string, unknown>;
-    const validated = validateManifest(rawManifest);
-
-    expect(validated.backend).toMatchObject({
-      kind: 'service',
-      protocolVersion: 1,
-      ...(runtime === undefined ? {} : {runtime}),
-      ...(backendName === 'lua' || backendName === 'nim' ? {hostServices: {}} : {}),
-      command,
-      routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', access: 'session'}],
-    });
-    expect(rawManifest.backend).not.toHaveProperty('hostApi');
-    expect(rawManifest.i18n).toEqual({
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-    });
-    expect(file('src/index.ts')).toContain('ctx.backend.call<{message: string}>(\'hello\', {as: \'json\'})');
-    expect(file(source)).toContain(marker);
-    expect(file('i18n/en.json')).toContain('Backend response');
-    expect(JSON.parse(file('i18n/en.json'))).not.toHaveProperty('l10n');
-    expect(file('i18n/ru.json')).toContain('Ответ сервера');
-
-    const pkg = JSON.parse(file('package.json')) as {
-      name?: string;
-      mndw?: {backend?: {binaryName?: string; entryPackage?: string; language?: string}};
-      scripts?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-
-    expect(pkg.name).toBe('mndw-plugin-foo');
-    expect(pkg.scripts?.dev).toBe('mndw dev .');
-    expect(pkg.scripts?.validate).toBe('mndw validate .');
-    expect(pkg.scripts?.zip).toBeDefined();
-    expect(pkg.scripts?.test).toBeDefined();
-
-    if (backendName === 'lua') {
-      expect(pkg.mndw).toBeUndefined();
-    } else {
-      expect(pkg.mndw?.backend).toEqual({
-        binaryName,
-        entryPackage,
-        ...(language === undefined ? {} : {language}),
-      });
-    }
-
-    expect(pkg.scripts?.['build-backend']).toBe(backendName === 'lua' ? undefined : 'mndw build-backend');
-    expect(pkg.scripts?.['check-backend']).toBe(checkBackend);
-    expect(pkg.devDependencies?.['@mndw/cli']).toBe(publishedRange('tooling/cli'));
-    expect(pkg.devDependencies?.['@mndw/sdk']).toBe(publishedRange('frontend/sdk'));
-
-    if (backendName !== 'go') {
-      expect(pkg.devDependencies).not.toHaveProperty('@rci-tools/core');
-      expect(pkg.devDependencies).not.toHaveProperty('rxjs');
-    }
-
-    expect(plan.files.map((entry) => entry.path).sort()).toEqual(files);
-
-    for (const entry of plan.files) {
-      expect(entry.contents).not.toContain('__MNDW_');
-      expect(entry.contents).not.toContain('mndw.local/');
-    }
+  const CHECK_SCRIPT =
+    'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js';
+  const CHECK_FILES = ['check/hello.js', 'check/scenario.json'];
+  const NATIVE_SCRIPTS = {
+    'build-backend': 'mndw build-backend',
+    'check-backend': CHECK_SCRIPT,
+    'zip': 'mndw zip . --target all',
+  };
+  const BASE_SCRIPTS = {
+    dev: 'mndw dev .',
+    validate: 'mndw validate .',
+    zip: 'mndw zip .',
+    test: 'vitest run',
+  };
+  const nativeMndw = (language: string, binaryName: string, entryPackage: string): Record<string, unknown> => ({
+    backendBuildScript: 'build-backend',
+    backend: {language, binaryName, entryPackage},
   });
+
+  // What each backend starter adds to a plugin named `foo`, whatever its framework and type.
+  const BACKENDS = [
+    {
+      backend: 'sh',
+      block: {
+        kind: 'exec',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', command: 'backend/main.sh'}],
+      },
+      scripts: {},
+      mndw: undefined,
+      marker: {path: 'backend/main.sh', text: '#!/bin/sh'},
+      files: ['backend/main.sh'],
+      executable: ['backend/main.sh'],
+    },
+    {
+      backend: 'go',
+      block: {
+        kind: 'service',
+        protocolVersion: 1,
+        command: 'backend/food',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      },
+      scripts: {
+        'build-backend': 'mndw build-backend',
+        'zip': 'mndw zip . --target all',
+        'test': 'cd backend && GOWORK=off go test ./... && cd .. && vitest run',
+      },
+      mndw: {backendBuildScript: 'build-backend', backend: {binaryName: 'food', entryPackage: './cmd/food'}},
+      marker: {path: 'backend/internal/httpapi/server.go', text: 'GET /hello'},
+      files: [
+        '.gitignore',
+        'backend/cmd/food/main.go',
+        'backend/go.mod',
+        'backend/integration_test.go',
+        'backend/internal/httpapi/server.go',
+        'backend/internal/httpapi/server_test.go',
+      ],
+      executable: [],
+    },
+    {
+      backend: 'cpp',
+      block: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        command: 'backend/foo',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      },
+      scripts: NATIVE_SCRIPTS,
+      mndw: nativeMndw('cpp', 'foo', 'src'),
+      marker: {path: 'backend/src/main.cpp', text: 'mndw::json::Object'},
+      files: ['.gitignore', 'backend/src/main.cpp', 'compile_flags.txt', ...CHECK_FILES],
+      executable: [],
+    },
+    {
+      backend: 'c',
+      block: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        command: 'backend/foo',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      },
+      scripts: NATIVE_SCRIPTS,
+      mndw: nativeMndw('c', 'foo', 'src'),
+      marker: {path: 'backend/src/main.c', text: 'mndw_core_http_respond'},
+      files: ['.gitignore', 'backend/src/main.c', 'compile_flags.txt', ...CHECK_FILES],
+      executable: [],
+    },
+    {
+      backend: 'lua',
+      block: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'embedded-lua',
+        hostServices: {},
+        command: 'backend/main.lua',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      },
+      scripts: {
+        'check-backend': 'mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js',
+      },
+      mndw: undefined,
+      marker: {path: 'backend/main.lua', text: 'mndw.http'},
+      files: ['.gitignore', 'backend/main.lua', ...CHECK_FILES],
+      executable: [],
+    },
+    {
+      backend: 'nim',
+      block: {
+        kind: 'service',
+        protocolVersion: 1,
+        runtime: 'native-guest',
+        hostServices: {},
+        command: 'backend/foo',
+        routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello'}],
+      },
+      scripts: NATIVE_SCRIPTS,
+      mndw: nativeMndw('nim', 'foo', 'main.nim'),
+      marker: {path: 'backend/main.nim', text: 'newBackend'},
+      files: ['.gitignore', 'backend/main.nim', ...CHECK_FILES],
+      executable: [],
+    },
+  ] as const;
+
+  it.each(BACKENDS)(
+    'renders a $backend backend with every framework and plugin type',
+    ({backend, block, scripts, mndw, marker, files, executable}) => {
+      for (const framework of ['vanilla', 'svelte', 'vue', 'angular'] as const) {
+        for (const type of ['widget', 'page'] as const) {
+          const label = `${backend} ${framework} ${type}`;
+          const plan = planCreate({name: 'foo', backend, framework, type, outDir});
+          const frontend = planCreate({name: 'foo', framework, type, outDir});
+          const file = (path: string): string => fileContents(plan, path);
+          const rawManifest = JSON.parse(file('manifest.json')) as Record<string, unknown>;
+          const validated = validateManifest(rawManifest);
+
+          expect(validated.type, label).toBe(type);
+          expect(rawManifest.backend, label).toEqual(block);
+          expect(validated.backend, label).toMatchObject({
+            routes: [{id: 'hello', transport: 'http', method: 'GET', path: 'hello', access: 'session'}],
+          });
+          expect(rawManifest.i18n, label).toEqual({
+            defaultLocale: 'en',
+            locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+          });
+
+          if (type === 'widget') {
+            expect(rawManifest.size, label).toEqual({w: 4, h: 3, minW: 2, minH: 2});
+          } else {
+            expect(rawManifest.route, label).toBe('/foo');
+          }
+
+          const pkg = JSON.parse(file('package.json')) as {
+            name: string;
+            scripts: Record<string, string>;
+            mndw?: unknown;
+            devDependencies: Record<string, string>;
+          };
+
+          expect(pkg.name, label).toBe('mndw-plugin-foo');
+          expect(pkg.scripts, label).toEqual({...BASE_SCRIPTS, ...scripts});
+          expect(pkg.mndw, label).toEqual(mndw);
+          expect(pkg.devDependencies, label).toMatchObject({
+            '@rci-tools/core': expect.any(String),
+            'rxjs': expect.any(String),
+          });
+          expect(pkg.devDependencies, label).not.toHaveProperty('tsx');
+          expect(file(marker.path), label).toContain(marker.text);
+          expect(plan.files.map((entry) => entry.path).sort(), label)
+            .toEqual([...frontend.files.map((entry) => entry.path), ...files].sort());
+          expect(plan.files.filter((entry) => entry.executable === true).map((entry) => entry.path), label)
+            .toEqual(executable);
+
+          for (const entry of plan.files) {
+            expect(entry.contents, `${label} ${entry.path}`).not.toContain('__MNDW_');
+            expect(entry.contents, `${label} ${entry.path}`).not.toContain('mndw.local/');
+          }
+        }
+      }
+    },
+  );
 
   it.each(
     [
@@ -1029,31 +991,21 @@ describe('createPlugin', () => {
     expect(result.plan.framework).toBe('vanilla');
     expect(outsidePackage.devDependencies['@mndw/cli']).toBe(`^${cliPackage.version}`);
     expect(outsidePackage.devDependencies['@mndw/sdk']).toBe(`^${sdkPackage.version}`);
-    expect(outsidePackage.devDependencies.tsx).toBe(cliMetadata.tsxRange);
+    expect(outsidePackage.devDependencies).not.toHaveProperty('tsx');
     expect(outsidePackage.devDependencies.vitest).toBe(cliMetadata.vitestRange);
     expect(outsidePackage.devDependencies['happy-dom']).toBe(cliMetadata.happyDomRange);
     expect(JSON.stringify(outsidePackage)).not.toContain('workspace:');
   });
 
   it.each(['go', 'cpp', 'c', 'lua', 'nim'] as const)(
-    'rejects %s backends with incompatible frameworks or plugin types before writing',
+    'writes a %s backend with a Svelte widget',
     (backend) => {
-      const outside = join(root, `outside-${backend}-widget`);
-      const widget = join(root, `widget-${backend}`);
+      const outDir = join(root, `svelte-${backend}`);
 
-      expect(() => createPlugin({name: 'foo', outDir: outside, backend, framework: 'svelte', type: 'page'}))
-        .toThrow(`--backend ${backend} requires --framework vanilla and --type page`);
-      expect(() =>
-        createPlugin({
-          name: 'foo',
-          outDir: widget,
-          backend,
-          framework: 'vanilla',
-          type: 'widget',
-        })
-      ).toThrow(`--backend ${backend} requires --framework vanilla and --type page`);
-      expect(existsSync(outside)).toBe(false);
-      expect(existsSync(widget)).toBe(false);
+      createPlugin({name: 'foo', outDir, backend, framework: 'svelte', type: 'widget'});
+
+      expect(readManifest(outDir).manifest.backend?.kind).toBe('service');
+      expect(existsSync(join(outDir, 'src', 'App.svelte'))).toBe(true);
     },
   );
 
@@ -1092,7 +1044,16 @@ describe('createPlugin', () => {
     }
   });
 
-  const combos: {framework: 'vanilla' | 'svelte' | 'vue' | 'angular'; type: 'widget' | 'page'}[] = [
+  // Lua needs no toolchain, so a merged plugin (service manifest, backend files, any framework) packs on any runner.
+  const combos: {
+    framework: 'vanilla' | 'svelte' | 'vue' | 'angular';
+    type: 'widget' | 'page';
+    backend?: 'lua';
+  }[] = [
+    {framework: 'vanilla', type: 'widget', backend: 'lua'},
+    {framework: 'svelte', type: 'widget', backend: 'lua'},
+    {framework: 'vue', type: 'widget', backend: 'lua'},
+    {framework: 'angular', type: 'widget', backend: 'lua'},
     {framework: 'vanilla', type: 'widget'},
     {framework: 'vanilla', type: 'page'},
     {framework: 'svelte', type: 'widget'},
@@ -1105,12 +1066,15 @@ describe('createPlugin', () => {
 
   for (const combo of combos) {
     it.skipIf(skipSlowTests)(
-      `generates a ${combo.framework} ${combo.type} that validates, packs, and zips`,
+      `generates a ${combo.framework} ${combo.type}${
+        combo.backend === undefined ? '' : ` with a ${combo.backend} backend`
+      } that validates, packs, and zips`,
       async () => {
-        const outDir = join(root, `${combo.framework}-${combo.type}`);
-        const name = `gen-${combo.framework}-${combo.type}`;
+        const suffix = combo.backend === undefined ? '' : `-${combo.backend}`;
+        const outDir = join(root, `${combo.framework}-${combo.type}${suffix}`);
+        const name = `gen-${combo.framework}-${combo.type}${suffix}`;
 
-        createPlugin({name, outDir, framework: combo.framework, type: combo.type});
+        createPlugin({name, outDir, framework: combo.framework, type: combo.type, backend: combo.backend});
 
         if (combo.framework === 'angular') {
           installAngularUiCompilerFixtures(outDir);
@@ -1132,6 +1096,10 @@ describe('createPlugin', () => {
         }
 
         expect(existsSync(join(outDir, 'dist', 'index.js'))).toBe(true);
+
+        if (combo.backend === 'lua') {
+          expect(existsSync(join(outDir, 'dist', 'backend', 'main.lua'))).toBe(true);
+        }
 
         // zip
         const zipped = await zipPlugin(outDir);

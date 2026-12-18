@@ -1,0 +1,9 @@
+{
+  "manifest": {
+    "label": "__MNDW_LABEL__",
+    "description": "__MNDW_DESCRIPTION__"
+  },
+  "plugin": {
+    "title": "Plugin starter"
+  }
+}

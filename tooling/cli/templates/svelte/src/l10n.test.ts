@@ -3,7 +3,13 @@
 import {flushSync, mount, unmount} from 'svelte';
 import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
-import {type TestBackend, createTestBackend, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type TestBackend,
+  createTestBackend,
+  createTestI18n,
+  createTestPluginContext,
+  testBackendErrors,
+} from '@mndw/sdk/testing';
 // __MNDW_BACKEND_ONLY_END__
 // __MNDW_NO_BACKEND_START__
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -55,7 +61,9 @@ describe('generated Svelte locale reactivity', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const component = mount(App, {target: root, props: {ctx: contextFor(i18n)}});
+
     flushSync();
+
     const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
@@ -86,6 +94,7 @@ describe('generated Svelte locale reactivity', () => {
     const context = {...fixture.context, setTileTitle} as PluginContext;
     const root = document.createElement('div');
     const instance = createInstance(root, context);
+
     flushSync();
 
     expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
@@ -106,8 +115,10 @@ describe('generated Svelte locale reactivity', () => {
     const fixture = createTestPluginContext({i18n, backend});
 
     backends.push(backend);
+
     const root = document.createElement('div');
     const component = mount(App, {target: root, props: {ctx: fixture.context}});
+
     flushSync();
 
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
@@ -121,10 +132,33 @@ describe('generated Svelte locale reactivity', () => {
     fixture.unmount();
   });
 
+  it('shows the localized error when the backend call fails', async () => {
+    const backend = createTestBackend({hello: testBackendErrors.unavailable('hello')});
+    const i18n = createTestI18n(en, 'en');
+    const fixture = createTestPluginContext({i18n, backend});
+
+    backends.push(backend);
+
+    const root = document.createElement('div');
+    const component = mount(App, {target: root, props: {ctx: fixture.context}});
+
+    flushSync();
+
+    root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('.result')?.textContent).toBe(en.error['backend-unavailable']);
+    });
+
+    unmount(component);
+    fixture.unmount();
+  });
+
   it('shows the localized backend error when no backend is declared', async () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const component = mount(App, {target: root, props: {ctx: contextFor(i18n)}});
+
     flushSync();
     root.querySelector('mndw-button')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     await vi.waitFor(() => {

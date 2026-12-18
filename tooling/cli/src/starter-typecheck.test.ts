@@ -3,6 +3,7 @@ import {join, relative, resolve, sep} from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {type CreateOptions, createPlugin, planCreate} from './create.js';
+import {type PluginFramework} from './framework.js';
 import {runProcess} from './test-process.js';
 
 // Generates each starter into a temp directory and type-checks it the way its author's editor would, markup included:
@@ -16,15 +17,17 @@ const skipSlowTests = process.env.MNDW_SKIP_SLOW_TESTS === '1';
 
 type Starter = Required<Pick<CreateOptions, 'framework' | 'type'>> & Pick<CreateOptions, 'backend'>;
 
+const FRAMEWORKS = ['vanilla', 'svelte', 'vue', 'angular'] as const;
+
 // Every starter file is rendered by at least one of these: each framework with and without a backend (the backend-only
-// and no-backend blocks differ in imports and code), and the Go backend, whose frontend the other language backends
-// share. The widget and page types differ only in the manifest and in runtime `ctx.kind` branches.
+// and no-backend blocks differ in imports and code). Every backend kind gets its framework's frontend unchanged (the
+// last test below), so the kinds need no type-check of their own. The widget and page types differ only in the
+// manifest and in runtime `ctx.kind` branches.
 const STARTERS: readonly Starter[] = [
-  ...(['vanilla', 'svelte', 'vue', 'angular'] as const).flatMap((framework) => [
+  ...FRAMEWORKS.flatMap((framework) => [
     {framework, type: 'widget', backend: undefined} as const,
     {framework, type: 'widget', backend: 'sh'} as const,
   ]),
-  {framework: 'vanilla', type: 'page', backend: 'go'},
 ];
 
 const label = ({framework, type, backend}: Starter): string => `${framework} ${type} ${backend ?? 'no backend'}`;
@@ -105,12 +108,10 @@ describe('starter templates', () => {
   }, 180_000);
 
   it('renders every file of each frontend template in at least one checked starter', () => {
-    for (const framework of ['vanilla', 'svelte', 'vue', 'angular', 'go'] as const) {
+    for (const framework of FRAMEWORKS) {
       const rendered = new Set(
         STARTERS
-          .filter((starter) =>
-            framework === 'go' ? starter.backend === 'go' : starter.framework === framework && starter.backend !== 'go'
-          )
+          .filter((starter) => starter.framework === framework)
           .flatMap((starter) => planCreate({name: 'type-check', outDir: 'unused', ...starter}).files)
           .map((file) => file.path),
       );
@@ -122,13 +123,18 @@ describe('starter templates', () => {
     }
   });
 
-  it.each(['cpp', 'c', 'lua', 'nim'] as const)('gives the %s backend the Go starter frontend', (backend) => {
-    const frontend = (options: Pick<CreateOptions, 'backend'>): Array<[string, string]> =>
-      planCreate({name: 'type-check', outDir: 'unused', framework: 'vanilla', type: 'page', ...options}).files
-        .filter((file) => file.path.startsWith('src/'))
-        .map((file): [string, string] => [file.path, file.contents])
-        .sort(([a], [b]) => a.localeCompare(b));
+  it.each(['go', 'cpp', 'c', 'lua', 'nim'] as const)(
+    'gives the %s backend the same frontend as the checked one',
+    (backend) => {
+      const frontend = (framework: PluginFramework, options: Pick<CreateOptions, 'backend'>): Array<[string, string]> =>
+        planCreate({name: 'type-check', outDir: 'unused', framework, type: 'widget', ...options}).files
+          .filter((file) => file.path.startsWith('src/') || file.path.startsWith('i18n/'))
+          .map((file): [string, string] => [file.path, file.contents])
+          .sort(([a], [b]) => a.localeCompare(b));
 
-    expect(frontend({backend})).toEqual(frontend({backend: 'go'}));
-  });
+      for (const framework of FRAMEWORKS) {
+        expect(frontend(framework, {backend}), framework).toEqual(frontend(framework, {backend: 'sh'}));
+      }
+    },
+  );
 });

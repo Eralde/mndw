@@ -32,6 +32,7 @@ import type {PluginListEntry} from './plugin-types.js';
 import {createServiceFacade} from './service-facade.js';
 import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
 import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
+import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -50,6 +51,7 @@ export type PluginContextServices =
     | 'telemetryGathering'
     | 'eventStream'
     | 'rci'
+    | 'interfaces'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
@@ -375,10 +377,12 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
       Object.create(null) as {
         info: PluginContext['device']['info'];
         rci: PluginContext['device']['rci'];
+        interfaces: PluginContext['device']['interfaces'];
       },
       {
         info: createDeviceInfoContext(deviceInfo),
         rci: createPluginRci(createServiceFacade(services.rci.driver, PLUGIN_RCI_MANAGER_METHODS)),
+        interfaces: createInterfacesFacade(services.interfaces, lifetime, abortController.signal),
       },
     )),
     i18n: createPluginI18n(catalogCell, getHostLocale, subscribeHostLocaleValue, lifetime),

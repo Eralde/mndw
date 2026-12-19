@@ -755,6 +755,7 @@ describe('createPluginContext security boundaries', () => {
     expect(Object.isFrozen(ctx.device)).toBe(true);
     expect(Object.isFrozen(ctx.timers)).toBe(true);
     expect(Object.isFrozen(ctx.device.rci)).toBe(true);
+    expect(Object.isFrozen(ctx.device.interfaces)).toBe(true);
   });
 
   it('gives every security-boundary object a null prototype', () => {
@@ -766,6 +767,7 @@ describe('createPluginContext security boundaries', () => {
     expect(Object.getPrototypeOf(ctx.device)).toBeNull();
     expect(Object.getPrototypeOf(ctx.timers)).toBeNull();
     expect(Object.getPrototypeOf(ctx.device.rci)).toBeNull();
+    expect(Object.getPrototypeOf(ctx.device.interfaces)).toBeNull();
   });
 
   it('gives separate instances their own facade objects', () => {
@@ -773,6 +775,37 @@ describe('createPluginContext security boundaries', () => {
     const {context: b} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:2', hostInfo, deviceInfo});
 
     expect(a.device.rci).not.toBe(b.device.rci);
+    expect(a.device.interfaces).not.toBe(b.device.interfaces);
+  });
+
+  it('exposes the device members info, rci and interfaces, and nothing else', () => {
+    const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo});
+
+    expect(Object.keys(ctx.device).sort()).toEqual(['info', 'interfaces', 'rci']);
+    expect(ctx.device.interfaces.replies).toBeNull();
+  });
+});
+
+describe('createPluginContext device.interfaces', () => {
+  it('ends device.interfaces with the context: replies$ completes, later calls reject', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'interfaces:1', hostInfo, deviceInfo});
+    const {interfaces} = handle.context.device;
+    const complete = vi.fn();
+
+    interfaces.replies$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+
+    const lateComplete = vi.fn();
+
+    interfaces.replies$.subscribe({complete: lateComplete});
+
+    expect(lateComplete).toHaveBeenCalledOnce();
+    await expect(interfaces.refresh()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(interfaces.apply([{path: 'interface'}])).rejects.toMatchObject({name: 'AbortError'});
   });
 });
 

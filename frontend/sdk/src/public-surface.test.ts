@@ -24,6 +24,11 @@ const EXPECTED_TYPE_EXPORTS = [
   'HostNavigation',
   'HostTarget',
   'HistoryStatus',
+  'InterfaceApplyOptions',
+  'InterfaceApplyResult',
+  'InterfaceRefreshOptions',
+  'InterfaceReplies',
+  'InterfaceWriteFailure',
   'KnownTelemetryUnit',
   'LeaveCheck',
   'LeaveGuard',
@@ -54,6 +59,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'PluginEventFacade',
   'PluginI18n',
   'PluginInstance',
+  'PluginInterfaceSource',
   'PluginTelemetry',
   'PluginRciManager',
   'PluginResizeSize',
@@ -108,6 +114,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'EVENT_CAPABILITY_PATTERN',
   'EXEC_CAPABILITY_PATTERN',
   'EXEC_LAUNCHER_NAMES',
+  'InterfaceWriteError',
   'MNDW_SCALE',
   'MNDW_TOKENS',
   'PERSISTENT_RCI_CAPABILITIES',
@@ -126,6 +133,7 @@ const EXPECTED_SUBPATHS = [
   '.',
   './angular',
   './bind-locale',
+  './interfaces',
   './manifest.schema.json',
   './internal/timers',
   './rrd',
@@ -138,6 +146,36 @@ const EXPECTED_SUBPATHS = [
 ];
 
 const EXPECTED_PUBLISHED_SUBPATHS = EXPECTED_SUBPATHS.filter((subpath) => subpath !== './internal/timers');
+
+const programOf = (entry: string): ts.Program => {
+  return ts.createProgram([entry], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    strict: true,
+    noEmit: true,
+  });
+};
+
+const exportsOf = (program: ts.Program): string[] => {
+  const entry = program.getRootFileNames()[0] ?? '';
+  const sourceFile = program.getSourceFile(entry);
+
+  if (!sourceFile) {
+    throw new Error(`Could not load SDK entry point: ${entry}`);
+  }
+
+  const checker = program.getTypeChecker();
+  const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
+
+  if (!moduleSymbol) {
+    throw new Error(`Could not find SDK entry point module symbol: ${entry}`);
+  }
+
+  return checker
+    .getExportsOfModule(moduleSymbol)
+    .map((symbol) => symbol.getName())
+    .sort();
+};
 
 describe('plugin-facing backend error imports', () => {
   it('keeps plugin-facing backend errors free of Zod and the backend client', () => {
@@ -163,36 +201,27 @@ describe('SDK public surface', () => {
   // Builds a TypeScript program over the whole SDK; it took up to 2.5 s on a loaded CI runner, half the 5 s
   // default, so allow 15 s.
   it('exports exactly the public types and values', () => {
-    const indexPath = fileURLToPath(new URL('./index.ts', import.meta.url));
-    const program = ts.createProgram([indexPath], {
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      strict: true,
-      noEmit: true,
-    });
-    const sourceFile = program.getSourceFile(indexPath);
+    expect(exportsOf(programOf(fileURLToPath(new URL('./index.ts', import.meta.url))))).toEqual(
+      [...EXPECTED_RUNTIME_EXPORTS, ...EXPECTED_TYPE_EXPORTS].sort(),
+    );
+  }, 15_000);
 
-    expect(sourceFile).toBeDefined();
+  // A plugin that does not import `@mndw/sdk/interfaces` must not load `@rci-tools/interfaces`: nothing the root
+  // entry imports, types included, may lead into it.
+  it('keeps the root entry free of @rci-tools/interfaces', () => {
+    const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
+    const reached = programOf(entry)
+      .getSourceFiles()
+      .map((file) => file.fileName);
 
-    if (!sourceFile) {
-      throw new Error(`Could not load SDK entry point: ${indexPath}`);
-    }
+    expect(reached.filter((name) => name.includes('@rci-tools/interfaces'))).toEqual([]);
+  }, 15_000);
 
-    const moduleSymbol = program.getTypeChecker().getSymbolAtLocation(sourceFile);
+  it('exports exactly createInterfaces and PluginInterfaces from the interfaces subpath', async () => {
+    const entry = fileURLToPath(new URL('./interfaces/index.ts', import.meta.url));
 
-    expect(moduleSymbol).toBeDefined();
-
-    if (!moduleSymbol) {
-      throw new Error(`Could not find SDK entry point module symbol: ${indexPath}`);
-    }
-
-    const exports = program
-      .getTypeChecker()
-      .getExportsOfModule(moduleSymbol)
-      .map((symbol) => symbol.getName())
-      .sort();
-
-    expect(exports).toEqual([...EXPECTED_RUNTIME_EXPORTS, ...EXPECTED_TYPE_EXPORTS].sort());
+    expect(exportsOf(programOf(entry))).toEqual(['PluginInterfaces', 'createInterfaces']);
+    expect(Object.keys(await import('./interfaces/index.js'))).toEqual(['createInterfaces']);
   }, 15_000);
 
   it('exports exactly the public runtime values', async () => {

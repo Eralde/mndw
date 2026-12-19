@@ -12,6 +12,15 @@ export type {PersistentRciCapability} from './capabilities.js';
 export {PageRouteError} from './context.js';
 export {RciResponseHelper} from '@rci-tools/core';
 export type {PluginRciManager} from './rci.js';
+export {InterfaceWriteError} from './interface-source.js';
+export type {
+  InterfaceApplyOptions,
+  InterfaceApplyResult,
+  InterfaceRefreshOptions,
+  InterfaceReplies,
+  InterfaceWriteFailure,
+  PluginInterfaceSource,
+} from './interface-source.js';
 export type {RciBackgroundProcess, RciQuery} from '@rci-tools/core';
 export type {
   HostNavigation,

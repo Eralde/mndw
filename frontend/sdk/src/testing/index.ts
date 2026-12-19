@@ -28,6 +28,8 @@ export type {
   TestBackendStatusReply,
   TestBackendStatusRoute,
 } from './backend.js';
+export {createTestInterfaceReplies} from './interfaces.js';
+export type {TestInterfaceRepliesInput, TestInterfaces, TestInterfacesOptions} from './interfaces.js';
 export {createTestRci} from './rci.js';
 export type {TestRci, TestRciAnswer, TestRciAnswerFunction, TestRciReply, TestRciRequest} from './rci.js';
 export {TestUnexpectedRequestError} from './unexpected-request.js';

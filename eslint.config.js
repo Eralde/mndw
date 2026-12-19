@@ -433,6 +433,33 @@ module.exports = tseslint.config(
       ],
     },
   },
+  // The host reads interface replies itself and never loads `@rci-tools/interfaces`: plugins build their entity
+  // collections from the replies. A later block's `no-restricted-imports` replaces the base one for the files it
+  // matches, so `rxjs/Rx` is listed again.
+  {
+    files: ['frontend/host/src/**/*.{ts,svelte}'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        ERROR,
+        {
+          paths: [
+            {name: 'rxjs/Rx', message: 'Import from rxjs.'},
+            {
+              name: '@rci-tools/interfaces',
+              message: 'The host does not load @rci-tools/interfaces; it hands raw replies to plugins.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['@rci-tools/interfaces/*'],
+              message: 'The host does not load @rci-tools/interfaces; it hands raw replies to plugins.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Reactive l10n enforcement for migrated framework plugin surfaces. Vanilla render modules and
   // the MWS map adapter are explicit, audited exemptions in no-raw-plugin-i18n.cjs. Vue remains
   // outside typed enforcement because its SFC parser configuration has no TypeScript project.

@@ -7,6 +7,7 @@ import {
 } from './backend-errors.js';
 import {PageRouteError} from './context.js';
 import {ERROR_BRAND} from './error-brand.js';
+import {InterfaceWriteError} from './interface-source.js';
 import {TelemetryError} from './telemetry-client.js';
 
 describe('SDK error brand inheritance', () => {
@@ -40,6 +41,22 @@ describe('SDK error brand inheritance', () => {
     expect(foreignError instanceof BackendDisabled).toBe(false);
     expect(foreignError instanceof TelemetryError).toBe(false);
     expect(foreignError instanceof PageRouteError).toBe(false);
+  });
+
+  it('matches an interface write error from another SDK copy and keeps its fields', () => {
+    class ForeignInterfaceWriteError extends Error {
+      public static readonly [ERROR_BRAND]: string = 'InterfaceWriteError';
+    }
+
+    const failure = {query: {path: 'system.configuration.save'}, errors: {}};
+    const error = new InterfaceWriteError([failure], null);
+
+    expect(new ForeignInterfaceWriteError() instanceof InterfaceWriteError).toBe(true);
+    expect(new ForeignInterfaceWriteError() instanceof PageRouteError).toBe(false);
+    expect(error instanceof InterfaceWriteError).toBe(true);
+    expect(error.message).toBe('Interface write failed: system.configuration.save');
+    expect(error.errors).toEqual([failure]);
+    expect(error.replies).toBeNull();
   });
 
   it('keeps unbranded subclasses on ordinary instanceof semantics', () => {

@@ -60,6 +60,7 @@ const pluginContextServices = {
   telemetryGathering: services.telemetryGathering,
   eventStream: services.eventStream,
   rci: services.rci,
+  interfaces: services.interfaces,
   sessionExpiry: services.sessionExpiry,
   theme: services.theme,
   tickerPool: services.tickerPool,

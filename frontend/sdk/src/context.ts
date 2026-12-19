@@ -1,4 +1,5 @@
 import type {PluginRciManager} from './rci.js';
+import type {PluginInterfaceSource} from './interface-source.js';
 import type {PluginStorage} from './storage.js';
 import type {OverlayService} from './overlay.js';
 import type {BackendClient} from './backend-client.js';
@@ -192,6 +193,11 @@ interface PluginContextBase {
     readonly info: DeviceInfo;
     /** RCI manager for interacting with the router's command interface. */
     readonly rci: PluginRciManager;
+    /**
+     * The host's shared reads of interface state: raw device replies, `refresh()`, and `apply()` for writes. Build
+     * typed entities from it with `createInterfaces` from `@mndw/sdk/interfaces`.
+     */
+    readonly interfaces: PluginInterfaceSource;
   };
   /** Translation API bound to the plugin's current locale. */
   readonly i18n: PluginI18n;

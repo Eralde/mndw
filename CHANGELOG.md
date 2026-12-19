@@ -36,6 +36,17 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+#### Added
+
+- The host provides `@rci-tools/interfaces` 0.1 as a shared dependency (`@mndw/sdk` lists it as an optional peer
+  `^0.1.0`). `ctx.device.interfaces` gives every plugin the same read-only interface replies, read once by the host:
+  the live state with per-layer details, the saved configuration (reread only when the router reports a change) and
+  the device mode. `createInterfaces(ctx)` from the new entry `@mndw/sdk/interfaces` builds a collection of interface
+  entities from them and rebuilds it on newer replies; the rest of `@mndw/sdk` does not load the package.
+  `ctx.device.interfaces.apply(queries)` sends writes with one configuration save, checks every answer and rereads;
+  a refused write rejects with `InterfaceWriteError`, which matches across SDK copies like the other SDK errors.
+  `@mndw/sdk/testing` has a fake of `ctx.device.interfaces`.
+
 #### Changed
 
 - **Breaking.** The host provides `@rci-tools/core` 0.7.0 and `@mndw/sdk` requires `^0.7.0`. Update your

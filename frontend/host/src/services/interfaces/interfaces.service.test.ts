@@ -1,0 +1,455 @@
+import {snapshotQueries} from '@rci-tools/interfaces';
+import {firstValueFrom} from 'rxjs';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {LIVE_SNAPSHOT_QUERIES, configSnapshotQueries, isDslDevice} from './interfaces-queries.js';
+import {
+  ANSWERED,
+  BATCH_MS,
+  ERROR_STATUS,
+  FakeDevice,
+  type Harness,
+  IPOE,
+  IPVC,
+  LAST_CHANGE,
+  MODE,
+  POLL_MS,
+  SC,
+  SHOW,
+  START,
+  disposers,
+  read,
+  settle,
+  setup,
+} from './interfaces-test-harness.js';
+import {InterfaceReadError} from './interfaces.service.js';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(START);
+});
+
+afterEach(() => {
+  for (const dispose of disposers.splice(0)) {
+    dispose();
+  }
+
+  vi.useRealTimers();
+});
+
+describe('query lists', () => {
+  it.each([
+    {name: 'no DSL component', components: []},
+    {name: 'dsl', components: ['dsl']},
+    {name: 'usbdsl in capitals', components: ['USBDSL']},
+  ])('match the package recipe: $name', ({components}) => {
+    // The package looks a lowercase name up among the keys it is given.
+    const runtime = {
+      mode: 'router',
+      features: {},
+      components: Object.fromEntries(components.map((component) => [component.toLowerCase(), true])),
+    };
+    const recipe = snapshotQueries(runtime).map(({key, group, path}) => ({key, group, path}));
+    const dsl = isDslDevice(components);
+
+    const keyAndPath = ({key, path}: {key: string; path: string}): {key: string; path: string} => ({key, path});
+
+    // Key, path and group only: once the package sends `details` too (0.1.1), compare the whole item, `data` included.
+    expect(LIVE_SNAPSHOT_QUERIES.map(keyAndPath)).toEqual(
+      recipe.filter((query) => query.group === 'live').map(keyAndPath),
+    );
+    expect(configSnapshotQueries(dsl).map(keyAndPath)).toEqual(
+      recipe.filter((query) => query.group === 'config').map(keyAndPath),
+    );
+  });
+
+  it('ask for the per-layer details of the live interface state', () => {
+    expect(LIVE_SNAPSHOT_QUERIES.find((query) => query.path === SHOW)?.data).toEqual({details: 'yes'});
+  });
+});
+
+describe('a full read', () => {
+  it.each([
+    {name: 'without DSL', components: [] as string[], ipvc: null, paths: [SHOW, SC, IPOE, MODE, LAST_CHANGE]},
+    {name: 'on a DSL device', components: ['dsl'], ipvc: {Vc0: {vlan: 5}},
+      paths: [SHOW, SC, IPOE, IPVC, MODE, LAST_CHANGE]},
+  ])('builds the whole set from one request $name', async ({components, ipvc, paths}) => {
+    const {service, device} = setup({components});
+    const replies = await read(service);
+
+    expect(device.posts).toHaveLength(1);
+    expect([...(device.posts[0]?.paths ?? [])].sort()).toEqual([...paths].sort());
+    expect(device.posts[0]?.body).toContainEqual({show: {interface: {details: 'yes'}}});
+    expect(replies).toEqual({
+      show: {Bridge0: {state: 'up'}},
+      sc: {Bridge0: {description: 'home'}},
+      ipoe: {ISP: {via: 'x'}},
+      ipvc,
+      mode: 'router',
+      readAt: ANSWERED,
+      configReadAt: ANSWERED,
+      configChecksum: 'c1',
+    });
+    expect(service.replies).toBe(replies);
+  });
+
+  it('is followed by live reads that keep the configuration times', async () => {
+    const {service, device} = setup();
+    const first = await read(service);
+
+    vi.setSystemTime(START + 2_000);
+    device.set(SHOW, {Bridge0: {state: 'down'}});
+
+    const second = await read(service);
+
+    expect(second.show).toEqual({Bridge0: {state: 'down'}});
+    expect(second.readAt).toBe(START + 2_000 + BATCH_MS);
+    expect(second.configReadAt).toBe(first.configReadAt);
+    expect(second.configChecksum).toBe('c1');
+    expect(second.sc).toBe(first.sc);
+  });
+});
+
+describe('the replies handed out', () => {
+  it('are frozen, and a plugin keeps its own copy of a reply that shared the batch', async () => {
+    const {service, rci} = setup();
+    const pluginReply = firstValueFrom(rci.queue({path: SHOW, data: {details: 'yes'}}));
+    const replies = await read(service);
+    const plugin = (await pluginReply) as Record<string, unknown>;
+
+    expect(Object.isFrozen(replies)).toBe(true);
+    expect(Object.isFrozen(replies.show)).toBe(true);
+    expect(Object.isFrozen(replies.show.Bridge0)).toBe(true);
+    expect(Object.isFrozen(replies.sc)).toBe(true);
+    expect(plugin).toEqual(replies.show);
+    expect(plugin).not.toBe(replies.show);
+    expect(Object.isFrozen(plugin)).toBe(false);
+    expect(() => {
+      plugin.added = true;
+    }).not.toThrow();
+  });
+});
+
+describe('refresh', () => {
+  it('serves the live state within maxAgeMs without a request, and reads it again past it', async () => {
+    const {service, device} = setup();
+
+    await read(service, {maxAgeMs: 1_000});
+    vi.setSystemTime(START + 500);
+
+    const within = await read(service, {maxAgeMs: 1_000});
+
+    expect(device.posts).toHaveLength(1);
+    expect(within.readAt).toBe(ANSWERED);
+
+    vi.setSystemTime(START + 1_500);
+    await read(service, {maxAgeMs: 1_000});
+
+    expect(device.posts).toHaveLength(2);
+    expect(device.posts[1]?.paths.sort()).toEqual([SHOW, LAST_CHANGE].sort());
+  });
+
+  it('sends one request for callers that arrive during one read, and they get the same object', async () => {
+    const {service, device} = setup();
+    const first = service.refresh();
+    const second = service.refresh();
+
+    await settle();
+
+    expect(await first).toBe(await second);
+    expect(device.posts).toHaveLength(1);
+  });
+
+  it('lets a caller abort without stopping the read for the other one', async () => {
+    const {service, device} = setup();
+    const controller = new AbortController();
+    const aborted = service.refresh({signal: controller.signal});
+    const other = service.refresh();
+    const rejection = expect(aborted).rejects.toMatchObject({name: 'AbortError'});
+
+    controller.abort();
+    await rejection;
+    await settle();
+
+    expect((await other).mode).toBe('router');
+    expect(device.posts).toHaveLength(1);
+  });
+
+  it('reads the live state only while the saved configuration key stays the same', async () => {
+    const {service, device} = setup();
+
+    await read(service);
+    await read(service);
+    await read(service);
+
+    expect(device.posts).toHaveLength(3);
+    expect(device.postsWith(SC)).toBe(1);
+  });
+});
+
+describe('a failed read', () => {
+  it('rejects a failed first read', async () => {
+    const {service, device} = setup();
+
+    device.set(SC, ERROR_STATUS);
+
+    await expect(read(service)).rejects.toBeInstanceOf(InterfaceReadError);
+    expect(service.replies).toBeNull();
+  });
+
+  it('rejects a failed follow-up read, keeps the last set and makes the next read a full one', async () => {
+    const {service, device, listen, emitted} = setup();
+    const good = await read(service);
+
+    listen();
+    device.set(LAST_CHANGE, {date: 'd1', checksum: 'c2'});
+    device.set(SC, ERROR_STATUS);
+
+    await expect(read(service)).rejects.toBeInstanceOf(InterfaceReadError);
+    expect(service.replies).toBe(good);
+    expect(emitted).toEqual([good]);
+
+    device.set(SC, {Bridge0: {description: 'again'}});
+
+    const next = await read(service, {maxAgeMs: 60_000});
+
+    expect(next.sc).toEqual({Bridge0: {description: 'again'}});
+    expect(next.configChecksum).toBe('c2');
+  });
+});
+
+describe('a changed saved-configuration key', () => {
+  const sources = ['live read', 'poll'] as const;
+  const fields = [
+    {field: 'checksum', key: {date: 'd1', checksum: 'c2'}},
+    {field: 'date', key: {date: 'd2', checksum: 'c1'}},
+  ];
+
+  const trigger = async (harness: Harness, source: (typeof sources)[number]): Promise<void> => {
+    if (source === 'live read') {
+      await read(harness.service);
+    } else {
+      await settle(POLL_MS * 2 + BATCH_MS * 4);
+    }
+  };
+
+  it.each(sources.flatMap((source) => fields.map((entry) => ({source, ...entry}))))(
+    'starts one configuration read: $source, new $field',
+    async ({source, key}) => {
+      const harness = setup();
+      const {service, device, emitted} = harness;
+      const first = await read(service);
+
+      harness.listen();
+      expect(emitted).toEqual([first]);
+
+      // Same content under a new key: nothing new to show, the visible object stays.
+      device.set(LAST_CHANGE, key);
+      await trigger(harness, source);
+
+      expect(device.postsWith(SC)).toBe(2);
+      expect(service.replies?.sc).toBe(first.sc);
+
+      if (source === 'poll') {
+        expect(emitted).toHaveLength(1);
+        expect(service.replies).toBe(first);
+      } else {
+        expect(emitted).toHaveLength(2);
+      }
+
+      // New content under another key: one more configuration read and a new object.
+      const before = emitted.length;
+
+      device.set(LAST_CHANGE, {date: 'd9', checksum: 'c9'});
+      device.set(SC, {Bridge0: {description: 'changed'}});
+      await trigger(harness, source);
+
+      expect(device.postsWith(SC)).toBe(3);
+      expect(emitted).toHaveLength(before + 1);
+      expect(service.replies?.sc).toEqual({Bridge0: {description: 'changed'}});
+      expect(service.replies?.configChecksum).toBe('c9');
+    },
+  );
+});
+
+describe('a refresh that finds a changed key', () => {
+  it('waits for the configuration and answers once with the new live and configuration parts', async () => {
+    const {service, device, listen, emitted} = setup();
+
+    await read(service);
+    listen();
+    device.set(SHOW, {Bridge0: {state: 'down'}});
+    device.set(SC, {Bridge0: {description: 'changed'}});
+    device.set(LAST_CHANGE, {date: 'd1', checksum: 'c2'});
+
+    const replies = await read(service);
+
+    expect(replies.show).toEqual({Bridge0: {state: 'down'}});
+    expect(replies.sc).toEqual({Bridge0: {description: 'changed'}});
+    expect(emitted).toHaveLength(2);
+    expect(emitted[1]).toBe(replies);
+  });
+});
+
+describe('the last-change poller', () => {
+  const pollsOf = (device: FakeDevice): number => {
+    return device.posts.filter((post) => post.paths.length === 1 && post.paths[0] === LAST_CHANGE).length;
+  };
+
+  it('runs while somebody subscribes, and a read after the last unsubscribe is a full one', async () => {
+    const {service, device, listen} = setup();
+
+    await read(service);
+    await settle(POLL_MS * 5);
+    expect(pollsOf(device)).toBe(0);
+
+    const subscription = listen();
+
+    await settle(POLL_MS * 3 + 1);
+
+    const polls = pollsOf(device);
+
+    expect(polls).toBeGreaterThan(0);
+
+    subscription.unsubscribe();
+    await settle(POLL_MS * 5);
+
+    expect(pollsOf(device)).toBe(polls);
+
+    await read(service, {maxAgeMs: 60_000});
+
+    expect(device.postsWith(SC)).toBe(2);
+  });
+
+  it('skips a tick when a read brought show last-change within the period', async () => {
+    const {service, device, listen} = setup();
+
+    await read(service);
+    listen();
+    await settle(POLL_MS * 0.6);
+    await read(service);
+    await settle(POLL_MS * 0.5);
+
+    expect(pollsOf(device)).toBe(0);
+
+    await settle(POLL_MS);
+
+    expect(pollsOf(device)).toBe(1);
+  });
+
+  it('does not send a poll again when a priority task preempts the queue meanwhile', async () => {
+    const {service, device, listen, rci} = setup();
+
+    await read(service);
+    listen();
+
+    const release = device.holdNext();
+
+    await settle(POLL_MS + 1);
+    expect(pollsOf(device)).toBe(1);
+
+    const priority = firstValueFrom(rci.queue({path: 'show.system'}, {isPriorityTask: true}));
+
+    await settle();
+    release();
+    await priority;
+
+    expect(pollsOf(device)).toBe(1);
+  });
+});
+
+describe('a cache the poller cannot trust', () => {
+  const pollsOf = (device: FakeDevice): number => {
+    return device.posts.filter((post) => post.paths.length === 1 && post.paths[0] === LAST_CHANGE).length;
+  };
+
+  it('is marked stale when a poll fails, so the next read is a full one', async () => {
+    const {service, device, listen, emitted} = setup();
+
+    await read(service);
+    listen();
+    device.failNext(new Error('router unreachable'));
+    await settle(POLL_MS + 1);
+
+    expect(pollsOf(device)).toBe(1);
+    expect(emitted).toHaveLength(1);
+
+    await read(service, {maxAgeMs: 60_000});
+
+    expect(device.postsWith(SC)).toBe(2);
+  });
+
+  it('is turned off for good when a poll reply has no checksum', async () => {
+    const {service, device, listen} = setup();
+
+    await read(service);
+    listen();
+    device.set(LAST_CHANGE, {date: 'd2'});
+    await settle(POLL_MS + 1);
+
+    const polls = pollsOf(device);
+
+    await settle(POLL_MS * 5);
+    expect(pollsOf(device)).toBe(polls);
+
+    device.set(LAST_CHANGE, {date: 'd3', checksum: 'c3'});
+    await read(service);
+    await read(service);
+
+    expect(device.postsWith(SC)).toBe(3);
+  });
+
+  it('works without a checksum from the first read on', async () => {
+    const {service, device, listen} = setup();
+
+    device.set(LAST_CHANGE, {...ERROR_STATUS});
+
+    const first = await read(service);
+
+    listen();
+    await settle(POLL_MS * 5);
+
+    expect(first.configChecksum).toBeNull();
+    expect(first.mode).toBe('router');
+    expect(pollsOf(device)).toBe(0);
+
+    await read(service);
+
+    expect(device.postsWith(SC)).toBe(2);
+  });
+});
+
+describe('the end of the session', () => {
+  it('stops the poller and drops the cache, so the next read is a full one', async () => {
+    const {service, device, listen, endSession, emitted} = setup();
+
+    await read(service);
+    listen();
+    endSession();
+
+    expect(service.replies).toBeNull();
+
+    const polls = device.posts.length;
+
+    await settle(POLL_MS * 5);
+    expect(device.posts).toHaveLength(polls);
+
+    const fresh = await read(service, {maxAgeMs: 60_000});
+
+    expect(device.postsWith(SC)).toBe(2);
+    expect(service.replies).toBe(fresh);
+    expect(emitted).toHaveLength(2);
+  });
+
+  it('rejects a read waiting for its batch with an AbortError and sends nothing', async () => {
+    const {service, device, endSession} = setup();
+    const pending = service.refresh();
+    const rejection = expect(pending).rejects.toMatchObject({name: 'AbortError'});
+
+    endSession();
+    await rejection;
+    await settle(POLL_MS);
+
+    expect(device.posts).toHaveLength(0);
+    expect(service.replies).toBeNull();
+  });
+});

@@ -12,6 +12,7 @@ import {
   createPersistentRciSessionService,
 } from './services/persistent-rci-session.service.js';
 import {type RciService, createRciService} from './services/rci.service.js';
+import {type InterfacesService, createInterfacesService} from './services/interfaces/interfaces.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {
   type EventStreamService,
@@ -67,6 +68,7 @@ export interface HostServices {
   selfUpdateClient: SelfUpdateClient;
   persistentRci: PersistentRciSessionService;
   rci: RciService;
+  interfaces: InterfacesService;
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
@@ -139,6 +141,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const {router, leaveGuards} = createRouterWithLeaveGuards(hostOverlay);
 
   const toast = new ToastStore();
+  const rci = createRciService();
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
     listPlugins: () => mgmtClient.listPlugins(),
@@ -164,7 +167,8 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     selfUpdateClient: createSelfUpdateClient(fetchImpl, restOptions),
     // Reading the capability can teach the daemon the device facts, which decide whether the MWS page may load.
     persistentRci: createPersistentRciSessionService(sessionExpiry.guard, () => runtimeEvents.refreshPlugins()),
-    rci: createRciService(),
+    rci,
+    interfaces: createInterfacesService({rci: rci.driver}),
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({
       getTelemetry: () => mgmtClient.getTelemetry(),

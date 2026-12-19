@@ -24,6 +24,7 @@ import type {PluginStorage} from '../storage.js';
 import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
+import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
 export interface TestPluginContextOptions {
@@ -39,6 +40,8 @@ export interface TestPluginContextOptions {
   device?: {
     info?: DeviceInfo;
     rci?: Partial<Pick<PluginRciManager, PluginRciManagerMethod>>;
+    /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
+    interfaces?: TestInterfacesOptions;
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -71,6 +74,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly tileTitles: string[];
   /** Toast calls and returned-handle dismissals in invocation order. */
   readonly toastCalls: TestPluginToastCall[];
+  /** The fake behind `context.device.interfaces`: set the replies it serves and read the calls the plugin made. */
+  readonly interfaces: TestInterfaces;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -332,9 +337,11 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     instance: options.storage?.instance ?? createStorage(),
     shared: options.storage?.shared ?? createStorage(),
   }));
+  const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
   const device = Object.freeze(Object.assign(Object.create(null) as PluginContext['device'], {
     info: options.device?.info ?? createDeviceInfo(),
     rci: createRciManager(options.device?.rci),
+    interfaces: interfaces.source,
   }));
   const appearance = Object.create(null) as PluginContext['appearance'];
 
@@ -450,6 +457,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     navigationCalls,
     tileTitles,
     toastCalls,
+    interfaces: interfaces.fake,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

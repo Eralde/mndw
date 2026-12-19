@@ -690,6 +690,8 @@ export class InterfacesService {
     }
   }
 
+  // Only a read that carried the key (not a poll reply) moves `lastChangeAt`: a poll reply lands some time after its
+  // tick, so counting it would make the next tick look recent and skip every second poll.
   // `execute()` sends at once and outside the queues: no widget batch makes it wait, and no preemption sends it twice.
   private pollOnce(): Observable<void> {
     const session = this.session;
@@ -727,8 +729,6 @@ export class InterfacesService {
 
       return;
     }
-
-    this.lastChangeAt = this.now();
 
     if (sameKey(key, this.cacheKey) || this.inFlight.full !== null) {
       return;

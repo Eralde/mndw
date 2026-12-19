@@ -1,5 +1,5 @@
 import {snapshotQueries} from '@rci-tools/interfaces';
-import {firstValueFrom} from 'rxjs';
+import {delay, firstValueFrom} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {LIVE_SNAPSHOT_QUERIES, configSnapshotQueries, isDslDevice} from './interfaces-queries.js';
 import {
@@ -290,11 +290,11 @@ describe('a refresh that finds a changed key', () => {
   });
 });
 
-describe('the last-change poller', () => {
-  const pollsOf = (device: FakeDevice): number => {
-    return device.posts.filter((post) => post.paths.length === 1 && post.paths[0] === LAST_CHANGE).length;
-  };
+const pollsOf = (device: FakeDevice): number => {
+  return device.posts.filter((post) => post.paths.length === 1 && post.paths[0] === LAST_CHANGE).length;
+};
 
+describe('the last-change poller', () => {
   it('runs while somebody subscribes, and a read after the last unsubscribe is a full one', async () => {
     const {service, device, listen} = setup();
 
@@ -357,11 +357,25 @@ describe('the last-change poller', () => {
   });
 });
 
-describe('a cache the poller cannot trust', () => {
-  const pollsOf = (device: FakeDevice): number => {
-    return device.posts.filter((post) => post.paths.length === 1 && post.paths[0] === LAST_CHANGE).length;
-  };
+describe('the last-change poll cadence', () => {
+  it('polls on every tick even when each reply takes a while', async () => {
+    const {service, device, listen} = setup();
+    const post = device.post.bind(device);
 
+    await read(service);
+
+    device.post = (url, data) => post(url, data).pipe(delay(POLL_MS * 0.4));
+
+    listen();
+
+    // Ticks at 0 (skipped: the read just brought the key) and 1..9 periods: nine polls, none lost to a late reply.
+    await settle(POLL_MS * 9.5);
+
+    expect(pollsOf(device)).toBe(9);
+  });
+});
+
+describe('a cache the poller cannot trust', () => {
   it('is marked stale when a poll fails, so the next read is a full one', async () => {
     const {service, device, listen, emitted} = setup();
 

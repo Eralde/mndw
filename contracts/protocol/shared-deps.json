@@ -14,12 +14,12 @@
     },
     {
       "bundle": "rci-tools-interfaces",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "specifiers": [
         "@rci-tools/interfaces"
       ],
       "framework": "base",
-      "url": "/shared/rci-tools-interfaces@0.1.0.js"
+      "url": "/shared/rci-tools-interfaces@0.1.1.js"
     },
     {
       "bundle": "rxjs",
@@ -124,7 +124,7 @@
   ],
   "importMap": {
     "@rci-tools/core": "/shared/rci-tools-core@0.7.0.js",
-    "@rci-tools/interfaces": "/shared/rci-tools-interfaces@0.1.0.js",
+    "@rci-tools/interfaces": "/shared/rci-tools-interfaces@0.1.1.js",
     "rxjs": "/shared/rxjs@7.8.2.js",
     "rxjs/operators": "/shared/rxjs-operators@7.8.2.js",
     "hash-wasm": "/shared/hash-wasm@4.12.0.js",

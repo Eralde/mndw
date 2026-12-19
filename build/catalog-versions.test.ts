@@ -36,7 +36,7 @@ const workspacePackageJsonPaths = (): string[] => {
 
 it('pins host-shared RCI packages once, in the catalog', () => {
   expect(workspaceCatalogVersion('@rci-tools/core')).toBe('0.7.0');
-  expect(workspaceCatalogVersion('@rci-tools/interfaces')).toBe('0.1.0');
+  expect(workspaceCatalogVersion('@rci-tools/interfaces')).toBe('0.1.1');
 });
 
 it('stamps catalog versions into shared dependencies', () => {

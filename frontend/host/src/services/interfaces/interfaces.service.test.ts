@@ -36,6 +36,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// The host's items carry no group: it is the list they sit in.
+const withoutGroup = ({group: _group, ...item}: {group: string}): object => item;
+
 describe('query lists', () => {
   it.each([
     {name: 'no DSL component', components: []},
@@ -48,22 +51,12 @@ describe('query lists', () => {
       features: {},
       components: Object.fromEntries(components.map((component) => [component.toLowerCase(), true])),
     };
-    const recipe = snapshotQueries(runtime).map(({key, group, path}) => ({key, group, path}));
+    const recipe = snapshotQueries(runtime);
     const dsl = isDslDevice(components);
 
-    const keyAndPath = ({key, path}: {key: string; path: string}): {key: string; path: string} => ({key, path});
-
-    // Key, path and group only: once the package sends `details` too (0.1.1), compare the whole item, `data` included.
-    expect(LIVE_SNAPSHOT_QUERIES.map(keyAndPath)).toEqual(
-      recipe.filter((query) => query.group === 'live').map(keyAndPath),
-    );
-    expect(configSnapshotQueries(dsl).map(keyAndPath)).toEqual(
-      recipe.filter((query) => query.group === 'config').map(keyAndPath),
-    );
-  });
-
-  it('ask for the per-layer details of the live interface state', () => {
-    expect(LIVE_SNAPSHOT_QUERIES.find((query) => query.path === SHOW)?.data).toEqual({details: 'yes'});
+    // The whole item, `data` included: the live query must keep asking for `details`.
+    expect(LIVE_SNAPSHOT_QUERIES).toEqual(recipe.filter((query) => query.group === 'live').map(withoutGroup));
+    expect(configSnapshotQueries(dsl)).toEqual(recipe.filter((query) => query.group === 'config').map(withoutGroup));
   });
 });
 

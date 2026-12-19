@@ -1,8 +1,17 @@
 <script lang="ts">
 import {onMount} from 'svelte';
-import type {PluginContext, RciQuery, Switchport} from '@mndw/sdk';
+import {InterfaceWriteError, type PluginContext, type RciQuery, type Switchport} from '@mndw/sdk';
+import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {scrollbar} from '@mndw/ui-svelte';
+import {
+  type InterfaceCollection,
+  type InterfaceStat,
+  PortEntity,
+  interfaceStat,
+  portPhy,
+  readBatch,
+} from '@rci-tools/interfaces';
 import PortColumn from './components/PortColumn.svelte';
 import {openRenameDialog} from './open-rename-dialog.js';
 import {openSettingsDialog} from './open-settings-dialog.js';
@@ -12,12 +21,8 @@ import {hasWarning, portWarning} from './model/health.js';
 import {type Rates, computeRates} from './model/rates.js';
 import {buildRows} from './model/rows.js';
 import {DEFAULT_SETTINGS, type WidgetSettings, parseSettings} from './model/settings.js';
-import {parseMaxSpeedMbps} from './rci/parse-capabilities.js';
-import {type Counters, parseCounters} from './rci/parse-counters.js';
-import {type LinkInfo, parseInterface} from './rci/parse-interface.js';
-import {parseHotspotDevices} from './rci/parse-port-data.js';
-import {readPortDescriptions, writePortDescription} from './rci/port-description.js';
-import {capabilitiesQuery, hotspotQuery, linkQuery, statQuery} from './rci/queries.js';
+import {type LinkInfo, linkFromEntity} from './model/link.js';
+import {hotspotQuery, parseHotspotDevices} from './rci/hotspot.js';
 
 let {context}: {context: PluginContext} = $props();
 
@@ -32,9 +37,14 @@ const hasDslComponent = context.device.info.hasComponent('dsl');
 const tooltipIdPrefix = `ports-tooltip-${context.instanceId}`;
 const SETTINGS_KEY = 'line-settings';
 const POLL_MS = 5000;
+// A little under the poll period: this widget's own last read is about POLL_MS old and is read again on every tick,
+// while a read another widget made in the last few seconds is reused.
+const MAX_AGE_MS = 4000;
+// svelte-ignore state_referenced_locally
+const interfaces = createInterfaces(context);
 
 let links = $state<Record<string, LinkInfo>>({});
-let counters = $state<Record<string, Counters>>({});
+let counters = $state<Record<string, InterfaceStat>>({});
 let rates = $state<Record<string, Rates | null>>({});
 let maxSpeeds = $state<Record<string, number>>({});
 let descriptions = $state<Record<string, string>>({});
@@ -66,52 +76,79 @@ const portTooltipCandidate = $derived(focusedPortId ?? hoveredPortId);
 
 let disposed = false;
 let polling = false;
+let capabilitiesRequested = false;
 let hotspotRequest = 0;
 
 function isUnavailablePort(port: Switchport): boolean {
   return port.type === 'dsl' && !hasDslComponent;
 }
 
-async function readCapabilities(): Promise<void> {
-  if (queryablePorts.length === 0) {
+// The maximum speed only refines the warning, so a failed read is ignored and the read is not repeated: the PHY does
+// not change while the widget is open.
+function readCapabilities(collection: InterfaceCollection): void {
+  const entities = queryablePorts
+    .map((port) => collection.get(port.interfaceId))
+    .filter((entity): entity is PortEntity => entity instanceof PortEntity);
+
+  if (capabilitiesRequested || entities.length === 0) {
     return;
   }
 
-  try {
-    const replies = await context.device.rci.query(
-      queryablePorts.map((port) => capabilitiesQuery(port)),
-    );
+  capabilitiesRequested = true;
 
-    if (disposed) {
-      return;
-    }
+  const batch = readBatch(portPhy, entities);
 
-    const next = {...maxSpeeds};
-
-    queryablePorts.forEach((port, index) => {
-      const maximum = parseMaxSpeedMbps(replies[index]);
-
-      if (maximum !== null) {
-        next[port.id] = maximum;
+  void context.device.rci.query(batch.queries)
+    .then((replies) => {
+      if (disposed) {
+        return;
       }
-    });
 
-    maxSpeeds = next;
-  } catch {
-    // The maximum speed only refines the warning; the port view works without it.
-  }
+      const results = batch.parse(replies);
+      const next = {...maxSpeeds};
+
+      for (const port of queryablePorts) {
+        const value = results.get(port.interfaceId)?.value;
+
+        if (value !== null && value !== undefined) {
+          next[port.id] = value.maxSpeedMbps;
+        }
+      }
+
+      maxSpeeds = next;
+    })
+    .catch(() => undefined);
 }
 
-async function readDescriptions(): Promise<void> {
-  try {
-    const next = await readPortDescriptions(context.device.rci);
+function applyCollection(collection: InterfaceCollection): void {
+  const nextLinks: Record<string, LinkInfo> = {};
+  const nextDescriptions: Record<string, string> = {};
 
-    if (!disposed) {
-      descriptions = next;
+  for (const port of ports) {
+    const entity = collection.get(port.interfaceId);
+
+    if (entity === null) {
+      continue;
     }
-  } catch {
-    // Port names are optional; the rest of the widget remains useful without them.
+
+    const description = entity.description.readConfig().trim();
+
+    if (description !== '') {
+      nextDescriptions[port.interfaceId] = description;
+    }
+
+    const link = isUnavailablePort(port) ? null : linkFromEntity(entity);
+
+    if (link !== null) {
+      nextLinks[port.id] = link;
+    }
   }
+
+  links = nextLinks;
+  descriptions = nextDescriptions;
+
+  syncTooltip(nextLinks);
+  readCapabilities(collection);
 }
 
 function loadSettings(): void {
@@ -141,22 +178,53 @@ function openSettings(): void {
   openSettingsDialog(context, settings, $translator, updateSettings);
 }
 
+// The device's own text for a refused write, if it gave any.
+function deviceMessage(error: InterfaceWriteError): string | null {
+  for (const failure of error.errors) {
+    for (const rciError of Object.values(failure.errors)) {
+      if (rciError.message.trim() !== '') {
+        return rciError.message;
+      }
+    }
+  }
+
+  return null;
+}
+
 async function saveName(
   port: Switchport,
   value: string | null,
 ): Promise<string | null> {
+  // Taken now, not when the dialog opened: the write is compared with the saved name of this collection.
+  const entity = interfaces.collection?.get(port.interfaceId) ?? null;
+
+  if (entity === null) {
+    return $translator.t('details.nameFailed');
+  }
+
   try {
-    await writePortDescription(context.device.rci, port.interfaceId, value);
-    descriptions = await readPortDescriptions(context.device.rci);
+    const result = await interfaces.source.apply(
+      entity.description.writeConfig(value ?? ''),
+      {signal: context.signal},
+    );
+
+    if (result.kind === 'unchanged' || disposed) {
+      return null;
+    }
+
     context.toast.success($translator.t('details.saved'), {
       key: 'port-name-saved',
     });
 
+    if (result.kind === 'written-not-reread') {
+      // The write and the save went through; writing again would change nothing, only a read is missing.
+      void interfaces.source.refresh({signal: context.signal}).catch(() => undefined);
+    }
+
     return null;
   } catch (error) {
-    return error instanceof Error && error.message !== ''
-      ? error.message
-      : $translator.t('details.nameFailed');
+    return (error instanceof InterfaceWriteError ? deviceMessage(error) : null)
+      ?? $translator.t('details.nameFailed');
   }
 }
 
@@ -228,69 +296,52 @@ async function poll(): Promise<void> {
   polling = true;
 
   try {
-    const requests: RciQuery[] = [];
-    const targets: Array<{port: Switchport; counter: boolean}> = [];
-
-    for (const port of queryablePorts) {
-      requests.push(linkQuery(port));
-      targets.push({port, counter: false});
-
-      if (inventory.hasPortStats) {
-        requests.push(statQuery(port));
-        targets.push({port, counter: true});
-      }
-    }
-
+    const statBatch = inventory.hasPortStats
+      ? readBatch(interfaceStat, queryablePorts.map((port) => ({name: port.interfaceId})))
+      : null;
+    const requests: RciQuery[] = [...(statBatch?.queries ?? [])];
     const hotspotIndex = tooltipPortId === null ? null : requests.length;
 
     if (hotspotIndex !== null) {
       requests.push(hotspotQuery());
     }
 
-    const replies = await context.device.rci.query(requests);
+    // Both start in this step, so the host sends them in one request. The link state arrives through the
+    // subscription to the collection, not through the result of the refresh.
+    const [refreshed, read] = await Promise.allSettled([
+      interfaces.source.refresh({maxAgeMs: MAX_AGE_MS, signal: context.signal}),
+      requests.length === 0 ? Promise.resolve([]) : context.device.rci.query(requests),
+    ]);
 
     if (disposed) {
       return;
     }
 
-    const nextLinks = {...links};
-    const nextCounters = {...counters};
-    const nextRates = {...rates};
+    if (read.status === 'fulfilled') {
+      if (statBatch !== null) {
+        const results = statBatch.parse(read.value);
+        const nextCounters = {...counters};
+        const nextRates = {...rates};
 
-    targets.forEach((target, index) => {
-      const reply = replies[index];
+        for (const port of queryablePorts) {
+          const parsed = results.get(port.interfaceId)?.value ?? null;
 
-      if (target.counter) {
-        const parsed = parseCounters(reply, target.port.interfaceId);
-
-        if (parsed !== null) {
-          nextRates[target.port.id] = computeRates(
-            nextCounters[target.port.id] ?? null,
-            parsed,
-          );
-          nextCounters[target.port.id] = parsed;
+          if (parsed !== null) {
+            nextRates[port.id] = computeRates(nextCounters[port.id] ?? null, parsed);
+            nextCounters[port.id] = parsed;
+          }
         }
-      } else {
-        const parsed = parseInterface(reply);
 
-        if (parsed !== null) {
-          nextLinks[target.port.id] = parsed;
-        }
+        counters = nextCounters;
+        rates = nextRates;
       }
-    });
 
-    links = nextLinks;
-    counters = nextCounters;
-    rates = nextRates;
-    if (hotspotIndex !== null && tooltipPortId !== null) {
-      hotspotDevices = parseHotspotDevices(replies[hotspotIndex]);
+      if (hotspotIndex !== null && tooltipPortId !== null) {
+        hotspotDevices = parseHotspotDevices(read.value[hotspotIndex]);
+      }
     }
-    stale = false;
-    syncTooltip(nextLinks);
-  } catch {
-    if (!disposed) {
-      stale = true;
-    }
+
+    stale = refreshed.status === 'rejected' || read.status === 'rejected';
   } finally {
     polling = false;
   }
@@ -409,8 +460,8 @@ onMount(() => {
     return;
   }
 
-  void readCapabilities();
-  void readDescriptions();
+  const collections = interfaces.collection$.subscribe(applyCollection);
+
   void poll();
   loadSettings();
 
@@ -423,6 +474,7 @@ onMount(() => {
 
   return () => {
     disposed = true;
+    collections.unsubscribe();
     subscription.unsubscribe();
     ticker.stop();
     hotspotRequest += 1;

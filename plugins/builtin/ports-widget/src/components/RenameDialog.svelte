@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
 import type {MndwInput} from '@mndw/ui';
-import {validatePortDescription} from '../rci/port-description.js';
+import {validatePortDescription} from '../model/description.js';
 
 let {
   description,

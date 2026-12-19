@@ -1,4 +1,4 @@
-import type {LinkInfo} from '../rci/parse-interface.js';
+import type {LinkInfo} from './link.js';
 
 export interface PortWarning {
   readonly slowerThanMaximum: boolean;

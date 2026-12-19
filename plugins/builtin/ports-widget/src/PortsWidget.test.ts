@@ -1,14 +1,22 @@
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, expect, it, vi} from 'vitest';
 import {computeTooltipCoords} from '@mndw/ui';
-import type {DeviceInfo, PluginInstance, RciQuery, Switchports} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type DeviceInfo,
+  type InterfaceApplyResult,
+  type InterfaceReplies,
+  InterfaceWriteError,
+  type PluginInstance,
+  type RciQuery,
+  type Switchports,
+} from '@mndw/sdk';
+import {createTestI18n, createTestInterfaceReplies, createTestPluginContext} from '@mndw/sdk/testing';
 import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
 import manifest from '../manifest.json';
 import countersReply from './fixtures/counters.json';
+import interfacesFixture from './fixtures/interfaces.KN-4310.json';
 import switchportsFixture from './fixtures/switchports.json';
-import upReply from './fixtures/interface-up-100.json';
 import portColumnSource from './components/PortColumn.svelte?raw';
 import portsWidgetSource from './PortsWidget.svelte?raw';
 import PortsWidget from './PortsWidget.svelte';
@@ -17,10 +25,12 @@ import {createInstance} from './index.js';
 type RciReply = Record<string, unknown>;
 
 interface RciState {
-  links: Record<string, RciReply>;
+  /** `show interface`, keyed the way the device keys it. */
+  show: Record<string, RciReply>;
+  /** `show sc interface`, keyed by interface id. */
+  sc: Record<string, RciReply>;
   counters: Record<string, RciReply>;
   capabilities: Record<string, RciReply>;
-  rcInterfaces: Record<string, RciReply>;
   hotspot: RciReply;
   fail: boolean;
 }
@@ -86,64 +96,83 @@ function counterSnapshot(timestamp: number, rxBytes: number, txBytes: number): R
 }
 
 function defaultState(switchports: Switchports): RciState {
-  const links: Record<string, RciReply> = {};
   const counterMap: Record<string, RciReply> = {};
   const capabilityMap: Record<string, RciReply> = {};
 
   for (const port of switchports.list) {
-    links[port.interfaceId] = {id: port.interfaceId, link: 'down'};
     counterMap[port.interfaceId] = counterSnapshot(8380, 1_000_000, 500_000);
     capabilityMap[port.interfaceId] = capabilities(port.id === 'LAN5' ? 10000 : 1000);
   }
 
-  links['GigabitEthernet1/0'] = {
-    'id': 'GigabitEthernet1/0',
-    'link': 'up',
-    'speed': '1000',
-    'duplex': 'full',
-    'auto-negotiation': 'on',
-    'flow-control': 'off',
-    'eee': 'off',
-    'last-change': '8300.000000',
-  };
-  links['GigabitEthernet0/3'] = upReply;
   counterMap['GigabitEthernet0/3'] = countersReply;
 
   return {
-    links,
+    show: structuredClone(interfacesFixture.show) as Record<string, RciReply>,
+    sc: structuredClone(interfacesFixture.sc) as Record<string, RciReply>,
     counters: counterMap,
     capabilities: capabilityMap,
-    rcInterfaces: {},
     hotspot: {host: []},
     fail: false,
   };
 }
 
+/** The `show interface` entry of one interface; the fixture keys them by label, so it is found by `id`. */
+function showEntry(state: RciState, interfaceId: string): RciReply {
+  const entry = Object.values(state.show).find((candidate) => candidate.id === interfaceId);
+
+  if (entry === undefined) {
+    throw new Error(`no show entry for ${interfaceId}`);
+  }
+
+  return entry;
+}
+
+/** Changes live fields of one interface; a `undefined` value removes the field. */
+function patchShow(state: RciState, interfaceId: string, patch: RciReply): void {
+  const entry = showEntry(state, interfaceId);
+
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete entry[key];
+    } else {
+      entry[key] = value;
+    }
+  }
+}
+
+function setDescription(state: RciState, interfaceId: string, description: string | null): void {
+  const entry = state.sc[interfaceId] ?? (state.sc[interfaceId] = {});
+
+  if (description === null) {
+    delete entry.description;
+  } else {
+    entry.description = description;
+  }
+}
+
+/** The replies the host would hold for this state. Copies, because the helper freezes what it is given. */
+function interfaceReplies(state: RciState): InterfaceReplies {
+  return createTestInterfaceReplies({
+    show: structuredClone(state.show),
+    sc: structuredClone(state.sc),
+    ipoe: {},
+  });
+}
+
+function queryData(query: RciQuery): Record<string, unknown> {
+  return (query.data ?? {}) as Record<string, unknown>;
+}
+
 function replyFor(query: RciQuery, state: RciState): unknown {
-  const name = typeof query.data?.name === 'string' ? query.data.name : '';
+  const name = typeof queryData(query).name === 'string' ? queryData(query).name as string : '';
 
   switch (query.path) {
-    case 'show.interface':
-      return state.links[name] ?? {};
     case 'show.interface.stat':
       return state.counters[name] ?? {};
     case 'show.interface.ethernet.capabilities':
       return state.capabilities[name] ?? {};
-    case 'show.rc.interface':
-      return state.rcInterfaces;
     case 'show.ip.hotspot':
       return state.hotspot;
-    case 'interface': {
-      const description = query.data?.description;
-
-      if (description !== null && typeof description === 'object' && 'no' in description) {
-        delete state.rcInterfaces[name];
-      } else if (typeof description === 'string') {
-        state.rcInterfaces[name] = {description};
-      }
-
-      return {};
-    }
     default:
       return {};
   }
@@ -191,6 +220,8 @@ interface HarnessOptions {
   readonly switchports?: Switchports;
   readonly components?: readonly string[];
   readonly state?: RciState;
+  /** Answers `device.interfaces.apply()`. Default: saves the description into `state.sc`, like the host. */
+  readonly apply?: (queries: readonly RciQuery[], publish: () => InterfaceReplies) => Promise<InterfaceApplyResult>;
   readonly storedSettings?: unknown;
   readonly useInstance?: boolean;
 }
@@ -211,10 +242,41 @@ async function createHarness(options: HarnessOptions = {}) {
     return observableOf(list.map((query) => replyFor(query, state)));
   });
   const i18n = createTestI18n(messages);
+  let setReplies: (replies: InterfaceReplies) => void = () => undefined;
+  // The host re-reads after a write and publishes the result; the fake plays that through this.
+  const publish = (): InterfaceReplies => {
+    const replies = interfaceReplies(state);
+
+    setReplies(replies);
+
+    return replies;
+  };
+  const apply = async (queries: readonly RciQuery[]): Promise<InterfaceApplyResult> => {
+    if (options.apply !== undefined) {
+      return options.apply(queries, publish);
+    }
+
+    for (const query of queries) {
+      const {description, name} = queryData(query);
+
+      if (query.path === 'interface' && typeof name === 'string') {
+        setDescription(state, name, typeof description === 'string' ? description : null);
+      }
+    }
+
+    return {kind: 'written', replies: publish()};
+  };
   const fixture = createTestPluginContext({
     i18n,
-    device: {info: deviceInfo(switchports, options.components), rci: {queue: queue as never}},
+    device: {
+      info: deviceInfo(switchports, options.components),
+      rci: {queue: queue as never},
+      interfaces: {replies: interfaceReplies(state), apply},
+    },
   });
+
+  setReplies = (replies) => fixture.interfaces.setReplies(replies);
+
   const target = document.createElement('div');
 
   document.body.append(target);
@@ -247,6 +309,8 @@ async function createHarness(options: HarnessOptions = {}) {
     },
     fixture,
     i18n,
+    /** Makes the changes made to `state.show` and `state.sc` the device's current replies. */
+    publish,
     state,
     target,
   };
@@ -320,11 +384,12 @@ it('keeps a DSL port visible and idle when firmware has no DSL component', async
   }
 });
 
-it('polls and draws the DSL port when firmware has the DSL component', async () => {
+it('reads only counters for the DSL port when firmware has the DSL component', async () => {
   const switchports = kn2410DslInventory();
   const state = defaultState(switchports);
 
-  state.links.Dsl0 = {id: 'Dsl0', link: 'up', speed: '100', duplex: 'full'};
+  // No DSL device sample exists; the entry holds the fields the entity reads.
+  state.show.Dsl0 = {id: 'Dsl0', type: 'Dsl', link: 'up', opmode: 'VDSL2'};
 
   const harness = await createHarness({
     switchports,
@@ -337,14 +402,35 @@ it('polls and draws the DSL port when firmware has the DSL component', async () 
     const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] .port-trigger');
     const icon = harness.target.querySelector<HTMLElement>('[data-port-id="DSL"] mndw-switchport');
 
-    expect(dslQueries.map((query) => query.path).sort()).toEqual([
-      'show.interface',
-      'show.interface.ethernet.capabilities',
-      'show.interface.stat',
-    ]);
+    expect(dslQueries.map((query) => query.path)).toEqual(['show.interface.stat']);
     expect(trigger?.classList.contains('up')).toBe(true);
     expect(trigger?.hasAttribute('title')).toBe(false);
     expect(icon?.hasAttribute('disabled')).toBe(false);
+  } finally {
+    await harness.close();
+  }
+});
+
+it.each([
+  ['ADSL', {link: 'up', opmode: 'ADSL2+'}, ['', 'ADSL']],
+  ['VDSL', {link: 'up', opmode: 'VDSL2'}, ['', 'VDSL']],
+  ['no technology without a link', {link: 'down', opmode: 'VDSL2'}, ['—', '—']],
+])('shows %s in place of the DSL speed and duplex', async (_name, show, [speed, duplex]) => {
+  const switchports = kn2410DslInventory();
+  const state = defaultState(switchports);
+
+  state.show.Dsl0 = {id: 'Dsl0', type: 'Dsl', ...show};
+
+  const harness = await createHarness({
+    switchports,
+    components: ['dsl'],
+    state,
+    storedSettings: {rows: ['speed', 'duplex']},
+  });
+
+  try {
+    expect(harness.target.querySelector('[data-port-id="DSL"] .speed')?.textContent?.trim()).toBe(speed);
+    expect(harness.target.querySelector('[data-port-id="DSL"] .duplex')?.textContent?.trim()).toBe(duplex);
   } finally {
     await harness.close();
   }
@@ -398,8 +484,8 @@ it('shows down, slow and full-speed links in the view and the accessible name', 
 it('shows a dash when an up link has unknown speed or duplex', async () => {
   const state = defaultState(inventory());
 
-  state.links['GigabitEthernet0/1'] = {link: 'up', duplex: 'full'};
-  state.links['GigabitEthernet0/2'] = {link: 'up', speed: '1000'};
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', duplex: 'full'});
+  patchShow(state, 'GigabitEthernet0/2', {link: 'up', speed: '1000'});
 
   const harness = await createHarness({
     state,
@@ -424,12 +510,8 @@ it('shows a dash when an up link has unknown speed or duplex', async () => {
 it('maps the router link and switchport metadata onto mndw-switchport', async () => {
   const harness = await createHarness();
 
-  harness.state.links['GigabitEthernet0/3'] = {
-    ...harness.state.links['GigabitEthernet0/3'],
-    active: 'sfp',
-    role: ['inet'],
-  };
-  harness.fixture.tick();
+  patchShow(harness.state, 'GigabitEthernet0/3', {sfp: {transceiver: 'external', combo: true}});
+  harness.publish();
   await flush();
 
   try {
@@ -441,7 +523,10 @@ it('maps the router link and switchport metadata onto mndw-switchport', async ()
     expect(switchport?.hasAttribute('reversed')).toBe(true);
     expect(switchport?.getAttribute('active')).toBe('sfp');
     expect(switchport?.hasAttribute('link')).toBe(true);
-    expect(switchport?.getAttribute('port-role')).toBe('inet');
+    expect(harness.target.querySelector('[data-port-id="WAN"] mndw-switchport')?.getAttribute('port-role')).toBe(
+      'inet',
+    );
+    expect(switchport?.getAttribute('port-role')).toBe('');
   } finally {
     await harness.close();
   }
@@ -450,7 +535,7 @@ it('maps the router link and switchport metadata onto mndw-switchport', async ()
 it('opens the linked port tooltip with statistics, description, and active devices', async () => {
   const state = defaultState(inventory());
 
-  state.rcInterfaces['GigabitEthernet0/3'] = {description: 'Office uplink'};
+  setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
   state.hotspot = {
     host: [
       {active: true, port: '4', name: 'Work laptop'},
@@ -477,7 +562,7 @@ it('opens the linked port tooltip with statistics, description, and active devic
     expect(tooltip?.textContent).toContain('Work laptop');
     expect(tooltip?.textContent).toContain('Mesh client');
     expect(tooltip?.textContent).not.toContain('Offline client');
-    expect(tooltip?.textContent).toContain('Link changed 2 hours ago');
+    expect(tooltip?.textContent).toContain('Link changed 29 minutes ago');
     expect(tooltip?.textContent).toContain('Maximum 1 Gb/s');
     expect(portColumnSource).toMatch(
       /\.tooltip\s*\{[^}]*padding:\s*var\(--mndw-space-1\)\s+var\(--mndw-space-2\)[^}]*font:\s*var\(--mndw-type-caption\)/su,
@@ -565,7 +650,7 @@ it('wraps and clamps long descriptions without changing equal column sizing', as
   const state = defaultState(inventory());
   const longName = '11111231312 Living room media server';
 
-  state.rcInterfaces['GigabitEthernet0/3'] = {description: longName};
+  setDescription(state, 'GigabitEthernet0/3', longName);
 
   const harness = await createHarness({state, storedSettings: {rows: ['description']}});
 
@@ -607,8 +692,8 @@ it('reserves two description lines for empty, short, and long names', async () =
   const state = defaultState(inventory());
   const longName = 'Living room media server';
 
-  state.rcInterfaces['GigabitEthernet0/3'] = {description: 'Office'};
-  state.rcInterfaces['GigabitEthernet0/2'] = {description: longName};
+  setDescription(state, 'GigabitEthernet0/3', 'Office');
+  setDescription(state, 'GigabitEthernet0/2', longName);
 
   const harness = await createHarness({state, storedSettings: {rows: ['description']}});
 
@@ -859,122 +944,164 @@ it('does not open a tooltip or hotspot request for a down port', async () => {
   }
 });
 
-it('saves and clears a port name from the rename modal only after Save', async () => {
+function openRename(harness: Awaited<ReturnType<typeof createHarness>>, layerIndex: number) {
+  harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .description')?.click();
+
+  const layer = harness.fixture.overlay.layers[layerIndex];
+
+  if (layer === undefined) {
+    throw new Error('rename modal not rendered');
+  }
+
+  return {
+    layer,
+    type(value: string): void {
+      const input = layer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+      if (input === null) {
+        throw new Error('rename modal not rendered');
+      }
+
+      input.value = value;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    },
+    press(button: 'save' | 'clear' | 'cancel'): void {
+      layer.contentElement.querySelector<HTMLElement>(`mndw-button.${button}`)?.click();
+    },
+  };
+}
+
+const WRITE_LAN4 = (description: unknown): RciQuery => ({
+  path: 'interface',
+  data: {description, name: 'GigabitEthernet0/3'},
+  extractData: false,
+});
+
+it('saves and clears a port name through the shared interface write only after Save', async () => {
   const harness = await createHarness();
-  const overlay = harness.fixture.overlay;
+  const description = (): string | null | undefined =>
+    harness.target.querySelector('[data-port-id="LAN4"] .description-text')?.textContent;
 
   try {
-    harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
+    const first = openRename(harness, 0);
 
-    const renameLayer = overlay.layers[0];
-
-    if (renameLayer === undefined) {
-      throw new Error('rename modal not rendered');
-    }
-
-    const input = renameLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
-
-    if (input === null) {
-      throw new Error('rename modal not rendered');
-    }
-
-    input.value = '  Office uplink  ';
-    input.dispatchEvent(new Event('input', {bubbles: true}));
-    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
+    first.type('  Office uplink  ');
+    first.press('save');
     await flush();
 
-    expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toEqual({description: 'Office uplink'});
-    expect(harness.target.querySelector('[data-port-id="LAN4"] .description-text')?.textContent).toBe('Office uplink');
-    expect(renameLayer.state).toBe('closed');
-    expect(harness.batches.some((batch) => batch.some((query) => query.path === 'interface'))).toBe(true);
-    expect(harness.batches.some((batch) => batch.some((query) => query.path === 'system.configuration.save'))).toBe(
-      true,
-    );
+    expect(harness.fixture.interfaces.applyCalls).toEqual([[WRITE_LAN4('Office uplink')]]);
+    expect(harness.batches.flat().some((query) => query.path === 'system.configuration.save')).toBe(false);
+    expect(description()).toBe('Office uplink');
+    expect(first.layer.state).toBe('closed');
+    expect(harness.fixture.toastCalls).toMatchObject([{type: 'success', message: 'Port name saved'}]);
 
-    harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
+    const clear = openRename(harness, 1);
 
-    const clearLayer = overlay.layers[1];
-
-    clearLayer?.contentElement.querySelector('mndw-button.clear')?.click();
+    clear.press('clear');
     await flush();
 
-    expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toEqual({description: 'Office uplink'});
-    expect(harness.batches.filter((batch) => batch.some((query) => query.path === 'interface'))).toHaveLength(1);
+    expect(harness.fixture.interfaces.applyCalls).toHaveLength(1);
 
-    clearLayer?.contentElement.querySelector('mndw-button.save')?.click();
+    clear.press('save');
     await flush();
 
-    expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toBeUndefined();
-    expect(clearLayer?.state).toBe('closed');
+    expect(harness.fixture.interfaces.applyCalls.at(-1)).toEqual([WRITE_LAN4({no: true})]);
+    expect(description()).toBe('');
+    expect(clear.layer.state).toBe('closed');
 
-    const writeBatch = harness.batches.findLast((batch) => batch.some((query) => query.path === 'interface'));
+    const cancel = openRename(harness, 2);
 
-    expect(writeBatch?.[0].data?.description).toEqual({no: true});
-
-    harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
-
-    const cancelLayer = overlay.layers[2];
-
-    if (cancelLayer === undefined) {
-      throw new Error('rename modal not rendered for cancel');
-    }
-
-    const cancelInput = cancelLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
-
-    if (cancelInput === null) {
-      throw new Error('rename modal not rendered for cancel');
-    }
-
-    cancelInput.value = 'Do not save';
-    cancelInput.dispatchEvent(new Event('input', {bubbles: true}));
-    cancelLayer.contentElement.querySelector('mndw-button.cancel')?.click();
+    cancel.type('Do not save');
+    cancel.press('cancel');
     await flush();
 
-    expect(harness.state.rcInterfaces['GigabitEthernet0/3']).toBeUndefined();
-    expect(harness.batches.filter((batch) => batch.some((query) => query.path === 'interface'))).toHaveLength(2);
-    expect(cancelLayer.state).toBe('closed');
+    expect(harness.fixture.interfaces.applyCalls).toHaveLength(2);
+    expect(cancel.layer.state).toBe('closed');
   } finally {
     await harness.close();
   }
 });
 
-it('keeps validation and router errors inside the rename modal', async () => {
-  const harness = await createHarness();
-  const overlay = harness.fixture.overlay;
+it('closes the rename modal without a write or a toast when the name is unchanged', async () => {
+  const state = defaultState(inventory());
+
+  setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
+
+  const harness = await createHarness({state});
 
   try {
-    harness.target.querySelector('[data-port-id="LAN4"] .description')?.click();
+    const rename = openRename(harness, 0);
 
-    const renameLayer = overlay.layers[0];
-
-    if (renameLayer === undefined) {
-      throw new Error('rename modal not rendered');
-    }
-
-    const input = renameLayer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-input');
-
-    if (input === null) {
-      throw new Error('rename modal not rendered');
-    }
-
-    input.value = 'x'.repeat(65);
-    input.dispatchEvent(new Event('input', {bubbles: true}));
-    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
+    rename.type('Office uplink');
+    rename.press('save');
     await flush();
 
-    expect(renameLayer.contentElement.querySelector('[role="alert"]')?.textContent).toContain(
-      '64 characters or fewer',
+    expect(harness.fixture.interfaces.applyCalls).toEqual([]);
+    expect(harness.fixture.toastCalls).toEqual([]);
+    expect(rename.layer.state).toBe('closed');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps validation and write errors inside the rename modal', async () => {
+  let failure = new Error('not set');
+  const harness = await createHarness({
+    apply: () => Promise.reject(failure),
+  });
+
+  try {
+    const rename = openRename(harness, 0);
+    const alert = (): string | null | undefined =>
+      rename.layer.contentElement.querySelector('[role="alert"]')?.textContent;
+
+    rename.type('x'.repeat(65));
+    rename.press('save');
+    await flush();
+
+    expect(alert()).toContain('64 characters or fewer');
+    expect(harness.fixture.interfaces.applyCalls).toEqual([]);
+
+    failure = new InterfaceWriteError(
+      [{query: WRITE_LAN4('Office uplink'), errors: {interface: {code: 'x', message: 'Description too long'}}}],
+      null,
     );
-    expect(harness.batches.some((batch) => batch.some((query) => query.path === 'interface'))).toBe(false);
-
-    input.value = 'Office uplink';
-    input.dispatchEvent(new Event('input', {bubbles: true}));
-    harness.state.fail = true;
-    renameLayer.contentElement.querySelector('mndw-button.save')?.click();
+    rename.type('Office uplink');
+    rename.press('save');
     await flush();
 
-    expect(renameLayer.contentElement.querySelector('[role="alert"]')?.textContent).toContain('rci unavailable');
-    expect(renameLayer.isOpen).toBe(true);
+    expect(alert()).toContain('Description too long');
+
+    failure = new Error('rci unavailable');
+    rename.press('save');
+    await flush();
+
+    expect(alert()).toContain('Could not save the port name.');
+    expect(rename.layer.isOpen).toBe(true);
+    expect(harness.fixture.toastCalls).toEqual([]);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('treats a write that was not read back as saved and reads again without writing again', async () => {
+  const harness = await createHarness({
+    apply: (_queries, publish) =>
+      Promise.resolve({kind: 'written-not-reread', replies: publish(), error: new Error('read')}),
+  });
+
+  try {
+    const refreshes = harness.fixture.interfaces.refreshCalls.length;
+    const rename = openRename(harness, 0);
+
+    rename.type('Office uplink');
+    rename.press('save');
+    await flush();
+
+    expect(rename.layer.state).toBe('closed');
+    expect(harness.fixture.toastCalls).toMatchObject([{type: 'success', message: 'Port name saved'}]);
+    expect(harness.fixture.interfaces.applyCalls).toHaveLength(1);
+    expect(harness.fixture.interfaces.refreshCalls).toHaveLength(refreshes + 1);
   } finally {
     await harness.close();
   }
@@ -1206,7 +1333,7 @@ it('moves the focus between ports with the arrow keys', async () => {
 it('provides one roving description stop and opens rename from that row', async () => {
   const state = defaultState(inventory());
 
-  state.rcInterfaces['GigabitEthernet0/3'] = {description: 'Office uplink'};
+  setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
 
   const harness = await createHarness({state});
 
@@ -1266,6 +1393,7 @@ it('shows the empty message without polling when the router has no port inventor
     expect(harness.target.textContent).toContain('Port layout is not available for this router');
     expect(harness.target.querySelectorAll('[data-port-id]')).toHaveLength(0);
     expect(harness.batches).toHaveLength(0);
+    expect(harness.fixture.interfaces.refreshCalls).toEqual([]);
   } finally {
     await harness.close();
   }
@@ -1281,7 +1409,7 @@ it('omits tooltip totals and stat queries without port statistics', async () => 
     const text = harness.target.querySelector('.tooltip')?.textContent ?? '';
 
     expect(text).toContain('Link changed');
-    expect(text).toContain('2 hours ago');
+    expect(text).toContain('29 minutes ago');
     expect(text).not.toContain('RX ');
     expect(harness.batches.some((batch) => batch.some((query) => query.path === 'show.interface.stat'))).toBe(false);
   } finally {
@@ -1289,46 +1417,57 @@ it('omits tooltip totals and stat queries without port statistics', async () => 
   }
 });
 
-it('fetches hotspot data on tooltip open and only polls it while a tooltip stays open', async () => {
+it('reads counters and the open tooltip hotspot in one request per tick, and capabilities once', async () => {
   const harness = await createHarness();
 
   try {
-    expect(harness.batches).toHaveLength(3);
+    expect(harness.batches).toHaveLength(2);
     expect(harness.batches[0].every((query) => query.path === 'show.interface.ethernet.capabilities')).toBe(true);
+    expect(harness.batches[0]).toHaveLength(6);
+    expect(harness.batches[1].every((query) => query.path === 'show.interface.stat')).toBe(true);
+    expect(harness.batches[1]).toHaveLength(6);
 
-    expect(harness.batches[1].map((query) => query.path)).toEqual(['show.rc.interface']);
-
-    const pollQueries = harness.batches[2];
-
-    expect(pollQueries.filter((query) => query.path === 'show.interface')).toHaveLength(6);
-    expect(pollQueries.filter((query) => query.path === 'show.interface.stat')).toHaveLength(6);
-
-    expect(harness.batches[2].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
     harness.fixture.tick();
     await flush();
 
-    expect(harness.batches).toHaveLength(4);
-    expect(harness.batches[3]).toHaveLength(12);
-    expect(harness.batches[3].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.batches).toHaveLength(3);
+    expect(harness.batches[2].every((query) => query.path === 'show.interface.stat')).toBe(true);
 
     const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .port-trigger');
 
     trigger?.focus();
     await flush();
-    expect(harness.batches[4]).toHaveLength(1);
-    expect(harness.batches[4][0].path).toBe('show.ip.hotspot');
+    expect(harness.batches[3]).toEqual([{path: 'show.ip.hotspot'}]);
 
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[5]).toHaveLength(13);
-    expect(harness.batches[5].at(-1)?.path).toBe('show.ip.hotspot');
+    expect(harness.batches[4]).toHaveLength(7);
+    expect(harness.batches[4].at(-1)?.path).toBe('show.ip.hotspot');
 
     trigger?.blur();
     await flush();
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[6]).toHaveLength(12);
-    expect(harness.batches[6].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.batches[5]).toHaveLength(6);
+    expect(harness.batches[5].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('refreshes the shared interface read on every tick with a maximum age under the poll period', async () => {
+  const harness = await createHarness();
+
+  try {
+    harness.fixture.tick();
+    await flush();
+
+    expect(harness.fixture.interfaces.refreshCalls).toEqual([
+      {maxAgeMs: 4000, signal: expect.any(AbortSignal)},
+      {maxAgeMs: 4000, signal: expect.any(AbortSignal)},
+    ]);
+    expect(harness.batches.flat().some((query) => ['show.interface', 'show.rc.interface'].includes(query.path)))
+      .toBe(false);
   } finally {
     await harness.close();
   }

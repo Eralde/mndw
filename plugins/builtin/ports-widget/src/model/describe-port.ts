@@ -2,7 +2,7 @@ import type {Switchport} from '@mndw/sdk';
 import type {Translator} from '@mndw/sdk/svelte';
 import {portWarning} from './health.js';
 import {formatSpeed} from './speed.js';
-import type {LinkInfo} from '../rci/parse-interface.js';
+import type {LinkInfo} from './link.js';
 
 type Messages = Pick<Translator, 't' | 'formatNumber'>;
 
@@ -31,7 +31,7 @@ export function speedPhrase(link: LinkInfo | null, translator: Messages): string
     return translator.t('speed.duplex', {speed, duplex});
   }
 
-  return speed ?? duplex;
+  return speed ?? duplex ?? link.dslTechnology;
 }
 
 /** The focusable port's accessible name, including its current description and link warning. */

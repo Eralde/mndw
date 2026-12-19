@@ -1,4 +1,4 @@
-import type {Counters} from '../rci/parse-counters.js';
+import type {InterfaceStat} from '@rci-tools/interfaces';
 
 export interface Rates {
   readonly rxBitsPerSecond: number | null;
@@ -14,7 +14,7 @@ function bitsPerSecond(from: number | null, to: number | null, seconds: number):
 }
 
 /** Per-direction bit rates; a decreased counter (a reset) yields no rate for that direction. */
-export function computeRates(previous: Counters | null, current: Counters | null): Rates | null {
+export function computeRates(previous: InterfaceStat | null, current: InterfaceStat | null): Rates | null {
   if (previous === null || current === null) {
     return null;
   }

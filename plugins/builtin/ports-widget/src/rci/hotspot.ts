@@ -1,29 +1,13 @@
-import {isRecord} from './value.js';
+import type {RciQuery} from '@mndw/sdk';
 
-export type PortDescriptions = Record<string, string>;
 export type HotspotDevices = Record<string, string[]>;
 
-export function parsePortDescriptions(reply: unknown): PortDescriptions {
-  if (!isRecord(reply)) {
-    return {};
-  }
+export function hotspotQuery(): RciQuery {
+  return {path: 'show.ip.hotspot'};
+}
 
-  const root = isRecord(reply.interface) ? reply.interface : reply;
-  const descriptions: PortDescriptions = {};
-
-  for (const [interfaceId, value] of Object.entries(root)) {
-    if (!isRecord(value) || typeof value.description !== 'string') {
-      continue;
-    }
-
-    const description = value.description.trim();
-
-    if (description !== '') {
-      descriptions[interfaceId] = description;
-    }
-  }
-
-  return descriptions;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function firstString(...values: unknown[]): string | null {

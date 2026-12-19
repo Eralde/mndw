@@ -1,22 +1,6 @@
 import {expect, it} from 'vitest';
 import hotspotReply from '../fixtures/show-ip-hotspot.KN-4310.sanitized.json';
-import rcInterfaceReply from '../fixtures/show-rc-interface.KN-4310.sanitized.json';
-import {parseHotspotDevices, parsePortDescriptions} from './parse-port-data.js';
-
-it('reads and trims descriptions keyed by interface id', () => {
-  expect(parsePortDescriptions({
-    GigabitEthernet0: {description: '  Office uplink  '},
-    GigabitEthernet1: {description: ''},
-    GigabitEthernet2: {description: {no: true}},
-  })).toEqual({GigabitEthernet0: 'Office uplink'});
-});
-
-it('reads descriptions from the sanitized router configuration sample', () => {
-  const descriptions = parsePortDescriptions(rcInterfaceReply);
-
-  expect(descriptions['GigabitEthernet0/Vlan1']).toBe('Home VLAN');
-  expect(descriptions.GigabitEthernet1).toBe('Broadband connection');
-});
+import {parseHotspotDevices} from './hotspot.js';
 
 it('maps active wired and Mesh hotspot entries by physical port label', () => {
   expect(parseHotspotDevices({
@@ -36,5 +20,4 @@ it('maps active wired and Mesh hosts from the sanitized router hotspot sample', 
 
 it('ignores malformed hotspot data', () => {
   expect(parseHotspotDevices({host: 'bad'})).toEqual({});
-  expect(parsePortDescriptions(null)).toEqual({});
 });

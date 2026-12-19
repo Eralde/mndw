@@ -1,8 +1,8 @@
 import {expect, it} from 'vitest';
-import type {Counters} from '../rci/parse-counters.js';
+import type {InterfaceStat} from '@rci-tools/interfaces';
 import {computeRates} from './rates.js';
 
-function counters(timestamp: number, rx: number | null, tx: number | null): Counters {
+function counters(timestamp: number, rx: number | null, tx: number | null): InterfaceStat {
   return {
     timestampSeconds: timestamp,
     rxBytes: rx,

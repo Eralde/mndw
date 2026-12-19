@@ -7,8 +7,8 @@ import {formatBitRate} from '../model/bit-rate.js';
 import {formatPortSpeed, formatSpeed} from '../model/speed.js';
 import type {RowKind} from '../model/settings.js';
 import type {Rates} from '../model/rates.js';
-import type {Counters} from '../rci/parse-counters.js';
-import type {LinkInfo, LinkStatus} from '../rci/parse-interface.js';
+import type {InterfaceStat} from '@rci-tools/interfaces';
+import type {LinkInfo, LinkStatus} from '../model/link.js';
 
 let {
   port,
@@ -46,7 +46,7 @@ let {
   rowKinds: readonly RowKind[];
   status: LinkStatus;
   link: LinkInfo | null;
-  counters: Counters | null;
+  counters: InterfaceStat | null;
   rates: Rates | null;
   description: string | null;
   devices: readonly string[];
@@ -91,12 +91,21 @@ function rowValue(kind: RowKind): string {
     case 'description':
       return description ?? '';
     case 'speed':
+      // A DSL line has no negotiated speed; its technology takes the duplex row.
+      if (status === 'up' && link?.dslTechnology != null) {
+        return '';
+      }
+
       if (status !== 'up' || link?.speedMbps == null) {
         return MISSING_VALUE;
       }
 
       return formatPortSpeed(link.speedMbps, translator);
     case 'duplex':
+      if (status === 'up' && link?.dslTechnology != null) {
+        return link.dslTechnology;
+      }
+
       return status === 'up' && link?.duplex !== null
           && link?.duplex !== undefined
         ? translator.t(`duplex.short.${link.duplex}`)

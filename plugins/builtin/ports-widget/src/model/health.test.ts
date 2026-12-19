@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import type {LinkInfo} from '../rci/parse-interface.js';
+import type {LinkInfo} from './link.js';
 import {hasWarning, portWarning} from './health.js';
 
 function link(overrides: Partial<LinkInfo> = {}): LinkInfo {
@@ -11,7 +11,9 @@ function link(overrides: Partial<LinkInfo> = {}): LinkInfo {
     flowControl: true,
     eee: false,
     lastChangeSeconds: 1,
-    hasSfp: false,
+    dslTechnology: null,
+    role: null,
+    activeMedium: '',
     ...overrides,
   };
 }

@@ -2,7 +2,7 @@ import {expect, it} from 'vitest';
 import type {Switchport} from '@mndw/sdk';
 import {createTestI18n} from '@mndw/sdk/testing';
 import messages from '../../i18n/en.json';
-import type {LinkInfo} from '../rci/parse-interface.js';
+import type {LinkInfo} from './link.js';
 import {describePort} from './describe-port.js';
 
 const en = createTestI18n(messages);
@@ -27,7 +27,9 @@ function link(overrides: Partial<LinkInfo> = {}): LinkInfo {
     flowControl: true,
     eee: false,
     lastChangeSeconds: 1,
-    hasSfp: false,
+    dslTechnology: null,
+    role: null,
+    activeMedium: '',
     ...overrides,
   };
 }

@@ -229,6 +229,7 @@ export class MndwInput extends LitElement {
         <slot name="prefix" part="prefix" @slotchange=${this.onAdornmentSlotChange}></slot>
         <input
           part="input"
+          id="input"
           type=${this._effectiveType}
           @input=${this.onInnerInput}
           @focus=${this.onInnerFocus}

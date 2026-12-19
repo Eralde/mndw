@@ -299,16 +299,32 @@ describe('PluginUpload', () => {
     }
   });
 
-  it('rejects an archive with a target suffix that mismatches device architecture', async () => {
+  it('accepts a mipsel archive when firmware reports mips but mndwd reports the mipsel target', async () => {
+    const uploadFile = vi.fn().mockResolvedValue({status: 'installed', entry} satisfies UploadResult);
+    const {component, target} = mountUpload({uploadFile, backendTarget: 'mipsel'});
+
+    try {
+      await drop(target, new File(['plugin'], 'sample-plugin-mipsel.zip', {type: 'application/zip'}));
+
+      expect(uploadFile).toHaveBeenCalledOnce();
+      expect(target.querySelector('.mndw-alert--danger')).toBeNull();
+    } finally {
+      await unmount(component);
+    }
+  });
+
+  it('rejects an archive with a target suffix that mismatches the daemon backend target', async () => {
     const uploadFile = vi.fn();
-    const {component, target} = mountUpload({uploadFile, architecture: 'mips'});
+    const {component, target} = mountUpload({uploadFile, backendTarget: 'mipsel'});
 
-    await drop(target, new File(['plugin'], 'sample-plugin-mipsel.zip', {type: 'application/zip'}));
+    try {
+      await drop(target, new File(['plugin'], 'sample-plugin-mips.zip', {type: 'application/zip'}));
 
-    expect(uploadFile).not.toHaveBeenCalled();
-    expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('mipsel');
-
-    void unmount(component);
+      expect(uploadFile).not.toHaveBeenCalled();
+      expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('mipsel');
+    } finally {
+      await unmount(component);
+    }
   });
 
   it('shows labeled installed success and notifies manager', async () => {

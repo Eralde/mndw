@@ -482,7 +482,7 @@ onMount(() => {
     <PluginUpload
       bind:this={uploader}
       {onUploaded}
-      architecture={appState.deviceInfo?.architecture}
+      backendTarget={runtimeLimits?.backendTarget}
       uploadFile={(file) => client.uploadPlugin(file)}
       {onInstalled}
       onApprove={approve}

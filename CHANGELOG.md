@@ -31,6 +31,9 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- The plugin upload dialog refused the correct `-mipsel.zip` archive on some mipsel devices, such as KN-1810, whose
+  firmware reports `mips`, and let the wrong `-mips.zip` through. It now checks the archive against the same
+  architecture the daemon checks on install.
 - When a plugin is updated, other open dashboard tabs show a "Reload" notice instead of quietly running the old
   version.
 - Deleting a plugin without keeping its data now also clears its widget settings in this browser, and a tab that

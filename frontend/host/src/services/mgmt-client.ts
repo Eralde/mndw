@@ -47,6 +47,8 @@ export interface RuntimeLimits {
   maxUploadBytes?: number;
   /** How long the daemon lets one opkg operation run, in milliseconds. Absent from a daemon that predates it. */
   opkgTimeoutMs?: number;
+  /** Product target the daemon's backend ELF check uses. Absent when the platform is unknown or unsupported. */
+  backendTarget?: string;
 }
 
 export class MgmtError extends HostApiError {
@@ -123,6 +125,7 @@ function validateRuntimeLimits(value: unknown): RuntimeLimits {
     || !value.supportedServiceProtocols.every(isNonNegativeInteger)
     || !isAbsentOrPositiveInteger(value.maxUploadBytes)
     || !isAbsentOrPositiveInteger(value.opkgTimeoutMs)
+    || (value.backendTarget !== undefined && !isNonEmptyString(value.backendTarget))
   ) {
     throw malformedApiResponse(makeMgmtError);
   }
@@ -136,6 +139,7 @@ function validateRuntimeLimits(value: unknown): RuntimeLimits {
     supportedServiceProtocols: value.supportedServiceProtocols,
     ...(value.maxUploadBytes === undefined ? {} : {maxUploadBytes: value.maxUploadBytes}),
     ...(value.opkgTimeoutMs === undefined ? {} : {opkgTimeoutMs: value.opkgTimeoutMs}),
+    ...(value.backendTarget === undefined ? {} : {backendTarget: value.backendTarget}),
   };
 }
 

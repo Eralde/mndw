@@ -33,7 +33,7 @@ interface Props {
   onDismiss: () => void;
   /** Called with the plugin's name once an upload (or its approval) succeeded. */
   onUploaded?: (name: string) => void;
-  architecture?: string;
+  backendTarget?: string;
   openApproval?: (
     entry: PluginListEntry,
     signal?: AbortSignal,
@@ -47,7 +47,7 @@ let {
   onDeny,
   onDismiss,
   onUploaded = () => {},
-  architecture,
+  backendTarget,
   openApproval: providedOpenApproval,
 }: Props = $props();
 const services = getHostServices();
@@ -127,7 +127,7 @@ function validationErrorFor(file: File): string | undefined {
     return fileError;
   }
 
-  const targetMismatch = validateExampleUploadTarget(file.name, architecture);
+  const targetMismatch = validateExampleUploadTarget(file.name, backendTarget);
 
   if (targetMismatch !== undefined) {
     return uploadTargetMessage(targetMismatch);

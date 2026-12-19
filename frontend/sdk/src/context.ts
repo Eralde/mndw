@@ -144,7 +144,10 @@ export interface DeviceInfoData {
   readonly firmwareVersion: string;
   /** show.version.release. */
   readonly firmwareRelease: string;
-  /** show.version.arch; absent when host information was unavailable. */
+  /**
+   * show.version.arch: CPU family as firmware reports it, not the mndw build target (a little-endian device can
+   * report `mips`). Absent when host information was unavailable.
+   */
   readonly architecture?: string;
   readonly features: readonly string[];
   readonly components: readonly string[];

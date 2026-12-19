@@ -112,6 +112,7 @@ describe('mgmt-client', () => {
       supportedServiceProtocols: [1, 2],
       maxUploadBytes: 5 * 1024 * 1024,
       opkgTimeoutMs: 90_000,
+      backendTarget: 'mipsel',
     };
 
     fetchImpl.mockResolvedValue(jsonResponse(200, runtime));
@@ -141,6 +142,15 @@ describe('mgmt-client', () => {
       reservedServices: 1,
       supportedServiceProtocols: [1],
       maxUploadBytes: 0,
+    },
+    {
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 2,
+      maxSupervisedServices: 4,
+      currentExec: 1,
+      reservedServices: 1,
+      supportedServiceProtocols: [1],
+      backendTarget: '',
     },
   ])('rejects malformed getRuntime response %j', async (runtime) => {
     fetchImpl.mockResolvedValue(jsonResponse(200, runtime));

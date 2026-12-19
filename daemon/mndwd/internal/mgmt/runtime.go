@@ -10,17 +10,25 @@ import (
 	"mndwd/internal/manifest"
 )
 
-// runtimeResponse is the capacity snapshot plus the two limits the host cannot know on its own: how large an upload
-// the daemon accepts and how long it lets an opkg operation run.
+// runtimeResponse is the capacity snapshot plus upload facts the host cannot know on its own: the device target, how
+// large an upload the daemon accepts, and how long it lets an opkg operation run.
 type runtimeResponse struct {
 	backend.RuntimeLimitsSnapshot
-	MaxUploadBytes int64 `json:"maxUploadBytes"`
-	OpkgTimeoutMs  int64 `json:"opkgTimeoutMs"`
+	BackendTarget  string `json:"backendTarget,omitempty"`
+	MaxUploadBytes int64  `json:"maxUploadBytes"`
+	OpkgTimeoutMs  int64  `json:"opkgTimeoutMs"`
 }
 
 func (h *pluginsAPI) handleRuntime(w http.ResponseWriter, _ *http.Request) {
+	backendTarget := ""
+
+	if h.platform.GOOS == "linux" {
+		backendTarget = deviceNames[h.platform.GOARCH]
+	}
+
 	httpx.WriteJSON(w, h.logger, http.StatusOK, runtimeResponse{
 		RuntimeLimitsSnapshot: h.runtime.Limits(),
+		BackendTarget:         backendTarget,
 		MaxUploadBytes:        h.maxUploadBytes,
 		OpkgTimeoutMs:         opkgTimeout.Milliseconds(),
 	})

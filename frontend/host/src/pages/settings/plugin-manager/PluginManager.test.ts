@@ -8,12 +8,13 @@ import {flushSync, mount, unmount} from 'svelte';
 import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
-import {PLUGIN_STORAGE_PREFIX} from '../../../constants.js';
-import {type MgmtClient, MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
+import {FALLBACK_DEVICE_INFO, PLUGIN_STORAGE_PREFIX} from '../../../constants.js';
+import {type MgmtClient, MgmtError, type RuntimeLimits, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
+import {appState} from '../../../state/app.svelte.js';
 import PluginManager from './PluginManager.svelte';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 
@@ -1070,6 +1071,50 @@ describe('PluginManager', () => {
       expect(client.uploadPlugin.mock.calls).toHaveLength(1);
 
       void unmount(component);
+    });
+
+    it('checks uploads against mndwd target when firmware reports a different architecture', async () => {
+      const runtime = deferred<RuntimeLimits>();
+      const client = clientWith([plugin()]);
+      const originalDeviceInfo = appState.deviceInfo;
+
+      client.getRuntime.mockReturnValue(runtime.promise);
+      client.uploadPlugin.mockResolvedValue({status: 'installed', entry: plugin({name: 'fresh', label: 'Fresh'})});
+      appState.deviceInfo = {...FALLBACK_DEVICE_INFO, architecture: 'mips'};
+
+      const {component, target} = await mountManager(client);
+
+      try {
+        runtime.resolve({
+          maxConcurrentExecTotal: 8,
+          maxConcurrentExecPerPlugin: 4,
+          maxSupervisedServices: 8,
+          currentExec: 0,
+          reservedServices: 0,
+          supportedServiceProtocols: [1],
+          backendTarget: 'mipsel',
+        });
+        await runtime.promise;
+        flushSync();
+
+        target.querySelector('mndw-dropzone')?.dispatchEvent(
+          dragEvent('drop', [new File(['plugin'], 'sample-plugin-mipsel.zip', {type: 'application/zip'})]),
+        );
+
+        await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
+        await vi.waitFor(() => expect(toast.toasts[0]?.message).toContain('Installed'));
+
+        target.querySelector('mndw-dropzone')?.dispatchEvent(
+          dragEvent('drop', [new File(['plugin'], 'sample-plugin-mips.zip', {type: 'application/zip'})]),
+        );
+        flushSync();
+
+        expect(client.uploadPlugin.mock.calls).toHaveLength(1);
+        expect(target.querySelector('.mndw-upload [role="alert"]')?.textContent).toContain('mipsel');
+      } finally {
+        await unmount(component);
+        appState.deviceInfo = originalDeviceInfo;
+      }
     });
 
     it('keeps the zone open after an upload and shows the new plugin even through a filter', async () => {

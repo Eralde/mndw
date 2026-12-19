@@ -118,10 +118,10 @@ is still allowed. A plugin built against an older SDK minor version installs sil
 
 ## Shared dependencies and D3
 
-The CLI externalizes host-provided packages during packing. `@rci-tools/core`, `rxjs`, `rxjs/operators`, `hash-wasm`,
-`d3`, and `@mndw/ui` are shared across plugins; Vue plugins also externalize `vue`, and Angular plugins externalize
-`zone.js`, `@angular/core`, `@angular/common`, `@angular/platform-browser`, and `@angular/compiler`. The host supplies
-versioned bundles for these imports.
+The CLI externalizes host-provided packages during packing. `@rci-tools/core`, `@rci-tools/interfaces`, `rxjs`,
+`rxjs/operators`, `hash-wasm`, `d3`, and `@mndw/ui` are shared across plugins; Vue plugins also externalize `vue`, and
+Angular plugins externalize `zone.js`, `@angular/core`, `@angular/common`, `@angular/platform-browser`, and
+`@angular/compiler`. The host supplies versioned bundles for these imports.
 
 The host provides the complete `d3@7.9.0` package as one shared bundle. Import its namespace and keep `d3` and
 `@types/d3` in plugin `devDependencies` for local type checking and tests:

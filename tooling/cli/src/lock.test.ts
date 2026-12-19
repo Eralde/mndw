@@ -66,6 +66,7 @@ describe('buildLock', () => {
     expect(Object.keys(lock.sharedDependencies)).toEqual([
       '@mndw/ui',
       '@rci-tools/core',
+      '@rci-tools/interfaces',
       'd3',
       'hash-wasm',
       'rxjs',
@@ -130,7 +131,7 @@ describe('parseLock', () => {
 });
 
 describe('findBundledSharedDependencies', () => {
-  const specifiers = ['@rci-tools/core', 'rxjs', 'rxjs/operators', 'hash-wasm'];
+  const specifiers = ['@rci-tools/core', '@rci-tools/interfaces', 'rxjs', 'rxjs/operators', 'hash-wasm'];
   const sharedVersions = sharedDependencyVersions();
 
   it('flags a shared dependency present as a bundled input', () => {
@@ -150,6 +151,14 @@ describe('findBundledSharedDependencies', () => {
     };
 
     expect(findBundledSharedDependencies(metafile, specifiers)).toEqual(['@rci-tools/core']);
+  });
+
+  it('reports an inlined @rci-tools/interfaces package', () => {
+    const metafile = {
+      inputs: {'node_modules/@rci-tools/interfaces/dist/index.js': {}},
+    };
+
+    expect(findBundledSharedDependencies(metafile, specifiers)).toEqual(['@rci-tools/interfaces']);
   });
 
   it('passes an output that only bundles plugin source', () => {

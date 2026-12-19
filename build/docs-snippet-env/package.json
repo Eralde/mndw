@@ -10,6 +10,7 @@
     "@mndw/ui-svelte": "workspace:*",
     "@mndw/ui-vue": "workspace:*",
     "@rci-tools/core": "catalog:",
+    "@rci-tools/interfaces": "catalog:",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
     "rxjs": "^7.8.0",

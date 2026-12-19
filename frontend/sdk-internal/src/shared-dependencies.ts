@@ -55,6 +55,13 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
     framework: 'base',
   },
   {
+    specifiers: ['@rci-tools/interfaces'],
+    bundle: 'rci-tools-interfaces',
+    version: '0.1.0',
+    entryPoint: '@rci-tools/interfaces',
+    framework: 'base',
+  },
+  {
     specifiers: ['rxjs'],
     bundle: 'rxjs',
     version: '7.8.2',

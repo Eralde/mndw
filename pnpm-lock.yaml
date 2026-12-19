@@ -9,6 +9,9 @@ catalogs:
     '@rci-tools/core':
       specifier: 0.7.0
       version: 0.7.0
+    '@rci-tools/interfaces':
+      specifier: 0.1.0
+      version: 0.1.0
     '@sveltejs/package':
       specifier: ^2.5.8
       version: 2.5.8
@@ -188,6 +191,9 @@ importers:
       '@rci-tools/core':
         specifier: 'catalog:'
         version: 0.7.0
+      '@rci-tools/interfaces':
+        specifier: 'catalog:'
+        version: 0.1.0(@rci-tools/core@0.7.0)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(supports-color@10.2.2)(svelte@5.56.8(@typescript-eslint/types@8.57.1))(vite@6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0))
@@ -335,6 +341,9 @@ importers:
       '@mndw/angular-compiler':
         specifier: workspace:*
         version: link:../angular-compiler
+      '@rci-tools/interfaces':
+        specifier: 'catalog:'
+        version: 0.1.0(@rci-tools/core@0.7.0)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(supports-color@10.2.2)(svelte@5.56.8(@typescript-eslint/types@8.57.1))(vite@6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0))
@@ -405,6 +414,9 @@ importers:
       '@rci-tools/core':
         specifier: 'catalog:'
         version: 0.7.0
+      '@rci-tools/interfaces':
+        specifier: 'catalog:'
+        version: 0.1.0(@rci-tools/core@0.7.0)
       happy-dom:
         specifier: 20.11.1
         version: 20.11.1
@@ -2859,6 +2871,11 @@ packages:
 
   '@rci-tools/core@0.7.0':
     resolution: {integrity: sha512-dqhR/PeIDLrzUWVX54NhumN5Bww38Q/fJtaRVMSmvBMZzGUob7WfAJ/tshxqyRu98WHy351UH5QXluAzAGTU4g==}
+
+  '@rci-tools/interfaces@0.1.0':
+    resolution: {integrity: sha512-DpFwMjU190G43XAJ8OHQSENd76aEM8UkkoEFn3oCzY1Nc77K1NlV4dTx7jm7/VDfwwBMMlyOR/6KO0idyyB4OQ==}
+    peerDependencies:
+      '@rci-tools/core': ^0.7.0
 
   '@rolldown/binding-android-arm64@1.1.5':
     resolution: {integrity: sha512-lZg8fqIv2v7FF237bwMgzGZEJvGL79/s5knJ/i6FmsGF4XXlzccZ4jb+TrFIxtSSxFtIpdsgrPZeMk1I9AFcyQ==}
@@ -7652,6 +7669,11 @@ snapshots:
       jssha: 3.3.2
       lodash-es: 4.18.1
       rxjs: 7.8.2
+
+  '@rci-tools/interfaces@0.1.0(@rci-tools/core@0.7.0)':
+    dependencies:
+      '@rci-tools/core': 0.7.0
+      lodash-es: 4.18.1
 
   '@rolldown/binding-android-arm64@1.1.5':
     optional: true

@@ -10,11 +10,12 @@ const readJson = <T>(path: string): T => {
   return JSON.parse(readFileSync(path, 'utf8')) as T;
 };
 
-const workspaceCatalogVersion = (): string | undefined => {
+const workspaceCatalogVersion = (specifier: string): string | undefined => {
   const workspace = readFileSync(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
   const catalog = workspace.match(/^catalog:\s*\n((?:[ \t]+[^\n]*\n?)*)/m)?.[1] ?? '';
+  const escapedSpecifier = specifier.replace('/', '\\/');
 
-  return catalog.match(/^\s*['"]?@rci-tools\/core['"]?\s*:\s*['"]?([^'"\s]+)['"]?\s*$/m)?.[1];
+  return catalog.match(new RegExp(`^\\s*['"]?${escapedSpecifier}['"]?\\s*:\\s*['"]?([^'"\\s]+)['"]?\\s*$`, 'm'))?.[1];
 };
 
 const workspacePackageJsonPaths = (): string[] => {
@@ -33,14 +34,17 @@ const workspacePackageJsonPaths = (): string[] => {
   });
 };
 
-it('pins @rci-tools/core once, in the catalog', () => {
-  expect(workspaceCatalogVersion()).toBe('0.7.0');
+it('pins host-shared RCI packages once, in the catalog', () => {
+  expect(workspaceCatalogVersion('@rci-tools/core')).toBe('0.7.0');
+  expect(workspaceCatalogVersion('@rci-tools/interfaces')).toBe('0.1.0');
 });
 
-it('stamps the catalog version into shared dependencies', () => {
-  const dependency = SHARED_DEPENDENCIES.find((entry) => entry.specifiers.includes('@rci-tools/core'));
+it('stamps catalog versions into shared dependencies', () => {
+  const coreDependency = SHARED_DEPENDENCIES.find((entry) => entry.specifiers.includes('@rci-tools/core'));
+  const interfacesDependency = SHARED_DEPENDENCIES.find((entry) => entry.specifiers.includes('@rci-tools/interfaces'));
 
-  expect(dependency?.version).toBe('0.7.0');
+  expect(coreDependency?.version).toBe(workspaceCatalogVersion('@rci-tools/core'));
+  expect(interfacesDependency?.version).toBe(workspaceCatalogVersion('@rci-tools/interfaces'));
 });
 
 it('declares the published peer range', () => {
@@ -49,7 +53,7 @@ it('declares the published peer range', () => {
   expect(sdk.peerDependencies?.['@rci-tools/core']).toBe('^0.7.0');
 });
 
-it('uses no literal @rci-tools/core version outside the catalog', () => {
+it('uses no literal host-shared RCI package version outside the catalog', () => {
   const declarations = workspacePackageJsonPaths().flatMap((path) => {
     const manifest = readJson<{
       dependencies?: Record<string, string>;
@@ -57,9 +61,13 @@ it('uses no literal @rci-tools/core version outside the catalog', () => {
     }>(path);
 
     return ['dependencies', 'devDependencies'].flatMap((field) => {
-      const version = manifest[field as 'dependencies' | 'devDependencies']?.['@rci-tools/core'];
+      const dependencies = manifest[field as 'dependencies' | 'devDependencies'];
 
-      return version === undefined || version === 'catalog:' ? [] : [{path, field, version}];
+      return ['@rci-tools/core', '@rci-tools/interfaces'].flatMap((specifier) => {
+        const version = dependencies?.[specifier];
+
+        return version === undefined || version === 'catalog:' ? [] : [{path, field, specifier, version}];
+      });
     });
   });
 

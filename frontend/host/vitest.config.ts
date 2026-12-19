@@ -47,6 +47,7 @@ export default defineConfig({
       '@angular/platform-browser': resolve(hostNodeModules, '@angular/platform-browser'),
       '@mndw/ui': resolve(hostNodeModules, '@mndw/ui'),
       '@rci-tools/core': resolve(hostNodeModules, '@rci-tools/core'),
+      '@rci-tools/interfaces': resolve(hostNodeModules, '@rci-tools/interfaces'),
       'd3': resolve(hostNodeModules, 'd3'),
       'rxjs': resolve(hostNodeModules, 'rxjs'),
       'vue': resolve(hostNodeModules, 'vue'),

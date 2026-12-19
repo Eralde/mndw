@@ -50,6 +50,17 @@ describe('shared dependencies table', () => {
 
   it('stamps a specifier->version map for the lock file', () => {
     expect(sharedDependencyVersions()['@rci-tools/core']).toBe(dependencyFor('rci-tools-core').version);
+    expect(sharedDependencyVersions()['@rci-tools/interfaces']).toBe(dependencyFor('rci-tools-interfaces').version);
+  });
+
+  it('serves @rci-tools/interfaces as a base shared dependency at the pinned version', () => {
+    expect(dependencyFor('rci-tools-interfaces')).toEqual({
+      specifiers: ['@rci-tools/interfaces'],
+      bundle: 'rci-tools-interfaces',
+      version: '0.1.0',
+      entryPoint: '@rci-tools/interfaces',
+      framework: 'base',
+    });
   });
 
   // Angular DI invariants, encoded as data. Splitting or inlining these re-creates the
@@ -120,7 +131,15 @@ describe('shared dependencies table', () => {
   it('gives vanilla plugins the base shared deps only (no framework deps)', () => {
     const vanillaDeps = pluginDependencies('vanilla');
 
-    expect(vanillaDeps).toEqual(['@rci-tools/core', 'rxjs', 'rxjs/operators', 'hash-wasm', 'd3', '@mndw/ui']);
+    expect(vanillaDeps).toEqual([
+      '@rci-tools/core',
+      '@rci-tools/interfaces',
+      'rxjs',
+      'rxjs/operators',
+      'hash-wasm',
+      'd3',
+      '@mndw/ui',
+    ]);
     expect(vanillaDeps).not.toContain('vue');
     expect(vanillaDeps).not.toContain('@angular/core');
   });
@@ -132,7 +151,16 @@ describe('shared dependencies table', () => {
   it('gives vue plugins the base deps plus vue', () => {
     const vueDeps = pluginDependencies('vue');
 
-    expect(vueDeps).toEqual(['@rci-tools/core', 'rxjs', 'rxjs/operators', 'hash-wasm', 'd3', '@mndw/ui', 'vue']);
+    expect(vueDeps).toEqual([
+      '@rci-tools/core',
+      '@rci-tools/interfaces',
+      'rxjs',
+      'rxjs/operators',
+      'hash-wasm',
+      'd3',
+      '@mndw/ui',
+      'vue',
+    ]);
     expect(vueDeps).not.toContain('@angular/core');
   });
 });

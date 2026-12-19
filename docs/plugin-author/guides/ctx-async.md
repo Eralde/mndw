@@ -37,6 +37,8 @@ where one position accepts more than one shape.
 | `ctx.device.rci.query()` | Promise, optional `{signal}` | no: pass a signal |
 | `ctx.device.rci.queue()`, `execute()` | cold Observable with one value | no: you unsubscribe |
 | `ctx.device.rci.initBackgroundProcess()`, `queueBackgroundProcess()` | handle with `data$`, `result$`, `done$`, `state$`, `start()`, `abort()`, `destroy()` | no: you own it |
+| `ctx.device.interfaces.replies`; `replies$` | getter (`InterfaceReplies \| null`); Observable, current value on subscribe, never errors | `replies$` completes; `replies` keeps its last value |
+| `ctx.device.interfaces.refresh()`, `apply()` | Promise, optional `{signal}`; both reject after the context ends | no: pass a signal |
 | `ctx.backend.fetch()`, `call()`, `status()` | Promise, optional `{signal}` | no: pass a signal |
 | `ctx.backend.socket()` | a browser `WebSocket` | no: you close it |
 | `ctx.overlay.confirm()` | `Promise<boolean>` | resolves `false` when the context ends |

@@ -45,7 +45,8 @@ A part with nothing in it is left out.
   entities from them and rebuilds it on newer replies; the rest of `@mndw/sdk` does not load the package.
   `ctx.device.interfaces.apply(queries)` sends writes with one configuration save, checks every answer and rereads;
   a refused write rejects with `InterfaceWriteError`, which matches across SDK copies like the other SDK errors.
-  `@mndw/sdk/testing` has a fake of `ctx.device.interfaces`.
+  `@mndw/sdk/testing` has a fake of `ctx.device.interfaces`. A plugin that imports `@mndw/sdk/interfaces` fails to load
+  on a host that does not provide `@rci-tools/interfaces` (older hosts): the host's version check only warns.
 
 #### Changed
 

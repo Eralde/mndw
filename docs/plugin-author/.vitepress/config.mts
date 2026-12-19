@@ -105,6 +105,7 @@ export default defineConfig({
             {text: 'Asking before leaving a page', link: '/guides/leaving-a-page'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'RCI API', link: '/guides/rci-api'},
+            {text: 'Network interfaces', link: '/guides/interfaces'},
             {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
             {text: 'Async shapes in the context', link: '/guides/ctx-async'},
           ],

@@ -9,6 +9,9 @@ through the host's `ctx.device.rci`; they do not need their own backend route. R
 The RCI types and response helper backed by `@rci-tools/core` are part of the plugin contract. Breaking RCI contract
 changes ship with minor `mndw` versions.
 
+For the router's network interfaces (the list, their state and saved settings, and changing them) do not build the
+queries yourself: the host reads them once for all plugins. See [Network interfaces](/guides/interfaces).
+
 ## Request shape and responses
 
 An RCI query has a dot-separated `path`, such as `show.version`. A write can pass its value in `data`:

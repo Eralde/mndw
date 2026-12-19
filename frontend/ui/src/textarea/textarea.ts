@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html} from 'lit';
-import {dispatchNativeChange} from '../forms/native-events.js';
+import {dispatchNativeChange, dispatchNativeInput} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {CommitTracker, TextAnnouncementController, setOrRemove, validityFlagsFrom} from '../forms/text-control.js';
 import {
@@ -264,6 +264,10 @@ export class MndwTextarea extends LitElement {
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
     this.value = (event.target as HTMLTextAreaElement).value;
+
+    if (!event.composed) {
+      dispatchNativeInput(this);
+    }
   };
 
   private readonly onInnerFocus = (): void => {

@@ -130,7 +130,7 @@
   },
   "peerDependencies": {
     "@rci-tools/core": "^0.7.0",
-    "@rci-tools/interfaces": "^0.1.0",
+    "@rci-tools/interfaces": "^0.2.0",
     "rxjs": ">=7.0.0",
     "@angular/core": ">=21.0.0",
     "@angular/platform-browser": ">=21.0.0",

@@ -57,7 +57,7 @@ describe('shared dependencies table', () => {
     expect(dependencyFor('rci-tools-interfaces')).toEqual({
       specifiers: ['@rci-tools/interfaces'],
       bundle: 'rci-tools-interfaces',
-      version: '0.1.1',
+      version: '0.2.0',
       entryPoint: '@rci-tools/interfaces',
       framework: 'base',
     });

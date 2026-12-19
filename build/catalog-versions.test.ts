@@ -36,7 +36,7 @@ const workspacePackageJsonPaths = (): string[] => {
 
 it('pins host-shared RCI packages once, in the catalog', () => {
   expect(workspaceCatalogVersion('@rci-tools/core')).toBe('0.7.0');
-  expect(workspaceCatalogVersion('@rci-tools/interfaces')).toBe('0.1.1');
+  expect(workspaceCatalogVersion('@rci-tools/interfaces')).toBe('0.2.0');
 });
 
 it('stamps catalog versions into shared dependencies', () => {
@@ -51,6 +51,7 @@ it('declares the published peer range', () => {
   const sdk = readJson<{peerDependencies?: Record<string, string>}>(join(repoRoot, 'frontend/sdk/package.json'));
 
   expect(sdk.peerDependencies?.['@rci-tools/core']).toBe('^0.7.0');
+  expect(sdk.peerDependencies?.['@rci-tools/interfaces']).toBe('^0.2.0');
 });
 
 it('uses no literal host-shared RCI package version outside the catalog', () => {

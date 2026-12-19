@@ -12,10 +12,10 @@ Use this guide when your plugin lists interfaces, shows their state, or changes 
 Add the package to your plugin, next to `@rci-tools/core` and `rxjs`:
 
 ```sh
-npm install @rci-tools/interfaces@^0.1.0
+npm install @rci-tools/interfaces@^0.2.0
 ```
 
-The host provides `@rci-tools/interfaces` 0.1 as a [shared dependency](/guides/validation-and-packaging), so `mndw pack`
+The host provides `@rci-tools/interfaces` 0.2 as a [shared dependency](/guides/validation-and-packaging), so `mndw pack`
 leaves it out of your bundle. Import the helper from its own entry; the rest of `@mndw/sdk` does not load the package:
 
 ```ts

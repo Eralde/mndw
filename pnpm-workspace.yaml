@@ -13,13 +13,12 @@ allowBuilds:
   esbuild: true
 catalog:
   '@rci-tools/core': 0.7.0
-  '@rci-tools/interfaces': 0.1.1
+  '@rci-tools/interfaces': 0.2.0
   '@sveltejs/package': ^2.5.8
   ng-packagr: ^21.2.7
+# Our own packages (published by the owner) skip the release-age wait, every version.
 minimumReleaseAgeExclude:
-  - '@rci-tools/core@0.7.0'
-  - '@rci-tools/interfaces@0.1.0'
-  - '@rci-tools/interfaces@0.1.1'
+  - '@rci-tools/*'
 # pnpm 10 (CI) reads onlyBuiltDependencies; pnpm 11+ ignores it and reads allowBuilds.
 # Keep both lists equal until CI moves to pnpm 11+, then drop this one.
 onlyBuiltDependencies:

@@ -1,14 +1,15 @@
 import '@angular/compiler';
 import {DestroyRef, inject, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
-import {createTestI18n} from '@mndw/sdk/testing';
+import {createTestI18n, createTestInterfaceReplies, createTestPluginContext} from '@mndw/sdk/testing';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import type {PluginRciManager, PluginStorage, RciQuery} from '@mndw/sdk';
+import type {InterfaceReplies, PluginRciManager, PluginStorage, RciQuery} from '@mndw/sdk';
+import {createInterfaces} from '@mndw/sdk/interfaces';
 import type {RrdResponse} from '@mndw/sdk/rrd';
 import {type Observable, Subject, type Subscription, map, of, throwError, timer} from 'rxjs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {OpenSettingsFn} from '../open-settings-dialog';
-import {PLUGIN_STORAGE, RCI_MANAGER, TRANSLATOR} from '../tokens';
+import {PLUGIN_INTERFACES, PLUGIN_STORAGE, RCI_MANAGER, TRANSLATOR} from '../tokens';
 import type {ClockDate} from '../types/rci.types';
 import appStyles from './app.component.scss?raw';
 import appTemplate from './app.component.html?raw';
@@ -16,10 +17,17 @@ import {AppComponent as AppComponentType} from './app.component';
 import enCatalog from '../../i18n/en.json';
 import ruCatalog from '../../i18n/ru.json';
 
-const interfaces = {
-  eth0: {id: 'eth0', description: 'LAN', traits: ['Ip']},
-  eth1: {id: 'eth1', description: 'WAN', traits: ['Ip']},
-};
+const showEntry = (id: string): Record<string, unknown> => ({id, type: 'GigabitEthernet', traits: ['Ip']});
+
+function interfaceReplies(
+  descriptions: Record<string, string> = {eth0: 'LAN', eth1: 'WAN'},
+  ids: string[] = Object.keys(descriptions),
+): InterfaceReplies {
+  return createTestInterfaceReplies({
+    show: Object.fromEntries(ids.map((id) => [id, showEntry(id)])),
+    sc: Object.fromEntries(Object.entries(descriptions).map(([id, description]) => [id, {description}])),
+  });
+}
 
 const clockDate: ClockDate = {weekday: 1, day: 1, month: 1, year: 2026, hour: 12, min: 0, sec: 0, msec: 0};
 const rrdPair = (t: number, txValue: number, rxValue: number): [RrdResponse, RrdResponse] => [
@@ -28,15 +36,12 @@ const rrdPair = (t: number, txValue: number, rxValue: number): [RrdResponse, Rrd
 ];
 
 let fixtures: ComponentFixture<AppComponentType>[] = [];
+let unmounts: Array<() => void> = [];
 
 function fakeManager(rrdResponses?: Subject<[RrdResponse, RrdResponse]>): PluginRciManager {
   return {
     queue: (query: RciQuery | RciQuery[]) => {
       const path = Array.isArray(query) ? query[0]?.path : query.path;
-
-      if (path === 'show.interface') {
-        return of(interfaces);
-      }
 
       if (path === 'show.clock.date') {
         return of({weekday: 1, day: 1, month: 1, year: 2026, hour: 12, min: 0, sec: 0, msec: 0});
@@ -83,10 +88,6 @@ function sequencedManager(
 
       paths.push(path);
 
-      if (path === 'show.interface') {
-        return of(interfaces);
-      }
-
       if (path === 'show.clock.date') {
         deviceTimeCount += 1;
 
@@ -115,10 +116,6 @@ function manualRrdManager(): {
   const manager = {
     queue: (query: RciQuery | RciQuery[]) => {
       const first = Array.isArray(query) ? query[0] : query;
-
-      if (first?.path === 'show.interface') {
-        return of(interfaces);
-      }
 
       if (first?.path === 'show.clock.date') {
         return of(clockDate);
@@ -165,11 +162,13 @@ async function createFixture(
   i18n = createTestI18n(enCatalog),
   manager = fakeManager(),
   storage?: PluginStorage,
+  replies: InterfaceReplies | null = interfaceReplies(),
 ): Promise<
   {
     fixture: ComponentFixture<AppComponentType>;
     openSettings: ReturnType<typeof vi.fn>;
     setTileTitle: (title: string) => void;
+    interfaces: ReturnType<typeof createTestPluginContext>['interfaces'];
   }
 > {
   await resolveComponentResources((url: string) => {
@@ -187,10 +186,15 @@ async function createFixture(
   const openSettings = vi.fn<OpenSettingsFn>();
   const setTileTitleInput = setTileTitle;
 
+  const testContext = createTestPluginContext({device: {interfaces: {replies: replies ?? undefined}}});
+
+  unmounts.push(() => testContext.unmount());
+
   await TestBed.configureTestingModule({
     imports: [AppComponentType],
     providers: [
       {provide: RCI_MANAGER, useValue: manager},
+      {provide: PLUGIN_INTERFACES, useValue: createInterfaces(testContext.context)},
       {provide: PLUGIN_STORAGE, useValue: storage ?? fakeStorage(savedInterface, savedRefresh)},
       {provide: TRANSLATOR, useFactory: () => createTranslatorSignals(i18n, inject(DestroyRef))},
     ],
@@ -206,7 +210,7 @@ async function createFixture(
   instance.setTileTitle = () => setTileTitleInput;
   fixtures.push(fixture);
 
-  return {fixture, openSettings, setTileTitle: setTileTitleInput};
+  return {fixture, openSettings, setTileTitle: setTileTitleInput, interfaces: testContext.interfaces};
 }
 
 afterEach(() => {
@@ -215,6 +219,12 @@ afterEach(() => {
   }
 
   fixtures = [];
+
+  for (const unmount of unmounts) {
+    unmount();
+  }
+
+  unmounts = [];
   TestBed.resetTestingModule();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -246,16 +256,123 @@ describe('AppComponent', () => {
     expect(setTileTitle).toHaveBeenLastCalledWith('WAN');
   });
 
+  it('takes a description changed on the device when the settings open', async () => {
+    const setTileTitle = vi.fn<(title: string) => void>();
+    const {fixture, openSettings, interfaces} = await createFixture('eth1', '3000', setTileTitle);
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+    interfaces.setReplies(interfaceReplies({eth0: 'LAN', eth1: 'Uplink'}));
+
+    await (fixture.componentInstance as unknown as {openSettingsDialog: () => Promise<void>}).openSettingsDialog();
+    fixture.detectChanges();
+
+    expect(openSettings).toHaveBeenCalledWith(expect.objectContaining({
+      interfaces: [{id: 'eth0', description: 'LAN'}, {id: 'eth1', description: 'Uplink'}],
+    }));
+    expect(setTileTitle).toHaveBeenLastCalledWith('Uplink');
+  });
+
+  it('shows the error and recovers on Retry when the interface list cannot be read', async () => {
+    const {fixture, interfaces} = await createFixture(
+      null,
+      null,
+      undefined,
+      createTestI18n(enCatalog),
+      fakeManager(),
+      undefined,
+      null,
+    );
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    expect(queryElement<HTMLElement>(fixture.nativeElement, '.mndw-alert--danger').textContent)
+      .toContain('Failed to load interfaces');
+
+    interfaces.setReplies(interfaceReplies());
+    queryElement<HTMLElement>(fixture.nativeElement, '.notice__retry').click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.mndw-alert--danger')).toBeNull();
+      expect(fixture.nativeElement.querySelectorAll('mndw-option')).toHaveLength(2);
+    });
+  });
+
+  it('keeps a saved interface that is gone from the device and says so instead of drawing a traffic error', async () => {
+    const remove = vi.fn(() => Promise.resolve());
+    const storage = {...fakeStorage('eth9', '3000'), delete: remove} as unknown as PluginStorage;
+    const {manager, rrdCalls} = sequencedManager();
+    const {fixture, setTileTitle} = await createFixture(
+      'eth9',
+      '3000',
+      undefined,
+      createTestI18n(enCatalog),
+      manager,
+      storage,
+    );
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    expect(queryElement<HTMLElement>(fixture.nativeElement, '.mndw-alert--danger').textContent)
+      .toContain(enCatalog.error['interface-missing']);
+    expect(rrdCalls()).toBe(0);
+    expect(remove).not.toHaveBeenCalled();
+    expect(setTileTitle).toHaveBeenLastCalledWith(enCatalog.title);
+  });
+
+  it('says the interface is gone when a failed traffic read finds it missing from a current list', async () => {
+    vi.useFakeTimers();
+
+    const {manager} = sequencedManager((call) =>
+      call === 1 ? of(rrdPair(100, 1000, 500)) : throwError(() => new Error('no such interface'))
+    );
+    const {fixture, interfaces} = await createFixture('eth1', '3000', undefined, createTestI18n(enCatalog), manager);
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(1);
+    interfaces.setReplies(interfaceReplies({eth0: 'LAN'}));
+    await vi.advanceTimersByTimeAsync(3000);
+    fixture.detectChanges();
+
+    const alert = queryElement<HTMLElement>(fixture.nativeElement, '.mndw-alert--danger').textContent;
+
+    expect(alert).toContain(enCatalog.error['interface-missing']);
+    expect(alert).not.toContain('Failed to load traffic data');
+    expect(interfaces.refreshCalls.at(-1)).toEqual({maxAgeMs: 10000, signal: expect.any(AbortSignal)});
+  });
+
+  it('rechecks the interface list at most once per window while traffic reads keep failing', async () => {
+    vi.useFakeTimers();
+
+    const {manager} = sequencedManager(() => throwError(() => new Error('timeout')));
+    const {fixture, interfaces} = await createFixture('eth1', '3000', undefined, createTestI18n(enCatalog), manager);
+    const rechecks = (): number => interfaces.refreshCalls.filter((call) => call?.maxAgeMs === 10000).length;
+
+    await fixture.componentInstance.ngOnInit();
+    await vi.advanceTimersByTimeAsync(9100);
+
+    expect(rechecks()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(rechecks()).toBe(2);
+  });
+
   it('updates the host tile title after a locale switch without drawing an internal title', async () => {
     const i18n = createTestI18n(enCatalog);
-    const emptyManager = {
-      queue: (query: RciQuery | RciQuery[]) => {
-        const path = Array.isArray(query) ? query[0]?.path : query.path;
-
-        return path === 'show.interface' ? of({}) : of([]);
-      },
-    } as unknown as PluginRciManager;
-    const {fixture, setTileTitle} = await createFixture(null, null, vi.fn(), i18n, emptyManager);
+    const {fixture, setTileTitle} = await createFixture(
+      null,
+      null,
+      vi.fn(),
+      i18n,
+      fakeManager(),
+      undefined,
+      interfaceReplies({}),
+    );
 
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -284,7 +401,7 @@ describe('AppComponent', () => {
 
     await fixture.componentInstance.ngOnInit();
 
-    (fixture.componentInstance as unknown as {openSettingsDialog: () => void}).openSettingsDialog();
+    await (fixture.componentInstance as unknown as {openSettingsDialog: () => Promise<void>}).openSettingsDialog();
 
     expect(openSettings).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Widget settings',
@@ -298,7 +415,7 @@ describe('AppComponent', () => {
 
     await fixture.componentInstance.ngOnInit();
 
-    (fixture.componentInstance as unknown as {openSettingsDialog: () => void}).openSettingsDialog();
+    await (fixture.componentInstance as unknown as {openSettingsDialog: () => Promise<void>}).openSettingsDialog();
 
     expect(openSettings).toHaveBeenCalledWith(expect.objectContaining({refresh: 3000}));
   });
@@ -581,12 +698,23 @@ describe('AppComponent', () => {
     } as unknown as PluginStorage;
 
     const {manager, paths} = sequencedManager(() => of(rrdPair(100, 1000, 500)));
-    const {fixture} = await createFixture(null, null, undefined, createTestI18n(enCatalog), manager, storage);
+    const {fixture, interfaces} = await createFixture(
+      null,
+      null,
+      undefined,
+      createTestI18n(enCatalog),
+      manager,
+      storage,
+    );
 
     await fixture.componentInstance.ngOnInit();
     fixture.detectChanges();
 
-    expect(paths).toContain('show.interface');
+    expect(paths).not.toContain('show.interface');
+    expect(interfaces.refreshCalls.length).toBeGreaterThan(0);
+    expect(interfaces.refreshCalls).toEqual(
+      interfaces.refreshCalls.map(() => ({maxAgeMs: 60000, signal: expect.any(AbortSignal)})),
+    );
     expect(fixture.nativeElement.querySelectorAll('mndw-option')).toHaveLength(2);
     expect(queryElement<HTMLElement>(fixture.nativeElement, '[data-testid="storage-warning"]').textContent)
       .toContain('Settings could not be loaded or saved');

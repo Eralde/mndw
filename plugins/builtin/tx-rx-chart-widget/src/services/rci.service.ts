@@ -1,19 +1,47 @@
 import {Injectable, inject} from '@angular/core';
 import {Observable, map} from 'rxjs';
 import type {RciQuery} from '@mndw/sdk';
-import type {RrdResponse, RrdTick} from '@mndw/sdk/rrd';
-import type {ClockDate, ShowInterfaceResponse} from '../types/rci.types';
+import type {RrdTick} from '@mndw/sdk/rrd';
+import {type InterfaceReadBatch, interfaceRrd, readBatch} from '@rci-tools/interfaces';
+import type {ClockDate} from '../types/rci.types';
 import {RCI_MANAGER} from '../tokens';
+
+export interface InterfaceTraffic {
+  tx: RrdTick[];
+  rx: RrdTick[];
+}
+
+type RrdBatch = InterfaceReadBatch<Readonly<Record<string, unknown>>>;
+
+// `interfaceRrd` hands every record reply back as a value, an error reply included, so `readBatch` cannot tell
+// the two apart: an error status is found here.
+function hasErrorStatus(reply: Readonly<Record<string, unknown>>): boolean {
+  const status: unknown = reply.status;
+
+  if (!Array.isArray(status)) { return false; }
+
+  return status.some((entry) => (entry as {status?: unknown} | null)?.status === 'error');
+}
+
+function ticksOf(batch: RrdBatch, replies: readonly unknown[], interfaceId: string): RrdTick[] {
+  const result = batch.parse(replies).get(interfaceId);
+
+  if (result?.problem !== null) {
+    throw new Error(`Interface traffic read failed: ${result?.problem ?? 'no-reply'}`);
+  }
+
+  if (hasErrorStatus(result.value)) {
+    throw new Error('Interface traffic read failed: device-error');
+  }
+
+  const data = result.value.data;
+
+  return Array.isArray(data) ? data as RrdTick[] : [];
+}
 
 @Injectable({providedIn: 'root'})
 export class RciService {
   private readonly rci = inject(RCI_MANAGER);
-
-  public getInterfaces(): Observable<ShowInterfaceResponse> {
-    const query: RciQuery = {path: 'show.interface'};
-
-    return this.rci.queue(query) as Observable<ShowInterfaceResponse>;
-  }
 
   public getDeviceTime(): Observable<ClockDate> {
     const query: RciQuery = {path: 'show.clock.date'};
@@ -21,27 +49,18 @@ export class RciService {
     return this.rci.queue(query) as Observable<ClockDate>;
   }
 
-  public getInterfaceRrd(
-    interfaceId: string,
-    detail = 0,
-  ): Observable<{tx: RrdTick[]; rx: RrdTick[]}> {
-    const txQuery: RciQuery = {
-      path: 'show.interface.rrd',
-      data: {name: interfaceId, detail, attribute: 'txspeed'},
-    };
-    const rxQuery: RciQuery = {
-      path: 'show.interface.rrd',
-      data: {name: interfaceId, detail, attribute: 'rxspeed'},
-    };
+  /** The last transmit and receive speed ticks of one interface. Fails when the device or its reply is not usable. */
+  public getInterfaceTraffic(interfaceId: string): Observable<InterfaceTraffic> {
+    const targets = [{name: interfaceId}];
+    // One batch per attribute: a batch keeps one query per interface name, and tx and rx share the name.
+    const txBatch = readBatch(interfaceRrd('txspeed'), targets);
+    const rxBatch = readBatch(interfaceRrd('rxspeed'), targets);
 
-    return this.rci.queue<RrdResponse>([txQuery, rxQuery])
-      .pipe(
-        map(([txResponse, rxResponse]) => {
-          return {
-            tx: txResponse?.data ?? [],
-            rx: rxResponse?.data ?? [],
-          };
-        }),
-      );
+    return this.rci.queue<Record<string, unknown>>([...txBatch.queries, ...rxBatch.queries] as RciQuery[]).pipe(
+      map((replies) => ({
+        tx: ticksOf(txBatch, replies.slice(0, txBatch.queries.length), interfaceId),
+        rx: ticksOf(rxBatch, replies.slice(txBatch.queries.length), interfaceId),
+      })),
+    );
   }
 }

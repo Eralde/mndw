@@ -19,6 +19,10 @@ A part with nothing in it is left out.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
   show the duplex, and saving a port name that did not change no longer reports "Port name saved".
+- The network traffic monitor reads its interface list from the same shared interface data and reads it again when
+  its settings open, so a name changed on the device shows up there. When the selected interface was deleted on the
+  device, the tile says so and keeps the choice instead of quietly forgetting it, and an error reply from the device
+  now shows the load error instead of an empty chart.
 - Tables (the Mesh Wi-Fi system tables, the clients widget, the package manager) and the body of dialogs now show
   the same thin scrollbar as the rest of the dashboard. Touch screens keep the system scrollbar.
 - Lua and native (Nim, C, C++) plugin backends use less CPU on slow routers: on a mips router a busy Lua backend

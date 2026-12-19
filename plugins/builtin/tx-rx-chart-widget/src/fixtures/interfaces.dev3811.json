@@ -1,0 +1,744 @@
+{
+  "_note": "Sanitized capture used by the interface-list tests. show: whole entries of `show interface` (details) from a dev_3811 unit: the Ip/Ip6 interfaces the picker keeps, plus the switch, a port and the Wi-Fi radio it leaves out; keyed as the device keys them. sc: dev_3811 has no `show sc interface` capture, so these are the matching ids from a KN-4310 unit, cut to rename/description/up (Wireguard0 from its own capture). ipoe: empty. Replaced: every MAC address (02:00:00:00:00:0N), every IPv6 address (fe80::N, fd00::N), and the Wi-Fi station's ssid and live description (example-uplink).",
+  "show": {
+    "GigabitEthernet0": {
+      "id": "GigabitEthernet0",
+      "index": 0,
+      "interface-name": "GigabitEthernet0",
+      "type": "GigabitEthernet",
+      "description": "",
+      "traits": [
+        "Mac",
+        "Switch",
+        "EthernetPort",
+        "MtkSwitch",
+        "MtkGigabitEthernet"
+      ],
+      "link": "up",
+      "connected": "yes",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 2000,
+      "admin-only": false,
+      "port": {
+        "1": {
+          "id": "GigabitEthernet0/0",
+          "index": 0,
+          "interface-name": "1",
+          "label": "1",
+          "type": "Port",
+          "traits": [
+            "EthernetPort",
+            "SwitchPort",
+            "MtkSwitchPort"
+          ],
+          "link": "down",
+          "last-change": "1753.971137",
+          "last-overflow": "0",
+          "cable-diagnostics": false,
+          "admin-only": false,
+          "public": true,
+          "link-group": {
+            "supported": true,
+            "group-id": 0,
+            "master": true,
+            "enabled": false
+          }
+        },
+        "2": {
+          "id": "GigabitEthernet0/1",
+          "index": 1,
+          "interface-name": "2",
+          "label": "2",
+          "type": "Port",
+          "traits": [
+            "EthernetPort",
+            "SwitchPort",
+            "MtkSwitchPort"
+          ],
+          "link": "up",
+          "speed": "1000",
+          "duplex": "full",
+          "auto-negotiation": "on",
+          "flow-control": "on",
+          "eee": "off",
+          "last-change": "1735.437354",
+          "last-overflow": "0",
+          "cable-diagnostics": false,
+          "admin-only": false,
+          "public": true,
+          "link-group": {
+            "supported": true,
+            "group-id": 0,
+            "enabled": false
+          }
+        },
+        "3": {
+          "id": "GigabitEthernet0/2",
+          "index": 2,
+          "interface-name": "3",
+          "label": "3",
+          "type": "Port",
+          "traits": [
+            "EthernetPort",
+            "SwitchPort",
+            "MtkSwitchPort"
+          ],
+          "link": "down",
+          "last-change": "1753.969514",
+          "last-overflow": "0",
+          "cable-diagnostics": false,
+          "admin-only": false,
+          "public": true,
+          "link-group": {
+            "supported": false
+          }
+        }
+      },
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "running"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1741
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "running",
+          "age": 1735
+        }
+      }
+    },
+    "1": {
+      "id": "GigabitEthernet0/0",
+      "index": 0,
+      "interface-name": "1",
+      "label": "1",
+      "type": "Port",
+      "traits": [
+        "EthernetPort",
+        "SwitchPort",
+        "MtkSwitchPort"
+      ],
+      "link": "down",
+      "last-change": "1753.971484",
+      "last-overflow": "0",
+      "cable-diagnostics": false,
+      "admin-only": false,
+      "public": true,
+      "link-group": {
+        "supported": true,
+        "group-id": 0,
+        "master": true,
+        "enabled": false
+      },
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "pending"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1741
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "pending",
+          "age": 1749
+        }
+      }
+    },
+    "GigabitEthernet0/Vlan1": {
+      "id": "GigabitEthernet0/Vlan1",
+      "index": 1,
+      "interface-name": "GigabitEthernet0/Vlan1",
+      "type": "Vlan",
+      "description": "Home VLAN",
+      "traits": [
+        "Mac",
+        "Ethernet",
+        "Ip",
+        "Ip6",
+        "Supplicant",
+        "EthernetIp",
+        "Vlan"
+      ],
+      "link": "up",
+      "connected": "yes",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 0,
+      "admin-only": false,
+      "group": "Bridge0",
+      "usedby": [
+        "Bridge0"
+      ],
+      "ipv6": {
+        "addresses": [
+          {
+            "address": "fe80::1",
+            "prefix-length": 64,
+            "proto": "KERNEL",
+            "valid-lifetime": "infinite"
+          }
+        ]
+      },
+      "mac": "02:00:00:00:00:01",
+      "auth-type": "none",
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "running",
+          "ctrl": "running"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1739
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "running",
+          "age": 1735
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1741
+        }
+      }
+    },
+    "GigabitEthernet1": {
+      "id": "GigabitEthernet1",
+      "index": 1,
+      "interface-name": "ISP",
+      "type": "GigabitEthernet",
+      "description": "Broadband connection",
+      "traits": [
+        "Mac",
+        "Ethernet",
+        "Ip",
+        "Ip6",
+        "Supplicant",
+        "EthernetIp",
+        "GigabitEthernet"
+      ],
+      "link": "down",
+      "connected": "no",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 2000,
+      "admin-only": false,
+      "global": true,
+      "defaultgw": false,
+      "priority": 700,
+      "security-level": "public",
+      "ipv6": {
+        "defaultgw": false
+      },
+      "mac": "02:00:00:00:00:02",
+      "auth-type": "none",
+      "port": {
+        "id": "GigabitEthernet1/0",
+        "index": 0,
+        "interface-name": "0",
+        "label": "0",
+        "type": "Port",
+        "traits": [
+          "EthernetPort",
+          "GigabitEthernetPort"
+        ],
+        "role": [
+          {
+            "for": "GigabitEthernet1",
+            "role": "inet"
+          }
+        ],
+        "link": "down",
+        "cable-diagnostics": false,
+        "admin-only": false
+      },
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "pending",
+          "ipv4": "pending",
+          "ipv6": "pending",
+          "ctrl": "pending"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1740
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "pending",
+          "age": 1754
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1754
+        },
+        "ip": {
+          "layer": "ipv4",
+          "status": "pending",
+          "age": 1740
+        },
+        "ip6": {
+          "layer": "ipv6",
+          "status": "pending",
+          "age": 1740
+        },
+        "dhcp-client": {
+          "layer": "ipv4",
+          "status": "pending",
+          "reason": "link down",
+          "age": 1739
+        }
+      },
+      "pending": {
+        "interface": "GigabitEthernet1/0",
+        "reason": {
+          "layer": "link",
+          "status": "pending"
+        }
+      }
+    },
+    "WifiMaster0": {
+      "id": "WifiMaster0",
+      "index": 0,
+      "interface-name": "WifiMaster0",
+      "type": "WifiMaster",
+      "description": "",
+      "traits": [
+        "WifiRadio",
+        "WifiMaster",
+        "MtkWifiMaster"
+      ],
+      "link": "up",
+      "connected": "yes",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 1000,
+      "admin-only": false,
+      "hwstate": "on",
+      "bitrate": 286000000,
+      "channel": 3,
+      "bandwidth": "20",
+      "busy-channels": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "temperature": 44,
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "running"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1740
+        },
+        "wifi-radio": {
+          "layer": "link",
+          "status": "running",
+          "age": 1739
+        }
+      }
+    },
+    "WifiMaster0/AccessPoint1": {
+      "id": "WifiMaster0/AccessPoint1",
+      "index": 1,
+      "interface-name": "WifiMaster0/AccessPoint1",
+      "type": "AccessPoint",
+      "description": "",
+      "traits": [
+        "Wireless",
+        "Mac",
+        "Ethernet",
+        "Ip",
+        "Ip6",
+        "Supplicant",
+        "EthernetIp",
+        "Wifi",
+        "AccessPoint",
+        "MtkAccessPoint"
+      ],
+      "link": "down",
+      "connected": "no",
+      "state": "down",
+      "mtu": 1500,
+      "tx-queue-length": 1000,
+      "admin-only": false,
+      "global": false,
+      "security-level": "private",
+      "ipv6": {},
+      "mac": "02:00:00:00:00:03",
+      "auth-type": "none",
+      "encryption": "",
+      "summary": {
+        "layer": {
+          "conf": "disabled",
+          "link": "disabled",
+          "ipv4": "disabled",
+          "ipv6": "disabled",
+          "ctrl": "disabled"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "disabled",
+          "age": 1750
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "pending",
+          "age": 1750
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1750
+        },
+        "ip": {
+          "layer": "ipv4",
+          "status": "disabled",
+          "age": 1750
+        },
+        "ip6": {
+          "layer": "ipv6",
+          "status": "disabled",
+          "age": 1750
+        },
+        "wifi": {
+          "layer": "link",
+          "status": "running",
+          "age": 1738
+        }
+      }
+    },
+    "WifiMaster0/WifiStation0": {
+      "status": "connected",
+      "mode": "802.11n",
+      "ap": "02:00:00:00:00:04",
+      "channel": 3,
+      "rssi": -14,
+      "mcs": 9,
+      "nss": 2,
+      "bw": "20",
+      "rate": 200,
+      "noise": -14,
+      "bhmetric": 0,
+      "pmf": false,
+      "id": "WifiMaster0/WifiStation0",
+      "index": 0,
+      "interface-name": "WifiMaster0/WifiStation0",
+      "type": "WifiStation",
+      "description": "example-uplink",
+      "traits": [
+        "Wireless",
+        "Mac",
+        "Ethernet",
+        "Ip",
+        "Ip6",
+        "Supplicant",
+        "EthernetIp",
+        "Wifi",
+        "WifiStation",
+        "MtkWifiStation"
+      ],
+      "link": "up",
+      "connected": "yes",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 1000,
+      "admin-only": false,
+      "address": "192.168.2.19",
+      "mask": "255.255.255.0",
+      "uptime": 1712,
+      "global": true,
+      "defaultgw": true,
+      "priority": 33117,
+      "security-level": "public",
+      "ipv6": {
+        "addresses": [
+          {
+            "address": "fe80::2",
+            "prefix-length": 64,
+            "proto": "KERNEL",
+            "valid-lifetime": "infinite"
+          }
+        ],
+        "defaultgw": false
+      },
+      "mac": "02:00:00:00:00:05",
+      "auth-type": "none",
+      "ssid": "example-uplink",
+      "encryption": "wpa2",
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "running",
+          "ipv4": "running",
+          "ipv6": "disabled",
+          "ctrl": "running"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1740
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "running",
+          "age": 1716
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1749
+        },
+        "ip": {
+          "layer": "ipv4",
+          "status": "running",
+          "age": 1712
+        },
+        "ip6": {
+          "layer": "ipv6",
+          "status": "disabled",
+          "age": 1749
+        },
+        "wifi": {
+          "layer": "link",
+          "status": "running",
+          "age": 1716
+        },
+        "dhcp-client": {
+          "layer": "ipv4",
+          "status": "running",
+          "age": 1712
+        },
+        "standby": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1712
+        }
+      }
+    },
+    "Bridge0": {
+      "id": "Bridge0",
+      "index": 0,
+      "interface-name": "Home",
+      "type": "Bridge",
+      "description": "Home network",
+      "traits": [
+        "Mac",
+        "Ethernet",
+        "Ip",
+        "Ip6",
+        "Supplicant",
+        "EthernetIp",
+        "Bridge"
+      ],
+      "link": "up",
+      "connected": "yes",
+      "state": "up",
+      "mtu": 1500,
+      "tx-queue-length": 0,
+      "admin-only": false,
+      "address": "192.168.38.11",
+      "mask": "255.255.255.0",
+      "uptime": 1738,
+      "global": false,
+      "security-level": "private",
+      "ipv6": {
+        "addresses": [
+          {
+            "address": "fd00::1",
+            "prefix-length": 64,
+            "proto": "SLAAC",
+            "valid-lifetime": "infinite"
+          },
+          {
+            "address": "fe80::1",
+            "prefix-length": 64,
+            "proto": "KERNEL",
+            "valid-lifetime": "infinite"
+          }
+        ]
+      },
+      "mac": "02:00:00:00:00:01",
+      "auth-type": "none",
+      "bridge": {
+        "interface": [
+          {
+            "link": true,
+            "interface": "GigabitEthernet0/Vlan1"
+          },
+          {
+            "link": true,
+            "interface": "WifiMaster0/AccessPoint0"
+          },
+          {
+            "link": true,
+            "interface": "WifiMaster1/AccessPoint0"
+          }
+        ]
+      },
+      "summary": {
+        "layer": {
+          "conf": "running",
+          "link": "running",
+          "ipv4": "running",
+          "ipv6": "running",
+          "ctrl": "running"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "running",
+          "age": 1739
+        },
+        "ethernet": {
+          "layer": "link",
+          "status": "running",
+          "age": 1727
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1739
+        },
+        "ip": {
+          "layer": "ipv4",
+          "status": "running",
+          "age": 1738
+        },
+        "ip6": {
+          "layer": "ipv6",
+          "status": "running",
+          "age": 1735
+        }
+      }
+    },
+    "Wireguard0": {
+      "id": "Wireguard0",
+      "index": 0,
+      "interface-name": "Wireguard0",
+      "type": "Wireguard",
+      "description": "Wireguard VPN Server",
+      "traits": [
+        "Ip",
+        "Ip6",
+        "Wireguard"
+      ],
+      "link": "down",
+      "connected": "no",
+      "state": "down",
+      "mtu": 1324,
+      "tx-queue-length": 50,
+      "admin-only": false,
+      "global": false,
+      "security-level": "private",
+      "ipv6": {},
+      "wireguard": {
+        "public-key": "<redacted>",
+        "listen-port": 41495,
+        "status": "down",
+        "server-owned": {}
+      },
+      "summary": {
+        "layer": {
+          "conf": "disabled",
+          "link": "disabled",
+          "ipv4": "disabled",
+          "ipv6": "disabled",
+          "ctrl": "disabled"
+        }
+      },
+      "details": {
+        "base": {
+          "layer": "conf",
+          "status": "disabled",
+          "age": 1737
+        },
+        "l3-base": {
+          "layer": "ctrl",
+          "status": "running",
+          "age": 1737
+        },
+        "ip": {
+          "layer": "ipv4",
+          "status": "running",
+          "age": 1737
+        },
+        "ip6": {
+          "layer": "ipv6",
+          "status": "disabled",
+          "age": 1737
+        },
+        "wireguard": {
+          "layer": "link",
+          "status": "running",
+          "age": 1737
+        }
+      }
+    }
+  },
+  "sc": {
+    "GigabitEthernet0": {
+      "up": true
+    },
+    "GigabitEthernet0/0": {
+      "rename": "1",
+      "up": true
+    },
+    "GigabitEthernet0/Vlan1": {
+      "description": "Home VLAN",
+      "up": true
+    },
+    "GigabitEthernet1": {
+      "rename": "ISP",
+      "description": "Broadband connection",
+      "up": true
+    },
+    "WifiMaster0": {
+      "up": true
+    },
+    "WifiMaster0/AccessPoint1": {},
+    "WifiMaster0/WifiStation0": {},
+    "Bridge0": {
+      "rename": "Home",
+      "description": "Home network",
+      "up": true
+    },
+    "Wireguard0": {
+      "description": "Wireguard VPN Server"
+    }
+  },
+  "ipoe": {}
+}

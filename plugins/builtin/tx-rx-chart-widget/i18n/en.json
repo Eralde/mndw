@@ -24,7 +24,8 @@
   "error": {
     "load-traffic": "Failed to load traffic data",
     "load-interfaces": "Failed to load interfaces",
-    "load-device-time": "Failed to load device time"
+    "load-device-time": "Failed to load device time",
+    "interface-missing": "The selected interface no longer exists on the device. Choose another one in the settings."
   },
   "warning": {
     "storage-unavailable": "Settings could not be loaded or saved"

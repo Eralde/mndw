@@ -922,6 +922,9 @@ importers:
       '@mndw/ui':
         specifier: workspace:*
         version: link:../../../frontend/ui
+      '@rci-tools/interfaces':
+        specifier: 'catalog:'
+        version: 0.1.1(@rci-tools/core@0.7.0)
       happy-dom:
         specifier: 20.11.1
         version: 20.11.1

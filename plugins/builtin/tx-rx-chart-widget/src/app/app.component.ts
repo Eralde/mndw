@@ -17,15 +17,21 @@ import {type MndwSelect, getSpeedUpperLimit} from '@mndw/ui';
 import type {RrdTick} from '@mndw/sdk/rrd';
 import type {ClockDate, NetworkInterface} from '../types/rci.types';
 import {RciService} from '../services/rci.service';
-import {PLUGIN_STORAGE, TRANSLATOR} from '../tokens';
+import {PLUGIN_INTERFACES, PLUGIN_STORAGE, TRANSLATOR} from '../tokens';
 import type {OpenSettingsFn} from '../open-settings-dialog';
 import {getMostRecentRrdTimestamp, toTxRxChartData} from '../utils/chart-data.utils';
+import {toInterfaceList} from '../utils/interface-list.utils';
 import {DEFAULT_REFRESH_MS, normalizeRefreshMs} from '../utils/refresh.utils';
 
 const STORAGE_KEY = 'tx-rx-rrd-chart-interface';
 const STORAGE_REFRESH = 'tx-rx-rrd-chart-refresh';
 const DEVICE_TIME_INTERVAL = 30000;
 const REQUEST_TIMEOUT_FLOOR_MS = 10000;
+// The picker needs which interfaces exist and their saved names, which change rarely: a reply set another widget
+// read within the last minute is good enough when the widget opens.
+const INTERFACE_LIST_MAX_AGE_MS = 60_000;
+// Opening the settings and looking for a vanished interface want a current list, but not a device read per click.
+const INTERFACE_RECHECK_MAX_AGE_MS = 10_000;
 
 type PollResult<T> = {ok: true; data: T} | {ok: false; error: unknown};
 
@@ -43,6 +49,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private readonly rciService = inject(RciService);
   private readonly storage = inject(PLUGIN_STORAGE);
+  private readonly interfaces = inject(PLUGIN_INTERFACES);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly translator = inject(TRANSLATOR);
 
@@ -53,11 +60,16 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly clockTime = signal<Date | null>(null);
   protected readonly deviceTimeRrdTimestamp = signal<number | null>(null);
   private readonly interfaceError = signal('');
+  private readonly interfaceMissing = signal(false);
   private readonly trafficError = signal('');
   private readonly deviceTimeError = signal('');
   protected readonly storageWarning = signal('');
   protected readonly error = computed(
-    () => this.interfaceError() || this.trafficError() || this.deviceTimeError(),
+    () =>
+      this.interfaceError()
+      || (this.interfaceMissing() ? this.t('error.interface-missing') : '')
+      || this.trafficError()
+      || this.deviceTimeError(),
   );
   protected readonly loadingInterfaces = signal(true);
   protected readonly refresh = signal(DEFAULT_REFRESH_MS);
@@ -87,6 +99,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private pollingSub: Subscription | null = null;
   private deviceTimeSub: Subscription | null = null;
   private pollingGeneration = 0;
+  private readonly lifetime = new AbortController();
+  private recheckingInterface = false;
+  private lastRecheckAt = Number.NEGATIVE_INFINITY;
+  private openingSettings = false;
 
   protected readonly activeInterfaceName = computed(() => {
     const found = this.interfaceList().find((i) => i.id === this.selectedInterface());
@@ -108,6 +124,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   public ngOnDestroy(): void {
     this.stopPolling();
+    this.lifetime.abort();
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {
@@ -118,10 +135,28 @@ export class AppComponent implements OnInit, OnDestroy {
     this.interfaceError.set('');
     this.trafficError.set('');
     this.deviceTimeError.set('');
+    this.interfaceMissing.set(false);
     void this.loadInterfaces();
   }
 
-  protected openSettingsDialog(): void {
+  protected async openSettingsDialog(): Promise<void> {
+    if (this.openingSettings) { return; }
+
+    this.openingSettings = true;
+
+    try {
+      // A list that cannot be read keeps the one the widget already has.
+      this.applyInterfaceList(await this.readInterfaceList(INTERFACE_RECHECK_MAX_AGE_MS));
+    } catch (ex) {
+      if (!this.lifetime.signal.aborted) {
+        console.error('[tx-rx-rrd-chart] Failed to refresh interfaces', ex);
+      }
+    } finally {
+      this.openingSettings = false;
+    }
+
+    if (this.lifetime.signal.aborted) { return; }
+
     this.openSettings()({
       title: this.t('action.settings'),
       interfaces: this.interfaceList(),
@@ -144,6 +179,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const interfaceChanged = interfaceId !== this.selectedInterface();
 
     this.selectedInterface.set(interfaceId);
+    this.interfaceMissing.set(false);
 
     if (interfaceChanged) {
       this.resetChartData();
@@ -166,21 +202,6 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.selectedInterface()) {
       this.startPolling();
     }
-  }
-
-  private getInterfaceList(
-    response: Record<string, {id: string; description?: string; traits?: string[]}>,
-  ): NetworkInterface[] {
-    return Object.values(response)
-      .filter((netInterface) => {
-        const traits = netInterface?.traits ?? [];
-
-        return traits.includes('Ip') || traits.includes('Ip6');
-      })
-      .map((netInterface) => ({
-        id: netInterface.id,
-        description: netInterface.description,
-      }));
   }
 
   private resetChartData(): void {
@@ -233,7 +254,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     this.pollingSub = timer(0, this.refresh()).pipe(
-      exhaustMap(() => this.pollRequest(this.rciService.getInterfaceRrd(interfaceId, 0), trafficTimeout)),
+      exhaustMap(() => this.pollRequest(this.rciService.getInterfaceTraffic(interfaceId), trafficTimeout)),
       takeUntilDestroyed(this.destroyRef),
     )
       .subscribe((result) => {
@@ -244,6 +265,7 @@ export class AppComponent implements OnInit, OnDestroy {
         if (!result.ok) {
           this.trafficError.set(this.t('error.load-traffic'));
           console.error('[tx-rx-rrd-chart] Failed to load RRD data', result.error);
+          void this.recheckInterface(interfaceId, generation);
 
           return;
         }
@@ -296,31 +318,89 @@ export class AppComponent implements OnInit, OnDestroy {
       this.refresh.set(normalizeRefreshMs(savedRefresh));
     }
 
-    this.rciService.getInterfaces().pipe(
-      takeUntilDestroyed(this.destroyRef),
-    )
-      .subscribe({
-        next: (response) => {
-          const list = this.getInterfaceList(response);
+    try {
+      const list = await this.readInterfaceList(INTERFACE_LIST_MAX_AGE_MS);
 
-          this.interfaceList.set(list);
-          this.loadingInterfaces.set(false);
+      if (this.lifetime.signal.aborted) { return; }
 
-          if (savedInterface && list.find((i) => i.id === savedInterface)) {
-            this.selectedInterface.set(savedInterface);
-            this.startPolling();
-          } else if (savedInterface) {
-            void this.saveSetting(STORAGE_KEY, null);
-          }
-        },
-        error: (ex) => {
-          this.loadingInterfaces.set(false);
-          this.interfaceError.set(this.t('error.load-interfaces'));
-          console.error('[tx-rx-rrd-chart]', ex);
-        },
-      });
+      this.loadingInterfaces.set(false);
+
+      // A saved interface that is not in the list stays saved: the device may only be missing it for a moment.
+      if (savedInterface) {
+        this.selectedInterface.set(savedInterface);
+      }
+
+      this.applyInterfaceList(list);
+
+      if (savedInterface && !this.interfaceMissing()) {
+        this.startPolling();
+      }
+    } catch (ex) {
+      if (this.lifetime.signal.aborted) { return; }
+
+      this.loadingInterfaces.set(false);
+      this.interfaceError.set(this.t('error.load-interfaces'));
+      console.error('[tx-rx-rrd-chart]', ex);
+    }
 
     this.loadDeviceTime();
+  }
+
+  private async readInterfaceList(maxAgeMs: number): Promise<NetworkInterface[]> {
+    await this.interfaces.source.refresh({maxAgeMs, signal: this.lifetime.signal});
+
+    const collection = this.interfaces.collection;
+
+    return collection === null ? [] : toInterfaceList(collection);
+  }
+
+  /** Takes a newer list in and follows the selected interface: it stops the chart when it left the list. */
+  private applyInterfaceList(list: NetworkInterface[]): void {
+    this.interfaceList.set(list);
+
+    const selected = this.selectedInterface();
+
+    if (!selected) { return; }
+
+    const missing = !list.some((i) => i.id === selected);
+    const wasMissing = this.interfaceMissing();
+
+    this.interfaceMissing.set(missing);
+
+    if (missing && !wasMissing) {
+      this.stopPolling();
+      this.trafficError.set('');
+      this.awaitingFirstTick.set(false);
+    } else if (!missing && wasMissing) {
+      this.startPolling();
+    }
+  }
+
+  /**
+   * A failed traffic read may mean the interface was deleted on the device: look at a current list. One attempt per
+   * window whatever its outcome, so an unanswered read does not start another at every failed poll.
+   */
+  private async recheckInterface(interfaceId: string, generation: number): Promise<void> {
+    const now = Date.now();
+
+    if (this.recheckingInterface || now - this.lastRecheckAt < INTERFACE_RECHECK_MAX_AGE_MS) { return; }
+
+    this.recheckingInterface = true;
+    this.lastRecheckAt = now;
+
+    try {
+      const list = await this.readInterfaceList(INTERFACE_RECHECK_MAX_AGE_MS);
+
+      if (this.isCurrentPoll(interfaceId, generation)) {
+        this.applyInterfaceList(list);
+      }
+    } catch (ex) {
+      if (!this.lifetime.signal.aborted) {
+        console.error('[tx-rx-rrd-chart] Failed to refresh interfaces', ex);
+      }
+    } finally {
+      this.recheckingInterface = false;
+    }
   }
 
   private async saveSetting(key: string, value: string | null): Promise<void> {

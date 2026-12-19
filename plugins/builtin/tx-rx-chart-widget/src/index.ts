@@ -2,9 +2,10 @@ import 'zone.js';
 import '@angular/compiler';
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
+import {createInterfaces} from '@mndw/sdk/interfaces';
 import {AppComponent} from './app/app.component';
 import {type SettingsDialogArgs, openSettingsDialog} from './open-settings-dialog';
-import {PLUGIN_STORAGE, RCI_MANAGER} from './tokens';
+import {PLUGIN_INTERFACES, PLUGIN_STORAGE, RCI_MANAGER} from './tokens';
 
 export function createInstance(el: HTMLElement, ctx: PluginContext): Promise<PluginInstance> {
   return createAngularPluginInstance(el, {
@@ -12,6 +13,7 @@ export function createInstance(el: HTMLElement, ctx: PluginContext): Promise<Plu
     providers: [
       {provide: RCI_MANAGER, useValue: ctx.device.rci},
       {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},
+      {provide: PLUGIN_INTERFACES, useValue: createInterfaces(ctx)},
       provideTranslator(ctx.i18n),
     ],
     configure: ({appRef, component}) => {

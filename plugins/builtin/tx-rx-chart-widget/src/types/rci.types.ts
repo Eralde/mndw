@@ -3,11 +3,6 @@ export interface NetworkInterface {
   description?: string;
 }
 
-export type ShowInterfaceResponse = Record<string, {
-  id: string;
-  description?: string;
-}>;
-
 export interface ClockDate {
   weekday: number;
   day: number;

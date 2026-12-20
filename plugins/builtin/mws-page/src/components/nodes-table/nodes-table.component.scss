@@ -69,6 +69,52 @@
   font: var(--mndw-type-caption);
 }
 
+.node-meta {
+  display: flex;
+  gap: var(--mndw-space-1);
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: calc(0.5rem + var(--mndw-space-2));
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+
+.node-meta-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-mark {
+  flex: 0 0 auto;
+  color: var(--mndw-warning);
+  font-weight: 700;
+}
+
+mndw-table.compact {
+  .node-name {
+    width: 100%;
+    max-width: none;
+  }
+
+  .node-name::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .name-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+mndw-table.compact::part(cell) {
+  position: relative;
+}
+
 .status {
   margin: auto;
   color: var(--mndw-text-subtle);

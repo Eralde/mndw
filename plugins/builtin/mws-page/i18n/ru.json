@@ -171,7 +171,9 @@
     "mac": "MAC",
     "uptime": "Время работы",
     "wired": "проводное",
-    "wireless": "беспроводное"
+    "wireless": "беспроводное",
+    "wired-short": "Кабель",
+    "wireless-short": "Wi-Fi"
   },
   "nodes": {
     "search": "Фильтр узлов",

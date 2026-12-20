@@ -148,6 +148,65 @@ func TestListEntryOmitsForeignManifestFields(t *testing.T) {
 	}
 }
 
+func TestListEntryProjectsTypeSpecificSurfaceFields(t *testing.T) {
+	type projectedSurfaceFields struct {
+		Type   string                `json:"type"`
+		Size   *manifest.Size        `json:"size"`
+		Route  string                `json:"route"`
+		Widget *manifest.WidgetBlock `json:"widget"`
+	}
+
+	tests := []struct {
+		name string
+		data string
+		want projectedSurfaceFields
+	}{
+		{
+			name: "page without widget",
+			data: `{"manifestVersion":1,"name":"plain-page","version":"1.0.0","type":"page","label":"Page","entry":"index.js","route":"/plain-page"}`,
+			want: projectedSurfaceFields{Type: "page", Route: "/plain-page"},
+		},
+		{
+			name: "page with widget",
+			data: `{"manifestVersion":1,"name":"tile-page","version":"1.0.0","type":"page","label":"Page","entry":"index.js","route":"/tile-page","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}}}`,
+			want: projectedSurfaceFields{
+				Type: "page", Route: "/tile-page",
+				Widget: &manifest.WidgetBlock{Size: manifest.Size{W: 3, H: 2, MinW: 2, MinH: 2}},
+			},
+		},
+		{
+			name: "widget keeps top-level size",
+			data: `{"manifestVersion":1,"name":"widget","version":"1.0.0","type":"widget","label":"Widget","entry":"index.js","size":{"w":4,"h":3}}`,
+			want: projectedSurfaceFields{Type: "widget", Size: &manifest.Size{W: 4, H: 3}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m, err := manifest.Validate([]byte(test.data))
+			if err != nil {
+				t.Fatalf("Validate() error = %v", err)
+			}
+
+			entry := (&pluginsAPI{}).entryFrom(m, state.SourceBuiltin, state.ApprovalApproved, true, t.TempDir(), time.Time{})
+			encoded, err := json.Marshal(entry)
+			if err != nil {
+				t.Fatalf("marshal ListEntry: %v", err)
+			}
+
+			var got projectedSurfaceFields
+
+			if err := json.Unmarshal(encoded, &got); err != nil {
+				t.Fatalf("unmarshal ListEntry: %v", err)
+			}
+
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("projected surface fields = %#v, want %#v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestListEntryInstalledAt(t *testing.T) {
 	m, err := manifest.Validate([]byte(noBackendManifest))
 	if err != nil {

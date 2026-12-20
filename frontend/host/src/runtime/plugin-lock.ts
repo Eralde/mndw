@@ -106,6 +106,13 @@ export interface InstallVersionWarning {
   readonly hostVersion: string;
 }
 
+/** A plugin's compatibility level for one package against the level this host provides, as the settings row shows it. */
+export interface PluginVersionMismatch {
+  readonly name: string;
+  readonly pluginLevel: string;
+  readonly hostLevel: string;
+}
+
 interface LockVersionMismatch {
   readonly kind: 'major' | 'newer-minor';
   readonly name: string;
@@ -206,14 +213,14 @@ export function getPluginVersionMismatches(
   lock: HostLock,
   hostVersions: Record<string, string> = sharedDependencyVersions(),
   hostSdkVersion: string = SDK_VERSION,
-): string[] {
+): PluginVersionMismatch[] {
   const {sdk, shared} = compareLockVersions(lock, hostVersions, hostSdkVersion);
   const mismatches = shared
     .filter((mismatch) => mismatch.kind === 'major')
-    .map((mismatch) => `${mismatch.name} @${mismatch.pluginLevel} (host provides @${mismatch.hostLevel})`);
+    .map(({name, pluginLevel, hostLevel}) => ({name, pluginLevel, hostLevel}));
 
   if (sdk !== null && sdk.kind === 'major') {
-    mismatches.push(`${sdk.name} @${sdk.pluginLevel} (host provides @${sdk.hostLevel})`);
+    mismatches.push({name: sdk.name, pluginLevel: sdk.pluginLevel, hostLevel: sdk.hostLevel});
   }
 
   return mismatches;
@@ -224,12 +231,17 @@ export function checkPluginVersions(
   lock: HostLock,
   hostVersions: Record<string, string> = sharedDependencyVersions(),
   hostSdkVersion: string = SDK_VERSION,
-): string[] {
+): PluginVersionMismatch[] {
   const mismatches = getPluginVersionMismatches(lock, hostVersions, hostSdkVersion);
 
   if (mismatches.length > 0) {
+    // The console line stays English; the settings row formats the same mismatches through host i18n.
+    const described = mismatches.map((mismatch) =>
+      `${mismatch.name} @${mismatch.pluginLevel} (host provides @${mismatch.hostLevel})`
+    );
+
     console.warn(
-      `[mndw] plugin "${name}" was built against ${mismatches.join(', ')}; `
+      `[mndw] plugin "${name}" was built against ${described.join(', ')}; `
         + 'it may misbehave with the versions this host provides',
     );
   }

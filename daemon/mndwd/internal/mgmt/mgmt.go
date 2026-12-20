@@ -342,6 +342,11 @@ type ActivationBlocker struct {
 	Prerequisite backend.BlockerPrerequisite `json:"prerequisite,omitempty"`
 }
 
+// WidgetView is the page's optional dashboard tile declaration in the management list.
+type WidgetView struct {
+	Size manifest.Size `json:"size"`
+}
+
 // ListEntry is one plugin as surfaced by the list. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor. Names holds the
 // manifest label and description translated into each declared locale whose catalog
@@ -362,6 +367,7 @@ type ListEntry struct {
 	CapabilityGrants map[string]bool             `json:"capabilityGrants,omitempty"`
 	Size             *manifest.Size              `json:"size,omitempty"`
 	Route            string                      `json:"route,omitempty"`
+	Widget           *WidgetView                 `json:"widget,omitempty"`
 	I18n             *manifest.I18n              `json:"i18n,omitempty"`
 	Backend          *manifest.BackendDescriptor `json:"backend"`
 	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
@@ -521,6 +527,10 @@ func (h *pluginsAPI) entryFromWithOptions(
 	if m.Type == manifest.TypeWidget {
 		size := m.Size
 		e.Size = &size
+	}
+
+	if m.Type == manifest.TypePage && m.Widget != nil {
+		e.Widget = &WidgetView{Size: m.Widget.Size}
 	}
 
 	if m.I18n.DefaultLocale != "" {

@@ -119,7 +119,7 @@ describe('BackendApprovalModal', () => {
       expect(openHostModal).toHaveBeenLastCalledWith(
         expect.anything(),
         BackendApprovalModal,
-        expect.objectContaining({title: 'Approve backend for Network Tools'}),
+        expect.objectContaining({title: 'Approve backend for “Network Tools”'}),
       );
 
       await services.locale.setLocale('ru');
@@ -127,7 +127,7 @@ describe('BackendApprovalModal', () => {
       expect(openHostModal).toHaveBeenLastCalledWith(
         expect.anything(),
         BackendApprovalModal,
-        expect.objectContaining({title: 'Подтвердить серверную часть для Сетевые инструменты'}),
+        expect.objectContaining({title: 'Подтвердить серверную часть для «Сетевые инструменты»'}),
       );
     } finally {
       await services.locale.setLocale('en');
@@ -240,12 +240,26 @@ describe('BackendApprovalModal update mode', () => {
   });
 
   it.each([
-    ['1.0.0', '1.1.0', 'Update Network Tools: 1.0.0 → 1.1.0'],
-    ['1.1.0', '1.0.0', 'Downgrade Network Tools: 1.1.0 → 1.0.0'],
-    ['1.0.0', '1.0.0', 'Reinstall Network Tools 1.0.0'],
-    ['1.0.0', '1.0.0-rc.1', 'Update Network Tools: 1.0.0 → 1.0.0-rc.1'],
+    ['1.0.0', '1.1.0', 'Update “Network Tools”: 1.0.0 → 1.1.0'],
+    ['1.1.0', '1.0.0', 'Downgrade “Network Tools”: 1.1.0 → 1.0.0'],
+    ['1.0.0', '1.0.0', 'Reinstall “Network Tools” 1.0.0'],
+    ['1.0.0', '1.0.0-rc.1', 'Update “Network Tools”: 1.0.0 → 1.0.0-rc.1'],
   ])('titles an update from %s to %s', async (from, to, title) => {
     expect(await titleFor(withPendingUpdate({...installed, version: from}, {version: to}))).toBe(title);
+  });
+
+  it.each([
+    ['1.0.0', '1.1.0', 'Обновить «Сетевые инструменты»: 1.0.0 → 1.1.0'],
+    ['1.1.0', '1.0.0', 'Понижение версии «Сетевые инструменты»: 1.1.0 → 1.0.0'],
+    ['1.0.0', '1.0.0', 'Переустановка «Сетевые инструменты» 1.0.0'],
+  ])('puts the plugin name in quotes in the Russian title of an update from %s to %s', async (from, to, title) => {
+    await services.locale.setLocale('ru');
+
+    try {
+      expect(await titleFor(withPendingUpdate({...installed, version: from}, {version: to}))).toBe(title);
+    } finally {
+      await services.locale.setLocale('en');
+    }
   });
 
   it('lists what changed, including the files the backend can read, and asks for approval', () => {

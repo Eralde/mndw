@@ -13,6 +13,8 @@ function counters(timestamp: number, rx: number | null, tx: number | null): Inte
     txErrors: null,
     rxDropped: null,
     txDropped: null,
+    rxSpeed: null,
+    txSpeed: null,
   };
 }
 

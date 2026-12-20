@@ -171,7 +171,9 @@
     "mac": "MAC",
     "uptime": "Uptime",
     "wired": "Wired",
-    "wireless": "Wireless"
+    "wireless": "Wireless",
+    "wired-short": "Cable",
+    "wireless-short": "Wi-Fi"
   },
   "nodes": {
     "search": "Filter nodes",

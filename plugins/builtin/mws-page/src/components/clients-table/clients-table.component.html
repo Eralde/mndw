@@ -14,8 +14,9 @@
   <p class="status" role="status">{{ t('clients.no-match') }}</p>
 } @else {
   <mndw-table
-    layout="auto"
-    [columns]="columns"
+    [layout]="compact() ? 'fixed' : 'auto'"
+    [class.compact]="compact()"
+    [columns]="columns()"
     [rows]="rows()"
     [rowKey]="rowKey"
     [sort]="sort()"
@@ -24,14 +25,23 @@
     (mndwsortchange)="onSortChange($event)"
   >
     <ng-template mndwCell="name" [mndwCellRows]="rows" let-row>
-      <span class="client-name">
-        <span class="status-dot" [class.active]="row.client.active"></span>
-        <span class="name-text">{{ row.client.name }}</span>
+      <span class="client-cell">
+        <span class="client-name">
+          <span class="status-dot" [class.active]="row.client.active"></span>
+          <span class="name-text">{{ row.client.name }}</span>
+        </span>
+        @if (compact()) {
+          <span class="client-meta">{{ secondLine(row) }}</span>
+        }
       </span>
     </ng-template>
     <ng-template mndwCell="link" [mndwCellRows]="rows" let-row>
       <span class="link-badge" [class.wired]="row.client.wired">
-        {{ row.client.wired ? t('clients.wired') : t('clients.wireless') }}
+        {{
+          row.client.wired
+            ? t(compact() ? 'clients.wired-short' : 'clients.wired')
+            : t(compact() ? 'clients.wireless-short' : 'clients.wireless')
+        }}
       </span>
     </ng-template>
   </mndw-table>

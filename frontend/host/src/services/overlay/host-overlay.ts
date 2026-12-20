@@ -17,6 +17,8 @@ export function openHostModal<Result, Props extends HostModalProps<Result>>(
     showCloseButton?: boolean;
     closeOnEscape?: boolean;
     closeOnOutsideClick?: boolean;
+    /** False when the caller puts focus back itself, because the layer's own restore would scroll to the opener. */
+    restoreFocus?: boolean;
     context?: Map<unknown, unknown>;
   },
 ): OverlaySession<Result> {
@@ -28,6 +30,7 @@ export function openHostModal<Result, Props extends HostModalProps<Result>>(
     showCloseButton: options.showCloseButton ?? true,
     closeOnEscape: options.closeOnEscape ?? true,
     closeOnOutsideClick: options.closeOnOutsideClick ?? false,
+    ...(options.restoreFocus === undefined ? {} : {restoreFocus: options.restoreFocus}),
     mount(element, session) {
       let instance: ReturnType<typeof mount> | undefined;
       let finishMount: () => void = () => {};

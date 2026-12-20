@@ -31,3 +31,13 @@
 .demo-page p {
   margin: 0;
 }
+
+.demo-page.demo-page--tile {
+  gap: var(--mndw-space-2);
+  padding: var(--mndw-space-3);
+}
+
+.demo-page .demo-page__hint {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}

@@ -15,6 +15,7 @@ import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {appState} from '../../../state/app.svelte.js';
+import OverlayHost from '../../../components/overlay/OverlayHost.svelte';
 import PluginManager from './PluginManager.svelte';
 import {PLUGIN_UPLOAD_STORAGE_KEY} from './plugin-upload-state.js';
 
@@ -268,25 +269,122 @@ describe('PluginManager', () => {
 
     await diagnostics.updateComplete;
 
-    const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
+    const lines = [...target.querySelectorAll('.mndw-backend-status__line')].map((line) =>
       line.textContent?.replace(/\s+/g, ' ').trim()
     );
 
     expect(diagnostics.open).toBe(false);
     expect(diagnostics.headingLevel).toBe(3);
     expect(diagnostics.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('3');
-    expect(diagnostics.querySelector('[slot="title"]')?.textContent).toBe('Diagnostics');
-    expect(lines).toContain('dns: requires version 1, this mndw does not provide it');
-    expect(lines).toContain('process: requires version 2, this mndw has 1');
-    expect(target.textContent).not.toContain('Supported service protocols:');
+    expect(diagnostics.querySelector('[slot="title"]')?.textContent).toBe('Plugin backend status');
+    expect(lines).toContain(
+      'not compatible with this mndw version: needs service dns 1, this mndw does not provide it; '
+        + 'needs service process 2, this mndw has 1',
+    );
+    expect(target.textContent).not.toContain('supported protocols:');
 
     try {
       await setLocale('ru');
       flushSync();
 
-      expect(target.querySelector('.mndw-plugin-diagnostics__item')?.textContent).toContain(
-        'dns: нужна версия 1, в этой версии mndw такого сервиса нет',
+      expect(target.querySelector('.mndw-backend-status')?.textContent).toContain(
+        'нужна служба dns 1, в этой версии mndw такой службы нет',
       );
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
+  it('shows the Russian backend status block as a name/value list with labels and no English', async () => {
+    const client = clientWith([
+      plugin({
+        name: 'net-tools',
+        label: 'Сетевые инструменты',
+        runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0, requiredProtocol: 1},
+      }),
+      plugin({
+        name: 'dns-helper',
+        label: 'Помощник DNS',
+        runtime: {
+          state: 'failed',
+          restartCount: 1,
+          consecutiveFailures: 1,
+          compatible: false,
+          missing: [{name: 'net', required: 2, supported: 1}],
+          lastError: 'не удалось запустить',
+        },
+      }),
+      plugin({name: 'no-backend', label: 'Без бэкенда'}),
+    ]);
+
+    client.getRuntime.mockResolvedValue({
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 2,
+      maxSupervisedServices: 8,
+      currentExec: 0,
+      reservedServices: 1,
+      supportedServiceProtocols: [1],
+      maxUploadBytes: 10 * 1024 * 1024,
+      opkgTimeoutMs: 180_000,
+    } as RuntimeLimits);
+    await setLocale('ru');
+
+    const {component, target} = await mountManager(client);
+
+    try {
+      await vi.waitFor(() => expect(target.querySelector('.mndw-backend-status dt')).not.toBeNull());
+
+      const diagnostics = diagnosticsItem(target);
+      const grid = target.querySelector('dl.mndw-backend-status') as HTMLElement;
+      const rows = [...grid.querySelectorAll('dt')].map((term) => {
+        const value = term.nextElementSibling as HTMLElement;
+
+        return [
+          term.textContent?.trim(),
+          [...value.querySelectorAll('.mndw-backend-status__line')].map((line) => line.textContent?.trim()).join(' / ')
+          || value.textContent?.trim(),
+        ];
+      });
+
+      expect(diagnostics.querySelector('[slot="title"]')?.textContent).toBe('Статус бэкендов плагинов');
+      expect(rows).toEqual([
+        ['Разовые запуски (exec)', '0 из 8 одновременно, не больше 2 на плагин'],
+        ['Постоянные процессы', '1 из 8'],
+        ['Версии протокола', '1'],
+        ['Сетевые инструменты', 'работает · протокол 1'],
+        [
+          'Помощник DNS',
+          'не совместим с этой версией mndw: нужна служба net 2, есть 1 / Последняя ошибка: не удалось запустить',
+        ],
+      ]);
+      expect(grid.querySelector('strong, b')).toBeNull();
+      expect(grid.textContent).not.toContain('network-tools');
+      expect(grid.textContent).not.toContain('dns-helper');
+      expect(grid.textContent).not.toContain('Без бэкенда');
+      // Only the term «exec», the product name, the service ids and the label's DNS stay Latin.
+      expect(grid.textContent?.replace(/exec|mndw|net|dns/giu, '')).not.toMatch(/[a-z]{2,}/iu);
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
+  it('shows a stopped backend in the masculine in the Russian status block', async () => {
+    await setLocale('ru');
+
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        name: 'net-tools',
+        label: 'Сетевые инструменты',
+        runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0},
+      }),
+    ]));
+
+    try {
+      const lines = [...target.querySelectorAll('.mndw-backend-status__line')].map((line) => line.textContent?.trim());
+
+      expect(lines).toContain('остановлен');
     } finally {
       await unmount(component);
       await setLocale('en');
@@ -305,9 +403,9 @@ describe('PluginManager', () => {
         },
       }),
     ]));
-    const item = target.querySelector('.mndw-plugin-diagnostics__item');
+    const item = target.querySelector('.mndw-backend-status');
 
-    expect(item?.textContent).toContain('core: requires version 2, this mndw has 1');
+    expect(item?.textContent).toContain('needs service core 2, this mndw has 1');
 
     void unmount(component);
   });
@@ -324,7 +422,7 @@ describe('PluginManager', () => {
         },
       }),
     ]));
-    const lines = [...target.querySelectorAll('.mndw-plugin-diagnostics__item span')].map((line) =>
+    const lines = [...target.querySelectorAll('.mndw-backend-status__line')].map((line) =>
       line.textContent?.replace(/\s+/g, ' ').trim()
     );
 
@@ -348,8 +446,8 @@ describe('PluginManager', () => {
       }),
     ]));
 
-    expect(target.querySelector('.mndw-plugin-diagnostics__item')?.textContent?.replace(/\s+/g, ' ')).toContain(
-      'Supported service protocols: 1',
+    expect(target.querySelector('.mndw-backend-status')?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'not compatible with this mndw version: needs protocol 9, supported: 1',
     );
 
     void unmount(component);
@@ -1332,6 +1430,174 @@ describe('PluginManager', () => {
       void unmount(component);
     });
   });
+  describe('deciding an uploaded update in the dialog', () => {
+    const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    let overlayHost: ReturnType<typeof mount> | undefined;
+    let overlayRoot: HTMLElement | undefined;
+
+    beforeEach(() => {
+      overlayRoot = document.createElement('div');
+      document.body.appendChild(overlayRoot);
+      overlayHost = mount(OverlayHost, {target: overlayRoot, props: {runtime: services.overlayRuntime}});
+    });
+
+    afterEach(async () => {
+      if (overlayHost !== undefined) {
+        await unmount(overlayHost);
+      }
+
+      overlayRoot?.remove();
+      overlayHost = undefined;
+      overlayRoot = undefined;
+    });
+
+    async function dialogButton(selector: '.mndw-approval__deny' | '.mndw-approval__approve'): Promise<HTMLElement> {
+      await vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+
+      return document.querySelector<HTMLElement>(selector) as HTMLElement;
+    }
+
+    async function focusRow(target: HTMLElement, name: string): Promise<MndwAccordionItem> {
+      const row = target.querySelector<MndwAccordionItem>(`[data-plugin="${name}"]`) as MndwAccordionItem;
+
+      await row.updateComplete;
+      row.focus();
+      await vi.waitFor(() => expect(document.activeElement).toBe(row));
+
+      return row;
+    }
+
+    it('does not scroll to the plugin and leaves focus on its row when the update is rejected', async () => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockResolvedValue({status: 'update', entry: withPendingUpdate(plugin())});
+
+      const {component, target} = await mountManager(client);
+      const row = await focusRow(target, 'network-tools');
+      const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+      const focused = vi.spyOn(HTMLElement.prototype, 'focus');
+
+      try {
+        listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+
+        const deny = await dialogButton('.mndw-approval__deny');
+
+        // Opening the dialog moves focus into it; what matters is how focus comes back.
+        focused.mockClear();
+        deny.click();
+        await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+        await vi.waitFor(() => expect(document.activeElement).toBe(row));
+
+        expect(scrolled).not.toHaveBeenCalled();
+        // The overlay's own restore calls focus() with no options, which scrolls to the row in a browser.
+        expect(focused.mock.calls.filter(([options]) => options?.preventScroll !== true)).toEqual([]);
+      } finally {
+        scrolled.mockRestore();
+        focused.mockRestore();
+        void unmount(component);
+      }
+    });
+
+    it('moves focus to the upload block, not the page body, when nothing held focus before a rejected update', async () => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockResolvedValue({status: 'update', entry: withPendingUpdate(plugin())});
+
+      const {component, target} = await mountManager(client);
+      const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+      try {
+        (document.activeElement as HTMLElement | null)?.blur();
+        listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+        (await dialogButton('.mndw-approval__deny')).click();
+        await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toHaveLength(1));
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+        await vi.waitFor(() => expect(document.activeElement).toBe(uploadItem(target)));
+
+        expect(scrolled).not.toHaveBeenCalled();
+      } finally {
+        scrolled.mockRestore();
+        void unmount(component);
+      }
+    });
+
+    it('scrolls to the updated row, rings it for a moment and takes the ring away', async () => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockResolvedValue({status: 'update', entry: withPendingUpdate(plugin())});
+
+      const {component, target} = await mountManager(client);
+      const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+      try {
+        client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
+        listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+        (await dialogButton('.mndw-approval__approve')).click();
+
+        const ringed = '[data-plugin="network-tools"].mndw-installed__item--updated';
+
+        await vi.waitFor(() => expect(target.querySelector(ringed)).not.toBeNull());
+
+        const row = target.querySelector<MndwAccordionItem>('[data-plugin="network-tools"]');
+
+        expect(scrolled.mock.contexts).toContain(row);
+        await vi.waitFor(() => expect(target.querySelector(ringed)).toBeNull(), {timeout: 3000});
+      } finally {
+        scrolled.mockRestore();
+        void unmount(component);
+      }
+    });
+
+    it('rings the row when the update is approved from the waiting list too', async () => {
+      const client = clientWith([withPendingUpdate(plugin())]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin="network-tools"].mndw-installed__item--updated')).not.toBeNull()
+      );
+
+      void unmount(component);
+    });
+
+    it('does not ring or reveal the row of a first install that is approved', async () => {
+      const client = clientWith([plugin({approval: 'pending', enabled: false})]);
+      const {component, target} = await mountManager(client);
+      const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+      try {
+        client.listPlugins.mockResolvedValue([plugin()]);
+        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
+        await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).not.toBeNull());
+
+        expect(target.querySelector('.mndw-installed__item--updated')).toBeNull();
+        expect(scrolled).not.toHaveBeenCalled();
+      } finally {
+        scrolled.mockRestore();
+        void unmount(component);
+      }
+    });
+
+    it('draws the ring with palette tokens and holds it still under reduced motion', () => {
+      const source = readFileSync(resolvePath(__dirname, 'PluginRow.svelte'), 'utf8');
+      const ring = source.match(/\.mndw-installed__item--updated\s*\{([^}]*)\}/u)?.[1] ?? '';
+      const reduced = source.match(
+        /@media \(prefers-reduced-motion: reduce\) \{\s*\.mndw-installed__item--updated\s*\{([^}]*)\}/u,
+      )?.[1] ?? '';
+
+      expect(ring).toContain('outline: 2px solid var(--mndw-accent);');
+      expect(ring).toContain('animation: mndw-installed-updated 1.6s ease-out;');
+      expect(reduced).toContain('animation: none;');
+      expect(source).not.toMatch(/mndw-installed-updated[\s\S]*#[0-9a-fA-F]{3,8}/u);
+    });
+  });
+
   describe('area drop details', () => {
     it('opens the stored-closed zone when a file lands on the list area', async () => {
       localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');

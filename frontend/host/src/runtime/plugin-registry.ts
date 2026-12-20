@@ -3,6 +3,7 @@ import {SvelteMap} from 'svelte/reactivity';
 import {type PluginCatalogCell, type PluginCatalogService} from '../services/plugin-catalog.service.js';
 import type {PluginStylesheetLease} from './plugin-stylesheets.js';
 import type {PageListEntry, PluginListEntry, WidgetListEntry} from './plugin-types.js';
+import {hasTile} from './plugin-surfaces.js';
 
 /** A plugin whose module has been imported and registered, keyed by its list entry. */
 export interface LoadedPlugin {
@@ -13,7 +14,7 @@ export interface LoadedPlugin {
 }
 
 export interface LoadedWidget extends LoadedPlugin {
-  entry: WidgetListEntry;
+  entry: WidgetListEntry | (PageListEntry & {widget: NonNullable<PageListEntry['widget']>});
 }
 
 export interface LoadedPage extends LoadedPlugin {
@@ -53,9 +54,9 @@ export class PluginRegistry {
    * Swaps an already-registered plugin's record for a new one (its freshly imported
    * module + manifest-derived entry), returning the prior record so a caller can roll
    * back on a failed hot-reload. Only compatible replacements are allowed: the name must
-   * already exist, the type must not change, and a page's route must stay the same — a
-   * topology-changing reload requires restarting `mndw dev`, and is rejected here so the
-   * previous live plugin is never silently dropped.
+   * already exist, the type and tile presence must not change, and a page's route must stay
+   * the same — a topology-changing reload requires restarting `mndw dev`, and is rejected
+   * here so the previous live plugin is never silently dropped.
    */
   public replace(plugin: LoadedPlugin): LoadedPlugin {
     const prior = this.plugins.get(plugin.entry.name);
@@ -68,6 +69,10 @@ export class PluginRegistry {
       throw new Error(
         `Cannot change plugin "${plugin.entry.name}" type from ${prior.entry.type} to ${plugin.entry.type}`,
       );
+    }
+
+    if (hasTile(prior.entry) !== hasTile(plugin.entry)) {
+      throw new Error(`Cannot change plugin "${plugin.entry.name}" tile topology; restart mndw dev`);
     }
 
     if (
@@ -125,7 +130,7 @@ export class PluginRegistry {
   }
 
   public getWidgets(): LoadedWidget[] {
-    return [...this.plugins.values()].filter((p): p is LoadedWidget => p.entry.type === 'widget');
+    return [...this.plugins.values()].filter((p): p is LoadedWidget => hasTile(p.entry));
   }
 
   public getPages(): LoadedPage[] {

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type {MndwAccordionItem, MndwAccordionToggleDetail, MndwDropzone} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwAccordionToggleDetail, type MndwDropzone, deepActiveElement} from '@mndw/ui';
 import {onDestroy, tick} from 'svelte';
 
 import {type UploadResult, messageForError} from '../../../services/mgmt-client.js';
@@ -161,6 +161,7 @@ async function requestApproval(
   entry: PluginListEntry,
 ): Promise<ApprovalOutcome> {
   const controller = new AbortController();
+  const opener = deepActiveElement();
 
   approvalController = controller;
 
@@ -175,7 +176,32 @@ async function requestApproval(
     if (approvalController === controller) {
       approvalController = undefined;
     }
+
+    if (!destroyed) {
+      restoreFocusAfterApproval(opener);
+    }
   }
+}
+
+/**
+ * The dialog hands focus back to nobody (it does not scroll to its opener, which may be a plugin row far from the
+ * dropzone). Whatever held focus before keeps it without scrolling; when that is gone, the upload block's trigger
+ * takes it, so focus never falls to the page body.
+ */
+function restoreFocusAfterApproval(opener: Element | null): void {
+  const active = deepActiveElement();
+
+  if (active !== null && active !== document.body) {
+    return;
+  }
+
+  if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+    opener.focus({preventScroll: true});
+
+    return;
+  }
+
+  uploadItem?.focus({preventScroll: true});
 }
 
 async function resolvePending(

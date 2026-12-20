@@ -7,7 +7,7 @@ import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
 import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
-import {NodeTableColumnsStore} from '../../services/node-table-columns.store';
+import {NODE_TABLE_COLUMNS_KEY, NodeTableColumnsStore} from '../../services/node-table-columns.store';
 import tableStyles from './nodes-table.component.scss?raw';
 import tableTemplate from './nodes-table.component.html?raw';
 import {MwsNodesTableComponent} from './nodes-table.component';
@@ -62,7 +62,10 @@ function roots(): MwsNode[] {
 interface TableElement extends HTMLElement {
   shadowRoot: ShadowRoot;
   updateComplete: Promise<unknown>;
-  columns: {id: string}[];
+  columns: {id: string; width?: string; sticky?: 'start'; align?: 'start' | 'center' | 'end'}[];
+  layout: 'fixed' | 'auto';
+  columnMenu: boolean;
+  hiddenColumns: string[];
 }
 
 function tableOf(fixture: ReturnType<typeof TestBed.createComponent<MwsNodesTableComponent>>): TableElement {
@@ -79,7 +82,12 @@ function rowKeys(table: TableElement): (string | null)[] {
 
 function render(
   value: MwsNode[],
+  storage?: FakePluginStorage,
 ): ReturnType<typeof TestBed.createComponent<MwsNodesTableComponent>> {
+  if (storage !== undefined) {
+    TestBed.overrideProvider(SHARED_PLUGIN_STORAGE, {useValue: storage});
+  }
+
   const fixture = TestBed.createComponent(MwsNodesTableComponent);
 
   fixture.componentRef.setInput('roots', value);
@@ -162,6 +170,114 @@ describe('MwsNodesTableComponent', () => {
     expect(table.hasAttribute('data-mndw-layout-inactive')).toBe(false);
     expect(table.hasAttribute('data-mndw-sticky-inactive')).toBe(false);
     expect(table.shadowRoot.querySelector('th[part~="header-cell"]')?.classList.contains('pinned')).toBe(true);
+  });
+
+  it('uses only unpinned name and fixed-width clients columns in compact mode', async () => {
+    const fixture = render(roots());
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect(table.columns.map(({id}) => id)).toEqual(['name', 'clients']);
+    expect(table.columns[0]).not.toHaveProperty('width');
+    expect(table.columns[0]).not.toHaveProperty('sticky');
+    expect(table.columns[1]?.width).toBe('6.75rem');
+    expect(table.columns[1]?.align).toBe('end');
+    expect(table.layout).toBe('fixed');
+    expect(table.columnMenu).toBe(false);
+    expect(table.hiddenColumns).toEqual([]);
+    expect(table.shadowRoot.querySelector('[part="column-menu-trigger"]')).toBeNull();
+    expect(tableScss).toMatch(/\.node-meta-text\s*\{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
+  });
+
+  it('extends the name button tap area across its cell only in compact mode', async () => {
+    const fixture = render(roots());
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    const button = table.querySelector<HTMLButtonElement>('.node-name');
+    const details = table.querySelector<HTMLElement>('.node-meta');
+
+    expect(table.classList.contains('compact')).toBe(true);
+    expect(button?.getAttribute('aria-label')).toBe('Open Node A');
+    expect(button?.contains(details ?? null)).toBe(false);
+    expect(tableScss).toMatch(/mndw-table\.compact::part\(cell\)\s*\{[^}]*position: relative;/s);
+    expect(tableScss).toMatch(
+      /mndw-table\.compact\s*\{(?:[^{}]|\{[^{}]*\})*\.node-name::after\s*\{[^{}]*content: '';[^{}]*position: absolute;[^{}]*inset: 0;[^{}]*\}/s,
+    );
+
+    fixture.componentInstance.compact.set(false);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect(table.classList.contains('compact')).toBe(false);
+  });
+
+  it('shows controller, parent connection, offline, and firmware update details beside the name button', async () => {
+    const extender = node('node-b', 'Extender');
+    const offline = node('node-c', 'Offline device');
+    const updated = node('node-d', 'Updated device');
+    const controller = node('node-a', 'Controller', [extender, offline, updated]);
+
+    extender.parent = {type: 'wireless', node: controller};
+    offline.parent = {type: 'wireless', node: controller};
+    offline.isOnline = false;
+    updated.parent = {type: 'wireless', node: controller};
+    updated.fwUpdateAvailable = true;
+
+    const fixture = render([controller]);
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    const details = [...table.querySelectorAll<HTMLElement>('.node-meta')];
+
+    expect(details.map((detail) => {
+      return detail.querySelector('.node-meta-text')?.textContent?.trim();
+    })).toEqual([
+      'Controller · 10.0.0.2',
+      'Via Controller · 866 Mb/s · 11ax',
+      'Offline',
+      'Via Controller · 866 Mb/s · 11ax',
+    ]);
+    expect(details[3]?.querySelector('.update-mark')?.getAttribute('aria-label')).toBe('Update available');
+    expect(table.querySelector('.node-name')?.getAttribute('aria-label')).toBe('Open Controller');
+    expect(table.querySelector('.node-name')?.contains(details[0] ?? null)).toBe(false);
+  });
+
+  it('preserves the stored column choice while compact mode is active', async () => {
+    const storedChoice = JSON.stringify({version: 1, columns: ['via', 'firmware']});
+    const storage = new FakePluginStorage({values: {[NODE_TABLE_COLUMNS_KEY]: storedChoice}});
+    const fixture = render(roots(), storage);
+    const store = fixture.debugElement.injector.get(NodeTableColumnsStore);
+
+    await store.load();
+    storage.set.mockClear();
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+    await store.flush();
+
+    expect(table.hiddenColumns).toEqual([]);
+    expect([...store.visibleColumns()]).toEqual(['via', 'firmware']);
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(storage.read(NODE_TABLE_COLUMNS_KEY)).toBe(storedChoice);
   });
 
   it('starts unsorted with the controller first and restores natural order when sorting is cleared', async () => {

@@ -10,11 +10,14 @@ import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
 import {type PluginRowModel, backendStopDetails} from './plugin-row-model.js';
+import {runtimeStateLabel} from './runtime-state-label.js';
 
 interface Props {
   model: PluginRowModel;
   expanded: boolean;
   confirming: boolean;
+  /** True for a moment after the plugin's update landed, so the operator sees which row changed. */
+  highlighted?: boolean;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
   onExpandedChange: (open: boolean) => void;
@@ -28,25 +31,6 @@ interface Props {
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
   onRetry: (name: string) => void;
-}
-
-type RuntimeState = NonNullable<PluginListEntry['runtime']>['state'];
-
-function runtimeStateLabel(state: RuntimeState): string {
-  switch (state) {
-    case 'stopped':
-      return hostT('settings.plugin-manager.runtime-state-stopped');
-    case 'capacity_blocked':
-      return hostT('settings.plugin-manager.runtime-state-capacity-blocked');
-    case 'starting':
-      return hostT('settings.plugin-manager.runtime-state-starting');
-    case 'ready':
-      return hostT('settings.plugin-manager.runtime-state-ready');
-    case 'backoff':
-      return hostT('settings.plugin-manager.runtime-state-backoff');
-    case 'failed':
-      return hostT('settings.plugin-manager.runtime-state-failed');
-  }
 }
 
 function capabilityLabel(capability: PluginCapability): string {
@@ -80,6 +64,7 @@ let {
   model,
   expanded,
   confirming,
+  highlighted = false,
   capabilityVisible,
   capabilityAvailable,
   onExpandedChange,
@@ -352,6 +337,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 <mndw-accordion-item
   bind:this={rowElement}
   class="mndw-installed__item"
+  class:mndw-installed__item--updated={highlighted}
   role="listitem"
   data-plugin={item.name}
   heading-level={4}
@@ -387,6 +373,8 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             hostT(
               item.type === 'widget'
                 ? 'settings.plugin-manager.type-widget'
+                : item.widget !== undefined
+                ? 'settings.plugin-manager.type-page-widget'
                 : 'settings.plugin-manager.type-page',
             )
           }
@@ -495,7 +483,9 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
           hostT(
             'settings.plugin-manager.load-version-warning',
             {
-              versions: model.versionWarnings.join(', '),
+              versions: model.versionWarnings
+                .map((mismatch) => hostT('settings.plugin-manager.load-version-mismatch', {...mismatch}))
+                .join('; '),
             },
           )
         }
@@ -688,6 +678,32 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__item p {
   margin: 0;
+}
+
+/* The ring is an outline inside the row, so it paints over the row's own background and never changes its size.
+   Same accent and duration as a freshly added dashboard tile. */
+.mndw-installed__item--updated {
+  outline: 2px solid var(--mndw-accent);
+  outline-offset: -2px;
+  animation: mndw-installed-updated 1.6s ease-out;
+}
+
+@keyframes mndw-installed-updated {
+  0%,
+  45% {
+    outline-color: var(--mndw-accent);
+  }
+
+  100% {
+    outline-color: transparent;
+  }
+}
+
+/* No motion: the ring stays until the list takes the class away, which is the same 1.6 seconds. */
+@media (prefers-reduced-motion: reduce) {
+  .mndw-installed__item--updated {
+    animation: none;
+  }
 }
 
 /* The dot and the text block share a top edge, so the dot sits on the name line: the block's first line is one

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {MndwAccordionItem, MndwInput, MndwSegmented} from '@mndw/ui';
-import {onMount, untrack} from 'svelte';
+import {onDestroy, onMount, untrack} from 'svelte';
 import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
@@ -130,6 +130,10 @@ let query = $state('');
 let stateFilter = $state<PluginStateFilter>('all');
 let isMobile = $state(false);
 let revealName = $state<string | null>(null);
+// The row that shows the update ring, and the row that gets it once it is in view.
+let highlightName = $state<string | null>(null);
+let pendingHighlight: string | null = null;
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 // The rows the operator acted on. A pin keeps a row a member of the state filter it was visible under, so the
 // action's own effect (restarted, disabled, retried) does not drop the row and its focused control from the list.
 // Like a mail client keeping a read message in "Unread". Order does not need a pin: every row sorts by its displayed
@@ -333,11 +337,33 @@ function setExpanded(name: string, open: boolean): void {
   }
 }
 
-/** Clear the filters, open the plugin's row and scroll it into view once it is in the list. */
-export function reveal(name: string): void {
+/** How long the ring stays on an updated row; the same as the CSS animation. */
+const HIGHLIGHT_MS = 1600;
+
+onDestroy(() => {
+  clearTimeout(highlightTimer);
+});
+
+function startHighlight(name: string): void {
+  clearTimeout(highlightTimer);
+  highlightName = name;
+  highlightTimer = setTimeout(() => {
+    highlightName = null;
+  }, HIGHLIGHT_MS);
+}
+
+/**
+ * Clear the filters, open the plugin's row and scroll it into view once it is in the list. `highlight` also rings the
+ * row for a moment, for a plugin whose update just landed.
+ */
+export function reveal(name: string, options: {highlight?: boolean} = {}): void {
   clearFilters();
   expanded.add(name);
   revealName = name;
+
+  if (options.highlight === true) {
+    pendingHighlight = name;
+  }
 }
 
 $effect(() => {
@@ -348,11 +374,18 @@ $effect(() => {
     return;
   }
 
+  const wanted = revealName;
   const target = Array.from(listElement.querySelectorAll<MndwAccordionItem>('[data-plugin]'))
-    .find((element) => element.dataset.plugin === revealName);
+    .find((element) => element.dataset.plugin === wanted);
 
   if (target !== undefined) {
     revealName = null;
+
+    if (pendingHighlight === wanted) {
+      pendingHighlight = null;
+      startHighlight(wanted);
+    }
+
     target.scrollIntoView?.({block: 'nearest'});
     // The upload zone that had focus is gone by now: continue from the plugin's trigger, once a new row has rendered.
     void target.updateComplete.then(() => target.focus({preventScroll: true}));
@@ -439,6 +472,7 @@ $effect(() => {
             {model}
             expanded={expanded.has(model.item.name)}
             confirming={confirmingName === model.item.name}
+            highlighted={highlightName === model.item.name}
             {capabilityVisible}
             {capabilityAvailable}
             onExpandedChange={(open) => setExpanded(model.item.name, open)}

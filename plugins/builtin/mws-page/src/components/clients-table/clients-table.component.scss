@@ -23,6 +23,11 @@
   max-width: calc(18.75rem - 2 * var(--mndw-space-2));
 }
 
+.client-cell {
+  display: block;
+  min-width: 0;
+}
+
 .name-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -51,6 +56,30 @@
 
   &.wired {
     color: var(--mndw-accent);
+  }
+}
+
+mndw-table.compact {
+  .client-name {
+    display: flex;
+    width: 100%;
+    max-width: none;
+  }
+
+  .name-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .client-meta {
+    display: block;
+    overflow: hidden;
+    min-width: 0;
+    padding-inline-start: calc(0.5rem + var(--mndw-space-2));
+    color: var(--mndw-text-subtle);
+    font: var(--mndw-type-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

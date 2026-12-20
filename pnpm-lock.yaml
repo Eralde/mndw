@@ -10,8 +10,8 @@ catalogs:
       specifier: 0.7.0
       version: 0.7.0
     '@rci-tools/interfaces':
-      specifier: 0.2.0
-      version: 0.2.0
+      specifier: 0.2.1
+      version: 0.2.1
     '@sveltejs/package':
       specifier: ^2.5.8
       version: 2.5.8
@@ -193,7 +193,7 @@ importers:
         version: 0.7.0
       '@rci-tools/interfaces':
         specifier: 'catalog:'
-        version: 0.2.0(@rci-tools/core@0.7.0)
+        version: 0.2.1(@rci-tools/core@0.7.0)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(supports-color@10.2.2)(svelte@5.56.8(@typescript-eslint/types@8.57.1))(vite@6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0))
@@ -343,7 +343,7 @@ importers:
         version: link:../angular-compiler
       '@rci-tools/interfaces':
         specifier: 'catalog:'
-        version: 0.2.0(@rci-tools/core@0.7.0)
+        version: 0.2.1(@rci-tools/core@0.7.0)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(supports-color@10.2.2)(svelte@5.56.8(@typescript-eslint/types@8.57.1))(vite@6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0))
@@ -416,7 +416,7 @@ importers:
         version: 0.7.0
       '@rci-tools/interfaces':
         specifier: 'catalog:'
-        version: 0.2.0(@rci-tools/core@0.7.0)
+        version: 0.2.1(@rci-tools/core@0.7.0)
       happy-dom:
         specifier: 20.11.1
         version: 20.11.1
@@ -845,7 +845,7 @@ importers:
         version: link:../../../frontend/ui-svelte
       '@rci-tools/interfaces':
         specifier: 'catalog:'
-        version: 0.2.0(@rci-tools/core@0.7.0)
+        version: 0.2.1(@rci-tools/core@0.7.0)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(supports-color@10.2.2)(svelte@5.56.8(@typescript-eslint/types@8.57.1))(vite@6.4.3(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(tsx@4.23.1)(yaml@2.9.0))
@@ -954,7 +954,7 @@ importers:
         version: link:../../../frontend/ui
       '@rci-tools/interfaces':
         specifier: 'catalog:'
-        version: 0.2.0(@rci-tools/core@0.7.0)
+        version: 0.2.1(@rci-tools/core@0.7.0)
       happy-dom:
         specifier: 20.11.1
         version: 20.11.1
@@ -2908,8 +2908,8 @@ packages:
   '@rci-tools/core@0.7.0':
     resolution: {integrity: sha512-dqhR/PeIDLrzUWVX54NhumN5Bww38Q/fJtaRVMSmvBMZzGUob7WfAJ/tshxqyRu98WHy351UH5QXluAzAGTU4g==}
 
-  '@rci-tools/interfaces@0.2.0':
-    resolution: {integrity: sha512-Wdgaxhl+dFOxcJIPBmSrZWVOKzjxYIERCgl6owsAM8F4ePPTL0+HzFxNMvE+N9n98Z5oimt5yyF+idkpjLh31Q==}
+  '@rci-tools/interfaces@0.2.1':
+    resolution: {integrity: sha512-ydv+KKHv3rxwKjGnJoyd7Y4dx/i+K2D8+f5VRiJ3h+GbogZHG/2K0pSCJrM4V99+jpN4TMBb8Kl/mXGyd8gaPg==}
     peerDependencies:
       '@rci-tools/core': ^0.7.0
 
@@ -7706,7 +7706,7 @@ snapshots:
       lodash-es: 4.18.1
       rxjs: 7.8.2
 
-  '@rci-tools/interfaces@0.2.0(@rci-tools/core@0.7.0)':
+  '@rci-tools/interfaces@0.2.1(@rci-tools/core@0.7.0)':
     dependencies:
       '@rci-tools/core': 0.7.0
       lodash-es: 4.18.1

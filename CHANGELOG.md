@@ -16,6 +16,8 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- The Mesh Wi-Fi system node and client tables fit a phone screen.
+- The device-backup page can now add a dashboard tile with the last result and next scheduled backup.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
   show the duplex, and saving a port name that did not change no longer reports "Port name saved".
@@ -48,7 +50,9 @@ A part with nothing in it is left out.
 
 #### Added
 
-- The host provides `@rci-tools/interfaces` 0.2.0 as a shared dependency (`@mndw/sdk` lists it as an optional peer
+- Page manifests may include an optional `widget: {size}` block to add a dashboard tile while keeping the page. The
+  tile reuses the plugin label and description and follows the same grid size rules as widget manifests.
+- The host provides `@rci-tools/interfaces` 0.2.1 as a shared dependency (`@mndw/sdk` lists it as an optional peer
   `^0.2.0`). `ctx.device.interfaces` gives every plugin the same read-only interface replies, read once by the host:
   the live state with per-layer details, the saved configuration (reread only when the router reports a change) and
   the device mode. `createInterfaces(ctx)` from the new entry `@mndw/sdk/interfaces` builds a collection of interface

@@ -9,7 +9,57 @@ interface Notice {
   readonly count: number;
 }
 
-export async function createInstance(el: HTMLElement, ctx: PluginContext): Promise<PluginInstance> {
+const PLUGIN_NAME = 'demo-page';
+
+const mountTile = (el: HTMLElement, ctx: PluginContext): PluginInstance => {
+  const i18n = ctx.i18n;
+
+  el.innerHTML = `
+    <div class="demo-page demo-page--tile">
+      <div class="demo-page__instance">
+        <b id="demo-tile-instance-label"></b>
+        <span id="demo-tile-instance-id"></span>
+      </div>
+      <p id="demo-tile-hint" class="demo-page__hint"></p>
+      <div class="demo-page__actions">
+        <mndw-button id="demo-tile-open" variant="primary"></mndw-button>
+      </div>
+    </div>
+  `;
+
+  const instanceLabelEl = el.querySelector<HTMLElement>('#demo-tile-instance-label');
+  const instanceIdEl = el.querySelector<HTMLElement>('#demo-tile-instance-id');
+  const hintEl = el.querySelector<HTMLElement>('#demo-tile-hint');
+  const openBtn = el.querySelector<HTMLElement>('#demo-tile-open');
+
+  if (!instanceLabelEl || !instanceIdEl || !hintEl || !openBtn) {
+    return {unmount() {}};
+  }
+
+  const render = (): void => {
+    instanceLabelEl.textContent = i18n.t('instance-id');
+    instanceIdEl.textContent = ctx.instanceId;
+    hintEl.textContent = i18n.t('tile-hint');
+    openBtn.textContent = i18n.t('open-page');
+  };
+
+  const unsubscribeLocale = bindLocale(i18n, render);
+  const onOpen = (): void => {
+    ctx.navigation.navigate({kind: 'plugin-page', plugin: PLUGIN_NAME});
+  };
+
+  openBtn.addEventListener('click', onOpen);
+
+  return {
+    unmount() {
+      unsubscribeLocale();
+      openBtn.removeEventListener('click', onOpen);
+      el.replaceChildren();
+    },
+  };
+};
+
+const mountPage = async (el: HTMLElement, ctx: PluginContext): Promise<PluginInstance> => {
   const i18n = ctx.i18n;
   const saved = await ctx.storage.instance.get('count');
   const parsed = saved === null ? null : Number.parseInt(saved, 10);
@@ -80,4 +130,12 @@ export async function createInstance(el: HTMLElement, ctx: PluginContext): Promi
       el.replaceChildren();
     },
   };
+};
+
+export async function createInstance(el: HTMLElement, ctx: PluginContext): Promise<PluginInstance> {
+  if (ctx.kind === 'widget') {
+    return mountTile(el, ctx);
+  }
+
+  return mountPage(el, ctx);
 }

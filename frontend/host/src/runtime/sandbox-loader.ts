@@ -133,7 +133,12 @@ export function manifestToListEntry(manifest: PluginManifest, catalogBaseUrl?: s
     };
   }
 
-  return {...base, type: 'page', route: manifest.route};
+  return {
+    ...base,
+    type: 'page',
+    route: manifest.route,
+    ...(manifest.widget === undefined ? {} : {widget: {size: {...manifest.widget.size}}}),
+  };
 }
 
 async function buildLoadedPlugin(

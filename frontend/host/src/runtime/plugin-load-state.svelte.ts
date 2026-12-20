@@ -2,6 +2,7 @@ import type {PluginListEntry} from './plugin-types.js';
 import type {WidgetSize} from '../dashboard/widget-size.js';
 import type {PluginCatalogCell} from '../services/plugin-catalog.service.js';
 import {isRunnableEntry} from './device-condition.js';
+import {tileSizeOf} from './plugin-surfaces.js';
 
 export type PluginLoadListOutcome = 'pending' | 'ok' | 'failed';
 export type PluginLoadStatus = 'loaded' | 'failed' | 'loading' | 'not-runnable';
@@ -53,6 +54,8 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
 
   for (const entry of entries) {
     const runnable = isRunnableEntry(entry);
+    const size = tileSizeOf(entry);
+
     pluginLoadStates[entry.name] = {
       runnable,
       status: runnable ? 'loading' : 'not-runnable',
@@ -66,7 +69,7 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
           && previousStates[entry.name].catalog !== undefined
         ? {catalog: previousStates[entry.name].catalog}
         : {}),
-      ...(entry.type === 'widget' ? {size: entry.size} : {}),
+      ...(size === undefined ? {} : {size}),
       ...(entry.type === 'page' ? {route: entry.route} : {}),
     };
   }

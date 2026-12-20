@@ -244,6 +244,7 @@ function backendClientFor(entry: PluginListEntry, onUnauthorized: () => void): B
  */
 export interface CreatePluginContextOptions {
   entry: PluginListEntry;
+  kind: 'widget' | 'page';
   instanceId: string;
   hostInfo: HostInfo;
   deviceInfo: DeviceInfoData;
@@ -255,7 +256,7 @@ export interface CreatePluginContextOptions {
 }
 
 export function createPluginContext(options: CreatePluginContextOptions): PluginContextHandle {
-  const {entry, instanceId, deviceInfo, setTileTitle, pageRoute, leaveGuards, catalogCell, services} = options;
+  const {entry, kind, instanceId, deviceInfo, setTileTitle, pageRoute, leaveGuards, catalogCell, services} = options;
   const getHostLocale = (): string => services.locale.getLocale();
   const subscribeHostLocaleValue = (callback: (locale: string) => void): () => void =>
     services.locale.subscribeLocale(callback);
@@ -263,11 +264,15 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   const eventStream = services.eventStream;
   const onUnauthorized = services.sessionExpiry.guard();
 
-  if (entry.type === 'page' && pageRoute === undefined) {
+  if (kind === 'page' && entry.type !== 'page') {
+    throw new Error(`Plugin "${entry.name}" requires a page entry for page context`);
+  }
+
+  if (kind === 'page' && pageRoute === undefined) {
     throw new Error(`Page plugin "${entry.name}" requires a page route`);
   }
 
-  if (entry.type === 'page' && leaveGuards === undefined) {
+  if (kind === 'page' && leaveGuards === undefined) {
     throw new Error(`Page plugin "${entry.name}" requires leave guards`);
   }
 
@@ -333,7 +338,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     disposeOverlay(reason);
   };
 
-  const variant = entry.type === 'page'
+  const variant = kind === 'page'
     ? (() => {
       if (pageRoute === undefined) {
         throw new Error(`Page plugin "${entry.name}" requires a page route`);

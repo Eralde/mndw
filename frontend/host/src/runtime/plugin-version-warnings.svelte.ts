@@ -1,4 +1,6 @@
-const pluginVersionWarnings = $state<Record<string, string[]>>({});
+import type {PluginVersionMismatch} from './plugin-lock.js';
+
+const pluginVersionWarnings = $state<Record<string, PluginVersionMismatch[]>>({});
 
 export function clearPluginVersionWarnings(): void {
   for (const name of Object.keys(pluginVersionWarnings)) {
@@ -6,7 +8,7 @@ export function clearPluginVersionWarnings(): void {
   }
 }
 
-export function setPluginVersionWarnings(name: string, mismatches: string[]): void {
+export function setPluginVersionWarnings(name: string, mismatches: PluginVersionMismatch[]): void {
   if (mismatches.length === 0) {
     delete pluginVersionWarnings[name];
 
@@ -16,6 +18,6 @@ export function setPluginVersionWarnings(name: string, mismatches: string[]): vo
   pluginVersionWarnings[name] = [...mismatches];
 }
 
-export function getPluginVersionWarnings(name: string): string[] {
+export function getPluginVersionWarnings(name: string): PluginVersionMismatch[] {
   return pluginVersionWarnings[name] ?? [];
 }

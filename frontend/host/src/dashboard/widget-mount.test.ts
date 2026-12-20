@@ -113,6 +113,7 @@ describe('createWidgetContext', () => {
 
     expect(createPluginContext).toHaveBeenCalledWith({
       entry: plugin.entry,
+      kind: 'widget',
       instanceId: 'traffic:1',
       hostInfo: explicitHostInfo,
       deviceInfo: explicitDeviceInfo,
@@ -135,6 +136,7 @@ describe('createWidgetContext', () => {
 
     expect(createPluginContext).toHaveBeenCalledWith({
       entry: plugin.entry,
+      kind: 'widget',
       instanceId: 'traffic:1',
       hostInfo: stateHostInfo,
       deviceInfo: explicitDeviceInfo,
@@ -153,6 +155,7 @@ describe('createWidgetContext', () => {
 
     expect(createPluginContext).toHaveBeenCalledWith({
       entry: plugin.entry,
+      kind: 'widget',
       instanceId: 'traffic:1',
       hostInfo: FALLBACK_HOST_INFO,
       deviceInfo: explicitDeviceInfo,
@@ -172,6 +175,7 @@ describe('createWidgetContext', () => {
 
     expect(createPluginContext).toHaveBeenCalledWith({
       entry: plugin.entry,
+      kind: 'widget',
       instanceId: 'traffic:1',
       hostInfo: explicitHostInfo,
       deviceInfo: explicitDeviceInfo,

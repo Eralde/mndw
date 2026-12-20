@@ -28,6 +28,7 @@ export function createWidgetContext(
 
   return createPluginContext({
     entry: plugin.entry,
+    kind: 'widget',
     instanceId,
     hostInfo: effectiveHostInfo,
     deviceInfo: effectiveDeviceInfo,

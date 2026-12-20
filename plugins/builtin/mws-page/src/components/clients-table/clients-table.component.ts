@@ -1,7 +1,18 @@
-import {CUSTOM_ELEMENTS_SCHEMA, Component, type OnDestroy, computed, inject, input, signal} from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  ElementRef,
+  type OnDestroy,
+  type OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import {DASH} from '../../format';
 import {TRANSLATOR} from '../../tokens';
 import {compareIpStrings} from '../nodes-table/node-rows';
 import {type ClientRow, type SortDir, type SortKey, buildClientRows, filterRows} from './clients-rows';
@@ -14,15 +25,19 @@ import {type ClientRow, type SortDir, type SortKey, buildClientRows, filterRows}
   styleUrls: ['./clients-table.component.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
-export class MwsClientsTableComponent implements OnDestroy {
+export class MwsClientsTableComponent implements OnDestroy, OnInit {
   private readonly translator = inject(TRANSLATOR);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private compactObserver: ResizeObserver | null = null;
+
   public readonly roots = input.required<MwsNode[]>();
+  public readonly compact = signal(false);
 
   protected readonly search = signal('');
   protected readonly sortKey = signal<SortKey>('name');
   protected readonly sortDir = signal<SortDir>('asc');
 
-  protected readonly columns = [
+  private readonly wideColumns = [
     column<ClientRow>()({
       id: 'name',
       label: this.t('clients.name'),
@@ -66,12 +81,52 @@ export class MwsClientsTableComponent implements OnDestroy {
     }),
   ] as Column<unknown>[];
 
+  private readonly compactColumns = [
+    column<ClientRow>()({
+      id: 'name',
+      label: this.t('clients.name'),
+      accessor: (row) => row.client.name,
+      sortable: true,
+    }),
+    column<ClientRow>()({
+      id: 'link',
+      label: this.t('clients.link'),
+      accessor: (row) => row.client.wired,
+      sortable: true,
+      comparator: (a, b) => Number(b) - Number(a),
+      width: '5.5rem',
+    }),
+  ] as Column<unknown>[];
+
+  protected readonly columns = computed(() => {
+    return this.compact() ? this.compactColumns : this.wideColumns;
+  });
   protected readonly rowKey = (row: ClientRow): string => `${row.node.id}:${row.client.mac}`;
   protected readonly allRows = computed<ClientRow[]>(() => buildClientRows(this.roots()));
   protected readonly rows = computed<ClientRow[]>(() => filterRows(this.allRows(), this.search()));
   protected readonly sort = computed<SortState>(() => ({columnId: this.sortKey(), direction: this.sortDir()}));
 
-  public ngOnDestroy(): void {}
+  public ngOnInit(): void {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const breakpoint = 40 * (rootFontSize > 0 ? rootFontSize : 16);
+
+    this.compactObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === this.host) {
+          this.compact.set(entry.contentRect.width < breakpoint);
+        }
+      }
+    });
+    this.compactObserver.observe(this.host);
+  }
+
+  public ngOnDestroy(): void {
+    this.compactObserver?.disconnect();
+  }
 
   protected onSearch(event: Event): void {
     this.search.set((event.currentTarget as MndwInput).value);
@@ -89,6 +144,19 @@ export class MwsClientsTableComponent implements OnDestroy {
 
     this.sortKey.set(sort.columnId as SortKey);
     this.sortDir.set(sort.direction);
+  }
+
+  protected secondLine(row: ClientRow): string {
+    const trimmedSearch = this.search().trim();
+    const query = trimmedSearch.toLowerCase();
+    const clientMac = row.client.mac.toLowerCase();
+    const matchesMac = query !== '' && clientMac.includes(query);
+    const matchesOtherField = [row.client.name, row.client.ip, row.node.name].some((value) => {
+      return value?.toLowerCase().includes(query) ?? false;
+    });
+    const value = matchesMac && !matchesOtherField ? row.client.mac : row.client.ip ?? DASH;
+
+    return `${row.node.name} · ${value}`;
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {

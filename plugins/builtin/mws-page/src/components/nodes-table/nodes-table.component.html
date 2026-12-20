@@ -14,12 +14,14 @@
   <p class="status" role="status">{{ t('nodes.no-match') }}</p>
 } @else {
   <mndw-table
-    layout="auto"
-    [columns]="columns"
+    [layout]="compact() ? 'fixed' : 'auto'"
+    [class.compact]="compact()"
+    [columns]="columns()"
     [rows]="rows()"
     rowKey="id"
     [sort]="sort()"
     [hiddenColumns]="hiddenColumns()"
+    [columnMenu]="!compact()"
     [label]="t('nodes.caption')"
     (mndwsortchange)="onSortChange($event)"
     (mndwcolumnvisibilitychange)="onVisibilityChange($event)"
@@ -33,10 +35,18 @@
       >
         <span class="status-dot" [class.online]="row.node.isOnline"></span>
         <span class="name-text">{{ row.node.name }}</span>
-        @if (row.node.isController) {
+        @if (!compact() && row.node.isController) {
           <span class="role-badge">{{ t('nodes.controller') }}</span>
         }
       </button>
+      @if (compact()) {
+        <span class="node-meta">
+          <span class="node-meta-text">{{ secondaryText(row.node) }}</span>
+          @if (row.node.fwUpdateAvailable) {
+            <span class="update-mark" role="img" [attr.aria-label]="t('nodes.update-available')">↑</span>
+          }
+        </span>
+      }
     </ng-template>
     <ng-template mndwCell="uptime" [mndwCellRows]="rows" let-row>
       <span data-testid="uptime-cell">{{ formatUptimeValue(row.node.system?.uptime) }}</span>

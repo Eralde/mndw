@@ -86,7 +86,8 @@ const pluginContextServices: PluginContextServices = {
   }),
 };
 
-type TestPluginContextOptions = Omit<CreatePluginContextOptions, 'services'> & {
+type TestPluginContextOptions = Omit<CreatePluginContextOptions, 'kind' | 'services'> & {
+  kind?: CreatePluginContextOptions['kind'];
   services?: Partial<PluginContextServices>;
 };
 type IsRequired<T, K extends keyof T> = T extends Required<Pick<T, K>> ? true : false;
@@ -94,6 +95,7 @@ type IsRequired<T, K extends keyof T> = T extends Required<Pick<T, K>> ? true : 
 function createPluginContext(options: TestPluginContextOptions): ReturnType<typeof createPluginContextImpl> {
   return createPluginContextImpl({
     ...options,
+    kind: options.kind ?? (options.entry.type === 'page' ? 'page' : 'widget'),
     leaveGuards: Object.hasOwn(options, 'leaveGuards') ? options.leaveGuards : hostServices.leaveGuards,
     services: {...pluginContextServices, ...options.services},
   });
@@ -365,6 +367,36 @@ describe('createPluginContext', () => {
     expect(typeof ctx.setTileTitle).toBe('function');
   });
 
+  it('creates a page plugin tile context when the caller selects widget kind', () => {
+    const setTileTitle = vi.fn();
+    const entry = {...pageEntry(), widget: {size: {w: 3, h: 2}}};
+    const {context: ctx} = createPluginContext({
+      entry,
+      kind: 'widget',
+      instanceId: 'demo:1',
+      hostInfo,
+      deviceInfo,
+      setTileTitle,
+    });
+
+    expect(ctx.kind).toBe('widget');
+    expect(ctx.setTileTitle).toBe(setTileTitle);
+    expect(ctx.pageRoute).toBeUndefined();
+  });
+
+  it('rejects a page kind for a widget entry', () => {
+    expect(() =>
+      createPluginContext({
+        entry: widgetEntry(),
+        kind: 'page',
+        instanceId: 'demo:1',
+        hostInfo,
+        deviceInfo,
+        pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())},
+      })
+    ).toThrow('requires a page entry');
+  });
+
   it('forwards pageRoute to page plugins and omits it for widgets', () => {
     const pageRoute = {childPath$: of(''), navigate: vi.fn(() => Promise.resolve(undefined))};
 
@@ -466,6 +498,7 @@ describe('createPluginContext', () => {
 describe('createPluginContext service boundaries', () => {
   it('requires host services', () => {
     expectTypeOf<IsRequired<Parameters<typeof createPluginContextImpl>[0], 'services'>>().toEqualTypeOf<true>();
+    expectTypeOf<IsRequired<Parameters<typeof createPluginContextImpl>[0], 'kind'>>().toEqualTypeOf<true>();
   });
 
   it('reads live theme, locale and palette through getters', () => {

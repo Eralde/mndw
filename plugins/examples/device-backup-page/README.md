@@ -26,6 +26,11 @@ What it does not do:
 - **No stop button.** The router cannot cancel a `copy` that has started.
 - **No internal flash.** Only USB disks and a built-in NVMe drive are offered; a swap partition is left out.
 
+## Dashboard tile
+
+The dashboard tile shows the last backup time and result, plus the next scheduled time when one exists. Select **Open
+backup** to visit the full page. The tile reads the same status endpoint as the page.
+
 ## What you need
 
 - A disk with a file system the router mounts: a USB disk plugged into the router, or a built-in NVMe drive.

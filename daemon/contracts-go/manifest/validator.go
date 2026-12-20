@@ -57,6 +57,10 @@ type Size struct {
 	MinH float64 `json:"minH,omitempty"`
 }
 
+type WidgetBlock struct {
+	Size Size `json:"size"`
+}
+
 type BackendKind string
 
 const (
@@ -106,6 +110,7 @@ type Manifest struct {
 	Capabilities    []string
 	Size            Size
 	Route           string
+	Widget          *WidgetBlock
 	Backend         Backend
 	I18n            I18n
 }
@@ -144,9 +149,10 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {},
+		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {},
 	}
-	sizeFields = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
+	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
+	widgetBlockFields = map[string]struct{}{"size": {}}
 )
 
 // Validate parses and validates one manifest document.
@@ -222,6 +228,10 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 	var manifestType Type
 
 	if err := json.Unmarshal(fields["type"], &manifestType); err == nil && manifestType == TypeWidget {
+		if _, exists := fields["widget"]; exists {
+			return fmt.Errorf("manifest contains unknown field %q", "widget")
+		}
+
 		var size map[string]json.RawMessage
 
 		if err := json.Unmarshal(fields["size"], &size); err == nil && size != nil {
@@ -231,7 +241,67 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 		}
 	}
 
+	if manifestType == TypePage {
+		if err := validatePageWidgetFields(fields); err != nil {
+			return err
+		}
+	}
+
 	return nil
+}
+
+func validatePageWidgetFields(fields map[string]json.RawMessage) error {
+	widgetData, exists := fields["widget"]
+	if !exists {
+		return nil
+	}
+
+	var widgetFields map[string]json.RawMessage
+	if err := json.Unmarshal(widgetData, &widgetFields); err != nil || widgetFields == nil {
+		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(widgetData))
+	}
+
+	if key, found := firstUnknownKey(widgetFields, widgetBlockFields); found {
+		return fmt.Errorf("widget contains unknown field %q", key)
+	}
+
+	sizeData, exists := widgetFields["size"]
+	if !exists {
+		return fmt.Errorf("Invalid input: expected object, received undefined")
+	}
+
+	var sizeFieldsValue map[string]json.RawMessage
+	if err := json.Unmarshal(sizeData, &sizeFieldsValue); err != nil || sizeFieldsValue == nil {
+		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(sizeData))
+	}
+
+	if key, found := firstUnknownKey(sizeFieldsValue, sizeFields); found {
+		return fmt.Errorf("size contains unknown field %q", key)
+	}
+
+	return nil
+}
+
+func jsonValueType(data json.RawMessage) string {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return "unknown"
+	}
+
+	switch value.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return "boolean"
+	case float64:
+		return "number"
+	case string:
+		return "string"
+	case []any:
+		return "array"
+	default:
+		return "unknown"
+	}
 }
 
 func firstUnknownKey(fields map[string]json.RawMessage, allowed map[string]struct{}) (string, bool) {
@@ -372,6 +442,18 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		manifest.I18n = I18n{DefaultLocale: *m.I18n.DefaultLocale, Locales: m.I18n.Locales}
 	}
 
+	if m.Widget != nil && m.Widget.Size != nil {
+		manifest.Widget = &WidgetBlock{Size: Size{W: *m.Widget.Size.W, H: *m.Widget.Size.H}}
+
+		if m.Widget.Size.MinW != nil {
+			manifest.Widget.Size.MinW = *m.Widget.Size.MinW
+		}
+
+		if m.Widget.Size.MinH != nil {
+			manifest.Widget.Size.MinH = *m.Widget.Size.MinH
+		}
+	}
+
 	return manifest
 }
 
@@ -466,6 +548,12 @@ func validate(m *wire.Manifest, data []byte) error {
 		if err := validatePageRoute(m.Route, fail); err != nil {
 			return err
 		}
+
+		if m.Widget != nil {
+			if err := validatePageWidgetSize(m.Widget.Size, fail); err != nil {
+				return err
+			}
+		}
 	default:
 		return fail(fmt.Sprintf("type must be 'widget' or 'page', got %q", *m.Type))
 	}
@@ -491,6 +579,70 @@ func validate(m *wire.Manifest, data []byte) error {
 			*m.Backend.Kind != wire.BackendKindService) {
 			return fail(fmt.Sprintf("capability %q requires a service backend", capability))
 		}
+	}
+
+	return nil
+}
+
+func validatePageWidgetSize(size *wire.Size, fail func(string) error) error {
+	if size == nil {
+		return fail("Invalid input: expected object, received undefined")
+	}
+
+	if err := validatePageWidgetDimension(size.W, gridColumns, true, fail); err != nil {
+		return err
+	}
+
+	if err := validatePageWidgetDimension(size.H, 0, false, fail); err != nil {
+		return err
+	}
+
+	if size.MinW != nil {
+		if err := validatePageWidgetDimension(size.MinW, gridColumns, true, fail); err != nil {
+			return err
+		}
+
+		if *size.MinW > *size.W {
+			return fail("size.minW must be less than or equal to size.w")
+		}
+	}
+
+	if size.MinH != nil {
+		if err := validatePageWidgetDimension(size.MinH, 0, false, fail); err != nil {
+			return err
+		}
+
+		if *size.MinH > *size.H {
+			return fail("size.minH must be less than or equal to size.h")
+		}
+	}
+
+	return nil
+}
+
+func validatePageWidgetDimension(value *float64, max float64, columns bool, fail func(string) error) error {
+	if value == nil {
+		return fail("Invalid input: expected number, received undefined")
+	}
+
+	if max > 0 && *value > max {
+		return fail("gridColumns must be at most 12")
+	}
+
+	if *value != math.Trunc(*value) {
+		if columns {
+			return fail("gridColumns must be an integer")
+		}
+
+		return fail("Invalid input: expected int")
+	}
+
+	if *value <= 0 {
+		if columns {
+			return fail("gridColumns must be at least 1")
+		}
+
+		return fail("Too small: expected number to be >0")
 	}
 
 	return nil

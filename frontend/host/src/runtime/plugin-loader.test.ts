@@ -13,6 +13,7 @@ vi.mock('../services/pristine-fetch.js', async (importOriginal) => ({
 
 import {type LoaderDeps, loadPlugins as loadPluginsWithDeps, retryPluginLoad, syncPlugins} from './plugin-loader.js';
 import type {PluginBackendDescriptor, PluginListEntry} from './plugin-types.js';
+import type {PluginVersionMismatch} from './plugin-lock.js';
 import {clearPluginVersionWarnings, getPluginVersionWarnings} from './plugin-version-warnings.svelte.js';
 import {
   getPluginListRevision,
@@ -95,7 +96,7 @@ function harness(entries: PluginListEntry[], modules: Record<string, unknown> = 
   const importModule = vi.fn((url: string): Promise<unknown> => Promise.resolve(modules[url] ?? goodModule));
   const acquireStylesheet = vi.fn(() => emptyStylesheetLease());
   const fetchList = vi.fn((): Promise<PluginListEntry[]> => Promise.resolve(entries));
-  const checkVersions = vi.fn((): string[] => []);
+  const checkVersions = vi.fn((): PluginVersionMismatch[] => []);
   const catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({})});
 
   return {importModule, acquireStylesheet, fetchList, checkVersions, catalogService};
@@ -149,6 +150,7 @@ afterEach(() => {
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
   appState.pluginLoadError = null;
+  localStorage.clear();
   document.head.querySelectorAll('link[data-plugin-style]').forEach((link) => link.remove());
   vi.restoreAllMocks();
 });
@@ -248,6 +250,31 @@ describe('loadPlugins', () => {
     ).toEqual(['alpha', 'beta']);
     expect(h.importModule).toHaveBeenCalledWith('/user-plugins/alpha/index.js?v=1.0.0');
     expect(h.importModule).toHaveBeenCalledWith('/plugins/beta/index.js?v=1.0.0');
+  });
+
+  it('moves legacy page storage before importing the page module', async () => {
+    const name = 'legacy-page';
+    const oldPrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:1:`;
+    const pagePrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:page:`;
+    const entry = page(name, '/legacy-page', {widget: {size: {w: 3, h: 2}}});
+    const importModule = vi.fn(() => {
+      expect(localStorage.getItem(`${pagePrefix}draft`)).toBe('saved');
+
+      return Promise.resolve(goodModule);
+    });
+
+    localStorage.setItem(`${oldPrefix}draft`, 'saved');
+
+    await loadPlugins({
+      fetchList: () => Promise.resolve([entry]),
+      importModule,
+      acquireStylesheet: emptyStylesheetLease,
+      checkVersions: () => [],
+      catalogService: createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
+    });
+
+    expect(importModule).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(`${oldPrefix}draft`)).toBeNull();
   });
 
   it('records loaded, failed, timed out, and non-runnable plugin states', async () => {
@@ -1148,6 +1175,39 @@ describe('syncPlugins', () => {
   });
 });
 
+describe('syncPlugins after startup list failure', () => {
+  it('moves legacy page storage before importing the synced page', async () => {
+    const name = 'sync-legacy-page';
+    const oldKey = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:1:draft`;
+    const pageKey = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:page:draft`;
+    const entry = page(name, '/sync-legacy-page', {widget: {size: {w: 3, h: 2}}});
+    const importModule = vi.fn(() => {
+      const migrated = localStorage.getItem(pageKey) === 'saved' && localStorage.getItem(oldKey) === null;
+
+      return Promise.resolve(migrated ? goodModule : {});
+    });
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    localStorage.setItem(oldKey, 'saved');
+
+    await loadPlugins({
+      fetchList: () => Promise.reject(new Error('initial list unavailable')),
+      importModule,
+      acquireStylesheet: emptyStylesheetLease,
+      checkVersions: () => [],
+      catalogService: createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
+    });
+
+    await expect(syncPlugins([entry])).resolves.toBe(false);
+
+    expect(importModule).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(pageKey)).toBe('saved');
+    expect(localStorage.getItem(oldKey)).toBeNull();
+    expect(pluginRegistry.get(name)).toBeDefined();
+  });
+});
+
 describe('syncPlugins storage invalidation', () => {
   it('invalidates a removed plugin before an old context saves from unmount', async () => {
     const name = 'cross-tab-removed-plugin';
@@ -1196,14 +1256,14 @@ describe('loadPlugins version checks', () => {
       checkVersions: (entry, dir) => {
         calls.push({name: entry.name, dir});
 
-        return entry.name === 'a' ? ['rxjs @6 (host provides @7)'] : [];
+        return entry.name === 'a' ? [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}] : [];
       },
     });
 
     expect(calls).toContainEqual({name: 'a', dir: '/plugins/a'});
     expect(calls).toContainEqual({name: 'b', dir: '/user-plugins/b'});
     await vi.waitFor(() => {
-      expect(getPluginVersionWarnings('a')).toEqual(['rxjs @6 (host provides @7)']);
+      expect(getPluginVersionWarnings('a')).toEqual([{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
     });
     await vi.waitFor(() => {
       expect(getPluginVersionWarnings('b')).toEqual([]);

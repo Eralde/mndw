@@ -30,7 +30,7 @@ function widgetPlugin(name = 'test-widget'): LoadedPlugin {
   };
 }
 
-function pagePlugin(name: string, route: string): LoadedPlugin {
+function pagePlugin(name: string, route: string, tileSize?: {w: number; h: number}): LoadedPlugin {
   return {
     entry: {
       name,
@@ -42,6 +42,7 @@ function pagePlugin(name: string, route: string): LoadedPlugin {
       approval: 'approved',
       enabled: true,
       route,
+      ...(tileSize === undefined ? {} : {widget: {size: tileSize}}),
       backend: emptyBackend,
     },
     module: {createInstance: () => ({unmount: () => {}})},
@@ -125,15 +126,18 @@ describe('PluginRegistry', () => {
     expect(registry.get('nonexistent')).toBeUndefined();
   });
 
-  it('getWidgets() returns only widget entries', () => {
+  it('getWidgets() returns every entry that has a tile', () => {
     registry.register(widgetPlugin('w1'));
     registry.register(widgetPlugin('w2'));
     registry.register(pagePlugin('p1', '/test'));
+    registry.register(pagePlugin('p2', '/page-tile', {w: 3, h: 2}));
 
     const widgets = registry.getWidgets();
 
-    expect(widgets).toHaveLength(2);
-    expect(widgets.every((w) => w.entry.type === 'widget')).toBe(true);
+    expect(widgets).toHaveLength(3);
+    expect(widgets.map((w) => w.entry.name)).toEqual(['w1', 'w2', 'p2']);
+    expect(widgets[2]?.entry).toMatchObject({type: 'page', route: '/page-tile', widget: {size: {w: 3, h: 2}}});
+    expect(registry.getPages().map((page) => page.entry.name)).toContain('p2');
   });
 
   it('getPages() returns only page entries', () => {
@@ -230,6 +234,39 @@ describe('PluginRegistry', () => {
       expect(() => registry.replace(next)).not.toThrow();
       expect(registry.get('docs')).toBe(next);
     });
+  });
+});
+
+describe('PluginRegistry tile topology', () => {
+  it('requires a restart when a page adds a tile', () => {
+    const page = pagePlugin('docs', '/docs');
+
+    registry.register(page);
+
+    expect(() => registry.replace(pagePlugin('docs', '/docs', {w: 3, h: 2}))).toThrow(
+      'Cannot change plugin "docs" tile topology',
+    );
+    expect(registry.get('docs')).toBe(page);
+  });
+
+  it('requires a restart when a page removes a tile', () => {
+    const pageWithTile = pagePlugin('docs', '/docs', {w: 3, h: 2});
+
+    registry.register(pageWithTile);
+
+    expect(() => registry.replace(pagePlugin('docs', '/docs'))).toThrow(
+      'Cannot change plugin "docs" tile topology',
+    );
+    expect(registry.get('docs')).toBe(pageWithTile);
+  });
+
+  it('accepts a page tile size change', () => {
+    registry.register(pagePlugin('docs', '/docs', {w: 3, h: 2}));
+
+    const next = pagePlugin('docs', '/docs', {w: 4, h: 2});
+
+    expect(() => registry.replace(next)).not.toThrow();
+    expect(registry.get('docs')).toBe(next);
   });
 });
 

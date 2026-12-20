@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "name": "page-widget-size-over-grid",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page widget over grid",
+  "entry": "index.js",
+  "route": "/over-grid",
+  "widget": {
+    "size": {
+      "w": 13,
+      "h": 2
+    }
+  }
+}

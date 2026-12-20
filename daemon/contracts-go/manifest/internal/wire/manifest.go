@@ -31,6 +31,10 @@ type Size struct {
 	MinH *float64 `json:"minH,omitempty"`
 }
 
+type WidgetBlock struct {
+	Size *Size `json:"size"`
+}
+
 type Backend struct {
 	Kind            *BackendKind   `json:"kind,omitempty"`
 	ProtocolVersion *int           `json:"protocolVersion,omitempty"`
@@ -48,16 +52,17 @@ type I18n struct {
 }
 
 type Manifest struct {
-	ManifestVersion *int     `json:"manifestVersion"`
-	Name            *string  `json:"name"`
-	Version         *string  `json:"version"`
-	Type            *string  `json:"type"`
-	Label           *string  `json:"label"`
-	Description     *string  `json:"description,omitempty"`
-	Entry           *string  `json:"entry"`
-	Capabilities    []string `json:"capabilities,omitempty"`
-	Size            *Size    `json:"size,omitempty"`
-	Route           *string  `json:"route,omitempty"`
-	Backend         *Backend `json:"backend,omitempty"`
-	I18n            *I18n    `json:"i18n,omitempty"`
+	ManifestVersion *int         `json:"manifestVersion"`
+	Name            *string      `json:"name"`
+	Version         *string      `json:"version"`
+	Type            *string      `json:"type"`
+	Label           *string      `json:"label"`
+	Description     *string      `json:"description,omitempty"`
+	Entry           *string      `json:"entry"`
+	Capabilities    []string     `json:"capabilities,omitempty"`
+	Size            *Size        `json:"size,omitempty"`
+	Route           *string      `json:"route,omitempty"`
+	Widget          *WidgetBlock `json:"widget,omitempty"`
+	Backend         *Backend     `json:"backend,omitempty"`
+	I18n            *I18n        `json:"i18n,omitempty"`
 }

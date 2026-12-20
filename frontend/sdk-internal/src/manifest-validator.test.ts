@@ -21,6 +21,51 @@ const loadFixture = (kind: 'valid' | 'invalid', name: string): unknown => {
   return JSON.parse(readFileSync(resolve(fixturesRoot, kind, name), 'utf8'));
 };
 
+const testPageWidgetFixtures = (): void => {
+  it.each([
+    ['page-widget-missing-size.json', 'widget.size', 'Invalid input: expected object, received undefined'],
+    ['page-widget-unknown-field.json', 'widget.extra', 'widget contains unknown field "extra"'],
+    ['page-widget-size-over-grid.json', 'widget.size.w', 'gridColumns must be at most 12'],
+  ])('rejects invalid/%s with its exact issue', (name, path, message) => {
+    let failure: unknown;
+
+    try {
+      validateManifest(loadFixture('invalid', name));
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(ManifestValidationError);
+    expect((failure as ManifestValidationError).issues).toEqual([{path, message}]);
+  });
+
+  it.each([
+    ['page-with-widget.json', {w: 3, h: 2}],
+    ['page-with-widget-min.json', {w: 4, h: 3, minW: 2, minH: 2}],
+  ])('retains the page widget size from valid/%s', (name, size) => {
+    const manifest = validateManifest(loadFixture('valid', name));
+
+    expect(manifest).toMatchObject({type: 'page', widget: {size}});
+  });
+
+  it('accepts a page widget block and rejects the same field on a widget manifest', () => {
+    expect(() => validateManifest(loadFixture('valid', 'page-with-widget.json'))).not.toThrow();
+
+    let failure: unknown;
+
+    try {
+      validateManifest(loadFixture('invalid', 'widget-with-widget-block.json'));
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(ManifestValidationError);
+    expect((failure as ManifestValidationError).issues).toEqual([
+      {path: 'widget', message: 'manifest contains unknown field "widget"'},
+    ]);
+  });
+};
+
 describe('manifest fixture corpus', () => {
   const validFixtures = loadFixtures('valid');
   const invalidFixtures = loadFixtures('invalid');
@@ -37,6 +82,8 @@ describe('manifest fixture corpus', () => {
   it.each(invalidFixtures)('rejects invalid/$name', ({data}) => {
     expect(() => validateManifest(data)).toThrow(ManifestValidationError);
   });
+
+  testPageWidgetFixtures();
 
   it.each([
     [
@@ -492,6 +539,13 @@ describe('strict manifest fields', () => {
 
       if (manifestType === 'widget') {
         expect(properties.size).toMatchObject({additionalProperties: false});
+        expect(properties.widget).toBeUndefined();
+      } else {
+        const pageWidget = properties.widget as Record<string, unknown>;
+        const pageWidgetProperties = pageWidget.properties as Record<string, unknown>;
+
+        expect(pageWidget).toMatchObject({type: 'object', additionalProperties: false, required: ['size']});
+        expect(pageWidgetProperties.size).toMatchObject({type: 'object', additionalProperties: false});
       }
     }
   });

@@ -123,6 +123,74 @@ func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
 	}
 }
 
+func TestPageWidgetFixturesFailForTheirOwnReason(t *testing.T) {
+	tests := []struct {
+		fixture string
+		reason  string
+	}{
+		{fixture: "page-widget-missing-size.json", reason: "Invalid input: expected object, received undefined"},
+		{fixture: "page-widget-unknown-field.json", reason: `widget contains unknown field "extra"`},
+		{fixture: "page-widget-size-over-grid.json", reason: "gridColumns must be at most 12"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			_, err = Validate(data)
+			validationErr, ok := err.(*ValidationError)
+			if !ok || validationErr.Reason != test.reason {
+				t.Fatalf("Validate() error = %v, want reason %q", err, test.reason)
+			}
+		})
+	}
+}
+
+func TestWidgetBlockIsAllowedOnlyOnPages(t *testing.T) {
+	pageData, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "page-with-widget.json"))
+	if err != nil {
+		t.Fatalf("read page fixture: %v", err)
+	}
+
+	if _, err := Validate(pageData); err != nil {
+		t.Fatalf("Validate(page widget block) error = %v", err)
+	}
+
+	widgetData, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", "widget-with-widget-block.json"))
+	if err != nil {
+		t.Fatalf("read widget fixture: %v", err)
+	}
+
+	_, err = Validate(widgetData)
+	validationErr, ok := err.(*ValidationError)
+	if !ok || validationErr.Reason != `manifest contains unknown field "widget"` {
+		t.Fatalf("Validate(widget with widget block) error = %v, want unknown field reason", err)
+	}
+}
+
+func TestPageWidgetValidFixturesKeepWidgetBlock(t *testing.T) {
+	for _, fixture := range []string{"page-with-widget.json", "page-with-widget-min.json"} {
+		t.Run(fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			_, canonical, err := ValidateCanonical(data)
+			if err != nil {
+				t.Fatalf("ValidateCanonical() error = %v", err)
+			}
+
+			if !strings.Contains(string(canonical), `"widget":{"size":`) {
+				t.Errorf("canonical manifest lost widget block: %s", canonical)
+			}
+		})
+	}
+}
+
 func TestValidatePreservesUnmarshalErrorText(t *testing.T) {
 	tests := []struct {
 		name string

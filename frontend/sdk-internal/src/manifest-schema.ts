@@ -10,7 +10,7 @@ import type {$ZodErrorMap} from 'zod/v4/core';
 import {isReservedPageRoute} from './page-routes.js';
 import {isDeviceConditionCapability, pluginCapabilitySchema} from './sdk-source.js';
 
-const strictObjectError = (scope: 'manifest' | 'size'): $ZodErrorMap => (issue) => {
+const strictObjectError = (scope: 'manifest' | 'size' | 'widget'): $ZodErrorMap => (issue) => {
   if (issue.code !== 'unrecognized_keys') {
     return undefined;
   }
@@ -459,10 +459,16 @@ const widgetManifestSchema = z.object({
 }, {error: strictObjectError('manifest')}).strict()
   .superRefine(requireServiceBackendForDeviceConditions);
 
+const pageWidgetSchema = z.object({
+  size: sizeSchema,
+}, {error: strictObjectError('widget')}).strict()
+  .optional();
+
 const pageManifestSchema = z.object({
   ...baseFields,
   type: z.literal('page'),
   route: pageRouteSchema,
+  widget: pageWidgetSchema,
 }, {error: strictObjectError('manifest')}).strict()
   .superRefine(requireServiceBackendForDeviceConditions);
 

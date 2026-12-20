@@ -33,6 +33,7 @@ func IsPersistentRCICapability(capability string) bool {
 }
 
 type Size = contractmanifest.Size
+type WidgetBlock = contractmanifest.WidgetBlock
 type BackendKind = contractmanifest.BackendKind
 type BackendRoute = contractmanifest.BackendRoute
 type Backend = contractmanifest.Backend

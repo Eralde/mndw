@@ -28,6 +28,38 @@ func TestValidateAcceptsManifestVersionOne(t *testing.T) {
 	}
 }
 
+func TestPageWidgetSizeIsPreserved(t *testing.T) {
+	tests := []struct {
+		fixture string
+		want    Size
+	}{
+		{fixture: "page-with-widget.json", want: Size{W: 3, H: 2}},
+		{fixture: "page-with-widget-min.json", want: Size{W: 4, H: 3, MinW: 2, MinH: 2}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(fixturesDir, "valid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			parsed, err := Validate(data)
+			if err != nil {
+				t.Fatalf("Validate() error = %v", err)
+			}
+
+			if parsed.Widget == nil || parsed.Widget.Size != test.want {
+				t.Errorf("Widget = %+v, want size %+v", parsed.Widget, test.want)
+			}
+
+			if parsed.Size != (Size{}) {
+				t.Errorf("page retained top-level size: %+v", parsed.Size)
+			}
+		})
+	}
+}
+
 func TestValidateClassifiesUnsupportedManifestVersion(t *testing.T) {
 	data := []byte(`{"manifestVersion":999,"name":"unsupported-version","version":"1.0.0","type":"widget","label":"Unsupported Version","entry":"index.js","size":{"w":2,"h":2}}`)
 

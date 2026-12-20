@@ -62,6 +62,7 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"process-stream",
 		"rci-calls",
 		"route-limits",
+		"shutdown-calls",
 		"storage-calls",
 		"unknown-guest-operation",
 		"unknown-type",

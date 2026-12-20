@@ -1239,8 +1239,13 @@ describe('packPlugin builtin Svelte output', () => {
     expect(existsSync(join(outDir, 'index.css'))).toBe(true);
 
     const svelteBundle = readFileSync(join(outDir, 'index.js'), 'utf8');
+    const withoutCoreImports = svelteBundle.replace(/\b(?:import|from)\s*["']@rci-tools\/core["']/g, '');
+    const withoutInterfacesImports = svelteBundle.replace(/\b(?:import|from)\s*["']@rci-tools\/interfaces["']/g, '');
 
-    expect(svelteBundle).not.toMatch(/["']@rci-tools\/core["']/);
+    expect(withoutCoreImports).not.toContain('@rci-tools/core');
+    expect(withoutCoreImports).not.toContain('collectResponseStatuses');
+    expect(withoutInterfacesImports).not.toContain('@rci-tools/interfaces');
+    expect(withoutInterfacesImports).not.toContain('PortEntity = class');
     expect(svelteBundle).toMatch(/from\s*["']@mndw\/ui["']/);
     expect(svelteBundle).not.toMatch(/from\s*["']d3["']/);
     expect(svelteBundle).not.toContain('d3-selection');

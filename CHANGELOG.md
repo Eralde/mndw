@@ -18,7 +18,9 @@ A part with nothing in it is left out.
 
 - The Mesh Wi-Fi system node and client tables fit a phone screen.
 - Tapping a client in the Mesh Wi-Fi system client table opens its details.
-- The device-backup page can now add a dashboard tile with the last result and next scheduled backup.
+- The device-backup page can now add a dashboard tile with the last result and next scheduled backup. When you leave
+  it with unsaved settings, it asks whether to save, leave or stay, including with browser Back or Forward. Closing or
+  reloading the tab shows the browser's prompt.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
   show the duplex, and saving a port name that did not change no longer reports "Port name saved".
@@ -51,6 +53,11 @@ A part with nothing in it is left out.
 
 #### Added
 
+- Page contexts expose `ctx.navigation.guard({canLeave?, canUnload?})`: `canLeave` answers in-app leave checks,
+  `canUnload` synchronously controls the browser prompt on tab close or reload, and registration returns an
+  unregister function. `canLeave` uses `MaybeAsync<boolean>` and may answer with a value, Promise or Observable.
+  `ctx.overlay.confirm({signal})` closes when a leave check is cancelled. `@mndw/sdk/testing` adds `requestLeave()`
+  and `requestUnload()`; see [the leaving a page guide](docs/plugin-author/guides/leaving-a-page.md).
 - Page manifests may include an optional `widget: {size}` block to add a dashboard tile while keeping the page. The
   tile reuses the plugin label and description and follows the same grid size rules as widget manifests.
 - A page's `storage.instance` now uses the id `<name>:page` instead of `<name>:1`, so a page plugin that adds a

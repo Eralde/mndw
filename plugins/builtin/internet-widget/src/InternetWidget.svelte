@@ -3,6 +3,7 @@ import {onMount} from 'svelte';
 import type {PluginContext, RefreshLoop} from '@mndw/sdk';
 import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
+import type {InterfaceStat} from '@rci-tools/interfaces';
 import ConnectionCard from './components/ConnectionCard.svelte';
 import {type WanConnection, buildConnections} from './model/connections.js';
 import {
@@ -12,6 +13,7 @@ import {
   parseStoredViews,
   viewOf,
   withChart,
+  withDetails,
 } from './model/settings.js';
 import {
   type ToggleNotice,
@@ -19,6 +21,9 @@ import {
   confirmToggle as defaultConfirmToggle,
   toggleConnection,
 } from './model/toggle.js';
+import {type DetailsRead, createDetailsRead} from './rci/details.js';
+import type {NameServer} from './rci/name-servers.js';
+import type {Route} from './rci/routes.js';
 import {
   CLOCK_INTERVAL_MS,
   type ClockSample,
@@ -55,11 +60,15 @@ let views = $state<ConnectionViews>(NO_VIEWS);
 let viewsLoaded = $state(false);
 let trafficByName = $state<Readonly<Record<string, InterfaceTraffic>>>({});
 let problemsByName = $state<Readonly<Record<string, TrafficProblem>>>({});
+let statsByName = $state<Readonly<Record<string, InterfaceStat>>>({});
+let routes = $state<readonly Route[] | null>(null);
+let nameServers = $state<readonly NameServer[] | null>(null);
 let clock = $state<ClockSample | null>(null);
 let disposed = false;
 let viewsTouched = false;
 let clockReadAt = 0;
-// The connections the last started read asked the traffic of: a chart shown for another one starts a read at once.
+// What the last started read asked for (`chart:<id>`, `details:<id>`): a block shown for another connection starts a
+// read at once.
 let requested = new Set<string>();
 let loop: RefreshLoop | null = null;
 
@@ -69,7 +78,7 @@ function applyCollection(collection: Parameters<typeof buildConnections>[0]): vo
   firstReadFailed = false;
   stale = false;
   // Not from inside the read that delivers the collection: the host is still answering it.
-  void Promise.resolve().then(startReadForNewCharts);
+  void Promise.resolve().then(startReadForNewViews);
 }
 
 function chartShown(id: string): boolean {
@@ -80,27 +89,51 @@ function chartTargets(): string[] {
   return (connectionList ?? []).map((connection) => connection.id).filter(chartShown);
 }
 
+function detailsShown(id: string): boolean {
+  return viewsLoaded && viewOf(views, id).details;
+}
+
+function detailTargets(): string[] {
+  return (connectionList ?? []).map((connection) => connection.id).filter(detailsShown);
+}
+
+function wantedKeys(): string[] {
+  return [...chartTargets().map((id) => `chart:${id}`), ...detailTargets().map((id) => `details:${id}`)];
+}
+
 /**
- * One tick: the shared snapshot and the traffic of the shown charts, started in the same step so that the host
- * sends them as one request. A hidden chart asks nothing. The device clock joins now and then.
+ * One tick: the shared snapshot, the traffic of the shown charts and the counters, routes and name servers of the
+ * shown details, started in the same step so that the host sends them as one request. A hidden block asks nothing.
+ * The device clock joins now and then.
  */
 async function load(signal: AbortSignal): Promise<void> {
   const names = chartTargets();
+  const detailNames = detailTargets();
   const withClock = names.length > 0 && (clock === null || Date.now() - clockReadAt >= CLOCK_INTERVAL_MS);
   const read = names.length === 0 ? null : createTrafficRead(names, {withClock});
+  const detailsRead = detailNames.length === 0 ? null : createDetailsRead(detailNames);
+  const queries = [...(read?.queries ?? []), ...(detailsRead?.queries ?? [])];
 
-  requested = new Set(names);
+  requested = new Set(wantedKeys());
 
   const snapshot = interfaces.source.refresh({maxAgeMs: POLL_MAX_AGE_MS, signal});
-  const traffic = read === null ? null : context.device.rci.query(read.queries, {signal});
-  const [snapshotOutcome, trafficOutcome] = await Promise.allSettled([snapshot, traffic]);
+  const request = queries.length === 0 ? null : context.device.rci.query(queries, {signal});
+  const [snapshotOutcome, requestOutcome] = await Promise.allSettled([snapshot, request]);
 
   if (disposed || signal.aborted) {
     return;
   }
 
-  if (read !== null && trafficOutcome.status === 'fulfilled') {
-    showTraffic(names, trafficOutcome.value, read);
+  if (requestOutcome.status === 'fulfilled') {
+    const replies: readonly unknown[] = Array.isArray(requestOutcome.value) ? requestOutcome.value : [];
+
+    if (read !== null) {
+      showTraffic(names, replies, read);
+    }
+
+    if (detailsRead !== null) {
+      showDetails(detailsRead, replies.slice(read?.queries.length ?? 0));
+    }
   }
 
   // A request that did not come back changes nothing on the cards: the last data stays and the loop shows its one
@@ -109,15 +142,27 @@ async function load(signal: AbortSignal): Promise<void> {
     throw snapshotOutcome.reason;
   }
 
-  if (trafficOutcome.status === 'rejected') {
-    throw trafficOutcome.reason;
+  if (requestOutcome.status === 'rejected') {
+    throw requestOutcome.reason;
   }
 }
 
-function showTraffic(names: readonly string[], replies: unknown, read: ReturnType<typeof createTrafficRead>): void {
+function showDetails(read: DetailsRead, replies: readonly unknown[]): void {
+  const result = read.parse(replies);
+
+  statsByName = {...statsByName, ...Object.fromEntries(result.stats)};
+  routes = result.routes ?? routes;
+  nameServers = result.nameServers ?? nameServers;
+}
+
+function showTraffic(
+  names: readonly string[],
+  replies: readonly unknown[],
+  read: ReturnType<typeof createTrafficRead>,
+): void {
   const nextTraffic = {...trafficByName};
   const nextProblems = {...problemsByName};
-  const result = read.parse(Array.isArray(replies) ? replies : []);
+  const result = read.parse(replies);
 
   for (const name of names) {
     const problem = result.problems.get(name);
@@ -140,24 +185,28 @@ function showTraffic(names: readonly string[], replies: unknown, read: ReturnTyp
   problemsByName = nextProblems;
 }
 
-function startReadForNewCharts(): void {
-  if (disposed || loop === null || chartTargets().every((name) => requested.has(name))) {
+function startReadForNewViews(): void {
+  if (disposed || loop === null || wantedKeys().every((key) => requested.has(key))) {
     return;
   }
 
-  // A new run now, with the new set of charts, instead of the next tick: the chart should not wait three seconds.
+  // A new run now, with the new set of blocks, instead of the next tick: a block should not wait three seconds.
   loop.stop();
   loop.start();
 }
 
-function showChart(connection: WanConnection, next: boolean): void {
+function saveViews(next: ConnectionViews): void {
   viewsTouched = true;
-  views = withChart(views, connection.id, next);
+  views = next;
 
   void context.storage.instance.set(CONNECTIONS_KEY, JSON.stringify(views)).catch(() => undefined);
+}
+
+function showChart(connection: WanConnection, next: boolean): void {
+  saveViews(withChart(views, connection.id, next));
 
   if (next) {
-    startReadForNewCharts();
+    startReadForNewViews();
 
     return;
   }
@@ -167,6 +216,26 @@ function showChart(connection: WanConnection, next: boolean): void {
 
   trafficByName = restTraffic;
   problemsByName = restProblems;
+}
+
+function showConnectionDetails(connection: WanConnection, next: boolean): void {
+  saveViews(withDetails(views, connection.id, next));
+
+  if (next) {
+    startReadForNewViews();
+
+    return;
+  }
+
+  const {[connection.id]: _stat, ...restStats} = statsByName;
+
+  statsByName = restStats;
+
+  // The routes and the name servers are read for the shown blocks only: with none shown they are dropped.
+  if (detailTargets().length === 0) {
+    routes = null;
+    nameServers = null;
+  }
 }
 
 function loadViews(): Promise<void> {
@@ -389,6 +458,11 @@ onMount(() => {
               trafficProblem={problemsByName[connection.id] ?? null}
               {clock}
               onToggleChart={showChart}
+              detailsShown={detailsShown(connection.id)}
+              stat={statsByName[connection.id] ?? null}
+              {routes}
+              {nameServers}
+              onToggleDetails={showConnectionDetails}
             />
           {/each}
         </div>

@@ -8,6 +8,7 @@ import {
   parseViews,
   viewOf,
   withChart,
+  withDetails,
 } from './settings.js';
 
 describe('connection views', () => {
@@ -68,6 +69,14 @@ describe('connection views', () => {
     expect(views.a.chart).toBe(true);
   });
 
+  it('changes the details flag of one connection and keeps its chart flag and the other entries', () => {
+    const views = {a: {chart: false, details: false}, b: {chart: true, details: true}};
+
+    expect(withDetails(views, 'a', true)).toEqual({a: {chart: false, details: true}, b: {chart: true, details: true}});
+    expect(withDetails(views, 'c', true)).toEqual({...views, c: {chart: true, details: true}});
+    expect(views.a.details).toBe(false);
+  });
+
   it('does not add a connection beyond the limit, so the stored value stays readable', () => {
     const full = Object.fromEntries(
       Array.from({length: MAX_CONNECTION_ENTRIES}, (_unused, index) => [`i${index}`, {chart: true, details: false}]),
@@ -76,5 +85,6 @@ describe('connection views', () => {
     expect(withChart(full, 'new', false)).toBe(full);
     expect(withChart(full, 'i0', false).i0).toEqual({chart: false, details: false});
     expect(parseViews(withChart(full, 'i0', false))).not.toEqual({});
+    expect(withDetails(full, 'new', true)).toBe(full);
   });
 });

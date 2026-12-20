@@ -28,7 +28,7 @@ export interface WanConnection {
 
 type TunnelEntity = PppoeEntity | PptpEntity | L2tpEntity;
 
-const isTunnel = (entity: InterfaceEntityType): entity is TunnelEntity => {
+export const isTunnel = (entity: InterfaceEntityType): entity is TunnelEntity => {
   return entity instanceof PppoeEntity || entity instanceof PptpEntity || entity instanceof L2tpEntity;
 };
 

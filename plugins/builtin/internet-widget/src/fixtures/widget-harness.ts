@@ -14,7 +14,10 @@ import InternetWidget from '../InternetWidget.svelte';
 import dev3811Ipoe from './dev3811.ipoe.json';
 import dev3811Sc from './dev3811.sc.json';
 import dev3811Show from './dev3811.show.json';
+import nameServerDev3811 from './name-server.dev3811.json';
+import routeDev3811 from './route.dev3811.json';
 import rrdDev3811 from './rrd.dev3811.json';
+import statDev3811 from './stat.dev3811.json';
 
 export type Replies = ReturnType<typeof createTestInterfaceReplies>;
 
@@ -40,7 +43,10 @@ const cleanups: Array<() => void> = [];
 
 type RrdFixture = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
-/** The device answers the traffic reads of the real fixture; any other interface gets no answer. */
+/**
+ * The device answers the traffic, counter, route and name-server reads of the fixtures; any other interface gets
+ * no answer.
+ */
 export function createTrafficRci(): TestRci {
   const rrd = rrdDev3811.interfaces as RrdFixture;
 
@@ -51,6 +57,13 @@ export function createTrafficRci(): TestRci {
       return rrd[name]?.[attribute] as object | undefined;
     },
     'show.clock.date': rrdDev3811.clock,
+    'show.interface.stat': (query) => {
+      const {name} = query.data as {name: string};
+
+      return (statDev3811 as Readonly<Record<string, object>>)[name];
+    },
+    'show.ip.route': routeDev3811,
+    'show.ip.name-server': nameServerDev3811,
   });
 }
 

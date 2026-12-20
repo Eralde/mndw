@@ -3,7 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {createCollection} from '../fixtures/model-fixture';
 import {buildConnections} from './connections';
 
-const syntheticTunnelResponses = (role: 'inet' | 'misc', includeTunnelGlobal: boolean = true): DeviceResponses => {
+const tunnelResponses = (role: 'inet' | 'misc', includeTunnelGlobal: boolean = true): DeviceResponses => {
   return {
     show: {
       PPPoE0: {id: 'PPPoE0', type: 'PPPoE', traits: ['Ip', 'Ip6'], state: 'up'},
@@ -32,7 +32,7 @@ const syntheticTunnelResponses = (role: 'inet' | 'misc', includeTunnelGlobal: bo
 };
 
 describe('buildConnections', () => {
-  it('builds the three dev_3811 roots in saved global order', () => {
+  it('builds the three roots in saved global order', () => {
     const connections = buildConnections(createCollection());
 
     expect(connections.map(({id, kind, order}) => ({id, kind, order}))).toEqual([
@@ -43,7 +43,7 @@ describe('buildConnections', () => {
     expect(connections[1]?.port?.name).toBe('GigabitEthernet1/0');
   });
 
-  it('keeps the dev_3811 root statuses from the real show capture', () => {
+  it('keeps the root statuses of the fixture', () => {
     const statuses = buildConnections(createCollection()).map(({id, root}) => ({
       id,
       status: root.getStatus(true).status,
@@ -56,16 +56,16 @@ describe('buildConnections', () => {
     ]);
   });
 
-  it('folds a synthetic PPPoE inet tunnel over its lower WAN root', () => {
-    const connections = buildConnections(createCollection(syntheticTunnelResponses('inet')));
+  it('folds a PPPoE inet tunnel over its lower WAN root', () => {
+    const connections = buildConnections(createCollection(tunnelResponses('inet')));
 
     expect(connections.map(({id, kind}) => ({id, kind}))).toEqual([{id: 'PPPoE0', kind: 'ppp'}]);
     expect(connections[0]?.via?.name).toBe('GigabitEthernet1');
     expect(connections[0]?.port?.name).toBe('GigabitEthernet1/0');
   });
 
-  it('keeps a synthetic PPPoE misc tunnel separate from its lower WAN root', () => {
-    const connections = buildConnections(createCollection(syntheticTunnelResponses('misc')));
+  it('keeps a PPPoE misc tunnel separate from its lower WAN root', () => {
+    const connections = buildConnections(createCollection(tunnelResponses('misc')));
 
     expect(connections.map(({id, kind}) => ({id, kind}))).toEqual([
       {id: 'PPPoE0', kind: 'ppp'},
@@ -74,13 +74,13 @@ describe('buildConnections', () => {
     expect(connections[0]?.via?.name).toBe('GigabitEthernet1');
   });
 
-  it('does not create a synthetic PPPoE misc connection without ip global', () => {
-    const connections = buildConnections(createCollection(syntheticTunnelResponses('misc', false)));
+  it('does not create a PPPoE misc connection without ip global', () => {
+    const connections = buildConnections(createCollection(tunnelResponses('misc', false)));
 
     expect(connections.map(({id}) => id)).toEqual(['GigabitEthernet1']);
   });
 
-  it('attaches a synthetic DS-Lite child to its parent, even when child has ip global', () => {
+  it('attaches a DS-Lite child to its parent, even when child has ip global', () => {
     const responses: DeviceResponses = {
       show: {
         'GigabitEthernet1': {
@@ -119,7 +119,7 @@ describe('buildConnections', () => {
     expect(connections[0]?.ip46?.name).toBe('GigabitEthernet1/DsLite0');
   });
 
-  it('keeps a synthetic IP46 child as a connection when its parent has no ip global', () => {
+  it('keeps a IP46 child as a connection when its parent has no ip global', () => {
     const responses: DeviceResponses = {
       show: {
         'GigabitEthernet1': {
@@ -153,7 +153,7 @@ describe('buildConnections', () => {
     ]);
   });
 
-  it('classifies synthetic DSL and other interface types', () => {
+  it('classifies DSL and other interface types', () => {
     const responses: DeviceResponses = {
       show: {
         Pvc0: {id: 'Pvc0', type: 'Pvc', traits: ['Ip'], state: 'up'},

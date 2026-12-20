@@ -49,7 +49,7 @@ describe('createTrafficRead', () => {
     expect(createTrafficRead([WIFI, WIFI], {withClock: false}).queries).toHaveLength(2);
   });
 
-  it('parses the real replies of three interfaces', () => {
+  it('parses the replies of three interfaces', () => {
     const result = createTrafficRead(NAMES, {withClock: true}).parse(repliesFor(NAMES, undefined, true));
 
     expect([...result.traffic.keys()]).toEqual(NAMES);
@@ -107,7 +107,7 @@ describe('createTrafficRead', () => {
     expect(read.parse(repliesFor(NAMES, () => ({data: []}), true)).clock).toBeNull();
   });
 
-  it('gives the chart the projected data of the real reply', () => {
+  it('gives the chart the projected data of the reply', () => {
     const {traffic, clock} = createTrafficRead(NAMES, {withClock: true}).parse(repliesFor(NAMES, undefined, true));
     const wifi = traffic.get(WIFI);
     const gigabit = traffic.get(GIGABIT);

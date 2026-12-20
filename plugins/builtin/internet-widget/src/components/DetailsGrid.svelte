@@ -1,0 +1,75 @@
+<script lang="ts">
+import type {Translator} from '@mndw/sdk/svelte';
+import type {DetailValue} from '../details/types.js';
+
+interface Props {
+  name: string;
+  translator: Translator;
+  rows: readonly DetailValue[];
+}
+
+let {name, translator, rows}: Props = $props();
+</script>
+
+{#if rows.length === 0}
+  <p class="details-grid__empty mndw-type-caption">{translator.t('details.empty')}</p>
+{:else}
+  <dl
+    class="details-grid"
+    aria-label={translator.t('details.label', {name})}
+  >
+    {#each rows as row (row.id)}
+      <div
+        class="details-grid__item"
+        data-detail-id={row.id}
+      >
+        <dt class="details-grid__label mndw-type-caption">{translator.t(`detail.${row.id}`)}</dt>
+        <dd class="details-grid__value mndw-type-body">{row.value}</dd>
+      </div>
+    {/each}
+  </dl>
+{/if}
+
+<style>
+:global(.internet-widget) .details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--mndw-space-2);
+  margin: 0;
+}
+
+:global(.internet-widget) .details-grid__item {
+  min-width: 0;
+}
+
+:global(.internet-widget) .details-grid__label {
+  color: var(--mndw-text-muted);
+}
+
+:global(.internet-widget) .details-grid__value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+:global(.internet-widget) .details-grid__empty {
+  margin: 0;
+  color: var(--mndw-text-muted);
+}
+
+@container (max-width: 22.5rem) {
+  :global(.internet-widget) .details-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mndw-space-1);
+  }
+
+  :global(.internet-widget) .details-grid__item {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--mndw-space-2);
+  }
+
+  :global(.internet-widget) .details-grid__value {
+    text-align: end;
+  }
+}
+</style>

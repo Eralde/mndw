@@ -9,7 +9,7 @@ describe('getGlobal', () => {
     const ethernet = collection.get('GigabitEthernet1');
 
     if (!wifi || !ethernet) {
-      throw new Error('expected dev_3811 WAN entities');
+      throw new Error('expected WAN entities');
     }
 
     expect(getGlobal(wifi)).toEqual({order: 0});
@@ -30,7 +30,7 @@ describe('getGlobal', () => {
     const radio = collection.get('WifiMaster0');
 
     if (!radio) {
-      throw new Error('expected dev_3811 WifiMaster0 entity');
+      throw new Error('expected WifiMaster0 entity');
     }
 
     expect(getGlobal(radio)).toBeNull();

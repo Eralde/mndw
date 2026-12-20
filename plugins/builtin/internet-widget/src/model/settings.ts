@@ -53,12 +53,20 @@ export function viewOf(views: ConnectionViews, name: string): ConnectionView {
  * The views with one flag of one connection changed. Entries of connections that are gone stay (a modem may come
  * back); at the limit a new connection is not added, so the stored value stays one that `parseViews` accepts.
  */
-export function withChart(views: ConnectionViews, name: string, chart: boolean): ConnectionViews {
+function withFlag(views: ConnectionViews, name: string, flag: Partial<ConnectionView>): ConnectionViews {
   if (views[name] === undefined && Object.keys(views).length >= MAX_CONNECTION_ENTRIES) {
     return views;
   }
 
-  return {...views, [name]: {...viewOf(views, name), chart}};
+  return {...views, [name]: {...viewOf(views, name), ...flag}};
+}
+
+export function withChart(views: ConnectionViews, name: string, chart: boolean): ConnectionViews {
+  return withFlag(views, name, {chart});
+}
+
+export function withDetails(views: ConnectionViews, name: string, details: boolean): ConnectionViews {
+  return withFlag(views, name, {details});
 }
 
 /** Parses the stored JSON text; a missing or broken value gives no entries. */

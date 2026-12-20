@@ -1,12 +1,16 @@
 <script lang="ts">
-import {ENTITY_STATUS} from '@rci-tools/interfaces';
+import {ENTITY_STATUS, type InterfaceStat} from '@rci-tools/interfaces';
 import type {Translator} from '@mndw/sdk/svelte';
 import type {MndwBeforeChangeEvent} from '@mndw/ui';
+import {buildDetails} from '../details/index.js';
 import type {WanConnection} from '../model/connections.js';
 import {entityTypeLabel, statusKey, statusTone} from '../model/labels.js';
 import type {ToggleNotice} from '../model/toggle.js';
+import type {NameServer} from '../rci/name-servers.js';
+import type {Route} from '../rci/routes.js';
 import type {ClockSample, InterfaceTraffic, TrafficProblem} from '../rci/traffic.js';
 import ConnectionChart from './ConnectionChart.svelte';
+import DetailsGrid from './DetailsGrid.svelte';
 
 interface Props {
   connection: WanConnection;
@@ -24,6 +28,11 @@ interface Props {
   trafficProblem: TrafficProblem | null;
   clock: ClockSample | null;
   onToggleChart: (connection: WanConnection, next: boolean) => void;
+  detailsShown: boolean;
+  stat: InterfaceStat | null;
+  routes: readonly Route[] | null;
+  nameServers: readonly NameServer[] | null;
+  onToggleDetails: (connection: WanConnection, next: boolean) => void;
 }
 
 let {
@@ -40,6 +49,11 @@ let {
   trafficProblem,
   clock,
   onToggleChart,
+  detailsShown,
+  stat,
+  routes,
+  nameServers,
+  onToggleDetails,
 }: Props = $props();
 
 const status = $derived(connection.root.getStatus(true));
@@ -62,6 +76,14 @@ const noticeText = $derived.by(() => {
   return notice.kind === 'rejected'
     ? (notice.message ?? translator.t('toggle.rejected'))
     : translator.t('toggle.unknown');
+});
+// Read only while the block is shown: a hidden block builds nothing.
+const detailRows = $derived.by(() => {
+  if (!detailsShown) {
+    return [];
+  }
+
+  return buildDetails({conn: connection, stat, routes, nameServers, format: translator});
 });
 const statusText = $derived(translator.t(statusKey(status.status)));
 const uptimeSeconds = $derived.by(() => {
@@ -88,6 +110,10 @@ function beforeChange(event: Event): void {
 
 function toggleChart(): void {
   onToggleChart(connection, !chartShown);
+}
+
+function toggleDetails(): void {
+  onToggleDetails(connection, !detailsShown);
 }
 </script>
 
@@ -132,6 +158,16 @@ function toggleChart(): void {
       >
         <mndw-icon name="activity"></mndw-icon>
       </mndw-button>
+      <mndw-button
+        class="connection-card__details-toggle"
+        variant="ghost"
+        aria-pressed={detailsShown ? 'true' : 'false'}
+        aria-label={translator.t('details.toggle', {name})}
+        title={translator.t('details.toggle', {name})}
+        onclick={toggleDetails}
+      >
+        <mndw-icon name="info"></mndw-icon>
+      </mndw-button>
     </span>
   </div>
   {#if noticeText !== null}
@@ -150,6 +186,15 @@ function toggleChart(): void {
         {traffic}
         {clock}
         problem={trafficProblem}
+      />
+    </div>
+  {/if}
+  {#if detailsShown}
+    <div class="connection-card__details">
+      <DetailsGrid
+        {name}
+        {translator}
+        rows={detailRows}
       />
     </div>
   {/if}
@@ -205,6 +250,10 @@ function toggleChart(): void {
 }
 
 :global(.internet-widget) .connection-card__chart {
+  margin-block-start: var(--mndw-space-2);
+}
+
+:global(.internet-widget) .connection-card__details {
   margin-block-start: var(--mndw-space-2);
 }
 

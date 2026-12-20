@@ -33,7 +33,7 @@ import {type PluginContextHandle, createPluginContext} from '../runtime/plugin-c
 import {type LoadedPage, type PluginRegistry, createPluginRegistry} from '../runtime/plugin-registry.js';
 import type {PageListEntry} from '../runtime/plugin-types.js';
 import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox-loader.js';
-import {PAGE_PLUGIN_LOADING_DELAY_MS, PAGE_PLUGIN_SLOW_TIMEOUT_MS} from '../constants.js';
+import {PAGE_PLUGIN_LOADING_DELAY_MS, PAGE_PLUGIN_SLOW_TIMEOUT_MS, PLUGIN_STORAGE_PREFIX} from '../constants.js';
 import {appState} from '../state/app.svelte.js';
 import type {AppRouter} from '../router/create-app-router.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
@@ -42,6 +42,7 @@ import PagePluginHost from './PagePluginHost.svelte';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
 import {hostT} from '../services/host-i18n.svelte.js';
+import {ScopedPluginStorage} from '../services/storage.service.js';
 
 const emptyBackend = {routes: {}};
 
@@ -189,6 +190,7 @@ describe('PagePluginHost', () => {
     await router.navigate('/');
     vi.clearAllMocks();
     replacePluginLoadStates([]);
+    localStorage.clear();
     document.body.innerHTML = '';
     appState.hostInfo = null;
   });
@@ -204,8 +206,24 @@ describe('PagePluginHost', () => {
     expect(child).not.toBeNull();
     expect(createInstanceMock(pageA)).toHaveBeenCalledWith(
       child,
-      expect.objectContaining({instanceId: 'page-a:1', pageRoute: expect.anything()}),
+      expect.objectContaining({kind: 'page', instanceId: 'page-a:page', pageRoute: expect.anything()}),
     );
+
+    const pageInstanceId = contextFor(pageA).instanceId;
+    const pageStorage = new ScopedPluginStorage(
+      `${PLUGIN_STORAGE_PREFIX}:page-a:instance:${pageInstanceId}:`,
+      'page-a',
+    );
+    const tileStorage = new ScopedPluginStorage(
+      `${PLUGIN_STORAGE_PREFIX}:page-a:instance:page-a:1:`,
+      'page-a',
+    );
+
+    await pageStorage.set('surface', 'page');
+    await tileStorage.set('surface', 'tile');
+
+    await expect(pageStorage.get('surface')).resolves.toBe('page');
+    await expect(tileStorage.get('surface')).resolves.toBe('tile');
 
     const [component] = components;
 
@@ -990,7 +1008,7 @@ describe('PagePluginHost', () => {
       expect(createInstanceMock(newPage)).toHaveBeenCalledOnce();
       expect(createInstanceMock(newPage)).toHaveBeenCalledWith(
         target.querySelector('.mndw-page-plugin__mount'),
-        expect.objectContaining({instanceId: 'page-b:1'}),
+        expect.objectContaining({instanceId: 'page-b:page'}),
       );
 
       // A later refresh with an unchanged table (the Plugin Manager issues two per refresh) keeps the open page.

@@ -739,6 +739,7 @@ export async function remountWidgetTiles(
         plugin,
         createPluginContext({
           entry: plugin.entry,
+          kind: 'widget',
           instanceId: controller.instanceId,
           hostInfo,
           deviceInfo,

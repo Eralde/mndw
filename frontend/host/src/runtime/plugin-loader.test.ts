@@ -150,6 +150,7 @@ afterEach(() => {
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
   appState.pluginLoadError = null;
+  localStorage.clear();
   document.head.querySelectorAll('link[data-plugin-style]').forEach((link) => link.remove());
   vi.restoreAllMocks();
 });
@@ -249,6 +250,31 @@ describe('loadPlugins', () => {
     ).toEqual(['alpha', 'beta']);
     expect(h.importModule).toHaveBeenCalledWith('/user-plugins/alpha/index.js?v=1.0.0');
     expect(h.importModule).toHaveBeenCalledWith('/plugins/beta/index.js?v=1.0.0');
+  });
+
+  it('moves legacy page storage before importing the page module', async () => {
+    const name = 'legacy-page';
+    const oldPrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:1:`;
+    const pagePrefix = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:page:`;
+    const entry = page(name, '/legacy-page', {widget: {size: {w: 3, h: 2}}});
+    const importModule = vi.fn(() => {
+      expect(localStorage.getItem(`${pagePrefix}draft`)).toBe('saved');
+
+      return Promise.resolve(goodModule);
+    });
+
+    localStorage.setItem(`${oldPrefix}draft`, 'saved');
+
+    await loadPlugins({
+      fetchList: () => Promise.resolve([entry]),
+      importModule,
+      acquireStylesheet: emptyStylesheetLease,
+      checkVersions: () => [],
+      catalogService: createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
+    });
+
+    expect(importModule).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(`${oldPrefix}draft`)).toBeNull();
   });
 
   it('records loaded, failed, timed out, and non-runnable plugin states', async () => {
@@ -1146,6 +1172,39 @@ describe('syncPlugins', () => {
     expect(pluginRegistry.get('versioned')).toBe(oldPlugin);
     expect(getPluginLoadState('versioned')).toMatchObject({runnable: true, status: 'loaded'});
     expect(h.importModule).toHaveBeenCalledTimes(importsBeforeSync);
+  });
+});
+
+describe('syncPlugins after startup list failure', () => {
+  it('moves legacy page storage before importing the synced page', async () => {
+    const name = 'sync-legacy-page';
+    const oldKey = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:1:draft`;
+    const pageKey = `${PLUGIN_STORAGE_PREFIX}:${name}:instance:${name}:page:draft`;
+    const entry = page(name, '/sync-legacy-page', {widget: {size: {w: 3, h: 2}}});
+    const importModule = vi.fn(() => {
+      const migrated = localStorage.getItem(pageKey) === 'saved' && localStorage.getItem(oldKey) === null;
+
+      return Promise.resolve(migrated ? goodModule : {});
+    });
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    localStorage.setItem(oldKey, 'saved');
+
+    await loadPlugins({
+      fetchList: () => Promise.reject(new Error('initial list unavailable')),
+      importModule,
+      acquireStylesheet: emptyStylesheetLease,
+      checkVersions: () => [],
+      catalogService: createPluginCatalogService({fetchCatalog: () => Promise.resolve({})}),
+    });
+
+    await expect(syncPlugins([entry])).resolves.toBe(false);
+
+    expect(importModule).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(pageKey)).toBe('saved');
+    expect(localStorage.getItem(oldKey)).toBeNull();
+    expect(pluginRegistry.get(name)).toBeDefined();
   });
 });
 

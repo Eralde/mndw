@@ -46,7 +46,8 @@ const coordinator = new PageMountCoordinator({
     const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
     const contextHandle = createPluginContext({
       entry: plugin.entry,
-      instanceId: `${plugin.entry.name}:1`,
+      kind: 'page',
+      instanceId: `${plugin.entry.name}:page`,
       hostInfo,
       deviceInfo,
       pageRoute: controller.pageRoute,

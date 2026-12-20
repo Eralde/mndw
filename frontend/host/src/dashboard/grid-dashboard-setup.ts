@@ -6,6 +6,7 @@ import type {PluginContextServices} from '../runtime/plugin-context.js';
 import type {LoadedPlugin, LoadedWidget, PluginRegistry} from '../runtime/plugin-registry.js';
 import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
+import {tileSizeOf} from '../runtime/plugin-surfaces.js';
 
 function isLoadedWidget(plugin: LoadedPlugin | undefined): plugin is LoadedWidget {
   return plugin?.entry.type === 'widget';
@@ -67,8 +68,9 @@ export function addWidgetTile(
     return null;
   }
 
-  const size = loadedWidget !== undefined
-    ? getWidgetSize(loadedWidget.entry.size)
+  const loadedWidgetSize = loadedWidget === undefined ? undefined : tileSizeOf(loadedWidget.entry);
+  const size = loadedWidgetSize !== undefined
+    ? getWidgetSize(loadedWidgetSize)
     : position === undefined
     ? getWidgetSize(loadState?.size ?? {w: 4, h: 3})
     : {w: position.w, h: position.h};

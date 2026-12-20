@@ -129,6 +129,13 @@ describe('manifestToListEntry', () => {
     expect(entry).toMatchObject({type: 'page', route: '/sandbox'});
   });
 
+  it('copies a page tile block to its list entry', () => {
+    const widget = {size: {w: 3, h: 2, minW: 2, minH: 2}};
+    const entry = manifestToListEntry({...pageManifest, widget} as never);
+
+    expect(entry).toMatchObject({type: 'page', route: '/sandbox', widget});
+  });
+
   it('maps declared backend routes into the descriptor', () => {
     const entry = manifestToListEntry(backendManifest as never);
 
@@ -453,6 +460,27 @@ describe('reloadSandboxPlugin', () => {
     expect(result).toBe('restart-required');
     expect(registry.get('sandbox-widget')?.module).toBe(prior.module);
     expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('requires a restart when a page adds a tile during sandbox reload', async () => {
+    const registry = createTestPluginRegistry();
+    const prior = {
+      entry: manifestToListEntry(pageManifest as never),
+      module: {createInstance: () => ({unmount: () => {}})},
+    };
+
+    registry.register(prior);
+
+    const result = await reloadSandboxPlugin(deps({
+      registry: registry as never,
+      importManifestModule: () =>
+        Promise.resolve({
+          default: {...pageManifest, widget: {size: {w: 3, h: 2}}},
+        }),
+    }));
+
+    expect(result).toBe('restart-required');
+    expect(registry.get('sandbox-page')?.module).toBe(prior.module);
   });
 
   it('keeps the prior module when the candidate manifest is invalid', async () => {

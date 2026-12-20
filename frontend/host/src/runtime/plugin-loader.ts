@@ -29,6 +29,7 @@ import {
   setPluginLoadState,
 } from './plugin-load-state.svelte.js';
 import {isRunnableEntry} from './device-condition.js';
+import {migratePageInstanceStorage} from './page-instance-storage.js';
 
 /**
  * Injectable dependencies so the loader is unit-testable without real HTTP or DOM. In
@@ -372,6 +373,8 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
     return false;
   }
 
+  migratePageInstanceStorage(entries);
+
   const previousStates = {...getPluginLoadStates()};
   const runnable = dedupe(entries.filter(isRunnableEntry));
   const nextEntries = new Map(runnable.map((entry) => [entry.name, entry]));
@@ -576,6 +579,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
     return;
   }
 
+  migratePageInstanceStorage(entries);
   applyPluginListSnapshot(entries);
   setPluginLoadListOutcome('ok');
 

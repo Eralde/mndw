@@ -586,7 +586,7 @@ describe('InstalledPluginList', () => {
   });
 
   it('renders a persistent version mismatch badge on the matching plugin row', () => {
-    setPluginVersionWarnings('network-tools', ['rxjs @6 (host provides @7)']);
+    setPluginVersionWarnings('network-tools', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
 
     const {component, target} = mountInstalledPluginList();
 
@@ -594,6 +594,35 @@ describe('InstalledPluginList', () => {
     expect(target.querySelector('.mndw-installed__version-warning')?.textContent).toContain('rxjs @6');
 
     void unmount(component);
+  });
+
+  it('words a version mismatch warning in the active language, with no English left in Russian', async () => {
+    setPluginVersionWarnings('network-tools', [
+      {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
+      {name: '@mndw/sdk', pluginLevel: '0.1', hostLevel: '0.2'},
+    ]);
+
+    const {component, target} = mountInstalledPluginList();
+    const warning = (): string => target.querySelector('.mndw-installed__version-warning')?.textContent?.trim() ?? '';
+
+    expect(warning()).toBe(
+      'Built for rxjs @6 (this dashboard provides @7); @mndw/sdk @0.1 (this dashboard provides @0.2). '
+        + 'The plugin still loads, but may not work.',
+    );
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(warning()).toBe(
+        'Собрано для версий rxjs @6 (эта версия mndw предоставляет @7); '
+          + '@mndw/sdk @0.1 (эта версия mndw предоставляет @0.2). Плагин всё ещё загружается, но может не работать.',
+      );
+      expect(warning().replace(/[\u0400-\u04FF]+/g, '')).not.toMatch(/\b(host|built|provides|plugin)\b/i);
+    } finally {
+      await setLocale('en');
+      void unmount(component);
+    }
   });
 
   it('shows a localized SDK-major badge and visible warning for an installed plugin with an older SDK major', async () => {
@@ -1038,7 +1067,7 @@ describe('InstalledPluginList', () => {
     });
 
     it('shows version and SDK warnings without expanding the row', () => {
-      setPluginVersionWarnings('network-tools', ['rxjs @6 (host provides @7)']);
+      setPluginVersionWarnings('network-tools', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
 
       const {component, target} = mountInstalledPluginList({
         items: [plugin({lock: {sdkVersion: '0.1.6', sharedDependencies: {}}})],
@@ -1210,7 +1239,7 @@ describe('InstalledPluginList', () => {
 
       replacePluginLoadStates([failing]);
       setPluginLoadState('delta', 'failed', 'error');
-      setPluginVersionWarnings('alpha', ['rxjs @6 (host provides @7)']);
+      setPluginVersionWarnings('alpha', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
 
       const {component, target} = mountInstalledPluginList({
         items: [
@@ -2700,7 +2729,7 @@ describe('InstalledPluginList', () => {
         plugin({name: 'bravo', label: 'Bravo'}),
       ]);
 
-      setPluginVersionWarnings('zulu', ['rxjs @6 (host provides @7)']);
+      setPluginVersionWarnings('zulu', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
       flushSync();
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
@@ -2842,7 +2871,7 @@ describe('InstalledPluginList', () => {
         plugin({name: 'zulu', label: 'Zulu'}),
       ]);
 
-      setPluginVersionWarnings('zulu', ['rxjs @6 (host provides @7)']);
+      setPluginVersionWarnings('zulu', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
       flushSync();
 
       expect(names(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);

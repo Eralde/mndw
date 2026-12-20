@@ -117,8 +117,8 @@ describe('getPluginVersionMismatches', () => {
       {rxjs: '7.8.2', vue: '3.5.39'},
       '2.0.0',
     )).toEqual([
-      'rxjs @6 (host provides @7)',
-      'vue @2 (host provides @3)',
+      {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
+      {name: 'vue', pluginLevel: '2', hostLevel: '3'},
     ]);
   });
 
@@ -127,7 +127,7 @@ describe('getPluginVersionMismatches', () => {
       {sdkVersion: '1.9.0', sharedDependencies: {}},
       {},
       '2.0.0',
-    )).toEqual(['@mndw/sdk @1 (host provides @2)']);
+    )).toEqual([{name: '@mndw/sdk', pluginLevel: '1', hostLevel: '2'}]);
   });
 
   it('skips comparisons with an unparseable major', () => {
@@ -161,13 +161,13 @@ describe('getPluginVersionMismatches compatibility levels', () => {
       {sdkVersion: '0.1.0', sharedDependencies: {}},
       {},
       '0.2.0',
-    )).toEqual(['@mndw/sdk @0.1 (host provides @0.2)']);
+    )).toEqual([{name: '@mndw/sdk', pluginLevel: '0.1', hostLevel: '0.2'}]);
 
     expect(getPluginVersionMismatches(
       {sdkVersion: '0.2.0', sharedDependencies: {}},
       {},
       '0.1.0',
-    )).toEqual(['@mndw/sdk @0.2 (host provides @0.1)']);
+    )).toEqual([{name: '@mndw/sdk', pluginLevel: '0.2', hostLevel: '0.1'}]);
   });
 
   it('keeps equal positive majors compatible and treats zero-to-one as a mismatch', () => {
@@ -181,7 +181,7 @@ describe('getPluginVersionMismatches compatibility levels', () => {
       {sdkVersion: '0.1.0', sharedDependencies: {}},
       {},
       '1.0.0',
-    )).toEqual(['@mndw/sdk @0.1 (host provides @1)']);
+    )).toEqual([{name: '@mndw/sdk', pluginLevel: '0.1', hostLevel: '1'}]);
   });
 
   it('reports 0.x shared dependency minor differences', () => {
@@ -189,7 +189,7 @@ describe('getPluginVersionMismatches compatibility levels', () => {
       {sdkVersion: '0.1.0', sharedDependencies: {rxjs: '0.1.0'}},
       {rxjs: '0.2.0'},
       '0.1.0',
-    )).toEqual(['rxjs @0.1 (host provides @0.2)']);
+    )).toEqual([{name: 'rxjs', pluginLevel: '0.1', hostLevel: '0.2'}]);
   });
 });
 
@@ -323,17 +323,19 @@ describe('version comparison outputs', () => {
     const mismatches = getPluginVersionMismatches(lock, hostVersions, hostSdkVersion);
     const majorWarnings = getInstallVersionWarnings(lock, hostVersions, hostSdkVersion)
       .filter((warning) => warning.kind !== 'sdk-newer-minor')
-      .map((warning) =>
-        `${warning.name} @${compatibilityLevel(warning.pluginVersion)} `
-        + `(host provides @${compatibilityLevel(warning.hostVersion)})`
-      );
+      .map((warning) => ({
+        name: warning.name,
+        pluginLevel: compatibilityLevel(warning.pluginVersion),
+        hostLevel: compatibilityLevel(warning.hostVersion),
+      }));
 
     expect(mismatches).toEqual([
-      'rxjs @6 (host provides @7)',
-      'vue @3 (host provides @2)',
-      '@mndw/sdk @2 (host provides @1)',
+      {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
+      {name: 'vue', pluginLevel: '3', hostLevel: '2'},
+      {name: '@mndw/sdk', pluginLevel: '2', hostLevel: '1'},
     ]);
-    expect(majorWarnings.sort()).toEqual([...mismatches].sort());
+    expect(majorWarnings).toEqual(expect.arrayContaining(mismatches));
+    expect(majorWarnings).toHaveLength(mismatches.length);
   });
 
   it('drops newer-minor versions that neither output reports', () => {
@@ -360,8 +362,8 @@ describe('checkPluginVersions', () => {
     );
 
     expect(mismatches).toEqual([
-      'rxjs @6 (host provides @7)',
-      '@mndw/sdk @1 (host provides @2)',
+      {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
+      {name: '@mndw/sdk', pluginLevel: '1', hostLevel: '2'},
     ]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('rxjs');

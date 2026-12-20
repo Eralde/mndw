@@ -1,6 +1,7 @@
 import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js';
 import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import {isPersistentRciCapability} from '@mndw/sdk-internal';
+import type {PluginVersionMismatch} from '../../../runtime/plugin-lock.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import type {PluginRowState} from './reconcile.js';
@@ -173,7 +174,7 @@ export interface PluginRowModel {
   label: string;
   description: string | undefined;
   backendSummary: string[];
-  versionWarnings: string[];
+  versionWarnings: PluginVersionMismatch[];
   sdkMajorWarning: string | undefined;
   row: PluginRowState | undefined;
   busy: boolean;

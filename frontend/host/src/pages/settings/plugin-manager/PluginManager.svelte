@@ -17,10 +17,12 @@ import {
   classifyMutationFailure,
   messageForError,
 } from '../../../services/mgmt-client.js';
+import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginUpload from './PluginUpload.svelte';
+import {runtimeStateLabel} from './runtime-state-label.js';
 import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
 
 interface Props {
@@ -60,7 +62,7 @@ let uploader: {
   isOpen: () => boolean;
   reveal: () => Promise<void>;
 } | undefined = $state();
-let list: {reveal: (name: string) => void} | undefined = $state();
+let list: {reveal: (name: string, options?: {highlight?: boolean}) => void} | undefined = $state();
 let latestRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
 const rowStates = new SvelteMap<string, PluginRowState>();
@@ -71,6 +73,74 @@ let installed = $derived.by(() => {
 // A first install waiting for approval, or an installed plugin whose staged update waits for the operator.
 let pending = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'pending' || plugin.pendingUpdate !== undefined);
+});
+
+interface BackendRow {
+  name: string;
+  label: string;
+  lines: string[];
+}
+
+// One row per installed plugin that reports a runtime: its label, then only the facts it has.
+function backendLines(item: PluginListEntry): string[] {
+  const runtime = item.runtime;
+
+  if (runtime === undefined) {
+    return [];
+  }
+
+  const lines: string[] = [];
+
+  if (runtime.compatible === false) {
+    const details = (runtime.missing ?? []).map((gap) =>
+      hostT(
+        gap.supported === 0
+          ? 'settings.plugin-manager.missing-service-none'
+          : 'settings.plugin-manager.missing-service',
+        {name: gap.name, required: gap.required, supported: gap.supported},
+      )
+    );
+
+    if (details.length === 0 && runtime.supportedProtocols !== undefined) {
+      const supported = runtime.supportedProtocols.join(', ');
+
+      details.push(
+        runtime.requiredProtocol === undefined
+          ? hostT('settings.plugin-manager.supported-protocols', {supported})
+          : hostT('settings.plugin-manager.needs-protocol', {required: runtime.requiredProtocol, supported}),
+      );
+    }
+
+    lines.push([hostT('settings.plugin-manager.incompatible'), details.join('; ')].filter(Boolean).join(': '));
+  } else {
+    const status = [runtimeStateLabel(runtime.state).toLocaleLowerCase(appState.locale)];
+
+    if (runtime.requiredProtocol !== undefined) {
+      status.push(hostT('settings.plugin-manager.protocol', {version: runtime.requiredProtocol}));
+    }
+
+    lines.push(status.join(' · '));
+  }
+
+  if (runtime.lastExit) {
+    lines.push(hostT('settings.plugin-manager.backend-last-exit', {exit: runtime.lastExit}));
+  }
+
+  if (runtime.lastError) {
+    lines.push(`${hostT('settings.plugin-manager.last-error')}: ${runtime.lastError}`);
+  }
+
+  return lines;
+}
+
+const backendRows = $derived.by((): BackendRow[] => {
+  return installed
+    .filter((item) => item.runtime !== undefined)
+    .map((item) => ({
+      name: item.name,
+      label: getPluginListPresentation(item, appState.locale).label,
+      lines: backendLines(item),
+    }));
 });
 
 function rowStateFor(name: string): PluginRowState | undefined {
@@ -310,14 +380,21 @@ function updateFailureMessage(operation: LifecycleOp, error: unknown): string | 
   return undefined;
 }
 
-function approve(name: string, update?: string): Promise<boolean> {
+async function approve(name: string, update?: string): Promise<boolean> {
   const installedAt = update === undefined ? undefined : plugins.find((plugin) => plugin.name === name)?.installedAt;
-
-  return mutate(
+  const approved = await mutate(
     name,
     {kind: 'approve', update, installedAt},
     () => client.approvePlugin(...decisionArgs(name, update)),
   );
+
+  // An update that landed: show which row changed. A first install is revealed by the upload flow, a rejected update
+  // is never revealed, so the page stays where the operator left it.
+  if (approved && update !== undefined) {
+    list?.reveal(name, {highlight: true});
+  }
+
+  return approved;
 }
 
 function deny(name: string, update?: string): Promise<boolean> {
@@ -549,29 +626,44 @@ onMount(() => {
 
       <mndw-accordion class="mndw-plugin-diagnostics">
         <mndw-accordion-item heading-level={3}>
-          <span slot="title">{hostT('settings.plugin-manager.diagnostics')}</span>
+          <span slot="title">{hostT('settings.plugin-manager.backend-status')}</span>
           <div class="mndw-plugin-diagnostics__panel">
-            {#if runtimeLimits}
-              <section aria-label={hostT('settings.backend-capacity')}>
-                <strong>{hostT('settings.backend-capacity')}</strong>
-                <span>
-                  {hostT('settings.plugin-manager.exec')}:
-                  {runtimeLimits.currentExec}/{runtimeLimits.maxConcurrentExecTotal}
-                </span>
-                <span>
-                  {hostT('settings.plugin-manager.services')}:
-                  {runtimeLimits.reservedServices}/{runtimeLimits.maxSupervisedServices}
-                </span>
-                <span>
-                  {hostT('settings.plugin-manager.per-plugin-exec-limit')}:
-                  {runtimeLimits.maxConcurrentExecPerPlugin}
-                </span>
-                <span>
-                  {hostT('settings.plugin-manager.service-protocols')}:
-                  {runtimeLimits.supportedServiceProtocols.join(', ')}
-                </span>
-              </section>
-            {:else if runtimeError}
+            {#if runtimeLimits || backendRows.length > 0}
+              <dl class="mndw-backend-status">
+                {#if runtimeLimits}
+                  <dt>{hostT('settings.plugin-manager.one-off-runs')}</dt>
+                  <dd>
+                    {
+                      hostT('settings.plugin-manager.one-off-runs-value', {
+                        current: runtimeLimits.currentExec,
+                        total: runtimeLimits.maxConcurrentExecTotal,
+                        perPlugin: runtimeLimits.maxConcurrentExecPerPlugin,
+                      })
+                    }
+                  </dd>
+                  <dt>{hostT('settings.plugin-manager.long-running')}</dt>
+                  <dd>
+                    {
+                      hostT('settings.plugin-manager.long-running-value', {
+                        current: runtimeLimits.reservedServices,
+                        total: runtimeLimits.maxSupervisedServices,
+                      })
+                    }
+                  </dd>
+                  <dt>{hostT('settings.plugin-manager.protocol-versions')}</dt>
+                  <dd>{runtimeLimits.supportedServiceProtocols.join(', ')}</dd>
+                {/if}
+                {#each backendRows as row, index (row.name)}
+                  <dt class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>{row.label}</dt>
+                  <dd class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>
+                    {#each row.lines as line, lineIndex (lineIndex)}
+                      <span class="mndw-backend-status__line">{line}</span>
+                    {/each}
+                  </dd>
+                {/each}
+              </dl>
+            {/if}
+            {#if !runtimeLimits && runtimeError}
               <p>
                 {
                   hostT('settings.plugin-manager.runtime-status-unavailable', {
@@ -580,46 +672,6 @@ onMount(() => {
                 }
               </p>
             {/if}
-            {#each installed.filter((item) => item.runtime !== undefined) as item (item.name)}
-              {@const runtime = item.runtime}
-              <section class="mndw-plugin-diagnostics__item">
-                <strong>{item.name}</strong>
-                {#if runtime?.requiredProtocol !== undefined}
-                  <span>{hostT('settings.plugin-manager.protocol')}: {runtime.requiredProtocol}</span>
-                {/if}
-                {#if runtime?.compatible === false}
-                  <span>{hostT('settings.plugin-manager.incompatible')}</span>
-                {/if}
-                {#if runtime?.lastExit}
-                  <span>{hostT('settings.plugin-manager.backend-last-exit', {exit: runtime.lastExit})}</span>
-                {/if}
-                {#if runtime?.lastError}
-                  <span>{hostT('settings.plugin-manager.last-error')}: {runtime.lastError}</span>
-                {/if}
-                {#each runtime?.missing ?? [] as gap (gap.name)}
-                  <span>
-                    {
-                      hostT(
-                        gap.supported === 0
-                          ? 'settings.plugin-manager.missing-service-none'
-                          : 'settings.plugin-manager.missing-service',
-                        {name: gap.name, required: gap.required, supported: gap.supported},
-                      )
-                    }
-                  </span>
-                {/each}
-                {#if runtime?.compatible === false && runtime.supportedProtocols && !runtime.missing?.length}
-                  <span>
-                    {
-                      hostT(
-                        'settings.plugin-manager.supported-service-protocols',
-                      )
-                    }:
-                    {runtime.supportedProtocols.join(', ')}
-                  </span>
-                {/if}
-              </section>
-            {/each}
           </div>
         </mndw-accordion-item>
       </mndw-accordion>
@@ -711,22 +763,51 @@ onMount(() => {
 }
 
 .mndw-plugin-diagnostics__panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-  gap: var(--mndw-space-2);
-  color: var(--mndw-text-muted);
+  color: var(--mndw-text);
   font: var(--mndw-type-body);
 }
 
-.mndw-plugin-diagnostics__panel section {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-2);
+.mndw-plugin-diagnostics__panel p {
+  margin: 0;
+  color: var(--mndw-text-muted);
 }
 
-.mndw-plugin-diagnostics__item {
+/* One name/value grid for the host limits and the plugins, so the values share a column and every row has the
+   same inset. */
+.mndw-backend-status {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  gap: var(--mndw-space-2) var(--mndw-space-4);
+  margin: 0;
   padding-inline-start: var(--mndw-space-3);
+}
+
+.mndw-backend-status dt {
+  color: var(--mndw-text-muted);
+}
+
+.mndw-backend-status dd {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  gap: var(--mndw-space-1);
+}
+
+/* A gap between the host limits and the plugin list. */
+.mndw-backend-status__group-start {
+  margin-block-start: var(--mndw-space-3);
+}
+
+@media (max-width: 40rem) {
+  .mndw-backend-status {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .mndw-backend-status dd {
+    margin-block-end: var(--mndw-space-2);
+  }
 }
 
 /* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */

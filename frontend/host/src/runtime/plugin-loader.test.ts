@@ -13,6 +13,7 @@ vi.mock('../services/pristine-fetch.js', async (importOriginal) => ({
 
 import {type LoaderDeps, loadPlugins as loadPluginsWithDeps, retryPluginLoad, syncPlugins} from './plugin-loader.js';
 import type {PluginBackendDescriptor, PluginListEntry} from './plugin-types.js';
+import type {PluginVersionMismatch} from './plugin-lock.js';
 import {clearPluginVersionWarnings, getPluginVersionWarnings} from './plugin-version-warnings.svelte.js';
 import {
   getPluginListRevision,
@@ -95,7 +96,7 @@ function harness(entries: PluginListEntry[], modules: Record<string, unknown> = 
   const importModule = vi.fn((url: string): Promise<unknown> => Promise.resolve(modules[url] ?? goodModule));
   const acquireStylesheet = vi.fn(() => emptyStylesheetLease());
   const fetchList = vi.fn((): Promise<PluginListEntry[]> => Promise.resolve(entries));
-  const checkVersions = vi.fn((): string[] => []);
+  const checkVersions = vi.fn((): PluginVersionMismatch[] => []);
   const catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({})});
 
   return {importModule, acquireStylesheet, fetchList, checkVersions, catalogService};
@@ -1196,14 +1197,14 @@ describe('loadPlugins version checks', () => {
       checkVersions: (entry, dir) => {
         calls.push({name: entry.name, dir});
 
-        return entry.name === 'a' ? ['rxjs @6 (host provides @7)'] : [];
+        return entry.name === 'a' ? [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}] : [];
       },
     });
 
     expect(calls).toContainEqual({name: 'a', dir: '/plugins/a'});
     expect(calls).toContainEqual({name: 'b', dir: '/user-plugins/b'});
     await vi.waitFor(() => {
-      expect(getPluginVersionWarnings('a')).toEqual(['rxjs @6 (host provides @7)']);
+      expect(getPluginVersionWarnings('a')).toEqual([{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
     });
     await vi.waitFor(() => {
       expect(getPluginVersionWarnings('b')).toEqual([]);

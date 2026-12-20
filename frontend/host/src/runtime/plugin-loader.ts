@@ -4,7 +4,7 @@ import {appState, getAuthRunGeneration, getAuthRunSignal} from '../state/app.sve
 import {pristineFetch} from '../services/pristine-fetch.js';
 import {invalidatePluginStorage} from '../services/storage.service.js';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
-import {checkPluginVersions, readPluginLock} from './plugin-lock.js';
+import {type PluginVersionMismatch, checkPluginVersions, readPluginLock} from './plugin-lock.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
 import type {PluginRegistry} from './plugin-registry.js';
 import {type PluginStylesheetLease, type PluginStylesheets, assetRevision} from './plugin-stylesheets.js';
@@ -39,7 +39,7 @@ export interface LoaderDeps {
   fetchList?: (signal: AbortSignal) => Promise<PluginListEntry[]>;
   importModule?: (url: string) => Promise<unknown>;
   acquireStylesheet?: (href: string, pluginName: string, revision: string) => PluginStylesheetLease;
-  checkVersions?: (entry: PluginListEntry, dir: string) => string[] | Promise<string[]>;
+  checkVersions?: (entry: PluginListEntry, dir: string) => PluginVersionMismatch[] | Promise<PluginVersionMismatch[]>;
   catalogService: PluginCatalogService;
   registry: Pick<PluginRegistry, 'register' | 'clear' | 'get' | 'remove'>;
   pluginStylesheets: PluginStylesheets;
@@ -89,7 +89,7 @@ async function defaultFetchList(signal: AbortSignal): Promise<PluginListEntry[]>
   return decodeMgmtList(await response.json());
 }
 
-async function defaultCheckVersions(entry: PluginListEntry, dir: string): Promise<string[]> {
+async function defaultCheckVersions(entry: PluginListEntry, dir: string): Promise<PluginVersionMismatch[]> {
   const lock = await readPluginLock(dir);
 
   if (!lock) {
@@ -144,7 +144,7 @@ function dedupe(entries: PluginListEntry[]): PluginListEntry[] {
 interface ResolvedLoaderDeps {
   importModule: (url: string) => Promise<unknown>;
   acquireStylesheet: (href: string, pluginName: string, revision: string) => PluginStylesheetLease;
-  checkVersions: (entry: PluginListEntry, dir: string) => string[] | Promise<string[]>;
+  checkVersions: (entry: PluginListEntry, dir: string) => PluginVersionMismatch[] | Promise<PluginVersionMismatch[]>;
   catalogService: PluginCatalogService;
   registry: Pick<PluginRegistry, 'register' | 'clear' | 'get' | 'remove'>;
   retryPlugin: (name: string) => Promise<boolean>;

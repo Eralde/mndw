@@ -120,13 +120,11 @@ describe('locale service', () => {
   it('translates synchronously and formats with the committed locale', async () => {
     service.initLocale();
 
-    expect(service.hostT('settings.backend-capacity')).toBe('Backend capacity');
     expect(service.hostT('settings.upload-plugin-zip')).toBe('Upload plugin ZIP');
 
     await service.setLocale('ru');
 
     expect(service.hostT('app.loading')).toBe('Загрузка…');
-    expect(service.hostT('settings.backend-capacity')).toBe('Ёмкость серверной части');
     expect(service.hostT('settings.upload-plugin-zip')).toBe('Загрузить ZIP плагина');
     expect(service.hostFormatNumber(1234.5)).toContain('1');
     expect(service.hostFormatNumber(1234.5)).toContain('234');

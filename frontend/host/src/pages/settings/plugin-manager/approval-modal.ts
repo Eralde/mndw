@@ -43,6 +43,8 @@ export async function openApprovalModal(
     BackendApprovalModal,
     {
       title: modalTitle(services, entry),
+      // The upload flow puts focus back without scrolling; the layer's own restore would scroll to the opener.
+      restoreFocus: false,
       props: {entry},
     },
   );

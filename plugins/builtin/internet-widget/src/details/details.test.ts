@@ -90,6 +90,8 @@ describe('details rows from the fixtures', () => {
       'mac',
       'rx-bytes',
       'tx-bytes',
+      'rx-speed',
+      'tx-speed',
     ]);
     expect(rowsOf(connectionOf(WIFI))).toEqual({
       'network': 'dev',
@@ -106,6 +108,8 @@ describe('details rows from the fixtures', () => {
       'mac': 'aa:bb:cc:00:00:03',
       'rx-bytes': '1.6 MB',
       'tx-bytes': '1.4 MB',
+      'rx-speed': '1.3 Kb/s',
+      'tx-speed': '1.5 Kb/s',
     });
   });
 
@@ -115,6 +119,8 @@ describe('details rows from the fixtures', () => {
       'mac': 'aa:bb:cc:00:00:01',
       'rx-bytes': '0 B',
       'tx-bytes': '0 B',
+      'rx-speed': '0 b/s',
+      'tx-speed': '0 b/s',
     });
   });
 
@@ -128,6 +134,8 @@ describe('details rows from the fixtures', () => {
       'mac': 'aa:bb:cc:00:00:04',
       'rx-bytes': '4.4 kB',
       'tx-bytes': '488 B',
+      'rx-speed': '0 b/s',
+      'tx-speed': '0 b/s',
     });
     expect(JSON.stringify(rows)).not.toContain('REDACTED');
   });
@@ -175,6 +183,8 @@ describe('details rows from the fixtures', () => {
     expect(ids).not.toContain('gateway');
     expect(ids).not.toContain('dns');
     expect(ids).not.toContain('rx-bytes');
+    expect(ids).not.toContain('rx-speed');
+    expect(ids).not.toContain('tx-speed');
     expect(ids).toContain('ip');
   });
 });
@@ -273,6 +283,33 @@ describe('details rows of tunnel, IPv4-over-IPv6 and plugged-in connections', ()
     const ids = Object.keys(rowsOf(connectionOf(GIGABIT)));
 
     expect(ids.filter((id) => id.startsWith('ip46-'))).toEqual([]);
+  });
+});
+
+describe('speed rows', () => {
+  const withSpeeds = (rxSpeed: number | null, txSpeed: number | null): Record<string, string> => {
+    const connection = connectionOf(WIFI);
+    const stat = read().stats.get(WIFI);
+
+    if (connection === undefined || stat === undefined) {
+      throw new Error('no Wi-Fi connection or counters');
+    }
+
+    return Object.fromEntries(
+      buildDetails({conn: connection, stat: {...stat, rxSpeed, txSpeed}, routes: [], nameServers: [], format})
+        .map(({id, value}) => [id, value]),
+    );
+  };
+
+  it('formats the current speeds, which the device reports in bits per second', () => {
+    expect(withSpeeds(1_500_000, 250)).toMatchObject({'rx-speed': '1.5 Mb/s', 'tx-speed': '250 b/s'});
+  });
+
+  it('hides a speed row the device did not report, and only that one', () => {
+    const rows = withSpeeds(null, 1500);
+
+    expect(rows['rx-speed']).toBeUndefined();
+    expect(rows['tx-speed']).toBe('1.5 Kb/s');
   });
 });
 

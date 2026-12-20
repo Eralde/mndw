@@ -28,6 +28,8 @@
   "detail.ipv6": "IPv6-адреса",
   "detail.rx-bytes": "Принято",
   "detail.tx-bytes": "Отправлено",
+  "detail.rx-speed": "Скорость приёма",
+  "detail.tx-speed": "Скорость отправки",
   "detail.ip46-type": "IPv4 поверх IPv6",
   "detail.ip46-remote": "Удалённая сторона",
   "detail.ip46-status": "Состояние туннеля",

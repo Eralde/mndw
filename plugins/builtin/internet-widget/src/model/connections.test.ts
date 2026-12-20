@@ -119,7 +119,59 @@ describe('buildConnections', () => {
     expect(connections[0]?.ip46?.name).toBe('GigabitEthernet1/DsLite0');
   });
 
-  it('keeps a IP46 child as a connection when its parent has no ip global', () => {
+  describe('status of a WAN connected only over IPv6', () => {
+    const ipv6Only = (childConnected: boolean): DeviceResponses => ({
+      show: {
+        'GigabitEthernet1': {
+          id: 'GigabitEthernet1',
+          type: 'GigabitEthernet',
+          traits: ['Ip', 'Ip6', 'EthernetIp', 'GigabitEthernet'],
+          global: true,
+          state: 'up',
+          summary: {layer: {conf: 'running', link: 'running', ipv4: 'pending', ipv6: 'running', ctrl: 'running'}},
+          details: {
+            'base': {layer: 'conf', status: 'running'},
+            'ethernet': {layer: 'link', status: 'running'},
+            'l3-base': {layer: 'ctrl', status: 'running'},
+            'ip': {layer: 'ipv4', status: 'pending'},
+            'ip6': {layer: 'ipv6', status: 'running'},
+            'dhcp-client': {layer: 'ipv4', status: 'pending', reason: 'deconfigured'},
+            'ping-check': {layer: 'ipv4', status: 'pending'},
+          },
+        },
+        'GigabitEthernet1/DsLite0': {
+          id: 'GigabitEthernet1/DsLite0',
+          type: 'DsLite',
+          traits: ['Ip46'],
+          summary: {
+            layer: {conf: 'running', link: 'running', ipv4: childConnected ? 'running' : 'pending', ctrl: 'running'},
+          },
+          details: {
+            'base': {layer: 'conf', status: 'running'},
+            'tunnel': {layer: 'link', status: 'running'},
+            'l3-base': {layer: 'ctrl', status: 'running'},
+            'ip': {layer: 'ipv4', status: childConnected ? 'running' : 'pending'},
+          },
+        },
+      },
+      sc: {GigabitEthernet1: {ip: {global: {order: 0, priority: 700}}}},
+      ipoe: {GigabitEthernet1: {'inet-port': '', 'inet-vlan': '', 'iptv-port': '', 'voip-port': ''}},
+    });
+
+    it('is connected when its DS-Lite child is connected', () => {
+      const [connection] = buildConnections(createCollection(ipv6Only(true)));
+
+      expect(connection?.root.getStatus(true).status).toBe(ENTITY_STATUS.CONNECTED);
+    });
+
+    it('still reports the IPv4 failure when the DS-Lite child is not connected', () => {
+      const [connection] = buildConnections(createCollection(ipv6Only(false)));
+
+      expect(connection?.root.getStatus(true).status).toBe(ENTITY_STATUS.FAIL_IPV4);
+    });
+  });
+
+  it('does not list an IP46 child that has ip global when its parent has none: the child has no Isp capability', () => {
     const responses: DeviceResponses = {
       show: {
         'GigabitEthernet1': {
@@ -148,9 +200,7 @@ describe('buildConnections', () => {
     };
     const connections = buildConnections(createCollection(responses));
 
-    expect(connections.map(({id, kind, order}) => ({id, kind, order}))).toEqual([
-      {id: 'GigabitEthernet1/DsLite0', kind: 'other', order: 0},
-    ]);
+    expect(connections).toEqual([]);
   });
 
   it('classifies DSL and other interface types', () => {

@@ -1,5 +1,6 @@
+import {type DeviceResponses, Isp} from '@rci-tools/interfaces';
 import {describe, expect, it} from 'vitest';
-import {createCollection} from '../fixtures/model-fixture';
+import {DEV3811_RESPONSES, createCollection} from '../fixtures/model-fixture';
 import {getGlobal} from './global';
 
 describe('getGlobal', () => {
@@ -16,13 +17,34 @@ describe('getGlobal', () => {
     expect(getGlobal(ethernet)).toEqual({order: 1});
   });
 
-  it('uses the temporary DTO fallback for the unmodeled MwsMobile WAN entity', () => {
+  it('reads the global order of the unmodelled MwsMobile WAN entity through its Isp capability', () => {
     const collection = createCollection();
     const mobile = collection.get('MwsMobile10');
 
     expect(mobile?.getTypeInfo().parts).toEqual(['MwsMobile']);
-    expect(mobile?.getTypeInfo().parts[0]).toBe('MwsMobile');
+    expect(mobile?.get(Isp)).toBeDefined();
     expect(mobile ? getGlobal(mobile) : null).toEqual({order: 2});
+  });
+
+  it('does not read the saved global order of an entity without the Isp capability', () => {
+    const responses = structuredClone(DEV3811_RESPONSES) as {show: Record<string, {traits?: string[]}>};
+
+    responses.show.MwsMobile10 = {...responses.show.MwsMobile10, traits: []};
+
+    const mobile = createCollection(responses as unknown as DeviceResponses).get('MwsMobile10');
+
+    expect(mobile?.get(Isp)).toBeUndefined();
+    expect(mobile ? getGlobal(mobile) : null).toBeNull();
+  });
+
+  it.each(['ap', 'extender'])('returns null for every entity in %s mode', (mode) => {
+    const collection = createCollection(DEV3811_RESPONSES, mode);
+
+    expect(collection.get('GigabitEthernet1')?.get(Isp)?.global.readConfig().isEnabled).toBe(true);
+
+    for (const entity of collection) {
+      expect(getGlobal(entity), entity.name).toBeNull();
+    }
   });
 
   it('returns null when no enabled global configuration exists', () => {

@@ -28,6 +28,8 @@
   "detail.ipv6": "IPv6 addresses",
   "detail.rx-bytes": "Received",
   "detail.tx-bytes": "Sent",
+  "detail.rx-speed": "Receive speed",
+  "detail.tx-speed": "Send speed",
   "detail.ip46-type": "IPv4 over IPv6",
   "detail.ip46-remote": "Remote end",
   "detail.ip46-status": "Tunnel status",

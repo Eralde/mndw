@@ -102,12 +102,16 @@ describe('InternetWidget details block', () => {
       'mac': 'aa:bb:cc:00:00:03',
       'rx-bytes': '1.6 MB',
       'tx-bytes': '1.4 MB',
+      'rx-speed': '1.3 Kb/s',
+      'tx-speed': '1.5 Kb/s',
     });
     expect(detailValues(harness, GIGABIT)).toEqual({
       'port': '0',
       'mac': 'aa:bb:cc:00:00:01',
       'rx-bytes': '0 B',
       'tx-bytes': '0 B',
+      'rx-speed': '0 b/s',
+      'tx-speed': '0 b/s',
     });
     expect(detailValues(harness, MOBILE)).toEqual({
       'modem': 'EG060V-EAAA',
@@ -116,6 +120,8 @@ describe('InternetWidget details block', () => {
       'mac': 'aa:bb:cc:00:00:04',
       'rx-bytes': '4.4 kB',
       'tx-bytes': '488 B',
+      'rx-speed': '0 b/s',
+      'tx-speed': '0 b/s',
     });
     expect(card(harness, WIFI).querySelector('.details-grid__label')?.textContent?.trim()).toBe('Network');
     expect(harness.target.textContent).not.toContain('REDACTED');

@@ -69,6 +69,9 @@ A part with nothing in it is left out.
   plugin's shutdown.
 - When a plugin stops reading and the browser tab is closed, mndw now closes the plugin's connection instead of keeping
   it open forever.
+- Signing in with a password manager works: the login fields it filled in were taken as empty, and the sign-in was not
+  sent. The login form is a little wider, so the password manager's icon fits inside the field.
+- The controller token field in Settings no longer makes a password manager offer to save or fill in a password.
 
 ### For plugin authors
 
@@ -180,6 +183,15 @@ A part with nothing in it is left out.
   ([40e6576](https://github.com/Eralde/mndw/commit/40e6576e35a40e50a316719ffc7536da5c9e2507))
 - `<mndw-switchport>` draws both halves of a combo port at full strength when the active side is unknown.
   ([9c78e7c](https://github.com/Eralde/mndw/commit/9c78e7c685feb8e46c3a99897b5c703734a30a23))
+- `<mndw-input>` and `<mndw-textarea>` pass on an `input` event that a password manager or another script fires on
+  the inner field without `composed`, so the page sees the filled-in value. Such host `input` events are now
+  `InputEvent`s, as are those of `<mndw-slider>`.
+  ([ef64b9d](https://github.com/Eralde/mndw/commit/ef64b9dadc59a2044a7c7f2c3eb1f3bc2c5f5987))
+- `<mndw-input>`: the inner `<input>` fills the field from border to border and keeps the 12px inset as its own padding,
+  so a password manager's icon fits inside it and a click near the edge focuses it. The inner `<input>` of
+  `<mndw-input>` and `<mndw-dropzone>` has an `id`, which removes Chrome's "form field should have an id or name"
+  warning.
+  ([1aede1a](https://github.com/Eralde/mndw/commit/1aede1a3502806e7ae6dbcfc5743f1dca595ea90), [ae17bab](https://github.com/Eralde/mndw/commit/ae17bab1ada8995d6ab205cdaa1a9a4960cade99))
 
 ## 0.6.1 — 2026-12-16
 

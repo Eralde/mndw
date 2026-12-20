@@ -68,6 +68,7 @@ export class MndwInput extends LitElement {
       gap: var(--mndw-space-2);
       align-items: center;
       width: 100%;
+      padding-inline: 0;
       border: var(--mndw-border-w) solid var(--_mndw-field-border, var(--mndw-border));
       background: var(--mndw-surface-raised);
       color: var(--mndw-text);
@@ -82,12 +83,32 @@ export class MndwInput extends LitElement {
     }
 
     input {
-      width: 100%;
-      padding: 0;
+      box-sizing: border-box;
+      flex: 1 1 0%;
+      min-width: 0;
+      min-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w));
+      padding: 0 var(--_mndw-control-padding);
       border: 0;
       background: none;
       color: inherit;
       font: inherit;
+    }
+
+    [part='prefix']:not([hidden]) {
+      padding-inline-start: var(--_mndw-control-padding);
+    }
+
+    [part='prefix']:not([hidden]) + input {
+      padding-inline-start: 0;
+    }
+
+    input:has(~ :not([hidden])) {
+      padding-inline-end: 0;
+    }
+
+    [part='suffix']:not([hidden]),
+    [part='password-toggle']:has(+ [hidden]) {
+      margin-inline-end: var(--_mndw-control-padding);
     }
 
     input:focus {

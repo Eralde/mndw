@@ -5,7 +5,9 @@ import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {MwsApiService} from './api/mws-api.service';
 import {AppComponent} from './app/app.component';
+import {LiveMapClientDetailsSource} from './client-details-source';
 import {LiveMapNodeDetailsSource} from './node-details-source';
+import {openClientDrawer} from './open-client-drawer';
 import {openNodeDrawer} from './open-node-drawer';
 import {MwsDataService} from './services/mws-data.service';
 import {MwsdStatusService} from './services/mwsd-status.service';
@@ -100,6 +102,7 @@ export function createMwsMapInstance(
     configure: ({appRef, injector, component}) => {
       const dataService = injector.get(MwsDataService);
       const detailsSource = new LiveMapNodeDetailsSource(dataService.snapshots$);
+      const clientDetailsSource = new LiveMapClientDetailsSource(dataService.snapshots$);
 
       positions = injector.get(NodePositionStore);
       columns = injector.get(NodeTableColumnsStore);
@@ -109,6 +112,9 @@ export function createMwsMapInstance(
       void loadThresholds.load();
       component.setInput('openNodeDrawer', (nodeId: string, title: string, onClose: () => void) => {
         openNodeDrawer(ctx, appRef, detailsSource, nodeId, title, onClose);
+      });
+      component.setInput('openClientDrawer', (clientMac: string, title: string) => {
+        openClientDrawer(ctx, appRef, clientDetailsSource, clientMac, title);
       });
     },
     onUnmount: () => {

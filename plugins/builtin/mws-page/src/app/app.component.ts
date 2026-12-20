@@ -67,6 +67,7 @@ export class AppComponent implements OnDestroy, OnInit {
   public readonly openNodeDrawer = input.required<
     (nodeId: string, title: string, onClose: () => void) => void
   >();
+  public readonly openClientDrawer = input.required<(clientMac: string, title: string) => void>();
   protected readonly navigation = inject(HOST_NAVIGATION);
 
   @ViewChild(MwsGraphComponent)
@@ -267,6 +268,10 @@ export class AppComponent implements OnDestroy, OnInit {
 
     this.selectedNodeId.set(nodeId);
     this.openNodeDrawer()(nodeId, this.t('drawer.title'), () => this.selectedNodeId.set(null));
+  }
+
+  protected onClientSelected(clientMac: string): void {
+    this.openClientDrawer()(clientMac, this.t('drawer.client-title'));
   }
 
   protected onNodePositionChanged(position: {id: string; x: number; y: number}): void {

@@ -1,0 +1,77 @@
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+}
+
+.drawer {
+  overflow: auto;
+  height: 100%;
+  padding: 0.5rem 0;
+}
+
+.identity-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+h3 {
+  margin: 0;
+  font: var(--mndw-type-heading-2);
+}
+
+.client-state {
+  display: inline-flex;
+  gap: var(--mndw-space-1);
+  align-items: center;
+  color: var(--mndw-success);
+  font: var(--mndw-type-caption);
+
+  &.disconnected {
+    color: var(--mndw-text-subtle);
+  }
+}
+
+.status-dot {
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--mndw-text-subtle);
+
+  &.connected {
+    background: var(--mndw-success);
+  }
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+.detail-pair {
+  display: contents;
+}
+
+dt {
+  color: var(--mndw-text-subtle);
+  white-space: nowrap;
+}
+
+dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.loading {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+}

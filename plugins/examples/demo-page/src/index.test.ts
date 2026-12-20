@@ -183,7 +183,7 @@ describe('createInstance', () => {
     instance = await createInstance(host, ctx);
 
     expect(host.querySelector('.demo-page')).not.toBeNull();
-    expect(host.querySelector('.demo-tile')).toBeNull();
+    expect(host.querySelector('.demo-page--tile')).toBeNull();
     expect(host.querySelector('#demo-page-instance-id')?.textContent).toBe('demo-page:page');
   });
 });
@@ -196,8 +196,8 @@ describe('createInstance as a dashboard tile', () => {
     document.body.append(host);
     instance = await createInstance(host, ctx);
 
-    expect(host.querySelector('.demo-tile')).not.toBeNull();
-    expect(host.querySelector('.demo-page')).toBeNull();
+    expect(host.querySelector('.demo-page.demo-page--tile')).not.toBeNull();
+    expect(host.querySelector('.demo-page__content')).toBeNull();
     expect(host.querySelector('#demo-page-save')).toBeNull();
     expect(host.querySelector('#demo-tile-instance-id')?.textContent).toBe('demo-page:2');
     expect(host.querySelector('#demo-tile-hint')?.textContent).toBe(enCatalog['tile-hint']);

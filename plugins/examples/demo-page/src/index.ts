@@ -15,13 +15,13 @@ const mountTile = (el: HTMLElement, ctx: PluginContext): PluginInstance => {
   const i18n = ctx.i18n;
 
   el.innerHTML = `
-    <div class="demo-tile">
-      <div class="demo-tile__instance">
+    <div class="demo-page demo-page--tile">
+      <div class="demo-page__instance">
         <b id="demo-tile-instance-label"></b>
         <span id="demo-tile-instance-id"></span>
       </div>
-      <p id="demo-tile-hint"></p>
-      <div class="demo-tile__actions">
+      <p id="demo-tile-hint" class="demo-page__hint"></p>
+      <div class="demo-page__actions">
         <mndw-button id="demo-tile-open" variant="primary"></mndw-button>
       </div>
     </div>

@@ -11,7 +11,9 @@ the same schema used by the CLI:
 ```
 
 Unknown manifest keys and unknown widget `size` keys fail validation with field-specific errors; `$schema` accepts
-any string, and page `size` and widget `route` values are discarded. See the shared valid and invalid examples in
+any string, and page `size` and widget `route` values are discarded. A page that wants a dashboard tile declares it in
+the `widget` block, [described below](#a-page-with-a-dashboard-tile), never in a top-level `size`. See the shared valid
+and invalid examples in
 [`frontend/sdk/fixtures/manifests`](https://github.com/Eralde/mndw/tree/master/frontend/sdk/fixtures/manifests).
 
 ## Identity and entry
@@ -44,6 +46,47 @@ The `entry` points to the packaged module. For source development, the CLI resol
 from the plugin package (normally `src/index.ts`) and emits the manifest entry during packing. Page `route` is a
 single segment; `/`, `/login`, `/packages`, `/packages/services`, and `/settings` are reserved host routes and are
 rejected by SDK validation and host routing.
+
+## A page with a dashboard tile
+
+A page plugin can also offer a tile on the dashboard. Add a `widget` block to a `type: "page"` manifest; the page keeps
+its route and its sidebar item, and the dashboard's **Add widget** list offers the plugin as well:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "device-backup-page",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "Backup",
+  "description": "Back up the device settings.",
+  "route": "/backup",
+  "widget": { "size": { "w": 3, "h": 2, "minW": 2, "minH": 2 } },
+  "entry": "index.js"
+}
+```
+
+The block follows these rules:
+
+- It is optional and only a `page` manifest may have it. On a `type: "widget"` manifest `widget` is an unknown field,
+  so validation fails with `manifest contains unknown field "widget"`.
+- It has one field, `size`, with the same grid rules as a widget's `size`: `w` is at most 12 columns, `h` is a positive
+  row count, and optional `minW`/`minH` cannot exceed `w`/`h`. A missing `size`, an unknown key inside `widget` and a
+  size over the grid fail validation.
+- A plugin has one `widget` block, so it offers one kind of tile. A page's top-level `size` is still discarded.
+- **Add widget** shows the plugin's `label` and `description`; the tile may set its own title after it mounts with
+  `ctx.setTileTitle()`.
+- A host that does not support page tiles refuses the manifest with `manifest contains unknown field "widget"`
+  when you upload it and when you run `mndw validate`.
+
+The plugin still exports one `createInstance`. The host calls it with `ctx.kind === 'widget'` for a tile and with
+`ctx.kind === 'page'` for the page, so branch on `ctx.kind` (see the [frontend lifecycle guide](/guides/frontend-lifecycle#one-plugin-two-surfaces)).
+The tile and the page share the plugin's backend and `storage.shared`; they keep separate `storage.instance` data.
+
+A widget plugin that gets a page changes `type` to `page`, adds `route`, and moves `size` under `widget`. Tiles
+users already placed stay on their dashboards. Adding or removing the `widget` block of an installed plugin goes through
+the normal update review, and `mndw dev` asks for a restart instead of reloading when the block appears or disappears;
+changing only its `size` reloads as usual.
 
 ## Capabilities and trust
 

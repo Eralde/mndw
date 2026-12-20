@@ -53,6 +53,9 @@ A part with nothing in it is left out.
 
 - Page manifests may include an optional `widget: {size}` block to add a dashboard tile while keeping the page. The
   tile reuses the plugin label and description and follows the same grid size rules as widget manifests.
+- A page's `storage.instance` now uses the id `<name>:page` instead of `<name>:1`, so a page plugin that adds a
+  dashboard tile (the manifest `widget` block) does not share data with its first tile. The host moves the data an
+  existing page saved once, on the first load after the upgrade.
 - The host provides `@rci-tools/interfaces` 0.2.1 as a shared dependency (`@mndw/sdk` lists it as an optional peer
   `^0.2.0`). `ctx.device.interfaces` gives every plugin the same read-only interface replies, read once by the host:
   the live state with per-layer details, the saved configuration (reread only when the router reports a change) and
@@ -70,6 +73,10 @@ A part with nothing in it is left out.
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
   so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
   roll back a write.
+- The host provides `@rci-tools/interfaces` 0.2.2. `CommonEntity.isp` is available when the device reports the `Ip`
+  trait, so unmodelled IP interfaces such as `MwsMobile` and `Wireguard` can read and write `ip.global` and use
+  `getPriority()` and `isDefaultGateway()`. `isp.global` and `isp.standby` require router mode; `isp.global` also
+  requires the device's `global` key.
 - `@mndw/ui` loads in plain Node ESM: its locale catalogs ship as JavaScript instead of JSON imports, so a plugin
   outside the mndw repository can test components that use `@mndw/ui` with Vitest without
   `server.deps.inline: ['@mndw/ui']`.

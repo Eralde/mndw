@@ -5,7 +5,7 @@ import {
   createEntityModel,
 } from '@rci-tools/interfaces';
 import dev3811Ipoe from './dev3811.ipoe.json';
-import dev3811Sc from './dev3811.sc.reconstructed.json';
+import dev3811Sc from './dev3811.sc.json';
 import dev3811Show from './dev3811.show.json';
 
 const runtime: RuntimeInput = {mode: 'router', components: {}, features: {}};

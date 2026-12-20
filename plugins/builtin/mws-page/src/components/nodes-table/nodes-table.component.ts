@@ -1,6 +1,7 @@
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   type OnDestroy,
   type OnInit,
   computed,
@@ -36,14 +37,17 @@ import {type NodeRow, buildNodeRows, compareIpStrings, filterNodeRows} from './n
 export class MwsNodesTableComponent implements OnDestroy, OnInit {
   private readonly translator = inject(TRANSLATOR);
   private readonly columnsStore = inject(NodeTableColumnsStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private compactObserver: ResizeObserver | null = null;
 
   public readonly roots = input.required<MwsNode[]>();
   public readonly nodeActivated = output<string>();
+  public readonly compact = signal(false);
 
   protected readonly search = signal('');
   protected readonly sort = signal<SortState | null>(null);
 
-  protected readonly columns = [
+  private readonly wideColumns = [
     column<NodeRow>()({
       id: 'name',
       label: this.t('nodes.name'),
@@ -104,17 +108,60 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
     }),
   ] as Column<unknown>[];
 
+  private readonly compactColumns = [
+    column<NodeRow>()({
+      id: 'name',
+      label: this.t('nodes.name'),
+      accessor: (row) => row.node.name,
+      sortable: true,
+      hideable: false,
+    }),
+    column<NodeRow>()({
+      id: 'clients',
+      label: this.t('nodes.clients'),
+      accessor: (row) => row.node.clients.length,
+      kind: 'number',
+      sortable: true,
+      align: 'end',
+      width: '6.75rem',
+    }),
+  ] as Column<unknown>[];
+
+  protected readonly columns = computed(() => {
+    return this.compact() ? this.compactColumns : this.wideColumns;
+  });
   protected readonly allRows = computed(() => buildNodeRows(this.roots()));
   protected readonly rows = computed(() => filterNodeRows(this.allRows(), this.search()));
-  protected readonly hiddenColumns = computed(() =>
-    OPTIONAL_NODE_COLUMN_IDS.filter((id) => !this.columnsStore.visibleColumns().has(id))
-  );
+  protected readonly hiddenColumns = computed(() => {
+    if (this.compact()) {
+      return [];
+    }
+
+    return OPTIONAL_NODE_COLUMN_IDS.filter((id) => !this.columnsStore.visibleColumns().has(id));
+  });
 
   public ngOnInit(): void {
     void this.columnsStore.load();
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const breakpoint = 40 * (rootFontSize > 0 ? rootFontSize : 16);
+
+    this.compactObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === this.host) {
+          this.compact.set(entry.contentRect.width < breakpoint);
+        }
+      }
+    });
+    this.compactObserver.observe(this.host);
   }
 
   public ngOnDestroy(): void {
+    this.compactObserver?.disconnect();
     void this.columnsStore.flush();
   }
 
@@ -148,6 +195,18 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
 
   protected activateNode(id: string): void {
     this.nodeActivated.emit(id);
+  }
+
+  protected secondaryText(node: MwsNode): string {
+    if (!node.isOnline) {
+      return this.t('nodes.offline');
+    }
+
+    if (node.isController) {
+      return node.ip === null ? this.t('nodes.controller') : `${this.t('nodes.controller')} · ${node.ip}`;
+    }
+
+    return `${this.t('nodes.via')} ${node.parent?.node.name ?? DASH} · ${this.connection(node)}`;
   }
 
   protected connection(node: MwsNode): string {

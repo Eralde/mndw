@@ -300,6 +300,7 @@ export class MndwDropzone extends LitElement {
       >
         <input
           part="input"
+          id="input"
           type="file"
           .accept=${this.accept}
           .multiple=${this.multiple}

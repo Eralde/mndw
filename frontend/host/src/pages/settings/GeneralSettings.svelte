@@ -698,12 +698,14 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         || persistentCapability?.controller.support === 'needs-token'}
           <mndw-field label={hostT('settings.controller-token')}>
             <mndw-input
+              id="mndw-controller-token"
+              name="controller-token"
               type="password"
-              autocomplete="off"
+              autocomplete="one-time-code"
               aria-describedby="mndw-controller-token-hint"
               placeholder={controllerTokenPlaceholder}
               value={controllerToken}
-              disabled={persistentActionLoading}
+              readonly={persistentActionLoading}
               oninput={setControllerToken}
             >
             </mndw-input>

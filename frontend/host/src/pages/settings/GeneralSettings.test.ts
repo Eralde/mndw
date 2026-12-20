@@ -501,12 +501,15 @@ describe('GeneralSettings controller-token placeholder', () => {
     render();
 
     await vi.waitFor(() => {
-      expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+      expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
     });
 
-    const tokenInput = target.querySelector('mndw-input[type="password"]');
+    const tokenInput = target.querySelector('#mndw-controller-token');
     const hintId = tokenInput?.getAttribute('aria-describedby');
 
+    expect(tokenInput?.getAttribute('type')).toBe('password');
+    expect(tokenInput?.getAttribute('name')).toBe('controller-token');
+    expect(tokenInput?.getAttribute('autocomplete')).toBe('one-time-code');
     expect(hintId).toBe('mndw-controller-token-hint');
     expect(target.querySelector(`#${hintId}`)?.textContent?.trim()).toBe(
       'Create a token in the router\'s web interface on the Users & Access page, or in the router\'s command line.',
@@ -530,10 +533,10 @@ describe('GeneralSettings controller-token placeholder', () => {
     render();
 
     await vi.waitFor(() => {
-      expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+      expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
     });
 
-    const tokenInput = target.querySelector('mndw-input[type="password"]');
+    const tokenInput = target.querySelector('#mndw-controller-token');
 
     expect(tokenInput?.getAttribute('placeholder')).toBe('Token is set');
 
@@ -542,7 +545,7 @@ describe('GeneralSettings controller-token placeholder', () => {
 
     expect(target.firstElementChild?.getAttribute('data-locale')).toBe('ru');
     await vi.waitFor(() => {
-      expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('Токен задан');
+      expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe('Токен задан');
     });
   });
 
@@ -555,10 +558,10 @@ describe('GeneralSettings controller-token placeholder', () => {
     render();
 
     await vi.waitFor(() => {
-      expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+      expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
     });
 
-    expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('');
+    expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe('');
   });
 });
 
@@ -612,13 +615,13 @@ describe('GeneralSettings rejected controller token', () => {
     render();
 
     await vi.waitFor(() => {
-      expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+      expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
     });
 
     const alert = target.querySelector('.persistent-rci-invalid[role="alert"]');
 
     expect(alert?.textContent).toContain('The router rejected the saved controller token');
-    expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe(
+    expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe(
       'Saved token was rejected',
     );
     expect(recheckButton()).toBeDefined();
@@ -635,7 +638,7 @@ describe('GeneralSettings rejected controller token', () => {
       });
 
       expect(target.querySelector('.persistent-rci-invalid')?.textContent).toContain('Роутер отклонил');
-      expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe(
+      expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe(
         'Сохранённый токен отклонён',
       );
       expect(
@@ -655,7 +658,7 @@ describe('GeneralSettings rejected controller token', () => {
       render();
 
       await vi.waitFor(() => {
-        expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+        expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
       });
 
       expect(target.querySelector('.persistent-rci-invalid')).toBeNull();
@@ -685,7 +688,7 @@ describe('GeneralSettings rejected controller token', () => {
     });
 
     expect(recheckButton()).toBeUndefined();
-    expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('Token is set');
+    expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe('Token is set');
     expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Controller token is valid'});
   });
 
@@ -753,10 +756,10 @@ describe('GeneralSettings controller-test results', () => {
 
     try {
       await vi.waitFor(() => {
-        expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+        expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
       });
 
-      const tokenInput = target.querySelector<HTMLElement & {value: string}>('mndw-input[type="password"]');
+      const tokenInput = target.querySelector<HTMLElement & {value: string}>('#mndw-controller-token');
 
       if (tokenInput === null) {
         throw new Error('controller token input not rendered');

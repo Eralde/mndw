@@ -486,6 +486,7 @@ describe('<mndw-input> against ElementInternals', () => {
 
     expect(latestInternals?.values).toEqual(['']);
     expect(inner(element).hasAttribute('name')).toBe(false);
+    expect(inner(element).id).toBe('input');
 
     element.value = 'router';
     await element.updateComplete;

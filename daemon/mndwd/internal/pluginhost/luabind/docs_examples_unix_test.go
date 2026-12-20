@@ -35,8 +35,9 @@ const hostAPIPage = "../../../../../docs/plugin-author/reference/host-api.md"
 const luaGuidePage = "../../../../../docs/plugin-author/guides/lua-backend.md"
 
 var (
-	exampleMarker = regexp.MustCompile(`^<!--\s*lua-example:\s*([a-z0-9-]+)\s*-->$`)
-	luaTaskError  = regexp.MustCompile(`lua \w+ route=\d+:`)
+	exampleMarker  = regexp.MustCompile(`^<!--\s*lua-example:\s*([a-z0-9-]+)\s*-->$`)
+	docsFileMarker = regexp.MustCompile(`^<!--\s*docs-check:\s*file\s+([^\s]+)\s*-->$`)
+	luaTaskError   = regexp.MustCompile(`lua \w+ route=\d+:`)
 )
 
 type docExample struct {
@@ -128,7 +129,34 @@ func TestLuaGuideBlocksParse(t *testing.T) {
 		t.Fatalf("%s has no Lua blocks", luaGuidePage)
 	}
 
+	parsedFiles := make(map[string]bool)
+
 	for _, block := range blocks {
+		fileMatch := docsFileMarker.FindStringSubmatch(block.previous)
+
+		if fileMatch != nil {
+			path := fileMatch[1]
+
+			if parsedFiles[path] {
+				continue
+			}
+
+			parsedFiles[path] = true
+			fullPath := filepath.Join("..", "..", "..", "..", "..", filepath.FromSlash(path))
+			code, err := os.ReadFile(fullPath)
+			if err != nil {
+				t.Errorf("%s:%d: read docs-check file %s: %v", luaGuidePage, block.line, path, err)
+
+				continue
+			}
+
+			if _, err := parse.Parse(strings.NewReader(string(code)), path); err != nil {
+				t.Errorf("%s:%d: docs-check file %s does not parse: %v", luaGuidePage, block.line, path, err)
+			}
+
+			continue
+		}
+
 		if _, err := parse.Parse(strings.NewReader(block.code), "block"); err != nil {
 			t.Errorf("%s:%d: Lua block does not parse: %v", luaGuidePage, block.line, err)
 		}

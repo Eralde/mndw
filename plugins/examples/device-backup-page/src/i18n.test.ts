@@ -61,6 +61,43 @@ describe('the catalogs', () => {
     expect(ruCatalog.manifest.label).not.toBe('');
   });
 
+  it('provide the dashboard tile messages in both languages', () => {
+    const tileKeys = [
+      'tile.label',
+      'tile.loading',
+      'tile.last',
+      'tile.never',
+      'tile.running',
+      'tile.ok',
+      'tile.failed',
+      'tile.unconfirmed',
+      'tile.missed',
+      'tile.backend-unavailable',
+      'tile.not-approved',
+      'tile.next',
+      'tile.open',
+    ];
+
+    for (const key of tileKeys) {
+      expect(en[key], key).toBeDefined();
+      expect(ru[key], key).toBeDefined();
+      expect(en[key], key).not.toBe('');
+      expect(ru[key], key).not.toBe('');
+      expect(en[key], key).not.toMatch(/router/i);
+      expect(ru[key], key).not.toMatch(/роутер/i);
+    }
+  });
+
+  it('capitalizes the standalone missed-run message', () => {
+    expect(ru['tile.missed']).toBe('Копия пропущена: {date}');
+  });
+
+  it('keeps Russian tile state continuations lower-case', () => {
+    for (const key of ['tile.ok', 'tile.failed', 'tile.unconfirmed']) {
+      expect(ru[key], key).toBe(ru[key]?.toLowerCase());
+    }
+  });
+
   it('name every failure code of a run, with a sentence for the router message', () => {
     expect([...RUN_CODES].sort()).toEqual(goConstants('backup/run.go', 'Code').sort());
 

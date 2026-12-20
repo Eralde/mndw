@@ -15,11 +15,11 @@
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 0;
   width: max(var(--mndw-target-min), 100%);
   height: max(var(--mndw-target-min), 100%);
-  transform: translate(-50%, -50%);
-  z-index: 0;
   pointer-events: auto;
+  transform: translate(-50%, -50%);
 }
 
 .mndw-alert {

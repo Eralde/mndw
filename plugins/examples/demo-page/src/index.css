@@ -31,3 +31,29 @@
 .demo-page p {
   margin: 0;
 }
+
+.demo-tile {
+  display: grid;
+  gap: var(--mndw-space-2);
+  padding: var(--mndw-space-3);
+  background: var(--mndw-surface);
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+}
+
+.demo-tile .demo-tile__instance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-1);
+}
+
+.demo-tile .demo-tile__actions {
+  display: flex;
+  gap: var(--mndw-space-2);
+}
+
+.demo-tile p {
+  margin: 0;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}

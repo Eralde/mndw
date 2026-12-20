@@ -6,9 +6,9 @@
     "version": "1.2.3"
   },
   "framework": "vanilla",
-  "sdkVersion": "0.6.1",
+  "sdkVersion": "0.7.0",
   "sharedDependencies": {
-    "@mndw/ui": "0.6.1",
+    "@mndw/ui": "0.7.0",
     "@rci-tools/core": "0.7.0",
     "@rci-tools/interfaces": "0.2.2",
     "d3": "7.9.0",

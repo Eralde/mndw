@@ -370,6 +370,27 @@ describe('PluginManager', () => {
     }
   });
 
+  it('shows a stopped backend in the masculine in the Russian status block', async () => {
+    await setLocale('ru');
+
+    const {component, target} = await mountManager(clientWith([
+      plugin({
+        name: 'net-tools',
+        label: 'Сетевые инструменты',
+        runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0},
+      }),
+    ]));
+
+    try {
+      const lines = [...target.querySelectorAll('.mndw-backend-status__line')].map((line) => line.textContent?.trim());
+
+      expect(lines).toContain('остановлен');
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
   it('shows a missing core service like any other host service', async () => {
     const {component, target} = await mountManager(clientWith([
       plugin({

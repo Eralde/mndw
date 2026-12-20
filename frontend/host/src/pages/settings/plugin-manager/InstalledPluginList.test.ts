@@ -781,6 +781,25 @@ describe('InstalledPluginList', () => {
     await unmount(component);
   });
 
+  it('keeps the feminine backend state after the Russian row label', async () => {
+    await setLocale('ru');
+
+    const {component, target} = mountInstalledPluginList({
+      items: [plugin({runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0}})],
+    });
+
+    try {
+      await expandRows(target);
+
+      expect(target.querySelector('.mndw-installed__runtime')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Серверная часть: Остановлена',
+      );
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+
   it('shows short runtime state without protocol details, with a long error shown whole', async () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({

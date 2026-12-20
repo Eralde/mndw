@@ -22,7 +22,7 @@ import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginUpload from './PluginUpload.svelte';
-import {runtimeStateLabel} from './runtime-state-label.js';
+import {backendStatusStateLabel} from './runtime-state-label.js';
 import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
 
 interface Props {
@@ -113,7 +113,7 @@ function backendLines(item: PluginListEntry): string[] {
 
     lines.push([hostT('settings.plugin-manager.incompatible'), details.join('; ')].filter(Boolean).join(': '));
   } else {
-    const status = [runtimeStateLabel(runtime.state).toLocaleLowerCase(appState.locale)];
+    const status = [backendStatusStateLabel(runtime.state)];
 
     if (runtime.requiredProtocol !== undefined) {
       status.push(hostT('settings.plugin-manager.protocol', {version: runtime.requiredProtocol}));

@@ -71,7 +71,7 @@ function widgetPlugin(name: string): LoadedPlugin {
   return {entry, module: {createInstance: () => ({unmount: vi.fn()})}};
 }
 
-function pagePlugin(name: string): LoadedPlugin {
+function pagePlugin(name: string, widget?: PageListEntry['widget']): LoadedPlugin {
   const entry: PageListEntry = {
     name,
     version: '1.0.0',
@@ -83,6 +83,7 @@ function pagePlugin(name: string): LoadedPlugin {
     backend: emptyBackend,
     type: 'page',
     route: `/${name}`,
+    ...(widget === undefined ? {} : {widget}),
   };
 
   return {entry, module: {createInstance: () => ({unmount: vi.fn()})}};
@@ -195,6 +196,69 @@ describe('grid-dashboard-setup', () => {
       vi.fn(),
     )).toBeNull();
     expect(addWidget).not.toHaveBeenCalled();
+  });
+
+  it('adds a page plugin tile using the widget block size', () => {
+    const plugin = pagePlugin('backup', {size: {w: 3, h: 2, minW: 2, minH: 2}});
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
+    vi.mocked(getNextInstanceId).mockReturnValue('backup:1');
+
+    const {grid, added} = createFakeGrid();
+    const controller = createController('backup');
+
+    ensureTileController.mockReturnValue(controller);
+
+    expect(addWidgetTile(
+      pluginContextServices,
+      hostServices.pluginStylesheets,
+      pluginRegistry,
+      grid,
+      'backup',
+      vi.fn(),
+    )).toBe('widget-backup:1');
+    expect(added[0]).toEqual({
+      id: 'widget-backup:1',
+      x: undefined,
+      y: undefined,
+      w: 3,
+      h: 2,
+      minW: 2,
+      minH: 2,
+    });
+    expect(ensureTileController).toHaveBeenCalledWith(
+      pluginContextServices,
+      pluginRegistry,
+      'backup',
+      'backup:1',
+      expect.any(Function),
+      hostServices.pluginStylesheets,
+    );
+  });
+
+  it('restores a disabled page tile placeholder at its saved geometry', () => {
+    const entry = pagePlugin('backup', {size: {w: 3, h: 2, minW: 2, minH: 2}}).entry;
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadState('backup', 'not-runnable');
+    setPluginLoadListOutcome('ok');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const {grid, added} = createFakeGrid();
+    const controller = createController('backup');
+
+    ensureTileController.mockReturnValue(controller);
+
+    expect(addWidgetTile(
+      pluginContextServices,
+      hostServices.pluginStylesheets,
+      pluginRegistry,
+      grid,
+      'backup',
+      vi.fn(),
+      {x: 7, y: 4, w: 3, h: 2, instanceId: 'backup:1'},
+    )).toBe('widget-backup:1');
+    expect(added[0]).toEqual({id: 'widget-backup:1', x: 7, y: 4, w: 3, h: 2});
   });
 
   it('forwards geometry, attaches the shared frame, and reinitializes drag handling', () => {

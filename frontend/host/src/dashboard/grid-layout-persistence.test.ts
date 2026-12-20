@@ -200,6 +200,37 @@ describe('dashboard layout', () => {
     });
   });
 
+  it('restores a page tile from its page load state and preserves its saved geometry', () => {
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [{id: 'widget-backup:3', x: 7, y: 4, w: 3, h: 2}],
+        mobileOrder: ['widget-backup:3'],
+      }),
+    );
+
+    const layout = loadDashboardLayout(() => undefined, {
+      listOutcome: 'ok',
+      getPlugin: (name) =>
+        name === 'backup'
+          ? {
+            runnable: true,
+            status: 'loaded',
+            type: 'page',
+            version: '1.0.0',
+            label: 'Backup',
+            size: {w: 3, h: 2, minW: 2, minH: 2},
+            route: '/backup',
+          }
+          : undefined,
+    });
+
+    expect(layout).toEqual({
+      tiles: [{id: 'widget-backup:3', x: 7, y: 4, w: 3, h: 2}],
+      mobileOrder: ['widget-backup:3'],
+    });
+  });
+
   it('preserves dormant tiles and their mobile positions alongside visible tiles', () => {
     const stored = {
       tiles: [

@@ -2,7 +2,8 @@ import {type AttachedScrollbar, type MndwButton, attachScrollbar} from '@mndw/ui
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {type PluginContextServices, createPluginContext} from '../runtime/plugin-context.js';
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
-import {type LoadedPlugin, type PluginRegistry} from '../runtime/plugin-registry.js';
+import {type LoadedPlugin, type LoadedWidget, type PluginRegistry} from '../runtime/plugin-registry.js';
+import {hasTile} from '../runtime/plugin-surfaces.js';
 import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
 import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
@@ -61,6 +62,10 @@ export interface TileController {
 }
 
 const controllers = new Map<string, TileController>();
+
+function isLoadedWidget(plugin: LoadedPlugin | undefined): plugin is LoadedWidget {
+  return plugin !== undefined && hasTile(plugin.entry);
+}
 
 function forwardResize(controller: TileController, size: {w: number; h: number}): void {
   const instance = controller.handle.getMounted()?.instance;
@@ -495,16 +500,17 @@ export function ensureTileController(
   }
 
   const plugin = registry.get(pluginName);
-  const loadedWidget = plugin?.entry.type === 'widget' ? plugin : undefined;
+  const loadedWidget = isLoadedWidget(plugin) ? plugin : undefined;
   const loadState = getPluginLoadState(pluginName);
   const unavailableWidget = getPluginLoadListOutcome() === 'ok'
-    && (loadState === undefined || (loadState.type === 'widget' && !loadState.runnable));
+    && (loadState === undefined || (hasTile(loadState) && !loadState.runnable));
 
   if (
     loadedWidget === undefined
     && !unavailableWidget
-    && !(loadState?.runnable === true
-      && loadState.type === 'widget'
+    && !(loadState !== undefined
+      && loadState.runnable
+      && hasTile(loadState)
       && (loadState.status === 'failed' || loadState.status === 'loading'))
   ) {
     return null;
@@ -564,7 +570,7 @@ function refreshPluginLoadPlaceholder(
 
   const state = getPluginLoadState(controller.pluginName);
   const unavailable = getPluginLoadListOutcome() === 'ok'
-    && (state === undefined || (state.type === 'widget' && !state.runnable));
+    && (state === undefined || (hasTile(state) && !state.runnable));
 
   if (unavailable) {
     if (!controller.pluginUnavailablePlaceholder) {
@@ -584,7 +590,7 @@ function refreshPluginLoadPlaceholder(
   if (state?.status === 'loaded') {
     const plugin = registry.get(controller.pluginName);
 
-    if (plugin?.entry.type === 'widget') {
+    if (isLoadedWidget(plugin)) {
       hydrateLoadedPlugin(controller, plugin, pluginContextServices, registry);
     }
 

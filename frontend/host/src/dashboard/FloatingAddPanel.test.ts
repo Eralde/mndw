@@ -8,10 +8,11 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
 }));
 
 import {type LoadedWidget, PluginRegistry} from '../runtime/plugin-registry.js';
-import type {WidgetListEntry} from '../runtime/plugin-types.js';
+import type {PageListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
+import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import FloatingAddPanel from './FloatingAddPanel.svelte';
 
 const pluginRegistry = {getWidgets: vi.fn()} as unknown as PluginRegistry;
@@ -36,6 +37,25 @@ function widget(name: string, label: string, description = 'A short widget descr
   return {entry, module: {createInstance: vi.fn()}};
 }
 
+function pageWidget(name: string, label: string, description: string): LoadedWidget {
+  const entry: PageListEntry & {widget: NonNullable<PageListEntry['widget']>} = {
+    name,
+    version: '1.0.0',
+    label,
+    description,
+    entry: 'index.js',
+    source: 'builtin',
+    approval: 'approved',
+    enabled: true,
+    backend: emptyBackend,
+    type: 'page',
+    route: `/${name}`,
+    widget: {size: {w: 3, h: 2}},
+  };
+
+  return {entry, module: {createInstance: vi.fn()}};
+}
+
 interface PanelHandles {
   component: ReturnType<typeof mount>;
   target: HTMLElement;
@@ -45,7 +65,7 @@ interface PanelHandles {
 
 type MndwButtonHost = HTMLElement & {disabled: boolean};
 
-function mountPanel(): PanelHandles {
+function mountPanel(registry: PluginRegistry = pluginRegistry): PanelHandles {
   const target = document.createElement('div');
 
   document.body.appendChild(target);
@@ -55,7 +75,7 @@ function mountPanel(): PanelHandles {
   const component = mount(FloatingAddPanel, {
     target,
     props: {onAddWidget, close},
-    context: createHostServicesContext({...createHostServices(), registry: pluginRegistry}),
+    context: createHostServicesContext({...createHostServices(), registry}),
   });
 
   flushSync();
@@ -114,6 +134,27 @@ describe('FloatingAddPanel rendering', () => {
     expect(firstButton?.querySelector('.mndw-floating-panel__description')?.textContent?.trim())
       .toBe('A short widget description.');
     expect(firstButton?.querySelector('.mndw-floating-panel__size')).toBeNull();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('lists a page tile by its plugin label and description', () => {
+    const registry = new PluginRegistry({catalog: createPluginCatalogService()});
+
+    registry.register(pageWidget('backup', 'Device backup', 'Review and restore device backups.'));
+
+    const {component, target, onAddWidget, close} = mountPanel(registry);
+    const [backupButton] = widgetButtons(target);
+
+    expect(widgetLabels(target)).toEqual(['Device backup']);
+    expect(backupButton?.querySelector('.mndw-floating-panel__description')?.textContent?.trim())
+      .toBe('Review and restore device backups.');
+
+    backupButton?.click();
+
+    expect(onAddWidget).toHaveBeenCalledWith('backup');
+    expect(close).toHaveBeenCalledWith(undefined);
 
     void unmount(component);
     target.remove();

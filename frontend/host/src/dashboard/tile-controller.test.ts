@@ -13,22 +13,12 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
 }));
 
 vi.mock('../runtime/plugin-context.js', () => ({
-  createPluginContext: vi.fn((options: {instanceId: string}) => ({
-    context: {instanceId: options.instanceId},
-    dispose: vi.fn(),
-  })),
-}));
-
-vi.mock('./widget-context.js', () => ({
-  createWidgetContext: vi.fn((
-    _services: unknown,
-    _registry: unknown,
-    _name: string,
-    instanceId: string,
-    _hostInfo?: unknown,
-    setTileTitle?: unknown,
-  ) => ({
-    context: {instanceId, setTileTitle},
+  createPluginContext: vi.fn((options: {
+    instanceId: string;
+    kind: 'page' | 'widget';
+    setTileTitle?: (title: string) => void;
+  }) => ({
+    context: {instanceId: options.instanceId, kind: options.kind, setTileTitle: options.setTileTitle},
     dispose: vi.fn(),
   })),
 }));
@@ -106,6 +96,27 @@ function pagePlugin(name: string): LoadedPlugin {
   };
 
   return {entry, module: {createInstance: () => ({unmount: vi.fn()})}};
+}
+
+function pageWidgetPlugin(
+  name: string,
+  createInstance: (container: HTMLElement, context: PluginContext) => PluginInstance | Promise<PluginInstance>,
+): LoadedPlugin {
+  const entry: PageListEntry = {
+    name,
+    version: '1.0.0',
+    label: name,
+    entry: 'index.js',
+    source: 'builtin',
+    approval: 'approved',
+    enabled: true,
+    backend: emptyBackend,
+    type: 'page',
+    route: `/${name}`,
+    widget: {size: {w: 3, h: 2, minW: 2, minH: 2}},
+  };
+
+  return {entry, module: {createInstance: (container, context) => createInstance(container, context)}};
 }
 
 function noop(): PluginInstance {
@@ -200,11 +211,15 @@ describe('tile controller', () => {
     retryPluginLoad.mockReset();
     replacePluginLoadStates([]);
     setPluginLoadListOutcome('pending');
-    mountWidgetTile.mockImplementation((body: HTMLElement, plugin: LoadedPlugin) => {
+    mountWidgetTile.mockImplementation((
+      body: HTMLElement,
+      plugin: LoadedPlugin,
+      pluginContext: {context: PluginContext},
+    ) => {
       body.textContent = '';
 
       try {
-        const instance = plugin.module.createInstance(body, {} as never);
+        const instance = plugin.module.createInstance(body, pluginContext.context);
         const mounted = instance instanceof Promise ? null : instance;
 
         return {
@@ -591,6 +606,37 @@ describe('tile controller', () => {
 
     vi.mocked(pluginRegistry).get.mockReturnValueOnce(pagePlugin('settings'));
     expect(ensureTileController(pluginContextServices, pluginRegistry, 'settings', 'settings:1', vi.fn())).toBeNull();
+  });
+
+  it('mounts a page tile with a widget context and tile title setter', () => {
+    let capturedContext: PluginContext | undefined;
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(pageWidgetPlugin('backup', (_container, context) => {
+      capturedContext = context;
+
+      return noop();
+    }));
+
+    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'backup', 'backup:1', vi.fn());
+
+    expect(controller?.id).toBe('widget-backup:1');
+    expect(capturedContext?.kind).toBe('widget');
+    expect(capturedContext?.setTileTitle).toBe(controller?.setTileTitle);
+    expect(mountWidgetTile).toHaveBeenCalledOnce();
+  });
+
+  it('shows a disabled page tile as an unavailable placeholder', () => {
+    const entry = pageWidgetPlugin('backup', noop).entry;
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadListOutcome('ok');
+    setPluginLoadState('backup', 'not-runnable');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const controller = ensureTileController(pluginContextServices, pluginRegistry, 'backup', 'backup:1', vi.fn());
+
+    expect(controller?.pluginUnavailablePlaceholder).toBe(true);
+    expect(controller?.body.textContent).toContain('Plugin removed or disabled');
   });
 
   it('shows failed plugin controls and retries the same tile controller', async () => {

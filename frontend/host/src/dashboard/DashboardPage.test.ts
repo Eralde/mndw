@@ -122,10 +122,12 @@ import {
 import {loadDashboardLayout, parseWidgetTileId, saveDashboardLayout} from './grid-layout-persistence.js';
 import {PluginRegistry} from '../runtime/plugin-registry.js';
 import {appState} from '../state/app.svelte.js';
-import type {WidgetListEntry} from '../runtime/plugin-types.js';
+import type {PageListEntry, PluginListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
+import {hasTile} from '../runtime/plugin-surfaces.js';
 import {raiseInstanceCounter} from './widget-counter.js';
 import {REMOVAL_HOVER_GUARD_CLASS} from './removal-hover-guard.js';
 import {clearInstanceStorage} from '../services/storage.service.js';
+import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {
   applyPluginListSnapshot,
   getPluginLoadListOutcome,
@@ -166,6 +168,22 @@ function widgetEntry(name: string): WidgetListEntry {
   };
 }
 
+function pageWidgetEntry(name: string): PageListEntry & {widget: NonNullable<PageListEntry['widget']>} {
+  return {
+    name,
+    version: '1.0.0',
+    label: name,
+    entry: 'index.js',
+    source: 'builtin',
+    approval: 'approved',
+    enabled: true,
+    backend: emptyBackend,
+    type: 'page',
+    route: `/${name}`,
+    widget: {size: {w: 3, h: 2, minW: 2, minH: 2}},
+  };
+}
+
 function configureTwoClockWidgets(): void {
   replacePluginLoadStates([widgetEntry('clock')]);
   setPluginLoadState('clock', 'loaded');
@@ -191,19 +209,21 @@ function arrangeButton(target: HTMLElement): HTMLElement | undefined {
     .find((button) => button.textContent?.includes('Arrange widgets'));
 }
 
-function mountPage(): {component: ReturnType<typeof mount>; target: HTMLElement} {
+function mountPage(
+  registry: PluginRegistry = pluginRegistry,
+): {component: ReturnType<typeof mount>; target: HTMLElement} {
   if (Object.keys(getPluginLoadStates()).length === 0 && getPluginLoadListOutcome() === 'ok') {
     const layout = vi.mocked(loadDashboardLayout).getMockImplementation()?.(
       () => undefined,
       {listOutcome: 'ok', getPlugin: getPluginLoadState},
     );
-    const entries = new Map<string, WidgetListEntry>();
+    const entries = new Map<string, PluginListEntry>();
 
     for (const tile of layout?.tiles ?? []) {
       const parsed = parseWidgetTileId(tile.id);
       const plugin = parsed === null ? undefined : pluginRegistry.get(parsed.pluginName);
 
-      if (plugin?.entry.type === 'widget') {
+      if (plugin !== undefined && hasTile(plugin.entry)) {
         entries.set(plugin.entry.name, plugin.entry);
       }
     }
@@ -226,7 +246,7 @@ function mountPage(): {component: ReturnType<typeof mount>; target: HTMLElement}
 
   const component = mount(DashboardPage, {
     target,
-    context: createHostServicesContext(hostServices),
+    context: createHostServicesContext({...hostServices, registry}),
   });
 
   flushSync();
@@ -290,6 +310,17 @@ describe('DashboardPage', () => {
     document.body.innerHTML = '';
   });
 
+  it('keeps tile classification centralized in plugin-surfaces', () => {
+    const dashboardSources = Object.values(
+      import.meta.glob<string>('./**/*.{ts,svelte}', {query: '?raw', import: 'default', eager: true}),
+    );
+    const widgetTypeEquality = new RegExp(['\\btype\\s*', '===', '\\s*[\'\\"]widget[\'\\"]'].join(''));
+    const widgetTypeInequality = new RegExp(['\\btype\\s*', '!==', '\\s*[\'\\"]widget[\'\\"]'].join(''));
+
+    expect(dashboardSources.some((source) => widgetTypeEquality.test(source) || widgetTypeInequality.test(source)))
+      .toBe(false);
+  });
+
   it('restores persisted tiles and raises the counter to the highest suffix', () => {
     vi.mocked(pluginRegistry).get.mockImplementation((name: string) => ({
       entry: widgetEntry(name),
@@ -341,6 +372,61 @@ describe('DashboardPage', () => {
     // Restoration must not eagerly persist the normalized layout.
     expect(saveDashboardLayout).not.toHaveBeenCalled();
 
+    void unmount(component);
+    target.remove();
+  });
+
+  it('shows the add-widget empty state when only a page tile is installed', () => {
+    const entry = pageWidgetEntry('backup');
+    const registry = new PluginRegistry({catalog: createPluginCatalogService()});
+
+    applyPluginListSnapshot([entry]);
+    setPluginLoadState('backup', 'loaded');
+    registry.register({entry, module: {createInstance: vi.fn()}});
+
+    const {component, target} = mountPage(registry);
+
+    expect(target.querySelector('.mndw-empty-state')?.textContent).toContain('Dashboard is empty');
+    expect(target.querySelector('.mndw-empty-state')?.textContent).not.toContain('No widgets available');
+    expect([...target.querySelectorAll('mndw-button')].some((button) => button.textContent?.includes('Add widget')))
+      .toBe(true);
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('removes a page tile instance without clearing its page instance storage', () => {
+    mobileState.matches = true;
+
+    const entry = pageWidgetEntry('backup');
+    const registry = new PluginRegistry({catalog: createPluginCatalogService()});
+    const tileStorageKey = 'mndw:plugin:backup:instance:backup:1:settings';
+    const pageStorageKey = 'mndw:plugin:backup:instance:backup:page:settings';
+
+    applyPluginListSnapshot([entry]);
+    setPluginLoadState('backup', 'loaded');
+    registry.register({entry, module: {createInstance: vi.fn()}});
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [{id: 'widget-backup:1', x: 4, y: 1, w: 3, h: 2}],
+      mobileOrder: ['widget-backup:1'],
+    });
+    localStorage.setItem(tileStorageKey, 'tile settings');
+    localStorage.setItem(pageStorageKey, 'page settings');
+
+    const {component, target} = mountPage(registry);
+
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(1);
+
+    removeCallbacks.get('widget-backup:1')?.('widget-backup:1');
+    flushSync();
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(target.querySelectorAll('.mndw-mobile-tile')).toHaveLength(0);
+    expect(clearInstanceStorage).toHaveBeenCalledWith('backup', 'backup:1');
+    expect(localStorage.getItem(tileStorageKey)).toBeNull();
+    expect(localStorage.getItem(pageStorageKey)).toBe('page settings');
+
+    localStorage.removeItem(pageStorageKey);
     void unmount(component);
     target.remove();
   });

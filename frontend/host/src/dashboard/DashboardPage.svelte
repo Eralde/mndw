@@ -44,6 +44,7 @@ import {
   getPluginLoadState,
   getPluginLoadStates,
 } from '../runtime/plugin-load-state.svelte.js';
+import {hasTile, tileSizeOf} from '../runtime/plugin-surfaces.js';
 
 const PERSIST_DEBOUNCE_MS = 500;
 const LAYOUT_SAVE_TOAST_KEY = 'dashboard-layout-save';
@@ -72,7 +73,7 @@ const pluginContextServices = {
 function resolveWidgetSize(pluginName: string): WidgetSize | undefined {
   const plugin = registry.get(pluginName);
 
-  return plugin?.entry.type === 'widget' ? plugin.entry.size : undefined;
+  return plugin === undefined ? undefined : tileSizeOf(plugin.entry);
 }
 
 const mobileQuery = mobileMediaQuery();
@@ -162,11 +163,13 @@ function isTileVisible(tileId: string): boolean {
   const status = getPluginLoadState(parsed.pluginName);
 
   if (status !== undefined) {
-    return status.type === 'widget';
+    return hasTile(status);
   }
 
+  const plugin = registry.get(parsed.pluginName);
+
   return getPluginLoadListOutcome() === 'ok'
-    || registry.get(parsed.pluginName)?.entry.type === 'widget';
+    || (plugin !== undefined && hasTile(plugin.entry));
 }
 
 function isHiddenTile(tile: PersistedGridTile): boolean {
@@ -179,7 +182,7 @@ function isHiddenTile(tile: PersistedGridTile): boolean {
   const status = getPluginLoadState(parsed.pluginName);
 
   return getPluginLoadListOutcome() === 'ok'
-    && (status === undefined || (status.type === 'widget' && !status.runnable));
+    && (status === undefined || (hasTile(status) && !status.runnable));
 }
 
 function mergeHiddenTiles(
@@ -476,7 +479,7 @@ function syncDesktopGridToTiles(): void {
           ? undefined
           : getPluginLoadState(parsed.pluginName);
         const preserveStorage = getPluginLoadListOutcome() === 'ok'
-          && (status === undefined || (status.type === 'widget' && !status.runnable));
+          && (status === undefined || (hasTile(status) && !status.runnable));
 
         removeTileController(id, {clearStorage: !preserveStorage});
 
@@ -785,10 +788,11 @@ let hasReconciledSuccessfulPluginList = false;
 
 function reconcileTilesWithPluginList(): boolean {
   const pending = pendingRemoval;
+  const pendingState = pending === null ? undefined : getPluginLoadState(pending.pluginName);
 
   if (
     pending !== null
-    && getPluginLoadState(pending.pluginName)?.type !== 'widget'
+    && (pendingState === undefined || !hasTile(pendingState))
   ) {
     finalizePendingRemoval();
     toast.dismiss(pending.toastId);
@@ -798,7 +802,7 @@ function reconcileTilesWithPluginList(): boolean {
     const parsed = parseWidgetTileId(tile.id);
     const status = parsed === null ? undefined : getPluginLoadState(parsed.pluginName);
 
-    return parsed !== null && (status === undefined || status.type === 'widget');
+    return parsed !== null && (status === undefined || hasTile(status));
   });
   const tileIds = new Set(nextTiles.map((tile) => tile.id));
   const nextMobileOrder = mobileOrder.filter((id) => tileIds.has(id));

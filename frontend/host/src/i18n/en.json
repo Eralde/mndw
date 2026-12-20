@@ -218,6 +218,7 @@
       "plugin-id": "Plugin ID",
       "type-widget": "Widget",
       "type-page": "Page",
+      "type-page-widget": "Page + widget",
       "builtin": "Built-in",
       "uploaded": "Uploaded",
       "plugin-load-failed": "Failed to load",

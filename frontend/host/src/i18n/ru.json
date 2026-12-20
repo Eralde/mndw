@@ -218,6 +218,7 @@
       "plugin-id": "ID плагина",
       "type-widget": "Виджет",
       "type-page": "Страница",
+      "type-page-widget": "Страница + виджет",
       "builtin": "Встроенный",
       "uploaded": "Загруженный",
       "plugin-load-failed": "Не удалось загрузить",

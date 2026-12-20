@@ -373,6 +373,8 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             hostT(
               item.type === 'widget'
                 ? 'settings.plugin-manager.type-widget'
+                : item.widget !== undefined
+                ? 'settings.plugin-manager.type-page-widget'
                 : 'settings.plugin-manager.type-page',
             )
           }

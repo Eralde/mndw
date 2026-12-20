@@ -3057,6 +3057,34 @@ describe('InstalledPluginList', () => {
   });
 
   describe('plugin type tags', () => {
+    it.each([
+      {locale: 'en', expected: 'Page + widget'},
+      {locale: 'ru', expected: 'Страница + виджет'},
+    ])('labels a page with a dashboard tile in $locale', async ({locale, expected}) => {
+      await setLocale(locale);
+
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({
+            name: 'page-with-tile',
+            type: 'page',
+            route: '/tools',
+            size: undefined,
+            widget: {size: {w: 3, h: 2}},
+          } as Partial<PluginListEntry>),
+        ],
+      });
+      const tag = rowFor(target, 'page-with-tile')?.querySelector('.mndw-installed__type');
+
+      try {
+        expect(tag?.querySelector<HTMLElement & {name: string}>('mndw-icon')?.name).toBe('app-window');
+        expect(tag?.textContent?.trim()).toBe(expected);
+      } finally {
+        await unmount(component);
+        await setLocale('en');
+      }
+    });
+
     it('tell a widget from a page by the icon in front of the text, not by the tag style', () => {
       const {component, target} = mountInstalledPluginList({
         items: [plugin({name: 'w', type: 'widget'}), plugin({name: 'p', type: 'page'} as Partial<PluginListEntry>)],

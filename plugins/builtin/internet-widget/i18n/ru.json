@@ -4,6 +4,11 @@
     "description": "Интернет-подключения устройства: состояние, трафик и включение или отключение."
   },
   "title": "Интернет",
+  "loading": "Загрузка подключений…",
+  "read-failed": "Не удалось прочитать подключения с устройства",
+  "retry": "Повторить",
+  "stale": "Показано последнее известное состояние",
+  "empty": "На устройстве нет подключений к интернету",
   "status.UNKNOWN": "Состояние неизвестно",
   "status.UNPLUGGED": "Модем отключён",
   "status.USB_POWER_DOWN": "Питание USB выключено",
@@ -70,5 +75,8 @@
   "type.DsLite": "DS-Lite",
   "type.Clat": "CLAT",
   "type.INTERNAL_QMI_MODEM": "Встроенный QMI-модем",
-  "type.INTERNAL_LTE_MODEM": "Встроенный LTE-модем"
+  "type.INTERNAL_LTE_MODEM": "Встроенный LTE-модем",
+  "type.MwsMobile": "Мобильное подключение",
+  "type.wifi.2ghz": "Wi-Fi 2,4 ГГц",
+  "type.wifi.5ghz": "Wi-Fi 5 ГГц"
 }

@@ -4,7 +4,7 @@ import type {BackendClient, MndwPlugin, PluginContext} from '@mndw/sdk';
 import type {BackendRouteDescriptor, PluginManifestI18n} from '@mndw/sdk-internal';
 import type {HostInfo} from './device-info-context.js';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
-import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
+import {type TestI18n, createTestI18n, createTestInterfaceReplies} from '@mndw/sdk/testing';
 import {NEVER, of} from 'rxjs';
 import {flushSync, mount, unmount} from 'svelte';
 import {nextTick} from 'vue';
@@ -68,6 +68,7 @@ const EXPECTED_PLUGINS = [
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
+  'internet-widget',
   'ports-widget',
   'system-log-page',
   'terminal-page',
@@ -87,6 +88,7 @@ const VISIBLE_LOCALE_TARGETS: Record<(typeof EXPECTED_PLUGINS)[number], VisibleL
   'device-info-widget': {selector: '.load-bar-chart__label', key: 'cpu'},
   'dns-lookup-widget': {selector: '.dns-lookup-widget__label', key: 'hostname-label'},
   'event-logger-widget': {selector: '[role="region"]', key: 'entries', attribute: 'aria-label'},
+  'internet-widget': {selector: '.internet-widget__empty', key: 'empty'},
   'ports-widget': {selector: '[data-ports-widget]', key: 'title', attribute: 'aria-label'},
   'system-log-page': {selector: '[data-download-log]', key: 'action.download'},
   'terminal-page': {selector: 'mndw-button', key: 'action.router-cli'},
@@ -225,7 +227,11 @@ function pluginEntry(name: string): PluginListEntry {
   } as WidgetListEntry;
 }
 
-function createSmokeContext(i18n: PluginContext['i18n'], withEvents = false): PluginContext {
+function createSmokeContext(
+  i18n: PluginContext['i18n'],
+  withEvents = false,
+  withInterfaces = false,
+): PluginContext {
   const queue = vi.fn((query: {path?: string}) => {
     switch (query.path) {
       case 'show.identification':
@@ -257,12 +263,17 @@ function createSmokeContext(i18n: PluginContext['i18n'], withEvents = false): Pl
     i18n,
     backend,
     ...(withEvents ? {events: {select$: () => NEVER, resync$: NEVER}} : {}),
-    device: {rci: {
-      execute: queue,
-      queue,
-      initBackgroundProcess: queueBackgroundProcess,
-      queueBackgroundProcess,
-    } as unknown as PluginContext['device']['rci']},
+    device: {
+      ...(withInterfaces
+        ? {interfaces: {replies: createTestInterfaceReplies({show: {}, sc: {}})}}
+        : {}),
+      rci: {
+        execute: queue,
+        queue,
+        initBackgroundProcess: queueBackgroundProcess,
+        queueBackgroundProcess,
+      } as unknown as PluginContext['device']['rci'],
+    },
   });
 }
 
@@ -341,12 +352,18 @@ smoke('packed built-in l10n smoke', () => {
 
       document.body.append(container);
 
+      const smokeContext = createSmokeContext(
+        testI18n,
+        name === 'event-logger-widget',
+        name === 'internet-widget',
+      );
+
       const services = createHostServices();
       const handle = mountWidgetTile(
         container,
         loaded,
         {
-          context: createSmokeContext(testI18n, name === 'event-logger-widget'),
+          context: smokeContext,
           dispose: (): void => {},
         },
         {

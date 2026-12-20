@@ -26,6 +26,7 @@ describe('labels', () => {
 
   it('has a label in both catalogs for every status and known type part', () => {
     const typeParts = [
+      'MwsMobile',
       ...Object.values(INTERLAYER_NAME),
       ...Object.values(DEVICE_INTERFACE_TYPE),
       ...Object.values(CUSTOM_INTERFACE_TYPE),

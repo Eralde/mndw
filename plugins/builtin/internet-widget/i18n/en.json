@@ -4,6 +4,11 @@
     "description": "Internet connections of the device: status, traffic and an on/off switch."
   },
   "title": "Internet",
+  "loading": "Loading connections…",
+  "read-failed": "Could not read connections from device",
+  "retry": "Retry",
+  "stale": "Showing last known state",
+  "empty": "No internet connections on this device",
   "status.UNKNOWN": "Status unknown",
   "status.UNPLUGGED": "Modem is unplugged",
   "status.USB_POWER_DOWN": "USB power is off",
@@ -70,5 +75,8 @@
   "type.DsLite": "DS-Lite",
   "type.Clat": "CLAT",
   "type.INTERNAL_QMI_MODEM": "Built-in QMI modem",
-  "type.INTERNAL_LTE_MODEM": "Built-in LTE modem"
+  "type.INTERNAL_LTE_MODEM": "Built-in LTE modem",
+  "type.MwsMobile": "Mobile connection",
+  "type.wifi.2ghz": "Wi-Fi 2.4 GHz",
+  "type.wifi.5ghz": "Wi-Fi 5 GHz"
 }

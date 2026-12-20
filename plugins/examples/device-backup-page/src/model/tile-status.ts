@@ -1,13 +1,14 @@
 import type {Status, Zone} from './api';
+import {type RunTone, runTone} from './run-text';
 
 export type TileBackendDown = 'unavailable' | 'not-approved';
 
 export type TileLastStatus =
   | {kind: 'never'}
   | {kind: 'running'}
-  | {kind: 'ok'; at: string}
-  | {kind: 'failed'; at: string}
-  | {kind: 'unconfirmed'; at: string}
+  | {kind: 'ok'; at: string; tone: RunTone}
+  | {kind: 'failed'; at: string; tone: RunTone}
+  | {kind: 'unconfirmed'; at: string; tone: RunTone}
   | {kind: 'missed'; at: string};
 
 export type TileStatus =
@@ -50,12 +51,11 @@ export function tileStatus(status: Status | null, down: TileBackendDown | null):
     last = {kind: 'missed', at: missed};
   } else if (status.last === null) {
     last = {kind: 'never'};
-  } else if (status.last.unconfirmed) {
-    last = {kind: 'unconfirmed', at: status.last.finishedAt};
-  } else if (status.last.ok) {
-    last = {kind: 'ok', at: status.last.finishedAt};
   } else {
-    last = {kind: 'failed', at: status.last.finishedAt};
+    const tone = runTone(status.last);
+    const kind = tone === 'success' ? 'ok' : tone === 'warning' ? 'unconfirmed' : 'failed';
+
+    last = {kind, at: status.last.finishedAt, tone};
   }
 
   return {kind: 'ready', last, next: status.next, zone: status.zone};

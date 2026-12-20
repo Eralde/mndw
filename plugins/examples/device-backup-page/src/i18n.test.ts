@@ -65,17 +65,16 @@ describe('the catalogs', () => {
     const tileKeys = [
       'tile.label',
       'tile.loading',
-      'tile.last',
+      'tile.last-label',
       'tile.never',
       'tile.running',
-      'tile.ok',
       'tile.failed',
       'tile.unconfirmed',
       'tile.missed',
       'tile.backend-unavailable',
       'tile.not-approved',
       'tile.next',
-      'tile.open',
+      'tile.copies',
     ];
 
     for (const key of tileKeys) {
@@ -93,7 +92,7 @@ describe('the catalogs', () => {
   });
 
   it('keeps Russian tile state continuations lower-case', () => {
-    for (const key of ['tile.ok', 'tile.failed', 'tile.unconfirmed']) {
+    for (const key of ['tile.failed', 'tile.unconfirmed']) {
       expect(ru[key], key).toBe(ru[key]?.toLowerCase());
     }
   });

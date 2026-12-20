@@ -27,7 +27,7 @@ import {describeCloudFailure} from './model/cloud-text';
 import {normalizeCron, sameAsSaved} from './model/form-state';
 import {formatWallClock} from './model/format';
 import {headerStatus} from './model/header-status';
-import {type Blocker} from './model/run-text';
+import {type Blocker, runBlocker} from './model/run-text';
 import {isValidSubfolder} from './model/subfolder';
 import {
   DEFAULT_PARTS,
@@ -41,6 +41,7 @@ import {
 import {type SettingsField, describeSettingsFailure} from './model/settings-errors';
 import {BackupClient} from './services/backup-client';
 import {type BackupPassword, readBackupPassword} from './services/backup-password';
+import {startRun} from './services/start-run';
 
 type Tab = 'copies' | 'settings';
 type DownReason = 'blocked' | 'starting' | 'disabled' | 'not-approved' | 'unavailable';
@@ -201,21 +202,7 @@ const barShown = $derived(anyDirty || saving || justSaved || problems.form !== u
 const liveCopies = $derived.by((): CopiesAnswer | null => {
   return copies !== null && !copiesStale && copiesFor === status?.settings.disk ? copies : null;
 });
-const blocker = $derived.by((): Blocker | null => {
-  if (status === null || status.settings.disk === '') {
-    return 'no-disk';
-  }
-
-  if (password === 'not-set') {
-    return 'no-password';
-  }
-
-  if (password === 'unsupported') {
-    return 'unsupported';
-  }
-
-  return liveCopies !== null && !liveCopies.diskPresent ? 'disk-away' : null;
-});
+const blocker = $derived(runBlocker(status, password, liveCopies));
 const sendOff = $derived.by((): SendBlocker | null => {
   return status === null ? null : sendBlocker(status, liveCopies) ?? (sendAsked ? 'cloud-sending' : null);
 });
@@ -817,23 +804,13 @@ async function askToLeave(check: LeaveCheck): Promise<boolean> {
 async function runNow(): Promise<void> {
   runProblem = null;
 
-  try {
-    const reply = await client.run(context.signal);
+  const started = await startRun(client, $translator, context.signal);
 
-    if (!reply.ok && reply.failure.code !== 'already-running') {
-      const known = ['no-disk', 'no-access'].includes(reply.failure.code) ? reply.failure.code : 'unknown';
+  runProblem = started.problem;
 
-      runProblem = $translator.t(`run.error.${known}`);
-    }
-  } catch {
-    if (!context.signal.aborted) {
-      runProblem = $translator.t('run.error.unknown');
-    }
-
-    return;
+  if (started.refresh) {
+    await refreshStatus();
   }
-
-  await refreshStatus();
 }
 
 // The tabs element has already moved by the time this runs; staying on Settings puts it back.

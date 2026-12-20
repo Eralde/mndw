@@ -18,9 +18,9 @@ A part with nothing in it is left out.
 
 - The Mesh Wi-Fi system node and client tables fit a phone screen.
 - Tapping a client in the Mesh Wi-Fi system client table opens its details.
-- The device-backup page can now add a dashboard tile with the last result and next scheduled backup. When you leave
-  it with unsaved settings, it asks whether to save, leave or stay, including with browser Back or Forward. Closing or
-  reloading the tab shows the browser's prompt.
+- The device-backup page can now add a dashboard tile: the last and the next backup, a **Back up now** button and a link
+  to the copies. When you leave it with unsaved settings, it asks whether to save, leave or stay, including with browser
+  Back or Forward. Closing or reloading the tab shows the browser's prompt.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
   show the duplex, and saving a port name that did not change no longer reports "Port name saved".

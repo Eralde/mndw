@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "name": "internet-widget",
+  "version": "0.1.0",
+  "type": "widget",
+  "label": "Internet",
+  "description": "Internet connections of the device: status, traffic and an on/off switch.",
+  "entry": "index.js",
+  "size": {"w": 5, "h": 6, "minW": 3, "minH": 3},
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}}
+}

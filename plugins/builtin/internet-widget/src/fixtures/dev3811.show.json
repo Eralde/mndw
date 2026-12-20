@@ -1,0 +1,478 @@
+{
+  "GigabitEthernet1": {
+    "id": "GigabitEthernet1",
+    "index": 1,
+    "interface-name": "ISP",
+    "type": "GigabitEthernet",
+    "description": "Broadband connection",
+    "traits": [
+      "Mac",
+      "Ethernet",
+      "Ip",
+      "Ip6",
+      "Supplicant",
+      "EthernetIp",
+      "GigabitEthernet"
+    ],
+    "link": "down",
+    "connected": "no",
+    "state": "up",
+    "mtu": 1500,
+    "tx-queue-length": 2000,
+    "admin-only": false,
+    "global": true,
+    "defaultgw": false,
+    "priority": 700,
+    "security-level": "public",
+    "ipv6": {
+      "defaultgw": false
+    },
+    "mac": "aa:bb:cc:00:00:01",
+    "auth-type": "none",
+    "port": {
+      "id": "GigabitEthernet1/0",
+      "index": 0,
+      "interface-name": "0",
+      "label": "0",
+      "type": "Port",
+      "traits": [
+        "EthernetPort",
+        "GigabitEthernetPort"
+      ],
+      "role": [
+        {
+          "for": "GigabitEthernet1",
+          "role": "inet"
+        }
+      ],
+      "link": "down",
+      "cable-diagnostics": false,
+      "admin-only": false
+    },
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "pending",
+        "ipv4": "pending",
+        "ipv6": "pending",
+        "ctrl": "pending"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1740
+      },
+      "ethernet": {
+        "layer": "link",
+        "status": "pending",
+        "age": 1754
+      },
+      "l3-base": {
+        "layer": "ctrl",
+        "status": "running",
+        "age": 1754
+      },
+      "ip": {
+        "layer": "ipv4",
+        "status": "pending",
+        "age": 1740
+      },
+      "ip6": {
+        "layer": "ipv6",
+        "status": "pending",
+        "age": 1740
+      },
+      "dhcp-client": {
+        "layer": "ipv4",
+        "status": "pending",
+        "reason": "link down",
+        "age": 1739
+      }
+    },
+    "pending": {
+      "interface": "GigabitEthernet1/0",
+      "reason": {
+        "layer": "link",
+        "status": "pending"
+      }
+    }
+  },
+  "0": {
+    "id": "GigabitEthernet1/0",
+    "index": 0,
+    "interface-name": "0",
+    "label": "0",
+    "type": "Port",
+    "traits": [
+      "EthernetPort",
+      "GigabitEthernetPort"
+    ],
+    "role": [
+      {
+        "for": "GigabitEthernet1",
+        "role": "inet"
+      }
+    ],
+    "link": "down",
+    "cable-diagnostics": false,
+    "admin-only": false,
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "pending"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1740
+      },
+      "ethernet": {
+        "layer": "link",
+        "status": "pending",
+        "age": 1749
+      }
+    }
+  },
+  "WifiMaster0": {
+    "id": "WifiMaster0",
+    "index": 0,
+    "interface-name": "WifiMaster0",
+    "type": "WifiMaster",
+    "description": "",
+    "traits": [
+      "WifiRadio",
+      "WifiMaster",
+      "MtkWifiMaster"
+    ],
+    "link": "up",
+    "connected": "yes",
+    "state": "up",
+    "mtu": 1500,
+    "tx-queue-length": 1000,
+    "admin-only": false,
+    "hwstate": "on",
+    "bitrate": 286000000,
+    "channel": 3,
+    "bandwidth": "20",
+    "busy-channels": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "temperature": 44,
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "running"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1740
+      },
+      "wifi-radio": {
+        "layer": "link",
+        "status": "running",
+        "age": 1739
+      }
+    }
+  },
+  "WifiMaster0/WifiStation0": {
+    "status": "connected",
+    "mode": "802.11n",
+    "ap": "aa:bb:cc:00:00:02",
+    "channel": 3,
+    "rssi": -14,
+    "mcs": 9,
+    "nss": 2,
+    "bw": "20",
+    "rate": 200,
+    "noise": -14,
+    "bhmetric": 0,
+    "pmf": false,
+    "id": "WifiMaster0/WifiStation0",
+    "index": 0,
+    "interface-name": "WifiMaster0/WifiStation0",
+    "type": "WifiStation",
+    "description": "dev",
+    "traits": [
+      "Wireless",
+      "Mac",
+      "Ethernet",
+      "Ip",
+      "Ip6",
+      "Supplicant",
+      "EthernetIp",
+      "Wifi",
+      "WifiStation",
+      "MtkWifiStation"
+    ],
+    "link": "up",
+    "connected": "yes",
+    "state": "up",
+    "mtu": 1500,
+    "tx-queue-length": 1000,
+    "admin-only": false,
+    "address": "192.168.2.19",
+    "mask": "255.255.255.0",
+    "uptime": 1712,
+    "global": true,
+    "defaultgw": true,
+    "priority": 33117,
+    "security-level": "public",
+    "ipv6": {
+      "addresses": [
+        {
+          "address": "fe80::54ff:20ff:fec7:9d63",
+          "prefix-length": 64,
+          "proto": "KERNEL",
+          "valid-lifetime": "infinite"
+        }
+      ],
+      "defaultgw": false
+    },
+    "mac": "aa:bb:cc:00:00:03",
+    "auth-type": "none",
+    "ssid": "dev",
+    "encryption": "wpa2",
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "running",
+        "ipv4": "running",
+        "ipv6": "disabled",
+        "ctrl": "running"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1740
+      },
+      "ethernet": {
+        "layer": "link",
+        "status": "running",
+        "age": 1716
+      },
+      "l3-base": {
+        "layer": "ctrl",
+        "status": "running",
+        "age": 1749
+      },
+      "ip": {
+        "layer": "ipv4",
+        "status": "running",
+        "age": 1712
+      },
+      "ip6": {
+        "layer": "ipv6",
+        "status": "disabled",
+        "age": 1749
+      },
+      "wifi": {
+        "layer": "link",
+        "status": "running",
+        "age": 1716
+      },
+      "dhcp-client": {
+        "layer": "ipv4",
+        "status": "running",
+        "age": 1712
+      },
+      "standby": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1712
+      }
+    }
+  },
+  "WifiMaster1": {
+    "id": "WifiMaster1",
+    "index": 1,
+    "interface-name": "WifiMaster1",
+    "type": "WifiMaster",
+    "description": "",
+    "traits": [
+      "WifiRadio",
+      "WifiMaster",
+      "MtkWifiMaster"
+    ],
+    "link": "up",
+    "connected": "yes",
+    "state": "up",
+    "mtu": 1500,
+    "tx-queue-length": 1000,
+    "admin-only": false,
+    "hwstate": "on",
+    "bitrate": 1201000000,
+    "channel": 104,
+    "bandwidth": "80",
+    "busy-channels": [
+      100,
+      104,
+      108,
+      112
+    ],
+    "dfs": {
+      "cac": 0,
+      "nop": 0,
+      "max-cac": 0,
+      "max-nop": 0
+    },
+    "temperature": 44,
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "running"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1740
+      },
+      "wifi-radio": {
+        "layer": "link",
+        "status": "running",
+        "age": 1646
+      }
+    }
+  },
+  "MwsMobile10": {
+    "id": "MwsMobile10",
+    "index": 10,
+    "interface-name": "MwsMobile10",
+    "type": "MwsMobile",
+    "description": "MwsMobile10",
+    "traits": [
+      "Mobile",
+      "Mac",
+      "Ethernet",
+      "Ip",
+      "Ip6",
+      "Supplicant",
+      "EthernetIp",
+      "Bridge",
+      "MwsMobile"
+    ],
+    "link": "up",
+    "connected": "no",
+    "state": "up",
+    "mtu": 1500,
+    "tx-queue-length": 0,
+    "admin-only": false,
+    "global": true,
+    "defaultgw": false,
+    "priority": 350,
+    "security-level": "public",
+    "ipv6": {
+      "addresses": [
+        {
+          "address": "fe80::9c96:1eff:fe43:5d06",
+          "prefix-length": 64,
+          "proto": "KERNEL",
+          "valid-lifetime": "infinite"
+        }
+      ],
+      "defaultgw": false
+    },
+    "mac": "aa:bb:cc:00:00:04",
+    "auth-type": "none",
+    "bridge": {
+      "interface": [
+        {
+          "link": true,
+          "interface": "GigabitEthernet0/Vlan10"
+        }
+      ]
+    },
+    "mws": {
+      "cid": "REDACTED",
+      "interface": "UsbLte0"
+    },
+    "vendor": "2c7c",
+    "model": "6004",
+    "manufacturer": "Quectel",
+    "product": "EG060V-EAAA",
+    "serial": "REDACTED",
+    "embedded": true,
+    "fw": "EG060VEAAAR01A16M1G",
+    "signal-level": 0,
+    "rssi": "",
+    "phone-number": "",
+    "apn": "",
+    "bssid": "",
+    "band": "",
+    "bandwidth": "",
+    "mobile": "",
+    "connection-state": "Initializing",
+    "imsi": "",
+    "iccid": "",
+    "operator": "",
+    "plmn": "",
+    "roaming": false,
+    "uim": {
+      "spn": ""
+    },
+    "sim": "NOT_INSERTED",
+    "pin-attempts": 0,
+    "imei": "REDACTED",
+    "ati": {
+      "manufacturer": "Quectel",
+      "model": "EG060V-EAAA",
+      "revision": "V01"
+    },
+    "summary": {
+      "layer": {
+        "conf": "running",
+        "link": "running",
+        "ipv4": "disabled",
+        "ipv6": "disabled",
+        "ctrl": "pending"
+      }
+    },
+    "details": {
+      "base": {
+        "layer": "conf",
+        "status": "running",
+        "age": 1738
+      },
+      "ethernet": {
+        "layer": "link",
+        "status": "running",
+        "age": 1727
+      },
+      "l3-base": {
+        "layer": "ctrl",
+        "status": "running",
+        "age": 1738
+      },
+      "ip": {
+        "layer": "ipv4",
+        "status": "disabled",
+        "age": 1738
+      },
+      "ip6": {
+        "layer": "ipv6",
+        "status": "disabled",
+        "age": 1738
+      },
+      "mobile": {
+        "layer": "ctrl",
+        "status": "pending",
+        "reason": "sim-removed",
+        "age": 1574
+      }
+    }
+  }
+}

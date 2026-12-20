@@ -1,0 +1,18 @@
+{
+  "name": "@mndw/internet-widget",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "vitest run"},
+  "devDependencies": {
+    "@mndw/sdk": "workspace:*",
+    "@mndw/ui": "workspace:*",
+    "@mndw/ui-svelte": "workspace:*",
+    "@rci-tools/interfaces": "catalog:",
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "happy-dom": "20.11.1",
+    "svelte": "^5.56.4",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.7"
+  }
+}

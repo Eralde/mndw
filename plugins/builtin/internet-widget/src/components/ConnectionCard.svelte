@@ -5,6 +5,8 @@ import type {MndwBeforeChangeEvent} from '@mndw/ui';
 import type {WanConnection} from '../model/connections.js';
 import {entityTypeLabel, statusKey, statusTone} from '../model/labels.js';
 import type {ToggleNotice} from '../model/toggle.js';
+import type {ClockSample, InterfaceTraffic, TrafficProblem} from '../rci/traffic.js';
+import ConnectionChart from './ConnectionChart.svelte';
 
 interface Props {
   connection: WanConnection;
@@ -17,9 +19,28 @@ interface Props {
   switching: boolean;
   notice: ToggleNotice | null;
   onToggle: (connection: WanConnection, next: boolean) => void;
+  chartShown: boolean;
+  traffic: InterfaceTraffic | null;
+  trafficProblem: TrafficProblem | null;
+  clock: ClockSample | null;
+  onToggleChart: (connection: WanConnection, next: boolean) => void;
 }
 
-let {connection, translator, now, readAt, switchesDisabled, switching, notice, onToggle}: Props = $props();
+let {
+  connection,
+  translator,
+  now,
+  readAt,
+  switchesDisabled,
+  switching,
+  notice,
+  onToggle,
+  chartShown,
+  traffic,
+  trafficProblem,
+  clock,
+  onToggleChart,
+}: Props = $props();
 
 const status = $derived(connection.root.getStatus(true));
 const tone = $derived(statusTone(status.type));
@@ -64,6 +85,10 @@ function beforeChange(event: Event): void {
   event.preventDefault();
   onToggle(connection, (event as MndwBeforeChangeEvent).checked);
 }
+
+function toggleChart(): void {
+  onToggleChart(connection, !chartShown);
+}
 </script>
 
 <article
@@ -96,6 +121,18 @@ function beforeChange(event: Event): void {
         <span class="connection-card__uptime">{uptimeText}</span>
       {/if}
     </span>
+    <span class="connection-card__actions">
+      <mndw-button
+        class="connection-card__chart-toggle"
+        variant="ghost"
+        aria-pressed={chartShown ? 'true' : 'false'}
+        aria-label={translator.t('chart.toggle', {name})}
+        title={translator.t('chart.toggle', {name})}
+        onclick={toggleChart}
+      >
+        <mndw-icon name="activity"></mndw-icon>
+      </mndw-button>
+    </span>
   </div>
   {#if noticeText !== null}
     <mndw-status-notice
@@ -104,6 +141,17 @@ function beforeChange(event: Event): void {
     >
       {noticeText}
     </mndw-status-notice>
+  {/if}
+  {#if chartShown}
+    <div class="connection-card__chart">
+      <ConnectionChart
+        {name}
+        {translator}
+        {traffic}
+        {clock}
+        problem={trafficProblem}
+      />
+    </div>
   {/if}
 </article>
 
@@ -115,7 +163,7 @@ function beforeChange(event: Event): void {
 
 :global(.internet-widget) .connection-card__heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--mndw-space-2);
 }
@@ -151,6 +199,15 @@ function beforeChange(event: Event): void {
   white-space: normal;
 }
 
+:global(.internet-widget) .connection-card__actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+:global(.internet-widget) .connection-card__chart {
+  margin-block-start: var(--mndw-space-2);
+}
+
 :global(.internet-widget) .connection-card__uptime::before {
   content: '·';
   padding-inline: var(--mndw-space-1);
@@ -158,12 +215,13 @@ function beforeChange(event: Event): void {
 
 @container (max-width: 22.5rem) {
   :global(.internet-widget) .connection-card__heading {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
   }
 
   :global(.internet-widget) .connection-card__status {
-    grid-column: 2;
+    grid-column: 2 / -1;
+    grid-row: 2;
     justify-self: start;
   }
 }

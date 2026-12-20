@@ -1,16 +1,31 @@
 <script lang="ts">
 import {onMount} from 'svelte';
-import type {PluginContext} from '@mndw/sdk';
+import type {PluginContext, RefreshLoop} from '@mndw/sdk';
 import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
 import ConnectionCard from './components/ConnectionCard.svelte';
 import {type WanConnection, buildConnections} from './model/connections.js';
+import {
+  CONNECTIONS_KEY,
+  type ConnectionViews,
+  NO_VIEWS,
+  parseStoredViews,
+  viewOf,
+  withChart,
+} from './model/settings.js';
 import {
   type ToggleNotice,
   type ToggleResult,
   confirmToggle as defaultConfirmToggle,
   toggleConnection,
 } from './model/toggle.js';
+import {
+  CLOCK_INTERVAL_MS,
+  type ClockSample,
+  type InterfaceTraffic,
+  type TrafficProblem,
+  createTrafficRead,
+} from './rci/traffic.js';
 
 interface Props {
   context: PluginContext;
@@ -18,7 +33,7 @@ interface Props {
   confirmToggle?: (connection: WanConnection, next: boolean) => Promise<boolean>;
 }
 
-const POLL_INTERVAL_MS = 5000;
+const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_AGE_MS = POLL_INTERVAL_MS - 500;
 const UPTIME_TICK_MS = 1000;
 
@@ -36,30 +51,147 @@ let pendingId = $state<string | null>(null);
 let notices = $state<Readonly<Record<string, ToggleNotice>>>({});
 let now = $state(Date.now());
 let snapshotReadAt = $state(0);
+let views = $state<ConnectionViews>(NO_VIEWS);
+let viewsLoaded = $state(false);
+let trafficByName = $state<Readonly<Record<string, InterfaceTraffic>>>({});
+let problemsByName = $state<Readonly<Record<string, TrafficProblem>>>({});
+let clock = $state<ClockSample | null>(null);
 let disposed = false;
-let lastRefreshAt = 0;
+let viewsTouched = false;
+let clockReadAt = 0;
+// The connections the last started read asked the traffic of: a chart shown for another one starts a read at once.
+let requested = new Set<string>();
+let loop: RefreshLoop | null = null;
 
 function applyCollection(collection: Parameters<typeof buildConnections>[0]): void {
   connectionList = buildConnections(collection);
   snapshotReadAt = interfaces.source.replies?.readAt ?? now;
   firstReadFailed = false;
   stale = false;
+  // Not from inside the read that delivers the collection: the host is still answering it.
+  void Promise.resolve().then(startReadForNewCharts);
 }
 
-async function refresh(maxAgeMs?: number): Promise<void> {
+function chartShown(id: string): boolean {
+  return viewsLoaded && viewOf(views, id).chart;
+}
+
+function chartTargets(): string[] {
+  return (connectionList ?? []).map((connection) => connection.id).filter(chartShown);
+}
+
+/**
+ * One tick: the shared snapshot and the traffic of the shown charts, started in the same step so that the host
+ * sends them as one request. A hidden chart asks nothing. The device clock joins now and then.
+ */
+async function load(signal: AbortSignal): Promise<void> {
+  const names = chartTargets();
+  const withClock = names.length > 0 && (clock === null || Date.now() - clockReadAt >= CLOCK_INTERVAL_MS);
+  const read = names.length === 0 ? null : createTrafficRead(names, {withClock});
+
+  requested = new Set(names);
+
+  const snapshot = interfaces.source.refresh({maxAgeMs: POLL_MAX_AGE_MS, signal});
+  const traffic = read === null ? null : context.device.rci.query(read.queries, {signal});
+  const [snapshotOutcome, trafficOutcome] = await Promise.allSettled([snapshot, traffic]);
+
+  if (disposed || signal.aborted) {
+    return;
+  }
+
+  if (read !== null && trafficOutcome.status === 'fulfilled') {
+    showTraffic(names, trafficOutcome.value, read);
+  }
+
+  // A request that did not come back changes nothing on the cards: the last data stays and the loop shows its one
+  // "last known state" notice, whichever of the two reads failed.
+  if (snapshotOutcome.status === 'rejected') {
+    throw snapshotOutcome.reason;
+  }
+
+  if (trafficOutcome.status === 'rejected') {
+    throw trafficOutcome.reason;
+  }
+}
+
+function showTraffic(names: readonly string[], replies: unknown, read: ReturnType<typeof createTrafficRead>): void {
+  const nextTraffic = {...trafficByName};
+  const nextProblems = {...problemsByName};
+  const result = read.parse(Array.isArray(replies) ? replies : []);
+
+  for (const name of names) {
+    const problem = result.problems.get(name);
+    const value = result.traffic.get(name);
+
+    if (value !== undefined) {
+      nextTraffic[name] = value;
+      delete nextProblems[name];
+    } else if (problem !== undefined) {
+      nextProblems[name] = problem;
+    }
+  }
+
+  if (result.clock !== null) {
+    clock = result.clock;
+    clockReadAt = Date.now();
+  }
+
+  trafficByName = nextTraffic;
+  problemsByName = nextProblems;
+}
+
+function startReadForNewCharts(): void {
+  if (disposed || loop === null || chartTargets().every((name) => requested.has(name))) {
+    return;
+  }
+
+  // A new run now, with the new set of charts, instead of the next tick: the chart should not wait three seconds.
+  loop.stop();
+  loop.start();
+}
+
+function showChart(connection: WanConnection, next: boolean): void {
+  viewsTouched = true;
+  views = withChart(views, connection.id, next);
+
+  void context.storage.instance.set(CONNECTIONS_KEY, JSON.stringify(views)).catch(() => undefined);
+
+  if (next) {
+    startReadForNewCharts();
+
+    return;
+  }
+
+  const {[connection.id]: _traffic, ...restTraffic} = trafficByName;
+  const {[connection.id]: _problem, ...restProblems} = problemsByName;
+
+  trafficByName = restTraffic;
+  problemsByName = restProblems;
+}
+
+function loadViews(): Promise<void> {
+  return context.storage.instance.get(CONNECTIONS_KEY)
+    .then((text) => {
+      if (!viewsTouched) {
+        views = parseStoredViews(text);
+      }
+    })
+    .catch(() => undefined)
+    .then(() => {
+      viewsLoaded = true;
+    });
+}
+
+// A read on request (the retry button): it does not wait for the next tick.
+async function readNow(): Promise<void> {
   if (disposed || refreshing) {
     return;
   }
 
   refreshing = true;
-  lastRefreshAt = Date.now();
 
   try {
-    const options = maxAgeMs === undefined
-      ? {signal: context.signal}
-      : {maxAgeMs, signal: context.signal};
-
-    await interfaces.source.refresh(options);
+    await interfaces.source.refresh({signal: context.signal});
 
     if (!disposed) {
       firstReadFailed = false;
@@ -139,30 +271,47 @@ async function switchConnection(connection: WanConnection, next: boolean): Promi
 }
 
 function retryRead(): void {
-  void refresh();
+  void readNow();
 }
 
 onMount(() => {
   const collections = interfaces.collection$.subscribe(applyCollection);
   const ticker = context.timers.createTicker();
   const ticks = ticker.tick$.subscribe(() => {
-    const wallTime = Date.now();
-
-    now = wallTime;
-
-    if (wallTime - lastRefreshAt >= POLL_INTERVAL_MS) {
-      void refresh(POLL_MAX_AGE_MS);
-    }
+    now = Date.now();
+  });
+  const refreshLoop = context.timers.createRefreshLoop<void>({
+    intervalMs: POLL_INTERVAL_MS,
+    load,
+    onSuccess: () => {
+      firstReadFailed = false;
+      stale = false;
+    },
+    onError: () => {
+      if (connectionList === null) {
+        firstReadFailed = true;
+      } else {
+        stale = true;
+      }
+    },
   });
 
   ticker.start(UPTIME_TICK_MS);
-  void refresh();
+
+  // The loop starts once the saved choice of charts is known: a hidden chart must not be read even once.
+  void loadViews().then(() => {
+    if (!disposed) {
+      loop = refreshLoop;
+      refreshLoop.start();
+    }
+  });
 
   return () => {
     disposed = true;
     collections.unsubscribe();
     ticks.unsubscribe();
     ticker.destroy();
+    refreshLoop.stop();
   };
 });
 </script>
@@ -235,6 +384,11 @@ onMount(() => {
               switching={pendingId === connection.id}
               notice={notices[connection.id] ?? null}
               onToggle={switchConnection}
+              chartShown={chartShown(connection.id)}
+              traffic={trafficByName[connection.id] ?? null}
+              trafficProblem={problemsByName[connection.id] ?? null}
+              {clock}
+              onToggleChart={showChart}
             />
           {/each}
         </div>

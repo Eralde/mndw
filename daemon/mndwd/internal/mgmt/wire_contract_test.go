@@ -46,6 +46,8 @@ func (r *goldenRuntime) Status(name string) backend.RuntimeStatus {
 
 const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
+const goldenAlphaUpdateManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.3.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+
 const goldenBetaServiceManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.0.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["events:wan"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
 const goldenBetaUpdateManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.1.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/next","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
@@ -63,7 +65,7 @@ const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","versi
 
 // eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
 // both blocker shapes, with and without a prerequisite.
-const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()
@@ -202,8 +204,15 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 
 	updateDigest := strings.Repeat("a", 64)
+	alphaUpdateDigest := strings.Repeat("b", 64)
 
 	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["alpha-page"].PendingUpdate = &state.PendingUpdate{
+			Digest: alphaUpdateDigest, Version: "1.3.0", Manifest: json.RawMessage(goldenAlphaUpdateManifest),
+			UploadedAt: time.Date(2026, 9, 1, 10, 15, 0, 0, time.UTC), Size: 1536,
+			Changes: json.RawMessage(`{"needsApproval":false,"backendFiles":false,"otherFiles":false}`),
+			Phase:   state.PendingUpdatePhaseStaged,
+		}
 		st.Plugins["beta-service"].PendingUpdate = &state.PendingUpdate{
 			Digest: updateDigest, Version: "2.1.0", Manifest: json.RawMessage(goldenBetaUpdateManifest),
 			UploadedAt: time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC), Size: 2048,
@@ -231,6 +240,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 
 	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("beta-service", updateDigest)), 0o755); err != nil {
 		t.Fatalf("create staged update directory: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("alpha-page", alphaUpdateDigest)), 0o755); err != nil {
+		t.Fatalf("create staged page update directory: %v", err)
 	}
 
 	// alpha-page's names: a nested and a flat catalog, one locale without a description.

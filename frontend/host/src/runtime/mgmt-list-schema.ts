@@ -127,7 +127,8 @@ const baseFields = {
 };
 
 const widgetFields = {...baseFields, type: z.literal('widget'), size: sizeSchema};
-const pageFields = {...baseFields, type: z.literal('page'), route: z.string()};
+const pageFields = {...baseFields, type: z.literal('page'), route: z.string(),
+  widget: z.object({size: sizeSchema}).optional()};
 
 /**
  * What the staged manifest would change, as mndwd compares it with the installed version. The capability lists are

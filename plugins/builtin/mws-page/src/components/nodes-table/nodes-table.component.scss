@@ -99,10 +99,20 @@ mndw-table.compact {
     max-width: none;
   }
 
+  .node-name::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
   .name-text {
     flex: 1 1 auto;
     min-width: 0;
   }
+}
+
+mndw-table.compact::part(cell) {
+  position: relative;
 }
 
 .status {

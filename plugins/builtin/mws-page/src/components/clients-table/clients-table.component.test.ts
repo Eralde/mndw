@@ -2,7 +2,7 @@ import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {createTestI18n} from '@mndw/sdk/testing';
+import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
 import {MwsClientsTableComponent} from './clients-table.component';
@@ -10,6 +10,7 @@ import tableStyles from './clients-table.component.scss?raw';
 import tableTemplate from './clients-table.component.html?raw';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
+import ruCatalog from '../../../i18n/ru.json';
 
 // The Angular compiler treats a relative `.scss` import as a component stylesheet, so the raw import is empty.
 const tableScss = readFileSync('src/components/clients-table/clients-table.component.scss', 'utf8');
@@ -51,6 +52,8 @@ function fixtureRoots(): MwsNode[] {
 interface TableElement extends HTMLElement {
   shadowRoot: ShadowRoot;
   updateComplete: Promise<unknown>;
+  columns: {id: string; width?: string; sticky?: 'start'}[];
+  layout: 'fixed' | 'auto';
 }
 
 function tableOf(fixture: ReturnType<typeof TestBed.createComponent<MwsClientsTableComponent>>): TableElement {
@@ -76,8 +79,11 @@ async function settle(table: TableElement): Promise<void> {
 }
 
 describe('MwsClientsTableComponent', () => {
+  let testI18n: TestI18n;
+
   beforeEach(async () => {
     TestBed.resetTestingModule();
+    testI18n = createTestI18n(enCatalog);
     await resolveComponentResources((url: string) => {
       if (url.endsWith('clients-table.component.html')) {
         return Promise.resolve(tableTemplate);
@@ -91,7 +97,7 @@ describe('MwsClientsTableComponent', () => {
     });
     await TestBed.configureTestingModule({
       imports: [MwsClientsTableComponent],
-      providers: [{provide: TRANSLATOR, useValue: createTestI18n(enCatalog)}],
+      providers: [{provide: TRANSLATOR, useValue: testI18n}],
     }).compileComponents();
   });
 
@@ -109,6 +115,7 @@ describe('MwsClientsTableComponent', () => {
     expect(headers.every((header) => header.querySelector('button[type="button"]') !== null)).toBe(true);
     expect(table.shadowRoot.querySelector('th[aria-sort="ascending"] button[data-sort-column="name"]')).not.toBeNull();
     expect(table.querySelector('.name-text')?.textContent).toContain('Alpha');
+    expect(table.querySelector('.client-meta')).toBeNull();
     expect(shadowRows(table)[0]?.textContent).toContain('Node A');
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
     expect(table.shadowRoot.querySelector('table')?.getAttribute('aria-label')).toBe('All mesh clients');
@@ -127,10 +134,114 @@ describe('MwsClientsTableComponent', () => {
       /\.client-name\s*\{[^}]*max-width: calc\(18\.75rem - 2 \* var\(--mndw-space-2\)\);/s,
     );
     expect(table.getAttribute('layout')).toBe('auto');
+    expect(table.columns[0]?.width).toBe('300px');
+    expect(table.columns[0]?.sticky).toBe('start');
     expect(table.hasAttribute('min-width')).toBe(false);
     expect(table.hasAttribute('data-mndw-layout-inactive')).toBe(false);
     expect(table.hasAttribute('data-mndw-sticky-inactive')).toBe(false);
     expect(table.shadowRoot.querySelector('th[part~="header-cell"]')?.classList.contains('pinned')).toBe(true);
+  });
+
+  it('uses only an unpinned name and link column in fixed compact layout', async () => {
+    const fixture = render(fixtureRoots());
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect(table.columns.map(({id}) => id)).toEqual(['name', 'link']);
+    expect(table.columns[0]).not.toHaveProperty('width');
+    expect(table.columns[0]).not.toHaveProperty('sticky');
+    expect(table.columns[1]?.width).toBe('5.5rem');
+    expect(table.layout).toBe('fixed');
+    expect(table.classList.contains('compact')).toBe(true);
+    expect(table.shadowRoot.querySelectorAll('th[scope="col"]')).toHaveLength(2);
+    expect(table.querySelector('.client-name')?.tagName).not.toBe('BUTTON');
+    expect(table.querySelectorAll('button, a')).toHaveLength(0);
+  });
+
+  it('shows node and IP by default, and node and MAC when search matches only the MAC', async () => {
+    const fixture = render([
+      node('node-a', 'Node A', [client('02:7D:4A:91:C3:43', 'Phone', '10.0.0.2', 20, false)]),
+    ]);
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 10.0.0.2');
+
+    const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+    if (input === null) {
+      throw new Error('search input not found');
+    }
+
+    input.value = '91:c3';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    fixture.detectChanges();
+    await settle(table);
+
+    expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 02:7D:4A:91:C3:43');
+
+    input.value = '2';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    fixture.detectChanges();
+    await settle(table);
+
+    expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 10.0.0.2');
+  });
+
+  it('uses short link labels only in compact mode in both catalogs', async () => {
+    const fixture = render(fixtureRoots());
+    const table = tableOf(fixture);
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual([
+      'Cable',
+      'Wi-Fi',
+      'Wi-Fi',
+    ]);
+
+    fixture.componentInstance.compact.set(false);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual([
+      'Wired',
+      'Wireless',
+      'Wireless',
+    ]);
+
+    testI18n.setLocale('ru', ruCatalog);
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual([
+      'Кабель',
+      'Wi-Fi',
+      'Wi-Fi',
+    ]);
+
+    fixture.componentInstance.compact.set(false);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual([
+      'проводное',
+      'беспроводное',
+      'беспроводное',
+    ]);
   });
 
   it('filters rows from the input event value', async () => {

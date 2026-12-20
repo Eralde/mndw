@@ -194,6 +194,34 @@ describe('MwsNodesTableComponent', () => {
     expect(tableScss).toMatch(/\.node-meta-text\s*\{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
   });
 
+  it('extends the name button tap area across its cell only in compact mode', async () => {
+    const fixture = render(roots());
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    const button = table.querySelector<HTMLButtonElement>('.node-name');
+    const details = table.querySelector<HTMLElement>('.node-meta');
+
+    expect(table.classList.contains('compact')).toBe(true);
+    expect(button?.getAttribute('aria-label')).toBe('Open Node A');
+    expect(button?.contains(details ?? null)).toBe(false);
+    expect(tableScss).toMatch(/mndw-table\.compact::part\(cell\)\s*\{[^}]*position: relative;/s);
+    expect(tableScss).toMatch(
+      /mndw-table\.compact\s*\{(?:[^{}]|\{[^{}]*\})*\.node-name::after\s*\{[^{}]*content: '';[^{}]*position: absolute;[^{}]*inset: 0;[^{}]*\}/s,
+    );
+
+    fixture.componentInstance.compact.set(false);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect(table.classList.contains('compact')).toBe(false);
+  });
+
   it('shows controller, parent connection, offline, and firmware update details beside the name button', async () => {
     const extender = node('node-b', 'Extender');
     const offline = node('node-c', 'Offline device');

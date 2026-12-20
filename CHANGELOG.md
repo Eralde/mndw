@@ -16,7 +16,7 @@ A part with nothing in it is left out.
 
 #### Changed
 
-- The Mesh Wi-Fi system node table fits a phone screen.
+- The Mesh Wi-Fi system node and client tables fit a phone screen.
 - The device-backup page can now add a dashboard tile with the last result and next scheduled backup.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
